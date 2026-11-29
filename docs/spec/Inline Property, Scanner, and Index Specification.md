@@ -6,22 +6,25 @@
 - **Reference target:** Comment pairing and hiding rules match Obsidian 1.14 Reading mode and PDF export (§4.8). Hiding is visual only; comment payloads remain in raw Markdown, search, `MetadataCache`, and Obsidian Publish page source.
 - **Legacy Dataview coexistence:** To preserve adoption on existing vaults, Rhizome continues reading wrapped Dataview inline fields (`[key:: value]` and `(key:: value)`) on plain-text segments remaining after excluded ranges and Rhizome properties are resolved (§8).
 - **Template & `| body` integration:**
-  - Template PositionMarkers (`%% ◊prepend %%` and `%% ◊append %%`) carry no property sigil, so they are parsed as ordinary inline comments by §4 with zero property diagnostics and are skipped when inside excluded ranges.
-  - Because delimited Rhizome inline properties and PositionMarkers are standard Obsidian `%%...%%` comments, `| body`'s `exclude: "comments"` / `comments: ["obsidian"]` exclusion strips all `%%...%%` comment spans uniformly—removing plain comments, PositionMarkers, `.` and `!` properties, and `~` header/closer wrappers while leaving `~`'s prose content intact.
+  - Template PositionMarkers (`%% ◊prepend ... %%`, `%%. ◊prepend ... %%`, `%%! ◊prepend ... %%`, and their `◊append` counterparts) use leading `◊prepend` / `◊append` inside a single-line comment (optionally preceded by a `.` or `!` Live Preview visibility sigil and optionally followed by free-form explanation text). §4 recognizes them ahead of §5.2 `single` property parsing—emitting structural PositionMarker tokens on standalone lines with zero property index entries and zero `no-assignment` diagnostics, while ignoring any markers inside excluded ranges (including multi-line `BlockComment` ranges).
+  - Because delimited Rhizome inline properties and PositionMarkers are standard Obsidian `%%...%%` comments, `| body`'s `exclude: ["comments"]` / `comments: ["obsidian"]` exclusion strips all `%%...%%` comment spans uniformly—removing plain comments, PositionMarkers, `.` and `!` properties, and `~` header/closer wrappers while leaving `~`'s prose content intact.
   - Passing a note object to `{% frontmatter sourceNote %}` copies only `source === 'frontmatter'` entries (excluding `source === 'inline'` and `source === 'dataview'`), whereas `{% frontmatter sourceNote.properties %}` copies the merged `properties` map.
 
 ## 2. Carriers and Structure
 
 ```text
-property := single | pair | bare
-single   := "%%" sigil classifier "::" content "%%"       sigil := "." | "!"
-pair     := "%%~" classifier "::" "%%" content closer
-closer   := "%%" ( "" | "~" non_header_text ) "%%"
-bare     := classifier "::" content                       (unordered non-task list line, §7)
+property        := single | pair | bare
+single          := "%%" sigil classifier "::" content "%%"       sigil := "." | "!"
+pair            := "%%~" classifier "::" "%%" content closer
+closer          := "%%" ( "" | "~" non_header_text ) "%%"
+bare            := classifier "::" content                       (unordered non-task list line, §6)
+position_marker := "%%" marker_sigil? hspace* "◊" ("prepend" | "append") (hspace+ explanation)? hspace* "%%"
+marker_sigil    := "." | "!"
 ```
 
-- **Sigil:** `.`, `!`, or `~` immediately following the opening `%%` with no intervening space (`%% .k:: v%%` is a plain comment).
+- **Sigil:** `.`, `!`, or `~` immediately following the opening `%%` with no intervening space (`%% .k:: v%%` is a plain comment). PositionMarkers optionally accept `marker_sigil` (`.` or `!`, never `~`, with optional spaces/tabs before `◊prepend` / `◊append`) to select Live Preview rendering without indexing a property.
 - **Assignment:** The leftmost unescaped `::` starting from the classifier. Single `:` is an ordinary character (`ns:key` and `Chapter 3: Fall` need no escape; `Re\::: v` yields key `Re:`; `a\::b:: v` yields key `a::b`; `%%.k:::: v%%` yields content `:: v`).
+- **Explanation (PositionMarkers):** Non-empty single-line text free of `%%` (since §3.2 closes on the first `%%`) and free of `Cc` control characters other than `\t`; trimmed of leading/trailing spaces and tabs when stored as `label`.
 - **Whitespace:** Space (`U+0020`) and tab (`U+0009`) only.
 - **Single-line rule:** Line breaks are `\n`, `\r\n`, or lone `\r`. Every property opens and closes on a single line.
 
@@ -89,18 +92,24 @@ The scanner records positions and metadata for: (a) **Block comments** (range, p
 
 ### 3.7 Conformance Invariant
 
-Every recognized `.` or `!` property, and every header and closer comment of a recognized `~` property, is hidden by Obsidian 1.14 in Reading mode and PDF export.
+Every recognized `.` or `!` property, every header and closer comment of a recognized `~` property, and every recognized PositionMarker is hidden by Obsidian 1.14 in Reading mode and PDF export.
 
-## 4. Choosing Properties on a Line
+## 4. Choosing Properties and PositionMarkers on a Line
 
 On each line outside full-line excluded ranges:
 
 1. Try **bare** (§6) at the start of the line. If valid, it consumes through EOL and nothing else on the line is tried (any comments inside bare content are inert).
 2. Otherwise iterate the scanner's **inline comments** on that line left-to-right:
-   - Comments not starting with `.`, `!`, or `~` are plain non-property comments (consumed whole; e.g., `%% ◊prepend %%` or `%% user note %%`).
-   - Comments starting with `.` or `!` attempt **single** (§5.2). On failure, only that comment is consumed as plain text.
+   - **PositionMarker check (leading `◊`):** Inspect the comment payload after an optional leading `.` or `!` sigil and optional spaces/tabs (`U+0020` / `U+0009`). When that slice begins with `◊` (`U+25CA`):
+     - If un-sigiled and `◊` is followed directly by whitespace or closing `%%` (e.g., `%% ◊ section divider %%`), consume the comment whole as a plain decorative comment with zero diagnostics.
+     - Otherwise, if `◊` is immediately followed by `prepend` or `append` and then either closing `%%` (after optional spaces/tabs) or at least one space/tab plus `explanation` text (§2, containing no `Cc` control characters other than `\t`):
+       - When the line slice before this `InlineComment` (`[lineStart, comment.from)`) consists solely of `0..3` spaces (`U+0020` only, matching §3.3 `Plain comment prefix` so preserved marker lines can never become CommonMark `IndentedCode` after edits) and the slice after it (`[comment.to, lineEnd)`) consists solely of spaces/tabs (`[ \t]*`), emit a **PositionMarker** (`kind: 'prepend' | 'append'`, `sigil: null | '.' | '!'`, `label: explanation.trim()`, spanning `[comment.from, comment.to)`) with zero property index entries and zero diagnostics.
+       - Otherwise (indented by `>= 4` columns / `\t` in a list continuation, or sharing the line with any other text or comment), consume only this comment as plain text and report `mid-line-position-marker` (§9).
+     - Otherwise (e.g., `%% ◊preprend %%` or `%%! ◊apend — tasks %%`), consume only this comment as plain text and report `invalid-position-marker` (§9) without attempting §5.2 `single`.
+   - Comments not starting with `.`, `!`, or `~` are plain non-property comments (consumed whole; e.g., `%% user note %%` or `%% note mentioning ◊append %%`).
+   - Comments starting with `.` or `!` attempt **single** (§5.2) (so `%%.doc:: Uses ◊append%%` parses as property `doc`). On failure, only that comment is consumed as plain text.
    - Comments starting with `~` attempt **pair** (§5.3). On success, both header comment and closer comment (and the content between them) form one property; on failure, only the header comment is consumed, leaving the candidate closer comment free to be evaluated on its own.
-3. Properties never nest.
+3. Properties and PositionMarkers never nest.
 
 ## 5. Delimited Properties
 
@@ -149,4 +158,4 @@ The parser stays tag-agnostic; the indexer joins parsed property content ranges 
 
 ## 9. Parser Failure Reports
 
-Failed sigiled attempts (`%%.`, `%%!`, `%%~` outside excluded ranges) report their opening `%%` offset and reason: `unclosed`, `no-assignment` (with `hasSingleColon` flag), `control-character`, `invalid-classifier`, `text-after-header`, `no-closer`, or `bad-closer`, alongside §3.6 scanner observations. Bare attempts and un-sigiled comments are never reported.
+Failed sigiled property attempts (`%%.`, `%%!`, `%%~` outside excluded ranges) and failed PositionMarker attempts (§4) report their opening `%%` offset and reason: `unclosed`, `no-assignment` (with `hasSingleColon` flag), `control-character`, `invalid-classifier`, `text-after-header`, `no-closer`, `bad-closer`, `invalid-position-marker`, or `mid-line-position-marker`, alongside §3.6 scanner observations. Valid PositionMarkers, bare property attempts, and ordinary un-sigiled comments (including `%% ◊ ... %%` with whitespace right after `◊`) are never reported.

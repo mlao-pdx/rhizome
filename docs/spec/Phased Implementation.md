@@ -22,10 +22,10 @@ The cleanest implementation order follows the **data and parser dependency graph
 
 ## Phase 1: Classifier Algebra, Unified Scanner, & Index Integration (`@core/scanner`, `@core/search`)
 
-**Build first because three other features (`| body`, `%% ◊prepend %%`/`%% ◊append %%`, and `{% frontmatter sourceNote %}`) depend on it.**
+**Build first because three other features (`| body`, PositionMarkers `%%[.!]? ◊prepend ... %%` / `%%[.!]? ◊append ... %%`, and `{% frontmatter sourceNote %}`) depend on it.**
 
 1. Implement standalone `classify()` + unit and `fast-check` property tests (`P17–P34`, model-printer oracle).
-2. Implement the single-pass **Unified Scanner** (`Frontmatter`, `FencedCode`, `IndentedCode`, `BlockComment`, `InlineCode`, `InlineComment`) + inline property parser (`single`, `pair`, `bare`) alongside legacy Dataview `[k:: v]` / `(k:: v)` fallback.
+2. Implement the single-pass **Unified Scanner** (`Frontmatter`, `FencedCode`, `IndentedCode`, `BlockComment`, `InlineCode`, `InlineComment`) + standalone-line `PositionMarker` recognition (plain, `.`, and `!` sigils + optional trailing explanation) + inline property parser (`single`, `pair`, `bare`) alongside legacy Dataview `[k:: v]` / `(k:: v)` fallback.
 3. Wire §8 tag containment attribution, excision, and `\#` unescaping into `metadata-normalizer.ts`, adding `contexts` and `tags` to `NormalizedPropertyLocation` (and running `classify` on YAML frontmatter keys).
 
 - _Payoff:_ Inline properties are immediately indexed, queryable, and hidden natively by Obsidian in Reading Mode/PDF even before Phase 6's Live Preview decorations exist.
@@ -48,7 +48,7 @@ The cleanest implementation order follows the **data and parser dependency graph
 **Pure Pass 1 / Pass 2 template mechanics—100% testable in Vitest without UI modals.**
 
 1. Expand `{% frontmatter <ArgList> %}` (`frontmatter-tag.ts`) on `VaultQueryMatch` objects to copy strictly `source === 'frontmatter'` metadata (`propertyLocations`, `tagLocations`, `aliasLocations`, `cssclasses`).
-2. Upgrade `{% target <Expr> [, mode: <Expr>] %}` (`target-tag.ts` & `template-target-state.ts`) with `mode: "if_missing" | "prepend" | "append" | ["prepend", "append"]`, implementing whole-block `%% ◊prepend %%` / `%% ◊append %%` replacement (using Phase 1's scanner so markers inside fences/block-comments are ignored) and binding `@this` from existing notes on edit.
+2. Upgrade `{% target <Expr> [, mode: <Expr>] %}` (`target-tag.ts` & `template-target-state.ts`) with `mode: "if_missing" | "prepend" | "append" | ["prepend", "append"]`, implementing standalone-line PositionMarker replacement (preserving each matched marker's raw sigil and explanation, skipping markers inside fences/block-comments via Phase 1's scanner, and avoiding duplicate default markers when a newly created note's rendered body already includes explicit PositionMarkers) and binding `@this` from existing notes on edit.
 3. Implement `{% cursor [<Expr>] %}` recording body-relative UTF-16 anchor/head offsets on `TemplateTargetState`, and expose `@active` and `@created` in template context.
 
 ---
@@ -78,7 +78,7 @@ The cleanest implementation order follows the **data and parser dependency graph
 
 **Can be built last—or in parallel anytime after Phase 1—because nothing else depends on it.**
 
-1. CM6 `inputHandler` typing aids (`%%.` / `%%!` closer pairing and `%%~^::%%%%%%` + `Tab` jump) and `@codemirror/lint` diagnostics (unclosed block-comment line-count warnings, `"no :: found"`, `text-after-header`).
-2. CM6 `StateField` Live Preview decorations for `~`, `.` (interpunct widget + hover preview tooltip), `bare`, and the opt-in single-line plain-comment collapse toggle.
-3. Collapsed `!` `atomicRanges` + single-caret-stop / bare-Backspace transaction filters and IME `compositionstart`/`compositionend` freeze.
-4. Read-only Inline Properties Sidebar view with caret-line highlight and scroll-along.
+1. CM6 `inputHandler` typing aids (`%%.` / `%%!` closer pairing and `%%~^::%%%%%%` + `Tab` jump) and `@codemirror/lint` diagnostics (unclosed block-comment line-count warnings, `"no :: found"`, `text-after-header`, and `invalid-position-marker` / `mid-line-position-marker`).
+2. CM6 `StateField` Live Preview decorations for `~`, `.` (interpunct widget + hover preview tooltip for properties; marker badge + explanation tooltip for `.` PositionMarkers), `bare`, and the opt-in single-line plain-comment collapse toggle (keeping plain PositionMarkers distinct).
+3. Collapsed `!` (`single` properties and `!` PositionMarkers) `atomicRanges` + single-caret-stop / bare-Backspace transaction filters and IME `compositionstart`/`compositionend` freeze.
+4. Read-only Inline Properties Sidebar view (data properties only, omitting PositionMarkers) with caret-line highlight and scroll-along.
