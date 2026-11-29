@@ -143,7 +143,7 @@ export type DocumentDiagnosticCode =
 /**
  * Pure POJO diagnostic for a malformed property value on a NormalizedDocument.
  * Emitted in occurrence order and array-element order (one diagnostic per invalid scalar element).
- * Uses `null` instead of `undefined` for strict LiquidJS template compatibility.
+ * Uses `null` instead of `undefined` for strict LiquidJS template compatibility (see `docs/spec/Template Syntax.md`).
  */
 export interface DocumentDiagnostic {
   code: DocumentDiagnosticCode;

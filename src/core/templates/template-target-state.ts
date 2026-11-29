@@ -8,7 +8,7 @@ import {
 	type ResolvedEngineConfig,
 } from '@core/search';
 import type { Context } from 'liquidjs';
-import { isPlainRecord } from './selector-evaluator';
+import { isPlainRecord } from './projection-evaluator';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import type {
@@ -234,6 +234,7 @@ export function attachTemplateTargetState(
 				)
 			: null;
 
+	const initialTabMode: TemplateTargetTabMode = runtimeContext?.tabMode ?? 'background';
 	const state: TemplateTargetState = {
 		trigger,
 		blockIndex,
@@ -244,19 +245,19 @@ export function attachTemplateTargetState(
 		claimRegistry,
 		rootRecord,
 		targetPath: initialPath,
-		tabMode: 'background',
+		tabMode: initialTabMode,
 		frontmatterRaw,
 		frontmatterSnapshot,
 		hasFrontmatterMutations: false,
 		virtualDoc,
 	};
 
-	rootRecord['◊'] = Object.freeze({ trigger });
-	rootRecord['template'] = runtimeContext?.template ?? null;
-	rootRecord['targetPath'] = initialPath;
-	rootRecord['frontmatter'] = frontmatterSnapshot;
+	rootRecord['@trigger'] = trigger;
+	rootRecord['@template'] = runtimeContext?.template ?? null;
+	rootRecord['@target'] = initialPath;
+	rootRecord['@frontmatter'] = frontmatterSnapshot;
 	if (virtualDoc !== null) {
-		rootRecord['this'] = projectHostObjectFromDocument(virtualDoc);
+		rootRecord['@this'] = projectHostObjectFromDocument(virtualDoc);
 	}
 
 	Object.defineProperty(rootRecord, TEMPLATE_TARGET_STATE_SYMBOL, {
@@ -308,13 +309,13 @@ export function readTemplateTargetState(
 }
 
 /**
- * Applies a validated `{% targetPath %}` update to `state`: updates `targetPath` and `tabMode`,
- * and in `"newNote"` mode claims the collision-resolved path and rebuilds virtual `this`.
+ * Applies a validated `{% target %}` update to `state`: updates `targetPath` and `@target`,
+ * and in `"newNote"` mode claims the collision-resolved path and rebuilds virtual `@this`.
  */
 export function applyTargetPathMutation(
 	state: TemplateTargetState,
 	validatedPath: string,
-	tabMode: TemplateTargetTabMode,
+	tabMode?: TemplateTargetTabMode,
 ): string {
 	const resolvedPath =
 		state.trigger === 'newNote' && state.claimRegistry
@@ -322,8 +323,10 @@ export function applyTargetPathMutation(
 			: validatedPath;
 
 	state.targetPath = resolvedPath;
-	state.tabMode = tabMode;
-	state.rootRecord['targetPath'] = resolvedPath;
+	if (tabMode !== undefined) {
+		state.tabMode = tabMode;
+	}
+	state.rootRecord['@target'] = resolvedPath;
 
 	if (state.trigger === 'newNote') {
 		const nextDoc = buildVirtualNormalizedDocument(
@@ -333,7 +336,7 @@ export function applyTargetPathMutation(
 			state.resolvedConfig,
 		);
 		state.virtualDoc = nextDoc;
-		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
+		state.rootRecord['@this'] = projectHostObjectFromDocument(nextDoc);
 	}
 
 	return resolvedPath;
@@ -341,7 +344,7 @@ export function applyTargetPathMutation(
 
 /**
  * Applies a `{% frontmatter %}` mutation to `state`: replaces `frontmatterRaw` and frozen
- * `frontmatterSnapshot`, and in `"newNote"` mode re-normalizes virtual `this`.
+ * `frontmatterSnapshot` (`@frontmatter`), and in `"newNote"` mode re-normalizes virtual `@this`.
  */
 export function applyFrontmatterMutation(
 	state: TemplateTargetState,
@@ -351,7 +354,7 @@ export function applyFrontmatterMutation(
 	state.frontmatterRaw = nextFrontmatterRaw;
 	state.frontmatterSnapshot = snapshot;
 	state.hasFrontmatterMutations = true;
-	state.rootRecord['frontmatter'] = snapshot;
+	state.rootRecord['@frontmatter'] = snapshot;
 
 	if (state.trigger === 'newNote') {
 		const nextDoc = buildVirtualNormalizedDocument(
@@ -361,6 +364,6 @@ export function applyFrontmatterMutation(
 			state.resolvedConfig,
 		);
 		state.virtualDoc = nextDoc;
-		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
+		state.rootRecord['@this'] = projectHostObjectFromDocument(nextDoc);
 	}
 }

@@ -1,16 +1,5 @@
 import { MAX_SAFE_EPOCH_MS, parseSingleTemporalAtom } from '@core/search';
-import {
-	type Context,
-	Drop,
-	Filter,
-	type FilterImplOptions,
-	filters,
-	type Liquid,
-	Token,
-	TokenKind,
-	Tokenizer,
-	Value,
-} from 'liquidjs';
+import { type Context, Drop, Token, TokenKind } from 'liquidjs';
 import {
 	combineTemporalRange,
 	MAX_RANGE_STEPS,
@@ -18,11 +7,11 @@ import {
 	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
-import { readContextLiquidInstance, readContextTemporalMeta } from './temporal-liquid-extensions';
+import { installRhizomeKernelPatches } from './rhizome-kernel-patches';
+import { readContextTemporalMeta } from './temporal-liquid-extensions';
 
-const DAY_ANCHOR_NAME_RE = /^(?:today|yesterday|tomorrow|(?:last|this|next)day)$/i;
-const PLUS_DAY_OFFSET_SUFFIX_RE = /^\+\d+d?(?![a-zA-Z0-9_-])/i;
 const FINITE_NUMBER_STRING_RE = /^[+-]?\d+(?:\.\d+)?$/;
+const RANGE_EVAL_META_SYMBOL = Symbol.for('rhizome.rangeEvalTokenMeta');
 
 /**
  * Metadata captured at tokenize time for a `lhs..rhs` or `(lhs..rhs)` range expression.
@@ -249,120 +238,30 @@ class RangeLhsDrop extends Drop {
 	}
 }
 
-class FilteredValueDrop extends Drop {
-	private readonly filteredToken: ReturnType<Tokenizer['readFilteredValue']>;
-	private cachedLiquid: Liquid | undefined;
-	private cachedValue: Value | undefined;
-
-	public constructor(filteredToken: ReturnType<Tokenizer['readFilteredValue']>) {
-		super();
-		this.filteredToken = filteredToken;
-		return wrapDropAsMethodMissingProxy(this) as this;
-	}
-
-	public override liquidMethodMissing(...args: [prop?: unknown, ctx?: Context]): unknown {
-		const ctx = args.length >= 2 ? args[1] : undefined;
-		if (!ctx) return undefined;
-		const liquid = readContextLiquidInstance(ctx);
-		if (liquid) {
-			if (this.cachedLiquid !== liquid || !this.cachedValue) {
-				this.cachedLiquid = liquid;
-				this.cachedValue = new Value(this.filteredToken, liquid);
-			}
-			return this.cachedValue.value(ctx, false);
-		}
-		return this.evaluateFallback(ctx);
-	}
-
-	private *evaluateFallback(ctx: Context): Generator<unknown, unknown, unknown> {
-		let val: unknown = yield this.filteredToken.initial.evaluate(ctx, false);
-		for (const filterToken of this.filteredToken.filters) {
-			const filterImpl = (filters as Record<string, FilterImplOptions | undefined>)[
-				filterToken.name
-			];
-			const filter = new Filter(filterToken, filterImpl, undefined as unknown as Liquid);
-			val = yield filter.render(val, ctx);
-		}
-		return val;
-	}
-}
-
 class ConcreteToken extends Token {}
 
-function createFilteredValueEvaluationToken(
-	input: string,
-	begin: number,
-	end: number,
-	filteredToken: ReturnType<Tokenizer['readFilteredValue']>,
-	file: string | undefined,
-): Token {
-	const starterToken = new ConcreteToken(
-		TokenKind.Literal,
-		input,
-		begin,
-		begin,
-		file,
-	) as Token & { content: unknown };
-	starterToken.content = new FilteredValueDrop(filteredToken);
-
-	const triggerToken = new ConcreteToken(
-		TokenKind.Literal,
-		input,
-		begin,
-		begin,
-		file,
-	) as Token & { content: unknown };
-	triggerToken.content = '';
-
-	const propAccessToken = new ConcreteToken(
-		TokenKind.PropertyAccess,
-		input,
-		begin,
-		end,
-		file,
-	) as Token & { variable: Token; props: Token[] };
-	propAccessToken.variable = starterToken;
-	propAccessToken.props = [triggerToken];
-	return propAccessToken;
+export interface RangeEvalTokenCarrier {
+	readonly lhsToken: Token;
+	readonly rhsToken: Token;
+	readonly isParenthesized: boolean;
 }
 
-function scanParenthesizedSlice(input: string, openParenIdx: number, limit: number): number {
-	let depth = 1;
-	let quote: string | null = null;
-	let escaped = false;
-
-	for (let i = openParenIdx + 1; i < limit; i++) {
-		const ch = input[i]!;
-		if (quote !== null) {
-			if (escaped) {
-				escaped = false;
-			} else if (ch === '\\') {
-				escaped = true;
-			} else if (ch === quote) {
-				quote = null;
-			}
-			continue;
-		}
-		if (ch === '"' || ch === "'") {
-			quote = ch;
-			continue;
-		}
-		if (ch === '(') {
-			depth++;
-			continue;
-		}
-		if (ch === ')') {
-			depth--;
-			if (depth === 0) {
-				return i;
-			}
-		}
-	}
-
-	return -1;
+/**
+ * Checks whether `token` was created by {@link createRangeEvaluationToken} and returns its range metadata.
+ */
+export function getRangeEvaluationCarrier(token: unknown): RangeEvalTokenCarrier | undefined {
+	if (!token || typeof token !== 'object') return undefined;
+	return (token as Record<PropertyKey, RangeEvalTokenCarrier | undefined>)[
+		RANGE_EVAL_META_SYMBOL
+	];
 }
 
-function createRangeEvaluationToken(
+/**
+ * Builds a LiquidJS `PropertyAccess` evaluation token backed by `RangeLhsDrop` / `RangeRhsDrop`
+ * so both numeric (`1..10`) and temporal (`@today..@today+7d`, `2026-01..2026-03`) ranges evaluate
+ * at render time while `analyzeSync` still inspects `lhsToken` and `rhsToken` variables.
+ */
+export function createRangeEvaluationToken(
 	input: string,
 	begin: number,
 	end: number,
@@ -394,115 +293,25 @@ function createRangeEvaluationToken(
 		begin,
 		end,
 		file,
-	) as Token & { variable: Token; props: Token[] };
+	) as Token & {
+		variable: Token;
+		props: Token[];
+		[RANGE_EVAL_META_SYMBOL]?: RangeEvalTokenCarrier;
+	};
 	propAccessToken.variable = starterToken;
 	propAccessToken.props = [lhsToken, rhsToken];
+	Object.defineProperty(propAccessToken, RANGE_EVAL_META_SYMBOL, {
+		value: Object.freeze({ lhsToken, rhsToken, isParenthesized }),
+		enumerable: false,
+		configurable: false,
+		writable: false,
+	});
 	return propAccessToken;
 }
 
-let tokenizerExtensionsInstalled = false;
-
 /**
- * Installs idempotent prototype extensions on LiquidJS `Tokenizer` so that:
- * 1. `<dayAnchor>+<N>d` (e.g. `yesterday+3d`) tokenizes as a single identifier token.
- * 2. Both unparenthesized `lhs..rhs` and parenthesized `(lhs..rhs)` range expressions
- *    evaluate temporal and numeric ranges at render time.
+ * Installs idempotent Rhizome kernel and range prototype extensions on LiquidJS `Tokenizer`.
  */
 export function installTemporalTokenizerExtensions(): void {
-	if (tokenizerExtensionsInstalled) return;
-	tokenizerExtensionsInstalled = true;
-
-	const tokenizerProto = Tokenizer.prototype as unknown as {
-		readIdentifier: (this: Tokenizer) => ReturnType<Tokenizer['readIdentifier']>;
-		readGroupOrRange: (this: Tokenizer) => ReturnType<Tokenizer['readGroupOrRange']>;
-		readValue: (this: Tokenizer) => ReturnType<Tokenizer['readValue']>;
-	};
-
-	const origReadIdentifier = tokenizerProto.readIdentifier;
-	tokenizerProto.readIdentifier = function (this: Tokenizer) {
-		const token = origReadIdentifier.call(this);
-		if (DAY_ANCHOR_NAME_RE.test(token.content)) {
-			const plusMatch = PLUS_DAY_OFFSET_SUFFIX_RE.exec(this.remaining());
-			if (plusMatch) {
-				this.advance(plusMatch[0].length);
-				const mutable = token as unknown as {
-					end: number;
-					content: string;
-					getText(): string;
-				};
-				mutable.end = this.p;
-				mutable.content = mutable.getText();
-			}
-		}
-		return token;
-	};
-
-	const origReadValue = tokenizerProto.readValue;
-
-	tokenizerProto.readGroupOrRange = function (this: Tokenizer) {
-		this.skipBlank();
-		const begin = this.p;
-		if (this.peek() !== '(') return undefined;
-
-		const closeParenIdx = scanParenthesizedSlice(this.input, begin, this.N);
-		this.assert(closeParenIdx !== -1, 'parenthesized expression not closed');
-
-		const subTokenizer = new Tokenizer(this.input, {}, this.file, [begin + 1, closeParenIdx]);
-		const selfInternals = this as unknown as { opTrie: unknown; literalTrie: unknown };
-		const subInternals = subTokenizer as unknown as {
-			opTrie: unknown;
-			literalTrie: unknown;
-			parenthesizedInitialStart?: number;
-		};
-		subInternals.opTrie = selfInternals.opTrie;
-		subInternals.literalTrie = selfInternals.literalTrie;
-		subTokenizer.skipBlank();
-		subInternals.parenthesizedInitialStart = subTokenizer.p;
-
-		const filteredValueToken = subTokenizer.readFilteredValue();
-		subTokenizer.skipBlank();
-		subTokenizer.assert(
-			subTokenizer.end(),
-			() => `unexpected token ${subTokenizer.snapshot()}`,
-		);
-
-		this.p = closeParenIdx + 1;
-		return createFilteredValueEvaluationToken(
-			this.input,
-			begin,
-			this.p,
-			filteredValueToken,
-			this.file,
-		) as unknown as ReturnType<Tokenizer['readGroupOrRange']>;
-	};
-
-	tokenizerProto.readValue = function (this: Tokenizer) {
-		this.skipBlank();
-		const begin = this.p;
-		const lhs = origReadValue.call(this);
-		if (!lhs) return lhs;
-		if (this.peek() === '.' && this.peek(1) === '.') {
-			this.advance(2);
-			this.assert(
-				this.p < this.N && !/\s/.test(this.peek()),
-				() => `unexpected token ${this.snapshot()}, value expected`,
-			);
-			const rhs = origReadValue.call(this);
-			this.assert(rhs, () => `unexpected token ${this.snapshot()}, value expected`);
-			const parenthesizedInitialStart = (
-				this as unknown as { parenthesizedInitialStart?: number }
-			).parenthesizedInitialStart;
-			const isParenthesized = parenthesizedInitialStart === begin;
-			return createRangeEvaluationToken(
-				this.input,
-				begin,
-				this.p,
-				lhs,
-				rhs!,
-				this.file,
-				isParenthesized,
-			) as unknown as ReturnType<Tokenizer['readValue']>;
-		}
-		return lhs;
-	};
+	installRhizomeKernelPatches();
 }

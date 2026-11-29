@@ -1,19 +1,32 @@
 import { FORBIDDEN_KEYS } from '@core/search';
-import type { GroupByBucket } from './group-by-filter';
+import type { Context } from 'liquidjs';
+import type { GroupByBucket } from './group-filter';
+import {
+	getFilterContext,
+	isPlainRecord,
+	type LiquidFilterThis,
+	projectRecordFromPositionalArgs,
+	validateProjectionPositionalArgs,
+} from './projection-evaluator';
 import {
 	checkFilterOutputSize,
 	checkFilterRenderLimit,
 	FILTER_LIMIT_CHECK_STRIDE,
 } from './render-limits';
 import {
-	isPlainRecord,
-	type LiquidFilterThis,
-	type ParsedPathSelector,
-	parsePickOrAggSelectors,
-	pickFromObject,
-	splitTopLevelSelectorList,
-	stripOuterQuotes,
-} from './selector-evaluator';
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	EMPTY_EVALUATED_ARG_LIST,
+	EMPTY_PARSED_ARG_LIST,
+	type EvaluatedArgList,
+	markLazyFilter,
+	markStructuredEagerFilter,
+	type ParsedArgList,
+	type ParsedPositionalArg,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprOuterSync } from './rhizome-context-scope';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
 import {
 	formatEllipsizedObject,
@@ -28,15 +41,7 @@ import { isTreeNode, type TreeNode } from './tree-filter';
  */
 export type ListStyleMarker = '-' | '1.';
 
-/**
- * Parsed arguments for the Liquid `list` filter, separating per-level `styles` from leaf `selectors`.
- */
-export interface ParsedListArguments {
-	readonly styles: readonly ListStyleMarker[];
-	readonly selectors: readonly ParsedPathSelector[];
-}
-
-const DEFAULT_LIST_STYLES: readonly ListStyleMarker[] = Object.freeze([
+export const DEFAULT_LIST_STYLES: readonly ListStyleMarker[] = Object.freeze([
 	'-',
 	'-',
 	'-',
@@ -47,106 +52,60 @@ const DEFAULT_LIST_STYLES: readonly ListStyleMarker[] = Object.freeze([
 
 const GROUP_BY_BUCKET_KEYS: ReadonlySet<string> = new Set(['name', 'items', 'size', 'groups']);
 
-function isStyleToken(raw: string): raw is ListStyleMarker | '...' {
-	return raw === '-' || raw === '1.' || raw === '...';
-}
-
-function isNamedSelectorTuple(u: readonly unknown[]): boolean {
-	if (u.length !== 2 || typeof u[0] !== 'string' || typeof u[1] !== 'string') {
-		return false;
-	}
-	const rawKey = u[0].trim();
-	const rawVal = u[1].trim();
-	const isQuotedKey =
-		(rawKey.startsWith('"') && rawKey.endsWith('"')) ||
-		(rawKey.startsWith("'") && rawKey.endsWith("'"));
-	const unquotedKey = stripOuterQuotes(rawKey);
-	const unquotedVal = stripOuterQuotes(rawVal);
-	if (isStyleToken(unquotedKey) || isStyleToken(unquotedVal)) {
-		return false;
-	}
-	return (
-		(isQuotedKey || !/[\s.|]/.test(unquotedKey)) &&
-		!/\s+as\s+/i.test(unquotedKey) &&
-		!/\s+as\s+/i.test(rawVal) &&
-		(isQuotedKey || rawVal.includes('.') || rawVal.includes('|'))
-	);
-}
-
 /**
- * Parses variadic arguments for the `list` filter into resolved level `styles` and leaf `selectors`.
- *
- * Style tokens (`'-'`, `'1.'`, `'...'`) configure bullet markers per depth level:
- * - No style tokens defaults to `['-', '-', '-', '-', '-', '-']` (6 levels of `'-'`).
- * - A trailing `'...'` repeats the preceding marker (or `'-'` if first) up to `Math.max(6, explicit.length)`.
- * - Explicit markers without `'...'` configure exact depth `N = explicit.length`, placing the inline
- *   horizon at depth `N + 1`.
+ * Resolves the `markers:` option value (`string` or `string[]` of `'-'`, `'1.'`, `'...'`)
+ * into per-level {@link ListStyleMarker}s.
  */
-export function parseListArguments(args: readonly unknown[]): ParsedListArguments {
+export function resolveListMarkers(rawMarkers: unknown): readonly ListStyleMarker[] {
+	if (rawMarkers === undefined || rawMarkers === null) {
+		return DEFAULT_LIST_STYLES;
+	}
+	const u = unwrapLiquidValue(rawMarkers);
+	const items: readonly unknown[] = Array.isArray(u) ? u : [u];
 	const explicitStyles: ListStyleMarker[] = [];
 	let hasEllipsis = false;
-	const selectorArgs: unknown[] = [];
 
-	const visitPiece = (piece: string): void => {
-		const unquoted = stripOuterQuotes(piece.trim());
-		if (unquoted.length === 0) return;
-		if (unquoted === '-' || unquoted === '1.') {
+	for (const rawItem of items) {
+		const el = unwrapLiquidValue(rawItem);
+		if (typeof el !== 'string') {
+			throw new Error(
+				"Option 'markers:' must be a marker string ('-', '1.', '...') or an array of marker strings.",
+			);
+		}
+		const trimmed = el.trim();
+		if (trimmed.length === 0) continue;
+		if (trimmed === '-' || trimmed === '1.') {
 			if (!hasEllipsis) {
-				explicitStyles.push(unquoted);
+				explicitStyles.push(trimmed);
 			}
-			return;
+			continue;
 		}
-		if (unquoted === '...') {
+		if (trimmed === '...') {
 			hasEllipsis = true;
-			return;
+			continue;
 		}
-		selectorArgs.push(piece);
-	};
-
-	const visitArg = (arg: unknown, allowNamedTuple: boolean): void => {
-		const u = unwrapLiquidValue(arg);
-		if (typeof u === 'string') {
-			for (const piece of splitTopLevelSelectorList(u)) {
-				visitPiece(piece);
-			}
-			return;
-		}
-		if (Array.isArray(u)) {
-			if (allowNamedTuple && isNamedSelectorTuple(u)) {
-				selectorArgs.push(u);
-				return;
-			}
-			for (const item of u) {
-				visitArg(item, false);
-			}
-		}
-	};
-
-	for (const arg of args) {
-		visitArg(arg, true);
+		throw new Error(
+			`Invalid list marker '${trimmed}' in 'markers:': supported markers are '-', '1.', and '...'.`,
+		);
 	}
 
-	let styles: readonly ListStyleMarker[];
 	if (explicitStyles.length === 0 && !hasEllipsis) {
-		styles = DEFAULT_LIST_STYLES;
-	} else if (hasEllipsis) {
+		return DEFAULT_LIST_STYLES;
+	}
+	if (hasEllipsis) {
 		const fillMarker: ListStyleMarker =
 			explicitStyles.length > 0 ? explicitStyles[explicitStyles.length - 1]! : '-';
 		const targetLen = Math.max(6, explicitStyles.length);
 		while (explicitStyles.length < targetLen) {
 			explicitStyles.push(fillMarker);
 		}
-		styles = Object.freeze(explicitStyles);
-	} else {
-		styles = Object.freeze(explicitStyles);
+		return Object.freeze(explicitStyles);
 	}
-
-	const selectors = Object.freeze(parsePickOrAggSelectors(selectorArgs));
-	return Object.freeze({ styles, selectors });
+	return Object.freeze(explicitStyles);
 }
 
 /**
- * Structural type guard for `GroupByBucket` objects produced by `group_by`.
+ * Structural type guard for `GroupByBucket` objects produced by `group`.
  */
 export function isGroupByBucket(val: unknown): val is GroupByBucket {
 	const u = unwrapLiquidValue(val);
@@ -178,15 +137,22 @@ export function isGroupByBucket(val: unknown): val is GroupByBucket {
 	);
 }
 
+registerFilterPass1Validator('sentence', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| sentence'", err);
+	assertNoAsClauses(args, "'| sentence'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| sentence'", err);
+	if (args.positional.length > 1) {
+		throw err("'| sentence' accepts at most 1 connector string expression.");
+	}
+});
+
 /**
- * Liquid `sentence` (`array_to_sentence_string`) filter: formats a 1D array of values into
- * natural-language inline prose using locale-aware `Intl.ListFormat` conjunction formatting,
- * or a custom `connector` string when explicitly provided.
+ * Liquid `sentence` filter: `items | sentence [: <ConnectorExpr>]`.
  */
-export function sentenceFilter(
+export const sentenceFilter = markStructuredEagerFilter(function sentenceFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	connector?: unknown,
+	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
 ): string {
 	const unwrapped = unwrapLiquidValue(input);
 	if (isVacuousSortOrGroupValue(unwrapped)) {
@@ -224,6 +190,7 @@ export function sentenceFilter(
 		return '';
 	}
 
+	const connector = args.positional.length > 0 ? args.positional[0] : undefined;
 	const uConnector = connector === undefined ? undefined : unwrapLiquidValue(connector);
 	if (uConnector !== undefined && uConnector !== null) {
 		const connStr =
@@ -243,12 +210,12 @@ export function sentenceFilter(
 		return multi;
 	}
 
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const ctx = getFilterContext(this);
 	const language = readContextLanguage(ctx);
 	const formatted = getConjunctionListFormatter(language).format(renderedItems);
 	checkFilterOutputSize(formatted.length);
 	return formatted;
-}
+});
 
 /**
  * Internal list subtree render result shared with `heading-filter.ts`.
@@ -263,7 +230,8 @@ export interface RenderListResult {
  */
 export interface ListRenderEnv {
 	readonly styles: readonly ListStyleMarker[];
-	readonly selectors: readonly ParsedPathSelector[];
+	readonly projections: readonly ParsedPositionalArg[];
+	readonly ctx: Context;
 	readonly filterThis: LiquidFilterThis | void;
 	readonly language: string;
 	readonly limitTracker?: {
@@ -318,7 +286,7 @@ function formatMarker(
 	depth: number,
 	itemIndex: number,
 ): string {
-	return styles[depth - 1] === '1.' ? `${itemIndex + 1}. ` : '- ';
+	return styles[depth - 1] === '1.' ? `${String(itemIndex + 1)}. ` : '- ';
 }
 
 function formatBulletLine(depth: number, marker: string, text: string): string {
@@ -336,7 +304,7 @@ export function formatHorizonAtom(val: unknown): string | null {
 	if (isVacuousSortOrGroupValue(val)) return null;
 	const u = unwrapLiquidValue(val);
 	if (isGroupByBucket(u)) {
-		const badge = `(${u.size}+)`;
+		const badge = `(${String(u.size)}+)`;
 		if (isVacuousSortOrGroupValue(u.name)) {
 			return badge;
 		}
@@ -345,7 +313,7 @@ export function formatHorizonAtom(val: unknown): string | null {
 	}
 	if (isTreeNode(u)) {
 		const itemAtom = formatHorizonAtom(u.item) ?? '{...}';
-		return u.size > 0 ? `${itemAtom} (${u.size}+)` : itemAtom;
+		return u.size > 0 ? `${itemAtom} (${String(u.size)}+)` : itemAtom;
 	}
 	const scalar = formatTableScalar(u);
 	if (scalar !== null) return scalar;
@@ -363,10 +331,13 @@ function formatLeafItemAtHorizon(rawItem: unknown, env: ListRenderEnv): string |
 	if (isTreeNode(u)) {
 		const baseAtom = formatLeafItemAtHorizon(u.item, env);
 		if (baseAtom === null) return null;
-		return u.size > 0 ? `${baseAtom} (${u.size}+)` : baseAtom;
+		return u.size > 0 ? `${baseAtom} (${String(u.size)}+)` : baseAtom;
 	}
 	if (isPlainRecord(u)) {
-		const obj = env.selectors.length > 0 ? pickFromObject(u, env.selectors, env.filterThis) : u;
+		const obj =
+			env.projections.length > 0
+				? projectRecordFromPositionalArgs(u, env.projections, env.ctx)
+				: u;
 		const keys = getNonVacuousKeys(obj);
 		if (keys.length === 0) return null;
 		if (keys.length === 1) {
@@ -374,7 +345,7 @@ function formatLeafItemAtHorizon(rawItem: unknown, env: ListRenderEnv): string |
 		}
 		return formatEllipsizedObject(obj);
 	}
-	if (env.selectors.length > 0) {
+	if (env.projections.length > 0) {
 		return null;
 	}
 	return formatHorizonAtom(u);
@@ -485,8 +456,8 @@ function renderObjectItemInArray(
 	applyLeafSelectors: boolean,
 ): RenderListResult {
 	const obj =
-		applyLeafSelectors && env.selectors.length > 0
-			? pickFromObject(rawObj, env.selectors, env.filterThis)
+		applyLeafSelectors && env.projections.length > 0
+			? projectRecordFromPositionalArgs(rawObj, env.projections, env.ctx)
 			: rawObj;
 	const keys = getNonVacuousKeys(obj);
 	if (keys.length === 0) {
@@ -578,7 +549,7 @@ export function renderGroupBucketAtDepth(
 		childRes = renderArrayAtDepth(bucketItems, depth + 1, env, true);
 	}
 
-	const badge = childRes.hitHorizon ? `(${bucket.size}+)` : `(${bucket.size})`;
+	const badge = childRes.hitHorizon ? `(${String(bucket.size)}+)` : `(${String(bucket.size)})`;
 	let headline: string;
 	if (isVacuousSortOrGroupValue(bucket.name)) {
 		headline = badge;
@@ -602,8 +573,7 @@ export function renderGroupBucketAtDepth(
 }
 
 /**
- * Renders a `TreeNode` subtree as a Markdown list starting at `depth` (1-based),
- * applying leaf `selectors` to `node.item` and recursing into `node.children`.
+ * Renders a `TreeNode` subtree as a Markdown list starting at `depth` (1-based).
  */
 export function renderTreeNodeAtDepth(
 	node: TreeNode,
@@ -623,7 +593,7 @@ export function renderTreeNodeAtDepth(
 	if (!isVacuousSortOrGroupValue(uItem)) {
 		if (isPlainRecord(uItem)) {
 			headRes = renderObjectItemInArray(uItem, depth, itemIndex, env, true);
-		} else if (env.selectors.length === 0) {
+		} else if (env.projections.length === 0) {
 			const scalar = formatTableScalar(uItem) ?? formatHorizonAtom(uItem);
 			if (scalar !== null) {
 				const marker = formatMarker(env.styles, depth, itemIndex);
@@ -722,7 +692,7 @@ export function renderArrayAtDepth(
 			continue;
 		}
 
-		if (applyLeafSelectors && env.selectors.length > 0) {
+		if (applyLeafSelectors && env.projections.length > 0) {
 			continue;
 		}
 
@@ -763,28 +733,39 @@ export function renderArrayAtDepth(
 	return { lines, hitHorizon };
 }
 
+registerFilterPass1Validator('list', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| list'", err);
+	assertAllowedNamedKeys(args, new Set(['markers']), "'| list'", err);
+	assertNoAsClauses(args, "'| list'", err, { allowPositional: true, allowNamed: false });
+	validateProjectionPositionalArgs(args.positional, '| list', err);
+});
+
 /**
- * Liquid `list` filter: renders arrays of scalars, plain objects, nested arrays/objects,
- * or `group_by` bucket trees as Markdown unordered (`- `) or ordered (`1. `) lists with
- * configurable per-level markers (`"-"`, `"1."`, `"..."`), optional leaf `pick` selectors,
- * and an automatic `Intl.ListFormat` inline horizon at depth `N + 1`.
+ * Liquid `list` filter:
+ * `items | list [: <Expr> [as <TargetPath>], ...] [, markers: <Expr>]`.
  */
-export function listFilter(
+export const listFilter = markLazyFilter(function listFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	...args: unknown[]
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): string {
 	const unwrapped = unwrapLiquidValue(input);
 	if (isVacuousSortOrGroupValue(unwrapped)) {
 		return '';
 	}
 
-	const { styles, selectors } = parseListArguments(args);
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const ctx = getFilterContext(this);
+	const markersNamed = args.named.find((n) => n.key === 'markers');
+	const styles = markersNamed
+		? resolveListMarkers(evalExprOuterSync(markersNamed.expr, ctx))
+		: DEFAULT_LIST_STYLES;
+	const projections = args.positional;
 	const language = readContextLanguage(ctx);
+
 	const env: ListRenderEnv = {
 		styles,
-		selectors,
+		projections,
+		ctx,
 		filterThis: this,
 		language,
 		limitTracker: { steps: 0, chars: 0 },
@@ -809,7 +790,10 @@ export function listFilter(
 	}
 
 	if (isPlainRecord(unwrapped)) {
-		const obj = selectors.length > 0 ? pickFromObject(unwrapped, selectors, this) : unwrapped;
+		const obj =
+			projections.length > 0
+				? projectRecordFromPositionalArgs(unwrapped, projections, ctx)
+				: unwrapped;
 		const keys = getNonVacuousKeys(obj);
 		if (keys.length === 0) return '';
 		const rendered = renderKeyValueEntriesAtDepth(obj, keys, 1, env).lines.join('\n');
@@ -817,7 +801,7 @@ export function listFilter(
 		return rendered;
 	}
 
-	if (selectors.length > 0) {
+	if (projections.length > 0) {
 		return '';
 	}
 
@@ -830,4 +814,4 @@ export function listFilter(
 	}
 
 	return '';
-}
+});

@@ -52,7 +52,7 @@ function failTargetPath(
 /**
  * Normalizes and validates a vault-relative target note path for `"newNote"` creation:
  * - Normalizes non-breaking spaces and collapses repeated `/` separators.
- * - Strips leading `/` (so `{{ template.folders.default }}/Note` works when the folder is `""`).
+ * - Strips leading `/` (so `{{ @template.folders.default }}/Note` works when the folder is `""`).
  * - Appends `.md` if missing (case-insensitive canonicalization to `.md`).
  * - Rejects control characters, OS-illegal filename characters (`\ : * ? " < > |`), traversal (`..`),
  *   dot-prefixed/suffixed segments, `configDir`, and `◊Rhizome/logs`.
@@ -64,7 +64,7 @@ export function normalizeAndValidateTargetPath(
 	if (typeof rawPath !== 'string') {
 		return failTargetPath(
 			'Target path must evaluate to a non-empty string.',
-			"Pass a vault-relative path string to '{% targetPath ... %}', e.g., '{% targetPath \"Projects/Kickoff\" %}'.",
+			"Pass a vault-relative path string to '{% target ... %}', e.g., '{% target \"Projects/Kickoff\" %}'.",
 			options,
 		);
 	}
@@ -80,7 +80,7 @@ export function normalizeAndValidateTargetPath(
 	if (ILLEGAL_PATH_CHAR_RE.test(rawPath)) {
 		return failTargetPath(
 			`Target path '${rawPath}' contains characters that are illegal in vault filenames ('\\', ':', '*', '?', '"', '<', '>', '|').`,
-			"Strip or replace illegal filename characters before passing the value to '{% targetPath %}'.",
+			"Strip or replace illegal filename characters before passing the value to '{% target %}'.",
 			options,
 		);
 	}
@@ -216,7 +216,7 @@ export type ReadDirectoryChildrenFn = (parentDir: string) => Iterable<string>;
 
 /**
  * Stateful per-invocation collision resolver tracking live vault paths (case-insensitively)
- * alongside active per-block claims so repeated `{% targetPath %}` calls within the same block
+ * alongside active per-block claims so repeated `{% target %}` calls within the same block
  * release that block's previous tentative claim while colliding cleanly (`Name 1.md`, `Name 2.md`, ...)
  * against existing vault entries and earlier blocks.
  */

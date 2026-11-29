@@ -1,5 +1,5 @@
 import { type Context, type Emitter, type Liquid, Tag, type Template, toValue } from 'liquidjs';
-import type { LiquidFilterThis } from './selector-evaluator';
+import type { LiquidFilterThis } from './projection-evaluator';
 
 /**
  * Unshadowable `Symbol` key storing an opt-in `RenderTelemetryCollector` on `rootScope`

@@ -1,12 +1,22 @@
 import { FORBIDDEN_KEYS } from '@core/search';
-import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
-	evaluateSelectorOnItem,
+	getFilterContext,
 	isPlainRecord,
 	type LiquidFilterThis,
-	type ParsedPathSelector,
-	parseSingleSelectorString,
-} from './selector-evaluator';
+	readDeepPath,
+} from './projection-evaluator';
+import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
+import {
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
+	EMPTY_PARSED_ARG_LIST,
+	markLazyFilter,
+	type ParsedArgList,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { canonicalRhizomeValueKey, isVacuousSortOrGroupValue } from './sort-group-filters';
 import { readContextTemporalMeta, unwrapLiquidValue } from './temporal-drop';
 
@@ -67,66 +77,47 @@ export function isTreeNode(val: unknown): val is TreeNode {
 	);
 }
 
-function resolveTreeSelector(raw: unknown): ParsedPathSelector | null {
-	const u = unwrapLiquidValue(raw);
-	if (typeof u !== 'string') return null;
-	const trimmed = u.trim();
-	if (trimmed.length === 0) return null;
-	return parseSingleSelectorString(trimmed);
-}
-
-function evalTreeSelector(
-	item: unknown,
-	selector: ParsedPathSelector,
-	filterThis: LiquidFilterThis | void,
-): unknown {
-	if (!selector.isNullLiteral && selector.segments.length === 0 && selector.filterRaw === null) {
-		return unwrapLiquidValue(item);
+registerFilterPass1Validator('tree', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| tree'", err);
+	assertNoAsClauses(args, "'| tree'", err);
+	assertAllowedNamedKeys(args, new Set(['roots', 'id']), "'| tree'", err);
+	if (args.positional.length !== 1) {
+		throw err(
+			"'| tree' requires 1 positional parent expression: '<ParentExpr> [, roots: <Expr>, id: <Expr>]'.",
+		);
 	}
-	return evaluateSelectorOnItem(item, selector, filterThis);
-}
+	assertNotQuotedPropertyKey(args.positional[0]!.expr, '| tree', err);
+	const idNamed = args.named.find((n) => n.key === 'id');
+	if (idNamed) {
+		assertNotQuotedPropertyKey(idNamed.expr, '| tree (id:)', err);
+	}
+});
 
 /**
  * Liquid `tree` filter:
- * `items | tree: parentSelector[, roots][, idSelector = "file.path"]`
- *
- * Reconstructs nested `{ item, children, depth, size }` `TreeNode` hierarchies from a flat
- * item collection in `O(N)` adjacency time:
- * - Multi-parent DAG items appear under each resolved parent with per-branch ancestor cycle detection.
- * - When `roots` is omitted, items with no resolved non-self parent in `items` become top-level
- *   roots in input order, and disconnected / pure cycles break deterministically at the first
- *   unvisited item in input order.
- * - Enforces `MAX_TREE_DEPTH = 64` and `MAX_TREE_NODES = 10,000`.
+ * `items | tree: <ParentExpr> [, roots: <Expr>, id: <Expr>]` (defaulting `id:` to `file.path`).
  */
-export function treeFilter(
+export const treeFilter = markLazyFilter(function treeFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	parentSelectorArg?: unknown,
-	...restArgs: unknown[]
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): TreeNode[] {
 	const unwrapped = unwrapLiquidValue(input);
-	if (!Array.isArray(unwrapped) || unwrapped.length === 0) {
+	if (!Array.isArray(unwrapped) || unwrapped.length === 0 || args.positional.length === 0) {
 		return [];
 	}
 
-	const parentSelector = resolveTreeSelector(parentSelectorArg);
-	if (!parentSelector) {
-		return [];
-	}
-
-	const hasExplicitRootsArg = restArgs.length >= 1 && restArgs[0] !== undefined;
-	const rootsArg = restArgs[0];
-	const idSelectorRaw =
-		restArgs.length >= 2 && restArgs[1] !== undefined && restArgs[1] !== null
-			? restArgs[1]
-			: 'file.path';
-	const idSelector = resolveTreeSelector(idSelectorRaw);
-	if (!idSelector) {
-		return [];
-	}
-
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+
+	const parentExpr = args.positional[0]!.expr;
+	const rootsNamed = args.named.find((n) => n.key === 'roots');
+	const idNamed = args.named.find((n) => n.key === 'id');
+
+	const evalItemId = (item: unknown): unknown =>
+		idNamed
+			? evalExprWithItemSync(idNamed.expr, ctx, item)
+			: readDeepPath(item, ['file', 'path']);
 
 	const items: unknown[] = [];
 	for (let i = 0; i < unwrapped.length; i++) {
@@ -142,7 +133,6 @@ export function treeFilter(
 		return [];
 	}
 
-	// Map canonical ID -> item indices (preserving input order if duplicate IDs exist)
 	const indicesById = new Map<string, number[]>();
 	const itemIdKeys: Array<string | null> = new Array<string | null>(items.length).fill(null);
 
@@ -150,7 +140,7 @@ export function treeFilter(
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
-		const idVal = evalTreeSelector(items[i], idSelector, this);
+		const idVal = evalItemId(items[i]);
 		if (isVacuousSortOrGroupValue(idVal) || Array.isArray(idVal)) {
 			continue;
 		}
@@ -164,7 +154,6 @@ export function treeFilter(
 		list.push(i);
 	}
 
-	// Build parent -> child index adjacency and detect natural roots
 	const childrenByParentKey = new Map<string, number[]>();
 	const hasResolvedNonSelfParent = new Uint8Array(items.length);
 
@@ -172,7 +161,7 @@ export function treeFilter(
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
-		const pVal = evalTreeSelector(items[i], parentSelector, this);
+		const pVal = evalExprWithItemSync(parentExpr, ctx, items[i]);
 		if (isVacuousSortOrGroupValue(pVal)) {
 			continue;
 		}
@@ -247,7 +236,8 @@ export function treeFilter(
 		};
 	};
 
-	if (hasExplicitRootsArg) {
+	if (rootsNamed !== undefined) {
+		const rootsArg = evalExprOuterSync(rootsNamed.expr, ctx);
 		const uRoots = unwrapLiquidValue(rootsArg);
 		if (isVacuousSortOrGroupValue(uRoots)) {
 			return [];
@@ -259,7 +249,7 @@ export function treeFilter(
 		for (let r = 0; r < rootCandidates.length; r++) {
 			const rc = unwrapLiquidValue(rootCandidates[r]);
 			if (isVacuousSortOrGroupValue(rc)) continue;
-			const idVal = isPlainRecord(rc) ? evalTreeSelector(rc, idSelector, this) : rc;
+			const idVal = isPlainRecord(rc) ? evalItemId(rc) : rc;
 			if (isVacuousSortOrGroupValue(idVal) || Array.isArray(idVal)) continue;
 			const rKey = canonicalRhizomeValueKey(idVal, timeZone, referenceTimeMs);
 
@@ -273,8 +263,6 @@ export function treeFilter(
 					}
 				}
 			} else {
-				// Anchor is external to `items` (e.g. `this` host note for `[up ->* @this]`):
-				// promote its direct children in `items` as top-level roots.
 				const directChildren = childrenByParentKey.get(rKey);
 				if (directChildren) {
 					for (let c = 0; c < directChildren.length; c++) {
@@ -302,7 +290,6 @@ export function treeFilter(
 		}
 	}
 
-	// Deterministically break pure or disconnected cycles at the first unvisited item in input order.
 	for (let i = 0; i < items.length; i++) {
 		if (visitedAny[i] === 0) {
 			result.push(buildNode(i, 0, new Set<number>()));
@@ -310,4 +297,4 @@ export function treeFilter(
 	}
 
 	return result;
-}
+});

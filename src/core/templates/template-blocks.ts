@@ -11,19 +11,38 @@
  * and 4-space indented code blocks behave identically across editor analysis and template execution.
  */
 
+import type { TemplateTargetTabMode } from './types';
+
 /**
  * Supported fenced codeblock info-string flavors handled by Rhizome.
  */
 export type RhizomeCodeBlockFlavor = 'rhizome' | 'rhizome-sample';
 
 /**
- * Location, line coordinates, flavor, and content slice of a top-level fenced Rhizome codeblock.
+ * Location and raw text of invalid extra tokens on an opening `rhizome` or `rhizome-sample` fence line.
+ */
+export interface FenceInfoError {
+	readonly rawExtra: string;
+	/** 0-based inclusive UTF-16 offset in the document where the invalid extra token starts. */
+	readonly from: number;
+	/** 0-based exclusive UTF-16 offset in the document where the invalid extra token ends. */
+	readonly to: number;
+	/** 1-based column on `fenceStartLine` where the invalid extra token starts. */
+	readonly startColumn: number;
+}
+
+/**
+ * Location, line coordinates, flavor, tab mode, and content slice of a top-level fenced Rhizome codeblock.
  */
 export interface TopLevelRhizomeBlock {
 	/** 0-based index among top-level Rhizome blocks in the document. */
 	readonly index: number;
 	/** Canonical fenced codeblock flavor (`'rhizome'` or `'rhizome-sample'`). */
 	readonly flavor: RhizomeCodeBlockFlavor;
+	/** Post-creation tab mode parsed from the opening fence (`'active'`, `'closed'`, or default `'background'`). */
+	readonly tabMode: TemplateTargetTabMode;
+	/** Non-null when unrecognized extra tokens appear on the opening fence line after the flavor. */
+	readonly fenceInfoError: FenceInfoError | null;
 	/**
 	 * Codeblock body with at most one trailing line break immediately preceding a closing fence
 	 * stripped, matching the `source` string Obsidian passes to `registerMarkdownCodeBlockProcessor`.
@@ -46,9 +65,9 @@ export interface TopLevelRhizomeBlock {
 
 const YAML_OPEN_RE = /^\uFEFF?---[ \t]*$/;
 const YAML_CLOSE_RE = /^(?:---|\.\.\.)[ \t]*$/;
-const FENCE_OPEN_CANDIDATE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_OPEN_CANDIDATE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE_CANDIDATE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-const RHIZOME_INFO_RE = /^rhizome(-sample)?(?:\s|$)/i;
+const RHIZOME_INFO_RE = /^([ \t]*)(rhizome(?:-sample)?)(?:([ \t]+)(.*))?$/i;
 
 /**
  * Finds the 0-based closing line index of leading YAML frontmatter (`--- ... ---` or `--- ... ...`),
@@ -78,6 +97,8 @@ export interface FenceScanState {
 	fenceLen: number;
 	isRhizomeFence: boolean;
 	flavor: RhizomeCodeBlockFlavor | null;
+	tabMode: TemplateTargetTabMode;
+	fenceInfoError: FenceInfoError | null;
 	fenceStartLine: number;
 	bodyStartLine: number;
 	bodyFrom: number;
@@ -93,6 +114,8 @@ export function createFenceScanState(): FenceScanState {
 		fenceLen: 0,
 		isRhizomeFence: false,
 		flavor: null,
+		tabMode: 'background',
+		fenceInfoError: null,
 		fenceStartLine: 0,
 		bodyStartLine: 0,
 		bodyFrom: 0,
@@ -100,9 +123,82 @@ export function createFenceScanState(): FenceScanState {
 }
 
 /**
+ * Parsed opening fence line details produced by {@link parseOpeningFenceLine}.
+ */
+export interface ParsedOpeningFenceLine {
+	readonly markerChar: string;
+	readonly markerLen: number;
+	readonly flavor: RhizomeCodeBlockFlavor | null;
+	readonly tabMode: TemplateTargetTabMode;
+	readonly fenceInfoError: FenceInfoError | null;
+}
+
+/**
+ * Parses a candidate CommonMark opening fence line (3+ backticks or `~~~`), extracting Rhizome's
+ * `flavor`, optional `active` / `closed` `tabMode`, and any invalid extra fence-option span.
+ */
+export function parseOpeningFenceLine(
+	lineText: string,
+	lineFrom = 0,
+): ParsedOpeningFenceLine | null {
+	const openMatch = FENCE_OPEN_CANDIDATE_RE.exec(lineText);
+	if (!openMatch) {
+		return null;
+	}
+	const leadingSpaces = openMatch[1] ?? '';
+	const marker = openMatch[2] ?? '';
+	const rest = openMatch[3] ?? '';
+	const ch = marker[0] ?? '';
+	// CommonMark: backtick fence info strings cannot contain backticks.
+	if (ch === '`' && rest.includes('`')) {
+		return null;
+	}
+	const infoMatch = RHIZOME_INFO_RE.exec(rest);
+	let flavor: RhizomeCodeBlockFlavor | null = null;
+	let tabMode: TemplateTargetTabMode = 'background';
+	let fenceInfoError: FenceInfoError | null = null;
+
+	if (infoMatch) {
+		const rawFlavor = (infoMatch[2] ?? '').toLowerCase();
+		flavor = rawFlavor === 'rhizome-sample' ? 'rhizome-sample' : 'rhizome';
+		const rawTail = infoMatch[4] ?? '';
+		const trimmedTail = rawTail.trim();
+		if (trimmedTail.length > 0) {
+			if (trimmedTail === 'active' || trimmedTail === 'closed') {
+				tabMode = trimmedTail;
+			} else {
+				const prefixCols =
+					leadingSpaces.length +
+					marker.length +
+					(infoMatch[1]?.length ?? 0) +
+					(infoMatch[2]?.length ?? 0) +
+					(infoMatch[3]?.length ?? 0);
+				const tailLeadWs = rawTail.length - rawTail.trimStart().length;
+				const extraStartInLine = prefixCols + tailLeadWs;
+				const extraEndInLine = extraStartInLine + trimmedTail.length;
+				fenceInfoError = Object.freeze({
+					rawExtra: trimmedTail,
+					from: lineFrom + extraStartInLine,
+					to: lineFrom + extraEndInLine,
+					startColumn: extraStartInLine + 1,
+				});
+			}
+		}
+	}
+
+	return {
+		markerChar: ch,
+		markerLen: marker.length,
+		flavor,
+		tabMode,
+		fenceInfoError,
+	};
+}
+
+/**
  * Advances `state` across a single document line (`oneBasedLineNo`), returning the closed
- * Rhizome block range `{ flavor, bodyFrom, bodyTo, fenceStartLine, bodyStartLine }` when `lineText`
- * closes an active `rhizome` or `rhizome-sample` fence, or `null` otherwise.
+ * Rhizome block range when `lineText` closes an active `rhizome` or `rhizome-sample` fence,
+ * or `null` otherwise.
  */
 export function stepFenceScanLine(
 	state: FenceScanState,
@@ -112,34 +208,25 @@ export function stepFenceScanLine(
 	afterLineBreakOffset: number,
 ): {
 	readonly flavor: RhizomeCodeBlockFlavor;
+	readonly tabMode: TemplateTargetTabMode;
+	readonly fenceInfoError: FenceInfoError | null;
 	readonly bodyFrom: number;
 	readonly bodyTo: number;
 	readonly fenceStartLine: number;
 	readonly bodyStartLine: number;
 } | null {
 	if (!state.inFence) {
-		const openMatch = FENCE_OPEN_CANDIDATE_RE.exec(lineText);
-		if (!openMatch) {
+		const parsedOpen = parseOpeningFenceLine(lineText, lineFrom);
+		if (!parsedOpen) {
 			return null;
 		}
-		const marker = openMatch[1] ?? '';
-		const rest = openMatch[2] ?? '';
-		const ch = marker[0] ?? '';
-		// CommonMark: backtick fence info strings cannot contain backticks.
-		if (ch === '`' && rest.includes('`')) {
-			return null;
-		}
-		const infoMatch = RHIZOME_INFO_RE.exec(rest.trim());
-		const flavor: RhizomeCodeBlockFlavor | null = infoMatch
-			? infoMatch[1]
-				? 'rhizome-sample'
-				: 'rhizome'
-			: null;
 		state.inFence = true;
-		state.fenceChar = ch;
-		state.fenceLen = marker.length;
-		state.isRhizomeFence = flavor !== null;
-		state.flavor = flavor;
+		state.fenceChar = parsedOpen.markerChar;
+		state.fenceLen = parsedOpen.markerLen;
+		state.isRhizomeFence = parsedOpen.flavor !== null;
+		state.flavor = parsedOpen.flavor;
+		state.tabMode = parsedOpen.tabMode;
+		state.fenceInfoError = parsedOpen.fenceInfoError;
 		state.fenceStartLine = oneBasedLineNo;
 		state.bodyStartLine = oneBasedLineNo + 1;
 		state.bodyFrom = afterLineBreakOffset;
@@ -157,6 +244,8 @@ export function stepFenceScanLine(
 
 	const wasRhizome = state.isRhizomeFence;
 	const closedFlavor = state.flavor;
+	const closedTabMode = state.tabMode;
+	const closedFenceInfoError = state.fenceInfoError;
 	const bodyFrom = state.bodyFrom;
 	const bodyTo = Math.max(bodyFrom, lineFrom);
 	const fenceStartLine = state.fenceStartLine;
@@ -167,6 +256,8 @@ export function stepFenceScanLine(
 	state.fenceLen = 0;
 	state.isRhizomeFence = false;
 	state.flavor = null;
+	state.tabMode = 'background';
+	state.fenceInfoError = null;
 	state.fenceStartLine = 0;
 	state.bodyStartLine = 0;
 	state.bodyFrom = 0;
@@ -174,7 +265,15 @@ export function stepFenceScanLine(
 	if (!wasRhizome || closedFlavor === null) {
 		return null;
 	}
-	return { flavor: closedFlavor, bodyFrom, bodyTo, fenceStartLine, bodyStartLine };
+	return {
+		flavor: closedFlavor,
+		tabMode: closedTabMode,
+		fenceInfoError: closedFenceInfoError,
+		bodyFrom,
+		bodyTo,
+		fenceStartLine,
+		bodyStartLine,
+	};
 }
 
 interface ScannedLineSpan {
@@ -252,6 +351,8 @@ export function extractTopLevelRhizomeBlocks(markdownText: string): TopLevelRhiz
 			blocks.push({
 				index: blocks.length,
 				flavor: closed.flavor,
+				tabMode: closed.tabMode,
+				fenceInfoError: closed.fenceInfoError,
 				source: stripClosingFenceNewline(rawSlice),
 				rawSlice,
 				bodyFrom: closed.bodyFrom,
@@ -269,6 +370,8 @@ export function extractTopLevelRhizomeBlocks(markdownText: string): TopLevelRhiz
 		blocks.push({
 			index: blocks.length,
 			flavor: state.flavor,
+			tabMode: state.tabMode,
+			fenceInfoError: state.fenceInfoError,
 			source: rawSlice,
 			rawSlice,
 			bodyFrom,

@@ -20,6 +20,9 @@ export interface InlineSpanAnalysis {
 }
 
 const INLINE_LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
+	'as',
+	'asc',
+	'desc',
 	'and',
 	'or',
 	'not',
@@ -33,7 +36,7 @@ const INLINE_LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 ]);
 
 const INLINE_TOKEN_RE =
-	/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|([+-]?\d+(?:\.\d+)?)|([a-zA-Z_\u25CA][a-zA-Z0-9_.\u25CA-]*(?:\+\d+d?)?)/g;
+	/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?)|([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
 
 function mapExprOffsetToRaw(exprOffsets: readonly number[], offset: number): number {
 	const maxIdx = exprOffsets.length - 1;
@@ -64,32 +67,23 @@ function scanUnquotedQueryReferences(
 			quote = ch;
 			continue;
 		}
-		if (ch !== 'q' || expr.slice(i, i + 5) !== 'query') {
+		if (ch !== '@' || expr.slice(i, i + 6) !== '@query') {
 			continue;
 		}
 
 		const prevChar = i > 0 ? expr[i - 1]! : '';
-		if (prevChar === '.' || /[a-zA-Z0-9_-]/.test(prevChar)) {
+		if (prevChar === '.' || /[a-zA-Z0-9_@-]/.test(prevChar)) {
 			continue;
 		}
-		const afterWord = expr[i + 5] ?? '';
+		const afterWord = expr[i + 6] ?? '';
 		if (/[a-zA-Z0-9_-]/.test(afterWord)) {
 			continue;
 		}
 
-		// Skip `| query` where `query` is in filter-name position.
-		let back = i - 1;
-		while (back >= 0 && /[\s\u00A0]/.test(expr[back]!)) {
-			back--;
-		}
-		if (back >= 0 && expr[back] === '|') {
-			continue;
-		}
-
-		let end = i + 5;
+		let end = i + 6;
 		while (end < expr.length && expr[end] === '.') {
 			if (expr[end + 1] === '.') {
-				// Stop before `..` range operator (`query..x`)
+				// Stop before `..` range operator (`@query..x`)
 				break;
 			}
 			const segMatch = /^[a-zA-Z0-9_-]+/.exec(expr.slice(end + 1));
@@ -97,15 +91,6 @@ function scanUnquotedQueryReferences(
 				break;
 			}
 			end += 1 + segMatch[0].length;
-		}
-
-		// Skip named filter kwargs like `| foo: query: 1`.
-		let ahead = end;
-		while (ahead < expr.length && /[\s\u00A0]/.test(expr[ahead]!)) {
-			ahead++;
-		}
-		if (end === i + 5 && expr[ahead] === ':') {
-			continue;
 		}
 
 		refs.push({ start: i, end });
@@ -158,8 +143,10 @@ export function analyzeInlineRhizomeSpan(
 			kind = 'liquid-filter';
 		} else if (match[3] !== undefined) {
 			kind = 'liquid-number';
+		} else if (match[4] !== undefined) {
+			kind = 'liquid-variable';
 		} else {
-			const word = match[4] ?? '';
+			const word = match[5] ?? '';
 			kind = INLINE_LIQUID_KEYWORDS.has(word) ? 'liquid-keyword' : 'liquid-variable';
 		}
 		rawTokens.push({ startOffset: rawStart, endOffset: rawEnd, kind });
@@ -214,8 +201,8 @@ export function analyzeInlineRhizomeSpan(
 				endOffset: clampedSpan.endOffset,
 				code: 'INLINE_QUERY_SCOPE_UNAVAILABLE',
 				severity: 'warning',
-				issue: "Inline '◊' expressions cannot access 'query' results from fenced 'rhizome' codeblocks; 'query' is always empty here.",
-				hint: "Use 'this.<field>' for the hosting note's metadata, or move vault queries into a fenced 'rhizome' codeblock.",
+				issue: "Inline '◊' expressions cannot access '@query' results from fenced 'rhizome' codeblocks; '@query' is always empty here.",
+				hint: "Use '@this.<field>' for the hosting note's metadata, or move vault queries into a fenced 'rhizome' codeblock.",
 				span: clampedSpan,
 			}),
 		);

@@ -3,9 +3,9 @@ import { initEngineConfig } from '../../src/core/search';
 import {
 	analyzeRhizomeCodeBlock,
 	clampHeadingLevel,
-	groupByFilter,
+	groupFilter,
 	headingFilter,
-	parseHeadingArguments,
+	parseArgListFromString,
 	parseHeadingLevelSpec,
 	pickFilter,
 	renderRhizomeTemplate,
@@ -14,8 +14,8 @@ import {
 	TemporalDrop,
 } from '../../src/core/templates';
 
-describe('Liquid heading filter and {% heading %} block tag', () => {
-	describe('parseHeadingLevelSpec, resolveHeadingLevel, clampHeadingLevel, and parseHeadingArguments', () => {
+describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
+	describe('parseHeadingLevelSpec, resolveHeadingLevel, and clampHeadingLevel', () => {
 		it('parses valid level specifiers (1..6, promote, demote) and rejects invalid values', () => {
 			for (const n of [1, 2, 3, 4, 5, 6] as const) {
 				expect(parseHeadingLevelSpec(n)).toBe(n);
@@ -50,32 +50,6 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			expect(clampHeadingLevel(1)).toBe(1);
 			expect(clampHeadingLevel(6)).toBe(6);
 			expect(clampHeadingLevel(9)).toBe(6);
-		});
-
-		it('separates an optional leading level specifier from list styles and leaf selectors', () => {
-			const def = parseHeadingArguments([]);
-			expect(def.levelSpec).toBeNull();
-			expect(def.styles).toEqual(['-', '-', '-', '-', '-', '-']);
-			expect(def.selectors).toEqual([]);
-
-			const withNumber = parseHeadingArguments([3, '1., -', 'file.basename']);
-			expect(withNumber.levelSpec).toBe(3);
-			expect(withNumber.styles).toEqual(['1.', '-']);
-			expect(withNumber.selectors).toHaveLength(1);
-			expect(withNumber.selectors[0]?.outputKey).toBe('basename');
-
-			const withCommaSpec = parseHeadingArguments([
-				'demote, 1., ...',
-				'file.basename, properties.author as Author',
-			]);
-			expect(withCommaSpec.levelSpec).toBe('demote');
-			expect(withCommaSpec.styles).toEqual(['1.', '1.', '1.', '1.', '1.', '1.']);
-			expect(withCommaSpec.selectors).toHaveLength(2);
-
-			const withoutLevelSpec = parseHeadingArguments(['1., -', 'file.basename']);
-			expect(withoutLevelSpec.levelSpec).toBeNull();
-			expect(withoutLevelSpec.styles).toEqual(['1.', '-']);
-			expect(withoutLevelSpec.selectors).toHaveLength(1);
 		});
 	});
 
@@ -117,7 +91,9 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 				string,
 				unknown
 			>;
-			expect(headingFilter(polluted, 2)).toBe('\n## Title\nClean\n');
+			expect(headingFilter(polluted, parseArgListFromString('level: 2'))).toBe(
+				'\n## Title\nClean\n',
+			);
 		});
 
 		it('formats scalars, TemporalDrop values, and normalizes internal newlines onto a single heading line', () => {
@@ -132,13 +108,20 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			});
 
 			expect(headingFilter('Overview')).toBe('\n# Overview\n');
-			expect(headingFilter('Overview', 3)).toBe('\n### Overview\n');
-			expect(headingFilter(42, 2)).toBe('\n## 42\n');
-			expect(headingFilter(true, 4)).toBe('\n#### true\n');
-			expect(headingFilter(drop, 5)).toBe('\n##### 2026-10-15\n');
-			expect(headingFilter('Line 1\nLine 2\r\nLine 3\rLine 4', 2)).toBe(
-				'\n## Line 1 Line 2 Line 3 Line 4\n',
+			expect(headingFilter('Overview', parseArgListFromString('level: 3'))).toBe(
+				'\n### Overview\n',
 			);
+			expect(headingFilter(42, parseArgListFromString('level: 2'))).toBe('\n## 42\n');
+			expect(headingFilter(true, parseArgListFromString('level: 4'))).toBe('\n#### true\n');
+			expect(headingFilter(drop, parseArgListFromString('level: 5'))).toBe(
+				'\n##### 2026-10-15\n',
+			);
+			expect(
+				headingFilter(
+					'Line 1\nLine 2\r\nLine 3\rLine 4',
+					parseArgListFromString('level: 2'),
+				),
+			).toBe('\n## Line 1 Line 2 Line 3 Line 4\n');
 		});
 
 		it('guarantees leading and trailing newlines so inline template usage never concatenates onto surrounding text', async () => {
@@ -158,9 +141,9 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			const rendered = await renderRhizomeTemplate(
 				[
 					'{{ "BaseBefore" | heading }}',
-					'{{ "DemotedOnce" | heading: "demote" }}',
-					'{{ "PromotedOnce" | heading: "promote" }}',
-					'{{ "ExplicitFive" | heading: 5 }}',
+					'{{ "DemotedOnce" | heading: level: "demote" }}',
+					'{{ "PromotedOnce" | heading: level: "promote" }}',
+					'{{ "ExplicitFive" | heading: level: 5 }}',
 					'{{ "BaseAfter" | heading }}',
 				].join(''),
 				{
@@ -182,7 +165,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 		});
 	});
 
-	describe('headingFilter on group_by buckets, Missing value headings, and H6-to-list fallback', () => {
+	describe('headingFilter on group buckets, Missing value headings, and H6-to-list fallback', () => {
 		const tasks = [
 			{
 				file: { basename: 'Task A' },
@@ -198,20 +181,28 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			},
 		];
 
-		it('renders 1-level group_by buckets as headings without (size) badges and uses Missing value for vacuous bucket names', () => {
-			const grouped = groupByFilter(tasks, 'properties.status');
+		it('renders 1-level group buckets as headings without (size) badges and uses Missing value for vacuous bucket names', () => {
+			const grouped = groupFilter(tasks, parseArgListFromString('properties.status'));
 
-			expect(headingFilter(grouped, 2, '1.', 'file.basename')).toBe(
+			expect(
+				headingFilter(
+					grouped,
+					parseArgListFromString('file.basename, level: 2, markers: "1."'),
+				),
+			).toBe(
 				['', '## open', '1. Task A', '2. Task B', '## Missing value', '1. Task C', ''].join(
 					'\n',
 				),
 			);
 		});
 
-		it('advances nested group_by levels starting from H1 when initial headingLevel is 0', () => {
-			const multiGrouped = groupByFilter(tasks, 'properties.status, properties.priority');
+		it('advances nested group levels starting from H1 when initial headingLevel is 0', () => {
+			const multiGrouped = groupFilter(
+				tasks,
+				parseArgListFromString('properties.status, properties.priority'),
+			);
 
-			expect(headingFilter(multiGrouped, 'file.basename')).toBe(
+			expect(headingFilter(multiGrouped, parseArgListFromString('file.basename'))).toBe(
 				[
 					'',
 					'# open',
@@ -227,17 +218,18 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			);
 		});
 
-		it('automatically transitions nested group_by subtrees beyond H6 into list rendering', () => {
-			const threeLevel = groupByFilter(
+		it('automatically transitions nested group subtrees beyond H6 into list rendering', () => {
+			const threeLevel = groupFilter(
 				tasks,
-				'properties.status, properties.priority, properties.area',
+				parseArgListFromString('properties.status, properties.priority, properties.area'),
 			);
 
-			// Starting at level 5:
-			// status -> H5 (#####)
-			// priority -> H6 (######)
-			// area (level 7 > 6) -> transitions to list depth 1 with (size) badges and leaf items at list depth 2
-			expect(headingFilter(threeLevel, 5, '1., -', 'file.basename')).toBe(
+			expect(
+				headingFilter(
+					threeLevel,
+					parseArgListFromString('file.basename, level: 5, markers: ["1.", "-"]'),
+				),
+			).toBe(
 				[
 					'',
 					'##### open',
@@ -270,15 +262,16 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 		];
 
 		it('renders 1-key and multi-key projected object arrays and nested arrays', () => {
-			expect(headingFilter(books, 2, 'file.basename')).toBe(
+			expect(headingFilter(books, parseArgListFromString('file.basename, level: 2'))).toBe(
 				['', '## Dune', '## Neuromancer', ''].join('\n'),
 			);
 
 			expect(
 				headingFilter(
 					books,
-					3,
-					'file.basename, properties.author as Author, properties.rating as Rating',
+					parseArgListFromString(
+						'file.basename, properties.author as Author, properties.rating as Rating, level: 3',
+					),
 				),
 			).toBe(
 				[
@@ -303,7 +296,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 						['Group One', 'Item 1', 'Item 2'],
 						['Group Two', 'Item 3'],
 					],
-					2,
+					parseArgListFromString('level: 2'),
 				),
 			).toBe(
 				['', '## Group One', '- Item 1', '- Item 2', '## Group Two', '- Item 3', ''].join(
@@ -325,7 +318,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 				size: 2175,
 			};
 
-			expect(headingFilter(deepPicked, 1)).toBe(
+			expect(headingFilter(deepPicked, parseArgListFromString('level: 1'))).toBe(
 				[
 					'',
 					'# foo',
@@ -341,7 +334,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 				].join('\n'),
 			);
 
-			expect(headingFilter([deepPicked], 1)).toBe(
+			expect(headingFilter([deepPicked], parseArgListFromString('level: 1'))).toBe(
 				[
 					'',
 					'# foo',
@@ -357,7 +350,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 				].join('\n'),
 			);
 
-			expect(headingFilter(deepPicked, 4)).toBe(
+			expect(headingFilter(deepPicked, parseArgListFromString('level: 4'))).toBe(
 				[
 					'',
 					'#### foo',
@@ -377,7 +370,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 				Tags: ['scifi', 'classic'],
 				Meta: { Year: 1965 },
 			};
-			expect(headingFilter(record, 2)).toBe(
+			expect(headingFilter(record, parseArgListFromString('level: 2'))).toBe(
 				[
 					'',
 					'## Author',
@@ -392,29 +385,33 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 				].join('\n'),
 			);
 
-			const picked = pickFilter({ title: 'Chapter 1' }, 'title | heading: 2') as {
+			const picked = pickFilter(
+				{ title: 'Chapter 1' },
+				parseArgListFromString('(title | heading: level: 2) as title'),
+			) as {
 				title?: string;
 			};
 			expect(picked.title).toBe('\n## Chapter 1\n');
 		});
 	});
 
-	describe('{% heading <1..6 | promote | demote> %} ... {% endheading %} block tag', () => {
-		it('scopes heading level changes, supports nested promote/demote, and restores unclamped level on exit', async () => {
+	describe('{% heading <Expr> %} ... {% endheading %} block tag', () => {
+		it('scopes heading level changes, supports nested "promote"/"demote" and dynamic (base + 1), and restores unclamped level on exit', async () => {
 			const template = [
+				'{%- assign base = 1 -%}',
 				'{{- "RootAt6" | heading -}}',
-				'{%- heading demote -%}',
+				'{%- heading "demote" -%}',
 				'{{- "DemotedTo7Clamped6" | heading -}}',
-				'{%- heading demote -%}',
+				'{%- heading "demote" -%}',
 				'{{- "DemotedTo8Clamped6" | heading -}}',
-				'{%- heading promote -%}',
+				'{%- heading "promote" -%}',
 				'{{- "PromotedBackTo7Clamped6" | heading -}}',
 				'{%- endheading -%}',
 				'{%- endheading -%}',
 				'{%- endheading -%}',
-				'{%- heading promote -%}',
+				'{%- heading "promote" -%}',
 				'{{- "PromotedFrom6To5" | heading -}}',
-				'{%- heading: 2 -%}',
+				'{%- heading (base + 1) -%}',
 				'{{- "PinnedTo2" | heading -}}',
 				'{%- endheading -%}',
 				'{{- "RestoredTo5" | heading -}}',
@@ -445,15 +442,15 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 		it('propagates active heading level into {% render %} partials and {% layout %} files and extracts nested {% query %} blocks', async () => {
 			const files: Record<string, string> = {
 				'Templates/Layouts/wrapper.md':
-					'{{ "LayoutHeader" | heading }}{% heading demote %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}',
+					'{{ "LayoutHeader" | heading }}{% heading "demote" %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}',
 				'Templates/Partials/section.md':
-					'{% query items %}tag:item{% endquery %}{{ "PartialHeader" | heading }}{% heading demote %}{{ query.items | heading: "file.basename" }}{% endheading %}',
+					'{% query items %}tag:item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ @query.items | heading: file.basename }}{% endheading %}',
 			};
 
 			const source = [
 				'{% layout "wrapper" %}',
 				'{{ "BodyHeader" | heading }}',
-				'{% heading demote %}',
+				'{% heading "demote" %}',
 				'{% render "section" %}',
 				'{% endheading %}',
 				'{{ "BodyAfterPartial" | heading }}',
@@ -476,10 +473,6 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			});
 
 			expect(result.ok).toBe(true);
-			// Root starts at H1, body renders first during {% layout %} evaluation:
-			// BodyHeader -> H1 (#), then demote -> PartialHeader H2 (##), then demote -> Leaf Item H3 (###),
-			// then BodyAfterPartial -> H1 (#).
-			// Then wrapper.md renders with {{ content }} inside {% heading demote %}, and LayoutHeader/Footer at H1 (#).
 			expect(result.markdown).toBe(
 				[
 					'\n# LayoutHeader\n',
@@ -509,7 +502,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			expect(invalidLevel.diagnostics[0]?.code).toBe('INVALID_HEADING_TAG_ARGS');
 
 			const extraArgs = await renderRhizomeTemplate(
-				'{% heading 2 extra %}text{% endheading %}',
+				'{% heading 2, 3 %}text{% endheading %}',
 				{
 					runQueries: async () => ({}),
 				},
@@ -518,7 +511,7 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			expect(extraArgs.diagnostics[0]?.code).toBe('INVALID_HEADING_TAG_ARGS');
 
 			const unclosed = await renderRhizomeTemplate(
-				'{% heading demote %}{{ "A" | heading }}',
+				'{% heading "demote" %}{{ "A" | heading }}',
 				{
 					runQueries: async () => ({}),
 				},
@@ -536,24 +529,18 @@ describe('Liquid heading filter and {% heading %} block tag', () => {
 			expect(endWithArgs.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
 		});
 
-		it('highlights heading, endheading, promote, and demote as liquid-keyword tokens in analyzeRhizomeCodeBlock', () => {
+		it('highlights heading and endheading as liquid-keyword and quoted "promote"/"demote" as liquid-string in analyzeRhizomeCodeBlock', () => {
 			const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
 			if (!cfgRes.ok) throw new Error('Expected valid engine config');
-			const src = '{% heading demote %}{% heading promote %}{% endheading %}{% endheading %}';
+			const src =
+				'{% heading "demote" %}{% heading "promote" %}{% endheading %}{% endheading %}';
 			const analysis = analyzeRhizomeCodeBlock(src, cfgRes.config, Date.now());
 			expect(analysis.diagnostics).toHaveLength(0);
 
 			const keywordTexts = analysis.tokens
 				.filter((t) => t.kind === 'liquid-keyword')
 				.map((t) => src.slice(t.startOffset, t.endOffset));
-			expect(keywordTexts).toEqual([
-				'heading',
-				'demote',
-				'heading',
-				'promote',
-				'endheading',
-				'endheading',
-			]);
+			expect(keywordTexts).toEqual(['heading', 'heading', 'endheading', 'endheading']);
 		});
 	});
 });

@@ -48,6 +48,7 @@ import {
 import {
 	buildDynamicRuntimeContextWithConfig,
 	buildNewNotePreviewRuntimeContext,
+	inspectMountedCodeBlockFence,
 	lookupHostHeadingLevel,
 	readVaultTemplateNote,
 } from './codeblock-lifecycle';
@@ -735,6 +736,18 @@ export async function processRhizomeSampleCodeBlock(
 
 		if (outerAbortController.signal.aborted || cycleSignal.aborted) {
 			return;
+		}
+
+		const { fenceDiagnostic } = inspectMountedCodeBlockFence(ctx, el, 'rhizome-sample');
+		if (fenceDiagnostic !== null) {
+			parsed = {
+				...parsed,
+				templates: null,
+				env: {
+					...parsed.env,
+					diagnostics: [fenceDiagnostic, ...parsed.env.diagnostics],
+				},
+			};
 		}
 
 		const isTemplatePreview =

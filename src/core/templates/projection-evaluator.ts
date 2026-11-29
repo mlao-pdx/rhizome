@@ -1,0 +1,283 @@
+import { FORBIDDEN_KEYS, isVacuousOccurrence, mergeKeyValue } from '@core/search';
+import { Context, evalQuotedToken, TypeGuards, type Liquid } from 'liquidjs';
+import {
+	type ParsedPositionalArg,
+	resolveDynamicLeafTargetSegmentsSync,
+	resolveStaticTargetSegments,
+} from './rhizome-arg-parser';
+import { evalExprWithItemSync } from './rhizome-context-scope';
+import { ensureRhizomeContextReady, installRhizomeKernelPatches } from './rhizome-kernel-patches';
+import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
+
+installRhizomeKernelPatches();
+
+/**
+ * Shape of `this` bound by LiquidJS when invoking a registered filter handler.
+ */
+export interface LiquidFilterThis {
+	readonly context?: Context;
+	readonly liquid?: Liquid;
+}
+
+const NON_NEGATIVE_INT_SEGMENT_RE = /^(?:0|[1-9]\d*)$/;
+
+/**
+ * Extracts the active LiquidJS `Context` from `filterThis` (falling back to a fresh `Context`
+ * for direct TypeScript calls in unit tests).
+ */
+export function getFilterContext(filterThis: LiquidFilterThis | void): Context {
+	const ctx =
+		filterThis && typeof filterThis === 'object' && filterThis.context
+			? filterThis.context
+			: new Context({});
+	ensureRhizomeContextReady(ctx);
+	return ctx;
+}
+
+/**
+ * Returns `true` when `val` (after `unwrapLiquidValue`) is a non-null plain object
+ * or record (including `Object.create(null)` frontmatter maps), excluding arrays,
+ * `TemporalDrop`, `Date`, and `RegExp`.
+ */
+export function isPlainRecord(val: unknown): val is Record<string, unknown> {
+	const u = unwrapLiquidValue(val);
+	return (
+		u !== null &&
+		typeof u === 'object' &&
+		!Array.isArray(u) &&
+		!(u instanceof TemporalDrop) &&
+		!(u instanceof Date) &&
+		!(u instanceof RegExp)
+	);
+}
+
+/**
+ * Walks `segments` case-sensitively on `root` (supporting non-negative integer indices
+ * on arrays as well as plain record keys), returning `null` if any intermediate step
+ * is missing, out-of-bounds, non-record, or in `FORBIDDEN_KEYS`, and normalizing `undefined` to `null`.
+ */
+export function readDeepPath(root: unknown, segments: readonly string[]): unknown {
+	let current: unknown = unwrapLiquidValue(root);
+	for (const seg of segments) {
+		if (FORBIDDEN_KEYS.has(seg)) {
+			return null;
+		}
+		if (Array.isArray(current)) {
+			if (!NON_NEGATIVE_INT_SEGMENT_RE.test(seg)) {
+				return null;
+			}
+			const idx = Number(seg);
+			if (idx < 0 || idx >= current.length) {
+				return null;
+			}
+			current = unwrapLiquidValue(current[idx]);
+			continue;
+		}
+		if (!isPlainRecord(current) || !Object.prototype.hasOwnProperty.call(current, seg)) {
+			return null;
+		}
+		current = unwrapLiquidValue(current[seg]);
+	}
+	return current === undefined ? null : current;
+}
+
+/**
+ * Returns a shallow clone of a plain record, omitting any keys in `FORBIDDEN_KEYS`.
+ */
+export function shallowClonePlainRecord(obj: Record<string, unknown>): Record<string, unknown> {
+	const clone: Record<string, unknown> = {};
+	for (const key of Object.keys(obj)) {
+		if (FORBIDDEN_KEYS.has(key)) continue;
+		clone[key] = obj[key];
+	}
+	return clone;
+}
+
+/**
+ * Merges `val` into `target[key]` via `mergeKeyValue`, guarding against inherited
+ * `Object.prototype` keys (`toString`, `valueOf`, etc.) and normalizing pre-existing
+ * untracked array/vacuous properties on cloned containers.
+ */
+export function safeMergeKeyValue(
+	target: Record<string, unknown>,
+	promotedSet: Set<string>,
+	key: string,
+	val: unknown,
+): void {
+	if (FORBIDDEN_KEYS.has(key)) return;
+	if (Object.prototype.hasOwnProperty.call(target, key)) {
+		if (!promotedSet.has(key)) {
+			const existingLeaf = unwrapLiquidValue(target[key]);
+			if (Array.isArray(existingLeaf)) {
+				target[key] = [...(existingLeaf as readonly unknown[])];
+				promotedSet.add(key);
+			} else if (isVacuousOccurrence(existingLeaf)) {
+				target[key] = null;
+			}
+		}
+	} else if (key in target) {
+		const rhs = isVacuousOccurrence(val) ? null : val;
+		if (Array.isArray(rhs)) {
+			target[key] = [...(rhs as readonly unknown[])];
+			promotedSet.add(key);
+		} else {
+			target[key] = rhs;
+		}
+		return;
+	}
+	mergeKeyValue(target, promotedSet, key, val);
+}
+
+/**
+ * Writes `val` into `rootOut` at `outputSegments` using copy-on-write spine cloning
+ * for intermediate objects and `safeMergeKeyValue` collision resolution at the leaf key.
+ */
+export function writeDeepTargetValue(
+	rootOut: Record<string, unknown>,
+	promotedByContainer: Map<Record<string, unknown>, Set<string>>,
+	clonedContainers: Set<Record<string, unknown>>,
+	outputSegments: readonly string[],
+	val: unknown,
+): void {
+	if (outputSegments.length === 0) return;
+
+	let current = rootOut;
+	for (let i = 0; i < outputSegments.length - 1; i++) {
+		const seg = outputSegments[i]!;
+		if (FORBIDDEN_KEYS.has(seg)) return;
+
+		const existing = Object.prototype.hasOwnProperty.call(current, seg)
+			? unwrapLiquidValue(current[seg])
+			: undefined;
+		if (!isPlainRecord(existing)) {
+			const fresh: Record<string, unknown> = {};
+			current[seg] = fresh;
+			clonedContainers.add(fresh);
+			current = fresh;
+		} else if (!clonedContainers.has(existing)) {
+			const cloned = shallowClonePlainRecord(existing);
+			current[seg] = cloned;
+			clonedContainers.add(cloned);
+			current = cloned;
+		} else {
+			current = existing;
+		}
+	}
+
+	const leafKey = outputSegments[outputSegments.length - 1]!;
+	if (FORBIDDEN_KEYS.has(leafKey)) return;
+
+	let promotedSet = promotedByContainer.get(current);
+	if (!promotedSet) {
+		promotedSet = new Set<string>();
+		promotedByContainer.set(current, promotedSet);
+	}
+	safeMergeKeyValue(current, promotedSet, leafKey, val);
+}
+
+/**
+ * Writes `val` into `rootOut` at `outputSegments` using copy-on-write spine cloning
+ * for intermediate objects and **last-executed-wins** direct replacement at `leafKey`.
+ */
+export function overwriteDeepTargetValue(
+	rootOut: Record<string, unknown>,
+	clonedContainers: Set<Record<string, unknown>>,
+	outputSegments: readonly string[],
+	val: unknown,
+): void {
+	if (outputSegments.length === 0) return;
+
+	let current = rootOut;
+	for (let i = 0; i < outputSegments.length - 1; i++) {
+		const seg = outputSegments[i]!;
+		if (FORBIDDEN_KEYS.has(seg)) return;
+
+		const existing = Object.prototype.hasOwnProperty.call(current, seg)
+			? unwrapLiquidValue(current[seg])
+			: undefined;
+		if (!isPlainRecord(existing)) {
+			const fresh: Record<string, unknown> = {};
+			current[seg] = fresh;
+			clonedContainers.add(fresh);
+			current = fresh;
+		} else if (!clonedContainers.has(existing)) {
+			const cloned = shallowClonePlainRecord(existing);
+			current[seg] = cloned;
+			clonedContainers.add(cloned);
+			current = cloned;
+		} else {
+			current = existing;
+		}
+	}
+
+	const leafKey = outputSegments[outputSegments.length - 1]!;
+	if (FORBIDDEN_KEYS.has(leafKey)) return;
+	current[leafKey] = val === undefined ? null : val;
+}
+
+/**
+ * Pass-1 validation for positional `<Expr> [as <TargetPath>]` projection arguments
+ * (`pick`, `table`, `list`, `heading`). Rejects bare quoted strings (`"file.basename"`)
+ * and computed/literal expressions missing an `as <TargetPath>` clause.
+ */
+export function validateProjectionPositionalArgs(
+	positional: readonly ParsedPositionalArg[],
+	filterSyntax: string,
+	createError: (message: string) => Error,
+): void {
+	for (const pos of positional) {
+		if (pos.targetPath !== null) {
+			continue;
+		}
+		if (resolveStaticTargetSegments(pos) !== null) {
+			continue;
+		}
+		// Dynamic bracket property access `properties[colVar]` resolves its leaf key at Pass 2.
+		if (
+			TypeGuards.isPropertyAccessToken(pos.expr) &&
+			pos.expr.variable === undefined &&
+			pos.expr.props.length >= 2
+		) {
+			continue;
+		}
+		if (TypeGuards.isQuotedToken(pos.expr)) {
+			const unquoted = evalQuotedToken(pos.expr).trim();
+			throw createError(
+				`Static string literal ${pos.expr.getText()} in '${filterSyntax}' requires 'as <Column>' (to project a constant string) or remove the quotes to read property '${unquoted}'.`,
+			);
+		}
+		throw createError(
+			`Expression '${pos.rawExpr}' in '${filterSyntax}' requires an explicit 'as <TargetPath>' target name (e.g. '${pos.rawExpr} as value').`,
+		);
+	}
+}
+
+/**
+ * Evaluates `positional` `<Expr> [as <TargetPath>]` projections against `item` and merges
+ * them into a fresh plain object via {@link writeDeepTargetValue}.
+ */
+export function projectRecordFromPositionalArgs(
+	item: unknown,
+	positional: readonly ParsedPositionalArg[],
+	ctx: Context,
+): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	const u = unwrapLiquidValue(item);
+	if (!isPlainRecord(u) && positional.every((p) => p.targetPath === null)) {
+		return out;
+	}
+	const promotedByContainer = new Map<Record<string, unknown>, Set<string>>();
+	const clonedContainers = new Set<Record<string, unknown>>([out]);
+
+	for (const pos of positional) {
+		const targetSegs = resolveDynamicLeafTargetSegmentsSync(pos, ctx);
+		if (!targetSegs || targetSegs.length === 0) continue;
+		const leafKey = targetSegs[targetSegs.length - 1]!;
+		if (FORBIDDEN_KEYS.has(leafKey)) continue;
+
+		const rawVal = evalExprWithItemSync(pos.expr, ctx, u);
+		const normalizedVal = rawVal === undefined ? null : rawVal;
+		writeDeepTargetValue(out, promotedByContainer, clonedContainers, targetSegs, normalizedVal);
+	}
+	return out;
+}

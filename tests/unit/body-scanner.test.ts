@@ -347,9 +347,9 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect(q2.executable).toBe(true);
 		expect(evaluateDoc(doc, q2.prepared!)).toBe(true);
 
-		// Liquid template context exposes `this.tasks` on `◊host`
+		// Liquid template context exposes `@this.tasks` on `◊host`
 		const tplCtx = buildRhizomeTemplateContext({ [HOST_QUERY_KEY]: [doc] });
-		expect((tplCtx['this'] as { tasks: unknown[] }).tasks).toEqual(doc.tasks);
+		expect((tplCtx['@this'] as { tasks: unknown[] }).tasks).toEqual(doc.tasks);
 
 		// Explain plan for tasks: scope
 		const explained = analyzeQueryExplain(
@@ -388,6 +388,11 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			.filter(
 				(s) =>
 					!s.includes('::') &&
+					!s.includes('$$') &&
+					!s.includes('```') &&
+					!s.includes('~~~') &&
+					!s.includes('%%') &&
+					!s.includes('<!--') &&
 					!s.includes('\n') &&
 					!s.includes('\r') &&
 					!/^[\s\t>]*([-*+]|[0-9]+[.)]) +\[.\]/.test(s),

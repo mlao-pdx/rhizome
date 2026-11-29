@@ -1,10 +1,26 @@
 import { FORBIDDEN_KEYS } from '@core/search';
 import {
+	getFilterContext,
+	isPlainRecord,
+	type LiquidFilterThis,
+	projectRecordFromPositionalArgs,
+	validateProjectionPositionalArgs,
+} from './projection-evaluator';
+import {
 	checkFilterOutputSize,
 	checkFilterRenderLimit,
 	FILTER_LIMIT_CHECK_STRIDE,
 } from './render-limits';
-import { isPlainRecord, type LiquidFilterThis } from './selector-evaluator';
+import {
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	EMPTY_PARSED_ARG_LIST,
+	markLazyFilter,
+	type ParsedArgList,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprOuterSync } from './rhizome-context-scope';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 
@@ -18,6 +34,8 @@ const ALIGNMENT_DIVIDERS: Readonly<Record<TableColumnAlignment, string>> = Objec
 	center: ':---:',
 	right: '---:',
 });
+
+const ALLOWED_TABLE_NAMED_KEYS: ReadonlySet<string> = new Set(['left', 'center', 'right']);
 
 const listFormatCache = new Map<string, Intl.ListFormat>();
 
@@ -46,65 +64,34 @@ export function getConjunctionListFormatter(language: string): Intl.ListFormat {
 }
 
 /**
- * Parses exception-based column alignment arguments for the `table` filter.
- *
- * Each argument (or comma-separated segment within a string argument) may begin with:
- * - `'<'` for left alignment (`:---`)
- * - `'^'` for center alignment (`:---:`)
- * - `'>'` for right alignment (`---:`)
- * - Any other character defaults to `'left'` (`:---`) with the full trimmed token as the column name.
- *
- * Later specifications for the same exact (case-sensitive) column name override earlier ones.
+ * Collects `left:`, `center:`, and `right:` column alignment options (each accepting a single
+ * column name string or an array of column name strings).
  */
-export function parseTableAlignments(
-	args: readonly unknown[],
-): ReadonlyMap<string, TableColumnAlignment> {
+export function resolveTableAlignments(options: {
+	readonly left?: unknown;
+	readonly center?: unknown;
+	readonly right?: unknown;
+}): ReadonlyMap<string, TableColumnAlignment> {
 	const alignments = new Map<string, TableColumnAlignment>();
-
-	const visitEntry = (rawEntry: string): void => {
-		const trimmed = rawEntry.trim();
-		if (trimmed.length === 0) return;
-
-		const firstChar = trimmed[0];
-		let alignment: TableColumnAlignment = 'left';
-		let colName = trimmed;
-
-		if (firstChar === '<') {
-			alignment = 'left';
-			colName = trimmed.slice(1).trim();
-		} else if (firstChar === '^') {
-			alignment = 'center';
-			colName = trimmed.slice(1).trim();
-		} else if (firstChar === '>') {
-			alignment = 'right';
-			colName = trimmed.slice(1).trim();
-		}
-
-		if (colName.length === 0 || FORBIDDEN_KEYS.has(colName)) {
-			return;
-		}
-		alignments.set(colName, alignment);
-	};
-
-	const visitArg = (arg: unknown): void => {
-		const u = unwrapLiquidValue(arg);
+	const applySide = (val: unknown, side: TableColumnAlignment): void => {
+		const u = unwrapLiquidValue(val);
 		if (typeof u === 'string') {
-			for (const piece of u.split(',')) {
-				visitEntry(piece);
+			const trimmed = u.trim();
+			if (trimmed.length > 0 && !FORBIDDEN_KEYS.has(trimmed)) {
+				alignments.set(trimmed, side);
 			}
 			return;
 		}
 		if (Array.isArray(u)) {
-			for (const item of u) {
-				visitArg(item);
+			for (const el of u) {
+				applySide(el, side);
 			}
 		}
 	};
 
-	for (const arg of args) {
-		visitArg(arg);
-	}
-
+	if (options.left !== undefined) applySide(options.left, 'left');
+	if (options.center !== undefined) applySide(options.center, 'center');
+	if (options.right !== undefined) applySide(options.right, 'right');
 	return alignments;
 }
 
@@ -157,11 +144,7 @@ export function formatEllipsizedObject(obj: Record<string, unknown>): string {
 }
 
 /**
- * Formats a single raw cell value for a Markdown table according to its runtime shape:
- * - Vacuous values (`null`, `undefined`, `""`, `[]`, `{}`) render as `""`.
- * - Scalars (`string`, finite `number`, `boolean`, `TemporalDrop`) render directly without coercion.
- * - Non-empty plain objects render as single-line ellipsized summaries (`{...}`, `{k: v, ...}`, or `{first: v1, ..., last: vn}`).
- * - Non-empty arrays filter out vacuous items, ellipsize nested objects/arrays, and join via locale-aware `Intl.ListFormat`.
+ * Formats a single raw cell value for a Markdown table according to its runtime shape.
  */
 export function formatTableCellValue(val: unknown, language = 'en'): string {
 	if (isVacuousSortOrGroupValue(val)) {
@@ -203,8 +186,7 @@ export function formatTableCellValue(val: unknown, language = 'en'): string {
 
 /**
  * Escapes a formatted header or cell string for safe inclusion inside a single GFM / Obsidian
- * table cell by normalizing line breaks (`\r\n`, `\r`, `\n`) to `<br>` and escaping unescaped
- * pipe characters (`|`) as `\|`.
+ * table cell by normalizing line breaks to `<br>` and escaping unescaped `|` as `\|`.
  */
 export function escapeTableCell(raw: string): string {
 	if (raw.length === 0) return '';
@@ -215,17 +197,25 @@ export function escapeTableCell(raw: string): string {
 		);
 }
 
+registerFilterPass1Validator('table', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| table'", err);
+	assertAllowedNamedKeys(args, ALLOWED_TABLE_NAMED_KEYS, "'| table'", err);
+	assertNoAsClauses(args, "'| table'", err, { allowPositional: true, allowNamed: false });
+	validateProjectionPositionalArgs(args.positional, '| table', err);
+});
+
 /**
- * Liquid `table` filter: renders a plain object or an array of plain objects as a GitHub Flavored
- * Markdown (GFM) / Obsidian table using root-level object keys in first-seen order as column headers
- * and optional `<Col`, `^Col`, `>Col` alignment specifications.
+ * Liquid `table` filter:
+ * `items | table [: <Expr> [as <TargetPath>], ...] [, left: <Expr>, center: <Expr>, right: <Expr>]`.
  */
-export function tableFilter(
+export const tableFilter = markLazyFilter(function tableFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	...args: unknown[]
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): string {
 	const unwrapped = unwrapLiquidValue(input);
+	const ctx = getFilterContext(this);
+	const hasProjections = args.positional.length > 0;
 	let rows: Record<string, unknown>[];
 
 	if (Array.isArray(unwrapped)) {
@@ -235,12 +225,20 @@ export function tableFilter(
 				checkFilterRenderLimit(this);
 			}
 			const uItem = unwrapLiquidValue(unwrapped[i]);
-			if (isPlainRecord(uItem)) {
+			if (hasProjections) {
+				if (uItem !== null && uItem !== undefined) {
+					rows.push(projectRecordFromPositionalArgs(uItem, args.positional, ctx));
+				}
+			} else if (isPlainRecord(uItem)) {
 				rows.push(uItem);
 			}
 		}
 	} else if (isPlainRecord(unwrapped)) {
-		rows = [unwrapped];
+		rows = [
+			hasProjections
+				? projectRecordFromPositionalArgs(unwrapped, args.positional, ctx)
+				: unwrapped,
+		];
 	} else {
 		return '';
 	}
@@ -267,8 +265,13 @@ export function tableFilter(
 		return '';
 	}
 
-	const alignments = parseTableAlignments(args);
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const alignOpts: { left?: unknown; center?: unknown; right?: unknown } = {};
+	for (const nam of args.named) {
+		if (nam.key === 'left' || nam.key === 'center' || nam.key === 'right') {
+			alignOpts[nam.key] = evalExprOuterSync(nam.expr, ctx);
+		}
+	}
+	const alignments = resolveTableAlignments(alignOpts);
 	const language = readContextLanguage(ctx);
 
 	const headerCells = columns.map((col) => escapeTableCell(col));
@@ -304,4 +307,4 @@ export function tableFilter(
 	const rendered = `\n${lines.join('\n')}\n`;
 	checkFilterOutputSize(rendered.length);
 	return rendered;
-}
+});

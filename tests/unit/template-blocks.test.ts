@@ -88,10 +88,43 @@ describe('extractTopLevelRhizomeBlocks & findRhizomeCodeBlocks', () => {
 		// Deliberate blank line before closing fence is preserved while only the fence-closing newline is stripped
 		expect(blocks[1]).toMatchObject({
 			index: 1,
+			tabMode: 'background',
+			fenceInfoError: { rawExtra: 'extra-info' },
 			source: 'Second real block\n',
 			fenceStartLine: 26,
 			bodyStartLine: 27,
 		});
+	});
+
+	it('parses optional active | closed tab modes on rhizome and rhizome-sample fences and flags unrecognized extra tokens', () => {
+		const doc = [
+			'```rhizome active',
+			'A',
+			'```',
+			'',
+			'```rhizome-sample closed',
+			'B',
+			'```',
+			'',
+			'```rhizome bogus',
+			'C',
+			'```',
+		].join('\n');
+
+		const blocks = extractTopLevelRhizomeBlocks(doc);
+		expect(blocks).toHaveLength(3);
+		expect(blocks[0]).toMatchObject({
+			flavor: 'rhizome',
+			tabMode: 'active',
+			fenceInfoError: null,
+		});
+		expect(blocks[1]).toMatchObject({
+			flavor: 'rhizome-sample',
+			tabMode: 'closed',
+			fenceInfoError: null,
+		});
+		expect(blocks[2]?.tabMode).toBe('background');
+		expect(blocks[2]?.fenceInfoError?.rawExtra).toBe('bogus');
 	});
 
 	it('captures unclosed top-level rhizome fences extending to EOF per CommonMark', () => {

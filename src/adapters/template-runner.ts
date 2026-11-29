@@ -15,10 +15,12 @@ import {
 } from '@core/search';
 import {
 	extractTopLevelRhizomeBlocks,
+	formatTemplateDiagnosticsMarkdown,
 	renderRhizomeTemplate,
 	resolveCodeBlockHeadingLevel,
 	resolveTemplateFolders,
 	TargetPathClaimRegistry,
+	type TemplateDiagnostic,
 	type TemplateFolderConfig,
 	type TemplateMetadataObject,
 	type TemplateRenderResult,
@@ -185,6 +187,20 @@ async function prepareTemplateSession(
 	};
 }
 
+function buildFenceInfoDiagnostic(block: TopLevelRhizomeBlock): TemplateDiagnostic | null {
+	if (!block.fenceInfoError) {
+		return null;
+	}
+	return Object.freeze({
+		code: 'TEMPLATE_SYNTAX_ERROR',
+		severity: 'error',
+		issue: `Unrecognized fence option '${block.fenceInfoError.rawExtra}' on opening '\`\`\`${block.flavor}' fence.`,
+		hint: `Supported opening fence tab modes are 'active' and 'closed' (or omit for 'background'), e.g., '\`\`\`${block.flavor} active'.`,
+		span: null,
+		file: null,
+	});
+}
+
 async function ensureParentFolders(app: App, normalizedFilePath: string): Promise<void> {
 	const slashIdx = normalizedFilePath.lastIndexOf('/');
 	if (slashIdx <= 0) {
@@ -238,6 +254,18 @@ export async function executeCreateNoteFromTemplate(
 
 	for (let i = 0; i < session.blocks.length; i++) {
 		const block = session.blocks[i]!;
+		const fenceDiag = buildFenceInfoDiagnostic(block);
+		if (fenceDiag !== null) {
+			errorGroups.push({
+				blockIndex: i,
+				blockCount: session.blocks.length,
+				fenceStartLine: block.fenceStartLine,
+				bodyStartLine: block.bodyStartLine,
+				source: block.source,
+				diagnostics: Object.freeze([fenceDiag]),
+			});
+			continue;
+		}
 		const res = await renderRhizomeTemplate(block.source, {
 			folders: session.folderConfig,
 			readTemplateFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
@@ -259,6 +287,7 @@ export async function executeCreateNoteFromTemplate(
 				platform: Platform,
 				headingLevel: 0,
 				trigger: 'newNote',
+				tabMode: block.tabMode,
 				template: session.templateMeta,
 				blockIndex: i,
 				claimRegistry,
@@ -421,6 +450,20 @@ export async function executeInsertFromTemplate(
 
 	for (let i = 0; i < session.blocks.length; i++) {
 		const block = session.blocks[i]!;
+		const fenceDiag = buildFenceInfoDiagnostic(block);
+		if (fenceDiag !== null) {
+			const frozenDiags = Object.freeze([fenceDiag]);
+			renderedBlocks.push(formatTemplateDiagnosticsMarkdown(block.source, frozenDiags));
+			errorGroups.push({
+				blockIndex: i,
+				blockCount: session.blocks.length,
+				fenceStartLine: block.fenceStartLine,
+				bodyStartLine: block.bodyStartLine,
+				source: block.source,
+				diagnostics: frozenDiags,
+			});
+			continue;
+		}
 		const res = await renderRhizomeTemplate(block.source, {
 			folders: session.folderConfig,
 			readTemplateFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
@@ -440,6 +483,7 @@ export async function executeInsertFromTemplate(
 				platform: Platform,
 				headingLevel: cursorHeadingLevel,
 				trigger: 'atCursor',
+				tabMode: block.tabMode,
 				template: session.templateMeta,
 				blockIndex: i,
 				resolvedConfig: session.resolvedConfig,

@@ -1,6 +1,13 @@
 import { Temporal } from '@js-temporal/polyfill';
 
-const MONTHS_LONG: readonly string[] = Object.freeze([
+/**
+ * Named localized/ISO format presets supported by `| date: "<preset>"`.
+ */
+export type DatePresetName = 'iso' | 'short' | 'medium' | 'long' | 'full';
+
+const DATE_PRESETS: ReadonlySet<string> = new Set(['iso', 'short', 'medium', 'long', 'full']);
+
+const MONTHS_LONG_EN: readonly string[] = Object.freeze([
 	'January',
 	'February',
 	'March',
@@ -15,7 +22,7 @@ const MONTHS_LONG: readonly string[] = Object.freeze([
 	'December',
 ]);
 
-const MONTHS_SHORT: readonly string[] = Object.freeze([
+const MONTHS_SHORT_EN: readonly string[] = Object.freeze([
 	'Jan',
 	'Feb',
 	'Mar',
@@ -30,7 +37,7 @@ const MONTHS_SHORT: readonly string[] = Object.freeze([
 	'Dec',
 ]);
 
-const WEEKDAYS_LONG: readonly string[] = Object.freeze([
+const WEEKDAYS_LONG_EN: readonly string[] = Object.freeze([
 	'Sunday',
 	'Monday',
 	'Tuesday',
@@ -40,7 +47,7 @@ const WEEKDAYS_LONG: readonly string[] = Object.freeze([
 	'Saturday',
 ]);
 
-const WEEKDAYS_SHORT: readonly string[] = Object.freeze([
+const WEEKDAYS_SHORT_EN: readonly string[] = Object.freeze([
 	'Sun',
 	'Mon',
 	'Tue',
@@ -50,9 +57,17 @@ const WEEKDAYS_SHORT: readonly string[] = Object.freeze([
 	'Sat',
 ]);
 
-const WEEKDAYS_MIN: readonly string[] = Object.freeze(['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']);
+const WEEKDAYS_MIN_EN: readonly string[] = Object.freeze([
+	'Su',
+	'Mo',
+	'Tu',
+	'We',
+	'Th',
+	'Fr',
+	'Sa',
+]);
 
-const LONG_DATE_FORMATS: Readonly<Record<string, string>> = Object.freeze({
+const LONG_DATE_FORMATS_EN: Readonly<Record<string, string>> = Object.freeze({
 	LTS: 'h:mm:ss A',
 	LT: 'h:mm A',
 	L: 'MM/DD/YYYY',
@@ -70,17 +85,110 @@ const LOCAL_FORMATTING_TOKENS_RE = /(\[[^[]*\])|(\\)?(LTS|LT|LL?L?L?|l{1,4})/g;
 const MOMENT_FORMATTING_TOKENS_RE =
 	/(\[[^[]*\])|(\\e)|(\\)?(eHHmm|[Hh]mm(ss)?|Mo|MM?M?M?|Do|DDDo|DD?D?D?|ddd?d?|do?|w[o|w]?|W[o|W]?|Qo?|N{1,5}|YYYYYY|YYYYY|YYYY|YY|y{2,4}|yo?|gg(ggg?)?|GG(GGG?)?|e|E|a|A|hh?|HH?|kk?|mm?|ss?|S{1,9}|x|X|zz?|ZZ?|[\s\S])/g;
 
-/**
- * Returns `true` when `format` contains `'%'`, selecting LiquidJS's `strftime` flavor
- * over Obsidian's Moment.js flavor.
- *
- * @remarks
- * (obsidian-idiom, 2026-11-04) Every `strftime` directive begins with `'%'` (`%Y`, `%m`,
- * `%%`, etc.), whereas Moment.js format strings use letter tokens (`YYYY-MM-DD`, `HH:mm`)
- * and `[...]` literal escapes, making `'%'` an unambiguous flavor selector.
- */
-export function isStrftimeDateFormat(format: string): boolean {
-	return format.includes('%');
+interface LocalizedCalendarNames {
+	readonly monthsLong: readonly string[];
+	readonly monthsShort: readonly string[];
+	readonly weekdaysLong: readonly string[];
+	readonly weekdaysShort: readonly string[];
+	readonly weekdaysMin: readonly string[];
+}
+
+const localizedNamesCache = new Map<string, LocalizedCalendarNames>();
+const presetFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function isEnglishLocale(locale: string): boolean {
+	const lower = locale.trim().toLowerCase();
+	return lower === '' || lower === 'en' || lower === 'en-us';
+}
+
+function getLocalizedCalendarNames(locale: string): LocalizedCalendarNames {
+	const clean = locale.trim() || 'en';
+	if (isEnglishLocale(clean)) {
+		return {
+			monthsLong: MONTHS_LONG_EN,
+			monthsShort: MONTHS_SHORT_EN,
+			weekdaysLong: WEEKDAYS_LONG_EN,
+			weekdaysShort: WEEKDAYS_SHORT_EN,
+			weekdaysMin: WEEKDAYS_MIN_EN,
+		};
+	}
+	const cached = localizedNamesCache.get(clean);
+	if (cached) return cached;
+
+	try {
+		const fmtMonthLong = new Intl.DateTimeFormat(clean, { month: 'long', timeZone: 'UTC' });
+		const fmtMonthShort = new Intl.DateTimeFormat(clean, { month: 'short', timeZone: 'UTC' });
+		const fmtDayLong = new Intl.DateTimeFormat(clean, { weekday: 'long', timeZone: 'UTC' });
+		const fmtDayShort = new Intl.DateTimeFormat(clean, { weekday: 'short', timeZone: 'UTC' });
+		const fmtDayMin = new Intl.DateTimeFormat(clean, { weekday: 'narrow', timeZone: 'UTC' });
+
+		const monthsLong = Array.from({ length: 12 }, (_, m) =>
+			fmtMonthLong.format(new Date(Date.UTC(2024, m, 15, 12))),
+		);
+		const monthsShort = Array.from({ length: 12 }, (_, m) =>
+			fmtMonthShort.format(new Date(Date.UTC(2024, m, 15, 12))),
+		);
+		// 2024-01-07 is a Sunday (index 0)
+		const weekdaysLong = Array.from({ length: 7 }, (_, d) =>
+			fmtDayLong.format(new Date(Date.UTC(2024, 0, 7 + d, 12))),
+		);
+		const weekdaysShort = Array.from({ length: 7 }, (_, d) =>
+			fmtDayShort.format(new Date(Date.UTC(2024, 0, 7 + d, 12))),
+		);
+		const weekdaysMin = Array.from({ length: 7 }, (_, d) =>
+			fmtDayMin.format(new Date(Date.UTC(2024, 0, 7 + d, 12))),
+		);
+
+		const built: LocalizedCalendarNames = {
+			monthsLong: Object.freeze(monthsLong),
+			monthsShort: Object.freeze(monthsShort),
+			weekdaysLong: Object.freeze(weekdaysLong),
+			weekdaysShort: Object.freeze(weekdaysShort),
+			weekdaysMin: Object.freeze(weekdaysMin),
+		};
+		localizedNamesCache.set(clean, built);
+		return built;
+	} catch {
+		return {
+			monthsLong: MONTHS_LONG_EN,
+			monthsShort: MONTHS_SHORT_EN,
+			weekdaysLong: WEEKDAYS_LONG_EN,
+			weekdaysShort: WEEKDAYS_SHORT_EN,
+			weekdaysMin: WEEKDAYS_MIN_EN,
+		};
+	}
+}
+
+function formatIntlDateStyleInWallClock(
+	zdt: Temporal.ZonedDateTime,
+	locale: string,
+	options: Intl.DateTimeFormatOptions,
+): string {
+	const cleanLocale = locale.trim() || 'en';
+	const key = `${cleanLocale}|${JSON.stringify(options)}`;
+	let formatter = presetFormatterCache.get(key);
+	if (!formatter) {
+		try {
+			formatter = new Intl.DateTimeFormat(cleanLocale, { ...options, timeZone: 'UTC' });
+		} catch {
+			formatter = new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' });
+		}
+		presetFormatterCache.set(key, formatter);
+	}
+	const syntheticUtcMs = Date.UTC(
+		zdt.year,
+		zdt.month - 1,
+		zdt.day,
+		zdt.hour,
+		zdt.minute,
+		zdt.second,
+		zdt.millisecond,
+	);
+	const d = new Date(syntheticUtcMs);
+	if (Number.isFinite(d.getUTCFullYear())) {
+		d.setUTCFullYear(zdt.year);
+	}
+	return formatter.format(d);
 }
 
 function zeroFill(num: number, targetLength: number, forceSign = false): string {
@@ -102,7 +210,7 @@ function formatOrdinal(num: number): string {
 					: b === 3
 						? 'rd'
 						: 'th';
-	return `${num}${suffix}`;
+	return `${String(num)}${suffix}`;
 }
 
 function isLeapYear(year: number): boolean {
@@ -156,14 +264,14 @@ function formatUtcOffset(utcOffsetMinutes: number, separator: string): string {
 	return `${sign}${hh}${separator}${mm}`;
 }
 
-function expandMomentFormat(format: string): string {
+function expandMomentFormatEnglish(format: string): string {
 	let expanded = format;
 	let remainingPasses = 5;
 	LOCAL_FORMATTING_TOKENS_RE.lastIndex = 0;
 	while (remainingPasses >= 0 && LOCAL_FORMATTING_TOKENS_RE.test(expanded)) {
 		expanded = expanded.replace(
 			LOCAL_FORMATTING_TOKENS_RE,
-			(match: string) => LONG_DATE_FORMATS[match] ?? match,
+			(match: string) => LONG_DATE_FORMATS_EN[match] ?? match,
 		);
 		LOCAL_FORMATTING_TOKENS_RE.lastIndex = 0;
 		remainingPasses -= 1;
@@ -179,14 +287,11 @@ function removeFormattingTokens(token: string): string {
 }
 
 /**
- * Resolved timezone representation shared by both Moment.js and LiquidJS `strftime`
- * branches of the `date` filter.
+ * Resolved timezone representation for `@js-temporal/polyfill` formatting.
  */
 export interface ResolvedTemporalTimeZone {
 	/** Validated IANA identifier or normalized `±HH:MM` offset for `@js-temporal/polyfill`. */
 	readonly timeZone: string;
-	/** Validated IANA identifier or `Date.prototype.getTimezoneOffset()` minutes for LiquidJS `LiquidDate`. */
-	readonly strftimeTz: number | string;
 	/** Whether the resolved timezone represents UTC (`+00:00`). */
 	readonly isUtc: boolean;
 }
@@ -195,8 +300,7 @@ const MAX_TIMEZONE_CACHE_SIZE = 128;
 const validatedIanaTimeZones = new Map<string, boolean>();
 
 /**
- * Returns `true` when `trimmed` is a supported IANA timezone identifier in `@js-temporal/polyfill`,
- * memoizing results in a bounded cache.
+ * Returns `true` when `trimmed` is a supported IANA timezone identifier in `@js-temporal/polyfill`.
  */
 export function isValidIanaTimeZone(trimmed: string): boolean {
 	const cached = validatedIanaTimeZones.get(trimmed);
@@ -222,14 +326,12 @@ export function isValidIanaTimeZone(trimmed: string): boolean {
 
 const UTC_RESOLVED_ZONE: ResolvedTemporalTimeZone = Object.freeze({
 	timeZone: 'UTC',
-	strftimeTz: 'UTC',
 	isUtc: true,
 });
 
 /**
- * Normalizes an explicit timezone argument (IANA name, ISO offset string, or LiquidJS
- * `Date.prototype.getTimezoneOffset()` minutes number) into a `ResolvedTemporalTimeZone`
- * usable by both `@js-temporal/polyfill` and LiquidJS `strftime`.
+ * Normalizes an explicit timezone argument (IANA name, ISO offset string, or UTC offset minutes)
+ * into a {@link ResolvedTemporalTimeZone}.
  */
 export function resolveTemporalTimeZone(
 	explicitTz: unknown,
@@ -249,15 +351,14 @@ export function resolveTemporalTimeZone(
 			const mm = offsetMatch[3] !== undefined ? Number(offsetMatch[3]) : 0;
 			if (hh <= 23 && mm <= 59) {
 				if (hh === 0 && mm === 0) {
-					return { timeZone: 'UTC', strftimeTz: 0, isUtc: true };
+					return UTC_RESOLVED_ZONE;
 				}
 				const isoOffset = `${signChar}${zeroFill(hh, 2)}:${zeroFill(mm, 2)}`;
-				const strftimeMinutes = (signChar === '+' ? -1 : 1) * (hh * 60 + mm);
-				return { timeZone: isoOffset, strftimeTz: strftimeMinutes, isUtc: false };
+				return { timeZone: isoOffset, isUtc: false };
 			}
 		}
 		if (isValidIanaTimeZone(trimmed)) {
-			return { timeZone: trimmed, strftimeTz: trimmed, isUtc: false };
+			return { timeZone: trimmed, isUtc: false };
 		}
 		return null;
 	};
@@ -266,12 +367,11 @@ export function resolveTemporalTimeZone(
 		const truncated = Math.trunc(explicitTz);
 		const utcOffsetMins = -truncated;
 		if (utcOffsetMins === 0) {
-			return { timeZone: 'UTC', strftimeTz: 0, isUtc: true };
+			return UTC_RESOLVED_ZONE;
 		}
 		if (Math.abs(utcOffsetMins) < 24 * 60) {
 			return {
 				timeZone: formatUtcOffset(utcOffsetMins, ':'),
-				strftimeTz: truncated,
 				isUtc: false,
 			};
 		}
@@ -290,6 +390,7 @@ interface MomentTokenContext {
 	readonly zdt: Temporal.ZonedDateTime;
 	readonly isUtc: boolean;
 	readonly utcOffsetMinutes: number;
+	readonly names: LocalizedCalendarNames;
 	readonly localeWeek: { readonly week: number; readonly year: number };
 	readonly isoWeek: { readonly week: number; readonly year: number };
 }
@@ -297,7 +398,7 @@ interface MomentTokenContext {
 type MomentTokenEvaluator = (ctx: MomentTokenContext) => string;
 
 const MOMENT_TOKEN_EVALUATORS: Readonly<Record<string, MomentTokenEvaluator>> = Object.freeze({
-	Y: ({ zdt }) => (zdt.year <= 9999 ? zeroFill(zdt.year, 4) : `+${zdt.year}`),
+	Y: ({ zdt }) => (zdt.year <= 9999 ? zeroFill(zdt.year, 4) : `+${String(zdt.year)}`),
 	YY: ({ zdt }) => zeroFill(zdt.year % 100, 2),
 	YYYY: ({ zdt }) => zeroFill(zdt.year, 4),
 	YYYYY: ({ zdt }) => zeroFill(zdt.year, 5),
@@ -317,8 +418,8 @@ const MOMENT_TOKEN_EVALUATORS: Readonly<Record<string, MomentTokenEvaluator>> = 
 	M: ({ zdt }) => String(zdt.month),
 	MM: ({ zdt }) => zeroFill(zdt.month, 2),
 	Mo: ({ zdt }) => formatOrdinal(zdt.month),
-	MMM: ({ zdt }) => MONTHS_SHORT[zdt.month - 1] ?? '',
-	MMMM: ({ zdt }) => MONTHS_LONG[zdt.month - 1] ?? '',
+	MMM: ({ zdt, names }) => names.monthsShort[zdt.month - 1] ?? '',
+	MMMM: ({ zdt, names }) => names.monthsLong[zdt.month - 1] ?? '',
 	D: ({ zdt }) => String(zdt.day),
 	DD: ({ zdt }) => zeroFill(zdt.day, 2),
 	Do: ({ zdt }) => formatOrdinal(zdt.day),
@@ -327,12 +428,13 @@ const MOMENT_TOKEN_EVALUATORS: Readonly<Record<string, MomentTokenEvaluator>> = 
 	DDDo: ({ zdt }) => formatOrdinal(zdt.dayOfYear),
 	d: ({ zdt }) => String(zdt.dayOfWeek % 7),
 	do: ({ zdt }) => formatOrdinal(zdt.dayOfWeek % 7),
-	dd: ({ zdt }) => WEEKDAYS_MIN[zdt.dayOfWeek % 7] ?? '',
-	ddd: ({ zdt }) => WEEKDAYS_SHORT[zdt.dayOfWeek % 7] ?? '',
-	dddd: ({ zdt }) => WEEKDAYS_LONG[zdt.dayOfWeek % 7] ?? '',
+	dd: ({ zdt, names }) => names.weekdaysMin[zdt.dayOfWeek % 7] ?? '',
+	ddd: ({ zdt, names }) => names.weekdaysShort[zdt.dayOfWeek % 7] ?? '',
+	dddd: ({ zdt, names }) => names.weekdaysLong[zdt.dayOfWeek % 7] ?? '',
 	e: ({ zdt }) => String(zdt.dayOfWeek % 7),
 	E: ({ zdt }) => String(zdt.dayOfWeek),
-	eHHmm: ({ zdt }) => `${zdt.dayOfWeek % 7}${zeroFill(zdt.hour, 2)}${zeroFill(zdt.minute, 2)}`,
+	eHHmm: ({ zdt }) =>
+		`${String(zdt.dayOfWeek % 7)}${zeroFill(zdt.hour, 2)}${zeroFill(zdt.minute, 2)}`,
 	w: ({ localeWeek }) => String(localeWeek.week),
 	ww: ({ localeWeek }) => zeroFill(localeWeek.week, 2),
 	wo: ({ localeWeek }) => formatOrdinal(localeWeek.week),
@@ -351,11 +453,11 @@ const MOMENT_TOKEN_EVALUATORS: Readonly<Record<string, MomentTokenEvaluator>> = 
 	hh: ({ zdt }) => zeroFill(zdt.hour % 12 || 12, 2),
 	k: ({ zdt }) => String(zdt.hour || 24),
 	kk: ({ zdt }) => zeroFill(zdt.hour || 24, 2),
-	hmm: ({ zdt }) => `${zdt.hour % 12 || 12}${zeroFill(zdt.minute, 2)}`,
+	hmm: ({ zdt }) => `${String(zdt.hour % 12 || 12)}${zeroFill(zdt.minute, 2)}`,
 	hmmss: ({ zdt }) =>
-		`${zdt.hour % 12 || 12}${zeroFill(zdt.minute, 2)}${zeroFill(zdt.second, 2)}`,
-	Hmm: ({ zdt }) => `${zdt.hour}${zeroFill(zdt.minute, 2)}`,
-	Hmmss: ({ zdt }) => `${zdt.hour}${zeroFill(zdt.minute, 2)}${zeroFill(zdt.second, 2)}`,
+		`${String(zdt.hour % 12 || 12)}${zeroFill(zdt.minute, 2)}${zeroFill(zdt.second, 2)}`,
+	Hmm: ({ zdt }) => `${String(zdt.hour)}${zeroFill(zdt.minute, 2)}`,
+	Hmmss: ({ zdt }) => `${String(zdt.hour)}${zeroFill(zdt.minute, 2)}${zeroFill(zdt.second, 2)}`,
 	a: ({ zdt }) => (zdt.hour < 12 ? 'am' : 'pm'),
 	A: ({ zdt }) => (zdt.hour < 12 ? 'AM' : 'PM'),
 	m: ({ zdt }) => String(zdt.minute),
@@ -387,7 +489,7 @@ function getCompiledMomentFormatSteps(format: string): readonly (MomentTokenEval
 	if (cached !== undefined) {
 		return cached;
 	}
-	const expanded = expandMomentFormat(format);
+	const expanded = expandMomentFormatEnglish(format);
 	const tokens = expanded.match(MOMENT_FORMATTING_TOKENS_RE);
 	const steps: (MomentTokenEvaluator | string)[] = [];
 	if (tokens) {
@@ -410,20 +512,95 @@ function getCompiledMomentFormatSteps(format: string): readonly (MomentTokenEval
 }
 
 /**
- * Formats an epoch-millisecond timestamp using Obsidian's native Moment.js format syntax
- * in the resolved `effectiveTz` (defaulting to `fallbackTimeZone`).
+ * Returns `true` when `format` is one of Rhizome's named date presets
+ * (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`).
+ */
+export function isDatePreset(format: string): format is DatePresetName {
+	return DATE_PRESETS.has(format);
+}
+
+function expandNonEnglishLocalizedMacros(
+	format: string,
+	zdt: Temporal.ZonedDateTime,
+	locale: string,
+): string {
+	if (isEnglishLocale(locale)) {
+		return format;
+	}
+	LOCAL_FORMATTING_TOKENS_RE.lastIndex = 0;
+	if (!LOCAL_FORMATTING_TOKENS_RE.test(format)) {
+		return format;
+	}
+	LOCAL_FORMATTING_TOKENS_RE.lastIndex = 0;
+	return format.replace(LOCAL_FORMATTING_TOKENS_RE, (match: string) => {
+		if (match.startsWith('[') || match.startsWith('\\')) {
+			return match;
+		}
+		let rendered: string;
+		switch (match) {
+			case 'LTS':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, { timeStyle: 'medium' });
+				break;
+			case 'LT':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, { timeStyle: 'short' });
+				break;
+			case 'L':
+			case 'l':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, { dateStyle: 'short' });
+				break;
+			case 'LL':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, { dateStyle: 'long' });
+				break;
+			case 'll':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, { dateStyle: 'medium' });
+				break;
+			case 'LLL':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, {
+					dateStyle: 'long',
+					timeStyle: 'short',
+				});
+				break;
+			case 'lll':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, {
+					dateStyle: 'medium',
+					timeStyle: 'short',
+				});
+				break;
+			case 'LLLL':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, {
+					dateStyle: 'full',
+					timeStyle: 'short',
+				});
+				break;
+			case 'llll':
+				rendered = formatIntlDateStyleInWallClock(zdt, locale, {
+					weekday: 'short',
+					year: 'numeric',
+					month: 'short',
+					day: 'numeric',
+					hour: 'numeric',
+					minute: '2-digit',
+				});
+				break;
+			default:
+				return match;
+		}
+		return `[${rendered.replace(/\[|\]/g, '')}]`;
+	});
+}
+
+/**
+ * Formats an epoch-millisecond timestamp using Obsidian Moment.js tokens or one of the
+ * `"iso" | "short" | "medium" | "long" | "full"` presets in `effectiveTz` and `locale`.
  */
 export function formatMomentDate(
 	epochMs: number,
 	format: string,
 	effectiveTz?: unknown,
 	fallbackTimeZone = 'UTC',
+	locale = 'en',
 ): string {
 	if (format.length === 0) {
-		return '';
-	}
-	const steps = getCompiledMomentFormatSteps(format);
-	if (steps.length === 0) {
 		return '';
 	}
 	const { timeZone, isUtc } = resolveTemporalTimeZone(effectiveTz, fallbackTimeZone);
@@ -432,6 +609,23 @@ export function formatMomentDate(
 	);
 	const utcOffsetMinutes = Math.trunc(zdt.offsetNanoseconds / 60_000_000_000);
 
+	if (isDatePreset(format)) {
+		if (format === 'iso') {
+			const datePart = `${zeroFill(zdt.year, 4)}-${zeroFill(zdt.month, 2)}-${zeroFill(zdt.day, 2)}`;
+			const timePart = `${zeroFill(zdt.hour, 2)}:${zeroFill(zdt.minute, 2)}:${zeroFill(zdt.second, 2)}`;
+			const zonePart = isUtc ? 'Z' : formatUtcOffset(utcOffsetMinutes, ':');
+			return `${datePart}T${timePart}${zonePart}`;
+		}
+		return formatIntlDateStyleInWallClock(zdt, locale, { dateStyle: format });
+	}
+
+	const preExpanded = expandNonEnglishLocalizedMacros(format, zdt, locale);
+	const steps = getCompiledMomentFormatSteps(preExpanded);
+	if (steps.length === 0) {
+		return '';
+	}
+
+	const names = getLocalizedCalendarNames(locale);
 	let localeWeekCache: { readonly week: number; readonly year: number } | undefined;
 	let isoWeekCache: { readonly week: number; readonly year: number } | undefined;
 
@@ -440,6 +634,7 @@ export function formatMomentDate(
 		zdt,
 		isUtc,
 		utcOffsetMinutes,
+		names,
 		get localeWeek() {
 			localeWeekCache ??= computeMomentWeekOfYear(zdt.year, zdt.dayOfYear, 0, 6);
 			return localeWeekCache;

@@ -15,12 +15,13 @@ import type {
 } from '@core/search';
 
 /**
- * Execution mode exposed at `◊.trigger` in the root Liquid template scope.
+ * Execution mode exposed at `@trigger` in the root Liquid template scope.
  */
 export type TemplateTrigger = 'newNote' | 'atCursor' | 'dynamicCodeblock';
 
 /**
- * Post-creation tab behavior for a `"newNote"` template block, controlled by `{% targetPath %}`.
+ * Post-creation tab behavior for a `"newNote"` template block, controlled on the opening
+ * codeblock fence (`rhizome [active|closed]`).
  */
 export type TemplateTargetTabMode = 'background' | 'active' | 'closed';
 
@@ -91,6 +92,7 @@ export interface TargetPathClaimPort {
 export interface TemplateLazyQueryOptions {
 	readonly hostDoc?: NormalizedDocument | null | undefined;
 	readonly priorQueryPaths?: Readonly<Record<string, readonly string[]>> | undefined;
+	readonly cutoffOverride?: number | undefined;
 }
 
 /**
@@ -179,6 +181,7 @@ export interface TemplateRuntimeContext {
 	readonly platform?: Partial<TemplatePlatformFlags> | undefined;
 	readonly headingLevel?: number | undefined;
 	readonly trigger?: TemplateTrigger | undefined;
+	readonly tabMode?: TemplateTargetTabMode | undefined;
 	readonly template?: TemplateMetadataObject | null | undefined;
 	readonly initialTargetPath?: string | undefined;
 	readonly blockIndex?: number | undefined;

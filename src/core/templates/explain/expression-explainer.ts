@@ -1,8 +1,10 @@
 import { type ExplainConceptKey, formatInlineCode } from '@core/search';
+import { type ParsedArgList, RHIZOME_PARSED_ARGS_SYMBOL } from '../rhizome-arg-parser';
 
 interface InspectableFilterToken {
 	readonly name?: string;
 	readonly args?: ReadonlyArray<unknown>;
+	readonly [RHIZOME_PARSED_ARGS_SYMBOL]?: ParsedArgList;
 }
 
 interface InspectableFilterEntry {
@@ -28,7 +30,7 @@ function safeUnknownToString(val: unknown): string {
 	return JSON.stringify(val);
 }
 
-function formatFilterArg(arg: unknown): string {
+function formatLegacyFilterArg(arg: unknown): string {
 	if (Array.isArray(arg) && arg.length === 2) {
 		const [k, v] = arg as [unknown, { getText?: () => string } | undefined];
 		const vText =
@@ -47,25 +49,37 @@ function formatFilterArg(arg: unknown): string {
 	return safeUnknownToString(arg);
 }
 
+function formatParsedFilterArgs(parsed: ParsedArgList): string[] {
+	const out: string[] = [];
+	for (const p of parsed.positional) {
+		const dirPart = p.direction ? ` ${p.direction}` : '';
+		const asPart = p.targetPath ? ` as ${p.targetPath.raw}` : '';
+		out.push(`${p.rawExpr}${dirPart}${asPart}`);
+	}
+	for (const n of parsed.named) {
+		const asPart = n.targetPath ? ` as ${n.targetPath.raw}` : '';
+		out.push(`${n.key}: ${n.rawExpr}${asPart}`);
+	}
+	return out;
+}
+
 function scanInitialTextConcepts(rawInitial: string, concepts: Set<ExplainConceptKey>): void {
 	const trimmed = rawInitial.trim();
 	if (
-		/\b(?:now|today)\b/.test(trimmed) ||
-		/@(?:now|today|yesterday|tomorrow|thisweek|thismonth|thisyear)\b/.test(trimmed)
+		/@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))\b/i.test(
+			trimmed,
+		) ||
+		/\b\d{4}-\d{2}(?:-\d{2})?\b/.test(trimmed)
 	) {
 		concepts.add('temporal-intervals');
 	}
-	if (
-		trimmed.includes('◊.') ||
-		trimmed === '◊' ||
-		/\b(?:targetPath|frontmatter|template)\b/.test(trimmed)
-	) {
+	if (/@(?:trigger|target|frontmatter|template)\b/.test(trimmed)) {
 		concepts.add('template-modes-virtual-this');
 	}
 }
 
 /**
- * Describes a single Liquid filter step in plain English and records any triggered `ExplainConceptKey`.
+ * Describes a single Rhizome filter step in plain English and records any triggered `ExplainConceptKey`.
  */
 export function describeLiquidFilterStep(
 	name: string,
@@ -81,26 +95,20 @@ export function describeLiquidFilterStep(
 			return argsCode ? `removes paths (${argsCode})` : 'removes paths (`prune`)';
 		case 'merge':
 			return argsCode ? `merges keys with ${argsCode}` : 'merges array of objects (`merge`)';
-		case 'percentage':
 		case 'percent':
 			return argsCode
 				? `computes percentage of ${argsCode} (\`0..100\` or \`nil\`)`
 				: 'computes percentage (`percent`)';
-		case 'aggregate':
 		case 'agg':
 			return argsCode ? `aggregates records (${argsCode})` : 'aggregates records (`agg`)';
 		case 'sort':
 			return argsCode
-				? `sorts records by ${argsCode} (locale- and type-aware)`
+				? `sorts records by ${argsCode} (natural locale- and type-aware)`
 				: 'sorts items (`sort`)';
-		case 'sort_natural':
-			return argsCode
-				? `sorts records case-insensitively by ${argsCode}`
-				: 'sorts items case-insensitively (`sort_natural`)';
-		case 'group_by':
+		case 'group':
 			return argsCode
 				? `groups records by ${argsCode} into \`{ name, items, size }\` buckets`
-				: 'groups records (`group_by`)';
+				: 'groups records (`group`)';
 		case 'where':
 			return argsCode ? `keeps items matching ${argsCode}` : 'filters truthy items (`where`)';
 		case 'reject':
@@ -109,20 +117,20 @@ export function describeLiquidFilterStep(
 				: 'excludes truthy items (`reject`)';
 		case 'find':
 			return argsCode
-				? `finds first item matching ${argsCode}`
+				? `finds first item (or index) matching ${argsCode}`
 				: 'finds first matching item (`find`)';
-		case 'find_index':
-			return argsCode
-				? `finds 0-based index of first item matching ${argsCode}`
-				: 'finds index of first match (`find_index`)';
 		case 'has':
 			return argsCode
 				? `tests whether any item matches ${argsCode}`
 				: 'tests item presence (`has`)';
 		case 'map':
-			return argsCode ? `extracts ${argsCode} from each item` : 'maps property (`map`)';
-		case 'uniq':
-			return argsCode ? `deduplicates items by ${argsCode}` : 'deduplicates items (`uniq`)';
+			return argsCode ? `evaluates ${argsCode} for each item` : 'maps expression (`map`)';
+		case 'unique':
+			return argsCode ? `deduplicates items by ${argsCode}` : 'deduplicates items (`unique`)';
+		case 'compact':
+			return argsCode
+				? `removes items where ${argsCode} is nil`
+				: 'removes nil elements (`compact`)';
 		case 'sum':
 			return argsCode ? `sums numeric ${argsCode} values` : 'sums numeric values (`sum`)';
 		case 'table':
@@ -139,20 +147,19 @@ export function describeLiquidFilterStep(
 				? `renders relative Markdown heading(s) (${argsCode})`
 				: 'renders relative Markdown heading(s) at the active heading level (`heading`)';
 		case 'sentence':
-		case 'array_to_sentence_string':
 			return argsCode
 				? `joins items into a natural-language sentence (connector ${argsCode})`
 				: 'joins items into a natural-language sentence (`sentence`)';
-		case 'link_paths':
+		case 'targets':
 			concepts.add('template-graph-joins');
 			return argsCode
 				? `extracts deduplicated link target paths (${argsCode})`
-				: 'extracts deduplicated resolved link paths (`link_paths`)';
+				: 'extracts deduplicated resolved link paths (`targets`)';
 		case 'lookup':
 			concepts.add('template-graph-joins');
 			return argsCode
-				? `joins paths against collection (${argsCode})`
-				: 'joins paths against a note collection (`lookup`)';
+				? `joins keys against collection (${argsCode})`
+				: 'joins keys against a note collection (`lookup`)';
 		case 'tree':
 			concepts.add('template-graph-joins');
 			return argsCode
@@ -161,20 +168,16 @@ export function describeLiquidFilterStep(
 		case 'date':
 			concepts.add('temporal-intervals');
 			return argsCode
-				? `formats temporal value with pattern ${argsCode}`
+				? `formats temporal value (${argsCode})`
 				: 'formats temporal value (`date`)';
-		case 'date_to_xmlschema':
-		case 'date_to_rfc822':
-		case 'date_to_string':
-		case 'date_to_long_string':
-			concepts.add('temporal-intervals');
-			return `formats temporal value (\`${name}\`)`;
 		case 'size':
 			return 'counts length (`size`)';
 		case 'first':
 			return 'takes first element (`first`)';
 		case 'last':
 			return 'takes last element (`last`)';
+		case 'reverse':
+			return 'reverses element order (`reverse`)';
 		case 'join':
 			return argsCode ? `joins elements with ${argsCode}` : 'joins elements (`join`)';
 		case 'split':
@@ -189,28 +192,42 @@ export function describeLiquidFilterStep(
 			return argsCode ? `appends ${argsCode}` : 'appends text (`append`)';
 		case 'prepend':
 			return argsCode ? `prepends ${argsCode}` : 'prepends text (`prepend`)';
-		case 'upcase':
-			return 'converts to uppercase (`upcase`)';
-		case 'downcase':
-			return 'converts to lowercase (`downcase`)';
+		case 'upper':
+			return 'converts to uppercase (`upper`)';
+		case 'lower':
+			return 'converts to lowercase (`lower`)';
 		case 'capitalize':
 			return 'capitalizes first character (`capitalize`)';
-		case 'strip':
-			return 'trims outer whitespace (`strip`)';
+		case 'trim':
+			return argsCode ? `trims whitespace (${argsCode})` : 'trims outer whitespace (`trim`)';
+		case 'squish':
+			return 'collapses whitespace runs (`squish`)';
 		case 'replace':
 			return argsCode ? `replaces ${argsCode}` : 'replaces substring (`replace`)';
-		case 'plus':
-			return argsCode ? `adds ${argsCode}` : 'adds number (`plus`)';
-		case 'minus':
-			return argsCode ? `subtracts ${argsCode}` : 'subtracts number (`minus`)';
-		case 'times':
-			return argsCode ? `multiplies by ${argsCode}` : 'multiplies (`times`)';
-		case 'divided_by':
-			return argsCode ? `divides by ${argsCode}` : 'divides (`divided_by`)';
+		case 'remove':
+			return argsCode ? `removes ${argsCode}` : 'removes substring (`remove`)';
+		case 'truncate':
+			return argsCode ? `truncates text (${argsCode})` : 'truncates text (`truncate`)';
+		case 'slug':
+			return argsCode ? `formats URL/file slug (${argsCode})` : 'formats slug (`slug`)';
+		case 'uri':
+			return argsCode
+				? `applies RFC 3986 / Markdown-safe URI transform (${argsCode})`
+				: 'URI-encodes string (`uri`)';
 		case 'round':
 			return argsCode
 				? `rounds to ${argsCode} decimal(s)`
 				: 'rounds to nearest integer (`round`)';
+		case 'floor':
+			return 'floors toward negative infinity (`floor`)';
+		case 'ceil':
+			return 'ceils toward positive infinity (`ceil`)';
+		case 'abs':
+			return 'computes absolute value (`abs`)';
+		case 'clamp':
+			return argsCode ? `clamps number (${argsCode})` : 'clamps number (`clamp`)';
+		case 'int':
+			return 'truncates to integer (`int`)';
 		case 'json':
 			return 'serializes to JSON (`json`)';
 		default:
@@ -271,7 +288,8 @@ export function explainLiquidValue(
 		};
 	}
 
-	const initialText = extractInitialSource(v) || rawFallbackText.split('|')[0]?.trim() || '';
+	const rawInitialSlice = rawFallbackText.split('|')[0]?.trim() ?? '';
+	const initialText = rawInitialSlice || extractInitialSource(v) || '';
 	scanInitialTextConcepts(initialText, concepts);
 
 	const filters: readonly InspectableFilterEntry[] = Array.isArray(v.filters)
@@ -283,11 +301,14 @@ export function explainLiquidValue(
 	for (const f of filters) {
 		const fName = f.name ?? f.token?.name ?? '';
 		if (!fName) continue;
-		const rawArgsList = Array.isArray(f.args)
-			? (f.args as readonly unknown[]).map(formatFilterArg)
-			: Array.isArray(f.token?.args)
-				? (f.token.args as readonly unknown[]).map(formatFilterArg)
-				: [];
+		const parsedFromTok = f.token?.[RHIZOME_PARSED_ARGS_SYMBOL];
+		const rawArgsList = parsedFromTok
+			? formatParsedFilterArgs(parsedFromTok)
+			: Array.isArray(f.args)
+				? (f.args as readonly unknown[]).map(formatLegacyFilterArg)
+				: Array.isArray(f.token?.args)
+					? (f.token.args as readonly unknown[]).map(formatLegacyFilterArg)
+					: [];
 		filterSteps.push(describeLiquidFilterStep(fName, rawArgsList, concepts));
 		reconstructedFilterParts.push(
 			rawArgsList.length > 0 ? `${fName}: ${rawArgsList.join(', ')}` : fName,

@@ -22,8 +22,9 @@ describe('Codeblock Analyzer Property Invariants', () => {
 		const fragmentArb = fc.constantFrom(
 			'{% query q1 %}',
 			'{%- query q2 explain -%}',
-			'{% query q3 cutoff: 500 %}',
-			'{% query q4 cutoff:0 explain %}',
+			'{% query q3, cutoff: 500 %}',
+			'{% query q4, cutoff:0 explain %}',
+			'{% rhizome\n  query q5\n  tag:work\n  endquery\n  echo @query.q5.size\n%}',
 			'{% query cutoff %}',
 			'{% query q1 cutoff: -5 %}',
 			'{% query %}',

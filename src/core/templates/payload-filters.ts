@@ -1,104 +1,127 @@
 import { FORBIDDEN_KEYS } from '@core/search';
-import type { Context, FilterImplOptions, Liquid } from 'liquidjs';
-import { aggregateFilter } from './aggregate-filter';
+import type { Context, Liquid } from 'liquidjs';
+import { aggFilter } from './aggregate-filter';
 import {
+	compactFilter,
+	defaultFilter,
 	findFilter,
-	findIndexFilter,
 	hasFilter,
 	mapFilter,
 	rejectFilter,
 	sumFilter,
-	uniqFilter,
+	uniqueFilter,
 	whereFilter,
 } from './collection-filters';
+import { targetsFilter, lookupFilter } from './graph-filters';
 import { headingFilter } from './heading-filter';
-import { linkPathsFilter, lookupFilter } from './graph-filters';
 import { listFilter, sentenceFilter } from './list-filter';
-import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
+import { registerMathFilters } from './math-filters';
 import {
+	getFilterContext,
 	isPlainRecord,
 	type LiquidFilterThis,
-	parsePickOrAggSelectors,
-	pickFromObject,
-	registerFallbackFilter,
+	projectRecordFromPositionalArgs,
 	safeMergeKeyValue,
 	shallowClonePlainRecord,
-	splitCleanSegments,
-} from './selector-evaluator';
-import { groupByFilter, sortFilter, sortNaturalFilter } from './sort-group-filters';
+	validateProjectionPositionalArgs,
+} from './projection-evaluator';
+import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
+import {
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
+	EMPTY_EVALUATED_ARG_LIST,
+	EMPTY_PARSED_ARG_LIST,
+	type EvaluatedArgList,
+	extractStaticPropertyPath,
+	markLazyFilter,
+	markStructuredEagerFilter,
+	type ParsedArgList,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { setFallbackFilterInitializer } from './rhizome-kernel-patches';
+import { groupFilter, sortFilter } from './sort-group-filters';
 import { tableFilter } from './table-filter';
 import {
 	attachLiquidInstanceToOptions,
-	dateToLongStringFilter,
-	dateToRfc822Filter,
-	dateToStringFilter,
-	dateToXmlschemaFilter,
 	parseFiniteRangeNumber,
-	rhizomeDateFilter,
+	registerTemporalLiquidExtensions,
 	unwrapLiquidValue,
 } from './temporal-drop';
+import { registerTextAndUriFilters } from './text-uri-filters';
 import { treeFilter } from './tree-filter';
 
-/**
- * Parses variadic filter arguments for `prune` into an array of case-sensitive `<deep.path>`
- * segment arrays (rejecting strings with filter pipelines or `as` target clauses).
- */
-export function parsePrunePaths(args: readonly unknown[]): (readonly string[])[] {
-	const paths: (readonly string[])[] = [];
-
-	const visitArg = (arg: unknown): void => {
-		const u = unwrapLiquidValue(arg);
-		if (typeof u === 'string') {
-			const trimmed = u.trim();
-			if (/[\s|]/.test(trimmed)) {
-				return;
-			}
-			const segments = splitCleanSegments(trimmed);
-			if (segments) {
-				paths.push(Object.freeze(segments));
-			}
-			return;
-		}
-		if (Array.isArray(u)) {
-			for (const item of u) {
-				visitArg(item);
-			}
-		}
-	};
-
-	for (const arg of args) {
-		visitArg(arg);
+registerFilterPass1Validator('pick', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| pick'", err);
+	assertNoAsClauses(args, "'| pick'", err, { allowPositional: true, allowNamed: false });
+	assertAllowedNamedKeys(args, new Set(), "'| pick'", err);
+	if (args.positional.length === 0) {
+		throw err("'| pick' requires at least 1 field expression (e.g. '| pick: file.basename').");
 	}
-	return paths;
-}
+	validateProjectionPositionalArgs(args.positional, '| pick', err);
+});
 
-export { pickFromObject };
+registerFilterPass1Validator('prune', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| prune'", err);
+	assertNoAsClauses(args, "'| prune'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| prune'", err);
+	if (args.positional.length === 0) {
+		throw err(
+			"'| prune' requires at least 1 property path (e.g. '| prune: properties.secret').",
+		);
+	}
+	for (const pos of args.positional) {
+		assertNotQuotedPropertyKey(pos.expr, '| prune', err);
+		if (extractStaticPropertyPath(pos.expr) === null) {
+			throw err(
+				`Invalid property path '${pos.rawExpr}' in '| prune': pass a static property path (e.g. 'properties.secret' or 'properties["due date"]').`,
+			);
+		}
+	}
+});
+
+registerFilterPass1Validator('merge', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| merge'", err);
+	assertNoAsClauses(args, "'| merge'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| merge'", err);
+	if (args.positional.length > 1) {
+		throw err("'| merge' accepts at most 1 object/array expression.");
+	}
+});
+
+registerFilterPass1Validator('percent', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| percent'", err);
+	assertNoAsClauses(args, "'| percent'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| percent'", err);
+	if (args.positional.length !== 1) {
+		throw err("'| percent' requires 1 total value expression (e.g. '| percent: total').");
+	}
+});
 
 /**
- * Liquid `pick` filter: extracts one or more root or deep-dotted paths (with optional
- * `| <filterPipeline>` and `as <target.deep.path>`) from an object or array of objects
- * into a new plain object, resolving same-leaf collisions via `mergeKeyValue`.
+ * Liquid `pick` filter: `items | pick: <Expr> [as <TargetPath>], ...`.
  */
-export function pickFilter(
+export const pickFilter = markLazyFilter(function pickFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	...args: unknown[]
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown {
-	const selectors = parsePickOrAggSelectors(args);
 	const unwrapped = unwrapLiquidValue(input);
+	const ctx = getFilterContext(this);
 	if (Array.isArray(unwrapped)) {
 		return unwrapped.map((el, i) => {
 			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 				checkFilterRenderLimit(this);
 			}
-			return pickFromObject(el, selectors, this);
+			return projectRecordFromPositionalArgs(el, args.positional, ctx);
 		});
 	}
 	if (isPlainRecord(unwrapped)) {
-		return pickFromObject(unwrapped, selectors, this);
+		return projectRecordFromPositionalArgs(unwrapped, args.positional, ctx);
 	}
 	return {};
-}
+});
 
 function prunePathFromObject(
 	obj: Record<string, unknown>,
@@ -142,20 +165,34 @@ function pruneObjectAllPaths(
 }
 
 /**
- * Liquid `prune` filter: non-destructively removes one or more root or deep-dotted
- * paths from an object (or each object in an array of objects).
+ * Liquid `prune` filter: `items | prune: <PropertyPath>, ...`.
  */
-export function pruneFilter(input: unknown, ...args: unknown[]): unknown {
-	const paths = parsePrunePaths(args);
+export const pruneFilter = markLazyFilter(function pruneFilterImpl(
+	this: LiquidFilterThis | void,
+	input: unknown,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
+): unknown {
+	const paths: (readonly string[])[] = [];
+	for (const pos of args.positional) {
+		const segs = extractStaticPropertyPath(pos.expr);
+		if (segs !== null) {
+			paths.push(segs);
+		}
+	}
 	const unwrapped = unwrapLiquidValue(input);
 	if (Array.isArray(unwrapped)) {
-		return unwrapped.map((el) => pruneObjectAllPaths(el, paths));
+		return unwrapped.map((el, i) => {
+			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
+				checkFilterRenderLimit(this);
+			}
+			return pruneObjectAllPaths(el, paths);
+		});
 	}
 	if (isPlainRecord(unwrapped)) {
 		return pruneObjectAllPaths(unwrapped, paths);
 	}
 	return {};
-}
+});
 
 const sharedMergePromotedKeys = new Set<string>();
 
@@ -177,14 +214,9 @@ function mergeObjects(objs: readonly unknown[]): Record<string, unknown> {
 }
 
 /**
- * Liquid `merge` filter: combines root keys of objects with `lhs` dictating the output shape:
- * - `Object | merge: Object -> Object`
- * - `Object | merge: Object[] -> Object` (folds all objects in `rhs` into `lhs`)
- * - `Object[] | merge -> Object` (shorthand for `{} | merge: lhs`)
- * - `Object[] | merge: Object -> Object[]` (broadcasts `rhs` into each item of `lhs`)
- * - `Object[] | merge: Object[] -> Object[]` (positional index-by-index zip)
+ * Core binary/unary `merge` implementation usable directly from TypeScript or Liquid filters.
  */
-export function mergeFilter(lhs: unknown, rhs?: unknown): unknown {
+export function mergeValues(lhs: unknown, rhs?: unknown): unknown {
 	const uLhs = unwrapLiquidValue(lhs);
 	const uRhs = rhs === undefined ? undefined : unwrapLiquidValue(rhs);
 
@@ -229,12 +261,25 @@ export function mergeFilter(lhs: unknown, rhs?: unknown): unknown {
 }
 
 /**
- * Liquid `percentage` (`percent`) filter: computes `(value / total) * 100` as a finite
- * floating-point number, or `null` if either operand is non-numeric, `null`, `""`, or if `total === 0`.
+ * Liquid `merge` filter: `lhs | merge [: <Expr>]`.
  */
-export function percentageFilter(value: unknown, total: unknown): number | null {
+export const mergeFilter = markStructuredEagerFilter(function mergeFilterImpl(
+	lhs: unknown,
+	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
+): unknown {
+	const rhs = args.positional.length > 0 ? args.positional[0] : undefined;
+	return mergeValues(lhs, rhs);
+});
+
+/**
+ * Liquid `percent` filter: `val | percent: <TotalExpr>`.
+ */
+export const percentFilter = markStructuredEagerFilter(function percentFilterImpl(
+	value: unknown,
+	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
+): number | null {
 	const numVal = parseFiniteRangeNumber(value);
-	const numTotal = parseFiniteRangeNumber(total);
+	const numTotal = parseFiniteRangeNumber(args.positional[0]);
 	if (numVal === null || numTotal === null || numTotal === 0) {
 		return null;
 	}
@@ -243,105 +288,87 @@ export function percentageFilter(value: unknown, total: unknown): number | null 
 		return null;
 	}
 	return pct === 0 ? 0 : pct;
-}
-
-const REMOVED_EXP_FILTERS: readonly string[] = Object.freeze([
-	'group_by_exp',
-	'where_exp',
-	'reject_exp',
-	'find_exp',
-	'find_index_exp',
-	'has_exp',
-]);
-
-function seedFallbackFilters(): void {
-	const entries: readonly [string, (...args: unknown[]) => unknown][] = [
-		['date', rhizomeDateFilter],
-		['date_to_xmlschema', dateToXmlschemaFilter],
-		['date_to_rfc822', dateToRfc822Filter],
-		['date_to_string', dateToStringFilter],
-		['date_to_long_string', dateToLongStringFilter],
-		['pick', pickFilter],
-		['prune', pruneFilter],
-		['merge', mergeFilter],
-		['percentage', percentageFilter],
-		['percent', percentageFilter],
-		['aggregate', aggregateFilter],
-		['agg', aggregateFilter],
-		['sort', sortFilter],
-		['sort_natural', sortNaturalFilter],
-		['group_by', groupByFilter],
-		['where', whereFilter],
-		['reject', rejectFilter],
-		['find', findFilter],
-		['find_index', findIndexFilter],
-		['has', hasFilter],
-		['map', mapFilter],
-		['uniq', uniqFilter],
-		['sum', sumFilter],
-		['table', tableFilter],
-		['list', listFilter],
-		['heading', headingFilter],
-		['sentence', sentenceFilter],
-		['array_to_sentence_string', sentenceFilter],
-		['link_paths', linkPathsFilter],
-		['lookup', lookupFilter],
-		['tree', treeFilter],
-	];
-	for (const [name, fn] of entries) {
-		registerFallbackFilter(name, fn as FilterImplOptions);
-	}
-}
-
-seedFallbackFilters();
+});
 
 /**
- * Registers Rhizome's payload-shaping, aggregation, sorting, grouping, and collection
- * filters on `liquid`, and removes the redundant `*_exp` filters.
+ * Explicit allowlist of built-in LiquidJS filters kept in Rhizome's standard library.
+ * Every other LiquidJS built-in filter is unregistered before Rhizome's single-word
+ * filters are installed.
+ */
+export const KEPT_LIQUID_BUILTIN_FILTERS: ReadonlySet<string> = new Set([
+	'size',
+	'first',
+	'last',
+	'reverse',
+	'slice',
+	'concat',
+	'push',
+	'pop',
+	'shift',
+	'unshift',
+	'sample',
+	'capitalize',
+	'append',
+	'prepend',
+	'split',
+	'join',
+	'json',
+]);
+
+/**
+ * Purges retired LiquidJS built-in filters and registers Rhizome's complete single-word
+ * filter library on `liquid`.
  */
 export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	attachLiquidInstanceToOptions(liquid);
 
-	for (const expFilterName of REMOVED_EXP_FILTERS) {
-		delete (liquid.filters as Record<string, unknown>)[expFilterName];
+	const filterMap = liquid.filters as Record<string, unknown>;
+	for (const existingName of Object.keys(filterMap)) {
+		if (existingName !== 'date' && !KEPT_LIQUID_BUILTIN_FILTERS.has(existingName)) {
+			delete filterMap[existingName];
+		}
 	}
 
-	const bindContextFilter = (
-		fn: (this: LiquidFilterThis, input: unknown, ...args: unknown[]) => unknown,
-	) => {
-		return function (
+	const bindLazy = (
+		fn: (this: LiquidFilterThis, input: unknown, args: ParsedArgList) => unknown,
+	) =>
+		markLazyFilter(function (
 			this: { context: Context; liquid: Liquid },
 			input: unknown,
-			...args: unknown[]
+			args: ParsedArgList,
 		) {
-			return fn.call(this, input, ...args);
-		};
-	};
+			return fn.call(this, input, args);
+		});
 
-	liquid.registerFilter('pick', bindContextFilter(pickFilter));
-	liquid.registerFilter('prune', pruneFilter);
+	liquid.registerFilter('pick', bindLazy(pickFilter));
+	liquid.registerFilter('prune', bindLazy(pruneFilter));
 	liquid.registerFilter('merge', mergeFilter);
-	liquid.registerFilter('percentage', percentageFilter);
-	liquid.registerFilter('percent', percentageFilter);
-	liquid.registerFilter('aggregate', bindContextFilter(aggregateFilter));
-	liquid.registerFilter('agg', bindContextFilter(aggregateFilter));
-	liquid.registerFilter('sort', bindContextFilter(sortFilter));
-	liquid.registerFilter('sort_natural', bindContextFilter(sortNaturalFilter));
-	liquid.registerFilter('group_by', bindContextFilter(groupByFilter));
-	liquid.registerFilter('where', bindContextFilter(whereFilter));
-	liquid.registerFilter('reject', bindContextFilter(rejectFilter));
-	liquid.registerFilter('find', bindContextFilter(findFilter));
-	liquid.registerFilter('find_index', bindContextFilter(findIndexFilter));
-	liquid.registerFilter('has', bindContextFilter(hasFilter));
-	liquid.registerFilter('map', bindContextFilter(mapFilter));
-	liquid.registerFilter('uniq', bindContextFilter(uniqFilter));
-	liquid.registerFilter('sum', bindContextFilter(sumFilter));
-	liquid.registerFilter('table', bindContextFilter(tableFilter));
-	liquid.registerFilter('list', bindContextFilter(listFilter));
-	liquid.registerFilter('heading', bindContextFilter(headingFilter));
-	liquid.registerFilter('sentence', bindContextFilter(sentenceFilter));
-	liquid.registerFilter('array_to_sentence_string', bindContextFilter(sentenceFilter));
-	liquid.registerFilter('link_paths', bindContextFilter(linkPathsFilter));
-	liquid.registerFilter('lookup', bindContextFilter(lookupFilter));
-	liquid.registerFilter('tree', bindContextFilter(treeFilter));
+	liquid.registerFilter('percent', percentFilter);
+	liquid.registerFilter('agg', bindLazy(aggFilter));
+	liquid.registerFilter('sort', bindLazy(sortFilter));
+	liquid.registerFilter('group', bindLazy(groupFilter));
+	liquid.registerFilter('where', bindLazy(whereFilter));
+	liquid.registerFilter('reject', bindLazy(rejectFilter));
+	liquid.registerFilter('find', bindLazy(findFilter));
+	liquid.registerFilter('has', bindLazy(hasFilter));
+	liquid.registerFilter('map', bindLazy(mapFilter));
+	liquid.registerFilter('unique', bindLazy(uniqueFilter));
+	liquid.registerFilter('compact', bindLazy(compactFilter));
+	liquid.registerFilter('sum', bindLazy(sumFilter));
+	liquid.registerFilter('default', defaultFilter);
+	liquid.registerFilter('table', bindLazy(tableFilter));
+	liquid.registerFilter('list', bindLazy(listFilter));
+	liquid.registerFilter('heading', bindLazy(headingFilter));
+	liquid.registerFilter('sentence', sentenceFilter);
+	liquid.registerFilter('targets', targetsFilter);
+	liquid.registerFilter('lookup', bindLazy(lookupFilter));
+	liquid.registerFilter('tree', bindLazy(treeFilter));
+
+	registerTextAndUriFilters(liquid);
+	registerMathFilters(liquid);
 }
+
+setFallbackFilterInitializer((liquid) => {
+	registerTemporalLiquidExtensions(liquid);
+	registerPayloadLiquidFilters(liquid);
+});

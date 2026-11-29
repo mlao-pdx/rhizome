@@ -1,12 +1,22 @@
 import { isVacuousOccurrence } from '@core/search';
+import { TypeGuards } from 'liquidjs';
+import { coerceToTemporalGroupDrop } from './group-filter';
+import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
-	evaluateSelectorOnItem,
-	type LiquidFilterThis,
-	type ParsedPathSelector,
-	parsePickOrAggSelectors,
-} from './selector-evaluator';
-import { coerceToTemporalGroupDrop } from './sort-group-filters';
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
+	markLazyFilter,
+	type ParsedArgList,
+	type ParsedPositionalArg,
+	registerFilterPass1Validator,
+	resolveDynamicLeafTargetSegmentsSync,
+	resolveStaticTargetSegments,
+	writeDeepTargetPath,
+} from './rhizome-arg-parser';
+import { evalExprWithItemSync } from './rhizome-context-scope';
 import {
 	type DisplayGrain,
 	finestDisplayGrain,
@@ -22,42 +32,42 @@ type AttributeDomain = 'unknown' | 'number' | 'temporal';
 
 /**
  * Per-attribute cumulative metrics at a single index step, augmented with the
- * whole-array `total_*` summary metrics.
+ * whole-array `total*` `camelCase` summary metrics.
  */
 export interface AggregateStepMetrics {
-	index_count: number;
-	value_count: number;
+	indexCount: number;
+	valueCount: number;
 	sum: number | null;
 	average: number | null;
 	min: number | TemporalDrop | null;
 	max: number | TemporalDrop | null;
 	interval: [number, number] | TemporalDrop | null;
-	total_index_count: number;
-	total_value_count: number;
-	total_sum: number | null;
-	total_average: number | null;
-	total_min: number | TemporalDrop | null;
-	total_max: number | TemporalDrop | null;
-	total_interval: [number, number] | TemporalDrop | null;
+	totalIndexCount: number;
+	totalValueCount: number;
+	totalSum: number | null;
+	totalAverage: number | null;
+	totalMin: number | TemporalDrop | null;
+	totalMax: number | TemporalDrop | null;
+	totalInterval: [number, number] | TemporalDrop | null;
 }
 
 /**
- * Whole-array summary metrics attached to `result.<attr>` (and mirrored at top-level
- * on `result` when aggregating a single attribute).
+ * Whole-array `camelCase` summary metrics attached to `result.<attr>` (and mirrored at
+ * top-level on `result` when aggregating a single attribute).
  */
 export interface AggregateTotalMetrics {
-	total_index_count: number;
-	total_value_count: number;
-	total_sum: number | null;
-	total_average: number | null;
-	total_min: number | TemporalDrop | null;
-	total_max: number | TemporalDrop | null;
-	total_interval: [number, number] | TemporalDrop | null;
+	totalIndexCount: number;
+	totalValueCount: number;
+	totalSum: number | null;
+	totalAverage: number | null;
+	totalMin: number | TemporalDrop | null;
+	totalMax: number | TemporalDrop | null;
+	totalInterval: [number, number] | TemporalDrop | null;
 }
 
 interface GroupedAttributeSelector {
-	readonly outputKey: string;
-	readonly selectors: ParsedPathSelector[];
+	readonly outputSegments: readonly string[];
+	readonly args: ParsedPositionalArg[];
 }
 
 interface AttributeAccumulator {
@@ -72,29 +82,6 @@ interface AttributeAccumulator {
 	tempFinestGrain: DisplayGrain | null;
 	cachedNumInterval: [number, number] | null;
 	cachedTempInterval: TemporalDrop | null;
-}
-
-function groupSelectorsByOutputKey(
-	selectors: readonly ParsedPathSelector[],
-): GroupedAttributeSelector[] {
-	const groups: GroupedAttributeSelector[] = [];
-	const byKey = new Map<string, GroupedAttributeSelector>();
-
-	for (const sel of selectors) {
-		const existing = byKey.get(sel.outputKey);
-		if (existing) {
-			existing.selectors.push(sel);
-		} else {
-			const group: GroupedAttributeSelector = {
-				outputKey: sel.outputKey,
-				selectors: [sel],
-			};
-			byKey.set(sel.outputKey, group);
-			groups.push(group);
-		}
-	}
-
-	return groups;
 }
 
 function createAttributeAccumulator(group: GroupedAttributeSelector): AttributeAccumulator {
@@ -133,6 +120,56 @@ function buildCoveringTemporalInterval(
 		referenceTimeMs,
 		raw: `${leftIso}..${rightIso}`,
 	});
+}
+
+function foldNumberIntoAccumulator(acc: AttributeAccumulator, val: number): void {
+	acc.valueCount += 1;
+	const nextSum = acc.numSum + val;
+	acc.numSum = nextSum === 0 ? 0 : nextSum;
+	let boundsChanged = false;
+	if (val < acc.numMin) {
+		acc.numMin = val;
+		boundsChanged = true;
+	}
+	if (val > acc.numMax) {
+		acc.numMax = val;
+		boundsChanged = true;
+	}
+	if (boundsChanged) {
+		acc.cachedNumInterval = null;
+	}
+}
+
+function foldTemporalIntoAccumulator(acc: AttributeAccumulator, drop: TemporalDrop): void {
+	acc.valueCount += 1;
+	let boundsChanged = false;
+	if (
+		acc.tempMin === null ||
+		drop.start < acc.tempMin.start ||
+		(drop.start === acc.tempMin.start && drop.end < acc.tempMin.end)
+	) {
+		acc.tempMin = drop;
+		boundsChanged = true;
+	}
+	if (
+		acc.tempMax === null ||
+		drop.end > acc.tempMax.end ||
+		(drop.end === acc.tempMax.end && drop.start > acc.tempMax.start)
+	) {
+		acc.tempMax = drop;
+		boundsChanged = true;
+	}
+	const nextGrain =
+		acc.tempFinestGrain === null
+			? drop.grain
+			: finestDisplayGrain(acc.tempFinestGrain, drop.grain);
+	if (nextGrain !== acc.tempFinestGrain) {
+		acc.tempFinestGrain = nextGrain;
+		boundsChanged = true;
+	}
+	if (boundsChanged) {
+		acc.cachedTempInterval = null;
+	}
 }
 
 function feedCandidateIntoAccumulator(
@@ -194,56 +231,6 @@ function feedCandidateIntoAccumulator(
 	}
 }
 
-function foldNumberIntoAccumulator(acc: AttributeAccumulator, val: number): void {
-	acc.valueCount += 1;
-	const nextSum = acc.numSum + val;
-	acc.numSum = nextSum === 0 ? 0 : nextSum;
-	let boundsChanged = false;
-	if (val < acc.numMin) {
-		acc.numMin = val;
-		boundsChanged = true;
-	}
-	if (val > acc.numMax) {
-		acc.numMax = val;
-		boundsChanged = true;
-	}
-	if (boundsChanged) {
-		acc.cachedNumInterval = null;
-	}
-}
-
-function foldTemporalIntoAccumulator(acc: AttributeAccumulator, drop: TemporalDrop): void {
-	acc.valueCount += 1;
-	let boundsChanged = false;
-	if (
-		acc.tempMin === null ||
-		drop.start < acc.tempMin.start ||
-		(drop.start === acc.tempMin.start && drop.end < acc.tempMin.end)
-	) {
-		acc.tempMin = drop;
-		boundsChanged = true;
-	}
-	if (
-		acc.tempMax === null ||
-		drop.end > acc.tempMax.end ||
-		(drop.end === acc.tempMax.end && drop.start > acc.tempMax.start)
-	) {
-		acc.tempMax = drop;
-		boundsChanged = true;
-	}
-	const nextGrain =
-		acc.tempFinestGrain === null
-			? drop.grain
-			: finestDisplayGrain(acc.tempFinestGrain, drop.grain);
-	if (nextGrain !== acc.tempFinestGrain) {
-		acc.tempFinestGrain = nextGrain;
-		boundsChanged = true;
-	}
-	if (boundsChanged) {
-		acc.cachedTempInterval = null;
-	}
-}
-
 function buildStepMetricsFromAccumulator(
 	acc: AttributeAccumulator,
 	indexCount: number,
@@ -253,20 +240,20 @@ function buildStepMetricsFromAccumulator(
 ): AggregateStepMetrics {
 	if (acc.valueCount === 0 || acc.domain === 'unknown') {
 		return {
-			index_count: indexCount,
-			value_count: 0,
+			indexCount,
+			valueCount: 0,
 			sum: null,
 			average: null,
 			min: null,
 			max: null,
 			interval: null,
-			total_index_count: totalIndexCount,
-			total_value_count: 0,
-			total_sum: null,
-			total_average: null,
-			total_min: null,
-			total_max: null,
-			total_interval: null,
+			totalIndexCount,
+			totalValueCount: 0,
+			totalSum: null,
+			totalAverage: null,
+			totalMin: null,
+			totalMax: null,
+			totalInterval: null,
 		};
 	}
 
@@ -280,20 +267,20 @@ function buildStepMetricsFromAccumulator(
 			acc.cachedNumInterval = [min, max];
 		}
 		return {
-			index_count: indexCount,
-			value_count: acc.valueCount,
+			indexCount,
+			valueCount: acc.valueCount,
 			sum,
 			average,
 			min,
 			max,
 			interval: acc.cachedNumInterval,
-			total_index_count: totalIndexCount,
-			total_value_count: 0,
-			total_sum: null,
-			total_average: null,
-			total_min: null,
-			total_max: null,
-			total_interval: null,
+			totalIndexCount,
+			totalValueCount: 0,
+			totalSum: null,
+			totalAverage: null,
+			totalMin: null,
+			totalMax: null,
+			totalInterval: null,
 		};
 	}
 
@@ -310,46 +297,92 @@ function buildStepMetricsFromAccumulator(
 		);
 	}
 	return {
-		index_count: indexCount,
-		value_count: acc.valueCount,
+		indexCount,
+		valueCount: acc.valueCount,
 		sum: null,
 		average: null,
 		min: minDrop,
 		max: maxDrop,
 		interval: acc.cachedTempInterval,
-		total_index_count: totalIndexCount,
-		total_value_count: 0,
-		total_sum: null,
-		total_average: null,
-		total_min: null,
-		total_max: null,
-		total_interval: null,
+		totalIndexCount,
+		totalValueCount: 0,
+		totalSum: null,
+		totalAverage: null,
+		totalMin: null,
+		totalMax: null,
+		totalInterval: null,
 	};
 }
 
 /**
- * Liquid `aggregate` (`agg`) filter: computes single-pass cumulative (per-index) and
- * whole-array (`total_*`) aggregations across an array of objects for one or more
- * deep-dotted attributes, returning an indexable array with summary properties attached.
+ * Pass-1 validator for `agg: <Expr> [as <TargetPath>], ...`.
  */
-export function aggregateFilter(
+export function validateAggFilterArgs(
+	args: ParsedArgList,
+	_name: string,
+	err: (message: string) => Error,
+): void {
+	assertNoDirectionModifiers(args, "'| agg'", err);
+	assertNoAsClauses(args, "'| agg'", err, { allowPositional: true, allowNamed: false });
+	assertAllowedNamedKeys(args, new Set(), "'| agg'", err);
+	if (args.positional.length === 0) {
+		throw err("'| agg' requires at least one expression (e.g. '| agg: properties.hours').");
+	}
+	for (const pos of args.positional) {
+		assertNotQuotedPropertyKey(pos.expr, '| agg', err);
+		if (pos.targetPath !== null) continue;
+		if (resolveStaticTargetSegments(pos) !== null) continue;
+		if (
+			TypeGuards.isPropertyAccessToken(pos.expr) &&
+			pos.expr.variable === undefined &&
+			pos.expr.props.length >= 2
+		) {
+			continue;
+		}
+		throw err(
+			`Expression '${pos.rawExpr}' in '| agg' requires an explicit 'as <key>' alias (e.g. '${pos.rawExpr} as total').`,
+		);
+	}
+}
+
+registerFilterPass1Validator('agg', validateAggFilterArgs);
+
+/**
+ * Liquid `agg` filter: computes single-pass cumulative (per-index) and whole-array
+ * (`total*`) `camelCase` aggregations across an array of objects for one or more expressions,
+ * returning an indexable array with summary properties attached.
+ */
+export const aggFilter = markLazyFilter(function aggFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	...args: unknown[]
+	args: ParsedArgList,
 ): unknown[] & Record<string, unknown> {
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
 
 	const unwrappedInput = unwrapLiquidValue(input);
 	const rows: readonly unknown[] = Array.isArray(unwrappedInput) ? unwrappedInput : [];
-	const selectors = parsePickOrAggSelectors(args);
-	const groupedSelectors = groupSelectorsByOutputKey(selectors);
-	const totalIndexCount = rows.length;
 
+	const groupedSelectors: GroupedAttributeSelector[] = [];
+	const byKey = new Map<string, GroupedAttributeSelector>();
+	for (const pos of args.positional) {
+		const segs = resolveDynamicLeafTargetSegmentsSync(pos, ctx);
+		if (!segs || segs.length === 0) continue;
+		const canonicalPathKey = JSON.stringify(segs);
+		const existing = byKey.get(canonicalPathKey);
+		if (existing) {
+			existing.args.push(pos);
+		} else {
+			const group: GroupedAttributeSelector = { outputSegments: segs, args: [pos] };
+			byKey.set(canonicalPathKey, group);
+			groupedSelectors.push(group);
+		}
+	}
+
+	const totalIndexCount = rows.length;
 	const accumulators = groupedSelectors.map((group) => createAttributeAccumulator(group));
 	const stepsByRow: AggregateStepMetrics[][] = [];
 
-	// Pass 1: Single scan across all rows, folding all selectors per grouped outputKey
 	for (let i = 0; i < totalIndexCount; i++) {
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
@@ -359,8 +392,8 @@ export function aggregateFilter(
 		const rowSteps: AggregateStepMetrics[] = [];
 		for (let s = 0; s < accumulators.length; s++) {
 			const acc = accumulators[s]!;
-			for (const sel of acc.group.selectors) {
-				const rawVal = evaluateSelectorOnItem(row, sel, this);
+			for (const pos of acc.group.args) {
+				const rawVal = evalExprWithItemSync(pos.expr, ctx, row);
 				if (Array.isArray(rawVal)) {
 					for (const candidate of rawVal) {
 						feedCandidateIntoAccumulator(acc, candidate, timeZone, referenceTimeMs);
@@ -382,7 +415,6 @@ export function aggregateFilter(
 		stepsByRow.push(rowSteps);
 	}
 
-	// Compute whole-array `total_*` summary per attribute from final accumulator state
 	const totalMetricsByAttr: AggregateTotalMetrics[] = accumulators.map((acc, s) => {
 		const finalStep =
 			totalIndexCount > 0
@@ -395,17 +427,16 @@ export function aggregateFilter(
 						referenceTimeMs,
 					);
 		return {
-			total_index_count: totalIndexCount,
-			total_value_count: finalStep.value_count,
-			total_sum: finalStep.sum,
-			total_average: finalStep.average,
-			total_min: finalStep.min,
-			total_max: finalStep.max,
-			total_interval: finalStep.interval,
+			totalIndexCount,
+			totalValueCount: finalStep.valueCount,
+			totalSum: finalStep.sum,
+			totalAverage: finalStep.average,
+			totalMin: finalStep.min,
+			totalMax: finalStep.max,
+			totalInterval: finalStep.interval,
 		};
 	});
 
-	// Pass 2: Back-patch `total_*` in-place on each stepMetrics and assemble result
 	const result = [] as unknown as unknown[] & Record<string, unknown>;
 	const isSingleAttr = accumulators.length === 1;
 
@@ -420,57 +451,55 @@ export function aggregateFilter(
 		for (let s = 0; s < accumulators.length; s++) {
 			const stepMetrics = rowSteps[s]!;
 			const totals = totalMetricsByAttr[s]!;
-			stepMetrics.total_value_count = totals.total_value_count;
-			stepMetrics.total_sum = totals.total_sum;
-			stepMetrics.total_average = totals.total_average;
-			stepMetrics.total_min = totals.total_min;
-			stepMetrics.total_max = totals.total_max;
-			stepMetrics.total_interval = totals.total_interval;
+			stepMetrics.totalValueCount = totals.totalValueCount;
+			stepMetrics.totalSum = totals.totalSum;
+			stepMetrics.totalAverage = totals.totalAverage;
+			stepMetrics.totalMin = totals.totalMin;
+			stepMetrics.totalMax = totals.totalMax;
+			stepMetrics.totalInterval = totals.totalInterval;
 
 			if (isSingleAttr) {
-				stepObj.value_count = stepMetrics.value_count;
+				stepObj.valueCount = stepMetrics.valueCount;
 				stepObj.sum = stepMetrics.sum;
 				stepObj.average = stepMetrics.average;
 				stepObj.min = stepMetrics.min;
 				stepObj.max = stepMetrics.max;
 				stepObj.interval = stepMetrics.interval;
-				stepObj.total_value_count = stepMetrics.total_value_count;
-				stepObj.total_sum = stepMetrics.total_sum;
-				stepObj.total_average = stepMetrics.total_average;
-				stepObj.total_min = stepMetrics.total_min;
-				stepObj.total_max = stepMetrics.total_max;
-				stepObj.total_interval = stepMetrics.total_interval;
+				stepObj.totalValueCount = stepMetrics.totalValueCount;
+				stepObj.totalSum = stepMetrics.totalSum;
+				stepObj.totalAverage = stepMetrics.totalAverage;
+				stepObj.totalMin = stepMetrics.totalMin;
+				stepObj.totalMax = stepMetrics.totalMax;
+				stepObj.totalInterval = stepMetrics.totalInterval;
 			}
 		}
 
 		for (let s = 0; s < accumulators.length; s++) {
-			const attrKey = accumulators[s]!.group.outputKey;
-			stepObj[attrKey] = rowSteps[s]!;
+			writeDeepTargetPath(stepObj, accumulators[s]!.group.outputSegments, rowSteps[s]!);
 		}
 
-		stepObj.index_count = indexCount;
-		stepObj.total_index_count = totalIndexCount;
+		stepObj.indexCount = indexCount;
+		stepObj.totalIndexCount = totalIndexCount;
 
 		result.push(stepObj);
 	}
 
 	if (isSingleAttr) {
 		const totals = totalMetricsByAttr[0]!;
-		result.total_value_count = totals.total_value_count;
-		result.total_sum = totals.total_sum;
-		result.total_average = totals.total_average;
-		result.total_min = totals.total_min;
-		result.total_max = totals.total_max;
-		result.total_interval = totals.total_interval;
+		result.totalValueCount = totals.totalValueCount;
+		result.totalSum = totals.totalSum;
+		result.totalAverage = totals.totalAverage;
+		result.totalMin = totals.totalMin;
+		result.totalMax = totals.totalMax;
+		result.totalInterval = totals.totalInterval;
 	}
 
 	for (let s = 0; s < accumulators.length; s++) {
-		const attrKey = accumulators[s]!.group.outputKey;
 		const totals = totalMetricsByAttr[s]!;
-		result[attrKey] = { ...totals };
+		writeDeepTargetPath(result, accumulators[s]!.group.outputSegments, { ...totals });
 	}
 
-	result.total_index_count = totalIndexCount;
+	result.totalIndexCount = totalIndexCount;
 
 	return result;
-}
+});

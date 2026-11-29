@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-	groupByFilter,
+	groupFilter,
 	isGroupByBucket,
 	listFilter,
-	parseListArguments,
+	parseArgListFromString,
 	renderRhizomeTemplate,
+	resolveListMarkers,
 	sentenceFilter,
 	TemporalDrop,
 } from '../../src/core/templates';
 
-describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
-	describe('sentenceFilter / array_to_sentence_string', () => {
+describe('Liquid list and sentence filters', () => {
+	describe('sentenceFilter', () => {
 		it('formats 1D scalar arrays with locale-aware Intl.ListFormat conjunction and filters vacuous items', () => {
 			expect(sentenceFilter(['alpha', 'beta', 'gamma'])).toBe('alpha, beta, and gamma');
 			expect(sentenceFilter(['alpha', null, '', undefined, 'beta'])).toBe('alpha and beta');
@@ -51,20 +52,25 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 			).toBe('alpha, {path: Notes/A.md, ..., size: 120}, {...}, and {...}');
 		});
 
-		it('supports custom connector string overrides for 1, 2, and 3+ items', () => {
-			expect(sentenceFilter(['alpha'], 'or')).toBe('alpha');
-			expect(sentenceFilter(['alpha', 'beta'], 'or')).toBe('alpha or beta');
-			expect(sentenceFilter(['alpha', 'beta', 'gamma'], 'or')).toBe('alpha, beta, or gamma');
-			expect(sentenceFilter(['alpha', 'beta', 'gamma'], 'und')).toBe(
+		it('supports custom connector string overrides and respects @language in Liquid templates', async () => {
+			const mkConn = (conn: string) => ({
+				positional: [conn],
+				named: new Map<string, unknown>(),
+				duplicateNamedKeys: [],
+			});
+			expect(sentenceFilter(['alpha'], mkConn('or'))).toBe('alpha');
+			expect(sentenceFilter(['alpha', 'beta'], mkConn('or'))).toBe('alpha or beta');
+			expect(sentenceFilter(['alpha', 'beta', 'gamma'], mkConn('or'))).toBe(
+				'alpha, beta, or gamma',
+			);
+			expect(sentenceFilter(['alpha', 'beta', 'gamma'], mkConn('und'))).toBe(
 				'alpha, beta, und gamma',
 			);
-		});
 
-		it('respects runtimeContext.language for both sentence and array_to_sentence_string in Liquid templates', async () => {
 			const deResult = await renderRhizomeTemplate(
 				[
-					'{%- assign tags = "scifi, classic, desert" | split: ", " -%}',
-					'{{ tags | sentence }} / {{ tags | array_to_sentence_string }} / {{ tags | array_to_sentence_string: "oder" }}',
+					'{%- assign tags = ["scifi", "classic", "desert"] -%}',
+					'{{ tags | sentence }} / {{ tags | sentence: "oder" }}',
 				].join('\n'),
 				{
 					runQueries: async () => ({}),
@@ -74,11 +80,11 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 
 			expect(deResult.ok).toBe(true);
 			expect(deResult.markdown).toBe(
-				'scifi, classic und desert / scifi, classic und desert / scifi, classic, oder desert',
+				'scifi, classic und desert / scifi, classic, oder desert',
 			);
 
 			const frResult = await renderRhizomeTemplate(
-				'{%- assign tags = "un, deux, trois" | split: ", " -%}{{ tags | sentence }}',
+				'{%- assign tags = ["un", "deux", "trois"] -%}{{ tags | sentence }}',
 				{
 					runQueries: async () => ({}),
 					runtimeContext: { language: 'fr' },
@@ -89,43 +95,14 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 		});
 	});
 
-	describe('parseListArguments and isGroupByBucket', () => {
-		it('parses default styles, trailing "...", explicit depth sequences, and leaf selectors', () => {
-			// Default: 6 levels of '-'
-			const def = parseListArguments([]);
-			expect(def.styles).toEqual(['-', '-', '-', '-', '-', '-']);
-			expect(def.selectors).toEqual([]);
-
-			// Trailing "..." with "1."
-			const orderedAll = parseListArguments(['1., ...']);
-			expect(orderedAll.styles).toEqual(['1.', '1.', '1.', '1.', '1.', '1.']);
-
-			// Mixed "1., -, ..." + selectors
-			const mixed = parseListArguments([
-				'1., -, ...',
-				'file.basename, properties.author as Author',
-			]);
-			expect(mixed.styles).toEqual(['1.', '-', '-', '-', '-', '-']);
-			expect(mixed.selectors).toHaveLength(2);
-			expect(mixed.selectors[0]?.outputKey).toBe('basename');
-			expect(mixed.selectors[1]?.outputKey).toBe('Author');
-
-			// Explicit finite depth without "..."
-			const finite = parseListArguments(['1.', '-']);
-			expect(finite.styles).toEqual(['1.', '-']);
-
-			// Explicit depth > 6
-			const deep7 = parseListArguments(['-', '1.', '-', '1.', '-', '1.', '-']);
-			expect(deep7.styles).toHaveLength(7);
-
-			// Named 2-tuple selector alongside style array
-			const tupleAndArray = parseListArguments([
-				['1.', '-'],
-				['Author', 'properties.author'],
-			]);
-			expect(tupleAndArray.styles).toEqual(['1.', '-']);
-			expect(tupleAndArray.selectors).toHaveLength(1);
-			expect(tupleAndArray.selectors[0]?.outputKey).toBe('Author');
+	describe('resolveListMarkers and isGroupByBucket', () => {
+		it('resolves default styles, trailing "...", explicit depth sequences, and rejects invalid markers', () => {
+			expect(resolveListMarkers(undefined)).toEqual(['-', '-', '-', '-', '-', '-']);
+			expect(resolveListMarkers(['1.', '...'])).toEqual(['1.', '1.', '1.', '1.', '1.', '1.']);
+			expect(resolveListMarkers(['1.', '-', '...'])).toEqual(['1.', '-', '-', '-', '-', '-']);
+			expect(resolveListMarkers(['1.', '-'])).toEqual(['1.', '-']);
+			expect(resolveListMarkers(['-', '1.', '-', '1.', '-', '1.', '-'])).toHaveLength(7);
+			expect(() => resolveListMarkers('*')).toThrow(/Invalid list marker/i);
 		});
 
 		it('identifies valid GroupByBucket records and rejects non-bucket objects', () => {
@@ -138,8 +115,6 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 					groups: [{ name: 'sub', items: [], size: 0 }],
 				}),
 			).toBe(true);
-
-			// Extra unrelated keys or missing required properties are rejected
 			expect(isGroupByBucket({ name: 'scifi', items: [], size: 0, extra: true })).toBe(false);
 			expect(isGroupByBucket({ name: 'scifi', items: 'not-array', size: 0 })).toBe(false);
 			expect(isGroupByBucket({ name: 'scifi', items: [] })).toBe(false);
@@ -164,9 +139,12 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 				['- Alpha', '- 42', '- false', '- 2026-10-15'].join('\n'),
 			);
 
-			expect(listFilter(['First', null, 'Second', 'Third'], '1.')).toBe(
-				['1. First', '2. Second', '3. Third'].join('\n'),
-			);
+			expect(
+				listFilter(
+					['First', null, 'Second', 'Third'],
+					parseArgListFromString('markers: "1."'),
+				),
+			).toBe(['1. First', '2. Second', '3. Third'].join('\n'));
 		});
 
 		it('returns empty string for vacuous inputs and ignores FORBIDDEN_KEYS', () => {
@@ -224,11 +202,13 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 		];
 
 		it('renders 1-key projected objects directly as headline bullets and increments ordered indices for nested 1-key values', () => {
-			expect(listFilter(books, 'file.basename')).toBe(['- Dune', '- Neuromancer'].join('\n'));
-			expect(listFilter(books, '1.', 'file.basename')).toBe(
+			expect(listFilter(books, parseArgListFromString('file.basename'))).toBe(
+				['- Dune', '- Neuromancer'].join('\n'),
+			);
+			expect(listFilter(books, parseArgListFromString('file.basename, markers: "1."'))).toBe(
 				['1. Dune', '2. Neuromancer'].join('\n'),
 			);
-			expect(listFilter(books, '1., -', 'tags')).toBe(
+			expect(listFilter(books, parseArgListFromString('tags, markers: ["1.", "-"]'))).toBe(
 				[
 					'1. tags',
 					'  - scifi',
@@ -245,11 +225,12 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 		});
 
 		it('renders 2+-key projected objects with 1st key as headline and remaining keys at depth + 1', () => {
-			// Default depth (N = 6): remaining keys expand as child bullets at depth 2
 			expect(
 				listFilter(
 					books,
-					'file.basename, properties.author as Author, properties.rating as Rating',
+					parseArgListFromString(
+						'file.basename, properties.author as Author, properties.rating as Rating',
+					),
 				),
 			).toBe(
 				[
@@ -262,12 +243,12 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 				].join('\n'),
 			);
 
-			// Depth N = 1 ("1."): remaining keys hit horizon at depth 2 and collapse into a single "- " bullet
 			expect(
 				listFilter(
 					books,
-					'1.',
-					'file.basename, properties.author as Author, properties.rating as Rating',
+					parseArgListFromString(
+						'file.basename, properties.author as Author, properties.rating as Rating, markers: "1."',
+					),
 				),
 			).toBe(
 				[
@@ -281,8 +262,9 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 			expect(
 				listFilter(
 					books,
-					'1.',
-					'file.basename, properties.author as Author, properties.rating as Rating, properties.published as Published',
+					parseArgListFromString(
+						'file.basename, properties.author as Author, properties.rating as Rating, properties.published as Published, markers: "1."',
+					),
 				),
 			).toBe(
 				[
@@ -302,7 +284,6 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 				Empty: null,
 			};
 
-			// Default N = 6 expands Tags at depth 2
 			expect(listFilter(rootObj)).toBe(
 				[
 					'- Author: Frank Herbert',
@@ -313,8 +294,7 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 				].join('\n'),
 			);
 
-			// N = 1 ("1.") collapses Tags into a single horizon bullet at depth 2
-			expect(listFilter(rootObj, '1.')).toBe(
+			expect(listFilter(rootObj, parseArgListFromString('markers: "1."'))).toBe(
 				[
 					'1. Author: Frank Herbert',
 					'2. Year: 1965',
@@ -325,7 +305,7 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 		});
 	});
 
-	describe('listFilter with group_by buckets and (size) vs (size+) horizon badges', () => {
+	describe('listFilter with group buckets and (size) vs (size+) horizon badges', () => {
 		const tasks = [
 			{
 				file: { basename: 'Task A' },
@@ -341,25 +321,30 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 			},
 		];
 
-		it('renders 1-level group_by with (size) when not truncated and (size+) when truncated at the horizon', () => {
-			const grouped = groupByFilter(tasks, 'properties.status');
+		it('renders 1-level group with (size) when not truncated and (size+) when truncated at the horizon', () => {
+			const grouped = groupFilter(tasks, parseArgListFromString('properties.status'));
 
-			// Default depth (N = 6) with 1 selector: items render at depth 2 without hitting horizon -> (size)
-			expect(listFilter(grouped, 'file.basename')).toBe(
+			expect(listFilter(grouped, parseArgListFromString('file.basename'))).toBe(
 				['- open (2)', '  - Task A', '  - Task B', '- (1)', '  - Task C'].join('\n'),
 			);
 
-			// Depth N = 1 ("1."): bucket is at depth 1, items collapse at horizon depth 2 -> (size+)
-			expect(listFilter(grouped, '1.', 'file.basename')).toBe(
-				['1. open (2+)', '  - Task A and Task B', '2. (1+)', '  - Task C'].join('\n'),
-			);
+			expect(
+				listFilter(grouped, parseArgListFromString('file.basename, markers: "1."')),
+			).toBe(['1. open (2+)', '  - Task A and Task B', '2. (1+)', '  - Task C'].join('\n'));
 		});
 
-		it('renders multi-level group_by trees and propagates (size+) when any descendant hits the horizon', () => {
-			const multiGrouped = groupByFilter(tasks, 'properties.status, properties.priority');
+		it('renders multi-level group trees and propagates (size+) when any descendant hits the horizon', () => {
+			const multiGrouped = groupFilter(
+				tasks,
+				parseArgListFromString('properties.status, properties.priority'),
+			);
 
-			// Default depth (N = 6) with 1 selector: depth 1 status, depth 2 priority, depth 3 item -> no horizon hit
-			expect(listFilter(multiGrouped, '1., -, ...', 'file.basename')).toBe(
+			expect(
+				listFilter(
+					multiGrouped,
+					parseArgListFromString('file.basename, markers: ["1.", "-", "..."]'),
+				),
+			).toBe(
 				[
 					'1. open (2)',
 					'  - high (1)',
@@ -372,8 +357,12 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 				].join('\n'),
 			);
 
-			// Depth N = 2 ("1., -"): depth 1 status, depth 2 priority, items collapse at depth 3 (horizon) -> (size+) on both levels
-			expect(listFilter(multiGrouped, '1., -', 'file.basename')).toBe(
+			expect(
+				listFilter(
+					multiGrouped,
+					parseArgListFromString('file.basename, markers: ["1.", "-"]'),
+				),
+			).toBe(
 				[
 					'1. open (2+)',
 					'  - high (1+)',
@@ -386,19 +375,20 @@ describe('Liquid list and sentence (array_to_sentence_string) filters', () => {
 				].join('\n'),
 			);
 
-			// Depth N = 1 ("1."): depth 1 status, child priority groups collapse at depth 2 (horizon) -> (size+)
-			expect(listFilter(multiGrouped, '1.', 'file.basename')).toBe(
+			expect(
+				listFilter(multiGrouped, parseArgListFromString('file.basename, markers: "1."')),
+			).toBe(
 				['1. open (2+)', '  - high (1+) and low (1+)', '2. (1+)', '  - high (1+)'].join(
 					'\n',
 				),
 			);
 		});
 
-		it('integrates end-to-end with group_by and runtimeContext.language in renderRhizomeTemplate', async () => {
+		it('integrates end-to-end with group and @language in renderRhizomeTemplate', async () => {
 			const rendered = await renderRhizomeTemplate(
 				[
 					'{%- query tasks -%}tag:task{%- endquery -%}',
-					'{{ query.tasks | group_by: "properties.status" | list: "1.", "file.basename" }}',
+					'{{ @query.tasks | group: properties.status | list: file.basename, markers: "1." }}',
 				].join('\n'),
 				{
 					runQueries: async () => ({ tasks }),

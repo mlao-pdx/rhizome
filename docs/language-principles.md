@@ -99,8 +99,8 @@ query language into a clunky SQL/aggregates engine or forcing users to write
 ### 8. Pin the Clock
 
 - **Pinned reference time per execution (event-driven, never timer-polled):**
-  - All relative temporal anchors (`@now`, `@today`, `@this-week` in queries;
-    `now`, `today`, `thisweek`, etc. in templates) resolve against a single
+  - All relative temporal anchors (`@now`, `@today`, `@thisweek`, `@today+7d`,
+    etc., in both queries and templates) resolve against a single
     pinned timestamp for the entire query/template render pass so results are
     deterministic and cacheable.
   - Rendered `rhizome` codeblocks do **not** run background wall-clock timers
@@ -138,10 +138,10 @@ query language into a clunky SQL/aggregates engine or forcing users to write
   - In standard Liquid, grouping, multi-key sorting, aggregating, or reshaping
     nested arrays requires deeply nested `{% for %}` loops and
     string-splitting hacks.
-  - Rhizome's template filters (`group_by`, `sort_by`, `aggregate`,
-    collection/payload selectors) should let users express _data
-    transformations_ declaratively in a pipeline (`items | where: ... |
-group_by: ... | sort_by: ...`), reserving `{% for %}` loops strictly for
+  - Rhizome's template filters (`group`, `sort`, `agg`, `pick`, `where`, `map`,
+    `unique`, `lookup`, `tree`) should let users express _data
+    transformations_ declaratively in a pipeline (`@query.items | where: ... |
+group: ... | sort: ...`), reserving `{% for %}` loops strictly for
     final layout emission.
 
 ### 12. Dates Are Values
@@ -161,8 +161,8 @@ group_by: ... | sort_by: ...`), reserving `{% for %}` loops strictly for
     - Escaping pipe characters and newlines inside Markdown table cells.
     - Formatting `[[wikilinks|aliases]]` and `#tags` cleanly from file objects
       or paths.
-    - Turning shaped JSON/hierarchical groups (such as multi-level `group_by`
-      trees or explain plans) into Markdown tables, nested lists, or callouts
+    - Turning shaped JSON/hierarchical groups (such as multi-level `group`
+      buckets, `tree` hierarchies, or explain plans) into Markdown tables, nested lists, or callouts
       without repetitive boilerplate.
 
 ### 14. Chaos-Tolerant Paths

@@ -1,11 +1,13 @@
 import * as fc from 'fast-check';
+import { Context } from 'liquidjs';
 import { describe, expect, it } from 'vitest';
 import {
 	isTreeNode,
-	linkPathsFilter,
 	listFilter,
 	lookupFilter,
 	MAX_TREE_DEPTH,
+	parseArgListFromString,
+	targetsFilter,
 	type TreeNode,
 	treeFilter,
 } from '../../src/core/templates';
@@ -47,6 +49,16 @@ function assertAcyclicAndDepthInvariants(
 	}
 }
 
+const treeParentsIdArgs = parseArgListFromString('parents, id: id');
+const listTitleArgs = parseArgListFromString('title');
+const lookupUpTargetsArgs = parseArgListFromString('foreign, (links | targets: "up")');
+const lookupTargetArgs = parseArgListFromString('foreign, target');
+const upEvalArgs = {
+	positional: ['up'],
+	named: new Map<string, unknown>(),
+	duplicateNamedKeys: [],
+};
+
 describe('Template graph filters property invariants', () => {
 	it('treeFilter terminates acyclically, preserves exact descendant sizes, visits every item when roots is omitted, and renders cleanly via listFilter', async () => {
 		const graphItemsArb = fc
@@ -72,20 +84,15 @@ describe('Template graph filters property invariants', () => {
 			'templates/graph-filters__tree-acyclic-completeness-and-list-rendering',
 			fc.property(graphItemsArb, (items) => {
 				const snapshotBefore = JSON.stringify(items);
-				const roots = treeFilter(items, 'parents', undefined, 'id');
+				const roots = treeFilter(items, treeParentsIdArgs);
 
-				// Non-mutation of input items
 				expect(JSON.stringify(items)).toBe(snapshotBefore);
-
-				// Every branch is strictly cycle-free and depth/size are exact
 				assertAcyclicAndDepthInvariants(roots, 0);
 
-				// When `roots` is omitted, every input item appears at least once (including pure/disconnected cycles)
 				const visited = collectVisitedIds(roots);
 				expect(visited.size).toBe(items.length);
 
-				// Rendering through `listFilter` produces clean Markdown without throwing
-				const md = listFilter(roots, 'title');
+				const md = listFilter(roots, listTitleArgs);
 				if (items.length === 0) {
 					expect(md).toBe('');
 				} else {
@@ -97,7 +104,7 @@ describe('Template graph filters property invariants', () => {
 		);
 	});
 
-	it('lookupFilter and linkPathsFilter preserve non-mutation, deduplication, and scalar vs array shape invariants', async () => {
+	it('lookupFilter and targetsFilter preserve non-mutation, deduplication, and scalar vs array shape invariants', async () => {
 		const linkListArb = fc.array(
 			fc.record({
 				resolvedPath: fc.option(fc.constantFrom('a.md', 'b.md', 'c.md'), { nil: null }),
@@ -112,8 +119,8 @@ describe('Template graph filters property invariants', () => {
 				const note = { file: { path: 'self.md' }, links };
 				const before = JSON.stringify(note);
 
-				const allPaths = linkPathsFilter(note);
-				const upPaths = linkPathsFilter(note, 'up');
+				const allPaths = targetsFilter(note);
+				const upPaths = targetsFilter(note, upEvalArgs);
 
 				expect(JSON.stringify(note)).toBe(before);
 				expect(new Set(allPaths).size).toBe(allPaths.length);
@@ -126,17 +133,18 @@ describe('Template graph filters property invariants', () => {
 					{ file: { path: 'a.md', basename: 'A' } },
 					{ file: { path: 'b.md', basename: 'B' } },
 				];
-				const arrProjected = lookupFilter(
+				const ctx = new Context({ foreign });
+				const arrProjected = lookupFilter.call(
+					{ context: ctx },
 					[note],
-					foreign,
-					'links | link_paths: "up"',
+					lookupUpTargetsArgs,
 				) as unknown[];
 				expect(Array.isArray(arrProjected[0])).toBe(true);
 
-				const scalarProjected = lookupFilter(
+				const scalarProjected = lookupFilter.call(
+					{ context: ctx },
 					[{ target: 'a.md' }, { target: 'missing.md' }],
-					foreign,
-					'target',
+					lookupTargetArgs,
 				) as unknown[];
 				expect(scalarProjected[0]).toBe(foreign[0]);
 				expect(scalarProjected[1]).toBeNull();

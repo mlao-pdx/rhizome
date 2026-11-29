@@ -4,13 +4,17 @@ import {
 	parseTemporalExpr,
 	type PropertyOperator,
 } from '@core/search';
-import { Context, defaultOperators, filters, type Liquid } from 'liquidjs';
+import { Context, defaultOperators, evalQuotedToken, type Liquid, TypeGuards } from 'liquidjs';
+import { formatMomentDate, isValidIanaTimeZone } from './moment-date-formatter';
 import {
-	formatMomentDate,
-	isStrftimeDateFormat,
-	isValidIanaTimeZone,
-	resolveTemporalTimeZone,
-} from './moment-date-formatter';
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	type EvaluatedArgList,
+	markStructuredEagerFilter,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { buildRhizomeOperators } from './rhizome-operators';
 import {
 	coerceOperandToDateInterval,
 	normalizeRelativeTemporalString,
@@ -26,8 +30,7 @@ import { installTemporalTokenizerExtensions } from './temporal-range-tokenizer';
 export const TEMPORAL_CONTEXT_META_SYMBOL = Symbol.for('rhizome.temporalContextMeta');
 
 /**
- * Symbol key used to attach the owning `Liquid` instance onto `liquid.options` (`ctx.opts`)
- * so `FilteredValueDrop` and collection filter evaluators can resolve registered filters.
+ * Symbol key used to attach the owning `Liquid` instance onto `liquid.options` (`ctx.opts`).
  */
 export const LIQUID_INSTANCE_SYMBOL = Symbol.for('rhizome.liquidInstance');
 
@@ -59,9 +62,7 @@ export function readContextLiquidInstance(ctx: Context | undefined): Liquid | un
 }
 
 /**
- * Mutable heading level state holder attached to `TemporalContextMeta` under
- * `TEMPORAL_CONTEXT_META_SYMBOL` on the root template scope (`ctx.globals`),
- * shared across the root template, `{% render %}` partials, and `{% layout %}` files.
+ * Mutable heading level state holder attached to `TemporalContextMeta`.
  */
 export interface HeadingContextState {
 	level: number;
@@ -69,8 +70,7 @@ export interface HeadingContextState {
 }
 
 /**
- * Normalizes an optional initial host heading level into an integer in `[0, 6]`,
- * defaulting to `0` when omitted, non-numeric, or non-finite.
+ * Normalizes an optional initial host heading level into an integer in `[0, 6]`.
  */
 export function normalizeInitialHeadingLevel(raw: unknown): number {
 	if (typeof raw !== 'number' || !Number.isFinite(raw)) {
@@ -90,8 +90,7 @@ export interface TemporalContextMeta {
 }
 
 /**
- * Resolves the host system's local IANA time zone identifier, falling back to `'UTC'`
- * if unavailable or rejected by `@js-temporal/polyfill`.
+ * Resolves the host system's local IANA time zone identifier, falling back to `'UTC'`.
  */
 export function resolveDefaultSystemTimeZone(): string {
 	try {
@@ -109,9 +108,8 @@ export function resolveDefaultSystemTimeZone(): string {
 }
 
 /**
- * Validates that `raw` is a supported IANA time zone identifier:
- * - When `raw === undefined`, defaults to the local system time zone (`resolveDefaultSystemTimeZone()`).
- * - When `raw` is provided but empty, non-string, or rejected by `@js-temporal/polyfill`, falls back to `'UTC'`.
+ * Validates that `raw` is a supported IANA time zone identifier, defaulting to system TZ when
+ * `undefined` and falling back to `'UTC'` when invalid.
  */
 export function resolveValidTimeZone(raw: unknown): string {
 	if (raw === undefined) {
@@ -140,9 +138,7 @@ function isTemporalContextMeta(val: unknown): val is TemporalContextMeta {
 }
 
 /**
- * Reads the pinned `{ timeZone, referenceTimeMs }` from a LiquidJS `Context`, preferring the
- * unshadowable `TEMPORAL_CONTEXT_META_SYMBOL` attached to `ctx.globals` or `ctx.environments`
- * so user `{% assign tz = ... %}` or `{% assign now = ... %}` cannot corrupt temporal evaluation.
+ * Reads the pinned `{ timeZone, referenceTimeMs, language }` from a LiquidJS `Context`.
  */
 export function readContextTemporalMeta(ctx: Context | undefined): TemporalContextMeta {
 	if (!ctx) {
@@ -162,19 +158,21 @@ export function readContextTemporalMeta(ctx: Context | undefined): TemporalConte
 		return symbolFromEnvs;
 	}
 
-	const rawTz: unknown = ctx.getSync(['tz']);
+	const rawTz: unknown = ctx.getSync(['@tz']);
 	const timeZone = resolveValidTimeZone(rawTz);
-	const rawNow: unknown = ctx.getSync(['now']);
+	const rawNow: unknown = ctx.getSync(['@now']);
 	const referenceTimeMs =
 		rawNow instanceof TemporalDrop && isValidReferenceTimeMs(rawNow.referenceTimeMs)
 			? rawNow.referenceTimeMs
 			: Date.now();
-	return { timeZone, referenceTimeMs };
+	const rawLang: unknown = ctx.getSync(['@language']);
+	const language =
+		typeof rawLang === 'string' && rawLang.trim().length > 0 ? rawLang.trim() : 'en';
+	return { timeZone, referenceTimeMs, language };
 }
 
 /**
- * Reads the mutable `HeadingContextState` attached to `ctx.globals` or `ctx.environments`
- * under `TEMPORAL_CONTEXT_META_SYMBOL`, if present.
+ * Reads the mutable `HeadingContextState` attached to `ctx`, if present.
  */
 export function readContextHeadingState(ctx: Context | undefined): HeadingContextState | null {
 	if (!ctx) {
@@ -196,8 +194,7 @@ export function readContextHeadingState(ctx: Context | undefined): HeadingContex
 }
 
 /**
- * Returns the mutable `HeadingContextState` for `ctx`, lazily attaching a default `{ level: 0, initialLevel: 0 }`
- * state holder onto `ctx.globals` if `ctx` was constructed outside `buildRhizomeTemplateContext`.
+ * Returns the mutable `HeadingContextState` for `ctx`, lazily creating one if absent.
  */
 export function getOrCreateContextHeadingState(ctx: Context): HeadingContextState {
 	const existing = readContextHeadingState(ctx);
@@ -225,8 +222,7 @@ export function getOrCreateContextHeadingState(ctx: Context): HeadingContextStat
 }
 
 /**
- * Reads the current logical heading level from `ctx` (`0` when no heading precedes the codeblock
- * or when no heading context state is attached).
+ * Reads the current logical heading level from `ctx` (`0` when outside any heading).
  */
 export function readContextHeadingLevel(ctx: Context | undefined): number {
 	return readContextHeadingState(ctx)?.level ?? 0;
@@ -273,8 +269,8 @@ function evaluateTemporalOperator(
 }
 
 /**
- * Builds the custom LiquidJS operator table that preserves left/right operand order for
- * interval comparisons whenever either operand is a `TemporalDrop`.
+ * Builds the custom LiquidJS operator table combining arithmetic/duration operators with
+ * interval-aware `TemporalDrop` comparisons.
  */
 export function createRhizomeLiquidOperators(): typeof defaultOperators {
 	const fallbackBinary = (
@@ -295,8 +291,9 @@ export function createRhizomeLiquidOperators(): typeof defaultOperators {
 			return res !== null ? res : fallbackBinary(opName, l, r, ctx);
 		};
 
+	const withArithmetic = buildRhizomeOperators(defaultOperators);
 	return {
-		...defaultOperators,
+		...withArithmetic,
 		'==': makeBinaryOp('=', '=='),
 		'!=': makeBinaryOp('!=', '!='),
 		'>': makeBinaryOp('>', '>'),
@@ -306,42 +303,66 @@ export function createRhizomeLiquidOperators(): typeof defaultOperators {
 	} as unknown as typeof defaultOperators;
 }
 
-const builtinDateFilter = filters.date as unknown as (
-	this: { context: Context },
-	v: unknown,
-	format?: unknown,
-	timezoneOffset?: unknown,
-) => unknown;
+const STRFTIME_DIRECTIVE_RE = /%[a-zA-Z%-]/;
 
-function normalizeDateInput(
+function validateDateFilterArgs(
+	args: Parameters<typeof assertNoDirectionModifiers>[0],
+	_name: string,
+	err: (message: string) => Error,
+): void {
+	assertNoDirectionModifiers(args, "'| date'", err);
+	assertNoAsClauses(args, "'| date'", err);
+	assertAllowedNamedKeys(args, new Set(['tz']), "'| date'", err);
+	if (args.positional.length > 1) {
+		throw err(
+			"'| date' accepts at most 1 format/preset argument; pass timezone via named 'tz:' (e.g. '| date: \"YYYY-MM-DD\", tz: \"UTC\"').",
+		);
+	}
+	if (args.positional.length === 1 && TypeGuards.isQuotedToken(args.positional[0]!.expr)) {
+		const fmt = evalQuotedToken(args.positional[0]!.expr);
+		if (STRFTIME_DIRECTIVE_RE.test(fmt)) {
+			throw err(
+				`strftime directives ('${fmt}') are retired in '| date': use Obsidian Moment tokens ('YYYY-MM-DD', 'HH:mm') or a preset ('"iso"', '"short"', '"medium"', '"long"', '"full"').`,
+			);
+		}
+	}
+}
+
+function resolveEpochMsAndTz(
 	v: unknown,
 	ctx: Context | undefined,
 	explicitTz?: unknown,
-): { normalizedValue: unknown; effectiveTz: unknown; fallbackTimeZone: string } {
-	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+): { epochMs: number | null; effectiveTz: unknown; fallbackTimeZone: string; locale: string } {
+	const meta = readContextTemporalMeta(ctx);
+	const { timeZone, referenceTimeMs } = meta;
+	const locale = meta.language && meta.language.trim().length > 0 ? meta.language.trim() : 'en';
 	const unwrapped = unwrapLiquidValue(v);
 	const unwrappedTz = explicitTz !== undefined ? unwrapLiquidValue(explicitTz) : undefined;
 	const baseTz = unwrapped instanceof TemporalDrop ? unwrapped.timeZone : timeZone;
 	const effectiveTz = unwrappedTz !== undefined && unwrappedTz !== null ? unwrappedTz : baseTz;
 
 	if (unwrapped instanceof TemporalDrop) {
-		return {
-			normalizedValue: new Date(unwrapped.start),
-			effectiveTz,
-			fallbackTimeZone: baseTz,
-		};
+		return { epochMs: unwrapped.start, effectiveTz, fallbackTimeZone: baseTz, locale };
 	}
 	if (typeof unwrapped === 'number' && Number.isFinite(unwrapped)) {
-		return { normalizedValue: new Date(unwrapped), effectiveTz, fallbackTimeZone: baseTz };
+		return { epochMs: unwrapped, effectiveTz, fallbackTimeZone: baseTz, locale };
+	}
+	if (unwrapped instanceof Date) {
+		const ms = unwrapped.getTime();
+		return {
+			epochMs: Number.isFinite(ms) ? ms : null,
+			effectiveTz,
+			fallbackTimeZone: baseTz,
+			locale,
+		};
 	}
 	if (typeof unwrapped === 'string') {
 		const trimmed = unwrapped.trim();
+		if (trimmed.length === 0) {
+			return { epochMs: null, effectiveTz, fallbackTimeZone: baseTz, locale };
+		}
 		if (/^[+-]?\d+$/.test(trimmed)) {
-			return {
-				normalizedValue: new Date(Number(trimmed)),
-				effectiveTz,
-				fallbackTimeZone: baseTz,
-			};
+			return { epochMs: Number(trimmed), effectiveTz, fallbackTimeZone: baseTz, locale };
 		}
 		const parsed = parseTemporalExpr(normalizeRelativeTemporalString(trimmed), {
 			allowYearOnly: true,
@@ -351,188 +372,68 @@ function normalizeDateInput(
 		});
 		if (parsed.ok) {
 			return {
-				normalizedValue: new Date(parsed.interval.start),
+				epochMs: parsed.interval.start,
 				effectiveTz,
 				fallbackTimeZone: baseTz,
+				locale,
 			};
 		}
-	}
-	return { normalizedValue: unwrapped, effectiveTz, fallbackTimeZone: baseTz };
-}
-
-function resolveEpochMsFromNormalizedValue(normalizedValue: unknown): number | null {
-	if (normalizedValue instanceof Date) {
-		const ms = normalizedValue.getTime();
-		return Number.isFinite(ms) ? ms : null;
-	}
-	if (typeof normalizedValue === 'string') {
-		const trimmed = normalizedValue.trim();
-		if (trimmed.length === 0) {
-			return null;
+		const fallbackParsedMs = Date.parse(trimmed);
+		if (Number.isFinite(fallbackParsedMs)) {
+			return { epochMs: fallbackParsedMs, effectiveTz, fallbackTimeZone: baseTz, locale };
 		}
-		const ms = Date.parse(trimmed);
-		return Number.isFinite(ms) ? ms : null;
 	}
-	return null;
-}
-
-function stringifyFormatArg(rawFormat: unknown, fallbackFormat: string): string {
-	if (rawFormat === null || rawFormat === undefined) {
-		return fallbackFormat;
-	}
-	if (typeof rawFormat === 'string') {
-		return rawFormat;
-	}
-	if (
-		typeof rawFormat === 'number' ||
-		typeof rawFormat === 'boolean' ||
-		typeof rawFormat === 'bigint'
-	) {
-		return String(rawFormat);
-	}
-	return '';
-}
-
-function resolveFilterContext(filterThis: { context?: Context } | void): Context {
-	const ctx =
-		filterThis && typeof filterThis === 'object' && filterThis.context
-			? filterThis.context
-			: new Context({});
-	const opts = (ctx as unknown as { opts?: { locale?: string } }).opts;
-	if (opts && (!opts.locale || opts.locale.trim().length === 0)) {
-		(ctx as unknown as { opts: { locale: string } }).opts = {
-			...opts,
-			locale: 'en',
-		};
-	}
-	return ctx;
+	return { epochMs: null, effectiveTz, fallbackTimeZone: baseTz, locale };
 }
 
 /**
- * Dual-flavor Liquid `date` filter:
- * - Formats with LiquidJS `strftime` when the resolved format string contains `'%'`
- *   (including when `format` is omitted and defaults to `opts.dateFormat`).
- * - Formats with Obsidian's native Moment.js token syntax when the format string
- *   does not contain `'%'`.
+ * Unified Moment + preset `date` filter:
+ * `val | date [: <FormatOrPresetExpr>, tz: <TzExpr>]`.
  */
-export function rhizomeDateFilter(
+export const rhizomeDateFilter = markStructuredEagerFilter(function rhizomeDateFilterImpl(
 	this: { context?: Context } | void,
-	v: unknown,
-	format?: unknown,
-	timezoneOffset?: unknown,
+	value: unknown,
+	args: EvaluatedArgList,
 ): unknown {
-	const ctx = resolveFilterContext(this);
-	const { normalizedValue, effectiveTz, fallbackTimeZone } = normalizeDateInput(
-		v,
+	const ctx = this && typeof this === 'object' ? this.context : undefined;
+	const explicitTz = args.named.get('tz');
+	const { epochMs, effectiveTz, fallbackTimeZone, locale } = resolveEpochMsAndTz(
+		value,
 		ctx,
-		timezoneOffset,
+		explicitTz,
 	);
-	const rawFormat = unwrapLiquidValue(format);
-	const defaultFormat = (ctx as unknown as { opts?: { dateFormat?: unknown } }).opts?.dateFormat;
-	const fallbackFormat =
-		typeof defaultFormat === 'string' ? defaultFormat : '%A, %B %-e, %Y at %-l:%M %P %z';
-	const formatStr = stringifyFormatArg(rawFormat, fallbackFormat);
-
-	if (isStrftimeDateFormat(formatStr)) {
-		const { strftimeTz } = resolveTemporalTimeZone(effectiveTz, fallbackTimeZone);
-		return builtinDateFilter.call({ context: ctx }, normalizedValue, format, strftimeTz);
-	}
-
-	const epochMs = resolveEpochMsFromNormalizedValue(normalizedValue);
 	if (epochMs === null) {
-		return v;
+		return value;
 	}
-	return formatMomentDate(epochMs, formatStr, effectiveTz, fallbackTimeZone);
-}
+
+	const rawFormat =
+		args.positional.length > 0 ? unwrapLiquidValue(args.positional[0]) : undefined;
+	let formatStr: string;
+	if (rawFormat === undefined || rawFormat === null) {
+		formatStr = 'iso';
+	} else if (typeof rawFormat === 'string') {
+		formatStr = rawFormat;
+	} else if (typeof rawFormat === 'number' || typeof rawFormat === 'boolean') {
+		formatStr = String(rawFormat);
+	} else {
+		return '';
+	}
+
+	if (STRFTIME_DIRECTIVE_RE.test(formatStr)) {
+		throw new Error(
+			`strftime directives ('${formatStr}') are retired in '| date': use Obsidian Moment tokens ('YYYY-MM-DD', 'HH:mm') or a preset ('"iso"', '"short"', '"medium"', '"long"', '"full"').`,
+		);
+	}
+
+	return formatMomentDate(epochMs, formatStr, effectiveTz, fallbackTimeZone, locale);
+});
 
 /**
- * Liquid `date_to_xmlschema` filter (`%Y-%m-%dT%H:%M:%S%:z`), normalized for `TemporalDrop`
- * and millisecond timestamps.
- */
-export function dateToXmlschemaFilter(this: { context?: Context } | void, v: unknown): unknown {
-	const ctx = resolveFilterContext(this);
-	const { normalizedValue, effectiveTz, fallbackTimeZone } = normalizeDateInput(v, ctx);
-	const { strftimeTz } = resolveTemporalTimeZone(effectiveTz, fallbackTimeZone);
-	return builtinDateFilter.call(
-		{ context: ctx },
-		normalizedValue,
-		'%Y-%m-%dT%H:%M:%S%:z',
-		strftimeTz,
-	);
-}
-
-/**
- * Liquid `date_to_rfc822` filter (`%a, %d %b %Y %H:%M:%S %z`), normalized for `TemporalDrop`
- * and millisecond timestamps.
- */
-export function dateToRfc822Filter(this: { context?: Context } | void, v: unknown): unknown {
-	const ctx = resolveFilterContext(this);
-	const { normalizedValue, effectiveTz, fallbackTimeZone } = normalizeDateInput(v, ctx);
-	const { strftimeTz } = resolveTemporalTimeZone(effectiveTz, fallbackTimeZone);
-	return builtinDateFilter.call(
-		{ context: ctx },
-		normalizedValue,
-		'%a, %d %b %Y %H:%M:%S %z',
-		strftimeTz,
-	);
-}
-
-function formatStringifyDate(
-	filterThis: { context?: Context } | void,
-	v: unknown,
-	monthType: '%b' | '%B',
-	type?: unknown,
-	style?: unknown,
-): unknown {
-	const ctx = resolveFilterContext(filterThis);
-	const { normalizedValue, effectiveTz, fallbackTimeZone } = normalizeDateInput(v, ctx);
-	const { strftimeTz } = resolveTemporalTimeZone(effectiveTz, fallbackTimeZone);
-	const fmt =
-		type === 'ordinal'
-			? style === 'US'
-				? `${monthType} %-d%q, %Y`
-				: `%-d%q ${monthType} %Y`
-			: `%d ${monthType} %Y`;
-	return builtinDateFilter.call({ context: ctx }, normalizedValue, fmt, strftimeTz);
-}
-
-/**
- * Liquid `date_to_string` filter (`%d %b %Y` or ordinal), normalized for `TemporalDrop`
- * and millisecond timestamps.
- */
-export function dateToStringFilter(
-	this: { context?: Context } | void,
-	v: unknown,
-	type?: unknown,
-	style?: unknown,
-): unknown {
-	return formatStringifyDate(this, v, '%b', type, style);
-}
-
-/**
- * Liquid `date_to_long_string` filter (`%d %B %Y` or ordinal), normalized for `TemporalDrop`
- * and millisecond timestamps.
- */
-export function dateToLongStringFilter(
-	this: { context?: Context } | void,
-	v: unknown,
-	type?: unknown,
-	style?: unknown,
-): unknown {
-	return formatStringifyDate(this, v, '%B', type, style);
-}
-
-/**
- * Registers the millisecond-aware, `TemporalDrop`-aware, and Moment.js/`strftime` dual-flavor
- * `date` filter (and companion `date_to_*` filters) on `liquid`.
+ * Registers the Rhizome `date` filter and kernel/tokenizer extensions on `liquid`.
  */
 export function registerTemporalLiquidExtensions(liquid: Liquid): void {
+	registerFilterPass1Validator('date', validateDateFilterArgs);
 	installTemporalTokenizerExtensions();
 	attachLiquidInstanceToOptions(liquid);
-
 	liquid.registerFilter('date', rhizomeDateFilter);
-	liquid.registerFilter('date_to_xmlschema', dateToXmlschemaFilter);
-	liquid.registerFilter('date_to_rfc822', dateToRfc822Filter);
-	liquid.registerFilter('date_to_string', dateToStringFilter);
-	liquid.registerFilter('date_to_long_string', dateToLongStringFilter);
 }

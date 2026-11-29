@@ -29,12 +29,12 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 	it('classifies outer Liquid tokens and inner query DSL tokens with exact offsets', () => {
 		const code = [
 			'{% # Outer inline comment %}',
-			'{%- query tasks cutoff: 500 -%}',
+			'{%- query tasks, cutoff: 500 -%}',
 			'  {% # Inner query comment %}',
 			'  tag:work AND (#urgent OR [score: >= 10]) [due: @today] file:/^sprint/i aliases:"quoted" links:[[Target]] [score: != 5]',
 			'{%- endquery -%}',
-			'{% for item in tasks %}',
-			'  - {{ item.file.basename | upcase | truncate: 20, "..." }}',
+			'{% for item in @query.tasks %}',
+			'  - {{ item.file.basename | upper | truncate: 20, ellipsis: "..." }}',
 			'{% endfor %}',
 		].join('\n');
 
@@ -274,8 +274,8 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 
 	it('highlights cutoff as liquid-keyword and <int> as liquid-number for spaced and compact forms, preserves dotted cutoff variables, and recovers cutoff metadata on outer syntax errors', () => {
 		const source = [
-			'{% query a cutoff: 500 %}#a{% endquery %}',
-			'{% query b cutoff:0 %}#b{% endquery %}',
+			'{% query a, cutoff: 500 %}#a{% endquery %}',
+			'{% query b, cutoff:0 %}#b{% endquery %}',
 			'{{ item.properties.cutoff }}',
 		].join('\n');
 
@@ -319,7 +319,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		// Fallback recovery when outer Liquid fails tokenization ({{ unclosed)
 		const brokenOuter = [
 			'{{ unclosed',
-			'{% query recovered cutoff: 42 %}#work{% endquery %}',
+			'{% query recovered, cutoff: 42 %}#work{% endquery %}',
 			'{% query defaultRecovered %}#home{% endquery %}',
 		].join('\n');
 		const recovered = analyzeRhizomeCodeBlock(brokenOuter, config, PINNED_REF_MS);
@@ -336,15 +336,15 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		});
 	});
 
-	it('highlights targetPath, frontmatter, closed, active, template keywords, ◊.trigger variables, and reports QUERY_IN_LOOP_ERROR', () => {
+	it('highlights rhizome, target, frontmatter, as keywords, @* variables, and reports QUERY_IN_LOOP_ERROR', () => {
 		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
 		expect(cfgRes.ok).toBe(true);
 		if (!cfgRes.ok) return;
 
 		const src = [
-			'{% targetPath template.folders.default active %}',
-			'{% frontmatter "today as created" %}',
-			'{{ ◊.trigger }}',
+			'{% target @template.folders.default %}',
+			'{% frontmatter @today as created %}',
+			'{{ @trigger }}',
 			'{% for x in (1..2) %}{% query bad %}#work{% endquery %}{% endfor %}',
 		].join('\n');
 
@@ -355,11 +355,35 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 				.map((t) => src.slice(t.startOffset, t.endOffset));
 
 		expect(tokenTextsByKind('liquid-keyword')).toEqual(
-			expect.arrayContaining(['targetPath', 'active', 'frontmatter', 'for', 'query']),
+			expect.arrayContaining(['target', 'frontmatter', 'as', 'for', 'query']),
 		);
 		expect(tokenTextsByKind('liquid-variable')).toEqual(
-			expect.arrayContaining(['template.folders.default', '◊.trigger']),
+			expect.arrayContaining(['@template.folders.default', '@today', '@trigger']),
 		);
 		expect(analysis.diagnostics.some((d) => d.code === 'QUERY_IN_LOOP_ERROR')).toBe(true);
+
+		// Fix #6: statements after `query ... endquery` inside `{% rhizome %}` receive full token spans
+		const scriptSrc = [
+			'{% rhizome',
+			'  query tasks',
+			'    #task',
+			'  endquery',
+			'  # post-query comment',
+			'  assign picked = @query.tasks | map: file.basename',
+			'  echo picked',
+			'%}',
+		].join('\n');
+		const scriptAnalysis = analyzeRhizomeCodeBlock(scriptSrc, cfgRes.config, PINNED_REF_MS);
+		const scriptSliceTexts = (kind: string) =>
+			scriptAnalysis.tokens
+				.filter((t) => t.kind === kind)
+				.map((t) => scriptSrc.slice(t.startOffset, t.endOffset));
+
+		expect(scriptSliceTexts('liquid-keyword')).toEqual(
+			expect.arrayContaining(['rhizome', 'query', 'endquery', 'assign', 'echo']),
+		);
+		expect(scriptSliceTexts('liquid-variable')).toContain('@query.tasks');
+		expect(scriptSliceTexts('comment')).toContain('# post-query comment');
+		expect(scriptSliceTexts('liquid-delimiter')).toEqual(['{%', '%}']);
 	});
 });

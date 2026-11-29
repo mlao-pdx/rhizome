@@ -166,7 +166,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 
 			const source = [
 				'{% query tasks %}#task [priority: >= 3]{% endquery %}',
-				'{% for t in query.tasks %}- {{ t.file.basename }}{% endfor %}',
+				'{% for t in @query.tasks %}- {{ t.file.basename }}{% endfor %}',
 			].join('\n');
 
 			await processRhizomeCodeBlock(
@@ -234,25 +234,22 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 		});
 
 		const blockSource = [
-			'{% targetPath "Areas/Plans/Q4 Review" active %}',
-			'{% frontmatter "\'roadmap\' as tags" %}',
+			'{% target "Areas/Plans/Q4 Review" %}',
+			'{% frontmatter "roadmap" as tags %}',
 			'{% query related %}tag:@this.tags{% endquery %}',
 			'{{ "Top Title" | heading }}',
-			'Found: {{ query.related[0].file.basename }}',
+			'Found: {{ @query.related[0].file.basename }}',
 		].join('\n');
-		h.putNote(
-			'◊Rhizome/templates/ReviewTpl.md',
-			`## Enclosing Template Doc Heading\n\`\`\`rhizome-sample\n${blockSource}\n\`\`\``,
-			{
-				headings: [
-					{
-						heading: 'Enclosing Template Doc Heading',
-						level: 2,
-						position: { start: { line: 0 } },
-					},
-				],
-			},
-		);
+		const fullDocText = `## Enclosing Template Doc Heading\n\`\`\`rhizome-sample active\n${blockSource}\n\`\`\``;
+		h.putNote('◊Rhizome/templates/ReviewTpl.md', fullDocText, {
+			headings: [
+				{
+					heading: 'Enclosing Template Doc Heading',
+					level: 2,
+					position: { start: { line: 0 } },
+				},
+			],
+		});
 
 		const renderSpy = vi
 			.spyOn(MarkdownRenderer, 'render')
@@ -265,7 +262,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			const postCtx = {
 				sourcePath: '◊Rhizome/templates/ReviewTpl.md',
 				addChild: () => {},
-				getSectionInfo: () => ({ lineStart: 2, lineEnd: 9, text: '' }),
+				getSectionInfo: () => ({ lineStart: 1, lineEnd: 8, text: fullDocText }),
 			} as unknown as MarkdownPostProcessorContext;
 
 			await processRhizomeCodeBlock(
@@ -295,6 +292,24 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			expect(explainStack?.textContent).toContain('Virtual `@this` Snapshot');
 			expect(explainStack?.textContent).toContain('Areas/Plans/Q4 Review.md');
 			expect(h.contents.has('Areas/Plans/Q4 Review.md')).toBe(false);
+
+			// Fix #7: invalid opening fence options surface TEMPLATE_SYNTAX_ERROR in rendered previews
+			const badFenceDoc = '```rhizome-sample bogus\nHello\n```';
+			const badContainer = new MockElement('div');
+			const badCtx = {
+				sourcePath: '◊Rhizome/templates/ReviewTpl.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 2, text: badFenceDoc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				'Hello',
+				badContainer as unknown as HTMLElement,
+				badCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			const badExplain = badContainer.querySelector('.rhizome-sample-explain-stack');
+			expect(badExplain?.textContent).toContain("Unrecognized fence option 'bogus'");
 		} finally {
 			renderSpy.mockRestore();
 		}

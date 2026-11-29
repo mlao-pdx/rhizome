@@ -1,15 +1,26 @@
 import { FORBIDDEN_KEYS } from '@core/search';
-import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
-	evaluateSelectorOnItem,
-	hasExplicitTrailingAsClause,
+	getFilterContext,
 	isPlainRecord,
 	type LiquidFilterThis,
-	type ParsedPathSelector,
-	parseSingleSelectorString,
+	readDeepPath,
 	shallowClonePlainRecord,
-	stripOuterQuotes,
-} from './selector-evaluator';
+} from './projection-evaluator';
+import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
+import {
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
+	EMPTY_EVALUATED_ARG_LIST,
+	EMPTY_PARSED_ARG_LIST,
+	type EvaluatedArgList,
+	markLazyFilter,
+	markStructuredEagerFilter,
+	type ParsedArgList,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { canonicalRhizomeValueKey, isVacuousSortOrGroupValue } from './sort-group-filters';
 import { readContextTemporalMeta, unwrapLiquidValue } from './temporal-drop';
 
@@ -32,16 +43,27 @@ function extractLinksFromCandidate(candidate: unknown, out: Record<string, unkno
 	}
 }
 
+registerFilterPass1Validator('targets', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| targets'", err);
+	assertNoAsClauses(args, "'| targets'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| targets'", err);
+	if (args.positional.length > 1) {
+		throw err(
+			"'| targets' accepts at most 1 property name expression (e.g. '| targets: \"up\"').",
+		);
+	}
+});
+
 /**
- * Liquid `link_paths` filter: `note | link_paths` or `note.links | link_paths[: "up"]`.
+ * Liquid `targets` filter: `note | targets` or `note | targets: "up"`.
  * Extracts deduplicated non-null `resolvedPath` strings in first-seen order from a note match,
  * an array of `NormalizedLink` records, or an array of note matches, optionally filtered
  * case-insensitively by `link.property`.
  */
-export function linkPathsFilter(
+export const targetsFilter = markStructuredEagerFilter(function targetsFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	propertyArg?: unknown,
+	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
 ): string[] {
 	const unwrapped = unwrapLiquidValue(input);
 	if (unwrapped === null || unwrapped === undefined) {
@@ -49,16 +71,19 @@ export function linkPathsFilter(
 	}
 
 	let targetPropLower: string | null = null;
-	if (propertyArg !== undefined && propertyArg !== null) {
-		const uProp = unwrapLiquidValue(propertyArg);
-		if (typeof uProp !== 'string') {
-			return [];
+	if (args.positional.length >= 1) {
+		const propertyArg = args.positional[0];
+		if (propertyArg !== undefined && propertyArg !== null) {
+			const uProp = unwrapLiquidValue(propertyArg);
+			if (typeof uProp !== 'string') {
+				return [];
+			}
+			const cleaned = uProp.trim().toLowerCase();
+			if (cleaned.length === 0) {
+				return [];
+			}
+			targetPropLower = cleaned;
 		}
-		const cleaned = stripOuterQuotes(uProp).trim().toLowerCase();
-		if (cleaned.length === 0) {
-			return [];
-		}
-		targetPropLower = cleaned;
 	}
 
 	const linkRecords: Record<string, unknown>[] = [];
@@ -101,40 +126,7 @@ export function linkPathsFilter(
 	}
 
 	return paths;
-}
-
-function parseLookupSelector(raw: unknown): {
-	readonly selector: ParsedPathSelector;
-	readonly hasAsTarget: boolean;
-} | null {
-	const u = unwrapLiquidValue(raw);
-	if (typeof u !== 'string') {
-		return null;
-	}
-	const trimmed = u.trim();
-	if (trimmed.length === 0) {
-		return null;
-	}
-	const parsed = parseSingleSelectorString(trimmed);
-	if (!parsed) {
-		return null;
-	}
-	return {
-		selector: parsed,
-		hasAsTarget: hasExplicitTrailingAsClause(trimmed),
-	};
-}
-
-function evalGraphSelector(
-	item: unknown,
-	selector: ParsedPathSelector,
-	filterThis: LiquidFilterThis | void,
-): unknown {
-	if (!selector.isNullLiteral && selector.segments.length === 0 && selector.filterRaw === null) {
-		return unwrapLiquidValue(item);
-	}
-	return evaluateSelectorOnItem(item, selector, filterThis);
-}
+});
 
 function assignAtSegments(
 	rootObj: Record<string, unknown>,
@@ -160,58 +152,60 @@ function assignAtSegments(
 	return clone;
 }
 
+registerFilterPass1Validator('lookup', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| lookup'", err);
+	assertAllowedNamedKeys(args, new Set(['by']), "'| lookup'", err);
+	assertNoAsClauses(args, "'| lookup'", err, { allowPositional: true, allowNamed: false });
+	if (args.positional.length !== 2) {
+		throw err(
+			"'| lookup' requires 2 positional arguments: '<TargetCollection>, <ForeignKeyExpr> [as <TargetPath>] [, by: <TargetKeyExpr>]'.",
+		);
+	}
+	if (args.positional[0]!.targetPath !== null) {
+		throw err(
+			`Place 'as ${args.positional[0]!.targetPath.raw}' on the second argument of '| lookup', not on the target collection.`,
+		);
+	}
+	assertNotQuotedPropertyKey(args.positional[1]!.expr, '| lookup', err);
+	const byNamed = args.named.find((n) => n.key === 'by');
+	if (byNamed) {
+		assertNotQuotedPropertyKey(byNamed.expr, '| lookup (by:)', err);
+	}
+});
+
 /**
  * Liquid `lookup` filter:
- * `items | lookup: otherArray, localSelector[, foreignSelector = "file.path"]`
- *
- * Builds an `O(N)` index over `otherArray` keyed by `foreignSelector` (using
- * `canonicalRhizomeValueKey`). When `localSelector` (or `foreignSelector`) includes an
- * `as <target.path>` clause, clones each input record and attaches the resolved match(es)
- * at `<target.path>`; otherwise projects the resolved match(es) directly, preserving the
- * scalar vs array shape of `localSelector`.
+ * `items | lookup: <OtherCollection>, <LocalKeyExpr> [as <TargetPath>] [, by: <ForeignKeyExpr>]`
+ * (defaulting `by:` to `file.path`).
  */
-export function lookupFilter(
+export const lookupFilter = markLazyFilter(function lookupFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	otherArrayArg?: unknown,
-	localSelectorArg?: unknown,
-	foreignSelectorArg?: unknown,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown {
 	const unwrappedInput = unwrapLiquidValue(input);
 	const isSingleRecordInput = !Array.isArray(unwrappedInput) && isPlainRecord(unwrappedInput);
 	if (!Array.isArray(unwrappedInput) && !isSingleRecordInput) {
 		return [];
 	}
-
-	const localParsed = parseLookupSelector(localSelectorArg);
-	if (!localParsed) {
+	if (args.positional.length < 2) {
 		return isSingleRecordInput ? null : [];
 	}
 
-	const effectiveForeignRaw =
-		foreignSelectorArg === undefined || foreignSelectorArg === null
-			? 'file.path'
-			: foreignSelectorArg;
-	const foreignParsed = parseLookupSelector(effectiveForeignRaw);
-	if (!foreignParsed) {
-		return isSingleRecordInput ? null : [];
-	}
+	const ctx = getFilterContext(this);
+	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
 
-	const targetSegments = localParsed.hasAsTarget
-		? localParsed.selector.outputSegments
-		: foreignParsed.hasAsTarget
-			? foreignParsed.selector.outputSegments
-			: null;
-
-	const uOther = unwrapLiquidValue(otherArrayArg);
+	const otherRaw = evalExprOuterSync(args.positional[0]!.expr, ctx);
+	const uOther = unwrapLiquidValue(otherRaw);
 	const otherItems: readonly unknown[] = Array.isArray(uOther)
 		? uOther
 		: isPlainRecord(uOther)
 			? [uOther]
 			: [];
 
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
-	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+	const localArg = args.positional[1]!;
+	const targetSegments = localArg.targetPath ? localArg.targetPath.segments : null;
+	const byNamed = args.named.find((n) => n.key === 'by');
 
 	const foreignIndex = new Map<string, unknown[]>();
 	for (let i = 0; i < otherItems.length; i++) {
@@ -222,7 +216,9 @@ export function lookupFilter(
 		if (foreignItem === null || foreignItem === undefined) {
 			continue;
 		}
-		const fVal = evalGraphSelector(foreignItem, foreignParsed.selector, this);
+		const fVal = byNamed
+			? evalExprWithItemSync(byNamed.expr, ctx, foreignItem)
+			: readDeepPath(foreignItem, ['file', 'path']);
 		if (isVacuousSortOrGroupValue(fVal)) {
 			continue;
 		}
@@ -252,7 +248,7 @@ export function lookupFilter(
 
 	const resolveForItem = (rawItem: unknown): unknown => {
 		const item = unwrapLiquidValue(rawItem);
-		const lVal = evalGraphSelector(item, localParsed.selector, this);
+		const lVal = evalExprWithItemSync(localArg.expr, ctx, item);
 		let resolved: unknown;
 		if (Array.isArray(lVal)) {
 			const lList: readonly unknown[] = lVal;
@@ -303,4 +299,4 @@ export function lookupFilter(
 		out[i] = resolveForItem(items[i]);
 	}
 	return out;
-}
+});

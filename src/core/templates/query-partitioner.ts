@@ -63,7 +63,7 @@ function resolveTagSpan(
 }
 
 /**
- * Returns `true` when `tag` is a `{% render ... for ... %}` loop tag.
+ * Returns `true` when `tag` is a `{% render ..., for: ... %}` loop tag.
  */
 export function isRenderLoopTag(tag: {
 	readonly name: string;
@@ -74,7 +74,7 @@ export function isRenderLoopTag(tag: {
 
 /**
  * Walks an in-file `Template[]` AST and records `QUERY_IN_LOOP_ERROR` whenever a `{% query %}`
- * block appears inside `{% for %}`, `{% tablerow %}`, or a partial invoked via `{% render ... for %}`.
+ * block appears inside `{% for %}` or a partial invoked via `{% render ..., for: %}`.
  */
 export function validateQueriesNotInLoop(
 	rootSource: string,

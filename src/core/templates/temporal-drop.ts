@@ -363,8 +363,8 @@ export function combineTemporalRange(
 	lhsLabel?: string,
 	rhsLabel?: string,
 ): TemporalDrop {
-	const leftName = (lhsLabel ?? lhs.raw).replace(/^@/, '');
-	const rightName = (rhsLabel ?? rhs.raw).replace(/^@/, '');
+	const leftName = lhsLabel ?? lhs.raw;
+	const rightName = rhsLabel ?? rhs.raw;
 
 	if (lhs.start >= rhs.end) {
 		const swapHint = rhs.start < lhs.end ? `Use ${rightName}..${leftName}` : null;
@@ -388,8 +388,9 @@ export function combineTemporalRange(
 }
 
 export {
+	type DatePresetName,
 	formatMomentDate,
-	isStrftimeDateFormat,
+	isDatePreset,
 	isValidIanaTimeZone,
 	type ResolvedTemporalTimeZone,
 	resolveTemporalTimeZone,
@@ -397,10 +398,6 @@ export {
 export {
 	attachLiquidInstanceToOptions,
 	createRhizomeLiquidOperators,
-	dateToLongStringFilter,
-	dateToRfc822Filter,
-	dateToStringFilter,
-	dateToXmlschemaFilter,
 	getOrCreateContextHeadingState,
 	type HeadingContextState,
 	LIQUID_INSTANCE_SYMBOL,

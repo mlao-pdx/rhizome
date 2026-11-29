@@ -32,7 +32,7 @@ import {
 } from './size-badge';
 
 const MAX_COMPLEX_PARTIAL_EXPANSIONS = 16;
-const QUERY_COLLECTION_REF_RE = /\bquery\.([a-zA-Z_][a-zA-Z0-9_-]*)\b/;
+const QUERY_COLLECTION_REF_RE = /@query\.([a-zA-Z_][a-zA-Z0-9_-]*)\b/;
 
 export interface BuildTemplateExplainPlanOptions {
 	readonly source: string;
@@ -119,7 +119,7 @@ function isNonEmittingMetaTag(tpl: Template): boolean {
 	const name = (tpl as { readonly name?: string }).name ?? '';
 	return (
 		name === 'query' ||
-		name === 'targetPath' ||
+		name === 'target' ||
 		name === 'frontmatter' ||
 		name === 'comment' ||
 		name === '#' ||
@@ -245,10 +245,10 @@ function walkTemplatesStaticOutline(
 				typeof outNode.token?.getContent === 'function'
 					? outNode.token.getContent()
 					: (outNode.token?.getText?.() ?? '');
-			if (ctx.isDynamicNullTemplate && /\btemplate\s*\./.test(rawContent)) {
+			if (ctx.isDynamicNullTemplate && /@template\s*\./.test(rawContent)) {
 				addWarningUnique(
 					ctx,
-					'`template.*` is `null` in `dynamicCodeblock` outside `templatesFolder`',
+					'`@template.*` is `null` in `dynamicCodeblock` outside `templatesFolder`',
 				);
 			}
 			const drivingQuery = extractDrivingQueryName(rawContent, scopeState.localQueryVarMap);
@@ -292,30 +292,28 @@ function walkTemplatesStaticOutline(
 						? 'Pass 2 Lazy — evaluates against current virtual `@this` snapshot'
 						: `Pass 1.5 · Wave ${ctx.waveByQueryName.get(qName) ?? 1}`;
 					out.push(
-						`${indent}- Binds ${formatInlineCode(`query.${qName}`)} (${stageNote}; see **Query ${formatInlineCode(qName)}** above).`,
+						`${indent}- Binds ${formatInlineCode(`@query.${qName}`)} (${stageNote}; see **Query ${formatInlineCode(qName)}** above).`,
 					);
 				}
 				break;
 			}
 
-			case 'targetPath': {
+			case 'target': {
 				ctx.concepts.add('template-modes-virtual-this');
 				const tp = tpl as unknown as {
-					readonly valueExpr?: unknown;
-					readonly tabMode?: string;
+					readonly pathExpr?: unknown;
 				};
-				const exp = explainLiquidValue(tp.valueExpr, tagArgs, ctx.concepts);
-				const modeLabel = tp.tabMode ?? 'background';
+				const exp = explainLiquidValue(tp.pathExpr, tagArgs, ctx.concepts);
 				if (!ctx.isNewNoteMode) {
 					addWarningUnique(
 						ctx,
-						'`{% targetPath %}` updates in-memory `{{ targetPath }}` only outside `"newNote"` mode (no file is created or renamed)',
+						'`{% target %}` updates in-memory `{{ @target }}` only outside `"newNote"` mode (no file is created or renamed)',
 					);
 				}
 				const noopSuffix = ctx.isNewNoteMode
-					? ` (tab mode: \`${modeLabel}\`, updates virtual \`this.file.*\`)`
-					: ' — ⚠️ *Mode mismatch: updates in-memory `{{ targetPath }}` only outside `"newNote"` mode (no file is created or renamed).*';
-				out.push(`${indent}- Sets \`targetPath\` (${exp.summary})${noopSuffix}`);
+					? ' (updates `@target` and virtual `@this.file.*`)'
+					: ' — ⚠️ *Mode mismatch: updates in-memory `{{ @target }}` only outside `"newNote"` mode (no file is created or renamed).*';
+				out.push(`${indent}- Sets \`@target\` (${exp.summary})${noopSuffix}`);
 				break;
 			}
 
@@ -324,12 +322,12 @@ function walkTemplatesStaticOutline(
 				if (!ctx.isNewNoteMode) {
 					addWarningUnique(
 						ctx,
-						'`{% frontmatter %}` updates in-memory `{{ frontmatter }}` only outside `"newNote"` mode (host note frontmatter is never mutated)',
+						'`{% frontmatter %}` updates in-memory `{{ @frontmatter }}` only outside `"newNote"` mode (host note frontmatter is never mutated)',
 					);
 				}
 				const noopSuffix = ctx.isNewNoteMode
-					? ' (stages YAML frontmatter and re-normalizes virtual `this`).'
-					: ' — ⚠️ *Mode mismatch: stages `{{ frontmatter }}` in memory only; host note frontmatter is never mutated outside `"newNote"` mode.*';
+					? ' (stages YAML `@frontmatter` and re-normalizes virtual `@this`).'
+					: ' — ⚠️ *Mode mismatch: stages `{{ @frontmatter }}` in memory only; host note frontmatter is never mutated outside `"newNote"` mode.*';
 				out.push(
 					`${indent}- Stages frontmatter ${formatInlineCode(tagArgs || '...')}${noopSuffix}`,
 				);
@@ -339,23 +337,39 @@ function walkTemplatesStaticOutline(
 			case 'heading': {
 				ctx.concepts.add('relative-headings');
 				const hTag = tpl as unknown as {
-					readonly levelSpec?: HeadingLevelSpec | null;
+					readonly staticSpec?: HeadingLevelSpec | null;
 					readonly templates?: Template[];
 				};
-				const trans = formatHeadingTransitionPhrase(headingLevel, hTag.levelSpec ?? null);
-				out.push(
-					`${indent}- Adjusts active heading level via ${formatInlineCode(`{% heading ${tagArgs} %}`)} → ${trans.label}${defaultBadge}:`,
-				);
-				out.push(
-					...walkTemplatesStaticOutline(
-						hTag.templates ?? [],
-						`${indent}  `,
-						trans.nextLevel,
-						ctx,
-						scopeState,
-						childBlockOverrides,
-					),
-				);
+				if (hTag.staticSpec !== undefined && hTag.staticSpec !== null) {
+					const trans = formatHeadingTransitionPhrase(headingLevel, hTag.staticSpec);
+					out.push(
+						`${indent}- Adjusts active heading level via ${formatInlineCode(`{% heading ${tagArgs} %}`)} → ${trans.label}${defaultBadge}:`,
+					);
+					out.push(
+						...walkTemplatesStaticOutline(
+							hTag.templates ?? [],
+							`${indent}  `,
+							trans.nextLevel,
+							ctx,
+							scopeState,
+							childBlockOverrides,
+						),
+					);
+				} else {
+					out.push(
+						`${indent}- Dynamically adjusts active heading level via ${formatInlineCode(`{% heading ${tagArgs} %}`)}${defaultBadge}:`,
+					);
+					out.push(
+						...walkTemplatesStaticOutline(
+							hTag.templates ?? [],
+							`${indent}  `,
+							headingLevel,
+							ctx,
+							scopeState,
+							childBlockOverrides,
+						),
+					);
+				}
 				break;
 			}
 
@@ -365,10 +379,10 @@ function walkTemplatesStaticOutline(
 				const rhsRaw = tagArgs.includes('=')
 					? tagArgs.slice(tagArgs.indexOf('=') + 1).trim()
 					: tagArgs;
-				if (ctx.isDynamicNullTemplate && /\btemplate\s*\./.test(rhsRaw)) {
+				if (ctx.isDynamicNullTemplate && /@template\s*\./.test(rhsRaw)) {
 					addWarningUnique(
 						ctx,
-						'`template.*` is `null` in `dynamicCodeblock` outside `templatesFolder`',
+						'`@template.*` is `null` in `dynamicCodeblock` outside `templatesFolder`',
 					);
 				}
 				scopeState.callerLocals.add(varKey);
@@ -408,19 +422,6 @@ function walkTemplatesStaticOutline(
 				break;
 			}
 
-			case 'increment':
-			case 'decrement':
-				out.push(
-					`${indent}- ${tagName === 'increment' ? 'Increments' : 'Decrements'} and outputs counter ${formatInlineCode(tagArgs)}${defaultBadge}.`,
-				);
-				break;
-
-			case 'cycle':
-				out.push(
-					`${indent}- Cycles output value across ${formatInlineCode(tagArgs)}${defaultBadge}.`,
-				);
-				break;
-
 			case 'echo': {
 				const eTag = tpl as unknown as { readonly value?: unknown };
 				const drivingQuery = extractDrivingQueryName(tagArgs, scopeState.localQueryVarMap);
@@ -440,11 +441,11 @@ function walkTemplatesStaticOutline(
 				break;
 			}
 
-			case 'liquid': {
-				const lTag = tpl as unknown as { readonly templates?: Template[] };
+			case 'rhizome': {
+				const rTag = tpl as unknown as { readonly templates?: Template[] };
 				out.push(
 					...walkTemplatesStaticOutline(
-						lTag.templates ?? [],
+						rTag.templates ?? [],
 						indent,
 						headingLevel,
 						ctx,
@@ -551,8 +552,7 @@ function walkTemplatesStaticOutline(
 				break;
 			}
 
-			case 'for':
-			case 'tablerow': {
+			case 'for': {
 				const loopTag = tpl as unknown as {
 					readonly variable?: string;
 					readonly collection?: { getText?: () => string };
@@ -687,13 +687,13 @@ function walkTemplatesStaticOutline(
 				if (scopeInfo.readsNullTemplate) {
 					addWarningUnique(
 						ctx,
-						`Partial ${resolvedLabel} reads \`template.*\`, which is \`null\` in \`dynamicCodeblock\` outside \`templatesFolder\``,
+						`Partial ${resolvedLabel} reads \`@template.*\`, which is \`null\` in \`dynamicCodeblock\` outside \`templatesFolder\``,
 					);
 				}
 
 				const sharedEffects: string[] = [];
-				if (scopeInfo.mutatesTargetPath) sharedEffects.push('`targetPath`');
-				if (scopeInfo.mutatesFrontmatter) sharedEffects.push('`frontmatter`');
+				if (scopeInfo.mutatesTargetPath) sharedEffects.push('`@target`');
+				if (scopeInfo.mutatesFrontmatter) sharedEffects.push('`@frontmatter`');
 				if (scopeInfo.mutatesHeadingLevel) sharedEffects.push('heading level');
 
 				if (shouldExpand && visited) {
@@ -717,12 +717,12 @@ function walkTemplatesStaticOutline(
 							.map((s) => `***${formatInlineCode(s)}***`)
 							.join(', ');
 						boxLines.push(
-							`- *Shadowing note*: Local/passed binding(s) ${shadows} shadow an outer variable, query name, or root global inside this partial.`,
+							`- *Shadowing note*: Local/passed binding(s) ${shadows} shadow an outer variable or query name inside this partial.`,
 						);
 					}
 					if (scopeInfo.readsNullTemplate) {
 						boxLines.push(
-							`- ⚠️ **Null \`template\` warning**: Reads \`template.*\` in \`dynamicCodeblock\` outside \`templatesFolder\` (where \`template\` is \`null\`).`,
+							`- ⚠️ **Null \`@template\` warning**: Reads \`@template.*\` in \`dynamicCodeblock\` outside \`templatesFolder\` (where \`@template\` is \`null\`).`,
 						);
 					}
 					if (sharedEffects.length > 0) {
@@ -1052,8 +1052,8 @@ export function buildTemplateExplainPlanCallout(
 
 	const body: string[] = [];
 	const modeDesc = isNewNoteMode
-		? 'Simulated New Note (`◊.trigger == "newNote"` — no files created on disk)'
-		: 'Dynamic Codeblock (`◊.trigger == "dynamicCodeblock"`)';
+		? 'Simulated New Note (`@trigger == "newNote"` — no files created on disk)'
+		: 'Dynamic Codeblock (`@trigger == "dynamicCodeblock"`)';
 	const headingInitDesc =
 		initialHeadingLevel === 0
 			? '`H0` (document root)'

@@ -119,4 +119,15 @@ describe('buildRhizomeLintDiagnostics', () => {
 
 		expect(diagnostics).toEqual([]);
 	});
+
+	it('surfaces opening fence tabMode syntax errors at exact fence offsets', () => {
+		const docText = ['# Heading', '', '```rhizome invalid-mode', 'hello', '```'].join('\n');
+		const doc = Text.of(docText.split('\n'));
+
+		const diagnostics = buildRhizomeLintDiagnostics(doc, () => analysisWith([]));
+		expect(diagnostics).toHaveLength(1);
+		expect(docText.slice(diagnostics[0]!.from, diagnostics[0]!.to)).toBe('invalid-mode');
+		expect(diagnostics[0]!.severity).toBe('error');
+		expect(diagnostics[0]!.message).toContain("Unrecognized fence option 'invalid-mode'");
+	});
 });

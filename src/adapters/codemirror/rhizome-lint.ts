@@ -41,6 +41,35 @@ export function buildRhizomeLintDiagnostics(
 	const diagnostics: Diagnostic[] = [];
 
 	for (const block of findRhizomeCodeBlocks(doc)) {
+		if (block.fenceInfoError !== null) {
+			const fenceErr = block.fenceInfoError;
+			const from = Math.max(0, Math.min(doc.length, fenceErr.from));
+			const to = Math.min(doc.length, Math.max(from + 1, fenceErr.to));
+			if (to > from) {
+				const synthSpan: CodeBlockDiagnosticSpan = {
+					startOffset: from,
+					endOffset: to,
+					code: 'TEMPLATE_SYNTAX_ERROR',
+					severity: 'error',
+					issue: `Unrecognized fence option '${fenceErr.rawExtra}' on opening '\`\`\`${block.flavor}' fence.`,
+					hint: `Supported opening fence tab modes are 'active' and 'closed' (or omit for 'background'), e.g., '\`\`\`${block.flavor} active'.`,
+					span: {
+						startOffset: from,
+						endOffset: to,
+						startLine: 1,
+						startColumn: fenceErr.startColumn,
+					},
+				};
+				diagnostics.push({
+					from,
+					to,
+					severity: 'error',
+					source: 'rhizome',
+					message: synthSpan.issue,
+					renderMessage: () => renderDiagnosticItemDom(synthSpan),
+				});
+			}
+		}
 		const analysis = getAnalysis(block.source);
 		for (const diag of analysis.diagnostics) {
 			const from = block.bodyFrom + diag.startOffset;

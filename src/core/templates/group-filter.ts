@@ -6,14 +6,20 @@ import {
 	parseSingleTemporalAtom,
 	parseTemporalExpr,
 } from '@core/search';
+import type { Context } from 'liquidjs';
+import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
-	evaluateSelectorOnItem,
-	isPlainRecord,
-	type LiquidFilterThis,
-	parseSingleSelectorString,
-	splitTopLevelSelectorList,
-} from './selector-evaluator';
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
+	markLazyFilter,
+	type ParsedArgList,
+	type ParsedPositionalArg,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprWithItemSync } from './rhizome-context-scope';
 import {
 	type DisplayGrain,
 	finestDisplayGrain,
@@ -25,19 +31,13 @@ import {
 } from './temporal-drop';
 
 /**
- * Output bucket entry returned by `group_by`.
+ * Output bucket entry returned by the `group` filter.
  */
 export interface GroupByBucket {
 	readonly name: unknown;
 	readonly items: unknown[];
 	readonly size: number;
 	readonly groups?: GroupByBucket[];
-}
-
-interface ParsedGroupSelector {
-	readonly segments: readonly string[];
-	readonly filterRaw: string | null;
-	readonly isNullLiteral?: boolean;
 }
 
 const TEMPORAL_START_CHAR_RE = /^[0-9@tTyYlLnN+-]/;
@@ -66,51 +66,9 @@ export function isVacuousSortOrGroupValue(val: unknown): boolean {
 	return false;
 }
 
-function parseGroupBySelectors(args: readonly unknown[]): ParsedGroupSelector[] {
-	const selectors: ParsedGroupSelector[] = [];
-
-	const visitArg = (arg: unknown): void => {
-		const u = unwrapLiquidValue(arg);
-		if (typeof u === 'string') {
-			for (const piece of splitTopLevelSelectorList(u)) {
-				const trimmed = piece.trim();
-				if (trimmed === '.' || trimmed === 'this') {
-					selectors.push(Object.freeze({ segments: Object.freeze([]), filterRaw: null }));
-					continue;
-				}
-				const parsed = parseSingleSelectorString(trimmed);
-				if (parsed) {
-					selectors.push(
-						Object.freeze({
-							segments: parsed.segments,
-							filterRaw: parsed.filterRaw,
-							...(parsed.isNullLiteral ? { isNullLiteral: true } : {}),
-						}),
-					);
-				}
-			}
-			return;
-		}
-		if (Array.isArray(u)) {
-			for (const item of u) {
-				visitArg(item);
-			}
-		}
-	};
-
-	for (const arg of args) {
-		visitArg(arg);
-	}
-	return selectors;
-}
-
 /**
- * Coerces a `TemporalDrop` or temporal string (including `left..right` range strings and
- * signed ISO years, preserving the finest endpoint `DisplayGrain`) into a `TemporalDrop`
- * normalized to UTC epoch milliseconds using `timeZone` for naïve dates.
- *
- * When `allowBareYearString` is `false`, bare 4-digit numeric strings (`"1024"`, `"2026"`)
- * are not coerced to year-grain `TemporalDrop`s so numeric/string comparisons stay consistent.
+ * Coerces a `TemporalDrop` or temporal string into a `TemporalDrop` normalized to UTC epoch
+ * milliseconds using `timeZone` for naive dates.
  */
 export function coerceToTemporalGroupDrop(
 	val: unknown,
@@ -180,9 +138,8 @@ export function coerceToTemporalGroupDrop(
 }
 
 /**
- * Builds a deterministic structural key for value-based bucketing and `uniq` deduplication,
- * normalizing temporal values (explicit-offset ISO timestamps and naïve dates interpreted in
- * `timeZone`) to their UTC millisecond interval `[start, end)`.
+ * Builds a deterministic structural key for value-based bucketing and `unique` deduplication,
+ * normalizing temporal values to their UTC millisecond interval `[start, end)`.
  */
 export function canonicalRhizomeValueKey(
 	val: unknown,
@@ -191,20 +148,24 @@ export function canonicalRhizomeValueKey(
 ): string {
 	const u = unwrapLiquidValue(val);
 	if (isVacuousSortOrGroupValue(u)) return 'v:null';
-	if (typeof u === 'boolean') return `b:${u}`;
-	if (typeof u === 'number') return `n:${u === 0 ? 0 : u}`;
+	if (typeof u === 'boolean') return `b:${String(u)}`;
+	if (typeof u === 'number') return `n:${String(u === 0 ? 0 : u)}`;
 	if (u instanceof TemporalDrop) {
-		return `t:${u.grain}:${u.start}:${u.end}`;
+		return `t:${u.grain}:${String(u.start)}:${String(u.end)}`;
 	}
 	if (typeof u === 'string') {
 		const temporalDrop = coerceToTemporalGroupDrop(u, timeZone, referenceTimeMs, false);
 		if (temporalDrop) {
-			return `t:${temporalDrop.grain}:${temporalDrop.start}:${temporalDrop.end}`;
+			return `t:${temporalDrop.grain}:${String(temporalDrop.start)}:${String(temporalDrop.end)}`;
 		}
-		return `s:${u}`;
+		return `s:${JSON.stringify(u)}`;
 	}
 	if (Array.isArray(u)) {
-		return `a:[${u.map((el) => canonicalRhizomeValueKey(el, timeZone, referenceTimeMs)).join(',')}]`;
+		const parts = u.map((el) => {
+			const encoded = canonicalRhizomeValueKey(el, timeZone, referenceTimeMs);
+			return `${String(encoded.length)}:${encoded}`;
+		});
+		return `a:[${parts.join(',')}]`;
 	}
 	if (isPlainRecord(u)) {
 		const keys = Object.keys(u)
@@ -242,9 +203,10 @@ function resolveActiveBucket(bucket: ActiveGroupBucket): ActiveGroupBucket {
 
 function groupItemsAtLevel(
 	items: readonly unknown[],
-	selectors: readonly ParsedGroupSelector[],
+	selectors: readonly ParsedPositionalArg[],
 	selectorIndex: number,
 	filterThis: LiquidFilterThis | void,
+	ctx: Context,
 	timeZone: string,
 	referenceTimeMs: number,
 	stepCounter: { steps: number },
@@ -265,10 +227,7 @@ function groupItemsAtLevel(
 			checkFilterRenderLimit(filterThis);
 		}
 		const item = items[i];
-		const rawVal =
-			!selector.isNullLiteral && selector.segments.length === 0 && selector.filterRaw === null
-				? unwrapLiquidValue(item)
-				: evaluateSelectorOnItem(item, selector, filterThis);
+		const rawVal = evalExprWithItemSync(selector.expr, ctx, item);
 		evaluatedValues[i] = rawVal;
 		const u = unwrapLiquidValue(rawVal);
 		if (u instanceof TemporalDrop) {
@@ -315,7 +274,7 @@ function groupItemsAtLevel(
 		);
 		if (temporalDrop) {
 			const grain = temporalDrop.grain;
-			const exactKey = `${grain}:${temporalDrop.start}:${temporalDrop.end}`;
+			const exactKey = `${grain}:${String(temporalDrop.start)}:${String(temporalDrop.end)}`;
 			const exactHit = exactTemporalMap.get(exactKey);
 			if (exactHit) {
 				const target = resolveActiveBucket(exactHit);
@@ -416,6 +375,7 @@ function groupItemsAtLevel(
 					selectors,
 					selectorIndex + 1,
 					filterThis,
+					ctx,
 					timeZone,
 					referenceTimeMs,
 					stepCounter,
@@ -442,6 +402,7 @@ function groupItemsAtLevel(
 					selectors,
 					selectorIndex + 1,
 					filterThis,
+					ctx,
 					timeZone,
 					referenceTimeMs,
 					stepCounter,
@@ -460,29 +421,47 @@ function groupItemsAtLevel(
 }
 
 /**
- * Liquid `group_by` filter: groups an array by one or more `<deep.path> [| <filterPipeline>]`
- * selectors in first-seen order (`name: null` bucket last), supporting hierarchical nested
- * `groups` (Option B), grain-partitioned bidirectional `=` temporal interval bucketing with
- * arrival-order-independent widening subsumption, and structural value bucketing.
+ * Pass-1 validator for `group: <Expr>, ...`.
  */
-export function groupByFilter(
+export function validateGroupFilterArgs(
+	args: ParsedArgList,
+	_name: string,
+	err: (message: string) => Error,
+): void {
+	assertNoDirectionModifiers(args, "'| group'", err);
+	assertNoAsClauses(args, "'| group'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| group'", err);
+	if (args.positional.length === 0) {
+		throw err(
+			"'| group' requires at least one key expression (e.g. '| group: properties.status').",
+		);
+	}
+	for (const pos of args.positional) {
+		assertNotQuotedPropertyKey(pos.expr, '| group', err);
+	}
+}
+
+registerFilterPass1Validator('group', validateGroupFilterArgs);
+
+/**
+ * Liquid `group` filter: `items | group: <Expr>, ...`.
+ * Groups an array in first-seen order (`name: null` bucket last), supporting hierarchical
+ * nested `groups`, grain-partitioned bidirectional `=` temporal interval bucketing, and
+ * structural value bucketing.
+ */
+export const groupFilter = markLazyFilter(function groupFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	...args: unknown[]
+	args: ParsedArgList,
 ): GroupByBucket[] {
 	const unwrapped = unwrapLiquidValue(input);
-	if (!Array.isArray(unwrapped)) {
+	if (!Array.isArray(unwrapped) || args.positional.length === 0) {
 		return [];
 	}
-	const selectors = parseGroupBySelectors(args);
-	if (selectors.length === 0) {
-		return [];
-	}
-
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
 
-	return groupItemsAtLevel(unwrapped, selectors, 0, this, timeZone, referenceTimeMs, {
+	return groupItemsAtLevel(unwrapped, args.positional, 0, this, ctx, timeZone, referenceTimeMs, {
 		steps: 0,
 	});
-}
+});

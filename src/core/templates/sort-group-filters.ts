@@ -4,18 +4,21 @@ import {
 	canonicalRhizomeValueKey,
 	coerceToTemporalGroupDrop,
 	type GroupByBucket,
-	groupByFilter,
+	groupFilter,
 	isVacuousSortOrGroupValue,
-} from './group-by-filter';
+} from './group-filter';
+import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
-	evaluateSelectorOnItem,
-	isPlainRecord,
-	type LiquidFilterThis,
-	parseSingleSelectorString,
-	splitTopLevelSelectorList,
-	stripOuterQuotes,
-} from './selector-evaluator';
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNotQuotedPropertyKey,
+	EMPTY_PARSED_ARG_LIST,
+	markLazyFilter,
+	type ParsedArgList,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import {
 	type DisplayGrain,
 	parseFiniteRangeNumber,
@@ -32,24 +35,14 @@ export {
 	canonicalRhizomeValueKey,
 	coerceToTemporalGroupDrop,
 	type GroupByBucket,
-	groupByFilter,
+	groupFilter,
 	isVacuousSortOrGroupValue,
 };
 
 /**
- * Sort direction for a single selector in `sort` or `sort_natural`.
+ * Sort direction for a single key expression in `sort`.
  */
 export type SortDirection = 'asc' | 'desc';
-
-/**
- * Parsed selector entry for `sort` and `sort_natural`.
- */
-export interface ParsedSortSelector {
-	readonly segments: readonly string[];
-	readonly filterRaw: string | null;
-	readonly direction: SortDirection;
-	readonly isNullLiteral?: boolean;
-}
 
 const GRAIN_ORDER: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 	year: 0,
@@ -58,8 +51,7 @@ const GRAIN_ORDER: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 	minute: 3,
 });
 
-const TRAILING_DIRECTION_RE = /^(.*?)\s+(asc|ascending|desc|descending)$/i;
-const DIRECTION_ONLY_RE = /^(?:asc|ascending|desc|descending)$/i;
+const ALLOWED_SORT_NAMED_KEYS: ReadonlySet<string> = new Set(['exact']);
 
 const collatorCache = new Map<string, Intl.Collator>();
 
@@ -90,9 +82,8 @@ export function getNaturalSortCollator(language: string): Intl.Collator {
 }
 
 /**
- * Reads the active `language` tag from a LiquidJS `Context`, preferring the unshadowable
- * `TEMPORAL_CONTEXT_META_SYMBOL` on `ctx.globals` or `ctx.environments` so item properties
- * or `{% assign language = ... %}` cannot corrupt natural collation, defaulting to `'en'`.
+ * Reads the active `@language` tag from a LiquidJS `Context`, preferring the unshadowable
+ * `TEMPORAL_CONTEXT_META_SYMBOL` on `ctx.globals` or `ctx.environments`, defaulting to `'en'`.
  */
 export function readContextLanguage(ctx: Context | undefined): string {
 	if (!ctx) return 'en';
@@ -115,7 +106,7 @@ export function readContextLanguage(ctx: Context | undefined): string {
 		return fromEnvs.language.trim();
 	}
 	try {
-		const rawLang: unknown = ctx.getSync(['language']);
+		const rawLang: unknown = ctx.getSync(['@language']);
 		if (typeof rawLang === 'string' && rawLang.trim().length > 0) {
 			return rawLang.trim();
 		}
@@ -124,107 +115,12 @@ export function readContextLanguage(ctx: Context | undefined): string {
 	}
 	if (
 		ctxInternal.globals &&
-		typeof ctxInternal.globals.language === 'string' &&
-		ctxInternal.globals.language.trim().length > 0
+		typeof ctxInternal.globals['@language'] === 'string' &&
+		ctxInternal.globals['@language'].trim().length > 0
 	) {
-		return ctxInternal.globals.language.trim();
+		return ctxInternal.globals['@language'].trim();
 	}
 	return 'en';
-}
-
-function normalizeDirectionWord(word: string): SortDirection {
-	return word.toLowerCase().startsWith('desc') ? 'desc' : 'asc';
-}
-
-function parseSingleSortPiece(rawPiece: string): ParsedSortSelector | null {
-	const trimmed = rawPiece.trim();
-	if (trimmed.length === 0) return null;
-
-	if (DIRECTION_ONLY_RE.test(trimmed)) {
-		return Object.freeze({
-			segments: Object.freeze([]),
-			filterRaw: null,
-			direction: normalizeDirectionWord(trimmed),
-		});
-	}
-
-	let direction: SortDirection = 'asc';
-	let core = trimmed;
-	const dirMatch = TRAILING_DIRECTION_RE.exec(trimmed);
-	if (dirMatch) {
-		const candidateCore = (dirMatch[1] ?? '').trim();
-		const dirWord = dirMatch[2] ?? 'asc';
-		if (candidateCore.length > 0) {
-			core = candidateCore;
-			direction = normalizeDirectionWord(dirWord);
-		}
-	}
-
-	if (core === '.' || core === 'this') {
-		return Object.freeze({
-			segments: Object.freeze([]),
-			filterRaw: null,
-			direction,
-		});
-	}
-
-	const parsed = parseSingleSelectorString(core);
-	if (!parsed) return null;
-
-	return Object.freeze({
-		segments: parsed.segments,
-		filterRaw: parsed.filterRaw,
-		direction,
-		...(parsed.isNullLiteral ? { isNullLiteral: true } : {}),
-	});
-}
-
-/**
- * Parses variadic filter arguments for `sort` and `sort_natural`, supporting:
- * - Single or multiple string selectors (`"file.basename"`, `"properties.due desc"`)
- * - Comma-separated selector strings (`"properties.status, file.basename desc"`)
- * - Array arguments containing selector strings
- * - LiquidJS named-argument `[selector, "asc" | "desc"]` 2-tuples
- */
-export function parseSortSelectors(args: readonly unknown[]): ParsedSortSelector[] {
-	const selectors: ParsedSortSelector[] = [];
-
-	const visitArg = (arg: unknown, allowNamedTuple: boolean): void => {
-		const u = unwrapLiquidValue(arg);
-		if (typeof u === 'string') {
-			for (const piece of splitTopLevelSelectorList(u)) {
-				const parsed = parseSingleSortPiece(piece);
-				if (parsed) selectors.push(parsed);
-			}
-			return;
-		}
-		if (Array.isArray(u)) {
-			if (
-				allowNamedTuple &&
-				u.length === 2 &&
-				typeof u[0] === 'string' &&
-				typeof u[1] === 'string'
-			) {
-				const rawDir = stripOuterQuotes(u[1]);
-				if (DIRECTION_ONLY_RE.test(rawDir)) {
-					const rawSelector = stripOuterQuotes(u[0]);
-					const parsed = parseSingleSortPiece(`${rawSelector} ${rawDir}`);
-					if (parsed) {
-						selectors.push(parsed);
-						return;
-					}
-				}
-			}
-			for (const item of u) {
-				visitArg(item, false);
-			}
-		}
-	};
-
-	for (const arg of args) {
-		visitArg(arg, true);
-	}
-	return selectors;
 }
 
 type ClassifiedValue =
@@ -377,14 +273,16 @@ function comparePreclassifiedValues(
 }
 
 /**
- * Total, transitive domain-aware comparator for `sort` and `sort_natural` with `NULLS LAST`
- * semantics (vacuous values always sort after non-vacuous values regardless of `direction`).
+ * Total, transitive domain-aware comparator for `sort` with `NULLS LAST` semantics
+ * (vacuous values always sort after non-vacuous values regardless of `direction`).
+ * Natural locale collation is the default (`natural: true`) unless `exact: true` is passed.
  */
 export function compareRhizomeValues(
 	aVal: unknown,
 	bVal: unknown,
 	direction: SortDirection = 'asc',
 	options?: {
+		readonly exact?: boolean;
 		readonly natural?: boolean;
 		readonly language?: string;
 		readonly timeZone?: string;
@@ -404,7 +302,12 @@ export function compareRhizomeValues(
 	if (ca === null) return 1;
 	if (cb === null) return -1;
 
-	const natural = Boolean(options?.natural);
+	const natural =
+		options?.exact !== undefined
+			? !options.exact
+			: options?.natural !== undefined
+				? options.natural
+				: true;
 	const collator = natural ? getNaturalSortCollator(options?.language ?? 'en') : null;
 	const useCodePointTieBreaker = options?.useCodePointTieBreaker ?? true;
 
@@ -413,11 +316,33 @@ export function compareRhizomeValues(
 	return direction === 'desc' ? -rawCmp : rawCmp;
 }
 
-function executeSort(
-	filterThis: LiquidFilterThis | void,
+/**
+ * Pass-1 validator for `sort [: <Expr> [asc|desc], ...] [, exact: <BoolExpr>]`.
+ */
+export function validateSortFilterArgs(
+	args: ParsedArgList,
+	_name: string,
+	err: (message: string) => Error,
+): void {
+	assertNoAsClauses(args, "'| sort'", err);
+	assertAllowedNamedKeys(args, ALLOWED_SORT_NAMED_KEYS, "'| sort'", err);
+	for (const pos of args.positional) {
+		assertNotQuotedPropertyKey(pos.expr, '| sort', err);
+	}
+}
+
+registerFilterPass1Validator('sort', validateSortFilterArgs);
+
+/**
+ * Liquid `sort` filter: `items | sort [: <Expr> [asc|desc], ...] [, exact: true]`.
+ * Uses natural locale-aware `Intl.Collator` (`sensitivity: 'base', numeric: true`) by default
+ * with a deterministic UTF-16 code-point tie-breaker and `NULLS LAST` semantics; passing
+ * `exact: true` opts into direct UTF-16 code-point string ordering.
+ */
+export const sortFilter = markLazyFilter(function sortFilterImpl(
+	this: LiquidFilterThis | void,
 	input: unknown,
-	args: readonly unknown[],
-	natural: boolean,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown[] {
 	const unwrapped = unwrapLiquidValue(input);
 	if (!Array.isArray(unwrapped)) {
@@ -428,41 +353,39 @@ function executeSort(
 		return [...items];
 	}
 
-	const ctx =
-		filterThis && typeof filterThis === 'object' && 'context' in filterThis
-			? filterThis.context
-			: undefined;
+	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+
+	const exactNamed = args.named.find((n) => n.key === 'exact');
+	const exactVal = exactNamed ? evalExprOuterSync(exactNamed.expr, ctx) : false;
+	const natural = !(exactVal === true);
 	const language = natural ? readContextLanguage(ctx) : 'en';
 	const collator = natural ? getNaturalSortCollator(language) : null;
 
-	const parsedSelectors = parseSortSelectors(args);
-	const selectors: readonly ParsedSortSelector[] =
-		parsedSelectors.length > 0
-			? parsedSelectors
-			: [Object.freeze({ segments: Object.freeze([]), filterRaw: null, direction: 'asc' })];
+	const keySpecs = args.positional;
+	const keyCount = Math.max(1, keySpecs.length);
 
 	const decorated = items.map((item, index) => {
 		if ((index & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
-			checkFilterRenderLimit(filterThis);
+			checkFilterRenderLimit(this);
 		}
-		const classifiedKeys = selectors.map((sel) => {
-			const rawKey =
-				!sel.isNullLiteral && sel.segments.length === 0 && sel.filterRaw === null
-					? unwrapLiquidValue(item)
-					: evaluateSelectorOnItem(item, sel, filterThis);
-			return classifySortKeyValue(rawKey, timeZone, referenceTimeMs);
-		});
+		const classifiedKeys =
+			keySpecs.length === 0
+				? [classifySortKeyValue(unwrapLiquidValue(item), timeZone, referenceTimeMs)]
+				: keySpecs.map((spec) => {
+						const rawKey = evalExprWithItemSync(spec.expr, ctx, item);
+						return classifySortKeyValue(rawKey, timeZone, referenceTimeMs);
+					});
 		return { item, index, classifiedKeys };
 	});
 
 	let compareSteps = 0;
 	decorated.sort((a, b) => {
 		if ((++compareSteps & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
-			checkFilterRenderLimit(filterThis);
+			checkFilterRenderLimit(this);
 		}
-		for (let s = 0; s < selectors.length; s++) {
-			const dir = selectors[s]!.direction;
+		for (let s = 0; s < keyCount; s++) {
+			const dir: SortDirection = keySpecs[s]?.direction ?? 'asc';
 			const aKey = a.classifiedKeys[s] ?? null;
 			const bKey = b.classifiedKeys[s] ?? null;
 			if (aKey === null && bKey === null) continue;
@@ -476,8 +399,8 @@ function executeSort(
 		}
 
 		if (natural) {
-			for (let s = 0; s < selectors.length; s++) {
-				const dir = selectors[s]!.direction;
+			for (let s = 0; s < keyCount; s++) {
+				const dir: SortDirection = keySpecs[s]?.direction ?? 'asc';
 				const aKey = a.classifiedKeys[s] ?? null;
 				const bKey = b.classifiedKeys[s] ?? null;
 				if (aKey === null || bKey === null) {
@@ -494,29 +417,4 @@ function executeSort(
 	});
 
 	return decorated.map((d) => d.item);
-}
-
-/**
- * Liquid `sort` filter: sorts an array by one or more `<deep.path> [| <filterPipeline>] [asc|desc]`
- * selectors using Rhizome's total domain-aware comparator and `NULLS LAST` semantics.
- */
-export function sortFilter(
-	this: LiquidFilterThis | void,
-	input: unknown,
-	...args: unknown[]
-): unknown[] {
-	return executeSort(this, input, args, false);
-}
-
-/**
- * Liquid `sort_natural` filter: sorts an array by one or more `<deep.path> [| <filterPipeline>] [asc|desc]`
- * selectors using locale-aware `Intl.Collator` (`sensitivity: 'base', numeric: true`) with a
- * deterministic UTF-16 code-point tie-breaker and `NULLS LAST` semantics.
- */
-export function sortNaturalFilter(
-	this: LiquidFilterThis | void,
-	input: unknown,
-	...args: unknown[]
-): unknown[] {
-	return executeSort(this, input, args, true);
-}
+});

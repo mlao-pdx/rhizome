@@ -17,7 +17,7 @@ here.
 ### Current modules
 
 - `src/core/search/` — Chevrotain lexer/parser (`SearchLexer`, `SearchParser`, including skipped Liquid comments `{% # ... %}` and `{% comment %}...{% endcomment %}`), metadata normalizer, semantic validator, linter, execution planner, evaluator, and progressive-shrinking `explainQuery` plan generator.
-- `src/core/templates/` — Pure LiquidJS template engine (`renderRhizomeTemplate`), `{% query <name> [explain] %} ... {% endquery %}` custom tag (`query-tag.ts`), and static codeblock token/diagnostic analyzer (`analyzeRhizomeCodeBlock`).
+- `src/core/templates/` — Pure LiquidJS template engine (`renderRhizomeTemplate`), unified `<ArgList>` / `@*` kernel extensions (`rhizome-arg-parser.ts`, `rhizome-array-literal.ts`, `rhizome-operators.ts`, `rhizome-context-scope.ts`), custom tags (`{% query <name> [, cutoff: <Expr>] %}`, `{% target <Expr> %}`, `{% frontmatter <ArgList> %}`, `{% heading <Expr> %}`, `{% rhizome %}`), single-word filter library, and static codeblock/inline analyzers (`analyzeRhizomeCodeBlock`, `analyzeInlineRhizomeSpan`). See `docs/spec/Template Syntax.md` for the full grammar.
 
 ## What does not belong here
 

@@ -89,19 +89,20 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		expect(registry.claim(1, 'Projects/Kickoff.md')).toBe('Projects/Kickoff 3.md');
 	});
 
-	it('parses {% targetPath %} expressions + optional active/closed tab modes and updates virtual this in newNote mode', async () => {
+	it('parses {% target %} expressions + fence tabMode and updates @target and virtual @this in newNote mode', async () => {
 		const registry = new TargetPathClaimRegistry(['Projects/Sprint 1.md']);
 		const source = [
-			'Initial: {{ targetPath }} | {{ this.file.path }}',
+			'Initial: {{ @target }} | {{ @this.file.path }}',
 			'{% assign n = 1 %}',
-			'{% targetPath "Projects/Sprint " | append: n active %}',
-			'After: {{ targetPath }} | {{ this.file.name }} | {{ this.file.basename }} | {{ this.file.parent }} | {{ this.file.ext }}',
+			'{% target ("Projects/Sprint " | append: n), mode: "create" %}',
+			'After: {{ @target }} | {{ @this.file.name }} | {{ @this.file.basename }} | {{ @this.file.parent }} | {{ @this.file.ext }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
 			runQueries: async () => ({}),
 			runtimeContext: {
 				trigger: 'newNote',
+				tabMode: 'active',
 				referenceTimeMs: Date.UTC(2026, 10, 23, 19, 3, 0),
 				timeZone: 'UTC',
 				claimRegistry: registry,
@@ -118,26 +119,40 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		);
 	});
 
-	it('supports filter arguments named active/closed vs trailing mode keywords and rejects invalid mode tokens', async () => {
+	it('supports parenthesized filter pipelines in {% target %} and rejects retired trailing active/closed flags and invalid mode: values', async () => {
 		const resWithDefaultVar = await renderRhizomeTemplate(
-			'{% assign active = "Inbox/Fallback" %}{% targetPath missing_var | default: active closed %}{{ targetPath }}',
+			'{% assign active = "Inbox/Fallback" %}{% target (missing_var | default: active) %}{{ @target }}',
 			{
 				runQueries: async () => ({}),
-				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
+				runtimeContext: { trigger: 'newNote', tabMode: 'closed', timeZone: 'UTC' },
 			},
 		);
 		expect(resWithDefaultVar.ok).toBe(true);
 		expect(resWithDefaultVar.targetPath).toBe('Inbox/Fallback.md');
 		expect(resWithDefaultVar.tabMode).toBe('closed');
 
-		const badMode = await renderRhizomeTemplate('{% targetPath "Inbox/Note" sideways %}', {
-			runQueries: async () => ({}),
-			runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
-		});
-		expect(badMode.ok).toBe(false);
-		expect(badMode.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH_ARGS');
+		const retiredTrailingFlag = await renderRhizomeTemplate(
+			'{% target "Inbox/Note" active %}',
+			{
+				runQueries: async () => ({}),
+				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
+			},
+		);
+		expect(retiredTrailingFlag.ok).toBe(false);
+		expect(retiredTrailingFlag.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH_ARGS');
+		expect(retiredTrailingFlag.diagnostics[0]?.hint).toContain('```rhizome active');
 
-		const badPathRuntime = await renderRhizomeTemplate('{% targetPath "../escape" %}', {
+		const badModeOpt = await renderRhizomeTemplate(
+			'{% target "Inbox/Note", mode: "sideways" %}',
+			{
+				runQueries: async () => ({}),
+				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
+			},
+		);
+		expect(badModeOpt.ok).toBe(false);
+		expect(badModeOpt.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH_ARGS');
+
+		const badPathRuntime = await renderRhizomeTemplate('{% target "../escape" %}', {
 			runQueries: async () => ({}),
 			runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
 		});

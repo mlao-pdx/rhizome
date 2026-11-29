@@ -1,10 +1,12 @@
+import { Context } from 'liquidjs';
 import { describe, expect, it } from 'vitest';
 import {
-	linkPathsFilter,
 	lookupFilter,
 	MAX_TREE_DEPTH,
 	MAX_TREE_NODES,
+	parseArgListFromString,
 	renderRhizomeTemplate,
+	targetsFilter,
 	treeFilter,
 } from '../../src/core/templates';
 
@@ -80,8 +82,12 @@ function makeNoteMatch(
 	};
 }
 
-describe('Template graph shaping filters: link_paths, lookup, tree & list integration', () => {
-	it('link_paths extracts deduplicated resolvedPaths from notes or NormalizedLink arrays with case-insensitive property filtering', () => {
+function posOnly(val: string) {
+	return { positional: [val], named: new Map<string, unknown>(), duplicateNamedKeys: [] };
+}
+
+describe('Template graph shaping filters: targets, lookup, tree & list integration', () => {
+	it('targets extracts deduplicated resolvedPaths from notes or NormalizedLink arrays with case-insensitive property filtering', () => {
 		const note = makeNoteMatch('Tasks/T1.md', {
 			up: ['Projects/P1.md', 'Projects/P1.md', 'Projects/P2.md'],
 			related: ['Notes/Ref.md'],
@@ -89,15 +95,15 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 			unresolved: ['Ghost.md'],
 		});
 
-		expect(linkPathsFilter(note)).toEqual([
+		expect(targetsFilter(note)).toEqual([
 			'Projects/P1.md',
 			'Projects/P2.md',
 			'Notes/Ref.md',
 			'Notes/Prose.md',
 		]);
-		expect(linkPathsFilter(note, 'up')).toEqual(['Projects/P1.md', 'Projects/P2.md']);
-		expect(linkPathsFilter(note.links, 'RELATED')).toEqual(['Notes/Ref.md']);
-		expect(linkPathsFilter(note, 'nonexistent')).toEqual([]);
+		expect(targetsFilter(note, posOnly('up'))).toEqual(['Projects/P1.md', 'Projects/P2.md']);
+		expect(targetsFilter(note.links, posOnly('RELATED'))).toEqual(['Notes/Ref.md']);
+		expect(targetsFilter(note, posOnly('nonexistent'))).toEqual([]);
 	});
 
 	it('lookup supports direct projection and inline `as` enrichment while preserving scalar vs array shape', async () => {
@@ -116,25 +122,27 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 			properties: { projCode: 'MISSING' },
 		});
 
-		// 1. Array localSelector -> returns matched foreign array per item
-		const directArr = lookupFilter([t1, t2], [p1, p2], 'links | link_paths: "up"');
+		const ctx = new Context({ projects: [p1, p2] });
+
+		const directArr = lookupFilter.call(
+			{ context: ctx },
+			[t1, t2],
+			parseArgListFromString('projects, (links | targets: "up")'),
+		);
 		expect(directArr).toEqual([[p1, p2], []]);
 
-		// 2. Scalar localSelector + custom foreignSelector -> returns single match or null
-		const directScalar = lookupFilter(
+		const directScalar = lookupFilter.call(
+			{ context: ctx },
 			[t1, t2],
-			[p1, p2],
-			'properties.projCode',
-			'properties.code',
+			parseArgListFromString('projects, properties.projCode, by: properties.code'),
 		);
 		expect(directScalar).toEqual([p1, null]);
 
-		// 3. Inline `as` object enrichment inside a full Liquid template pipeline without mutating inputs
 		const tpl = [
 			'{% query projects %}#project{% endquery %}',
 			'{% query tasks %}#task{% endquery %}',
-			'{% assign enriched = query.tasks | lookup: query.projects, \'links | link_paths: "up" as parents\' %}',
-			'{% for t in enriched %}{{ t.file.basename }}: {{ t.parents | map: "file.basename" | join: ", " }}\n{% endfor %}',
+			'{% assign enriched = @query.tasks | lookup: @query.projects, (links | targets: "up") as parents %}',
+			'{% for t in enriched %}{{ t.file.basename }}: {{ t.parents | map: file.basename | join: ", " }}\n{% endfor %}',
 		].join('\n');
 
 		const rendered = await renderRhizomeTemplate(tpl, {
@@ -152,31 +160,36 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 		const goal = makeNoteMatch('Goals/Vision.md');
 		const p1 = makeNoteMatch('Projects/P1.md', { up: ['Goals/Vision.md'] });
 		const p2 = makeNoteMatch('Projects/P2.md', { up: ['Goals/Vision.md'] });
-		// Shared task belongs to BOTH P1 and P2 (multi-parent DAG!)
 		const sharedTask = makeNoteMatch('Tasks/Shared.md', {
 			up: ['Projects/P1.md', 'Projects/P2.md'],
 		});
 
-		const natural = treeFilter([goal, p1, p2, sharedTask], 'links | link_paths: "up"');
+		const natural = treeFilter(
+			[goal, p1, p2, sharedTask],
+			parseArgListFromString('(links | targets: "up")'),
+		);
 		expect(natural).toHaveLength(1);
 		expect(natural[0]?.item).toBe(goal);
 		expect(natural[0]?.depth).toBe(0);
-		expect(natural[0]?.size).toBe(4); // p1 + sharedTask + p2 + sharedTask = 4 rendered descendants
+		expect(natural[0]?.size).toBe(4);
 		expect(natural[0]?.children.map((c) => c.item)).toEqual([p1, p2]);
 		expect(natural[0]?.children[0]?.children.map((c) => c.item)).toEqual([sharedTask]);
 		expect(natural[0]?.children[1]?.children.map((c) => c.item)).toEqual([sharedTask]);
 		expect(natural[0]?.children[0]?.children[0]?.depth).toBe(2);
 		expect(natural[0]?.children[0]?.children[0]?.size).toBe(0);
 
-		// External root anchor (`goal` passed as `roots` when `items` only contains descendants `[p1, p2, sharedTask]`)
-		const fromExternalHost = treeFilter([p1, p2, sharedTask], 'links | link_paths: "up"', goal);
+		const ctx = new Context({ goal });
+		const fromExternalHost = treeFilter.call(
+			{ context: ctx },
+			[p1, p2, sharedTask],
+			parseArgListFromString('(links | targets: "up"), roots: goal'),
+		);
 		expect(fromExternalHost.map((n) => n.item)).toEqual([p1, p2]);
 		expect(fromExternalHost[0]?.children.map((c) => c.item)).toEqual([sharedTask]);
 
-		// Pure cycle with zero natural roots breaks deterministically at the first item in input order
 		const cycA = makeNoteMatch('Cycle/A.md', { up: ['Cycle/B.md'] });
 		const cycB = makeNoteMatch('Cycle/B.md', { up: ['Cycle/A.md'] });
-		const broken = treeFilter([cycA, cycB], 'links | link_paths: "up"');
+		const broken = treeFilter([cycA, cycB], parseArgListFromString('(links | targets: "up")'));
 		expect(broken).toHaveLength(1);
 		expect(broken[0]?.item).toBe(cycA);
 		expect(broken[0]?.children).toHaveLength(1);
@@ -185,12 +198,11 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 	});
 
 	it('enforces MAX_TREE_DEPTH = 64 and MAX_TREE_NODES = 10,000 against combinatorial DAG blowups', () => {
-		// 1. Chain of 70 nodes truncates cleanly at depth 64
 		const chain = Array.from({ length: 70 }, (_, idx) => ({
 			id: `n${idx}`,
 			parent: idx === 0 ? null : `n${idx - 1}`,
 		}));
-		const deepTree = treeFilter(chain, 'parent', undefined, 'id');
+		const deepTree = treeFilter(chain, parseArgListFromString('parent, id: id'));
 		let maxSeenDepth = 0;
 		let cursor = deepTree[0];
 		while (cursor) {
@@ -199,8 +211,6 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 		}
 		expect(maxSeenDepth).toBe(MAX_TREE_DEPTH);
 
-		// 2. Binary-layered diamond DAG (each layer points to both nodes in previous layer -> 2^k blowup!)
-		// 16 layers of 2 nodes = only 32 input items, which would materialize > 65,000 TreeNodes without MAX_TREE_NODES!
 		const dagItems: Array<{ id: string; parents: string[] }> = [
 			{ id: 'r0', parents: [] },
 			{ id: 'r1', parents: [] },
@@ -213,12 +223,12 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 			dagItems.push({ id: `l${layer}_0`, parents: prev });
 			dagItems.push({ id: `l${layer}_1`, parents: prev });
 		}
-		expect(() => treeFilter(dagItems, 'parents', undefined, 'id')).toThrow(
+		expect(() => treeFilter(dagItems, parseArgListFromString('parents, id: id'))).toThrow(
 			MAX_TREE_NODES.toLocaleString('en-US'),
 		);
 	});
 
-	it('renders TreeNode hierarchies through `list` with per-level markers, pick selectors, and inline horizon', async () => {
+	it('renders TreeNode hierarchies through `list` with per-level markers, projections, and inline horizon', async () => {
 		const goal = makeNoteMatch('Goals/Roadmap.md');
 		const p1 = makeNoteMatch('Projects/Core.md', { up: ['Goals/Roadmap.md'] });
 		const t1 = makeNoteMatch('Tasks/Lexer.md', { up: ['Projects/Core.md'] });
@@ -226,7 +236,7 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 
 		const fullTpl = [
 			'{%- query items -%}{%- endquery -%}',
-			'{{ query.items | tree: \'links | link_paths: "up"\' | list: "-", "1.", "-", "file.basename" }}',
+			'{{ @query.items | tree: (links | targets: "up") | list: file.basename, markers: ["-", "1.", "-"] }}',
 		].join('');
 
 		const res1 = await renderRhizomeTemplate(fullTpl, {
@@ -237,10 +247,9 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 			['- Roadmap', '  1. Core', '    - Lexer', '    - Parser'].join('\n'),
 		);
 
-		// Inline horizon at depth 3 when only 2 style levels (`"-", "1."`) are configured
 		const horizonTpl = [
 			'{%- query items -%}{%- endquery -%}',
-			'{{ query.items | tree: \'links | link_paths: "up"\' | list: "-", "1.", "file.basename" }}',
+			'{{ @query.items | tree: (links | targets: "up") | list: file.basename, markers: ["-", "1."] }}',
 		].join('');
 		const res2 = await renderRhizomeTemplate(horizonTpl, {
 			runQueries: async () => ({ items: [goal, p1, t1, t2] }),
@@ -248,7 +257,6 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 		expect(res2.ok).toBe(true);
 		expect(res2.markdown).toBe(['- Roadmap', '  1. Core', '    - Lexer and Parser'].join('\n'));
 
-		// Vacuous parent picked field preserves descendant subtree with fallback `{...}` bullet
 		const untitledGoal = makeNoteMatch('Goals/Untitled.md', { properties: {} });
 		const titledChild = makeNoteMatch('Projects/Titled.md', {
 			up: ['Goals/Untitled.md'],
@@ -256,7 +264,7 @@ describe('Template graph shaping filters: link_paths, lookup, tree & list integr
 		});
 		const vacuousParentTpl = [
 			'{%- query items -%}{%- endquery -%}',
-			'{{ query.items | tree: \'links | link_paths: "up"\' | list: "properties.title" }}',
+			'{{ @query.items | tree: (links | targets: "up") | list: properties.title }}',
 		].join('');
 		const res3 = await renderRhizomeTemplate(vacuousParentTpl, {
 			runQueries: async () => ({ items: [untitledGoal, titledChild] }),

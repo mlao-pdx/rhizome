@@ -1,16 +1,20 @@
 import type { Text } from '@codemirror/state';
 import {
 	createFenceScanState,
+	type FenceInfoError,
 	findYamlFrontmatterEndLine,
 	type RhizomeCodeBlockFlavor,
 	stepFenceScanLine,
 } from '@core/templates/template-blocks';
+import type { TemplateTargetTabMode } from '@core/templates';
 
 /**
- * Location, flavor, and content slice of a fenced `rhizome` or `rhizome-sample` codeblock in a CodeMirror document.
+ * Location, flavor, tab mode, and content slice of a fenced `rhizome` or `rhizome-sample` codeblock in a CodeMirror document.
  */
 export interface FencedRhizomeBlock {
 	readonly flavor: RhizomeCodeBlockFlavor;
+	readonly tabMode: TemplateTargetTabMode;
+	readonly fenceInfoError: FenceInfoError | null;
 	readonly bodyFrom: number;
 	readonly bodyTo: number;
 	readonly source: string;
@@ -50,9 +54,14 @@ export function findRhizomeCodeBlocks(
 			Math.min(doc.length, line.to + 1),
 		);
 		if (closed !== null) {
-			if (closed.bodyTo >= windowFrom && closed.bodyFrom <= windowTo) {
+			const effectiveStart = closed.fenceInfoError
+				? Math.min(closed.fenceInfoError.from, closed.bodyFrom)
+				: closed.bodyFrom;
+			if (closed.bodyTo >= windowFrom && effectiveStart <= windowTo) {
 				blocks.push({
 					flavor: closed.flavor,
+					tabMode: closed.tabMode,
+					fenceInfoError: closed.fenceInfoError,
 					bodyFrom: closed.bodyFrom,
 					bodyTo: closed.bodyTo,
 					source: doc.sliceString(closed.bodyFrom, closed.bodyTo),
@@ -64,9 +73,14 @@ export function findRhizomeCodeBlocks(
 	if (state.inFence && state.isRhizomeFence && state.flavor !== null) {
 		const bodyFrom = state.bodyFrom;
 		const bodyTo = doc.length;
-		if (bodyTo >= windowFrom && bodyFrom <= windowTo) {
+		const effectiveStart = state.fenceInfoError
+			? Math.min(state.fenceInfoError.from, bodyFrom)
+			: bodyFrom;
+		if (bodyTo >= windowFrom && effectiveStart <= windowTo) {
 			blocks.push({
 				flavor: state.flavor,
+				tabMode: state.tabMode,
+				fenceInfoError: state.fenceInfoError,
 				bodyFrom,
 				bodyTo,
 				source: doc.sliceString(bodyFrom, bodyTo),

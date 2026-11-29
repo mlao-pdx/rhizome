@@ -91,17 +91,17 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 
 		// Exercise LRU compilation cache past 256 entries without failure
 		for (let i = 0; i < 270; i++) {
-			const res = evaluateInlineRhizomeExpression(`${i} | plus: 1`, null);
+			const res = evaluateInlineRhizomeExpression(`${i} + 1`, null);
 			expect(res).toEqual({ ok: true, markdown: String(i + 1) });
 		}
 		// Re-hitting an entry refreshes LRU order cleanly
-		expect(evaluateInlineRhizomeExpression('269 | plus: 1', null)).toEqual({
+		expect(evaluateInlineRhizomeExpression('269 + 1', null)).toEqual({
 			ok: true,
 			markdown: '270',
 		});
 	});
 
-	it('evaluates host metadata, ambient globals, heading/payload filters, missing hosts, prototype guards, and output limits synchronously', () => {
+	it('evaluates host metadata, ambient @* globals, heading/payload filters, missing hosts, prototype guards, and output limits synchronously', () => {
 		const hostMatch = {
 			file: {
 				path: 'Projects/Alpha.md',
@@ -128,19 +128,19 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 		};
 
 		expect(
-			evaluateInlineRhizomeExpression('this.file.basename | upcase', hostMatch, runtimeCtx),
+			evaluateInlineRhizomeExpression('@this.file.basename | upper', hostMatch, runtimeCtx),
 		).toEqual({ ok: true, markdown: 'ALPHA' });
 
 		expect(
 			evaluateInlineRhizomeExpression(
-				'this.backlinks.size | append: " backlinks"',
+				'@this.backlinks.size | append: " backlinks"',
 				hostMatch,
 				runtimeCtx,
 			),
 		).toEqual({ ok: true, markdown: '2 backlinks' });
 
 		expect(
-			evaluateInlineRhizomeExpression('this.tags | sentence', hostMatch, runtimeCtx),
+			evaluateInlineRhizomeExpression('@this.tags | sentence', hostMatch, runtimeCtx),
 		).toEqual({ ok: true, markdown: '#active and #roadmap' });
 
 		expect(
@@ -148,49 +148,53 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 		).toEqual({ ok: true, markdown: '\n## Summary\n' });
 
 		expect(
-			evaluateInlineRhizomeExpression('"Summary" | heading: "demote"', hostMatch, runtimeCtx),
+			evaluateInlineRhizomeExpression(
+				'"Summary" | heading: level: "demote"',
+				hostMatch,
+				runtimeCtx,
+			),
 		).toEqual({ ok: true, markdown: '\n### Summary\n' });
 
 		expect(
-			evaluateInlineRhizomeExpression('today | date: "%Y-%m-%d"', hostMatch, runtimeCtx),
+			evaluateInlineRhizomeExpression('@today | date: "YYYY-MM-DD"', hostMatch, runtimeCtx),
 		).toEqual({ ok: true, markdown: '2026-11-22' });
 
 		expect(
 			evaluateInlineRhizomeExpression(
-				'vault | append: ":" | append: language',
+				'@vault | append: ":" | append: @language',
 				hostMatch,
 				runtimeCtx,
 			),
 		).toEqual({ ok: true, markdown: 'Narradin:en' });
 
-		// Missing host note (`null`) evaluates `this.*` cleanly to empty string
-		expect(evaluateInlineRhizomeExpression('this.file.basename', null, runtimeCtx)).toEqual({
+		// Missing host note (`null`) evaluates `@this.*` cleanly to empty string
+		expect(evaluateInlineRhizomeExpression('@this.file.basename', null, runtimeCtx)).toEqual({
 			ok: true,
 			markdown: '',
 		});
 
-		// `query.*` is empty `{}` at runtime (non-blocking)
+		// `@query.*` is empty `{}` at runtime (non-blocking)
 		expect(
 			evaluateInlineRhizomeExpression(
-				'query.tasks.size | default: "none"',
+				'@query.tasks.size | default: "none"',
 				hostMatch,
 				runtimeCtx,
 			),
 		).toEqual({ ok: true, markdown: 'none' });
 
 		// Prototype pollution segments resolve safely to empty
-		expect(evaluateInlineRhizomeExpression('this.__proto__', hostMatch, runtimeCtx)).toEqual({
+		expect(evaluateInlineRhizomeExpression('@this.__proto__', hostMatch, runtimeCtx)).toEqual({
 			ok: true,
 			markdown: '',
 		});
 		expect(
-			evaluateInlineRhizomeExpression('this.properties.constructor', hostMatch, runtimeCtx),
+			evaluateInlineRhizomeExpression('@this.properties.constructor', hostMatch, runtimeCtx),
 		).toEqual({ ok: true, markdown: '' });
 
 		// Output exceeding MAX_TEMPLATE_OUTPUT_CHARS fails cleanly with TEMPLATE_RENDER_ERROR
 		const huge = 'x'.repeat(MAX_TEMPLATE_OUTPUT_CHARS / 2 + 10);
 		const overflowRes = evaluateInlineRhizomeExpression(
-			'this.properties.big | append: this.properties.big',
+			'@this.properties.big | append: @this.properties.big',
 			{ properties: { big: huge } },
 			runtimeCtx,
 		);
@@ -206,7 +210,7 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 			diagnostics: [],
 		});
 
-		const valid = analyzeInlineRhizomeSpan('◊ this.tags \\| default: "none" \\| join: ", "', {
+		const valid = analyzeInlineRhizomeSpan('◊ @this.tags \\| default: "none" \\| join: ", "', {
 			unescapeTablePipes: true,
 		});
 		expect(valid.diagnostics).toHaveLength(0);
@@ -215,30 +219,29 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 			endOffset: 1,
 			kind: 'liquid-delimiter',
 		});
-		// Verify `\| default` mapped back to rawInterior slice `\| default`
 		const filterTok = valid.tokens.find((t) => t.kind === 'liquid-filter');
 		expect(filterTok).toBeDefined();
 		expect(
-			'◊ this.tags \\| default: "none" \\| join: ", "'.slice(
+			'◊ @this.tags \\| default: "none" \\| join: ", "'.slice(
 				filterTok!.startOffset,
 				filterTok!.endOffset,
 			),
 		).toBe('\\| default');
 
-		// `query` / `query.*` root variable emits warning, while `this.properties.query` and `"query"` do not
-		const withQueryScope = analyzeInlineRhizomeSpan('◊ query.tasks | size');
+		// `@query` / `@query.*` root variable emits warning, while `@this.properties.query` and `"@query"` do not
+		const withQueryScope = analyzeInlineRhizomeSpan('◊ @query.tasks | size');
 		expect(withQueryScope.diagnostics).toHaveLength(1);
 		expect(withQueryScope.diagnostics[0]?.code).toBe('INLINE_QUERY_SCOPE_UNAVAILABLE');
 		expect(withQueryScope.diagnostics[0]?.severity).toBe('warning');
 		expect(
-			'◊ query.tasks | size'.slice(
+			'◊ @query.tasks | size'.slice(
 				withQueryScope.diagnostics[0]!.startOffset,
 				withQueryScope.diagnostics[0]!.endOffset,
 			),
-		).toBe('query.tasks');
+		).toBe('@query.tasks');
 
-		expect(analyzeInlineRhizomeSpan('◊ this.properties.query').diagnostics).toHaveLength(0);
-		expect(analyzeInlineRhizomeSpan('◊ "query.tasks"').diagnostics).toHaveLength(0);
+		expect(analyzeInlineRhizomeSpan('◊ @this.properties.query').diagnostics).toHaveLength(0);
+		expect(analyzeInlineRhizomeSpan('◊ "@query.tasks"').diagnostics).toHaveLength(0);
 		expect(analyzeInlineRhizomeSpan('◊ query_count').diagnostics).toHaveLength(0);
 	});
 });

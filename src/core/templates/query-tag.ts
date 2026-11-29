@@ -5,24 +5,38 @@ import {
 	type SourceSpan,
 } from '@core/search';
 import {
+	evalToken,
 	type Context,
 	type Liquid,
 	Tag,
 	type TagToken,
 	type Template,
 	type TopLevelToken,
+	toPromise,
 	TypeGuards,
+	type ValueToken,
 } from 'liquidjs';
 import { DEFAULT_QUERY_CUTOFF } from './query-cutoff';
+import {
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	parseArgListFromString,
+} from './rhizome-arg-parser';
+import { assertWritableUserIdentifier } from './rhizome-context-scope';
+import { scanRhizomeScriptQuerySpansInRange } from './rhizome-tag';
+import { TaggedTemplateDiagnosticError } from './target-tag';
 import { readTemplateTargetState } from './template-target-state';
+import { installTemporalTokenizerExtensions, unwrapLiquidValue } from './temporal-drop';
 import type { ExtractedQueryBlock, TemplateDiagnostic, TemplateLazyQueryOptions } from './types';
 
 /**
- * Valid `<name>` identifier pattern for `{% query <name> [cutoff: <int>] %}`.
+ * Valid `<name>` identifier pattern for `{% query <name> [, cutoff: <Expr>] %}`.
  */
 export const VALID_QUERY_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
 
 const CUTOFF_DIGITS_RE = /^\d+$/;
+const ALLOWED_QUERY_NAMED_KEYS: ReadonlySet<string> = new Set(['cutoff']);
 
 /**
  * Computes a 1-based `SourceSpan` from 0-based `[startOffset, endOffset)` character offsets in `source`.
@@ -63,7 +77,7 @@ export function offsetRangeToSourceSpan(
 }
 
 /**
- * Parses and validates the raw argument string of a `{% query ... %}` opening tag.
+ * Parses and validates `<name> [, cutoff: <Expr>]` for a `{% query ... %}` opening tag.
  */
 export function parseQueryTagArgs(
 	rawArgs: string,
@@ -75,6 +89,7 @@ export function parseQueryTagArgs(
 			readonly name: string;
 			readonly cutoff: number;
 			readonly explicitCutoff: boolean;
+			readonly cutoffExpr: ValueToken | null;
 	  }
 	| { readonly ok: false; readonly diagnostic: TemplateDiagnostic } {
 	const fail = (
@@ -96,38 +111,100 @@ export function parseQueryTagArgs(
 	if (trimmed.length === 0) {
 		return fail(
 			"Missing query variable name in '{% query %}' tag.",
-			"Provide a variable name after 'query', e.g., '{% query tasks %}' or '{% query tasks cutoff: 500 %}'.",
+			"Provide a variable name after 'query', e.g., '{% query tasks %}' or '{% query tasks, cutoff: 500 %}'.",
 		);
 	}
 
-	const parts = trimmed.split(/\s+/);
-	const rawName = parts[0] ?? '';
-
-	if (rawName === 'this') {
+	if (/\bexplain\b/.test(trimmed)) {
 		return fail(
-			"Reserved keyword 'this' cannot be used as a query variable name.",
-			"Choose a different variable name (for example '{% query current %}'); 'this' is reserved for the hosting note.",
+			`The inline 'explain' option in '{% query ${trimmed} %}' is not supported.`,
+			"Remove 'explain' and change the codeblock fence from '```rhizome' to '```rhizome-sample' to inspect query and template explain plans.",
 		);
 	}
 
-	if (rawName === 'explain') {
+	installTemporalTokenizerExtensions();
+	let parsed;
+	try {
+		parsed = parseArgListFromString(trimmed, file ?? undefined);
+	} catch (err: unknown) {
+		const msg = err instanceof Error ? err.message : String(err);
+		const missingCommaMatch = /^([a-zA-Z_][a-zA-Z0-9_-]*)\s+cutoff\s*[:=]/i.exec(trimmed);
+		if (missingCommaMatch) {
+			const qName = missingCommaMatch[1]!;
+			return fail(
+				`Missing ',' before 'cutoff:' in '{% query ${trimmed} %}' tag.`,
+				`Separate arguments with a comma: '{% query ${qName}, cutoff: 500 %}'.`,
+			);
+		}
 		return fail(
-			"Reserved keyword 'explain' cannot be used as a query variable name.",
-			"Choose a different variable name (e.g., '{% query tasks %}') and change the codeblock fence to '```rhizome-sample' to inspect query and template explain plans.",
+			msg.endsWith('.') ? msg : `${msg}.`,
+			"Use '{% query <name> %}' or '{% query <name>, cutoff: <Expr> %}'.",
 		);
 	}
 
+	try {
+		assertNoDirectionModifiers(parsed, "'{% query %}' tag", (m) => new Error(m));
+		assertNoAsClauses(parsed, "'{% query %}' tag", (m) => new Error(m));
+		assertAllowedNamedKeys(
+			parsed,
+			ALLOWED_QUERY_NAMED_KEYS,
+			"'{% query %}' tag",
+			(m) => new Error(m),
+		);
+	} catch (err: unknown) {
+		const msg = err instanceof Error ? err.message : String(err);
+		return fail(
+			msg.endsWith('.') ? msg : `${msg}.`,
+			"Supported syntax is '{% query <name> [, cutoff: <Expr>] %}'; put query filters inside the tag body before '{% endquery %}'.",
+		);
+	}
+
+	if (parsed.positional.length === 0) {
+		return fail(
+			`Missing query variable name in '{% query ${trimmed} %}' tag.`,
+			"Place a query variable name before 'cutoff:', e.g., '{% query tasks, cutoff: 500 %}'.",
+		);
+	}
+	if (parsed.positional.length > 1) {
+		return fail(
+			`Unexpected extra positional argument '${parsed.positional[1]!.rawExpr}' in '{% query ${trimmed} %}' tag.`,
+			"Specify a single query name (and optional ', cutoff: <Expr>'), e.g., '{% query tasks, cutoff: 500 %}'.",
+		);
+	}
+
+	const nameArg = parsed.positional[0]!;
+	const rawName = nameArg.rawExpr;
+	if (
+		!TypeGuards.isPropertyAccessToken(nameArg.expr) ||
+		nameArg.expr.variable !== undefined ||
+		nameArg.expr.props.length !== 1
+	) {
+		return fail(
+			`Invalid query variable name '${rawName}'.`,
+			"Query variable names must be bare identifiers starting with a letter or '_', e.g., '{% query tasks %}'.",
+		);
+	}
+
+	if (rawName === 'this' || rawName === '@this') {
+		return fail(
+			`Reserved host reference '${rawName}' cannot be used as a query variable name.`,
+			"Choose a different variable name (for example '{% query current %}'); '@this' is reserved for the hosting note.",
+		);
+	}
 	if (rawName === 'cutoff') {
 		return fail(
 			"Reserved keyword 'cutoff' cannot be used as a query variable name.",
-			"Place the variable name before 'cutoff:', e.g., '{% query tasks cutoff: 500 %}'.",
+			"Place a variable name before ', cutoff:', e.g., '{% query tasks, cutoff: 500 %}'.",
 		);
 	}
 
-	if (rawName.startsWith('cutoff:') || rawName.startsWith('cutoff=')) {
+	try {
+		assertWritableUserIdentifier(rawName, "'{% query %}' tag");
+	} catch (err: unknown) {
+		const msg = err instanceof Error ? err.message : String(err);
 		return fail(
-			`Missing query variable name before '${rawName}' in '{% query ${trimmed} %}' tag.`,
-			"Place a query variable name before 'cutoff:', e.g., '{% query tasks cutoff: 500 %}'.",
+			msg.endsWith('.') ? msg : `${msg}.`,
+			"Query variable names must start with a letter or '_' (never '@') and contain only letters, digits, '_', or '-'.",
 		);
 	}
 
@@ -140,89 +217,65 @@ export function parseQueryTagArgs(
 
 	let cutoff = DEFAULT_QUERY_CUTOFF;
 	let explicitCutoff = false;
-	let i = 1;
+	let cutoffExpr: ValueToken | null = null;
 
-	while (i < parts.length) {
-		const token = parts[i]!;
-
-		if (token === 'explain') {
-			return fail(
-				`The inline 'explain' option in '{% query ${trimmed} %}' is no longer supported.`,
-				`Remove 'explain' (write '{% query ${rawName}${explicitCutoff ? ` cutoff: ${cutoff}` : ''} %}') and change the codeblock fence from '\`\`\`rhizome' to '\`\`\`rhizome-sample' to inspect query and template explain plans.`,
-			);
-		}
-
-		if (token === 'cutoff') {
-			const next = parts[i + 1];
-			if (next !== undefined && next.startsWith(':')) {
-				return fail(
-					`Unexpected space before ':' in 'cutoff' option in '{% query ${trimmed} %}' tag.`,
-					`Write 'cutoff:' with no space before the colon, e.g., '{% query ${rawName} cutoff: 500 %}'.`,
-				);
-			}
-			return fail(
-				`Missing ':' after 'cutoff' in '{% query ${trimmed} %}' tag.`,
-				`Pass a non-negative integer after 'cutoff:', e.g., '{% query ${rawName} cutoff: 500 %}' or '{% query ${rawName} cutoff: 0 %}'.`,
-			);
-		}
-
-		if (token.startsWith('cutoff=')) {
-			return fail(
-				`Invalid 'cutoff' syntax '${token}' in '{% query ${trimmed} %}' tag.`,
-				`Use ':' instead of '=', e.g., '{% query ${rawName} cutoff: 500 %}'.`,
-			);
-		}
-
-		if (token.startsWith('cutoff:')) {
-			let rawVal: string;
-			if (token === 'cutoff:') {
-				if (i + 1 >= parts.length) {
-					return fail(
-						`Missing integer value after 'cutoff:' in '{% query ${trimmed} %}' tag.`,
-						`Provide a non-negative integer (0 for unlimited), e.g., '{% query ${rawName} cutoff: 500 %}' or '{% query ${rawName} cutoff: 0 %}'.`,
-					);
-				}
-				rawVal = parts[i + 1]!;
-				i += 2;
-			} else {
-				rawVal = token.slice('cutoff:'.length);
-				i += 1;
-			}
-
-			if (explicitCutoff) {
-				return fail(
-					`Duplicate 'cutoff:' option in '{% query ${trimmed} %}' tag.`,
-					`Specify 'cutoff:' at most once, e.g., '{% query ${rawName} cutoff: 500 %}'.`,
-				);
-			}
-
+	const cutoffNamed = parsed.named.find((n) => n.key === 'cutoff');
+	if (cutoffNamed) {
+		explicitCutoff = true;
+		const expr = cutoffNamed.expr;
+		if (TypeGuards.isNumberToken(expr)) {
+			const rawVal = expr.getText().trim();
 			if (!CUTOFF_DIGITS_RE.test(rawVal)) {
 				return fail(
 					`Invalid cutoff value '${rawVal}' in '{% query ${trimmed} %}' tag.`,
-					`'cutoff:' requires a base-10 non-negative integer (0 for unlimited), e.g., '{% query ${rawName} cutoff: 500 %}' or '{% query ${rawName} cutoff: 0 %}'.`,
+					`'cutoff:' requires a non-negative integer (0 for unlimited), e.g., '{% query ${rawName}, cutoff: 500 %}'.`,
 				);
 			}
-
 			const parsedCutoff = Number(rawVal);
 			if (!Number.isSafeInteger(parsedCutoff)) {
 				return fail(
-					`Cutoff value '${rawVal}' exceeds the maximum safe integer (${Number.MAX_SAFE_INTEGER}) in '{% query ${trimmed} %}' tag.`,
-					`Choose a cutoff between 0 and ${Number.MAX_SAFE_INTEGER} (use 'cutoff: 0' for no limit).`,
+					`Cutoff value '${rawVal}' exceeds the maximum safe integer (${String(Number.MAX_SAFE_INTEGER)}) in '{% query ${trimmed} %}' tag.`,
+					`Choose a cutoff between 0 and ${String(Number.MAX_SAFE_INTEGER)} (use 'cutoff: 0' for no limit).`,
 				);
 			}
-
 			cutoff = parsedCutoff;
-			explicitCutoff = true;
-			continue;
+		} else if (TypeGuards.isQuotedToken(expr) || TypeGuards.isLiteralToken(expr)) {
+			return fail(
+				`Invalid cutoff value '${expr.getText()}' in '{% query ${trimmed} %}' tag.`,
+				`'cutoff:' requires an unquoted non-negative integer or numeric expression, e.g., '{% query ${rawName}, cutoff: 500 %}'.`,
+			);
+		} else {
+			cutoffExpr = expr;
 		}
-
-		return fail(
-			`Unrecognized option '${token}' in '{% query ${trimmed} %}' tag.`,
-			`The only supported option after '${rawName}' is 'cutoff: <int>', e.g., '{% query ${rawName} cutoff: 500 %}'; put filter expressions inside the tag body before '{% endquery %}'.`,
-		);
 	}
 
-	return { ok: true, name: rawName, cutoff, explicitCutoff };
+	return { ok: true, name: rawName, cutoff, explicitCutoff, cutoffExpr };
+}
+
+/**
+ * Evaluates a dynamic `cutoff: <Expr>` token at Pass 2 into a validated non-negative safe integer.
+ */
+export async function resolveDynamicQueryCutoff(
+	expr: ValueToken,
+	ctx: Context,
+	queryName: string,
+	headerSpan: SourceSpan,
+	file: string | null,
+): Promise<number> {
+	const raw = unwrapLiquidValue(await toPromise(evalToken(expr, ctx)));
+	if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 0) {
+		throw new TaggedTemplateDiagnosticError(
+			Object.freeze({
+				code: 'INVALID_QUERY_TAG_ARGS',
+				severity: 'error',
+				issue: `Dynamic 'cutoff:' expression '${expr.getText()}' in '{% query ${queryName} %}' evaluated to '${String(raw)}'; expected a non-negative integer.`,
+				hint: "Ensure 'cutoff:' evaluates to a non-negative integer (0 for unlimited).",
+				span: headerSpan,
+				file,
+			}),
+		);
+	}
+	return raw;
 }
 
 /**
@@ -293,12 +346,15 @@ const ENDQUERY_TAG_RE = /^\{%-?\s*endquery(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})$/;
 const COMMENT_OPEN_TAG_RE = /^\{%-?\s*comment(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})$/;
 const ENDCOMMENT_TAG_RE = /^\{%-?\s*endcomment(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})$/;
 
+const RHIZOME_SCRIPT_TAG_RE = /^\{%-?\s*rhizome(?:\s+([\s\S]*?)-?%\}|%\}|\s+-%\})$/;
+
 const UNIFIED_OUTER_SCAN_RE = new RegExp(
 	[
 		/\{%-?\s*raw(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})[\s\S]*?\{%-?\s*endraw(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})/
 			.source,
 		LIQUID_BLOCK_COMMENT_PATTERN.source,
 		LIQUID_INLINE_COMMENT_PATTERN.source,
+		RHIZOME_SCRIPT_TAG_RE.source.slice(1, -1),
 		/\{%-?\s*(?:query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})/.source,
 	].join('|'),
 	'g',
@@ -342,8 +398,8 @@ function hasClosingCommentAndEndQuery(
 }
 
 /**
- * Scans `source` in linear time for `{% query ... %} ... {% endquery %}` regions outside
- * outer `{% raw %}` and `{% comment %}` blocks, using the same nested-comment rules as `QueryBlockTag`.
+ * Scans `source` in linear time for `{% query ... %} ... {% endquery %}` regions (and nested
+ * `query ... endquery` blocks inside `{% rhizome %}`) outside outer `{% raw %}` and `{% comment %}` blocks.
  */
 export function scanQueryBlockSpans(source: string): readonly ScannedQueryBlockSpan[] {
 	const innerTags = collectInnerControlTags(source);
@@ -353,6 +409,18 @@ export function scanQueryBlockSpans(source: string): readonly ScannedQueryBlockS
 	let outerMatch: RegExpExecArray | null;
 	while ((outerMatch = UNIFIED_OUTER_SCAN_RE.exec(source)) !== null) {
 		const matchedText = outerMatch[0];
+		const rhMatch = RHIZOME_SCRIPT_TAG_RE.exec(matchedText);
+		if (rhMatch) {
+			const tagStart = outerMatch.index;
+			const closeLen = matchedText.endsWith('-%}') ? 3 : 2;
+			const openPrefixMatch = /^\{%-?\s*rhizome\b/.exec(matchedText);
+			if (openPrefixMatch) {
+				const bodyStart = tagStart + openPrefixMatch[0].length;
+				const bodyEnd = tagStart + matchedText.length - closeLen;
+				spans.push(...scanRhizomeScriptQuerySpansInRange(source, bodyStart, bodyEnd));
+			}
+			continue;
+		}
 		const qMatch = QUERY_OPEN_TAG_RE.exec(matchedText);
 		if (!qMatch) {
 			continue;
@@ -444,6 +512,7 @@ export interface QueryTagEnvironment {
 	readonly fileSources: Map<string, string>;
 	readonly visitedFiles: Map<string, VisitedTemplateFileEntry>;
 	readonly queries: ExtractedQueryBlock[];
+	readonly dynamicCutoffExprs: Map<string, ValueToken>;
 	readonly diagnostics: TemplateDiagnostic[];
 	readonly uncutQueryPaths: Map<string, readonly string[]>;
 	readonly lazyCutoffCallouts: string[];
@@ -473,6 +542,7 @@ export function createQueryTagEnvironment(): QueryTagEnvironment {
 		fileSources: new Map<string, string>(),
 		visitedFiles: new Map<string, VisitedTemplateFileEntry>(),
 		queries: [],
+		dynamicCutoffExprs: new Map<string, ValueToken>(),
 		diagnostics: [],
 		uncutQueryPaths: new Map<string, readonly string[]>(),
 		lazyCutoffCallouts: [],
@@ -543,6 +613,9 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 		private readonly env: QueryTagEnvironment;
 		public readonly queryName: string | null;
 		public readonly queryText: string;
+		public readonly cutoffExpr: ValueToken | null;
+		private readonly headerSpan: SourceSpan;
+		private readonly externalFile: string | null;
 
 		public constructor(
 			tagToken: TagToken,
@@ -568,6 +641,9 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 				(externalFile !== null ? env.fileSources.get(externalFile) : originalSource) ??
 				tagToken.input;
 			const headerSpan = offsetRangeToSourceSpan(source, tagToken.begin, tagToken.end);
+			this.headerSpan = headerSpan;
+			this.externalFile = externalFile;
+			this.cutoffExpr = null;
 			const parsedArgs = parseQueryTagArgs(tagToken.args, headerSpan, externalFile);
 
 			let endTagToken: TagToken | null = null;
@@ -629,9 +705,13 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 				return;
 			}
 
-			const { name, cutoff, explicitCutoff } = parsedArgs;
+			const { name, cutoff, explicitCutoff, cutoffExpr } = parsedArgs;
 			this.queryName = name;
 			this.queryText = rawQuery;
+			this.cutoffExpr = cutoffExpr;
+			if (cutoffExpr !== null) {
+				env.dynamicCutoffExprs.set(name, cutoffExpr);
+			}
 
 			const previousDef = env.seenNames.get(name);
 			if (previousDef) {
@@ -696,9 +776,22 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 						priorQueryPaths[refName] = Object.freeze([]);
 					}
 				}
+				const dynamicCutoffOverride =
+					this.cutoffExpr !== null
+						? await resolveDynamicQueryCutoff(
+								this.cutoffExpr,
+								ctx,
+								this.queryName,
+								this.headerSpan,
+								this.externalFile,
+							)
+						: undefined;
 				const lazyOptions: TemplateLazyQueryOptions = {
 					hostDoc: state?.virtualDoc ?? null,
 					priorQueryPaths,
+					...(dynamicCutoffOverride !== undefined
+						? { cutoffOverride: dynamicCutoffOverride }
+						: {}),
 				};
 				const lazyRes = await env.runLazyQuery(this.queryName, this.queryText, lazyOptions);
 				if (lazyRes.matched) {
@@ -710,7 +803,7 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 					const frozenPayload = Object.freeze(nextPayload);
 					env.payload = frozenPayload;
 					if (state !== null) {
-						state.rootRecord['query'] = frozenPayload;
+						state.rootRecord['@query'] = frozenPayload;
 					}
 					if (lazyRes.calloutMarkdown.length > 0) {
 						env.lazyCutoffCallouts.push(lazyRes.calloutMarkdown);
@@ -725,50 +818,18 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 					const frozenPayload = Object.freeze(nextPayload);
 					env.payload = frozenPayload;
 					if (state !== null) {
-						state.rootRecord['query'] = frozenPayload;
+						state.rootRecord['@query'] = frozenPayload;
 					}
 				}
 			}
 		}
-	}
 
-	class DisabledIncludeTag extends Tag {
-		public constructor(
-			tagToken: TagToken,
-			remainTokens: TopLevelToken[],
-			liquidInstance: Liquid,
-		) {
-			super(tagToken, remainTokens, liquidInstance);
-
-			const { env, originalSource } = getBinding();
-
-			const externalFile =
-				typeof tagToken.file === 'string' && tagToken.file.trim().length > 0
-					? tagToken.file.trim()
-					: null;
-			const source =
-				(externalFile !== null ? env.fileSources.get(externalFile) : originalSource) ??
-				tagToken.input;
-			const span = offsetRangeToSourceSpan(source, tagToken.begin, tagToken.end);
-			const inFileSuffix = externalFile !== null ? ` (in '${externalFile}')` : '';
-
-			env.diagnostics.push(
-				Object.freeze({
-					code: 'TEMPLATE_SYNTAX_ERROR',
-					severity: 'error',
-					issue: `'${tagToken.getText()}' is disabled; use '{% render ... %}' instead of deprecated '{% include ... %}'${inFileSuffix}.`,
-					hint: "Replace '{% include ... %}' with '{% render ... %}'.",
-					span,
-					file: externalFile,
-				}),
-			);
-		}
-
-		public render(): void {
-			// No-op: blocked during Pass 1
+		public *arguments(): IterableIterator<ValueToken> {
+			if (this.cutoffExpr !== null) {
+				yield this.cutoffExpr;
+			}
 		}
 	}
 
 	liquid.registerTag('query', QueryBlockTag);
-	liquid.registerTag('include', DisabledIncludeTag);
 }

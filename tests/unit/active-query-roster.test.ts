@@ -652,7 +652,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
@@ -702,7 +702,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 	it('serializes concurrent renderParsedRhizomeTemplate calls on the same ParsedRhizomeTemplate instance', async () => {
 		const source = [
 			'{% query tasks %}[status: @this.properties.status]{% endquery %}',
-			'{% for item in query.tasks %}{{ item.label }}{% endfor %}',
+			'{% for item in @query.tasks %}{{ item.label }}{% endfor %}',
 		].join('\n');
 		const parsed = parseRhizomeTemplatePass1(source);
 
@@ -777,7 +777,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		// Pre-warm Pass-1 AST in CodeBlockRenderCache so we can gate its Liquid instance on Pass-2 #1
@@ -888,7 +888,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		} as unknown as MarkdownPostProcessorContext;
 
 		const source =
-			'Note={{ this.file.basename }} | Status={{ this.properties.status }} | Alias={{ this.aliases.first }} | Vault={{ vault }}';
+			'Note={{ @this.file.basename }} | Status={{ @this.properties.status }} | Alias={{ @this.aliases.first }} | Vault={{ @vault }}';
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
 
@@ -973,7 +973,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			{
 				path: '◊Rhizome/partials/summary.md',
 				content:
-					'{% query tasks %}#task{% endquery %}Tasks={{ query.tasks.first.file.basename }}',
+					'{% query tasks %}#task{% endquery %}Tasks={{ @query.tasks.first.file.basename }}',
 				cache: {},
 			},
 		]);
@@ -1000,7 +1000,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				{
 					path: '◊Rhizome/partials/summary.md',
 					content:
-						'{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}',
+						'{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ @query.tasks.size }},Projs={{ @query.projs.first.file.basename }}',
 					cache: {},
 				},
 			]);
@@ -1061,7 +1061,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		vi.useFakeTimers();
@@ -1126,7 +1126,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const children: MarkdownRenderChild[] = [];
 		const sharedCodeblock = [
 			'{%- query related -%}tag:@this.tags AND ![file.path: = @this.file.path]{%- endquery -%}',
-			'Host={{ this.file.basename }} ({{ this.file.path }}) -> {% for n in query.related %}{{ n.file.basename }};{% endfor %}',
+			'Host={{ @this.file.basename }} ({{ @this.file.path }}) -> {% for n in @query.related %}{{ n.file.basename }};{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(
@@ -1278,8 +1278,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{{ "Section" | heading: "demote" }}',
-			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{{ "Section" | heading: level: "demote" }}',
+			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		// 1. Initial mount runs query and LiquidJS render
@@ -1385,8 +1385,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// Template uses `| heading: "demote"` and query.tasks, but does NOT reference `this` or `@this`
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{{ "Tasks" | heading: "demote" }}',
-			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{{ "Tasks" | heading: level: "demote" }}',
+			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
@@ -1426,22 +1426,22 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		renderSpy.mockRestore();
 	});
 
-	it('parsedTemplateReferencesHost distinguishes real this/@this usage from plain text, quoted strings, and comments', () => {
+	it('parsedTemplateReferencesHost distinguishes real @this usage from plain text, quoted strings, and comments', () => {
 		const check = (src: string) =>
 			parsedTemplateReferencesHost(src, parseRhizomeTemplatePass1(src));
 
-		// Plain English "this" between two Liquid tags or inside quoted string literals -> false
-		expect(check('{{ query.tasks.size }} items in this vault: {{ vault }}')).toBe(false);
-		expect(check('{{ "in this section" | heading }}')).toBe(false);
-		expect(check("{% assign label = 'this is a test' %}{{ label }}")).toBe(false);
-		expect(check('{% comment %}{{ this.file.name }}{% endcomment %}')).toBe(false);
-		expect(check('{% raw %}{{ this.file.name }}{% endraw %}')).toBe(false);
-		expect(check('{% # {{ this.file.name }} %}')).toBe(false);
-		expect(check('{{ item.this }} {{ thisweek }}')).toBe(false);
+		// Plain English "@this" between two Liquid tags or inside quoted string literals -> false
+		expect(check('{{ @query.tasks.size }} items in @this vault: {{ @vault }}')).toBe(false);
+		expect(check('{{ "in @this section" | heading }}')).toBe(false);
+		expect(check("{% assign label = '@this is a test' %}{{ label }}")).toBe(false);
+		expect(check('{% comment %}{{ @this.file.name }}{% endcomment %}')).toBe(false);
+		expect(check('{% raw %}{{ @this.file.name }}{% endraw %}')).toBe(false);
+		expect(check('{% # {{ @this.file.name }} %}')).toBe(false);
+		expect(check('{{ item.this }} {{ @thisweek }} {{ this.file.basename }}')).toBe(false);
 
-		// Real `this` in Liquid expressions or `@this` in queries -> true
-		expect(check('{{ this.file.basename }}')).toBe(true);
-		expect(check('{% if this.properties.status == "active" %}ok{% endif %}')).toBe(true);
+		// Real `@this` in Liquid expressions or `@this` in queries -> true
+		expect(check('{{ @this.file.basename }}')).toBe(true);
+		expect(check('{% if @this.properties.status == "active" %}ok{% endif %}')).toBe(true);
 		expect(check('{% query q %}tag:@this.tags{% endquery %}')).toBe(true);
 	});
 
@@ -1507,7 +1507,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(LARGE_MARKDOWN_CHAR_THRESHOLD).toBe(100_000);
 
 		const parsed = parseRhizomeTemplatePass1(
-			'{% query alpha cutoff: 0 %}#a{% endquery %}{% query beta cutoff: 0 %}#b{% endquery %}',
+			'{% query alpha, cutoff: 0 %}#a{% endquery %}{% query beta, cutoff: 0 %}#b{% endquery %}',
 		);
 		const fakePayload = {
 			alpha: new Array(7_500).fill({}),
@@ -1517,7 +1517,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(countExtractedQueryRecords(parsed, fakePayload)).toBe(12_000);
 
 		const clampedParsed = parseRhizomeTemplatePass1(
-			'{% query alpha %}#a{% endquery %}{% query beta cutoff: 1000 %}#b{% endquery %}',
+			'{% query alpha %}#a{% endquery %}{% query beta, cutoff: 1000 %}#b{% endquery %}',
 		);
 		expect(countExtractedQueryRecords(clampedParsed, fakePayload)).toBe(6_000);
 
@@ -1617,8 +1617,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// Produces 12,500 lines (exceeding both Checkpoint 1 and Checkpoint 2),
 		// but standby callout must only be rendered once before the final output.
 		const source = [
-			'{% query myQuery cutoff: 0 %}#daily{% endquery %}',
-			'{% for item in query.myQuery %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% query myQuery, cutoff: 0 %}#daily{% endquery %}',
+			'{% for item in @query.myQuery %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
@@ -1650,7 +1650,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		// Loop-free summary template ({{ query.myQuery.size }}) skips Checkpoint 1 on BOTH initial mount AND remount!
 		const summarySource =
-			'{% query myQuery cutoff: 0 %}#daily{% endquery %}Count={{ query.myQuery.size }}';
+			'{% query myQuery, cutoff: 0 %}#daily{% endquery %}Count={{ @query.myQuery.size }}';
 		renderedMarkdowns.length = 0;
 		const elSummary1 = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(summarySource, elSummary1, ctx, plugin);
@@ -1704,8 +1704,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		} as unknown as MarkdownPostProcessorContext;
 
 		const source = [
-			'{% query tasks cutoff: 0 %}#task{% endquery %}',
-			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% query tasks, cutoff: 0 %}#task{% endquery %}',
+			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		// 1. Initial mount: 5,200 records (< 12,000 Checkpoint 1), 5,202 lines (>= 5,000 Checkpoint 2, < 100,000 chars)
@@ -1800,7 +1800,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 2. Query-bearing block waits at waitForVaultReady without running a wasted 0-match query
 		const elQuery = { empty: () => {} } as unknown as HTMLElement;
 		const queryBlockPromise = processRhizomeCodeBlock(
-			'{% query q %}#ready{% endquery %}Count={{ query.q.size }}',
+			'{% query q %}#ready{% endquery %}Count={{ @query.q.size }}',
 			elQuery,
 			makeCtx(),
 			plugin,
@@ -1861,7 +1861,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const elEditor = { empty: () => {} } as unknown as HTMLElement;
 		const elMinimap = { empty: () => {} } as unknown as HTMLElement;
-		const source = '{% query tasks %}#task{% endquery %}Count={{ query.tasks.size }}';
+		const source = '{% query tasks %}#task{% endquery %}Count={{ @query.tasks.size }}';
 
 		// Mount Editor and Minimap concurrently on the exact same tick
 		await Promise.all([
@@ -1965,7 +1965,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			deleteDatabase: () => ({}) as unknown as IDBOpenDBRequest,
 		};
 
-		const source = '{% query tasks %}#task{% endquery %}Items={{ query.tasks.size }}';
+		const source = '{% query tasks %}#task{% endquery %}Items={{ @query.tasks.size }}';
 		const hash = computeCodeBlockSentinelHash('dashboard.md', source, new Map());
 		sentinelRecords.set(hash, {
 			hash,
@@ -2766,9 +2766,9 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		// 1. Sibling @query.goals wave sees all 3 goals even when {% query goals cutoff: 1 %} truncates Pass 2 to 1 goal
 		const waveSource = [
-			'{% query goals cutoff: 1 %}#goal{% endquery %}',
-			'{% query tasks cutoff: 25 %}#task AND [up -> @query.goals]{% endquery %}',
-			'Goals={{ query.goals.size }} Tasks={{ query.tasks | map: "file.basename" | join: "," }}',
+			'{% query goals, cutoff: 1 %}#goal{% endquery %}',
+			'{% query tasks, cutoff: 25 %}#task AND [up -> @query.goals]{% endquery %}',
+			'Goals={{ @query.goals.size }} Tasks={{ @query.tasks | map: file.basename | join: "," }}',
 		].join('\n');
 		const elWave = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(waveSource, elWave, ctx, plugin);
@@ -2795,7 +2795,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		logCalls.length = 0;
 		const bigLoopSource = [
 			'{% query big %}#goal{% endquery %}',
-			'{% for item in query.big limit: 10 %}{{ item.file.basename }},{% endfor %}|Total={{ query.big.size }}',
+			'{% for item in (@query.big | slice: 0, 10) %}{{ item.file.basename }},{% endfor %}|Total={{ @query.big.size }}',
 		].join('\n');
 		const elBig = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(bigLoopSource, elBig, ctx, plugin);
@@ -2821,7 +2821,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 3. Renaming the hosting note on a non-`this` codeblock refreshes the inline [!warning]- provenance wikilink
 		renderedMarkdowns.length = 0;
 		const renameSource =
-			'{% query goals cutoff: 1 %}#goal{% endquery %}Count={{ query.goals.size }}';
+			'{% query goals, cutoff: 1 %}#goal{% endquery %}Count={{ @query.goals.size }}';
 		const elRename = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(renameSource, elRename, ctx, plugin);
 		expect(renderedMarkdowns).toHaveLength(1);

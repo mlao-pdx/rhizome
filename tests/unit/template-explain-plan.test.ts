@@ -21,26 +21,27 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(formatNodeSizeBadge(100, 1_000, 10)).toBe(' [~1 KB]');
 	});
 
-	it('summarizes loops once without unrolling, expands Simple partials on 1st call & collapses 2nd+, expands Complex partials on 2nd+ calls in nested callout boxes, and checks caller scope, shadowing, & null template.*', async () => {
+	it('summarizes loops once without unrolling, expands Simple partials on 1st call & collapses 2nd+, expands Complex partials on 2nd+ calls in nested callout boxes, and checks caller scope, shadowing, & null @template.*', async () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/partials/card.md',
-				'- {{ item.file.basename }} (leak={{ outer_secret }} typo={{ non_existent_global }})\n{% assign targetPath = "shadow" %}\n{% frontmatter "\'touched\' as status" %}',
+				'- {{ item.file.basename }} (leak={{ outer_secret }} typo={{ non_existent_global }})\n{% assign shadow_var = "shadow" %}\n{% frontmatter "touched" as status %}',
 			],
 			[
 				'◊Rhizome/partials/complex.md',
-				'{% if flag %}{{ template.file.basename }}{% endif %}',
+				'{% if flag %}{{ @template.file.basename }}{% endif %}',
 			],
 		]);
 		const source = [
 			'{% assign outer_secret = "hidden" %}',
+			'{% assign shadow_var = "outer" %}',
 			'{% query items %}#item{% endquery %}',
 			'{% heading 2 %}',
 			'{{ "Section" | heading }}',
-			'{% for row in query.items %}',
+			'{% for row in @query.items %}',
 			'  {% render "card", item: row %}',
 			'{% endfor %}',
-			'{% render "card", item: query.items[0] %}',
+			'{% render "card", item: @query.items[0] %}',
 			'{% render "complex", flag: true %}',
 			'{% render "complex", flag: false %}',
 			'{% endheading %}',
@@ -93,9 +94,9 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(plan.calloutMarkdown).toContain('> [!warning]- Template Explain Plan');
 		expect(plan.calloutMarkdown).toContain('1 query exceeds production cutoff');
 		// Loop appears ONCE statically with scaled [~...] badge
-		expect(plan.calloutMarkdown.match(/Loops each `row` in `query\.items`/g)).toHaveLength(1);
-		expect(plan.calloutMarkdown).toMatch(/Loops each `row` in `query\.items`.*\[~\d/);
-		// Nested scope box on 1st Simple partial call; flags `outer_secret` (exists in caller) and NOT `non_existent_global`, plus shadowing on `targetPath`
+		expect(plan.calloutMarkdown.match(/Loops each `row` in `@query\.items`/g)).toHaveLength(1);
+		expect(plan.calloutMarkdown).toMatch(/Loops each `row` in `@query\.items`.*\[~\d/);
+		// Nested scope box on 1st Simple partial call; flags `outer_secret` (exists in caller) and NOT `non_existent_global`, plus shadowing on `shadow_var`
 		expect(plan.calloutMarkdown).toContain(
 			'>     > [!abstract] **Partial `{% render %}` → [[◊Rhizome/partials/card.md]]**',
 		);
@@ -103,16 +104,16 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 			'References outer caller variable(s) `outer_secret`',
 		);
 		expect(plan.calloutMarkdown).not.toContain('unbound outer: `non_existent_global`');
-		expect(plan.calloutMarkdown).toContain('***`targetPath`***');
+		expect(plan.calloutMarkdown).toContain('***`shadow_var`***');
 		// 2nd Simple partial call collapses to 1-line summary
 		expect(plan.calloutMarkdown).toContain('repeat call #2');
-		// Complex partial expands on BOTH 1st and 2nd static occurrences and flags null `template.*` in dynamicCodeblock
+		// Complex partial expands on BOTH 1st and 2nd static occurrences and flags null `@template.*` in dynamicCodeblock
 		expect(
 			plan.calloutMarkdown.match(
 				/\[!abstract\] \*\*Partial `\{% render %\}` → \[\[◊Rhizome\/partials\/complex\.md\]\]\*\*/g,
 			),
 		).toHaveLength(2);
-		expect(plan.calloutMarkdown).toContain('Null `template` warning');
+		expect(plan.calloutMarkdown).toContain('Null `@template` warning');
 	});
 
 	it('inverts {% layout %} frames, supports anonymous {% block %} child content & non-orphan {% capture %}, flags orphaned named-only layout content, and force-expands failing 2nd+ {% render %} call sites', async () => {
@@ -124,7 +125,7 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 			['◊Rhizome/layouts/anon-slot.md', '# Wrapper\n{% block %}{% endblock %}'],
 			[
 				'◊Rhizome/partials/boom.md',
-				'{% if fail %}{{ today..yesterday }}{% else %}ok{% endif %}',
+				'{% if fail %}{{ @today..@yesterday }}{% else %}ok{% endif %}',
 			],
 		]);
 

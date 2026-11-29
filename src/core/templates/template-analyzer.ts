@@ -98,18 +98,18 @@ export interface CodeBlockAnalysis {
 }
 
 const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
+	'rhizome',
 	'query',
 	'endquery',
 	'cutoff',
 	'heading',
 	'endheading',
-	'promote',
-	'demote',
-	'targetPath',
+	'target',
 	'frontmatter',
-	'closed',
-	'active',
-	'template',
+	'render',
+	'layout',
+	'block',
+	'endblock',
 	'for',
 	'endfor',
 	'if',
@@ -128,20 +128,17 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'endraw',
 	'comment',
 	'endcomment',
+	'echo',
 	'in',
+	'as',
+	'asc',
+	'desc',
 	'and',
 	'or',
 	'not',
 	'contains',
 	'break',
 	'continue',
-	'cycle',
-	'increment',
-	'decrement',
-	'tablerow',
-	'endtablerow',
-	'echo',
-	'liquid',
 	'true',
 	'false',
 	'nil',
@@ -196,12 +193,19 @@ function scanSingleLiquidTag(
 		if (rightLen > 0 && end - rightLen >= start + leftLen) {
 			out.push({ startOffset: end - rightLen, endOffset: end, kind: 'liquid-delimiter' });
 		}
+	} else if (raw.trim().length > 0) {
+		scanLiquidTagInner(raw, start, out);
 	}
 }
 
 function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTokenSpan[]): void {
-	const trimmedLeft = inner.length - inner.trimStart().length;
-	if (inner.slice(trimmedLeft).startsWith('#')) {
+	const trimmedSlice = inner.trimStart();
+	const trimmedLeft = inner.length - trimmedSlice.length;
+	if (
+		trimmedSlice.startsWith('#') &&
+		!trimmedSlice.includes('\n') &&
+		!trimmedSlice.includes('\r')
+	) {
 		out.push({
 			startOffset: baseOffset + trimmedLeft,
 			endOffset: baseOffset + inner.length,
@@ -211,19 +215,30 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 	}
 
 	const tokenRe =
-		/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|([+-]?\d+(?:\.\d+)?)|([a-zA-Z_\u25CA][a-zA-Z0-9_.\u25CA-]*(?:\+\d+d?)?)/g;
+		/(^[ \t]*#[^\r\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gm;
 	let match: RegExpExecArray | null;
 	while ((match = tokenRe.exec(inner)) !== null) {
+		if (match[1] !== undefined) {
+			const commentLead = match[1].length - match[1].trimStart().length;
+			out.push({
+				startOffset: baseOffset + match.index + commentLead,
+				endOffset: baseOffset + match.index + match[1].length,
+				kind: 'comment',
+			});
+			continue;
+		}
 		const tokStart = baseOffset + match.index;
 		const tokEnd = tokStart + match[0].length;
-		if (match[1] !== undefined) {
+		if (match[2] !== undefined) {
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-string' });
-		} else if (match[2] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-filter' });
 		} else if (match[3] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-number' });
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-filter' });
 		} else if (match[4] !== undefined) {
-			const word = match[4];
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-number' });
+		} else if (match[5] !== undefined) {
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
+		} else if (match[6] !== undefined) {
+			const word = match[6];
 			const kind: CodeBlockTokenKind = LIQUID_KEYWORDS.has(word)
 				? 'liquid-keyword'
 				: 'liquid-variable';
@@ -276,17 +291,59 @@ function scanTagDelimiters(region: string, from: number, isTag: boolean): TagDel
 	return { closeIdx: -1, nextOpenIdx: -1 };
 }
 
+const RHIZOME_SCRIPT_OPEN_PREFIX_RE = /^\{%-?\s*rhizome(?:\s|$)/;
+
 function scanOuterLiquidRegion(
 	source: string,
 	regionStart: number,
 	regionEnd: number,
 	out: CodeBlockTokenSpan[],
+	inOpenScript: { value: boolean } = { value: false },
 ): void {
 	if (regionEnd <= regionStart) {
 		return;
 	}
 	const region = source.slice(regionStart, regionEnd);
 	let cursor = 0;
+
+	if (inOpenScript.value) {
+		const closeIdx = region.indexOf('%}');
+		const firstTagOpen = region.indexOf('{%');
+		const firstOutOpen = region.indexOf('{{');
+		const nextOpen =
+			firstTagOpen !== -1 && firstOutOpen !== -1
+				? Math.min(firstTagOpen, firstOutOpen)
+				: firstTagOpen !== -1
+					? firstTagOpen
+					: firstOutOpen;
+
+		if (closeIdx !== -1 && (nextOpen === -1 || closeIdx < nextOpen)) {
+			const end = closeIdx + 2;
+			const rightLen = closeIdx > 0 && region[closeIdx - 1] === '-' ? 3 : 2;
+			const innerEnd = Math.max(0, end - rightLen);
+			if (innerEnd > 0) {
+				scanLiquidTagInner(region.slice(0, innerEnd), regionStart, out);
+			}
+			out.push({
+				startOffset: regionStart + innerEnd,
+				endOffset: regionStart + end,
+				kind: 'liquid-delimiter',
+			});
+			inOpenScript.value = false;
+			cursor = end;
+		} else {
+			const partialEnd = nextOpen !== -1 ? nextOpen : region.length;
+			if (partialEnd > 0) {
+				scanLiquidTagInner(region.slice(0, partialEnd), regionStart, out);
+			}
+			if (nextOpen === -1) {
+				return;
+			}
+			inOpenScript.value = false;
+			cursor = nextOpen;
+		}
+	}
+
 	let nextTagIdx = region.indexOf('{%', cursor);
 	let nextOutputIdx = region.indexOf('{{', cursor);
 
@@ -343,10 +400,17 @@ function scanOuterLiquidRegion(
 			scanSingleLiquidTag(source, regionStart + openIdx, regionStart + end, out);
 			cursor = end;
 		} else {
-			// A half-typed tag: highlight its opening delimiter and inner tokens up to the end of
-			// the region or the next opening delimiter, whichever comes first. Do not lazily
-			// consume a later tag's closing delimiter.
+			// A half-typed tag (or an open `{% rhizome` split across an embedded `query ... endquery`):
+			// highlight its opening delimiter and inner tokens up to the end of the region or the next
+			// opening delimiter, whichever comes first.
 			const partialEnd = nextOpenIdx !== -1 ? nextOpenIdx : region.length;
+			if (
+				isTag &&
+				nextOpenIdx === -1 &&
+				RHIZOME_SCRIPT_OPEN_PREFIX_RE.test(region.slice(openIdx, partialEnd))
+			) {
+				inOpenScript.value = true;
+			}
 			scanSingleLiquidTag(
 				source,
 				regionStart + openIdx,
@@ -606,6 +670,7 @@ export function analyzeRhizomeCodeBlock(
 	}
 
 	let outerCursor = 0;
+	const inOpenScript = { value: false };
 	const dagInputs: Array<{
 		readonly name: string;
 		readonly ast: SearchAST | null;
@@ -614,7 +679,13 @@ export function analyzeRhizomeCodeBlock(
 
 	for (const q of queries) {
 		if (q.fullSpan.startOffset > outerCursor) {
-			scanOuterLiquidRegion(source, outerCursor, q.fullSpan.startOffset, rawTokens);
+			scanOuterLiquidRegion(
+				source,
+				outerCursor,
+				q.fullSpan.startOffset,
+				rawTokens,
+				inOpenScript,
+			);
 		}
 		scanHeaderAndFooterTokens(source, q, rawTokens);
 		const ast = analyzeQueryBody(
@@ -632,7 +703,7 @@ export function analyzeRhizomeCodeBlock(
 		outerCursor = Math.max(outerCursor, q.fullSpan.endOffset);
 	}
 	if (outerCursor < source.length) {
-		scanOuterLiquidRegion(source, outerCursor, source.length, rawTokens);
+		scanOuterLiquidRegion(source, outerCursor, source.length, rawTokens, inOpenScript);
 	}
 
 	if (dagInputs.length > 0) {

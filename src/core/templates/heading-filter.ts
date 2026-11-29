@@ -1,26 +1,35 @@
-import type { GroupByBucket } from './group-by-filter';
+import type { GroupByBucket } from './group-filter';
 import {
+	DEFAULT_LIST_STYLES,
 	formatHorizonAtom,
 	getNonVacuousKeys,
 	isGroupByBucket,
 	type ListRenderEnv,
-	type ListStyleMarker,
-	parseListArguments,
 	recordListRenderLine,
 	recordListRenderStep,
 	renderArrayAtDepth,
 	renderGroupBucketAtDepth,
 	renderKeyValueEntriesAtDepth,
+	resolveListMarkers,
 } from './list-filter';
-import { checkFilterOutputSize } from './render-limits';
 import {
+	getFilterContext,
 	isPlainRecord,
 	type LiquidFilterThis,
-	type ParsedPathSelector,
-	pickFromObject,
-	splitTopLevelSelectorList,
-	stripOuterQuotes,
-} from './selector-evaluator';
+	projectRecordFromPositionalArgs,
+	validateProjectionPositionalArgs,
+} from './projection-evaluator';
+import { checkFilterOutputSize } from './render-limits';
+import {
+	assertAllowedNamedKeys,
+	assertNoAsClauses,
+	assertNoDirectionModifiers,
+	EMPTY_PARSED_ARG_LIST,
+	markLazyFilter,
+	type ParsedArgList,
+	registerFilterPass1Validator,
+} from './rhizome-arg-parser';
+import { evalExprOuterSync } from './rhizome-context-scope';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
 import { formatTableScalar } from './table-filter';
 import {
@@ -32,19 +41,10 @@ import {
 export { parseHeadingTagArgs, registerHeadingTag } from './heading-tag';
 
 /**
- * Valid level specifier for `{% heading ... %}` and `| heading`: an integer `1..6`
+ * Valid level specifier for `{% heading ... %}` and `| heading: level: ...`: an integer `1..6`
  * or a single-step relative adjustment (`'promote'` or `'demote'`).
  */
 export type HeadingLevelSpec = 1 | 2 | 3 | 4 | 5 | 6 | 'promote' | 'demote';
-
-/**
- * Parsed arguments for the Liquid `heading` filter.
- */
-export interface ParsedHeadingArguments {
-	readonly levelSpec: HeadingLevelSpec | null;
-	readonly styles: readonly ListStyleMarker[];
-	readonly selectors: readonly ParsedPathSelector[];
-}
 
 /**
  * Minimal structural shape of an Obsidian `HeadingCache` entry for resolving the host
@@ -110,7 +110,13 @@ export function parseHeadingLevelSpec(raw: unknown): HeadingLevelSpec | null {
 		return null;
 	}
 	if (typeof u === 'string') {
-		const cleaned = stripOuterQuotes(u.trim()).trim();
+		const trimmed = u.trim();
+		const cleaned =
+			trimmed.length >= 2 &&
+			((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+				(trimmed.startsWith("'") && trimmed.endsWith("'")))
+				? trimmed.slice(1, -1).trim()
+				: trimmed;
 		if (/^[1-6]$/.test(cleaned)) {
 			return Number(cleaned) as 1 | 2 | 3 | 4 | 5 | 6;
 		}
@@ -137,39 +143,6 @@ export function resolveHeadingLevel(currentLevel: number, spec: HeadingLevelSpec
 export function clampHeadingLevel(level: number): 1 | 2 | 3 | 4 | 5 | 6 {
 	if (!Number.isFinite(level)) return 1;
 	return Math.max(1, Math.min(6, Math.trunc(level))) as 1 | 2 | 3 | 4 | 5 | 6;
-}
-
-/**
- * Parses variadic arguments for the `heading` filter into an optional one-off `levelSpec`
- * (`1..6`, `'promote'`, `'demote'`) and `list` `styles` + `selectors`.
- */
-export function parseHeadingArguments(args: readonly unknown[]): ParsedHeadingArguments {
-	if (args.length === 0) {
-		const { styles, selectors } = parseListArguments([]);
-		return Object.freeze({ levelSpec: null, styles, selectors });
-	}
-
-	const firstArg = unwrapLiquidValue(args[0]);
-	if (typeof firstArg === 'number') {
-		const spec = parseHeadingLevelSpec(firstArg);
-		if (spec !== null) {
-			const { styles, selectors } = parseListArguments(args.slice(1));
-			return Object.freeze({ levelSpec: spec, styles, selectors });
-		}
-	} else if (typeof firstArg === 'string') {
-		const pieces = splitTopLevelSelectorList(firstArg);
-		if (pieces.length > 0) {
-			const spec = parseHeadingLevelSpec(pieces[0]);
-			if (spec !== null) {
-				const remaining = [...pieces.slice(1), ...args.slice(1)];
-				const { styles, selectors } = parseListArguments(remaining);
-				return Object.freeze({ levelSpec: spec, styles, selectors });
-			}
-		}
-	}
-
-	const { styles, selectors } = parseListArguments(args);
-	return Object.freeze({ levelSpec: null, styles, selectors });
 }
 
 function formatHeadingEntry(level: number, rawText: string): string | null {
@@ -290,24 +263,53 @@ function renderRecordEntriesAsHeading(
 	return lines;
 }
 
+registerFilterPass1Validator('heading', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| heading'", err);
+	assertAllowedNamedKeys(args, new Set(['level', 'markers']), "'| heading'", err);
+	assertNoAsClauses(args, "'| heading'", err, { allowPositional: true, allowNamed: false });
+	for (const pos of args.positional) {
+		if (pos.targetPath === null && parseHeadingLevelSpec(pos.rawExpr) !== null) {
+			throw err(
+				`Pass heading level via named 'level:' option in '| heading' (e.g. '| heading: level: ${pos.rawExpr}'). Positional arguments project record fields.`,
+			);
+		}
+	}
+	validateProjectionPositionalArgs(args.positional, '| heading', err);
+});
+
 /**
- * Liquid `heading` filter: pure, side-effect-free filter that emits Markdown ATX headings
- * (`#`..`######`) at the current logical heading level (or a one-off `1..6`, `'promote'`,
- * or `'demote'` override), rendering `group_by` bucket trees as nested headings that
- * automatically transition to `list` past `H6`.
+ * Liquid `heading` filter:
+ * `items | heading [: <Expr> [as <TargetPath>], ...] [, level: <Expr>, markers: <Expr>]`.
  */
-export function headingFilter(
+export const headingFilter = markLazyFilter(function headingFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	...args: unknown[]
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): string {
 	const unwrapped = unwrapLiquidValue(input);
 	if (isVacuousSortOrGroupValue(unwrapped)) {
 		return '';
 	}
 
-	const { levelSpec, styles, selectors } = parseHeadingArguments(args);
-	const ctx = this && typeof this === 'object' && 'context' in this ? this.context : undefined;
+	const ctx = getFilterContext(this);
+	const levelNamed = args.named.find((n) => n.key === 'level');
+	let levelSpec: HeadingLevelSpec | null = null;
+	if (levelNamed !== undefined) {
+		const rawLevel = evalExprOuterSync(levelNamed.expr, ctx);
+		levelSpec = parseHeadingLevelSpec(rawLevel);
+		if (levelSpec === null && rawLevel !== null && rawLevel !== undefined) {
+			throw new Error(
+				"Option 'level:' in '| heading' must evaluate to an integer 1..6, '\"promote\"', or '\"demote\"'.",
+			);
+		}
+	}
+
+	const markersNamed = args.named.find((n) => n.key === 'markers');
+	const styles = markersNamed
+		? resolveListMarkers(evalExprOuterSync(markersNamed.expr, ctx))
+		: DEFAULT_LIST_STYLES;
+	const projections = args.positional;
+
 	const language = readContextLanguage(ctx);
 	const ambientLevel = readContextHeadingLevel(ctx);
 	const resolvedLevel = resolveHeadingLevel(ambientLevel, levelSpec);
@@ -316,7 +318,8 @@ export function headingFilter(
 
 	const env: ListRenderEnv = {
 		styles,
-		selectors,
+		projections,
+		ctx,
 		filterThis: this,
 		language,
 		limitTracker: { steps: 0, chars: 1 },
@@ -340,7 +343,10 @@ export function headingFilter(
 			}
 
 			if (isPlainRecord(el)) {
-				const obj = selectors.length > 0 ? pickFromObject(el, selectors, this) : el;
+				const obj =
+					projections.length > 0
+						? projectRecordFromPositionalArgs(el, projections, ctx)
+						: el;
 				const keys = getNonVacuousKeys(obj);
 				if (keys.length === 0) continue;
 				const firstKey = keys[0]!;
@@ -386,7 +392,7 @@ export function headingFilter(
 				continue;
 			}
 
-			if (selectors.length > 0) continue;
+			if (projections.length > 0) continue;
 
 			const scalar = formatTableScalar(el);
 			if (scalar !== null) {
@@ -414,12 +420,15 @@ export function headingFilter(
 			}
 		}
 	} else if (isPlainRecord(unwrapped)) {
-		const obj = selectors.length > 0 ? pickFromObject(unwrapped, selectors, this) : unwrapped;
+		const obj =
+			projections.length > 0
+				? projectRecordFromPositionalArgs(unwrapped, projections, ctx)
+				: unwrapped;
 		const keys = getNonVacuousKeys(obj);
 		if (keys.length === 0) return '';
 		lines = renderRecordEntriesAsHeading(obj, keys, clampedLevel, env);
 	} else {
-		if (selectors.length > 0) return '';
+		if (projections.length > 0) return '';
 		const scalar = formatTableScalar(unwrapped);
 		if (scalar !== null) {
 			const hLine = formatHeadingEntry(clampedLevel, scalar);
@@ -436,4 +445,4 @@ export function headingFilter(
 	const rendered = `\n${lines.join('\n')}\n`;
 	checkFilterOutputSize(rendered.length);
 	return rendered;
-}
+});

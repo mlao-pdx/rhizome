@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
 	escapeTableCell,
 	formatTableCellValue,
-	parseTableAlignments,
+	parseArgListFromString,
 	pickFilter,
 	renderRhizomeTemplate,
+	resolveTableAlignments,
 	TemporalDrop,
 	tableFilter,
 } from '../../src/core/templates';
 
-describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCellValue, escapeTableCell)', () => {
+describe('Liquid table filter (tableFilter, resolveTableAlignments, formatTableCellValue, escapeTableCell)', () => {
 	describe('input shapes and root-column discovery', () => {
 		it('renders an array of plain objects using root keys in first-seen order and preserves key casing/whitespace', () => {
 			const row1 = Object.create(null) as Record<string, unknown>;
@@ -68,18 +69,13 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 		});
 	});
 
-	describe('exception-based alignment arguments (parseTableAlignments)', () => {
-		it('parses <, ^, >, bare column names, comma-separated lists, and array arguments with last-wins precedence', () => {
-			const map = parseTableAlignments([
-				'<Title',
-				'^Status, >Rating',
-				['Count', '>Count'],
-				'>',
-				'<',
-				'^',
-				'',
-				'__proto__',
-			]);
+	describe('named alignment options (resolveTableAlignments)', () => {
+		it('resolves left:, center:, and right: string and array options while guarding FORBIDDEN_KEYS', () => {
+			const map = resolveTableAlignments({
+				left: ['Title', 'Count', '__proto__', ''],
+				center: 'Status',
+				right: ['Rating', 'Count'],
+			});
 
 			expect(map.get('Title')).toBe('left');
 			expect(map.get('Status')).toBe('center');
@@ -91,7 +87,12 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 
 		it('applies alignments to matching columns, defaults unmentioned columns to left, and ignores unknown columns', () => {
 			const rows = [{ Title: 'Alpha', Status: 'Open', Rating: 5, Notes: 'Ready' }];
-			const out = tableFilter(rows, '>Rating, ^Status', '<Title', '>NonExistentColumn');
+			const out = tableFilter(
+				rows,
+				parseArgListFromString(
+					'left: "Title", center: "Status", right: ["Rating", "NonExistentColumn"]',
+				),
+			);
 			expect(out).toBe(
 				[
 					'',
@@ -137,21 +138,14 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 		});
 
 		it('renders non-empty plain objects as single-line ellipsized summaries based on non-vacuous scalar count', () => {
-			// 0 scalar properties (only nested objects/arrays or vacuous properties)
 			expect(formatTableCellValue({ nested: { a: 1 }, tags: ['x'] })).toBe('{...}');
 			expect(formatTableCellValue({ empty: '', nil: null })).toBe('{...}');
-
-			// 1 scalar property
 			expect(formatTableCellValue({ path: 'Notes/A.md', nested: { a: 1 } })).toBe(
 				'{path: Notes/A.md, ...}',
 			);
-
-			// 2 scalar properties
 			expect(formatTableCellValue({ path: 'Notes/A.md', size: 120 })).toBe(
 				'{path: Notes/A.md, ..., size: 120}',
 			);
-
-			// 3+ scalar properties (shows first and last in key order)
 			expect(
 				formatTableCellValue({
 					path: 'Notes/A.md',
@@ -172,12 +166,9 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 			expect(formatTableCellValue(['alpha', 'beta', 'gamma'], 'fr')).toBe(
 				'alpha, beta et gamma',
 			);
-			// Invalid locale falls back to 'en'
 			expect(formatTableCellValue(['alpha', 'beta'], 'invalid_locale_tag_$$$')).toBe(
 				'alpha and beta',
 			);
-
-			// Filters out vacuous elements and ellipsizes complex elements
 			expect(
 				formatTableCellValue(
 					['solo', null, '', { id: 1, label: 'one', extra: true }, ['nested', 'array']],
@@ -205,7 +196,7 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 			const weirdRow = {
 				'Col | 1\nSub': '[[Note|Alias]]\nNext line',
 			};
-			expect(tableFilter(weirdRow, '>Col | 1\nSub')).toBe(
+			expect(tableFilter(weirdRow, parseArgListFromString('right: "Col | 1\\nSub"'))).toBe(
 				[
 					'',
 					'| Col \\| 1<br>Sub |',
@@ -216,7 +207,7 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 			);
 		});
 
-		it('integrates with pick and runtimeContext.language inside Liquid templates and selector pipelines', async () => {
+		it('integrates inline projections, pick, and @language inside Liquid templates', async () => {
 			const matches = [
 				{
 					file: { path: 'Books/Dune.md', basename: 'Dune', size: 420 },
@@ -238,17 +229,16 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 				},
 			];
 
-			// Direct TypeScript pipeline: pick -> table
 			const picked = pickFilter(
 				matches,
-				'file.basename as Title',
-				'properties.author as Author',
-				'properties.rating as Rating',
-				'properties.published as Published',
-				'tags as Tags',
-				'file as FileMeta',
+				parseArgListFromString(
+					'file.basename as Title, properties.author as Author, properties.rating as Rating, properties.published as Published, tags as Tags, file as FileMeta',
+				),
 			);
-			const directTable = tableFilter(picked, '>Rating, ^Published');
+			const directTable = tableFilter(
+				picked,
+				parseArgListFromString('right: "Rating", center: "Published"'),
+			);
 			expect(directTable).toBe(
 				[
 					'',
@@ -260,11 +250,11 @@ describe('Liquid table filter (tableFilter, parseTableAlignments, formatTableCel
 				].join('\n'),
 			);
 
-			// Full Liquid template render with German locale
+			// Full Liquid template render using inline `table:` projections + German locale
 			const rendered = await renderRhizomeTemplate(
 				[
 					'{%- query books -%}tag:scifi{%- endquery -%}',
-					'{{ query.books | pick: "file.basename as Titel", "tags as Schlagworte", "properties.rating as Wertung" | table: ">Wertung" }}',
+					'{{ @query.books | table: file.basename as Titel, tags as Schlagworte, properties.rating as Wertung, right: "Wertung" }}',
 				].join('\n'),
 				{
 					runQueries: async () => ({ books: matches }),

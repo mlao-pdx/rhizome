@@ -6,10 +6,14 @@ import {
 	type ResolvedEngineConfig,
 } from '@core/search';
 import {
+	parseOpeningFenceLine,
 	resolveCodeBlockHeadingLevel,
+	type RhizomeCodeBlockFlavor,
 	TargetPathClaimRegistry,
+	type TemplateDiagnostic,
 	type TemplateFolderConfig,
 	type TemplateRuntimeContext,
+	type TemplateTargetTabMode,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import {
@@ -160,6 +164,57 @@ export async function buildDynamicRuntimeContextWithConfig(
 	};
 }
 
+/**
+ * Inspects the opening fence line of a mounted `rhizome` or `rhizome-sample` codeblock via
+ * `ctx.getSectionInfo(el)` using {@link parseOpeningFenceLine}, returning its `tabMode` and any
+ * Pass-1 `TEMPLATE_SYNTAX_ERROR` diagnostic when invalid extra fence tokens are present.
+ */
+export function inspectMountedCodeBlockFence(
+	ctx: MarkdownPostProcessorContext,
+	el: HTMLElement,
+	fallbackFlavor: RhizomeCodeBlockFlavor = 'rhizome',
+): {
+	readonly tabMode: TemplateTargetTabMode;
+	readonly fenceDiagnostic: TemplateDiagnostic | null;
+} {
+	if (typeof ctx.getSectionInfo !== 'function') {
+		return { tabMode: 'background', fenceDiagnostic: null };
+	}
+	const sectionInfo = ctx.getSectionInfo(el);
+	const lineStart = sectionInfo?.lineStart;
+	const docText = sectionInfo?.text;
+	if (
+		typeof lineStart !== 'number' ||
+		!Number.isFinite(lineStart) ||
+		lineStart < 0 ||
+		typeof docText !== 'string' ||
+		docText.length === 0
+	) {
+		return { tabMode: 'background', fenceDiagnostic: null };
+	}
+	const lines = docText.split(/\r?\n/);
+	const fenceLine = lines[lineStart] ?? '';
+	const parsed = parseOpeningFenceLine(fenceLine, 0);
+	if (!parsed || parsed.flavor === null) {
+		return { tabMode: 'background', fenceDiagnostic: null };
+	}
+	if (parsed.fenceInfoError !== null) {
+		const flavor = parsed.flavor ?? fallbackFlavor;
+		return {
+			tabMode: 'background',
+			fenceDiagnostic: Object.freeze({
+				code: 'TEMPLATE_SYNTAX_ERROR',
+				severity: 'error',
+				issue: `Unrecognized fence option '${parsed.fenceInfoError.rawExtra}' on opening '\`\`\`${flavor}' fence.`,
+				hint: `Supported opening fence tab modes are 'active' and 'closed' (or omit for 'background'), e.g., '\`\`\`${flavor} active'.`,
+				span: null,
+				file: null,
+			}),
+		};
+	}
+	return { tabMode: parsed.tabMode, fenceDiagnostic: null };
+}
+
 export async function buildNewNotePreviewRuntimeContext(
 	plugin: RhizomePlugin,
 	referenceTimeMs: number,
@@ -196,6 +251,7 @@ export async function buildNewNotePreviewRuntimeContext(
 		...base,
 		headingLevel: 0,
 		trigger: 'newNote',
+		tabMode: inspectMountedCodeBlockFence(ctx, el, 'rhizome').tabMode,
 		template: templateMeta,
 		claimRegistry,
 		resolvedConfig,

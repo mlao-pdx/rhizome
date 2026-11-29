@@ -1,5 +1,5 @@
 import { formatSourceCaretSnippet, type SourceSpan } from '@core/search';
-import { Liquid, LiquidError, Tag, type Template, toPromise } from 'liquidjs';
+import { Context, Liquid, LiquidError, Tag, type Template, toPromise } from 'liquidjs';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
 import { registerPayloadLiquidFilters } from './payload-filters';
@@ -36,8 +36,11 @@ import {
 	type QueryTagBinding,
 	type QueryTagEnvironment,
 	registerQueryTag,
+	resolveDynamicQueryCutoff,
 } from './query-tag';
-import { registerTargetPathTag, TaggedTemplateDiagnosticError } from './target-path-tag';
+import { registerRhizomeCoreTagsAndPurge } from './rhizome-core-tags';
+import { registerRhizomeScriptTag } from './rhizome-tag';
+import { registerTargetTag, TaggedTemplateDiagnosticError } from './target-tag';
 import {
 	buildRhizomeTemplateContext,
 	extractUserQueryMap,
@@ -132,6 +135,34 @@ export function extractLiquidErrorDiagnostic(
 	} else if (lowerMsg.includes('memory alloc limit exceeded')) {
 		rawMessage = 'Template render exceeded the 32 MB memory allocation limit';
 		resolvedHint = TEMPLATE_MEMORY_LIMIT_HINT;
+	} else {
+		const retiredTagMatch = /tag "([^"]+)" not found/i.exec(rawMessage);
+		if (retiredTagMatch) {
+			const unknownTag = retiredTagMatch[1]!;
+			if (unknownTag === 'liquid') {
+				resolvedHint = "Use '{% rhizome %}' instead of retired '{% liquid %}'.";
+			} else if (unknownTag === 'include') {
+				resolvedHint = "Use '{% render \"...\" %}' instead of retired '{% include %}'.";
+			} else if (unknownTag === 'targetPath') {
+				resolvedHint =
+					"Use '{% target ... %}' instead of '{% targetPath %}', and move 'active' / 'closed' onto the opening '```rhizome' fence.";
+			} else if (
+				unknownTag === 'tablerow' ||
+				unknownTag === 'cycle' ||
+				unknownTag === 'increment' ||
+				unknownTag === 'decrement'
+			) {
+				resolvedHint = `'${unknownTag}' is retired in Rhizome; use '{% for %}' with '@loop' or '{% assign x = x + 1 %}' arithmetic.`;
+			}
+		}
+		const undefinedFilterMatch = /undefined filter:\s*([a-zA-Z0-9_-]+)/i.exec(rawMessage);
+		if (undefinedFilterMatch) {
+			const fName = undefinedFilterMatch[1]!;
+			const fHint = RETIRED_FILTER_MIGRATION_HINTS[fName];
+			if (fHint) {
+				resolvedHint = fHint;
+			}
+		}
 	}
 
 	const firstLine = (rawMessage.split(/\r\n|\r|\n/)[0] ?? 'Template error').trim();
@@ -220,14 +251,18 @@ function buildRhizomeLiquidInstance(
 		dynamicPartials: true,
 		relativeReference: false,
 		ownPropertyOnly: true,
+		groupedExpressions: true,
+		strictFilters: true,
 		renderLimit: TEMPLATE_RENDER_LIMIT_MS,
 		memoryLimit: TEMPLATE_MEMORY_LIMIT,
 		operators: createRhizomeLiquidOperators(),
 	});
 	installBoundedTemplateRenderer(liquid);
+	registerRhizomeCoreTagsAndPurge(liquid);
+	registerRhizomeScriptTag(liquid);
 	registerQueryTag(liquid, getBinding);
 	registerHeadingTag(liquid, getBinding);
-	registerTargetPathTag(liquid, getBinding);
+	registerTargetTag(liquid, getBinding);
 	registerFrontmatterTag(liquid, getBinding);
 	registerTemporalLiquidExtensions(liquid);
 	registerPayloadLiquidFilters(liquid);
@@ -263,12 +298,56 @@ export interface ParsedRhizomeTemplate {
 	readonly templates: Template[] | null;
 }
 
+const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.freeze({
+	upcase: "Use '| upper' instead of retired '| upcase'.",
+	downcase: "Use '| lower' instead of retired '| downcase'.",
+	strip: "Use '| trim' instead of retired '| strip'.",
+	lstrip: "Use '| trim: side: \"left\"' instead of retired '| lstrip'.",
+	rstrip: "Use '| trim: side: \"right\"' instead of retired '| rstrip'.",
+	normalize_whitespace: "Use '| squish' instead of retired '| normalize_whitespace'.",
+	strip_newlines: "Use '| squish' or '| remove: \"\\n\"' instead of retired '| strip_newlines'.",
+	replace_first: "Use '| replace: old, new, at: \"first\"' instead of retired '| replace_first'.",
+	replace_last: "Use '| replace: old, new, at: \"last\"' instead of retired '| replace_last'.",
+	remove_first: "Use '| remove: sub, at: \"first\"' instead of retired '| remove_first'.",
+	remove_last: "Use '| remove: sub, at: \"last\"' instead of retired '| remove_last'.",
+	truncatewords: "Use '| truncate: N, by: \"words\"' instead of retired '| truncatewords'.",
+	slugify: "Use '| slug' instead of retired '| slugify'.",
+	url_encode: "Use '| uri' instead of retired '| url_encode'.",
+	url_decode: "Use '| uri: mode: \"decode\"' instead of retired '| url_decode'.",
+	uri_escape: "Use '| uri: mode: \"full\"' instead of retired '| uri_escape'.",
+	cgi_escape: "Use '| uri' instead of retired '| cgi_escape'.",
+	group_by: "Use '| group: ...' instead of retired '| group_by'.",
+	sort_natural:
+		"Use '| sort: ...' (natural collation is now the default) instead of '| sort_natural'.",
+	uniq: "Use '| unique' instead of retired '| uniq'.",
+	find_index: "Use '| find: ..., index: true' instead of retired '| find_index'.",
+	link_paths: "Use '| targets' instead of retired '| link_paths'.",
+	aggregate: "Use '| agg: ...' instead of retired '| aggregate'.",
+	percentage: "Use '| percent: total' instead of retired '| percentage'.",
+	array_to_sentence_string: "Use '| sentence' instead of retired '| array_to_sentence_string'.",
+	jsonify: "Use '| json' instead of retired '| jsonify'.",
+	inspect: "Use '| json' instead of retired '| inspect'.",
+	plus: "Use infix '+' arithmetic (e.g. '{{ a + b }}') instead of retired '| plus'.",
+	minus: "Use infix '-' arithmetic with spaces (e.g. '{{ a - b }}') instead of retired '| minus'.",
+	times: "Use infix '*' arithmetic (e.g. '{{ a * b }}') instead of retired '| times'.",
+	divided_by: "Use infix '/' arithmetic (e.g. '{{ a / b }}') instead of retired '| divided_by'.",
+	modulo: "Use infix '%' arithmetic (e.g. '{{ a % b }}') instead of retired '| modulo'.",
+	at_least: "Use '| clamp: min: N' instead of retired '| at_least'.",
+	at_most: "Use '| clamp: max: N' instead of retired '| at_most'.",
+	to_integer: "Use '| int' instead of retired '| to_integer'.",
+	date_to_xmlschema: "Use '| date: \"iso\"' instead of retired '| date_to_xmlschema'.",
+	date_to_rfc822:
+		"Use '| date: \"ddd, DD MMM YYYY HH:mm:ss ZZ\"' instead of retired '| date_to_rfc822'.",
+	date_to_string: "Use '| date: \"medium\"' instead of retired '| date_to_string'.",
+	date_to_long_string: "Use '| date: \"long\"' instead of retired '| date_to_long_string'.",
+});
+
 const THIS_QUERY_REF_RE = /@this(?![a-zA-Z0-9_+-])/;
 const LIQUID_TAG_OR_OUTPUT_RE = /\{%-?([\s\S]*?)-?%\}|\{\{-?([\s\S]*?)-?\}\}/g;
 const LIQUID_QUOTED_STRING_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
-const BARE_THIS_IDENTIFIER_RE = /(?<![a-zA-Z0-9_.-])\bthis\b(?![a-zA-Z0-9_-])/;
+const AT_THIS_IDENTIFIER_RE = /(?<![a-zA-Z0-9_.-])@this(?![a-zA-Z0-9_-])/;
 const LOOP_TAG_RE =
-	/\{%-?\s*(?:for|tablerow)\b|\{%-?\s*render\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')\s+for\b/;
+	/\{%-?\s*for\b|\{%-?\s*render\b[^%]*,\s*for\s*:|\{%-?\s*rhizome\b[\s\S]*?(?:\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b|\brender\b[^\r\n]*,\s*for\s*:)/;
 
 function stripLiquidRawAndComments(source: string): string {
 	return maskQueryBlockBodies(source).replace(
@@ -283,7 +362,7 @@ function liquidSourceReferencesThis(rawSource: string): boolean {
 	let match: RegExpExecArray | null;
 	while ((match = LIQUID_TAG_OR_OUTPUT_RE.exec(cleaned)) !== null) {
 		const inner = (match[1] ?? match[2] ?? '').replace(LIQUID_QUOTED_STRING_RE, ' ');
-		if (BARE_THIS_IDENTIFIER_RE.test(inner)) {
+		if (AT_THIS_IDENTIFIER_RE.test(inner)) {
 			return true;
 		}
 	}
@@ -1034,13 +1113,48 @@ export async function renderParsedRhizomeTemplate(
 				staticInputForLiquid = Object.freeze(withFallbacks);
 			}
 
+			let resolvedPass15Queries: readonly ExtractedQueryBlock[] = pass15Queries;
+			if (parsed.env.dynamicCutoffExprs.size > 0 && pass15Queries.length > 0) {
+				const evalRootScope = buildRhizomeTemplateContext(
+					staticInputForLiquid,
+					runtimeContext,
+				);
+				const evalCtx = new Context(
+					evalRootScope,
+					parsed.liquid.options,
+					{ globals: evalRootScope },
+					{ liquid: parsed.liquid },
+				);
+				const nextQueries: ExtractedQueryBlock[] = [];
+				for (const q of pass15Queries) {
+					const dynExpr = parsed.env.dynamicCutoffExprs.get(q.name);
+					if (dynExpr !== undefined) {
+						const dynCutoff = await resolveDynamicQueryCutoff(
+							dynExpr,
+							evalCtx,
+							q.name,
+							q.headerSpan,
+							q.file ?? null,
+						);
+						nextQueries.push(Object.freeze({ ...q, cutoff: dynCutoff }));
+					} else {
+						nextQueries.push(q);
+					}
+				}
+				resolvedPass15Queries = nextQueries;
+			}
+
 			const cutoffApp =
 				options?.precomputedStaticCalloutsMarkdown !== undefined
 					? {
 							effectivePayload: staticInputForLiquid,
 							calloutsMarkdown: options.precomputedStaticCalloutsMarkdown,
 						}
-					: applyQueryCutoffs(pass15Queries, staticInputForLiquid, runtimeContext);
+					: applyQueryCutoffs(
+							resolvedPass15Queries,
+							staticInputForLiquid,
+							runtimeContext,
+						);
 			const baseEffectivePayload = cutoffApp.effectivePayload;
 			const calloutsMarkdown = cutoffApp.calloutsMarkdown;
 
@@ -1112,8 +1226,12 @@ export async function renderParsedRhizomeTemplate(
 							calloutMarkdown: transformed.calloutMarkdown,
 						};
 					}
+					const effectiveQBlock =
+						lazyOpts.cutoffOverride !== undefined
+							? Object.freeze({ ...qBlock, cutoff: lazyOpts.cutoffOverride })
+							: qBlock;
 					const cutoffRes = applyQueryCutoffs(
-						[qBlock],
+						[effectiveQBlock],
 						{ [name]: rawRows },
 						runtimeContext,
 					);

@@ -21,13 +21,13 @@ Obsidian terms such as note, frontmatter, tag, and vault are assumed to be under
 
 `| visualize` accepts any of the following piped inputs:
 
-- **`VaultQueryMatch[]`:** Normalized note arrays from `query.*` or collection pipelines.
-- **`GroupByBucket[]`:** Single-level or recursive multi-level `{ name, items, size, groups? }` hierarchies produced by `| group_by`.
+- **`VaultQueryMatch[]`:** Normalized note arrays from `@query.*` or collection pipelines.
+- **`GroupByBucket[]`:** Single-level or recursive multi-level `{ name, items, size, groups? }` hierarchies produced by `| group`.
 - **`TreeNode[]`:** `{ item, children, depth, size }` hierarchies produced by `| tree`.
 - **`NormalizedTask[]`:** Task arrays with `cleanText`, `done`, `statusType`, `priority`, `start`, `scheduled`, and `due`.
 - **Plain records (`Record<string, unknown>[]`) and scalar sequences (`(number | string)[]`):** Including stringified numbers produced by Liquid `{% capture %}` + `| split:` inside partials, coerced via `parseFiniteRangeNumber`.
 
-To support prose-analytics partials (such as sentence-cadence bar charts with `0` bars between paragraphs) without third-party dependencies, Rhizome also provides three synchronous locale-aware filters backed by JavaScript's built-in `Intl.Segmenter` (using the context's `language` global):
+To support prose-analytics partials (such as sentence-cadence bar charts with `0` bars between paragraphs) without third-party dependencies, Rhizome also provides three synchronous locale-aware filters backed by JavaScript's built-in `Intl.Segmenter` (using the context's `@language` global):
 
 - `| paragraphs`: Splits cleaned Markdown text on paragraph boundaries into `string[]`.
 - `| sentences`: Splits text (or maps `string[]`) into trimmed sentence strings via `Intl.Segmenter(..., { granularity: 'sentence' })`.
@@ -36,26 +36,26 @@ To support prose-analytics partials (such as sentence-cadence bar charts with `0
 ## 3. Signature, Parameters, and Auto-Selection
 
 ```liquid
-{{ input | visualize[: "<FocusPath1>", "<FocusPath2>", ...][, options...] }}
+{{ input | visualize [: <FocusPath1>, <FocusPath2>, ...] [, chart: "<VizFlavor>", ...] }}
 ```
 
 ### 3.1 Named Options
 
-- `as: "<VizFlavor>"` — Pins a specific VizFlavor in code (`"graph"`, `"sankey"`, `"gantt"`, `"timeline"`, `"mindmap"`, `"bars"`, `"line"`, `"quadrant"`, `"pie"`). When `as:` is present, interactive dropdown/lock chrome is suppressed.
+- `chart: "<VizFlavor>"` — Pins a specific VizFlavor in code (`"graph"`, `"sankey"`, `"gantt"`, `"timeline"`, `"mindmap"`, `"bars"`, `"line"`, `"quadrant"`, `"pie"`). When `chart:` is present, interactive dropdown/lock chrome is suppressed.
 - `depth: <int>` — Maximum hierarchy or path-segment depth to expand on `sankey`, `mindmap`, and nested `graph` subgraphs.
-- `max_leaves: <int>` and `min_share: <0..1>` — Leaf-pruning controls on hierarchical flows (`sankey`): expands individual leaf items inside a bucket/folder when leaf count `<= max_leaves`, or individually expands only leaves whose weight is `>= min_share` of their parent's total weight, rolling remaining leaves into a single `"(N smaller items)"` sink node so total flow is conserved.
-- `links: true | "<prop1>, <prop2>, ..."` — On `graph`, draws directed cross-note edges from `item.links` between nodes present in the diagram. When property names are given, filters strictly to links with matching `NormalizedLink.property` and labels each edge with `link.property` (collapsing reciprocal `A -> B` and `B -> A` edges with the same label into `<-->`).
-- `edge_label: "property" | "alias" | "none"` — Controls edge naming on `links:` (`"property"` uses `link.property`; `"alias"` uses `link.displayText` when distinct from target name; `"none"` omits labels).
-- `chain: "within" | "across" | "<FocusPath>"` (and optional `chain_label: "<text>"`) — Connects leaf items sequentially (`N_i --> N_{i+1}`) in sort order either `"within"` each lowest-level `GroupByBucket` or `"across"` the entire diagram.
-- `focus: <note_or_path>` — Highlights the focal node (for example, `focus: this` on an `N`-hop `@this OR <->..N @this` ego query) using double-bordered `[["..."]]` geometry.
+- `leaves: <int>` and `share: <0..1>` — Leaf-pruning controls on hierarchical flows (`sankey`): expands individual leaf items inside a bucket/folder when leaf count `<= leaves`, or individually expands only leaves whose weight is `>= share` of their parent's total weight, rolling remaining leaves into a single `"(N smaller items)"` sink node so total flow is conserved.
+- `links: true | ["<prop1>", "<prop2>", ...]` — On `graph`, draws directed cross-note edges from `item.links` between nodes present in the diagram. When property names are given, filters strictly to links with matching `NormalizedLink.property` and labels each edge with `link.property` (collapsing reciprocal `A -> B` and `B -> A` edges with the same label into `<-->`).
+- `labels: "property" | "alias" | "none"` — Controls edge naming on `links:` (`"property"` uses `link.property`; `"alias"` uses `link.displayText` when distinct from target name; `"none"` omits labels).
+- `chain: "within" | "across" | <FocusPath>` — Connects leaf items sequentially (`N_i --> N_{i+1}`) in sort order either `"within"` each lowest-level `GroupByBucket` or `"across"` the entire diagram.
+- `focus: <note_or_path>` — Highlights the focal node (for example, `focus: @this` on an `N`-hop `@this OR <->..N @this` ego query) using double-bordered `[["..."]]` geometry.
 - `direction: "TD" | "LR" | "BT" | "RL"` — Orientation for `graph` (defaults to `"TD"` to match Obsidian's vertical scroll axis under _Readable line length_; nested `subgraph` blocks omit explicit `direction` unless overridden so Mermaid cross-subgraph edge routing remains intact).
 
-### 3.2 Deterministic Flavor Scoring (When `as:` Is Omitted)
+### 3.2 Deterministic Flavor Scoring (When `chart:` Is Omitted)
 
 1. Resolve the domain of each FocusPath (`categorical`, `path`, `numeric`, `temporal`) using Obsidian's `types.json` Property Type Registry first (so empty query results do not flip chart types), falling back to non-null value inspection.
 2. Rank compatible VizFlavors:
    - `links:`, `chain:`, or `focus:` specified -> **`graph`** (`flowchart TD`), plus `mindmap` / `sankey` when grouped.
-   - Path (`"file.path"`) or `GroupByBucket[]` + `numeric` weight -> **`sankey`** (`sankey-beta`), **`bars`**, **`mindmap`**, **`pie`**.
+   - Path (`file.path`) or `GroupByBucket[]` + `numeric` weight -> **`sankey`** (`sankey-beta`), **`bars`**, **`mindmap`**, **`pie`**.
    - `NormalizedTask[]` or `temporal` intervals -> **`gantt`**, **`timeline`**, **`bars`**.
    - `temporal` or `categorical` buckets + `numeric` / scalar numeric sequence -> **`bars`** (`xychart-beta`, using numeric range `x-axis 1 --> N` on unlabeled sequences to prevent tick-label collisions), **`line`**, **`pie`**.
    - Two `numeric` FocusPaths -> **`quadrant`** (`quadrantChart`), **`bars`**.
@@ -65,8 +65,8 @@ To support prose-analytics partials (such as sentence-cadence bar charts with `0
 
 ### 4.1 Pass 2 Pre-Calculation & One-Time Triggers
 
-- When `as:` is specified, or during any one-time TemplateTrigger (`NewNoteFromTemplate`, `InsertTemplateAtSelections`, `NewNoteFromUnresolvedLink`), `| visualize` formats and emits **only** the single target/top-ranked ` ```mermaid ` block.
-- In a **ReactiveInsertBlock** when `as:` is **omitted**:
+- When `chart:` is specified, or during any one-time TemplateTrigger (`NewNoteFromTemplate`, `InsertTemplateAtSelections`, `NewNoteFromUnresolvedLink`), `| visualize` formats and emits **only** the single target/top-ranked ` ```mermaid ` block.
+- In a **ReactiveInsertBlock** when `chart:` is **omitted**:
   1. `| visualize` pre-calculates the ` ```mermaid ` Markdown string and `{ nodes, edges }` complexity metrics for all compatible VizFlavors (`2`–`5` plain strings, retaining zero `VaultQueryMatch` references in `CodeBlockRenderCache`).
   2. Resolves the initial active VizFlavor via precedence: **ephemeral session selection -> `VizLockStore` (`data.json`) -> #1 ranked VizFlavor**.
   3. Emits **only** the active VizFlavor's ` ```mermaid ` string to `BoundedEmitter`, while recording `{ vizIndex, flavors, metricsByFlavor, defaultFlavor, startOffset, endOffset }` on `TemplateRenderResult.visualizations`.

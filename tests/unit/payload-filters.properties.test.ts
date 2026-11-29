@@ -1,25 +1,45 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-	aggregateFilter,
+	aggFilter,
 	compareRhizomeValues,
-	groupByFilter,
+	groupFilter,
 	isVacuousSortOrGroupValue,
 	listFilter,
-	mergeFilter,
-	percentageFilter,
+	mergeValues,
+	parseArgListFromString,
+	percentFilter,
 	pickFilter,
 	pruneFilter,
 	sentenceFilter,
 	sortFilter,
-	sortNaturalFilter,
 	tableFilter,
+	uriFilter,
 } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
+const RESERVED_WORDS = new Set([
+	'__proto__',
+	'prototype',
+	'constructor',
+	'as',
+	'asc',
+	'desc',
+	'true',
+	'false',
+	'nil',
+	'null',
+	'empty',
+	'blank',
+	'not',
+	'and',
+	'or',
+	'contains',
+]);
+
 const safeKeyArb = fc
 	.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,8}$/)
-	.filter((k) => k !== '__proto__' && k !== 'prototype' && k !== 'constructor');
+	.filter((k) => !RESERVED_WORDS.has(k.toLowerCase()));
 
 const scalarValueArb = fc.oneof(
 	fc.constant(null),
@@ -37,7 +57,7 @@ const cellValueArb = fc.oneof(
 const recordArb = fc.dictionary(safeKeyArb, cellValueArb, { maxKeys: 6 });
 
 describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
-	it('Pure Immutability Invariant: pick, prune, merge, aggregate, and percentage never mutate input objects or arrays', async () => {
+	it('Pure Immutability Invariant: pick, prune, merge, agg, and percent never mutate input objects or arrays', async () => {
 		await assertProperty(
 			'templates/payload-filters__immutability-invariant',
 			fc.property(
@@ -45,16 +65,17 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				fc.array(safeKeyArb, { minLength: 1, maxLength: 4 }),
 				(rows, keys) => {
 					const snapshotBefore = JSON.stringify(rows);
+					const parsedKeys = parseArgListFromString(keys.join(', '));
 
-					pickFilter(rows, ...keys);
-					pruneFilter(rows, ...keys);
-					mergeFilter(rows);
+					pickFilter(rows, parsedKeys);
+					pruneFilter(rows, parsedKeys);
+					mergeValues(rows);
 					if (rows.length > 0) {
-						mergeFilter(rows[0], rows);
-						mergeFilter(rows, rows[0]);
-						mergeFilter(rows, rows);
+						mergeValues(rows[0], rows);
+						mergeValues(rows, rows[0]);
+						mergeValues(rows, rows);
 					}
-					aggregateFilter(rows, ...keys);
+					aggFilter(rows, parsedKeys);
 
 					expect(JSON.stringify(rows)).toBe(snapshotBefore);
 				},
@@ -66,11 +87,10 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 		await assertProperty(
 			'templates/payload-filters__merge-fold-and-vacuous-collision',
 			fc.property(fc.array(recordArb, { minLength: 0, maxLength: 10 }), (rows) => {
-				const foldShorthand = mergeFilter(rows);
-				const foldExplicit = mergeFilter({}, rows);
+				const foldShorthand = mergeValues(rows);
+				const foldExplicit = mergeValues({}, rows);
 				expect(foldShorthand).toEqual(foldExplicit);
 
-				// Check that scalar-only series with vacuous values never inject leading null into promoted array
 				const scalarOnlyRows = rows.map((r) => {
 					const copy: Record<string, unknown> = {};
 					for (const [k, v] of Object.entries(r)) {
@@ -80,7 +100,7 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 					}
 					return copy;
 				});
-				const mergedScalars = mergeFilter(scalarOnlyRows) as Record<string, unknown>;
+				const mergedScalars = mergeValues(scalarOnlyRows) as Record<string, unknown>;
 				for (const val of Object.values(mergedScalars)) {
 					if (Array.isArray(val)) {
 						for (const item of val) {
@@ -93,7 +113,7 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 		);
 	});
 
-	it('Aggregate Mathematical Invariant: value_count, sum, average, min <= average <= max, and interval === [min, max] hold across arbitrary numeric/null/array rows', async () => {
+	it('Aggregate Mathematical Invariant: valueCount, sum, average, min <= average <= max, and interval === [min, max] hold across arbitrary numeric/null/array rows', async () => {
 		const numericOrNullOrArrayArb = fc.oneof(
 			fc.constant(null),
 			fc.constant(undefined),
@@ -108,6 +128,7 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				{ minLength: 0, maxLength: 5 },
 			),
 		);
+		const valArgs = parseArgListFromString('val');
 
 		await assertProperty(
 			'templates/payload-filters__aggregate-numeric-invariants',
@@ -115,10 +136,10 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				fc.array(numericOrNullOrArrayArb, { minLength: 0, maxLength: 15 }),
 				(rawValues) => {
 					const rows = rawValues.map((v) => ({ val: v }));
-					const agg = aggregateFilter(rows, 'val');
+					const agg = aggFilter(rows, valArgs);
 
 					expect(agg).toHaveLength(rows.length);
-					expect(agg.total_index_count).toBe(rows.length);
+					expect(agg.totalIndexCount).toBe(rows.length);
 
 					const expectedValidNumbers: number[] = [];
 					for (let i = 0; i < rows.length; i++) {
@@ -131,8 +152,8 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 						}
 
 						const step = agg[i] as Record<string, unknown>;
-						expect(step.index_count).toBe(i + 1);
-						expect(step.value_count).toBe(expectedValidNumbers.length);
+						expect(step.indexCount).toBe(i + 1);
+						expect(step.valueCount).toBe(expectedValidNumbers.length);
 
 						if (expectedValidNumbers.length === 0) {
 							expect(step.sum).toBeNull();
@@ -145,7 +166,6 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 							const maxVal = step.max as number;
 							const avgVal = step.average as number;
 							expect(minVal).toBeLessThanOrEqual(maxVal);
-							// Allow tiny IEEE-754 floating-point rounding tolerance on average bounds
 							expect(avgVal).toBeGreaterThanOrEqual(minVal - 1e-7);
 							expect(avgVal).toBeLessThanOrEqual(maxVal + 1e-7);
 							expect(step.interval).toEqual([minVal, maxVal]);
@@ -154,31 +174,33 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 
 					if (rows.length > 0) {
 						const lastStep = agg[rows.length - 1] as Record<string, unknown>;
-						expect(agg.total_value_count).toBe(lastStep.value_count);
-						expect(agg.total_sum).toBe(lastStep.sum);
-						expect(agg.total_average).toBe(lastStep.average);
-						expect(agg.total_min).toBe(lastStep.min);
-						expect(agg.total_max).toBe(lastStep.max);
-						expect(agg.total_interval).toEqual(lastStep.interval);
+						expect(agg.totalValueCount).toBe(lastStep.valueCount);
+						expect(agg.totalSum).toBe(lastStep.sum);
+						expect(agg.totalAverage).toBe(lastStep.average);
+						expect(agg.totalMin).toBe(lastStep.min);
+						expect(agg.totalMax).toBe(lastStep.max);
+						expect(agg.totalInterval).toEqual(lastStep.interval);
 					} else {
-						expect(agg.total_value_count).toBe(0);
-						expect(agg.total_sum).toBeNull();
-						expect(agg.total_average).toBeNull();
-						expect(agg.total_min).toBeNull();
-						expect(agg.total_max).toBeNull();
-						expect(agg.total_interval).toBeNull();
+						expect(agg.totalValueCount).toBe(0);
+						expect(agg.totalSum).toBeNull();
+						expect(agg.totalAverage).toBeNull();
+						expect(agg.totalMin).toBeNull();
+						expect(agg.totalMax).toBeNull();
+						expect(agg.totalInterval).toBeNull();
 					}
 				},
 			),
 		);
 	});
 
-	it('Multi-Selector Same-outputKey Equivalence Invariant: agg("a as v", "b as v") matches agg("v") on [{ v: [a, b] }]', async () => {
+	it('Multi-Selector Same-outputKey Equivalence Invariant: agg("a as v, b as v") matches agg("v") on [{ v: [a, b] }]', async () => {
 		const scalarNumOrNullArb = fc.oneof(
 			fc.constant(null),
 			fc.constant(''),
 			fc.integer({ min: -5000, max: 5000 }),
 		);
+		const splitArgs = parseArgListFromString('a as v, b as v');
+		const combArgs = parseArgListFromString('v');
 
 		await assertProperty(
 			'templates/payload-filters__aggregate-same-outputkey-equivalence',
@@ -191,23 +213,23 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 					const splitRows = pairs.map(([a, b]) => ({ a, b }));
 					const combinedRows = pairs.map(([a, b]) => ({ v: [a, b] }));
 
-					const aggSplit = aggregateFilter(splitRows, 'a as v', 'b as v');
-					const aggCombined = aggregateFilter(combinedRows, 'v');
+					const aggSplit = aggFilter(splitRows, splitArgs);
+					const aggCombined = aggFilter(combinedRows, combArgs);
 
 					expect(aggSplit).toEqual(aggCombined);
 					expect(aggSplit.v).toEqual(aggCombined.v);
-					expect(aggSplit.total_value_count).toBe(aggCombined.total_value_count);
-					expect(aggSplit.total_sum).toBe(aggCombined.total_sum);
-					expect(aggSplit.total_average).toBe(aggCombined.total_average);
-					expect(aggSplit.total_min).toBe(aggCombined.total_min);
-					expect(aggSplit.total_max).toBe(aggCombined.total_max);
-					expect(aggSplit.total_interval).toEqual(aggCombined.total_interval);
+					expect(aggSplit.totalValueCount).toBe(aggCombined.totalValueCount);
+					expect(aggSplit.totalSum).toBe(aggCombined.totalSum);
+					expect(aggSplit.totalAverage).toBe(aggCombined.totalAverage);
+					expect(aggSplit.totalMin).toBe(aggCombined.totalMin);
+					expect(aggSplit.totalMax).toBe(aggCombined.totalMax);
+					expect(aggSplit.totalInterval).toEqual(aggCombined.totalInterval);
 				},
 			),
 		);
 	});
 
-	it('Percentage Safety Invariant: percentage returns null iff either input is non-numeric or total is 0, and finite number otherwise', async () => {
+	it('Percent Safety Invariant: percent returns null iff either input is non-numeric or total is 0, and finite number otherwise', async () => {
 		const numOrBadArb = fc.oneof(
 			fc.double({ min: -1e5, max: 1e5, noNaN: true, noDefaultInfinity: true }),
 			fc.constant(0),
@@ -219,7 +241,11 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 		await assertProperty(
 			'templates/payload-filters__percentage-safety',
 			fc.property(numOrBadArb, numOrBadArb, (val, total) => {
-				const res = percentageFilter(val, total);
+				const res = percentFilter(val, {
+					positional: [total],
+					named: new Map(),
+					duplicateNamedKeys: [],
+				});
 				const validVal = typeof val === 'number' && Number.isFinite(val);
 				const validTotal =
 					typeof total === 'number' && Number.isFinite(total) && total !== 0;
@@ -265,17 +291,15 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				mixedValueArb,
 				fc.constantFrom<'asc' | 'desc'>('asc', 'desc'),
 				fc.boolean(),
-				(a, b, c, dir, natural) => {
-					const opts = { natural, language: 'en' };
+				(a, b, c, dir, exact) => {
+					const opts = { exact, language: 'en' };
 					const ab = compareRhizomeValues(a, b, dir, opts);
 					const ba = compareRhizomeValues(b, a, dir, opts);
 					const bc = compareRhizomeValues(b, c, dir, opts);
 					const ac = compareRhizomeValues(a, c, dir, opts);
 
-					// Antisymmetry: sign(cmp(a, b)) + sign(cmp(b, a)) === 0
 					expect(Math.sign(ab) + Math.sign(ba)).toBe(0);
 
-					// Transitivity: if a <= b and b <= c then a <= c (and strict if either is strict)
 					if (ab <= 0 && bc <= 0) {
 						expect(ac).toBeLessThanOrEqual(0);
 						if (ab < 0 || bc < 0) {
@@ -283,11 +307,12 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 						}
 					}
 
-					// NULLS LAST in both asc and desc
-					const sorted = (natural ? sortNaturalFilter : sortFilter)(
-						[{ v: a }, { v: b }, { v: c }],
-						`v ${dir}`,
-					) as { v: unknown }[];
+					const sortArgs = parseArgListFromString(
+						exact ? `v ${dir}, exact: true` : `v ${dir}`,
+					);
+					const sorted = sortFilter([{ v: a }, { v: b }, { v: c }], sortArgs) as {
+						v: unknown;
+					}[];
 					let seenVacuous = false;
 					for (const row of sorted) {
 						const vac = isVacuousSortOrGroupValue(row.v);
@@ -310,13 +335,14 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 			{ id: 2, due: '2026-10-28' },
 			{ id: 3, due: '2026-10-01..2026-10-31' },
 		];
+		const dueArgs = parseArgListFromString('due');
 
 		await assertProperty(
 			'templates/payload-filters__group-by-temporal-subsumption-permutation',
 			fc.property(
 				fc.shuffledSubarray(baseEntries, { minLength: 4, maxLength: 4 }),
 				(perm) => {
-					const groups = groupByFilter(perm, 'due');
+					const groups = groupFilter(perm, dueArgs);
 					expect(groups).toHaveLength(1);
 					expect(String(groups[0]?.name)).toBe('2026-10-01..2026-10-31');
 					expect(groups[0]?.size).toBe(4);
@@ -336,7 +362,10 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				(rows, k1, k2) => {
 					const nestedRows = rows.map((r) => ({ nested: r }));
 					const snapshot = JSON.stringify(nestedRows);
-					pickFilter(nestedRows, 'nested', `nested.${k1} as nested.${k2}`);
+					pickFilter(
+						nestedRows,
+						parseArgListFromString(`nested, nested.${k1} as nested.${k2}`),
+					);
 					expect(JSON.stringify(nestedRows)).toBe(snapshot);
 				},
 			),
@@ -369,18 +398,21 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 			fc.dictionary(safeKeyArb, scalarValueArb, { maxKeys: 4 }),
 		);
 		const tableRowArb = fc.dictionary(trickyKeyArb, tableCellArb, { maxKeys: 5 });
-		const alignSpecArb = fc
-			.tuple(fc.constantFrom('', '<', '^', '>'), trickyKeyArb)
-			.map(([sigil, col]) => `${sigil}${col}`);
 
 		await assertProperty(
 			'templates/payload-filters__table-gfm-structural-invariant',
 			fc.property(
 				fc.array(tableRowArb, { minLength: 0, maxLength: 8 }),
-				fc.array(alignSpecArb, { minLength: 0, maxLength: 4 }),
-				(rows, alignSpecs) => {
+				fc.array(trickyKeyArb, { minLength: 0, maxLength: 2 }),
+				(rows, rightCols) => {
 					const snapshotBefore = JSON.stringify(rows);
-					const out = tableFilter(rows, ...alignSpecs);
+					const alignArgs =
+						rightCols.length > 0
+							? parseArgListFromString(
+									`right: [${rightCols.map((c) => JSON.stringify(c)).join(', ')}]`,
+								)
+							: undefined;
+					const out = tableFilter(rows, alignArgs);
 					expect(JSON.stringify(rows)).toBe(snapshotBefore);
 
 					const discoveredCols = new Set<string>();
@@ -405,7 +437,6 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 						expect(line.includes('\r')).toBe(false);
 						expect(line.startsWith('| ')).toBe(true);
 						expect(line.endsWith(' |')).toBe(true);
-						// Count unescaped `|` characters (not preceded by an odd number of `\`)
 						const unescapedPipes =
 							line.replace(/\\\\/g, '').replace(/\\\|/g, '').split('|').length - 1;
 						expect(unescapedPipes).toBe(expectedUnescapedPipes);
@@ -427,28 +458,31 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 			minKeys: 1,
 			maxKeys: 4,
 		});
-		const styleSpecArb = fc.constantFrom(
-			'-',
-			'1.',
-			'-, ...',
-			'1., ...',
-			'1., -',
-			'1., -, ...',
-			'-, 1., -',
+		const markersExprArb = fc.constantFrom(
+			'"-"',
+			'"1."',
+			'["-", "..."]',
+			'["1.", "..."]',
+			'["1.", "-"]',
+			'["1.", "-", "..."]',
+			'["-", "1.", "-"]',
 		);
 
 		await assertProperty(
 			'templates/payload-filters__list-and-sentence-structural-invariant',
 			fc.property(
 				fc.array(nestedRowArb, { minLength: 0, maxLength: 8 }),
-				styleSpecArb,
+				markersExprArb,
 				safeKeyArb,
 				safeKeyArb,
-				(rows, styleSpec, groupKey, pickKey) => {
+				(rows, markersExpr, groupKey, pickKey) => {
 					const snapshotBefore = JSON.stringify(rows);
 
 					const sentenceOut = sentenceFilter(rows);
-					const listOut = listFilter(rows, styleSpec);
+					const listOut = listFilter(
+						rows,
+						parseArgListFromString(`markers: ${markersExpr}`),
+					);
 					expect(typeof sentenceOut).toBe('string');
 					expect(typeof listOut).toBe('string');
 					expect(JSON.stringify(rows)).toBe(snapshotBefore);
@@ -461,27 +495,58 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 						}
 					}
 
-					// Check GroupByBucket (size) vs (size+) horizon badge invariant on 1-key leaf projection
 					const rowsWithPickAndGroup = rows.map((r, idx) => ({
 						...r,
 						[groupKey]: idx % 2 === 0 ? 'GroupA' : 'GroupB',
 						[pickKey]: `Item_${idx}`,
 					}));
-					const grouped = groupByFilter(rowsWithPickAndGroup, groupKey);
+					const grouped = groupFilter(
+						rowsWithPickAndGroup,
+						parseArgListFromString(groupKey),
+					);
 					if (grouped.length > 0) {
-						// With depth N = 1 ("1."), bucket items at depth 2 hit horizon -> (size+)
-						const truncatedList = listFilter(grouped, '1.', pickKey);
+						const truncatedList = listFilter(
+							grouped,
+							parseArgListFromString(`${pickKey}, markers: "1."`),
+						);
 						const firstTruncatedLine = truncatedList.split('\n')[0] ?? '';
 						expect(firstTruncatedLine).toContain(`(${grouped[0]!.size}+)`);
 
-						// With depth N = 6 ("1., ..."), 1-key scalar items at depth 2 do not hit horizon -> (size)
-						const fullList = listFilter(grouped, '1., ...', pickKey);
+						const fullList = listFilter(
+							grouped,
+							parseArgListFromString(`${pickKey}, markers: ["1.", "..."]`),
+						);
 						const firstFullLine = fullList.split('\n')[0] ?? '';
 						expect(firstFullLine).toContain(`(${grouped[0]!.size})`);
 						expect(firstFullLine).not.toContain(`(${grouped[0]!.size}+)`);
 					}
 				},
 			),
+		);
+	});
+
+	it('URI Filter RFC 3986 & Markdown Link Safety Invariant: uri escapes spaces as %20, escapes ( and ) as %28/%29, and round-trips through mode: "decode"', async () => {
+		const decodeArgs = {
+			positional: [],
+			named: new Map<string, unknown>([['mode', 'decode']]),
+			duplicateNamedKeys: [],
+		};
+		const emptyArgs = {
+			positional: [],
+			named: new Map<string, unknown>(),
+			duplicateNamedKeys: [],
+		};
+
+		await assertProperty(
+			'templates/payload-filters__uri-rfc3986-markdown-roundtrip',
+			fc.property(fc.string({ minLength: 0, maxLength: 40 }), (text) => {
+				const encoded = uriFilter(text, emptyArgs);
+				expect(encoded.includes(' ')).toBe(false);
+				expect(encoded.includes('(')).toBe(false);
+				expect(encoded.includes(')')).toBe(false);
+				const decoded = uriFilter(encoded, decodeArgs);
+				expect(decoded).toBe(text);
+			}),
 		);
 	});
 });

@@ -7,8 +7,8 @@
 - **Legacy Dataview coexistence:** To preserve adoption on existing vaults, Rhizome continues reading wrapped Dataview inline fields (`[key:: value]` and `(key:: value)`) on plain-text segments remaining after excluded ranges and Rhizome properties are resolved (§8).
 - **Template & `| body` integration:**
   - Template PositionMarkers (`%% ◊prepend %%` and `%% ◊append %%`) carry no property sigil, so they are parsed as ordinary inline comments by §4 with zero property diagnostics and are skipped when inside excluded ranges.
-  - Because delimited Rhizome inline properties and PositionMarkers are standard Obsidian `%%...%%` comments, `| body`'s `"comments"` / `comments: "obsidian"` exclusion strips all `%%...%%` comment spans uniformly—removing plain comments, PositionMarkers, `.` and `!` properties, and `~` header/closer wrappers while leaving `~`'s prose content intact.
-  - Passing a note object to `{% frontmatter source_note %}` copies only `source === 'frontmatter'` entries (excluding `source === 'inline'` and `source === 'dataview'`), whereas `{% frontmatter source_note.properties %}` copies the merged `properties` map.
+  - Because delimited Rhizome inline properties and PositionMarkers are standard Obsidian `%%...%%` comments, `| body`'s `exclude: "comments"` / `comments: ["obsidian"]` exclusion strips all `%%...%%` comment spans uniformly—removing plain comments, PositionMarkers, `.` and `!` properties, and `~` header/closer wrappers while leaving `~`'s prose content intact.
+  - Passing a note object to `{% frontmatter sourceNote %}` copies only `source === 'frontmatter'` entries (excluding `source === 'inline'` and `source === 'dataview'`), whereas `{% frontmatter sourceNote.properties %}` copies the merged `properties` map.
 
 ## 2. Carriers and Structure
 

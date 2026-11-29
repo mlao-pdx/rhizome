@@ -1,9 +1,10 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-	groupByFilter,
+	groupFilter,
 	type HeadingLevelSpec,
 	headingFilter,
+	parseArgListFromString,
 	renderRhizomeTemplate,
 } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
@@ -22,6 +23,10 @@ const headingLevelSpecArb: fc.Arbitrary<HeadingLevelSpec> = fc.constantFrom<Head
 	'promote',
 	'demote',
 );
+
+function formatHeadingSpecExpr(spec: HeadingLevelSpec): string {
+	return typeof spec === 'number' ? String(spec) : JSON.stringify(spec);
+}
 
 const trickyHeadingScalarArb = fc.oneof(
 	fc.constant(null),
@@ -48,7 +53,12 @@ describe('Heading Filter & Tag Property Invariants', () => {
 					const snapshotBefore = JSON.stringify(rows);
 					const out =
 						levelSpec !== undefined
-							? headingFilter(rows, levelSpec)
+							? headingFilter(
+									rows,
+									parseArgListFromString(
+										`level: ${formatHeadingSpecExpr(levelSpec)}`,
+									),
+								)
 							: headingFilter(rows);
 					expect(JSON.stringify(rows)).toBe(snapshotBefore);
 
@@ -73,7 +83,7 @@ describe('Heading Filter & Tag Property Invariants', () => {
 		);
 	});
 
-	it('GroupBy Heading Hierarchy & Post-H6 List Transition Invariant: group_by buckets emit Missing value for vacuous names, omit (size) badges on headings, and transition to list at depth > 6', async () => {
+	it('Group Heading Hierarchy & Post-H6 List Transition Invariant: group buckets emit Missing value for vacuous names, omit (size) badges on headings, and transition to list at depth > 6', async () => {
 		await assertProperty(
 			'templates/heading-filter__group-by-h6-transition-invariant',
 			fc.property(
@@ -88,8 +98,11 @@ describe('Heading Filter & Tag Property Invariants', () => {
 					{ minLength: 1, maxLength: 6 },
 				),
 				(startLevel, items) => {
-					const grouped = groupByFilter(items, 'g1, g2, g3');
-					const out = headingFilter(grouped, startLevel, 'title');
+					const grouped = groupFilter(items, parseArgListFromString('g1, g2, g3'));
+					const out = headingFilter(
+						grouped,
+						parseArgListFromString(`title, level: ${String(startLevel)}`),
+					);
 					expect(out.startsWith('\n')).toBe(true);
 					expect(out.endsWith('\n')).toBe(true);
 
@@ -115,11 +128,13 @@ describe('Heading Filter & Tag Property Invariants', () => {
 				fc.array(headingLevelSpecArb, { minLength: 1, maxLength: 4 }),
 				fc.option(headingLevelSpecArb, { nil: null }),
 				async (initialLevel, blockSpecs, filterSpec) => {
-					const openTags = blockSpecs.map((s) => `{%- heading ${s} -%}`).join('');
+					const openTags = blockSpecs
+						.map((s) => `{%- heading ${formatHeadingSpecExpr(s)} -%}`)
+						.join('');
 					const closeTags = blockSpecs.map(() => '{%- endheading -%}').join('');
 					const innerFilter =
 						filterSpec !== null
-							? `{{- "Inner" | heading: "${filterSpec}" -}}`
+							? `{{- "Inner" | heading: level: ${formatHeadingSpecExpr(filterSpec)} -}}`
 							: '{{- "Inner" | heading -}}';
 
 					const template = [

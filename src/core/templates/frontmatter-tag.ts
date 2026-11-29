@@ -1,14 +1,12 @@
-import type { SourceSpan } from '@core/search';
+import { FORBIDDEN_KEYS, type SourceSpan } from '@core/search';
 import {
-	Context,
 	evalToken,
+	type Context,
 	type Liquid,
 	Tag,
 	type TagToken,
-	Tokenizer,
 	type TopLevelToken,
 	toPromise,
-	toValueSync,
 	TypeGuards,
 	type ValueToken,
 } from 'liquidjs';
@@ -17,21 +15,31 @@ import {
 	MAX_TEMPLATE_OUTPUT_CHARS,
 	measureSerializedFrontmatterCharsBounded,
 } from './render-limits';
+import { isArrayLiteralToken } from './rhizome-array-literal';
 import {
+	assertNoDirectionModifiers,
+	parseArgListFromString,
+	type ParsedPositionalArg,
+	resolveDynamicLeafTargetSegmentsSync,
+	resolveStaticTargetSegments,
+} from './rhizome-arg-parser';
+import { DurationLiteralToken, IsoDateLiteralToken } from './rhizome-operators';
+import {
+	isPlainRecord,
 	overwriteDeepTargetValue,
-	type ParsedPathSelector,
-	parsePickOrAggSelectors,
-	readDeepPath,
-	runSelectorFilterPipeline,
 	shallowClonePlainRecord,
-} from './selector-evaluator';
-import { TaggedTemplateDiagnosticError } from './target-path-tag';
+} from './projection-evaluator';
+import { TaggedTemplateDiagnosticError } from './target-tag';
 import {
 	applyFrontmatterMutation,
 	readTemplateTargetState,
 	serializeFrontmatterValue,
 } from './template-target-state';
-import { installTemporalTokenizerExtensions, unwrapLiquidValue } from './temporal-drop';
+import {
+	installTemporalTokenizerExtensions,
+	TemporalDrop,
+	unwrapLiquidValue,
+} from './temporal-drop';
 import type { TemplateDiagnostic } from './types';
 
 function failFrontmatterArgs(
@@ -53,136 +61,138 @@ function failFrontmatterArgs(
 	};
 }
 
+function isStaticScalarOrArrayToken(tok: ValueToken): boolean {
+	if (
+		TypeGuards.isQuotedToken(tok) ||
+		TypeGuards.isNumberToken(tok) ||
+		TypeGuards.isLiteralToken(tok) ||
+		TypeGuards.isRangeToken(tok) ||
+		isArrayLiteralToken(tok) ||
+		tok instanceof DurationLiteralToken ||
+		tok instanceof IsoDateLiteralToken
+	) {
+		return true;
+	}
+	if (
+		TypeGuards.isPropertyAccessToken(tok) &&
+		tok.variable === undefined &&
+		tok.props.length === 1
+	) {
+		const onlyText = tok.props[0]?.getText() ?? '';
+		// Bare `@today`, `@now`, `@vault`, `@tz`, `@language`, `@trigger` are scalars/temporals, not note records
+		if (
+			onlyText.startsWith('@') &&
+			onlyText !== '@this' &&
+			onlyText !== '@template' &&
+			onlyText !== '@frontmatter' &&
+			onlyText !== '@item'
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
- * Parses and validates comma-separated argument tokens for `{% frontmatter ... %}` at Pass 1,
- * validating static quoted selector strings eagerly.
+ * Parses and validates `<ArgList>` arguments for `{% frontmatter ... %}` at Pass 1.
  */
 export function parseFrontmatterTagArgs(
 	rawArgs: string,
-	liquid: Liquid,
+	_liquid: Liquid,
 	headerSpan: SourceSpan,
 	file: string | null = null,
 ):
-	| { readonly ok: true; readonly argTokens: readonly ValueToken[] }
+	| { readonly ok: true; readonly positional: readonly ParsedPositionalArg[] }
 	| { readonly ok: false; readonly diagnostic: TemplateDiagnostic } {
 	const trimmed = rawArgs.trim();
 	if (trimmed.length === 0) {
 		return failFrontmatterArgs(
-			"Missing selector arguments in '{% frontmatter %}' tag.",
-			"Pass one or more quoted selector strings (or an array variable), e.g., '{% frontmatter \"template.tags as tags, 'active' as status\" %}'.",
+			"Missing arguments in '{% frontmatter %}' tag.",
+			"Pass record/note expressions or '<Expr> as <TargetPath>' projections, e.g., '{% frontmatter @template.tags, \"open\" as status %}'.",
 			headerSpan,
 			file,
 		);
 	}
 
 	installTemporalTokenizerExtensions();
-	const tokenizer = new Tokenizer(trimmed, liquid.options.operators, file ?? undefined);
-	const argTokens: ValueToken[] = [];
-	const staticCheckContext = new Context({});
-
 	try {
-		while (!tokenizer.end()) {
-			tokenizer.skipBlank();
-			if (tokenizer.peek() === ',') {
+		const parsed = parseArgListFromString(trimmed, file ?? undefined);
+		assertNoDirectionModifiers(parsed, "'{% frontmatter %}' tag", (m) => new Error(m));
+
+		if (parsed.named.length > 0) {
+			const firstNamed = parsed.named[0]!;
+			return failFrontmatterArgs(
+				`Named option syntax '${firstNamed.key}: ${firstNamed.rawExpr}' is not used in '{% frontmatter %}'.`,
+				`Write '${firstNamed.rawExpr} as ${firstNamed.key}' instead of '${firstNamed.key}: ${firstNamed.rawExpr}'.`,
+				headerSpan,
+				file,
+			);
+		}
+
+		if (parsed.positional.length === 0) {
+			return failFrontmatterArgs(
+				"Missing arguments in '{% frontmatter %}' tag.",
+				"Pass at least one record/note or '<Expr> as <TargetPath>' projection.",
+				headerSpan,
+				file,
+			);
+		}
+
+		for (const pos of parsed.positional) {
+			if (pos.targetPath === null && isStaticScalarOrArrayToken(pos.expr)) {
 				return failFrontmatterArgs(
-					`Unexpected ',' in '{% frontmatter ${trimmed} %}' tag.`,
-					'Provide a selector expression before and after each comma, e.g., \'{% frontmatter "title", "status as state" %}\'.',
+					`Literal or temporal expression '${pos.rawExpr}' in '{% frontmatter %}' requires 'as <key>'.`,
+					`Specify a target frontmatter key, e.g., '${pos.rawExpr} as status'.`,
 					headerSpan,
 					file,
 				);
-			}
-			const tok = tokenizer.readValue();
-			if (!tok) {
-				return failFrontmatterArgs(
-					`Invalid argument syntax near '${tokenizer.remaining().trim()}' in '{% frontmatter %}' tag.`,
-					'Wrap selector strings in quotes, e.g., \'{% frontmatter "author as meta.owner" %}\'.',
-					headerSpan,
-					file,
-				);
-			}
-			if (TypeGuards.isQuotedToken(tok)) {
-				const literalStr = unwrapLiquidValue(
-					toValueSync(evalToken(tok, staticCheckContext)),
-				);
-				parsePickOrAggSelectors([literalStr], { allowLiterals: true, strict: true });
-			}
-			argTokens.push(tok);
-			tokenizer.skipBlank();
-			if (!tokenizer.end()) {
-				if (tokenizer.peek() !== ',') {
-					return failFrontmatterArgs(
-						`Unexpected token '${tokenizer.remaining().trim()}' in '{% frontmatter %}' tag.`,
-						'Wrap selector expressions in quotes (e.g., \'{% frontmatter "title as name" %}\') and separate multiple arguments with commas.',
-						headerSpan,
-						file,
-					);
-				}
-				tokenizer.advance(1);
-				tokenizer.skipBlank();
-				if (tokenizer.end()) {
-					return failFrontmatterArgs(
-						`Trailing comma in '{% frontmatter ${trimmed} %}' tag.`,
-						'Remove the trailing comma or provide another selector argument.',
-						headerSpan,
-						file,
-					);
-				}
 			}
 		}
+
+		return { ok: true, positional: parsed.positional };
 	} catch (err: unknown) {
 		const msg = err instanceof Error ? err.message : String(err);
 		return failFrontmatterArgs(
 			msg.endsWith('.') ? msg : `${msg}.`,
-			"Use '<source> [| <filters>] [as <target>]' syntax inside quotes, e.g., '{% frontmatter \"today as created, 'open' as status\" %}'.",
+			"Use '<Expr> [as <TargetPath>]' separated by commas (wrap filter pipelines in '(...)'), e.g., '{% frontmatter @today as created, \"open\" as status %}'.",
 			headerSpan,
 			file,
 		);
 	}
-
-	if (argTokens.length === 0) {
-		return failFrontmatterArgs(
-			"Missing selector arguments in '{% frontmatter %}' tag.",
-			"Pass at least one selector string or array variable to '{% frontmatter %}'.",
-			headerSpan,
-			file,
-		);
-	}
-
-	return { ok: true, argTokens: Object.freeze(argTokens) };
 }
 
-function evaluateSelectorSourceAgainstContext(
-	ctx: Context,
-	liquid: Liquid,
-	selector: ParsedPathSelector,
-): unknown {
-	let rawVal: unknown;
-	if (selector.isNullLiteral) {
-		rawVal = null;
-	} else if (selector.hasLiteral) {
-		rawVal = selector.literalValue;
-	} else if (selector.segments.length === 0) {
-		rawVal = unwrapLiquidValue(ctx.getSync(['this']));
-	} else {
-		const rootVal = unwrapLiquidValue(ctx.getSync([selector.segments[0]!]));
-		rawVal =
-			selector.segments.length === 1
-				? rootVal
-				: readDeepPath(rootVal, selector.segments.slice(1));
-	}
+function isVaultQueryMatchLike(
+	val: Record<string, unknown>,
+): val is Record<string, unknown> & { readonly properties: Readonly<Record<string, unknown>> } {
+	return (
+		'file' in val &&
+		'properties' in val &&
+		isPlainRecord(val.properties) &&
+		'tags' in val &&
+		Array.isArray(val.tags) &&
+		'headings' in val &&
+		Array.isArray(val.headings)
+	);
+}
 
-	if (selector.filterRaw === null) {
-		return rawVal === undefined ? null : rawVal;
+function mergeRecordIntoFrontmatter(
+	nextFrontmatter: Record<string, unknown>,
+	clonedContainers: Set<Record<string, unknown>>,
+	recordSource: Readonly<Record<string, unknown>>,
+): void {
+	for (const key of Object.keys(recordSource)) {
+		if (FORBIDDEN_KEYS.has(key) || key.startsWith('@')) continue;
+		const serialized = serializeFrontmatterValue(recordSource[key]);
+		overwriteDeepTargetValue(nextFrontmatter, clonedContainers, [key], serialized);
 	}
-	return runSelectorFilterPipeline(rawVal, selector.filterRaw, ctx, liquid);
 }
 
 /**
- * Registers the `{% frontmatter <selector>, ... %}` tag on `liquid`.
+ * Registers the `{% frontmatter <ArgList> %}` tag on `liquid`.
  */
 export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTagBinding): void {
 	class FrontmatterTag extends Tag {
-		public readonly argTokens: readonly ValueToken[] | null;
+		public readonly positional: readonly ParsedPositionalArg[] | null;
 		private readonly headerSpan: SourceSpan;
 		private readonly externalFile: string | null;
 
@@ -213,42 +223,16 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 				externalFile,
 			);
 			if (parsed.ok) {
-				this.argTokens = parsed.argTokens;
+				this.positional = parsed.positional;
 			} else {
-				this.argTokens = null;
+				this.positional = null;
 				env.diagnostics.push(parsed.diagnostic);
 			}
 		}
 
 		public async render(ctx: Context): Promise<void> {
-			if (this.argTokens === null) {
+			if (this.positional === null) {
 				return;
-			}
-
-			const evaluatedArgs: unknown[] = [];
-			for (const tok of this.argTokens) {
-				const rawVal: unknown = await toPromise(evalToken(tok, ctx));
-				evaluatedArgs.push(unwrapLiquidValue(rawVal));
-			}
-
-			let selectors: ParsedPathSelector[];
-			try {
-				selectors = parsePickOrAggSelectors(evaluatedArgs, {
-					allowLiterals: true,
-					strict: true,
-				});
-			} catch (err: unknown) {
-				const msg = err instanceof Error ? err.message : String(err);
-				throw new TaggedTemplateDiagnosticError(
-					Object.freeze({
-						code: 'INVALID_FRONTMATTER_TAG_ARGS',
-						severity: 'error',
-						issue: msg.endsWith('.') ? msg : `${msg}.`,
-						hint: "Pass non-empty selector strings ('<source> [| <filters>] [as <target>]') or an array of selector strings.",
-						span: this.headerSpan,
-						file: this.externalFile,
-					}),
-				);
 			}
 
 			const state = readTemplateTargetState(ctx);
@@ -259,10 +243,10 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 			const nextFrontmatter = shallowClonePlainRecord(state.frontmatterRaw);
 			const clonedContainers = new Set<Record<string, unknown>>([nextFrontmatter]);
 
-			for (const selector of selectors) {
-				let evaluated: unknown;
+			for (const pos of this.positional) {
+				let rawVal: unknown;
 				try {
-					evaluated = evaluateSelectorSourceAgainstContext(ctx, this.liquid, selector);
+					rawVal = await toPromise(evalToken(pos.expr, ctx));
 				} catch (err: unknown) {
 					const msg = err instanceof Error ? err.message : String(err);
 					throw new TaggedTemplateDiagnosticError(
@@ -270,18 +254,66 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 							code: 'TEMPLATE_RENDER_ERROR',
 							severity: 'error',
 							issue: msg.endsWith('.') ? msg : `${msg}.`,
-							hint: "Verify the filter pipeline inside '{% frontmatter %}'.",
+							hint: "Verify the expressions inside '{% frontmatter %}'.",
 							span: this.headerSpan,
 							file: this.externalFile,
 						}),
 					);
 				}
-				const serialized = serializeFrontmatterValue(evaluated);
-				overwriteDeepTargetValue(
-					nextFrontmatter,
-					clonedContainers,
-					selector.outputSegments,
-					serialized,
+
+				if (pos.targetPath !== null) {
+					const serialized = serializeFrontmatterValue(rawVal);
+					overwriteDeepTargetValue(
+						nextFrontmatter,
+						clonedContainers,
+						pos.targetPath.segments,
+						serialized,
+					);
+					continue;
+				}
+
+				const unwrapped = unwrapLiquidValue(rawVal);
+				const implicitLeaf =
+					resolveStaticTargetSegments(pos) ??
+					resolveDynamicLeafTargetSegmentsSync(pos, ctx);
+
+				if (
+					isPlainRecord(unwrapped) &&
+					!(unwrapped instanceof TemporalDrop) &&
+					!(unwrapped instanceof Date)
+				) {
+					if (isVaultQueryMatchLike(unwrapped)) {
+						mergeRecordIntoFrontmatter(
+							nextFrontmatter,
+							clonedContainers,
+							unwrapped.properties,
+						);
+					} else {
+						mergeRecordIntoFrontmatter(nextFrontmatter, clonedContainers, unwrapped);
+					}
+					continue;
+				}
+
+				if (implicitLeaf !== null) {
+					const serialized = serializeFrontmatterValue(rawVal);
+					overwriteDeepTargetValue(
+						nextFrontmatter,
+						clonedContainers,
+						implicitLeaf,
+						serialized,
+					);
+					continue;
+				}
+
+				throw new TaggedTemplateDiagnosticError(
+					Object.freeze({
+						code: 'INVALID_FRONTMATTER_TAG_ARGS',
+						severity: 'error',
+						issue: `Expression '${pos.rawExpr}' in '{% frontmatter %}' did not evaluate to a note/record and has no target key.`,
+						hint: `Add 'as <key>' to project a scalar or array value, e.g., '${pos.rawExpr} as my_field'.`,
+						span: this.headerSpan,
+						file: this.externalFile,
+					}),
 				);
 			}
 
@@ -309,6 +341,14 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 			}
 
 			applyFrontmatterMutation(state, nextFrontmatter);
+		}
+
+		public *arguments(): IterableIterator<ValueToken> {
+			if (this.positional !== null) {
+				for (const pos of this.positional) {
+					yield pos.expr;
+				}
+			}
 		}
 	}
 

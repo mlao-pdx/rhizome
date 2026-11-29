@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	createVaultLiquidFs,
 	formatMomentDate,
-	isStrftimeDateFormat,
+	isDatePreset,
 	parseRhizomeTemplatePass1,
 	renderParsedRhizomeTemplate,
 	renderRhizomeTemplate,
@@ -12,17 +12,31 @@ import {
 } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
+const RESERVED_NAMES = new Set([
+	'this',
+	'explain',
+	'cutoff',
+	'as',
+	'asc',
+	'desc',
+	'true',
+	'false',
+	'nil',
+	'null',
+	'empty',
+	'blank',
+	'not',
+	'and',
+	'or',
+	'contains',
+	'__proto__',
+	'prototype',
+	'constructor',
+]);
+
 const validQueryNameArb = fc
 	.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,12}$/)
-	.filter(
-		(name) =>
-			name !== 'this' &&
-			name !== 'explain' &&
-			name !== 'cutoff' &&
-			name !== '__proto__' &&
-			name !== 'prototype' &&
-			name !== 'constructor',
-	);
+	.filter((name) => !RESERVED_NAMES.has(name.toLowerCase()));
 
 const validExecutableQueryBodyArb = fc.constantFrom(
 	'',
@@ -55,7 +69,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 				const template = specs
 					.map(
 						(s) =>
-							`{% query ${s.name} %}${s.query}{% endquery %}\n{{ query.${s.name}.size }}`,
+							`{% query ${s.name} %}${s.query}{% endquery %}\n{{ @query.${s.name}.size }}`,
 					)
 					.join('\n');
 
@@ -105,13 +119,13 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 				const template = entries
 					.map(
 						(e) =>
-							`{% query ${e.name} %}${e.status === 'failed' ? '[unclosed' : e.query}{% endquery %}\nCOUNT_${e.name}={{ query.${e.name}.size | default: -1 }}`,
+							`{% query ${e.name} %}${e.status === 'failed' ? '[unclosed' : e.query}{% endquery %}\nCOUNT_${e.name}={{ @query.${e.name}.size | default: -1 }}`,
 					)
 					.concat([
-						'HOST={{ this.file.basename }}',
-						'HIDDEN_HOST={{ query["◊host"] | default: "NONE" }}',
-						'RANGE={{ yesterday..tomorrow }}',
-						'CMP={% if today == thisyear and yesterday < today and tomorrow > today %}OK{% endif %}',
+						'HOST={{ @this.file.basename }}',
+						'HIDDEN_HOST={{ @query["◊host"] | default: "NONE" }}',
+						'RANGE={{ @yesterday..@tomorrow }}',
+						'CMP={% if @today == @thisyear and @yesterday < @today and @tomorrow > @today %}OK{% endif %}',
 					])
 					.join('\n');
 
@@ -149,7 +163,6 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					expect(prodRes.markdown).toContain('CMP=OK');
 				}
 
-				// In rhizome-sample (allowFailedQueries: true), failed queries bind to `[]` (size 0)
 				const parsed = parseRhizomeTemplatePass1(template);
 				const sampleRes = await renderParsedRhizomeTemplate(
 					template,
@@ -172,20 +185,20 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 		const fragmentArb = fc.constantFrom(
 			'{% query a %}',
 			'{% query a explain %}',
-			'{% query a cutoff: 5 %}',
-			'{% query a cutoff:0 explain %}',
+			'{% query a, cutoff: 5 %}',
+			'{% query a, cutoff:0 %}',
 			'{% query cutoff %}',
-			'{% query a cutoff: -1 %}',
-			'{% query a cutoff : 10 %}',
+			'{% query a, cutoff: -1 %}',
 			'{% query %}',
 			'{% query 123bad %}',
 			'{% endquery %}',
 			'{% endquery extra %}',
+			'{% rhizome\n  echo 1 + 2\n%}',
 			'{% comment %}',
 			'{% endcomment %}',
 			'{% # comment %}',
-			'{{ a.size }}',
-			'{% for x in a %}{{ x }}{% endfor %}',
+			'{{ @query.a.size }}',
+			'{% for x in ["a", "b"] %}{{ x }}{{ @loop.index }}{% endfor %}',
 			'{% if unclosed %}',
 			'{{ unclosed',
 			'tag:work [status: active]',
@@ -321,78 +334,68 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 		);
 	});
 
-	it('Dual-Flavor Date Filter Invariant: % selects LiquidJS strftime while %-free format strings render equivalent Moment.js output', async () => {
+	it('Moment & Preset Date Filter Invariant: Moment tokens, tz: option, and localized presets render deterministically across timestamps and locales', async () => {
 		const epochMsArb = fc.integer({
 			min: Date.UTC(1900, 0, 1, 0, 0, 0, 0),
 			max: Date.UTC(2100, 11, 31, 23, 59, 59, 999),
 		});
 
-		const equivalentSpecArb = fc.constantFrom<
-			readonly [momentToken: string, strftimeToken: string]
-		>(
-			['YYYY', '%Y'],
-			['YY', '%y'],
-			['MM', '%m'],
-			['MMM', '%b'],
-			['MMMM', '%B'],
-			['DD', '%d'],
-			['D', '%-d'],
-			['DDDD', '%j'],
-			['ddd', '%a'],
-			['dddd', '%A'],
-			['d', '%w'],
-			['E', '%u'],
-			['HH', '%H'],
-			['H', '%-H'],
-			['hh', '%I'],
-			['h', '%-I'],
-			['mm', '%M'],
-			['ss', '%S'],
-			['SSS', '%L'],
-			['A', '%p'],
-			['a', '%P'],
-			['X', '%s'],
-			['Z', '%:z'],
-			['ZZ', '%z'],
-			['[literal]', 'literal'],
-			['-', '-'],
-			[':', ':'],
-			['/', '/'],
-			[' ', ' '],
+		const momentTokenArb = fc.constantFrom(
+			'YYYY',
+			'YY',
+			'MM',
+			'MMM',
+			'MMMM',
+			'DD',
+			'D',
+			'ddd',
+			'dddd',
+			'HH',
+			'mm',
+			'ss',
+			'Z',
+			'[literal]',
 		);
-
-		const pairListArb = fc.array(equivalentSpecArb, { minLength: 1, maxLength: 8 });
+		const presetArb = fc.constantFrom('iso', 'short', 'medium', 'long', 'full');
+		const localeArb = fc.constantFrom('en', 'fr', 'de');
+		const tzArb = fc.constantFrom('UTC', 'America/New_York', '+05:30');
 
 		await assertProperty(
 			'templates/date-filter__moment-and-strftime-dual-flavor-equivalence',
-			fc.asyncProperty(epochMsArb, pairListArb, async (ms, pairs) => {
-				const momentFmt = pairs.map((p) => p[0]).join(' | ');
-				const strftimeFmt = `${pairs.map((p) => p[1]).join(' | ')}%n`;
+			fc.asyncProperty(
+				epochMsArb,
+				fc.array(momentTokenArb, { minLength: 1, maxLength: 6 }),
+				presetArb,
+				localeArb,
+				tzArb,
+				async (ms, tokens, preset, locale, tz) => {
+					expect(isDatePreset(preset)).toBe(true);
+					const momentFmt = tokens.join(' ');
+					const zdt =
+						Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO('UTC');
+					const isoDate = `${String(zdt.year).padStart(4, '0')}-${String(zdt.month).padStart(2, '0')}-${String(zdt.day).padStart(2, '0')}`;
+					expect(formatMomentDate(ms, 'YYYY-MM-DD', 'UTC', 'UTC', locale)).toBe(isoDate);
 
-				expect(isStrftimeDateFormat(momentFmt)).toBe(false);
-				expect(isStrftimeDateFormat(strftimeFmt)).toBe(true);
-
-				const zdt = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO('UTC');
-				const isoDate = `${String(zdt.year).padStart(4, '0')}-${String(zdt.month).padStart(2, '0')}-${String(zdt.day).padStart(2, '0')}`;
-				expect(formatMomentDate(ms, 'YYYY-MM-DD', 'UTC', 'UTC')).toBe(isoDate);
-
-				const res = await renderRhizomeTemplate(
-					`M={{ this.file.created | date: ${JSON.stringify(momentFmt)} }}\nS={{ this.file.created | date: ${JSON.stringify(strftimeFmt)} }}`,
-					{
-						runQueries: async () => ({
-							'◊host': [{ file: { created: ms }, properties: {} }],
-						}),
-						runtimeContext: {
-							sourcePath: 'Host.md',
-							referenceTimeMs: ms,
-							timeZone: 'UTC',
+					const res = await renderRhizomeTemplate(
+						`M={{ @this.file.created | date: ${JSON.stringify(momentFmt)}, tz: ${JSON.stringify(tz)} }}\nP={{ @this.file.created | date: ${JSON.stringify(preset)}, tz: ${JSON.stringify(tz)} }}`,
+						{
+							runQueries: async () => ({
+								'◊host': [{ file: { created: ms }, properties: {} }],
+							}),
+							runtimeContext: {
+								sourcePath: 'Host.md',
+								referenceTimeMs: ms,
+								timeZone: 'UTC',
+								language: locale,
+							},
 						},
-					},
-				);
-				expect(res.ok).toBe(true);
-				const expectedVal = formatMomentDate(ms, momentFmt, 'UTC', 'UTC');
-				expect(res.markdown).toBe(`M=${expectedVal}\nS=${expectedVal}\n`);
-			}),
+					);
+					expect(res.ok).toBe(true);
+					const expectedM = formatMomentDate(ms, momentFmt, tz, 'UTC', locale);
+					const expectedP = formatMomentDate(ms, preset, tz, 'UTC', locale);
+					expect(res.markdown).toBe(`M=${expectedM}\nP=${expectedP}`);
+				},
+			),
 		);
 	});
 
@@ -430,8 +433,9 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 								: s.compactColon
 									? `cutoff:${s.cutoffOpt}`
 									: `cutoff: ${s.cutoffOpt}`;
-						const headerArgs = cutoffArg.length > 0 ? `${s.name} ${cutoffArg}` : s.name;
-						return `{% query ${headerArgs} %}#tag{% endquery %}\nSIZE_${s.name}={{ query.${s.name}.size }}`;
+						const headerArgs =
+							cutoffArg.length > 0 ? `${s.name}, ${cutoffArg}` : s.name;
+						return `{% query ${headerArgs} %}#tag{% endquery %}\nSIZE_${s.name}={{ @query.${s.name}.size }}`;
 					})
 					.join('\n');
 				const template = `BODY_START\n${templateBody}`;

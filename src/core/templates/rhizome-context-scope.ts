@@ -1,0 +1,259 @@
+import {
+	Context,
+	Drop,
+	evalToken,
+	Tokenizer,
+	toValue,
+	toValueSync,
+	type ValueToken,
+} from 'liquidjs';
+import { TemporalDrop } from './temporal-drop';
+import { DurationOffsetDrop } from './rhizome-operators';
+
+type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
+
+const AT_DAY_ANCHOR_RE = /^@(?:today|yesterday|tomorrow|(?:last|this|next)day)$/i;
+const POSITIVE_DAY_OFFSET_SUFFIX_RE = /^\+\d+d?(?![a-zA-Z0-9_-])/i;
+const AT_IDENT_START_RE = /^[a-zA-Z_]/;
+const IDENT_WORD_CHAR_RE = /^[a-zA-Z0-9_-]/;
+
+/**
+ * Prototype-pollution keys forbidden across all user bindings and `as <TargetPath>` segments.
+ */
+export const UNSAFE_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
+	'__proto__',
+	'constructor',
+	'prototype',
+]);
+
+/**
+ * Reserved language keywords that cannot be bound as unquoted user variable or target names.
+ */
+export const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = new Set([
+	'true',
+	'false',
+	'nil',
+	'null',
+	'empty',
+	'blank',
+	'as',
+	'asc',
+	'desc',
+]);
+
+const CONTEXT_SCOPE_PATCH_INSTALLED = Symbol.for('rhizome.contextScopePatchInstalled');
+
+/**
+ * Returns `true` when `name` starts with Rhizome's read-only `'@'` runtime prefix.
+ */
+export function isAtPrefixedIdentifier(name: string): boolean {
+	return name.startsWith('@');
+}
+
+/**
+ * Validates that `name` is a legal writable user identifier (for `assign`, `capture`, `for` item
+ * variable, `render` parameter keys, `query` block names, and unquoted `as <TargetPath>` segments).
+ * Throws an error constructed via `createError` (or `new Error`) on violation.
+ */
+export function assertWritableUserIdentifier(
+	name: string,
+	constructLabel: string,
+	createError: (message: string) => Error = (msg) => new Error(msg),
+): void {
+	if (name.length === 0) {
+		throw createError(`Missing identifier in ${constructLabel}.`);
+	}
+	if (name.startsWith('@')) {
+		throw createError(
+			`Cannot bind read-only '@' variable '${name}' in ${constructLabel}. Prefix '@' is reserved for Rhizome runtime globals, '@item', '@loop', and temporal anchors.`,
+		);
+	}
+	if (UNSAFE_PROTOTYPE_KEYS.has(name)) {
+		throw createError(`Unsafe identifier '${name}' is not allowed in ${constructLabel}.`);
+	}
+	if (RESERVED_UNQUOTED_KEYWORDS.has(name)) {
+		throw createError(`Cannot bind reserved keyword '${name}' in ${constructLabel}.`);
+	}
+}
+
+/**
+ * Reads an identifier from `tokenizer` (supporting `@`-prefixed names such as `@this`,
+ * `@query`, `@item`, `@loop`, and compact positive day offsets like `@today+7d`).
+ */
+export function readRhizomeIdentifier(
+	tokenizer: Tokenizer,
+	originalReadIdentifier: (this: Tokenizer) => LiquidIdentifierToken,
+): LiquidIdentifierToken {
+	tokenizer.skipBlank();
+	const begin = tokenizer.p;
+	if (tokenizer.peek() === '@' && AT_IDENT_START_RE.test(tokenizer.peek(1))) {
+		const IdentCtor = originalReadIdentifier.call(new Tokenizer('a')).constructor as new (
+			input: string,
+			begin: number,
+			end: number,
+			file?: string,
+		) => LiquidIdentifierToken;
+
+		tokenizer.advance(2); // '@' + first [a-zA-Z_]
+		while (!tokenizer.end() && IDENT_WORD_CHAR_RE.test(tokenizer.peek())) {
+			tokenizer.advance(1);
+		}
+		const baseIdent = tokenizer.input.slice(begin, tokenizer.p);
+		if (AT_DAY_ANCHOR_RE.test(baseIdent) && tokenizer.peek() === '+') {
+			const suffixMatch = POSITIVE_DAY_OFFSET_SUFFIX_RE.exec(tokenizer.remaining());
+			if (suffixMatch) {
+				tokenizer.advance(suffixMatch[0].length);
+			}
+		}
+		return new IdentCtor(tokenizer.input, begin, tokenizer.p, tokenizer.file);
+	}
+	return originalReadIdentifier.call(tokenizer);
+}
+
+/**
+ * Installs the idempotent `Context.prototype.findScope` guard so:
+ * - `@item` and `@loop` resolve from the innermost pushed scope defining them;
+ * - all other `@*` runtime globals and temporal anchors resolve strictly from
+ *   `this.environments` or `this.globals` and can never be shadowed by item records or scopes.
+ */
+export function installContextAtScopePatch(): void {
+	interface InternalContextProto {
+		[CONTEXT_SCOPE_PATCH_INSTALLED]?: boolean;
+		findScope: (this: InternalContextProto, key: string) => Record<string, unknown>;
+		scopes: Array<Record<string, unknown>>;
+		environments: Record<string, unknown>;
+		globals: Record<string, unknown>;
+	}
+	const proto = Context.prototype as unknown as InternalContextProto;
+	if (proto[CONTEXT_SCOPE_PATCH_INSTALLED]) {
+		return;
+	}
+	const originalFindScope = proto.findScope;
+	proto.findScope = function patchedFindScope(
+		this: InternalContextProto,
+		key: string,
+	): Record<string, unknown> {
+		if (typeof key === 'string' && key.startsWith('@')) {
+			if (key === '@item' || key === '@loop') {
+				for (let i = this.scopes.length - 1; i >= 0; i--) {
+					const candidate = this.scopes[i]!;
+					if (key in candidate) {
+						return candidate;
+					}
+				}
+				return this.globals;
+			}
+			if (key in this.environments) {
+				return this.environments;
+			}
+			return this.globals;
+		}
+		return originalFindScope.call(this, key);
+	};
+	Object.defineProperty(proto, CONTEXT_SCOPE_PATCH_INSTALLED, {
+		value: true,
+		enumerable: false,
+		configurable: false,
+		writable: false,
+	});
+}
+
+function isPlainItemRecord(val: unknown): val is Record<string, unknown> {
+	return typeof val === 'object' && val !== null && !Array.isArray(val) && !(val instanceof Drop);
+}
+
+/**
+ * Builds a `null`-prototype scope frame for evaluating a collection filter expression against `item`:
+ * - Exposes `@item` bound to `item` (including scalar, array, or `null` items).
+ * - Copies top-level own properties of record items (excluding any `'@*'` or prototype-pollution keys)
+ *   so bare `file.basename`, `properties.status`, `name`, `size`, etc. resolve against `item` first,
+ *   falling through to outer `assign` / `for` variables and `@*` globals when absent on `item`.
+ */
+export function createItemScopeRecord(item: unknown): Record<string, unknown> {
+	const scope = Object.create(null) as Record<string, unknown>;
+	if (isPlainItemRecord(item)) {
+		const keys = Object.keys(item);
+		for (let i = 0; i < keys.length; i++) {
+			const k = keys[i]!;
+			if (!k.startsWith('@') && !UNSAFE_PROTOTYPE_KEYS.has(k)) {
+				scope[k] = item[k];
+			}
+		}
+	}
+	scope['@item'] = item;
+	return scope;
+}
+
+function unwrapNonTemporalDrop(val: unknown): unknown {
+	if (val instanceof TemporalDrop || val instanceof DurationOffsetDrop) {
+		return val;
+	}
+	if (val instanceof Drop) {
+		return toValue(val);
+	}
+	return val;
+}
+
+/**
+ * Synchronous evaluation of `exprToken` with `item` pushed onto `ctx` (preserving {@link TemporalDrop}s
+ * while unwrapping Liquid sentinel drops like `NilDrop` to `null`).
+ */
+export function evalExprWithItemSync(exprToken: ValueToken, ctx: Context, item: unknown): unknown {
+	const scopeFrame = createItemScopeRecord(item);
+	ctx.push(scopeFrame);
+	try {
+		const raw: unknown = toValueSync(evalToken(exprToken, ctx, true));
+		if (raw instanceof Promise) {
+			throw new Error(
+				'Asynchronous filters cannot be evaluated inside a synchronous collection selector.',
+			);
+		}
+		return unwrapNonTemporalDrop(raw);
+	} finally {
+		ctx.pop();
+	}
+}
+
+/**
+ * Generator evaluation of `exprToken` with `item` pushed onto `ctx` (preserving {@link TemporalDrop}s).
+ */
+export function* evalExprWithItemGenerator(
+	exprToken: ValueToken,
+	ctx: Context,
+	item: unknown,
+): Generator<unknown, unknown, unknown> {
+	const scopeFrame = createItemScopeRecord(item);
+	ctx.push(scopeFrame);
+	try {
+		const raw: unknown = yield evalToken(exprToken, ctx, true);
+		return unwrapNonTemporalDrop(raw);
+	} finally {
+		ctx.pop();
+	}
+}
+
+/**
+ * Synchronous evaluation of `exprToken` in the outer `ctx` (without pushing an item scope),
+ * preserving {@link TemporalDrop}s.
+ */
+export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient = true): unknown {
+	const raw: unknown = toValueSync(evalToken(exprToken, ctx, lenient));
+	if (raw instanceof Promise) {
+		throw new Error(
+			'Asynchronous filters cannot be evaluated inside a synchronous filter option.',
+		);
+	}
+	return unwrapNonTemporalDrop(raw);
+}
+
+/**
+ * Generator evaluation of `exprToken` in the outer `ctx`, preserving {@link TemporalDrop}s.
+ */
+export function* evalExprOuterGenerator(
+	exprToken: ValueToken,
+	ctx: Context,
+	lenient = true,
+): Generator<unknown, unknown, unknown> {
+	const raw: unknown = yield evalToken(exprToken, ctx, lenient);
+	return unwrapNonTemporalDrop(raw);
+}
