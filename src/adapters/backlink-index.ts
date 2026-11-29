@@ -314,6 +314,9 @@ export class BacklinkIndex {
 
 	/** Drops the snapshot so the next `snapshot()` or `reconcile()` rebuilds from scratch. */
 	dispose(): void {
+		if (this.current !== null) {
+			this.currentProjectionRevision++;
+		}
 		this.current = null;
 		clearBacklinkState(this.state);
 	}

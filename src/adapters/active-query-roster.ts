@@ -247,6 +247,7 @@ function resolveHeadingLevelOption(
 
 interface ActiveSubscription {
 	readonly id: number;
+	readonly groupKey: string;
 	readonly entries: ReadonlyArray<readonly [string, string]>;
 	readonly timeZone: string | undefined;
 	readonly propertyTypes: PropertyTypeRegistry | undefined;
@@ -258,8 +259,15 @@ interface ActiveSubscription {
 	readonly onUnchangedPayload: ((stateRevision: number, payloadHash: string) => void) | undefined;
 	readonly includeHostInHash: boolean;
 	readonly headingLevel: number | (() => number) | undefined;
+	lastHeadingLevel: number | undefined;
 	sourcePath: string | undefined;
 	lastPayloadHash: string | null;
+}
+
+interface GroupObservedRevisions {
+	readonly docMutationRev: number;
+	readonly backlinkProjectionRev: number;
+	readonly renameRevision: number;
 }
 
 function buildConfigGroupKey(
@@ -295,13 +303,13 @@ export class ActiveQueryRoster {
 	private readonly backlinkIndex: BacklinkIndex | undefined;
 	private readonly documentCache: NormalizedDocumentCache | undefined;
 	private readonly subscriptions = new Map<number, ActiveSubscription>();
+	private readonly groupObservedRevisions = new Map<string, GroupObservedRevisions>();
 	private nextId = 1;
 	private activeNudgePromise: Promise<void> | null = null;
 	private rerunPending = false;
 	private rerunOnlyIfChanged = true;
-	private renamePending = false;
+	private renameRevision = 0;
 	private refreshScheduled = false;
-	private dirtySinceLastCompletedPass = false;
 	private vaultRevision = 0;
 	private resetRevision = 0;
 
@@ -386,14 +394,34 @@ export class ActiveQueryRoster {
 			return () => {};
 		}
 
+		const groupKey = buildConfigGroupKey(options?.timeZone, options?.propertyTypes);
+		if (!this.hasActiveSubscriberInGroup(groupKey)) {
+			if (initialResult !== undefined && this.documentCache !== undefined) {
+				this.groupObservedRevisions.set(groupKey, {
+					docMutationRev: this.documentCache.mutationRevision,
+					backlinkProjectionRev: this.backlinkIndex?.projectionRevision ?? 0,
+					renameRevision: this.renameRevision,
+				});
+			} else {
+				this.groupObservedRevisions.delete(groupKey);
+			}
+		}
+
 		const id = this.nextId++;
+		const removeSubscription = () => {
+			if (this.subscriptions.delete(id) && !this.hasActiveSubscriberInGroup(groupKey)) {
+				this.groupObservedRevisions.delete(groupKey);
+			}
+		};
 		const onAbort = () => {
-			this.subscriptions.delete(id);
+			removeSubscription();
 		};
 		const includeHostInHash = options?.includeHostInHash ?? true;
 		const headingLevel = options?.headingLevel;
+		const resolvedHeadingLevel = resolveHeadingLevelOption(headingLevel);
 		const sub: ActiveSubscription = {
 			id,
+			groupKey,
 			entries,
 			timeZone: options?.timeZone,
 			propertyTypes: options?.propertyTypes,
@@ -405,10 +433,11 @@ export class ActiveQueryRoster {
 			onUnchangedPayload: options?.onUnchangedPayload,
 			includeHostInHash,
 			headingLevel,
+			lastHeadingLevel: resolvedHeadingLevel,
 			sourcePath,
 			lastPayloadHash: hashVaultQueryResult(initialResult, {
 				includeHost: includeHostInHash,
-				headingLevel: resolveHeadingLevelOption(headingLevel),
+				headingLevel: resolvedHeadingLevel,
 			}),
 		};
 		this.subscriptions.set(id, sub);
@@ -417,8 +446,17 @@ export class ActiveQueryRoster {
 
 		return () => {
 			signal?.removeEventListener('abort', onAbort);
-			this.subscriptions.delete(id);
+			removeSubscription();
 		};
+	}
+
+	private hasActiveSubscriberInGroup(groupKey: string): boolean {
+		for (const sub of this.subscriptions.values()) {
+			if (!sub.signal?.aborted && sub.groupKey === groupKey) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -428,14 +466,13 @@ export class ActiveQueryRoster {
 	resetAll(): void {
 		this.resetRevision++;
 		this.vaultRevision++;
+		this.groupObservedRevisions.clear();
 		if (this.subscriptions.size === 0) {
 			return;
 		}
 		const snapshot = [...this.subscriptions.values()];
 		this.subscriptions.clear();
 		this.rerunPending = false;
-		this.dirtySinceLastCompletedPass = false;
-		this.renamePending = false;
 
 		for (const sub of snapshot) {
 			sub.signal?.removeEventListener('abort', sub.onAbort);
@@ -501,11 +538,10 @@ export class ActiveQueryRoster {
 			sub.signal?.removeEventListener('abort', sub.onAbort);
 		}
 		this.subscriptions.clear();
+		this.groupObservedRevisions.clear();
 		this.rerunPending = false;
 		this.rerunOnlyIfChanged = true;
-		this.renamePending = false;
 		this.refreshScheduled = false;
-		this.dirtySinceLastCompletedPass = false;
 	}
 
 	/**
@@ -518,7 +554,7 @@ export class ActiveQueryRoster {
 			return;
 		}
 		if (markPending) {
-			this.renamePending = true;
+			this.renameRevision++;
 			this.vaultRevision++;
 		}
 		const normOld = normalizePath(oldPath);
@@ -535,7 +571,7 @@ export class ActiveQueryRoster {
 				if (normOld !== normNew) {
 					sub.lastPayloadHash = null;
 				}
-				this.renamePending = true;
+				this.renameRevision++;
 				try {
 					sub.onSourcePathRename?.(newPath);
 				} catch {
@@ -550,9 +586,6 @@ export class ActiveQueryRoster {
 			return;
 		}
 		const startResetRev = this.resetRevision;
-		if (this.renamePending) {
-			this.dirtySinceLastCompletedPass = true;
-		}
 
 		const groups = new Map<
 			string,
@@ -567,6 +600,9 @@ export class ActiveQueryRoster {
 			if (sub.signal?.aborted) {
 				sub.signal.removeEventListener('abort', sub.onAbort);
 				this.subscriptions.delete(sub.id);
+				if (!this.hasActiveSubscriberInGroup(sub.groupKey)) {
+					this.groupObservedRevisions.delete(sub.groupKey);
+				}
 				continue;
 			}
 			const hasUpdateTarget =
@@ -575,7 +611,7 @@ export class ActiveQueryRoster {
 			if (!hasUpdateTarget) {
 				continue;
 			}
-			const key = buildConfigGroupKey(sub.timeZone, sub.propertyTypes);
+			const key = sub.groupKey;
 			let group = groups.get(key);
 			if (!group) {
 				group = {
@@ -589,8 +625,6 @@ export class ActiveQueryRoster {
 		}
 
 		if (groups.size === 0) {
-			this.dirtySinceLastCompletedPass = false;
-			this.renamePending = false;
 			return;
 		}
 
@@ -603,9 +637,6 @@ export class ActiveQueryRoster {
 		const nextProjectionRev = this.backlinkIndex?.projectionRevision ?? 0;
 		const backlinkProjectionChanged =
 			backlinksChanged || nextProjectionRev !== prevProjectionRev;
-		if (backlinkProjectionChanged) {
-			this.dirtySinceLastCompletedPass = true;
-		}
 		const backlinks = this.backlinkIndex?.snapshot();
 		const backlinkReconcileMs = Math.max(0, Date.now() - backlinkStartedAt);
 
@@ -615,7 +646,8 @@ export class ActiveQueryRoster {
 			this.resetRevision !== startResetRev ||
 			this.subscriptions.size === 0;
 
-		for (const group of groups.values()) {
+		for (const [groupKey, group] of groups.entries()) {
+			const passRenameRev = this.renameRevision;
 			const isGroupCancelled = (): boolean =>
 				group.subs.every(
 					(s) => s.signal?.aborted === true || !this.subscriptions.has(s.id),
@@ -684,9 +716,6 @@ export class ActiveQueryRoster {
 			const docReconcileMs = Math.max(0, Date.now() - docReconcileStartedAt);
 			const reconcileDurationMs = backlinkReconcileMs + docReconcileMs;
 
-			if (docReconciled?.changed) {
-				this.dirtySinceLastCompletedPass = true;
-			}
 			if (isPassSuperseded()) {
 				if (!onlyIfChanged) {
 					this.rerunOnlyIfChanged = false;
@@ -714,18 +743,42 @@ export class ActiveQueryRoster {
 				}
 			}
 
-			if (
-				onlyIfChanged &&
+			const prevObserved = this.groupObservedRevisions.get(groupKey);
+			const evaluatedDocMutationRev = this.documentCache?.mutationRevision ?? 0;
+			const evaluatedBacklinkProjectionRev = this.backlinkIndex?.projectionRevision ?? 0;
+			const docUnchangedForGroup =
 				this.documentCache !== undefined &&
 				docReconciled !== undefined &&
 				!docReconciled.changed &&
+				prevObserved !== undefined &&
+				evaluatedDocMutationRev === prevObserved.docMutationRev;
+			const backlinksUnchangedForGroup =
 				!backlinkProjectionChanged &&
-				!this.dirtySinceLastCompletedPass &&
-				!this.renamePending
+				prevObserved !== undefined &&
+				evaluatedBacklinkProjectionRev === prevObserved.backlinkProjectionRev;
+			const renamesUnchangedForGroup =
+				prevObserved !== undefined && passRenameRev === prevObserved.renameRevision;
+			const headingLevelsUnchangedForQuerySubs = group.subs.every(
+				(s) =>
+					s.signal?.aborted === true ||
+					!this.subscriptions.has(s.id) ||
+					s.entries.length === 0 ||
+					resolveHeadingLevelOption(s.headingLevel) === s.lastHeadingLevel,
+			);
+
+			if (
+				onlyIfChanged &&
+				docUnchangedForGroup &&
+				backlinksUnchangedForGroup &&
+				renamesUnchangedForGroup &&
+				headingLevelsUnchangedForQuerySubs
 			) {
 				for (const sub of group.subs) {
 					if (sub.signal?.aborted || !this.subscriptions.has(sub.id)) {
 						this.subscriptions.delete(sub.id);
+						if (!this.hasActiveSubscriberInGroup(sub.groupKey)) {
+							this.groupObservedRevisions.delete(sub.groupKey);
+						}
 						continue;
 					}
 					if (typeof sub.onUpdate !== 'function') {
@@ -748,10 +801,12 @@ export class ActiveQueryRoster {
 							? [toVaultQueryMatch(hostDoc)]
 							: [];
 					}
+					const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
 					const nextHash = hashVaultQueryResult(subscriberResult, {
 						includeHost: sub.includeHostInHash,
-						headingLevel: resolveHeadingLevelOption(sub.headingLevel),
+						headingLevel: resolvedSubHeadingLevel,
 					});
+					sub.lastHeadingLevel = resolvedSubHeadingLevel;
 					if (nextHash !== sub.lastPayloadHash) {
 						sub.lastPayloadHash = nextHash;
 						if (sub.sourcePath !== undefined && !sub.includeHostInHash) {
@@ -793,6 +848,28 @@ export class ActiveQueryRoster {
 					}
 				}
 				continue;
+			}
+
+			if (
+				onlyIfChanged &&
+				!docReconciled?.changed &&
+				!backlinkProjectionChanged &&
+				prevObserved !== undefined &&
+				(evaluatedDocMutationRev !== prevObserved.docMutationRev ||
+					evaluatedBacklinkProjectionRev !== prevObserved.backlinkProjectionRev)
+			) {
+				this.logger?.log(
+					'debug',
+					'Re-evaluating reactive queries after external shared-cache update',
+					{
+						source: 'query.reactive',
+						count: group.subs.length,
+						prevDocMutationRev: prevObserved.docMutationRev,
+						currentDocMutationRev: evaluatedDocMutationRev,
+						prevBacklinkRev: prevObserved.backlinkProjectionRev,
+						currentBacklinkRev: evaluatedBacklinkProjectionRev,
+					},
+				);
 			}
 
 			const queryToDedupKey = new Map<string, string>();
@@ -978,6 +1055,9 @@ export class ActiveQueryRoster {
 			for (const sub of group.subs) {
 				if (sub.signal?.aborted || !this.subscriptions.has(sub.id)) {
 					this.subscriptions.delete(sub.id);
+					if (!this.hasActiveSubscriberInGroup(sub.groupKey)) {
+						this.groupObservedRevisions.delete(sub.groupKey);
+					}
 					continue;
 				}
 				if (typeof sub.onUpdate !== 'function') {
@@ -1000,10 +1080,12 @@ export class ActiveQueryRoster {
 					}
 				}
 
+				const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
 				const nextHash = hashVaultQueryResult(subscriberResult, {
 					includeHost: sub.includeHostInHash,
-					headingLevel: resolveHeadingLevelOption(sub.headingLevel),
+					headingLevel: resolvedSubHeadingLevel,
 				});
+				sub.lastHeadingLevel = resolvedSubHeadingLevel;
 				if (nextHash !== sub.lastPayloadHash) {
 					sub.lastPayloadHash = nextHash;
 					if (sub.sourcePath !== undefined && !sub.includeHostInHash) {
@@ -1046,9 +1128,14 @@ export class ActiveQueryRoster {
 					}
 				}
 			}
-		}
 
-		this.dirtySinceLastCompletedPass = false;
-		this.renamePending = false;
+			if (!isPassSuperseded() && !isGroupCancelled() && this.documentCache !== undefined) {
+				this.groupObservedRevisions.set(groupKey, {
+					docMutationRev: evaluatedDocMutationRev,
+					backlinkProjectionRev: evaluatedBacklinkProjectionRev,
+					renameRevision: passRenameRev,
+				});
+			}
+		}
 	}
 }

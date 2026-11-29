@@ -30,7 +30,7 @@ import {
 	RenderSentinelStore,
 } from '../../src/adapters/render-sentinel-store';
 import { runVaultQuery, type VaultQueryResult } from '../../src/adapters/vault-query-runner';
-import { createNormalizedFileInfo } from '../../src/core/search';
+import { createNormalizedFileInfo, initEngineConfig } from '../../src/core/search';
 import {
 	parsedTemplateReferencesHost,
 	parseRhizomeTemplatePass1,
@@ -2846,5 +2846,190 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		for (const c of children) c.unload();
 		renderSpy.mockRestore();
+	});
+
+	it('refreshes @this and queries when NormalizedDocumentCache is updated externally before onlyIfChanged nudge', async () => {
+		let hostMtime = 1_700_000_000_000;
+		let hostContent = '# Test Pick\n\n- [ ] Test Rhizome\n';
+		let targetTags: Array<{ tag: string; position: never }> = [
+			{ tag: '#Apples', position: {} as never },
+		];
+		let targetMtime = 1_700_000_000_000;
+
+		const makeNotes = (): MutableNote[] => [
+			{
+				path: 'Test Pick.md',
+				mtime: hostMtime,
+				content: hostContent,
+				cache: {
+					headings: [
+						{
+							heading: 'Test Pick',
+							level: 1,
+							position: { start: { line: 0 } } as never,
+						},
+					],
+				},
+			},
+			{
+				path: 'Fruit.md',
+				mtime: targetMtime,
+				content: '#Apples',
+				cache: { tags: targetTags },
+			},
+		];
+
+		const harness = createMutableVaultApp(makeNotes());
+		const plugin = new RhizomePlugin(harness.app, createMockManifest() as PluginManifest);
+		await plugin.onload();
+
+		const renderedMarkdowns: string[] = [];
+		const renderSpy = vi
+			.spyOn(MarkdownRenderer, 'render')
+			.mockImplementation(async (_app, markdown) => {
+				renderedMarkdowns.push(markdown);
+			});
+
+		const livePreviewChildren: MarkdownRenderChild[] = [];
+		const livePreviewCtx = {
+			sourcePath: 'Test Pick.md',
+			addChild: (c: MarkdownRenderChild) => livePreviewChildren.push(c),
+			getSectionInfo: () => ({ lineStart: 4, lineEnd: 10 }),
+		} as unknown as MarkdownPostProcessorContext;
+
+		const source =
+			'{% query one %}tag: "Apples"{% endquery %}Tasks={{ @this.tasks.size }} Matches={{ @query.one.size }}';
+
+		const livePreviewEl = { empty: () => {} } as unknown as HTMLElement;
+		await processRhizomeCodeBlock(source, livePreviewEl, livePreviewCtx, plugin);
+		expect(renderedMarkdowns).toEqual(['Tasks=1 Matches=1']);
+
+		// 1. Edit @this.tasks in Source-mode tab; companion view (e.g. minimap / second render)
+		// reconciles shared documentCache via plugin.query BEFORE the 500ms debounced nudge runs.
+		hostContent = '# Test Pick\n\n- [  Test Rhizome\n';
+		hostMtime += 2_000;
+		harness.setNotes(makeNotes());
+		harness.emitMetadataChanged('Test Pick.md');
+
+		const companionAbort = new AbortController();
+		await plugin.query(
+			{ one: 'tag: "Apples"' },
+			{
+				sourcePath: 'Test Pick.md',
+				headingLevel: 0,
+				signal: companionAbort.signal,
+			},
+			() => {},
+		);
+
+		await plugin.activeQueryRoster.nudge(hostMtime, { onlyIfChanged: true });
+		expect(renderedMarkdowns).toEqual(['Tasks=1 Matches=1', 'Tasks=0 Matches=1']);
+
+		// Remounting Live Preview must also serve the updated Tasks=0 render rather than a stale cache hit.
+		livePreviewChildren[0]?.unload();
+		livePreviewChildren.length = 0;
+		await processRhizomeCodeBlock(source, livePreviewEl, livePreviewCtx, plugin);
+		expect(renderedMarkdowns).toEqual([
+			'Tasks=1 Matches=1',
+			'Tasks=0 Matches=1',
+			'Tasks=0 Matches=1',
+		]);
+
+		// 2. Edit Fruit.md tags so query `one` changes, and update NormalizedDocumentCache via ensureFresh
+		// (as CM6 lint/highlight or InlineHostResolver does) BEFORE the 500ms debounced nudge runs.
+		targetTags = [];
+		targetMtime += 2_000;
+		harness.setNotes(makeNotes());
+		harness.emitMetadataChanged('Fruit.md');
+
+		const fruitFile = harness.app.vault.getFileByPath('Fruit.md');
+		expect(fruitFile).not.toBeNull();
+		const cfgRes = initEngineConfig({
+			timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+			propertyTypes: {},
+		});
+		if (!cfgRes.ok) {
+			throw new Error('Expected valid engine config');
+		}
+		plugin.documentCache.ensureFresh(fruitFile!, cfgRes.config, () => null);
+
+		await plugin.activeQueryRoster.nudge(targetMtime, { onlyIfChanged: true });
+		expect(renderedMarkdowns).toEqual([
+			'Tasks=1 Matches=1',
+			'Tasks=0 Matches=1',
+			'Tasks=0 Matches=1',
+			'Tasks=0 Matches=0',
+		]);
+
+		companionAbort.abort();
+		for (const c of livePreviewChildren) c.unload();
+		renderSpy.mockRestore();
+	});
+
+	it('refreshes backlink queries when BacklinkIndex is reconciled externally before onlyIfChanged nudge', async () => {
+		const targetFile = {
+			path: 'notes/target.md',
+			name: 'target.md',
+			basename: 'target',
+			extension: 'md',
+			parent: { path: 'notes' },
+			stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: 40 },
+		};
+		const sourceFile = {
+			path: 'notes/source.md',
+			name: 'source.md',
+			basename: 'source',
+			extension: 'md',
+			parent: { path: 'notes' },
+			stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: 40 },
+		};
+		const resolvedLinks: Record<string, Record<string, number>> = {};
+
+		const app = {
+			vault: {
+				configDir: 'mock-config',
+				adapter: { read: async () => '{"types":{}}' },
+				getFiles: () => [targetFile, sourceFile],
+				getMarkdownFiles: () => [targetFile, sourceFile],
+				getFileByPath: (p: string) =>
+					p === targetFile.path ? targetFile : p === sourceFile.path ? sourceFile : null,
+			},
+			metadataCache: {
+				resolvedLinks,
+				unresolvedLinks: {},
+				getFileCache: () => ({}),
+				getFirstLinkpathDest: () => null,
+			},
+		} as unknown as App;
+
+		const index = new BacklinkIndex(app, () => false);
+		const docCache = new NormalizedDocumentCache(app);
+		const roster = new ActiveQueryRoster(app, undefined, index, docCache);
+
+		const queries = { linked: 'path:"notes/target.md"' };
+		const opts = { timeZone: 'UTC', referenceTimeMs: 1_700_000_000_000 };
+		const initial = await runVaultQuery(app, queries, {
+			...opts,
+			cache: docCache,
+			backlinkIndex: index,
+		});
+		expect(initial['linked']?.[0]?.backlinks).toEqual([]);
+
+		const updates: VaultQueryResult[] = [];
+		roster.register(queries, opts, initial, (res) => {
+			updates.push(res);
+		});
+
+		// Resolve a new link and reconcile BacklinkIndex externally (as InlineHostResolver does at 0ms)
+		resolvedLinks[sourceFile.path] = { [targetFile.path]: 1 };
+		expect(index.reconcile()).toBe(true);
+
+		// Trailing debounced nudge sees index.reconcile() === false, yet detects projectionRevision advance
+		await roster.nudge(1_700_000_000_000, { onlyIfChanged: true });
+		expect(updates).toHaveLength(1);
+		expect(updates[0]?.['linked']?.[0]?.backlinks).toEqual([
+			{ path: 'notes/source.md', count: 1 },
+		]);
+		roster.clear();
 	});
 });

@@ -146,6 +146,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	private nextRevision = 1;
 	private passCounter = 0;
 	private cacheGeneration = 0;
+	private mutationCount = 0;
 	private ready = true;
 	private reconcileQueue: Promise<void> = Promise.resolve();
 
@@ -168,6 +169,11 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	/** Number of stored entries. */
 	get size(): number {
 		return this.store.size;
+	}
+
+	/** Monotonic counter incremented whenever any cached document is added, updated, removed, or cleared. */
+	get mutationRevision(): number {
+		return this.mutationCount;
 	}
 
 	/** Whether cold builds are currently allowed. */
@@ -209,11 +215,14 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			key: Object.freeze({ ...key }),
 			generation: this.cacheGeneration,
 		});
+		this.mutationCount++;
 	}
 
 	/** Removes an entry. */
 	delete(path: string): void {
-		this.store.delete(path);
+		if (this.store.delete(path)) {
+			this.mutationCount++;
+		}
 	}
 
 	/** Removes the entry at `oldPath`; the renamed note is rebound or normalized under its new path. */
@@ -237,6 +246,9 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	clear(): void {
 		this.cacheGeneration++;
 		this.passCounter++;
+		if (this.store.size > 0) {
+			this.mutationCount++;
+		}
 		this.store.clear();
 	}
 
@@ -806,6 +818,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			for (const [path, entry] of this.store) {
 				if (entry.lastSeenPass !== passId) {
 					this.store.delete(path);
+					this.mutationCount++;
 					remove++;
 				}
 			}
@@ -923,6 +936,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		};
 		this.store.set(path, entry);
 		this.entriesByFile.set(file, entry);
+		this.mutationCount++;
 	}
 
 	private isEntryFresh(
