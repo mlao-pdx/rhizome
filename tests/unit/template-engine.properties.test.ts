@@ -264,23 +264,15 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 		);
 
 		const folderConfigArb = fc.record({
-			templatesFolder: fc.oneof(
+			rhizomeFolder: fc.oneof(
 				fc.constant(undefined),
-				fc.constant('◊Rhizome/templates'),
+				fc.constant('◊Rhizome'),
+				fc.constant(''),
+				fc.constant('/'),
 				fc.constant('../bad'),
-				fc.constant('.config-dir/templates'),
-				fc.constant('◊Rhizome/logs/sub'),
-				fc.constant('Custom/Templates'),
-			),
-			partialsFolder: fc.oneof(
-				fc.constant(undefined),
-				fc.constant('◊Rhizome/partials'),
-				fc.constant('Custom/Partials'),
-			),
-			layoutsFolder: fc.oneof(
-				fc.constant(undefined),
-				fc.constant('◊Rhizome/layouts'),
-				fc.constant('Custom/Layouts'),
+				fc.constant('.config-dir/rhizome'),
+				fc.constant('mock-config/rhizome'),
+				fc.constant('Custom/Rhizome'),
 			),
 		});
 
@@ -291,14 +283,8 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 				pathCandidateArb,
 				async (rawFolders, candidateFile) => {
 					const resolved = resolveTemplateFolders({
-						...(rawFolders.templatesFolder !== undefined
-							? { templatesFolder: rawFolders.templatesFolder }
-							: {}),
-						...(rawFolders.partialsFolder !== undefined
-							? { partialsFolder: rawFolders.partialsFolder }
-							: {}),
-						...(rawFolders.layoutsFolder !== undefined
-							? { layoutsFolder: rawFolders.layoutsFolder }
+						...(rawFolders.rhizomeFolder !== undefined
+							? { rhizomeFolder: rawFolders.rhizomeFolder }
 							: {}),
 						configDir: 'mock-config',
 					});
@@ -327,7 +313,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 						expect(allowedPrefixes.some((prefix) => p.startsWith(prefix))).toBe(true);
 						expect(p.split('/').some((seg) => seg.startsWith('.'))).toBe(false);
 						expect(p.startsWith('mock-config')).toBe(false);
-						expect(p.startsWith('◊Rhizome/logs')).toBe(false);
+						expect(p.startsWith(resolved.logsFolder)).toBe(false);
 					}
 				},
 			),

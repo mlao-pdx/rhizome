@@ -121,7 +121,7 @@ export interface VaultQueryOptions {
 	readonly backlinks?: BacklinkSnapshot | undefined;
 	/**
 	 * Optional predicate marking vault files as excluded from backlink projection (for example
-	 * `◊InternalRhizome 001` notes). Defaults to the internal-flag check.
+	 * `◊Rhizome 001` notes). Defaults to the internal-flag check.
 	 */
 	readonly isIgnoredFile?: ((file: TFile) => boolean) | undefined;
 	/**

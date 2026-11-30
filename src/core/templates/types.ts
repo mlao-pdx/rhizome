@@ -140,13 +140,11 @@ export interface TemplateDiagnostic {
 }
 
 /**
- * Vault-relative folder paths for LiquidJS `root` (templates), `partials` (`{% render %}`),
- * and `layouts` (`{% layout %}`).
+ * Vault-relative Rhizome root folder configuration. Subdirectories (`templates`, `partials`,
+ * `layouts`, and `logs`) are rigidly derived underneath `rhizomeFolder`.
  */
 export interface TemplateFolderConfig {
-	readonly templatesFolder?: string;
-	readonly partialsFolder?: string;
-	readonly layoutsFolder?: string;
+	readonly rhizomeFolder?: string;
 	readonly configDir?: string;
 }
 
@@ -188,6 +186,7 @@ export interface TemplateRuntimeContext {
 	readonly claimRegistry?: TargetPathClaimPort | undefined;
 	readonly resolvedConfig?: ResolvedEngineConfig | undefined;
 	readonly configDir?: string | null | undefined;
+	readonly rhizomeFolder?: string | null | undefined;
 }
 
 /**

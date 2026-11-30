@@ -17,6 +17,7 @@ import {
 } from '../../src/adapters/template-runner';
 import RhizomePlugin from '../../src/main';
 import type { RhizomeSettingTab } from '../../src/settings';
+import { discoverExecutableTemplates } from '../../src/ui/template-picker-modal';
 import { MockElement } from '../support/mock-dom';
 import {
 	createMockApp,
@@ -362,7 +363,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		}
 	});
 
-	it('excludes template/partial/layout folders from queries & caches and evicts/indexes live when folder settings change', async () => {
+	it('excludes template/partial/layout folders from queries & caches and evicts/indexes live when rhizomeFolder changes', async () => {
 		const h = await createRunnerHarness();
 		h.putNote('Notes/Normal.md', '- [ ] normal task', {
 			tags: [{ tag: '#shared', position: {} }],
@@ -376,29 +377,47 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		h.putNote('◊Rhizome/layouts/Lay.md', '- [ ] lay task', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
-		h.putNote('CustomTemplates/FutureTpl.md', '- [ ] future tpl', {
+		h.putNote('◊Rhizome/Templates/Sub/MixedCase.md', '```rhizome\nok\n```', {
+			tags: [{ tag: '#shared', position: {} }],
+		});
+		h.putNote('CustomRhizome/templates/FutureTpl.md', '- [ ] future tpl', {
+			tags: [{ tag: '#shared', position: {} }],
+		});
+		h.putNote('CustomRhizome/partials/FuturePart.md', '- [ ] future part', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
 
 		const beforeChange = await h.plugin.query({ shared: '#shared' }, { timeZone: 'UTC' });
 		expect(beforeChange['shared']?.map((m) => m.file.path).sort()).toEqual([
-			'CustomTemplates/FutureTpl.md',
+			'CustomRhizome/partials/FuturePart.md',
+			'CustomRhizome/templates/FutureTpl.md',
 			'Notes/Normal.md',
 		]);
 		expect(h.plugin.documentCache.get('◊Rhizome/templates/Tpl.md')).toBeUndefined();
-		expect(h.plugin.documentCache.get('CustomTemplates/FutureTpl.md')).toBeDefined();
+		expect(h.plugin.documentCache.get('◊Rhizome/Templates/Sub/MixedCase.md')).toBeUndefined();
+		expect(h.plugin.documentCache.get('CustomRhizome/templates/FutureTpl.md')).toBeDefined();
 
-		// Change templatesFolder in Settings -> CustomTemplates/FutureTpl.md evicted immediately,
-		// and ◊Rhizome/templates/Tpl.md becomes a regular indexed note!
+		const discoveredBefore = await discoverExecutableTemplates(
+			h.plugin.app,
+			h.plugin.getTemplateFolderConfig(),
+		);
+		expect(discoveredBefore.map((d) => d.displayPath)).toContain('Sub/MixedCase');
+
+		// Change rhizomeFolder in Settings -> CustomRhizome/{templates,partials,layouts} evicted immediately,
+		// and ◊Rhizome/* notes become regular indexed notes!
 		const settingTab = (h.plugin as unknown as { settingTabs: RhizomeSettingTab[] })
 			.settingTabs[0]!;
-		await settingTab.setControlValue('templatesFolder', 'CustomTemplates');
+		await settingTab.setControlValue('rhizomeFolder', 'CustomRhizome');
 
-		expect(h.plugin.documentCache.get('CustomTemplates/FutureTpl.md')).toBeUndefined();
+		expect(h.plugin.documentCache.get('CustomRhizome/templates/FutureTpl.md')).toBeUndefined();
+		expect(h.plugin.documentCache.get('CustomRhizome/partials/FuturePart.md')).toBeUndefined();
 
 		const afterChange = await h.plugin.query({ shared: '#shared' }, { timeZone: 'UTC' });
 		expect(afterChange['shared']?.map((m) => m.file.path).sort()).toEqual([
 			'Notes/Normal.md',
+			'◊Rhizome/Templates/Sub/MixedCase.md',
+			'◊Rhizome/layouts/Lay.md',
+			'◊Rhizome/partials/Part.md',
 			'◊Rhizome/templates/Tpl.md',
 		]);
 	});

@@ -228,12 +228,14 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(sampleRes.markdown).not.toContain('outer closed comment');
 	});
 
-	it('resolves static partials and layouts inside configured vault folders while blocking path traversal, URLs, and ◊InternalRhizome 001 notes', async () => {
+	it('resolves static partials and layouts inside configured vault folders while blocking path traversal, URLs, and ◊Rhizome 001 notes', async () => {
 		const mockVaultFiles: Record<string, string> = {
 			'◊Rhizome/partials/row.md': '* {{ label }}: {{ count }}',
 			'◊Rhizome/layouts/frame.md': 'BEGIN\n{% block %}{% endblock %}\nEND',
 			'◊Rhizome/partials/secret-log.md':
-				'---\n◊InternalRhizome:\n  "001": Do not index or query.\n---\nSecret log body',
+				'---\n◊Rhizome:\n  "001": Do not index or query.\n---\nSecret log body',
+			'◊Rhizome/partials/doc-with-hr.md':
+				'---\ntitle: Safe Partial\n---\nBody mentions:\n◊Rhizome:\n  "001": Do not index or query.\n---\nSafe body footer',
 			'◊Rhizome/partials/nested-query.md':
 				'{% query inner %}tag:x{% endquery %}Inner={{ @query.inner.size }}',
 			'SecretOutside.md': 'Should never be accessible',
@@ -261,6 +263,13 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(okRes.markdown).toContain('BEGIN');
 		expect(okRes.markdown).toContain('* Tasks: 2');
 		expect(okRes.markdown).toContain('END');
+
+		const bodyHrRes = await renderRhizomeTemplate("{% render 'doc-with-hr' %}", {
+			runQueries,
+			readTemplateFile,
+		});
+		expect(bodyHrRes.ok).toBe(true);
+		expect(bodyHrRes.markdown).toContain('Safe body footer');
 
 		const blockedPaths = [
 			"{% render '../SecretOutside' %}",

@@ -10,9 +10,7 @@ import {
 import type { TemplateFolderConfig } from '../../src/core/templates';
 
 const FOLDER_CFG: TemplateFolderConfig = {
-	templatesFolder: '◊Rhizome/templates',
-	partialsFolder: '◊Rhizome/partials',
-	layoutsFolder: '◊Rhizome/layouts',
+	rhizomeFolder: '◊Rhizome',
 	configDir: 'mock-config',
 };
 
@@ -122,7 +120,8 @@ describe('resolveTemplateFolderLadder & sanitizeLadderFolderCandidate', () => {
 		});
 	});
 
-	it('skips templatesFolder, partialsFolder, layoutsFolder, configDir, and ◊Rhizome/logs on every rung', () => {
+	it('skips rhizomeFolder (root, templates, partials, layouts, logs) and configDir on every rung', () => {
+		expect(sanitizeLadderFolderCandidate('◊Rhizome', FOLDER_CFG)).toBeNull();
 		expect(sanitizeLadderFolderCandidate('◊Rhizome/templates', FOLDER_CFG)).toBeNull();
 		expect(sanitizeLadderFolderCandidate('◊Rhizome/templates/Sub', FOLDER_CFG)).toBeNull();
 		expect(sanitizeLadderFolderCandidate('◊Rhizome/partials', FOLDER_CFG)).toBeNull();
@@ -131,6 +130,14 @@ describe('resolveTemplateFolderLadder & sanitizeLadderFolderCandidate', () => {
 		expect(sanitizeLadderFolderCandidate('mock-config/plugins', FOLDER_CFG)).toBeNull();
 		expect(sanitizeLadderFolderCandidate('.hidden-cfg/plugins', FOLDER_CFG)).toBeNull();
 		expect(sanitizeLadderFolderCandidate('/', FOLDER_CFG)).toBe('');
+
+		const customCfg: TemplateFolderConfig = {
+			rhizomeFolder: 'System/Rhizome',
+			configDir: 'mock-config',
+		};
+		expect(sanitizeLadderFolderCandidate('System/Rhizome', customCfg)).toBeNull();
+		expect(sanitizeLadderFolderCandidate('System/Rhizome/logs', customCfg)).toBeNull();
+		expect(sanitizeLadderFolderCandidate('System/Other', customCfg)).toBe('System/Other');
 
 		// Editing a template inside templatesFolder while Notebook Navigator ALSO has templatesFolder selected
 		// degrades cleanly instead of creating new notes inside ◊Rhizome/templates!

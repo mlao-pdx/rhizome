@@ -158,7 +158,7 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   guidelines: `obsidian-plugin-patterns` skill.
 - Diagnostic logging contract for routines (`LoggerPort`, mandatory vs
   optional table columns, `meta.source` naming, `‼️...‼️` sensitivity
-  markers, and `◊InternalRhizome` frontmatter flags):
+  markers, and `◊Rhizome` frontmatter flags):
   `src/ports/README.md` and `src/ports/logger-port.ts`.
 - Creating or revising a decision record (rev-tagged IBIS diagrams
   recording a design decision's reasoning and history, with `wins over`

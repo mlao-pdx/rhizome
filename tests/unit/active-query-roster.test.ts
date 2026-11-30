@@ -781,12 +781,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		].join('\n');
 
 		// Pre-warm Pass-1 AST in CodeBlockRenderCache so we can gate its Liquid instance on Pass-2 #1
-		const folderConfig = {
-			templatesFolder: plugin.settings.templatesFolder,
-			partialsFolder: plugin.settings.partialsFolder,
-			layoutsFolder: plugin.settings.layoutsFolder,
-			configDir: plugin.app.vault.configDir,
-		};
+		const folderConfig = plugin.getTemplateFolderConfig();
 		const preParsed = parseRhizomeTemplatePass1(source);
 		plugin.codeBlockRenderCache.setPass1(
 			'dashboard.md',

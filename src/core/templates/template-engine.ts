@@ -1434,11 +1434,26 @@ export async function renderRhizomeTemplate(
 			}
 		}
 
+		const effectiveRuntimeContext =
+			callbacks.folders !== undefined
+				? {
+						...callbacks.runtimeContext,
+						...(callbacks.runtimeContext?.rhizomeFolder === undefined &&
+						callbacks.folders.rhizomeFolder !== undefined
+							? { rhizomeFolder: callbacks.folders.rhizomeFolder }
+							: {}),
+						...(callbacks.runtimeContext?.configDir === undefined &&
+						callbacks.folders.configDir !== undefined
+							? { configDir: callbacks.folders.configDir }
+							: {}),
+					}
+				: callbacks.runtimeContext;
+
 		return await renderParsedRhizomeTemplate(
 			source,
 			parsed,
 			payload,
-			callbacks.runtimeContext,
+			effectiveRuntimeContext,
 			isNewNoteMode ? (qMap, lazyOpts) => callbacks.runQueries(qMap, lazyOpts) : undefined,
 		);
 	} catch (err: unknown) {

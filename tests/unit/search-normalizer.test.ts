@@ -483,12 +483,12 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		const docEmptyScalarTag = normalizeObsidianMetadata(
 			makeFile(),
-			{ frontmatter: { tags: '', '◊InternalRhizome': '00' } },
+			{ frontmatter: { tags: '', '◊Rhizome': '00' } },
 			config,
 		);
 		expect(docEmptyScalarTag.propertyKeys).toEqual([]);
 		expect(docEmptyScalarTag.properties['tags']).toBeUndefined();
-		expect(docEmptyScalarTag.properties['◊internalrhizome']).toBeUndefined();
+		expect(docEmptyScalarTag.properties['◊rhizome']).toBeUndefined();
 		expect(docEmptyScalarTag.propertyOccurrences).toEqual([]);
 	});
 

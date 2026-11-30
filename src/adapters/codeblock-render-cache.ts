@@ -125,7 +125,7 @@ interface CachedRenderEntry {
 }
 
 function buildFolderKey(folders: TemplateFolderConfig): string {
-	return `${folders.configDir ?? ''}\0${folders.templatesFolder ?? ''}\0${folders.partialsFolder ?? ''}\0${folders.layoutsFolder ?? ''}`;
+	return `${folders.configDir ?? ''}\0${folders.rhizomeFolder ?? ''}`;
 }
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {

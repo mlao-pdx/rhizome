@@ -18,7 +18,7 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 		expect(extractInlineRhizomeExpression('')).toBeNull();
 		expect(extractInlineRhizomeExpression('◊')).toBeNull();
 		expect(extractInlineRhizomeExpression('◊host')).toBeNull();
-		expect(extractInlineRhizomeExpression('◊InternalRhizome')).toBeNull();
+		expect(extractInlineRhizomeExpression('◊Rhizome')).toBeNull();
 		expect(extractInlineRhizomeExpression('◊ ')).toBeNull();
 		expect(extractInlineRhizomeExpression('◊   \t\n  ')).toBeNull();
 		expect(extractInlineRhizomeExpression('this.file.basename')).toBeNull();

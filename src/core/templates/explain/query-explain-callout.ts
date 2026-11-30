@@ -474,7 +474,7 @@ function renderSingleQueryCallout(
 			const resolved = resolveTemplateFolders(folderConfig);
 			const litList = excludedLiterals.map((l) => formatInlineCode(l)).join(', ');
 			body.push(
-				`- **⚠️ Template-Folder Index Exclusion**: Path filter ${litList} targets a configured Rhizome template folder (\`${resolved.templatesFolder}\`, \`${resolved.partialsFolder}\`, or \`${resolved.layoutsFolder}\`). Notes inside template, partial, and layout folders are excluded from vault indexing and never appear in query results.`,
+				`- **⚠️ Template-Folder Index Exclusion**: Path filter ${litList} targets a Rhizome template folder under \`${resolved.rhizomeFolder}\` (\`${resolved.templatesFolder}\`, \`${resolved.partialsFolder}\`, or \`${resolved.layoutsFolder}\`). Notes inside template, partial, and layout folders are excluded from vault indexing and never appear in query results.`,
 			);
 		}
 

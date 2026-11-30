@@ -7,12 +7,11 @@ import {
 	type SettingDefinitionPage,
 } from 'obsidian';
 import {
-	DEFAULT_LAYOUTS_FOLDER,
-	DEFAULT_PARTIALS_FOLDER,
-	DEFAULT_TEMPLATES_FOLDER,
+	DEFAULT_RHIZOME_FOLDER,
 	isNewNoteDefaultFolderRung,
 	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
 	type NewNoteDefaultFolderRung,
+	validateRhizomeFolderPath,
 } from '@core/templates';
 import type { LogLevel } from '@ports/logger-port';
 import { LEVEL_ORDER } from './adapters/logger-format';
@@ -22,12 +21,8 @@ import RhizomePlugin from './main';
 export { isNewNoteDefaultFolderRung, NEW_NOTE_DEFAULT_FOLDER_RUNGS, type NewNoteDefaultFolderRung };
 
 export interface RhizomeSettings {
-	/** Vault-relative folder path for LiquidJS top-level templates (`root`). */
-	templatesFolder: string;
-	/** Vault-relative folder path for LiquidJS partials (`{% render %}`). */
-	partialsFolder: string;
-	/** Vault-relative folder path for LiquidJS layouts (`{% layout %}`). */
-	layoutsFolder: string;
+	/** Vault-relative root folder owning `/templates`, `/partials`, `/layouts`, and `/logs`. */
+	rhizomeFolder: string;
 	/** Starting rung on the graceful-degradation folder ladder for `template.folders.default`. */
 	newNoteDefaultFolderRung: NewNoteDefaultFolderRung;
 	/** Diagnostics: write logs to the vault. Off by default. */
@@ -37,9 +32,7 @@ export interface RhizomeSettings {
 }
 
 export const DEFAULT_SETTINGS: RhizomeSettings = {
-	templatesFolder: DEFAULT_TEMPLATES_FOLDER,
-	partialsFolder: DEFAULT_PARTIALS_FOLDER,
-	layoutsFolder: DEFAULT_LAYOUTS_FOLDER,
+	rhizomeFolder: DEFAULT_RHIZOME_FOLDER,
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	loggingEnabled: false,
 	logLevel: 'warn',
@@ -138,13 +131,17 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 * than Obsidian's default `this.plugin.saveData(this.plugin.settings)`.
 	 */
 	override async setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
-		this.plugin.settings = mergeSettings(DEFAULT_SETTINGS, {
-			...this.plugin.settings,
-			[key]: value,
-		});
+		this.plugin.settings = mergeSettings(
+			DEFAULT_SETTINGS,
+			{
+				...this.plugin.settings,
+				[key]: value,
+			},
+			this.app.vault.configDir,
+		);
 		await this.plugin.saveSettings();
-		if (key === 'templatesFolder' || key === 'partialsFolder' || key === 'layoutsFolder') {
-			this.plugin.handleTemplateFoldersChanged?.();
+		if (key === 'rhizomeFolder') {
+			this.plugin.handleRhizomeFolderChanged?.();
 		} else if (key === 'newNoteDefaultFolderRung') {
 			this.plugin.codeBlockRenderCache?.clear();
 			this.plugin.activeQueryRoster?.resetAll();
@@ -167,39 +164,20 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	override getSettingDefinitions(): SettingDefinitionItem<keyof RhizomeSettings>[] {
 		return [
 			{
+				name: 'Rhizome folder',
+				desc: 'Vault-relative root folder where Rhizome stores templates, partials, layouts, and logs.',
+				control: {
+					type: 'text',
+					key: 'rhizomeFolder',
+					defaultValue: DEFAULT_RHIZOME_FOLDER,
+					placeholder: DEFAULT_RHIZOME_FOLDER,
+					validate: (value) => validateRhizomeFolderPath(value, this.app.vault.configDir),
+				},
+			},
+			{
 				type: 'group',
 				heading: 'Templates',
 				items: [
-					{
-						name: 'Templates folder',
-						desc: 'Vault-relative folder where LiquidJS top-level templates are stored.',
-						control: {
-							type: 'text',
-							key: 'templatesFolder',
-							defaultValue: DEFAULT_TEMPLATES_FOLDER,
-							placeholder: DEFAULT_TEMPLATES_FOLDER,
-						},
-					},
-					{
-						name: 'Partials folder',
-						desc: 'Vault-relative folder where LiquidJS partials (`{% render %}`) are stored.',
-						control: {
-							type: 'text',
-							key: 'partialsFolder',
-							defaultValue: DEFAULT_PARTIALS_FOLDER,
-							placeholder: DEFAULT_PARTIALS_FOLDER,
-						},
-					},
-					{
-						name: 'Layouts folder',
-						desc: 'Vault-relative folder where LiquidJS layouts (`{% layout %}`) are stored.',
-						control: {
-							type: 'text',
-							key: 'layoutsFolder',
-							defaultValue: DEFAULT_LAYOUTS_FOLDER,
-							placeholder: DEFAULT_LAYOUTS_FOLDER,
-						},
-					},
 					{
 						name: 'Default new-note folder',
 						desc: 'Highest-priority folder source used for new notes created from templates.',
@@ -265,7 +243,7 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				{
 					name: 'Write diagnostic logs to vault',
 					desc:
-						`Writes log to ${this.plugin.loggerAdapter.logsFolderPath}/<epoch>.md for bug reports. ` +
+						'Writes log segments to <Rhizome folder>/logs/<epoch>.md for bug reports. ' +
 						'Off by default; nothing is written until enabled. Sensitive vault content is redacted in the ' +
 						'Description column and exposed in the ‼️Description‼️ column — decide which sensitive data to ' +
 						'delete before sharing a log file.',
@@ -288,8 +266,11 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				},
 				{
 					name: 'Reveal log folder',
-					desc: `Opens ${this.plugin.loggerAdapter.logsFolderPath} in Notebook Navigator (when active) or Obsidian\u2019s file explorer.`,
+					desc: 'Opens the diagnostic logs folder in Notebook Navigator (when active) or Obsidian\u2019s file explorer.',
 					render: (setting) => {
+						setting.setDesc(
+							`Opens ${this.plugin.loggerAdapter.logsFolderPath} in Notebook Navigator (when active) or Obsidian\u2019s file explorer.`,
+						);
 						setting.addButton((button) =>
 							button.setButtonText('Reveal log folder').onClick(() => {
 								void this.plugin.loggerAdapter.revealLogFolder();
@@ -299,8 +280,11 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				},
 				{
 					name: 'Clear logs',
-					desc: `Deletes all diagnostic log files in ${this.plugin.loggerAdapter.logsFolderPath}, if present.`,
+					desc: 'Deletes all diagnostic log files in the logs folder and removes the folder if empty.',
 					render: (setting) => {
+						setting.setDesc(
+							`Deletes all diagnostic log files in ${this.plugin.loggerAdapter.logsFolderPath} and removes the folder if empty.`,
+						);
 						setting.addButton((button) =>
 							button
 								.setDestructive()

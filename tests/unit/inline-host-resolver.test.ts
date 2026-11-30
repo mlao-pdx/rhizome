@@ -61,7 +61,7 @@ describe('InlineHostResolver (O(1) host resolution & per-note subscriptions)', (
 				ignored.path,
 				{
 					frontmatter: {
-						'◊InternalRhizome': {
+						'◊Rhizome': {
 							[INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: true,
 						},
 					},

@@ -254,6 +254,7 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 			const state = readTemplateTargetState(ctx);
 			const validated = normalizeAndValidateTargetPath(rawPathValue, {
 				configDir: state?.configDir ?? null,
+				rhizomeFolder: state?.rhizomeFolder ?? null,
 				span: this.headerSpan,
 				file: this.externalFile,
 			});

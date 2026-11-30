@@ -123,7 +123,7 @@ describe('NormalizedDocumentCache', () => {
 
 		caches.set(file.path, {
 			frontmatter: {
-				'◊InternalRhizome': { [INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'do not' },
+				'◊Rhizome': { [INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'do not' },
 			},
 		});
 		const result = cache.reconcile([file], config, resolver);
@@ -465,7 +465,7 @@ describe('NormalizedDocumentCache', () => {
 					files[4]!.deleted = true;
 					caches.set(files[5]!.path, {
 						frontmatter: {
-							'◊InternalRhizome': {
+							'◊Rhizome': {
 								[INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'skip',
 							},
 						},

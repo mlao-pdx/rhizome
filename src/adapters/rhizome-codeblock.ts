@@ -300,9 +300,7 @@ export async function processRhizomeCodeBlock(
 		};
 
 		const folderConfig = {
-			templatesFolder: plugin.settings.templatesFolder,
-			partialsFolder: plugin.settings.partialsFolder,
-			layoutsFolder: plugin.settings.layoutsFolder,
+			rhizomeFolder: plugin.settings.rhizomeFolder,
 			configDir: plugin.app.vault.configDir,
 		};
 		const renderCache = plugin.codeBlockRenderCache;

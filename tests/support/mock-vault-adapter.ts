@@ -17,6 +17,7 @@ export interface InMemoryDataAdapter {
 	write(path: string, data: string): Promise<void>;
 	append(path: string, data: string): Promise<void>;
 	remove(path: string): Promise<void>;
+	rmdir(path: string, recursive: boolean): Promise<void>;
 	list(path: string): Promise<{ files: string[]; folders: string[] }>;
 }
 
@@ -49,6 +50,27 @@ export function createInMemoryDataAdapter(): InMemoryDataAdapter {
 		},
 		async remove(path) {
 			files.delete(path);
+		},
+		async rmdir(path, recursive) {
+			const prefix = `${path}/`;
+			if (recursive) {
+				for (const filePath of [...files.keys()]) {
+					if (filePath.startsWith(prefix)) {
+						files.delete(filePath);
+					}
+				}
+				for (const folderPath of [...dirs.values()]) {
+					if (folderPath === path || folderPath.startsWith(prefix)) {
+						dirs.delete(folderPath);
+					}
+				}
+				return;
+			}
+			const hasChildFile = [...files.keys()].some((f) => f.startsWith(prefix));
+			const hasChildDir = [...dirs.values()].some((d) => d.startsWith(prefix));
+			if (!hasChildFile && !hasChildDir) {
+				dirs.delete(path);
+			}
 		},
 		async list(dirPath) {
 			const prefix = `${dirPath}/`;

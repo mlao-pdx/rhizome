@@ -130,8 +130,8 @@ describe('formatDescriptions', () => {
 });
 
 describe('formatLogLine & LOG_FILE_HEADER', () => {
-	it('declares ◊InternalRhizome code 001 frontmatter and the 7-column Markdown table header', () => {
-		expect(LOG_FILE_HEADER).toContain('◊InternalRhizome:\n  "001": Do not index or query.');
+	it('declares ◊Rhizome code 001 frontmatter and the 7-column Markdown table header', () => {
+		expect(LOG_FILE_HEADER).toContain('◊Rhizome:\n  "001": Do not index or query.');
 		expect(LOG_FILE_HEADER).toContain(
 			'| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |',
 		);

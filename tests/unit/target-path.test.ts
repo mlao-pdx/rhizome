@@ -56,11 +56,16 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 			}
 		}
 
-		// Custom configDir rejection
+		// Custom configDir and custom rhizomeFolder logs rejection
 		const customCfg = normalizeAndValidateTargetPath('CustomConfig/themes/x.md', {
 			configDir: 'CustomConfig',
 		});
 		expect(customCfg.ok).toBe(false);
+
+		const customRhizomeLogs = normalizeAndValidateTargetPath('System/Rhizome/logs/seg.md', {
+			rhizomeFolder: 'System/Rhizome',
+		});
+		expect(customRhizomeLogs.ok).toBe(false);
 	});
 
 	it('resolves collisions case-insensitively against vault paths and inter-block claims while replacing intra-block claims cleanly', () => {

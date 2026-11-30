@@ -4,9 +4,7 @@ import { PluginDataStore, type PluginData } from '../../src/adapters/plugin-data
 import { createInMemoryPluginData } from '../support/plugin-data-fake';
 
 const DEFAULTS: RhizomeSettings = {
-	templatesFolder: '◊Rhizome/templates',
-	partialsFolder: '◊Rhizome/partials',
-	layoutsFolder: '◊Rhizome/layouts',
+	rhizomeFolder: '◊Rhizome',
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	loggingEnabled: false,
 	logLevel: 'warn',
@@ -56,20 +54,21 @@ describe('PluginDataStore.loadSettings', () => {
 		expect(await store.loadSettings()).toEqual(DEFAULTS);
 	});
 
-	it('normalizes valid template folders and falls back to defaults for unsafe folder paths', async () => {
-		const { store } = createStore({
+	it('normalizes valid rhizomeFolder paths and falls back to ◊Rhizome for vault root, traversal, or dot-folders', async () => {
+		const valid = createStore({
 			settings: {
-				templatesFolder: '  /Custom/Templates/ ',
-				partialsFolder: '../escape',
-				layoutsFolder: '◊Rhizome/logs/layouts',
+				rhizomeFolder: '  /System/Rhizome/ ',
 			},
 		});
-		expect(await store.loadSettings()).toEqual({
+		expect(await valid.store.loadSettings()).toEqual({
 			...DEFAULTS,
-			templatesFolder: 'Custom/Templates',
-			partialsFolder: '◊Rhizome/partials',
-			layoutsFolder: '◊Rhizome/layouts',
+			rhizomeFolder: 'System/Rhizome',
 		});
+
+		for (const bad of ['', '   ', '/', '///', '../escape', '.hidden/Rhizome', 'foo:bar']) {
+			const invalid = createStore({ settings: { rhizomeFolder: bad } });
+			expect((await invalid.store.loadSettings()).rhizomeFolder).toBe('◊Rhizome');
+		}
 	});
 
 	it('preserves valid newNoteDefaultFolderRung values and falls back to notebookNavigator when invalid', async () => {

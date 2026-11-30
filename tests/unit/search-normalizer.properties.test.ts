@@ -252,13 +252,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 				);
 
 				// 1. propertyKeys equals deduplicated sequence of non-omitted occ.rawKey.trim() in exact first-appearance order
-				const omittedKeys = new Set([
-					'tag',
-					'tags',
-					'alias',
-					'aliases',
-					'◊internalrhizome',
-				]);
+				const omittedKeys = new Set(['tag', 'tags', 'alias', 'aliases', '◊rhizome']);
 				const expectedKeys: string[] = [];
 				const occsByKey = new Map<string, typeof doc.propertyOccurrences>();
 				let nonOmittedOccCount = 0;

@@ -7,7 +7,7 @@ import {
 	type ResolveLinkPathFn,
 } from '@core/search';
 import {
-	isPathInTemplateFolders,
+	isPathInRhizomeFolder,
 	type ReadDirectoryChildrenFn,
 	type TemplateFolderConfig,
 	type TemplateFolderLadder,
@@ -16,8 +16,6 @@ import {
 import type { NewNoteDefaultFolderRung } from '../settings';
 import { type BacklinkSnapshot, copyWithBacklinks } from './backlink-index';
 import { toVaultQueryMatch } from './vault-query-runner';
-
-const PROTECTED_LOGS_FOLDER_LOWER = '◊rhizome/logs';
 
 interface NotebookNavigatorPluginCandidate {
 	readonly selectedFolder?: unknown;
@@ -58,7 +56,7 @@ function extractFolderPathCandidate(raw: unknown): string | null {
 /**
  * Normalizes a candidate folder path to a clean vault-relative folder string (`""` for vault root,
  * no leading/trailing `/`) or returns `null` when the candidate is invalid or points inside
- * `templatesFolder`, `partialsFolder`, `layoutsFolder`, `configDir`, dot-directories, or `◊Rhizome/logs`.
+ * `rhizomeFolder` (including `/templates`, `/partials`, `/layouts`, `/logs`), `configDir`, or dot-directories.
  */
 export function sanitizeLadderFolderCandidate(
 	rawCandidate: unknown,
@@ -107,13 +105,7 @@ export function sanitizeLadderFolderCandidate(
 	) {
 		return null;
 	}
-	if (
-		lower === PROTECTED_LOGS_FOLDER_LOWER ||
-		lower.startsWith(`${PROTECTED_LOGS_FOLDER_LOWER}/`)
-	) {
-		return null;
-	}
-	if (isPathInTemplateFolders(`${normalized}/__probe__.md`, folderConfig)) {
+	if (isPathInRhizomeFolder(normalized, folderConfig)) {
 		return null;
 	}
 
@@ -179,11 +171,7 @@ function resolveActiveNoteParentFolder(
 	if (!activeFile || typeof activeFile.path !== 'string' || activeFile.path.length === 0) {
 		return null;
 	}
-	if (isPathInTemplateFolders(activeFile.path, folderConfig)) {
-		return null;
-	}
-	const lowerFilePath = normalizePath(activeFile.path).toLowerCase();
-	if (lowerFilePath.startsWith(`${PROTECTED_LOGS_FOLDER_LOWER}/`)) {
+	if (isPathInRhizomeFolder(activeFile.path, folderConfig)) {
 		return null;
 	}
 	const rawParent =
@@ -227,8 +215,7 @@ function probeObsidianFilesSettingFolder(
 /**
  * Resolves all four `template.folders.*` rungs via graceful degradation:
  * `notebookNavigator -> obsidianFiles -> activeNote -> ""` (vault root),
- * skipping any folder inside `templatesFolder`, `partialsFolder`, `layoutsFolder`, `configDir`,
- * or `◊Rhizome/logs`.
+ * skipping any folder inside `rhizomeFolder` or `configDir`.
  */
 export function resolveTemplateFolderLadder(
 	app: App,

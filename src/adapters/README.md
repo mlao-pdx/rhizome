@@ -15,7 +15,7 @@ See `docs/dev/tsdoc-conventions.md` for the doc-comment format (`@see`/
 
 | Adapter                                  | Implements          | Wraps                                                                                                                                                                         |
 | ---------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ObsidianLoggerAdapter`                  | `LoggerPort`        | `Vault.adapter` (`DataAdapter`), writing segmented Markdown tables under `◊Rhizome/logs/<epoch>.md`                                                                           |
+| `ObsidianLoggerAdapter`                  | `LoggerPort`        | `Vault.adapter` (`DataAdapter`), writing segmented Markdown tables under `<rhizomeFolder>/logs/<epoch>.md` (default `◊Rhizome/logs/<epoch>.md`)                               |
 | `normalized-document-cache.ts`           | `DocumentCachePort` | Metadata-only `NormalizedDocument` map keyed by stat plus an opaque `CachedMetadata`/link-resolution revision; reconciles every live Markdown note at pass start              |
 | `backlink-index.ts`                      | —                   | `MetadataCache.resolvedLinks` inverted to Markdown targets, reconciled against live vault files and `resolvedLinks` at pass start                                             |
 | `vault-query-runner.ts`                  | —                   | `App.vault` (`getMarkdownFiles`, `adapter.read` on `types.json`) and `App.metadataCache` (`getFileCache`, `getFirstLinkpathDest`) to run search queries against the vault     |

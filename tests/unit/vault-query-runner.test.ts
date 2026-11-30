@@ -343,7 +343,7 @@ describe('runVaultQuery', () => {
 		expect(runRes['active']?.map((m) => m.file.path)).toEqual(['notes/active.md']);
 	});
 
-	it('skips notes carrying ◊InternalRhizome code "001"', async () => {
+	it('skips notes carrying ◊Rhizome code "001"', async () => {
 		const app = makeMockApp({
 			notes: [
 				{
@@ -355,7 +355,7 @@ describe('runVaultQuery', () => {
 					cache: {
 						frontmatter: {
 							status: 'active',
-							'◊InternalRhizome': {
+							'◊Rhizome': {
 								'001': 'Do not index or query.',
 							},
 						},
@@ -366,7 +366,7 @@ describe('runVaultQuery', () => {
 					cache: {
 						frontmatter: {
 							status: 'active',
-							'◊InternalRhizome': {
+							'◊Rhizome': {
 								'024': 'The moon is blue, so do not wash the linens.',
 							},
 						},

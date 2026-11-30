@@ -1,4 +1,5 @@
 import { App, Notice, type TAbstractFile, normalizePath } from 'obsidian';
+import { normalizeRhizomeFolderPath, resolveTemplateFolders } from '@core/templates';
 import type { LogEntryMeta, LoggerPort, LogLevel } from '@ports/logger-port';
 import { formatLogLine, LOG_FILE_HEADER, shouldLog } from './logger-format';
 
@@ -29,6 +30,7 @@ interface AppWithPlugins extends App {
 }
 
 export interface ObsidianLoggerSettings {
+	readonly rhizomeFolder?: string;
 	readonly loggingEnabled: boolean;
 	readonly logLevel: LogLevel;
 }
@@ -47,20 +49,20 @@ function byteLength(str: string): number {
  * redaction to `logger-format.ts`.
  *
  * @remarks
- * (design, 2026-10-29) Writes Markdown table segments under
- * `◊<pluginName>/logs/<epochMs>.md` with `◊InternalRhizome: \{ "001": ... \}`
- * frontmatter, coalescing burst writes via a short debounce and opening a
- * new `<epochMs>.md` segment whenever the active file would exceed 512 KB.
+ * (design, 2026-11-29) Writes Markdown table segments under
+ * `<rhizomeFolder>/logs/<epochMs>.md` (defaulting to `◊Rhizome/logs/<epochMs>.md`)
+ * with `◊Rhizome: \{ "001": ... \}` frontmatter, coalescing burst writes via a
+ * short debounce, opening a new `<epochMs>.md` segment whenever the active file
+ * would exceed 512 KB, and lazily creating/removing `<rhizomeFolder>/logs`.
  *
  * SUPERSEDED (design, 2026-08-01): Originally wrote plain-text lines to
  * `_<pluginId>/logs/<pluginId>.log` with single-backup `.log.1` rotation at
- * 5 MB. Replaced by `◊Rhizome/logs/<epochMs>.md` Markdown segments so users
+ * 5 MB. Replaced by `<rhizomeFolder>/logs/<epochMs>.md` Markdown segments so users
  * can inspect logs directly in Obsidian and delete the `‼️Description‼️`
  * column before sharing.
  */
 export class ObsidianLoggerAdapter implements LoggerPort {
-	readonly systemRootPath: string;
-	readonly logsFolderPath: string;
+	private readonly defaultRootPath: string;
 
 	private pendingLines: string[] = [];
 	private flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -84,8 +86,26 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	) {
 		const trimmed = pluginName.trim() || 'Rhizome';
 		const normalizedTitle = `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}`;
-		this.systemRootPath = normalizePath(`◊${normalizedTitle}`);
-		this.logsFolderPath = normalizePath(`${this.systemRootPath}/logs`);
+		this.defaultRootPath = normalizePath(`◊${normalizedTitle}`);
+	}
+
+	/** Live normalized Rhizome root folder path (defaults to `◊Rhizome`). */
+	get systemRootPath(): string {
+		const settings = this.getSettings();
+		const configDir = (this.app.vault as { configDir?: string }).configDir;
+		return normalizePath(
+			normalizeRhizomeFolderPath(settings.rhizomeFolder, this.defaultRootPath, configDir),
+		);
+	}
+
+	/** Live normalized diagnostic logs folder path (`<rhizomeFolder>/logs`). */
+	get logsFolderPath(): string {
+		const configDir = (this.app.vault as { configDir?: string }).configDir;
+		const resolved = resolveTemplateFolders({
+			rhizomeFolder: this.systemRootPath,
+			...(configDir !== undefined ? { configDir } : {}),
+		});
+		return normalizePath(resolved.logsFolder);
 	}
 
 	/** Path of the currently active `<epochMs>.md` segment file, if one has been opened. */
@@ -137,25 +157,28 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 		}, this.debounceMs);
 	}
 
-	private async nextSegmentPath(): Promise<string> {
+	private async nextSegmentPath(logsFolder: string): Promise<string> {
 		const adapter = this.app.vault.adapter;
 		let nextEpoch = Math.max(Date.now(), this.lastSegmentEpoch + 1);
-		let candidate = normalizePath(`${this.logsFolderPath}/${nextEpoch}.md`);
+		let candidate = normalizePath(`${logsFolder}/${nextEpoch}.md`);
 		while (await adapter.exists(candidate)) {
 			nextEpoch++;
-			candidate = normalizePath(`${this.logsFolderPath}/${nextEpoch}.md`);
+			candidate = normalizePath(`${logsFolder}/${nextEpoch}.md`);
 		}
 		this.lastSegmentEpoch = nextEpoch;
 		return candidate;
 	}
 
-	private async ensureLogsFolder(): Promise<void> {
+	private async ensureLogsFolder(logsFolder: string): Promise<void> {
 		const adapter = this.app.vault.adapter;
-		if (!(await adapter.exists(this.systemRootPath))) {
-			await adapter.mkdir(this.systemRootPath);
-		}
-		if (!(await adapter.exists(this.logsFolderPath))) {
-			await adapter.mkdir(this.logsFolderPath);
+		const segments = logsFolder.split('/').filter((seg) => seg.length > 0);
+		let currentPrefix = '';
+		for (const seg of segments) {
+			currentPrefix = currentPrefix.length === 0 ? seg : `${currentPrefix}/${seg}`;
+			const normPrefix = normalizePath(currentPrefix);
+			if (!(await adapter.exists(normPrefix))) {
+				await adapter.mkdir(normPrefix);
+			}
 		}
 	}
 
@@ -163,11 +186,20 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 		if (lines.length === 0) {
 			return;
 		}
-		await this.ensureLogsFolder();
+		const logsFolder = this.logsFolderPath;
+		await this.ensureLogsFolder(logsFolder);
 		const adapter = this.app.vault.adapter;
 
 		let currentSize = 0;
 		let isNewSegment = false;
+
+		if (
+			this.activeSegmentPath !== undefined &&
+			!this.activeSegmentPath.startsWith(`${logsFolder}/`)
+		) {
+			this.activeSegmentPath = undefined;
+			this.activeSegmentBytes = 0;
+		}
 
 		if (this.activeSegmentPath !== undefined) {
 			const stat = (await adapter.exists(this.activeSegmentPath))
@@ -192,7 +224,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 				return;
 			}
 			if (isNewSegment || this.activeSegmentPath === undefined) {
-				this.activeSegmentPath = await this.nextSegmentPath();
+				this.activeSegmentPath = await this.nextSegmentPath(logsFolder);
 				await adapter.write(this.activeSegmentPath, `${LOG_FILE_HEADER}${chunk}`);
 				this.activeSegmentBytes = HEADER_BYTES + chunkBytes;
 			} else {
@@ -225,7 +257,10 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 		await flushChunk();
 	}
 
-	/** Deletes all `<epoch>.md` log segment files inside `logsFolderPath`, if present. */
+	/**
+	 * Deletes all `<epoch>.md` log segment files inside `logsFolderPath`, if present,
+	 * and removes the `logsFolderPath` directory when doing so leaves it empty.
+	 */
 	async clearLogs(): Promise<void> {
 		if (this.flushTimer !== undefined) {
 			clearTimeout(this.flushTimer);
@@ -235,13 +270,14 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 
 		const task = this.writeQueue.then(async () => {
 			const adapter = this.app.vault.adapter;
+			const logsFolder = this.logsFolderPath;
 			this.activeSegmentPath = undefined;
 			this.activeSegmentBytes = 0;
-			if (!(await adapter.exists(this.logsFolderPath))) {
+			if (!(await adapter.exists(logsFolder))) {
 				return;
 			}
 			if (typeof adapter.list === 'function') {
-				const listed = await adapter.list(this.logsFolderPath);
+				const listed = await adapter.list(logsFolder);
 				for (const filePath of listed.files) {
 					if (!SEGMENT_FILE_RE.test(filePath)) {
 						continue;
@@ -249,6 +285,14 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 					if (await adapter.exists(filePath)) {
 						await adapter.remove(filePath);
 					}
+				}
+				const remaining = await adapter.list(logsFolder);
+				if (
+					remaining.files.length === 0 &&
+					remaining.folders.length === 0 &&
+					typeof adapter.rmdir === 'function'
+				) {
+					await adapter.rmdir(logsFolder, false);
 				}
 			}
 		});

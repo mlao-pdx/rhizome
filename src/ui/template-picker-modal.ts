@@ -32,7 +32,7 @@ export async function discoverExecutableTemplates(
 	folderConfig: TemplateFolderConfig,
 ): Promise<DiscoveredTemplateItem[]> {
 	const resolved = resolveTemplateFolders(folderConfig);
-	const prefix = `${resolved.templatesFolder}/`;
+	const prefixLower = `${resolved.templatesFolder}/`.toLowerCase();
 	const candidates = app.vault.getMarkdownFiles().filter((file) => {
 		if ((file as { deleted?: boolean }).deleted || !file.path.toLowerCase().endsWith('.md')) {
 			return false;
@@ -59,8 +59,8 @@ export async function discoverExecutableTemplates(
 		if (blocks.length === 0) {
 			continue;
 		}
-		const relWithExt = file.path.startsWith(prefix)
-			? file.path.slice(prefix.length)
+		const relWithExt = file.path.toLowerCase().startsWith(prefixLower)
+			? file.path.slice(prefixLower.length)
 			: file.name;
 		const displayPath = relWithExt.toLowerCase().endsWith('.md')
 			? relWithExt.slice(0, -3)

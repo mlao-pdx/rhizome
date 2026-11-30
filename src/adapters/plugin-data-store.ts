@@ -1,9 +1,7 @@
 import {
-	DEFAULT_LAYOUTS_FOLDER,
-	DEFAULT_PARTIALS_FOLDER,
-	DEFAULT_TEMPLATES_FOLDER,
+	DEFAULT_RHIZOME_FOLDER,
 	isNewNoteDefaultFolderRung,
-	normalizeTemplateFolderPath,
+	normalizeRhizomeFolderPath,
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { RhizomeSettings } from '../settings';
@@ -117,25 +115,20 @@ function parsePluginData(raw: unknown, defaults: RhizomeSettings): PluginData {
 /**
  * Merges and normalizes a raw partial settings candidate against `defaults`.
  */
-export function mergeSettings(defaults: RhizomeSettings, raw: unknown): RhizomeSettings {
+export function mergeSettings(
+	defaults: RhizomeSettings,
+	raw: unknown,
+	configDir?: string,
+): RhizomeSettings {
 	if (raw === null || typeof raw !== 'object') {
 		return { ...defaults };
 	}
 	const candidate = raw as Partial<Record<keyof RhizomeSettings, unknown>>;
 	return {
-		...defaults,
-		...(raw as Partial<RhizomeSettings>),
-		templatesFolder: normalizeTemplateFolderPath(
-			typeof candidate.templatesFolder === 'string' ? candidate.templatesFolder : undefined,
-			defaults.templatesFolder ?? DEFAULT_TEMPLATES_FOLDER,
-		),
-		partialsFolder: normalizeTemplateFolderPath(
-			typeof candidate.partialsFolder === 'string' ? candidate.partialsFolder : undefined,
-			defaults.partialsFolder ?? DEFAULT_PARTIALS_FOLDER,
-		),
-		layoutsFolder: normalizeTemplateFolderPath(
-			typeof candidate.layoutsFolder === 'string' ? candidate.layoutsFolder : undefined,
-			defaults.layoutsFolder ?? DEFAULT_LAYOUTS_FOLDER,
+		rhizomeFolder: normalizeRhizomeFolderPath(
+			typeof candidate.rhizomeFolder === 'string' ? candidate.rhizomeFolder : undefined,
+			defaults.rhizomeFolder ?? DEFAULT_RHIZOME_FOLDER,
+			configDir,
 		),
 		newNoteDefaultFolderRung: isNewNoteDefaultFolderRung(candidate.newNoteDefaultFolderRung)
 			? candidate.newNoteDefaultFolderRung

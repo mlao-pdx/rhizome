@@ -464,10 +464,10 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 		expect(docCache.get('notes/work.md')?.tasks).toHaveLength(1);
 		expect(docCache.get('notes/work.md')?.tasks[0]?.due).toBe('2026-10-01');
 
-		// Mark note with ◊InternalRhizome 001 -> evicted from both BodyScanCache, IDB, and NormalizedDocumentCache
+		// Mark note with ◊Rhizome 001 -> evicted from both BodyScanCache, IDB, and NormalizedDocumentCache
 		notes[0]!.cache = {
 			frontmatter: {
-				'◊InternalRhizome': { '001': 'Do not index or query.' },
+				'◊Rhizome': { '001': 'Do not index or query.' },
 			},
 		};
 		await bodyCache.reconcileVaultBodies();

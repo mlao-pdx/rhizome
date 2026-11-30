@@ -81,7 +81,7 @@ describe('ObsidianLoggerAdapter', () => {
 		expect(adapter.files.size).toBe(0);
 	});
 
-	it('writes a Markdown table file with ◊InternalRhizome frontmatter under ◊Rhizome/logs/<epoch>.md', async () => {
+	it('writes a Markdown table file with ◊Rhizome frontmatter under ◊Rhizome/logs/<epoch>.md', async () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
@@ -211,7 +211,7 @@ describe('ObsidianLoggerAdapter', () => {
 		expect(secondContent).toContain('Second entry ‼️secret2‼️');
 	});
 
-	it('clearLogs deletes <epoch>.md segment files in ◊Rhizome/logs while preserving non-segment files', async () => {
+	it('clearLogs deletes <epoch>.md segment files, preserves non-segment files when present, and removes logsFolderPath when empty', async () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
@@ -234,7 +234,50 @@ describe('ObsidianLoggerAdapter', () => {
 		expect(adapter.files.has(firstPath)).toBe(false);
 		expect(adapter.files.has(`${LOGS_FOLDER}/1700000000000.md`)).toBe(false);
 		expect(adapter.files.get(`${LOGS_FOLDER}/user-note.md`)).toBe('keep me');
+		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(true);
 		expect(logger.currentLogPath).toBeUndefined();
+
+		// Once non-segment files are absent, clearLogs removes the empty logs subfolder too
+		adapter.files.delete(`${LOGS_FOLDER}/user-note.md`);
+		logger.log('debug', 'entry 2', { source: 'test' });
+		await logger.flush();
+		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(true);
+
+		await logger.clearLogs();
+		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(false);
+		expect(adapter.dirs.has('◊Rhizome')).toBe(true);
+	});
+
+	it('tracks custom rhizomeFolder live and rolls active segments when rhizomeFolder changes', async () => {
+		const adapter = createInMemoryDataAdapter();
+		let currentRoot = '◊Rhizome';
+		const logger = new ObsidianLoggerAdapter(
+			createApp(adapter),
+			() => ({
+				rhizomeFolder: currentRoot,
+				loggingEnabled: true,
+				logLevel: 'debug',
+			}),
+			TEST_PLUGIN_NAME,
+			0,
+		);
+
+		logger.log('debug', 'initial root entry', { source: 'test' });
+		await logger.flush();
+		const initialSegment = logger.currentLogPath!;
+		expect(initialSegment).toMatch(/^◊Rhizome\/logs\/\d+\.md$/);
+
+		currentRoot = 'System/Rhizome';
+		expect(logger.systemRootPath).toBe('System/Rhizome');
+		expect(logger.logsFolderPath).toBe('System/Rhizome/logs');
+
+		logger.log('debug', 'relocated root entry', { source: 'test' });
+		await logger.flush();
+		const nextSegment = logger.currentLogPath!;
+		expect(nextSegment).toMatch(/^System\/Rhizome\/logs\/\d+\.md$/);
+		expect(adapter.dirs.has('System')).toBe(true);
+		expect(adapter.dirs.has('System/Rhizome')).toBe(true);
+		expect(adapter.dirs.has('System/Rhizome/logs')).toBe(true);
 	});
 
 	describe('revealLogFolder', () => {

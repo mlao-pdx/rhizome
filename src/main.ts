@@ -491,7 +491,7 @@ export default class RhizomePlugin extends Plugin {
 		);
 	}
 
-	handleTemplateFoldersChanged(): void {
+	handleRhizomeFolderChanged(): void {
 		const folderCfg = this.getTemplateFolderConfig();
 		if (this.documentCache) {
 			for (const cachedPath of [...this.documentCache.keys()]) {
@@ -514,9 +514,7 @@ export default class RhizomePlugin extends Plugin {
 
 	getTemplateFolderConfig(): TemplateFolderConfig {
 		return {
-			templatesFolder: this.settings.templatesFolder,
-			partialsFolder: this.settings.partialsFolder,
-			layoutsFolder: this.settings.layoutsFolder,
+			rhizomeFolder: this.settings.rhizomeFolder,
 			configDir: this.app.vault.configDir,
 		};
 	}

@@ -40,7 +40,7 @@ function makeFile(path: string): MockTFile {
 function internalCache(): { frontmatter: Record<string, unknown> } {
 	return {
 		frontmatter: {
-			'◊InternalRhizome': { [INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'Do not index.' },
+			'◊Rhizome': { [INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'Do not index.' },
 		},
 	};
 }

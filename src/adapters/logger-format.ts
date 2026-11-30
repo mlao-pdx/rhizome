@@ -57,7 +57,7 @@ export const LEVEL_ORDER: readonly LogLevel[] = ['debug', 'warn', 'error'];
 
 /**
  * Frontmatter and Markdown table header written at the top of each new
- * segmented `.md` log file under `◊Rhizome/logs/`.
+ * segmented `.md` log file under `<rhizomeFolder>/logs/`.
  */
 export const LOG_FILE_HEADER = [
 	'---',

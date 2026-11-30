@@ -103,7 +103,7 @@ describe('Inline Rhizome Expression Property Invariants', () => {
 			fc.constantFrom(
 				'\u25CA',
 				'\u25CAhost',
-				'\u25CAInternalRhizome',
+				'\u25CARhizome',
 				'\u25CA ',
 				'\u25CA   \t\n ',
 				'  \u25CA this.title  ',

@@ -67,7 +67,7 @@ export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
  * Normalized property keys excluded from `doc.propertyOccurrences`, `doc.propertyKeys`,
  * `doc.properties`, and `doc.propertyLocations` because they are promoted to first-class
  * fields and scopes (`tags`, `aliases`, `cssclasses`) or are internal Rhizome metadata
- * (`◊internalrhizome`).
+ * (`◊rhizome`).
  */
 export const OMITTED_PROPERTY_VIEW_KEYS: ReadonlySet<string> = new Set([
 	'tag',
@@ -372,7 +372,7 @@ export function mergeKeyValue(
 /**
  * Builds the `propertyKeys` and null-prototype `properties` views from `propertyOccurrences`.
  * Preserves trimmed authored key casing (`rawKey.trim()`), excludes `FORBIDDEN_KEYS` and
- * `OMITTED_PROPERTY_VIEW_KEYS` (`tag`, `tags`, `alias`, `aliases`, `cssclass`, `cssclasses`, `◊internalrhizome`),
+ * `OMITTED_PROPERTY_VIEW_KEYS` (`tag`, `tags`, `alias`, `aliases`, `cssclass`, `cssclasses`, `◊rhizome`),
  * defensively copies array values, and merges same-key collisions using the Collision Resolution Rule.
  */
 export function buildPropertiesViews(occurrences: readonly PropertyOccurrence[]): {

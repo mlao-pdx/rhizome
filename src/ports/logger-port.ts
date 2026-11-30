@@ -20,9 +20,10 @@
  * Shape, not contract: no implementation lives here.
  *
  * @remarks
- * (design, 2026-10-29) Switched from plain-text `.log` files with guillemet
- * (`«...»`) markers to size-segmented Markdown tables (`◊Rhizome/logs/<epoch>.md`)
- * tagged with `◊InternalRhizome: \{ "001": "Do not index or query." \}` frontmatter
+ * (design, 2026-11-29) Switched from plain-text `.log` files with guillemet
+ * (`«...»`) markers to size-segmented Markdown tables (`<rhizomeFolder>/logs/<epoch>.md`,
+ * defaulting to `◊Rhizome/logs/<epoch>.md`) tagged with
+ * `◊Rhizome: \{ "001": "Do not index or query." \}` frontmatter
  * and `‼️...‼️` sensitivity markers. Each log entry renders both a shape-redacted
  * `Description` column (with `‼️` markers stripped and sensitive characters
  * masked) and an unredacted `‼️Description‼️` column (preserving `‼️...‼️`
@@ -31,7 +32,7 @@
  *
  * SUPERSEDED (design, 2026-08-01): Originally wrote plain-text `.log` files
  * and used guillemets (`«...»`) so the plugin's markdown-file processing
- * would ignore log files by extension alone. Replaced by the `◊InternalRhizome`
+ * would ignore log files by extension alone. Replaced by the `◊Rhizome`
  * frontmatter convention (`001`) and Markdown table segments for direct
  * readability and one-click column deletion in Obsidian.
  */

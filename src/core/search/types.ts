@@ -54,10 +54,10 @@ export type PropertyTypeRegistry = Record<string, ObsidianPropertyType>;
  * Reserved frontmatter property key used by Rhizome to mark system or internal notes
  * with structured handling codes (e.g. `{"001": "Do not index or query."}`).
  */
-export const INTERNAL_RHIZOME_PROPERTY_KEY = '◊InternalRhizome';
+export const INTERNAL_RHIZOME_PROPERTY_KEY = '◊Rhizome';
 
 /**
- * Recognized flag codes inside the `◊InternalRhizome` frontmatter object.
+ * Recognized flag codes inside the `◊Rhizome` frontmatter object.
  */
 export const INTERNAL_RHIZOME_CODES = Object.freeze({
 	DO_NOT_INDEX_OR_QUERY: '001',
@@ -67,7 +67,7 @@ export type InternalRhizomeCode =
 	(typeof INTERNAL_RHIZOME_CODES)[keyof typeof INTERNAL_RHIZOME_CODES];
 
 /**
- * Returns `true` when `frontmatter` declares an `◊InternalRhizome` object containing `code`.
+ * Returns `true` when `frontmatter` declares a `◊Rhizome` object containing `code`.
  */
 export function hasInternalRhizomeFlag(
 	frontmatter: Readonly<Record<string, unknown>> | null | undefined,

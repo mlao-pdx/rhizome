@@ -135,6 +135,7 @@ export function buildBaseRuntimeContext(
 		template: null,
 		...(resolvedConfig !== undefined ? { resolvedConfig } : {}),
 		configDir: plugin.app.vault.configDir,
+		rhizomeFolder: plugin.settings.rhizomeFolder,
 	};
 }
 
@@ -256,6 +257,7 @@ export async function buildNewNotePreviewRuntimeContext(
 		claimRegistry,
 		resolvedConfig,
 		configDir: plugin.app.vault.configDir,
+		rhizomeFolder: plugin.settings.rhizomeFolder,
 	};
 }
 

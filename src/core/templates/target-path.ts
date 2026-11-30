@@ -1,9 +1,9 @@
 import type { SourceSpan } from '@core/search';
 import type { TargetPathClaimPort, TemplateDiagnostic } from './types';
+import { resolveTemplateFolders } from './vault-liquid-fs';
 
 const ILLEGAL_PATH_CHAR_RE = /[\\:*?"<>|]/;
 const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
-const PROTECTED_LOGS_PREFIX_LOWER = '◊rhizome/logs';
 
 function hasControlCharacters(value: string): boolean {
 	for (let i = 0; i < value.length; i++) {
@@ -20,6 +20,7 @@ function hasControlCharacters(value: string): boolean {
  */
 export interface TargetPathValidationOptions {
 	readonly configDir?: string | null | undefined;
+	readonly rhizomeFolder?: string | null | undefined;
 	readonly span?: SourceSpan | null | undefined;
 	readonly file?: string | null | undefined;
 }
@@ -55,7 +56,7 @@ function failTargetPath(
  * - Strips leading `/` (so `{{ @template.folders.default }}/Note` works when the folder is `""`).
  * - Appends `.md` if missing (case-insensitive canonicalization to `.md`).
  * - Rejects control characters, OS-illegal filename characters (`\ : * ? " < > |`), traversal (`..`),
- *   dot-prefixed/suffixed segments, `configDir`, and `◊Rhizome/logs`.
+ *   dot-prefixed/suffixed segments, `configDir`, and `<rhizomeFolder>/logs`.
  */
 export function normalizeAndValidateTargetPath(
 	rawPath: unknown,
@@ -175,13 +176,16 @@ export function normalizeAndValidateTargetPath(
 		);
 	}
 
-	if (
-		lowerJoined === PROTECTED_LOGS_PREFIX_LOWER ||
-		lowerJoined.startsWith(`${PROTECTED_LOGS_PREFIX_LOWER}/`)
-	) {
+	const { logsFolder } = resolveTemplateFolders({
+		...(options?.rhizomeFolder != null ? { rhizomeFolder: options.rhizomeFolder } : {}),
+		...(options?.configDir != null ? { configDir: options.configDir } : {}),
+	});
+	const logsFolderLower = logsFolder.toLowerCase();
+
+	if (lowerJoined === logsFolderLower || lowerJoined.startsWith(`${logsFolderLower}/`)) {
 		return failTargetPath(
-			`Target path '${joined}' points inside Rhizome's protected diagnostic logs folder ('◊Rhizome/logs').`,
-			"Choose a target folder outside '◊Rhizome/logs'.",
+			`Target path '${joined}' points inside Rhizome's protected diagnostic logs folder ('${logsFolder}').`,
+			`Choose a target folder outside '${logsFolder}'.`,
 			options,
 		);
 	}
@@ -381,10 +385,11 @@ export function resolveInitialNewNoteTargetPath(
 	blockIndex: number = 0,
 	claimRegistry?: TargetPathClaimPort,
 	configDir?: string | null,
+	rhizomeFolder?: string | null,
 ): string {
 	const rawSeed =
 		defaultFolder.trim().length > 0 ? `${defaultFolder}/untitled.md` : 'untitled.md';
-	const validated = normalizeAndValidateTargetPath(rawSeed, { configDir });
+	const validated = normalizeAndValidateTargetPath(rawSeed, { configDir, rhizomeFolder });
 	const cleanSeed = validated.ok ? validated.path : 'untitled.md';
 	return claimRegistry ? claimRegistry.claim(blockIndex, cleanSeed) : cleanSeed;
 }

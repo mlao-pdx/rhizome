@@ -112,17 +112,23 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(settingTab).toBeDefined();
 
 		const definitions = settingTab.getSettingDefinitions();
-		expect(definitions.length).toBeGreaterThanOrEqual(2);
+		expect(definitions.length).toBeGreaterThanOrEqual(3);
 
-		const templatesGroup = definitions[0] as SettingDefinitionGroup<keyof RhizomeSettings>;
+		const rhizomeFolderDef = definitions[0] as SettingDefinitionControl<keyof RhizomeSettings>;
+		expect(rhizomeFolderDef.name).toBe('Rhizome folder');
+		expect(rhizomeFolderDef.control.key).toBe('rhizomeFolder');
+		const validateFolder = rhizomeFolderDef.control.validate as
+			((val: string) => string | void) | undefined;
+		expect(validateFolder?.('◊Rhizome')).toBeUndefined();
+		expect(validateFolder?.('System/Rhizome')).toBeUndefined();
+		expect(typeof validateFolder?.('')).toBe('string');
+		expect(typeof validateFolder?.('/')).toBe('string');
+		expect(typeof validateFolder?.('../escape')).toBe('string');
+
+		const templatesGroup = definitions[1] as SettingDefinitionGroup<keyof RhizomeSettings>;
 		expect(templatesGroup.type).toBe('group');
 		expect(templatesGroup.heading).toBe('Templates');
-		expect(templatesGroup.items?.map((item) => item.name)).toEqual([
-			'Templates folder',
-			'Partials folder',
-			'Layouts folder',
-			'Default new-note folder',
-		]);
+		expect(templatesGroup.items?.map((item) => item.name)).toEqual(['Default new-note folder']);
 
 		// Ordering invariant: the Diagnostics sub-page entry bar must always be the final item.
 		const lastItem = definitions.at(-1) as SettingDefinitionPage<keyof RhizomeSettings>;
@@ -154,20 +160,20 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 				: Boolean(logLevelItem.control.disabled);
 		expect(isLogLevelDisabled()).toBe(true);
 
-		// Folder path normalization and PluginDataStore persistence
-		expect(settingTab.getControlValue('templatesFolder')).toBe('◊Rhizome/templates');
-		await settingTab.setControlValue('templatesFolder', '  /Custom/Templates/ ');
-		expect(settingTab.getControlValue('templatesFolder')).toBe('Custom/Templates');
+		// Folder path normalization, live logsFolderPath update, and PluginDataStore persistence
+		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
+		await settingTab.setControlValue('rhizomeFolder', '  /Custom/Rhizome/ ');
+		expect(settingTab.getControlValue('rhizomeFolder')).toBe('Custom/Rhizome');
+		expect(plugin.loggerAdapter.logsFolderPath).toBe('Custom/Rhizome/logs');
 		const lastSaved = savedData.at(-1) as {
 			settings: RhizomeSettings;
 		};
-		expect(lastSaved.settings.templatesFolder).toBe('Custom/Templates');
+		expect(lastSaved.settings.rhizomeFolder).toBe('Custom/Rhizome');
 
-		await settingTab.setControlValue('partialsFolder', '  /Custom/Partials/ ');
-		expect(settingTab.getControlValue('partialsFolder')).toBe('Custom/Partials');
-
-		await settingTab.setControlValue('layoutsFolder', '  /Custom/Layouts/ ');
-		expect(settingTab.getControlValue('layoutsFolder')).toBe('Custom/Layouts');
+		// Empty/vault-root folder input falls back to default ◊Rhizome
+		await settingTab.setControlValue('rhizomeFolder', ' / ');
+		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
+		expect(plugin.loggerAdapter.logsFolderPath).toBe('◊Rhizome/logs');
 
 		// Toggling loggingEnabled updates the sub-page disabled predicate, bar status, and calls update()
 		const updateSpy = vi.spyOn(settingTab, 'update');
@@ -346,11 +352,11 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			expect(nudgeSpy).toHaveBeenCalledTimes(1);
 			expect(updates).toHaveLength(1);
 
-			// Notes with ◊InternalRhizome: { "001": ... } (DO_NOT_INDEX_OR_QUERY) are ignored
+			// Notes with ◊Rhizome: { "001": ... } (DO_NOT_INDEX_OR_QUERY) are ignored
 			nudgeSpy.mockClear();
 			const doNotIndexCache = {
 				frontmatter: {
-					'◊InternalRhizome': {
+					'◊Rhizome': {
 						'001': 'Do not index or query.',
 					},
 				},
@@ -419,7 +425,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 					logNote.path,
 					{
 						frontmatter: {
-							'◊InternalRhizome': { '001': 'Do not index or query.' },
+							'◊Rhizome': { '001': 'Do not index or query.' },
 						},
 					},
 				],

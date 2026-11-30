@@ -441,9 +441,9 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 
 		it('propagates active heading level into {% render %} partials and {% layout %} files and extracts nested {% query %} blocks', async () => {
 			const files: Record<string, string> = {
-				'Templates/Layouts/wrapper.md':
+				'Templates/layouts/wrapper.md':
 					'{{ "LayoutHeader" | heading }}{% heading "demote" %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}',
-				'Templates/Partials/section.md':
+				'Templates/partials/section.md':
 					'{% query items %}tag:item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ @query.items | heading: file.basename }}{% endheading %}',
 			};
 
@@ -458,9 +458,7 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 
 			const result = await renderRhizomeTemplate(source, {
 				folders: {
-					templatesFolder: 'Templates',
-					partialsFolder: 'Templates/Partials',
-					layoutsFolder: 'Templates/Layouts',
+					rhizomeFolder: 'Templates',
 				},
 				readTemplateFile: async (path) => files[path] ?? null,
 				runQueries: async (queries) => {

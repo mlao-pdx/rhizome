@@ -142,9 +142,7 @@ async function prepareTemplateSession(
 	}
 
 	const folderConfig: TemplateFolderConfig = {
-		templatesFolder: plugin.settings.templatesFolder,
-		partialsFolder: plugin.settings.partialsFolder,
-		layoutsFolder: plugin.settings.layoutsFolder,
+		rhizomeFolder: plugin.settings.rhizomeFolder,
 		configDir: plugin.app.vault.configDir,
 	};
 
@@ -293,6 +291,7 @@ export async function executeCreateNoteFromTemplate(
 				claimRegistry,
 				resolvedConfig: session.resolvedConfig,
 				configDir: plugin.app.vault.configDir,
+				rhizomeFolder: plugin.settings.rhizomeFolder,
 			},
 		});
 
@@ -488,6 +487,7 @@ export async function executeInsertFromTemplate(
 				blockIndex: i,
 				resolvedConfig: session.resolvedConfig,
 				configDir: plugin.app.vault.configDir,
+				rhizomeFolder: plugin.settings.rhizomeFolder,
 			},
 		});
 
@@ -535,13 +535,11 @@ export async function executeInsertFromTemplate(
 }
 
 /**
- * Discovers executable templates in `templatesFolder` and opens `TemplatePickerModal` for `"newNote"`.
+ * Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"newNote"`.
  */
 export async function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): Promise<void> {
 	const folderConfig: TemplateFolderConfig = {
-		templatesFolder: plugin.settings.templatesFolder,
-		partialsFolder: plugin.settings.partialsFolder,
-		layoutsFolder: plugin.settings.layoutsFolder,
+		rhizomeFolder: plugin.settings.rhizomeFolder,
 		configDir: plugin.app.vault.configDir,
 	};
 	const items = await discoverExecutableTemplates(plugin.app, folderConfig);
@@ -558,7 +556,7 @@ export async function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): P
 }
 
 /**
- * Discovers executable templates in `templatesFolder` and opens `TemplatePickerModal` for `"atCursor"`.
+ * Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`.
  */
 export async function openInsertFromTemplatePicker(
 	plugin: RhizomePlugin,
@@ -566,9 +564,7 @@ export async function openInsertFromTemplatePicker(
 	hostFile: TFile | null,
 ): Promise<void> {
 	const folderConfig: TemplateFolderConfig = {
-		templatesFolder: plugin.settings.templatesFolder,
-		partialsFolder: plugin.settings.partialsFolder,
-		layoutsFolder: plugin.settings.layoutsFolder,
+		rhizomeFolder: plugin.settings.rhizomeFolder,
 		configDir: plugin.app.vault.configDir,
 	};
 	const items = await discoverExecutableTemplates(plugin.app, folderConfig);

@@ -156,7 +156,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const section = createMockElement('div') as unknown as MockElement;
 		const p = section.createEl('p');
 		addCodeEl(p, 'const x = 1;');
-		addCodeEl(p, '◊InternalRhizome');
+		addCodeEl(p, '◊Rhizome');
 		const pre = section.createEl('pre');
 		addCodeEl(pre, '◊ this.file.basename');
 

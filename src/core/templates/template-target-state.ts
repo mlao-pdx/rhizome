@@ -174,6 +174,7 @@ export interface TemplateTargetState {
 	readonly referenceTimeMs: number;
 	readonly timeZone: string;
 	readonly configDir: string | null;
+	readonly rhizomeFolder: string | null;
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly claimRegistry: TargetPathClaimPort | undefined;
 	readonly rootRecord: Record<string, unknown>;
@@ -198,6 +199,7 @@ export function attachTemplateTargetState(
 	const trigger: TemplateTrigger = runtimeContext?.trigger ?? 'dynamicCodeblock';
 	const blockIndex = runtimeContext?.blockIndex ?? 0;
 	const configDir = runtimeContext?.configDir ?? null;
+	const rhizomeFolder = runtimeContext?.rhizomeFolder ?? null;
 	const resolvedConfig = runtimeContext?.resolvedConfig ?? getFallbackEngineConfig(timeZone);
 	const claimRegistry = runtimeContext?.claimRegistry;
 
@@ -215,6 +217,7 @@ export function attachTemplateTargetState(
 				blockIndex,
 				claimRegistry,
 				configDir,
+				rhizomeFolder,
 			);
 		}
 	} else {
@@ -241,6 +244,7 @@ export function attachTemplateTargetState(
 		referenceTimeMs,
 		timeZone,
 		configDir,
+		rhizomeFolder,
 		resolvedConfig,
 		claimRegistry,
 		rootRecord,
