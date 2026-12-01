@@ -44,17 +44,17 @@ describe('query-sampler (Two-Phase Deterministic RI Sampling)', () => {
 			links:
 				idx === 0
 					? Array.from({ length: 50 }, (__, k) => ({
-							resolvedPath: `Tasks/T${k * 10 + 1}.md`,
+							path: `Tasks/T${k * 10 + 1}.md`,
 						}))
 					: [],
-			embeds: idx === 1 ? [{ resolvedPath: 'Tasks/T777.md' }] : [],
+			embeds: idx === 1 ? [{ path: 'Tasks/T777.md' }] : [],
 			backlinks: idx === 2 ? [{ path: 'Tasks/T888.md' }] : [],
 		}));
 
 		const tasks = Array.from({ length: 1_000 }, (_, idx) => ({
 			file: { path: `Tasks/T${idx}.md`, basename: `T${idx}` },
 			// T777 links to Subtasks/S333.md — must NOT cascade into LinkedPaths because T777 was only added in Phase 2!
-			links: idx === 777 ? [{ resolvedPath: 'Subtasks/S333.md' }] : [],
+			links: idx === 777 ? [{ path: 'Subtasks/S333.md' }] : [],
 			embeds: [],
 			backlinks: [],
 		}));
@@ -101,7 +101,7 @@ describe('query-sampler (Two-Phase Deterministic RI Sampling)', () => {
 			{
 				file: { path: 'Hub.md' },
 				links: Array.from({ length: 800 }, (_, idx) => ({
-					resolvedPath: `Notes/N${idx}.md`,
+					path: `Notes/N${idx}.md`,
 				})),
 			},
 		];

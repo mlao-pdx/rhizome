@@ -16,6 +16,8 @@ import { targetsFilter, lookupFilter } from './graph-filters';
 import { headingFilter } from './heading-filter';
 import { listFilter, sentenceFilter } from './list-filter';
 import { registerMathFilters } from './math-filters';
+import { registerPathAndWikilinkFilters } from './path-wikilink-filters';
+import { registerSpatialLiquidFilters } from './spatial-filters';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -366,6 +368,8 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 
 	registerTextAndUriFilters(liquid);
 	registerMathFilters(liquid);
+	registerPathAndWikilinkFilters(liquid);
+	registerSpatialLiquidFilters(liquid);
 }
 
 setFallbackFilterInitializer((liquid) => {

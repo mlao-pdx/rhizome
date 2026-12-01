@@ -1,13 +1,14 @@
 import { type App, normalizePath, TFile } from 'obsidian';
-import { deepFreeze } from '@core/cache/deep-freeze';
 import { scanNoteBody } from '@core/scanner';
 import {
 	normalizeObsidianMetadata,
+	registerMatchDocument,
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
 } from '@core/search';
 import {
 	isPathInRhizomeFolder,
+	NULL_MATCH_PROTO,
 	type ReadDirectoryChildrenFn,
 	type TemplateFolderConfig,
 	type TemplateFolderLadder,
@@ -307,12 +308,10 @@ export async function buildTemplateMetadataSnapshot(
 		options?.activeFileOverride,
 	);
 
-	return deepFreeze({
+	const tplObj = Object.assign(Object.create(NULL_MATCH_PROTO) as Record<string, unknown>, {
 		file: match.file,
 		aliases: match.aliases,
-		aliasLocations: match.aliasLocations,
 		tags: match.tags,
-		tagLocations: match.tagLocations,
 		cssclasses: match.cssclasses,
 		headings: match.headings,
 		links: match.links,
@@ -320,10 +319,11 @@ export async function buildTemplateMetadataSnapshot(
 		blocks: match.blocks,
 		tasks: match.tasks,
 		properties: match.properties,
-		propertyLocations: match.propertyLocations,
 		backlinks: match.backlinks,
 		folders,
-	});
+	}) as unknown as TemplateMetadataObject;
+	registerMatchDocument(tplObj, docWithBacklinks);
+	return Object.freeze(tplObj);
 }
 
 interface FolderLikeNode {

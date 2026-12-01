@@ -244,11 +244,12 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(result['allNotes']).toHaveLength(1);
 		expect(result['activeProjects']?.[0]).toBe(result['allNotes']?.[0]);
 		expect(result['activeProjects']?.[0]?.file.path).toBe('notes/alpha.md');
-		expect(result['activeProjects']?.[0]?.tagLocations).toEqual([
+		expect('tagLocations' in (result['activeProjects']?.[0] ?? {})).toBe(false);
+		expect(result['activeProjects']?.[0]?.locations.tags).toEqual([
 			{
 				tag: 'project',
 				source: 'inline',
-				origin: '[[notes/alpha.md|alpha]]',
+				origin: 'notes/alpha.md',
 			},
 		]);
 		expect('normalizationFingerprint' in (result['activeProjects']?.[0] ?? {})).toBe(false);
@@ -408,7 +409,9 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			{ timeZone: 'UTC', referenceTimeMs: 1700000000000 },
 		);
 		expect(plugin.backlinkIndex.isBuilt).toBe(true);
-		expect(result['all']?.[0]?.backlinks).toEqual([{ path: 'notes/source.md', count: 2 }]);
+		expect(result['all']?.[0]?.backlinks).toEqual([
+			{ path: 'notes/source.md', count: 2, origin: 'notes/source.md' },
+		]);
 	});
 
 	it('refreshes on metadataCache.resolve for normal files and skips internal notes', async () => {
@@ -507,7 +510,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			expect(
 				(updates[0] as Record<string, Array<{ backlinks: unknown[] }>>)['all']?.[0]
 					?.backlinks,
-			).toEqual([{ path: 'notes/source.md', count: 1 }]);
+			).toEqual([{ path: 'notes/source.md', count: 1, origin: 'notes/source.md' }]);
 
 			// Rename the source note in place; paths materialize at projection time.
 			const oldPath = source.path;
@@ -520,7 +523,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			expect(
 				(updates[1] as Record<string, Array<{ backlinks: unknown[] }>>)['all']?.[0]
 					?.backlinks,
-			).toEqual([{ path: 'notes/renamed.md', count: 1 }]);
+			).toEqual([{ path: 'notes/renamed.md', count: 1, origin: 'notes/renamed.md' }]);
 
 			// Delete the source note; its backlink disappears after the debounced refresh.
 			files.splice(files.indexOf(source), 1);

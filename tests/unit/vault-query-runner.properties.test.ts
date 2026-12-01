@@ -353,9 +353,7 @@ describe('Vault Query Runner Property Invariants', () => {
 								expect(Object.keys(m)).toEqual([
 									'file',
 									'aliases',
-									'aliasLocations',
 									'tags',
-									'tagLocations',
 									'cssclasses',
 									'headings',
 									'links',
@@ -363,13 +361,15 @@ describe('Vault Query Runner Property Invariants', () => {
 									'blocks',
 									'tasks',
 									'properties',
-									'propertyLocations',
 									'backlinks',
 								]);
 								expect('normalizationFingerprint' in m).toBe(false);
 								expect('propertyOccurrences' in m).toBe(false);
 								expect('propertyKeys' in m).toBe(false);
 								expect('diagnostics' in m).toBe(false);
+								expect('aliasLocations' in m).toBe(false);
+								expect('tagLocations' in m).toBe(false);
+								expect('propertyLocations' in m).toBe(false);
 								expect(Object.isFrozen(m)).toBe(true);
 								expect(Object.isFrozen(m.file)).toBe(true);
 							}

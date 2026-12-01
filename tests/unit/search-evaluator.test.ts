@@ -490,10 +490,10 @@ describe('Phase 6 supplemental evaluator unit tests', () => {
 		assertHostQuery('!tag:@this.tags', ['Notes/Other.md']);
 		assertHostQuery('tag: = @this.tags.0', []);
 
-		// Deep array/object traversal (`@this.links.0.rawTarget`, `@this.links.rawTarget`, `@this.file.ext`)
+		// Deep array/object traversal (`@this.links.0.target`, `@this.links.target`, `@this.file.ext`)
 		const linkCandidate = makeDoc(config, 'Notes/TargetA.md', {});
 		const linkCompiled = compileQuery(
-			'file:@this.links.0.rawTarget AND file:@this.links.rawTarget AND ext:@this.file.ext',
+			'file:@this.links.0.target AND file:@this.links.target AND ext:@this.file.ext',
 			config,
 			REF_MS,
 			hostDoc,

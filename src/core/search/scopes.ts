@@ -1,9 +1,44 @@
+import {
+	extractExtensionFromPath,
+	extractFileNameFromPath,
+	getRawLinkInputs,
+} from './origin-resolver';
 import type {
 	DocumentEvaluationContext,
 	NormalizedDocument,
+	NormalizedLink,
 	ScopeDefinition,
 	ScopeOperator,
 } from './types';
+
+function extractLinkScopeTargets(links: readonly NormalizedLink[]): string[] {
+	if (links.length === 0) return [];
+	const rawLinks = getRawLinkInputs(links);
+	const out: string[] = [];
+	for (let i = 0; i < links.length; i++) {
+		const l = links[i]!;
+		out.push(l.target);
+		if (l.path !== null && l.path !== l.target) {
+			out.push(l.path);
+		}
+		if (l.label !== null) {
+			out.push(l.label);
+		}
+		const rawLink = rawLinks?.[i];
+		if (rawLink !== undefined && rawLink !== l.target) {
+			out.push(rawLink);
+			if (l.subpath.length > 0 && rawLink.length > l.subpath.length) {
+				const rawWithoutSubpath = rawLink.slice(0, rawLink.length - l.subpath.length);
+				if (rawWithoutSubpath.length > 0) {
+					out.push(rawWithoutSubpath);
+				}
+			}
+		} else if (l.subpath.length > 0 && l.target.length > l.subpath.length) {
+			out.push(l.target.slice(0, l.target.length - l.subpath.length));
+		}
+	}
+	return out;
+}
 
 export function substringStringMatch(target: string, queryValue: string): boolean {
 	return target.toLowerCase().includes(queryValue.toLowerCase());
@@ -35,7 +70,10 @@ export const BUILT_IN_SCOPES: readonly ScopeDefinition[] = Object.freeze(
 		{
 			canonicalName: 'file',
 			aliases: Object.freeze(['file', 'filename']),
-			extract: (doc: NormalizedDocument) => [doc.file.name, doc.file.basename],
+			extract: (doc: NormalizedDocument) => [
+				extractFileNameFromPath(doc.file.path),
+				doc.file.basename,
+			],
 			matchString: substringStringMatch,
 		},
 		{
@@ -47,7 +85,7 @@ export const BUILT_IN_SCOPES: readonly ScopeDefinition[] = Object.freeze(
 		{
 			canonicalName: 'ext',
 			aliases: Object.freeze(['ext', 'extension']),
-			extract: (doc: NormalizedDocument) => [doc.file.extension],
+			extract: (doc: NormalizedDocument) => [extractExtensionFromPath(doc.file.path)],
 			matchString: (target: string, queryValue: string) => {
 				const q = queryValue.toLowerCase();
 				const normQ = q.startsWith('.') ? q.slice(1) : q;
@@ -82,21 +120,13 @@ export const BUILT_IN_SCOPES: readonly ScopeDefinition[] = Object.freeze(
 		{
 			canonicalName: 'links',
 			aliases: Object.freeze(['links', 'link', 'outlink', 'outlinks']),
-			extract: (doc: NormalizedDocument) =>
-				doc.links.flatMap((l) =>
-					l.resolvedPath
-						? [l.link, l.rawTarget, l.resolvedPath, l.displayText]
-						: [l.link, l.rawTarget, l.displayText],
-				),
+			extract: (doc: NormalizedDocument) => extractLinkScopeTargets(doc.links),
 			matchString: substringStringMatch,
 		},
 		{
 			canonicalName: 'embeds',
 			aliases: Object.freeze(['embeds', 'embed']),
-			extract: (doc: NormalizedDocument) =>
-				doc.embeds.flatMap((e) =>
-					e.resolvedPath ? [e.link, e.rawTarget, e.resolvedPath] : [e.link, e.rawTarget],
-				),
+			extract: (doc: NormalizedDocument) => extractLinkScopeTargets(doc.embeds),
 			matchString: substringStringMatch,
 		},
 		{

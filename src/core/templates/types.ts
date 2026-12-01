@@ -1,18 +1,100 @@
-import type {
-	BacklinkRef,
-	DiagnosticCode,
-	NormalizedAliasLocation,
-	NormalizedBlock,
-	NormalizedDocument,
-	NormalizedFileInfo,
-	NormalizedHeading,
-	NormalizedLink,
-	NormalizedPropertyLocation,
-	NormalizedTagLocation,
-	NormalizedTask,
-	ResolvedEngineConfig,
-	SourceSpan,
+import {
+	EMPTY_FROZEN_ARRAY,
+	EMPTY_FROZEN_LOCATIONS,
+	getMatchDocument,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
+	registerMatchDocument,
+	type BacklinkRef,
+	type DiagnosticCode,
+	type NormalizedBlock,
+	type NormalizedDocument,
+	type NormalizedFileInfo,
+	type NormalizedHeading,
+	type NormalizedLink,
+	type NormalizedLocations,
+	type NormalizedTask,
+	type ResolvedEngineConfig,
+	type SourceSpan,
 } from '@core/search';
+
+/**
+ * Shared frozen null-prototype base for `VaultQueryMatch` and `TemplateMetadataObject`,
+ * providing a single non-enumerable Stage-2 `locations` getter while keeping `Object.keys()`
+ * restricted to the 11 Stage-1 note fields (and blocking `Object.prototype` access).
+ */
+export const NULL_MATCH_PROTO: object = Object.freeze(
+	Object.defineProperty(Object.create(null) as object, 'locations', {
+		enumerable: false,
+		configurable: false,
+		get(this: unknown): NormalizedLocations {
+			if (typeof this !== 'object' || this === null) {
+				return EMPTY_FROZEN_LOCATIONS;
+			}
+			const doc = getMatchDocument(this);
+			return doc !== undefined ? getOrBuildFrozenLocations(doc) : EMPTY_FROZEN_LOCATIONS;
+		},
+	}),
+);
+
+/**
+ * Stage-1 matched note metadata exposed in `VaultQueryResult`, `@query.<name>`, and `@this`.
+ * Contains 11 enumerable own properties plus the non-enumerable Stage-2 `locations` getter.
+ */
+export interface VaultQueryMatch {
+	readonly file: NormalizedFileInfo;
+	readonly aliases: readonly string[];
+	readonly tags: readonly string[];
+	readonly cssclasses: readonly string[];
+	readonly headings: readonly NormalizedHeading[];
+	readonly links: readonly NormalizedLink[];
+	readonly embeds: readonly NormalizedLink[];
+	readonly blocks: readonly NormalizedBlock[];
+	readonly tasks: readonly NormalizedTask[];
+	readonly properties: Readonly<Record<string, unknown>>;
+	readonly backlinks: readonly BacklinkRef[];
+	readonly locations: NormalizedLocations;
+}
+
+/**
+ * Projects a Stage-0 `NormalizedDocument` and resolved `backlinks` into a deeply frozen
+ * Stage-1 `VaultQueryMatch`, registering `(match -> doc)` and Stage-1 spatial spans.
+ */
+export function projectVaultQueryMatch(
+	doc: NormalizedDocument,
+	backlinks: readonly BacklinkRef[] = EMPTY_FROZEN_ARRAY,
+): VaultQueryMatch {
+	const match = Object.assign(Object.create(NULL_MATCH_PROTO) as Record<string, unknown>, {
+		file: doc.file,
+		aliases: doc.aliases,
+		tags: doc.tags,
+		cssclasses: doc.cssclasses,
+		headings: doc.headings,
+		links: doc.links,
+		embeds: doc.embeds,
+		blocks: doc.blocks,
+		tasks: doc.tasks,
+		properties: getOrBuildFrozenProperties(doc),
+		backlinks,
+	}) as unknown as VaultQueryMatch;
+	registerMatchDocument(match, doc);
+	return Object.freeze(match);
+}
+
+/**
+ * Detects whether `val` is an unprojected Stage-0 `NormalizedDocument` passed directly
+ * by pure `@core` callers/tests rather than a Stage-1 `VaultQueryMatch`.
+ */
+export function isRawNormalizedDocument(val: unknown): val is NormalizedDocument {
+	return (
+		typeof val === 'object' &&
+		val !== null &&
+		Object.getPrototypeOf(val) !== NULL_MATCH_PROTO &&
+		Object.prototype.hasOwnProperty.call(val, 'normalizationFingerprint') &&
+		Object.prototype.hasOwnProperty.call(val, 'propertyOccurrences') &&
+		!Object.prototype.hasOwnProperty.call(val, 'properties')
+	);
+}
 
 /**
  * Execution mode exposed at `@trigger` in the root Liquid template scope.
@@ -63,9 +145,7 @@ export interface TemplateFolderLadder {
 export interface TemplateMetadataObject {
 	readonly file: NormalizedFileInfo;
 	readonly aliases: readonly string[];
-	readonly aliasLocations: readonly NormalizedAliasLocation[];
 	readonly tags: readonly string[];
-	readonly tagLocations: readonly NormalizedTagLocation[];
 	readonly cssclasses: readonly string[];
 	readonly headings: readonly NormalizedHeading[];
 	readonly links: readonly NormalizedLink[];
@@ -73,9 +153,9 @@ export interface TemplateMetadataObject {
 	readonly blocks: readonly NormalizedBlock[];
 	readonly tasks: readonly NormalizedTask[];
 	readonly properties: Readonly<Record<string, unknown>>;
-	readonly propertyLocations: readonly NormalizedPropertyLocation[];
 	readonly backlinks: readonly BacklinkRef[];
 	readonly folders: TemplateFolderLadder;
+	readonly locations: NormalizedLocations;
 }
 
 /**

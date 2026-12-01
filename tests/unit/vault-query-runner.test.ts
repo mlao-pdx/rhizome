@@ -240,21 +240,19 @@ describe('runVaultQuery', () => {
 		const match = res['urgentRoadmap']![0]!;
 		expect(match).toBe(res['allWork']![0]);
 		expect(match.file.path).toBe('tasks/task-1.md');
-		expect(match.links[0]?.resolvedPath).toBe('projects/roadmap.md');
-		expect(match.links[0]?.origin).toBe('[[tasks/task-1.md|task-1]]');
-		expect(match.tagLocations).toEqual([
+		expect(match.links[0]?.path).toBe('projects/roadmap.md');
+		expect(match.links[0]?.origin).toBe('tasks/task-1.md');
+		expect(match.locations.tags).toEqual([
 			{
 				tag: 'work',
 				source: 'inline',
-				origin: '[[tasks/task-1.md|task-1]]',
+				origin: 'tasks/task-1.md',
 			},
 		]);
 		expect(Object.keys(match)).toEqual([
 			'file',
 			'aliases',
-			'aliasLocations',
 			'tags',
-			'tagLocations',
 			'cssclasses',
 			'headings',
 			'links',
@@ -262,9 +260,11 @@ describe('runVaultQuery', () => {
 			'blocks',
 			'tasks',
 			'properties',
-			'propertyLocations',
 			'backlinks',
 		]);
+		expect('aliasLocations' in match).toBe(false);
+		expect('tagLocations' in match).toBe(false);
+		expect('propertyLocations' in match).toBe(false);
 		expect(match.backlinks).toEqual([]);
 		expect('normalizationFingerprint' in match).toBe(false);
 		expect('propertyOccurrences' in match).toBe(false);
@@ -513,8 +513,8 @@ describe('runVaultQuery', () => {
 		expect(cached.byCount).toEqual([]);
 		expect(cached.viaThis?.[0]?.file.path).toBe('notes/target.md');
 		expect(cached.byPath?.[0]?.backlinks).toEqual([
-			{ path: 'sources/Origin.md', count: 2 },
-			{ path: 'sources/other-lib.md', count: 1 },
+			{ path: 'sources/Origin.md', count: 2, origin: 'sources/Origin.md' },
+			{ path: 'sources/other-lib.md', count: 1, origin: 'sources/other-lib.md' },
 		]);
 		expect(cached['◊host']?.[0]?.backlinks).toEqual(direct['◊host']?.[0]?.backlinks);
 	});
@@ -992,8 +992,8 @@ describe('runVaultQuery', () => {
 			expect(res.viaThis?.[0]?.file.path).toBe('notes/target.md');
 
 			expect(res['◊host']?.[0]?.backlinks).toEqual([
-				{ path: 'sources/Origin.md', count: 2 },
-				{ path: 'sources/other-lib.md', count: 1 },
+				{ path: 'sources/Origin.md', count: 2, origin: 'sources/Origin.md' },
+				{ path: 'sources/other-lib.md', count: 1, origin: 'sources/other-lib.md' },
 			]);
 			expect(res['◊host']?.[0]?.backlinks).toEqual(res.byPath?.[0]?.backlinks);
 

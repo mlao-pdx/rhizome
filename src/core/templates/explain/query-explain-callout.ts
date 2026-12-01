@@ -5,6 +5,7 @@ import {
 	type ExplainConceptKey,
 	formatInlineCode,
 	formatSourceCaretSnippet,
+	getOrBuildFrozenProperties,
 	type NormalizedDocument,
 	type QueryExplainAnalysis,
 	type ResolvedEngineConfig,
@@ -223,10 +224,11 @@ function formatVirtualThisSnapshotLines(doc: NormalizedDocument): string[] {
 	out.push(
 		`- **Virtual \`@this\` Snapshot**: \`this.file.path\` = ${formatInlineCode(doc.file.path)} (\`basename\`: ${formatInlineCode(doc.file.basename)}, \`parent\`: ${parentDisplay})`,
 	);
-	const propKeys = Object.keys(doc.properties).sort();
+	const props = getOrBuildFrozenProperties(doc);
+	const propKeys = Object.keys(props).sort();
 	if (propKeys.length > 0) {
 		const propSummaries = propKeys.map((k) => {
-			const val = doc.properties[k];
+			const val = props[k];
 			const raws = Array.isArray(val)
 				? (val as readonly unknown[]).map(formatPropertyScalarSummary).join(', ')
 				: formatPropertyScalarSummary(val);
@@ -251,7 +253,7 @@ function formatVirtualThisSnapshotLines(doc: NormalizedDocument): string[] {
 	}
 	if (doc.links.length > 0) {
 		out.push(
-			`  - Staged frontmatter \`this.links\`: ${doc.links.map((l) => formatInlineCode(l.rawTarget)).join(', ')}`,
+			`  - Staged frontmatter \`this.links\`: ${doc.links.map((l) => formatInlineCode(l.target)).join(', ')}`,
 		);
 	}
 	return out;

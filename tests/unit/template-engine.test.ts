@@ -1342,32 +1342,36 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 			cfgRes.config,
 		);
 
-		expect(normDoc.file.ext).toBe('md');
-		expect(normDoc.file.ctime).toBe('2026-11-20T08:15');
-		expect(normDoc.file.mtime).toBe('2026-11-23T19:03');
+		expect(Object.keys(normDoc.file)).toEqual([
+			'path',
+			'parent',
+			'basename',
+			'created',
+			'modified',
+			'size',
+		]);
+		expect('ext' in normDoc.file).toBe(false);
+		expect('ctime' in normDoc.file).toBe(false);
+		expect('mtime' in normDoc.file).toBe(false);
+		expect('name' in normDoc.file).toBe(false);
+		expect('extension' in normDoc.file).toBe(false);
 
-		const plainDocWithoutAliases = {
+		const plainDocCopy: NormalizedDocument = {
 			...normDoc,
 			file: {
 				path: normDoc.file.path,
-				name: normDoc.file.name,
-				basename: normDoc.file.basename,
-				extension: normDoc.file.extension,
 				parent: normDoc.file.parent,
+				basename: normDoc.file.basename,
 				created: normDoc.file.created,
 				modified: normDoc.file.modified,
 				size: normDoc.file.size,
 			},
-		} as unknown as NormalizedDocument;
-		expect(digestNormalizedDocument(normDoc)).toBe(
-			digestNormalizedDocument(plainDocWithoutAliases),
-		);
+		};
+		expect(digestNormalizedDocument(normDoc)).toBe(digestNormalizedDocument(plainDocCopy));
 
 		const tplFileInfo = createNormalizedFileInfo({
 			path: '◊Rhizome/templates/Daily.md',
-			name: 'Daily.md',
 			basename: 'Daily',
-			extension: 'md',
 			parent: '◊Rhizome/templates',
 			created: '2026-11-01T00:00',
 			modified: '2026-11-01T00:00',
@@ -1378,8 +1382,8 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 			'trigger={{ @trigger }}',
 			'tpl={% if @template %}{{ @template.file.basename }}:{{ @template.folders.default }}{% else %}NONE{% endif %}',
 			'{% query notes %}#work{% endquery %}',
-			'ext={{ @query.notes[0].file.ext }}|ctime={{ @query.notes[0].file.ctime }}|mtime={{ @query.notes[0].file.mtime }}',
-			'picked={{ @query.notes | pick: file.ext, file.ctime, file.mtime | json }}',
+			'ext={{ @query.notes[0] | extension }}|created={{ @query.notes[0].file.created }}|modified={{ @query.notes[0].file.modified }}',
+			'picked={{ @query.notes | pick: (@item | extension) as ext, file.created, file.modified | json }}',
 			'json={{ @query.notes[0].file | json }}',
 		].join('\n');
 
@@ -1389,9 +1393,11 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(dynRes.ok).toBe(true);
 		expect(dynRes.markdown).toContain('trigger=dynamicCodeblock');
 		expect(dynRes.markdown).toContain('tpl=NONE');
-		expect(dynRes.markdown).toContain('ext=md|ctime=2026-11-20T08:15|mtime=2026-11-23T19:03');
 		expect(dynRes.markdown).toContain(
-			'picked=[{"ext":"md","ctime":"2026-11-20T08:15","mtime":"2026-11-23T19:03"}]',
+			'ext=md|created=2026-11-20T08:15|modified=2026-11-23T19:03',
+		);
+		expect(dynRes.markdown).toContain(
+			'picked=[{"ext":"md","created":"2026-11-20T08:15","modified":"2026-11-23T19:03"}]',
 		);
 
 		const newNoteRes = await renderRhizomeTemplate(
@@ -1403,9 +1409,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 					template: {
 						file: tplFileInfo,
 						aliases: [],
-						aliasLocations: [],
 						tags: ['daily'],
-						tagLocations: [],
 						cssclasses: [],
 						headings: [],
 						links: [],
@@ -1413,8 +1417,8 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 						blocks: [],
 						tasks: [],
 						properties: {},
-						propertyLocations: [],
 						backlinks: [],
+						locations: { aliases: [], tags: [], properties: [] },
 						folders: {
 							notebookNavigator: 'Journal',
 							obsidianFiles: 'Inbox',

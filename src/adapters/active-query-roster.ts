@@ -3,7 +3,9 @@ import type { Digest64 } from '@core/hash/xxhash64';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
 	analyzeQueryDependencyDag,
+	computeCoreDigestFromResolvedProperties,
 	decodeQueryReference,
+	getMatchDocument,
 	type NormalizedDocument,
 	parseAndLowerQuery,
 	type PropertyTypeRegistry,
@@ -33,112 +35,17 @@ import {
 	type VaultQueryResult,
 } from './vault-query-runner';
 
-function updateMatch(acc: XxHash64Accumulator, match: VaultQueryMatch): void {
-	const file = match.file;
-	acc.updateString(file.path);
-	acc.updateString(file.name);
-	acc.updateString(file.basename);
-	acc.updateString(file.extension);
-	acc.updateString(file.parent);
-	acc.updateString(file.created);
-	acc.updateString(file.modified);
-	acc.updateNumber(file.size);
-
-	acc.updateStringArray(match.aliases);
-
-	const aliasLocs = match.aliasLocations;
-	acc.updateTag(0x22, aliasLocs.length);
-	for (let i = 0; i < aliasLocs.length; i++) {
-		const loc = aliasLocs[i]!;
-		acc.updateString(loc.alias);
-		acc.updateString(loc.source);
-		acc.updateString(loc.origin);
-	}
-
-	acc.updateStringArray(match.tags);
-
-	const tagLocs = match.tagLocations;
-	acc.updateTag(0x23, tagLocs.length);
-	for (let i = 0; i < tagLocs.length; i++) {
-		const loc = tagLocs[i]!;
-		acc.updateString(loc.tag);
-		acc.updateString(loc.source);
-		acc.updateString(loc.origin);
-	}
-
-	acc.updateStringArray(match.cssclasses);
-
-	const headings = match.headings;
-	acc.updateTag(0x24, headings.length);
-	for (let i = 0; i < headings.length; i++) {
-		const h = headings[i]!;
-		acc.updateString(h.text);
-		acc.updateU32(h.level);
-		acc.updateString(h.origin);
-	}
-
-	const links = match.links;
-	acc.updateTag(0x25, links.length);
-	for (let i = 0; i < links.length; i++) {
-		const l = links[i]!;
-		acc.updateString(l.link);
-		acc.updateString(l.rawTarget);
-		if (l.resolvedPath === null) {
-			acc.updateU32(0x10000000);
-		} else {
-			acc.updateString(l.resolvedPath);
-		}
-		acc.updateString(l.subpath);
-		acc.updateString(l.displayText);
-		acc.updateString(l.source);
-		if (l.property === null || l.property === undefined) {
-			acc.updateU32(0x10000001);
-		} else {
-			acc.updateString(l.property);
-		}
-		acc.updateString(l.origin);
-	}
-
-	const embeds = match.embeds;
-	acc.updateTag(0x26, embeds.length);
-	for (let i = 0; i < embeds.length; i++) {
-		const e = embeds[i]!;
-		acc.updateString(e.link);
-		acc.updateString(e.rawTarget);
-		if (e.resolvedPath === null) {
-			acc.updateU32(0x10000000);
-		} else {
-			acc.updateString(e.resolvedPath);
-		}
-		acc.updateString(e.subpath);
-		acc.updateString(e.displayText);
-		acc.updateString(e.source);
-		if (e.property === null || e.property === undefined) {
-			acc.updateU32(0x10000001);
-		} else {
-			acc.updateString(e.property);
-		}
-		acc.updateString(e.origin);
-	}
-
-	const blocks = match.blocks;
-	acc.updateTag(0x28, blocks.length);
-	for (let i = 0; i < blocks.length; i++) {
-		const b = blocks[i]!;
-		acc.updateString(b.id);
-		acc.updateString(b.origin);
-	}
-	acc.updateValue(match.properties);
-
-	const propLocs = match.propertyLocations;
-	acc.updateTag(0x27, propLocs.length);
-	for (let i = 0; i < propLocs.length; i++) {
-		const loc = propLocs[i]!;
-		acc.updateString(loc.property);
-		acc.updateValue(loc.value);
-		acc.updateString(loc.source);
-		acc.updateString(loc.origin);
-	}
+function computeMatchDigestFromCore(
+	coreDigest: Digest64,
+	match: VaultQueryMatch,
+	includeLocations: boolean,
+	includeTopology: boolean,
+	doc: NormalizedDocument | undefined,
+): Digest64 {
+	const acc = new XxHash64Accumulator();
+	acc.updateTag(0x30, (includeLocations ? 1 : 0) | (includeTopology ? 2 : 0));
+	acc.updateU32(coreDigest.hi);
+	acc.updateU32(coreDigest.lo);
 
 	const backlinks = match.backlinks;
 	acc.updateTag(0x29, backlinks.length);
@@ -148,34 +55,93 @@ function updateMatch(acc: XxHash64Accumulator, match: VaultQueryMatch): void {
 		acc.updateNumber(backlink.count);
 	}
 
-	const tasks = match.tasks;
-	acc.updateTag(0x2a, tasks.length);
-	for (let i = 0; i < tasks.length; i++) {
-		acc.updateValue(tasks[i]!);
+	if (includeLocations) {
+		if (doc !== undefined) {
+			acc.updateU32(doc.locationsDigest.hi);
+			acc.updateU32(doc.locationsDigest.lo);
+		} else {
+			acc.updateValue(match.locations);
+		}
 	}
+	if (includeTopology && doc !== undefined) {
+		acc.updateU32(doc.topologyDigest.hi);
+		acc.updateU32(doc.topologyDigest.lo);
+	}
+	return acc.digest();
 }
 
-const matchDigestCache = new WeakMap<VaultQueryMatch, Digest64>();
+type MatchDigestSlotArray = [
+	Digest64 | undefined,
+	Digest64 | undefined,
+	Digest64 | undefined,
+	Digest64 | undefined,
+];
 
-function getMatchDigest(match: VaultQueryMatch): Digest64 {
-	const cached = matchDigestCache.get(match);
-	if (cached !== undefined) {
-		return cached;
+const matchDigestCache = new WeakMap<VaultQueryMatch, MatchDigestSlotArray>();
+
+function getMatchDigest(
+	match: VaultQueryMatch,
+	includeLocations: boolean = false,
+	includeTopology: boolean = false,
+): Digest64 {
+	const slotIdx = ((includeLocations ? 1 : 0) | (includeTopology ? 2 : 0)) as 0 | 1 | 2 | 3;
+	let slots = matchDigestCache.get(match);
+	if (slots !== undefined) {
+		const hit = slots[slotIdx];
+		if (hit !== undefined) {
+			return hit;
+		}
+	} else {
+		slots = [undefined, undefined, undefined, undefined];
+		matchDigestCache.set(match, slots);
 	}
-	const acc = new XxHash64Accumulator();
-	updateMatch(acc, match);
-	const digest = acc.digest();
-	matchDigestCache.set(match, digest);
+
+	const doc = getMatchDocument(match);
+	const coreDigest =
+		doc !== undefined
+			? doc.coreDigest
+			: computeCoreDigestFromResolvedProperties({
+					file: match.file,
+					aliases: match.aliases,
+					tags: match.tags,
+					cssclasses: match.cssclasses,
+					headings: match.headings,
+					links: match.links,
+					embeds: match.embeds,
+					blocks: match.blocks,
+					tasks: match.tasks,
+					properties: match.properties,
+				});
+	const digest = computeMatchDigestFromCore(
+		coreDigest,
+		match,
+		includeLocations,
+		includeTopology,
+		doc,
+	);
+	slots[slotIdx] = digest;
 	return digest;
 }
 
+export interface HashVaultQueryMatchOptions {
+	readonly includeLocations?: boolean | undefined;
+	readonly includeTopology?: boolean | undefined;
+}
+
 /**
- * Computes a deterministic 64-bit xxHash hex digest for a single `VaultQueryMatch` POJO,
- * memoized per object reference via a `WeakMap` so matches shared across queries
- * or subscribers within a vault scan are hashed at most once.
+ * Computes a deterministic 64-bit xxHash hex digest for a single `VaultQueryMatch`,
+ * folding precomputed `doc.coreDigest` + `backlinks`, and conditionally `doc.locationsDigest`
+ * and `doc.topologyDigest`.
  */
-export function hashVaultQueryMatch(match: VaultQueryMatch): string {
-	return getMatchDigest(match).hex;
+export function hashVaultQueryMatch(
+	match: VaultQueryMatch,
+	options?: HashVaultQueryMatchOptions,
+): string {
+	return getMatchDigest(
+		match,
+		options?.includeLocations === true,
+		options?.includeTopology === true,
+	).hex;
 }
 
 /**
@@ -187,6 +153,14 @@ export interface HashVaultQueryResultOptions {
 	 * Defaults to `true`.
 	 */
 	readonly includeHost?: boolean | undefined;
+	/**
+	 * Whether to fold `locationsDigest` into each matched note's digest. Defaults to `false`.
+	 */
+	readonly includeLocations?: boolean | undefined;
+	/**
+	 * Whether to fold `topologyDigest` into each matched note's digest. Defaults to `false`.
+	 */
+	readonly includeTopology?: boolean | undefined;
 	/**
 	 * Optional heading level (`0..6`) folded into the digest so changes to the heading
 	 * context above a codeblock invalidate its payload hash.
@@ -203,6 +177,8 @@ export function hashVaultQueryResult(
 	options?: HashVaultQueryResultOptions,
 ): string {
 	const includeHost = options?.includeHost ?? true;
+	const includeLocations = options?.includeLocations === true;
+	const includeTopology = options?.includeTopology === true;
 	const acc = new XxHash64Accumulator();
 	const keys = Object.keys(result)
 		.filter((k) => includeHost || k !== HOST_QUERY_KEY)
@@ -218,7 +194,7 @@ export function hashVaultQueryResult(
 		}
 		acc.updateTag(0x42, matches.length);
 		for (let j = 0; j < matches.length; j++) {
-			const d = getMatchDigest(matches[j]!);
+			const d = getMatchDigest(matches[j]!, includeLocations, includeTopology);
 			acc.updateU32(d.hi);
 			acc.updateU32(d.lo);
 		}
@@ -258,6 +234,8 @@ interface ActiveSubscription {
 	readonly onSourcePathRename: ((newPath: string) => void) | undefined;
 	readonly onUnchangedPayload: ((stateRevision: number, payloadHash: string) => void) | undefined;
 	readonly includeHostInHash: boolean;
+	readonly includeLocationsInHash: boolean;
+	readonly includeTopologyInHash: boolean;
 	readonly headingLevel: number | (() => number) | undefined;
 	lastHeadingLevel: number | undefined;
 	sourcePath: string | undefined;
@@ -417,6 +395,8 @@ export class ActiveQueryRoster {
 			removeSubscription();
 		};
 		const includeHostInHash = options?.includeHostInHash ?? true;
+		const includeLocationsInHash = options?.includeLocationsInHash === true;
+		const includeTopologyInHash = options?.includeTopologyInHash === true;
 		const headingLevel = options?.headingLevel;
 		const resolvedHeadingLevel = resolveHeadingLevelOption(headingLevel);
 		const sub: ActiveSubscription = {
@@ -432,11 +412,15 @@ export class ActiveQueryRoster {
 			onSourcePathRename: options?.onSourcePathRename,
 			onUnchangedPayload: options?.onUnchangedPayload,
 			includeHostInHash,
+			includeLocationsInHash,
+			includeTopologyInHash,
 			headingLevel,
 			lastHeadingLevel: resolvedHeadingLevel,
 			sourcePath,
 			lastPayloadHash: hashVaultQueryResult(initialResult, {
 				includeHost: includeHostInHash,
+				includeLocations: includeLocationsInHash,
+				includeTopology: includeTopologyInHash,
 				headingLevel: resolvedHeadingLevel,
 			}),
 		};
@@ -804,6 +788,8 @@ export class ActiveQueryRoster {
 					const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
 					const nextHash = hashVaultQueryResult(subscriberResult, {
 						includeHost: sub.includeHostInHash,
+						includeLocations: sub.includeLocationsInHash,
+						includeTopology: sub.includeTopologyInHash,
 						headingLevel: resolvedSubHeadingLevel,
 					});
 					sub.lastHeadingLevel = resolvedSubHeadingLevel;
@@ -1083,6 +1069,8 @@ export class ActiveQueryRoster {
 				const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
 				const nextHash = hashVaultQueryResult(subscriberResult, {
 					includeHost: sub.includeHostInHash,
+					includeLocations: sub.includeLocationsInHash,
+					includeTopology: sub.includeTopologyInHash,
 					headingLevel: resolvedSubHeadingLevel,
 				});
 				sub.lastHeadingLevel = resolvedSubHeadingLevel;

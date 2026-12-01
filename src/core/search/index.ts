@@ -1,4 +1,7 @@
 export * from './types';
+export * from './origin-resolver';
+export * from './span-table';
+export * from './stage0-digests';
 export * from './scopes';
 export * from './config';
 export * from './temporal';

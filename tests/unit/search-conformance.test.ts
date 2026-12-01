@@ -84,7 +84,7 @@ function assertReports(
 	docs: readonly NormalizedDocument[],
 	matches: NormalizedDocument[],
 	resolvedConfig = config,
-	propertyDiagnostics: DocumentDiagnostic[] = [],
+	propertyDiagnostics: readonly DocumentDiagnostic[] = [],
 ) {
 	const compiled = compile(input, resolvedConfig);
 	const expected = { matches, propertyDiagnostics };
@@ -209,8 +209,8 @@ describe('search conformance matrix', () => {
 	it('11: resolves self-links and strips wikilink aliases before evaluation', () => {
 		const doc = makeDoc('Notes/A.md', { links: [{ link: '#Overview' }] });
 		expect(doc.links[0]).toMatchObject({
-			rawTarget: 'Notes/A.md',
-			resolvedPath: 'Notes/A.md',
+			target: 'Notes/A.md#Overview',
+			path: 'Notes/A.md',
 			subpath: '#Overview',
 		});
 		const compiled = assertReports('links:[[Notes/A|Custom Label]]', [doc], [doc]);
@@ -240,8 +240,9 @@ describe('search conformance matrix', () => {
 			{ key: 'foo', value: 'inline1', line: 7 },
 			{ key: 'foo', value: ['inline2', 'inline3'], line: 8 },
 		]);
-		expect(doc.propertyKeys).toEqual(['foo', '10', '2']);
-		expect(doc.properties['foo']).toEqual(['fm1', 'fm2', 'inline1', 'inline2', 'inline3']);
+		const views = coercion.buildPropertiesViews(doc.propertyOccurrences);
+		expect(views.propertyKeys).toEqual(['foo', '10', '2']);
+		expect(views.properties['foo']).toEqual(['fm1', 'fm2', 'inline1', 'inline2', 'inline3']);
 		assertReports('[foo: inline3] AND ["10": = ten] AND ["2": = two]', [doc], [doc], custom);
 		const urgent = makeDoc(
 			'Urgent.md',

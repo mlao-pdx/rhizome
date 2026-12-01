@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
 	analyzeQueryExplain,
 	buildRegex101Url,
-	createNormalizedFileInfo,
 	describeScopeSemantics,
 	formatDateIntervalWindow,
 	formatSourceCaretSnippet,
 	initEngineConfig,
+	normalizeObsidianMetadata,
 	resolvePropertyTypeWithOrigin,
 	type EngineConfig,
 	type ResolvedEngineConfig,
@@ -246,45 +246,21 @@ describe('analyzeQueryExplain & buildQueryExplainCallouts', () => {
 			expect(sys.astBullets.join('\n')).toContain(`(use \`${scope}:\` instead)`);
 		}
 
-		const hostDoc = {
-			normalizationFingerprint: cfg.normalizationFingerprint,
-			file: createNormalizedFileInfo({
+		const hostDoc = normalizeObsidianMetadata(
+			{
 				path: 'Projects/Host.md',
-				name: 'Host.md',
 				basename: 'Host',
-				extension: 'md',
-				parent: 'Projects',
-				created: '2026-10-20T09:00',
-				modified: '2026-10-22T15:30',
-				size: 512,
-			}),
-			aliases: [],
-			aliasLocations: [],
-			tags: ['alpha', 'beta'],
-			tagLocations: [],
-			cssclasses: [],
-			headings: [],
-			links: [],
-			embeds: [],
-			blocks: [],
-			tasks: [],
-			propertyOccurrences: [],
-			propertyKeys: ['priority'],
-			properties: Object.assign(Object.create(null) as Record<string, unknown>, {
-				priority: [
-					{
-						key: 'priority',
-						raw: '3',
-						value: 3,
-						type: 'number',
-						source: 'frontmatter',
-						line: 1,
-					},
-				],
-			}),
-			propertyLocations: [],
-			diagnostics: [],
-		};
+				parent: { path: 'Projects' },
+				stat: { ctime: 1_760_950_800_000, mtime: 1_761_147_000_000, size: 512 },
+			},
+			{
+				frontmatter: {
+					tags: ['alpha', 'beta'],
+					priority: 3,
+				},
+			},
+			cfg,
+		);
 		const hostRes = analyzeQueryExplain(
 			'tag:@this.tags AND [status: = @this.properties.missing]',
 			cfg,

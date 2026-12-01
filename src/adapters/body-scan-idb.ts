@@ -1,7 +1,7 @@
 import type { ExtractedTaskInput } from '@core/scanner';
 import type { InlinePropertyInput } from '@core/search';
 
-export const SCANNER_SCHEMA_VERSION = 1;
+export const SCANNER_SCHEMA_VERSION = 2;
 export const BODY_SCAN_STORE_NAME = 'body_text_cache';
 
 export interface PersistedBodyScanRecord {

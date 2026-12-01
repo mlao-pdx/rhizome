@@ -1,5 +1,6 @@
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
+	EMPTY_FROZEN_ARRAY,
 	FORBIDDEN_KEYS,
 	initEngineConfig,
 	type NormalizedDocument,
@@ -11,11 +12,13 @@ import type { Context } from 'liquidjs';
 import { isPlainRecord } from './projection-evaluator';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
-import type {
-	TargetPathClaimPort,
-	TemplateRuntimeContext,
-	TemplateTargetTabMode,
-	TemplateTrigger,
+import {
+	projectVaultQueryMatch,
+	type TargetPathClaimPort,
+	type TemplateRuntimeContext,
+	type TemplateTargetTabMode,
+	type TemplateTrigger,
+	type VaultQueryMatch,
 } from './types';
 
 /**
@@ -24,7 +27,6 @@ import type {
  */
 export const TEMPLATE_TARGET_STATE_SYMBOL = Symbol.for('rhizome.templateTargetState');
 
-const EMPTY_FROZEN_ARRAY: readonly never[] = Object.freeze([]);
 const fallbackConfigByZone = new Map<string, ResolvedEngineConfig>();
 
 function getFallbackEngineConfig(timeZone: string): ResolvedEngineConfig {
@@ -142,27 +144,10 @@ export function buildVirtualNormalizedDocument(
 }
 
 /**
- * Projects the 14 user-facing `VaultQueryMatch` fields onto a frozen `this` object.
+ * Projects the 11 Stage-1 `VaultQueryMatch` fields (plus non-enumerable `locations`) onto a frozen `@this` object.
  */
-export function projectHostObjectFromDocument(
-	doc: NormalizedDocument,
-): Readonly<Record<string, unknown>> {
-	return Object.freeze({
-		file: doc.file,
-		aliases: doc.aliases,
-		aliasLocations: doc.aliasLocations,
-		tags: doc.tags,
-		tagLocations: doc.tagLocations,
-		cssclasses: doc.cssclasses,
-		headings: doc.headings,
-		links: doc.links,
-		embeds: doc.embeds,
-		blocks: doc.blocks,
-		tasks: doc.tasks,
-		properties: doc.properties,
-		propertyLocations: doc.propertyLocations,
-		backlinks: doc.backlinks ?? EMPTY_FROZEN_ARRAY,
-	});
+export function projectHostObjectFromDocument(doc: NormalizedDocument): VaultQueryMatch {
+	return projectVaultQueryMatch(doc, doc.backlinks ?? EMPTY_FROZEN_ARRAY);
 }
 
 /**

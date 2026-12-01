@@ -200,7 +200,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 				'```rhizome active',
 				'{%- target (@template.folders.default | append: "/Alpha") -%}',
 				'{%- frontmatter @template.tags as tags, "p1" as tier -%}',
-				'First={{ @this.file.name }}|trigger={{ @trigger }}',
+				'First={{ @this.file.basename }}.{{ @this | extension }}|trigger={{ @trigger }}',
 				'```',
 				'',
 				'```rhizome closed',

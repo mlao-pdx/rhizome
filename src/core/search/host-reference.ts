@@ -1,6 +1,13 @@
+import { extractExtensionFromPath, extractFileNameFromPath } from './origin-resolver';
 import { FORBIDDEN_KEYS, STRICT_NUMBER_RE } from './property-coercion';
+import { getOrBuildFrozenLocations, getOrBuildFrozenProperties } from './stage0-digests';
 import { parseTemporalExpr } from './temporal';
-import type { DateInterval, NormalizedDocument, ObsidianPropertyType } from './types';
+import {
+	EMPTY_FROZEN_ARRAY,
+	type DateInterval,
+	type NormalizedDocument,
+	type ObsidianPropertyType,
+} from './types';
 
 export type ResolvedHostScalar = string | number | boolean;
 
@@ -44,7 +51,14 @@ function lookupObjectSegment(obj: Record<string, unknown>, segment: string): unk
 
 function lookupFileSegment(fileObj: Record<string, unknown>, segment: string): unknown {
 	const lower = segment.toLowerCase();
-	if (lower === 'ext') return fileObj.extension;
+	if (lower === 'ext' || lower === 'extension') {
+		return typeof fileObj.path === 'string'
+			? extractExtensionFromPath(fileObj.path)
+			: undefined;
+	}
+	if (lower === 'name') {
+		return typeof fileObj.path === 'string' ? extractFileNameFromPath(fileObj.path) : undefined;
+	}
 	if (lower === 'ctime') return fileObj.created;
 	if (lower === 'mtime') return fileObj.modified;
 	return lookupObjectSegment(fileObj, segment);
@@ -56,12 +70,8 @@ function lookupRootSegment(hostDoc: NormalizedDocument, segment: string): unknow
 			return hostDoc.file;
 		case 'aliases':
 			return hostDoc.aliases;
-		case 'aliaslocations':
-			return hostDoc.aliasLocations;
 		case 'tags':
 			return hostDoc.tags;
-		case 'taglocations':
-			return hostDoc.tagLocations;
 		case 'cssclasses':
 			return hostDoc.cssclasses;
 		case 'headings':
@@ -75,11 +85,11 @@ function lookupRootSegment(hostDoc: NormalizedDocument, segment: string): unknow
 		case 'tasks':
 			return hostDoc.tasks;
 		case 'properties':
-			return hostDoc.properties;
-		case 'propertylocations':
-			return hostDoc.propertyLocations;
+			return getOrBuildFrozenProperties(hostDoc);
+		case 'locations':
+			return getOrBuildFrozenLocations(hostDoc);
 		case 'backlinks':
-			return hostDoc.backlinks ?? [];
+			return hostDoc.backlinks ?? EMPTY_FROZEN_ARRAY;
 		default:
 			return undefined;
 	}

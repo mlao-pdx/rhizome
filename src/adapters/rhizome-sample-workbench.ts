@@ -24,6 +24,8 @@ import {
 	isPathInTemplatesFolder,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesHost,
+	parsedTemplateReferencesLocations,
+	parsedTemplateReferencesSpatialTopology,
 	type ParsedRhizomeTemplate,
 	parseRhizomeTemplatePass1Async,
 	partitionNewNoteQueries,
@@ -691,11 +693,19 @@ export async function processRhizomeSampleCodeBlock(
 		);
 		let parsed: Awaited<ReturnType<typeof parseRhizomeTemplatePass1Async>>;
 		let referencesHost: boolean;
+		let referencesLocations: boolean;
+		let referencesTopology: boolean;
 		let parseDurationMs = 0;
 
 		if (cachedPass1 !== undefined) {
 			parsed = cachedPass1.parsed;
 			referencesHost = cachedPass1.referencesHost;
+			referencesLocations =
+				cachedPass1.referencesLocations ??
+				parsedTemplateReferencesLocations(source, parsed);
+			referencesTopology =
+				cachedPass1.referencesTopology ??
+				parsedTemplateReferencesSpatialTopology(source, parsed);
 		} else {
 			const runPass1 = async () => {
 				const p = await parseRhizomeTemplatePass1Async(
@@ -705,6 +715,8 @@ export async function processRhizomeSampleCodeBlock(
 				);
 				const refHost = parsedTemplateReferencesHost(source, p);
 				const loopTag = parsedTemplateHasLoopTag(source, p);
+				const refLocs = parsedTemplateReferencesLocations(source, p);
+				const refTopo = parsedTemplateReferencesSpatialTopology(source, p);
 				if (p.env.diagnostics.length === 0 && p.templates !== null) {
 					renderCache?.setPass1(
 						currentSourcePath,
@@ -714,9 +726,17 @@ export async function processRhizomeSampleCodeBlock(
 						p,
 						refHost,
 						loopTag,
+						refLocs,
+						refTopo,
 					);
 				}
-				return { parsed: p, referencesHost: refHost, hasLoopTag: loopTag };
+				return {
+					parsed: p,
+					referencesHost: refHost,
+					hasLoopTag: loopTag,
+					referencesLocations: refLocs,
+					referencesTopology: refTopo,
+				};
 			};
 			const pass1Res = renderCache
 				? await renderCache.getOrRunPass1(
@@ -730,6 +750,8 @@ export async function processRhizomeSampleCodeBlock(
 			parseDurationMs = Math.max(0, Date.now() - parseStartedAt);
 			parsed = pass1Res.parsed;
 			referencesHost = pass1Res.referencesHost;
+			referencesLocations = pass1Res.referencesLocations;
+			referencesTopology = pass1Res.referencesTopology;
 		}
 
 		if (outerAbortController.signal.aborted || cycleSignal.aborted) {
@@ -1119,6 +1141,8 @@ export async function processRhizomeSampleCodeBlock(
 			const currentStateRev = plugin.activeQueryRoster?.stateRevision ?? 0;
 			const payloadHash = hashVaultQueryResult(newPayload, {
 				includeHost: effectiveReferencesHost,
+				includeLocations: referencesLocations,
+				includeTopology: referencesTopology,
 				headingLevel: currentHeadingLevel,
 			});
 			const canCache =
@@ -1281,6 +1305,8 @@ export async function processRhizomeSampleCodeBlock(
 			onSourcePathRename,
 			onUnchangedPayload,
 			includeHostInHash: effectiveReferencesHost,
+			includeLocationsInHash: referencesLocations,
+			includeTopologyInHash: referencesTopology,
 			headingLevel: resolveCurrentHeadingLevel,
 			...(!isTemplatePreview && currentSourcePath.length > 0
 				? { sourcePath: currentSourcePath }
@@ -1371,6 +1397,8 @@ export async function processRhizomeSampleCodeBlock(
 			) {
 				const payloadHash = hashVaultQueryResult(initialPayload, {
 					includeHost: effectiveReferencesHost,
+					includeLocations: referencesLocations,
+					includeTopology: referencesTopology,
 					headingLevel: currentHeadingLevel,
 				});
 				renderCache?.setRender(

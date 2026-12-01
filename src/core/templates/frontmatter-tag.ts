@@ -1,4 +1,10 @@
-import { FORBIDDEN_KEYS, type SourceSpan } from '@core/search';
+import {
+	buildPropertiesViews,
+	FORBIDDEN_KEYS,
+	getMatchDocument,
+	type NormalizedDocument,
+	type SourceSpan,
+} from '@core/search';
 import {
 	evalToken,
 	type Context,
@@ -161,18 +167,55 @@ export function parseFrontmatterTagArgs(
 	}
 }
 
-function isVaultQueryMatchLike(
-	val: Record<string, unknown>,
-): val is Record<string, unknown> & { readonly properties: Readonly<Record<string, unknown>> } {
-	return (
-		'file' in val &&
-		'properties' in val &&
-		isPlainRecord(val.properties) &&
-		'tags' in val &&
-		Array.isArray(val.tags) &&
-		'headings' in val &&
-		Array.isArray(val.headings)
-	);
+function mergeFrontmatterOnlyFromDocument(
+	nextFrontmatter: Record<string, unknown>,
+	clonedContainers: Set<Record<string, unknown>>,
+	doc: NormalizedDocument,
+): void {
+	const fmAliases: string[] = [];
+	const seenAliases = new Set<string>();
+	for (let i = 0; i + 2 < doc.aliasLocationTuples.length; i += 3) {
+		if (doc.aliasLocationTuples[i + 1] === 'frontmatter') {
+			const alias = doc.aliasLocationTuples[i]!;
+			if (!seenAliases.has(alias)) {
+				seenAliases.add(alias);
+				fmAliases.push(alias);
+			}
+		}
+	}
+	if (fmAliases.length > 0) {
+		overwriteDeepTargetValue(nextFrontmatter, clonedContainers, ['aliases'], fmAliases);
+	}
+
+	const fmTags: string[] = [];
+	const seenTags = new Set<string>();
+	for (let i = 0; i + 2 < doc.tagLocationTuples.length; i += 3) {
+		if (doc.tagLocationTuples[i + 1] === 'frontmatter') {
+			const tag = doc.tagLocationTuples[i]!;
+			if (!seenTags.has(tag)) {
+				seenTags.add(tag);
+				fmTags.push(tag);
+			}
+		}
+	}
+	if (fmTags.length > 0) {
+		overwriteDeepTargetValue(nextFrontmatter, clonedContainers, ['tags'], fmTags);
+	}
+
+	if (doc.cssclasses.length > 0) {
+		overwriteDeepTargetValue(
+			nextFrontmatter,
+			clonedContainers,
+			['cssclasses'],
+			[...doc.cssclasses],
+		);
+	}
+
+	const fmOccs = doc.propertyOccurrences.filter((occ) => occ.source === 'frontmatter');
+	if (fmOccs.length > 0) {
+		const { properties } = buildPropertiesViews(fmOccs);
+		mergeRecordIntoFrontmatter(nextFrontmatter, clonedContainers, properties);
+	}
 }
 
 function mergeRecordIntoFrontmatter(
@@ -282,7 +325,20 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 					!(unwrapped instanceof TemporalDrop) &&
 					!(unwrapped instanceof Date)
 				) {
-					if (isVaultQueryMatchLike(unwrapped)) {
+					const matchedDoc = getMatchDocument(unwrapped);
+					if (matchedDoc !== undefined) {
+						mergeFrontmatterOnlyFromDocument(
+							nextFrontmatter,
+							clonedContainers,
+							matchedDoc,
+						);
+					} else if (
+						'file' in unwrapped &&
+						'properties' in unwrapped &&
+						isPlainRecord(unwrapped.properties) &&
+						'tags' in unwrapped &&
+						Array.isArray(unwrapped.tags)
+					) {
 						mergeRecordIntoFrontmatter(
 							nextFrontmatter,
 							clonedContainers,

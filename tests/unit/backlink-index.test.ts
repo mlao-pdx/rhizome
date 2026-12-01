@@ -205,7 +205,7 @@ describe('BacklinkIndex', () => {
 		const snapshot = index.snapshot();
 
 		expect(projectBacklinks(snapshot, target, noIgnore)).toEqual([
-			{ path: 'notes/old-name.md', count: 2 },
+			{ path: 'notes/old-name.md', count: 2, origin: 'notes/old-name.md' },
 		]);
 
 		source.path = 'notes/new-name.md';
@@ -213,7 +213,7 @@ describe('BacklinkIndex', () => {
 		delete resolvedLinks['notes/old-name.md'];
 
 		expect(projectBacklinks(snapshot, target, noIgnore)).toEqual([
-			{ path: 'notes/new-name.md', count: 2 },
+			{ path: 'notes/new-name.md', count: 2, origin: 'notes/new-name.md' },
 		]);
 		expect(index.rebuild()).toBe(false);
 	});
@@ -245,7 +245,7 @@ describe('BacklinkIndex', () => {
 
 		const doc = { file: { path: target.path }, backlinks: undefined } as never;
 		expect(attachBacklinks(doc, index.snapshot(), target, noIgnore).backlinks).toEqual([
-			{ path: 'notes/source.md', count: 1 },
+			{ path: 'notes/source.md', count: 1, origin: 'notes/source.md' },
 		]);
 	});
 
@@ -447,14 +447,14 @@ describe('BacklinkIndex', () => {
 			delete resolvedLinks['notes/source.md'];
 			index.reconcile();
 			expect(projectBacklinks(index.snapshot(), target, noIgnore)).toEqual([
-				{ path: 'notes/source-renamed.md', count: 1 },
+				{ path: 'notes/source-renamed.md', count: 1, origin: 'notes/source-renamed.md' },
 			]);
 
 			target.path = 'notes/target-renamed.md';
 			resolvedLinks['notes/source-renamed.md'] = { 'notes/target-renamed.md': 1 };
 			index.reconcile();
 			expect(projectBacklinks(index.snapshot(), target, noIgnore)).toEqual([
-				{ path: 'notes/source-renamed.md', count: 1 },
+				{ path: 'notes/source-renamed.md', count: 1, origin: 'notes/source-renamed.md' },
 			]);
 			expect(index.rebuild()).toBe(false);
 		});
@@ -504,7 +504,7 @@ describe('BacklinkIndex', () => {
 			expect(elapsedMs).toBeLessThan(250);
 
 			expect(projectBacklinks(index.snapshot(), files[1]!, noIgnore)).toEqual([
-				{ path: 'archive/n0.md', count: 1 },
+				{ path: 'archive/n0.md', count: 1, origin: 'archive/n0.md' },
 			]);
 
 			// Subsequent no-op reconcile keeps both revision and projectionRevision stable
@@ -601,7 +601,7 @@ describe('BacklinkIndex', () => {
 			expect(index.reconcile()).toBe(true);
 			expect(projectBacklinks(index.snapshot(), t, noIgnore)).toEqual([]);
 			expect(projectBacklinks(index.snapshot(), u, noIgnore)).toEqual([
-				{ path: 'notes/a.md', count: 3 },
+				{ path: 'notes/a.md', count: 3, origin: 'notes/a.md' },
 			]);
 		});
 	});

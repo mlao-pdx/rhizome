@@ -1,6 +1,11 @@
 function isFreezableContainer(value: object): boolean {
 	const proto: object | null = Reflect.getPrototypeOf(value);
-	return proto === Object.prototype || proto === null || Array.isArray(value);
+	return (
+		proto === Object.prototype ||
+		proto === null ||
+		Array.isArray(value) ||
+		Reflect.getPrototypeOf(proto) === null
+	);
 }
 
 const deeplyFrozen = new WeakSet<object>();

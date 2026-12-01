@@ -37,6 +37,7 @@ const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
 	'table',
 	'list',
 	'heading',
+	'wikilink',
 ]);
 
 /**
@@ -154,7 +155,11 @@ function collectOuterFilterArgRoots(
 	}
 
 	for (const n of parsed.named) {
-		if ((name === 'lookup' && n.key === 'by') || (name === 'tree' && n.key === 'id')) {
+		if (
+			(name === 'lookup' && n.key === 'by') ||
+			(name === 'tree' && n.key === 'id') ||
+			(name === 'wikilink' && n.key === 'subpath')
+		) {
 			continue;
 		}
 		collectRootIdentifiersInValueToken(n.expr, out);

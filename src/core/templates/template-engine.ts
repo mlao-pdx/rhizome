@@ -346,6 +346,11 @@ const THIS_QUERY_REF_RE = /@this(?![a-zA-Z0-9_+-])/;
 const LIQUID_TAG_OR_OUTPUT_RE = /\{%-?([\s\S]*?)-?%\}|\{\{-?([\s\S]*?)-?\}\}/g;
 const LIQUID_QUOTED_STRING_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
 const AT_THIS_IDENTIFIER_RE = /(?<![a-zA-Z0-9_.-])@this(?![a-zA-Z0-9_-])/;
+const LOCATIONS_QUERY_REF_RE =
+	/@(?:this|query\.[a-zA-Z_][a-zA-Z0-9_-]*)\.locations(?![a-zA-Z0-9_-])/i;
+const LOCATIONS_LIQUID_REF_RE =
+	/(?<![a-zA-Z0-9_-])locations(?![a-zA-Z0-9_-])|\[\s*['"]locations['"]\s*\]/;
+const SPATIAL_FILTER_REF_RE = /\|\s*(?:inside|encloses)(?![a-zA-Z0-9_-])/;
 const LOOP_TAG_RE =
 	/\{%-?\s*for\b|\{%-?\s*render\b[^%]*,\s*for\s*:|\{%-?\s*rhizome\b[\s\S]*?(?:\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b|\brender\b[^\r\n]*,\s*for\s*:)/;
 
@@ -406,6 +411,79 @@ export function parsedTemplateHasLoopTag(
 	}
 	for (const fileSource of parsed.env.fileSources.values()) {
 		if (LOOP_TAG_RE.test(stripLiquidRawAndComments(fileSource))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function liquidSourceReferencesLocations(rawSource: string): boolean {
+	const cleaned = stripLiquidRawAndComments(rawSource);
+	LIQUID_TAG_OR_OUTPUT_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	while ((match = LIQUID_TAG_OR_OUTPUT_RE.exec(cleaned)) !== null) {
+		const rawInner = match[1] ?? match[2] ?? '';
+		if (/\[\s*['"]locations['"]\s*\]/.test(rawInner)) {
+			return true;
+		}
+		const inner = rawInner.replace(LIQUID_QUOTED_STRING_RE, ' ');
+		if (LOCATIONS_LIQUID_REF_RE.test(inner)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function liquidSourceReferencesSpatialTopology(rawSource: string): boolean {
+	const cleaned = stripLiquidRawAndComments(rawSource);
+	LIQUID_TAG_OR_OUTPUT_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	while ((match = LIQUID_TAG_OR_OUTPUT_RE.exec(cleaned)) !== null) {
+		const inner = (match[1] ?? match[2] ?? '').replace(LIQUID_QUOTED_STRING_RE, ' ');
+		if (SPATIAL_FILTER_REF_RE.test(inner)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Checks whether a parsed template, any of its partials/layouts, or any extracted `{% query %}`
+ * block accesses Stage-2 provenance (`.locations` or `| locations`).
+ */
+export function parsedTemplateReferencesLocations(
+	source: string,
+	parsed: ParsedRhizomeTemplate,
+): boolean {
+	for (const q of parsed.env.queries) {
+		if (LOCATIONS_QUERY_REF_RE.test(q.query)) {
+			return true;
+		}
+	}
+	if (liquidSourceReferencesLocations(source)) {
+		return true;
+	}
+	for (const fileSource of parsed.env.fileSources.values()) {
+		if (liquidSourceReferencesLocations(fileSource)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Checks whether a parsed template or any of its partials/layouts invokes spatial containment
+ * filters (`| inside` or `| encloses`).
+ */
+export function parsedTemplateReferencesSpatialTopology(
+	source: string,
+	parsed: ParsedRhizomeTemplate,
+): boolean {
+	if (liquidSourceReferencesSpatialTopology(source)) {
+		return true;
+	}
+	for (const fileSource of parsed.env.fileSources.values()) {
+		if (liquidSourceReferencesSpatialTopology(fileSource)) {
 			return true;
 		}
 	}

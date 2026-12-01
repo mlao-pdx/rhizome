@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
 	collectReferencedPropertyKeys,
 	compileQuery,
-	createNormalizedFileInfo,
 	initEngineConfig,
 	levenshteinDistance,
 	MAX_QUERY_LENGTH,
 	MAX_SAFE_EPOCH_MS,
 	MAX_SYNTACTIC_DEPTH,
 	normalizeAST,
+	normalizeObsidianMetadata,
 	substringStringMatch,
 	suggestScopeHint,
 	type LogicalNode,
@@ -814,36 +814,21 @@ describe('Step 6: PreparedQuery & AST deep freeze (Conformance Test 16c)', () =>
 	});
 
 	it('emits non-blocking WARN_MISSING_THIS_VALUE and WARN_THIS_TYPE_MISMATCH when hostDoc is supplied while keeping executable: true', () => {
-		const hostDoc = {
-			normalizationFingerprint: config.normalizationFingerprint,
-			file: createNormalizedFileInfo({
+		const hostDoc = normalizeObsidianMetadata(
+			{
 				path: 'Projects/Apollo.md',
-				name: 'Apollo.md',
 				basename: 'Apollo',
-				extension: 'md',
-				parent: 'Projects',
-				created: '2026-10-20T09:00',
-				modified: '2026-10-22T15:30',
-				size: 512,
-			}),
-			aliases: [],
-			aliasLocations: [],
-			tags: ['space'],
-			tagLocations: [],
-			cssclasses: [],
-			headings: [],
-			links: [],
-			embeds: [],
-			blocks: [],
-			tasks: [],
-			propertyOccurrences: [],
-			propertyKeys: ['bad_score'],
-			properties: Object.assign(Object.create(null) as Record<string, unknown>, {
-				bad_score: 'not-a-number',
-			}),
-			propertyLocations: [],
-			diagnostics: [],
-		};
+				parent: { path: 'Projects' },
+				stat: { ctime: 1_760_950_800_000, mtime: 1_761_147_000_000, size: 512 },
+			},
+			{
+				frontmatter: {
+					tags: ['space'],
+					bad_score: 'not-a-number',
+				},
+			},
+			config,
+		);
 
 		const missingRes = compileQuery(
 			'tag:@this.properties.nonexistent AND [score: = @this.properties.missing_num]',

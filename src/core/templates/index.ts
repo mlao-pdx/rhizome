@@ -28,6 +28,8 @@ export * from './graph-filters';
 export * from './tree-filter';
 export * from './text-uri-filters';
 export * from './math-filters';
+export * from './path-wikilink-filters';
+export * from './spatial-filters';
 export * from './render-limits';
 export * from './payload-filters';
 export * from './rhizome-core-tags';

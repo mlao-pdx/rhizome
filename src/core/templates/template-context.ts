@@ -1,4 +1,11 @@
-import { FORBIDDEN_KEYS, isValidReferenceTimeMs, parseSingleTemporalAtom } from '@core/search';
+import {
+	EMPTY_FROZEN_ARRAY,
+	EMPTY_FROZEN_RECORD,
+	FORBIDDEN_KEYS,
+	forwardMatchDocument,
+	isValidReferenceTimeMs,
+	parseSingleTemporalAtom,
+} from '@core/search';
 import { attachTemplateTargetState } from './template-target-state';
 import {
 	type HeadingContextState,
@@ -8,7 +15,13 @@ import {
 	TEMPORAL_CONTEXT_META_SYMBOL,
 	TemporalDrop,
 } from './temporal-drop';
-import type { TemplatePlatformFlags, TemplateRuntimeContext } from './types';
+import {
+	isRawNormalizedDocument,
+	NULL_MATCH_PROTO,
+	projectVaultQueryMatch,
+	type TemplatePlatformFlags,
+	type TemplateRuntimeContext,
+} from './types';
 
 /**
  * Reserved internal query key used to fetch the hosting note's normalized metadata
@@ -69,10 +82,24 @@ function resolveTemporalAnchorDrop(
 	return TemporalDrop.fromDateInterval(parsed.interval, timeZone, referenceTimeMs);
 }
 
-const EMPTY_FROZEN_ARRAY: readonly never[] = Object.freeze([]);
-const EMPTY_FROZEN_PROPERTIES: Readonly<Record<string, unknown>> = Object.freeze(
-	Object.create(null) as Record<string, unknown>,
-);
+function projectQueryElementsIfNeeded(arr: unknown[]): unknown[] {
+	let anyRawDoc = false;
+	for (let i = 0; i < arr.length; i++) {
+		if (isRawNormalizedDocument(arr[i])) {
+			anyRawDoc = true;
+			break;
+		}
+	}
+	if (!anyRawDoc) {
+		return arr;
+	}
+	const projected = arr.map((el) =>
+		isRawNormalizedDocument(el)
+			? projectVaultQueryMatch(el, el.backlinks ?? EMPTY_FROZEN_ARRAY)
+			: el,
+	);
+	return Object.freeze(projected) as unknown as unknown[];
+}
 
 /**
  * Extracts the user-facing `query` map from a raw batched query payload, stripping all
@@ -92,16 +119,68 @@ export function extractUserQueryMap(
 		}
 		const val = rawPayload[key];
 		if (Array.isArray(val)) {
-			queryMap[key] = val;
+			queryMap[key] = projectQueryElementsIfNeeded(val);
 		}
 	}
 
 	return Object.freeze(queryMap);
 }
 
+function buildHostContextObject(rawHostCandidate: unknown): Record<string, unknown> {
+	if (rawHostCandidate && typeof rawHostCandidate === 'object') {
+		if (Object.getPrototypeOf(rawHostCandidate) === NULL_MATCH_PROTO) {
+			return rawHostCandidate as Record<string, unknown>;
+		}
+		if (isRawNormalizedDocument(rawHostCandidate)) {
+			return projectVaultQueryMatch(
+				rawHostCandidate,
+				rawHostCandidate.backlinks ?? EMPTY_FROZEN_ARRAY,
+			) as unknown as Record<string, unknown>;
+		}
+	}
+
+	const hostMatch =
+		rawHostCandidate && typeof rawHostCandidate === 'object'
+			? (rawHostCandidate as Record<string, unknown>)
+			: null;
+
+	const hostObject = Object.assign(Object.create(NULL_MATCH_PROTO) as Record<string, unknown>, {
+		file: hostMatch && 'file' in hostMatch ? hostMatch.file : null,
+		aliases:
+			hostMatch && Array.isArray(hostMatch.aliases) ? hostMatch.aliases : EMPTY_FROZEN_ARRAY,
+		tags: hostMatch && Array.isArray(hostMatch.tags) ? hostMatch.tags : EMPTY_FROZEN_ARRAY,
+		cssclasses:
+			hostMatch && Array.isArray(hostMatch.cssclasses)
+				? hostMatch.cssclasses
+				: EMPTY_FROZEN_ARRAY,
+		headings:
+			hostMatch && Array.isArray(hostMatch.headings)
+				? hostMatch.headings
+				: EMPTY_FROZEN_ARRAY,
+		links: hostMatch && Array.isArray(hostMatch.links) ? hostMatch.links : EMPTY_FROZEN_ARRAY,
+		embeds:
+			hostMatch && Array.isArray(hostMatch.embeds) ? hostMatch.embeds : EMPTY_FROZEN_ARRAY,
+		blocks:
+			hostMatch && Array.isArray(hostMatch.blocks) ? hostMatch.blocks : EMPTY_FROZEN_ARRAY,
+		tasks: hostMatch && Array.isArray(hostMatch.tasks) ? hostMatch.tasks : EMPTY_FROZEN_ARRAY,
+		properties:
+			hostMatch && hostMatch.properties && typeof hostMatch.properties === 'object'
+				? hostMatch.properties
+				: EMPTY_FROZEN_RECORD,
+		backlinks:
+			hostMatch && Array.isArray(hostMatch.backlinks)
+				? hostMatch.backlinks
+				: EMPTY_FROZEN_ARRAY,
+	});
+	if (hostMatch !== null) {
+		forwardMatchDocument(hostMatch, hostObject);
+	}
+	return Object.freeze(hostObject);
+}
+
 /**
  * Constructs the root LiquidJS scope object for Pass 2 rendering using `@`-prefixed runtime globals:
- * - Binds the hosting note's 14 normalized fields under `root['@this']`.
+ * - Binds the hosting note's 11 Stage-1 fields under `root['@this']`.
  * - Exposes user query results under `@query.<name>` (excluding `'◊'`-prefixed internal keys).
  * - Exposes `@vault`, `@tz`, `@language`, and `@platform.*` at the root.
  * - Exposes all built-in relative `@*` temporal literals (`@now`, `@today`, `@today-7d`, `@today+7d`,
@@ -124,51 +203,11 @@ export function buildRhizomeTemplateContext(
 
 	const hostEntries =
 		rawPayload && typeof rawPayload === 'object' ? rawPayload[HOST_QUERY_KEY] : undefined;
-	const hostMatch =
-		Array.isArray(hostEntries) && hostEntries.length > 0 && typeof hostEntries[0] === 'object'
-			? (hostEntries[0] as Record<string, unknown> | null)
+	const rawHostCandidate: unknown =
+		Array.isArray(hostEntries) && hostEntries.length > 0
+			? (hostEntries as readonly unknown[])[0]
 			: null;
-
-	const hostObject = Object.freeze({
-		file: hostMatch && 'file' in hostMatch ? hostMatch.file : null,
-		aliases:
-			hostMatch && Array.isArray(hostMatch.aliases) ? hostMatch.aliases : EMPTY_FROZEN_ARRAY,
-		aliasLocations:
-			hostMatch && Array.isArray(hostMatch.aliasLocations)
-				? hostMatch.aliasLocations
-				: EMPTY_FROZEN_ARRAY,
-		tags: hostMatch && Array.isArray(hostMatch.tags) ? hostMatch.tags : EMPTY_FROZEN_ARRAY,
-		tagLocations:
-			hostMatch && Array.isArray(hostMatch.tagLocations)
-				? hostMatch.tagLocations
-				: EMPTY_FROZEN_ARRAY,
-		cssclasses:
-			hostMatch && Array.isArray(hostMatch.cssclasses)
-				? hostMatch.cssclasses
-				: EMPTY_FROZEN_ARRAY,
-		headings:
-			hostMatch && Array.isArray(hostMatch.headings)
-				? hostMatch.headings
-				: EMPTY_FROZEN_ARRAY,
-		links: hostMatch && Array.isArray(hostMatch.links) ? hostMatch.links : EMPTY_FROZEN_ARRAY,
-		embeds:
-			hostMatch && Array.isArray(hostMatch.embeds) ? hostMatch.embeds : EMPTY_FROZEN_ARRAY,
-		blocks:
-			hostMatch && Array.isArray(hostMatch.blocks) ? hostMatch.blocks : EMPTY_FROZEN_ARRAY,
-		tasks: hostMatch && Array.isArray(hostMatch.tasks) ? hostMatch.tasks : EMPTY_FROZEN_ARRAY,
-		properties:
-			hostMatch && hostMatch.properties && typeof hostMatch.properties === 'object'
-				? hostMatch.properties
-				: EMPTY_FROZEN_PROPERTIES,
-		propertyLocations:
-			hostMatch && Array.isArray(hostMatch.propertyLocations)
-				? hostMatch.propertyLocations
-				: EMPTY_FROZEN_ARRAY,
-		backlinks:
-			hostMatch && Array.isArray(hostMatch.backlinks)
-				? hostMatch.backlinks
-				: EMPTY_FROZEN_ARRAY,
-	});
+	const hostObject = buildHostContextObject(rawHostCandidate);
 
 	const root: Record<string, unknown> = {
 		'@this': hostObject,
@@ -214,7 +253,7 @@ export function buildRhizomeTemplateContext(
 	return new Proxy(root, {
 		has(target, prop) {
 			ensureDynamicTemporalKey(target, prop);
-			return prop in target;
+			return Object.prototype.hasOwnProperty.call(target, prop);
 		},
 		getOwnPropertyDescriptor(target, prop) {
 			ensureDynamicTemporalKey(target, prop);
@@ -222,6 +261,9 @@ export function buildRhizomeTemplateContext(
 		},
 		get(target, prop, receiver) {
 			ensureDynamicTemporalKey(target, prop);
+			if (!Object.prototype.hasOwnProperty.call(target, prop)) {
+				return undefined;
+			}
 			return Reflect.get(target, prop, receiver) as unknown;
 		},
 	});

@@ -1,4 +1,13 @@
-import { FORBIDDEN_KEYS, isVacuousOccurrence, mergeKeyValue } from '@core/search';
+import {
+	EMPTY_FROZEN_LOCATIONS,
+	FORBIDDEN_KEYS,
+	forwardMatchDocument,
+	forwardSpanRef,
+	getMatchDocument,
+	getOrBuildFrozenLocations,
+	isVacuousOccurrence,
+	mergeKeyValue,
+} from '@core/search';
 import { Context, evalQuotedToken, TypeGuards, type Liquid } from 'liquidjs';
 import {
 	type ParsedPositionalArg,
@@ -8,6 +17,7 @@ import {
 import { evalExprWithItemSync } from './rhizome-context-scope';
 import { ensureRhizomeContextReady, installRhizomeKernelPatches } from './rhizome-kernel-patches';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
+import { NULL_MATCH_PROTO } from './types';
 
 installRhizomeKernelPatches();
 
@@ -73,7 +83,21 @@ export function readDeepPath(root: unknown, segments: readonly string[]): unknow
 			current = unwrapLiquidValue(current[idx]);
 			continue;
 		}
-		if (!isPlainRecord(current) || !Object.prototype.hasOwnProperty.call(current, seg)) {
+		if (!isPlainRecord(current)) {
+			return null;
+		}
+		if (!Object.prototype.hasOwnProperty.call(current, seg)) {
+			if (seg === 'locations') {
+				const doc = getMatchDocument(current);
+				if (doc !== undefined) {
+					current = getOrBuildFrozenLocations(doc);
+					continue;
+				}
+				if (Object.getPrototypeOf(current) === NULL_MATCH_PROTO) {
+					current = EMPTY_FROZEN_LOCATIONS;
+					continue;
+				}
+			}
 			return null;
 		}
 		current = unwrapLiquidValue(current[seg]);
@@ -82,14 +106,23 @@ export function readDeepPath(root: unknown, segments: readonly string[]): unknow
 }
 
 /**
- * Returns a shallow clone of a plain record, omitting any keys in `FORBIDDEN_KEYS`.
+ * Returns a shallow clone of a plain record, omitting any keys in `FORBIDDEN_KEYS`
+ * and forwarding Stage-2 `matchDocRegistry` / spatial `spanRegistry` identity.
  */
 export function shallowClonePlainRecord(obj: Record<string, unknown>): Record<string, unknown> {
-	const clone: Record<string, unknown> = {};
+	const proto: unknown = Object.getPrototypeOf(obj);
+	const clone: Record<string, unknown> =
+		proto === NULL_MATCH_PROTO
+			? (Object.create(NULL_MATCH_PROTO) as Record<string, unknown>)
+			: proto === null
+				? (Object.create(null) as Record<string, unknown>)
+				: {};
 	for (const key of Object.keys(obj)) {
 		if (FORBIDDEN_KEYS.has(key)) continue;
 		clone[key] = obj[key];
 	}
+	forwardMatchDocument(obj, clone);
+	forwardSpanRef(obj, clone);
 	return clone;
 }
 

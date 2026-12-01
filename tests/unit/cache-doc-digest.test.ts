@@ -14,7 +14,7 @@ describe('digestNormalizedDocument', () => {
 	it('ignores the adapter-attached backlinks field', () => {
 		const doc = makeDoc({ frontmatter: { status: 'active' } });
 		const before = digestNormalizedDocument(doc);
-		doc.backlinks = [{ path: 'notes/source.md', count: 2 }];
+		doc.backlinks = [{ path: 'notes/source.md', count: 2, origin: 'notes/source.md' }];
 
 		expect(digestNormalizedDocument(doc)).toBe(before);
 	});

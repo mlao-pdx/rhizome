@@ -1,3 +1,13 @@
+import type { Digest64 } from '../hash/xxhash64';
+
+/** Shared zero-allocation frozen empty array singleton across all `@core` and `@adapters` collections. */
+export const EMPTY_FROZEN_ARRAY: readonly never[] = Object.freeze([]);
+
+/** Shared zero-allocation frozen null-prototype empty record singleton. */
+export const EMPTY_FROZEN_RECORD: Readonly<Record<string, never>> = Object.freeze(
+	Object.create(null) as Record<string, never>,
+);
+
 export type ObsidianPropertyType =
 	'text' | 'multitext' | 'number' | 'checkbox' | 'date' | 'datetime';
 
@@ -138,10 +148,26 @@ export type PropertySource = 'frontmatter' | 'dataview' | 'rhizome';
 
 export type TagSource = PropertySource | 'inline';
 
+export interface ObsidianPosInput {
+	readonly start: {
+		readonly line: number;
+		readonly col: number;
+		readonly offset: number;
+	};
+	readonly end: {
+		readonly line: number;
+		readonly col: number;
+		readonly offset: number;
+	};
+}
+
 export interface PropertyOccurrence {
 	key: string; // Normalized: rawKey.trim().toLowerCase()
 	rawKey: string; // Key casing as provided in cache/inline
+	contexts: readonly string[]; // Classifier contexts (EMPTY_FROZEN_ARRAY when none)
+	tags: readonly string[]; // Attributed '#'-stripped tags (EMPTY_FROZEN_ARRAY when none)
 	source: PropertySource;
+	origin: string; // Canonical target: "Folder/Note.md" | "Folder/Note.md#Heading" | "Folder/Note.md#^blockId"
 	line: number | null; // Positive safe integer (1-based) when available; null otherwise
 	propertyType: ObsidianPropertyType;
 	rawValue: SanitizedScalar | SanitizedScalar[];
@@ -174,94 +200,91 @@ export interface DocumentDiagnostic {
 
 export interface NormalizedFileInfo {
 	path: string;
-	name: string;
-	basename: string;
-	extension: string;
 	parent: string; // "" for vault root
+	basename: string;
 	created: string; // Minute-grain ISO-8601 datetime ("YYYY-MM-DDTHH:mm") in normalization timeZone
 	modified: string; // Minute-grain ISO-8601 datetime ("YYYY-MM-DDTHH:mm") in normalization timeZone
 	size: number; // Safe integer >= 0 (bytes)
-	/** Non-enumerable alias of `extension` for Liquid / selector parity with `@this.file.ext`. */
-	readonly ext: string;
-	/** Non-enumerable alias of `created` for Liquid / selector parity with `@this.file.ctime`. */
-	readonly ctime: string;
-	/** Non-enumerable alias of `modified` for Liquid / selector parity with `@this.file.mtime`. */
-	readonly mtime: string;
 }
 
 export interface NormalizedHeading {
 	text: string;
 	level: 1 | 2 | 3 | 4 | 5 | 6;
-	origin: string;
+	origin: string; // Canonical target: "Folder/Note.md#Heading" | "Folder/Note.md"
 }
 
 export interface NormalizedBlock {
 	id: string;
-	origin: string;
+	origin: string; // Canonical target: "Folder/Note.md#^id" | "Folder/Note.md"
 }
 
 export interface NormalizedLink {
-	link: string; // Raw link string from cache, e.g., "Other Note#Heading" or "#Overview"
-	rawTarget: string; // Unresolved target without #heading/^block (or self path for "#Overview")
-	resolvedPath: string | null; // Vault path via resolveLinkPath(), or null if unresolved
+	target: string; // Canonical destination: (path ?? rawTarget) + subpath
+	path: string | null; // Vault path via resolveLinkPath(), or null if unresolved
 	subpath: string; // "#Heading" or "^block", or ""
-	displayText: string;
+	label: string | null; // Explicit authored alias ("Alias" in [[Note|Alias]]), or null when unaliased
 	source: 'frontmatter' | 'inline' | 'embed';
 	readonly property: string | null; // Trimmed authored-case property key, or null for prose links and embeds
-	origin: string; // "[[NoteFullPath#^BlockId|NoteBasename]]" | "[[NoteFullPath#Heading|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+	origin: string; // Canonical target: "Folder/Note.md#^BlockId" | "Folder/Note.md#Heading" | "Folder/Note.md"
 }
 
 export interface NormalizedTagLocation {
-	tag: string; // Authored-case tag with leading '#' stripped
-	source: TagSource;
-	origin: string; // "[[NoteFullPath#^BlockId|NoteBasename]]" | "[[NoteFullPath#Heading|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+	readonly tag: string; // Authored-case tag with leading '#' stripped
+	readonly source: TagSource;
+	readonly origin: string; // Canonical target string
 }
 
 export interface NormalizedAliasLocation {
-	alias: string; // Authored-case alias string
-	source: PropertySource;
-	origin: string; // "[[NoteFullPath#^BlockId|NoteBasename]]" | "[[NoteFullPath#Heading|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+	readonly alias: string; // Authored-case alias string
+	readonly source: PropertySource;
+	readonly origin: string; // Canonical target string
 }
 
 export interface NormalizedPropertyLocation {
-	property: string; // Trimmed authored-case property key
-	value: SanitizedScalar | SanitizedScalar[]; // Sanitized per-occurrence value (vacuous scalar -> null)
-	source: PropertySource;
-	origin: string; // "[[NoteFullPath#^BlockId|NoteBasename]]" | "[[NoteFullPath#Heading|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+	readonly property: string; // Trimmed authored-case property key
+	readonly contexts: readonly string[]; // Classifier contexts (EMPTY_FROZEN_ARRAY when none)
+	readonly tags: readonly string[]; // Attributed '#'-stripped tags (EMPTY_FROZEN_ARRAY when none)
+	readonly value: SanitizedScalar | SanitizedScalar[]; // Sanitized per-occurrence value (vacuous scalar -> null)
+	readonly source: PropertySource;
+	readonly origin: string; // Canonical target string
 }
 
-export type TaskStatusType = 'TODO' | 'IN_PROGRESS' | 'ON_HOLD' | 'DONE' | 'CANCELLED' | 'NON_TASK';
+export interface NormalizedLocations {
+	readonly aliases: readonly NormalizedAliasLocation[];
+	readonly tags: readonly NormalizedTagLocation[];
+	readonly properties: readonly NormalizedPropertyLocation[];
+}
+
+export type TaskStatus = 'todo' | 'in_progress' | 'on_hold' | 'done' | 'cancelled' | 'non_task';
 
 export type TaskPriority = 'highest' | 'high' | 'medium' | 'normal' | 'low' | 'lowest';
 
-export type TaskSignifierFormat = 'emoji' | 'dataview' | 'mixed' | 'none';
+export const TASK_PRIORITY_RANK: Readonly<Record<TaskPriority, number>> = Object.freeze({
+	highest: 0,
+	high: 1,
+	medium: 2,
+	normal: 3,
+	low: 4,
+	lowest: 5,
+});
 
 export interface NormalizedTask {
-	line: number; // 1-based line number
-	status: string; // 1-char checkbox symbol inside [...]
-	statusType: TaskStatusType;
-	completed: boolean; // statusType === 'DONE'
-	done: boolean; // statusType === 'DONE' || statusType === 'CANCELLED' || statusType === 'NON_TASK'
-	text: string; // Description with 11 signifiers + trailing ^block-id stripped; #tags and custom [key:: val] preserved
-	cleanText: string; // Description with #tags and custom [key:: val] / (key:: val) also stripped
-	priority: TaskPriority;
-	priorityNumber: number; // 0 (highest) .. 5 (lowest), 3 = normal
-	created: string | null; // YYYY-MM-DD
-	start: string | null; // YYYY-MM-DD
-	scheduled: string | null; // YYYY-MM-DD
-	due: string | null; // YYYY-MM-DD
-	completion: string | null; // YYYY-MM-DD
-	cancelled: string | null; // YYYY-MM-DD
-	repeat: string | null;
-	onCompletion: string | null;
-	id: string | null;
-	dependsOn: string[];
-	tags: string[]; // Authored-case, '#'-stripped, deduplicated tags on the task line
-	blockId: string | null; // Trailing ^block-id without leading '^'
-	parentLine: number | null; // 1-based line number of parent list item, or null
-	format: TaskSignifierFormat; // Signifier syntax attribution on this task line
-	properties: Record<string, unknown>; // Null-prototype map of custom non-signifier [key:: val] / (key:: val) on this task line
-	origin: string; // "[[NoteFullPath#^BlockId|NoteBasename]]" | "[[NoteFullPath#Heading|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+	readonly text: string; // Description with 11 signifiers + trailing ^block-id stripped
+	readonly status: TaskStatus;
+	readonly symbol: string; // Raw 1-char checkbox symbol inside [...]
+	readonly done: boolean; // status === 'done' || status === 'cancelled' || status === 'non_task'
+	readonly priority: TaskPriority;
+	readonly due: string | null; // YYYY-MM-DD
+	readonly scheduled: string | null; // YYYY-MM-DD
+	readonly start: string | null; // YYYY-MM-DD
+	readonly created: string | null; // YYYY-MM-DD
+	readonly completed: string | null; // YYYY-MM-DD (from ✅ or [completion::])
+	readonly cancelled: string | null; // YYYY-MM-DD (from ❌ or [cancelled::])
+	readonly repeat: string | null;
+	readonly id: string | null; // 🆔 or [id::]
+	readonly dependsOn: readonly string[]; // ⛔ or [dependsOn::], EMPTY_FROZEN_ARRAY default
+	readonly tags: readonly string[]; // Authored-case, '#'-stripped, deduplicated tags on task line (EMPTY_FROZEN_ARRAY default)
+	readonly origin: string; // Canonical target string
 }
 
 /**
@@ -270,27 +293,28 @@ export interface NormalizedTask {
 export interface BacklinkRef {
 	readonly path: string;
 	readonly count: number;
+	readonly origin: string;
 }
 
 export interface NormalizedDocument {
 	/** Fingerprint of the `ResolvedEngineConfig` (`timeZone` + `propertyTypes`) used to normalize this document */
 	normalizationFingerprint: string;
 	file: NormalizedFileInfo;
-	aliases: string[]; // Authored-case, deduplicated aliases in first-seen order across all occurrences
-	aliasLocations: NormalizedAliasLocation[]; // Full occurrence stream preserving authored casing, duplicates, and order (frontmatter -> inline)
-	tags: string[]; // Authored-case, '#'-stripped, deduplicated, sorted set of tags across all occurrences
-	tagLocations: NormalizedTagLocation[]; // Full occurrence stream preserving authored casing, duplicates, and order (frontmatter -> inline)
-	cssclasses: string[];
-	headings: NormalizedHeading[];
-	links: NormalizedLink[]; // Outgoing links (frontmatterLinks + inline links, excluding embeds)
-	embeds: NormalizedLink[]; // Outgoing embeds
-	blocks: NormalizedBlock[];
-	tasks: NormalizedTask[]; // Tasks extracted from the note body in line order
-	propertyOccurrences: PropertyOccurrence[]; // Cache-level occurrence stream
-	propertyKeys: string[]; // Exact first-seen order of trimmed authored property keys
-	properties: Record<string, unknown>; // Null-prototype O(1) lookup map with authored keys and Collision Resolution Rule
-	propertyLocations: NormalizedPropertyLocation[]; // Full occurrence stream of non-omitted properties with origin
-	diagnostics: DocumentDiagnostic[]; // Non-fatal document property diagnostics
+	aliases: readonly string[]; // Authored-case, deduplicated aliases in first-seen order across all occurrences
+	tags: readonly string[]; // Authored-case, '#'-stripped, deduplicated, sorted set of tags across all occurrences
+	cssclasses: readonly string[];
+	headings: readonly NormalizedHeading[];
+	links: readonly NormalizedLink[]; // Outgoing links (frontmatterLinks + inline links, excluding embeds)
+	embeds: readonly NormalizedLink[]; // Outgoing embeds
+	blocks: readonly NormalizedBlock[];
+	tasks: readonly NormalizedTask[]; // Tasks extracted from the note body in line order
+	propertyOccurrences: readonly PropertyOccurrence[]; // Cache-level occurrence stream
+	aliasLocationTuples: readonly string[]; // Flat 3-tuples: [alias0, source0, origin0, ...]
+	tagLocationTuples: readonly string[]; // Flat 3-tuples: [tag0, source0, origin0, ...]
+	coreDigest: Digest64; // Precomputed Stage-0/1 intrinsic note-state digest
+	locationsDigest: Digest64; // Precomputed Stage-2 provenance occurrences digest
+	topologyDigest: Digest64; // Precomputed sweep-line interval boundary topology digest
+	diagnostics: readonly DocumentDiagnostic[]; // Non-fatal document property diagnostics
 	/** Resolved backlinks attached downstream by the adapter; optional for pure test fixtures. */
 	backlinks?: readonly BacklinkRef[];
 }

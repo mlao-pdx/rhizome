@@ -112,6 +112,8 @@ interface CachedPass1Entry {
 	readonly parsed: ParsedRhizomeTemplate;
 	readonly referencesHost: boolean;
 	readonly hasLoopTag?: boolean | undefined;
+	readonly referencesLocations?: boolean | undefined;
+	readonly referencesTopology?: boolean | undefined;
 }
 
 interface CachedRenderEntry {
@@ -202,6 +204,8 @@ export class CodeBlockRenderCache {
 				readonly parsed: ParsedRhizomeTemplate;
 				readonly referencesHost: boolean;
 				readonly hasLoopTag?: boolean | undefined;
+				readonly referencesLocations?: boolean | undefined;
+				readonly referencesTopology?: boolean | undefined;
 		  }
 		| undefined {
 		const folderKey = buildFolderKey(folders);
@@ -216,6 +220,8 @@ export class CodeBlockRenderCache {
 				parsed: hit.parsed,
 				referencesHost: hit.referencesHost,
 				hasLoopTag: hit.hasLoopTag,
+				referencesLocations: hit.referencesLocations,
+				referencesTopology: hit.referencesTopology,
 			};
 		}
 		return undefined;
@@ -229,6 +235,8 @@ export class CodeBlockRenderCache {
 		parsed: ParsedRhizomeTemplate,
 		referencesHost: boolean,
 		hasLoopTag?: boolean,
+		referencesLocations?: boolean,
+		referencesTopology?: boolean,
 	): void {
 		const key = `${sourcePath}\0${source}`;
 		setBounded(this.pass1Cache, key, {
@@ -237,6 +245,8 @@ export class CodeBlockRenderCache {
 			parsed,
 			referencesHost,
 			hasLoopTag,
+			referencesLocations,
+			referencesTopology,
 		});
 	}
 

@@ -163,10 +163,8 @@ export interface DocumentDiagnostic {
 
 export interface NormalizedFileInfo {
   path: string;
-  name: string;
-  basename: string;
-  extension: string;
   parent: string; // "" for vault root
+  basename: string;
   created: string;
   modified: string;
   size: number;
@@ -175,67 +173,122 @@ export interface NormalizedFileInfo {
 export interface NormalizedHeading {
   text: string;
   level: 1 | 2 | 3 | 4 | 5 | 6;
-  origin: string;              // "[[NoteFullPath#Heading|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+  origin: string;              // Canonical target: "Folder/Note.md#Heading" | "Folder/Note.md"
 }
 
 export interface NormalizedBlock {
   id: string;                  // Authored-case block ID with any leading '^' stripped
-  origin: string;              // "[[NoteFullPath#^BlockId|NoteBasename]]" | "[[NoteFullPath|NoteBasename]]"
+  origin: string;              // Canonical target: "Folder/Note.md#^id" | "Folder/Note.md"
 }
 
 export interface NormalizedLink {
-  link: string;                // Raw link string from cache, e.g., "Other Note#Heading" or "#Overview"
-  rawTarget: string;           // Unresolved target without #heading/^block (or self path for "#Overview")
-  resolvedPath: string | null; // Vault path via resolveLinkPath(), or null if unresolved
+  target: string;              // Canonical destination: (path ?? rawTarget) + subpath
+  path: string | null;         // Vault path via resolveLinkPath(), or null if unresolved
   subpath: string;             // "#Heading" or "^block", or ""
-  displayText: string;
+  label: string | null;        // Explicit authored alias ("Alias" in [[Note|Alias]]), or null when unaliased
   source: 'frontmatter' | 'inline' | 'embed';
-  origin: string;
+  readonly property: string | null;
+  origin: string;              // Canonical target string
 }
 
 export interface NormalizedTagLocation {
-  tag: string;                 // Authored-case tag with leading '#' stripped
-  source: 'frontmatter' | 'inline';
-  origin: string;
+  readonly tag: string;        // Authored-case tag with leading '#' stripped
+  readonly source: 'frontmatter' | 'dataview' | 'rhizome' | 'inline';
+  readonly origin: string;     // Canonical target string
 }
 
 export interface NormalizedAliasLocation {
-  alias: string;               // Authored-case alias string
-  source: 'frontmatter' | 'inline';
-  origin: string;
+  readonly alias: string;      // Authored-case alias string
+  readonly source: 'frontmatter' | 'dataview' | 'rhizome';
+  readonly origin: string;     // Canonical target string
 }
 
 export interface NormalizedPropertyLocation {
-  property: string;            // Trimmed authored-case property key
-  value: SanitizedScalar | SanitizedScalar[];
-  source: 'frontmatter' | 'inline';
-  origin: string;
+  readonly property: string;   // Trimmed authored-case property key
+  readonly contexts: readonly string[];
+  readonly tags: readonly string[];
+  readonly value: SanitizedScalar | SanitizedScalar[];
+  readonly source: 'frontmatter' | 'dataview' | 'rhizome';
+  readonly origin: string;     // Canonical target string
+}
+
+export interface NormalizedLocations {
+  readonly aliases: readonly NormalizedAliasLocation[];
+  readonly tags: readonly NormalizedTagLocation[];
+  readonly properties: readonly NormalizedPropertyLocation[];
+}
+
+export type TaskStatus =
+  | 'todo'
+  | 'in_progress'
+  | 'on_hold'
+  | 'done'
+  | 'cancelled'
+  | 'non_task';
+
+export type TaskPriority = 'highest' | 'high' | 'medium' | 'normal' | 'low' | 'lowest';
+
+export interface NormalizedTask {
+  readonly text: string;
+  readonly status: TaskStatus;
+  readonly symbol: string;
+  readonly done: boolean;
+  readonly priority: TaskPriority;
+  readonly due: string | null;
+  readonly scheduled: string | null;
+  readonly start: string | null;
+  readonly created: string | null;
+  readonly completed: string | null;
+  readonly cancelled: string | null;
+  readonly repeat: string | null;
+  readonly id: string | null;
+  readonly dependsOn: readonly string[];
+  readonly tags: readonly string[];
+  readonly origin: string;
 }
 
 export interface BacklinkRef {
-  path: string;  // Vault-relative path of the resolved linking source note/file
-  count: number; // Number of resolved links from that source to this note
+  readonly path: string;   // Vault-relative path of the resolved linking source note/file
+  readonly count: number;  // Number of resolved links from that source to this note
+  readonly origin: string; // Canonical target string (source note path)
 }
 
 export interface NormalizedDocument {
   /** Fingerprint of the ResolvedEngineConfig (timeZone + propertyTypes) used to normalize this document */
   normalizationFingerprint: string;
   file: NormalizedFileInfo;
-  aliases: string[];                         // Authored-case, deduplicated aliases in first-seen order
-  aliasLocations: NormalizedAliasLocation[]; // Full occurrence stream preserving authored casing, duplicates, and order (frontmatter -> inline)
-  tags: string[];                            // Authored-case, '#'-stripped, sorted & deduplicated tags
-  tagLocations: NormalizedTagLocation[];     // Full occurrence stream preserving authored casing, duplicates, and order (frontmatter -> inline)
-  cssclasses: string[];                      // Deduplicated CSS class names in first-seen order from frontmatter cssclasses/cssclass
-  headings: NormalizedHeading[];
-  links: NormalizedLink[];                   // Outgoing links (frontmatterLinks + inline links, excluding embeds)
-  embeds: NormalizedLink[];                  // Outgoing embeds
-  blocks: NormalizedBlock[];                 // Authored-case block IDs with any leading '^' stripped and resolved origin WikiLink
-  propertyOccurrences: PropertyOccurrence[]; // Cache-level occurrence stream (strictly user properties)
-  propertyKeys: string[];                    // Exact first-seen order of trimmed authored property keys (strictly user properties)
-  properties: Record<string, unknown>;       // Null-prototype O(1) lookup map with authored keys and Collision Resolution Rule
-  propertyLocations: NormalizedPropertyLocation[]; // Full occurrence stream of non-omitted properties with origin
-  diagnostics: DocumentDiagnostic[];         // Non-fatal document property diagnostics
-  backlinks?: readonly BacklinkRef[];        // Resolved backlinks for the direct-normalize oracle path; cached documents omit it
+  aliases: readonly string[];                  // Authored-case, deduplicated aliases in first-seen order
+  tags: readonly string[];                     // Authored-case, '#'-stripped, sorted & deduplicated tags
+  cssclasses: readonly string[];               // Deduplicated CSS class names in first-seen order from frontmatter cssclasses/cssclass
+  headings: readonly NormalizedHeading[];
+  links: readonly NormalizedLink[];            // Outgoing links (frontmatterLinks + inline links, excluding embeds)
+  embeds: readonly NormalizedLink[];           // Outgoing embeds
+  blocks: readonly NormalizedBlock[];          // Authored-case block IDs with any leading '^' stripped and canonical origin target
+  tasks: readonly NormalizedTask[];            // 16-key normalized tasks extracted from the note body
+  propertyOccurrences: readonly PropertyOccurrence[]; // Cache-level occurrence stream (strictly user properties)
+  aliasLocationTuples: readonly string[];      // Flat 3-tuples [alias, source, origin, ...] for Stage-2 inflation
+  tagLocationTuples: readonly string[];        // Flat 3-tuples [tag, source, origin, ...] for Stage-2 inflation
+  coreDigest: Digest64;                        // Precomputed Stage-0/1 intrinsic note-state digest
+  locationsDigest: Digest64;                   // Precomputed Stage-2 provenance occurrences digest
+  topologyDigest: Digest64;                    // Precomputed sweep-line interval boundary topology digest
+  diagnostics: readonly DocumentDiagnostic[];  // Non-fatal document property diagnostics
+  backlinks?: readonly BacklinkRef[];          // Resolved backlinks for the direct-normalize oracle path; cached documents omit it
+}
+
+/** Stage-1 matched note projection (11 enumerable own keys + non-enumerable Stage-2 `locations` getter on `NullMatchProto`). */
+export interface VaultQueryMatch {
+  readonly file: NormalizedFileInfo;
+  readonly aliases: readonly string[];
+  readonly tags: readonly string[];
+  readonly cssclasses: readonly string[];
+  readonly headings: readonly NormalizedHeading[];
+  readonly links: readonly NormalizedLink[];
+  readonly embeds: readonly NormalizedLink[];
+  readonly blocks: readonly NormalizedBlock[];
+  readonly tasks: readonly NormalizedTask[];
+  readonly properties: Readonly<Record<string, unknown>>;
+  readonly backlinks: readonly BacklinkRef[];
+  readonly locations: NormalizedLocations;
 }
 
 // ============================================================================
@@ -430,19 +483,19 @@ export interface VaultEvaluationReport {
 
 ### 2.3 Built-In Scope Registry Table
 
-| Canonical Name (`scope`) | Accepted Lowercase Aliases                 | `extract(doc, ctx?)`                                                                                                                   | `matchString(target, queryValue, quoted)` Policy (`:`)                                          | Comparison Normalization (`=`, `!=`, `<`, `>`, `<=`, `>=`) |
-| :----------------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- | :--------------------------------------------------------- |
-| `file`                   | `file`, `filename`                         | `[doc.file.name, doc.file.basename]`                                                                                                   | Case-insensitive substring (`target.toLowerCase().includes(queryValue.toLowerCase())`).         | `.toLowerCase()`                                           |
-| `path`                   | `path`, `folder`                           | `[doc.file.path]`                                                                                                                      | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
-| `ext`                    | `ext`, `extension`                         | `[doc.file.extension]`                                                                                                                 | Strips optional leading `.` from `queryValue`; case-insensitive **exact** equality (`t === q`). | Strips optional leading `.`, `.toLowerCase()`              |
-| `tag`                    | `tag` _(plus `#` shorthand)_               | `doc.tags`                                                                                                                             | Strips leading `#` (`normalizeTagBody`); matches `t === q \|\| t.startsWith(q + '/')`.          | `normalizeTagBody` (strips leading `#`, `.toLowerCase()`)  |
-| `aliases`                | `aliases`, `alias`                         | `doc.aliases`                                                                                                                          | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
-| `cssclasses`             | `cssclasses`, `cssclass`                   | `doc.cssclasses`                                                                                                                       | Case-insensitive **exact** equality (`t.toLowerCase() === q.toLowerCase()`).                    | `.toLowerCase()`                                           |
-| `headings`               | `headings`, `heading`, `header`, `headers` | `doc.headings.map(h => h.text)`                                                                                                        | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
-| `links`                  | `links`, `link`, `outlink`, `outlinks`     | `doc.links.flatMap(l => l.resolvedPath ? [l.link, l.rawTarget, l.resolvedPath, l.displayText] : [l.link, l.rawTarget, l.displayText])` | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
-| `embeds`                 | `embeds`, `embed`                          | `doc.embeds.flatMap(e => e.resolvedPath ? [e.link, e.rawTarget, e.resolvedPath] : [e.link, e.rawTarget])`                              | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
-| `blocks`                 | `blocks`, `block`                          | `doc.blocks.map(b => b.id)`                                                                                                            | Strips optional leading `^` from `queryValue`; case-insensitive **exact** equality (`t === q`). | Strips optional leading `^`, `.toLowerCase()`              |
-| `backlinks`              | `backlinks`, `backlink`                    | `(ctx?.backlinks() ?? doc.backlinks ?? []).flatMap(b => [b.path, basename(b.path) without '.md'])`                                     | Case-insensitive substring over source paths and basenames. Counts are **not** matched.         | `.toLowerCase()`                                           |
+| Canonical Name (`scope`) | Accepted Lowercase Aliases                 | `extract(doc, ctx?)`                                                                                          | `matchString(target, queryValue, quoted)` Policy (`:`)                                          | Comparison Normalization (`=`, `!=`, `<`, `>`, `<=`, `>=`) |
+| :----------------------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------- | :--------------------------------------------------------- |
+| `file`                   | `file`, `filename`                         | `[extractFileNameFromPath(doc.file.path), doc.file.basename]`                                                 | Case-insensitive substring (`target.toLowerCase().includes(queryValue.toLowerCase())`).         | `.toLowerCase()`                                           |
+| `path`                   | `path`, `folder`                           | `[doc.file.path]`                                                                                             | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
+| `ext`                    | `ext`, `extension`                         | `[extractExtensionFromPath(doc.file.path)]`                                                                   | Strips optional leading `.` from `queryValue`; case-insensitive **exact** equality (`t === q`). | Strips optional leading `.`, `.toLowerCase()`              |
+| `tag`                    | `tag` _(plus `#` shorthand)_               | `doc.tags`                                                                                                    | Strips leading `#` (`normalizeTagBody`); matches `t === q \|\| t.startsWith(q + '/')`.          | `normalizeTagBody` (strips leading `#`, `.toLowerCase()`)  |
+| `aliases`                | `aliases`, `alias`                         | `doc.aliases`                                                                                                 | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
+| `cssclasses`             | `cssclasses`, `cssclass`                   | `doc.cssclasses`                                                                                              | Case-insensitive **exact** equality (`t.toLowerCase() === q.toLowerCase()`).                    | `.toLowerCase()`                                           |
+| `headings`               | `headings`, `heading`, `header`, `headers` | `doc.headings.map(h => h.text)`                                                                               | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
+| `links`                  | `links`, `link`, `outlink`, `outlinks`     | `extractLinkScopeTargets(doc.links)` (`target`, non-null `path`, non-null `label`, and authored link input)   | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
+| `embeds`                 | `embeds`, `embed`                          | `extractLinkScopeTargets(doc.embeds)` (`target`, non-null `path`, non-null `label`, and authored embed input) | Case-insensitive substring.                                                                     | `.toLowerCase()`                                           |
+| `blocks`                 | `blocks`, `block`                          | `doc.blocks.map(b => b.id)`                                                                                   | Strips optional leading `^` from `queryValue`; case-insensitive **exact** equality (`t === q`). | Strips optional leading `^`, `.toLowerCase()`              |
+| `backlinks`              | `backlinks`, `backlink`                    | `(ctx?.backlinks() ?? doc.backlinks ?? []).flatMap(b => [b.path, basename(b.path) without '.md'])`            | Case-insensitive substring over source paths and basenames. Counts are **not** matched.         | `.toLowerCase()`                                           |
 
 - **Backlink Semantics (Resolved Links Only)**: `backlinks:` matches the vault paths and basenames of source notes whose links currently resolve to the target note. The inverse index is derived from `MetadataCache.resolvedLinks`, so an unresolved wikilink contributes no backlink until its target exists; only Markdown notes are targets, while sources may be any live vault file (Markdown, canvas, attachment). Sources flagged `◊Rhizome: { "001": ... }` are excluded. Counts reflect the number of resolved links from that source and are exposed in the payload (deterministic count-descending then path-ascending order) but are not compared by `backlinks:`; count-based filtering is out of scope.
 - **Scope Comparisons Are Lexicographical, Not Count/Existence**: On any scope, comparison operators (`=`, `!=`, `<`, `>`, `<=`, `>=`) compare each extracted target string against the normalized right-hand side string using exact equality (`=`, `!=`) or UTF-16 code-unit lexicographical ordering (`<`, `>`, `<=`, `>=`). In particular, `tag: > 0` or `alias: > 0` compares each tag or alias string lexicographically against the text `"0"` (matching values whose normalized text sorts after `"0"`), **not** "has more than 0 tags/aliases"; likewise `backlinks: > 1` compares source paths/basenames lexicographically against `"1"`, not link counts. Because system metadata (`tags`, `aliases`, `cssclasses`) is queried via scopes rather than `[...]` property filters, use a regex scope filter such as `tag:/./`, `aliases:/./`, or `cssclasses:/./` to test whether a note has at least one value in that scope (and `!tag:/./`, `!aliases:/./`, or `!cssclasses:/./` to match notes with none).

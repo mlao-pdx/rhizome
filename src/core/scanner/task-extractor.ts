@@ -1,43 +1,38 @@
-import type { ObsidianPosInput } from '../search/metadata-normalizer';
-import { FORBIDDEN_KEYS, mergeKeyValue } from '../search/property-coercion';
-import type { TaskPriority, TaskSignifierFormat, TaskStatusType } from '../search/types';
+import {
+	EMPTY_FROZEN_ARRAY,
+	type ObsidianPosInput,
+	type TaskPriority,
+	type TaskStatus,
+} from '../search/types';
 import { extractDataviewWrappedSpans } from './dataview-inline-extractor';
 import {
 	createEmptySignifierState,
 	mapTaskStatusSymbol,
 	parseDataviewSignifier,
-	PRIORITY_NUMBERS,
 	tryPeelEmojiSignifier,
 } from './task-signifiers';
 
 export { mapTaskStatusSymbol };
 
 export interface ExtractedTaskInput {
-	readonly line: number;
-	readonly status: string;
-	readonly statusType: TaskStatusType;
-	readonly completed: boolean;
-	readonly done: boolean;
 	readonly text: string;
-	readonly cleanText: string;
+	readonly status: TaskStatus;
+	readonly symbol: string;
+	readonly done: boolean;
 	readonly priority: TaskPriority;
-	readonly priorityNumber: number;
-	readonly created: string | null;
-	readonly start: string | null;
-	readonly scheduled: string | null;
 	readonly due: string | null;
-	readonly completion: string | null;
+	readonly scheduled: string | null;
+	readonly start: string | null;
+	readonly created: string | null;
+	readonly completed: string | null;
 	readonly cancelled: string | null;
 	readonly repeat: string | null;
-	readonly onCompletion: string | null;
 	readonly id: string | null;
-	readonly dependsOn: string[];
-	readonly tags: string[];
+	readonly dependsOn: readonly string[];
+	readonly tags: readonly string[];
 	readonly blockId: string | null;
-	readonly parentLine: number | null;
-	readonly format: TaskSignifierFormat;
-	readonly properties: Record<string, unknown>;
 	readonly position?: ObsidianPosInput | null | undefined;
+	readonly subtreeEndOffset?: number | undefined;
 }
 
 export const TASK_LINE_RE = /^([\s\t>]*)([-*+]|[0-9]+[.)]) +\[(.)\] *(.*)$/u;
@@ -48,14 +43,14 @@ const INLINE_TAG_GLOBAL_RE = /(?:^|[\s\t])#([^ !@#$%^&*(),.?":{}|<>[\]\\]+)/g;
 
 /**
  * Parses a single Markdown line as an `obsidian-tasks` / Dataview compatible task item,
- * or returns `null` if the line is not a task list item.
+ * migrating Dataview task signifiers into the unified Tasks schema, or returns `null`
+ * if the line is not a task list item.
  */
 export function extractTaskFromLine(
 	line: string,
 	maskedLine: string,
 	lineNumberOneBased: number,
 	lineStartOffset: number,
-	parentLine: number | null,
 ): ExtractedTaskInput | null {
 	const headerMatch = TASK_LINE_RE.exec(maskedLine);
 	if (!headerMatch) {
@@ -64,8 +59,8 @@ export function extractTaskFromLine(
 
 	const bodyLen = headerMatch[4]!.length;
 	const bodyStartCol = line.length - bodyLen;
-	const statusChar = headerMatch[3]!;
-	const statusType = mapTaskStatusSymbol(statusChar);
+	const symbol = headerMatch[3]!;
+	const status = mapTaskStatusSymbol(symbol);
 
 	let rawBody = line.slice(bodyStartCol).replace(/[ \t]+$/, '');
 	let maskedBody = maskedLine.slice(bodyStartCol, bodyStartCol + rawBody.length);
@@ -118,7 +113,6 @@ export function extractTaskFromLine(
 			const dvSig = parseDataviewSignifier(lowerKey, lastSpan.value);
 			if (dvSig.matched) {
 				dvSig.apply(state);
-				state.hasDataview = true;
 			} else {
 				trailingPreservedRaw.unshift(
 					rawBody.slice(lastSpan.startCol, commaStrippedMasked.length),
@@ -153,9 +147,7 @@ export function extractTaskFromLine(
 		maskedBody = maskedBody.length > 0 ? `${maskedBody} ${suffixMasked}` : suffixMasked;
 	}
 
-	// 3. Extract custom task properties and strip mid-line Dataview signifiers if present
-	const properties = Object.create(null) as Record<string, unknown>;
-	const promotedKeys = new Set<string>();
+	// 3. Strip mid-line Dataview task signifiers if present
 	const remainingSpans = extractDataviewWrappedSpans(rawBody, maskedBody);
 	const midLineSignifierSpans: Array<{ startCol: number; endCol: number }> = [];
 
@@ -164,12 +156,7 @@ export function extractTaskFromLine(
 		const dvSig = parseDataviewSignifier(lowerKey, span.value);
 		if (dvSig.matched) {
 			dvSig.apply(state);
-			state.hasDataview = true;
 			midLineSignifierSpans.push({ startCol: span.startCol, endCol: span.endCol });
-			continue;
-		}
-		if (!FORBIDDEN_KEYS.has(span.key) && !FORBIDDEN_KEYS.has(lowerKey)) {
-			mergeKeyValue(properties, promotedKeys, span.key, span.value);
 		}
 	}
 
@@ -201,72 +188,33 @@ export function extractTaskFromLine(
 		}
 	}
 
-	// 5. Build cleanText by excising custom [key:: val] / (key:: val) spans and inline #tags
-	const customSpans =
-		midLineSignifierSpans.length > 0
-			? extractDataviewWrappedSpans(rawBody, maskedBody)
-			: remainingSpans;
-	const cleanChars = rawBody.split('');
-	for (const sp of customSpans) {
-		for (let i = sp.startCol; i < sp.endCol; i++) {
-			cleanChars[i] = ' ';
-		}
-	}
-	INLINE_TAG_GLOBAL_RE.lastIndex = 0;
-	while ((tagExec = INLINE_TAG_GLOBAL_RE.exec(maskedBody)) !== null) {
-		const hashIdx = tagExec.index + tagExec[0].indexOf('#');
-		const endIdx = tagExec.index + tagExec[0].length;
-		for (let i = hashIdx; i < endIdx; i++) {
-			cleanChars[i] = ' ';
-		}
-	}
-
 	const text = rawBody.trim();
-	const cleanText = cleanChars
-		.join('')
-		.replace(/[ \t]{2,}/g, ' ')
-		.trim();
 	const priority: TaskPriority = state.priority ?? 'normal';
-	const format: TaskSignifierFormat =
-		state.hasEmoji && state.hasDataview
-			? 'mixed'
-			: state.hasEmoji
-				? 'emoji'
-				: state.hasDataview
-					? 'dataview'
-					: 'none';
-
 	const zeroBasedLine = lineNumberOneBased - 1;
+	const endOffset = lineStartOffset + line.length;
 	const position: ObsidianPosInput = {
 		start: { line: zeroBasedLine, col: 0, offset: lineStartOffset },
-		end: { line: zeroBasedLine, col: line.length, offset: lineStartOffset + line.length },
+		end: { line: zeroBasedLine, col: line.length, offset: endOffset },
 	};
 
 	return {
-		line: lineNumberOneBased,
-		status: statusChar,
-		statusType,
-		completed: statusType === 'DONE',
-		done: statusType === 'DONE' || statusType === 'CANCELLED' || statusType === 'NON_TASK',
 		text,
-		cleanText,
+		status,
+		symbol,
+		done: status === 'done' || status === 'cancelled' || status === 'non_task',
 		priority,
-		priorityNumber: PRIORITY_NUMBERS[priority],
-		created: state.created,
-		start: state.start,
-		scheduled: state.scheduled,
 		due: state.due,
-		completion: state.completion,
+		scheduled: state.scheduled,
+		start: state.start,
+		created: state.created,
+		completed: state.completed,
 		cancelled: state.cancelled,
 		repeat: state.repeat,
-		onCompletion: state.onCompletion,
 		id: state.id,
-		dependsOn: state.dependsOn ?? [],
-		tags: Array.from(tagSet),
+		dependsOn: state.dependsOn ?? EMPTY_FROZEN_ARRAY,
+		tags: tagSet.size === 0 ? EMPTY_FROZEN_ARRAY : Array.from(tagSet),
 		blockId,
-		parentLine,
-		format,
-		properties,
 		position,
+		subtreeEndOffset: endOffset,
 	};
 }

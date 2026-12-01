@@ -1,6 +1,11 @@
 import { type App, type TFile } from 'obsidian';
 import { deepFreeze } from '@core/cache/deep-freeze';
-import type { BacklinkRef, NormalizedDocument } from '@core/search';
+import {
+	EMPTY_FROZEN_ARRAY,
+	forwardDocumentSpanTable,
+	type BacklinkRef,
+	type NormalizedDocument,
+} from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import {
 	type BacklinkAppliedState,
@@ -77,7 +82,7 @@ export function projectBacklinksWithEntries(
 		const path = source.path;
 		entries.push({ file: source, path, active });
 		if (active) {
-			refs.push({ path, count });
+			refs.push({ path, count, origin: path });
 		}
 	}
 	refs.sort(compareBacklinkRefs);
@@ -85,7 +90,7 @@ export function projectBacklinksWithEntries(
 }
 
 /**
- * Projects a target's backlinks into `{ path, count }` records, filtering deleted and
+ * Projects a target's backlinks into `{ path, count, origin }` records, filtering deleted and
  * ignored sources and sorting count descending then path ascending. A fresh array (and
  * fresh records) is produced on every call so renames are reflected without a rebuild.
  */
@@ -103,7 +108,7 @@ export function projectBacklinks(
 		if (!isLiveTFile(source) || isIgnored(source)) {
 			continue;
 		}
-		refs.push({ path: source.path, count });
+		refs.push({ path: source.path, count, origin: source.path });
 	}
 	refs.sort(compareBacklinkRefs);
 	return refs;
@@ -119,7 +124,8 @@ export function attachBacklinks(
 	target: TFile,
 	isIgnored: (file: TFile) => boolean,
 ): NormalizedDocument {
-	doc.backlinks = projectBacklinks(snapshot, target, isIgnored);
+	const refs = projectBacklinks(snapshot, target, isIgnored);
+	doc.backlinks = refs.length === 0 ? EMPTY_FROZEN_ARRAY : refs;
 	return doc;
 }
 
@@ -127,13 +133,6 @@ const copiedDocWithBacklinksCache = new WeakMap<NormalizedDocument, NormalizedDo
 
 /**
  * Projects backlinks onto a copy of `doc` without mutating the cached document.
- *
- * @remarks
- * (design, 2026-11-18) Cached documents are frozen and exclude backlinks. Host-document
- * resolution still needs a document that carries its backlinks (for `@this.backlinks` and the
- * `◊host` payload), so this builds a frozen shallow copy with only the projected field replaced.
- * Only the new wrapper and the fresh backlinks array need freezing; the spread fields are
- * already deep-frozen cache content.
  */
 export function copyWithBacklinks(
 	doc: NormalizedDocument,
@@ -150,11 +149,13 @@ export function copyWithBacklinks(
 	) {
 		return cached;
 	}
-	deepFreeze(backlinks);
+	const frozenBacklinks: readonly BacklinkRef[] =
+		backlinks.length === 0 ? EMPTY_FROZEN_ARRAY : deepFreeze(backlinks);
 	const copy = Object.freeze({
 		...doc,
-		backlinks,
+		backlinks: frozenBacklinks,
 	});
+	forwardDocumentSpanTable(doc, copy);
 	copiedDocWithBacklinksCache.set(doc, copy);
 	return copy;
 }

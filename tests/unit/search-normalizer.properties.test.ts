@@ -1,13 +1,17 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+	buildPropertiesViews,
 	coercePropertyValue,
-	createOriginWikiLinkResolver,
+	createOriginTargetResolver,
 	FORBIDDEN_KEYS,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
+	getRawLinkInputs,
 	initEngineConfig,
 	isVirtualFileKey,
 	normalizeObsidianMetadata,
-	resolveOriginWikiLink,
+	resolveOriginTarget,
 	resolveQueryPropertyType,
 	resolveUserPropertyType,
 	stripTagHash,
@@ -17,6 +21,7 @@ import {
 	type InlinePropertyInput,
 	type ObsidianPosInput,
 	type ObsidianPropertyType,
+	type PropertyOccurrence,
 	type PropertyTypeRegistry,
 } from '../../src/core/search';
 import { assertProperty } from '../support/assertProperty';
@@ -171,12 +176,14 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						(target) => (target === 'Missing' ? null : `${target}.md`),
 					);
 
+					const views = buildPropertiesViews(doc.propertyOccurrences);
+					const frozenProps = getOrBuildFrozenProperties(doc);
 					// Forbidden keys must never appear in propertyKeys or properties
 					for (const forbidden of FORBIDDEN_KEYS) {
-						expect(doc.propertyKeys).not.toContain(forbidden);
-						expect(
-							Object.prototype.hasOwnProperty.call(doc.properties, forbidden),
-						).toBe(false);
+						expect(views.propertyKeys).not.toContain(forbidden);
+						expect(Object.prototype.hasOwnProperty.call(frozenProps, forbidden)).toBe(
+							false,
+						);
 					}
 
 					// No undefined values on PropertyOccurrence or DocumentDiagnostic
@@ -251,16 +258,19 @@ describe('search metadata normalizer & property coercion invariants', () => {
 					inlineProps,
 				);
 
+				const views = buildPropertiesViews(doc.propertyOccurrences);
+				const locs = getOrBuildFrozenLocations(doc);
+
 				// 1. propertyKeys equals deduplicated sequence of non-omitted occ.rawKey.trim() in exact first-appearance order
 				const omittedKeys = new Set(['tag', 'tags', 'alias', 'aliases', '◊rhizome']);
 				const expectedKeys: string[] = [];
-				const occsByKey = new Map<string, typeof doc.propertyOccurrences>();
+				const occsByKey = new Map<string, PropertyOccurrence[]>();
 				let nonOmittedOccCount = 0;
 				for (const occ of doc.propertyOccurrences) {
 					const propKey = occ.rawKey.trim();
 					if (omittedKeys.has(occ.key)) {
-						expect(doc.properties[propKey]).toBeUndefined();
-						expect(doc.properties[occ.key]).toBeUndefined();
+						expect(views.properties[propKey]).toBeUndefined();
+						expect(views.properties[occ.key]).toBeUndefined();
 						continue;
 					}
 					nonOmittedOccCount++;
@@ -270,11 +280,11 @@ describe('search metadata normalizer & property coercion invariants', () => {
 					}
 					occsByKey.get(propKey)!.push(occ);
 				}
-				expect(doc.propertyKeys).toEqual(expectedKeys);
-				expect(doc.propertyLocations.length).toBe(nonOmittedOccCount);
+				expect(views.propertyKeys).toEqual(expectedKeys);
+				expect(locs.properties.length).toBe(nonOmittedOccCount);
 
 				// 2. Vacuous-aware Collision Resolution Rule & defensive copying
-				for (const k of doc.propertyKeys) {
+				for (const k of views.propertyKeys) {
 					const occs = occsByKey.get(k)!;
 					let expectedVal: unknown = undefined;
 					let promoted = false;
@@ -314,9 +324,9 @@ describe('search metadata normalizer & property coercion invariants', () => {
 							}
 						}
 					}
-					expect(doc.properties[k]).toEqual(expectedVal);
+					expect(views.properties[k]).toEqual(expectedVal);
 					if (occs.length === 1 && Array.isArray(occs[0]!.rawValue)) {
-						expect(doc.properties[k]).not.toBe(occs[0]!.rawValue);
+						expect(views.properties[k]).not.toBe(occs[0]!.rawValue);
 					}
 				}
 
@@ -534,13 +544,11 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						(target) => `Resolved/${target}.md`,
 					);
 
-					// 0. Flattened file schema
+					// 0. Flattened 6-key file schema
 					expect(Object.keys(doc.file)).toEqual([
 						'path',
-						'name',
-						'basename',
-						'extension',
 						'parent',
+						'basename',
 						'created',
 						'modified',
 						'size',
@@ -566,16 +574,17 @@ describe('search metadata normalizer & property coercion invariants', () => {
 							expect(doc.tags[i - 1]! < t).toBe(true);
 						}
 					}
-					expect(doc.properties['tags']).toBeUndefined();
-					expect(doc.propertyKeys).not.toContain('tags');
+					const views = buildPropertiesViews(doc.propertyOccurrences);
+					expect(views.properties['tags']).toBeUndefined();
+					expect(views.propertyKeys).not.toContain('tags');
 					expect(doc.propertyOccurrences.find((o) => o.key === 'tags')).toBeUndefined();
 
-					// 2. headings: level is always an integer in 1..6 and origin is a valid WikiLink
+					// 2. headings: level is always an integer in 1..6 and origin is a canonical target string
 					for (const h of doc.headings) {
 						expect(Number.isInteger(h.level)).toBe(true);
 						expect(h.level).toBeGreaterThanOrEqual(1);
 						expect(h.level).toBeLessThanOrEqual(6);
-						expect(h.origin.startsWith('[[Notes/Doc.md')).toBe(true);
+						expect(h.origin.startsWith('Notes/Doc.md')).toBe(true);
 					}
 
 					// 3. blocks: non-empty, no leading '^', preserves exact casing from BlockCache.id, and includes origin
@@ -586,26 +595,41 @@ describe('search metadata normalizer & property coercion invariants', () => {
 					for (const b of doc.blocks) {
 						expect(b.id.length).toBeGreaterThan(0);
 						expect(b.id.startsWith('^')).toBe(false);
-						expect(b.origin.startsWith('[[Notes/Doc.md')).toBe(true);
+						expect(b.origin.startsWith('Notes/Doc.md')).toBe(true);
 					}
 
-					// 4. links & embeds: self-link vs target+subpath decomposition
-					for (const l of [...doc.links, ...doc.embeds]) {
-						if (l.link.startsWith('#') || l.link.startsWith('^')) {
-							expect(l.rawTarget).toBe('Notes/Doc.md');
-							expect(l.resolvedPath).toBe('Notes/Doc.md');
-							expect(l.subpath).toBe(l.link);
-						} else {
-							expect(l.rawTarget + l.subpath).toBe(l.link);
-							expect(l.rawTarget.includes('#')).toBe(false);
-							expect(l.rawTarget.includes('^')).toBe(false);
-							if (l.subpath !== '') {
-								expect(l.subpath.startsWith('#') || l.subpath.startsWith('^')).toBe(
-									true,
+					// 4. links & embeds: 7-key canonical target + path + subpath decomposition
+					const checkLinks = (items: typeof doc.links) => {
+						const rawInputs = getRawLinkInputs(items) ?? [];
+						for (let idx = 0; idx < items.length; idx++) {
+							const l = items[idx]!;
+							const raw = rawInputs[idx]!;
+							if (raw.startsWith('#') || raw.startsWith('^')) {
+								expect(l.path).toBe('Notes/Doc.md');
+								expect(l.subpath).toBe(raw);
+								expect(l.target).toBe(
+									raw.startsWith('^')
+										? `Notes/Doc.md#${raw}`
+										: `Notes/Doc.md${raw}`,
 								);
+							} else {
+								const rawTarget = raw.slice(0, raw.length - l.subpath.length);
+								expect(rawTarget.includes('#')).toBe(false);
+								expect(rawTarget.includes('^')).toBe(false);
+								const targetSub = l.subpath.startsWith('^')
+									? `#${l.subpath}`
+									: l.subpath;
+								expect(l.target).toBe(`${l.path ?? rawTarget}${targetSub}`);
+								if (l.subpath !== '') {
+									expect(
+										l.subpath.startsWith('#') || l.subpath.startsWith('^'),
+									).toBe(true);
+								}
 							}
 						}
-					}
+					};
+					checkLinks(doc.links);
+					checkLinks(doc.embeds);
 				},
 			),
 		);
@@ -784,7 +808,8 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						inlineProps,
 					);
 
-					const noteOrigin = `[[${doc.file.path}|${doc.file.basename}]]`;
+					const noteOrigin = doc.file.path;
+					const locs = getOrBuildFrozenLocations(doc);
 
 					// Invariant 1: doc.links orders frontmatterLinks before inline links,
 					// every frontmatter link has origin === noteOrigin, and every embed has property === null
@@ -813,13 +838,13 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						expect(e.property).toBeNull();
 					}
 
-					// Invariant 2: doc.tags is the authored-case sorted set projection of doc.tagLocations,
-					// and doc.aliases is the authored-case deduplicated projection of doc.aliasLocations
+					// Invariant 2: doc.tags is the authored-case sorted set projection of locations.tags,
+					// and doc.aliases is the authored-case deduplicated projection of locations.aliases
 					expect(doc.tags).toEqual(
-						Array.from(new Set(doc.tagLocations.map((tl) => tl.tag))).sort(),
+						Array.from(new Set(locs.tags.map((tl) => tl.tag))).sort(),
 					);
 					expect(doc.aliases).toEqual(
-						Array.from(new Set(doc.aliasLocations.map((al) => al.alias))),
+						Array.from(new Set(locs.aliases.map((al) => al.alias))),
 					);
 
 					const sourceOrder = {
@@ -828,11 +853,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						rhizome: 1,
 						inline: 2,
 					} as const;
-					for (const stream of [
-						doc.tagLocations,
-						doc.aliasLocations,
-						doc.propertyLocations,
-					]) {
+					for (const stream of [locs.tags, locs.aliases, locs.properties]) {
 						let maxSourceRank = 0;
 						for (const item of stream) {
 							const rank = sourceOrder[item.source];
@@ -844,23 +865,19 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						}
 					}
 
-					// Every origin on links, embeds, tagLocations, aliasLocations, and propertyLocations is a valid wikilink without unsafe subpath characters
-					const prefix = `[[${doc.file.path}`;
-					const suffix = `|${doc.file.basename}]]`;
+					// Every origin on links, embeds, and locations.* is a canonical target string without unsafe subpath characters
+					const prefix = doc.file.path;
 					const allItems = [
 						...doc.links,
 						...doc.embeds,
-						...doc.tagLocations,
-						...doc.aliasLocations,
-						...doc.propertyLocations,
+						...locs.tags,
+						...locs.aliases,
+						...locs.properties,
 					];
 					for (const item of allItems) {
 						expect(item.origin.startsWith(prefix)).toBe(true);
-						expect(item.origin.endsWith(suffix)).toBe(true);
-						const middle = item.origin.slice(
-							prefix.length,
-							item.origin.length - suffix.length,
-						);
+						expect(item.origin.startsWith('[[')).toBe(false);
+						const middle = item.origin.slice(prefix.length);
 						if (middle !== '') {
 							expect(middle.startsWith('#')).toBe(true);
 							const subpathText = middle.startsWith('#^')
@@ -872,9 +889,8 @@ describe('search metadata normalizer & property coercion invariants', () => {
 					}
 
 					// Invariant 3: Tight Deduplicated Valid Origin Pool Closure & Full Item Coverage
-					const standaloneResolver = createOriginWikiLinkResolver(
+					const standaloneResolver = createOriginTargetResolver(
 						doc.file.path,
-						doc.file.basename,
 						blocks,
 						headings,
 					);
@@ -894,9 +910,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 							bEnd >= 0 &&
 							bStart <= bEnd
 						) {
-							allowedOriginPool.add(
-								`[[${doc.file.path}#^${cleanedId}|${doc.file.basename}]]`,
-							);
+							allowedOriginPool.add(`${doc.file.path}#^${cleanedId}`);
 						}
 					}
 					for (const h of headings) {
@@ -908,9 +922,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 							h.heading.trim().length > 0 &&
 							!/[[\]#^|\r\n]/.test(h.heading)
 						) {
-							allowedOriginPool.add(
-								`[[${doc.file.path}#${h.heading}|${doc.file.basename}]]`,
-							);
+							allowedOriginPool.add(`${doc.file.path}#${h.heading}`);
 						}
 					}
 
@@ -923,7 +935,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						expect(doc.embeds[i]!.origin).toBe(expected);
 					}
 
-					// Verify inline tagLocations origins match their source positions (inline tag/tags properties followed by cache.tags)
+					// Verify inline locations.tags origins match their source positions (inline tag/tags properties followed by cache.tags)
 					const expectedInlineTagOrigins: string[] = [];
 					for (const inline of inlineProps) {
 						const key = inline.key.trim().toLowerCase();
@@ -948,7 +960,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						}
 					}
 					expect(
-						doc.tagLocations
+						locs.tags
 							.filter((tl) => tl.source !== 'frontmatter')
 							.map((tl) => tl.origin),
 					).toEqual(expectedInlineTagOrigins);
@@ -992,8 +1004,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 					unsafeChar,
 				) => {
 					const filePath = 'Notes/Spec.md';
-					const fileBasename = 'Spec';
-					const noteOrigin = `[[${filePath}|${fileBasename}]]`;
+					const noteOrigin = filePath;
 
 					const pos1: ObsidianPosInput = {
 						start: { line: 1, col: 0, offset: itemStart },
@@ -1029,47 +1040,35 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						},
 					};
 
-					const origin1 = resolveOriginWikiLink(
+					const origin1 = resolveOriginTarget(
 						filePath,
-						fileBasename,
 						pos1,
 						{ outer: outerBlock, inner: innerBlock },
 						[precedingHeading],
 					);
-					const origin2 = resolveOriginWikiLink(
+					const origin2 = resolveOriginTarget(
 						filePath,
-						fileBasename,
 						pos2,
 						{ outer: outerBlock, inner: innerBlock },
 						[precedingHeading],
 					);
 
-					expect(origin1).toBe(`[[${filePath}#^${innerBlockId}|${fileBasename}]]`);
+					expect(origin1).toBe(`${filePath}#^${innerBlockId}`);
 					expect(origin2).toBe(origin1);
 
 					// 2. When outside all blocks and preceded by a clean heading, resolves to #Heading
 					//    and mutating end.offset still never changes origin
-					const headingOnlyOrigin1 = resolveOriginWikiLink(
-						filePath,
-						fileBasename,
-						pos1,
-						{},
-						[precedingHeading],
-					);
-					const headingOnlyOrigin2 = resolveOriginWikiLink(
-						filePath,
-						fileBasename,
-						pos2,
-						{},
-						[precedingHeading],
-					);
-					expect(headingOnlyOrigin1).toBe(
-						`[[${filePath}#${earlyCleanHeading}|${fileBasename}]]`,
-					);
+					const headingOnlyOrigin1 = resolveOriginTarget(filePath, pos1, {}, [
+						precedingHeading,
+					]);
+					const headingOnlyOrigin2 = resolveOriginTarget(filePath, pos2, {}, [
+						precedingHeading,
+					]);
+					expect(headingOnlyOrigin1).toBe(`${filePath}#${earlyCleanHeading}`);
 					expect(headingOnlyOrigin2).toBe(headingOnlyOrigin1);
 
 					// 3. Exact-heading fallback: if the immediately preceding heading contains any
-					//    wikilink syntax character, falls back directly to noteOrigin (does not walk
+					//    target-unsafe syntax character, falls back directly to noteOrigin (does not walk
 					//    back to an earlier clean heading)
 					const unsafeActiveHeading = {
 						heading: `${lateHeadingBase}${unsafeChar}suffix`,
@@ -1079,7 +1078,7 @@ describe('search metadata normalizer & property coercion invariants', () => {
 							end: { line: 3, col: 10, offset: itemStart + 10 },
 						},
 					};
-					const fallbackOrigin = resolveOriginWikiLink(filePath, fileBasename, pos1, {}, [
+					const fallbackOrigin = resolveOriginTarget(filePath, pos1, {}, [
 						precedingHeading,
 						unsafeActiveHeading,
 					]);
@@ -1107,21 +1106,19 @@ describe('search metadata normalizer & property coercion invariants', () => {
 					};
 					// Equal span (30), different startOffset (itemStart + 10 > itemStart): larger startOffset wins regardless of key order
 					expect(
-						createOriginWikiLinkResolver(
+						createOriginTargetResolver(
 							filePath,
-							fileBasename,
 							{ a: earlierEqualSpanBlock, b: laterEqualSpanBlock },
 							[],
 						).resolve(overlapPos),
-					).toBe(`[[${filePath}#^${innerBlockId}|${fileBasename}]]`);
+					).toBe(`${filePath}#^${innerBlockId}`);
 					expect(
-						createOriginWikiLinkResolver(
+						createOriginTargetResolver(
 							filePath,
-							fileBasename,
 							{ b: laterEqualSpanBlock, a: earlierEqualSpanBlock },
 							[],
 						).resolve(overlapPos),
-					).toBe(`[[${filePath}#^${innerBlockId}|${fileBasename}]]`);
+					).toBe(`${filePath}#^${innerBlockId}`);
 
 					// Identical span and startOffset: first block in Object.values(blocks) order wins
 					const tieBlockFirst = {
@@ -1139,13 +1136,12 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						},
 					};
 					expect(
-						createOriginWikiLinkResolver(
+						createOriginTargetResolver(
 							filePath,
-							fileBasename,
 							{ first: tieBlockFirst, second: tieBlockSecond },
 							[],
 						).resolve(pos1),
-					).toBe(`[[${filePath}#^${outerBlockId}|${fileBasename}]]`);
+					).toBe(`${filePath}#^${outerBlockId}`);
 
 					// Identical heading startOffset: last heading in array order wins (including unsafe fallback)
 					const cleanSameOffsetHeading = {
@@ -1157,20 +1153,20 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						},
 					};
 					expect(
-						createOriginWikiLinkResolver(filePath, fileBasename, {}, [
+						createOriginTargetResolver(filePath, {}, [
 							cleanSameOffsetHeading,
 							unsafeActiveHeading,
 						]).resolve(pos1),
 					).toBe(noteOrigin);
 					expect(
-						createOriginWikiLinkResolver(filePath, fileBasename, {}, [
+						createOriginTargetResolver(filePath, {}, [
 							unsafeActiveHeading,
 							cleanSameOffsetHeading,
 						]).resolve(pos1),
-					).toBe(`[[${filePath}#${earlyCleanHeading}|${fileBasename}]]`);
+					).toBe(`${filePath}#${earlyCleanHeading}`);
 
 					// 5. Snapshot isolation: mutating blocks/headings or nested positions after
-					//    createOriginWikiLinkResolver returns does not alter subsequent resolve() results
+					//    createOriginTargetResolver returns does not alter subsequent resolve() results
 					const mutableBlocks: Record<
 						string,
 						{
@@ -1199,9 +1195,8 @@ describe('search metadata normalizer & property coercion invariants', () => {
 							},
 						},
 					];
-					const isolatedResolver = createOriginWikiLinkResolver(
+					const isolatedResolver = createOriginTargetResolver(
 						filePath,
-						fileBasename,
 						mutableBlocks,
 						mutableHeadings,
 					);

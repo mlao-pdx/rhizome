@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { initEngineConfig } from '../../src/core/search';
-import { renderRhizomeTemplate } from '../../src/core/templates';
+import { initEngineConfig, normalizeObsidianMetadata } from '../../src/core/search';
+import { projectVaultQueryMatch, renderRhizomeTemplate } from '../../src/core/templates';
 
 describe('{% frontmatter <ArgList> %} tag', () => {
 	const PINNED_MS = Date.UTC(2026, 10, 23, 14, 30, 0); // 2026-11-23T14:30Z
@@ -168,5 +168,66 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			expect(res.ok, `Expected '${tpl}' to fail`).toBe(false);
 			expect(res.diagnostics[0]?.code).toBe('INVALID_FRONTMATTER_TAG_ARGS');
 		}
+	});
+
+	it('copies only frontmatter-sourced user properties, tags, aliases, and cssclasses from a VaultQueryMatch while excluding body/inline occurrences and ◊Rhizome', async () => {
+		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+		if (!cfgRes.ok) throw new Error('Expected valid config');
+
+		const sourceDoc = normalizeObsidianMetadata(
+			{
+				path: 'Seeds/ProjectSeed.md',
+				basename: 'ProjectSeed',
+				parent: { path: 'Seeds' },
+				stat: { ctime: PINNED_MS, mtime: PINNED_MS, size: 256 },
+			},
+			{
+				frontmatter: {
+					category: 'engineering',
+					owner: 'Alice',
+					tags: ['#seed-tag'],
+					aliases: ['Seed Alias'],
+					cssclasses: ['wide-layout'],
+					'◊Rhizome': { '001': 'Internal flag' },
+				},
+				tags: [{ tag: '#body-only-tag' }],
+			},
+			cfgRes.config,
+			[
+				{ key: 'owner', value: 'BobInline', line: 10 },
+				{ key: 'inlineOnly', value: 'excluded', line: 11 },
+				{ key: 'tag', value: 'inline-dv-tag', line: 12 },
+				{ key: 'alias', value: 'Inline Alias', line: 13 },
+			],
+		);
+		const seedMatch = projectVaultQueryMatch(sourceDoc);
+
+		// Confirm Stage-1 properties merged both frontmatter + inline ('Alice' + 'BobInline'),
+		// whereas {% frontmatter @query.seeds[0] %} copies strictly frontmatter-sourced entries!
+		expect(seedMatch.properties['owner']).toEqual(['Alice', 'BobInline']);
+		expect(seedMatch.properties['inlineOnly']).toBe('excluded');
+
+		const res = await renderRhizomeTemplate(
+			'{% query seeds %}{% endquery %}{%- frontmatter @query.seeds[0] -%}done',
+			{
+				runQueries: async () => ({ seeds: [seedMatch] }),
+				runtimeContext: {
+					trigger: 'newNote',
+					referenceTimeMs: PINNED_MS,
+					timeZone: 'UTC',
+				},
+			},
+		);
+
+		expect(res.ok).toBe(true);
+		expect(res.frontmatter).toEqual({
+			category: 'engineering',
+			owner: 'Alice',
+			tags: ['seed-tag'],
+			aliases: ['Seed Alias'],
+			cssclasses: ['wide-layout'],
+		});
+		expect(res.frontmatter?.['inlineOnly']).toBeUndefined();
+		expect(res.frontmatter?.['◊Rhizome']).toBeUndefined();
 	});
 });

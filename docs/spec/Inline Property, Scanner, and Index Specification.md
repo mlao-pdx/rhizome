@@ -154,7 +154,7 @@ The parser stays tag-agnostic; the indexer joins parsed property content ranges 
 
 1. **Containment attribution:** Any Obsidian-recognized tag whose `[start, end)` offset range lies completely inside a property's content range (across `single`, `pair`, `bare`, and `dataview` forms) is attributed to that property (`tags: readonly string[]`).
 2. **Index value derivation:** 3. Excise each attributed tag together with any immediately preceding run of spaces/tabs from `content`. 4. Unescape odd-backslash `\#` sequences (`\#` -> `#`, `\\\#` -> `\#`), matching Obsidian's tag-escape display. 5. Trim leading and trailing spaces/tabs. 6. Apply §7's exact null rule (`""`, `null`, `Null`, `NULL` -> `null`), then run Rhizome's vault property-type coercion.
-3. **Normalized representation:** Each entry emits a `NormalizedPropertyLocation` carrying `{ property, contexts, tags, value, source: 'frontmatter' | 'inline' | 'dataview', origin }` and merges its coerced `value` into `doc.properties[property]`.
+3. **Normalized representation:** Each entry emits a Stage-0 `PropertyOccurrence` (with canonical `origin` target string, `contexts`, and `tags`), inflates lazily on Stage 2 (`note.locations.properties` / `note | locations: "properties"`) into a `NormalizedPropertyLocation` carrying `{ property, contexts, tags, value, source: 'frontmatter' | 'rhizome' | 'dataview', origin }`, and merges its coerced `value` into Stage 1 `match.properties[property]`.
 
 ## 9. Parser Failure Reports
 

@@ -387,7 +387,7 @@ export function describeScopeSemantics(scope: string): ScopeSemanticsInfo {
 				friendlyTitle: 'Outgoing link filter',
 				singularTarget: 'outgoing link',
 				targetsDescription:
-					'outgoing `links` (`link`, `rawTarget`, `resolvedPath` if resolved, and `displayText`)',
+					'outgoing `links` (`target`, `path` if resolved, and `label` if aliased)',
 				matchRuleDescription: 'case-insensitive substring match',
 				formatPlainStringMatch: (val) =>
 					`contains ${formatInlineCode(val)} (case-insensitive)`,
@@ -397,7 +397,7 @@ export function describeScopeSemantics(scope: string): ScopeSemanticsInfo {
 				friendlyTitle: 'Embed filter',
 				singularTarget: 'embedded link',
 				targetsDescription:
-					'outgoing `embeds` (`link`, `rawTarget`, and `resolvedPath` if resolved)',
+					'outgoing `embeds` (`target`, `path` if resolved, and `label` if aliased)',
 				matchRuleDescription: 'case-insensitive substring match',
 				formatPlainStringMatch: (val) =>
 					`contains ${formatInlineCode(val)} (case-insensitive)`,

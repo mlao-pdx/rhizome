@@ -44,8 +44,8 @@ export interface StaticQuerySampleResult {
 
 interface InspectableRow {
 	readonly file?: { readonly path?: unknown } | undefined;
-	readonly links?: ReadonlyArray<{ readonly resolvedPath?: unknown }> | undefined;
-	readonly embeds?: ReadonlyArray<{ readonly resolvedPath?: unknown }> | undefined;
+	readonly links?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
+	readonly embeds?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
 	readonly backlinks?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
 }
 
@@ -102,28 +102,28 @@ export function collectLinkedPathsFromRows(rows: readonly unknown[], target: Set
 		}
 		const row = rawRow as InspectableRow;
 		if (Array.isArray(row.links)) {
-			const links = row.links as readonly { readonly resolvedPath?: unknown }[];
+			const links = row.links as readonly { readonly path?: unknown }[];
 			for (const link of links) {
 				if (
 					link &&
 					typeof link === 'object' &&
-					typeof link.resolvedPath === 'string' &&
-					link.resolvedPath.length > 0
+					typeof link.path === 'string' &&
+					link.path.length > 0
 				) {
-					target.add(link.resolvedPath);
+					target.add(link.path);
 				}
 			}
 		}
 		if (Array.isArray(row.embeds)) {
-			const embeds = row.embeds as readonly { readonly resolvedPath?: unknown }[];
+			const embeds = row.embeds as readonly { readonly path?: unknown }[];
 			for (const embed of embeds) {
 				if (
 					embed &&
 					typeof embed === 'object' &&
-					typeof embed.resolvedPath === 'string' &&
-					embed.resolvedPath.length > 0
+					typeof embed.path === 'string' &&
+					embed.path.length > 0
 				) {
-					target.add(embed.resolvedPath);
+					target.add(embed.path);
 				}
 			}
 		}

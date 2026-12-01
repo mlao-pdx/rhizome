@@ -1,29 +1,39 @@
 import type { ExtractedTaskInput } from '../scanner/task-extractor';
 import {
-	buildPropertiesViews,
+	createOriginTargetResolver,
+	isValidNonNegativeOffset,
+	resolveOriginTarget,
+	setRawLinkInputs,
+} from './origin-resolver';
+import {
 	coercePropertyValue,
 	FORBIDDEN_KEYS,
-	isVacuousOccurrence,
 	OMITTED_PROPERTY_VIEW_KEYS,
 	resolveUserPropertyType,
 	sanitizeLineNumber,
 	sanitizeScalar,
 } from './property-coercion';
 import { stripTagHash } from './scopes';
+import {
+	computeTopologyDigest,
+	extractValidSpan,
+	packSpanPairs,
+	setDocumentSpanTable,
+} from './span-table';
+import { computeCoreDigest, computeLocationsDigest } from './stage0-digests';
 import { formatEpochMsToMinuteIso, MAX_SAFE_EPOCH_MS } from './temporal';
 import {
+	EMPTY_FROZEN_ARRAY,
 	getSystemScopeForPropertyKey,
 	type DocumentDiagnostic,
 	type DocumentDiagnosticCode,
-	type NormalizedAliasLocation,
 	type NormalizedBlock,
 	type NormalizedDocument,
 	type NormalizedFileInfo,
 	type NormalizedHeading,
 	type NormalizedLink,
-	type NormalizedPropertyLocation,
-	type NormalizedTagLocation,
 	type NormalizedTask,
+	type ObsidianPosInput,
 	type PropertyOccurrence,
 	type PropertySource,
 	type ResolvedEngineConfig,
@@ -31,7 +41,8 @@ import {
 	type TypedPropertyValue,
 } from './types';
 
-export type { ExtractedTaskInput };
+export type { ExtractedTaskInput, ObsidianPosInput };
+export { createOriginTargetResolver, resolveOriginTarget };
 
 const internalFileEpochMsMap = new WeakMap<
 	NormalizedFileInfo,
@@ -61,56 +72,25 @@ export function setInternalFileEpochMs(
 
 export interface NormalizedFileInfoFields {
 	readonly path: string;
-	readonly name: string;
-	readonly basename: string;
-	readonly extension: string;
 	readonly parent: string;
+	readonly basename: string;
 	readonly created: string;
 	readonly modified: string;
 	readonly size: number;
 }
 
 /**
- * Constructs a `NormalizedFileInfo` object with `ext`, `ctime`, and `mtime` defined as
- * non-enumerable own properties (`enumerable: false, configurable: false, writable: false`).
- *
- * @remarks
- * (design, 2026-11-23) Non-enumerable own descriptors let LiquidJS (`ownPropertyOnly: true`) and
- * `readDeepPath` (`Object.prototype.hasOwnProperty`) resolve `file.ext`, `file.ctime`, and
- * `file.mtime` identically to `@this.file.*` without changing `Object.keys(file)`, `| json`,
- * `| table`, or `digestNormalizedDocument`.
+ * Constructs a monomorphic 6-key `NormalizedFileInfo` plain object.
  */
 export function createNormalizedFileInfo(fields: NormalizedFileInfoFields): NormalizedFileInfo {
-	const base = {
+	return {
 		path: fields.path,
-		name: fields.name,
-		basename: fields.basename,
-		extension: fields.extension,
 		parent: fields.parent,
+		basename: fields.basename,
 		created: fields.created,
 		modified: fields.modified,
 		size: fields.size,
 	};
-	return Object.defineProperties(base, {
-		ext: {
-			value: fields.extension,
-			enumerable: false,
-			configurable: false,
-			writable: false,
-		},
-		ctime: {
-			value: fields.created,
-			enumerable: false,
-			configurable: false,
-			writable: false,
-		},
-		mtime: {
-			value: fields.modified,
-			enumerable: false,
-			configurable: false,
-			writable: false,
-		},
-	}) as NormalizedFileInfo;
 }
 
 export interface ObsidianLocInput {
@@ -119,16 +99,11 @@ export interface ObsidianLocInput {
 	readonly offset: number;
 }
 
-export interface ObsidianPosInput {
-	readonly start: ObsidianLocInput;
-	readonly end: ObsidianLocInput;
-}
-
 export interface ObsidianFileInput {
 	readonly path: string;
-	readonly name: string;
+	readonly name?: string | undefined;
 	readonly basename: string;
-	readonly extension: string;
+	readonly extension?: string | undefined;
 	readonly parent?: { readonly path: string } | null | undefined;
 	readonly stat: {
 		readonly ctime: number;
@@ -139,6 +114,7 @@ export interface ObsidianFileInput {
 
 export interface ObsidianLinkCacheInput {
 	readonly link: string;
+	readonly original?: string | undefined;
 	readonly displayText?: string | undefined;
 	readonly key?: string | undefined;
 	readonly position?: ObsidianPosInput | undefined;
@@ -178,168 +154,14 @@ export interface ObsidianMetadataCacheInput {
 export interface InlinePropertyInput {
 	readonly key: string;
 	readonly value: unknown;
+	readonly contexts?: readonly string[] | undefined;
+	readonly tags?: readonly string[] | undefined;
 	readonly source?: 'dataview' | 'rhizome' | undefined;
 	readonly line?: number | null | undefined;
 	readonly position?: ObsidianPosInput | null | undefined;
 }
 
 export type ResolveLinkPathFn = (rawTarget: string, sourcePath: string) => string | null;
-
-const WIKILINK_UNSAFE_RE = /[[\]#^|\r\n]/;
-
-function isValidOffset(val: unknown): val is number {
-	return typeof val === 'number' && Number.isSafeInteger(val) && val >= 0;
-}
-
-interface PrecomputedBlockOrigin {
-	readonly startOffset: number;
-	readonly endOffset: number;
-	readonly span: number;
-	readonly orderIndex: number;
-	readonly origin: string;
-}
-
-interface PrecomputedHeadingOrigin {
-	readonly startOffset: number;
-	readonly orderIndex: number;
-	readonly origin: string;
-}
-
-export interface OriginWikiLinkResolver {
-	readonly noteOrigin: string;
-	resolve(itemPos: ObsidianPosInput | null | undefined): string;
-	forHeading(headingText: string): string;
-	forBlock(cleanedBlockId: string): string;
-}
-
-/**
- * Precomputes a per-note lookup table of origin wikilinks for blocks, headings,
- * and the note-level fallback so each unique origin string is allocated once
- * and resolved without re-validating or re-testing regexes per item.
- */
-export function createOriginWikiLinkResolver(
-	filePath: string,
-	fileBasename: string,
-	blocks: ObsidianMetadataCacheInput['blocks'],
-	headings: ObsidianMetadataCacheInput['headings'],
-): OriginWikiLinkResolver {
-	const noteOrigin = `[[${filePath}|${fileBasename}]]`;
-	const blockEntries: PrecomputedBlockOrigin[] = [];
-	const blockOriginCache = new Map<string, string>();
-	const headingOriginCache = new Map<string, string>();
-
-	const forBlock = (cleanedId: string): string => {
-		if (cleanedId.trim().length === 0 || WIKILINK_UNSAFE_RE.test(cleanedId)) {
-			return noteOrigin;
-		}
-		let origin = blockOriginCache.get(cleanedId);
-		if (origin === undefined) {
-			origin = `[[${filePath}#^${cleanedId}|${fileBasename}]]`;
-			blockOriginCache.set(cleanedId, origin);
-		}
-		return origin;
-	};
-
-	const forHeading = (headingText: string): string => {
-		if (headingText.trim().length === 0 || WIKILINK_UNSAFE_RE.test(headingText)) {
-			return noteOrigin;
-		}
-		let origin = headingOriginCache.get(headingText);
-		if (origin === undefined) {
-			origin = `[[${filePath}#${headingText}|${fileBasename}]]`;
-			headingOriginCache.set(headingText, origin);
-		}
-		return origin;
-	};
-
-	if (blocks) {
-		let orderIndex = 0;
-		for (const b of Object.values(blocks)) {
-			const currentOrder = orderIndex++;
-			const cleanedId = b.id.replace(/^\^+/, '');
-			if (cleanedId.trim().length === 0 || WIKILINK_UNSAFE_RE.test(cleanedId)) {
-				continue;
-			}
-			const bStart = b.position?.start?.offset;
-			const bEnd = b.position?.end?.offset;
-			if (!isValidOffset(bStart) || !isValidOffset(bEnd) || bStart > bEnd) {
-				continue;
-			}
-			const origin = forBlock(cleanedId);
-			blockEntries.push({
-				startOffset: bStart,
-				endOffset: bEnd,
-				span: bEnd - bStart,
-				orderIndex: currentOrder,
-				origin,
-			});
-		}
-		blockEntries.sort(
-			(a, b) =>
-				a.span - b.span || b.startOffset - a.startOffset || a.orderIndex - b.orderIndex,
-		);
-	}
-
-	const headingEntries: PrecomputedHeadingOrigin[] = [];
-	if (headings) {
-		for (let i = 0; i < headings.length; i++) {
-			const h = headings[i]!;
-			const hStart = h.position?.start?.offset;
-			if (!isValidOffset(hStart)) {
-				continue;
-			}
-			const origin = forHeading(h.heading);
-			headingEntries.push({
-				startOffset: hStart,
-				orderIndex: i,
-				origin,
-			});
-		}
-		headingEntries.sort((a, b) => b.startOffset - a.startOffset || b.orderIndex - a.orderIndex);
-	}
-
-	return {
-		noteOrigin,
-		forHeading,
-		forBlock,
-		resolve(itemPos: ObsidianPosInput | null | undefined): string {
-			const itemStartOffset = itemPos?.start?.offset;
-			if (!isValidOffset(itemStartOffset)) {
-				return noteOrigin;
-			}
-
-			for (let i = 0; i < blockEntries.length; i++) {
-				const entry = blockEntries[i]!;
-				if (entry.startOffset <= itemStartOffset && itemStartOffset <= entry.endOffset) {
-					return entry.origin;
-				}
-			}
-
-			for (let i = 0; i < headingEntries.length; i++) {
-				const entry = headingEntries[i]!;
-				if (entry.startOffset <= itemStartOffset) {
-					return entry.origin;
-				}
-			}
-
-			return noteOrigin;
-		},
-	};
-}
-
-/**
- * Resolves the narrowest valid Obsidian wikilink pointing to where an item starts
- * in the source note (block ID, active heading, or note-level fallback).
- */
-export function resolveOriginWikiLink(
-	filePath: string,
-	fileBasename: string,
-	itemPos: ObsidianPosInput | null | undefined,
-	blocks: ObsidianMetadataCacheInput['blocks'],
-	headings: ObsidianMetadataCacheInput['headings'],
-): string {
-	return createOriginWikiLinkResolver(filePath, fileBasename, blocks, headings).resolve(itemPos);
-}
 
 function validateIntegerTimestampMs(val: number, fieldName: string): number {
 	if (!Number.isSafeInteger(val) || Math.abs(val) > MAX_SAFE_EPOCH_MS) {
@@ -426,7 +248,7 @@ function extractWikilinksFromValue(val: unknown): ObsidianLinkCacheInput[] {
 			if (pipeIdx === -1) {
 				const link = inner.trim();
 				if (link.length > 0) {
-					out.push({ link });
+					out.push({ link, original: match[0] });
 				}
 			} else {
 				const rawLink = inner.slice(0, pipeIdx);
@@ -438,7 +260,8 @@ function extractWikilinksFromValue(val: unknown): ObsidianLinkCacheInput[] {
 				const alias = inner.slice(pipeIdx + 1).trim();
 				out.push({
 					link,
-					displayText: alias.length > 0 ? alias : link,
+					original: match[0],
+					...(alias.length > 0 ? { displayText: alias } : {}),
 				});
 			}
 		}
@@ -455,6 +278,31 @@ interface PreparedInlineAttribution {
 	readonly span: number;
 	readonly orderIndex: number;
 	readonly coveredLinks: Map<string, number>;
+}
+
+function resolveLinkLabel(l: ObsidianLinkCacheInput, raw: string): string | null {
+	if (typeof l.original === 'string' && l.original.length > 0) {
+		const orig = l.original;
+		if (orig.startsWith('[[') || orig.startsWith('![[')) {
+			const pipeIdx = orig.indexOf('|');
+			if (pipeIdx === -1) {
+				return null;
+			}
+			const innerEnd = orig.endsWith(']]') ? orig.length - 2 : orig.length;
+			const rawAlias = orig.slice(pipeIdx + 1, innerEnd).trim();
+			if (rawAlias.length === 0) {
+				return null;
+			}
+			return typeof l.displayText === 'string' && l.displayText.length > 0
+				? l.displayText
+				: rawAlias;
+		}
+		return typeof l.displayText === 'string' && l.displayText.length > 0 ? l.displayText : null;
+	}
+	if (typeof l.displayText === 'string' && l.displayText.length > 0 && l.displayText !== raw) {
+		return l.displayText;
+	}
+	return null;
 }
 
 function normalizeLinkItem(
@@ -485,29 +333,35 @@ function normalizeLinkItem(
 		subpath = raw.slice(splitIdx);
 	}
 
-	const resolvedPath =
+	const path =
 		splitIdx === 0
 			? sourcePath
 			: resolveLinkPath
 				? resolveLinkPath(rawTarget, sourcePath)
 				: null;
 
+	const targetSubpath = subpath.startsWith('^') ? `#${subpath}` : subpath;
+
 	return {
-		link: raw,
-		rawTarget,
-		resolvedPath,
+		target: `${path ?? rawTarget}${targetSubpath}`,
+		path,
 		subpath,
-		displayText: l.displayText ?? raw,
+		label: resolveLinkLabel(l, raw),
 		source,
 		property,
 		origin,
 	};
 }
 
+function clampHeadingLevel(rawLevel: number): 1 | 2 | 3 | 4 | 5 | 6 {
+	return (Number.isFinite(rawLevel) ? Math.min(6, Math.max(1, Math.trunc(rawLevel))) : 1) as
+		1 | 2 | 3 | 4 | 5 | 6;
+}
+
 /**
- * Normalizes an Obsidian `TFile`, `CachedMetadata`, and inline properties
- * into a self-contained plain POJO `NormalizedDocument` bound to `resolvedConfig`.
- * Does not ingest `resolvedLinks`; backlinks are attached downstream by the adapter.
+ * Normalizes an Obsidian `TFile`, `CachedMetadata`, inline properties, and extracted tasks
+ * into a lean Stage-0 `NormalizedDocument` with precomputed `(coreDigest, locationsDigest, topologyDigest)`
+ * and packed UTF-16 `spanTable`.
  */
 export function normalizeObsidianMetadata(
 	tfile: ObsidianFileInput,
@@ -518,17 +372,20 @@ export function normalizeObsidianMetadata(
 	extractedTasks: readonly ExtractedTaskInput[] = [],
 ): NormalizedDocument {
 	const { ctime, mtime, size } = validateFileStat(tfile);
-
 	const { timeZone, propertyTypes, normalizationFingerprint } = resolvedConfig;
-	const propertyOccurrences: PropertyOccurrence[] = [];
-	const occurrencePositions: Array<ObsidianPosInput | null | undefined> = [];
-	const diagnostics: DocumentDiagnostic[] = [];
-	const originResolver = createOriginWikiLinkResolver(
-		tfile.path,
-		tfile.basename,
-		cache?.blocks,
-		cache?.headings,
-	);
+
+	const originResolver = createOriginTargetResolver(tfile.path, cache?.blocks, cache?.headings);
+
+	let maxObservedOffset = size;
+	const observeSpan = (pair: readonly [number, number] | null): void => {
+		if (pair !== null && pair[1] > maxObservedOffset) {
+			maxObservedOffset = pair[1];
+		}
+	};
+
+	const propertyOccurrencesBuf: PropertyOccurrence[] = [];
+	const propertySpanPairs: Array<readonly [number, number] | null> = [];
+	const diagnosticsBuf: DocumentDiagnostic[] = [];
 
 	const recordDocDiagnosticIfInvalid = (
 		tv: TypedPropertyValue,
@@ -547,7 +404,7 @@ export function normalizeObsidianMetadata(
 					? 'DOC_SKIPPED_DATE'
 					: 'DOC_INVALID_PROPERTY_VALUE';
 
-		diagnostics.push({
+		diagnosticsBuf.push({
 			code,
 			filePath: tfile.path,
 			fileBasename: tfile.basename,
@@ -569,14 +426,14 @@ export function normalizeObsidianMetadata(
 		});
 	};
 
-	// Note: Obsidian's native WikiLink display-value suggestions (`[[Note|Alias]]`) only inspect
-	// YAML frontmatter `aliases`. Inline `alias`/`aliases` properties are indexed read-only into
-	// `aliases` and `aliasLocations` here; copying inline aliases into frontmatter will be
-	// provided as an explicit user-invoked command rather than an automatic background mutation.
 	const aliasSet = new Set<string>();
-	const aliasLocations: NormalizedAliasLocation[] = [];
+	const aliasLocationTuplesBuf: string[] = [];
+	const aliasSpanPairs: Array<readonly [number, number] | null> = [];
+
 	const tagSet = new Set<string>();
-	const tagLocations: NormalizedTagLocation[] = [];
+	const tagLocationTuplesBuf: string[] = [];
+	const tagSpanPairs: Array<readonly [number, number] | null> = [];
+
 	const cssclassSet = new Set<string>();
 
 	const recordSystemScopeEntry = (
@@ -603,6 +460,8 @@ export function normalizeObsidianMetadata(
 			source === 'frontmatter'
 				? originResolver.noteOrigin
 				: originResolver.resolve(rawPosition);
+		const itemSpan = source === 'frontmatter' ? null : extractValidSpan(rawPosition);
+		observeSpan(itemSpan);
 
 		if (systemScope === 'aliases') {
 			for (const item of items) {
@@ -611,11 +470,8 @@ export function normalizeObsidianMetadata(
 				const tv = coercePropertyValue(item, 'multitext', timeZone);
 				if (tv.kind === 'text') {
 					aliasSet.add(tv.value);
-					aliasLocations.push({
-						alias: tv.value,
-						source,
-						origin: occOrigin,
-					});
+					aliasLocationTuplesBuf.push(tv.value, source, occOrigin);
+					aliasSpanPairs.push(itemSpan);
 				}
 			}
 			return;
@@ -629,11 +485,8 @@ export function normalizeObsidianMetadata(
 				const stripped = stripTagHash(tv.value);
 				if (stripped) {
 					tagSet.add(stripped);
-					tagLocations.push({
-						tag: stripped,
-						source,
-						origin: occOrigin,
-					});
+					tagLocationTuplesBuf.push(stripped, source, occOrigin);
+					tagSpanPairs.push(itemSpan);
 				}
 			}
 		}
@@ -645,6 +498,8 @@ export function normalizeObsidianMetadata(
 		source: PropertySource,
 		rawLine?: number | null,
 		rawPosition?: ObsidianPosInput | null,
+		rawContexts?: readonly string[],
+		rawTags?: readonly string[],
 	): void => {
 		if (source === 'frontmatter' && rawKey === 'position') return;
 		const trimmedKey = rawKey.trim();
@@ -669,7 +524,18 @@ export function normalizeObsidianMetadata(
 
 		const line = sanitizeLineNumber(rawLine);
 		const propertyType = resolveUserPropertyType(key, propertyTypes);
-		const occurrenceIndex = propertyOccurrences.length;
+		const occurrenceIndex = propertyOccurrencesBuf.length;
+		const occOrigin =
+			source === 'frontmatter'
+				? originResolver.noteOrigin
+				: originResolver.resolve(rawPosition);
+		const occSpan = source === 'frontmatter' ? null : extractValidSpan(rawPosition);
+		observeSpan(occSpan);
+
+		const contexts: readonly string[] =
+			rawContexts && rawContexts.length > 0 ? [...rawContexts] : EMPTY_FROZEN_ARRAY;
+		const occTags: readonly string[] =
+			rawTags && rawTags.length > 0 ? [...rawTags] : EMPTY_FROZEN_ARRAY;
 
 		if (Array.isArray(val)) {
 			const sanitizedList: SanitizedScalar[] = [];
@@ -691,31 +557,37 @@ export function normalizeObsidianMetadata(
 					valueIndex,
 				);
 			}
-			propertyOccurrences.push({
+			propertyOccurrencesBuf.push({
 				key,
 				rawKey,
+				contexts,
+				tags: occTags,
 				source,
+				origin: occOrigin,
 				line,
 				propertyType,
 				rawValue: sanitizedList,
 				typedValues,
 			});
-			occurrencePositions.push(rawPosition);
+			propertySpanPairs.push(occSpan);
 		} else {
 			const s = sanitizeScalar(val);
 			if (!s.valid) return;
 			const tv = coercePropertyValue(val, propertyType, timeZone);
 			recordDocDiagnosticIfInvalid(tv, key, rawKey, source, line, occurrenceIndex, 0);
-			propertyOccurrences.push({
+			propertyOccurrencesBuf.push({
 				key,
 				rawKey,
+				contexts,
+				tags: occTags,
 				source,
+				origin: occOrigin,
 				line,
 				propertyType,
 				rawValue: s.scalar,
 				typedValues: [tv],
 			});
-			occurrencePositions.push(rawPosition);
+			propertySpanPairs.push(occSpan);
 		}
 	};
 
@@ -724,65 +596,27 @@ export function normalizeObsidianMetadata(
 	}
 	for (const inline of inlineProperties) {
 		const inlineSource: PropertySource = inline.source === 'rhizome' ? 'rhizome' : 'dataview';
-		addOccurrence(inline.key, inline.value, inlineSource, inline.line, inline.position);
+		addOccurrence(
+			inline.key,
+			inline.value,
+			inlineSource,
+			inline.line,
+			inline.position,
+			inline.contexts,
+			inline.tags,
+		);
 	}
-
-	const { propertyKeys, properties } = buildPropertiesViews(propertyOccurrences);
-
-	const propertyLocations: NormalizedPropertyLocation[] = [];
-
-	for (let i = 0; i < propertyOccurrences.length; i++) {
-		const occ = propertyOccurrences[i]!;
-		const occOrigin =
-			occ.source === 'frontmatter'
-				? originResolver.noteOrigin
-				: originResolver.resolve(occurrencePositions[i]);
-
-		const propKey = occ.rawKey.trim();
-		if (
-			!propKey ||
-			FORBIDDEN_KEYS.has(propKey) ||
-			FORBIDDEN_KEYS.has(occ.key) ||
-			OMITTED_PROPERTY_VIEW_KEYS.has(occ.key)
-		) {
-			continue;
-		}
-
-		const locValue: SanitizedScalar | SanitizedScalar[] = Array.isArray(occ.rawValue)
-			? [...occ.rawValue]
-			: isVacuousOccurrence(occ.rawValue)
-				? null
-				: occ.rawValue;
-		propertyLocations.push({
-			property: propKey,
-			value: locValue,
-			source: occ.source,
-			origin: occOrigin,
-		});
-	}
-
-	const aliases = Array.from(aliasSet);
-	const cssclasses = Array.from(cssclassSet);
 
 	for (const t of cache?.tags ?? []) {
 		const stripped = stripTagHash(t.tag);
 		if (stripped) {
 			tagSet.add(stripped);
-			tagLocations.push({
-				tag: stripped,
-				source: 'inline',
-				origin: originResolver.resolve(t.position),
-			});
+			tagLocationTuplesBuf.push(stripped, 'inline', originResolver.resolve(t.position));
+			const tagSpan = extractValidSpan(t.position);
+			observeSpan(tagSpan);
+			tagSpanPairs.push(tagSpan);
 		}
 	}
-	const tags = Array.from(tagSet).sort();
-
-	const headings: NormalizedHeading[] = (cache?.headings ?? []).map((h) => ({
-		text: h.heading,
-		level: (Number.isFinite(h.level) ? Math.min(6, Math.max(1, Math.trunc(h.level))) : 1) as
-			1 | 2 | 3 | 4 | 5 | 6,
-		origin: originResolver.forHeading(h.heading),
-	}));
 
 	const inlineAttributions: PreparedInlineAttribution[] = [];
 	const positionedInlineAttributions: PreparedInlineAttribution[] = [];
@@ -794,7 +628,8 @@ export function normalizeObsidianMetadata(
 		}
 		const pStart = inline.position?.start?.offset;
 		const pEnd = inline.position?.end?.offset;
-		const hasValidSpan = isValidOffset(pStart) && isValidOffset(pEnd) && pStart <= pEnd;
+		const hasValidSpan =
+			isValidNonNegativeOffset(pStart) && isValidNonNegativeOffset(pEnd) && pStart <= pEnd;
 		const entry: PreparedInlineAttribution = {
 			property: prop,
 			value: inline.value,
@@ -817,12 +652,31 @@ export function normalizeObsidianMetadata(
 		);
 	}
 
-	const normalizedBodyLinks: NormalizedLink[] = (cache?.links ?? []).map((l) => {
+	const linksBuf: NormalizedLink[] = [];
+	const rawLinkStrings: string[] = [];
+	const linkSpanPairs: Array<readonly [number, number] | null> = [];
+
+	for (const l of cache?.frontmatterLinks ?? []) {
+		linksBuf.push(
+			normalizeLinkItem(
+				l,
+				'frontmatter',
+				tfile.path,
+				originResolver.noteOrigin,
+				resolveLinkPath,
+				resolveFrontmatterLinkProperty(l.key, cache?.frontmatter),
+			),
+		);
+		rawLinkStrings.push(l.link);
+		linkSpanPairs.push(null);
+	}
+
+	for (const l of cache?.links ?? []) {
 		let matchedProperty: string | null = null;
 		const lStart = l.position?.start?.offset;
 		const lEnd = l.position?.end?.offset;
-		if (isValidOffset(lStart) && positionedInlineAttributions.length > 0) {
-			const effectiveEnd = isValidOffset(lEnd) && lStart <= lEnd ? lEnd : lStart;
+		if (isValidNonNegativeOffset(lStart) && positionedInlineAttributions.length > 0) {
+			const effectiveEnd = isValidNonNegativeOffset(lEnd) && lStart <= lEnd ? lEnd : lStart;
 			const trimmedLinkKey = l.link.trim();
 			for (let i = 0; i < positionedInlineAttributions.length; i++) {
 				const attr = positionedInlineAttributions[i]!;
@@ -843,17 +697,22 @@ export function normalizeObsidianMetadata(
 				}
 			}
 		}
-		return normalizeLinkItem(
-			l,
-			'inline',
-			tfile.path,
-			originResolver.resolve(l.position),
-			resolveLinkPath,
-			matchedProperty,
+		linksBuf.push(
+			normalizeLinkItem(
+				l,
+				'inline',
+				tfile.path,
+				originResolver.resolve(l.position),
+				resolveLinkPath,
+				matchedProperty,
+			),
 		);
-	});
+		rawLinkStrings.push(l.link);
+		const linkSpan = extractValidSpan(l.position);
+		observeSpan(linkSpan);
+		linkSpanPairs.push(linkSpan);
+	}
 
-	const fallbackInlineLinks: NormalizedLink[] = [];
 	for (let i = 0; i < inlineAttributions.length; i++) {
 		const attr = inlineAttributions[i]!;
 		const extracted = extractWikilinksFromValue(attr.value);
@@ -861,6 +720,8 @@ export function normalizeObsidianMetadata(
 			continue;
 		}
 		const inlineOrigin = originResolver.resolve(attr.position);
+		const fallbackSpan = extractValidSpan(attr.position);
+		observeSpan(fallbackSpan);
 		for (let j = 0; j < extracted.length; j++) {
 			const ext = extracted[j]!;
 			const trimmedLinkKey = ext.link.trim();
@@ -869,7 +730,7 @@ export function normalizeObsidianMetadata(
 				attr.coveredLinks.set(trimmedLinkKey, remaining - 1);
 				continue;
 			}
-			fallbackInlineLinks.push(
+			linksBuf.push(
 				normalizeLinkItem(
 					ext,
 					'inline',
@@ -879,109 +740,194 @@ export function normalizeObsidianMetadata(
 					attr.property,
 				),
 			);
+			rawLinkStrings.push(ext.link);
+			linkSpanPairs.push(fallbackSpan);
 		}
 	}
 
-	const links: NormalizedLink[] = [
-		...(cache?.frontmatterLinks ?? []).map((l) =>
+	const embedsBuf: NormalizedLink[] = [];
+	const rawEmbedStrings: string[] = [];
+	const embedSpanPairs: Array<readonly [number, number] | null> = [];
+	for (const e of cache?.embeds ?? []) {
+		embedsBuf.push(
 			normalizeLinkItem(
-				l,
-				'frontmatter',
+				e,
+				'embed',
 				tfile.path,
-				originResolver.noteOrigin,
+				originResolver.resolve(e.position),
 				resolveLinkPath,
-				resolveFrontmatterLinkProperty(l.key, cache?.frontmatter),
+				null,
 			),
-		),
-		...normalizedBodyLinks,
-		...fallbackInlineLinks,
-	];
+		);
+		rawEmbedStrings.push(e.link);
+		const embedSpan = extractValidSpan(e.position);
+		observeSpan(embedSpan);
+		embedSpanPairs.push(embedSpan);
+	}
 
-	const embeds: NormalizedLink[] = (cache?.embeds ?? []).map((e) =>
-		normalizeLinkItem(
-			e,
-			'embed',
-			tfile.path,
-			originResolver.resolve(e.position),
-			resolveLinkPath,
-			null,
-		),
-	);
-
-	const blocks: NormalizedBlock[] = [];
+	const blocksBuf: NormalizedBlock[] = [];
+	const blockSpanPairs: Array<readonly [number, number] | null> = [];
 	for (const b of Object.values(cache?.blocks ?? {})) {
 		const cleanedId = b.id.replace(/^\^+/, '');
 		if (cleanedId.length > 0) {
-			blocks.push({
+			blocksBuf.push({
 				id: cleanedId,
 				origin: originResolver.forBlock(cleanedId),
 			});
+			const blkSpan = extractValidSpan(b.position);
+			observeSpan(blkSpan);
+			blockSpanPairs.push(blkSpan);
 		}
 	}
 
-	const tasks: NormalizedTask[] = extractedTasks.map((t) => {
+	const tasksBuf: NormalizedTask[] = [];
+	const taskSpanPairs: Array<readonly [number, number] | null> = [];
+	for (let i = 0; i < extractedTasks.length; i++) {
+		const t = extractedTasks[i]!;
 		const cleanedTaskBlockId = t.blockId ? t.blockId.replace(/^\^+/, '') : '';
 		const taskOrigin =
 			cleanedTaskBlockId.length > 0
 				? originResolver.forBlock(cleanedTaskBlockId)
 				: originResolver.resolve(t.position);
 
-		const taskProperties = Object.create(null) as Record<string, unknown>;
-		if (t.properties && typeof t.properties === 'object') {
-			for (const [pk, pv] of Object.entries(t.properties)) {
-				if (FORBIDDEN_KEYS.has(pk) || FORBIDDEN_KEYS.has(pk.toLowerCase())) continue;
-				taskProperties[pk] = Array.isArray(pv) ? [...(pv as readonly unknown[])] : pv;
-			}
-		}
-
-		return {
-			line: t.line,
-			status: t.status,
-			statusType: t.statusType,
-			completed: t.completed,
-			done: t.done,
+		tasksBuf.push({
 			text: t.text,
-			cleanText: t.cleanText,
+			status: t.status,
+			symbol: t.symbol,
+			done: t.done,
 			priority: t.priority,
-			priorityNumber: t.priorityNumber,
-			created: t.created,
-			start: t.start,
-			scheduled: t.scheduled,
 			due: t.due,
-			completion: t.completion,
+			scheduled: t.scheduled,
+			start: t.start,
+			created: t.created,
+			completed: t.completed,
 			cancelled: t.cancelled,
 			repeat: t.repeat,
-			onCompletion: t.onCompletion,
 			id: t.id,
-			dependsOn: [...t.dependsOn],
-			tags: [...t.tags],
-			blockId: t.blockId,
-			parentLine: t.parentLine,
-			format: t.format,
-			properties: taskProperties,
+			dependsOn: t.dependsOn.length === 0 ? EMPTY_FROZEN_ARRAY : [...t.dependsOn],
+			tags: t.tags.length === 0 ? EMPTY_FROZEN_ARRAY : [...t.tags],
 			origin: taskOrigin,
-		};
-	});
+		});
+		const taskSpan = extractValidSpan(t.position, t.subtreeEndOffset);
+		observeSpan(taskSpan);
+		taskSpanPairs.push(taskSpan);
+	}
+
+	const rawHeadings = cache?.headings ?? [];
+	const headingsBuf: NormalizedHeading[] = [];
+	const rawHeadingLineSpans: Array<readonly [number, number] | null> = [];
+	for (let i = 0; i < rawHeadings.length; i++) {
+		const h = rawHeadings[i]!;
+		const level = clampHeadingLevel(h.level);
+		headingsBuf.push({
+			text: h.heading,
+			level,
+			origin: originResolver.forHeading(h.heading),
+		});
+		const hSpan = extractValidSpan(h.position);
+		observeSpan(hSpan);
+		rawHeadingLineSpans.push(hSpan);
+	}
+
+	// Heading section spans run from heading start up to next heading with level <= h.level or EOF
+	const headingSectionSpanPairs: Array<readonly [number, number] | null> = [];
+	for (let i = 0; i < headingsBuf.length; i++) {
+		const hLineSpan = rawHeadingLineSpans[i]!;
+		if (hLineSpan === null) {
+			headingSectionSpanPairs.push(null);
+			continue;
+		}
+		const hLevel = headingsBuf[i]!.level;
+		const startOffset = hLineSpan[0];
+		let sectionEnd = Math.max(hLineSpan[1], maxObservedOffset);
+		for (let j = i + 1; j < headingsBuf.length; j++) {
+			const nextSpan = rawHeadingLineSpans[j]!;
+			if (
+				nextSpan !== null &&
+				nextSpan[0] >= startOffset &&
+				headingsBuf[j]!.level <= hLevel
+			) {
+				sectionEnd = Math.max(hLineSpan[1], nextSpan[0]);
+				break;
+			}
+		}
+		const clampedPair = extractValidSpan(
+			{
+				start: { line: 0, col: 0, offset: startOffset },
+				end: { line: 0, col: 0, offset: sectionEnd },
+			},
+			sectionEnd,
+		);
+		headingSectionSpanPairs.push(clampedPair);
+	}
+
+	const aliases: readonly string[] =
+		aliasSet.size === 0 ? EMPTY_FROZEN_ARRAY : Array.from(aliasSet);
+	const tags: readonly string[] =
+		tagSet.size === 0 ? EMPTY_FROZEN_ARRAY : Array.from(tagSet).sort();
+	const cssclasses: readonly string[] =
+		cssclassSet.size === 0 ? EMPTY_FROZEN_ARRAY : Array.from(cssclassSet);
+	const headings: readonly NormalizedHeading[] =
+		headingsBuf.length === 0 ? EMPTY_FROZEN_ARRAY : headingsBuf;
+	const links: readonly NormalizedLink[] = linksBuf.length === 0 ? EMPTY_FROZEN_ARRAY : linksBuf;
+	const embeds: readonly NormalizedLink[] =
+		embedsBuf.length === 0 ? EMPTY_FROZEN_ARRAY : embedsBuf;
+	const blocks: readonly NormalizedBlock[] =
+		blocksBuf.length === 0 ? EMPTY_FROZEN_ARRAY : blocksBuf;
+	const tasks: readonly NormalizedTask[] = tasksBuf.length === 0 ? EMPTY_FROZEN_ARRAY : tasksBuf;
+	const propertyOccurrences: readonly PropertyOccurrence[] =
+		propertyOccurrencesBuf.length === 0 ? EMPTY_FROZEN_ARRAY : propertyOccurrencesBuf;
+	const aliasLocationTuples: readonly string[] =
+		aliasLocationTuplesBuf.length === 0 ? EMPTY_FROZEN_ARRAY : aliasLocationTuplesBuf;
+	const tagLocationTuples: readonly string[] =
+		tagLocationTuplesBuf.length === 0 ? EMPTY_FROZEN_ARRAY : tagLocationTuplesBuf;
+	const diagnostics: readonly DocumentDiagnostic[] =
+		diagnosticsBuf.length === 0 ? EMPTY_FROZEN_ARRAY : diagnosticsBuf;
+
+	if (links.length > 0) {
+		setRawLinkInputs(links, rawLinkStrings);
+	}
+	if (embeds.length > 0) {
+		setRawLinkInputs(embeds, rawEmbedStrings);
+	}
 
 	const file: NormalizedFileInfo = createNormalizedFileInfo({
 		path: tfile.path,
-		name: tfile.name,
-		basename: tfile.basename,
-		extension: tfile.extension,
 		parent: tfile.parent?.path && tfile.parent.path !== '/' ? tfile.parent.path : '',
+		basename: tfile.basename,
 		created: formatEpochMsToMinuteIso(ctime, timeZone),
 		modified: formatEpochMsToMinuteIso(mtime, timeZone),
 		size,
 	});
 	setInternalFileEpochMs(file, { ctime, mtime });
 
-	return {
-		normalizationFingerprint,
+	const allSpanPairs: Array<readonly [number, number] | null> = [
+		...headingSectionSpanPairs,
+		...blockSpanPairs,
+		...taskSpanPairs,
+		...linkSpanPairs,
+		...embedSpanPairs,
+		...aliasSpanPairs,
+		...tagSpanPairs,
+		...propertySpanPairs,
+	];
+	const spanTable = packSpanPairs(allSpanPairs);
+
+	const kindCounts: readonly [number, number, number, number, number, number, number, number] = [
+		headings.length,
+		blocks.length,
+		tasks.length,
+		links.length,
+		embeds.length,
+		Math.floor(aliasLocationTuples.length / 3),
+		Math.floor(tagLocationTuples.length / 3),
+		propertyOccurrences.length,
+	];
+
+	const coreDigest = computeCoreDigest({
 		file,
 		aliases,
-		aliasLocations,
 		tags,
-		tagLocations,
 		cssclasses,
 		headings,
 		links,
@@ -989,9 +935,33 @@ export function normalizeObsidianMetadata(
 		blocks,
 		tasks,
 		propertyOccurrences,
-		propertyKeys,
-		properties,
-		propertyLocations,
+	});
+	const locationsDigest = computeLocationsDigest(
+		aliasLocationTuples,
+		tagLocationTuples,
+		propertyOccurrences,
+	);
+	const topologyDigest = computeTopologyDigest(spanTable, kindCounts);
+
+	const doc: NormalizedDocument = {
+		normalizationFingerprint,
+		file,
+		aliases,
+		tags,
+		cssclasses,
+		headings,
+		links,
+		embeds,
+		blocks,
+		tasks,
+		propertyOccurrences,
+		aliasLocationTuples,
+		tagLocationTuples,
+		coreDigest,
+		locationsDigest,
+		topologyDigest,
 		diagnostics,
 	};
+	setDocumentSpanTable(doc, spanTable);
+	return doc;
 }

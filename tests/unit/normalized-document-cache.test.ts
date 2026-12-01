@@ -11,6 +11,7 @@ import { runVaultQuery } from '../../src/adapters/vault-query-runner';
 import { digestNormalizedDocument } from '../../src/core/cache/doc-digest';
 import {
 	getInternalFileEpochMs,
+	getOrBuildFrozenProperties,
 	INTERNAL_RHIZOME_CODES,
 	normalizeObsidianMetadata,
 } from '../../src/core/search';
@@ -60,11 +61,13 @@ describe('NormalizedDocumentCache', () => {
 		expect(result.stats.add).toBe(1);
 
 		const doc = cache.get('notes/a.md')!;
-		expect(doc.properties['status']).toBeDefined();
+		const props = getOrBuildFrozenProperties(doc);
+		expect(props['status']).toBeDefined();
 		expect(Object.isFrozen(doc)).toBe(true);
-		expect(Object.isFrozen(doc.properties)).toBe(true);
+		expect(Object.isFrozen(props)).toBe(true);
 		expect(Object.isFrozen(doc.links)).toBe(true);
 		expect('backlinks' in doc).toBe(false);
+		expect('properties' in doc).toBe(false);
 
 		const key = cache.getKey('notes/a.md')!;
 		expect(key.fingerprint).toBe(config.normalizationFingerprint);
@@ -244,7 +247,7 @@ describe('NormalizedDocumentCache', () => {
 
 		cache.reconcile([file], config, dynamicResolver);
 		const before = cache.get('notes/hub.md')!;
-		expect(before.links.map((l) => l.resolvedPath)).toEqual([
+		expect(before.links.map((l) => l.path)).toEqual([
 			'Targets/Stable.md',
 			'Inbox/Moved.md',
 			'notes/hub.md',
@@ -262,7 +265,7 @@ describe('NormalizedDocumentCache', () => {
 
 		// Self-subpath link (#Section) never invokes resolveLinkPath
 		expect(dynamicResolver).not.toHaveBeenCalledWith('#Section', 'notes/hub.md');
-		expect(after.links.map((l) => l.resolvedPath)).toEqual([
+		expect(after.links.map((l) => l.path)).toEqual([
 			'Targets/Stable.md',
 			'Archive/Moved.md',
 			'notes/hub.md',
@@ -270,7 +273,7 @@ describe('NormalizedDocumentCache', () => {
 
 		// Reference preservation of all non-link subtrees and unchanged NormalizedLink elements
 		expect(after.file).toBe(before.file);
-		expect(after.properties).toBe(before.properties);
+		expect(getOrBuildFrozenProperties(after)).toBe(getOrBuildFrozenProperties(before));
 		expect(after.propertyOccurrences).toBe(before.propertyOccurrences);
 		expect(after.tags).toBe(before.tags);
 		expect(after.links[0]).toBe(before.links[0]);
@@ -389,9 +392,10 @@ describe('NormalizedDocumentCache', () => {
 		const moved = cache.get('Archive/final.md')!;
 		expectDeepFrozen(moved);
 
-		// Intrinsic structures reused by reference
-		expect(moved.properties).toBe(before.properties);
-		expect(moved.propertyOccurrences).toBe(before.propertyOccurrences);
+		// Intrinsic structures reused by reference (with rebound origin on propertyOccurrences)
+		const beforeProps = getOrBuildFrozenProperties(before);
+		const movedProps = getOrBuildFrozenProperties(moved);
+		expect(movedProps).toBe(beforeProps);
 		expect(moved.aliases).toBe(before.aliases);
 		expect(moved.tags).toBe(before.tags);
 		expect(moved.file.created).toBe(before.file.created);

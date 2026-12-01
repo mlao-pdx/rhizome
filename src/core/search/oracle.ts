@@ -2,6 +2,7 @@ import { collectReferencedPropertyKeys } from './ast-utils';
 import { coerceHostScalarForProperty, resolveThisReference } from './host-reference';
 import { testRegex } from './literals';
 import { getInternalFileEpochMs } from './metadata-normalizer';
+import { extractExtensionFromPath, extractFileNameFromPath } from './origin-resolver';
 import { resolveQueryPropertyType, STRICT_NUMBER_RE } from './property-coercion';
 import {
 	normalizeScopeComparisonOperands,
@@ -93,12 +94,12 @@ export function getTypedPropertyEntries(
 		return [{ kind: 'number', value: s, raw: String(s) }];
 	}
 	if (lowerKey === 'file.extension') {
-		return doc.file.extension === ''
-			? [{ kind: 'null' }]
-			: [{ kind: 'text', value: doc.file.extension }];
+		const ext = extractExtensionFromPath(doc.file.path);
+		return ext === '' ? [{ kind: 'null' }] : [{ kind: 'text', value: ext }];
 	}
 	if (lowerKey === 'file.name') {
-		return doc.file.name === '' ? [{ kind: 'null' }] : [{ kind: 'text', value: doc.file.name }];
+		const name = extractFileNameFromPath(doc.file.path);
+		return name === '' ? [{ kind: 'null' }] : [{ kind: 'text', value: name }];
 	}
 	if (lowerKey === 'file.basename') {
 		return doc.file.basename === ''
@@ -455,14 +456,14 @@ function oracleGetNeighbors(
 		const targets: string[] = [];
 		if (scope === 'links') {
 			for (const l of doc.links) {
-				if (l.resolvedPath !== null && oracleState.docsByPath.has(l.resolvedPath)) {
-					targets.push(l.resolvedPath);
+				if (l.path !== null && oracleState.docsByPath.has(l.path)) {
+					targets.push(l.path);
 				}
 			}
 		} else if (scope === 'embeds') {
 			for (const e of doc.embeds) {
-				if (e.resolvedPath !== null && oracleState.docsByPath.has(e.resolvedPath)) {
-					targets.push(e.resolvedPath);
+				if (e.path !== null && oracleState.docsByPath.has(e.path)) {
+					targets.push(e.path);
 				}
 			}
 		} else if (scope === 'backlinks') {
@@ -475,8 +476,8 @@ function oracleGetNeighbors(
 			} else {
 				for (const other of oracleState.allDocs) {
 					if (
-						other.links.some((l) => l.resolvedPath === doc.file.path) ||
-						other.embeds.some((e) => e.resolvedPath === doc.file.path)
+						other.links.some((l) => l.path === doc.file.path) ||
+						other.embeds.some((e) => e.path === doc.file.path)
 					) {
 						targets.push(other.file.path);
 					}
@@ -501,11 +502,11 @@ function oracleGetNeighbors(
 			for (const l of currDoc.links) {
 				if (
 					l.property !== null &&
-					l.resolvedPath !== null &&
+					l.path !== null &&
 					l.property.toLowerCase() === edge.lowerKey &&
-					oracleState.docsByPath.has(l.resolvedPath)
+					oracleState.docsByPath.has(l.path)
 				) {
-					out.add(l.resolvedPath);
+					out.add(l.path);
 				}
 			}
 		} else {
@@ -514,7 +515,7 @@ function oracleGetNeighbors(
 					other.links.some(
 						(l) =>
 							l.property !== null &&
-							l.resolvedPath === currPath &&
+							l.path === currPath &&
 							l.property.toLowerCase() === edge.lowerKey,
 					)
 				) {

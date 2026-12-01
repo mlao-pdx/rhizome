@@ -100,7 +100,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 			'Initial: {{ @target }} | {{ @this.file.path }}',
 			'{% assign n = 1 %}',
 			'{% target ("Projects/Sprint " | append: n), mode: "create" %}',
-			'After: {{ @target }} | {{ @this.file.name }} | {{ @this.file.basename }} | {{ @this.file.parent }} | {{ @this.file.ext }}',
+			'After: {{ @target }} | {{ @this.file.path }} | {{ @this.file.basename }} | {{ @this.file.parent }} | {{ @this | extension }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -120,7 +120,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		expect(res.tabMode).toBe('active');
 		expect(res.markdown).toContain('Initial: untitled.md | untitled.md');
 		expect(res.markdown).toContain(
-			'After: Projects/Sprint 1 1.md | Sprint 1 1.md | Sprint 1 1 | Projects | md',
+			'After: Projects/Sprint 1 1.md | Projects/Sprint 1 1.md | Sprint 1 1 | Projects | md',
 		);
 	});
 

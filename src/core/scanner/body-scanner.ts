@@ -1,8 +1,10 @@
 import { XxHash64Accumulator } from '../hash/xxhash64';
-import type { InlinePropertyInput, ObsidianPosInput } from '../search/metadata-normalizer';
+import type { InlinePropertyInput } from '../search/metadata-normalizer';
+import type { ObsidianPosInput } from '../search/types';
 import { extractDataviewInlinePropertiesFromLine } from './dataview-inline-extractor';
 import { maskInlineCodeAndMath } from './line-masker';
 import { extractTaskFromLine, TASK_LINE_RE, type ExtractedTaskInput } from './task-extractor';
+import { parseDataviewSignifier } from './task-signifiers';
 
 export interface ObsidianSectionCacheInput {
 	readonly type: string;
@@ -36,18 +38,25 @@ const SKIPPED_SECTION_TYPES: ReadonlySet<string> = new Set([
 const FENCE_OPEN_RE = /^[\s\t>]*(`{3,}|~{3,})/;
 const MATH_BLOCK_DELIM_RE = /^[\s\t>]*\$\$(?!.*?\$\$)/;
 const LIST_ITEM_INDENT_RE = /^([\s\t>]*)([-*+]|[0-9]+[.)]) +/;
+const HEADING_LINE_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 
-function computeIndentWidth(prefix: string): number {
-	let width = 0;
-	for (let i = 0; i < prefix.length; i++) {
-		const ch = prefix[i]!;
-		if (ch === '\t') {
-			width += 4;
-		} else if (ch === ' ') {
-			width += 1;
+function measureQuoteAndIndent(line: string): { quoteDepth: number; indent: number } {
+	let quoteDepth = 0;
+	let indent = 0;
+	for (let i = 0; i < line.length; i++) {
+		const code = line.charCodeAt(i);
+		if (code === 32 /* ' ' */) {
+			indent += 1;
+		} else if (code === 9 /* '\t' */) {
+			indent += 4;
+		} else if (code === 62 /* '>' */) {
+			quoteDepth += 1;
+			indent = 0;
+		} else {
+			break;
 		}
 	}
-	return width;
+	return { quoteDepth, indent };
 }
 
 function buildSkippedLinesMask(
@@ -71,14 +80,12 @@ function buildSkippedLinesMask(
 	return skipped;
 }
 
+type MutableTaskEntry = ExtractedTaskInput & { subtreeEndOffset: number };
+
 /**
  * Scans a Markdown note body in a single pass for note-level Dataview inline
- * properties (`[key:: value]` and `(key:: value)`) and `obsidian-tasks` / Dataview tasks.
- *
- * @remarks
- * Skips YAML frontmatter, fenced code blocks, math blocks, HTML sections, and thematic
- * breaks, and masks inline code spans and inline math spans on each candidate line while
- * keeping `%%...%%` and `<!--...-->` comments visible.
+ * properties (`[key:: value]` and `(key:: value)`) and `obsidian-tasks` / Dataview tasks,
+ * tracking full indented child/subtask `subtreeEndOffset` spans on tasks.
  */
 export function scanNoteBody(
 	text: string,
@@ -134,16 +141,46 @@ export function scanNoteBody(
 	}
 
 	const inlineProperties: InlinePropertyInput[] = [];
-	const tasks: ExtractedTaskInput[] = [];
-	const indentStack: Array<{ indent: number; lineOneBased: number }> = [];
+	const tasks: MutableTaskEntry[] = [];
+	const openTasks: Array<{ taskIndex: number; quoteDepth: number; indent: number }> = [];
 
 	let activeFenceChar: string | null = null;
 	let activeFenceLen = 0;
 	let inMathBlock = false;
 
+	const popOpenTasksForIndent = (quoteDepth: number, indent: number): void => {
+		while (openTasks.length > 0) {
+			const top = openTasks[openTasks.length - 1]!;
+			if (
+				quoteDepth < top.quoteDepth ||
+				(quoteDepth === top.quoteDepth && indent <= top.indent)
+			) {
+				openTasks.pop();
+			} else {
+				break;
+			}
+		}
+	};
+
+	const extendOpenTaskSubtrees = (lineEndOffset: number): void => {
+		for (let i = 0; i < openTasks.length; i++) {
+			const entry = tasks[openTasks[i]!.taskIndex]!;
+			if (lineEndOffset > entry.subtreeEndOffset) {
+				entry.subtreeEndOffset = lineEndOffset;
+			}
+		}
+	};
+
 	for (let lineIdx = 0; lineIdx < lineCount; lineIdx++) {
 		if (lineIdx <= yamlEndLine || (skippedLines && skippedLines[lineIdx] === 1)) {
-			indentStack.length = 0;
+			const line = lines[lineIdx]!;
+			if (lineIdx <= yamlEndLine) {
+				openTasks.length = 0;
+			} else if (line.trim().length > 0) {
+				const { quoteDepth, indent } = measureQuoteAndIndent(line);
+				popOpenTasksForIndent(quoteDepth, indent);
+				extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+			}
 			continue;
 		}
 
@@ -154,6 +191,9 @@ export function scanNoteBody(
 		if (fenceMatch && fenceMatch[1]) {
 			const marker = fenceMatch[1];
 			const ch = marker[0]!;
+			const { quoteDepth, indent } = measureQuoteAndIndent(line);
+			popOpenTasksForIndent(quoteDepth, indent);
+			extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
 			if (activeFenceChar === null) {
 				activeFenceChar = ch;
 				activeFenceLen = marker.length;
@@ -168,39 +208,46 @@ export function scanNoteBody(
 			}
 		}
 		if (activeFenceChar !== null) {
+			if (openTasks.length > 0) {
+				extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+			}
 			continue;
 		}
 
 		// Track multi-line $$ math blocks
 		if (MATH_BLOCK_DELIM_RE.test(line)) {
+			const { quoteDepth, indent } = measureQuoteAndIndent(line);
+			popOpenTasksForIndent(quoteDepth, indent);
+			extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
 			inMathBlock = !inMathBlock;
 			continue;
 		}
 		if (inMathBlock) {
+			if (openTasks.length > 0) {
+				extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+			}
 			continue;
+		}
+
+		if (line.trim().length === 0) {
+			continue;
+		}
+
+		if (HEADING_LINE_RE.test(line)) {
+			openTasks.length = 0;
 		}
 
 		const lineNumberOneBased = lineIdx + 1;
 		const lineStartOffset = lineOffsets[lineIdx]!;
+		const lineEndOffset = lineStartOffset + line.length;
+		const { quoteDepth, indent } = measureQuoteAndIndent(line);
 
-		// Update fallback list-item indentation stack for parentLine resolution
-		const listMatch = LIST_ITEM_INDENT_RE.exec(line);
-		let inferredParentLine: number | null = null;
-		if (listMatch) {
-			const indent = computeIndentWidth(listMatch[1]!);
-			while (
-				indentStack.length > 0 &&
-				indentStack[indentStack.length - 1]!.indent >= indent
-			) {
-				indentStack.pop();
-			}
-			inferredParentLine =
-				indentStack.length > 0 ? indentStack[indentStack.length - 1]!.lineOneBased : null;
-			indentStack.push({ indent, lineOneBased: lineNumberOneBased });
-		} else if (line.trim().length === 0) {
-			indentStack.length = 0;
+		if (openTasks.length > 0) {
+			popOpenTasksForIndent(quoteDepth, indent);
+			extendOpenTaskSubtrees(lineEndOffset);
 		}
 
+		const listMatch = LIST_ITEM_INDENT_RE.exec(line);
 		const cachedListItem = listItemsByLine.get(lineIdx);
 		const isCandidateTask =
 			(cachedListItem !== undefined && cachedListItem.task !== undefined) ||
@@ -212,24 +259,18 @@ export function scanNoteBody(
 		}
 
 		const maskedLine = maskInlineCodeAndMath(line);
+		let isTaskLine = false;
 
 		if (isCandidateTask) {
-			const parentLine =
-				cachedListItem !== undefined
-					? cachedListItem.parent >= 0
-						? cachedListItem.parent + 1
-						: null
-					: inferredParentLine;
-			const task = extractTaskFromLine(
-				line,
-				maskedLine,
-				lineNumberOneBased,
-				lineStartOffset,
-				parentLine,
-			);
+			const task = extractTaskFromLine(line, maskedLine, lineNumberOneBased, lineStartOffset);
 			if (task !== null) {
-				tasks.push(task);
-				continue;
+				isTaskLine = true;
+				const mutableTask: MutableTaskEntry = {
+					...task,
+					subtreeEndOffset: lineEndOffset,
+				};
+				tasks.push(mutableTask);
+				openTasks.push({ taskIndex: tasks.length - 1, quoteDepth, indent });
 			}
 		}
 
@@ -241,6 +282,13 @@ export function scanNoteBody(
 				lineStartOffset,
 			);
 			for (const p of props) {
+				if (isTaskLine) {
+					const lowerKey = p.key.trim().toLowerCase();
+					const strVal = typeof p.value === 'string' ? p.value : null;
+					if (parseDataviewSignifier(lowerKey, strVal).matched) {
+						continue;
+					}
+				}
 				inlineProperties.push(p);
 			}
 		}

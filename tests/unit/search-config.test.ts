@@ -18,112 +18,98 @@ function createFixtureDoc(): NormalizedDocument {
 		normalizationFingerprint: '{"tz":"UTC","types":[]}',
 		file: createNormalizedFileInfo({
 			path: 'Projects/Active/Sprint-12.md',
-			name: 'Sprint-12.md',
 			basename: 'Sprint-12',
-			extension: 'md',
 			parent: 'Projects/Active',
 			created: '2023-11-14T22:13',
 			modified: '2023-11-14T22:13',
 			size: 2048,
 		}),
 		aliases: ['Q4 Sprint', 'Active Roadmap'],
-		aliasLocations: [
-			{
-				alias: 'Q4 Sprint',
-				source: 'frontmatter',
-				origin: '[[Projects/Active/Sprint-12.md|Sprint-12]]',
-			},
-			{
-				alias: 'Active Roadmap',
-				source: 'frontmatter',
-				origin: '[[Projects/Active/Sprint-12.md|Sprint-12]]',
-			},
-		],
 		tags: ['project', 'work/urgent'],
-		tagLocations: [
-			{
-				tag: 'project',
-				source: 'frontmatter',
-				origin: '[[Projects/Active/Sprint-12.md|Sprint-12]]',
-			},
-			{
-				tag: 'work/urgent',
-				source: 'inline',
-				origin: '[[Projects/Active/Sprint-12.md#Overview|Sprint-12]]',
-			},
-		],
 		cssclasses: ['wide-page', 'cards'],
 		headings: [
 			{
 				text: 'Overview',
 				level: 1,
-				origin: '[[Projects/Active/Sprint-12.md#Overview|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md#Overview',
 			},
 			{
 				text: 'Action Items',
 				level: 2,
-				origin: '[[Projects/Active/Sprint-12.md#Action Items|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md#Action Items',
 			},
 		],
 		links: [
 			{
-				link: 'Team/Alice#Bio',
-				rawTarget: 'Team/Alice',
-				resolvedPath: 'People/Team/Alice.md',
+				target: 'People/Team/Alice.md#Bio',
+				path: 'People/Team/Alice.md',
 				subpath: '#Bio',
-				displayText: 'Alice Lead',
+				label: 'Alice Lead',
 				source: 'inline',
 				property: null,
-				origin: '[[Projects/Active/Sprint-12.md#Overview|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md#Overview',
 			},
 			{
-				link: 'MissingNote',
-				rawTarget: 'MissingNote',
-				resolvedPath: null,
+				target: 'MissingNote',
+				path: null,
 				subpath: '',
-				displayText: 'Ghost Link',
+				label: 'Ghost Link',
 				source: 'frontmatter',
 				property: 'related',
-				origin: '[[Projects/Active/Sprint-12.md|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md',
 			},
 		],
 		embeds: [
 			{
-				link: 'Diagrams/Arch.png',
-				rawTarget: 'Diagrams/Arch.png',
-				resolvedPath: 'Assets/Diagrams/Arch.png',
+				target: 'Assets/Diagrams/Arch.png',
+				path: 'Assets/Diagrams/Arch.png',
 				subpath: '',
-				displayText: 'Arch.png',
+				label: null,
 				source: 'embed',
 				property: null,
-				origin: '[[Projects/Active/Sprint-12.md#^summary-block|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md#^summary-block',
 			},
 			{
-				link: 'MissingEmbed.png',
-				rawTarget: 'MissingEmbed.png',
-				resolvedPath: null,
+				target: 'MissingEmbed.png',
+				path: null,
 				subpath: '',
-				displayText: 'MissingEmbed.png',
+				label: null,
 				source: 'embed',
 				property: null,
-				origin: '[[Projects/Active/Sprint-12.md|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md',
 			},
 		],
 		blocks: [
 			{
 				id: 'summary-block',
-				origin: '[[Projects/Active/Sprint-12.md#^summary-block|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md#^summary-block',
 			},
 			{
 				id: 'decision-1',
-				origin: '[[Projects/Active/Sprint-12.md#^decision-1|Sprint-12]]',
+				origin: 'Projects/Active/Sprint-12.md#^decision-1',
 			},
 		],
 		tasks: [],
 		propertyOccurrences: [],
-		propertyKeys: [],
-		properties: Object.create(null) as Record<string, unknown>,
-		propertyLocations: [],
+		aliasLocationTuples: [
+			'Q4 Sprint',
+			'frontmatter',
+			'Projects/Active/Sprint-12.md',
+			'Active Roadmap',
+			'frontmatter',
+			'Projects/Active/Sprint-12.md',
+		],
+		tagLocationTuples: [
+			'project',
+			'frontmatter',
+			'Projects/Active/Sprint-12.md',
+			'work/urgent',
+			'inline',
+			'Projects/Active/Sprint-12.md#Overview',
+		],
+		coreDigest: { hi: 0, lo: 0, hex: '0000000000000000' },
+		locationsDigest: { hi: 0, lo: 0, hex: '0000000000000000' },
+		topologyDigest: { hi: 0, lo: 0, hex: '0000000000000000' },
 		diagnostics: [],
 	};
 }
@@ -275,24 +261,17 @@ describe('BUILT_IN_SCOPES & substringStringMatch', () => {
 
 		const linksScope = res.config.getScope('outlinks')!;
 		expect(linksScope.extract(doc)).toEqual([
-			'Team/Alice#Bio',
-			'Team/Alice',
+			'People/Team/Alice.md#Bio',
 			'People/Team/Alice.md',
 			'Alice Lead',
-			'MissingNote',
+			'People/Team/Alice.md',
 			'MissingNote',
 			'Ghost Link',
 		]);
 		expect(linksScope.matchString('People/Team/Alice.md', 'people/team', false)).toBe(true);
 
 		const embedsScope = res.config.getScope('embed')!;
-		expect(embedsScope.extract(doc)).toEqual([
-			'Diagrams/Arch.png',
-			'Diagrams/Arch.png',
-			'Assets/Diagrams/Arch.png',
-			'MissingEmbed.png',
-			'MissingEmbed.png',
-		]);
+		expect(embedsScope.extract(doc)).toEqual(['Assets/Diagrams/Arch.png', 'MissingEmbed.png']);
 		expect(embedsScope.matchString('Assets/Diagrams/Arch.png', 'arch.png', false)).toBe(true);
 
 		const blocksScope = res.config.getScope('block')!;

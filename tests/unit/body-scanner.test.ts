@@ -10,7 +10,10 @@ import {
 import {
 	analyzeQueryExplain,
 	compileQuery,
+	EMPTY_FROZEN_ARRAY,
 	evaluateDoc,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
 	initEngineConfig,
 	normalizeObsidianMetadata,
 } from '../../src/core/search';
@@ -104,107 +107,80 @@ describe('extractDataviewInlinePropertiesFromLine', () => {
 });
 
 describe('extractTaskFromLine & scanNoteBody', () => {
-	it('parses all 11 emoji task signifiers, interleaved tags, custom properties, and trailing blockId', () => {
+	it('parses all 11 emoji task signifiers, interleaved tags, custom properties, and trailing blockId into the 16-key task diet', () => {
 		const line =
 			'- [x] Ship release #release/v1 [component:: core] (reviewer:: Bob) 🔺 ➕ 2026-01-01 🛫 2026-01-05 ⏳ 2026-01-10 📅 2026-01-15 ✅ 2026-01-14 ❌ 2026-01-16 🔁 every week 🏁 delete 🆔 rel-1 ⛔ dep-a, dep-b #urgent ^task-blk';
 		const masked = maskInlineCodeAndMath(line);
-		const task = extractTaskFromLine(line, masked, 12, 240, 10);
+		const task = extractTaskFromLine(line, masked, 12, 240);
 
 		expect(task).not.toBeNull();
 		expect(task).toMatchObject({
-			line: 12,
-			status: 'x',
-			statusType: 'DONE',
-			completed: true,
+			status: 'done',
+			symbol: 'x',
 			done: true,
 			text: 'Ship release #release/v1 [component:: core] (reviewer:: Bob) #urgent',
-			cleanText: 'Ship release',
 			priority: 'highest',
-			priorityNumber: 0,
 			created: '2026-01-01',
 			start: '2026-01-05',
 			scheduled: '2026-01-10',
 			due: '2026-01-15',
-			completion: '2026-01-14',
+			completed: '2026-01-14',
 			cancelled: '2026-01-16',
 			repeat: 'every week',
-			onCompletion: 'delete',
 			id: 'rel-1',
 			dependsOn: ['dep-a', 'dep-b'],
 			tags: ['release/v1', 'urgent'],
 			blockId: 'task-blk',
-			parentLine: 10,
-			format: 'emoji',
-			properties: {
-				component: 'core',
-				reviewer: 'Bob',
-			},
 		});
+		expect('cleanText' in (task ?? {})).toBe(false);
+		expect('statusType' in (task ?? {})).toBe(false);
+		expect('priorityNumber' in (task ?? {})).toBe(false);
+		expect('onCompletion' in (task ?? {})).toBe(false);
+		expect('properties' in (task ?? {})).toBe(false);
 	});
 
-	it('parses all 11 Dataview task signifiers with optional trailing commas and classifies format accurately', () => {
+	it('migrates all 11 Dataview task signifiers with optional trailing commas into the unified Tasks schema', () => {
 		const dvLine =
 			'1. [/] Migrate schema [priority:: high], [created:: 2026-02-01] (start:: 2026-02-02) [scheduled:: 2026-02-03] [due:: 2026-02-10] [completion:: 2026-02-09] [cancelled:: 2026-02-11] [repeat:: every 2 weeks] [onCompletion:: keep] [id:: mig-1] [dependsOn:: init-1, init-2]';
-		const dvTask = extractTaskFromLine(dvLine, maskInlineCodeAndMath(dvLine), 3, 20, null);
+		const dvTask = extractTaskFromLine(dvLine, maskInlineCodeAndMath(dvLine), 3, 20);
 
 		expect(dvTask).toMatchObject({
-			line: 3,
-			status: '/',
-			statusType: 'IN_PROGRESS',
-			completed: false,
+			status: 'in_progress',
+			symbol: '/',
 			done: false,
 			text: 'Migrate schema',
-			cleanText: 'Migrate schema',
 			priority: 'high',
-			priorityNumber: 1,
 			created: '2026-02-01',
 			start: '2026-02-02',
 			scheduled: '2026-02-03',
 			due: '2026-02-10',
-			completion: '2026-02-09',
+			completed: '2026-02-09',
 			cancelled: '2026-02-11',
 			repeat: 'every 2 weeks',
-			onCompletion: 'keep',
 			id: 'mig-1',
 			dependsOn: ['init-1', 'init-2'],
-			format: 'dataview',
 		});
 
 		const mixedLine = '> - [-] Audit logs ⏫ [due:: 2026-03-01]';
-		const mixedTask = extractTaskFromLine(
-			mixedLine,
-			maskInlineCodeAndMath(mixedLine),
-			4,
-			50,
-			null,
-		);
+		const mixedTask = extractTaskFromLine(mixedLine, maskInlineCodeAndMath(mixedLine), 4, 50);
 		expect(mixedTask).toMatchObject({
-			status: '-',
-			statusType: 'CANCELLED',
-			completed: false,
+			status: 'cancelled',
+			symbol: '-',
 			done: true,
 			priority: 'high',
 			due: '2026-03-01',
-			format: 'mixed',
 		});
 
 		const plainLine = '* [?] Investigate spike';
-		const plainTask = extractTaskFromLine(
-			plainLine,
-			maskInlineCodeAndMath(plainLine),
-			5,
-			80,
-			null,
-		);
+		const plainTask = extractTaskFromLine(plainLine, maskInlineCodeAndMath(plainLine), 5, 80);
 		expect(plainTask).toMatchObject({
-			status: '?',
-			statusType: 'ON_HOLD',
-			completed: false,
+			status: 'on_hold',
+			symbol: '?',
 			done: false,
 			priority: 'normal',
-			priorityNumber: 3,
-			format: 'none',
 		});
+		expect(plainTask?.dependsOn).toBe(EMPTY_FROZEN_ARRAY);
+		expect(plainTask?.tags).toBe(EMPTY_FROZEN_ARRAY);
 
 		const nonTaskLine = '+ [~] Informational item 🗓️ 2026-04-01 ⌛ 2026-03-20';
 		const nonTask = extractTaskFromLine(
@@ -212,20 +188,17 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			maskInlineCodeAndMath(nonTaskLine),
 			6,
 			100,
-			null,
 		);
 		expect(nonTask).toMatchObject({
-			status: '~',
-			statusType: 'NON_TASK',
-			completed: false,
+			status: 'non_task',
+			symbol: '~',
 			done: true,
 			due: '2026-04-01',
 			scheduled: '2026-03-20',
-			format: 'emoji',
 		});
 	});
 
-	it('skips frontmatter, fenced code, and math blocks, preserves comments, and isolates task properties from note properties', () => {
+	it('skips frontmatter, fenced code, and math blocks, indexes non-signifier inline properties on task lines, and computes full subtask subtreeEndOffset spans', () => {
 		const markdown = [
 			'---',
 			'title: Demo',
@@ -239,8 +212,10 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			'$$',
 			'[mathProp:: ignored]',
 			'$$',
-			'- [ ] Parent task [taskOnly:: alpha] 📅 2026-05-01',
+			'- [ ] Parent task [taskOnly:: alpha] 📅 2026-05-01 [due:: 2026-05-01]',
 			'  - [x] Child task `[due:: 2099-01-01]` [taskOnly:: beta] ^child-1',
+			'    - Indented note under child',
+			'- [ ] Sibling task',
 		].join('\n');
 
 		const scanned = scanNoteBody(markdown);
@@ -249,26 +224,25 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		).toEqual([
 			{ key: 'status', value: 'active', line: 4 },
 			{ key: 'secret', value: '42', line: 4 },
+			{ key: 'taskOnly', value: 'alpha', line: 13 },
+			{ key: 'taskOnly', value: 'beta', line: 14 },
 		]);
 
-		expect(scanned.tasks).toHaveLength(2);
+		expect(scanned.tasks).toHaveLength(3);
 		expect(scanned.tasks[0]).toMatchObject({
-			line: 13,
 			text: 'Parent task [taskOnly:: alpha]',
-			cleanText: 'Parent task',
 			due: '2026-05-01',
-			parentLine: null,
-			properties: { taskOnly: 'alpha' },
 		});
 		expect(scanned.tasks[1]).toMatchObject({
-			line: 14,
 			text: 'Child task `[due:: 2099-01-01]` [taskOnly:: beta]',
-			cleanText: 'Child task `[due:: 2099-01-01]`',
 			due: null,
 			blockId: 'child-1',
-			parentLine: 13,
-			properties: { taskOnly: 'beta' },
 		});
+		// Parent task's subtreeEndOffset covers both Child task and its indented note, stopping before Sibling task
+		expect(scanned.tasks[0]!.subtreeEndOffset).toBe(scanned.tasks[1]!.subtreeEndOffset);
+		expect(scanned.tasks[0]!.subtreeEndOffset).toBeLessThan(
+			scanned.tasks[2]!.position!.start.offset,
+		);
 	});
 
 	it('integrates scanned tasks and Dataview inline properties into normalizeObsidianMetadata, tasks: scope, and @this.tasks', () => {
@@ -287,9 +261,7 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		const doc = normalizeObsidianMetadata(
 			{
 				path: 'Projects/Roadmap.md',
-				name: 'Roadmap.md',
 				basename: 'Roadmap',
-				extension: 'md',
 				parent: { path: 'Projects' },
 				stat: { ctime: 1700000000000, mtime: 1700000000000, size: markdown.length },
 			},
@@ -320,22 +292,51 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			scanned.tasks,
 		);
 
-		expect(doc.properties['owner']).toBe('Alice');
-		expect(doc.properties['effort']).toBeUndefined();
-		expect(doc.propertyLocations).toEqual([
+		const props = getOrBuildFrozenProperties(doc);
+		expect(props['owner']).toBe('Alice');
+		expect(props['effort']).toBe('2d');
+
+		const locs = getOrBuildFrozenLocations(doc);
+		expect(locs.properties).toEqual([
 			{
 				property: 'owner',
+				contexts: EMPTY_FROZEN_ARRAY,
+				tags: EMPTY_FROZEN_ARRAY,
 				value: 'Alice',
 				source: 'dataview',
-				origin: '[[Projects/Roadmap.md#Roadmap|Roadmap]]',
+				origin: 'Projects/Roadmap.md#Roadmap',
+			},
+			{
+				property: 'effort',
+				contexts: EMPTY_FROZEN_ARRAY,
+				tags: EMPTY_FROZEN_ARRAY,
+				value: '2d',
+				source: 'dataview',
+				origin: 'Projects/Roadmap.md#Roadmap',
 			},
 		]);
 
 		expect(doc.tasks).toHaveLength(2);
-		expect(doc.tasks[0]?.origin).toBe('[[Projects/Roadmap.md#Roadmap|Roadmap]]');
-		expect(Object.getPrototypeOf(doc.tasks[0]?.properties)).toBeNull();
-		expect(doc.tasks[0]?.properties['effort']).toBe('2d');
-		expect(doc.tasks[1]?.origin).toBe('[[Projects/Roadmap.md#^pr-block|Roadmap]]');
+		expect(Object.keys(doc.tasks[0]!)).toEqual([
+			'text',
+			'status',
+			'symbol',
+			'done',
+			'priority',
+			'due',
+			'scheduled',
+			'start',
+			'created',
+			'completed',
+			'cancelled',
+			'repeat',
+			'id',
+			'dependsOn',
+			'tags',
+			'origin',
+		]);
+		expect(doc.tasks[0]?.origin).toBe('Projects/Roadmap.md#Roadmap');
+		expect(doc.tasks[1]?.origin).toBe('Projects/Roadmap.md#^pr-block');
 
 		// Built-in tasks: / task: scope
 		const q1 = compileQuery('task:specification', config, 1700000000000);
@@ -343,7 +344,7 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect(evaluateDoc(doc, q1.prepared!)).toBe(true);
 
 		// @this.tasks resolution
-		const q2 = compileQuery('tasks:@this.tasks.0.cleanText', config, 1700000000000, doc);
+		const q2 = compileQuery('tasks:@this.tasks.0.text', config, 1700000000000, doc);
 		expect(q2.executable).toBe(true);
 		expect(evaluateDoc(doc, q2.prepared!)).toBe(true);
 
@@ -367,9 +368,7 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		const docWithoutTasks = normalizeObsidianMetadata(
 			{
 				path: 'Projects/Roadmap.md',
-				name: 'Roadmap.md',
 				basename: 'Roadmap',
-				extension: 'md',
 				parent: { path: 'Projects' },
 				stat: { ctime: 1700000000000, mtime: 1700000000000, size: markdown.length },
 			},
@@ -382,11 +381,12 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect(digestNormalizedDocument(doc)).not.toBe(digestNormalizedDocument(docWithoutTasks));
 	});
 
-	it('property: prose-only edits that do not introduce tasks or inline properties never alter bodyDigest', () => {
-		const safeProseArb = fc
+	it('property: top-level prose-only edits that do not introduce tasks or inline properties preserve task fields and trailing invariance', () => {
+		const safeTopLevelProseArb = fc
 			.string({ maxLength: 60 })
 			.filter(
 				(s) =>
+					!/^[ \t>]/.test(s) &&
 					!s.includes('::') &&
 					!s.includes('$$') &&
 					!s.includes('```') &&
@@ -395,28 +395,31 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 					!s.includes('<!--') &&
 					!s.includes('\n') &&
 					!s.includes('\r') &&
-					!/^[\s\t>]*([-*+]|[0-9]+[.)]) +\[.\]/.test(s),
+					!/^([-*+]|[0-9]+[.)]) +\[.\]/.test(s),
 			);
 
 		fc.assert(
-			fc.property(safeProseArb, safeProseArb, (proseA, proseB) => {
+			fc.property(safeTopLevelProseArb, safeTopLevelProseArb, (proseA, proseB) => {
 				const baseTask = '- [ ] Implement feature 📅 2026-07-01 [team:: core]';
 				const docA = `${proseA}\n${baseTask}`;
 				const docB = `${proseB}\n${baseTask}`;
 				const scanA = scanNoteBody(docA);
 				const scanB = scanNoteBody(docB);
-				expect(scanA.inlineProperties).toEqual([]);
-				expect(scanB.inlineProperties).toEqual([]);
+				expect(scanA.inlineProperties.map((p) => ({ key: p.key, value: p.value }))).toEqual(
+					[{ key: 'team', value: 'core' }],
+				);
+				expect(scanB.inlineProperties.map((p) => ({ key: p.key, value: p.value }))).toEqual(
+					[{ key: 'team', value: 'core' }],
+				);
 				expect(scanA.tasks[0]?.text).toBe(scanB.tasks[0]?.text);
 				expect(scanA.tasks[0]?.due).toBe(scanB.tasks[0]?.due);
-				expect(scanA.tasks[0]?.properties).toEqual(scanB.tasks[0]?.properties);
 			}),
 			{ numRuns: 50 },
 		);
 
-		// Appending trailing prose lines after tasks/inline properties keeps line/offset of earlier items identical
+		// Appending top-level trailing prose lines after tasks/inline properties keeps line/offset/subtreeEndOffset identical
 		fc.assert(
-			fc.property(safeProseArb, safeProseArb, (tailA, tailB) => {
+			fc.property(safeTopLevelProseArb, safeTopLevelProseArb, (tailA, tailB) => {
 				const prefix = '[status:: active]\n- [ ] Ship v1 📅 2026-08-01';
 				const resA = scanNoteBody(`${prefix}\n${tailA}`);
 				const resB = scanNoteBody(`${prefix}\n${tailB}`);

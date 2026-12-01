@@ -4,6 +4,7 @@ import {
 	analyzeQueryDependencyDag,
 	compileQuery,
 	createGraphEvaluationContext,
+	EMPTY_FROZEN_ARRAY,
 	evaluateDoc,
 	FORBIDDEN_KEYS,
 	getExecutionPlan,
@@ -13,15 +14,7 @@ import {
 	type BacklinkRef,
 	type CompileResult,
 	type DocumentEvaluationContext,
-	type NormalizedAliasLocation,
-	type NormalizedBlock,
 	type NormalizedDocument,
-	type NormalizedFileInfo,
-	type NormalizedHeading,
-	type NormalizedLink,
-	type NormalizedPropertyLocation,
-	type NormalizedTagLocation,
-	type NormalizedTask,
 	normalizeObsidianMetadata,
 	type PreparedQuery,
 	type PropertyTypeRegistry,
@@ -29,7 +22,9 @@ import {
 	type ResolveLinkPathFn,
 	VaultGraphSnapshot,
 } from '@core/search';
-import { HOST_QUERY_KEY } from '@core/templates';
+import { HOST_QUERY_KEY, projectVaultQueryMatch, type VaultQueryMatch } from '@core/templates';
+
+export type { VaultQueryMatch };
 import type { LoggerPort } from '@ports/logger-port';
 import {
 	attachBacklinks,
@@ -105,6 +100,16 @@ export interface VaultQueryOptions {
 	 */
 	readonly includeHostInHash?: boolean | undefined;
 	/**
+	 * When `true`, `ActiveQueryRoster` folds `doc.locationsDigest` into payload hashes
+	 * so occurrence-origin changes trigger reactive updates. Defaults to `false`.
+	 */
+	readonly includeLocationsInHash?: boolean | undefined;
+	/**
+	 * When `true`, `ActiveQueryRoster` folds `doc.topologyDigest` into payload hashes
+	 * so spatial interval containment changes trigger reactive updates. Defaults to `false`.
+	 */
+	readonly includeTopologyInHash?: boolean | undefined;
+	/**
 	 * Optional initial or live heading level (or resolver) folded into `ActiveQueryRoster`'s
 	 * payload hash so changes to the heading level above a mounted codeblock trigger `onUpdate`.
 	 */
@@ -158,33 +163,13 @@ export interface VaultQueryOptions {
 export type VaultQueryCallback = (result: VaultQueryResult) => void | Promise<void>;
 
 /**
- * User-facing matched note metadata returned in `VaultQueryResult`.
- */
-export interface VaultQueryMatch {
-	readonly file: NormalizedFileInfo;
-	readonly aliases: string[];
-	readonly aliasLocations: NormalizedAliasLocation[];
-	readonly tags: string[];
-	readonly tagLocations: NormalizedTagLocation[];
-	readonly cssclasses: string[];
-	readonly headings: NormalizedHeading[];
-	readonly links: NormalizedLink[];
-	readonly embeds: NormalizedLink[];
-	readonly blocks: NormalizedBlock[];
-	readonly tasks: NormalizedTask[];
-	readonly properties: Record<string, unknown>;
-	readonly propertyLocations: NormalizedPropertyLocation[];
-	readonly backlinks: readonly BacklinkRef[];
-}
-
-/**
  * Result returned by `runVaultQuery` and `plugin.query`, mapping each executable query name
  * to its matched Markdown notes in vault evaluation order.
  * Queries that fail compilation (or runs where engine configuration fails) are omitted.
  */
 export type VaultQueryResult = Record<string, VaultQueryMatch[]>;
 
-const EMPTY_BACKLINKS: readonly BacklinkRef[] = Object.freeze([]);
+const EMPTY_BACKLINKS: readonly BacklinkRef[] = EMPTY_FROZEN_ARRAY;
 
 interface CachedMatchProjection {
 	readonly match: VaultQueryMatch;
@@ -198,22 +183,7 @@ function buildFrozenVaultQueryMatch(
 	doc: NormalizedDocument,
 	frozenBacklinks: readonly BacklinkRef[],
 ): VaultQueryMatch {
-	return Object.freeze({
-		file: doc.file,
-		aliases: doc.aliases,
-		aliasLocations: doc.aliasLocations,
-		tags: doc.tags,
-		tagLocations: doc.tagLocations,
-		cssclasses: doc.cssclasses,
-		headings: doc.headings,
-		links: doc.links,
-		embeds: doc.embeds,
-		blocks: doc.blocks,
-		tasks: doc.tasks,
-		properties: doc.properties,
-		propertyLocations: doc.propertyLocations,
-		backlinks: frozenBacklinks,
-	});
+	return projectVaultQueryMatch(doc, frozenBacklinks);
 }
 
 function getOrUpdateCachedProjection(

@@ -224,7 +224,8 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 		notes[0]!.content = '- [x] Future task 📅 2026-09-01';
 		const pass2 = await bodyCache.reconcileVaultBodies();
 		expect(pass2).toMatchObject({ scanned: 1, hits: 0, changed: 1 });
-		expect(bodyCache.getTasks('notes/future.md')[0]?.completed).toBe(true);
+		expect(bodyCache.getTasks('notes/future.md')[0]?.done).toBe(true);
+		expect(bodyCache.getTasks('notes/future.md')[0]?.status).toBe('done');
 		expect(bodyCache.getEntry('notes/future.md')?.mtime).toBe(now);
 		expect(cachedReadCalls).toBe(2);
 
@@ -460,7 +461,7 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 		const recAfterScan = docCache.reconcile(notes.map(makeTFile), cfgRes.config, () => null);
 		expect(recAfterScan.changed).toBe(true);
 		expect(recAfterScan.stats.update).toBe(1);
-		expect(docCache.get('notes/work.md')?.properties['team']).toBe('platform');
+		expect(docCache.get('notes/work.md')?.propertyOccurrences[0]?.rawValue).toBe('platform');
 		expect(docCache.get('notes/work.md')?.tasks).toHaveLength(1);
 		expect(docCache.get('notes/work.md')?.tasks[0]?.due).toBe('2026-10-01');
 
@@ -595,7 +596,7 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 
 		const fileB = makeTFile({ path: 'b.md', mtime: now - 50, size: 20, content: '' });
 		docCache.reconcile([fileB], cfgRes.config, () => null);
-		expect(docCache.get('b.md')?.properties['phase']).toBe('beta');
+		expect(docCache.get('b.md')?.propertyOccurrences[0]?.rawValue).toBe('beta');
 
 		// Overwrite b.md with a.md
 		expect(bodyCache.rename('a.md', 'b.md')).toBe(true);
@@ -607,7 +608,7 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 		const fileBAfter = makeTFile({ path: 'b.md', mtime: now - 100, size: 20, content: '' });
 		const rec = docCache.reconcile([fileBAfter], cfgRes.config, () => null);
 		expect(rec.changed).toBe(true);
-		expect(docCache.get('b.md')?.properties['phase']).toBe('alpha');
+		expect(docCache.get('b.md')?.propertyOccurrences[0]?.rawValue).toBe('alpha');
 	});
 
 	it('remaps pre-hydration renames and skips pre-hydration deletes when hydrateFromIndexedDB is in flight', async () => {

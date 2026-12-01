@@ -1,4 +1,4 @@
-import type { TaskPriority, TaskStatusType } from '../search/types';
+import { TASK_PRIORITY_RANK, type TaskPriority, type TaskStatus } from '../search/types';
 
 const EMOJI_PRIORITY_RE = /(?:^|\s)(🔺|⏫|🔼|🔽|⏬)\uFE0F?$/;
 const EMOJI_CREATED_RE = /(?:^|\s)➕\uFE0F? *(\d{4}-\d{2}-\d{2})$/;
@@ -18,14 +18,7 @@ const DV_REPEAT_RE = /^[a-zA-Z0-9 !;]+$/;
 const DV_ID_RE = /^[a-zA-Z0-9-_]+$/;
 const DV_DEPENDS_ON_RE = /^[a-zA-Z0-9-_]+(?: *, *[a-zA-Z0-9-_]+)*$/;
 
-export const PRIORITY_NUMBERS: Readonly<Record<TaskPriority, number>> = {
-	highest: 0,
-	high: 1,
-	medium: 2,
-	normal: 3,
-	low: 4,
-	lowest: 5,
-};
+export const PRIORITY_NUMBERS: Readonly<Record<TaskPriority, number>> = TASK_PRIORITY_RANK;
 
 export interface SignifierState {
 	priority: TaskPriority | null;
@@ -33,14 +26,12 @@ export interface SignifierState {
 	start: string | null;
 	scheduled: string | null;
 	due: string | null;
-	completion: string | null;
+	completed: string | null;
 	cancelled: string | null;
 	repeat: string | null;
 	onCompletion: string | null;
 	id: string | null;
 	dependsOn: string[] | null;
-	hasEmoji: boolean;
-	hasDataview: boolean;
 }
 
 export function createEmptySignifierState(): SignifierState {
@@ -50,37 +41,35 @@ export function createEmptySignifierState(): SignifierState {
 		start: null,
 		scheduled: null,
 		due: null,
-		completion: null,
+		completed: null,
 		cancelled: null,
 		repeat: null,
 		onCompletion: null,
 		id: null,
 		dependsOn: null,
-		hasEmoji: false,
-		hasDataview: false,
 	};
 }
 
-export function mapTaskStatusSymbol(symbol: string): TaskStatusType {
+export function mapTaskStatusSymbol(symbol: string): TaskStatus {
 	switch (symbol) {
 		case ' ':
-			return 'TODO';
+			return 'todo';
 		case '/':
-			return 'IN_PROGRESS';
+			return 'in_progress';
 		case 'x':
 		case 'X':
-			return 'DONE';
+			return 'done';
 		case '-':
-			return 'CANCELLED';
+			return 'cancelled';
 		case '?':
 		case 'h':
 		case 'H':
-			return 'ON_HOLD';
+			return 'on_hold';
 		case '~':
 		case 'Q':
-			return 'NON_TASK';
+			return 'non_task';
 		default:
-			return 'TODO';
+			return 'todo';
 	}
 }
 
@@ -136,7 +125,7 @@ export function parseDataviewSignifier(
 				: { matched: false };
 		case 'completion':
 			return DV_DATE_RE.test(val)
-				? { matched: true, apply: (s) => (s.completion ??= val) }
+				? { matched: true, apply: (s) => (s.completed ??= val) }
 				: { matched: false };
 		case 'cancelled':
 			return DV_DATE_RE.test(val)
@@ -184,7 +173,7 @@ const EMOJI_SIGNIFIER_RULES: ReadonlyArray<{
 	{ re: EMOJI_START_RE, onMatch: (state, c) => (state.start ??= c) },
 	{ re: EMOJI_SCHEDULED_RE, onMatch: (state, c) => (state.scheduled ??= c) },
 	{ re: EMOJI_DUE_RE, onMatch: (state, c) => (state.due ??= c) },
-	{ re: EMOJI_COMPLETION_RE, onMatch: (state, c) => (state.completion ??= c) },
+	{ re: EMOJI_COMPLETION_RE, onMatch: (state, c) => (state.completed ??= c) },
 	{ re: EMOJI_CANCELLED_RE, onMatch: (state, c) => (state.cancelled ??= c) },
 	{ re: EMOJI_REPEAT_RE, onMatch: (state, c) => (state.repeat ??= c.trim()) },
 	{ re: EMOJI_ON_COMPLETION_RE, onMatch: (state, c) => (state.onCompletion ??= c.trim()) },
@@ -211,7 +200,6 @@ export function tryPeelEmojiSignifier(
 			const rawCaptured =
 				capOffset >= m.index ? rawBody.slice(capOffset, capOffset + m[1].length) : m[1];
 			rule.onMatch(state, rawCaptured);
-			state.hasEmoji = true;
 			const nextRaw = rawBody.slice(0, m.index).replace(/[ \t]+$/, '');
 			return { nextRaw, nextMasked: maskedBody.slice(0, nextRaw.length) };
 		}

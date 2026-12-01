@@ -1,3 +1,4 @@
+import { EMPTY_FROZEN_LOCATIONS, getMatchDocument, getOrBuildFrozenLocations } from '@core/search';
 import {
 	Context,
 	Drop,
@@ -9,6 +10,7 @@ import {
 } from 'liquidjs';
 import { TemporalDrop } from './temporal-drop';
 import { DurationOffsetDrop } from './rhizome-operators';
+import { NULL_MATCH_PROTO } from './types';
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
 
@@ -120,6 +122,8 @@ export function installContextAtScopePatch(): void {
 	interface InternalContextProto {
 		[CONTEXT_SCOPE_PATCH_INSTALLED]?: boolean;
 		findScope: (this: InternalContextProto, key: string) => Record<string, unknown>;
+		readProperty: (this: InternalContextProto, obj: unknown, key: unknown) => unknown;
+		ownPropertyOnly: boolean;
 		scopes: Array<Record<string, unknown>>;
 		environments: Record<string, unknown>;
 		globals: Record<string, unknown>;
@@ -150,6 +154,37 @@ export function installContextAtScopePatch(): void {
 		}
 		return originalFindScope.call(this, key);
 	};
+
+	const originalReadProperty = proto.readProperty;
+	proto.readProperty = function patchedReadProperty(
+		this: InternalContextProto,
+		obj: unknown,
+		key: unknown,
+	): unknown {
+		const unwrappedKey: unknown = key instanceof Drop ? (toValue(key) as unknown) : key;
+		if (typeof unwrappedKey === 'string') {
+			if (UNSAFE_PROTOTYPE_KEYS.has(unwrappedKey)) {
+				return undefined;
+			}
+			if (unwrappedKey === 'locations' && obj !== null && typeof obj === 'object') {
+				const targetObj = obj instanceof Drop ? (toValue(obj) as unknown) : obj;
+				if (
+					targetObj !== null &&
+					typeof targetObj === 'object' &&
+					!Object.prototype.hasOwnProperty.call(targetObj, 'locations')
+				) {
+					const doc = getMatchDocument(targetObj);
+					if (doc !== undefined) {
+						return getOrBuildFrozenLocations(doc);
+					}
+					if (Object.getPrototypeOf(targetObj) === NULL_MATCH_PROTO) {
+						return EMPTY_FROZEN_LOCATIONS;
+					}
+				}
+			}
+		}
+		return originalReadProperty.call(this, obj, key);
+	};
 	Object.defineProperty(proto, CONTEXT_SCOPE_PATCH_INSTALLED, {
 		value: true,
 		enumerable: false,
@@ -177,6 +212,22 @@ export function createItemScopeRecord(item: unknown): Record<string, unknown> {
 			const k = keys[i]!;
 			if (!k.startsWith('@') && !UNSAFE_PROTOTYPE_KEYS.has(k)) {
 				scope[k] = item[k];
+			}
+		}
+		if (!Object.prototype.hasOwnProperty.call(scope, 'locations')) {
+			const doc = getMatchDocument(item);
+			if (doc !== undefined) {
+				Object.defineProperty(scope, 'locations', {
+					enumerable: false,
+					configurable: true,
+					get: () => getOrBuildFrozenLocations(doc),
+				});
+			} else if (Object.getPrototypeOf(item) === NULL_MATCH_PROTO) {
+				Object.defineProperty(scope, 'locations', {
+					enumerable: false,
+					configurable: true,
+					get: () => EMPTY_FROZEN_LOCATIONS,
+				});
 			}
 		}
 	}

@@ -65,6 +65,7 @@ function getFallbackStandaloneLiquid(): Liquid {
 	if (!fallbackStandaloneLiquid) {
 		const inst = new Liquid({
 			operators: createRhizomeLiquidOperators(),
+			ownPropertyOnly: true,
 			groupedExpressions: true,
 			strictFilters: true,
 		});
@@ -77,14 +78,16 @@ function getFallbackStandaloneLiquid(): Liquid {
 }
 
 /**
- * Ensures `ctx` carries a `liquid` instance and Rhizome's arithmetic/temporal `operators` table
- * even when constructed standalone via `new Context(scope)` in unit tests.
+ * Ensures `ctx` carries a `liquid` instance, `ownPropertyOnly: true`, and Rhizome's
+ * arithmetic/temporal `operators` table even when constructed standalone via `new Context(scope)`.
  */
 export function ensureRhizomeContextReady(ctx: Context): void {
 	const internal = ctx as unknown as {
 		liquid?: Liquid;
+		ownPropertyOnly?: boolean;
 		opts: { operators: Record<string, unknown> };
 	};
+	internal.ownPropertyOnly = true;
 	if (!internal.liquid) {
 		internal.liquid = readContextLiquidInstance(ctx) ?? getFallbackStandaloneLiquid();
 	}

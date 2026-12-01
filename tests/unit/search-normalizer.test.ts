@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	buildPropertiesViews,
 	coercePropertyValue,
-	createOriginWikiLinkResolver,
+	createOriginTargetResolver,
+	EMPTY_FROZEN_ARRAY,
 	FORBIDDEN_KEYS,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
 	initEngineConfig,
 	MAX_SAFE_EPOCH_MS,
 	normalizeObsidianMetadata,
@@ -226,44 +229,40 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		expect(doc.links).toEqual([
 			{
-				link: '#Overview',
-				rawTarget: 'Notes/A.md',
-				resolvedPath: 'Notes/A.md',
+				target: 'Notes/A.md#Overview',
+				path: 'Notes/A.md',
 				subpath: '#Overview',
-				displayText: '#Overview',
+				label: null,
 				source: 'inline',
 				property: null,
-				origin: '[[Notes/A.md|A]]',
+				origin: 'Notes/A.md',
 			},
 			{
-				link: '^summary-block',
-				rawTarget: 'Notes/A.md',
-				resolvedPath: 'Notes/A.md',
+				target: 'Notes/A.md#^summary-block',
+				path: 'Notes/A.md',
 				subpath: '^summary-block',
-				displayText: 'Summary',
+				label: 'Summary',
 				source: 'inline',
 				property: null,
-				origin: '[[Notes/A.md|A]]',
+				origin: 'Notes/A.md',
 			},
 			{
-				link: 'Team/Alice#Bio',
-				rawTarget: 'Team/Alice',
-				resolvedPath: 'People/Team/Alice.md',
+				target: 'People/Team/Alice.md#Bio',
+				path: 'People/Team/Alice.md',
 				subpath: '#Bio',
-				displayText: 'Alice',
+				label: 'Alice',
 				source: 'inline',
 				property: null,
-				origin: '[[Notes/A.md|A]]',
+				origin: 'Notes/A.md',
 			},
 			{
-				link: 'MissingNote',
-				rawTarget: 'MissingNote',
-				resolvedPath: null,
+				target: 'MissingNote',
+				path: null,
 				subpath: '',
-				displayText: 'MissingNote',
+				label: null,
 				source: 'inline',
 				property: null,
-				origin: '[[Notes/A.md|A]]',
+				origin: 'Notes/A.md',
 			},
 		]);
 
@@ -291,11 +290,12 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			],
 		);
 
-		expect(doc.propertyKeys).toEqual(['foo', '10', '2']);
-		expect(doc.properties['foo']).toEqual(['fm1', 'fm2', 'inline1', 'inline2', 'inline3']);
-		expect(doc.properties['10']).toBe('ten');
-		expect(doc.properties['2']).toBe('two');
-		expect(Object.getPrototypeOf(doc.properties)).toBeNull();
+		const views = buildPropertiesViews(doc.propertyOccurrences);
+		expect(views.propertyKeys).toEqual(['foo', '10', '2']);
+		expect(views.properties['foo']).toEqual(['fm1', 'fm2', 'inline1', 'inline2', 'inline3']);
+		expect(views.properties['10']).toBe('ten');
+		expect(views.properties['2']).toBe('two');
+		expect(Object.getPrototypeOf(views.properties)).toBeNull();
 	});
 
 	it('Conformance Test 15: isolates virtual property shadowing and emits exact DocumentDiagnostic items for reversed ranges and relative anchors', () => {
@@ -323,7 +323,10 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 		expect(doc.propertyOccurrences[0]).toEqual({
 			key: 'file.size',
 			rawKey: 'file.size',
+			contexts: EMPTY_FROZEN_ARRAY,
+			tags: EMPTY_FROZEN_ARRAY,
 			source: 'frontmatter',
+			origin: 'Projects/Sprint-12.md',
 			line: null,
 			propertyType: 'text',
 			rawValue: 'large',
@@ -423,72 +426,77 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			],
 		);
 
+		const props = getOrBuildFrozenProperties(doc);
+		const locs = getOrBuildFrozenLocations(doc);
+		const views = buildPropertiesViews(doc.propertyOccurrences);
+
 		expect(doc.file.parent).toBe('');
 		expect(doc.tags).toEqual(['Project', 'extra-tag', 'inline-tag', 'work/urgent']);
-		expect(doc.tagLocations).toEqual([
-			{ tag: 'Project', source: 'frontmatter', origin: '[[RootNote.md|RootNote]]' },
-			{ tag: 'work/urgent', source: 'frontmatter', origin: '[[RootNote.md|RootNote]]' },
-			{ tag: 'work/urgent', source: 'frontmatter', origin: '[[RootNote.md|RootNote]]' },
-			{ tag: 'extra-tag', source: 'dataview', origin: '[[RootNote.md|RootNote]]' },
-			{ tag: 'work/urgent', source: 'inline', origin: '[[RootNote.md|RootNote]]' },
-			{ tag: 'inline-tag', source: 'inline', origin: '[[RootNote.md|RootNote]]' },
+		expect(locs.tags).toEqual([
+			{ tag: 'Project', source: 'frontmatter', origin: 'RootNote.md' },
+			{ tag: 'work/urgent', source: 'frontmatter', origin: 'RootNote.md' },
+			{ tag: 'work/urgent', source: 'frontmatter', origin: 'RootNote.md' },
+			{ tag: 'extra-tag', source: 'dataview', origin: 'RootNote.md' },
+			{ tag: 'work/urgent', source: 'inline', origin: 'RootNote.md' },
+			{ tag: 'inline-tag', source: 'inline', origin: 'RootNote.md' },
 		]);
-		expect(doc.properties['tags']).toBeUndefined();
-		expect(doc.properties['tag']).toBeUndefined();
-		expect(doc.properties['aliases']).toBeUndefined();
-		expect(doc.properties['alias']).toBeUndefined();
-		expect(doc.propertyKeys).toEqual([]);
-		expect(doc.propertyLocations).toEqual([]);
+		expect(props['tags']).toBeUndefined();
+		expect(props['tag']).toBeUndefined();
+		expect(props['aliases']).toBeUndefined();
+		expect(props['alias']).toBeUndefined();
+		expect(views.propertyKeys).toEqual([]);
+		expect(locs.properties).toEqual([]);
 		expect(doc.propertyOccurrences).toEqual([]);
 		expect(doc.aliases).toEqual(['First Alias', '42', 'Second Alias']);
-		expect(doc.aliasLocations).toEqual([
-			{ alias: 'First Alias', source: 'frontmatter', origin: '[[RootNote.md|RootNote]]' },
-			{ alias: '42', source: 'frontmatter', origin: '[[RootNote.md|RootNote]]' },
-			{ alias: 'Second Alias', source: 'dataview', origin: '[[RootNote.md|RootNote]]' },
+		expect(locs.aliases).toEqual([
+			{ alias: 'First Alias', source: 'frontmatter', origin: 'RootNote.md' },
+			{ alias: '42', source: 'frontmatter', origin: 'RootNote.md' },
+			{ alias: 'Second Alias', source: 'dataview', origin: 'RootNote.md' },
 		]);
 		expect(doc.headings).toEqual([
-			{ text: 'H1', level: 1, origin: '[[RootNote.md#H1|RootNote]]' },
-			{ text: 'H6', level: 6, origin: '[[RootNote.md#H6|RootNote]]' },
-			{ text: 'H3', level: 3, origin: '[[RootNote.md#H3|RootNote]]' },
+			{ text: 'H1', level: 1, origin: 'RootNote.md#H1' },
+			{ text: 'H6', level: 6, origin: 'RootNote.md#H6' },
+			{ text: 'H3', level: 3, origin: 'RootNote.md#H3' },
 		]);
 		expect(doc.links).toEqual([
 			{
-				link: 'RefNote',
-				rawTarget: 'RefNote',
-				resolvedPath: null,
+				target: 'RefNote',
+				path: null,
 				subpath: '',
-				displayText: 'Ref',
+				label: 'Ref',
 				source: 'frontmatter',
 				property: null,
-				origin: '[[RootNote.md|RootNote]]',
+				origin: 'RootNote.md',
 			},
 		]);
 		expect(doc.embeds).toEqual([
 			{
-				link: 'Diagram.png#page=1',
-				rawTarget: 'Diagram.png',
-				resolvedPath: null,
+				target: 'Diagram.png#page=1',
+				path: null,
 				subpath: '#page=1',
-				displayText: 'Diagram.png#page=1',
+				label: null,
 				source: 'embed',
 				property: null,
-				origin: '[[RootNote.md|RootNote]]',
+				origin: 'RootNote.md',
 			},
 		]);
 		expect(doc.blocks).toEqual([
-			{ id: 'Block-One', origin: '[[RootNote.md#^Block-One|RootNote]]' },
-			{ id: 'block-two', origin: '[[RootNote.md#^block-two|RootNote]]' },
+			{ id: 'Block-One', origin: 'RootNote.md#^Block-One' },
+			{ id: 'block-two', origin: 'RootNote.md#^block-two' },
 		]);
-		expect(doc.propertyKeys).not.toContain('position');
+		expect(views.propertyKeys).not.toContain('position');
 
 		const docEmptyScalarTag = normalizeObsidianMetadata(
 			makeFile(),
 			{ frontmatter: { tags: '', '◊Rhizome': '00' } },
 			config,
 		);
-		expect(docEmptyScalarTag.propertyKeys).toEqual([]);
-		expect(docEmptyScalarTag.properties['tags']).toBeUndefined();
-		expect(docEmptyScalarTag.properties['◊rhizome']).toBeUndefined();
+		const emptyProps = getOrBuildFrozenProperties(docEmptyScalarTag);
+		expect(buildPropertiesViews(docEmptyScalarTag.propertyOccurrences).propertyKeys).toEqual(
+			[],
+		);
+		expect(emptyProps['tags']).toBeUndefined();
+		expect(emptyProps['◊rhizome']).toBeUndefined();
 		expect(docEmptyScalarTag.propertyOccurrences).toEqual([]);
 	});
 
@@ -505,11 +513,13 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			config,
 		);
 
+		const props = getOrBuildFrozenProperties(doc);
+		const locs = getOrBuildFrozenLocations(doc);
 		expect(doc.cssclasses).toEqual(['wide-page', 'cards', 'legacy']);
-		expect(doc.properties['cssclasses']).toBeUndefined();
-		expect(doc.properties['cssclass']).toBeUndefined();
+		expect(props['cssclasses']).toBeUndefined();
+		expect(props['cssclass']).toBeUndefined();
 		expect(doc.propertyOccurrences).toEqual([]);
-		expect(doc.propertyLocations).toEqual([]);
+		expect(locs.properties).toEqual([]);
 	});
 
 	it('validates file stats eagerly and throws on out-of-range or non-integer stats', () => {
@@ -550,11 +560,12 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			{ key: ' CONSTRUCTOR ', value: 'evil', line: 2 },
 		]);
 
-		expect(doc.propertyKeys).toEqual(['safe']);
-		expect(doc.properties['safe']).toBe('ok');
+		const views = buildPropertiesViews(doc.propertyOccurrences);
+		expect(views.propertyKeys).toEqual(['safe']);
+		expect(views.properties['safe']).toBe('ok');
 		for (const forbidden of FORBIDDEN_KEYS) {
-			expect(doc.propertyKeys).not.toContain(forbidden);
-			expect(Object.prototype.hasOwnProperty.call(doc.properties, forbidden)).toBe(false);
+			expect(views.propertyKeys).not.toContain(forbidden);
+			expect(Object.prototype.hasOwnProperty.call(views.properties, forbidden)).toBe(false);
 		}
 
 		// Direct call to buildPropertiesViews also guards against forbidden keys
@@ -562,7 +573,10 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			{
 				key: '__proto__',
 				rawKey: '__proto__',
+				contexts: EMPTY_FROZEN_ARRAY,
+				tags: EMPTY_FROZEN_ARRAY,
 				source: 'dataview',
+				origin: 'Notes/A.md',
 				line: 1,
 				propertyType: 'text',
 				rawValue: 'x',
@@ -600,7 +614,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		expect(doc.tags).toEqual(['initial']);
 		expect(doc.headings).toEqual([
-			{ text: 'Initial Heading', level: 2, origin: '[[Notes/A.md#Initial Heading|A]]' },
+			{ text: 'Initial Heading', level: 2, origin: 'Notes/A.md#Initial Heading' },
 		]);
 	});
 
@@ -624,16 +638,17 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		for (const field of [
 			'aliases',
-			'aliasLocations',
 			'tags',
-			'tagLocations',
 			'headings',
 			'links',
 			'embeds',
 			'blocks',
-			'propertyKeys',
-			'properties',
-			'propertyLocations',
+			'propertyOccurrences',
+			'aliasLocationTuples',
+			'tagLocationTuples',
+			'coreDigest',
+			'locationsDigest',
+			'topologyDigest',
 		] as const) {
 			const desc = Object.getOwnPropertyDescriptor(doc, field);
 			expect(desc).toBeDefined();
@@ -645,7 +660,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 		expect(cloned).toEqual(doc);
 	});
 
-	it('populates flattened doc.file fields and defensively copies frontmatter arrays, occurrence.rawValue, and single-occurrence array views in doc.properties', () => {
+	it('populates flattened doc.file fields and defensively copies frontmatter arrays, occurrence.rawValue, and Stage-1/Stage-2 array views', () => {
 		const config = getStandardConfig();
 		const inputStat = { ctime: 1700000000000, mtime: 1700000005000, size: 512 };
 		const tfile = makeFile({ stat: inputStat });
@@ -661,29 +676,32 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			config,
 		);
 
+		const views = buildPropertiesViews(doc.propertyOccurrences);
+		const locs = getOrBuildFrozenLocations(doc);
+
 		expect('stat' in doc.file).toBe(false);
 		expect(doc.file.created).toBe('2023-11-14T17:13');
 		expect(doc.file.modified).toBe('2023-11-14T17:13');
 		expect(doc.file.size).toBe(512);
 		expect(doc.propertyOccurrences[0]?.rawValue).not.toBe(fmList);
-		expect(doc.properties['categories']).not.toBe(fmList);
-		expect(doc.properties['categories']).not.toBe(doc.propertyOccurrences[0]?.rawValue);
-		expect(doc.propertyLocations[0]?.value).not.toBe(fmList);
-		expect(doc.propertyLocations[0]?.value).not.toBe(doc.propertyOccurrences[0]?.rawValue);
-		expect(doc.propertyLocations[0]?.value).not.toBe(doc.properties['categories']);
+		expect(views.properties['categories']).not.toBe(fmList);
+		expect(views.properties['categories']).not.toBe(doc.propertyOccurrences[0]?.rawValue);
+		expect(locs.properties[0]?.value).not.toBe(fmList);
+		expect(locs.properties[0]?.value).not.toBe(doc.propertyOccurrences[0]?.rawValue);
+		expect(locs.properties[0]?.value).not.toBe(views.properties['categories']);
 
 		// Mutating caller inputs must not affect the normalized document
 		inputStat.size = 999999;
 		fmList.push('mutated-input');
 		expect(doc.file.size).toBe(512);
 		expect(doc.propertyOccurrences[0]?.rawValue).toEqual(['alpha', 'beta']);
-		expect(doc.properties['categories']).toEqual(['alpha', 'beta']);
-		expect(doc.propertyLocations[0]?.value).toEqual(['alpha', 'beta']);
+		expect(views.properties['categories']).toEqual(['alpha', 'beta']);
+		expect(locs.properties[0]?.value).toEqual(['alpha', 'beta']);
 
-		// Mutating doc.properties[key] array must not corrupt doc.propertyOccurrences[0].rawValue
-		(doc.properties['categories'] as unknown[]).push('mutated-view');
+		// Mutating mutable buildPropertiesViews[key] array must not corrupt doc.propertyOccurrences[0].rawValue
+		(views.properties['categories'] as unknown[]).push('mutated-view');
 		expect(doc.propertyOccurrences[0]?.rawValue).toEqual(['alpha', 'beta']);
-		expect(doc.propertyLocations[0]?.value).toEqual(['alpha', 'beta']);
+		expect(locs.properties[0]?.value).toEqual(['alpha', 'beta']);
 	});
 
 	it('orders frontmatterLinks before inline links and resolves 3-tier origin wikilinks across links, embeds, tagLocations, aliasLocations, and propertyLocations', () => {
@@ -762,77 +780,79 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			],
 		);
 
+		const props = getOrBuildFrozenProperties(doc);
+		const locs = getOrBuildFrozenLocations(doc);
+
 		// 1. Links order: frontmatterLinks first, then inline links
 		expect(
-			doc.links.map((l) => ({ link: l.link, source: l.source, origin: l.origin })),
+			doc.links.map((l) => ({ target: l.target, source: l.source, origin: l.origin })),
 		).toEqual([
 			{
-				link: 'FmTarget1',
+				target: 'FmTarget1',
 				source: 'frontmatter',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
-				link: 'FmTarget2',
+				target: 'FmTarget2',
 				source: 'frontmatter',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
-				link: 'BeforeHeading',
+				target: 'BeforeHeading',
 				source: 'inline',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
-				link: 'InHeading',
+				target: 'InHeading',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#Clean Heading|Plan]]',
+				origin: 'Projects/Plan.md#Clean Heading',
 			},
 			{
-				link: 'InNestedBlock',
+				target: 'InNestedBlock',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#^inner-block|Plan]]',
+				origin: 'Projects/Plan.md#^inner-block',
 			},
 			{
-				link: 'SpanningOutOfBlock',
+				target: 'SpanningOutOfBlock',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#^inner-block|Plan]]',
+				origin: 'Projects/Plan.md#^inner-block',
 			},
 			{
-				link: 'StartingBeforeBlock',
+				target: 'StartingBeforeBlock',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#Clean Heading|Plan]]',
+				origin: 'Projects/Plan.md#Clean Heading',
 			},
 			{
-				link: 'UnderUnsafeHeading',
+				target: 'UnderUnsafeHeading',
 				source: 'inline',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
-				link: 'UnderPipeHeading',
+				target: 'UnderPipeHeading',
 				source: 'inline',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
-				link: 'InUnsafeBlockUnderCleanHeading',
+				target: 'InUnsafeBlockUnderCleanHeading',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#Final Section|Plan]]',
+				origin: 'Projects/Plan.md#Final Section',
 			},
 		]);
 
 		// 2. Embeds origin
 		expect(doc.embeds).toEqual([
 			{
-				link: 'Chart.png',
-				rawTarget: 'Chart.png',
-				resolvedPath: null,
+				target: 'Chart.png',
+				path: null,
 				subpath: '',
-				displayText: 'Chart.png',
+				label: null,
 				source: 'embed',
 				property: null,
-				origin: '[[Projects/Plan.md#^outer-block|Plan]]',
+				origin: 'Projects/Plan.md#^outer-block',
 			},
 		]);
 
-		// 3. Tags (authored-case sorted set) & tagLocations (authored casing and appearance order: frontmatter -> inline)
+		// 3. Tags (authored-case sorted set) & locations.tags (authored casing and appearance order: frontmatter -> inline)
 		expect(doc.tags).toEqual([
 			'body-block',
 			'body-fallback',
@@ -842,103 +862,103 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			'inline-b',
 			'inline-in-block',
 		]);
-		expect(doc.tagLocations).toEqual([
+		expect(locs.tags).toEqual([
 			{
 				tag: 'fm-tag',
 				source: 'frontmatter',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
 				tag: 'inline-a',
 				source: 'dataview',
-				origin: '[[Projects/Plan.md#Clean Heading|Plan]]',
+				origin: 'Projects/Plan.md#Clean Heading',
 			},
 			{
 				tag: 'inline-b',
 				source: 'dataview',
-				origin: '[[Projects/Plan.md#Clean Heading|Plan]]',
+				origin: 'Projects/Plan.md#Clean Heading',
 			},
 			{
 				tag: 'inline-in-block',
 				source: 'dataview',
-				origin: '[[Projects/Plan.md#^inner-block|Plan]]',
+				origin: 'Projects/Plan.md#^inner-block',
 			},
 			{
 				tag: 'body-block',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#^inner-block|Plan]]',
+				origin: 'Projects/Plan.md#^inner-block',
 			},
 			{
 				tag: 'body-heading',
 				source: 'inline',
-				origin: '[[Projects/Plan.md#Clean Heading|Plan]]',
+				origin: 'Projects/Plan.md#Clean Heading',
 			},
 			{
 				tag: 'body-fallback',
 				source: 'inline',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 		]);
 
-		// 4. Aliases (deduplicated first-seen order) & aliasLocations (full occurrence stream)
+		// 4. Aliases (deduplicated first-seen order) & locations.aliases (full occurrence stream)
 		expect(doc.aliases).toEqual(['FM Alias', 'Shared Alias', 'White Wizard']);
-		expect(doc.aliasLocations).toEqual([
+		expect(locs.aliases).toEqual([
 			{
 				alias: 'FM Alias',
 				source: 'frontmatter',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
 				alias: 'Shared Alias',
 				source: 'frontmatter',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
 				alias: 'Shared Alias',
 				source: 'dataview',
-				origin: '[[Projects/Plan.md#^inner-block|Plan]]',
+				origin: 'Projects/Plan.md#^inner-block',
 			},
 			{
 				alias: 'White Wizard',
 				source: 'dataview',
-				origin: '[[Projects/Plan.md#^inner-block|Plan]]',
+				origin: 'Projects/Plan.md#^inner-block',
 			},
 		]);
 
-		// 5. Properties & propertyLocations (authored key casing + collision resolution)
-		expect(doc.properties['Owner']).toEqual(['Alice', 'Bob']);
-		expect(doc.propertyLocations).toEqual([
+		// 5. Properties & locations.properties (authored key casing + collision resolution)
+		expect(props['Owner']).toEqual(['Alice', 'Bob']);
+		expect(locs.properties).toEqual([
 			{
 				property: 'Owner',
+				contexts: EMPTY_FROZEN_ARRAY,
+				tags: EMPTY_FROZEN_ARRAY,
 				value: 'Alice',
 				source: 'frontmatter',
-				origin: '[[Projects/Plan.md|Plan]]',
+				origin: 'Projects/Plan.md',
 			},
 			{
 				property: 'Owner',
+				contexts: EMPTY_FROZEN_ARRAY,
+				tags: EMPTY_FROZEN_ARRAY,
 				value: 'Bob',
 				source: 'dataview',
-				origin: '[[Projects/Plan.md#Clean Heading|Plan]]',
+				origin: 'Projects/Plan.md#Clean Heading',
 			},
 		]);
 
 		// 6. Bounded unique origin pool across the entire document
 		const distinctOrigins = new Set(
-			[
-				...doc.links,
-				...doc.embeds,
-				...doc.tagLocations,
-				...doc.aliasLocations,
-				...doc.propertyLocations,
-			].map((item) => item.origin),
+			[...doc.links, ...doc.embeds, ...locs.tags, ...locs.aliases, ...locs.properties].map(
+				(item) => item.origin,
+			),
 		);
 		expect(distinctOrigins).toEqual(
 			new Set([
-				'[[Projects/Plan.md|Plan]]',
-				'[[Projects/Plan.md#Clean Heading|Plan]]',
-				'[[Projects/Plan.md#Final Section|Plan]]',
-				'[[Projects/Plan.md#^inner-block|Plan]]',
-				'[[Projects/Plan.md#^outer-block|Plan]]',
+				'Projects/Plan.md',
+				'Projects/Plan.md#Clean Heading',
+				'Projects/Plan.md#Final Section',
+				'Projects/Plan.md#^inner-block',
+				'Projects/Plan.md#^outer-block',
 			]),
 		);
 	});
@@ -973,37 +993,35 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			],
 		);
 
-		expect(doc.properties['onlyEmptyString']).toBeNull();
-		expect(doc.properties['emptyThenNull']).toBeNull();
-		expect(doc.properties['nullThenEmpty']).toBeNull();
-		expect(doc.properties['nullThenScalar']).toBe('resolved');
-		expect(doc.properties['scalarThenEmpty']).toBe('kept');
-		expect(doc.properties['nullThenTwoScalars']).toEqual(['first', 'second']);
-		expect(doc.properties['nullThenArrayThenScalar']).toEqual(['x', 'y']);
-		expect(doc.properties['arrayWithNull']).toEqual([null, 'a', '', 'b']);
+		const props = getOrBuildFrozenProperties(doc);
+		const locs = getOrBuildFrozenLocations(doc);
 
-		// In propertyLocations, top-level vacuous scalars normalize to null while arrays preserve internal elements
+		expect(props['onlyEmptyString']).toBeNull();
+		expect(props['emptyThenNull']).toBeNull();
+		expect(props['nullThenEmpty']).toBeNull();
+		expect(props['nullThenScalar']).toBe('resolved');
+		expect(props['scalarThenEmpty']).toBe('kept');
+		expect(props['nullThenTwoScalars']).toEqual(['first', 'second']);
+		expect(props['nullThenArrayThenScalar']).toEqual(['x', 'y']);
+		expect(props['arrayWithNull']).toEqual([null, 'a', '', 'b']);
+
+		// In locations.properties, top-level vacuous scalars normalize to null while arrays preserve internal elements
 		expect(
-			doc.propertyLocations
-				.filter((pl) => pl.property === 'nullThenScalar')
-				.map((pl) => pl.value),
+			locs.properties.filter((pl) => pl.property === 'nullThenScalar').map((pl) => pl.value),
 		).toEqual([null, 'resolved']);
 		expect(
-			doc.propertyLocations
-				.filter((pl) => pl.property === 'arrayWithNull')
-				.map((pl) => pl.value),
+			locs.properties.filter((pl) => pl.property === 'arrayWithNull').map((pl) => pl.value),
 		).toEqual([[null, 'a', ''], 'b']);
 	});
 
-	it('precomputes per-note origin lookup table with createOriginWikiLinkResolver and handles partial Pos mocks and tie-breakers', () => {
+	it('precomputes per-note origin lookup table with createOriginTargetResolver and handles partial Pos mocks and tie-breakers', () => {
 		const pos = (startOffset: number, endOffset: number) => ({
 			start: { line: 1, col: 0, offset: startOffset },
 			end: { line: 1, col: 0, offset: endOffset },
 		});
 
-		const resolver = createOriginWikiLinkResolver(
+		const resolver = createOriginTargetResolver(
 			'Folder/Note.md',
-			'Note',
 			{
 				missingPos: { id: 'no-pos', position: {} as never },
 				tieLaterStart: { id: 'later-start', position: pos(110, 150) },
@@ -1021,22 +1039,22 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			],
 		);
 
-		expect(resolver.noteOrigin).toBe('[[Folder/Note.md|Note]]');
+		expect(resolver.noteOrigin).toBe('Folder/Note.md');
 		expect(resolver.resolve(undefined)).toBe(resolver.noteOrigin);
 		expect(resolver.resolve({} as never)).toBe(resolver.noteOrigin);
 
 		// Equal span (40), tie broken by larger startOffset (110 > 100)
-		expect(resolver.resolve(pos(120, 125))).toBe('[[Folder/Note.md#^later-start|Note]]');
+		expect(resolver.resolve(pos(120, 125))).toBe('Folder/Note.md#^later-start');
 
 		// Equal span and equal startOffset, tie broken by first seen in blocks record
-		expect(resolver.resolve(pos(210, 215))).toBe('[[Folder/Note.md#^first-tie|Note]]');
+		expect(resolver.resolve(pos(210, 215))).toBe('Folder/Note.md#^first-tie');
 
 		// Duplicate heading text reuses the same origin string
-		expect(resolver.resolve(pos(25, 30))).toBe('[[Folder/Note.md#Duplicate Heading|Note]]');
-		expect(resolver.resolve(pos(55, 60))).toBe('[[Folder/Note.md#Duplicate Heading|Note]]');
+		expect(resolver.resolve(pos(25, 30))).toBe('Folder/Note.md#Duplicate Heading');
+		expect(resolver.resolve(pos(55, 60))).toBe('Folder/Note.md#Duplicate Heading');
 
 		// Heading tie at same startOffset broken by last in appearance order
-		expect(resolver.resolve(pos(315, 320))).toBe('[[Folder/Note.md#Same Offset Last|Note]]');
+		expect(resolver.resolve(pos(315, 320))).toBe('Folder/Note.md#Same Offset Last');
 
 		// Blank active heading falls back directly to noteOrigin (does not walk back to Same Offset Last)
 		expect(resolver.resolve(pos(360, 365))).toBe(resolver.noteOrigin);
@@ -1102,87 +1120,87 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		expect(
 			doc.links.map((l) => ({
-				link: l.link,
-				displayText: l.displayText,
-				resolvedPath: l.resolvedPath,
+				target: l.target,
+				label: l.label,
+				path: l.path,
 				source: l.source,
 				property: l.property,
 			})),
 		).toEqual([
 			{
-				link: 'ProjA',
-				displayText: 'ProjA',
-				resolvedPath: 'Vault/ProjA.md',
+				target: 'Vault/ProjA.md',
+				label: null,
+				path: 'Vault/ProjA.md',
 				source: 'frontmatter',
 				property: 'Project',
 			},
 			{
-				link: 'Goal1',
-				displayText: 'Goal1',
-				resolvedPath: 'Vault/Goal1.md',
+				target: 'Vault/Goal1.md',
+				label: null,
+				path: 'Vault/Goal1.md',
 				source: 'frontmatter',
 				property: 'up',
 			},
 			{
-				link: 'Goal2',
-				displayText: 'Goal2',
-				resolvedPath: 'Vault/Goal2.md',
+				target: 'Vault/Goal2.md',
+				label: null,
+				path: 'Vault/Goal2.md',
 				source: 'frontmatter',
 				property: 'up',
 			},
 			{
-				link: 'DottedScalar',
-				displayText: 'DottedScalar',
-				resolvedPath: 'Vault/DottedScalar.md',
+				target: 'Vault/DottedScalar.md',
+				label: null,
+				path: 'Vault/DottedScalar.md',
 				source: 'frontmatter',
 				property: 'rel.parent',
 			},
 			{
-				link: 'DottedItem',
-				displayText: 'DottedItem',
-				resolvedPath: 'Vault/DottedItem.md',
+				target: 'Vault/DottedItem.md',
+				label: null,
+				path: 'Vault/DottedItem.md',
 				source: 'frontmatter',
 				property: 'rel.list',
 			},
 			{
-				link: 'LiteralNumericKey',
-				displayText: 'LiteralNumericKey',
-				resolvedPath: 'Vault/LiteralNumericKey.md',
+				target: 'Vault/LiteralNumericKey.md',
+				label: null,
+				path: 'Vault/LiteralNumericKey.md',
 				source: 'frontmatter',
 				property: 'v.1',
 			},
 			{
-				link: 'ProseNote',
-				displayText: 'ProseNote',
-				resolvedPath: 'Vault/ProseNote.md',
+				target: 'Vault/ProseNote.md',
+				label: null,
+				path: 'Vault/ProseNote.md',
 				source: 'inline',
 				property: null,
 			},
 			{
-				link: 'Alice',
-				displayText: 'Alice',
-				resolvedPath: 'Vault/Alice.md',
+				target: 'Vault/Alice.md',
+				label: null,
+				path: 'Vault/Alice.md',
 				source: 'inline',
 				property: 'Assignee',
 			},
 			{
-				link: 'Bob',
-				displayText: 'Robert',
-				resolvedPath: 'Vault/Bob.md',
+				target: 'Vault/Bob.md',
+				label: 'Robert',
+				path: 'Vault/Bob.md',
 				source: 'inline',
 				property: 'Reviewer',
 			},
 			{
-				link: 'Task0',
-				displayText: 'Task0',
-				resolvedPath: 'Vault/Task0.md',
+				target: 'Vault/Task0.md',
+				label: null,
+				path: 'Vault/Task0.md',
 				source: 'inline',
 				property: 'BlockedBy',
 			},
 			{
-				link: 'Unresolved',
-				displayText: 'Unresolved',
-				resolvedPath: null,
+				target: 'Unresolved',
+				label: null,
+				path: null,
 				source: 'inline',
 				property: 'BlockedBy',
 			},

@@ -6,51 +6,88 @@ import {
 	type ObsidianFileInput,
 	type ResolveLinkPathFn,
 } from './metadata-normalizer';
+import { forwardRawLinkInputs, getRawLinkInputs, rebindOriginTarget } from './origin-resolver';
+import { forwardDocumentSpanTable } from './span-table';
+import { computeCoreDigest, computeLocationsDigest, forwardPropertiesMemo } from './stage0-digests';
 import { formatEpochMsToMinuteIso } from './temporal';
 import type {
 	DocumentDiagnostic,
-	NormalizedAliasLocation,
 	NormalizedBlock,
 	NormalizedDocument,
 	NormalizedFileInfo,
 	NormalizedHeading,
 	NormalizedLink,
-	NormalizedPropertyLocation,
-	NormalizedTagLocation,
 	NormalizedTask,
+	PropertyOccurrence,
 	ResolvedEngineConfig,
 } from './types';
 
-function isSelfSubpathLink(rawLink: string): boolean {
-	return rawLink.length > 0 && (rawLink[0] === '#' || rawLink[0] === '^');
+function formatCanonicalLinkTarget(base: string, subpath: string): string {
+	return subpath.startsWith('^') ? `${base}#${subpath}` : `${base}${subpath}`;
+}
+
+function splitRawLinkTarget(
+	rawLink: string | undefined,
+	item: NormalizedLink,
+	sourcePath: string,
+): { readonly isSelf: boolean; readonly rawTarget: string } {
+	if (rawLink !== undefined) {
+		if (rawLink.length > 0 && (rawLink[0] === '#' || rawLink[0] === '^')) {
+			return { isSelf: true, rawTarget: sourcePath };
+		}
+		const targetLen = rawLink.length - item.subpath.length;
+		return {
+			isSelf: false,
+			rawTarget:
+				item.subpath.length > 0 && targetLen >= 0 ? rawLink.slice(0, targetLen) : rawLink,
+		};
+	}
+	// Fallback for synthetic fixtures created without normalizeObsidianMetadata
+	const canonicalSubpath = item.subpath.startsWith('^') ? `#${item.subpath}` : item.subpath;
+	if (
+		canonicalSubpath.length > 0 &&
+		item.path === sourcePath &&
+		item.target === `${sourcePath}${canonicalSubpath}`
+	) {
+		return { isSelf: false, rawTarget: sourcePath };
+	}
+	const baseTarget =
+		canonicalSubpath.length > 0 && item.target.endsWith(canonicalSubpath)
+			? item.target.slice(0, item.target.length - canonicalSubpath.length)
+			: item.target;
+	return { isSelf: false, rawTarget: item.path ?? baseTarget };
 }
 
 function rebindLinksOnly(
-	items: NormalizedLink[],
+	items: readonly NormalizedLink[],
 	sourcePath: string,
 	resolveLinkPath: ResolveLinkPathFn | undefined,
-): { readonly items: NormalizedLink[]; readonly changed: boolean } {
+): { readonly items: readonly NormalizedLink[]; readonly changed: boolean } {
 	if (items.length === 0) {
 		return { items, changed: false };
 	}
+	const rawLinks = getRawLinkInputs(items);
 	let next: NormalizedLink[] | null = null;
+
 	for (let i = 0; i < items.length; i++) {
 		const item = items[i]!;
-		const resolvedPath = isSelfSubpathLink(item.link)
+		const { isSelf, rawTarget } = splitRawLinkTarget(rawLinks?.[i], item, sourcePath);
+		const path = isSelf
 			? sourcePath
 			: resolveLinkPath
-				? resolveLinkPath(item.rawTarget, sourcePath)
+				? resolveLinkPath(rawTarget, sourcePath)
 				: null;
-		if (resolvedPath !== item.resolvedPath) {
+		const target = formatCanonicalLinkTarget(path ?? rawTarget, item.subpath);
+
+		if (path !== item.path || target !== item.target) {
 			if (next === null) {
 				next = items.slice(0, i);
 			}
 			next.push({
-				link: item.link,
-				rawTarget: item.rawTarget,
-				resolvedPath,
+				target,
+				path,
 				subpath: item.subpath,
-				displayText: item.displayText,
+				label: item.label,
 				source: item.source,
 				property: item.property,
 				origin: item.origin,
@@ -59,43 +96,52 @@ function rebindLinksOnly(
 			next.push(item);
 		}
 	}
-	return next !== null ? { items: next, changed: true } : { items, changed: false };
+
+	if (next !== null) {
+		forwardRawLinkInputs(items, next);
+		return { items: next, changed: true };
+	}
+	return { items, changed: false };
 }
 
 function rebindMovedLinks(
-	items: NormalizedLink[],
+	items: readonly NormalizedLink[],
+	oldSourcePath: string,
 	newSourcePath: string,
 	resolveLinkPath: ResolveLinkPathFn | undefined,
 	rebindOrigin: (prevOrigin: string) => string,
-): NormalizedLink[] {
+): readonly NormalizedLink[] {
 	if (items.length === 0) {
 		return items;
 	}
+	const rawLinks = getRawLinkInputs(items);
 	let next: NormalizedLink[] | null = null;
+
 	for (let i = 0; i < items.length; i++) {
 		const item = items[i]!;
-		const selfSubpath = isSelfSubpathLink(item.link);
-		const rawTarget = selfSubpath ? newSourcePath : item.rawTarget;
-		const resolvedPath = selfSubpath
+		const { isSelf, rawTarget: prevRawTarget } = splitRawLinkTarget(
+			rawLinks?.[i],
+			item,
+			oldSourcePath,
+		);
+		const rawTarget = isSelf ? newSourcePath : prevRawTarget;
+		const path = isSelf
 			? newSourcePath
 			: resolveLinkPath
 				? resolveLinkPath(rawTarget, newSourcePath)
 				: null;
+		const target = formatCanonicalLinkTarget(path ?? rawTarget, item.subpath);
 		const origin = rebindOrigin(item.origin);
-		if (
-			rawTarget !== item.rawTarget ||
-			resolvedPath !== item.resolvedPath ||
-			origin !== item.origin
-		) {
+
+		if (path !== item.path || target !== item.target || origin !== item.origin) {
 			if (next === null) {
 				next = items.slice(0, i);
 			}
 			next.push({
-				link: item.link,
-				rawTarget,
-				resolvedPath,
+				target,
+				path,
 				subpath: item.subpath,
-				displayText: item.displayText,
+				label: item.label,
 				source: item.source,
 				property: item.property,
 				origin,
@@ -104,17 +150,38 @@ function rebindMovedLinks(
 			next.push(item);
 		}
 	}
-	return next ?? items;
+
+	if (next !== null) {
+		forwardRawLinkInputs(items, next);
+		return next;
+	}
+	return items;
+}
+
+function rebindLocationTuples(
+	tuples: readonly string[],
+	rebindOrigin: (prevOrigin: string) => string,
+): readonly string[] {
+	if (tuples.length === 0) {
+		return tuples;
+	}
+	const next = tuples.slice();
+	let changed = false;
+	for (let i = 2; i < next.length; i += 3) {
+		const prevOrigin = next[i]!;
+		const rebound = rebindOrigin(prevOrigin);
+		if (rebound !== prevOrigin) {
+			next[i] = rebound;
+			changed = true;
+		}
+	}
+	return changed ? next : tuples;
 }
 
 /**
- * Incrementally re-evaluates `resolvedPath` on `prevDoc.links` and `prevDoc.embeds`
+ * Incrementally re-evaluates `path` and `target` on `prevDoc.links` and `prevDoc.embeds`
  * for an unmoved note whose intrinsic metadata, body scan, stats, and engine config
  * are unchanged.
- *
- * @remarks
- * Reuses all 15 non-link fields of `prevDoc` and any unchanged `NormalizedLink`
- * elements by reference. Returns `prevDoc` directly if no `resolvedPath` changed.
  */
 export function rebindDocumentLinks(
 	prevDoc: NormalizedDocument,
@@ -126,13 +193,11 @@ export function rebindDocumentLinks(
 	if (!reboundLinks.changed && !reboundEmbeds.changed) {
 		return prevDoc;
 	}
-	return {
-		normalizationFingerprint: prevDoc.normalizationFingerprint,
+
+	const coreDigest = computeCoreDigest({
 		file: prevDoc.file,
 		aliases: prevDoc.aliases,
-		aliasLocations: prevDoc.aliasLocations,
 		tags: prevDoc.tags,
-		tagLocations: prevDoc.tagLocations,
 		cssclasses: prevDoc.cssclasses,
 		headings: prevDoc.headings,
 		links: reboundLinks.items,
@@ -140,24 +205,35 @@ export function rebindDocumentLinks(
 		blocks: prevDoc.blocks,
 		tasks: prevDoc.tasks,
 		propertyOccurrences: prevDoc.propertyOccurrences,
-		propertyKeys: prevDoc.propertyKeys,
-		properties: prevDoc.properties,
-		propertyLocations: prevDoc.propertyLocations,
+	});
+
+	const nextDoc: NormalizedDocument = {
+		normalizationFingerprint: prevDoc.normalizationFingerprint,
+		file: prevDoc.file,
+		aliases: prevDoc.aliases,
+		tags: prevDoc.tags,
+		cssclasses: prevDoc.cssclasses,
+		headings: prevDoc.headings,
+		links: reboundLinks.items,
+		embeds: reboundEmbeds.items,
+		blocks: prevDoc.blocks,
+		tasks: prevDoc.tasks,
+		propertyOccurrences: prevDoc.propertyOccurrences,
+		aliasLocationTuples: prevDoc.aliasLocationTuples,
+		tagLocationTuples: prevDoc.tagLocationTuples,
+		coreDigest,
+		locationsDigest: prevDoc.locationsDigest,
+		topologyDigest: prevDoc.topologyDigest,
 		diagnostics: prevDoc.diagnostics,
 	};
+	forwardDocumentSpanTable(prevDoc, nextDoc);
+	return nextDoc;
 }
 
 /**
  * Incrementally rebinds a `NormalizedDocument` after a `TFile` move/rename (or `stat`-only
  * update) when its `CachedMetadata` object, `BodyScanCache` revision, and engine config
  * fingerprint are unchanged.
- *
- * @remarks
- * Reuses intrinsic property/tag/alias/task structures (`aliases`, `tags`, `cssclasses`,
- * `propertyOccurrences`, `propertyKeys`, `properties`, and nested frozen arrays/maps)
- * by reference while updating `file` (`setInternalFileEpochMs`), `origin` wikilinks,
- * `links`/`embeds` target resolution, and `diagnostics` paths to match a cold
- * `normalizeObsidianMetadata` build bit-for-bit.
  */
 export function rebindMovedDocument(
 	prevDoc: NormalizedDocument,
@@ -180,10 +256,8 @@ export function rebindMovedDocument(
 
 	const file: NormalizedFileInfo = createNormalizedFileInfo({
 		path: tfile.path,
-		name: tfile.name,
-		basename: tfile.basename,
-		extension: tfile.extension,
 		parent: tfile.parent?.path && tfile.parent.path !== '/' ? tfile.parent.path : '',
+		basename: tfile.basename,
 		created,
 		modified,
 		size,
@@ -192,18 +266,16 @@ export function rebindMovedDocument(
 
 	const oldPath = prevDoc.file.path;
 	const oldBasename = prevDoc.file.basename;
-	const identityMoved = oldPath !== tfile.path || oldBasename !== tfile.basename;
+	const pathMoved = oldPath !== tfile.path;
+	const basenameChanged = oldBasename !== tfile.basename;
 
-	if (!identityMoved) {
+	if (!pathMoved && !basenameChanged) {
 		const reboundLinks = rebindLinksOnly(prevDoc.links, tfile.path, resolveLinkPath);
 		const reboundEmbeds = rebindLinksOnly(prevDoc.embeds, tfile.path, resolveLinkPath);
-		return {
-			normalizationFingerprint,
+		const coreDigest = computeCoreDigest({
 			file,
 			aliases: prevDoc.aliases,
-			aliasLocations: prevDoc.aliasLocations,
 			tags: prevDoc.tags,
-			tagLocations: prevDoc.tagLocations,
 			cssclasses: prevDoc.cssclasses,
 			headings: prevDoc.headings,
 			links: reboundLinks.items,
@@ -211,61 +283,49 @@ export function rebindMovedDocument(
 			blocks: prevDoc.blocks,
 			tasks: prevDoc.tasks,
 			propertyOccurrences: prevDoc.propertyOccurrences,
-			propertyKeys: prevDoc.propertyKeys,
-			properties: prevDoc.properties,
-			propertyLocations: prevDoc.propertyLocations,
+		});
+		const nextDoc: NormalizedDocument = {
+			normalizationFingerprint,
+			file,
+			aliases: prevDoc.aliases,
+			tags: prevDoc.tags,
+			cssclasses: prevDoc.cssclasses,
+			headings: prevDoc.headings,
+			links: reboundLinks.items,
+			embeds: reboundEmbeds.items,
+			blocks: prevDoc.blocks,
+			tasks: prevDoc.tasks,
+			propertyOccurrences: prevDoc.propertyOccurrences,
+			aliasLocationTuples: prevDoc.aliasLocationTuples,
+			tagLocationTuples: prevDoc.tagLocationTuples,
+			coreDigest,
+			locationsDigest: prevDoc.locationsDigest,
+			topologyDigest: prevDoc.topologyDigest,
 			diagnostics: prevDoc.diagnostics,
 		};
+		forwardDocumentSpanTable(prevDoc, nextDoc);
+		return nextDoc;
 	}
 
-	const oldNoteOrigin = `[[${oldPath}|${oldBasename}]]`;
-	const newNoteOrigin = `[[${tfile.path}|${tfile.basename}]]`;
-	const oldAnchorPrefix = `[[${oldPath}#`;
-	const oldSuffix = `|${oldBasename}]]`;
-	const minAnchoredLen = oldAnchorPrefix.length + oldSuffix.length;
-	const originMemo = new Map<string, string>([[oldNoteOrigin, newNoteOrigin]]);
-
+	const originMemo = new Map<string, string>([[oldPath, tfile.path]]);
 	const rebindOrigin = (prevOrigin: string): string => {
+		if (!pathMoved) return prevOrigin;
 		const hit = originMemo.get(prevOrigin);
-		if (hit !== undefined) {
-			return hit;
-		}
-		let rebound = newNoteOrigin;
-		if (
-			prevOrigin.length >= minAnchoredLen &&
-			prevOrigin.startsWith(oldAnchorPrefix) &&
-			prevOrigin.endsWith(oldSuffix)
-		) {
-			const anchor = prevOrigin.slice(
-				oldAnchorPrefix.length,
-				prevOrigin.length - oldSuffix.length,
-			);
-			rebound = `[[${tfile.path}#${anchor}|${tfile.basename}]]`;
-		}
+		if (hit !== undefined) return hit;
+		const rebound = rebindOriginTarget(prevOrigin, oldPath, tfile.path);
 		originMemo.set(prevOrigin, rebound);
 		return rebound;
 	};
 
-	const aliasLocations: NormalizedAliasLocation[] =
-		prevDoc.aliasLocations.length === 0
-			? prevDoc.aliasLocations
-			: prevDoc.aliasLocations.map((loc) => ({
-					alias: loc.alias,
-					source: loc.source,
-					origin: rebindOrigin(loc.origin),
-				}));
+	const aliasLocationTuples = pathMoved
+		? rebindLocationTuples(prevDoc.aliasLocationTuples, rebindOrigin)
+		: prevDoc.aliasLocationTuples;
+	const tagLocationTuples = pathMoved
+		? rebindLocationTuples(prevDoc.tagLocationTuples, rebindOrigin)
+		: prevDoc.tagLocationTuples;
 
-	const tagLocations: NormalizedTagLocation[] =
-		prevDoc.tagLocations.length === 0
-			? prevDoc.tagLocations
-			: prevDoc.tagLocations.map((loc) => ({
-					tag: loc.tag,
-					source: loc.source,
-					origin: rebindOrigin(loc.origin),
-				}));
-
-	const headings: NormalizedHeading[] =
-		prevDoc.headings.length === 0
+	const headings: readonly NormalizedHeading[] =
+		!pathMoved || prevDoc.headings.length === 0
 			? prevDoc.headings
 			: prevDoc.headings.map((h) => ({
 					text: h.text,
@@ -273,36 +333,39 @@ export function rebindMovedDocument(
 					origin: rebindOrigin(h.origin),
 				}));
 
-	const links = rebindMovedLinks(prevDoc.links, tfile.path, resolveLinkPath, rebindOrigin);
-	const embeds = rebindMovedLinks(prevDoc.embeds, tfile.path, resolveLinkPath, rebindOrigin);
+	const links = pathMoved
+		? rebindMovedLinks(prevDoc.links, oldPath, tfile.path, resolveLinkPath, rebindOrigin)
+		: rebindLinksOnly(prevDoc.links, tfile.path, resolveLinkPath).items;
+	const embeds = pathMoved
+		? rebindMovedLinks(prevDoc.embeds, oldPath, tfile.path, resolveLinkPath, rebindOrigin)
+		: rebindLinksOnly(prevDoc.embeds, tfile.path, resolveLinkPath).items;
 
-	const blocks: NormalizedBlock[] =
-		prevDoc.blocks.length === 0
+	const blocks: readonly NormalizedBlock[] =
+		!pathMoved || prevDoc.blocks.length === 0
 			? prevDoc.blocks
 			: prevDoc.blocks.map((b) => ({
 					id: b.id,
 					origin: rebindOrigin(b.origin),
 				}));
 
-	const tasks: NormalizedTask[] =
-		prevDoc.tasks.length === 0
+	const tasks: readonly NormalizedTask[] =
+		!pathMoved || prevDoc.tasks.length === 0
 			? prevDoc.tasks
 			: prevDoc.tasks.map((t) => ({
 					...t,
 					origin: rebindOrigin(t.origin),
 				}));
 
-	const propertyLocations: NormalizedPropertyLocation[] =
-		prevDoc.propertyLocations.length === 0
-			? prevDoc.propertyLocations
-			: prevDoc.propertyLocations.map((loc) => ({
-					property: loc.property,
-					value: loc.value,
-					source: loc.source,
-					origin: rebindOrigin(loc.origin),
+	const propertyOccurrences: readonly PropertyOccurrence[] =
+		!pathMoved || prevDoc.propertyOccurrences.length === 0
+			? prevDoc.propertyOccurrences
+			: prevDoc.propertyOccurrences.map((occ) => ({
+					...occ,
+					origin: rebindOrigin(occ.origin),
 				}));
+	forwardPropertiesMemo(prevDoc.propertyOccurrences, propertyOccurrences);
 
-	const diagnostics: DocumentDiagnostic[] =
+	const diagnostics: readonly DocumentDiagnostic[] =
 		prevDoc.diagnostics.length === 0
 			? prevDoc.diagnostics
 			: prevDoc.diagnostics.map((d) => ({
@@ -311,23 +374,41 @@ export function rebindMovedDocument(
 					fileBasename: tfile.basename,
 				}));
 
-	return {
-		normalizationFingerprint,
+	const coreDigest = computeCoreDigest({
 		file,
 		aliases: prevDoc.aliases,
-		aliasLocations,
 		tags: prevDoc.tags,
-		tagLocations,
 		cssclasses: prevDoc.cssclasses,
 		headings,
 		links,
 		embeds,
 		blocks,
 		tasks,
-		propertyOccurrences: prevDoc.propertyOccurrences,
-		propertyKeys: prevDoc.propertyKeys,
-		properties: prevDoc.properties,
-		propertyLocations,
+		propertyOccurrences,
+	});
+	const locationsDigest = pathMoved
+		? computeLocationsDigest(aliasLocationTuples, tagLocationTuples, propertyOccurrences)
+		: prevDoc.locationsDigest;
+
+	const nextDoc: NormalizedDocument = {
+		normalizationFingerprint,
+		file,
+		aliases: prevDoc.aliases,
+		tags: prevDoc.tags,
+		cssclasses: prevDoc.cssclasses,
+		headings,
+		links,
+		embeds,
+		blocks,
+		tasks,
+		propertyOccurrences,
+		aliasLocationTuples,
+		tagLocationTuples,
+		coreDigest,
+		locationsDigest,
+		topologyDigest: prevDoc.topologyDigest,
 		diagnostics,
 	};
+	forwardDocumentSpanTable(prevDoc, nextDoc);
+	return nextDoc;
 }

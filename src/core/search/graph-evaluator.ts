@@ -60,7 +60,7 @@ export class VaultGraphSnapshot {
 		for (let u = 0; u < vCount; u++) {
 			const links = docs[u]!.links;
 			for (let i = 0; i < links.length; i++) {
-				const resolved = links[i]!.resolvedPath;
+				const resolved = links[i]!.path;
 				if (resolved === null) continue;
 				const v = this.docIndexByPath.get(resolved);
 				if (v !== undefined) {
@@ -89,7 +89,7 @@ export class VaultGraphSnapshot {
 		for (let u = 0; u < vCount; u++) {
 			const embeds = docs[u]!.embeds;
 			for (let i = 0; i < embeds.length; i++) {
-				const resolved = embeds[i]!.resolvedPath;
+				const resolved = embeds[i]!.path;
 				if (resolved === null) continue;
 				const v = this.docIndexByPath.get(resolved);
 				if (v !== undefined) {
@@ -183,10 +183,10 @@ export class VaultGraphSnapshot {
 					const link = links[i]!;
 					if (
 						link.property !== null &&
-						link.resolvedPath !== null &&
+						link.path !== null &&
 						link.property.toLowerCase() === lowerKey
 					) {
-						const v = this.docIndexByPath.get(link.resolvedPath);
+						const v = this.docIndexByPath.get(link.path);
 						if (v !== undefined) {
 							fwdSets[u]!.add(v);
 							revSets[v]!.add(u);

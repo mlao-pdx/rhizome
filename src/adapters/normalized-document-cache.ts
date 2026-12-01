@@ -853,9 +853,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				storedAtPath.key.mtime === mtime &&
 				storedAtPath.key.size === size &&
 				storedAtPath.doc.file.path === file.path &&
-				storedAtPath.doc.file.name === file.name &&
 				storedAtPath.doc.file.basename === file.basename &&
-				storedAtPath.doc.file.extension === file.extension &&
 				storedAtPath.doc.file.parent === normalizeParentPath(file)
 			) {
 				return rebindDocumentLinks(storedAtPath.doc, file.path, resolveLinkPath);

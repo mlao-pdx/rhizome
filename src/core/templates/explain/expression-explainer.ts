@@ -214,6 +214,34 @@ export function describeLiquidFilterStep(
 			return argsCode
 				? `applies RFC 3986 / Markdown-safe URI transform (${argsCode})`
 				: 'URI-encodes string (`uri`)';
+		case 'path':
+			return 'extracts file path (`path`)';
+		case 'subpath':
+			return 'extracts `#...` subpath (`subpath`)';
+		case 'parent':
+			return 'extracts parent folder path (`parent`)';
+		case 'basename':
+			return 'extracts leaf filename without extension (`basename`)';
+		case 'extension':
+			return 'extracts file extension (`extension`)';
+		case 'segments':
+			return 'splits path into `/` segments (`segments`)';
+		case 'wikilink':
+			return argsCode
+				? `constructs Obsidian wikilink (${argsCode})`
+				: 'constructs Obsidian wikilink (`wikilink`)';
+		case 'locations':
+			return argsCode
+				? `extracts Stage-2 occurrence provenance (${argsCode})`
+				: 'extracts Stage-2 occurrence provenance (`locations`)';
+		case 'inside':
+			return argsCode
+				? `filters or binds items spatially inside ${argsCode}`
+				: 'filters items by spatial containment (`inside`)';
+		case 'encloses':
+			return argsCode
+				? `filters or attaches items spatially enclosed by container (${argsCode})`
+				: 'filters containers by spatial containment (`encloses`)';
 		case 'round':
 			return argsCode
 				? `rounds to ${argsCode} decimal(s)`

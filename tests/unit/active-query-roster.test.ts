@@ -29,7 +29,11 @@ import {
 	computeCodeBlockSentinelHash,
 	RenderSentinelStore,
 } from '../../src/adapters/render-sentinel-store';
-import { runVaultQuery, type VaultQueryResult } from '../../src/adapters/vault-query-runner';
+import {
+	runVaultQuery,
+	type VaultQueryMatch,
+	type VaultQueryResult,
+} from '../../src/adapters/vault-query-runner';
 import { createNormalizedFileInfo, initEngineConfig } from '../../src/core/search';
 import {
 	parsedTemplateReferencesHost,
@@ -218,11 +222,20 @@ describe('Deterministic payload hashing', () => {
 		const res = await runVaultQuery(app, { q: '#project' }, { timeZone: 'UTC' });
 		const match = res['q']![0]!;
 
-		const one = { ...match, backlinks: [{ path: 'notes/source.md', count: 1 }] };
-		const two = { ...match, backlinks: [{ path: 'notes/source.md', count: 2 }] };
-		const renamed = {
+		const one: VaultQueryMatch = {
 			...match,
-			backlinks: [{ path: 'notes/renamed.md', count: 1 }],
+			backlinks: [{ path: 'notes/source.md', count: 1, origin: 'notes/source.md' }],
+			locations: match.locations,
+		};
+		const two: VaultQueryMatch = {
+			...match,
+			backlinks: [{ path: 'notes/source.md', count: 2, origin: 'notes/source.md' }],
+			locations: match.locations,
+		};
+		const renamed: VaultQueryMatch = {
+			...match,
+			backlinks: [{ path: 'notes/renamed.md', count: 1, origin: 'notes/renamed.md' }],
+			locations: match.locations,
 		};
 
 		expect(hashVaultQueryMatch(one)).not.toBe(hashVaultQueryMatch(two));
@@ -2177,43 +2190,36 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 	});
 
 	it('hashVaultQueryMatch differentiates links by property attribution vs prose null', () => {
-		const baseMatch = {
+		const baseMatch: VaultQueryMatch = {
 			file: createNormalizedFileInfo({
 				path: 'notes/a.md',
-				name: 'a.md',
 				basename: 'a',
-				extension: 'md',
 				parent: 'notes',
 				created: '2026-01-01T00:00',
 				modified: '2026-01-01T00:00',
 				size: 42,
 			}),
 			aliases: [],
-			aliasLocations: [],
 			tags: [],
-			tagLocations: [],
 			cssclasses: [],
 			headings: [],
 			links: [
 				{
-					link: 'Target',
-					rawTarget: 'Target',
-					resolvedPath: 'notes/Target.md',
+					target: 'notes/Target.md',
+					path: 'notes/Target.md',
 					subpath: '',
-					displayText: 'Target',
+					label: null,
 					source: 'inline' as const,
 					property: null as string | null,
-					origin: '[[notes/a.md|a]]',
+					origin: 'notes/a.md',
 				},
 			],
 			embeds: [],
 			blocks: [],
 			tasks: [],
-			propertyKeys: [],
 			properties: Object.create(null) as Record<string, unknown>,
-			propertyLocations: [],
-			diagnostics: [],
 			backlinks: [],
+			locations: { aliases: [], tags: [], properties: [] },
 		};
 
 		const upMatch = {
@@ -3023,8 +3029,80 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		await roster.nudge(1_700_000_000_000, { onlyIfChanged: true });
 		expect(updates).toHaveLength(1);
 		expect(updates[0]?.['linked']?.[0]?.backlinks).toEqual([
-			{ path: 'notes/source.md', count: 1 },
+			{ path: 'notes/source.md', count: 1, origin: 'notes/source.md' },
 		]);
+		roster.clear();
+	});
+
+	it('suppresses spurious onUpdate on host-only subscriptions with includeLocationsInHash or includeTopologyInHash when unrelated notes change', async () => {
+		const hostFile = {
+			path: 'notes/host.md',
+			name: 'host.md',
+			basename: 'host',
+			extension: 'md',
+			parent: { path: 'notes' },
+			stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: 32 },
+		};
+		const otherFile = {
+			path: 'notes/other.md',
+			name: 'other.md',
+			basename: 'other',
+			extension: 'md',
+			parent: { path: 'notes' },
+			stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: 32 },
+		};
+		const caches = new Map<string, Record<string, unknown>>([
+			['notes/host.md', { frontmatter: { status: 'open' } }],
+			['notes/other.md', { frontmatter: { status: 'draft' } }],
+		]);
+		const app = {
+			vault: {
+				configDir: 'mock-config',
+				adapter: { read: async () => '{"types":{}}' },
+				getMarkdownFiles: () => [hostFile, otherFile],
+				getFiles: () => [hostFile, otherFile],
+				getFileByPath: (p: string) =>
+					p === hostFile.path ? hostFile : p === otherFile.path ? otherFile : null,
+				getAbstractFileByPath: (p: string) =>
+					p === hostFile.path ? hostFile : p === otherFile.path ? otherFile : null,
+			},
+			metadataCache: {
+				resolvedLinks: {},
+				unresolvedLinks: {},
+				getFileCache: (f: { path: string }) => caches.get(f.path) ?? null,
+				getFirstLinkpathDest: () => null,
+			},
+		} as unknown as App;
+
+		const index = new BacklinkIndex(app, () => false);
+		const docCache = new NormalizedDocumentCache(app);
+		const roster = new ActiveQueryRoster(app, undefined, index, docCache);
+
+		const opts = {
+			timeZone: 'UTC',
+			referenceTimeMs: 1_700_000_000_000,
+			sourcePath: 'notes/host.md',
+			includeHostInHash: true,
+			includeLocationsInHash: true,
+			includeTopologyInHash: true,
+		};
+		const initial = await runVaultQuery(
+			app,
+			{},
+			{ ...opts, cache: docCache, backlinkIndex: index },
+		);
+
+		const updates: VaultQueryResult[] = [];
+		roster.register({}, opts, initial, (res) => {
+			updates.push(res);
+		});
+
+		// Mutate only other.md so docCache advances while host.md is untouched
+		otherFile.stat.mtime = 61_000;
+		caches.set('notes/other.md', { frontmatter: { status: 'published' } });
+
+		await roster.nudge(1_700_000_000_000, { onlyIfChanged: true });
+		expect(updates).toHaveLength(0);
 		roster.clear();
 	});
 });

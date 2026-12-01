@@ -38,7 +38,7 @@ function extractLinksFromCandidate(candidate: unknown, out: Record<string, unkno
 		}
 		return;
 	}
-	if ('resolvedPath' in u) {
+	if ('path' in u && 'target' in u) {
 		out.push(u);
 	}
 }
@@ -109,7 +109,7 @@ export const targetsFilter = markStructuredEagerFilter(function targetsFilterImp
 			checkFilterRenderLimit(this);
 		}
 		const rec = linkRecords[i]!;
-		const resolvedPath = unwrapLiquidValue(rec.resolvedPath);
+		const resolvedPath = unwrapLiquidValue(rec.path);
 		if (typeof resolvedPath !== 'string' || resolvedPath.length === 0) {
 			continue;
 		}
