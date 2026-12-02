@@ -17,6 +17,7 @@ import {
 	normalizeObsidianMetadata,
 	parseSearchQueryPhrase,
 } from '../../src/core/search';
+import { isPathInExcludedFolders } from '../../src/core/templates';
 
 /**
  * In-memory fake `IDBFactory` that simulates native IndexedDB versioning,
@@ -870,5 +871,112 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 				fuzzy: 0,
 			}),
 		).toBe(true);
+	});
+
+	it('enforces dynamic isPathInExcludedFolders across IDB hydration, ingestFromText, rename, and reconcileVaultBodies (both Plane 1 and Plane 2)', async () => {
+		const fakeIdb = createFakeIdbFactory();
+		const dbName = 'test-excluded-folders-planes';
+		const now = 1_700_000_000_000;
+
+		let excludedFolders: readonly string[] = [];
+		const notes: MockVaultNote[] = [
+			{
+				path: 'Notes/Keep.md',
+				mtime: now - 5_000,
+				size: 60,
+				content: '[stage:: active]\n- [ ] Keep task\nhippocampus memory consolidation',
+				cache: {},
+			},
+			{
+				path: 'Documentation/Guide.md',
+				mtime: now - 5_000,
+				size: 70,
+				content: '[stage:: draft]\n- [ ] Guide task\ncortical column oscillation',
+				cache: {},
+			},
+		];
+
+		const app = {
+			vault: {
+				getMarkdownFiles: () => notes.map(makeTFile),
+				cachedRead: async (file: { path: string }) =>
+					notes.find((n) => n.path === file.path)?.content ?? '',
+			},
+			metadataCache: {
+				getFileCache: (file: { path: string }) =>
+					notes.find((n) => n.path === file.path)?.cache ?? null,
+			},
+		} as unknown as App;
+
+		// Session 1: Documentation is NOT excluded yet; populate both Plane-1 and Plane-2 in IDB
+		const idb1 = new BodyScanIdbStore(dbName, fakeIdb as unknown as IDBFactory);
+		const cache1 = new BodyScanCache(
+			app,
+			undefined,
+			idb1,
+			() => now,
+			(p) => isPathInExcludedFolders(p, excludedFolders),
+		);
+		await cache1.reconcileVaultBodies();
+		const prose1 = await cache1.ensureProseIndexReady();
+		expect(cache1.getEntry('Documentation/Guide.md')?.inlineProperties).toHaveLength(1);
+		expect(prose1.has('Documentation/Guide.md')).toBe(true);
+		await cache1.flushToIndexedDB();
+		expect(fakeIdb.getRawStore(dbName)?.has('Documentation/Guide.md')).toBe(true);
+		expect(fakeIdb.getRawProseStore(dbName)?.has('Documentation/Guide.md')).toBe(true);
+
+		// Session 2: Start up with excludedFolders = ['Documentation'] -> hydrateFromIndexedDB skips & deletes from IDB
+		excludedFolders = ['Documentation'];
+		const idb2 = new BodyScanIdbStore(dbName, fakeIdb as unknown as IDBFactory);
+		const cache2 = new BodyScanCache(
+			app,
+			undefined,
+			idb2,
+			() => now,
+			(p) => isPathInExcludedFolders(p, excludedFolders),
+		);
+		const hydrated2 = await cache2.hydrateFromIndexedDB();
+		expect(hydrated2).toBe(1);
+		expect(cache2.getEntry('Notes/Keep.md')).toBeDefined();
+		expect(cache2.getEntry('Documentation/Guide.md')).toBeUndefined();
+		const prose2 = await cache2.ensureProseIndexReady();
+		expect(prose2.has('Notes/Keep.md')).toBe(true);
+		expect(prose2.has('Documentation/Guide.md')).toBe(false);
+		await cache2.flushToIndexedDB();
+		expect(fakeIdb.getRawStore(dbName)?.has('Documentation/Guide.md')).toBe(false);
+		expect(fakeIdb.getRawProseStore(dbName)?.has('Documentation/Guide.md')).toBe(false);
+
+		// ingestFromText on an excluded note is rejected and does not populate either plane
+		expect(
+			cache2.ingestFromText(makeTFile(notes[1]!), notes[1]!.content, notes[1]!.cache),
+		).toBe(false);
+		expect(cache2.getEntry('Documentation/Guide.md')).toBeUndefined();
+		expect(prose2.has('Documentation/Guide.md')).toBe(false);
+
+		// Rename an indexed note INTO an excluded folder evicts it from both Plane 1 and Plane 2
+		cache2.rename('Notes/Keep.md', 'Documentation/MovedKeep.md');
+		expect(cache2.getEntry('Notes/Keep.md')).toBeUndefined();
+		expect(cache2.getEntry('Documentation/MovedKeep.md')).toBeUndefined();
+		expect(prose2.has('Notes/Keep.md')).toBe(false);
+		expect(prose2.has('Documentation/MovedKeep.md')).toBe(false);
+
+		// Restore Notes/Keep.md and un-exclude Documentation -> reconcileVaultBodies scans both Plane 1 and Plane 2
+		excludedFolders = [];
+		const unexcludedStats = await cache2.reconcileVaultBodies();
+		expect(unexcludedStats.scanned).toBe(2);
+		expect(unexcludedStats.changed).toBe(2);
+		expect(cache2.getEntry('Documentation/Guide.md')?.inlineProperties[0]?.key).toBe('stage');
+		expect(cache2.getEntry('Documentation/Guide.md')?.tasks).toHaveLength(1);
+		expect(prose2.has('Documentation/Guide.md')).toBe(true);
+
+		// Re-excluding Documentation live -> reconcileVaultBodies evicts Plane 1 & Plane 2 and flushes IDB
+		excludedFolders = ['Documentation'];
+		const reexcludedStats = await cache2.reconcileVaultBodies();
+		expect(reexcludedStats.evicted).toBeGreaterThanOrEqual(1);
+		expect(reexcludedStats.changed).toBe(1);
+		expect(cache2.getEntry('Documentation/Guide.md')).toBeUndefined();
+		expect(prose2.has('Documentation/Guide.md')).toBe(false);
+		expect(fakeIdb.getRawStore(dbName)?.has('Documentation/Guide.md')).toBe(false);
+		expect(fakeIdb.getRawProseStore(dbName)?.has('Documentation/Guide.md')).toBe(false);
 	});
 });

@@ -1,0 +1,218 @@
+export const DEFAULT_RHIZOME_FOLDER = '◊Rhizome';
+
+const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/;
+const ILLEGAL_FOLDER_CHAR_RE = /[:*?"<>|]/;
+const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
+
+function hasControlChars(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code <= 0x1f || code === 0x7f) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Parses and normalizes a vault-relative folder path into clean `/`-joined segments,
+ * rejecting empty/root paths, control characters, URL schemes, Windows drive prefixes,
+ * illegal filename characters, dot-segments, and overlaps with `configDir`.
+ */
+export function parseCandidateFolderSegments(
+	rawFolder: string,
+	configDir?: string,
+):
+	| { readonly ok: true; readonly joined: string }
+	| { readonly ok: false; readonly reason: string } {
+	if (hasControlChars(rawFolder)) {
+		return { ok: false, reason: 'Folder path contains control characters.' };
+	}
+	const trimmed = rawFolder
+		.replace(NBSP_CHAR_RE, ' ')
+		.trim()
+		.replace(/\\/g, '/')
+		.replace(/^\/+|\/+$/g, '');
+	if (trimmed.length === 0) {
+		return {
+			ok: false,
+			reason: 'Enter a non-empty folder name (cannot be the vault root).',
+		};
+	}
+	if (
+		URL_SCHEME_RE.test(trimmed) ||
+		WINDOWS_DRIVE_RE.test(trimmed) ||
+		ILLEGAL_FOLDER_CHAR_RE.test(trimmed)
+	) {
+		return { ok: false, reason: 'Folder path contains invalid characters.' };
+	}
+	const segments = trimmed
+		.split('/')
+		.map((seg) => seg.trim())
+		.filter((seg) => seg.length > 0);
+	if (segments.length === 0 || segments.some((seg) => seg.startsWith('.') || seg.endsWith('.'))) {
+		return {
+			ok: false,
+			reason: 'Folder path cannot contain "." or ".." segments or hidden dot-folders.',
+		};
+	}
+	const joined = segments.join('/');
+	const normConfigDir =
+		typeof configDir === 'string'
+			? configDir
+					.trim()
+					.replace(/\\/g, '/')
+					.replace(/^\/+|\/+$/g, '')
+					.toLowerCase()
+			: '';
+	const joinedLower = joined.toLowerCase();
+	if (
+		normConfigDir.length > 0 &&
+		(joinedLower === normConfigDir ||
+			joinedLower.startsWith(`${normConfigDir}/`) ||
+			normConfigDir.startsWith(`${joinedLower}/`))
+	) {
+		return {
+			ok: false,
+			reason: `Folder path cannot overlap with the vault configuration folder ("${configDir ?? ''}").`,
+		};
+	}
+	return { ok: true, joined };
+}
+
+/**
+ * Validates a candidate `rhizomeFolder` setting value. Returns `undefined` when valid or a
+ * concise human-readable error message suitable for Obsidian's declarative settings `validate`.
+ */
+export function validateRhizomeFolderPath(
+	rawFolder: unknown,
+	configDir?: string,
+): string | undefined {
+	if (typeof rawFolder !== 'string') {
+		return 'Enter a non-empty folder name (cannot be the vault root).';
+	}
+	const res = parseCandidateFolderSegments(rawFolder, configDir);
+	return res.ok ? undefined : res.reason;
+}
+
+/**
+ * Normalizes a vault-relative `rhizomeFolder` path, rejecting the vault root (`""` or `"/"`),
+ * traversal segments (`..`), hidden dot-directories, illegal filename characters, and `configDir`
+ * by falling back to `defaultFolder` (or `DEFAULT_RHIZOME_FOLDER`).
+ */
+export function normalizeRhizomeFolderPath(
+	rawFolder: string | undefined,
+	defaultFolder: string = DEFAULT_RHIZOME_FOLDER,
+	configDir?: string,
+): string {
+	if (typeof rawFolder === 'string') {
+		const parsed = parseCandidateFolderSegments(rawFolder, configDir);
+		if (parsed.ok) {
+			return parsed.joined;
+		}
+	}
+	const fallback = parseCandidateFolderSegments(defaultFolder, configDir);
+	return fallback.ok ? fallback.joined : DEFAULT_RHIZOME_FOLDER;
+}
+
+/**
+ * Validates a candidate `excludedFolders` folder prefix using the shared `rhizomeFolder`
+ * path-validation rules. Returns `undefined` when valid or a human-readable error message.
+ */
+export function validateExcludedFolderPath(
+	rawFolder: unknown,
+	configDir?: string,
+): string | undefined {
+	return validateRhizomeFolderPath(rawFolder, configDir);
+}
+
+/**
+ * Normalizes a single candidate `excludedFolders` folder prefix to clean `/`-joined segments,
+ * or returns `null` when invalid.
+ */
+export function normalizeExcludedFolderPath(rawFolder: unknown, configDir?: string): string | null {
+	if (typeof rawFolder !== 'string') {
+		return null;
+	}
+	const parsed = parseCandidateFolderSegments(rawFolder, configDir);
+	return parsed.ok ? parsed.joined : null;
+}
+
+/**
+ * Normalizes and freezes an `excludedFolders` list: falls back to `fallback` when `raw` is not an
+ * array, silently drops invalid entries, and deduplicates exact case-sensitive strings while
+ * preserving insertion order and nested prefixes (such as `"Test"` alongside `"Test/branch-0"`).
+ */
+export function normalizeExcludedFolders(
+	raw: unknown,
+	fallback: readonly string[] = [],
+	configDir?: string,
+): readonly string[] {
+	const source: readonly unknown[] = Array.isArray(raw) ? raw : fallback;
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const item of source) {
+		const normalized = normalizeExcludedFolderPath(item, configDir);
+		if (normalized !== null && !seen.has(normalized)) {
+			seen.add(normalized);
+			result.push(normalized);
+		}
+	}
+	return Object.freeze(result);
+}
+
+function hasNonCanonicalVaultPathChars(path: string): boolean {
+	const len = path.length;
+	if (len === 0) {
+		return false;
+	}
+	const first = path.charCodeAt(0);
+	const last = path.charCodeAt(len - 1);
+	if (
+		first <= 0x20 ||
+		first === 0x2f ||
+		last <= 0x20 ||
+		last === 0x2f ||
+		(first > 0x7f && path.trimStart().length !== len) ||
+		(last > 0x7f && path.trimEnd().length !== len)
+	) {
+		return true;
+	}
+	return (
+		path.includes('\\') ||
+		path.includes('//') ||
+		path.includes('\u00A0') ||
+		path.includes('\u202F')
+	);
+}
+
+/**
+ * Checks whether a vault-relative file path resides strictly inside any folder prefix in
+ * `excludedFolders` using exact case-sensitive segment prefix matching.
+ */
+export function isPathInExcludedFolders(
+	vaultPath: unknown,
+	excludedFolders: readonly string[],
+): boolean {
+	if (excludedFolders.length === 0 || typeof vaultPath !== 'string' || vaultPath.length === 0) {
+		return false;
+	}
+	const normPath = hasNonCanonicalVaultPathChars(vaultPath)
+		? vaultPath
+				.replace(NBSP_CHAR_RE, ' ')
+				.trim()
+				.replace(/\\/g, '/')
+				.replace(/\/+/g, '/')
+				.replace(/^\/+|\/+$/g, '')
+		: vaultPath;
+	if (normPath.length === 0) {
+		return false;
+	}
+	for (const prefix of excludedFolders) {
+		if (prefix.length > 0 && normPath.startsWith(`${prefix}/`)) {
+			return true;
+		}
+	}
+	return false;
+}

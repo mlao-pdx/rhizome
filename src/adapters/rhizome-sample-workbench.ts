@@ -7,8 +7,6 @@ import {
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
 	type ExplainConceptKey,
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
 	type ResolvedEngineConfig,
@@ -20,7 +18,6 @@ import {
 	checkFilterOutputSize,
 	type CoercionInspectableDocument,
 	formatTemplateDiagnosticsMarkdown,
-	isPathInTemplateFolders,
 	isPathInTemplatesFolder,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesHost,
@@ -90,7 +87,6 @@ const coercionDigestMemo = new WeakMap<
 function createVaultCoercionIterable(
 	plugin: RhizomePlugin,
 	resolvedConfig: ResolvedEngineConfig,
-	folderConfig: TemplateFolderConfig,
 ): Iterable<CoercionInspectableDocument> {
 	return {
 		*[Symbol.iterator](): Iterator<CoercionInspectableDocument> {
@@ -103,19 +99,10 @@ function createVaultCoercionIterable(
 				return;
 			}
 			for (const file of plugin.app.vault.getMarkdownFiles()) {
-				if ((file as { deleted?: boolean }).deleted) {
+				if ((file as { deleted?: boolean }).deleted || plugin.isIgnoredNote(file)) {
 					continue;
 				}
 				const cacheEntry = plugin.app.metadataCache.getFileCache(file);
-				if (
-					hasInternalRhizomeFlag(
-						cacheEntry?.frontmatter,
-						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-					) ||
-					isPathInTemplateFolders(file.path, folderConfig)
-				) {
-					continue;
-				}
 				try {
 					const normalized = normalizeObsidianMetadata(file, cacheEntry, resolvedConfig);
 					if (normalized.diagnostics.length > 0) {
@@ -791,7 +778,7 @@ export async function processRhizomeSampleCodeBlock(
 					undefined,
 					plugin.loggerAdapter,
 					plugin.backlinkIndex?.snapshot(),
-					(f) => isPathInTemplateFolders(f.path, folderConfig),
+					(f) => plugin.isIgnoredNote(f),
 					plugin.documentCache,
 				) ?? null
 			);
@@ -843,7 +830,7 @@ export async function processRhizomeSampleCodeBlock(
 			const resolvedCfg = runtimeCtx.resolvedConfig!;
 			const coercionDocs =
 				parsed.env.queries.length > 0
-					? createVaultCoercionIterable(plugin, resolvedCfg, folderConfig)
+					? createVaultCoercionIterable(plugin, resolvedCfg)
 					: [];
 			const telemetry = new RenderTelemetryCollector();
 			const { explainMarkdown, queriedKeysUnion, coercionDigest } =
@@ -1070,7 +1057,7 @@ export async function processRhizomeSampleCodeBlock(
 			const resolvedCfg = runtimeCtx.resolvedConfig!;
 			const coercionDocs =
 				parsed.env.queries.length > 0
-					? createVaultCoercionIterable(plugin, resolvedCfg, folderConfig)
+					? createVaultCoercionIterable(plugin, resolvedCfg)
 					: [];
 			const hostDoc = resolveCurrentHostDoc(resolvedCfg);
 			const { explainMarkdown, queriedKeysUnion, coercionDigest } =
@@ -1229,11 +1216,7 @@ export async function processRhizomeSampleCodeBlock(
 				) {
 					return;
 				}
-				const coerceDocs = createVaultCoercionIterable(
-					plugin,
-					resolvedConfig,
-					folderConfig,
-				);
+				const coerceDocs = createVaultCoercionIterable(plugin, resolvedConfig);
 				const nextDigest = computeCoercionDiagnosticsDigest(
 					plugin,
 					snapshotBundle.queriedKeysUnion,

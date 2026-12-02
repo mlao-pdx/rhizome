@@ -1,4 +1,4 @@
-import { type App, normalizePath } from 'obsidian';
+import { type App, normalizePath, type TFile } from 'obsidian';
 import type { Digest64 } from '@core/hash/xxhash64';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
@@ -295,6 +295,7 @@ export class ActiveQueryRoster {
 	private readonly logger: LoggerPort | undefined;
 	private readonly backlinkIndex: BacklinkIndex | undefined;
 	private readonly documentCache: NormalizedDocumentCache | undefined;
+	private readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
 	private readonly subscriptions = new Map<number, ActiveSubscription>();
 	private readonly groupObservedRevisions = new Map<string, GroupObservedRevisions>();
 	private nextId = 1;
@@ -311,11 +312,13 @@ export class ActiveQueryRoster {
 		logger?: LoggerPort,
 		backlinkIndex?: BacklinkIndex,
 		documentCache?: NormalizedDocumentCache,
+		isIgnoredFile?: (file: TFile) => boolean,
 	) {
 		this.app = app;
 		this.logger = logger;
 		this.backlinkIndex = backlinkIndex;
 		this.documentCache = documentCache;
+		this.isIgnoredFile = isIgnoredFile;
 	}
 
 	/** Number of currently active reactive query subscriptions. */
@@ -746,7 +749,7 @@ export class ActiveQueryRoster {
 						resolveLinkPath,
 						this.logger,
 						backlinks,
-						undefined,
+						this.isIgnoredFile,
 						this.documentCache,
 					);
 					hostDocsByPath.set(sp, doc ?? null);
@@ -851,7 +854,7 @@ export class ActiveQueryRoster {
 											resolveLinkPath,
 											this.logger,
 											backlinks,
-											undefined,
+											this.isIgnoredFile,
 											this.documentCache,
 										)
 									: null;
@@ -1079,6 +1082,9 @@ export class ActiveQueryRoster {
 								...(this.backlinkIndex
 									? { backlinkIndex: this.backlinkIndex }
 									: {}),
+								...(this.isIgnoredFile
+									? { isIgnoredFile: this.isIgnoredFile }
+									: {}),
 							},
 							this.logger,
 						)
@@ -1133,7 +1139,7 @@ export class ActiveQueryRoster {
 									resolveLinkPath,
 									this.logger,
 									backlinks,
-									undefined,
+									this.isIgnoredFile,
 									this.documentCache,
 								) ?? null;
 							hostDocsByPath.set(sub.sourcePath, hostDoc);

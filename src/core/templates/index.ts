@@ -6,6 +6,7 @@ export * from './rhizome-operators';
 export * from './rhizome-kernel-patches';
 export * from './template-blocks';
 export * from './target-path';
+export * from './folder-paths';
 export * from './vault-liquid-fs';
 export * from './query-cutoff';
 export * from './query-sampler';

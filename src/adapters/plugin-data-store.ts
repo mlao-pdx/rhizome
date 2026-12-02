@@ -1,6 +1,7 @@
 import {
 	DEFAULT_RHIZOME_FOLDER,
 	isNewNoteDefaultFolderRung,
+	normalizeExcludedFolders,
 	normalizeRhizomeFolderPath,
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
@@ -43,6 +44,7 @@ export class PluginDataStore {
 		private readonly saveData: (data: PluginData) => Promise<void>,
 		private readonly defaultSettings: RhizomeSettings,
 		private readonly logger?: LoggerPort,
+		private readonly configDir?: string,
 	) {}
 
 	/** Reads `data.json` (once, then cached) and returns the merged settings. */
@@ -63,7 +65,7 @@ export class PluginDataStore {
 		this.readInFlight ??= (async () => {
 			try {
 				const raw = await this.loadData();
-				this.cached = parsePluginData(raw, this.defaultSettings);
+				this.cached = parsePluginData(raw, this.defaultSettings, this.configDir);
 				return this.cached;
 			} catch (error) {
 				this.logger?.log('error', 'Failed to load plugin data', {
@@ -104,12 +106,12 @@ export class PluginDataStore {
  * Forgiving read (design principle 6): an object without a `settings` key
  * is treated as the legacy flat settings shape rather than discarded.
  */
-function parsePluginData(raw: unknown, defaults: RhizomeSettings): PluginData {
+function parsePluginData(raw: unknown, defaults: RhizomeSettings, configDir?: string): PluginData {
 	if (raw !== null && typeof raw === 'object' && 'settings' in raw) {
 		const obj = raw as { settings?: unknown };
-		return { settings: mergeSettings(defaults, obj.settings) };
+		return { settings: mergeSettings(defaults, obj.settings, configDir) };
 	}
-	return { settings: mergeSettings(defaults, raw) };
+	return { settings: mergeSettings(defaults, raw, configDir) };
 }
 
 /**
@@ -121,7 +123,15 @@ export function mergeSettings(
 	configDir?: string,
 ): RhizomeSettings {
 	if (raw === null || typeof raw !== 'object') {
-		return { ...defaults };
+		return {
+			...defaults,
+			rhizomeFolder: normalizeRhizomeFolderPath(
+				defaults.rhizomeFolder,
+				DEFAULT_RHIZOME_FOLDER,
+				configDir,
+			),
+			excludedFolders: normalizeExcludedFolders(defaults.excludedFolders, [], configDir),
+		};
 	}
 	const candidate = raw as Partial<Record<keyof RhizomeSettings, unknown>>;
 	return {
@@ -133,6 +143,11 @@ export function mergeSettings(
 		newNoteDefaultFolderRung: isNewNoteDefaultFolderRung(candidate.newNoteDefaultFolderRung)
 			? candidate.newNoteDefaultFolderRung
 			: defaults.newNoteDefaultFolderRung,
+		excludedFolders: normalizeExcludedFolders(
+			candidate.excludedFolders,
+			defaults.excludedFolders,
+			configDir,
+		),
 		loggingEnabled:
 			typeof candidate.loggingEnabled === 'boolean'
 				? candidate.loggingEnabled

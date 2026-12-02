@@ -269,10 +269,13 @@ export class PluginSettingTab {
 export const createdSettings: Setting[] = [];
 
 export class Setting {
+	settingEl = new MockElement('div', { cls: 'setting-item' });
 	name = '';
 	desc = '';
+	readonly texts: MockTextComponent[] = [];
 	readonly dropdowns: MockDropdownComponent[] = [];
 	readonly buttons: MockButtonComponent[] = [];
+	readonly extraButtons: MockExtraButtonComponent[] = [];
 
 	constructor(_containerEl: unknown) {
 		createdSettings.push(this);
@@ -288,6 +291,13 @@ export class Setting {
 		return this;
 	}
 
+	addText(configure: (component: MockTextComponent) => unknown): this {
+		const text = new MockTextComponent();
+		this.texts.push(text);
+		configure(text);
+		return this;
+	}
+
 	addDropdown(configure: (component: MockDropdownComponent) => unknown): this {
 		const dropdown = new MockDropdownComponent();
 		this.dropdowns.push(dropdown);
@@ -299,6 +309,84 @@ export class Setting {
 		const button = new MockButtonComponent();
 		this.buttons.push(button);
 		configure(button);
+		return this;
+	}
+
+	addExtraButton(configure: (component: MockExtraButtonComponent) => unknown): this {
+		const extraButton = new MockExtraButtonComponent();
+		this.extraButtons.push(extraButton);
+		configure(extraButton);
+		return this;
+	}
+}
+
+/** Minimal stand-in for Obsidian's `TextComponent`. */
+export class MockTextComponent {
+	inputEl: MockElement & { value: string };
+	placeholder = '';
+	disabled = false;
+	changeHandler: ((value: string) => unknown) | undefined;
+
+	constructor() {
+		const el = new MockElement('input') as MockElement & { value: string };
+		el.value = '';
+		this.inputEl = el;
+	}
+
+	getValue(): string {
+		return this.inputEl.value;
+	}
+
+	setValue(value: string): this {
+		this.inputEl.value = value;
+		return this;
+	}
+
+	setPlaceholder(placeholder: string): this {
+		this.placeholder = placeholder;
+		return this;
+	}
+
+	setDisabled(disabled: boolean): this {
+		this.disabled = disabled;
+		return this;
+	}
+
+	onChange(callback: (value: string) => unknown): this {
+		this.changeHandler = callback;
+		return this;
+	}
+
+	onChanged(): void {
+		this.changeHandler?.(this.inputEl.value);
+	}
+}
+
+/** Minimal stand-in for Obsidian's `ExtraButtonComponent`. */
+export class MockExtraButtonComponent {
+	extraSettingsEl = new MockElement('div');
+	icon = '';
+	tooltip = '';
+	disabled = false;
+	clickHandler: (() => unknown) | undefined;
+
+	setIcon(icon: string): this {
+		this.icon = icon;
+		return this;
+	}
+
+	setTooltip(tooltip: string): this {
+		this.tooltip = tooltip;
+		return this;
+	}
+
+	setDisabled(disabled: boolean): this {
+		this.disabled = disabled;
+		return this;
+	}
+
+	onClick(callback: () => unknown): this {
+		this.clickHandler = callback;
 		return this;
 	}
 }
@@ -390,6 +478,52 @@ export function setTooltip(el: HTMLElement, tooltip: string): void {
 	if (el && typeof el.setAttribute === 'function') {
 		el.setAttribute('data-tooltip', tooltip);
 	}
+}
+
+export const createdInputSuggests: unknown[] = [];
+
+export class AbstractInputSuggest<T> {
+	app: unknown;
+	textInputEl: { value?: string | undefined };
+	limit = 100;
+	isOpen = false;
+	selectHandlers: Array<(value: T, evt: MouseEvent | KeyboardEvent) => unknown> = [];
+
+	constructor(app: unknown, textInputEl: unknown) {
+		this.app = app;
+		this.textInputEl =
+			typeof textInputEl === 'object' && textInputEl !== null ? textInputEl : {};
+		createdInputSuggests.push(this);
+	}
+
+	open(): void {
+		this.isOpen = true;
+	}
+
+	close(): void {
+		this.isOpen = false;
+	}
+
+	setValue(value: string): void {
+		this.textInputEl.value = value;
+	}
+
+	getValue(): string {
+		return typeof this.textInputEl.value === 'string' ? this.textInputEl.value : '';
+	}
+
+	onSelect(callback: (value: T, evt: MouseEvent | KeyboardEvent) => unknown): this {
+		this.selectHandlers.push(callback);
+		return this;
+	}
+
+	getSuggestions(_query: string): T[] | Promise<T[]> {
+		return [];
+	}
+
+	renderSuggestion(_value: T, _el: HTMLElement): void {}
+
+	selectSuggestion(_value: T, _evt: MouseEvent | KeyboardEvent): void {}
 }
 
 export class EditorSuggest<T> {
@@ -541,6 +675,8 @@ export interface MockAppOptions {
 	files?: unknown[];
 	/** Markdown files (`vault.getMarkdownFiles()`); defaults to `files` whose path ends in `.md`. */
 	markdownFiles?: unknown[];
+	/** Optional folder list returned by `vault.getAllFolders(includeRoot?)`. */
+	folders?: TFolder[];
 	/** Inverse-link metadata keyed by source path then target path. */
 	resolvedLinks?: Record<string, Record<string, number>>;
 	/** Per-path metadata cache entries returned by `getFileCache`/`getCache`. */
@@ -600,6 +736,19 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 				files.find((file) => (file as { path?: string }).path === path) ?? null,
 			getAbstractFileByPath: (path: string) =>
 				files.find((file) => (file as { path?: string }).path === path) ?? null,
+			...(options.folders !== undefined
+				? {
+						getAllFolders: (includeRoot?: boolean) => {
+							if (includeRoot) {
+								const root = new TFolder();
+								root.path = '';
+								root.name = '';
+								return [root, ...options.folders!];
+							}
+							return [...options.folders!];
+						},
+					}
+				: {}),
 			on: vaultEvents.on,
 			trigger: vaultEvents.trigger,
 		},

@@ -1,6 +1,10 @@
 import { type App, type CachedMetadata, Plugin, type TAbstractFile, TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
-import { isPathInTemplateFolders, type TemplateFolderConfig } from '@core/templates';
+import {
+	isPathInExcludedFolders,
+	isPathInTemplateFolders,
+	type TemplateFolderConfig,
+} from '@core/templates';
 import { ActiveQueryRoster } from './adapters/active-query-roster';
 import { BacklinkIndex } from './adapters/backlink-index';
 import { BodyScanCache } from './adapters/body-scan-cache';
@@ -93,6 +97,7 @@ export default class RhizomePlugin extends Plugin {
 			(data) => this.saveData(data),
 			DEFAULT_SETTINGS,
 			this.loggerAdapter,
+			this.app.vault.configDir,
 		);
 		await this.loadSettings();
 
@@ -114,7 +119,7 @@ export default class RhizomePlugin extends Plugin {
 			this.loggerAdapter,
 			undefined,
 			undefined,
-			(path) => isTemplateFolderNote(path),
+			(path) => this.isPathIgnoredForIndexing(path),
 		);
 		this.documentCache = new NormalizedDocumentCache(
 			this.app,
@@ -131,6 +136,7 @@ export default class RhizomePlugin extends Plugin {
 			this.loggerAdapter,
 			this.backlinkIndex,
 			this.documentCache,
+			(file) => this.isIgnoredNote(file),
 		);
 		this.inlineHostResolver = new InlineHostResolver(
 			this.app,
@@ -238,8 +244,9 @@ export default class RhizomePlugin extends Plugin {
 		this.registerEvent(this.app.metadataCache.on('resolved', markVaultReady));
 
 		// Vault and metadata events schedule a trailing debounced pass; reconciliation against
-		// live vault state happens once when the pass runs. Excluded (DO_NOT_INDEX_OR_QUERY)
-		// notes are ignored unless they were previously indexed and need eviction.
+		// live vault state happens once when the pass runs. Excluded (DO_NOT_INDEX_OR_QUERY,
+		// template folders, or excludedFolders) notes are ignored unless they were previously
+		// indexed and need eviction.
 		this.registerEvent(
 			this.app.metadataCache.on('changed', (file, data, cache) => {
 				if (isTemplateFolderNote(file?.path)) {
@@ -254,13 +261,13 @@ export default class RhizomePlugin extends Plugin {
 				}
 				const nextCache = cache ?? this.app.metadataCache.getFileCache(file);
 				const ignored =
-					isDoNotIndexFrontmatter(nextCache) || isTemplateFolderNote(file.path);
+					isDoNotIndexFrontmatter(nextCache) || this.isPathIgnoredForIndexing(file.path);
 				if (ignored) {
 					this.bodyScanCache.delete(file.path);
 				} else if (typeof data === 'string') {
 					this.bodyScanCache.ingestFromText(file, data, nextCache);
 				}
-				// Excluded notes (DO_NOT_INDEX_OR_QUERY or template folders) are ignored.
+				// Excluded notes (DO_NOT_INDEX_OR_QUERY, template folders, or excludedFolders) are ignored.
 				// Exception: if the note is currently present in documentCache, tracked as a
 				// backlink source, or actively subscribed by an inline host, allow through.
 				if (
@@ -289,10 +296,11 @@ export default class RhizomePlugin extends Plugin {
 				}
 				this.bodyScanCache.delete(file.path);
 				const lastCache = prevCache ?? this.app.metadataCache.getFileCache(file);
-				// Excluded notes (DO_NOT_INDEX_OR_QUERY or template folders) are ignored on deletion unless they are
-				// still present in documentCache, backlinkIndex, or inlineHostResolver.
+				// Excluded notes (DO_NOT_INDEX_OR_QUERY, template folders, or excludedFolders) are ignored on deletion
+				// unless they are still present in documentCache, backlinkIndex, or inlineHostResolver.
 				if (
-					(isDoNotIndexFrontmatter(lastCache) || isTemplateFolderNote(file.path)) &&
+					(isDoNotIndexFrontmatter(lastCache) ||
+						this.isPathIgnoredForIndexing(file.path)) &&
 					this.documentCache.get(file.path) === undefined &&
 					!this.backlinkIndex.hasSource(file.path) &&
 					!this.inlineHostResolver.hasActivePath(file.path)
@@ -306,28 +314,30 @@ export default class RhizomePlugin extends Plugin {
 		this.registerEvent(
 			this.app.vault.on('rename', (file, oldPath) => {
 				if (typeof oldPath === 'string' && typeof file?.path === 'string') {
-					const movedOutOfTemplates =
-						isTemplateFolderNote(oldPath) && !isTemplateFolderNote(file.path);
-					const movedIntoTemplates = isTemplateFolderNote(file.path);
+					const movedOutOfIgnored =
+						this.isPathIgnoredForIndexing(oldPath) &&
+						!this.isPathIgnoredForIndexing(file.path);
+					const movedIntoIgnored = this.isPathIgnoredForIndexing(file.path);
 					const wasCachedInDocumentStore =
 						this.documentCache.get(oldPath) !== undefined ||
 						this.documentCache.get(file.path) !== undefined;
 					this.bodyScanCache.rename(oldPath, file.path);
-					if (movedIntoTemplates) {
+					if (movedIntoIgnored) {
 						this.documentCache.delete(oldPath);
 						this.documentCache.delete(file.path);
-					} else if (movedOutOfTemplates) {
+					} else if (movedOutOfIgnored && this.vaultReady) {
 						void this.bodyScanCache.reconcileVaultBodies(() => {
+							this.inlineHostResolver.notifyIndexRebuilt();
 							scheduleRefresh();
 						});
 					}
 					const renamedCache = getAbstractFileCache(this.app, file);
-					// Excluded notes (DO_NOT_INDEX_OR_QUERY or template folders) are ignored on rename unless oldPath
-					// or newPath was cached in documentCache or tracked in backlinkIndex, in which case
+					// Excluded notes (DO_NOT_INDEX_OR_QUERY, template folders, or excludedFolders) are ignored on rename
+					// unless oldPath or newPath was cached in documentCache or tracked in backlinkIndex, in which case
 					// reconciliation must run to evict the stale entry and refresh active queries.
 					const untrackedIgnored =
 						isMarkdownPath(file.path) &&
-						(isDoNotIndexFrontmatter(renamedCache) || movedIntoTemplates) &&
+						(isDoNotIndexFrontmatter(renamedCache) || movedIntoIgnored) &&
 						!wasCachedInDocumentStore &&
 						!this.backlinkIndex.hasSource(oldPath) &&
 						!this.backlinkIndex.hasSource(file.path);
@@ -485,11 +495,49 @@ export default class RhizomePlugin extends Plugin {
 		await this.dataStore.saveSettings(this.settings);
 	}
 
-	private isIgnoredNote(file: TFile): boolean {
+	isPathIgnoredForIndexing(path: unknown): boolean {
+		return (
+			isMarkdownPath(path) &&
+			(isPathInTemplateFolders(path, this.getTemplateFolderConfig()) ||
+				isPathInExcludedFolders(path, this.settings.excludedFolders))
+		);
+	}
+
+	isIgnoredNote(file: TFile): boolean {
 		return (
 			isDoNotIndexFrontmatter(getAbstractFileCache(this.app, file)) ||
-			isPathInTemplateFolders(file.path, this.getTemplateFolderConfig())
+			isPathInTemplateFolders(file.path, this.getTemplateFolderConfig()) ||
+			isPathInExcludedFolders(file.path, this.settings.excludedFolders)
 		);
+	}
+
+	async handleExcludedFoldersChanged(): Promise<void> {
+		if (this.documentCache) {
+			for (const cachedPath of [...this.documentCache.keys()]) {
+				if (this.isPathIgnoredForIndexing(cachedPath)) {
+					this.documentCache.delete(cachedPath);
+				}
+			}
+		}
+		this.codeBlockRenderCache?.clear();
+		this.backlinkIndex?.dispose();
+		this.activeQueryRoster?.markVaultDirty();
+		this.activeQueryRoster?.resetAll();
+		this.inlineHostResolver?.notifyIndexRebuilt();
+
+		if (this.vaultReady && this.bodyScanCache) {
+			let callbackFired = false;
+			const stats = await this.bodyScanCache.reconcileVaultBodies(() => {
+				callbackFired = true;
+				this.activeQueryRoster?.markVaultDirty();
+			});
+			if (stats.changed > 0 || callbackFired) {
+				this.codeBlockRenderCache?.clear();
+				this.activeQueryRoster?.markVaultDirty();
+				this.activeQueryRoster?.resetAll();
+				this.inlineHostResolver?.notifyIndexRebuilt();
+			}
+		}
 	}
 
 	handleRhizomeFolderChanged(): void {

@@ -437,7 +437,7 @@ export async function executeInsertFromTemplate(
 			undefined,
 			plugin.loggerAdapter,
 			plugin.backlinkIndex?.snapshot(),
-			undefined,
+			(f) => plugin.isIgnoredNote(f),
 			plugin.documentCache,
 		);
 		return doc ? toVaultQueryMatch(doc) : null;

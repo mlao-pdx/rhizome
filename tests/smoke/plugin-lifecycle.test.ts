@@ -46,6 +46,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		await plugin.onload();
 		expect(plugin.settings.loggingEnabled).toBe(false);
 		expect(plugin.settings.logLevel).toBe('warn');
+		expect(plugin.settings.excludedFolders).toEqual([]);
 		expect(openedModals).toHaveLength(0);
 	});
 
@@ -129,6 +130,14 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(templatesGroup.type).toBe('group');
 		expect(templatesGroup.heading).toBe('Templates');
 		expect(templatesGroup.items?.map((item) => item.name)).toEqual(['Default new-note folder']);
+
+		const indexingGroup = definitions[2] as SettingDefinitionGroup<keyof RhizomeSettings>;
+		expect(indexingGroup.type).toBe('group');
+		expect(indexingGroup.heading).toBe('Indexing');
+		expect(indexingGroup.items?.map((item) => item.name)).toEqual([
+			'Excluded folders',
+			'Rebuild index',
+		]);
 
 		// Ordering invariant: the Diagnostics sub-page entry bar must always be the final item.
 		const lastItem = definitions.at(-1) as SettingDefinitionPage<keyof RhizomeSettings>;

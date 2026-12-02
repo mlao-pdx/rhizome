@@ -44,7 +44,7 @@ flowchart TD
 | `[x]`  | **Baseline**  | Shipped   | 4VL Search & Prose Indexer (`search()`), `@query` DAG & Spatial Filters, `rhizome-sample` & Extended Explain Plan, `◊` Inline Expressions, Baseline Runner & `rhizomeFolder` | —                         |
 | `[x]`  | **Chunk 1.1** | Stage 1   | Standalone Classifier Algebra `classify()` + unit & `fast-check` property suite (`P17–P34`, model-printer oracle)                                                            | Baseline                  |
 | `[x]`  | **Chunk 2.1** | Stage 2   | Fence `active` / `closed` `TabMode` & `{% target <Expr> [, mode: <Expr>] %}` unified `<ArgList>` parser                                                                      | Baseline                  |
-| `[ ]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline                  |
+| `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline                  |
 | `[ ]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`                     |
 | `[ ]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`                     |
 | `[ ]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`              |
@@ -87,7 +87,7 @@ flowchart TD
 
 Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), deterministic plugin quiescence, and the live-Obsidian BDD runner before landing scanner, editor, and modal features.
 
-### `[ ]` Chunk 0.1 — `excludedFolders` Indexing Setting & Live Eviction
+### `[x]` Chunk 0.1 — `excludedFolders` Indexing Setting & Live Eviction
 
 - **Depends on:** Baseline
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§2)

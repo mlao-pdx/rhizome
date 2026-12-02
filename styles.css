@@ -311,3 +311,26 @@
 	flex-direction: column;
 	gap: var(--size-4-2, 8px);
 }
+
+/* Settings: Excluded folders inline validation & removable rows */
+.rhizome-excluded-folders-add-setting {
+	flex-wrap: wrap;
+}
+
+.rhizome-setting-validation-error {
+	color: var(--text-error);
+	flex-basis: 100%;
+	font-size: var(--font-smallest, 11px);
+	line-height: 1.4;
+	margin-top: var(--size-4-1, 4px);
+}
+
+.rhizome-excluded-folder-row {
+	padding-block: var(--size-4-1, 4px);
+	padding-left: var(--size-4-3, 12px);
+}
+
+.rhizome-excluded-folder-row .setting-item-name {
+	font-family: var(--font-monospace);
+	font-size: var(--font-smaller, 12px);
+}

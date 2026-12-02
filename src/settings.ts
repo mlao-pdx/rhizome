@@ -17,6 +17,7 @@ import type { LogLevel } from '@ports/logger-port';
 import { LEVEL_ORDER } from './adapters/logger-format';
 import { mergeSettings } from './adapters/plugin-data-store';
 import RhizomePlugin from './main';
+import { buildExcludedFoldersSettingItems } from './ui/excluded-folders-setting';
 
 export { isNewNoteDefaultFolderRung, NEW_NOTE_DEFAULT_FOLDER_RUNGS, type NewNoteDefaultFolderRung };
 
@@ -25,6 +26,8 @@ export interface RhizomeSettings {
 	rhizomeFolder: string;
 	/** Starting rung on the graceful-degradation folder ladder for `template.folders.default`. */
 	newNoteDefaultFolderRung: NewNoteDefaultFolderRung;
+	/** Vault-relative folder prefixes excluded from indexing and queries. */
+	excludedFolders: readonly string[];
 	/** Diagnostics: write logs to the vault. Off by default. */
 	loggingEnabled: boolean;
 	/** Diagnostics: minimum severity written once logging is enabled. */
@@ -34,6 +37,7 @@ export interface RhizomeSettings {
 export const DEFAULT_SETTINGS: RhizomeSettings = {
 	rhizomeFolder: DEFAULT_RHIZOME_FOLDER,
 	newNoteDefaultFolderRung: 'notebookNavigator',
+	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
 	logLevel: 'warn',
 };
@@ -131,6 +135,7 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 * than Obsidian's default `this.plugin.saveData(this.plugin.settings)`.
 	 */
 	override async setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
+		const prevExcluded = this.plugin.settings.excludedFolders;
 		this.plugin.settings = mergeSettings(
 			DEFAULT_SETTINGS,
 			{
@@ -145,6 +150,15 @@ export class RhizomeSettingTab extends PluginSettingTab {
 		} else if (key === 'newNoteDefaultFolderRung') {
 			this.plugin.codeBlockRenderCache?.clear();
 			this.plugin.activeQueryRoster?.resetAll();
+		} else if (key === 'excludedFolders') {
+			this.update();
+			const nextExcluded = this.plugin.settings.excludedFolders;
+			const excludedChanged =
+				nextExcluded.length !== prevExcluded.length ||
+				nextExcluded.some((folder, idx) => folder !== prevExcluded[idx]);
+			if (excludedChanged) {
+				await this.plugin.handleExcludedFoldersChanged?.();
+			}
 		}
 		if (key === 'loggingEnabled' || key === 'logLevel') {
 			this.update();
@@ -199,6 +213,13 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				type: 'group',
 				heading: 'Indexing',
 				items: [
+					...buildExcludedFoldersSettingItems({
+						app: this.app,
+						getExcludedFolders: () => this.plugin.settings.excludedFolders,
+						onChange: async (next) => {
+							await this.setControlValue('excludedFolders', next);
+						},
+					}),
 					{
 						name: 'Rebuild index',
 						desc: 'Clears the cached metadata index and re-scans all notes in the vault.',

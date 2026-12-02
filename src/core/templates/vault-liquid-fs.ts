@@ -1,15 +1,12 @@
 import type { FS } from 'liquidjs';
+import { DEFAULT_RHIZOME_FOLDER, normalizeRhizomeFolderPath } from './folder-paths';
 import { maskQueryBlockBodies } from './query-tag';
 import type { TemplateFolderConfig } from './types';
-
-export const DEFAULT_RHIZOME_FOLDER = '◊Rhizome';
 
 const DEFAULT_LOGS_FOLDER = `${DEFAULT_RHIZOME_FOLDER}/logs`;
 const BLOCKED_PATH_SENTINEL = '__rhizome_blocked_path__';
 const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/;
-const ILLEGAL_FOLDER_CHAR_RE = /[:*?"<>|]/;
-const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
 const FRONTMATTER_OPEN_RE = /^---\r?\n/;
 const FRONTMATTER_CLOSE_RE = /\r?\n---(?:\r?\n|$)/;
 const FRONTMATTER_DO_NOT_INDEX_RE =
@@ -32,16 +29,6 @@ function hasDoNotIndexFrontmatterText(raw: string): boolean {
 	return FRONTMATTER_DO_NOT_INDEX_RE.test(frontmatterBody);
 }
 
-function hasControlChars(value: string): boolean {
-	for (let i = 0; i < value.length; i++) {
-		const code = value.charCodeAt(i);
-		if (code <= 0x1f || code === 0x7f) {
-			return true;
-		}
-	}
-	return false;
-}
-
 /**
  * Resolved, normalized vault-relative folder paths owned underneath `rhizomeFolder`.
  */
@@ -52,102 +39,6 @@ export interface ResolvedTemplateFolders {
 	readonly layoutsFolder: string;
 	readonly logsFolder: string;
 	readonly configDir: string | null;
-}
-
-function parseCandidateFolderSegments(
-	rawFolder: string,
-	configDir?: string,
-):
-	| { readonly ok: true; readonly joined: string }
-	| { readonly ok: false; readonly reason: string } {
-	if (hasControlChars(rawFolder)) {
-		return { ok: false, reason: 'Folder path contains control characters.' };
-	}
-	const trimmed = rawFolder
-		.replace(NBSP_CHAR_RE, ' ')
-		.trim()
-		.replace(/\\/g, '/')
-		.replace(/^\/+|\/+$/g, '');
-	if (trimmed.length === 0) {
-		return {
-			ok: false,
-			reason: 'Enter a non-empty folder name (cannot be the vault root).',
-		};
-	}
-	if (
-		URL_SCHEME_RE.test(trimmed) ||
-		WINDOWS_DRIVE_RE.test(trimmed) ||
-		ILLEGAL_FOLDER_CHAR_RE.test(trimmed)
-	) {
-		return { ok: false, reason: 'Folder path contains invalid characters.' };
-	}
-	const segments = trimmed
-		.split('/')
-		.map((seg) => seg.trim())
-		.filter((seg) => seg.length > 0);
-	if (segments.length === 0 || segments.some((seg) => seg.startsWith('.') || seg.endsWith('.'))) {
-		return {
-			ok: false,
-			reason: 'Folder path cannot contain "." or ".." segments or hidden dot-folders.',
-		};
-	}
-	const joined = segments.join('/');
-	const normConfigDir =
-		typeof configDir === 'string'
-			? configDir
-					.trim()
-					.replace(/\\/g, '/')
-					.replace(/^\/+|\/+$/g, '')
-					.toLowerCase()
-			: '';
-	const joinedLower = joined.toLowerCase();
-	if (
-		normConfigDir.length > 0 &&
-		(joinedLower === normConfigDir ||
-			joinedLower.startsWith(`${normConfigDir}/`) ||
-			normConfigDir.startsWith(`${joinedLower}/`))
-	) {
-		return {
-			ok: false,
-			reason: `Folder path cannot overlap with the vault configuration folder ("${configDir ?? ''}").`,
-		};
-	}
-	return { ok: true, joined };
-}
-
-/**
- * Validates a candidate `rhizomeFolder` setting value. Returns `undefined` when valid or a
- * concise human-readable error message suitable for Obsidian's declarative settings `validate`.
- */
-export function validateRhizomeFolderPath(
-	rawFolder: unknown,
-	configDir?: string,
-): string | undefined {
-	if (typeof rawFolder !== 'string') {
-		return 'Enter a non-empty folder name (cannot be the vault root).';
-	}
-	const res = parseCandidateFolderSegments(rawFolder, configDir);
-	return res.ok ? undefined : res.reason;
-}
-
-/**
- * Normalizes a vault-relative `rhizomeFolder` path, rejecting the vault root (`""` or `"/"`),
- * traversal segments (`..`), hidden dot-directories, illegal filename characters, and `configDir`
- * by falling back to `defaultFolder` (or `DEFAULT_RHIZOME_FOLDER`).
- */
-export function normalizeRhizomeFolderPath(
-	rawFolder: string | undefined,
-	defaultFolder: string = DEFAULT_RHIZOME_FOLDER,
-	configDir?: string,
-): string {
-	if (typeof rawFolder === 'string') {
-		const parsed = parseCandidateFolderSegments(rawFolder, configDir);
-		if (parsed.ok) {
-			return parsed.joined;
-		}
-	}
-	const fallback = parseCandidateFolderSegments(defaultFolder, configDir);
-	return fallback.ok ? fallback.joined : DEFAULT_RHIZOME_FOLDER;
 }
 
 /**
