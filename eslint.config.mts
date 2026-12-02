@@ -21,6 +21,8 @@ export default defineConfig(
 		'scripts/check-licenses.mjs',
 		'scripts/generate-railroad.mjs',
 		'scripts/audit-bundle.mjs',
+		'scripts/release.mjs',
+		'scripts/release.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],

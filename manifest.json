@@ -3,7 +3,8 @@
   "name": "Rhizome",
   "version": "0.1.0",
   "minAppVersion": "1.14.0",
-  "description": "An index and template engine for your vault.",
+  "description": "Index frontmatter and inline properties, query notes, and generate or update Markdown from templates.",
   "author": "B.P. \"Beppie\" Shortway",
+  "authorUrl": "https://github.com/mlao-pdx",
   "isDesktopOnly": false
 }

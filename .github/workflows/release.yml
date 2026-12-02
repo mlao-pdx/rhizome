@@ -13,7 +13,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v6
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Use Node.js
         uses: actions/setup-node@v6
@@ -21,32 +24,120 @@ jobs:
           node-version: 24
           cache: 'npm'
 
+      - name: Verify release tag & manifest
+        id: meta
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          if [[ ! "$tag" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid release tag '$tag'. Expected strict unprefixed SemVer x.y.z (for example, 0.2.0 or 1.0.0)."
+            exit 1
+          fi
+
+          manifest_version="$(node -p "JSON.parse(require('node:fs').readFileSync('manifest.json', 'utf8')).version")"
+          package_version="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
+
+          if [ "$tag" != "$manifest_version" ] || [ "$tag" != "$package_version" ]; then
+            echo "::error::Tag '$tag' does not match manifest.json ('$manifest_version') and package.json ('$package_version'). Run 'npm run release' before pushing tags."
+            exit 1
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$tag" == 0.* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build plugin
         run: |
           npm ci
           npm run build
+          npm run lint
           npm run check:licenses
+          npm test
           npm run audit:bundle
 
-      - name: Check for optional styles
-        id: styles
+      - name: Resolve release artifacts
+        id: artifacts
         run: |
-          [ -f styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "subject_paths<<EOF"
+            echo "main.js"
+            echo "manifest.json"
+            if [ -f styles.css ]; then
+              echo "styles.css"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ -f styles.css ]; then
+            echo "has_styles=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_styles=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Attest build provenance
         uses: actions/attest@v4
         with:
-          subject-path: |
-            main.js
-            ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+          subject-path: ${{ steps.artifacts.outputs.subject_paths }}
 
-      - name: Create release
+      - name: Generate release notes
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          tag="${GITHUB_REF#refs/tags/}"
+          prev_tag=""
+          while IFS= read -r candidate; do
+            [ -z "$candidate" ] && continue
+            [ "$candidate" = "$TAG" ] && continue
+            if git rev-parse --verify --quiet "refs/tags/${candidate}^{commit}" >/dev/null && \
+               git merge-base --is-ancestor "$candidate" "$TAG"; then
+              prev_tag="$candidate"
+              break
+            fi
+          done < <(gh release list --exclude-drafts --limit 50 --json tagName --jq '.[].tagName')
 
-          gh release create "$tag" \
-            --title="$tag" \
-            --draft \
-            main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          if [ -n "$prev_tag" ]; then
+            node scripts/release.mjs --notes-only --from "$prev_tag" --to "$TAG" > "$notes_file"
+          else
+            node scripts/release.mjs --notes-only --to "$TAG" > "$notes_file"
+          fi
+
+      - name: Create or update draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          HAS_STYLES: ${{ steps.artifacts.outputs.has_styles }}
+        run: |
+          assets=(main.js manifest.json)
+          if [ "$HAS_STYLES" = "true" ]; then
+            assets+=(styles.css)
+          fi
+
+          existing_draft="$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null || true)"
+          if [ "$existing_draft" = "false" ]; then
+            echo "::error::Published GitHub Release '$TAG' already exists; refusing to overwrite."
+            exit 1
+          fi
+
+          if [ "$existing_draft" = "true" ]; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" \
+              --title "$TAG" \
+              --notes-file "${RUNNER_TEMP}/release-notes.md" \
+              --draft \
+              --prerelease="$IS_PRERELEASE"
+          else
+            release_args=(
+              "$TAG"
+              --title "$TAG"
+              --notes-file "${RUNNER_TEMP}/release-notes.md"
+              --draft
+            )
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              release_args+=(--prerelease)
+            fi
+            gh release create "${release_args[@]}" "${assets[@]}"
+          fi
