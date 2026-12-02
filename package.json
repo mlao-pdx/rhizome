@@ -1,7 +1,7 @@
 {
   "name": "rhizome",
   "author": "B.P. \"Beppie\" Shortway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Index frontmatter and inline properties, query notes, and generate or update Markdown from templates.",
   "homepage": "https://github.com/mlao-pdx/rhizome",
   "repository": {

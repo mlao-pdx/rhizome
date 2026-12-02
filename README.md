@@ -12,7 +12,7 @@ auditing, and the TSDoc `@remarks` convention.
 
 <!-- release-summary:start -->
 
-> **Status: pre-release.** Not yet in the community plugin catalogue.
+> **Latest release (0.2.0):** Introduces Rhizome's initial pre-release engine for Obsidian (`1.14.0+` on desktop and mobile): four-valued vault queries with full-text prose search and graph traversal, reactive Liquid templates and inline `◊` expressions, one-time note generation, and an interactive `rhizome-sample` authoring workbench. See [CHANGELOG.md](CHANGELOG.md) for full details.
 
 <!-- release-summary:end -->
 
