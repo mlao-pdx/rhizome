@@ -59,6 +59,7 @@ scratch/
 .scratch/
 tmp/
 *.tmp
+.release-notes.md
 
 # Ad hoc / local screenshots (not committed doc assets)
 screenshots/

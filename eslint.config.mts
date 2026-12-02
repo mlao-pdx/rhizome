@@ -23,6 +23,8 @@ export default defineConfig(
 		'scripts/audit-bundle.mjs',
 		'scripts/release.mjs',
 		'scripts/release.d.mts',
+		'scripts/release-notes.mjs',
+		'scripts/release-notes.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],

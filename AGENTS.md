@@ -147,7 +147,11 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   for approval and waiting.
 - Never use shell commit-message commands or `git commit -m "..."`. Compose
   commit messages through the normal interactive commit flow so they can
-  be reviewed before finalizing.
+  be reviewed before finalizing. Exception: when the user explicitly asks to
+  cut a release (or invokes `/release`), follow `.kilo/command/release.md` —
+  author `.release-notes.md` and run `npm run release` (which uses `npm version`
+  to create the local `chore(release): x.y.z` commit and `<version>` annotated
+  tag), and never push to `origin` unless explicitly instructed.
 
 ## Where to look next
 
@@ -160,6 +164,8 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   optional table columns, `meta.source` naming, `‼️...‼️` sensitivity
   markers, and `◊Rhizome` frontmatter flags):
   `src/ports/README.md` and `src/ports/logger-port.ts`.
+- Cutting a SemVer release and authoring `CHANGELOG.md` / `README.md`
+  release notes: `.kilo/command/release.md`.
 - Creating or revising a decision record (rev-tagged IBIS diagrams
   recording a design decision's reasoning and history, with `wins over`
   supersession and `thus` consequence edges): load the

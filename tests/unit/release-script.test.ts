@@ -176,13 +176,25 @@ describe('scripts/release.mjs — git log record parsing & release notes formatt
 		});
 		expect(classifyCommit(records[0]!)).toBe('breaking');
 		expect(classifyCommit(records[1]!)).toBe('release-chore');
-		expect(classifyCommit(records[2]!)).toBe('patch');
+		expect(classifyCommit(records[2]!)).toBe('fix');
+		expect(classifyCommit({ subject: 'perf(index): batch writes' })).toBe('perf');
+		expect(classifyCommit({ subject: 'docs: clarify query syntax' })).toBe('other');
 
 		const notes = formatReleaseNotes([
 			...records,
 			{
 				hash: '99887766554433221100ffeeddccbbaa99887766',
 				subject: 'feat(ui): add diagnostics sub-page',
+				body: '',
+			},
+			{
+				hash: '1234567890abcdef1234567890abcdef12345678',
+				subject: 'perf(index): reduce cold-start allocations',
+				body: '',
+			},
+			{
+				hash: 'abcdef1234567890abcdef1234567890abcdef12',
+				subject: 'docs(spec): update phased roadmap',
 				body: '',
 			},
 		]);
@@ -197,23 +209,63 @@ describe('scripts/release.mjs — git log record parsing & release notes formatt
 				'',
 				'- feat(ui): add diagnostics sub-page (9988776)',
 				'',
-				'### Fixes & maintenance',
+				'### Fixes',
 				'',
 				'- fix: handle trailing newline (ffeeddc)',
+				'',
+				'### Performance improvements',
+				'',
+				'- perf(index): reduce cold-start allocations (1234567)',
 			].join('\n'),
 		);
 		expect(notes).not.toContain('chore(release)');
+		expect(notes).not.toContain('docs(spec)');
 	});
 
 	it('parses CLI flags and rejects unknown or incomplete options', () => {
 		expect(
-			parseCliArgs(['--dry-run', '--promote-1.0.0', '--from', '0.1.0', '--to', '0.2.0']),
+			parseCliArgs([
+				'--dry-run',
+				'--promote-1.0.0',
+				'--auto-notes',
+				'--from',
+				'0.1.0',
+				'--to',
+				'0.2.0',
+			]),
 		).toEqual({
 			dryRun: true,
 			promote100: true,
 			notesOnly: false,
+			applyReleaseNotes: false,
+			cleanupReleaseNotes: false,
+			autoNotes: true,
 			fromTag: '0.1.0',
 			toRef: '0.2.0',
+			help: false,
+		});
+
+		expect(parseCliArgs(['--apply-release-notes'])).toEqual({
+			dryRun: false,
+			promote100: false,
+			notesOnly: false,
+			applyReleaseNotes: true,
+			cleanupReleaseNotes: false,
+			autoNotes: false,
+			fromTag: null,
+			toRef: 'HEAD',
+			help: false,
+		});
+
+		expect(parseCliArgs(['--cleanup-release-notes'])).toEqual({
+			dryRun: false,
+			promote100: false,
+			notesOnly: false,
+			applyReleaseNotes: false,
+			cleanupReleaseNotes: true,
+			autoNotes: false,
+			fromTag: null,
+			toRef: 'HEAD',
 			help: false,
 		});
 

@@ -1,0 +1,39 @@
+---
+description: Cut a SemVer release — inspect commit history since the last tag, synthesize user-facing release notes for CHANGELOG.md and README.md, and run npm run release to create the local release commit and annotated tag without pushing.
+---
+
+Cut a local SemVer release (or preview one when `$ARGUMENTS` or the user asks for `--dry-run`; pass `-- --promote-1.0.0` when graduating `0.y.z` to `1.0.0`).
+
+Steps:
+
+1. **Pre-flight and commit-range inspection:**
+   - Verify the repository is on branch `main` (`git rev-parse --abbrev-ref HEAD`) and `git status --porcelain` is clean (unless the user asked only for a dry-run preview). If uncommitted changes exist, stop and ask the user how to proceed before cutting a release.
+   - Run `npm run release:dry-run` (or `npm run release:dry-run -- --promote-1.0.0` when promoting to `1.0.0`) to inspect the current version, resolved `Base tag`, computed `Next version`, and raw Conventional-Commit breakdown.
+   - Inspect the full commit subjects and bodies across the release range (`git log <base-tag>..HEAD` when a prior SemVer tag exists, or `git log HEAD` for the initial release) so multi-commit arcs and `BREAKING CHANGE:` footers are understood in context.
+
+2. **Author `.release-notes.md` at the repository root:**
+   - Write `.release-notes.md` (gitignored staging file) following the strict grammar enforced by `scripts/release-notes.mjs`:
+     - **Opening summary paragraph (required):** Exactly one concise paragraph of plain Markdown prose (no `#` headings, no bullet/numbered lists, no `>` blockquotes, and no blank-line paragraph splits) summarizing the release's headline capabilities or improvements for Obsidian users. Keep it crisp (1–3 sentences): this exact paragraph is stamped both at the top of `CHANGELOG.md`'s `## [<nextVersion>] - YYYY-MM-DD` entry and inside `README.md`'s `<!-- release-summary:start -->` / `<!-- release-summary:end -->` callout.
+     - **Categorized sections (0–4 optional `###` headings, in canonical order, omitting empty sections):**
+       1. `### Breaking changes`
+       2. `### Features`
+       3. `### Fixes`
+       4. `### Performance improvements`
+   - Apply these editorial rules when synthesizing bullets:
+     - **Write for Obsidian plugin users, not internal module boundaries:** Describe vault, note, property, query, template, and settings behavior clearly without internal file/port jargon unless directly user-facing. Follow the UX copy rules in the `obsidian-plugin-patterns` skill (sentence case, **bold** for literal UI labels, **Settings → ...** arrow notation).
+     - **Coalesce arcs and drop in-window churn:** Merge multi-commit feature/fix arcs into a single clear bullet. Do **not** list an item under `### Breaking changes` if the underlying syntax, setting, or capability was introduced _after_ `Base tag` and never shipped in a prior release.
+     - **Filter internal-only commits:** Omit `test:`, `ci:`, `docs(spec):`, refactorings, and dev-tooling chores unless they have user-visible impact (such as production dependency security fixes or minimum Obsidian version changes).
+   - Run `npm run release:dry-run` (with `-- --promote-1.0.0` if applicable) to verify `.release-notes.md` and `README.md`'s markers pass validation and inspect the rendered `README.md` callout + `CHANGELOG.md` preview.
+   - If the user requested a dry-run only, show the preview, ask whether to keep or remove `.release-notes.md`, and stop here.
+
+3. **Execute the local release (`npm run release`):**
+   - Explain briefly to the user that `npm run release` will run the `preversion` verification suite (`build`, `lint`, `check:licenses`, `test`, `audit:bundle`), update `package.json`, `manifest.json`, `versions.json`, `CHANGELOG.md`, and `README.md`, remove `.release-notes.md`, and create the local `chore(release): <nextVersion>` commit and `<nextVersion>` annotated git tag.
+   - Run `npm run release` (or `npm run release -- --promote-1.0.0`).
+   - If `preversion` fails on any quality gate, `.release-notes.md` remains intact on disk — fix or report the failing check without discarding the authored notes.
+
+4. **Handoff (never push automatically):**
+   - Do **not** run `git push` unless the user explicitly instructs you to push.
+   - Summarize the completed local release: the bumped `<nextVersion>`, the updated `README.md` release-summary callout, and the new `CHANGELOG.md` entry.
+   - Remind the user to:
+     1. Click **Sync Changes** in VS Code (which pushes the tag automatically via `.vscode/settings.json`'s `git.followTagsWhenSync: true`) or run `git push origin main --follow-tags`.
+     2. Review and publish the `--draft` GitHub Release once `.github/workflows/release.yml` finishes building and attesting `main.js`, `manifest.json`, and `styles.css`.

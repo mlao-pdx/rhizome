@@ -1,68 +1,31 @@
 #!/usr/bin/env node
-// Automated Conventional-Commit SemVer release helper and release-notes generator.
+// Automated Conventional-Commit SemVer release helper and release-notes CLI.
 // Uses only Node.js built-ins (zero third-party dependencies).
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+	DEFAULT_CHANGELOG_PREAMBLE,
+	buildAutoReleaseNotesDraft,
+	classifyCommit,
+	collectCommitNoteSections,
+	compareSemver,
+	extractChangelogNotes,
+	formatChangelogReleaseBlock,
+	formatReadmeReleaseCallout,
+	parseReleaseNotesDraft,
+	parseSemver,
+	prependChangelogRelease,
+	updateReadmeReleaseSummary,
+} from './release-notes.mjs';
 
-const STRICT_SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const RELEASE_CHORE_RE = /^chore\(release\):/i;
-const BREAKING_SUBJECT_RE = /^[a-z]+(?:\([^)]*\))?!:/;
-const BREAKING_FOOTER_RE = /^BREAKING[ -]CHANGE:\s+/m;
-const FEAT_SUBJECT_RE = /^feat(?:\([^)]*\))?:/;
+export { classifyCommit, compareSemver, parseSemver };
 
-/**
- * Parses a strict `x.y.z` SemVer string (no `v` prefix or pre-release/build suffixes).
- *
- * @param {string} version
- * @returns {{ major: number; minor: number; patch: number; raw: string } | null}
- */
-export function parseSemver(version) {
-	if (typeof version !== 'string') {
-		return null;
-	}
-	const match = STRICT_SEMVER_RE.exec(version.trim());
-	if (!match) {
-		return null;
-	}
-	return {
-		major: Number(match[1]),
-		minor: Number(match[2]),
-		patch: Number(match[3]),
-		raw: `${match[1]}.${match[2]}.${match[3]}`,
-	};
-}
+const RELEASE_NOTES_DRAFT_FILE = '.release-notes.md';
 
-/**
- * Compares two strict `x.y.z` SemVer strings (`< 0` if `a < b`, `0` if equal, `> 0` if `a > b`).
- *
- * @param {string} a
- * @param {string} b
- * @returns {number}
- */
-export function compareSemver(a, b) {
-	const pa = parseSemver(a);
-	const pb = parseSemver(b);
-	if (!pa || !pb) {
-		throw new Error(`Cannot compare invalid SemVer strings: "${a}" vs "${b}".`);
-	}
-	if (pa.major !== pb.major) {
-		return pa.major - pb.major;
-	}
-	if (pa.minor !== pb.minor) {
-		return pa.minor - pb.minor;
-	}
-	return pa.patch - pb.patch;
-}
-
-/**
- * Parses `git log --format=%H%x1f%s%x1f%b%x1e` output into structured commit records.
- *
- * @param {string} rawOutput
- * @returns {Array<{ hash: string; shortHash: string; subject: string; body: string }>}
- */
+// Parses `git log --format=%H%x1f%s%x1f%b%x1e` output into structured commit records.
 export function parseGitLogRecords(rawOutput) {
 	if (!rawOutput) {
 		return [];
@@ -83,47 +46,12 @@ export function parseGitLogRecords(rawOutput) {
 		if (!hash && !subject) {
 			continue;
 		}
-		records.push({
-			hash,
-			shortHash: hash.slice(0, 7),
-			subject,
-			body,
-		});
+		records.push({ hash, shortHash: hash.slice(0, 7), subject, body });
 	}
 	return records;
 }
 
-/**
- * Classifies a commit for SemVer bumping and release-note grouping.
- *
- * @param {{ subject: string; body?: string }} commit
- * @returns {'release-chore' | 'breaking' | 'feat' | 'patch'}
- */
-export function classifyCommit(commit) {
-	const subject = (commit.subject ?? '').trim();
-	const body = commit.body ?? '';
-
-	if (RELEASE_CHORE_RE.test(subject)) {
-		return 'release-chore';
-	}
-	if (BREAKING_SUBJECT_RE.test(subject) || BREAKING_FOOTER_RE.test(body)) {
-		return 'breaking';
-	}
-	if (FEAT_SUBJECT_RE.test(subject)) {
-		return 'feat';
-	}
-	return 'patch';
-}
-
-/**
- * Computes the next strict `x.y.z` SemVer version according to Rhizome's `0.y.z` vs `>= 1.0.0`
- * bump rules and optional `--promote-1.0.0` manual graduation flag.
- *
- * @param {string} currentVersion
- * @param {Array<{ subject: string; body?: string }>} commits
- * @param {{ promote100?: boolean; lastTag?: string | null }} [options]
- * @returns {string}
- */
+// Computes the next strict `x.y.z` SemVer version according to `0.y.z` vs `>= 1.0.0` bump rules.
 export function computeNextVersion(currentVersion, commits, options = {}) {
 	const parsed = parseSemver(currentVersion);
 	if (!parsed) {
@@ -152,89 +80,32 @@ export function computeNextVersion(currentVersion, commits, options = {}) {
 		throw new Error(lastTag ? `Nothing to release since ${lastTag}.` : 'Nothing to release.');
 	}
 
-	const hasBreaking = classifications.includes('breaking');
-	const hasFeat = classifications.includes('feat');
-
-	if (hasBreaking) {
-		if (parsed.major === 0) {
-			return `0.${parsed.minor + 1}.0`;
-		}
-		return `${parsed.major + 1}.0.0`;
+	if (classifications.includes('breaking')) {
+		return parsed.major === 0 ? `0.${parsed.minor + 1}.0` : `${parsed.major + 1}.0.0`;
 	}
-
-	if (hasFeat) {
+	if (classifications.includes('feat')) {
 		return `${parsed.major}.${parsed.minor + 1}.0`;
 	}
-
 	return `${parsed.major}.${parsed.minor}.${parsed.patch + 1}`;
 }
 
-/**
- * Formats Conventional Commits into grouped Markdown release notes, excluding `chore(release):`
- * commits.
- *
- * @param {Array<{ hash?: string; shortHash?: string; subject: string; body?: string }>} commits
- * @returns {string}
- */
+// Formats Conventional Commits into grouped Markdown release notes (`Breaking changes`, `Features`, `Fixes`, `Performance improvements`).
 export function formatReleaseNotes(commits) {
-	/** @type {string[]} */
-	const breakingItems = [];
-	/** @type {string[]} */
-	const featItems = [];
-	/** @type {string[]} */
-	const patchItems = [];
-
-	for (const commit of commits) {
-		const kind = classifyCommit(commit);
-		if (kind === 'release-chore') {
-			continue;
-		}
-		const shortHash = commit.shortHash ?? (commit.hash ? commit.hash.slice(0, 7) : '');
-		const line = shortHash ? `- ${commit.subject} (${shortHash})` : `- ${commit.subject}`;
-		if (kind === 'breaking') {
-			breakingItems.push(line);
-		} else if (kind === 'feat') {
-			featItems.push(line);
-		} else {
-			patchItems.push(line);
-		}
-	}
-
-	const sections = [];
-	if (breakingItems.length > 0) {
-		sections.push(`### Breaking changes\n\n${breakingItems.join('\n')}`);
-	}
-	if (featItems.length > 0) {
-		sections.push(`### Features\n\n${featItems.join('\n')}`);
-	}
-	if (patchItems.length > 0) {
-		sections.push(`### Fixes & maintenance\n\n${patchItems.join('\n')}`);
-	}
-
+	const sections = collectCommitNoteSections(commits);
 	if (sections.length === 0) {
 		return 'No user-facing commit entries in this range.';
 	}
-
-	return sections.join('\n\n');
+	return sections.map((sec) => `### ${sec.title}\n\n${sec.body}`).join('\n\n');
 }
 
-/**
- * Parses CLI flags passed to `scripts/release.mjs`.
- *
- * @param {string[]} argv
- * @returns {{
- *   dryRun: boolean;
- *   promote100: boolean;
- *   notesOnly: boolean;
- *   fromTag: string | null;
- *   toRef: string;
- *   help: boolean;
- * }}
- */
+// Parses CLI flags passed to `scripts/release.mjs`.
 export function parseCliArgs(argv) {
 	let dryRun = false;
 	let promote100 = false;
 	let notesOnly = false;
+	let applyReleaseNotes = false;
+	let cleanupReleaseNotes = false;
+	let autoNotes = false;
 	/** @type {string | null} */
 	let fromTag = null;
 	let toRef = 'HEAD';
@@ -248,6 +119,12 @@ export function parseCliArgs(argv) {
 			promote100 = true;
 		} else if (arg === '--notes-only') {
 			notesOnly = true;
+		} else if (arg === '--apply-release-notes') {
+			applyReleaseNotes = true;
+		} else if (arg === '--cleanup-release-notes') {
+			cleanupReleaseNotes = true;
+		} else if (arg === '--auto-notes') {
+			autoNotes = true;
 		} else if (arg === '--help' || arg === '-h') {
 			help = true;
 		} else if (arg === '--from') {
@@ -269,31 +146,23 @@ export function parseCliArgs(argv) {
 		}
 	}
 
-	return { dryRun, promote100, notesOnly, fromTag, toRef, help };
+	return {
+		dryRun,
+		promote100,
+		notesOnly,
+		applyReleaseNotes,
+		cleanupReleaseNotes,
+		autoNotes,
+		fromTag,
+		toRef,
+		help,
+	};
 }
 
-/**
- * Executes `git` with argument array (never shell-interpolated).
- *
- * @param {string[]} args
- * @param {string} cwd
- * @returns {string}
- */
 function runGit(args, cwd) {
-	return execFileSync('git', args, {
-		cwd,
-		encoding: 'utf8',
-		maxBuffer: 16 * 1024 * 1024,
-	});
+	return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
 }
 
-/**
- * Finds the highest strict `x.y.z` SemVer tag merged into `targetRef`, or `null` when none exist.
- *
- * @param {string} targetRef
- * @param {string} cwd
- * @returns {string | null}
- */
 function findHighestMergedSemverTag(targetRef, cwd) {
 	const output = runGit(['tag', '--merged', targetRef], cwd);
 	const semverTags = output
@@ -304,28 +173,12 @@ function findHighestMergedSemverTag(targetRef, cwd) {
 	return semverTags[0] ?? null;
 }
 
-/**
- * Reads commits in `<fromTag>..<toRef>` (or all commits reachable from `<toRef>` if `fromTag` is
- * `null`).
- *
- * @param {string | null} fromTag
- * @param {string} toRef
- * @param {string} cwd
- * @returns {Array<{ hash: string; shortHash: string; subject: string; body: string }>}
- */
 function readCommitsInRange(fromTag, toRef, cwd) {
 	const rangeSpec = fromTag ? `${fromTag}..${toRef}` : toRef;
 	const raw = runGit(['log', '--format=%H%x1f%s%x1f%b%x1e', rangeSpec], cwd);
 	return parseGitLogRecords(raw);
 }
 
-/**
- * Checks whether `refs/tags/<tagName>` already exists locally.
- *
- * @param {string} tagName
- * @param {string} cwd
- * @returns {boolean}
- */
 function tagExists(tagName, cwd) {
 	try {
 		execFileSync('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tagName}`], {
@@ -338,18 +191,9 @@ function tagExists(tagName, cwd) {
 	}
 }
 
-/**
- * Reads and verifies synchronized `package.json` and `manifest.json` versions.
- *
- * @param {string} repoRoot
- * @returns {string}
- */
 function readVerifiedCurrentVersion(repoRoot) {
-	const pkgPath = path.join(repoRoot, 'package.json');
-	const manifestPath = path.join(repoRoot, 'manifest.json');
-	const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-	const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-
+	const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+	const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'manifest.json'), 'utf8'));
 	if (pkg.version !== manifest.version) {
 		throw new Error(
 			`Version mismatch: package.json has "${pkg.version}" while manifest.json has "${manifest.version}".`,
@@ -363,16 +207,90 @@ function readVerifiedCurrentVersion(repoRoot) {
 	return pkg.version;
 }
 
+// Validates README.md markers and .release-notes.md upfront (before npm preversion runs).
+export function ensureReleaseNotesReady(repoRoot, nextVersion, commits, options = {}) {
+	const readmePath = path.join(repoRoot, 'README.md');
+	if (!fs.existsSync(readmePath)) {
+		throw new Error('README.md is missing at repository root.');
+	}
+	updateReadmeReleaseSummary(
+		fs.readFileSync(readmePath, 'utf8'),
+		nextVersion,
+		'Marker validation check.',
+	);
+
+	const draftPath = path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE);
+	if (!fs.existsSync(draftPath)) {
+		if (!options.autoNotes) {
+			throw new Error(
+				`Missing ${RELEASE_NOTES_DRAFT_FILE}. Run "/release" (.kilo/command/release.md) to author release notes, or pass "--auto-notes" to synthesize notes from Conventional Commits.`,
+			);
+		}
+		fs.writeFileSync(draftPath, buildAutoReleaseNotesDraft(nextVersion, commits));
+	}
+	return parseReleaseNotesDraft(fs.readFileSync(draftPath, 'utf8'));
+}
+
+// Stamps README.md + CHANGELOG.md during npm's "version" hook; .release-notes.md stays until "postversion".
+function applyStagedReleaseNotes(repoRoot) {
+	const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+	const parsedVer = parseSemver(pkg.version);
+	if (!parsedVer) {
+		throw new Error(
+			`Invalid target version "${pkg.version}" in package.json — expected strict x.y.z SemVer.`,
+		);
+	}
+
+	const draftPath = path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE);
+	const readmePath = path.join(repoRoot, 'README.md');
+	const changelogPath = path.join(repoRoot, 'CHANGELOG.md');
+
+	let rawDraft;
+	if (fs.existsSync(draftPath)) {
+		rawDraft = fs.readFileSync(draftPath, 'utf8');
+	} else {
+		const baseTag = findHighestMergedSemverTag('HEAD', repoRoot);
+		const commits = readCommitsInRange(baseTag, 'HEAD', repoRoot);
+		rawDraft = buildAutoReleaseNotesDraft(parsedVer.raw, commits);
+	}
+
+	const parsedDraft = parseReleaseNotesDraft(rawDraft);
+	const readmeRaw = fs.readFileSync(readmePath, 'utf8');
+	const updatedReadme = updateReadmeReleaseSummary(readmeRaw, parsedVer.raw, parsedDraft.summary);
+
+	const changelogRaw = fs.existsSync(changelogPath)
+		? fs.readFileSync(changelogPath, 'utf8')
+		: `${DEFAULT_CHANGELOG_PREAMBLE}\n`;
+	const isoDate = new Date().toISOString().slice(0, 10);
+	const updatedChangelog = prependChangelogRelease(
+		changelogRaw,
+		parsedVer.raw,
+		isoDate,
+		parsedDraft,
+	);
+
+	fs.writeFileSync(readmePath, updatedReadme);
+	fs.writeFileSync(changelogPath, updatedChangelog);
+}
+
+// Removes .release-notes.md in npm's "postversion" hook (only after commit + annotated tag succeed).
+function cleanupStagedReleaseNotes(repoRoot) {
+	fs.rmSync(path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE), { force: true });
+}
+
 function printUsage() {
 	console.log(`Usage: node scripts/release.mjs [options]
 
 Options:
-  --dry-run         Preview computed next version and release notes without modifying files
-  --promote-1.0.0   Graduate a 0.y.z release to 1.0.0
-  --notes-only      Print Markdown release notes to stdout (for CI consumption)
-  --from <tag>      Explicit lower-bound git tag/ref
-  --to <ref>        Upper-bound git ref (default: HEAD)
-  -h, --help        Show this help message`);
+  --dry-run                 Preview computed next version and release notes without modifying files
+  --promote-1.0.0           Graduate a 0.y.z release to 1.0.0
+  --auto-notes              Synthesize .release-notes.md from Conventional Commits when not pre-authored
+  --apply-release-notes     Stamp README.md + CHANGELOG.md during npm's "version" lifecycle hook
+  --cleanup-release-notes   Remove .release-notes.md during npm's "postversion" lifecycle hook
+  --notes-only              Print Markdown release notes to stdout (prefers CHANGELOG.md)
+  --from <tag>              Explicit lower-bound git tag/ref
+  --to <ref>                Upper-bound git ref (default: HEAD)
+  -h, --help                Show this help message`);
 }
 
 function main() {
@@ -384,10 +302,28 @@ function main() {
 		return;
 	}
 
-	// In --notes-only mode, CI passes `--from <published-tag>` when a prior published release
-	// exists and omits `--from` when none has been published yet (so full history up to `--to`
-	// is included even if unpublished draft tags exist).
+	if (options.cleanupReleaseNotes) {
+		cleanupStagedReleaseNotes(repoRoot);
+		return;
+	}
+
+	if (options.applyReleaseNotes) {
+		applyStagedReleaseNotes(repoRoot);
+		return;
+	}
+
 	if (options.notesOnly) {
+		const changelogPath = path.join(repoRoot, 'CHANGELOG.md');
+		if (fs.existsSync(changelogPath)) {
+			const extracted = extractChangelogNotes(fs.readFileSync(changelogPath, 'utf8'), {
+				fromTag: options.fromTag,
+				toTag: options.toRef,
+			});
+			if (extracted !== null) {
+				process.stdout.write(`${extracted}\n`);
+				return;
+			}
+		}
 		const commits = readCommitsInRange(options.fromTag, options.toRef, repoRoot);
 		process.stdout.write(`${formatReleaseNotes(commits)}\n`);
 		return;
@@ -400,7 +336,6 @@ function main() {
 				'Working tree has uncommitted changes. Commit or stash your changes before running "npm run release" (or use "npm run release:dry-run").',
 			);
 		}
-
 		const branch = runGit(['rev-parse', '--abbrev-ref', 'HEAD'], repoRoot).trim();
 		if (branch !== 'main') {
 			throw new Error(
@@ -416,37 +351,68 @@ function main() {
 		promote100: options.promote100,
 		lastTag: baseTag,
 	});
-	const notes = formatReleaseNotes(commits);
 
-	const counts = { breaking: 0, feat: 0, patch: 0, releaseChore: 0 };
-	for (const commit of commits) {
-		const kind = classifyCommit(commit);
-		if (kind === 'release-chore') {
-			counts.releaseChore += 1;
-		} else {
-			counts[kind] += 1;
-		}
-	}
+	const readmePath = path.join(repoRoot, 'README.md');
+	const draftPath = path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE);
+	const hasDraftFile = fs.existsSync(draftPath);
 
 	if (options.dryRun) {
+		const counts = { breaking: 0, feat: 0, fix: 0, perf: 0, other: 0, releaseChore: 0 };
+		for (const commit of commits) {
+			const kind = classifyCommit(commit);
+			if (kind === 'release-chore') {
+				counts.releaseChore += 1;
+			} else {
+				counts[kind] += 1;
+			}
+		}
+
 		console.log('Release dry-run preview (no files or git refs modified):');
 		console.log(`  Current version : ${currentVersion}`);
 		console.log(`  Base tag        : ${baseTag ?? '(none — full history)'}`);
 		console.log(`  Target ref      : ${options.toRef}`);
 		console.log(
-			`  Commits scanned : ${commits.length} (${counts.breaking} breaking, ${counts.feat} feat, ${counts.patch} fix/other, ${counts.releaseChore} release-chore skipped)`,
+			`  Commits scanned : ${commits.length} (${counts.breaking} breaking, ${counts.feat} feat, ${counts.fix} fix, ${counts.perf} perf, ${counts.other} other, ${counts.releaseChore} release-chore skipped)`,
 		);
 		console.log(
 			`  Next version    : ${nextVersion}${options.promote100 ? ' (--promote-1.0.0)' : ''}`,
 		);
-		console.log('\n--- Release notes preview ---\n');
-		console.log(notes);
+
+		if (hasDraftFile || options.autoNotes) {
+			const rawDraft = hasDraftFile
+				? fs.readFileSync(draftPath, 'utf8')
+				: buildAutoReleaseNotesDraft(nextVersion, commits);
+			const parsedDraft = parseReleaseNotesDraft(rawDraft);
+			if (fs.existsSync(readmePath)) {
+				updateReadmeReleaseSummary(
+					fs.readFileSync(readmePath, 'utf8'),
+					nextVersion,
+					parsedDraft.summary,
+				);
+			}
+			const isoDate = new Date().toISOString().slice(0, 10);
+			console.log(
+				`  Release notes   : ${hasDraftFile ? `${RELEASE_NOTES_DRAFT_FILE} (validated)` : '--auto-notes (synthesized preview)'}`,
+			);
+			console.log('\n--- README.md summary callout preview ---\n');
+			console.log(formatReadmeReleaseCallout(nextVersion, parsedDraft.summary));
+			console.log('\n--- CHANGELOG.md entry preview ---\n');
+			console.log(formatChangelogReleaseBlock(nextVersion, isoDate, parsedDraft));
+		} else {
+			console.log(
+				`  Release notes   : ${RELEASE_NOTES_DRAFT_FILE} not staged (run /release to author or pass --auto-notes)`,
+			);
+			console.log('\n--- Conventional-Commit breakdown ---\n');
+			console.log(formatReleaseNotes(commits));
+		}
 		return;
 	}
 
 	if (tagExists(nextVersion, repoRoot)) {
 		throw new Error(`Git tag "${nextVersion}" already exists locally.`);
 	}
+
+	ensureReleaseNotesReady(repoRoot, nextVersion, commits, { autoNotes: options.autoNotes });
 
 	console.log(`Cutting release ${currentVersion} -> ${nextVersion}...`);
 	if (!parseSemver(nextVersion)) {

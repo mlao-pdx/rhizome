@@ -10,7 +10,11 @@ tiers), Prettier, ESLint (including the boundary rule enforcing the
 hexagon), esbuild, `__DEV__`-gated dev-only code, Husky git hooks, license
 auditing, and the TSDoc `@remarks` convention.
 
+<!-- release-summary:start -->
+
 > **Status: pre-release.** Not yet in the community plugin catalogue.
+
+<!-- release-summary:end -->
 
 See [Design principles](docs/principles.md) for the 7 guiding choices this project ships with.
 

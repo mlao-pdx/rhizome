@@ -362,7 +362,7 @@ Validates all shipped Stages 0–5 subsystems together under long-horizon advers
 - **Scope:**
   - Complete `docs/user/tutorials/` and `docs/user/how-to/` walkthroughs against `Documentation/Examples/`.
   - Finalize screenshot-pairing markers, capture deterministic element-clipped PNGs via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/modal Gifox `.gif` screencasts, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, zero broken links or leaked internal syntax).
-  - Split contributor architecture and testing sections out of root `README.md` into `CONTRIBUTING.md`, and author a concise user-facing root `README.md` (with relative links and screenshots) for `community.obsidian.md` Catalogue submission readiness.
+  - Split contributor architecture and testing sections out of root `README.md` into `CONTRIBUTING.md`, and author a concise user-facing root `README.md` (with relative links, screenshots, and the preserved `<!-- release-summary:start -->` / `<!-- release-summary:end -->` release-summary slot) for `community.obsidian.md` Catalogue submission readiness.
 - **Done Gate:** `node scripts/sync-user-docs.mjs --check`, `npm run preversion`, and `npm run test:obsidian` all pass cleanly.
 
 ---

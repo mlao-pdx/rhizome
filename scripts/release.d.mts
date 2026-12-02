@@ -1,9 +1,11 @@
-export interface ParsedSemver {
-	major: number;
-	minor: number;
-	patch: number;
-	raw: string;
-}
+import type {
+	CommitClassification,
+	CommitLike,
+	ParsedReleaseNotesDraft,
+	ParsedSemver,
+} from './release-notes.mjs';
+
+export type { CommitClassification, CommitLike, ParsedReleaseNotesDraft, ParsedSemver };
 
 export interface GitLogCommitRecord {
 	hash: string;
@@ -11,15 +13,6 @@ export interface GitLogCommitRecord {
 	subject: string;
 	body: string;
 }
-
-export interface CommitLike {
-	hash?: string;
-	shortHash?: string;
-	subject: string;
-	body?: string;
-}
-
-export type CommitClassification = 'release-chore' | 'breaking' | 'feat' | 'patch';
 
 export interface ComputeNextVersionOptions {
 	promote100?: boolean;
@@ -30,6 +23,9 @@ export interface ReleaseCliArgs {
 	dryRun: boolean;
 	promote100: boolean;
 	notesOnly: boolean;
+	applyReleaseNotes: boolean;
+	cleanupReleaseNotes: boolean;
+	autoNotes: boolean;
 	fromTag: string | null;
 	toRef: string;
 	help: boolean;
@@ -46,3 +42,9 @@ export function computeNextVersion(
 ): string;
 export function formatReleaseNotes(commits: readonly CommitLike[]): string;
 export function parseCliArgs(argv: readonly string[]): ReleaseCliArgs;
+export function ensureReleaseNotesReady(
+	repoRoot: string,
+	nextVersion: string,
+	commits: readonly CommitLike[],
+	options?: { autoNotes?: boolean },
+): ParsedReleaseNotesDraft;
