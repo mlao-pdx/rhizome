@@ -43,6 +43,17 @@ const propertiesMemoByOccurrences = new WeakMap<
 const locationsMemoByDoc = new WeakMap<NormalizedDocument, NormalizedLocations>();
 const matchDocRegistry = new WeakMap<object, NormalizedDocument>();
 
+const occurrencesByPropertiesObject = new WeakMap<object, readonly PropertyOccurrence[]>();
+
+export function getPropertiesObjectOccurrences(
+	propsObj: object,
+): readonly PropertyOccurrence[] | undefined {
+	if (propsObj === EMPTY_FROZEN_RECORD) {
+		return EMPTY_FROZEN_ARRAY;
+	}
+	return occurrencesByPropertiesObject.get(propsObj);
+}
+
 function getOrCreatePropertiesMemoSlot(
 	occs: readonly PropertyOccurrence[],
 ): SharedPropertiesMemoSlot {
@@ -81,6 +92,7 @@ export function getOrBuildFrozenProperties(
 		}
 	}
 	const frozen = Object.freeze(properties);
+	occurrencesByPropertiesObject.set(frozen, occs);
 	slot.value = frozen;
 	return frozen;
 }
@@ -91,6 +103,9 @@ export function forwardPropertiesMemo(
 ): void {
 	if (prevOccurrences === nextOccurrences || prevOccurrences.length === 0) return;
 	const sharedSlot = getOrCreatePropertiesMemoSlot(prevOccurrences);
+	if (sharedSlot.value !== undefined && sharedSlot.value !== EMPTY_FROZEN_RECORD) {
+		occurrencesByPropertiesObject.set(sharedSlot.value, nextOccurrences);
+	}
 	propertiesMemoByOccurrences.set(nextOccurrences, sharedSlot);
 }
 
@@ -312,12 +327,14 @@ export function computeCoreDigestFromResolvedProperties(input: CoreDigestResolve
 	coreAcc.reset();
 
 	const f = input.file;
-	coreAcc.updateString(f.path);
-	coreAcc.updateString(f.parent);
-	coreAcc.updateString(f.basename);
-	coreAcc.updateString(f.created);
-	coreAcc.updateString(f.modified);
-	coreAcc.updateNumber(f.size);
+	coreAcc.updateString(f.path ?? '');
+	coreAcc.updateString(f.parent ?? '');
+	coreAcc.updateString(f.name ?? '');
+	coreAcc.updateString(f.basename ?? '');
+	coreAcc.updateString(f.extension ?? '');
+	coreAcc.updateString(f.created ?? '');
+	coreAcc.updateString(f.modified ?? '');
+	coreAcc.updateNumber(f.size ?? 0);
 
 	updateStringList(coreAcc, input.aliases);
 	updateStringList(coreAcc, input.tags);

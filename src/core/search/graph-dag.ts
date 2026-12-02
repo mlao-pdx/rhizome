@@ -5,7 +5,6 @@ import type {
 	SearchAST,
 	SearchDiagnostic,
 	SourceSpan,
-	ValueExprAST,
 } from './types';
 
 /** Maximum explicit or `*`-bounded hop count allowed in graph traversal quantifiers. */
@@ -196,33 +195,6 @@ export interface QueryReferenceOccurrence {
 	readonly kind: 'node_set' | 'scalar_projection';
 }
 
-function collectValueExprQueryRefs(
-	expr: ValueExprAST,
-	fallbackSpan: SourceSpan | null,
-	out: QueryReferenceOccurrence[],
-): void {
-	switch (expr.type) {
-		case 'VALUE_LEAF':
-			if (expr.matcher.kind === 'query') {
-				out.push({
-					queryName: expr.matcher.queryName,
-					raw: expr.matcher.raw,
-					span: expr.span ?? fallbackSpan,
-					kind: 'scalar_projection',
-				});
-			}
-			return;
-		case 'VALUE_NOT':
-			collectValueExprQueryRefs(expr.child, expr.span ?? fallbackSpan, out);
-			return;
-		case 'VALUE_LOGICAL':
-			for (const child of expr.children) {
-				collectValueExprQueryRefs(child, expr.span ?? fallbackSpan, out);
-			}
-			return;
-	}
-}
-
 /**
  * Collects all `@query.<name>` graph-target and `@query.<name>.<path>` scalar-leaf references
  * across `ast` and any nested `{ ... }` subqueries in AST traversal order.
@@ -233,6 +205,8 @@ export function collectQueryReferences(
 ): QueryReferenceOccurrence[] {
 	switch (ast.type) {
 		case 'MATCH_ALL':
+		case 'TAG_FILTER':
+		case 'SEARCH_PROSE':
 			return out;
 		case 'NOT':
 			return collectQueryReferences(ast.child, out);
@@ -241,12 +215,16 @@ export function collectQueryReferences(
 				collectQueryReferences(child, out);
 			}
 			return out;
-		case 'SCOPED_FILTER':
-			collectValueExprQueryRefs(ast.expr, ast.span ?? null, out);
-			return out;
-		case 'PROPERTY_FILTER':
-			if (ast.valueExpr) {
-				collectValueExprQueryRefs(ast.valueExpr, ast.span ?? null, out);
+		case 'COLLECTION_BLOCK':
+			return collectQueryReferences(ast.filter, out);
+		case 'PREDICATE':
+			if (ast.predicate.kind === 'compare' && ast.predicate.rhs.kind === 'query') {
+				out.push({
+					queryName: ast.predicate.rhs.queryName,
+					raw: ast.predicate.rhs.raw,
+					span: ast.predicate.rhs.span ?? ast.span ?? null,
+					kind: 'scalar_projection',
+				});
 			}
 			return out;
 		case 'SCOPE_GRAPH_FILTER':
@@ -265,39 +243,29 @@ export function collectQueryReferences(
 	}
 }
 
-function valueExprUsesHost(expr: ValueExprAST): boolean {
-	if (expr.type === 'VALUE_LEAF') return expr.matcher.kind === 'this';
-	if (expr.type === 'VALUE_NOT') return valueExprUsesHost(expr.child);
-	return expr.children.some(valueExprUsesHost);
-}
-
 /**
  * Returns `true` when `ast` (or any nested `{ ... }` subquery) references `@this` or `@this.<path>`.
  */
 export function astUsesHostReference(ast: SearchAST): boolean {
 	switch (ast.type) {
 		case 'MATCH_ALL':
+		case 'TAG_FILTER':
+		case 'SEARCH_PROSE':
 			return false;
 		case 'NOT':
 			return astUsesHostReference(ast.child);
 		case 'LOGICAL':
 			return ast.children.some(astUsesHostReference);
-		case 'SCOPED_FILTER':
-			return valueExprUsesHost(ast.expr);
-		case 'PROPERTY_FILTER':
-			return ast.valueExpr ? valueExprUsesHost(ast.valueExpr) : false;
+		case 'COLLECTION_BLOCK':
+			return astUsesHostReference(ast.filter);
+		case 'PREDICATE':
+			return ast.predicate.kind === 'compare' && ast.predicate.rhs.kind === 'this';
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
 			if (ast.target.kind === 'this_ref') return true;
 			if (ast.target.kind === 'subquery') return astUsesHostReference(ast.target.ast);
 			return false;
 	}
-}
-
-function valueExprUsesQuery(expr: ValueExprAST): boolean {
-	if (expr.type === 'VALUE_LEAF') return expr.matcher.kind === 'query';
-	if (expr.type === 'VALUE_NOT') return valueExprUsesQuery(expr.child);
-	return expr.children.some(valueExprUsesQuery);
 }
 
 /**
@@ -307,15 +275,17 @@ function valueExprUsesQuery(expr: ValueExprAST): boolean {
 export function astUsesGraphFeatures(ast: SearchAST): boolean {
 	switch (ast.type) {
 		case 'MATCH_ALL':
+		case 'TAG_FILTER':
+		case 'SEARCH_PROSE':
 			return false;
 		case 'NOT':
 			return astUsesGraphFeatures(ast.child);
 		case 'LOGICAL':
 			return ast.children.some(astUsesGraphFeatures);
-		case 'SCOPED_FILTER':
-			return valueExprUsesQuery(ast.expr);
-		case 'PROPERTY_FILTER':
-			return ast.valueExpr ? valueExprUsesQuery(ast.valueExpr) : false;
+		case 'COLLECTION_BLOCK':
+			return astUsesGraphFeatures(ast.filter);
+		case 'PREDICATE':
+			return ast.predicate.kind === 'compare' && ast.predicate.rhs.kind === 'query';
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
 			return true;

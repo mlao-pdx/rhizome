@@ -224,6 +224,7 @@ function resolveHeadingLevelOption(
 interface ActiveSubscription {
 	readonly id: number;
 	readonly groupKey: string;
+	readonly usesProseSearch: boolean;
 	readonly entries: ReadonlyArray<readonly [string, string]>;
 	readonly timeZone: string | undefined;
 	readonly propertyTypes: PropertyTypeRegistry | undefined;
@@ -246,16 +247,30 @@ interface GroupObservedRevisions {
 	readonly docMutationRev: number;
 	readonly backlinkProjectionRev: number;
 	readonly renameRevision: number;
+	readonly proseBodyRev: number;
+}
+
+const PROSE_SEARCH_MENTION_RE = /\bsearch\s*\(/;
+
+function entriesReferenceProseSearch(entries: ReadonlyArray<readonly [string, string]>): boolean {
+	for (let i = 0; i < entries.length; i++) {
+		if (PROSE_SEARCH_MENTION_RE.test(entries[i]![1])) {
+			return true;
+		}
+	}
+	return false;
 }
 
 function buildConfigGroupKey(
 	timeZone: string | undefined,
 	propertyTypes: PropertyTypeRegistry | undefined,
+	usesProseSearch: boolean,
 ): string {
 	const resolvedTz = timeZone !== undefined ? timeZone : resolveDefaultTimeZone();
 	const acc = new XxHash64Accumulator();
 	acc.updateString(resolvedTz);
 	acc.updateValue(propertyTypes ?? null);
+	acc.updateU32(usesProseSearch ? 1 : 0);
 	return acc.digest().hex;
 }
 
@@ -372,13 +387,21 @@ export class ActiveQueryRoster {
 			return () => {};
 		}
 
-		const groupKey = buildConfigGroupKey(options?.timeZone, options?.propertyTypes);
+		const usesProseSearch = entriesReferenceProseSearch(entries);
+		const groupKey = buildConfigGroupKey(
+			options?.timeZone,
+			options?.propertyTypes,
+			usesProseSearch,
+		);
 		if (!this.hasActiveSubscriberInGroup(groupKey)) {
 			if (initialResult !== undefined && this.documentCache !== undefined) {
 				this.groupObservedRevisions.set(groupKey, {
 					docMutationRev: this.documentCache.mutationRevision,
 					backlinkProjectionRev: this.backlinkIndex?.projectionRevision ?? 0,
 					renameRevision: this.renameRevision,
+					proseBodyRev: usesProseSearch
+						? (this.documentCache.bodyScanner?.proseRevision ?? 0)
+						: 0,
 				});
 			} else {
 				this.groupObservedRevisions.delete(groupKey);
@@ -402,6 +425,7 @@ export class ActiveQueryRoster {
 		const sub: ActiveSubscription = {
 			id,
 			groupKey,
+			usesProseSearch,
 			entries,
 			timeZone: options?.timeZone,
 			propertyTypes: options?.propertyTypes,
@@ -576,6 +600,7 @@ export class ActiveQueryRoster {
 			{
 				timeZone: string | undefined;
 				propertyTypes: PropertyTypeRegistry | undefined;
+				usesProseSearch: boolean;
 				subs: ActiveSubscription[];
 			}
 		>();
@@ -601,6 +626,7 @@ export class ActiveQueryRoster {
 				group = {
 					timeZone: sub.timeZone,
 					propertyTypes: sub.propertyTypes,
+					usesProseSearch: sub.usesProseSearch,
 					subs: [],
 				};
 				groups.set(key, group);
@@ -727,9 +753,25 @@ export class ActiveQueryRoster {
 				}
 			}
 
+			if (group.usesProseSearch && this.documentCache?.bodyScanner !== undefined) {
+				await this.documentCache.bodyScanner.ensureProseIndexReady();
+				if (isPassSuperseded()) {
+					if (!onlyIfChanged) {
+						this.rerunOnlyIfChanged = false;
+					}
+					return;
+				}
+				if (isGroupCancelled()) {
+					continue;
+				}
+			}
+
 			const prevObserved = this.groupObservedRevisions.get(groupKey);
 			const evaluatedDocMutationRev = this.documentCache?.mutationRevision ?? 0;
 			const evaluatedBacklinkProjectionRev = this.backlinkIndex?.projectionRevision ?? 0;
+			const evaluatedProseRev = group.usesProseSearch
+				? (this.documentCache?.bodyScanner?.proseRevision ?? 0)
+				: 0;
 			const docUnchangedForGroup =
 				this.documentCache !== undefined &&
 				docReconciled !== undefined &&
@@ -742,6 +784,9 @@ export class ActiveQueryRoster {
 				evaluatedBacklinkProjectionRev === prevObserved.backlinkProjectionRev;
 			const renamesUnchangedForGroup =
 				prevObserved !== undefined && passRenameRev === prevObserved.renameRevision;
+			const proseUnchangedForGroup =
+				!group.usesProseSearch ||
+				(prevObserved !== undefined && evaluatedProseRev === prevObserved.proseBodyRev);
 			const headingLevelsUnchangedForQuerySubs = group.subs.every(
 				(s) =>
 					s.signal?.aborted === true ||
@@ -755,6 +800,7 @@ export class ActiveQueryRoster {
 				docUnchangedForGroup &&
 				backlinksUnchangedForGroup &&
 				renamesUnchangedForGroup &&
+				proseUnchangedForGroup &&
 				headingLevelsUnchangedForQuerySubs
 			) {
 				for (const sub of group.subs) {
@@ -1122,6 +1168,9 @@ export class ActiveQueryRoster {
 					docMutationRev: evaluatedDocMutationRev,
 					backlinkProjectionRev: evaluatedBacklinkProjectionRev,
 					renameRevision: passRenameRev,
+					proseBodyRev: group.usesProseSearch
+						? (this.documentCache.bodyScanner?.proseRevision ?? evaluatedProseRev)
+						: 0,
 				});
 			}
 		}

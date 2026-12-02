@@ -1,8 +1,9 @@
 import type { ExtractedTaskInput } from '@core/scanner';
 import type { InlinePropertyInput } from '@core/search';
 
-export const SCANNER_SCHEMA_VERSION = 2;
+export const SCANNER_SCHEMA_VERSION = 3;
 export const BODY_SCAN_STORE_NAME = 'body_text_cache';
+export const PROSE_INDEX_STORE_NAME = 'prose_index_cache';
 
 export interface PersistedBodyScanRecord {
 	readonly path: string;
@@ -11,6 +12,17 @@ export interface PersistedBodyScanRecord {
 	readonly bodyDigest: string;
 	readonly inlineProperties: readonly InlinePropertyInput[];
 	readonly tasks: readonly ExtractedTaskInput[];
+}
+
+export interface PersistedProseRecord {
+	readonly path: string;
+	readonly mtime: number;
+	readonly size: number;
+	readonly proseDigest: string;
+	readonly termTable: string;
+	readonly termOffsets: Uint32Array;
+	readonly packedPostings: Uint32Array;
+	readonly blockSpans: Uint32Array;
 }
 
 function getDefaultIdbFactory(): IDBFactory | null {
@@ -22,14 +34,14 @@ function getDefaultIdbFactory(): IDBFactory | null {
 
 /**
  * Zero-dependency wrapper around browser `indexedDB` for persisting raw `BodyScanResult`
- * records across Obsidian sessions.
+ * records and lazy per-note prose posting buffers in separate object stores across sessions.
  *
  * @remarks
  * Uses `SCANNER_SCHEMA_VERSION` as the native IndexedDB version integer: bumping the
- * schema version triggers `onupgradeneeded`, which drops and recreates the
- * `'body_text_cache'` object store at the engine level without deserializing stale
- * records. Downgrades that raise `VersionError` automatically delete and recreate the
- * database.
+ * schema version triggers `onupgradeneeded`, which drops and recreates both
+ * `'body_text_cache'` and `'prose_index_cache'` at the engine level without deserializing
+ * stale records. `getAll()` reads only `'body_text_cache'` so startups without `search(...)`
+ * queries never deserialize prose postings.
  */
 export class BodyScanIdbStore {
 	private readonly dbName: string;
@@ -69,6 +81,27 @@ export class BodyScanIdbStore {
 		});
 	}
 
+	async getAllProse(): Promise<PersistedProseRecord[]> {
+		const db = await this.getDb();
+		if (!db || !db.objectStoreNames.contains(PROSE_INDEX_STORE_NAME)) {
+			return [];
+		}
+		return new Promise<PersistedProseRecord[]>((resolve) => {
+			try {
+				const tx = db.transaction(PROSE_INDEX_STORE_NAME, 'readonly');
+				const store = tx.objectStore(PROSE_INDEX_STORE_NAME);
+				const req = store.getAll();
+				req.onsuccess = () => {
+					const raw = Array.isArray(req.result) ? req.result : [];
+					resolve(raw as PersistedProseRecord[]);
+				};
+				req.onerror = () => resolve([]);
+			} catch {
+				resolve([]);
+			}
+		});
+	}
+
 	async flushBatch(
 		puts: readonly PersistedBodyScanRecord[],
 		deletes: readonly string[],
@@ -99,16 +132,27 @@ export class BodyScanIdbStore {
 		});
 	}
 
-	async clear(): Promise<void> {
+	async flushProseBatch(
+		puts: readonly PersistedProseRecord[],
+		deletes: readonly string[],
+	): Promise<void> {
+		if (puts.length === 0 && deletes.length === 0) {
+			return;
+		}
 		const db = await this.getDb();
-		if (!db) {
+		if (!db || !db.objectStoreNames.contains(PROSE_INDEX_STORE_NAME)) {
 			return;
 		}
 		return new Promise<void>((resolve) => {
 			try {
-				const tx = db.transaction(BODY_SCAN_STORE_NAME, 'readwrite');
-				const store = tx.objectStore(BODY_SCAN_STORE_NAME);
-				store.clear();
+				const tx = db.transaction(PROSE_INDEX_STORE_NAME, 'readwrite');
+				const store = tx.objectStore(PROSE_INDEX_STORE_NAME);
+				for (const path of deletes) {
+					store.delete(path);
+				}
+				for (const record of puts) {
+					store.put(record);
+				}
 				tx.oncomplete = () => resolve();
 				tx.onerror = () => resolve();
 				tx.onabort = () => resolve();
@@ -116,6 +160,31 @@ export class BodyScanIdbStore {
 				resolve();
 			}
 		});
+	}
+
+	async clear(): Promise<void> {
+		const db = await this.getDb();
+		if (!db) {
+			return;
+		}
+		const clearStore = (storeName: string): Promise<void> =>
+			new Promise<void>((resolve) => {
+				try {
+					if (!db.objectStoreNames.contains(storeName)) {
+						resolve();
+						return;
+					}
+					const tx = db.transaction(storeName, 'readwrite');
+					tx.objectStore(storeName).clear();
+					tx.oncomplete = () => resolve();
+					tx.onerror = () => resolve();
+					tx.onabort = () => resolve();
+				} catch {
+					resolve();
+				}
+			});
+		await clearStore(BODY_SCAN_STORE_NAME);
+		await clearStore(PROSE_INDEX_STORE_NAME);
 	}
 
 	close(): void {
@@ -160,6 +229,10 @@ export class BodyScanIdbStore {
 					db.deleteObjectStore(BODY_SCAN_STORE_NAME);
 				}
 				db.createObjectStore(BODY_SCAN_STORE_NAME, { keyPath: 'path' });
+				if (db.objectStoreNames.contains(PROSE_INDEX_STORE_NAME)) {
+					db.deleteObjectStore(PROSE_INDEX_STORE_NAME);
+				}
+				db.createObjectStore(PROSE_INDEX_STORE_NAME, { keyPath: 'path' });
 			};
 
 			req.onsuccess = () => {

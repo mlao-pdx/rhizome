@@ -418,7 +418,7 @@ describe('NormalizedDocumentCache', () => {
 		// Temporal query against file.created / file.modified evaluates accurately on rebound doc
 		const queryRes = await runVaultQuery(
 			app,
-			{ recent: '[file.modified: >= 2023-11-15]' },
+			{ recent: 'file.modified >= 2023-11-15' },
 			{ timeZone: 'UTC', referenceTimeMs: mtime, cache },
 		);
 		expect(queryRes['recent']?.map((m) => m.file.path)).toEqual(['Archive/final.md']);

@@ -458,7 +458,7 @@ describe('normalized document cache properties', () => {
 						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
 					),
 				);
-				const queries = { target: 'path:"n' + id + '"' };
+				const queries = { target: `file.path contains "n${id}"` };
 				const run = () =>
 					runVaultQuery(vault.app, queries, {
 						timeZone: 'UTC',

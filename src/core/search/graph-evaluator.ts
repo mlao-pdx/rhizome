@@ -1,3 +1,5 @@
+import type { CompiledClassifierSelector } from '../scanner/classifier-selector';
+import { resolveClassifierLinkedPaths } from './epistemic-4vl';
 import {
 	coerceHostScalarForProperty,
 	resolveThisReference,
@@ -199,6 +201,46 @@ export class VaultGraphSnapshot {
 				reverse: revSets.map((s) => Array.from(s)),
 			};
 			this.propertyAdjCache.set(lowerKey, base);
+		}
+		return direction === 'outgoing' ? base : { forward: base.reverse, reverse: base.forward };
+	}
+
+	/**
+	 * Builds and caches directed adjacency for a `.(<Classifier>)` property link selector.
+	 */
+	getClassifierPropertyAdjacency(
+		selector: CompiledClassifierSelector,
+		direction: GraphDirection,
+	): DirectedAdjacency {
+		const cacheKey = `\0cls:${selector.normalizedSource}`;
+		let base = this.propertyAdjCache.get(cacheKey);
+		if (!base) {
+			const vCount = this.docsByIndex.length;
+			const fwdSets: Array<Set<number>> = Array.from({ length: vCount }, () => new Set());
+			const revSets: Array<Set<number>> = Array.from({ length: vCount }, () => new Set());
+
+			for (let u = 0; u < vCount; u++) {
+				const doc = this.docsByIndex[u]!;
+				const linkedPaths = resolveClassifierLinkedPaths(
+					doc.propertyOccurrences,
+					selector,
+					doc.links,
+					doc.file.path,
+				);
+				for (let i = 0; i < linkedPaths.length; i++) {
+					const v = this.docIndexByPath.get(linkedPaths[i]!);
+					if (v !== undefined && v !== u) {
+						fwdSets[u]!.add(v);
+						revSets[v]!.add(u);
+					}
+				}
+			}
+
+			base = {
+				forward: fwdSets.map((s) => Array.from(s)),
+				reverse: revSets.map((s) => Array.from(s)),
+			};
+			this.propertyAdjCache.set(cacheKey, base);
 		}
 		return direction === 'outgoing' ? base : { forward: base.reverse, reverse: base.forward };
 	}

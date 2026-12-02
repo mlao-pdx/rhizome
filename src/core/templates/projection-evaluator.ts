@@ -9,6 +9,7 @@ import {
 	mergeKeyValue,
 } from '@core/search';
 import { Context, evalQuotedToken, TypeGuards, type Liquid } from 'liquidjs';
+import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	type ParsedPositionalArg,
 	resolveDynamicLeafTargetSegmentsSync,
@@ -269,7 +270,8 @@ export function validateProjectionPositionalArgs(
 		if (
 			TypeGuards.isPropertyAccessToken(pos.expr) &&
 			pos.expr.variable === undefined &&
-			pos.expr.props.length >= 2
+			pos.expr.props.length >= 2 &&
+			!hasClassifierSegmentSubToken(pos.expr)
 		) {
 			continue;
 		}

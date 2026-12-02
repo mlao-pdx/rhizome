@@ -1,9 +1,4 @@
-import {
-	compareDateIntervals,
-	isValidReferenceTimeMs,
-	parseTemporalExpr,
-	type PropertyOperator,
-} from '@core/search';
+import { isValidReferenceTimeMs, parseTemporalExpr } from '@core/search';
 import { Context, defaultOperators, evalQuotedToken, type Liquid, TypeGuards } from 'liquidjs';
 import { formatMomentDate, isValidIanaTimeZone } from './moment-date-formatter';
 import {
@@ -14,13 +9,9 @@ import {
 	markStructuredEagerFilter,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
+import { evalLiquidBinaryOperator, evalLiquidUnaryNot } from './liquid-4vl-predicates';
 import { buildRhizomeOperators } from './rhizome-operators';
-import {
-	coerceOperandToDateInterval,
-	normalizeRelativeTemporalString,
-	TemporalDrop,
-	unwrapLiquidValue,
-} from './temporal-drop';
+import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { installTemporalTokenizerExtensions } from './temporal-range-tokenizer';
 
 /**
@@ -228,78 +219,28 @@ export function readContextHeadingLevel(ctx: Context | undefined): number {
 	return readContextHeadingState(ctx)?.level ?? 0;
 }
 
-function evaluateTemporalOperator(
-	op: PropertyOperator,
-	lhs: unknown,
-	rhs: unknown,
-): boolean | null {
-	const lhsVal = unwrapLiquidValue(lhs);
-	const rhsVal = unwrapLiquidValue(rhs);
-	const temporalRef =
-		lhsVal instanceof TemporalDrop ? lhsVal : rhsVal instanceof TemporalDrop ? rhsVal : null;
-	if (!temporalRef) {
-		return null;
-	}
-	const lhsInterval = coerceOperandToDateInterval(
-		lhsVal,
-		temporalRef.timeZone,
-		temporalRef.referenceTimeMs,
-	);
-	const rhsInterval = coerceOperandToDateInterval(
-		rhsVal,
-		temporalRef.timeZone,
-		temporalRef.referenceTimeMs,
-	);
-	if (!lhsInterval || !rhsInterval) {
-		return op === '!=';
-	}
-	if (op === '=') {
-		return (
-			compareDateIntervals(lhsInterval, '=', rhsInterval) ||
-			compareDateIntervals(rhsInterval, '=', lhsInterval)
-		);
-	}
-	if (op === '!=') {
-		return !(
-			compareDateIntervals(lhsInterval, '=', rhsInterval) ||
-			compareDateIntervals(rhsInterval, '=', lhsInterval)
-		);
-	}
-	return compareDateIntervals(lhsInterval, op, rhsInterval);
-}
-
 /**
  * Builds the custom LiquidJS operator table combining arithmetic/duration operators with
- * interval-aware `TemporalDrop` comparisons.
+ * 4-valued epistemic and interval-aware `TemporalDrop` comparisons.
  */
 export function createRhizomeLiquidOperators(): typeof defaultOperators {
-	const fallbackBinary = (
-		opName: '==' | '!=' | '>' | '<' | '>=' | '<=',
-		l: unknown,
-		r: unknown,
-		ctx: Context,
-	): unknown => {
-		const fn = defaultOperators[opName] as
-			((lhs: unknown, rhs: unknown, context: Context) => unknown) | undefined;
-		return fn ? fn(l, r, ctx) : false;
-	};
-
-	const makeBinaryOp =
-		(op: PropertyOperator, opName: '==' | '!=' | '>' | '<' | '>=' | '<=') =>
-		(l: unknown, r: unknown, ctx: Context) => {
-			const res = evaluateTemporalOperator(op, l, r);
-			return res !== null ? res : fallbackBinary(opName, l, r, ctx);
-		};
-
 	const withArithmetic = buildRhizomeOperators(defaultOperators);
 	return {
 		...withArithmetic,
-		'==': makeBinaryOp('=', '=='),
-		'!=': makeBinaryOp('!=', '!='),
-		'>': makeBinaryOp('>', '>'),
-		'<': makeBinaryOp('<', '<'),
-		'>=': makeBinaryOp('>=', '>='),
-		'<=': makeBinaryOp('<=', '<='),
+		'==': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('==', l, r, ctx),
+		'!=': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('!=', l, r, ctx),
+		'>': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('>', l, r, ctx),
+		'<': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('<', l, r, ctx),
+		'>=': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('>=', l, r, ctx),
+		'<=': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('<=', l, r, ctx),
+		contains: (l: unknown, r: unknown, ctx: Context) =>
+			evalLiquidBinaryOperator('contains', l, r, ctx),
+		matches: (l: unknown, r: unknown, ctx: Context) =>
+			evalLiquidBinaryOperator('matches', l, r, ctx),
+		is: (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('is', l, r, ctx),
+		not: (operand: unknown, ctx: Context) => evalLiquidUnaryNot(operand, ctx),
+		and: (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('and', l, r, ctx),
+		or: (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('or', l, r, ctx),
 	} as unknown as typeof defaultOperators;
 }
 

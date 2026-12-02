@@ -1,4 +1,11 @@
 import type { Digest64 } from '../hash/xxhash64';
+import type {
+	FileScalarFieldName,
+	ObjectCollectionName,
+	StringCollectionName,
+} from './collection-schema';
+import type { EpistemicStateKeyword } from './epistemic-4vl';
+import type { ProseIndex } from './prose-index';
 
 /** Shared zero-allocation frozen empty array singleton across all `@core` and `@adapters` collections. */
 export const EMPTY_FROZEN_ARRAY: readonly never[] = Object.freeze([]);
@@ -201,7 +208,9 @@ export interface DocumentDiagnostic {
 export interface NormalizedFileInfo {
 	path: string;
 	parent: string; // "" for vault root
+	name: string; // Full filename including extension (e.g. "Design.md")
 	basename: string;
+	extension: string; // Lowercase dot-stripped extension (e.g. "md", "" when none)
 	created: string; // Minute-grain ISO-8601 datetime ("YYYY-MM-DDTHH:mm") in normalization timeZone
 	modified: string; // Minute-grain ISO-8601 datetime ("YYYY-MM-DDTHH:mm") in normalization timeZone
 	size: number; // Safe integer >= 0 (bytes)
@@ -338,9 +347,11 @@ export type SearchAST =
 	| MatchAllNode
 	| LogicalNode
 	| NotNode
-	| ScopedFilterNode
+	| TagFilterNode
+	| SearchProseNode
+	| PredicateNode
+	| CollectionBlockNode
 	| ScopeGraphFilterNode
-	| PropertyFilterNode
 	| PropertyGraphFilterNode;
 
 export interface MatchAllNode {
@@ -358,46 +369,154 @@ export interface LogicalNode {
 
 export interface NotNode {
 	readonly type: 'NOT';
-	readonly syntax: 'NOT' | '!';
 	readonly child: SearchAST;
 	readonly span?: SourceSpan;
 }
 
-export type LeafMatcher =
-	| { readonly kind: 'string'; readonly value: string; readonly quoted: boolean }
-	| { readonly kind: 'regex'; readonly pattern: string; readonly flags: string }
-	| { readonly kind: 'this'; readonly raw: string; readonly segments: readonly string[] }
+export interface TagFilterNode {
+	readonly type: 'TAG_FILTER';
+	/** Lowercased tag body without leading `#`. */
+	readonly tag: string;
+	readonly rawTag: string;
+	readonly span?: SourceSpan;
+}
+
+export type SearchProseItemAST =
+	| {
+			readonly kind: 'phrase';
+			readonly value: string;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'tag';
+			readonly tag: string;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  };
+
+export interface SearchProseNode {
+	readonly type: 'SEARCH_PROSE';
+	readonly items: readonly SearchProseItemAST[];
+	readonly near: number | null;
+	readonly fuzzy: 0 | 1 | 2;
+	readonly span?: SourceSpan;
+}
+
+export type QuerySubjectAST =
+	| {
+			readonly kind: 'property';
+			readonly key: string;
+			readonly rawKey: string;
+			readonly explicitNamespace: boolean;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'classifier';
+			readonly rawClassifier: string;
+			readonly explicitNamespace: boolean;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'file_field';
+			readonly field: FileScalarFieldName;
+			readonly rawPath: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'string_collection';
+			readonly collection: StringCollectionName;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'object_collection';
+			readonly collection: ObjectCollectionName;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'collection_field';
+			readonly collection: ObjectCollectionName;
+			readonly field: string;
+			readonly rawPath: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'item_field';
+			readonly field: string;
+			readonly span?: SourceSpan;
+	  };
+
+export type QueryComparisonOperator =
+	'==' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'matches';
+
+export type QueryRhsOperandAST =
+	| { readonly kind: 'null'; readonly span?: SourceSpan }
+	| {
+			readonly kind: 'boolean';
+			readonly value: boolean;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'number';
+			readonly value: number;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'string';
+			readonly value: string;
+			readonly quoted: true;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
+	| { readonly kind: 'temporal'; readonly raw: string; readonly span?: SourceSpan }
+	| {
+			readonly kind: 'regex';
+			readonly pattern: string;
+			readonly flags: string;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'this';
+			readonly raw: string;
+			readonly segments: readonly string[];
+			readonly span?: SourceSpan;
+	  }
 	| {
 			readonly kind: 'query';
 			readonly raw: string;
 			readonly queryName: string;
 			readonly segments: readonly string[];
+			readonly span?: SourceSpan;
 	  };
 
-export type ValueExprAST =
+export type QueryPredicateOpAST =
+	| { readonly kind: 'bare' }
 	| {
-			readonly type: 'VALUE_LOGICAL';
-			readonly operator: 'AND' | 'OR';
-			readonly implicit?: boolean;
-			readonly children: readonly ValueExprAST[];
-			readonly span?: SourceSpan;
+			readonly kind: 'epistemic';
+			readonly state: EpistemicStateKeyword;
+			readonly negated: boolean;
 	  }
 	| {
-			readonly type: 'VALUE_NOT';
-			readonly syntax: 'NOT' | '!';
-			readonly child: ValueExprAST;
-			readonly span?: SourceSpan;
-	  }
-	| { readonly type: 'VALUE_LEAF'; readonly matcher: LeafMatcher; readonly span?: SourceSpan };
+			readonly kind: 'compare';
+			readonly operator: QueryComparisonOperator;
+			readonly rhs: QueryRhsOperandAST;
+	  };
 
-export type ScopeOperator = ':' | '=' | '!=' | '<' | '>' | '<=' | '>=';
+export interface PredicateNode {
+	readonly type: 'PREDICATE';
+	readonly subject: QuerySubjectAST;
+	readonly predicate: QueryPredicateOpAST;
+	readonly span?: SourceSpan;
+}
 
-export interface ScopedFilterNode {
-	readonly type: 'SCOPED_FILTER';
-	readonly scope: string; // Trimmed canonicalName from ResolvedEngineConfig
-	readonly rawScope: string; // Authored scope token text, or '#' when lowered from TagShorthand
-	readonly operator?: ScopeOperator;
-	readonly expr: ValueExprAST;
+export interface CollectionBlockNode {
+	readonly type: 'COLLECTION_BLOCK';
+	readonly collection: ObjectCollectionName;
+	readonly rawCollection: string;
+	readonly filter: SearchAST;
 	readonly span?: SourceSpan;
 }
 
@@ -424,7 +543,7 @@ export type GraphTargetAST =
 
 export interface ScopeGraphFilterNode {
 	readonly type: 'SCOPE_GRAPH_FILTER';
-	readonly scope: string;
+	readonly scope: GraphScopeName;
 	readonly rawScope: string;
 	readonly direction: GraphDirection;
 	readonly hops: HopBounds;
@@ -432,26 +551,23 @@ export interface ScopeGraphFilterNode {
 	readonly span?: SourceSpan;
 }
 
-export type PropertyOperator = 'EXISTS' | 'EMPTY' | ':' | '=' | '!=' | '<' | '>' | '<=' | '>=';
-
-export interface PropertyFilterNode {
-	readonly type: 'PROPERTY_FILTER';
-	readonly key: string; // Decoded, trimmed, lowercased property key
-	readonly rawKey: string; // Decoded property key (with outer quotes stripped if quoted)
-	readonly operator: PropertyOperator;
-	readonly valueExpr?: ValueExprAST; // Present iff operator !== 'EXISTS' && operator !== 'EMPTY'
-	readonly span?: SourceSpan;
-}
+export type PropertyGraphSelectorAST =
+	| { readonly kind: 'key'; readonly key: string; readonly rawKey: string }
+	| { readonly kind: 'classifier'; readonly rawClassifier: string };
 
 export interface PropertyGraphFilterNode {
 	readonly type: 'PROPERTY_GRAPH_FILTER';
-	readonly key: string; // Decoded, trimmed, lowercased property key
-	readonly rawKey: string; // Decoded property key (with outer quotes stripped if quoted)
+	readonly selector: PropertyGraphSelectorAST;
 	readonly direction: GraphDirection;
 	readonly hops: HopBounds;
 	readonly target: GraphTargetAST;
 	readonly span?: SourceSpan;
 }
+
+export type ScopeOperator = ':' | '=' | '==' | '!=' | '<' | '>' | '<=' | '>=';
+
+export type PropertyOperator =
+	'EXISTS' | 'EMPTY' | ':' | '=' | '==' | '!=' | '<' | '>' | '<=' | '>=';
 
 export type DiagnosticSeverity = 'error' | 'warning' | 'hint';
 
@@ -459,6 +575,7 @@ export type DiagnosticCode =
 	| 'SYNTAX_ERROR'
 	| 'ERROR_INVALID_CONFIG'
 	| 'ERROR_UNKNOWN_SCOPE'
+	| 'ERROR_UNKNOWN_FIELD'
 	| 'ERROR_UNKNOWN_QUERY_REF'
 	| 'ERROR_CIRCULAR_QUERY_REF'
 	| 'ERROR_TYPE_MISMATCH'
@@ -466,11 +583,13 @@ export type DiagnosticCode =
 	| 'WARN_SINGLE_VALUE_CONTRADICTION'
 	| 'WARN_MISSING_THIS_VALUE'
 	| 'WARN_THIS_TYPE_MISMATCH'
+	| 'WARN_FUZZY_ON_PREFIX_ONLY'
 	| 'HINT_PROP_NEQ_EXISTENCE'
 	| 'HINT_PROPERTY_MATCHES_SCOPE'
 	| 'HINT_AMBIGUOUS_PRECEDENCE'
 	| 'HINT_WIKILINK_BRACKETS_IN_SCOPE'
-	| 'HINT_UNCLOSED_REGEX';
+	| 'HINT_UNCLOSED_REGEX'
+	| 'HINT_REDUNDANT_PREFIX_WILDCARD';
 
 export interface SearchDiagnostic {
 	code: DiagnosticCode;
@@ -481,23 +600,17 @@ export interface SearchDiagnostic {
 }
 
 /**
- * Custom Scope Callbacks Contract:
- * - Regex leaves (`/pattern/flags`) are compiled once per query and evaluated centrally by the engine
- *   against extracted targets, so custom scopes only need to implement string matching in `matchString`!
- * - Both `extract` and `matchString` MUST be pure, deterministic, non-mutating, non-throwing,
- *   and capture no mutable external state for the lifetime of a `ResolvedEngineConfig`.
- */
-/**
  * Per-pass evaluation context supplied by the adapter.
  *
  * @remarks
  * (design, 2026-11-18) Cached documents never carry backlinks, so evaluation reads a document's
  * backlinks through this context instead of from `doc.backlinks`. The accessor is lazy and
- * memoized by the adapter, so a pass that never references `backlinks:` never projects anything.
+ * memoized by the adapter, so a pass that never references `backlinks` never projects anything.
  */
 export interface DocumentEvaluationContext {
 	readonly backlinks: () => readonly BacklinkRef[];
 	readonly graphContext?: unknown;
+	readonly proseIndex?: ProseIndex | undefined;
 }
 
 export interface ScopeDefinition {

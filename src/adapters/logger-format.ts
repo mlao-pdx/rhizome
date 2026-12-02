@@ -1,23 +1,36 @@
 import {
 	And,
-	BangNot,
+	BooleanLiteral,
 	BUILT_IN_SCOPES,
 	Colon,
+	Comma,
 	CompOp,
+	ContainsKw,
 	DateTimeLiteral,
+	DotSelector,
+	DottedPath,
+	EPISTEMIC_STATE_KEYWORDS,
+	GraphArrow,
 	Identifier,
 	INTERNAL_RHIZOME_CODES,
 	INTERNAL_RHIZOME_PROPERTY_KEY,
+	IsKw,
+	isObjectCollectionName,
+	isStringCollectionName,
 	isVirtualFileKey,
-	LBracket,
+	LBrace,
 	LParen,
+	MatchesKw,
 	Not,
+	NullKw,
+	NumberLiteral,
 	Or,
 	parseQuery,
 	QuotedString,
-	RBracket,
+	RBrace,
 	RegexLiteral,
 	RParen,
+	SearchKw,
 	SearchLexer,
 	TagLiteral,
 	WikiLinkValue,
@@ -263,34 +276,52 @@ export function redactQuerySyntax(query: string): string {
 			out += redactSensitiveText(query.slice(cursor, start));
 		}
 
-		const prevTok = i > 0 ? tokens[i - 1] : undefined;
 		const nextTok = i + 1 < tokens.length ? tokens[i + 1] : undefined;
 		const type = tok.tokenType;
 
 		if (
 			type === LParen ||
 			type === RParen ||
-			type === LBracket ||
-			type === RBracket ||
+			type === LBrace ||
+			type === RBrace ||
+			type === Comma ||
 			type === Colon ||
 			type === CompOp ||
+			type === GraphArrow ||
 			type === Or ||
 			type === And ||
 			type === Not ||
-			type === BangNot
+			type === IsKw ||
+			type === ContainsKw ||
+			type === MatchesKw ||
+			type === SearchKw ||
+			type === NullKw ||
+			type === BooleanLiteral
 		) {
 			out += tok.image;
 		} else if (type === DateTimeLiteral) {
 			out += redactDateTimeTokenImage(tok.image);
-		} else if (type === QuotedString) {
-			if (prevTok?.tokenType === LBracket) {
-				const unquoted = tok.image.slice(1, -1);
-				out += isReservedPropertyKey(unquoted)
-					? tok.image
-					: redactQuotedTokenImage(tok.image);
+		} else if (type === NumberLiteral) {
+			out += redactSensitiveText(tok.image);
+		} else if (type === DotSelector) {
+			out += `.${redactSensitiveText(tok.image.slice(1))}`;
+		} else if (type === DottedPath) {
+			const lower = tok.image.toLowerCase();
+			if (isVirtualFileKey(lower)) {
+				out += tok.image;
+			} else if (tok.image.startsWith('properties.')) {
+				out += `properties.${redactSensitiveText(tok.image.slice(11))}`;
 			} else {
-				out += redactQuotedTokenImage(tok.image);
+				const dotIdx = tok.image.indexOf('.');
+				const head = tok.image.slice(0, dotIdx);
+				if (isObjectCollectionName(head)) {
+					out += tok.image;
+				} else {
+					out += redactSensitiveText(tok.image);
+				}
 			}
+		} else if (type === QuotedString) {
+			out += redactQuotedTokenImage(tok.image);
 		} else if (type === RegexLiteral) {
 			out += redactRegexTokenImage(tok.image);
 		} else if (type === WikiLinkValue) {
@@ -298,16 +329,16 @@ export function redactQuerySyntax(query: string): string {
 		} else if (type === TagLiteral) {
 			out += `#${redactSensitiveText(tok.image.slice(1))}`;
 		} else if (type === Identifier) {
-			const isScopePosition =
-				nextTok?.tokenType === Colon &&
-				prevTok?.tokenType !== LBracket &&
-				BUILT_IN_SCOPE_NAMES.has(tok.image.trim().toLowerCase());
-			if (isScopePosition) {
+			const lower = tok.image.trim().toLowerCase();
+			if (
+				isStringCollectionName(lower) ||
+				isObjectCollectionName(lower) ||
+				(EPISTEMIC_STATE_KEYWORDS as ReadonlySet<string>).has(lower) ||
+				(nextTok?.tokenType === Colon && (lower === 'near' || lower === 'fuzzy')) ||
+				BUILT_IN_SCOPE_NAMES.has(lower) ||
+				isReservedPropertyKey(lower)
+			) {
 				out += tok.image;
-			} else if (prevTok?.tokenType === LBracket) {
-				out += isReservedPropertyKey(tok.image)
-					? tok.image
-					: redactSensitiveText(tok.image);
 			} else {
 				out += redactSensitiveText(tok.image);
 			}

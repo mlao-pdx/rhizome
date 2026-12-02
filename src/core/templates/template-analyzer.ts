@@ -1,30 +1,37 @@
 import {
 	analyzeQueryDependencyDag,
 	And,
-	BangNot,
+	BooleanLiteral,
 	Colon,
+	Comma,
 	compileQuery,
 	CompOp,
+	ContainsKw,
 	DateTimeLiteral,
 	type DiagnosticCode,
+	DotSelector,
+	DottedPath,
 	GraphArrow,
 	Identifier,
+	IsKw,
 	LBrace,
-	LBracket,
 	LIQUID_BLOCK_COMMENT_PATTERN,
 	LIQUID_INLINE_COMMENT_PATTERN,
 	LParen,
+	MatchesKw,
 	type NormalizedDocument,
 	Not,
+	NullKw,
+	NumberLiteral,
 	Or,
 	QueryReference,
 	QuotedString,
 	RBrace,
-	RBracket,
 	RegexLiteral,
 	type ResolvedEngineConfig,
 	RParen,
 	type SearchAST,
+	SearchKw,
 	SearchLexer,
 	type SourceSpan,
 	TagLiteral,
@@ -137,11 +144,16 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'or',
 	'not',
 	'contains',
+	'matches',
+	'is',
+	'present',
+	'missing',
+	'valid',
+	'invalid',
 	'break',
 	'continue',
 	'true',
 	'false',
-	'nil',
 	'null',
 	'empty',
 	'blank',
@@ -215,7 +227,7 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 	}
 
 	const tokenRe =
-		/(^[ \t]*#[^\r\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gm;
+		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\bmatches\s+\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gm;
 	let match: RegExpExecArray | null;
 	while ((match = tokenRe.exec(inner)) !== null) {
 		if (match[1] !== undefined) {
@@ -230,15 +242,25 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 		const tokStart = baseOffset + match.index;
 		const tokEnd = tokStart + match[0].length;
 		if (match[2] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-string' });
-		} else if (match[3] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-filter' });
-		} else if (match[4] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-number' });
-		} else if (match[5] !== undefined) {
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
+		} else if (match[3] !== undefined) {
+			out.push({ startOffset: tokStart, endOffset: tokStart + 7, kind: 'liquid-keyword' });
+			const slashIdx = match[3].indexOf('/');
+			out.push({
+				startOffset: tokStart + slashIdx,
+				endOffset: tokEnd,
+				kind: 'liquid-string',
+			});
+		} else if (match[4] !== undefined) {
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-string' });
+		} else if (match[5] !== undefined) {
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-filter' });
 		} else if (match[6] !== undefined) {
-			const word = match[6];
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-number' });
+		} else if (match[7] !== undefined) {
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
+		} else if (match[8] !== undefined) {
+			const word = match[8];
 			const kind: CodeBlockTokenKind = LIQUID_KEYWORDS.has(word)
 				? 'liquid-keyword'
 				: 'liquid-variable';
@@ -449,7 +471,6 @@ function analyzeQueryBody(
 
 	const lexResult = SearchLexer.tokenize(body);
 	const lexTokens = lexResult.tokens;
-	const containerStack: Array<'[' | '{'> = [];
 
 	for (let i = 0; i < lexTokens.length; i++) {
 		const tok = lexTokens[i]!;
@@ -458,52 +479,59 @@ function analyzeQueryBody(
 		const startOffset = baseOffset + tok.startOffset;
 		const endOffset = startOffset + tok.image.length;
 		const type = tok.tokenType;
-		const inBracket =
-			containerStack.length > 0 && containerStack[containerStack.length - 1] === '[';
 
-		if (type === LBracket) {
-			containerStack.push('[');
-			tokensOut.push({ startOffset, endOffset, kind: 'query-property' });
-		} else if (type === RBracket) {
-			if (containerStack[containerStack.length - 1] === '[') {
-				containerStack.pop();
-			}
-			tokensOut.push({ startOffset, endOffset, kind: 'query-property' });
-		} else if (type === LBrace) {
-			containerStack.push('{');
+		if (
+			type === LBrace ||
+			type === RBrace ||
+			type === LParen ||
+			type === RParen ||
+			type === Comma
+		) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-paren' });
-		} else if (type === RBrace) {
-			if (containerStack[containerStack.length - 1] === '{') {
-				containerStack.pop();
-			}
-			tokensOut.push({ startOffset, endOffset, kind: 'query-paren' });
-		} else if (type === LParen || type === RParen) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-paren' });
-		} else if (type === Or || type === And || type === Not || type === BangNot) {
+		} else if (
+			type === Or ||
+			type === And ||
+			type === Not ||
+			type === IsKw ||
+			type === ContainsKw ||
+			type === MatchesKw ||
+			type === SearchKw ||
+			type === NullKw ||
+			type === BooleanLiteral
+		) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-keyword' });
 		} else if (type === CompOp || type === Colon || type === GraphArrow) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-operator' });
-		} else if (type === DateTimeLiteral || type === ThisReference || type === QueryReference) {
+		} else if (type === DotSelector) {
+			tokensOut.push({ startOffset, endOffset, kind: 'query-property' });
+		} else if (type === DottedPath) {
+			tokensOut.push({
+				startOffset,
+				endOffset,
+				kind: tok.image.startsWith('properties.') ? 'query-property' : 'query-scope',
+			});
+		} else if (
+			type === DateTimeLiteral ||
+			type === NumberLiteral ||
+			type === ThisReference ||
+			type === QueryReference
+		) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-date' });
 		} else if (type === RegexLiteral) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-regex' });
 		} else if (type === QuotedString) {
-			const isPropKey = prevTok?.tokenType === LBracket;
-			tokensOut.push({
-				startOffset,
-				endOffset,
-				kind: isPropKey ? 'query-property' : 'query-string',
-			});
+			tokensOut.push({ startOffset, endOffset, kind: 'query-string' });
 		} else if (type === TagLiteral) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-tag' });
 		} else if (type === WikiLinkValue) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-wikilink' });
 		} else if (type === Identifier) {
-			if (prevTok?.tokenType === LBracket) {
-				tokensOut.push({ startOffset, endOffset, kind: 'query-property' });
+			if (prevTok?.tokenType === IsKw || prevTok?.tokenType === Not) {
+				tokensOut.push({ startOffset, endOffset, kind: 'query-keyword' });
 			} else if (
-				!inBracket &&
-				(nextTok?.tokenType === Colon || nextTok?.tokenType === GraphArrow)
+				nextTok?.tokenType === LBrace ||
+				nextTok?.tokenType === GraphArrow ||
+				nextTok?.tokenType === Colon
 			) {
 				tokensOut.push({ startOffset, endOffset, kind: 'query-scope' });
 			} else {

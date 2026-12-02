@@ -42,7 +42,7 @@ describe('buildRhizomeLintDiagnostics', () => {
 			'',
 			'```rhizome',
 			'{% query tasks %}',
-			'unknown_scope:val [score: = "not-a-number"]',
+			'unknown_scope:val .score == "not-a-number"',
 			'{% endquery %}',
 			'```',
 		].join('\n');

@@ -596,10 +596,10 @@ describe('Vault Query Runner Property Invariants', () => {
 						appRun,
 						{
 							all: '',
-							lt: '[due: < @today]',
-							eq: '[due: = @today]',
-							gt: '[due: > @today]',
-							hasDue: '[due: <= @today] OR [due: > @today]',
+							lt: '.due < @today',
+							eq: '.due == @today',
+							gt: '.due > @today',
+							hasDue: '.due <= @today or .due > @today',
 						},
 						{
 							timeZone: rawTz,

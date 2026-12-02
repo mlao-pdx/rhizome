@@ -162,7 +162,7 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 				{ liquid },
 			);
 			const out = (await liquid.parseAndRender(
-				'{% assign d = 10 / zero %}{% assign m = 10 % 0 %}{% assign n = missingVal * 5 %}[{{ d }}][{{ m }}][{{ n }}]{% if d == nil and m == nil and n == nil %}NULLS{% endif %}',
+				'{% assign d = 10 / zero %}{% assign m = 10 % 0 %}{% assign n = missingVal * 5 %}[{{ d }}][{{ m }}][{{ n }}]{% if d == null and m == null and n == null %}NULLS{% endif %}',
 				ctx,
 			)) as string;
 			expect(out).toBe('[][][]NULLS');

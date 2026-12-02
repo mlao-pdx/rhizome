@@ -224,7 +224,7 @@ describe('runVaultQuery', () => {
 			app,
 			{
 				urgentRoadmap:
-					'#work [priority: < 3] [due: <= 2026-10-25] [done: = false] link:"projects/roadmap.md"',
+					'#work and .priority < 3 and .due <= 2026-10-25 and .done == false and links.path == "projects/roadmap.md"',
 				allWork: '#work',
 			},
 			{ timeZone: 'UTC', referenceTimeMs },
@@ -293,8 +293,8 @@ describe('runVaultQuery', () => {
 		const res = await runVaultQuery(
 			app,
 			{
-				validQuery: '[priority: < 3]',
-				brokenQuery: '[priority: = "not-a-number"]',
+				validQuery: '.priority < 3',
+				brokenQuery: '.priority == "not-a-number"',
 			},
 			{ timeZone: 'UTC', referenceTimeMs: 1700000000000 },
 		);
@@ -316,7 +316,7 @@ describe('runVaultQuery', () => {
 			],
 		});
 
-		const res = await runVaultQuery(app, { research: '[category: research]' });
+		const res = await runVaultQuery(app, { research: '.category == "research"' });
 		expect(res['research']?.map((m) => m.file.path)).toEqual(['inbox/idea.md']);
 	});
 
@@ -337,7 +337,7 @@ describe('runVaultQuery', () => {
 
 		const runRes = await runVaultQuery(
 			app,
-			{ active: '[status: active]' },
+			{ active: '.status == "active"' },
 			{ timeZone: 'UTC' },
 		);
 		expect(runRes['active']?.map((m) => m.file.path)).toEqual(['notes/active.md']);
@@ -377,7 +377,7 @@ describe('runVaultQuery', () => {
 
 		const runRes = await runVaultQuery(
 			app,
-			{ active: '[status: active]' },
+			{ active: '.status == "active"' },
 			{ timeZone: 'UTC' },
 		);
 		expect(runRes['active']?.map((m) => m.file.path)).toEqual([
@@ -400,7 +400,7 @@ describe('runVaultQuery', () => {
 		const referenceTimeMs = Date.UTC(2026, 9, 25, 12, 0, 0);
 		const res = await runVaultQuery(
 			app,
-			{ today: '[due: = @today]' },
+			{ today: '.due == @today' },
 			{
 				timeZone: 'UTC',
 				propertyTypes: { Due: 'date' },
@@ -431,7 +431,7 @@ describe('runVaultQuery', () => {
 
 		const failedRes = await runVaultQuery(
 			app,
-			{ bad: '[priority: = "not-a-number"]' },
+			{ bad: '.priority == "not-a-number"' },
 			{
 				timeZone: 'UTC',
 				referenceTimeMs: 1700000000000,
@@ -484,11 +484,11 @@ describe('runVaultQuery', () => {
 
 		const cache = new NormalizedDocumentCache(app);
 		const queries = {
-			byPath: 'backlinks:"sources/origin"',
-			byBase: 'backlinks:ORIGIN',
-			byCount: 'backlinks:2',
-			viaThis: 'backlinks:@this.backlinks.path',
-			viaCount: 'backlinks:@this.backlinks.count',
+			byPath: 'backlinks.path contains "sources/Origin"',
+			byBase: 'backlinks.path matches /ORIGIN/i',
+			byCount: 'backlinks.path == "2"',
+			viaThis: 'backlinks.path == @this.backlinks.path',
+			viaCount: 'backlinks.count == @this.backlinks.count',
 		};
 		const shared = {
 			timeZone: 'UTC',
@@ -543,8 +543,8 @@ describe('runVaultQuery', () => {
 		const result = await runVaultQuery(
 			app,
 			{
-				byPath: 'backlinks:"sources/origin"',
-				byBase: 'backlinks:ORIGIN',
+				byPath: 'backlinks.path contains "sources/Origin"',
+				byBase: 'backlinks.path matches /ORIGIN/i',
 			},
 			{
 				timeZone: 'UTC',
@@ -588,7 +588,7 @@ describe('runVaultQuery', () => {
 			});
 			await runVaultQuery(
 				badTypesApp,
-				{ q: 'note' },
+				{ q: '#note' },
 				{ timeZone: 'UTC' },
 				badTypesSpy.logger,
 			);
@@ -611,7 +611,7 @@ describe('runVaultQuery', () => {
 			});
 			await runVaultQuery(
 				filteredApp,
-				{ q: 'note' },
+				{ q: '#note' },
 				{ timeZone: 'UTC' },
 				filteredSpy.logger,
 			);
@@ -632,7 +632,7 @@ describe('runVaultQuery', () => {
 		it('logs error when engine configuration fails', async () => {
 			const spy = createLoggerSpy();
 			const app = makeMockApp({});
-			await runVaultQuery(app, { q: 'note' }, { timeZone: 'Not/A_Real_Zone' }, spy.logger);
+			await runVaultQuery(app, { q: '#note' }, { timeZone: 'Not/A_Real_Zone' }, spy.logger);
 			expect(spy.calls).toContainEqual({
 				level: 'error',
 				message: 'Query engine configuration failed',
@@ -654,8 +654,9 @@ describe('runVaultQuery', () => {
 				app,
 				{
 					cleanQuery: '#project',
-					warnQuery: 'ext:md AND ext:pdf AND [priority: != 5]',
-					brokenQuery: '[priority: = "nan"]',
+					warnQuery:
+						'file.extension == "md" and file.extension == "pdf" and .priority != 5',
+					brokenQuery: '.priority == "nan"',
 				},
 				{ timeZone: 'UTC' },
 				spy.logger,
@@ -678,7 +679,7 @@ describe('runVaultQuery', () => {
 				meta: {
 					source: 'query.compile',
 					count: 2,
-					query: '‼️ext:md AND ext:pdf AND [priority: != 5]‼️',
+					query: '‼️file.extension == "md" and file.extension == "pdf" and .priority != 5‼️',
 					executable: true,
 					errorCodes: [],
 					warningCodes: ['WARN_SINGLE_VALUE_CONTRADICTION'],
@@ -691,7 +692,7 @@ describe('runVaultQuery', () => {
 				meta: {
 					source: 'query.compile',
 					count: 1,
-					query: '‼️[priority: = "nan"]‼️',
+					query: '‼️.priority == "nan"‼️',
 					executable: false,
 					errorCodes: ['ERROR_TYPE_MISMATCH'],
 					warningCodes: [],
@@ -728,7 +729,7 @@ describe('runVaultQuery', () => {
 
 			await runVaultQuery(
 				app,
-				{ highPriority: '[priority: > 1]' },
+				{ highPriority: '.priority > 1' },
 				{ timeZone: 'UTC' },
 				spy.logger,
 			);
@@ -775,7 +776,12 @@ describe('runVaultQuery', () => {
 			});
 			const cache = new NormalizedDocumentCache(app);
 
-			await runVaultQuery(app, { q: 'path:"notes"' }, { timeZone: 'UTC', cache }, spy.logger);
+			await runVaultQuery(
+				app,
+				{ q: 'file.path contains "notes"' },
+				{ timeZone: 'UTC', cache },
+				spy.logger,
+			);
 
 			const summary = spy.calls.find((c) => c.message === 'Completed vault query run');
 			expect(summary?.meta).toMatchObject({
@@ -810,7 +816,7 @@ describe('runVaultQuery', () => {
 
 			await runVaultQuery(
 				app,
-				{ broken: '[priority: = "nan"]' },
+				{ broken: '.priority == "nan"' },
 				{ timeZone: 'UTC' },
 				failedSpy.logger,
 			);
@@ -858,7 +864,7 @@ describe('runVaultQuery', () => {
 
 			const vaultTypes = await loadVaultPropertyTypes(app, spy.logger);
 			const analysis = analyzeQueryExplain(
-				'#work [priority: >= 2] [due: = @today] [custom_override: = true]',
+				'#work .priority >= 2 .due == @today .custom_override == true',
 				{
 					timeZone: 'America/New_York',
 					propertyTypes: { ...vaultTypes, custom_override: 'checkbox' },
@@ -870,9 +876,9 @@ describe('runVaultQuery', () => {
 			expect(fileCacheCalled).toBe(false);
 			expect(analysis.executable).toBe(true);
 			const bulletsJoined = analysis.astBullets.join('\n');
-			expect(bulletsJoined).toContain('`priority` *(`number` in `types.json`)*');
-			expect(bulletsJoined).toContain('`due` *(`date` in `types.json`)*');
-			expect(bulletsJoined).toContain('`custom_override` *(`checkbox` in `types.json`)*');
+			expect(bulletsJoined).toContain('`.priority` *(`number` in `types.json`)*');
+			expect(bulletsJoined).toContain('`.due` *(`date` in `types.json`)*');
+			expect(bulletsJoined).toContain('`.custom_override` *(`checkbox` in `types.json`)*');
 			expect(bulletsJoined).not.toContain('[^');
 		});
 
@@ -922,7 +928,7 @@ describe('runVaultQuery', () => {
 				app,
 				{
 					matching:
-						'tag:@this.tags AND [status: = @this.properties."Review Status"] AND [priority: > @this.properties.priority]',
+						'tags contains @this.tags and .status == @this.properties."Review Status" and .priority > @this.properties.priority',
 				},
 				{
 					timeZone: 'UTC',
@@ -978,10 +984,10 @@ describe('runVaultQuery', () => {
 			const res = await runVaultQuery(
 				app,
 				{
-					byPath: 'backlinks:"sources/origin"',
-					byBase: 'backlinks:ORIGIN',
-					byCount: 'backlinks:2',
-					viaThis: 'backlinks:@this.backlinks.path',
+					byPath: 'backlinks.path contains "sources/Origin"',
+					byBase: 'backlinks.path matches /ORIGIN/i',
+					byCount: 'backlinks.path == "2"',
+					viaThis: 'backlinks.path == @this.backlinks.path',
 				},
 				{ timeZone: 'UTC', sourcePath: 'notes/target.md', backlinks: snapshot },
 			);
@@ -1071,8 +1077,8 @@ describe('runVaultQuery', () => {
 				app,
 				{
 					goal_tasks:
-						'#task AND [up -> @query.goal_projects] AND [priority: > @query.goal_projects.properties.priority]',
-					goal_projects: '#project AND [up -> @query.goals]',
+						'#task and .up -> @query.goal_projects and .priority > @query.goal_projects.properties.priority',
+					goal_projects: '#project and .up -> @query.goals',
 					goals: '#goal',
 					cyc_a: 'links -> @query.cyc_b',
 					cyc_b: 'links -> @query.cyc_a',
@@ -1107,14 +1113,14 @@ describe('runVaultQuery', () => {
 			};
 			await runVaultQuery(
 				app,
-				{ none: '[up ->* { #missing }]' },
+				{ none: '.up ->* { #missing }' },
 				{ timeZone: 'UTC', backlinks: spyBacklinks as never },
 			);
 			expect(backlinkGetCalls).toBe(0);
 
 			await runVaultQuery(
 				app,
-				{ descendants: '[up ->* { #goal }]' },
+				{ descendants: '.up ->* { #goal }' },
 				{ timeZone: 'UTC', backlinks: spyBacklinks as never },
 			);
 			// Only the 2 matched notes (Apollo, LandModule) project backlinks; unmatched Q4Goal is untouched

@@ -16,6 +16,7 @@ import {
 	resolveStaticTargetSegments,
 	writeDeepTargetPath,
 } from './rhizome-arg-parser';
+import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import { evalExprWithItemSync } from './rhizome-context-scope';
 import {
 	type DisplayGrain,
@@ -335,7 +336,8 @@ export function validateAggFilterArgs(
 		if (
 			TypeGuards.isPropertyAccessToken(pos.expr) &&
 			pos.expr.variable === undefined &&
-			pos.expr.props.length >= 2
+			pos.expr.props.length >= 2 &&
+			!hasClassifierSegmentSubToken(pos.expr)
 		) {
 			continue;
 		}

@@ -31,7 +31,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 			'{% # Outer inline comment %}',
 			'{%- query tasks, cutoff: 500 -%}',
 			'  {% # Inner query comment %}',
-			'  tag:work AND (#urgent OR [score: >= 10]) [due: @today] file:/^sprint/i aliases:"quoted" links:[[Target]] [score: != 5]',
+			'  #work and (#urgent or .score >= 10) and .due == @today and file.basename matches /^sprint/i and aliases == "quoted" and links { target == [[Target]] } and .score != 5',
 			'{%- endquery -%}',
 			'{% for item in @query.tasks %}',
 			'  - {{ item.file.basename | upper | truncate: 20, ellipsis: "..." }}',
@@ -74,12 +74,15 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		const code = [
 			'{% if unclosed_condition %}',
 			'{% query tasks %}',
-			'  unknown_scope:val [score: = "not-a-number"]',
+			'  unknown_scope:val',
+			'{% endquery %}',
+			'{% query badType %}',
+			'  .score == "not-a-number"',
 			'{% endquery %}',
 		].join('\n');
 
 		const analysis = analyzeRhizomeCodeBlock(code, config, PINNED_REF_MS);
-		expect(analysis.queries).toHaveLength(1);
+		expect(analysis.queries).toHaveLength(2);
 
 		const diagCodes = analysis.diagnostics.map((d) => d.code);
 		expect(diagCodes).toContain('TEMPLATE_SYNTAX_ERROR');
@@ -159,7 +162,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 	});
 
 	it('analyzes the body of an unclosed query block while it is being typed', () => {
-		const code = '{% query tasks %}\ntag:work AND (#urgent OR [score: >= 10])';
+		const code = '{% query tasks %}\n#work and (#urgent or .score >= 10)';
 		const analysis = analyzeRhizomeCodeBlock(code, config, PINNED_REF_MS);
 
 		expect(analysis.queries).toHaveLength(1);
@@ -232,7 +235,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 	it('highlights graph arrows, subquery braces, scopes inside { ... }, and @query.* tokens, and lints unknown/circular @query.* blocks', () => {
 		const standalone = [
 			'{% query tasks %}',
-			'[up ->* { tag:project }] AND links <- @query.missing',
+			'.up ->* { tasks.status == "todo" } and links <- @query.missing',
 			'{% endquery %}',
 		].join('\n');
 
@@ -246,7 +249,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		expect(tokenTextByKind('query-operator')).toContain('<-');
 		expect(tokenTextByKind('query-paren')).toContain('{');
 		expect(tokenTextByKind('query-paren')).toContain('}');
-		expect(tokenTextByKind('query-scope')).toContain('tag');
+		expect(tokenTextByKind('query-scope')).toContain('tasks.status');
 		expect(tokenTextByKind('query-scope')).toContain('links');
 		expect(tokenTextByKind('query-date')).toContain('@query.missing');
 
@@ -262,7 +265,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		// Circular @query.* references are always caught in-block with exact cycle chain
 		const cyclic = [
 			'{% query alpha %}links -> @query.beta{% endquery %}',
-			'{% query beta %}[up <- @query.alpha]{% endquery %}',
+			'{% query beta %}.up <- @query.alpha{% endquery %}',
 		].join('\n');
 		const cyclicAnalysis = analyzeRhizomeCodeBlock(cyclic, config, PINNED_REF_MS);
 		const cycDiags = cyclicAnalysis.diagnostics.filter(

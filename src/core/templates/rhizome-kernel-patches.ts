@@ -1,3 +1,5 @@
+import { compileClassifierSelector } from '@core/scanner';
+import { scanBalancedParenSegment } from '@core/search';
 import {
 	evalTokenValue,
 	Expression,
@@ -30,6 +32,15 @@ import {
 	type EvaluatedArgList,
 	type ParsedArgList,
 } from './rhizome-arg-parser';
+import {
+	LEADING_DOT_ITEM_SENTINEL,
+	LEADING_DOT_PROPS_SENTINEL,
+	readRegexLiteralValueToken,
+	registerCompiledTemplateSelector,
+	SentinelPropertySubToken,
+	tryReadEpistemicPostfix,
+	unwrapPredicateCarrier,
+} from './liquid-4vl-tokens';
 import { installContextAtScopePatch, readRhizomeIdentifier } from './rhizome-context-scope';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
@@ -206,15 +217,162 @@ export function installRhizomeKernelPatches(): void {
 		return yield origExprEvaluate.call(this, ctx, lenient);
 	};
 
-	// 3. `@`-prefixed identifier + compact `@today+Nd` patch
+	// 3. `@`-prefixed identifier + compact `@today+Nd` patch, `nil` retirement, and `.prop` / `.(Classifier)` property segments
 	const identProto = tokenizerProto as unknown as {
 		readIdentifier: (this: Tokenizer) => LiquidIdentifierToken;
+		readLiteral: (this: Tokenizer) => ValueToken | undefined;
+		readProperties: (
+			this: Tokenizer,
+			isBegin?: boolean,
+		) => Array<ValueToken | LiquidIdentifierToken>;
 	};
 	const originalReadIdentifier = identProto.readIdentifier;
 	identProto.readIdentifier = function patchedReadIdentifier(
 		this: Tokenizer,
 	): LiquidIdentifierToken {
 		return readRhizomeIdentifier(this, originalReadIdentifier);
+	};
+
+	const originalReadLiteral = identProto.readLiteral;
+	identProto.readLiteral = function patchedReadLiteral(this: Tokenizer): ValueToken | undefined {
+		this.skipBlank();
+		const litBegin = this.p;
+		const tok = originalReadLiteral.call(this);
+		if (tok && tok.getText() === 'nil') {
+			throw this.error("'nil' is not supported in Rhizome; use 'null'.", litBegin);
+		}
+		return tok;
+	};
+
+	const readClassifierSegmentSubToken = (
+		tokenizer: Tokenizer,
+		dotPos: number,
+	): SentinelPropertySubToken => {
+		const group = scanBalancedParenSegment(tokenizer.input, tokenizer.p);
+		if (!group) {
+			throw tokenizer.error('Unclosed ".(" classifier selector: add a matching ")".', dotPos);
+		}
+		const compiled = compileClassifierSelector(group.inner);
+		if (!compiled.ok) {
+			throw tokenizer.error(compiled.message, dotPos);
+		}
+		const segBegin = tokenizer.p;
+		tokenizer.p = group.nextPos;
+		const sentinelKey = registerCompiledTemplateSelector(group.inner, compiled.selector);
+		return new SentinelPropertySubToken(
+			sentinelKey,
+			true,
+			tokenizer.input,
+			segBegin,
+			tokenizer.p,
+			tokenizer.file,
+		);
+	};
+
+	identProto.readProperties = function patchedReadProperties(
+		this: Tokenizer,
+		isBegin = true,
+	): Array<ValueToken | LiquidIdentifierToken> {
+		const props: Array<ValueToken | LiquidIdentifierToken> = [];
+
+		if (isBegin) {
+			if (this.peek() === '.' && this.peek(1) !== '.') {
+				const dotPos = this.p;
+				this.advance(1);
+				const next = this.peek();
+				if (next === '(') {
+					props.push(
+						new SentinelPropertySubToken(
+							LEADING_DOT_ITEM_SENTINEL,
+							false,
+							this.input,
+							dotPos,
+							dotPos + 1,
+							this.file,
+						),
+					);
+					props.push(readClassifierSegmentSubToken(this, dotPos));
+				} else if (next === '"' || next === "'") {
+					const q = this.readQuoted();
+					if (!q) {
+						throw this.error('Unclosed quoted property key after ".".', dotPos);
+					}
+					props.push(
+						new SentinelPropertySubToken(
+							LEADING_DOT_PROPS_SENTINEL,
+							false,
+							this.input,
+							dotPos,
+							dotPos + 1,
+							this.file,
+						),
+					);
+					props.push(q);
+				} else {
+					const idTok = this.readIdentifier();
+					if (!idTok.size()) {
+						return props;
+					}
+					props.push(
+						new SentinelPropertySubToken(
+							LEADING_DOT_PROPS_SENTINEL,
+							false,
+							this.input,
+							dotPos,
+							dotPos + 1,
+							this.file,
+						),
+					);
+					props.push(idTok);
+				}
+			} else {
+				const firstId = this.readIdentifier();
+				if (!firstId.size()) {
+					return props;
+				}
+				props.push(firstId);
+			}
+		}
+
+		while (!this.end()) {
+			if (this.peek() === '[') {
+				this.advance(1);
+				const bracketVal = this.readValue();
+				if (!bracketVal) {
+					throw this.error(`expected value inside "[]", got ${this.snapshot()}`);
+				}
+				if (this.read() !== ']') {
+					throw this.error('unclosed "[" in property access');
+				}
+				props.push(bracketVal);
+			} else if (this.peek() === '.' && this.peek(1) !== '.') {
+				const dotPos = this.p;
+				this.advance(1);
+				const ch = this.peek();
+				if (ch === '(') {
+					props.push(readClassifierSegmentSubToken(this, dotPos));
+				} else if (ch === '"' || ch === "'") {
+					const q = this.readQuoted();
+					if (!q) {
+						throw this.error('Unclosed quoted property key after ".".', dotPos);
+					}
+					props.push(q);
+				} else {
+					const idTok = this.readIdentifier();
+					if (!idTok.size()) {
+						throw this.error(
+							`expected property name after ".", got ${this.snapshot()}`,
+							dotPos,
+						);
+					}
+					props.push(idTok);
+				}
+			} else {
+				break;
+			}
+		}
+
+		return props;
 	};
 
 	// 4. Unified `readExpressionTokens` + left-associative `readExpression` + strict `readFilteredValue`
@@ -235,7 +393,9 @@ export function installRhizomeKernelPatches(): void {
 					yield new OperatorTokenCtor(this.input, opBegin, unaryEnd, this.file);
 					continue;
 				}
-				const operand = this.readValue();
+				const operand =
+					(this.peek() === '/' ? readRegexLiteralValueToken(this) : undefined) ??
+					this.readValue();
 				if (operand) {
 					expectOperand = false;
 					sawOperator = false;
@@ -265,6 +425,20 @@ export function installRhizomeKernelPatches(): void {
 					continue;
 				}
 				return;
+			}
+
+			const epistemicPostfix = tryReadEpistemicPostfix(this);
+			if (epistemicPostfix !== null) {
+				expectOperand = false;
+				sawOperator = false;
+				yield new OperatorTokenCtor(
+					this.input,
+					epistemicPostfix.opBegin,
+					epistemicPostfix.opEnd,
+					this.file,
+				);
+				yield epistemicPostfix.specToken;
+				continue;
 			}
 
 			const binEnd = this.matchTrie(BINARY_NON_HYPHEN_OP_TRIE);
@@ -517,10 +691,11 @@ export function installRhizomeKernelPatches(): void {
 	const originalFilterRender = filterProto.render;
 	filterProto.render = function* patchedFilterRender(
 		this: InternalFilterProto,
-		value: unknown,
+		rawValue: unknown,
 		context: Context,
 	): Generator<unknown, unknown, unknown> {
 		ensureRhizomeContextReady(context);
+		const value = unwrapPredicateCarrier(rawValue);
 		const parsedArgs: ParsedArgList =
 			this.token?.[RHIZOME_PARSED_ARGS_SYMBOL] ??
 			Object.freeze({ positional: Object.freeze([]), named: Object.freeze([]) });

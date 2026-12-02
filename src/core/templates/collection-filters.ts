@@ -1,5 +1,11 @@
-import { compareDateIntervals, type DateInterval } from '@core/search';
+import {
+	compareDateIntervals,
+	matchesRejectBoundary,
+	matchesWhereBoundary,
+	type DateInterval,
+} from '@core/search';
 import type { Context } from 'liquidjs';
+import { coerceResultToTruth4VL } from './liquid-4vl-predicates';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
@@ -15,7 +21,11 @@ import {
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
-import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
+import {
+	evalExprOuterSync,
+	evalExprWithItem4VLSync,
+	evalExprWithItemSync,
+} from './rhizome-context-scope';
 import {
 	canonicalRhizomeValueKey,
 	coerceToTemporalGroupDrop,
@@ -230,8 +240,24 @@ function filterCollectionByWhere(
 
 	const itemExpr = args.positional[0]!.expr;
 	const hasExpected = args.positional.length >= 2;
-	const expectedVal = hasExpected ? evalExprOuterSync(args.positional[1]!.expr, ctx) : undefined;
-	const preparedTarget = prepareWhereTarget(expectedVal, hasExpected, timeZone, referenceTimeMs);
+	if (!hasExpected) {
+		const out: unknown[] = [];
+		for (let i = 0; i < items.length; i++) {
+			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
+				checkFilterRenderLimit(filterThis);
+			}
+			const item = items[i];
+			const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, item));
+			const keep = includeMatch ? matchesWhereBoundary(truth) : matchesRejectBoundary(truth);
+			if (keep) {
+				out.push(item);
+			}
+		}
+		return out;
+	}
+
+	const expectedVal = evalExprOuterSync(args.positional[1]!.expr, ctx);
+	const preparedTarget = prepareWhereTarget(expectedVal, true, timeZone, referenceTimeMs);
 
 	const out: unknown[] = [];
 	for (let i = 0; i < items.length; i++) {
@@ -260,8 +286,22 @@ function searchFirstInCollection(
 
 	const itemExpr = args.positional[0]!.expr;
 	const hasExpected = args.positional.length >= 2;
-	const expectedVal = hasExpected ? evalExprOuterSync(args.positional[1]!.expr, ctx) : undefined;
-	const preparedTarget = prepareWhereTarget(expectedVal, hasExpected, timeZone, referenceTimeMs);
+	if (!hasExpected) {
+		for (let i = 0; i < items.length; i++) {
+			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
+				checkFilterRenderLimit(filterThis);
+			}
+			const item = items[i];
+			const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, item));
+			if (matchesWhereBoundary(truth)) {
+				return [i, item];
+			}
+		}
+		return null;
+	}
+
+	const expectedVal = evalExprOuterSync(args.positional[1]!.expr, ctx);
+	const preparedTarget = prepareWhereTarget(expectedVal, true, timeZone, referenceTimeMs);
 
 	for (let i = 0; i < items.length; i++) {
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {

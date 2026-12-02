@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { BUILT_IN_SCOPES, VIRTUAL_FILE_KEYS_LIST } from '../../src/core/search';
+import { VIRTUAL_FILE_KEYS_LIST } from '../../src/core/search';
 
 export const textArb = fc.oneof(
 	fc.constantFrom(
@@ -17,7 +17,7 @@ export const textArb = fc.oneof(
 		'md',
 		'',
 	),
-	fc.string({ maxLength: 16 }),
+	fc.string({ maxLength: 16 }).filter((s) => !/[\r\n]/.test(s)),
 );
 
 export function quoteQueryString(value: string): string {
@@ -41,25 +41,8 @@ const regexArb = fc
 
 const nonEmptyTextArb = textArb.filter((s) => s.length > 0);
 
-export const valueLeafArb = fc.oneof(
-	nonEmptyTextArb.map(quoteQueryString),
-	fc.constantFrom(
-		'alpha',
-		'beta',
-		'work',
-		'draft',
-		'open',
-		'true',
-		'false',
-		'@this.file.basename',
-		'@this.tags',
-		'@this.properties.status',
-	),
-	regexArb,
-);
-
 export function logicalQuery(operator: 'AND' | 'OR', left: string, right: string): string {
-	return `(${left}) ${operator} (${right})`;
+	return `(${left}) ${operator.toLowerCase()} (${right})`;
 }
 
 function nestedQuery(leafArb: fc.Arbitrary<string>, depth: number): fc.Arbitrary<string> {
@@ -67,7 +50,7 @@ function nestedQuery(leafArb: fc.Arbitrary<string>, depth: number): fc.Arbitrary
 	const child = nestedQuery(leafArb, depth - 1);
 	return fc.oneof(
 		{ weight: 3, arbitrary: leafArb },
-		{ weight: 1, arbitrary: child.map((query) => `NOT (${query})`) },
+		{ weight: 1, arbitrary: child.map((query) => `not (${query})`) },
 		{
 			weight: 1,
 			arbitrary: fc
@@ -77,19 +60,6 @@ function nestedQuery(leafArb: fc.Arbitrary<string>, depth: number): fc.Arbitrary
 	);
 }
 
-export const valueExprArb = nestedQuery(valueLeafArb, 1);
-export const scopeArb = fc.constantFrom(
-	...BUILT_IN_SCOPES.map((scope) => scope.canonicalName),
-	'filename',
-	'folder',
-	'extension',
-	'alias',
-	'header',
-	'block',
-	'task',
-	'callout',
-);
-export const colonPropertyArb = fc.constantFrom('status', 'labels', 'topics');
 export const temporalLiteralArb = fc.constantFrom(
 	'2026',
 	'2026-10',
@@ -116,32 +86,36 @@ export const temporalLiteralArb = fc.constantFrom(
 	'@today-7d..@today',
 	'@thisyear..@today',
 );
-const numberColonLeafArb = fc.oneof(
-	fc.integer({ min: -300, max: 300 }).map((tenths) => String(tenths / 10)),
-	regexArb,
-);
-const numberColonExprArb = nestedQuery(numberColonLeafArb, 1);
-const temporalColonLeafArb = fc.oneof(temporalLiteralArb, regexArb);
-const temporalColonExprArb = nestedQuery(temporalColonLeafArb, 1);
 
-const comparisonOperatorArb = fc.constantFrom('=', '!=', '<', '>', '<=', '>=');
+const comparisonOperatorArb = fc.constantFrom('==', '!=', '<', '>', '<=', '>=');
+
+function formatSubject(key: string): string {
+	if (key.startsWith('file.') || key === 'tags' || key === 'aliases' || key === 'cssclasses') {
+		return key;
+	}
+	return key.startsWith('"') ? `.${key}` : `.${key}`;
+}
+
 const numberComparisonArb = fc
 	.tuple(
-		fc.constantFrom('score', 'priority', '" SCORE "', 'file.size'),
+		fc.constantFrom('score', 'priority', '"SCORE"', 'file.size'),
 		comparisonOperatorArb,
 		fc.integer({ min: -300, max: 300 }),
 	)
-	.map(([key, op, tenths]) => `[${key}: ${op} ${tenths / 10}]`);
+	.map(([key, op, tenths]) => `${formatSubject(key)} ${op} ${tenths / 10}`);
+
 const checkboxComparisonArb = fc
-	.tuple(fc.constantFrom('=', '!='), fc.boolean())
-	.map(([op, value]) => `[done: ${op} ${value}]`);
+	.tuple(fc.constantFrom('==', '!='), fc.boolean())
+	.map(([op, value]) => `.done ${op} ${value}`);
+
 const temporalComparisonArb = fc
 	.tuple(
 		fc.constantFrom('due', 'meeting', 'sprint', 'file.modified', 'file.created'),
 		comparisonOperatorArb,
 		temporalLiteralArb,
 	)
-	.map(([key, op, value]) => `[${key}: ${op} ${value}]`);
+	.map(([key, op, value]) => `${formatSubject(key)} ${op} ${value}`);
+
 const textComparisonArb = fc
 	.tuple(
 		fc.constantFrom(
@@ -153,50 +127,74 @@ const textComparisonArb = fc
 				(key) => !['file.modified', 'file.created', 'file.size'].includes(key),
 			),
 		),
-		comparisonOperatorArb,
+		fc.constantFrom('==', '!=', 'contains'),
 		nonEmptyTextArb,
 	)
-	.map(([key, op, value]) => `[${key}: ${op} ${quoteQueryString(value)}]`);
-const propertyColonArb = fc.oneof(
-	fc.tuple(colonPropertyArb, valueExprArb).map(([key, expr]) => `[${key}: (${expr})]`),
-	numberColonExprArb.map((expr) => `[score: (${expr})]`),
-	fc
-		.tuple(fc.constantFrom('due', 'meeting'), temporalColonExprArb)
-		.map(([key, expr]) => `[${key}: (${expr})]`),
-);
-const checkboxColonArb = nestedQuery(fc.constantFrom('true', 'false'), 1).map(
-	(expr) => `[done: (${expr})]`,
-);
-const existsArb = fc
+	.map(([key, op, value]) => `${formatSubject(key)} ${op} ${quoteQueryString(value)}`);
+
+const regexMatchArb = fc
+	.tuple(fc.constantFrom('status', 'labels', 'file.basename', 'tags', 'aliases'), regexArb)
+	.map(([key, rx]) => `${formatSubject(key)} matches ${rx}`);
+
+const epistemicArb = fc
 	.tuple(
 		fc.constantFrom(
-			'score',
-			'priority',
-			'due',
-			'meeting',
-			'sprint',
-			'status',
-			'labels',
-			'topics',
-			'done',
-			'unknown',
-			...VIRTUAL_FILE_KEYS_LIST,
+			'.score',
+			'.priority',
+			'.due',
+			'.status',
+			'.done',
+			'tags',
+			'aliases',
+			'headings',
+			'tasks',
+			'links',
 		),
-		fc.constantFrom('', ':', ':""'),
+		fc.boolean(),
+		fc.constantFrom('null', 'present', 'missing', 'valid', 'invalid'),
 	)
-	.map(([key, suffix]) => `[${key}${suffix}]`);
-const scopedArb = fc.tuple(scopeArb, valueExprArb).map(([scope, expr]) => `${scope}:(${expr})`);
-const atomArb = fc.oneof(
+	.map(([subj, neg, kw]) => `${subj} is ${neg ? 'not ' : ''}${kw}`);
+
+const closedWorldAtomArb = fc.oneof(
 	fc.constant('#work/urgent'),
-	scopedArb,
-	existsArb,
-	propertyColonArb,
-	checkboxColonArb,
+	fc
+		.tuple(
+			fc.constantFrom('tags', 'aliases', 'cssclasses'),
+			fc.constantFrom('==', '!=', 'contains'),
+			nonEmptyTextArb,
+		)
+		.map(([col, op, val]) => `${col} ${op} ${quoteQueryString(val)}`),
+	fc
+		.tuple(
+			fc.constantFrom('file.modified', 'file.created'),
+			comparisonOperatorArb,
+			temporalLiteralArb,
+		)
+		.map(([f, op, v]) => `${f} ${op} ${v}`),
+	fc
+		.tuple(
+			fc.constantFrom('file.basename', 'file.path', 'file.extension'),
+			fc.constantFrom('==', '!=', 'contains'),
+			nonEmptyTextArb,
+		)
+		.map(([f, op, v]) => `${f} ${op} ${quoteQueryString(v)}`),
+	epistemicArb,
+);
+
+const atomArb = fc.oneof(
+	closedWorldAtomArb,
 	numberComparisonArb,
 	checkboxComparisonArb,
 	temporalComparisonArb,
 	textComparisonArb,
+	regexMatchArb,
+	fc.constantFrom(
+		'.status == @this.properties.status',
+		'tags == @this.tags',
+		'file.basename == @this.file.basename',
+	),
 );
 
+export const closedWorldExecutableQueryArb = nestedQuery(closedWorldAtomArb, 3);
 export const executableQueryArb = nestedQuery(atomArb, 3);
 export const rootQueryArb = fc.oneof(fc.constant(''), executableQueryArb);

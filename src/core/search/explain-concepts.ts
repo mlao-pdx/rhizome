@@ -2,9 +2,12 @@ import { Temporal } from '@js-temporal/polyfill';
 import type { ResolvedPropertyTypeInfo } from './explain-helpers';
 
 /**
- * Canonical identifiers for the 8 context-filtered Concept Reference cards in `rhizome-sample`.
+ * Canonical identifiers for context-filtered Concept Reference cards in `rhizome-sample`.
  */
 export type ExplainConceptKey =
+	| 'epistemic-4vl'
+	| 'classifier-selectors'
+	| 'prose-search'
 	| 'temporal-intervals'
 	| 'graph-traversal'
 	| 'cross-query-waves'
@@ -15,9 +18,12 @@ export type ExplainConceptKey =
 	| 'template-modes-virtual-this';
 
 /**
- * Deterministic display order for triggered `ExplainConceptKey` topics (Spec §8).
+ * Deterministic display order for triggered `ExplainConceptKey` topics.
  */
 export const EXPLAIN_CONCEPT_ORDER: readonly ExplainConceptKey[] = Object.freeze([
+	'epistemic-4vl',
+	'classifier-selectors',
+	'prose-search',
 	'temporal-intervals',
 	'graph-traversal',
 	'cross-query-waves',
@@ -43,8 +49,7 @@ export function formatPropertyTypeInlineBadge(typeInfo: ResolvedPropertyTypeInfo
 
 /**
  * Renders the Mermaid Gantt diagram illustrating half-open `[start, end)` interval comparisons
- * anchored around `referenceTimeMs` in `timeZone`. Emitted at most once per codeblock inside
- * the `'temporal-intervals'` Concepts Reference card.
+ * anchored around `referenceTimeMs` in `timeZone`.
  */
 export function renderIntervalComparisonDiagram(referenceTimeMs: number, timeZone: string): string {
 	let today: Temporal.PlainDate;
@@ -77,7 +82,7 @@ export function renderIntervalComparisonDiagram(referenceTimeMs: number, timeZon
 		'    section Given',
 		`    [${day(-1)} <= Criteria < ${day(2)})            :crit,   ${day(-1)}, ${day(2)}`,
 		'',
-		'    section : OR =',
+		'    section ==',
 		`    Value matches exactly           :active, ${day(-1)}, ${day(2)}`,
 		`    Value starts and ends within    :active, ${day(0)}, ${day(1)}`,
 		'',

@@ -53,18 +53,18 @@ export function compileQuery(
 	const {
 		ast: resolvedAst,
 		diagnostics: valDiagnostics,
-		invalidPropertyNodes,
+		invalidPredicateNodes,
 	} = validateQueryAST(
 		parsed.ast,
 		resolvedConfig,
 		referenceTimeMs,
-		parsed.invalidPropertyNodes,
+		parsed.invalidPredicateNodes,
 		hostDoc,
 		knownQueryNames,
 	);
 
 	// Step 5: Non-blocking linter pass
-	const lintDiagnostics = lintQueryAST(resolvedAst, invalidPropertyNodes, resolvedConfig);
+	const lintDiagnostics = lintQueryAST(resolvedAst, invalidPredicateNodes, resolvedConfig);
 
 	// Step 6: Global compile gate & deep freeze
 	const diagnostics = [...parsed.diagnostics, ...valDiagnostics, ...lintDiagnostics];

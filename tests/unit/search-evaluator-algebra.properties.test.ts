@@ -9,29 +9,28 @@ import {
 	evaluatorVault,
 } from '../support/search-evaluator-documents';
 import {
-	colonPropertyArb,
+	closedWorldExecutableQueryArb,
 	executableQueryArb,
 	logicalQuery,
-	scopeArb,
-	valueExprArb,
+	quoteQueryString,
 } from '../support/search-evaluator-queries';
 
 const evaluators = [evaluateVault, oracleEvaluateVault] as const;
 
-describe('Phase 6 boolean algebra and existential quantifier invariants', () => {
-	it('Invariant 7: document-level complementarity partitions the entire input vault', async () => {
+describe('Boolean algebra, 4VL De Morgan, and existential quantifier invariants', () => {
+	it('Closed-World 2VL complementarity partitions the entire input vault', async () => {
 		await assertProperty(
 			'search/evaluator__boolean-complementarity',
-			fc.property(evaluationCaseArb, executableQueryArb, (sample, a) => {
+			fc.property(evaluationCaseArb, closedWorldExecutableQueryArb, (sample, a) => {
 				const config = evaluatorConfig(sample.timeZone);
 				const docs = evaluatorVault(sample.documents, config);
 				const tautology = evaluatorQuery(
-					logicalQuery('OR', a, `NOT (${a})`),
+					logicalQuery('OR', a, `not (${a})`),
 					config,
 					sample.referenceTimeMs,
 				);
 				const contradiction = evaluatorQuery(
-					logicalQuery('AND', a, `NOT (${a})`),
+					logicalQuery('AND', a, `not (${a})`),
 					config,
 					sample.referenceTimeMs,
 				);
@@ -43,7 +42,7 @@ describe('Phase 6 boolean algebra and existential quantifier invariants', () => 
 		);
 	});
 
-	it('Invariant 7: both De Morgan laws hold for nested executable document queries', async () => {
+	it('both De Morgan laws hold universally across 4VL Open-World and 2VL Closed-World queries', async () => {
 		await assertProperty(
 			'search/evaluator__de-morgan-laws',
 			fc.property(
@@ -53,15 +52,18 @@ describe('Phase 6 boolean algebra and existential quantifier invariants', () => 
 				(sample, a, b) => {
 					const config = evaluatorConfig(sample.timeZone);
 					const docs = evaluatorVault(sample.documents, config);
+					const hostDoc = docs[0] ?? null;
 					for (const evaluate of evaluators) {
 						const matches = (query: string) =>
-							evaluate(docs, evaluatorQuery(query, config, sample.referenceTimeMs))
-								.matches;
-						expect(matches(`NOT (${logicalQuery('AND', a, b)})`)).toEqual(
-							matches(logicalQuery('OR', `NOT (${a})`, `NOT (${b})`)),
+							evaluate(
+								docs,
+								evaluatorQuery(query, config, sample.referenceTimeMs, hostDoc),
+							).matches;
+						expect(matches(`not (${logicalQuery('AND', a, b)})`)).toEqual(
+							matches(logicalQuery('OR', `not (${a})`, `not (${b})`)),
 						);
-						expect(matches(`NOT (${logicalQuery('OR', a, b)})`)).toEqual(
-							matches(logicalQuery('AND', `NOT (${a})`, `NOT (${b})`)),
+						expect(matches(`not (${logicalQuery('OR', a, b)})`)).toEqual(
+							matches(logicalQuery('AND', `not (${a})`, `not (${b})`)),
 						);
 					}
 				},
@@ -69,34 +71,36 @@ describe('Phase 6 boolean algebra and existential quantifier invariants', () => 
 		);
 	});
 
-	it.each(['scope', 'property'] as const)(
-		'Invariant 7: %s OR distributes over targets while AND only implies separate existential matches',
+	it.each(['collection', 'property'] as const)(
+		'%s existential equality distributes over OR while correlated block AND implies separate matches',
 		async (kind) => {
 			await assertProperty(
 				`search/evaluator__${kind}-existential-distribution`,
 				fc.property(
 					evaluationCaseArb,
-					kind === 'scope' ? scopeArb : colonPropertyArb,
-					valueExprArb,
-					valueExprArb,
-					(sample, target, a, b) => {
+					fc.constantFrom('alpha', 'beta', 'work', 'open', 'done'),
+					fc.constantFrom('alpha', 'beta', 'work', 'open', 'done'),
+					(sample, a, b) => {
 						const config = evaluatorConfig(sample.timeZone);
 						const docs = evaluatorVault(sample.documents, config);
-						const render = (expr: string) =>
-							kind === 'scope' ? `${target}:(${expr})` : `[${target}: (${expr})]`;
+						const subj = kind === 'collection' ? 'tags' : '.labels';
 						const prepare = (query: string) =>
 							evaluatorQuery(query, config, sample.referenceTimeMs);
-						const combinedOr = prepare(render(logicalQuery('OR', a, b)));
-						const separateOr = prepare(logicalQuery('OR', render(a), render(b)));
-						const combinedAnd = prepare(render(logicalQuery('AND', a, b)));
-						const separateAnd = prepare(logicalQuery('AND', render(a), render(b)));
+						const separateOr = prepare(
+							logicalQuery(
+								'OR',
+								`${subj} == ${quoteQueryString(a)}`,
+								`${subj} == ${quoteQueryString(b)}`,
+							),
+						);
+						const unionSet = new Set([
+							...evaluateVault(docs, prepare(`${subj} == ${quoteQueryString(a)}`))
+								.matches,
+							...evaluateVault(docs, prepare(`${subj} == ${quoteQueryString(b)}`))
+								.matches,
+						]);
 						for (const evaluate of evaluators) {
-							expect(evaluate(docs, combinedOr).matches).toEqual(
-								evaluate(docs, separateOr).matches,
-							);
-							const superset = new Set(evaluate(docs, separateAnd).matches);
-							for (const doc of evaluate(docs, combinedAnd).matches)
-								expect(superset.has(doc)).toBe(true);
+							expect(new Set(evaluate(docs, separateOr).matches)).toEqual(unionSet);
 						}
 					},
 				),

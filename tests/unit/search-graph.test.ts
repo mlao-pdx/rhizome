@@ -149,42 +149,39 @@ describe('Phase 3 graph evaluation engine & cross-query @query.* resolution', ()
 
 		// 1-hop outgoing `up` from candidate to `#goal`: only Atlas has `up -> Q4`
 		// (BuildIndex has prose link to Vision, NOT `up` link to Q4)
-		expect(runBothEvaluators(docs, '[up -> { #goal }]', config)).toEqual(['Projects/Atlas.md']);
+		expect(runBothEvaluators(docs, '.up -> { #goal }', config)).toEqual(['Projects/Atlas.md']);
 
 		// Case-insensitive property attribution (`UP`) across 1..2 hops to `#vision`:
 		// Q4 (1 hop) and Atlas (2 hops via Q4; relatedLinks to Vision is ignored because property is `related`, not `up`!)
-		expect(runBothEvaluators(docs, '[UP ->1..2 { #vision }]', config)).toEqual([
+		expect(runBothEvaluators(docs, '.UP ->1..2 { #vision }', config)).toEqual([
 			'Goals/Q4.md',
 			'Projects/Atlas.md',
 		]);
 
-		// Exact 3 hops `[up ->3..3 { #vision }]`: BuildIndex -> Atlas -> Q4 -> Vision
-		expect(runBothEvaluators(docs, '[up ->3..3 { #vision }]', config)).toEqual([
+		// Exact 3 hops `.up ->3..3 { #vision }`: BuildIndex -> Atlas -> Q4 -> Vision
+		expect(runBothEvaluators(docs, '.up ->3..3 { #vision }', config)).toEqual([
 			'Tasks/BuildIndex.md',
 		]);
 
-		// Unbounded incoming descendants of `@this` (Q4): `[up ->* @this]` matches Atlas, BuildIndex, WriteDocs
-		expect(runBothEvaluators(docs, '[up ->* @this]', config, q4Doc)).toEqual([
+		// Unbounded incoming descendants of `@this` (Q4): `.up ->* @this` matches Atlas, BuildIndex, WriteDocs
+		expect(runBothEvaluators(docs, '.up ->* @this', config, q4Doc)).toEqual([
 			'Projects/Atlas.md',
 			'Tasks/BuildIndex.md',
 			'Tasks/WriteDocs.md',
 		]);
 
 		// Reflexive `0..*` includes Q4 itself!
-		expect(runBothEvaluators(docs, '[up ->0..* @this]', config, q4Doc)).toEqual([
+		expect(runBothEvaluators(docs, '.up ->0..* @this', config, q4Doc)).toEqual([
 			'Goals/Q4.md',
 			'Projects/Atlas.md',
 			'Tasks/BuildIndex.md',
 			'Tasks/WriteDocs.md',
 		]);
 
-		// Incoming `<-` from descendants (`[up <-* { file:WriteDocs }]` = ancestors of WriteDocs):
-		expect(runBothEvaluators(docs, '[up <-* { file:WriteDocs }]', config)).toEqual([
-			'Goals/Vision.md',
-			'Goals/Q4.md',
-			'Projects/Atlas.md',
-			'Tasks/BuildIndex.md',
-		]);
+		// Incoming `<-` from descendants (`.up <-* { file.basename == "WriteDocs" }` = ancestors of WriteDocs):
+		expect(runBothEvaluators(docs, '.up <-* { file.basename == "WriteDocs" }', config)).toEqual(
+			['Goals/Vision.md', 'Goals/Q4.md', 'Projects/Atlas.md', 'Tasks/BuildIndex.md'],
+		);
 	});
 
 	it('terminates safely on cyclic graphs, self-links, and chord shortcuts while preserving exact simple-path M..N semantics', () => {
@@ -243,11 +240,11 @@ describe('Phase 3 graph evaluation engine & cross-query @query.* resolution', ()
 			},
 		]);
 
-		// Colon 1-hop shorthand on `embeds` and `backlinks`
-		expect(runBothEvaluators(docs, 'embeds: { #spec }', config)).toEqual([
+		// 1-hop graph arrows on `embeds` and `backlinks`
+		expect(runBothEvaluators(docs, 'embeds -> { #spec }', config)).toEqual([
 			'Projects/Apollo.md',
 		]);
-		expect(runBothEvaluators(docs, 'backlinks: { #task }', config)).toEqual([
+		expect(runBothEvaluators(docs, 'backlinks -> { #task }', config)).toEqual([
 			'Projects/Apollo.md',
 		]);
 
@@ -259,24 +256,24 @@ describe('Phase 3 graph evaluation engine & cross-query @query.* resolution', ()
 		]);
 
 		expect(
-			runBothEvaluators(docs, 'links: @query.active_projects', config, undefined, prior),
+			runBothEvaluators(docs, 'links -> @query.active_projects', config, undefined, prior),
 		).toEqual(['Tasks/Task1.md']);
 
 		expect(
 			runBothEvaluators(
 				docs,
-				'#task AND [priority: > @query.active_projects.properties.priority] AND [due: >= @query.active_projects.properties.due] AND [category: @query.active_projects.properties.focus]',
+				'#task and .priority > @query.active_projects.properties.priority and .due >= @query.active_projects.properties.due and .category == @query.active_projects.properties.focus',
 				config,
 				undefined,
 				prior,
 			),
 		).toEqual(['Tasks/Task1.md']);
 
-		// Empty `@query.empty_query` evaluates to false cleanly (negated evaluates to true!)
+		// Empty `@query.empty_query` evaluates to VACUOUS on Open-World property and FALSE on Closed-World graph!
 		expect(
 			runBothEvaluators(
 				docs,
-				'[priority: >= @query.empty_query.properties.priority]',
+				'.priority >= @query.empty_query.properties.priority',
 				config,
 				undefined,
 				prior,
@@ -285,7 +282,7 @@ describe('Phase 3 graph evaluation engine & cross-query @query.* resolution', ()
 		expect(
 			runBothEvaluators(
 				docs,
-				'#task AND NOT links -> @query.empty_query',
+				'#task and not (links -> @query.empty_query)',
 				config,
 				undefined,
 				prior,

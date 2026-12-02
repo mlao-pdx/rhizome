@@ -211,7 +211,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 				'```rhizome active',
 				'{%- target "Projects/Current/Gamma" -%}',
 				'{%- frontmatter "seed" as tags -%}',
-				'{%- query related -%}tag:@this.tags{%- endquery -%}',
+				'{%- query related -%}tags == @this.tags{%- endquery -%}',
 				'Related={{ @query.related[0].file.basename }}',
 				'```',
 			].join('\n'),
@@ -333,7 +333,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const blockSource = [
 			'{% target "SimFolder/PreviewNote" %}',
 			'{% frontmatter "simtag" as tags %}',
-			'{% query q %}tag:@this.tags{% endquery %}',
+			'{% query q %}tags == @this.tags{% endquery %}',
 			'{{ @trigger }}|{{ @this.file.path }}|{{ @query.q[0].file.basename }}',
 		].join('\n');
 		h.putNote('◊Rhizome/templates/LiveSim.md', `\`\`\`rhizome\n${blockSource}\n\`\`\``);

@@ -50,11 +50,11 @@ describe('redactSensitiveText', () => {
 });
 
 describe('redactQuerySyntax', () => {
-	it('preserves Rhizome syntax, built-in scopes, virtual properties, and relative anchors while redacting user identifiers and literals', () => {
+	it('preserves Rhizome syntax, collections, virtual file properties, and relative anchors while redacting user identifiers and literals', () => {
 		const raw =
-			'tag:(#project OR #area !archived) [status: != "done"] [file.modified: !@thisweek..@today] file:/junk\\s+$/i';
+			'(#project or #area not .archived) and .status != "done" and not (file.modified == @thisweek..@today) and file.basename matches /junk\\s+$/i';
 		expect(redactQuerySyntax(raw)).toBe(
-			'tag:(#xxxxxxx OR #xxxx !xxxxxxxx) [xxxxxx: != "xxxx"] [file.modified: !@thisweek..@today] file:/xxxx\\s+$/i',
+			'(#xxxxxxx or #xxxx not .xxxxxxxx) and .xxxxxx != "xxxx" and not (file.modified == @thisweek..@today) and file.basename matches /xxxx\\s+$/i',
 		);
 	});
 
@@ -69,16 +69,16 @@ describe('redactQuerySyntax', () => {
 	});
 
 	it('masks numeric day offsets on relative date anchors while preserving the anchor keyword', () => {
-		expect(redactQuerySyntax('[file.created: @today-7d..@today+14d]')).toBe(
-			'[file.created: @today-9d..@today+99d]',
+		expect(redactQuerySyntax('file.created == @today-7d..@today+14d')).toBe(
+			'file.created == @today-9d..@today+99d',
 		);
 	});
 
-	it('redacts sensitive letters and digits inside skipped Liquid inline and block comments while preserving query operators and built-in scopes', () => {
+	it('redacts sensitive letters and digits inside skipped Liquid inline and block comments while preserving query operators and built-in fields', () => {
 		const raw =
-			'{% # SecretNote 42 %} tag:work AND {%- comment -%} Private 99 {%- endcomment -%} [file.modified: >= @today]';
+			'{% # SecretNote 42 %} #work and {%- comment -%} Private 99 {%- endcomment -%} file.modified >= @today';
 		expect(redactQuerySyntax(raw)).toBe(
-			'{% # XxxxxxXxxx 99 %} tag:xxxx AND {%- xxxxxxx -%} Xxxxxxx 99 {%- xxxxxxxxxx -%} [file.modified: >= @today]',
+			'{% # XxxxxxXxxx 99 %} #xxxx and {%- xxxxxxx -%} Xxxxxxx 99 {%- xxxxxxxxxx -%} file.modified >= @today',
 		);
 
 		const commentOnly = '{% # OnlySecret 123 %}';
@@ -101,15 +101,15 @@ describe('formatDescriptions', () => {
 
 	it('strips ‼️ markers and redacts sensitive content in Description while keeping ‼️...‼️ in ‼️Description‼️', () => {
 		const res = formatDescriptions('Compiled query ‼️query1‼️', {
-			query: '‼️tag:(#project OR #area) [status: != "done"]‼️',
+			query: '‼️(#project or #area) and .status != "done"‼️',
 			executable: true,
 			hintCodes: [],
 		});
 		expect(res.description).toBe(
-			'Compiled query xxxxx9 {"query":"tag:(#xxxxxxx OR #xxxx) [xxxxxx: != \\"xxxx\\"]","executable":true,"hintCodes":[]}',
+			'Compiled query xxxxx9 {"query":"(#xxxxxxx or #xxxx) and .xxxxxx != \\"xxxx\\"","executable":true,"hintCodes":[]}',
 		);
 		expect(res.unredactedDescription).toBe(
-			'Compiled query ‼️query1‼️ {"query":"‼️tag:(#project OR #area) [status: != \\"done\\"]‼️","executable":true,"hintCodes":[]}',
+			'Compiled query ‼️query1‼️ {"query":"‼️(#project or #area) and .status != \\"done\\"‼️","executable":true,"hintCodes":[]}',
 		);
 	});
 

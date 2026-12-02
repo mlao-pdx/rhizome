@@ -9,10 +9,12 @@ import {
 	hasInternalRhizomeFlag,
 	INTERNAL_RHIZOME_CODES,
 	type InlinePropertyInput,
+	type ProseIndex,
 } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import { BodyScanIdbStore, type PersistedBodyScanRecord } from './body-scan-idb';
 import { markSensitive } from './logger-format';
+import { ProseScanPlane } from './prose-scan-plane';
 
 export const EMPTY_BODY_DIGEST = digestBodyScanResult({
 	inlineProperties: [],
@@ -62,6 +64,7 @@ export class BodyScanCache {
 	private readonly idb: BodyScanIdbStore;
 	private readonly nowFn: () => number;
 	private readonly isIgnoredPath: ((path: string) => boolean) | undefined;
+	private readonly prosePlane: ProseScanPlane;
 	private readonly store = new Map<string, BodyScanCacheEntry>();
 	private readonly pendingPuts = new Map<string, PersistedBodyScanRecord>();
 	private readonly pendingDeletes = new Set<string>();
@@ -80,12 +83,21 @@ export class BodyScanCache {
 		idbStore?: BodyScanIdbStore,
 		nowFn: () => number = () => Date.now(),
 		isIgnoredPath?: (path: string) => boolean,
+		proseDebounceMs?: number,
 	) {
 		this.app = app;
 		this.logger = logger;
 		this.idb = idbStore ?? new BodyScanIdbStore(resolveDbName(app));
 		this.nowFn = nowFn;
 		this.isIgnoredPath = isIgnoredPath;
+		this.prosePlane = new ProseScanPlane({
+			app,
+			logger,
+			idb: this.idb,
+			nowFn,
+			isIgnoredEntry: (path, cache) => this.isIgnoredEntry(path, cache),
+			debounceMs: proseDebounceMs,
+		});
 	}
 
 	private isIgnoredEntry(
@@ -108,6 +120,35 @@ export class BodyScanCache {
 
 	getBodyRevision(path: string): number {
 		return this.store.get(path)?.bodyRev ?? 0;
+	}
+
+	/** Explicit alias for Plane-1 structural body revision (`inlineProperties` + `tasks`). */
+	getStructuralBodyRevision(path: string): number {
+		return this.getBodyRevision(path);
+	}
+
+	/** Monotonic revision of Plane-2 `ProseIndex` (increments only on true `proseDigest` changes). */
+	get proseRevision(): number {
+		return this.prosePlane.revision;
+	}
+
+	/** True iff Plane-2 `ProseIndex` has been lazily hydrated by a `search(...)` query. */
+	get isProseHydrated(): boolean {
+		return this.prosePlane.isHydrated;
+	}
+
+	setOnProseChanged(listener: (() => void) | null): void {
+		this.prosePlane.setOnProseChanged(listener);
+	}
+
+	/** Lazily hydrates and reconciles Plane-2 `ProseIndex` on first `search(...)` execution. */
+	async ensureProseIndexReady(): Promise<ProseIndex> {
+		return this.prosePlane.ensureReady();
+	}
+
+	/** Synchronously flushes any buffered live prose edits into `ProseIndex`. */
+	flushPendingProseEdits(notifyListener = false): number {
+		return this.prosePlane.flushPendingEdits(notifyListener);
 	}
 
 	getInlineProperties(path: string): readonly InlinePropertyInput[] {
@@ -263,6 +304,8 @@ export class BodyScanCache {
 			this.queuePut(nextEntry);
 		}
 
+		this.prosePlane.queueLiveEdit(file, text, cache);
+
 		return digestChanged;
 	}
 
@@ -274,6 +317,7 @@ export class BodyScanCache {
 		if (this.disposed || path.length === 0) {
 			return false;
 		}
+		this.prosePlane.delete(path);
 		if (!this.hydrationCompleted) {
 			const origin = this.resolvePreHydrationOrigin(path);
 			if (origin !== null) {
@@ -305,6 +349,7 @@ export class BodyScanCache {
 		if (this.disposed || oldPath.length === 0 || newPath.length === 0 || oldPath === newPath) {
 			return false;
 		}
+		this.prosePlane.rename(oldPath, newPath);
 
 		if (!this.hydrationCompleted) {
 			const overwrittenOrigin = this.resolvePreHydrationOrigin(newPath);
@@ -523,6 +568,13 @@ export class BodyScanCache {
 			this.clearPreHydrationTracking();
 		}
 
+		if (this.prosePlane.isHydrated) {
+			const proseChanged = await this.prosePlane.reconcileIfHydrated();
+			if (proseChanged > 0) {
+				onTrueChange?.();
+			}
+		}
+
 		await this.flushToIndexedDB();
 		return { scanned, hits, evicted, changed };
 	}
@@ -533,6 +585,7 @@ export class BodyScanCache {
 	async clearAll(): Promise<void> {
 		this.reconcileToken++;
 		this.clearFlushTimer();
+		this.prosePlane.clearInMemory();
 		this.hydrationCompleted = true;
 		this.clearPreHydrationTracking();
 		this.pendingPuts.clear();
@@ -543,6 +596,7 @@ export class BodyScanCache {
 
 	async flushToIndexedDB(): Promise<void> {
 		this.clearFlushTimer();
+		await this.prosePlane.flushToIndexedDB();
 		if (this.disposed || (this.pendingPuts.size === 0 && this.pendingDeletes.size === 0)) {
 			return;
 		}
@@ -556,6 +610,7 @@ export class BodyScanCache {
 	dispose(): void {
 		this.reconcileToken++;
 		this.clearFlushTimer();
+		this.prosePlane.dispose();
 		const puts = [...this.pendingPuts.values()];
 		const deletes = [...this.pendingDeletes];
 		this.clearPreHydrationTracking();

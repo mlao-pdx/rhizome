@@ -1,6 +1,6 @@
-import type { LeafMatcher, SearchAST, ValueExprAST } from '../../src/core/search';
+import type { QueryRhsOperandAST, QuerySubjectAST, SearchAST } from '../../src/core/search';
 
-function encodeDoubleQuoted(value: string): string {
+export function encodeDoubleQuoted(value: string): string {
 	let out = '"';
 	for (const ch of value) {
 		if (ch === '\\') out += '\\\\';
@@ -13,42 +13,53 @@ function encodeDoubleQuoted(value: string): string {
 	return out + '"';
 }
 
-function printLeafMatcher(matcher: LeafMatcher): string {
-	if (matcher.kind === 'regex') return `/${matcher.pattern}/${matcher.flags}`;
-	if (matcher.kind === 'this' || matcher.kind === 'query') return matcher.raw;
-	return matcher.quoted ? encodeDoubleQuoted(matcher.value) : matcher.value;
-}
-
-function printValueExpr(expr: ValueExprAST, parentOp?: 'AND' | 'OR' | 'NOT'): string {
-	switch (expr.type) {
-		case 'VALUE_LEAF':
-			return printLeafMatcher(expr.matcher);
-		case 'VALUE_NOT': {
-			const child =
-				expr.child.type === 'VALUE_LOGICAL'
-					? `(${printValueExpr(expr.child)})`
-					: printValueExpr(expr.child, 'NOT');
-			return expr.syntax === '!' ? `!${child}` : `NOT ${child}`;
-		}
-		case 'VALUE_LOGICAL': {
-			const joined = expr.children
-				.map((child) => printValueExpr(child, expr.operator))
-				.join(` ${expr.operator} `);
-			return parentOp && parentOp !== expr.operator ? `(${joined})` : joined;
-		}
-	}
-}
-
-function printPropertyKey(rawKey: string): string {
-	if (/^[a-zA-Z_][a-zA-Z0-9_.-]*$/.test(rawKey) && !/^(?:AND|OR|NOT)$/.test(rawKey)) {
+function printPropNameSegment(rawKey: string): string {
+	if (/^[\p{L}_](?:[\p{L}\p{N}_]|-(?!>))*$/u.test(rawKey)) {
 		return rawKey;
 	}
 	return encodeDoubleQuoted(rawKey);
 }
 
-/** Prints a `ValueExprAST` using the search query grammar. */
-export function printValueExprAST(expr: ValueExprAST): string {
-	return printValueExpr(expr);
+export function printSubject(subject: QuerySubjectAST): string {
+	switch (subject.kind) {
+		case 'property': {
+			const seg = printPropNameSegment(subject.rawKey);
+			return subject.explicitNamespace ? `properties.${seg}` : `.${seg}`;
+		}
+		case 'classifier':
+			return subject.explicitNamespace
+				? `properties.(${subject.rawClassifier})`
+				: `.(${subject.rawClassifier})`;
+		case 'file_field':
+			return `file.${subject.field}`;
+		case 'string_collection':
+		case 'object_collection':
+			return subject.collection;
+		case 'collection_field':
+			return `${subject.collection}.${subject.field}`;
+		case 'item_field':
+			return subject.field;
+	}
+}
+
+export function printRhsOperand(rhs: QueryRhsOperandAST): string {
+	switch (rhs.kind) {
+		case 'null':
+			return 'null';
+		case 'boolean':
+			return rhs.value ? 'true' : 'false';
+		case 'number':
+			return String(rhs.value === 0 ? 0 : rhs.value);
+		case 'string':
+			return encodeDoubleQuoted(rhs.value);
+		case 'temporal':
+			return rhs.raw;
+		case 'regex':
+			return `/${rhs.pattern}/${rhs.flags}`;
+		case 'this':
+		case 'query':
+			return rhs.raw;
+	}
 }
 
 function printSearchAST(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): string {
@@ -60,63 +71,53 @@ function printSearchAST(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): string
 				ast.child.type === 'LOGICAL'
 					? `(${printSearchAST(ast.child)})`
 					: printSearchAST(ast.child, 'NOT');
-			return ast.syntax === '!' ? `!${child}` : `NOT ${child}`;
+			return `not ${child}`;
 		}
-		case 'SCOPED_FILTER': {
-			const operator = ast.operator ?? ':';
-			const scopeName = ast.rawScope === '#' ? 'tag' : ast.scope;
-			if (operator !== ':') {
-				return `${scopeName}:${operator}${printValueExpr(ast.expr)}`;
-			}
-			if (
-				ast.rawScope === '#' &&
-				ast.expr.type === 'VALUE_LEAF' &&
-				ast.expr.matcher.kind === 'string' &&
-				!ast.expr.matcher.quoted &&
-				ast.expr.matcher.value.startsWith('#')
-			) {
-				return ast.expr.matcher.value;
-			}
-			if (ast.expr.type === 'VALUE_LEAF') {
-				return `${scopeName}:${printLeafMatcher(ast.expr.matcher)}`;
-			}
-			return `${scopeName}:(${printValueExpr(ast.expr)})`;
+		case 'TAG_FILTER':
+			return `#${ast.tag}`;
+		case 'SEARCH_PROSE': {
+			const parts = ast.items.map((it) =>
+				it.kind === 'phrase' ? encodeDoubleQuoted(it.value) : `#${it.tag}`,
+			);
+			if (ast.near !== null) parts.push(`near: ${ast.near}`);
+			if (ast.fuzzy > 0) parts.push(`fuzzy: ${ast.fuzzy}`);
+			return `search(${parts.join(', ')})`;
 		}
-		case 'PROPERTY_FILTER': {
-			const key = printPropertyKey(ast.rawKey);
-			if (ast.operator === 'EXISTS') return `[${key}]`;
-			if (ast.operator === 'EMPTY') return `[${key}:]`;
-			const value = ast.valueExpr!;
-			if (ast.operator === ':') {
-				if (value.type === 'VALUE_LEAF') {
-					return `[${key}:${printLeafMatcher(value.matcher)}]`;
-				}
-				return `[${key}:(${printValueExpr(value)})]`;
+		case 'PREDICATE': {
+			const subj = printSubject(ast.subject);
+			if (ast.predicate.kind === 'bare') return subj;
+			if (ast.predicate.kind === 'epistemic') {
+				return `${subj} is ${ast.predicate.negated ? 'not ' : ''}${ast.predicate.state}`;
 			}
-			return `[${key}:${ast.operator}${printValueExpr(value)}]`;
+			return `${subj} ${ast.predicate.operator} ${printRhsOperand(ast.predicate.rhs)}`;
+		}
+		case 'COLLECTION_BLOCK': {
+			const inner = printSearchAST(ast.filter);
+			return inner.length > 0 ? `${ast.collection} { ${inner} }` : `${ast.collection} {}`;
 		}
 		case 'SCOPE_GRAPH_FILTER': {
 			const targetStr =
 				ast.target.kind === 'subquery'
 					? `{ ${printSearchAST(ast.target.ast)} }`
 					: ast.target.raw;
-			if (ast.hops.raw === ':') {
-				return `${ast.scope}: ${targetStr}`;
-			}
 			return `${ast.scope} ${ast.hops.raw} ${targetStr}`;
 		}
 		case 'PROPERTY_GRAPH_FILTER': {
-			const key = printPropertyKey(ast.rawKey);
+			const selStr =
+				ast.selector.kind === 'key'
+					? `.${printPropNameSegment(ast.selector.rawKey)}`
+					: `.(${ast.selector.rawClassifier})`;
 			const targetStr =
 				ast.target.kind === 'subquery'
 					? `{ ${printSearchAST(ast.target.ast)} }`
 					: ast.target.raw;
-			return `[${key} ${ast.hops.raw} ${targetStr}]`;
+			return `${selStr} ${ast.hops.raw} ${targetStr}`;
 		}
 		case 'LOGICAL': {
+			const kw = ast.operator === 'OR' ? ' or ' : ast.implicit ? ' ' : ' and ';
 			const joined = ast.children
 				.map((child) => printSearchAST(child, ast.operator))
-				.join(` ${ast.operator} `);
+				.join(kw);
 			return ast.parenthesized || (parentOp && parentOp !== ast.operator)
 				? `(${joined})`
 				: joined;
@@ -124,44 +125,18 @@ function printSearchAST(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): string
 	}
 }
 
-/** Pretty-prints a printable `SearchAST` into a valid query string. */
+/** Pretty-prints a `SearchAST` into a valid Liquid-harmonized query string. */
 export function printAST(ast: SearchAST): string {
 	return printSearchAST(ast);
 }
 
-/** Computes the printed syntactic depth of a `ValueExprAST`. */
-export function computeSyntacticDepthValueExpr(
-	expr: ValueExprAST,
-	parentOp?: 'AND' | 'OR' | 'NOT',
-): number {
-	switch (expr.type) {
-		case 'VALUE_LEAF':
-			return 0;
-		case 'VALUE_NOT': {
-			const needsParens = expr.child.type === 'VALUE_LOGICAL';
-			return (
-				1 +
-				(needsParens ? 1 : 0) +
-				computeSyntacticDepthValueExpr(expr.child, needsParens ? undefined : 'NOT')
-			);
-		}
-		case 'VALUE_LOGICAL': {
-			const needsParens = Boolean(parentOp && parentOp !== expr.operator);
-			const maxChild = Math.max(
-				0,
-				...expr.children.map((child) =>
-					computeSyntacticDepthValueExpr(child, expr.operator),
-				),
-			);
-			return (needsParens ? 1 : 0) + maxChild;
-		}
-	}
-}
-
-/** Computes the printed syntactic depth of a `SearchAST`. */
+/** Computes the printed syntactic nesting depth of a `SearchAST`. */
 export function computeSyntacticDepth(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): number {
 	switch (ast.type) {
 		case 'MATCH_ALL':
+		case 'TAG_FILTER':
+		case 'SEARCH_PROSE':
+		case 'PREDICATE':
 			return 0;
 		case 'NOT': {
 			const needsParens = ast.child.type === 'LOGICAL';
@@ -171,15 +146,8 @@ export function computeSyntacticDepth(ast: SearchAST, parentOp?: 'AND' | 'OR' | 
 				computeSyntacticDepth(ast.child, needsParens ? undefined : 'NOT')
 			);
 		}
-		case 'SCOPED_FILTER':
-			return (
-				(ast.expr.type !== 'VALUE_LEAF' ? 1 : 0) + computeSyntacticDepthValueExpr(ast.expr)
-			);
-		case 'PROPERTY_FILTER':
-			return ast.valueExpr
-				? (ast.operator === ':' && ast.valueExpr.type !== 'VALUE_LEAF' ? 1 : 0) +
-						computeSyntacticDepthValueExpr(ast.valueExpr)
-				: 0;
+		case 'COLLECTION_BLOCK':
+			return 1 + computeSyntacticDepth(ast.filter);
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
 			return ast.target.kind === 'subquery' ? 1 + computeSyntacticDepth(ast.target.ast) : 0;

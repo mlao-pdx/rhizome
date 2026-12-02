@@ -714,7 +714,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 	it('serializes concurrent renderParsedRhizomeTemplate calls on the same ParsedRhizomeTemplate instance', async () => {
 		const source = [
-			'{% query tasks %}[status: @this.properties.status]{% endquery %}',
+			'{% query tasks %}.status == @this.properties.status{% endquery %}',
 			'{% for item in @query.tasks %}{{ item.label }}{% endfor %}',
 		].join('\n');
 		const parsed = parseRhizomeTemplatePass1(source);
@@ -1133,7 +1133,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const children: MarkdownRenderChild[] = [];
 		const sharedCodeblock = [
-			'{%- query related -%}tag:@this.tags AND ![file.path: = @this.file.path]{%- endquery -%}',
+			'{%- query related -%}tags contains @this.tags and file.path != @this.file.path{%- endquery -%}',
 			'Host={{ @this.file.basename }} ({{ @this.file.path }}) -> {% for n in @query.related %}{{ n.file.basename }};{% endfor %}',
 		].join('\n');
 
@@ -2313,16 +2313,16 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		// Notice `leaf_tasks` does NOT mention `@this` directly; it depends on `@query.projs`, which uses `@this`!
 		const hostPipeline = {
-			projs: '[up -> @this]',
-			leaf_tasks: '[up -> @query.projs]',
+			projs: '.up -> @this',
+			leaf_tasks: '.up -> @query.projs',
 		};
 		const sharedPipelineA = {
 			g: '#goal',
-			all_projs: '[up -> @query.g]',
+			all_projs: '.up -> @query.g',
 		};
 		const sharedPipelineB = {
 			roots: '#goal',
-			all_projs: '[up -> @query.roots]',
+			all_projs: '.up -> @query.roots',
 		};
 
 		roster.register(
@@ -2370,7 +2370,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		rosterWithLogger.register(
 			{
 				active_tasks: '#task',
-				typo_ref: '[up -> @query.actve_tasks]',
+				typo_ref: '.up -> @query.actve_tasks',
 				alpha: 'links -> @query.beta',
 				beta: 'links -> @query.alpha',
 			},
@@ -2381,7 +2381,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		await rosterWithLogger.nudge(1700000000000);
 		const joinedLogs = loggedMessages.join('\n');
 		expect(joinedLogs).toContain('‼️typo_ref‼️');
-		expect(joinedLogs).toContain('[up -> @query.actve_tasks]');
+		expect(joinedLogs).toContain('.up -> @query.actve_tasks');
 		expect(joinedLogs).toContain('ERROR_UNKNOWN_QUERY_REF');
 		expect(joinedLogs).toContain('‼️alpha‼️');
 		expect(joinedLogs).toContain('links -> @query.beta');
@@ -2602,14 +2602,14 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const initial = await runVaultQuery(
 			app,
-			{ movedMilestones: 'path:"Archive" [status: milestone]' },
+			{ movedMilestones: 'file.path contains "Archive" and .status == "milestone"' },
 			{ timeZone: 'UTC', referenceTimeMs: now, cache: docCache, backlinkIndex },
 		);
 		expect(initial['movedMilestones']).toEqual([]);
 
 		const updates: VaultQueryResult[] = [];
 		roster.register(
-			{ movedMilestones: 'path:"Archive" [status: milestone]' },
+			{ movedMilestones: 'file.path contains "Archive" and .status == "milestone"' },
 			{ timeZone: 'UTC' },
 			initial,
 			(res) => {
@@ -2768,7 +2768,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 1. Sibling @query.goals wave sees all 3 goals even when {% query goals cutoff: 1 %} truncates Pass 2 to 1 goal
 		const waveSource = [
 			'{% query goals, cutoff: 1 %}#goal{% endquery %}',
-			'{% query tasks, cutoff: 25 %}#task AND [up -> @query.goals]{% endquery %}',
+			'{% query tasks, cutoff: 25 %}#task and .up -> @query.goals{% endquery %}',
 			'Goals={{ @query.goals.size }} Tasks={{ @query.tasks | map: file.basename | join: "," }}',
 		].join('\n');
 		const elWave = { empty: () => {} } as unknown as HTMLElement;
@@ -2899,7 +2899,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		} as unknown as MarkdownPostProcessorContext;
 
 		const source =
-			'{% query one %}tag: "Apples"{% endquery %}Tasks={{ @this.tasks.size }} Matches={{ @query.one.size }}';
+			'{% query one %}#Apples{% endquery %}Tasks={{ @this.tasks.size }} Matches={{ @query.one.size }}';
 
 		const livePreviewEl = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(source, livePreviewEl, livePreviewCtx, plugin);
@@ -2914,7 +2914,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const companionAbort = new AbortController();
 		await plugin.query(
-			{ one: 'tag: "Apples"' },
+			{ one: '#Apples' },
 			{
 				sourcePath: 'Test Pick.md',
 				headingLevel: 0,
@@ -3007,7 +3007,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const docCache = new NormalizedDocumentCache(app);
 		const roster = new ActiveQueryRoster(app, undefined, index, docCache);
 
-		const queries = { linked: 'path:"notes/target.md"' };
+		const queries = { linked: 'file.path == "notes/target.md"' };
 		const opts = { timeZone: 'UTC', referenceTimeMs: 1_700_000_000_000 };
 		const initial = await runVaultQuery(app, queries, {
 			...opts,

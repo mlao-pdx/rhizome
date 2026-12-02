@@ -1,13 +1,6 @@
 import { Temporal } from '@js-temporal/polyfill';
-import {
-	encodeDoubleQuoted,
-	formatLeafMatcher,
-	formatRhsDisplay,
-	formatScopeRhsDisplay,
-	formatValueExprInner,
-} from './linter';
+import { encodeDoubleQuoted, formatRhsOperandDisplay } from './linter';
 import { resolveQueryPropertyType } from './property-coercion';
-import { normalizeTagBody } from './scopes';
 import {
 	isVirtualFileKey,
 	type DateGrain,
@@ -15,25 +8,14 @@ import {
 	type GraphTargetAST,
 	type HopBounds,
 	type ObsidianPropertyType,
-	type PropertyFilterNode,
-	type PropertyGraphFilterNode,
 	type PropertyOperator,
 	type PropertyTypeRegistry,
-	type ScopeGraphFilterNode,
-	type ScopedFilterNode,
-	type ScopeOperator,
 	type SearchAST,
 	type SourceSpan,
-	type ValueExprAST,
 } from './types';
+import { formatSubjectDisplay } from './validator';
 
-export {
-	encodeDoubleQuoted,
-	formatLeafMatcher,
-	formatRhsDisplay,
-	formatScopeRhsDisplay,
-	formatValueExprInner,
-};
+export { encodeDoubleQuoted, formatRhsOperandDisplay };
 
 export type PropertyTypeOrigin = 'virtual' | 'configured' | 'default';
 
@@ -50,14 +32,6 @@ export interface FormattedIntervalWindow {
 	readonly inequality: string;
 	readonly description: string;
 	readonly plainEnglish: string;
-}
-
-export interface ScopeSemanticsInfo {
-	readonly friendlyTitle: string;
-	readonly singularTarget: string;
-	readonly targetsDescription: string;
-	readonly matchRuleDescription: string;
-	readonly formatPlainStringMatch: (value: string) => string;
 }
 
 /**
@@ -138,7 +112,7 @@ function formatReadableLocalMoment(epochMs: number, timeZone: string): string {
 }
 
 /**
- * Formats a half-open `[start, end)` `DateInterval` along with both reference interval inequalities and plain-English descriptions.
+ * Formats a half-open `[start, end)` `DateInterval` along with interval inequalities and plain-English descriptions.
  */
 export function formatDateIntervalWindow(
 	interval: DateInterval,
@@ -168,6 +142,7 @@ export function formatDateIntervalWindow(
 	switch (operator) {
 		case ':':
 		case '=':
+		case '==':
 			inequality = 'D.start >= Q.start && D.end <= Q.end';
 			description = 'note interval D is contained within query window Q';
 			plainEnglish =
@@ -224,10 +199,9 @@ export function buildRegex101Url(pattern: string, flags: string): string {
 	return `https://regex101.com/?flavor=javascript&regex=${encodeURIComponent(pattern)}&flags=${encodeURIComponent(flags)}`;
 }
 
-function formatGraphTargetDisplay(target: GraphTargetAST): string {
+export function formatGraphTargetDisplay(target: GraphTargetAST): string {
 	switch (target.kind) {
 		case 'this_ref':
-			return target.raw;
 		case 'query_ref':
 			return target.raw;
 		case 'subquery': {
@@ -238,7 +212,7 @@ function formatGraphTargetDisplay(target: GraphTargetAST): string {
 }
 
 /**
- * Formats a human-readable hop-bound phrase for `explainQuery`.
+ * Formats a human-readable hop-bound phrase for query explain callouts.
  */
 export function describeHopBounds(hops: HopBounds): string {
 	if (hops.unbounded) {
@@ -260,240 +234,6 @@ export function describeHopBounds(hops: HopBounds): string {
 		return `in ${hops.minHops} hops (cycle-free simple path)`;
 	}
 	return `in ${hops.minHops} to ${hops.maxHops} hops (cycle-free simple path)`;
-}
-
-/**
- * Formats the authored filter representation of a leaf AST node.
- */
-export function formatAuthoredFilter(
-	node: ScopedFilterNode | ScopeGraphFilterNode | PropertyFilterNode | PropertyGraphFilterNode,
-): string {
-	switch (node.type) {
-		case 'SCOPED_FILTER': {
-			const rhs = formatScopeRhsDisplay(node.expr);
-			if (node.rawScope === '#') {
-				return rhs.startsWith('#') ? rhs : `#${rhs}`;
-			}
-			const op = node.operator ?? ':';
-			if (op === ':') {
-				return `${node.rawScope}:${rhs}`;
-			}
-			return `${node.rawScope}:${op}${rhs}`;
-		}
-		case 'SCOPE_GRAPH_FILTER': {
-			const rhs = formatGraphTargetDisplay(node.target);
-			if (node.hops.raw === ':') {
-				return `${node.rawScope}: ${rhs}`;
-			}
-			return `${node.rawScope} ${node.hops.raw} ${rhs}`;
-		}
-		case 'PROPERTY_FILTER': {
-			if (node.operator === 'EXISTS') {
-				return `[${node.rawKey}]`;
-			}
-			if (node.operator === 'EMPTY') {
-				return `[${node.rawKey}:]`;
-			}
-			const rhs = node.valueExpr ? formatScopeRhsDisplay(node.valueExpr) : '';
-			if (node.operator === ':') {
-				return `[${node.rawKey}:${rhs}]`;
-			}
-			return `[${node.rawKey}:${node.operator}${rhs}]`;
-		}
-		case 'PROPERTY_GRAPH_FILTER': {
-			const rhs = formatGraphTargetDisplay(node.target);
-			return `[${node.rawKey} ${node.hops.raw} ${rhs}]`;
-		}
-	}
-}
-
-/**
- * Returns a human-readable description of what note metadata a scope extracts and how strings match.
- */
-export function describeScopeSemantics(scope: string): ScopeSemanticsInfo {
-	switch (scope) {
-		case 'file':
-			return {
-				friendlyTitle: 'Filename filter',
-				singularTarget: 'filename (`file.name` or `file.basename`)',
-				targetsDescription:
-					'`file.name` (with extension) and `file.basename` (without extension)',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'path':
-			return {
-				friendlyTitle: 'Folder / path filter',
-				singularTarget: 'vault-relative path (`file.path`)',
-				targetsDescription: 'vault-relative `file.path`',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'ext':
-			return {
-				friendlyTitle: 'File extension filter',
-				singularTarget: 'file extension (`file.extension`)',
-				targetsDescription: '`file.extension`',
-				matchRuleDescription:
-					'case-insensitive exact match (after stripping any leading `.` from the query value)',
-				formatPlainStringMatch: (val) => {
-					const norm = val.toLowerCase().replace(/^\./, '');
-					return `equals ${formatInlineCode(norm)} (case-insensitive)`;
-				},
-			};
-		case 'tag':
-			return {
-				friendlyTitle: 'Tag filter',
-				singularTarget: 'tag',
-				targetsDescription: 'all note `tags` (frontmatter, inline, and body)',
-				matchRuleDescription:
-					'case-insensitive hierarchical tag match (`#a` matches `#a` and `#a/...`, with leading `#` stripped)',
-				formatPlainStringMatch: (val) => {
-					const norm = normalizeTagBody(val);
-					return `is ${formatInlineCode(`#${norm}`)} or a nested tag under ${formatInlineCode(`#${norm}/...`)} (case-insensitive)`;
-				},
-			};
-		case 'aliases':
-			return {
-				friendlyTitle: 'Alias filter',
-				singularTarget: 'alias',
-				targetsDescription: 'note `aliases`',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'cssclasses':
-			return {
-				friendlyTitle: 'CSS class filter',
-				singularTarget: 'CSS class',
-				targetsDescription: 'frontmatter `cssclasses`',
-				matchRuleDescription: 'case-insensitive exact match',
-				formatPlainStringMatch: (val) =>
-					`equals ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'headings':
-			return {
-				friendlyTitle: 'Heading filter',
-				singularTarget: 'section heading',
-				targetsDescription: 'section `headings` text (`#` through `######`)',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'links':
-			return {
-				friendlyTitle: 'Outgoing link filter',
-				singularTarget: 'outgoing link',
-				targetsDescription:
-					'outgoing `links` (`target`, `path` if resolved, and `label` if aliased)',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'embeds':
-			return {
-				friendlyTitle: 'Embed filter',
-				singularTarget: 'embedded link',
-				targetsDescription:
-					'outgoing `embeds` (`target`, `path` if resolved, and `label` if aliased)',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'blocks':
-			return {
-				friendlyTitle: 'Block ID filter',
-				singularTarget: 'block ID (`^id`)',
-				targetsDescription: 'note `blocks` (`^block-id` identifiers)',
-				matchRuleDescription:
-					'case-insensitive exact match (after stripping any leading `^` from the query value)',
-				formatPlainStringMatch: (val) => {
-					const norm = val.toLowerCase().replace(/^\^/, '');
-					return `equals ${formatInlineCode(`^${norm}`)} (case-insensitive)`;
-				},
-			};
-		case 'backlinks':
-			return {
-				friendlyTitle: 'Backlink filter',
-				singularTarget: 'linking source note',
-				targetsDescription:
-					'resolved backlinks (`backlinks[].path` and the source basename without `.md`)',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		case 'tasks':
-			return {
-				friendlyTitle: 'Task filter',
-				singularTarget: 'task description',
-				targetsDescription: 'note `tasks` description text (`tasks[].text`)',
-				matchRuleDescription: 'case-insensitive substring match',
-				formatPlainStringMatch: (val) =>
-					`contains ${formatInlineCode(val)} (case-insensitive)`,
-			};
-		default: {
-			const scopeCode = formatInlineCode(scope);
-			return {
-				friendlyTitle: `Scope ${scopeCode} filter`,
-				singularTarget: `${scopeCode} value`,
-				targetsDescription: `custom scope ${scopeCode} extracted targets`,
-				matchRuleDescription: `custom scope ${scopeCode} string matcher`,
-				formatPlainStringMatch: (val) => `matches ${formatInlineCode(val)}`,
-			};
-		}
-	}
-}
-
-export function formatScopeStringMatch(
-	scope: string,
-	operator: ScopeOperator,
-	value: string,
-): string {
-	const sem = describeScopeSemantics(scope);
-	if (operator === ':') {
-		return sem.formatPlainStringMatch(value);
-	}
-	if (scope === 'tag') {
-		const normTag = normalizeTagBody(value);
-		const hashTagCode = formatInlineCode(`#${normTag}`);
-		switch (operator) {
-			case '=':
-				return `equals exact tag ${hashTagCode} (case-insensitive)`;
-			case '!=':
-				return `does not equal exact tag ${hashTagCode} (case-insensitive)`;
-			case '<':
-				return `comes alphabetically before tag ${hashTagCode} (case-insensitive)`;
-			case '<=':
-				return `comes alphabetically at or before tag ${hashTagCode} (case-insensitive)`;
-			case '>':
-				return `comes alphabetically after tag ${hashTagCode} (case-insensitive)`;
-			case '>=':
-				return `comes alphabetically at or after tag ${hashTagCode} (case-insensitive)`;
-		}
-	}
-	let displayVal = value;
-	if (scope === 'ext') {
-		displayVal = value.toLowerCase().replace(/^\./, '');
-	} else if (scope === 'blocks') {
-		displayVal = `^${value.toLowerCase().replace(/^\^/, '')}`;
-	}
-	const valCode = formatInlineCode(displayVal);
-	switch (operator) {
-		case '=':
-			return `equals ${valCode} (case-insensitive)`;
-		case '!=':
-			return `does not equal ${valCode} (case-insensitive)`;
-		case '<':
-			return `comes alphabetically before ${valCode} (case-insensitive)`;
-		case '<=':
-			return `comes alphabetically at or before ${valCode} (case-insensitive)`;
-		case '>':
-			return `comes alphabetically after ${valCode} (case-insensitive)`;
-		case '>=':
-			return `comes alphabetically at or after ${valCode} (case-insensitive)`;
-	}
 }
 
 /**
@@ -538,17 +278,39 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 		return input.slice(node.span.startOffset, node.span.endOffset);
 	}
 	switch (node.type) {
-		case 'SCOPED_FILTER':
-		case 'SCOPE_GRAPH_FILTER':
-		case 'PROPERTY_FILTER':
-		case 'PROPERTY_GRAPH_FILTER':
-			return formatAuthoredFilter(node);
-		case 'NOT': {
-			const childSlice = extractAstSlice(input, node.child);
-			return node.syntax === '!' ? `!${childSlice}` : `NOT ${childSlice}`;
+		case 'TAG_FILTER':
+			return node.rawTag;
+		case 'SEARCH_PROSE': {
+			const args = node.items.map((it) => it.raw);
+			if (node.near !== null) args.push(`near: ${node.near}`);
+			if (node.fuzzy > 0) args.push(`fuzzy: ${node.fuzzy}`);
+			return `search(${args.join(', ')})`;
 		}
+		case 'PREDICATE': {
+			const s = formatSubjectDisplay(node.subject);
+			if (node.predicate.kind === 'bare') return s;
+			if (node.predicate.kind === 'epistemic') {
+				return `${s} is ${node.predicate.negated ? 'not ' : ''}${node.predicate.state}`;
+			}
+			return `${s} ${node.predicate.operator} ${formatRhsOperandDisplay(node.predicate.rhs)}`;
+		}
+		case 'COLLECTION_BLOCK': {
+			const inner = extractAstSlice('', node.filter);
+			return inner ? `${node.collection} { ${inner} }` : `${node.collection} {}`;
+		}
+		case 'SCOPE_GRAPH_FILTER':
+			return `${node.scope} ${node.hops.raw} ${formatGraphTargetDisplay(node.target)}`;
+		case 'PROPERTY_GRAPH_FILTER': {
+			const sel =
+				node.selector.kind === 'key'
+					? `.${node.selector.rawKey}`
+					: `.(${node.selector.rawClassifier})`;
+			return `${sel} ${node.hops.raw} ${formatGraphTargetDisplay(node.target)}`;
+		}
+		case 'NOT':
+			return `not ${extractAstSlice(input, node.child)}`;
 		case 'LOGICAL': {
-			const joiner = node.operator === 'OR' ? ' OR ' : node.implicit ? ' ' : ' AND ';
+			const joiner = node.operator === 'OR' ? ' or ' : node.implicit ? ' ' : ' and ';
 			const inner = node.children.map((c) => extractAstSlice(input, c)).join(joiner);
 			return node.parenthesized ? `(${inner})` : inner;
 		}
@@ -556,24 +318,8 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 }
 
 /**
- * Extracts the exact authored substring of `input` covered by `expr.span`,
- * falling back to `formatValueExprInner(expr)` when `span` is absent or out of bounds.
- */
-export function extractValueExprSlice(input: string, expr: ValueExprAST): string {
-	if (
-		expr.span &&
-		expr.span.startOffset >= 0 &&
-		expr.span.endOffset >= expr.span.startOffset &&
-		expr.span.endOffset <= input.length
-	) {
-		return input.slice(expr.span.startOffset, expr.span.endOffset);
-	}
-	return formatValueExprInner(expr);
-}
-
-/**
  * Formats a 1-based line snippet for a `SourceSpan` in `input` by enclosing the pertinent span
- * inline with `‼️...‼️` markers, avoiding multi-line caret alignment issues when wrapped.
+ * inline with `‼️...‼️` markers.
  */
 export function formatSourceCaretSnippet(input: string, span: SourceSpan): string {
 	const lines = input.split(/\r\n|\r|\n/);

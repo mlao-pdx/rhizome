@@ -24,9 +24,9 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		};
 
 		const source = [
-			'{% query seeds %}tag:seed{% endquery %}',
+			'{% query seeds %}#seed{% endquery %}',
 			'{% assign title = "Kickoff" %}',
-			'{% frontmatter (@query.seeds[0].properties | pick: author), title, (nil | default: "in-progress") as status, "Ada" as meta.owner, @today as created, (@today + 7d) as due, 42 as priority, true as active %}',
+			'{% frontmatter (@query.seeds[0].properties | pick: author), title, (null | default: "in-progress") as status, "Ada" as meta.owner, @today as created, (@today + 7d) as due, 42 as priority, true as active %}',
 			'FM={{ @frontmatter | json }}',
 			'PROPS={{ @this.properties | json }}',
 		].join('\n');

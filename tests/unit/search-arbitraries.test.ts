@@ -9,14 +9,8 @@ import {
 	oracleEvaluateVault,
 	parseQuery,
 	type SearchAST,
-	type ScopeOperator,
-	type ValueExprAST,
 } from '../../src/core/search';
-import {
-	booleanAlgebraASTs,
-	boundedCompositionsArb,
-	distributionASTs,
-} from '../support/search-algebra';
+import { booleanAlgebraASTs, boundedCompositionsArb, logicalAST } from '../support/search-algebra';
 import { printableExecutableAstArb } from '../support/search-arbitraries';
 import {
 	documentInputArb,
@@ -29,7 +23,7 @@ import { computeSyntacticDepth, printAST } from '../support/search-printer';
 const REFERENCE_TIME_MS = Date.parse('2026-10-22T15:30:00.000Z');
 
 describe('printable executable AST generator', () => {
-	it('samples only bounded executable queries', () => {
+	it('samples only bounded executable Liquid-harmonized queries', () => {
 		const config = evaluatorConfig('America/New_York');
 		const samples = fc.sample(printableExecutableAstArb(config, REFERENCE_TIME_MS), {
 			numRuns: 200,
@@ -43,20 +37,19 @@ describe('printable executable AST generator', () => {
 		}
 	});
 
-	it('round-trips scope comparison ASTs through the printer and parser', () => {
-		for (const operator of ['=', '!=', '<', '>', '<=', '>='] as const) {
+	it('round-trips string collection comparison ASTs through the printer and parser', () => {
+		for (const operator of ['==', '!=', '<', '>', '<=', '>=', 'contains'] as const) {
 			const ast: SearchAST = {
-				type: 'SCOPED_FILTER',
-				scope: 'tag',
-				rawScope: 'tag',
-				operator: operator as ScopeOperator,
-				expr: {
-					type: 'VALUE_LEAF',
-					matcher: { kind: 'string', value: 'work', quoted: false },
+				type: 'PREDICATE',
+				subject: { kind: 'string_collection', collection: 'tags' },
+				predicate: {
+					kind: 'compare',
+					operator,
+					rhs: { kind: 'string', value: 'work', quoted: true, raw: '"work"' },
 				},
 			};
 			const printed = printAST(ast);
-			expect(printed).toBe(`tag:${operator}work`);
+			expect(printed).toBe(`tags ${operator} "work"`);
 			const parsed = parseQuery(printed);
 			expect(parsed.diagnostics).toEqual([]);
 			expect(normalizeAST(parsed.ast!)).toEqual(normalizeAST(ast));
@@ -66,7 +59,7 @@ describe('printable executable AST generator', () => {
 		}
 	});
 
-	it('preserves property OR distribution but only AND containment across separate values', () => {
+	it('preserves multi-entry property existential OR and separate AND semantics', () => {
 		const config = evaluatorConfig('UTC');
 		const input = fc.sample(documentInputArb, { numRuns: 1, seed: 7 })[0]!;
 		const docs = evaluatorVault(
@@ -80,22 +73,27 @@ describe('printable executable AST generator', () => {
 			],
 			config,
 		);
-		const leaf = (value: string): ValueExprAST => ({
-			type: 'VALUE_LEAF',
-			matcher: { kind: 'string', value, quoted: false },
+		const pred = (val: string): SearchAST => ({
+			type: 'PREDICATE',
+			subject: {
+				kind: 'property',
+				key: 'labels',
+				rawKey: 'labels',
+				explicitNamespace: false,
+			},
+			predicate: {
+				kind: 'compare',
+				operator: '==',
+				rhs: { kind: 'string', value: val, quoted: true, raw: `"${val}"` },
+			},
 		});
-		const asts = distributionASTs(
-			{ type: 'PROPERTY_FILTER', key: 'labels', rawKey: 'labels', operator: ':' },
-			leaf('alpha'),
-			leaf('beta'),
-		);
+		const separateOr = logicalAST('OR', [pred('alpha'), pred('gamma')]);
+		const separateAnd = logicalAST('AND', [pred('alpha'), pred('beta')]);
 		const prepare = (ast: SearchAST) =>
 			evaluatorQuery(printAST(ast), config, REFERENCE_TIME_MS);
 		for (const evaluate of [evaluateVault, oracleEvaluateVault]) {
-			expect(evaluate(docs, prepare(asts.combinedOr)).matches).toEqual(docs);
-			expect(evaluate(docs, prepare(asts.separateOr)).matches).toEqual(docs);
-			expect(evaluate(docs, prepare(asts.combinedAnd)).matches).toEqual([]);
-			expect(evaluate(docs, prepare(asts.separateAnd)).matches).toEqual(docs);
+			expect(evaluate(docs, prepare(separateOr)).matches).toEqual(docs);
+			expect(evaluate(docs, prepare(separateAnd)).matches).toEqual(docs);
 		}
 	});
 
@@ -104,12 +102,12 @@ describe('printable executable AST generator', () => {
 		(limit) => {
 			const config = evaluatorConfig('UTC');
 			const leaf = (value: string): SearchAST => ({
-				type: 'SCOPED_FILTER',
-				scope: 'file',
-				rawScope: 'file',
-				expr: {
-					type: 'VALUE_LEAF',
-					matcher: { kind: 'string', value, quoted: true },
+				type: 'PREDICATE',
+				subject: { kind: 'file_field', field: 'basename', rawPath: 'file.basename' },
+				predicate: {
+					kind: 'compare',
+					operator: 'contains',
+					rhs: { kind: 'string', value, quoted: true, raw: JSON.stringify(value) },
 				},
 			});
 			const safe = leaf('work');
@@ -117,7 +115,7 @@ describe('printable executable AST generator', () => {
 			if (limit === 'depth') {
 				oversized = safe;
 				for (let depth = 0; depth < MAX_SYNTACTIC_DEPTH; depth++) {
-					oversized = { type: 'NOT', syntax: '!', child: oversized };
+					oversized = { type: 'NOT', child: oversized };
 				}
 			}
 			expect(compileQuery(printAST(oversized), config, REFERENCE_TIME_MS).executable).toBe(

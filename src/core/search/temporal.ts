@@ -581,6 +581,7 @@ export function compareDateIntervals(
 ): boolean {
 	switch (op) {
 		case '=':
+		case '==':
 			return D.start >= Q.start && D.end <= Q.end;
 		case '!=':
 			return D.start < Q.start || D.end > Q.end;

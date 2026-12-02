@@ -387,7 +387,7 @@ describe('Liquid list and sentence filters', () => {
 		it('integrates end-to-end with group and @language in renderRhizomeTemplate', async () => {
 			const rendered = await renderRhizomeTemplate(
 				[
-					'{%- query tasks -%}tag:task{%- endquery -%}',
+					'{%- query tasks -%}#task{%- endquery -%}',
 					'{{ @query.tasks | group: properties.status | list: file.basename, markers: "1." }}',
 				].join('\n'),
 				{

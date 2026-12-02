@@ -177,94 +177,89 @@ const RULE_METADATA = {
 	query: {
 		ebnf: 'Query ::= OrExpression? EOF',
 		description:
-			'Entry rule for filter queries. An empty or whitespace-only query lowers to `MATCH_ALL`.',
+			'Entry rule for Liquid-harmonized filter queries. An empty or whitespace-only query lowers to `MATCH_ALL`.',
 	},
 	orExpression: {
-		ebnf: 'OrExpression ::= AndExpression ( "OR" AndExpression )*',
+		ebnf: 'OrExpression ::= AndExpression ( "or" AndExpression )*',
 		description:
-			'Document-level disjunction (`OR`). Lower precedence than `AND` and unary negation.',
+			'Document-level 4-valued disjunction (`or`, where `TRUE` dominates and `INVALID` beats `VACUOUS`). Lower precedence than `and` and unary `not`.',
 	},
 	andExpression: {
-		ebnf: 'AndExpression ::= NotExpression ( "AND"? NotExpression )*',
+		ebnf: 'AndExpression ::= NotExpression ( "and"? NotExpression )*',
 		description:
-			'Document-level conjunction. Adjacent expressions without an explicit `AND` keyword are implicitly conjoined.',
+			'Document-level 4-valued conjunction (`and`, where `FALSE` dominates and `INVALID` beats `VACUOUS`). Adjacent expressions without an explicit `and` keyword are implicitly conjoined.',
 	},
 	notExpression: {
-		ebnf: 'NotExpression ::= ( "NOT" | BangNot ) NotExpression | Primary',
+		ebnf: 'NotExpression ::= "not" NotExpression | Primary',
 		description:
-			'Document-level unary negation (`NOT` or prefix `!`) or a `Primary` filter atom. Each negation increments syntactic nesting depth by `+1`.',
+			'Unary 4-valued negation (`not`, swapping `TRUE` ↔ `FALSE` while preserving `VACUOUS` and `INVALID`) or a `Primary` filter atom. Increments syntactic nesting depth by `+1`.',
 	},
 	primary: {
-		ebnf: 'Primary ::= Parenthesized | PropertyFilter | ScopedOperator | TagShorthand',
+		ebnf: 'Primary ::= Parenthesized | TagShorthand | SearchClause | SubjectClause',
 		description:
-			'Disambiguated atomic document-level filter unit: parenthesized group, bracketed property filter, `scope:value` operator, or `#tag` shorthand.',
+			'Disambiguated atomic filter unit: parenthesized boolean group, `#tag` shorthand, positional `search(...)` prose clause, or a subject-led predicate/collection/graph clause.',
 	},
 	parenthesized: {
 		ebnf: 'Parenthesized ::= "(" OrExpression ")"',
 		description:
-			'Groups a document-level boolean expression inside `(...)`. Increments syntactic nesting depth by `+1`.',
+			'Groups a boolean expression inside `(...)`. Increments syntactic nesting depth by `+1`.',
 	},
-	propertyFilter: {
-		ebnf: 'PropertyFilter ::= "[" PropertyKey ( GraphArrow GraphTarget | ":" ( CompOp ValueLeaf | ValueNotExpr )? )? "]"',
+	tagShorthand: {
+		ebnf: 'TagShorthand ::= TagLiteral',
 		description:
-			'Bracketed frontmatter/inline/virtual property filter (`[key]` key-presence check, `[key:]` empty/no-value check, `[key: value]` colon match, `[key: >= value]` comparison, or `[key ->* target]` property-attributed link graph traversal).',
+			'Closed-World `#tag` shorthand (e.g. `#work/urgent`) matching exact or prefix-hierarchical nested tags case-insensitively.',
 	},
-	scopedOperator: {
-		ebnf: 'ScopedOperator ::= ScopeName ( GraphArrow GraphTarget | ":" ( Subquery | CompOp ValueLeaf | ValueNotExpr ) )',
+	searchClause: {
+		ebnf: 'SearchClause ::= "search" "(" ( SearchArg ( "," SearchArg )* )? ")"',
 		description:
-			'Scoped filter operator (`tag:`, `file:`, `path:`, `ext:`, `aliases:`, `cssclasses:`, `headings:`, `links:`, `embeds:`, `blocks:`, `backlinks:`, `tasks:`, or registered custom scopes), supporting colon matching (`scope: expr`), comparison operators (`scope: = leaf`), and graph traversal (`links ->* target`, `links: { ... }`, `links: @query.<name>`, `links: @this`).',
+			'Positional block-aligned prose search requiring all quoted phrases and inline `#tag` items in a single `search(...)` call to co-occur within the same logical prose block.',
 	},
-	subquery: {
-		ebnf: 'Subquery ::= "{" OrExpression? "}"',
+	searchArg: {
+		ebnf: 'SearchArg ::= Identifier ":" ( NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral',
 		description:
-			'Inline brace-delimited subquery target for graph traversal. An empty `{}` lowers to `MATCH_ALL`. Each `{ ... }` group increments syntactic nesting depth by `+1`.',
+			'Single argument inside `search(...)`: a quoted word/phrase (supporting trailing `"stem*"` prefix wildcards), an inline `#tag`, or keyword options `near: <PositiveInt>` and `fuzzy: <0 | 1 | 2>`.',
+	},
+	subjectClause: {
+		ebnf: 'SubjectClause ::= Subject ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?',
+		description:
+			'Subject-led filter supporting graph traversal (`->`, `<-`), correlated collection `{ ... }` blocks, 2-valued epistemic `is [not] ...` tests, binary comparisons, or bare Liquid truthiness.',
+	},
+	subject: {
+		ebnf: 'Subject ::= DotSelector | DottedPath | Identifier',
+		description:
+			'Property selector (`.prop`, `."Space Key"`, `.(Classifier)`), dotted path (`file.name`, `tasks.status`, `properties.prop`, `properties.(Classifier)`), or collection/sub-field identifier.',
+	},
+	epistemicTail: {
+		ebnf: 'EpistemicTail ::= "is" "not"? ( "null" | Identifier )',
+		description:
+			'Crisp 2-valued epistemic state test (`is [not] null | present | missing | valid | invalid`), always evaluating to `TRUE` or `FALSE`.',
+	},
+	comparisonTail: {
+		ebnf: 'ComparisonTail ::= ( CompOp | "contains" | "matches" ) RhsOperand',
+		description:
+			'Infix value comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), substring/element check (`contains`), or regular expression test (`matches /pattern/imsu`).',
+	},
+	rhsOperand: {
+		ebnf: 'RhsOperand ::= "null" | BooleanLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference | Identifier',
+		description:
+			'Right-hand operand of a comparison: `null`, boolean (`true`/`false`), number, ISO/relative date or `..` range, quoted string, `/regex/imsu`, `[[wikilink]]`, `@this.<path>`, or `@query.<name>.<path>`.',
 	},
 	graphTarget: {
 		ebnf: 'GraphTarget ::= Subquery | QueryReference | ThisReference',
 		description:
 			'Target node set for a graph traversal arrow: an inline `{ ... }` subquery, a sibling `@query.<name>` result set, or the hosting note `@this`.',
 	},
-	valueOrExpr: {
-		ebnf: 'ValueOrExpr ::= ValueAndExpr ( "OR" ValueAndExpr )*',
+	subquery: {
+		ebnf: 'Subquery ::= "{" OrExpression? "}"',
 		description:
-			'Value-level disjunction inside `scope:(...)` or `[key:(...)]`, evaluated against the same scope or property.',
-	},
-	valueAndExpr: {
-		ebnf: 'ValueAndExpr ::= ValueNotExpr ( "AND"? ValueNotExpr )*',
-		description:
-			'Value-level conjunction inside `scope:(...)` or `[key:(...)]`. Supports both explicit `AND` and implicit juxtaposition.',
-	},
-	valueNotExpr: {
-		ebnf: 'ValueNotExpr ::= ( "NOT" | BangNot ) ValueNotExpr | "(" ValueOrExpr ")" | WikiLinkValue | ValueLeaf',
-		description:
-			'Value-level negation (`NOT` or prefix `!`), nested parenthesized value group, `[[wikilink]]`, or leaf value. Both unary negation and `(` increment syntactic nesting depth by `+1`.',
-	},
-	propertyKey: {
-		ebnf: 'PropertyKey ::= QuotedString | Identifier',
-		description:
-			'Frontmatter or virtual property name inside `[...]`. Quoted strings allow spaces and special characters (e.g. `["Due Date": < @today]`).',
-	},
-	scopeName: {
-		ebnf: 'ScopeName ::= Identifier',
-		description:
-			'Unquoted identifier naming a built-in scope (or alias) or a custom scope before `:`.',
-	},
-	tagShorthand: {
-		ebnf: 'TagShorthand ::= TagLiteral',
-		description:
-			'Top-level `#tag` shorthand (e.g. `#work/urgent`), lowered identically to `tag:#work/urgent`.',
-	},
-	valueLeaf: {
-		ebnf: 'ValueLeaf ::= QuotedString | RegexLiteral | ThisReference | QueryReference | DateTimeLiteral | TagLiteral | Identifier',
-		description:
-			'Leaf value on the right-hand side of `:`, comparison operators (`=`, `!=`, `<`, `<=`, `>`, `>=`), or inside value-level boolean expressions (`ValueNotExpr`), including `@this.<path>` host references, `@query.<name>.<path>` scalar query projections, negative numbers (`-10.5`), and hyphen-prefixed identifiers (`-draft`).',
+			'Brace-delimited inner query used either as a correlated existential collection block (`tasks { status == "open" }`) or as a graph traversal target (`links -> { #goal }`). Increments syntactic nesting depth by `+1`.',
 	},
 };
 
 const SECTIONS = [
 	{
-		title: '1. Top-Level Query & Document Boolean Expressions',
-		intro: 'These productions define top-level query entry, operator precedence (`OR` < `AND` < `NOT`/`!`), implicit conjunction, and atomic document filters.',
+		title: '1. Top-Level Query & Boolean Expressions',
+		intro: 'These productions define top-level query entry, operator precedence (`or` < `and` < `not`), implicit whitespace conjunction, parenthesized grouping, and `#tag` shorthands.',
 		rules: [
 			'query',
 			'orExpression',
@@ -272,22 +267,23 @@ const SECTIONS = [
 			'notExpression',
 			'primary',
 			'parenthesized',
+			'tagShorthand',
 		],
 	},
 	{
-		title: '2. Property Filters, Scoped Operators & Graph Traversal',
-		intro: 'Bracketed property filters (`[key]`, `[key:]`, `[key: value]`, `[key: op value]`, `[key -> target]`) and `scope` operators delegate colon right-hand sides to `valueNotExpr`, comparison right-hand sides to `valueLeaf`, and graph traversal arrows (`->`, `<-`, `*`, `..N`, `M..N`) to `graphTarget`.',
-		rules: ['propertyFilter', 'scopedOperator', 'graphTarget', 'subquery'],
+		title: '2. Positional Prose & Co-Located Tag Search (`search(...)`)',
+		intro: '`search(...)` matches phrases, `"stem*"` prefixes, bounded `fuzzy: 1 | 2` Levenshtein whole words, `near: N` proximity windows, and inline `#tag` spans within the same logical prose block.',
+		rules: ['searchClause', 'searchArg'],
 	},
 	{
-		title: '3. Value-Level Boolean Expressions',
-		intro: 'On `:` right-hand sides and inside `scope:(...)` or `[key:(...)]`, boolean operators combine or negate value matchers within that scope or property without repeating the prefix.',
-		rules: ['valueOrExpr', 'valueAndExpr', 'valueNotExpr'],
+		title: '3. Property/Field Subjects, 4VL Comparisons & Epistemic Checks',
+		intro: 'Liquid-harmonized subjects (`.prop`, `.(Classifier)`, `file.*`, collections) combine with bare truthiness, 2-valued `is [not] ...` epistemic tests, or typed infix comparisons.',
+		rules: ['subjectClause', 'subject', 'epistemicTail', 'comparisonTail', 'rhsOperand'],
 	},
 	{
-		title: '4. Keys, Scopes & Leaf Values',
-		intro: 'Terminal-level productions disambiguating property keys, scope identifiers, `#tag` shorthands, and value leaves.',
-		rules: ['propertyKey', 'scopeName', 'tagShorthand', 'valueLeaf'],
+		title: '4. Correlated Collection Blocks & Graph Traversal',
+		intro: 'Brace `{ ... }` blocks act as correlated existential item filters on object collections (`tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`) and as target subqueries after graph arrows (`->`, `<-`, `*`, `..N`, `M..N`).',
+		rules: ['graphTarget', 'subquery'],
 	},
 ];
 

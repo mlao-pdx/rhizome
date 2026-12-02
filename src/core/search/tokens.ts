@@ -1,4 +1,4 @@
-import { createToken, Lexer, type TokenType } from 'chevrotain';
+import { createToken, Lexer, type CustomPatternMatcherFunc } from 'chevrotain';
 
 export const WhiteSpace = createToken({
 	name: 'WhiteSpace',
@@ -6,157 +6,323 @@ export const WhiteSpace = createToken({
 	group: Lexer.SKIPPED,
 });
 
+/**
+ * Matches a Liquid inline comment tag (`{% # ... %}`, `{%- # ... -%}`), including multi-line
+ * forms where every non-empty continuation line starts with `#`.
+ */
 export const LIQUID_INLINE_COMMENT_PATTERN =
-	/\{%-?[ \t]*#(?:(?!-?%\})[^\r\n])*(?:\r?\n[ \t]*(?:#(?:(?!-?%\})[^\r\n])*|(?=\r?\n|-?%\})))*-?%\}/;
+	/\{%-?[ \t]*#[^\r\n]*?(?:-?%\}|(?:\r?\n[ \t]*(?:#[^\r\n]*?)?)*?-?%\})/;
 
 export const LIQUID_BLOCK_COMMENT_PATTERN =
 	/\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}/;
 
-/**
- * Matches single-line and multi-line LiquidJS inline comments (`{% # ... %}`)
- * where every non-empty continuation line inside the tag starts with `#`.
- */
 export const LiquidInlineComment = createToken({
 	name: 'LiquidInlineComment',
 	pattern: LIQUID_INLINE_COMMENT_PATTERN,
-	group: Lexer.SKIPPED,
 	line_breaks: true,
+	group: Lexer.SKIPPED,
 });
 
-/**
- * Matches LiquidJS block comments (`{% comment %} ... {% endcomment %}`)
- * with optional whitespace-control hyphens.
- */
 export const LiquidBlockComment = createToken({
 	name: 'LiquidBlockComment',
 	pattern: LIQUID_BLOCK_COMMENT_PATTERN,
-	group: Lexer.SKIPPED,
 	line_breaks: true,
+	group: Lexer.SKIPPED,
 });
+
+const UNICODE_IDENT_START_RE = /[\p{L}_]/uy;
+const UNICODE_SEGMENT_RE = /(?:[\p{L}\p{N}_]|-(?!>))+/uy;
+
+function matchStickyAt(re: RegExp, text: string, pos: number): number {
+	re.lastIndex = pos;
+	const m = re.exec(text);
+	return m ? pos + m[0].length : pos;
+}
+
+function consumeDotPathTail(text: string, startPos: number): number {
+	let i = startPos;
+	const len = text.length;
+
+	while (i < len && text.charCodeAt(i) === 46 /* '.' */) {
+		if (i + 1 < len && text.charCodeAt(i + 1) === 46 /* '.' */) {
+			while (i < len && text.charCodeAt(i) === 46) i++;
+			if (i >= len) break;
+		} else {
+			i++;
+			if (i >= len) break;
+		}
+
+		const ch = text[i]!;
+		if (ch === '(') {
+			let depth = 1;
+			i++;
+			while (i < len && depth > 0) {
+				const c = text[i]!;
+				if (c === '\\') {
+					i = Math.min(len, i + 2);
+					continue;
+				}
+				if (c === '(') depth++;
+				else if (c === ')') depth--;
+				i++;
+			}
+		} else if (ch === '"' || ch === "'") {
+			const quote = ch;
+			i++;
+			while (i < len) {
+				const c = text[i]!;
+				if (c === '\r' || c === '\n') break;
+				if (c === '\\') {
+					i = Math.min(len, i + 2);
+					continue;
+				}
+				i++;
+				if (c === quote) break;
+			}
+		} else {
+			const segEnd = matchStickyAt(UNICODE_SEGMENT_RE, text, i);
+			if (segEnd === i) break;
+			i = segEnd;
+		}
+	}
+
+	return i;
+}
+
+const matchAtThis: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (!text.startsWith('@this', startOffset)) return null;
+	const after = startOffset + 5;
+	if (after < text.length && /[a-zA-Z0-9_+-]/.test(text[after]!)) {
+		return null;
+	}
+	const end =
+		after < text.length && text[after] === '.' ? consumeDotPathTail(text, after) : after;
+	return [text.slice(startOffset, end)] as RegExpExecArray;
+};
+
+const matchAtQuery: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (!text.startsWith('@query', startOffset)) return null;
+	const after = startOffset + 6;
+	if (after < text.length && /[a-zA-Z0-9_+-]/.test(text[after]!)) {
+		return null;
+	}
+	const end =
+		after < text.length && text[after] === '.' ? consumeDotPathTail(text, after) : after;
+	return [text.slice(startOffset, end)] as RegExpExecArray;
+};
+
+const matchDotSelector: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (text.charCodeAt(startOffset) !== 46 /* '.' */) return null;
+	if (startOffset + 1 >= text.length) return null;
+	const next = text[startOffset + 1]!;
+	if (next === '.') return null;
+	if (next !== '(' && next !== '"' && next !== "'") {
+		const segEnd = matchStickyAt(UNICODE_SEGMENT_RE, text, startOffset + 1);
+		if (segEnd === startOffset + 1) return null;
+	}
+	const end = consumeDotPathTail(text, startOffset);
+	return end > startOffset + 1 ? ([text.slice(startOffset, end)] as RegExpExecArray) : null;
+};
+
+const matchDottedPath: CustomPatternMatcherFunc = (text, startOffset) => {
+	const firstEnd = matchStickyAt(UNICODE_IDENT_START_RE, text, startOffset);
+	if (firstEnd === startOffset) return null;
+	const headEnd = matchStickyAt(UNICODE_SEGMENT_RE, text, startOffset);
+	if (headEnd >= text.length || text.charCodeAt(headEnd) !== 46 /* '.' */) return null;
+	const end = consumeDotPathTail(text, headEnd);
+	return [text.slice(startOffset, end)] as RegExpExecArray;
+};
 
 export const WikiLinkValue = createToken({
 	name: 'WikiLinkValue',
-	pattern: /\[\[[^\]\r\n]+\]\]/,
 	label: '[[wikilink]]',
+	pattern: /\[\[[^\]\r\n]+\]\]/,
 });
 
-export const LParen = createToken({ name: 'LParen', pattern: /\(/, label: '(' });
-export const RParen = createToken({ name: 'RParen', pattern: /\)/, label: ')' });
-export const LBracket = createToken({ name: 'LBracket', pattern: /\[/, label: '[' });
-export const RBracket = createToken({ name: 'RBracket', pattern: /\]/, label: ']' });
-export const LBrace = createToken({ name: 'LBrace', pattern: /\{/, label: '{' });
-export const RBrace = createToken({ name: 'RBrace', pattern: /\}/, label: '}' });
-
-// Anchor-free boundary assertion: succeeds before whitespace, (), [], {}, or EOF
-export const Or = createToken({ name: 'Or', pattern: /OR(?![^\s()[\]{}])/, label: 'OR' });
-export const And = createToken({ name: 'And', pattern: /AND(?![^\s()[\]{}])/, label: 'AND' });
-export const Not = createToken({ name: 'Not', pattern: /NOT(?![^\s()[\]{}])/, label: 'NOT' });
-
-export const BangNot = createToken({ name: 'BangNot', pattern: /!(?![=\s])/, label: '!' });
-
-/**
- * Matches graph traversal arrows (`->` and `<-`) with optional hop quantifiers
- * (`*`, `..N`, `..*`, `M..N`, `M..*`). Lookahead ensures comparison sequences such
- * as `[score:<-5]` continue to lex as `<` followed by `-5`.
- */
-export const GraphArrow = createToken({
-	name: 'GraphArrow',
-	pattern: /(?:->(?:\*|\d*\.\.(?:\d+|\*)|\d+|\.\.)?|<-(?:\*|\d*\.\.(?:\d+|\*))?)(?![^\s{@\]()])/,
-	label: 'graph arrow',
-});
-
-/**
- * Matches `@this` and `@this.<path>` host-note references, supporting unquoted dot-separated
- * segments as well as single- or double-quoted property segments (`@this.properties."Review Status"`).
- * Negative lookahead `(?![a-zA-Z0-9_+-])` ensures `@thisday`, `@thisweek`, `@thismonth`,
- * `@thisquarter`, and `@thisyear` fall through to `DateTimeLiteral`.
- */
 export const ThisReference = createToken({
 	name: 'ThisReference',
-	pattern:
-		/@this(?![a-zA-Z0-9_+-])(?:\.(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s.()[\]{}:"'><=!]*))*(?![^\s()[\]{}])/,
-	label: '@this.path',
+	label: '@this reference',
+	pattern: matchAtThis,
+	line_breaks: true,
 });
 
-/**
- * Matches `@query.<name>` sibling-query graph targets and `@query.<name>.<path>` scalar projections.
- */
 export const QueryReference = createToken({
 	name: 'QueryReference',
-	pattern:
-		/@query(?![a-zA-Z0-9_+-])(?:\.(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s.()[\]{}:"'><=!]*))*(?![^\s()[\]{}])/,
-	label: '@query.name',
+	label: '@query reference',
+	pattern: matchAtQuery,
+	line_breaks: true,
 });
 
-/**
- * Matches:
- * - ISO dates/datetimes (with optional `±Nd` day offset on `YYYY-MM-DD`)
- * - `@now`, `@today`, `@yesterday`, `@tomorrow`, `@(last|this|next)(day|week|month|quarter|year)` (with optional `±Nd?` offset)
- * - Any `<Atom1>..<Atom2>` range (including `YYYY..YYYY-MM`, `2026-10-22..2026`, `@thisyear..@today`, `@today..@today-7d`, etc.)
- */
+const TEMPORAL_ATOM = String.raw`(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?|\d{4}-(?:Q[1-4]|W\d{1,2}|\d{2}(?:-\d{2}(?:[+-]\d+d|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))`;
+
 export const DateTimeLiteral = createToken({
 	name: 'DateTimeLiteral',
-	pattern:
-		/(?:(?:\d{4}-\d{2}(?:-\d{2}(?:(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)|(?:[+-]\d+d))?)?|@[a-zA-Z0-9_+-]+)(?:\.\.(?:\d{4}(?:-\d{2}(?:-\d{2}(?:(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)|(?:[+-]\d+d))?)?)?|@[a-zA-Z0-9_+-]+))?|\d{4}\.\.(?:\d{4}(?:-\d{2}(?:-\d{2}(?:(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)|(?:[+-]\d+d))?)?)?|@[a-zA-Z0-9_+-]+))(?![^\s()[\]{}])/,
-	label: 'date literal',
+	label: 'date/time literal',
+	pattern: new RegExp(
+		`(?:(?:${TEMPORAL_ATOM}|\\d{4})\\.\\.(?:${TEMPORAL_ATOM}|\\d{4})|${TEMPORAL_ATOM})(?![a-zA-Z0-9_+-])`,
+	),
 });
 
-export const Colon = createToken({ name: 'Colon', pattern: /:/, label: ':' });
+export const NumberLiteral = createToken({
+	name: 'NumberLiteral',
+	label: 'number',
+	pattern: /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])/,
+});
+
+export const DotSelector = createToken({
+	name: 'DotSelector',
+	label: '.property / .(classifier)',
+	pattern: matchDotSelector,
+	line_breaks: true,
+});
+
+export const DottedPath = createToken({
+	name: 'DottedPath',
+	label: 'dotted field path',
+	pattern: matchDottedPath,
+	line_breaks: true,
+});
+
+export const GraphArrow = createToken({
+	name: 'GraphArrow',
+	label: 'graph arrow (-> / <-)',
+	pattern: /(?:->[^\s{@\]()]*|<-+(?:\*|\d*\.\.(?:\d+|\*))?(?![^\s{@\]()]))/,
+});
+
 export const CompOp = createToken({
 	name: 'CompOp',
-	pattern: /!=|>=|<=|>|<|=/,
 	label: 'comparison operator',
+	pattern: /==|!=|>=|<=|>|</,
+});
+
+export const LParen = createToken({ name: 'LParen', label: '(', pattern: /\(/ });
+export const RParen = createToken({ name: 'RParen', label: ')', pattern: /\)/ });
+export const LBrace = createToken({ name: 'LBrace', label: '{', pattern: /\{/ });
+export const RBrace = createToken({ name: 'RBrace', label: '}', pattern: /\}/ });
+export const Comma = createToken({ name: 'Comma', label: ',', pattern: /,/ });
+export const Colon = createToken({ name: 'Colon', label: ':', pattern: /:/ });
+
+function unicodeStickyPattern(stickyRe: RegExp): CustomPatternMatcherFunc {
+	return (text, startOffset) => {
+		stickyRe.lastIndex = startOffset;
+		const m = stickyRe.exec(text);
+		return m ? ([m[0]] as RegExpExecArray) : null;
+	};
+}
+
+export const And = createToken({
+	name: 'And',
+	label: 'and',
+	pattern: unicodeStickyPattern(/and(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const Or = createToken({
+	name: 'Or',
+	label: 'or',
+	pattern: unicodeStickyPattern(/or(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const Not = createToken({
+	name: 'Not',
+	label: 'not',
+	pattern: unicodeStickyPattern(/not(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const IsKw = createToken({
+	name: 'IsKw',
+	label: 'is',
+	pattern: unicodeStickyPattern(/is(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const ContainsKw = createToken({
+	name: 'ContainsKw',
+	label: 'contains',
+	pattern: unicodeStickyPattern(/contains(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const MatchesKw = createToken({
+	name: 'MatchesKw',
+	label: 'matches',
+	pattern: unicodeStickyPattern(/matches(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const SearchKw = createToken({
+	name: 'SearchKw',
+	label: 'search',
+	pattern: unicodeStickyPattern(/search(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const NullKw = createToken({
+	name: 'NullKw',
+	label: 'null',
+	pattern: unicodeStickyPattern(/null(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
+});
+export const BooleanLiteral = createToken({
+	name: 'BooleanLiteral',
+	label: 'boolean (true / false)',
+	pattern: unicodeStickyPattern(/(?:true|false)(?![\p{L}\p{N}_-])/uy),
+	line_breaks: false,
 });
 
 export const RegexLiteral = createToken({
 	name: 'RegexLiteral',
+	label: '/regex/flags',
 	pattern: /\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*/,
-	label: '/regex/',
 });
 
 export const QuotedString = createToken({
 	name: 'QuotedString',
-	pattern: /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/,
 	label: 'quoted string',
+	pattern: /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/,
 });
 
 export const TagLiteral = createToken({
 	name: 'TagLiteral',
-	pattern: /#[a-zA-Z0-9_\-/]+/,
 	label: '#tag',
+	pattern: unicodeStickyPattern(/#[\p{L}\p{N}_\-/]+/uy),
+	line_breaks: false,
 });
 
 export const Identifier = createToken({
 	name: 'Identifier',
-	pattern: /(?:(?!->(?:\*|\d*\.\.(?:\d+|\*)|\d+|\.\.)?(?![^\s{@\]()]))[^\s()[\]{}:"'><=!])+/,
 	label: 'identifier',
+	pattern: unicodeStickyPattern(/[\p{L}_](?:[\p{L}\p{N}_]|-(?!>))*/uy),
+	line_breaks: false,
 });
 
-export const ALL_TOKENS: TokenType[] = [
+export const ALL_TOKENS = [
 	WhiteSpace,
 	LiquidInlineComment,
 	LiquidBlockComment,
 	WikiLinkValue,
-	LParen,
-	RParen,
-	LBracket,
-	RBracket,
-	LBrace,
-	RBrace,
-	Or,
-	And,
-	Not,
-	BangNot,
-	GraphArrow,
 	ThisReference,
 	QueryReference,
 	DateTimeLiteral,
-	Colon,
+	NumberLiteral,
+	DotSelector,
+	DottedPath,
+	GraphArrow,
 	CompOp,
+	LParen,
+	RParen,
+	LBrace,
+	RBrace,
+	Comma,
+	Colon,
+	And,
+	Or,
+	Not,
+	IsKw,
+	ContainsKw,
+	MatchesKw,
+	SearchKw,
+	NullKw,
+	BooleanLiteral,
 	RegexLiteral,
 	QuotedString,
 	TagLiteral,
 	Identifier,
 ];
 
-export const SearchLexer = new Lexer(ALL_TOKENS);
+export const SearchLexer = new Lexer(ALL_TOKENS, { ensureOptimizations: false });

@@ -1,12 +1,12 @@
 import {
 	analyzeQueryDependencyDag,
+	collectQueryReferences,
 	compileQuery,
 	type DiagnosticCode,
 	initEngineConfig,
 	type ResolvedEngineConfig,
 	type SearchAST,
 	type SearchDiagnostic,
-	type ValueExprAST,
 } from '@core/search';
 import { offsetRangeToSourceSpan } from './query-tag';
 import type {
@@ -20,6 +20,7 @@ const QUERY_DIAGNOSTIC_CODE_MAP = {
 	SYNTAX_ERROR: true,
 	ERROR_INVALID_CONFIG: true,
 	ERROR_UNKNOWN_SCOPE: true,
+	ERROR_UNKNOWN_FIELD: true,
 	ERROR_UNKNOWN_QUERY_REF: true,
 	ERROR_CIRCULAR_QUERY_REF: true,
 	ERROR_TYPE_MISMATCH: true,
@@ -27,11 +28,13 @@ const QUERY_DIAGNOSTIC_CODE_MAP = {
 	WARN_SINGLE_VALUE_CONTRADICTION: true,
 	WARN_MISSING_THIS_VALUE: true,
 	WARN_THIS_TYPE_MISMATCH: true,
+	WARN_FUZZY_ON_PREFIX_ONLY: true,
 	HINT_PROP_NEQ_EXISTENCE: true,
 	HINT_PROPERTY_MATCHES_SCOPE: true,
 	HINT_AMBIGUOUS_PRECEDENCE: true,
 	HINT_WIKILINK_BRACKETS_IN_SCOPE: true,
 	HINT_UNCLOSED_REGEX: true,
+	HINT_REDUNDANT_PREFIX_WILDCARD: true,
 } as const satisfies Record<DiagnosticCode, true>;
 
 const QUERY_DIAGNOSTIC_CODES: ReadonlySet<string> = new Set<string>(
@@ -55,47 +58,11 @@ export function collectDirectQueryDependencies(ast: SearchAST | null): readonly 
 		return [];
 	}
 	const out = new Set<string>();
-
-	const visitVal = (expr: ValueExprAST): void => {
-		if (expr.type === 'VALUE_LEAF') {
-			if (expr.matcher.kind === 'query') {
-				out.add(expr.matcher.queryName);
-			}
-		} else if (expr.type === 'VALUE_NOT') {
-			visitVal(expr.child);
-		} else {
-			for (const c of expr.children) visitVal(c);
+	for (const ref of collectQueryReferences(ast)) {
+		if (ref.queryName.length > 0) {
+			out.add(ref.queryName);
 		}
-	};
-
-	const visitAst = (node: SearchAST): void => {
-		switch (node.type) {
-			case 'MATCH_ALL':
-				return;
-			case 'LOGICAL':
-				for (const c of node.children) visitAst(c);
-				return;
-			case 'NOT':
-				visitAst(node.child);
-				return;
-			case 'SCOPED_FILTER':
-				visitVal(node.expr);
-				return;
-			case 'PROPERTY_FILTER':
-				if (node.valueExpr) visitVal(node.valueExpr);
-				return;
-			case 'SCOPE_GRAPH_FILTER':
-			case 'PROPERTY_GRAPH_FILTER':
-				if (node.target.kind === 'subquery') {
-					visitAst(node.target.ast);
-				} else if (node.target.kind === 'query_ref') {
-					out.add(node.target.queryName);
-				}
-				return;
-		}
-	};
-
-	visitAst(ast);
+	}
 	return [...out];
 }
 

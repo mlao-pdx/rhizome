@@ -1,41 +1,30 @@
-import { containsRegexLeaf } from './ast-utils';
-import { isGraphScopeCanonicalName, suggestQueryNameHint } from './graph-dag';
-import { coerceHostScalarForProperty, resolveThisReference } from './host-reference';
-import { formatScopeRhsDisplay } from './linter';
-import { validateRegexLiteral } from './literals';
-import { resolveQueryPropertyType, STRICT_NUMBER_RE } from './property-coercion';
-import { BUILT_IN_SCOPES } from './scopes';
-import { parseTemporalExpr } from './temporal';
+import { compileClassifierSelector } from '../scanner/classifier-selector';
 import {
-	getSystemScopeForPropertyKey,
-	isVirtualFileKey,
-	type LeafMatcher,
-	type NormalizedDocument,
-	type ObsidianPropertyType,
-	type PropertyFilterNode,
-	type ResolvedEngineConfig,
-	type ScopedFilterNode,
-	type SearchAST,
-	type SearchDiagnostic,
-	type SourceSpan,
-	type ValueExprAST,
+	FILE_SCALAR_FIELD_TYPES,
+	OBJECT_COLLECTION_SCHEMAS,
+	type ObjectCollectionName,
+} from './collection-schema';
+import { classifyEmptyComparisonLowering } from './epistemic-4vl';
+import { suggestQueryNameHint } from './graph-dag';
+import { coerceHostScalarForProperty, resolveThisReference } from './host-reference';
+import { validateRegexLiteral } from './literals';
+import { FORBIDDEN_KEYS, resolveQueryPropertyType } from './property-coercion';
+import { parseTemporalExpr } from './temporal';
+import type {
+	NormalizedDocument,
+	ObsidianPropertyType,
+	PredicateNode,
+	QuerySubjectAST,
+	ResolvedEngineConfig,
+	SearchAST,
+	SearchDiagnostic,
+	SourceSpan,
 } from './types';
-
-const BUILT_IN_SCOPE_LOWER_NAMES: ReadonlySet<string> = (() => {
-	const set = new Set<string>();
-	for (const s of BUILT_IN_SCOPES) {
-		set.add(s.canonicalName.trim().toLowerCase());
-		for (const alias of s.aliases) {
-			set.add(alias.trim().toLowerCase());
-		}
-	}
-	return set;
-})();
 
 export interface ValidationResult {
 	readonly ast: SearchAST;
 	readonly diagnostics: SearchDiagnostic[];
-	readonly invalidPropertyNodes: ReadonlySet<PropertyFilterNode>;
+	readonly invalidPredicateNodes: ReadonlySet<PredicateNode>;
 }
 
 /**
@@ -56,10 +45,7 @@ export function levenshteinDistance(a: string, b: string): number {
 		const aChar = a.charCodeAt(i - 1);
 		for (let j = 1; j <= n; j++) {
 			const cost = aChar === b.charCodeAt(j - 1) ? 0 : 1;
-			const del = prev[j]! + 1;
-			const ins = curr[j - 1]! + 1;
-			const sub = prev[j - 1]! + cost;
-			curr[j] = Math.min(del, ins, sub);
+			curr[j] = Math.min(prev[j]! + 1, curr[j - 1]! + 1, prev[j - 1]! + cost);
 		}
 		const tmp = prev;
 		prev = curr;
@@ -69,28 +55,13 @@ export function levenshteinDistance(a: string, b: string): number {
 }
 
 /**
- * Suggests a closest registered scope or `[prop:]` hint for an unknown scope name.
+ * Legacy helper retained for diagnostic suggestion compatibility.
  */
 export function suggestScopeHint(
 	rawScope: string,
 	resolvedConfig: ResolvedEngineConfig,
 ): string | null {
 	const lower = rawScope.trim().toLowerCase();
-	if (lower.startsWith('-')) {
-		const stripped = lower.replace(/^-+/, '');
-		const matchedScope = stripped.length > 0 ? resolvedConfig.getScope(stripped) : undefined;
-		if (matchedScope) {
-			return `Use "!${matchedScope.canonicalName}:..." or "NOT ${matchedScope.canonicalName}:..." to negate a scope.`;
-		}
-		return 'Use "!" or "NOT" to negate a filter (e.g. "!tag:...").';
-	}
-	if (lower === 'tags') {
-		return 'Did you mean "tag:"?';
-	}
-	if (lower === 'prop' || lower === 'property' || lower === 'properties') {
-		return 'Use "[prop:]" for property filters.';
-	}
-
 	let bestMatch: string | null = null;
 	let bestDist = 3;
 	for (const candidate of resolvedConfig.getAllScopeNames()) {
@@ -100,147 +71,51 @@ export function suggestScopeHint(
 			bestMatch = candidate;
 		}
 	}
-	return bestMatch !== null ? `Did you mean "${bestMatch}:"?` : null;
+	return bestMatch !== null ? `Did you mean "${bestMatch}"?` : null;
 }
 
-type ValueLeafNode = Extract<ValueExprAST, { type: 'VALUE_LEAF' }>;
-
-function collectValueExprLeaves(
-	expr: ValueExprAST,
-	out: ValueLeafNode[] = [],
-): readonly ValueLeafNode[] {
-	switch (expr.type) {
-		case 'VALUE_LEAF':
-			out.push(expr);
-			return out;
-		case 'VALUE_NOT':
-			return collectValueExprLeaves(expr.child, out);
-		case 'VALUE_LOGICAL':
-			for (const child of expr.children) {
-				collectValueExprLeaves(child, out);
-			}
-			return out;
+export function formatSubjectDisplay(subject: QuerySubjectAST): string {
+	switch (subject.kind) {
+		case 'property':
+			return subject.explicitNamespace
+				? `properties.${subject.rawKey}`
+				: `.${subject.rawKey}`;
+		case 'classifier':
+			return subject.explicitNamespace
+				? `properties.(${subject.rawClassifier})`
+				: `.(${subject.rawClassifier})`;
+		case 'file_field':
+			return subject.rawPath;
+		case 'string_collection':
+			return subject.collection;
+		case 'object_collection':
+			return subject.collection;
+		case 'collection_field':
+			return subject.rawPath;
+		case 'item_field':
+			return subject.field;
 	}
 }
 
-function validateRegexLeavesInValueExpr(
-	expr: ValueExprAST,
-	fallbackSpan: SourceSpan | null,
-	diagnostics: SearchDiagnostic[],
-): boolean {
-	let hadInvalidRegex = false;
-	for (const leafNode of collectValueExprLeaves(expr)) {
-		const matcher = leafNode.matcher;
-		if (matcher.kind === 'regex') {
-			if (validateRegexLiteral(matcher.pattern, matcher.flags) === null) {
-				hadInvalidRegex = true;
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Invalid regular expression "/${matcher.pattern}/${matcher.flags}".`,
-					hint: null,
-					span: leafNode.span ?? fallbackSpan,
-				});
-			}
-		}
-	}
-	return hadInvalidRegex;
-}
-
-function validateComparisonLeaf(
-	leaf: Extract<LeafMatcher, { kind: 'string' }>,
-	leafSpan: SourceSpan | undefined,
-	propType: ObsidianPropertyType,
-	node: PropertyFilterNode,
-	resolvedConfig: ResolvedEngineConfig,
-	referenceTimeMs: number,
-	diagnostics: SearchDiagnostic[],
-): boolean {
-	const span = leafSpan ?? node.span ?? null;
-	switch (propType) {
-		case 'checkbox': {
-			const lower = leaf.value.trim().toLowerCase();
-			if (leaf.quoted || (lower !== 'true' && lower !== 'false')) {
-				diagnostics.push({
-					code: 'ERROR_TYPE_MISMATCH',
-					severity: 'error',
-					issue: `"${leaf.value}" is not a valid ${propType} for property "${node.key}".`,
-					hint: null,
-					span,
-				});
-				return false;
-			}
-			return true;
-		}
-		case 'number': {
-			const trimmed = leaf.value.trim();
-			if (
-				leaf.quoted ||
-				!STRICT_NUMBER_RE.test(trimmed) ||
-				!Number.isFinite(Number(trimmed))
-			) {
-				diagnostics.push({
-					code: 'ERROR_TYPE_MISMATCH',
-					severity: 'error',
-					issue: `"${leaf.value}" is not a valid ${propType} for property "${node.key}".`,
-					hint: null,
-					span,
-				});
-				return false;
-			}
-			return true;
-		}
-		case 'date':
-		case 'datetime': {
-			const res = parseTemporalExpr(leaf.value, {
-				allowYearOnly: true,
-				allowRelative: true,
-				timeZone: resolvedConfig.timeZone,
-				referenceTimeMs,
-			});
-			if (!res.ok) {
-				if (res.reason === 'REVERSED_RANGE') {
-					diagnostics.push({
-						code: 'SYNTAX_ERROR',
-						severity: 'error',
-						issue: `The left endpoint '${res.leftRaw}' starts on or after the exclusive end contributed by the right endpoint '${res.rightRaw}'.`,
-						hint: res.hint,
-						span,
-					});
-				} else {
-					diagnostics.push({
-						code: 'ERROR_TYPE_MISMATCH',
-						severity: 'error',
-						issue: `"${leaf.value}" is not a valid ${propType} for property "${node.key}".`,
-						hint: null,
-						span,
-					});
-				}
-				return false;
-			}
-			return true;
-		}
-		case 'text':
-		case 'multitext':
-			return true;
-	}
+function typeFamily(t: ObsidianPropertyType): 'text' | 'number' | 'checkbox' | 'temporal' {
+	if (t === 'text' || t === 'multitext') return 'text';
+	if (t === 'date' || t === 'datetime') return 'temporal';
+	return t;
 }
 
 /**
- * Executes semantic validation Steps 2, 3, and 4 on `ast` with short-circuit precedence.
+ * Validates semantic types, operators, classifier selectors, `@this`, and `@query` references.
  */
 export function validateQueryAST(
 	ast: SearchAST,
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
-	initialInvalidPropertyNodes?: ReadonlySet<PropertyFilterNode>,
+	initialInvalidPredicates?: ReadonlySet<PredicateNode>,
 	hostDoc?: NormalizedDocument | null,
 	knownQueryNames?: ReadonlySet<string>,
 ): ValidationResult {
 	const diagnostics: SearchDiagnostic[] = [];
-	const invalidRegexPropNodes = new Set<PropertyFilterNode>(initialInvalidPropertyNodes);
-	const invalidRegexScopedNodes = new Set<ScopedFilterNode>();
-	const invalidPropertyNodes = new Set<PropertyFilterNode>(initialInvalidPropertyNodes);
+	const invalidPredicateNodes = new Set<PredicateNode>(initialInvalidPredicates);
 
 	function checkQueryRefName(queryName: string, span: SourceSpan | null): void {
 		if (
@@ -258,400 +133,444 @@ export function validateQueryAST(
 		}
 	}
 
-	// Step 2: Validate every RegexLiteral leaf first (short-circuiting Step 4 on invalid regex in PropertyFilterNode)
-	function step2Traverse(node: SearchAST): void {
-		switch (node.type) {
-			case 'MATCH_ALL':
-				return;
-			case 'SCOPED_FILTER': {
-				const hadInvalid = validateRegexLeavesInValueExpr(
-					node.expr,
-					node.span ?? null,
-					diagnostics,
-				);
-				if (hadInvalid) {
-					invalidRegexScopedNodes.add(node);
-				}
-				return;
-			}
-			case 'SCOPE_GRAPH_FILTER':
-			case 'PROPERTY_GRAPH_FILTER':
-				if (node.target.kind === 'subquery') {
-					step2Traverse(node.target.ast);
-				}
-				return;
-			case 'PROPERTY_FILTER':
-				if (node.valueExpr) {
-					const hadInvalid = validateRegexLeavesInValueExpr(
-						node.valueExpr,
-						node.span ?? null,
-						diagnostics,
-					);
-					if (hadInvalid) {
-						invalidRegexPropNodes.add(node);
-						invalidPropertyNodes.add(node);
-					}
-				}
-				return;
-			case 'NOT':
-				step2Traverse(node.child);
-				return;
-			case 'LOGICAL':
-				for (const child of node.children) step2Traverse(child);
-				return;
-		}
-	}
+	function resolveSubjectPropertyType(
+		node: PredicateNode,
+		collectionCtx: ObjectCollectionName | null,
+	): ObsidianPropertyType | null {
+		const subj = node.subject;
+		const span = subj.span ?? node.span ?? null;
 
-	// Step 3: Validate and canonicalize scopes (and check @this.* references in SCOPED_FILTER when hostDoc is supplied)
-	function step3Traverse(node: SearchAST): SearchAST {
-		switch (node.type) {
-			case 'SCOPED_FILTER': {
-				if (node.rawScope !== '#') {
-					const scopeDef = resolvedConfig.getScope(node.rawScope);
-					if (!scopeDef) {
-						diagnostics.push({
-							code: 'ERROR_UNKNOWN_SCOPE',
-							severity: 'error',
-							issue: `Unknown search scope "${node.rawScope}:".`,
-							hint: suggestScopeHint(node.rawScope, resolvedConfig),
-							span: node.span ?? null,
-						});
-						return node;
-					}
-					const op = node.operator ?? ':';
-					if (
-						op !== ':' &&
-						!invalidRegexScopedNodes.has(node) &&
-						containsRegexLeaf(node.expr)
-					) {
-						diagnostics.push({
-							code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-							severity: 'error',
-							issue: `Operator "${op}" cannot be used with ${scopeDef.canonicalName}/regex.`,
-							hint: null,
-							span: node.span ?? null,
-						});
-					} else {
-						for (const leafNode of collectValueExprLeaves(node.expr)) {
-							if (
-								hostDoc !== undefined &&
-								leafNode.matcher.kind === 'this' &&
-								leafNode.matcher.segments.length > 0
-							) {
-								const res = resolveThisReference(
-									hostDoc,
-									leafNode.matcher.segments,
-								);
-								if (!res.resolved) {
-									diagnostics.push({
-										code: 'WARN_MISSING_THIS_VALUE',
-										severity: 'warning',
-										issue: `Host note value for "${leafNode.matcher.raw}" is missing or empty; this filter leaf evaluates to false.`,
-										hint: 'Set this field or property on the hosting note.',
-										span: leafNode.span ?? node.span ?? null,
-									});
-								}
-							} else if (leafNode.matcher.kind === 'query') {
-								checkQueryRefName(
-									leafNode.matcher.queryName,
-									leafNode.span ?? node.span ?? null,
-								);
-							}
-						}
-					}
-					if (node.scope !== scopeDef.canonicalName) {
-						return {
-							type: 'SCOPED_FILTER',
-							scope: scopeDef.canonicalName,
-							rawScope: node.rawScope,
-							...(node.operator !== undefined ? { operator: node.operator } : {}),
-							expr: node.expr,
-							...(node.span ? { span: node.span } : {}),
-						};
-					}
-				}
-				return node;
-			}
-			case 'SCOPE_GRAPH_FILTER': {
-				const scopeDef = resolvedConfig.getScope(node.rawScope);
-				if (!scopeDef) {
-					diagnostics.push({
-						code: 'ERROR_UNKNOWN_SCOPE',
-						severity: 'error',
-						issue: `Unknown search scope "${node.rawScope}".`,
-						hint: suggestScopeHint(node.rawScope, resolvedConfig),
-						span: node.span ?? null,
-					});
-					return node;
-				}
-				if (
-					!isGraphScopeCanonicalName(scopeDef.canonicalName) &&
-					!BUILT_IN_SCOPE_LOWER_NAMES.has(node.rawScope.trim().toLowerCase())
-				) {
+		switch (subj.kind) {
+			case 'property': {
+				if (FORBIDDEN_KEYS.has(subj.key) || FORBIDDEN_KEYS.has(subj.rawKey)) {
 					diagnostics.push({
 						code: 'SYNTAX_ERROR',
 						severity: 'error',
-						issue: `Scope "${scopeDef.canonicalName}" does not support graph traversal.`,
-						hint: 'Only "links", "embeds", and "backlinks" support graph arrows and subqueries.',
-						span: node.span ?? null,
+						issue: `Property key "${subj.rawKey}" is reserved and cannot be queried.`,
+						hint: null,
+						span,
 					});
+					invalidPredicateNodes.add(node);
+					return null;
 				}
-				if (node.target.kind === 'this_ref' && hostDoc === null) {
+				return resolveQueryPropertyType(subj.key, resolvedConfig.propertyTypes);
+			}
+			case 'classifier': {
+				const compiled = compileClassifierSelector(subj.rawClassifier);
+				if (!compiled.ok) {
+					diagnostics.push({
+						code: 'SYNTAX_ERROR',
+						severity: 'error',
+						issue: compiled.message,
+						hint: null,
+						span,
+					});
+					invalidPredicateNodes.add(node);
+					return null;
+				}
+				if (node.predicate.kind !== 'compare' || node.predicate.rhs.kind === 'null') {
+					return 'text';
+				}
+				const lks = compiled.selector.literalKeys;
+				if (lks.length === 0) {
+					const rhs = node.predicate.rhs;
+					if (rhs.kind === 'boolean') return 'checkbox';
+					if (rhs.kind === 'number') return 'number';
+					if (rhs.kind === 'temporal') return 'datetime';
+					return 'text';
+				}
+				let chosenType = resolveQueryPropertyType(
+					lks[0]!.lowerKey,
+					resolvedConfig.propertyTypes,
+				);
+				const firstFamily = typeFamily(chosenType);
+				for (let i = 1; i < lks.length; i++) {
+					const nextType = resolveQueryPropertyType(
+						lks[i]!.lowerKey,
+						resolvedConfig.propertyTypes,
+					);
+					if (typeFamily(nextType) !== firstFamily) {
+						diagnostics.push({
+							code: 'ERROR_TYPE_MISMATCH',
+							severity: 'error',
+							issue: `Classifier selector "${formatSubjectDisplay(subj)}" combines properties with incompatible types ("${lks[0]!.rawKey}": ${chosenType}, "${lks[i]!.rawKey}": ${nextType}) in a value comparison.`,
+							hint: 'Split incompatible property types into separate "or" clauses.',
+							span,
+						});
+						invalidPredicateNodes.add(node);
+						return null;
+					}
+					if (chosenType === 'date' && nextType === 'datetime') {
+						chosenType = 'datetime';
+					} else if (chosenType === 'text' && nextType === 'multitext') {
+						chosenType = 'multitext';
+					}
+				}
+				return chosenType;
+			}
+			case 'file_field':
+				return FILE_SCALAR_FIELD_TYPES[subj.field];
+			case 'string_collection':
+				return 'multitext';
+			case 'object_collection':
+				return null;
+			case 'collection_field': {
+				const meta = OBJECT_COLLECTION_SCHEMAS[subj.collection][subj.field];
+				return meta ? meta.propertyType : null;
+			}
+			case 'item_field': {
+				if (collectionCtx === null) return null;
+				const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx][subj.field];
+				return meta ? meta.propertyType : null;
+			}
+		}
+	}
+
+	function validatePredicateNode(
+		node: PredicateNode,
+		collectionCtx: ObjectCollectionName | null,
+	): void {
+		if (invalidPredicateNodes.has(node)) {
+			return;
+		}
+
+		const propType = resolveSubjectPropertyType(node, collectionCtx);
+		if (invalidPredicateNodes.has(node)) {
+			return;
+		}
+
+		if (node.predicate.kind !== 'compare') {
+			return;
+		}
+		if (propType === null) {
+			return;
+		}
+
+		const { operator, rhs } = node.predicate;
+		const rhsSpan = rhs.span ?? node.span ?? null;
+		const subjLabel = formatSubjectDisplay(node.subject);
+
+		if (rhs.kind === 'query') {
+			checkQueryRefName(rhs.queryName, rhsSpan);
+		}
+
+		if (operator === 'matches') {
+			if (rhs.kind !== 'regex') {
+				diagnostics.push({
+					code: 'SYNTAX_ERROR',
+					severity: 'error',
+					issue: `Operator "matches" requires a regular expression "/pattern/flags" (got "${rhs.kind === 'null' ? 'null' : rhs.raw}").`,
+					hint: 'Use "matches /pattern/i" or use "contains" / "==" for plain strings.',
+					span: rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+				return;
+			}
+			if (validateRegexLiteral(rhs.pattern, rhs.flags) === null) {
+				diagnostics.push({
+					code: 'SYNTAX_ERROR',
+					severity: 'error',
+					issue: `Invalid regular expression "${rhs.raw}".`,
+					hint: 'Supported flags are i, m, s, u (without duplicates).',
+					span: rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+				return;
+			}
+			if (propType !== 'text' && propType !== 'multitext') {
+				diagnostics.push({
+					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+					severity: 'error',
+					issue: `Operator "matches" cannot be applied to ${propType} field "${subjLabel}".`,
+					hint: null,
+					span: node.span ?? rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+			}
+			return;
+		}
+
+		if (rhs.kind === 'regex') {
+			diagnostics.push({
+				code: 'SYNTAX_ERROR',
+				severity: 'error',
+				issue: `Regular expression "${rhs.raw}" cannot be used with "${operator}".`,
+				hint: `Use "${subjLabel} matches ${rhs.raw}" instead.`,
+				span: rhsSpan,
+			});
+			invalidPredicateNodes.add(node);
+			return;
+		}
+
+		if (operator === 'contains' && propType !== 'text' && propType !== 'multitext') {
+			diagnostics.push({
+				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+				severity: 'error',
+				issue: `Operator "contains" is not valid for ${propType} field "${subjLabel}".`,
+				hint: 'Use "==" for existential equality.',
+				span: node.span ?? rhsSpan,
+			});
+			invalidPredicateNodes.add(node);
+			return;
+		}
+
+		if (
+			propType === 'checkbox' &&
+			(operator === '<' || operator === '<=' || operator === '>' || operator === '>=')
+		) {
+			diagnostics.push({
+				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+				severity: 'error',
+				issue: `Ordering operator "${operator}" is not valid for checkbox field "${subjLabel}".`,
+				hint: `Use "${subjLabel} == true", "${subjLabel} == false", or bare "${subjLabel}".`,
+				span: node.span ?? rhsSpan,
+			});
+			invalidPredicateNodes.add(node);
+			return;
+		}
+
+		if (rhs.kind === 'null') {
+			if (operator !== '==' && operator !== '!=') {
+				diagnostics.push({
+					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+					severity: 'error',
+					issue: `"null" cannot be used with "${operator}".`,
+					hint: `Use "${subjLabel} is null" or "${subjLabel} is not null".`,
+					span: rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+			}
+			return;
+		}
+
+		if (rhs.kind === 'string' && rhs.value === '' && (operator === '==' || operator === '!=')) {
+			const lowering = classifyEmptyComparisonLowering(operator, rhs, propType);
+			if (lowering.kind === 'type_mismatch') {
+				diagnostics.push({
+					code: 'ERROR_TYPE_MISMATCH',
+					severity: 'error',
+					issue: `Empty string "" is not a valid ${propType} for "${subjLabel}".`,
+					hint: `Use "${subjLabel} ${operator === '==' ? 'is null' : 'is not null'}" to test for empty or missing values.`,
+					span: rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+			}
+			return;
+		}
+
+		if (rhs.kind === 'this') {
+			if (hostDoc !== undefined) {
+				if (hostDoc === null) {
 					diagnostics.push({
 						code: 'WARN_MISSING_THIS_VALUE',
 						severity: 'warning',
-						issue: 'Host note "@this" is unavailable; this graph filter evaluates to false.',
-						hint: 'Run this query from a hosting note so "@this" resolves.',
-						span: node.target.span ?? node.span ?? null,
+						issue: `Host note "@this" is unavailable while evaluating "${rhs.raw}".`,
+						hint: null,
+						span: rhsSpan,
 					});
-				} else if (node.target.kind === 'query_ref') {
-					checkQueryRefName(node.target.queryName, node.target.span ?? node.span ?? null);
-				}
-				let nextTarget = node.target;
-				if (node.target.kind === 'subquery') {
-					const nextSubAst = step3Traverse(node.target.ast);
-					if (nextSubAst !== node.target.ast) {
-						nextTarget = {
-							...node.target,
-							ast: nextSubAst,
-						};
-					}
-				}
-				if (node.scope !== scopeDef.canonicalName || nextTarget !== node.target) {
-					return {
-						...node,
-						scope: scopeDef.canonicalName,
-						target: nextTarget,
-					};
-				}
-				return node;
-			}
-			case 'PROPERTY_GRAPH_FILTER': {
-				if (node.target.kind === 'subquery') {
-					const nextSubAst = step3Traverse(node.target.ast);
-					if (nextSubAst !== node.target.ast) {
-						return {
-							...node,
-							target: {
-								...node.target,
-								ast: nextSubAst,
-							},
-						};
-					}
-				}
-				return node;
-			}
-			case 'NOT': {
-				const nextChild = step3Traverse(node.child);
-				if (nextChild === node.child) return node;
-				return {
-					type: 'NOT',
-					syntax: node.syntax,
-					child: nextChild,
-					...(node.span ? { span: node.span } : {}),
-				};
-			}
-			case 'LOGICAL': {
-				let changed = false;
-				const nextChildren = node.children.map((child) => {
-					const next = step3Traverse(child);
-					if (next !== child) changed = true;
-					return next;
-				});
-				if (!changed) return node;
-				return {
-					type: 'LOGICAL',
-					operator: node.operator,
-					children: nextChildren,
-					...(node.implicit !== undefined ? { implicit: node.implicit } : {}),
-					...(node.parenthesized !== undefined
-						? { parenthesized: node.parenthesized }
-						: {}),
-					...(node.span ? { span: node.span } : {}),
-				};
-			}
-			default:
-				return node;
-		}
-	}
-
-	// Step 4: Validate property filters (with short-circuit precedence)
-	function step4Traverse(node: SearchAST): void {
-		switch (node.type) {
-			case 'PROPERTY_FILTER': {
-				if (invalidRegexPropNodes.has(node)) return;
-				const systemScope = getSystemScopeForPropertyKey(node.key);
-				if (systemScope !== undefined) {
-					invalidPropertyNodes.add(node);
-					let hint: string;
-					if (node.operator === ':' && node.valueExpr) {
-						hint = `Use "${systemScope}:${formatScopeRhsDisplay(node.valueExpr)}" instead.`;
-					} else if (
-						node.operator !== 'EXISTS' &&
-						node.operator !== 'EMPTY' &&
-						node.valueExpr
-					) {
-						hint = `Use "${systemScope}:${node.operator}${formatScopeRhsDisplay(node.valueExpr)}" instead.`;
+				} else {
+					const resolved = resolveThisReference(hostDoc, rhs.segments);
+					if (!resolved.resolved) {
+						diagnostics.push({
+							code: 'WARN_MISSING_THIS_VALUE',
+							severity: 'warning',
+							issue: `Host note reference "${rhs.raw}" resolved to no value on "${hostDoc.file.path}".`,
+							hint: null,
+							span: rhsSpan,
+						});
 					} else {
-						hint = `Use "${systemScope}:..." instead.`;
-					}
-					diagnostics.push({
-						code: 'SYNTAX_ERROR',
-						severity: 'error',
-						issue: `"${node.key}" is a built-in note scope, not a property.`,
-						hint,
-						span: node.span ?? null,
-					});
-					return;
-				}
-				if (node.operator === 'EXISTS' || node.operator === 'EMPTY' || !node.valueExpr)
-					return;
-
-				const propType = resolveQueryPropertyType(node.key, resolvedConfig.propertyTypes);
-				const hasRegex = containsRegexLeaf(node.valueExpr);
-
-				// Step 4a: Operator / matcher kind compatibility first
-				if (node.operator !== ':' && hasRegex) {
-					invalidPropertyNodes.add(node);
-					diagnostics.push({
-						code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-						severity: 'error',
-						issue: `Operator "${node.operator}" cannot be used with ${propType}/regex.`,
-						hint: null,
-						span: node.span ?? null,
-					});
-					return;
-				}
-
-				const isOrderingOp =
-					node.operator === '<' ||
-					node.operator === '>' ||
-					node.operator === '<=' ||
-					node.operator === '>=';
-				if (
-					propType === 'checkbox' &&
-					(isOrderingOp || (node.operator === ':' && hasRegex))
-				) {
-					invalidPropertyNodes.add(node);
-					diagnostics.push({
-						code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-						severity: 'error',
-						issue: `Operator "${node.operator}" cannot be used with ${propType}/regex.`,
-						hint: null,
-						span: node.span ?? null,
-					});
-					return;
-				}
-
-				// Step 4b: Leaf literal value validation for :, =, !=, <, >, <=, >=
-				for (const leafNode of collectValueExprLeaves(node.valueExpr)) {
-					const matcher = leafNode.matcher;
-					if (matcher.kind === 'string') {
-						const valid = validateComparisonLeaf(
-							matcher,
-							leafNode.span,
-							propType,
-							node,
-							resolvedConfig,
-							referenceTimeMs,
-							diagnostics,
-						);
-						if (!valid) {
-							invalidPropertyNodes.add(node);
-						}
-					} else if (
-						matcher.kind === 'this' &&
-						matcher.segments.length > 0 &&
-						hostDoc !== undefined
-					) {
-						const span = leafNode.span ?? node.span ?? null;
-						const res = resolveThisReference(hostDoc, matcher.segments);
-						if (!res.resolved) {
-							diagnostics.push({
-								code: 'WARN_MISSING_THIS_VALUE',
-								severity: 'warning',
-								issue: `Host note value for "${matcher.raw}" is missing or empty; this filter leaf evaluates to false.`,
-								hint: 'Set this field or property on the hosting note.',
-								span,
-							});
-						} else {
-							for (const val of res.values) {
-								const coerced = coerceHostScalarForProperty(
-									val,
+						const anyCoerced = resolved.values.some(
+							(v) =>
+								coerceHostScalarForProperty(
+									v,
 									propType,
 									resolvedConfig.timeZone,
 									referenceTimeMs,
-								);
-								if (!coerced.ok) {
-									diagnostics.push({
-										code: 'WARN_THIS_TYPE_MISMATCH',
-										severity: 'warning',
-										issue: `Host value "${coerced.raw}" from "${matcher.raw}" is not a valid ${propType} for property "${node.key}".`,
-										hint: null,
-										span,
-									});
-								}
-							}
+								).ok,
+						);
+						if (!anyCoerced) {
+							diagnostics.push({
+								code: 'WARN_THIS_TYPE_MISMATCH',
+								severity: 'warning',
+								issue: `Value(s) from "${rhs.raw}" cannot be coerced to ${propType} for "${subjLabel}".`,
+								hint: null,
+								span: rhsSpan,
+							});
 						}
-					} else if (matcher.kind === 'query') {
-						checkQueryRefName(matcher.queryName, leafNode.span ?? node.span ?? null);
 					}
 				}
+			}
+			return;
+		}
+
+		if (rhs.kind === 'query') {
+			return;
+		}
+
+		switch (propType) {
+			case 'checkbox':
+				if (rhs.kind !== 'boolean') {
+					diagnostics.push({
+						code: 'ERROR_TYPE_MISMATCH',
+						severity: 'error',
+						issue: `"${rhs.raw}" is not a valid checkbox boolean for "${subjLabel}".`,
+						hint: 'Use unquoted "true" or "false".',
+						span: rhsSpan,
+					});
+					invalidPredicateNodes.add(node);
+				}
+				return;
+
+			case 'number':
+				if (rhs.kind !== 'number') {
+					diagnostics.push({
+						code: 'ERROR_TYPE_MISMATCH',
+						severity: 'error',
+						issue: `"${rhs.raw}" is not a valid number for "${subjLabel}".`,
+						hint: 'Use an unquoted numeric literal (e.g. 42 or 3.5).',
+						span: rhsSpan,
+					});
+					invalidPredicateNodes.add(node);
+				}
+				return;
+
+			case 'date':
+			case 'datetime': {
+				const isFourDigitYear = rhs.kind === 'number' && /^\d{4}$/.test(rhs.raw);
+				if (rhs.kind !== 'temporal' && !isFourDigitYear) {
+					const looksTemporal =
+						rhs.kind === 'string' &&
+						parseTemporalExpr(rhs.value, {
+							allowYearOnly: true,
+							allowRelative: true,
+							timeZone: resolvedConfig.timeZone,
+							referenceTimeMs,
+						}).ok;
+					diagnostics.push({
+						code: 'ERROR_TYPE_MISMATCH',
+						severity: 'error',
+						issue: `"${rhs.raw}" is not a valid ${propType} literal for "${subjLabel}".`,
+						hint: looksTemporal
+							? `Remove quotes around temporal literal (${rhs.value}).`
+							: 'Use an unquoted ISO date/datetime or relative anchor such as 2026-03-15 or @today.',
+						span: rhsSpan,
+					});
+					invalidPredicateNodes.add(node);
+					return;
+				}
+				const parsedTemp = parseTemporalExpr(rhs.raw, {
+					allowYearOnly: true,
+					allowRelative: true,
+					timeZone: resolvedConfig.timeZone,
+					referenceTimeMs,
+				});
+				if (!parsedTemp.ok) {
+					if (parsedTemp.reason === 'REVERSED_RANGE') {
+						diagnostics.push({
+							code: 'SYNTAX_ERROR',
+							severity: 'error',
+							issue: `The left endpoint '${parsedTemp.leftRaw}' starts on or after the exclusive end contributed by '${parsedTemp.rightRaw}'.`,
+							hint: parsedTemp.hint,
+							span: rhsSpan,
+						});
+					} else {
+						diagnostics.push({
+							code: 'ERROR_TYPE_MISMATCH',
+							severity: 'error',
+							issue: `"${rhs.raw}" is not a valid ${propType} literal for "${subjLabel}".`,
+							hint: null,
+							span: rhsSpan,
+						});
+					}
+					invalidPredicateNodes.add(node);
+				}
 				return;
 			}
-			case 'SCOPE_GRAPH_FILTER':
-				if (node.target.kind === 'subquery') {
-					step4Traverse(node.target.ast);
-				}
-				return;
-			case 'PROPERTY_GRAPH_FILTER': {
-				const systemScope = getSystemScopeForPropertyKey(node.key);
-				if (systemScope !== undefined) {
+
+			case 'text':
+			case 'multitext':
+				if (rhs.kind !== 'string') {
 					diagnostics.push({
-						code: 'SYNTAX_ERROR',
+						code: 'ERROR_TYPE_MISMATCH',
 						severity: 'error',
-						issue: `"${node.key}" is a built-in note scope, not a link property.`,
-						hint: 'Use a frontmatter or inline link property key (e.g. "[up -> ...]"), or "links -> ..." for whole-note links.',
-						span: node.span ?? null,
+						issue: `Unquoted ${rhs.kind} "${rhs.raw}" cannot be compared against text field "${subjLabel}".`,
+						hint: `Wrap "${rhs.raw}" in quotes (e.g. "${rhs.raw}").`,
+						span: rhsSpan,
 					});
-				} else if (isVirtualFileKey(node.key)) {
-					diagnostics.push({
-						code: 'SYNTAX_ERROR',
-						severity: 'error',
-						issue: `"${node.key}" is a virtual file field, not a link property.`,
-						hint: 'Use a frontmatter or inline link property key (e.g. "[up -> ...]"), or "links -> ..." for whole-note links.',
-						span: node.span ?? null,
-					});
+					invalidPredicateNodes.add(node);
 				}
-				if (node.target.kind === 'this_ref' && hostDoc === null) {
-					diagnostics.push({
-						code: 'WARN_MISSING_THIS_VALUE',
-						severity: 'warning',
-						issue: 'Host note "@this" is unavailable; this graph filter evaluates to false.',
-						hint: 'Run this query from a hosting note so "@this" resolves.',
-						span: node.target.span ?? node.span ?? null,
-					});
-				} else if (node.target.kind === 'query_ref') {
-					checkQueryRefName(node.target.queryName, node.target.span ?? node.span ?? null);
-				} else if (node.target.kind === 'subquery') {
-					step4Traverse(node.target.ast);
-				}
-				return;
-			}
-			case 'NOT':
-				step4Traverse(node.child);
-				return;
-			case 'LOGICAL':
-				for (const child of node.children) step4Traverse(child);
-				return;
-			default:
 				return;
 		}
 	}
 
-	step2Traverse(ast);
-	const resolvedAst = step3Traverse(ast);
-	step4Traverse(resolvedAst);
+	function visit(node: SearchAST, collectionCtx: ObjectCollectionName | null): void {
+		switch (node.type) {
+			case 'MATCH_ALL':
+			case 'TAG_FILTER':
+			case 'SEARCH_PROSE':
+				return;
+			case 'NOT':
+				visit(node.child, collectionCtx);
+				return;
+			case 'LOGICAL':
+				for (const c of node.children) visit(c, collectionCtx);
+				return;
+			case 'COLLECTION_BLOCK':
+				visit(node.filter, node.collection);
+				return;
+			case 'PREDICATE':
+				validatePredicateNode(node, collectionCtx);
+				return;
+			case 'SCOPE_GRAPH_FILTER':
+			case 'PROPERTY_GRAPH_FILTER': {
+				if (node.type === 'PROPERTY_GRAPH_FILTER') {
+					if (node.selector.kind === 'key') {
+						if (
+							FORBIDDEN_KEYS.has(node.selector.key) ||
+							FORBIDDEN_KEYS.has(node.selector.rawKey)
+						) {
+							diagnostics.push({
+								code: 'SYNTAX_ERROR',
+								severity: 'error',
+								issue: `Property key "${node.selector.rawKey}" is reserved.`,
+								hint: null,
+								span: node.span ?? null,
+							});
+						}
+					} else {
+						const compiled = compileClassifierSelector(node.selector.rawClassifier);
+						if (!compiled.ok) {
+							diagnostics.push({
+								code: 'SYNTAX_ERROR',
+								severity: 'error',
+								issue: compiled.message,
+								hint: null,
+								span: node.span ?? null,
+							});
+						}
+					}
+				}
 
-	return { ast: resolvedAst, diagnostics, invalidPropertyNodes };
+				if (node.target.kind === 'query_ref') {
+					checkQueryRefName(node.target.queryName, node.target.span ?? node.span ?? null);
+				} else if (node.target.kind === 'this_ref') {
+					if (hostDoc === null) {
+						diagnostics.push({
+							code: 'WARN_MISSING_THIS_VALUE',
+							severity: 'warning',
+							issue: 'Host note "@this" is unavailable for graph traversal.',
+							hint: null,
+							span: node.target.span ?? node.span ?? null,
+						});
+					}
+				} else {
+					visit(node.target.ast, null);
+				}
+				return;
+			}
+		}
+	}
+
+	visit(ast, null);
+	return { ast, diagnostics, invalidPredicateNodes };
 }

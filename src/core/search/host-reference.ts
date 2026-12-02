@@ -1,3 +1,6 @@
+import { compileClassifierSelector } from '../scanner/classifier-selector';
+import { filterOccurrencesBySelector, mergeOccurrencesCollisionValue } from './epistemic-4vl';
+import { isClassifierSegment, unwrapClassifierSegment } from './literals';
 import { extractExtensionFromPath, extractFileNameFromPath } from './origin-resolver';
 import { FORBIDDEN_KEYS, STRICT_NUMBER_RE } from './property-coercion';
 import { getOrBuildFrozenLocations, getOrBuildFrozenProperties } from './stage0-digests';
@@ -142,14 +145,36 @@ export function resolveThisReference(
 	}
 
 	const firstSeg = segments[0]!;
-	let current: unknown = lookupRootSegment(hostDoc, firstSeg);
+	let current: unknown;
+	let startIndex = 1;
+
+	if (isClassifierSegment(firstSeg)) {
+		const compiled = compileClassifierSelector(unwrapClassifierSegment(firstSeg));
+		if (!compiled.ok) return { resolved: false, values: [] };
+		current = mergeOccurrencesCollisionValue(
+			filterOccurrencesBySelector(hostDoc.propertyOccurrences, compiled.selector),
+		);
+	} else if (
+		firstSeg.toLowerCase() === 'properties' &&
+		segments.length >= 2 &&
+		isClassifierSegment(segments[1]!)
+	) {
+		const compiled = compileClassifierSelector(unwrapClassifierSegment(segments[1]!));
+		if (!compiled.ok) return { resolved: false, values: [] };
+		current = mergeOccurrencesCollisionValue(
+			filterOccurrencesBySelector(hostDoc.propertyOccurrences, compiled.selector),
+		);
+		startIndex = 2;
+	} else {
+		current = lookupRootSegment(hostDoc, firstSeg);
+	}
 	if (current === undefined) {
 		return { resolved: false, values: [] };
 	}
 
-	const isFileRoot = firstSeg.toLowerCase() === 'file';
+	const isFileRoot = startIndex === 1 && firstSeg.toLowerCase() === 'file';
 
-	for (let i = 1; i < segments.length; i++) {
+	for (let i = startIndex; i < segments.length; i++) {
 		const seg = segments[i]!;
 		if (current === null || current === undefined) {
 			return { resolved: false, values: [] };

@@ -172,6 +172,7 @@ export default class RhizomePlugin extends Plugin {
 				runRefresh();
 			}, REACTIVE_QUERY_DEBOUNCE_MS);
 		};
+		this.bodyScanCache.setOnProseChanged(() => scheduleRefresh());
 		const scheduleTemplateReset = (): void => {
 			this.activeQueryRoster.markVaultDirty();
 			if (this.activeQueryRoster.size === 0) {

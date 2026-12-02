@@ -76,6 +76,12 @@ function scanInitialTextConcepts(rawInitial: string, concepts: Set<ExplainConcep
 	if (/@(?:trigger|target|frontmatter|template)\b/.test(trimmed)) {
 		concepts.add('template-modes-virtual-this');
 	}
+	if (trimmed.includes('.(')) {
+		concepts.add('classifier-selectors');
+	}
+	if (/\bis\s+(?:not\s+)?(?:null|present|missing|valid|invalid)\b/.test(trimmed)) {
+		concepts.add('epistemic-4vl');
+	}
 }
 
 /**
@@ -97,7 +103,7 @@ export function describeLiquidFilterStep(
 			return argsCode ? `merges keys with ${argsCode}` : 'merges array of objects (`merge`)';
 		case 'percent':
 			return argsCode
-				? `computes percentage of ${argsCode} (\`0..100\` or \`nil\`)`
+				? `computes percentage of ${argsCode} (\`0..100\` or \`null\`)`
 				: 'computes percentage (`percent`)';
 		case 'agg':
 			return argsCode ? `aggregates records (${argsCode})` : 'aggregates records (`agg`)';
@@ -110,27 +116,38 @@ export function describeLiquidFilterStep(
 				? `groups records by ${argsCode} into \`{ name, items, size }\` buckets`
 				: 'groups records (`group`)';
 		case 'where':
-			return argsCode ? `keeps items matching ${argsCode}` : 'filters truthy items (`where`)';
-		case 'reject':
+			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
+			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
 			return argsCode
-				? `excludes items matching ${argsCode}`
+				? `keeps items matching ${argsCode} (4VL \`TRUE\`)`
+				: 'filters truthy items (`where`)';
+		case 'reject':
+			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
+			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
+			return argsCode
+				? `excludes items matching ${argsCode} (retains 4VL \`FALSE\`, \`VACUOUS\`, and \`INVALID\`)`
 				: 'excludes truthy items (`reject`)';
 		case 'find':
+			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
+			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
 			return argsCode
 				? `finds first item (or index) matching ${argsCode}`
 				: 'finds first matching item (`find`)';
 		case 'has':
+			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
+			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
 			return argsCode
 				? `tests whether any item matches ${argsCode}`
 				: 'tests item presence (`has`)';
 		case 'map':
+			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
 			return argsCode ? `evaluates ${argsCode} for each item` : 'maps expression (`map`)';
 		case 'unique':
 			return argsCode ? `deduplicates items by ${argsCode}` : 'deduplicates items (`unique`)';
 		case 'compact':
 			return argsCode
-				? `removes items where ${argsCode} is nil`
-				: 'removes nil elements (`compact`)';
+				? `removes items where ${argsCode} is null/empty`
+				: 'removes null/empty elements (`compact`)';
 		case 'sum':
 			return argsCode ? `sums numeric ${argsCode} values` : 'sums numeric values (`sum`)';
 		case 'table':
@@ -186,7 +203,7 @@ export function describeLiquidFilterStep(
 			return argsCode ? `slices range (${argsCode})` : 'slices value (`slice`)';
 		case 'default':
 			return argsCode
-				? `falls back to ${argsCode} when empty/nil`
+				? `falls back to ${argsCode} when empty/null`
 				: 'applies fallback (`default`)';
 		case 'append':
 			return argsCode ? `appends ${argsCode}` : 'appends text (`append`)';

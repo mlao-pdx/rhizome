@@ -83,7 +83,7 @@ describe('Rhizome Kernel Property Invariants (Slice 1)', () => {
 							? evalBin(evalBin(a, op1, b), op2, c)
 							: evalBin(a, op1, evalBin(b, op2, c));
 
-					const expr = `{% assign res = a ${op1} b ${op2} c %}{% if res == nil %}NULL{% else %}{{ res }}{% endif %}`;
+					const expr = `{% assign res = a ${op1} b ${op2} c %}{% if res == null %}NULL{% else %}{{ res }}{% endif %}`;
 					const ctx = new Context({ a, b, c }, liquid.options, {}, { liquid });
 					const rendered = liquid.parseAndRenderSync(expr, ctx) as string;
 

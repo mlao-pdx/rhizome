@@ -41,11 +41,11 @@ const validQueryNameArb = fc
 const validExecutableQueryBodyArb = fc.constantFrom(
 	'',
 	'#work',
-	'tag:task',
-	'[status: open]',
-	'path:notes',
-	'file:readme',
-	'#alpha OR #beta',
+	'#task',
+	'.status == "open"',
+	'file.parent contains "notes"',
+	'file.basename contains "readme"',
+	'#alpha or #beta',
 );
 
 describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {

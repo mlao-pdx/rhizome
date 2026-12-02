@@ -3,14 +3,20 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('obsidian', () => import('../support/mock-obsidian-app'));
 
+import { ActiveQueryRoster } from '../../src/adapters/active-query-roster';
 import { BodyScanCache } from '../../src/adapters/body-scan-cache';
 import {
 	BODY_SCAN_STORE_NAME,
 	BodyScanIdbStore,
+	PROSE_INDEX_STORE_NAME,
 	type PersistedBodyScanRecord,
 } from '../../src/adapters/body-scan-idb';
 import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
-import { initEngineConfig } from '../../src/core/search';
+import {
+	initEngineConfig,
+	normalizeObsidianMetadata,
+	parseSearchQueryPhrase,
+} from '../../src/core/search';
 
 /**
  * In-memory fake `IDBFactory` that simulates native IndexedDB versioning,
@@ -97,11 +103,7 @@ function createFakeIdbFactory() {
 									return getReq;
 								},
 								put: (rec: PersistedBodyScanRecord) => {
-									// Simulate IndexedDB structured clone stripping null prototype
-									storeMap.set(
-										rec.path,
-										JSON.parse(JSON.stringify(rec)) as PersistedBodyScanRecord,
-									);
+									storeMap.set(rec.path, structuredClone(rec));
 								},
 								delete: (key: string) => {
 									storeMap.delete(key);
@@ -151,6 +153,9 @@ function createFakeIdbFactory() {
 		},
 		getRawStore(dbName: string): Map<string, PersistedBodyScanRecord> | undefined {
 			return databases.get(dbName)?.stores.get(BODY_SCAN_STORE_NAME);
+		},
+		getRawProseStore(dbName: string): Map<string, unknown> | undefined {
+			return databases.get(dbName)?.stores.get(PROSE_INDEX_STORE_NAME);
 		},
 	};
 
@@ -693,5 +698,177 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 		const rec = await bodyCache.reconcileVaultBodies();
 		expect(rec).toMatchObject({ scanned: 0, hits: 2, evicted: 0, changed: 0 });
 		expect(cachedReadCalls).toBe(0);
+	});
+
+	it('lazily hydrates ProseIndex on demand, persists to prose_index_cache, and isolates metadata-only subscribers', async () => {
+		const fakeIdb = createFakeIdbFactory();
+		const dbName = 'rhizome-two-plane';
+		const now = 1_800_000_000_000;
+		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+		expect(cfgRes.ok).toBe(true);
+		if (!cfgRes.ok) return;
+
+		const notes: MockVaultNote[] = [
+			{
+				path: 'Notes/Neuro.md',
+				mtime: now - 5_000,
+				size: 64,
+				content: 'Synaptic plasticity during hippocampal consolidation.',
+				cache: { frontmatter: { tags: ['project'] } },
+			},
+			{
+				path: 'Templates/T.md',
+				mtime: now - 5_000,
+				size: 32,
+				content: 'Synaptic template ignored content.',
+			},
+			{
+				path: 'Logs/Diag.md',
+				mtime: now - 5_000,
+				size: 40,
+				content: 'Synaptic diagnostic ignored content.',
+				cache: { frontmatter: { '◊Rhizome': { '001': 'Do not index or query.' } } },
+			},
+		];
+
+		let cachedReadCalls = 0;
+		const app = {
+			vault: {
+				configDir: 'vault-config',
+				adapter: { exists: async () => false },
+				getMarkdownFiles: () => notes.map(makeTFile),
+				cachedRead: async (file: TFile) => {
+					cachedReadCalls++;
+					return notes.find((n) => n.path === file.path)?.content ?? '';
+				},
+			},
+			metadataCache: {
+				getFileCache: (file: TFile) => notes.find((n) => n.path === file.path)?.cache ?? {},
+				getFirstLinkpathDest: () => null,
+			},
+		} as unknown as App;
+
+		const store1 = new BodyScanIdbStore(dbName, fakeIdb as unknown as IDBFactory);
+		const bodyCache1 = new BodyScanCache(
+			app,
+			undefined,
+			store1,
+			() => now,
+			(p) => p.startsWith('Templates/'),
+			25,
+		);
+		const docCache = new NormalizedDocumentCache(
+			app,
+			undefined,
+			bodyCache1,
+			(f) => f.path.startsWith('Templates/') || f.path.startsWith('Logs/'),
+		);
+		docCache.setReady(true);
+
+		// Startup body hydration + reconciliation NEVER hydrates ProseIndex
+		await bodyCache1.hydrateFromIndexedDB();
+		await bodyCache1.reconcileVaultBodies();
+		expect(bodyCache1.isProseHydrated).toBe(false);
+		expect(bodyCache1.proseRevision).toBe(0);
+		expect(fakeIdb.getRawProseStore(dbName)?.size ?? 0).toBe(0);
+
+		// Reconcile NormalizedDocumentCache and register a metadata-only subscriber
+		docCache.reconcile(notes.map(makeTFile), cfgRes.config, () => null);
+		const initialStructRev = bodyCache1.getStructuralBodyRevision('Notes/Neuro.md');
+
+		const roster = new ActiveQueryRoster(app, undefined, undefined, docCache);
+		let metaSubUpdates = 0;
+		roster.register(
+			{ q: 'tag:project' },
+			{ timeZone: 'UTC', propertyTypes: {} },
+			{ q: [] },
+			() => {
+				metaSubUpdates++;
+			},
+		);
+
+		// First demand hydrates ProseIndex, excluding template-folder and ◊Rhizome:001 notes
+		const proseIndex = await bodyCache1.ensureProseIndexReady();
+		expect(bodyCache1.isProseHydrated).toBe(true);
+		expect(proseIndex.has('Notes/Neuro.md')).toBe(true);
+		expect(proseIndex.has('Templates/T.md')).toBe(false);
+		expect(proseIndex.has('Logs/Diag.md')).toBe(false);
+		await bodyCache1.flushToIndexedDB();
+		expect(fakeIdb.getRawProseStore(dbName)?.size).toBe(1);
+
+		// Live prose-only edit: structuralBodyRev & docCache.mutationRevision stay UNCHANGED!
+		notes[0] = {
+			...notes[0]!,
+			mtime: now - 1_000,
+			size: 72,
+			content: 'Synaptic plasticity and dendritic spines.',
+		};
+		const structChanged = bodyCache1.ingestFromText(
+			makeTFile(notes[0]),
+			notes[0].content,
+			notes[0].cache,
+		);
+		expect(structChanged).toBe(false);
+		expect(bodyCache1.getStructuralBodyRevision('Notes/Neuro.md')).toBe(initialStructRev);
+
+		const proseRevBeforeFlush = bodyCache1.proseRevision;
+		// Before idle debounce flushes, proseRevision is unchanged
+		expect(bodyCache1.proseRevision).toBe(proseRevBeforeFlush);
+
+		// 250ms pass settles file stat (mtime/size) while prose debounce is still pending
+		await roster.nudge(now, { onlyIfChanged: true });
+		const docMutRevAfterStatSettle = docCache.mutationRevision;
+		const metaUpdatesAfterStatSettle = metaSubUpdates;
+
+		// 1000ms idle prose timer fires: ONLY proseRevision increments!
+		expect(bodyCache1.flushPendingProseEdits()).toBe(1);
+		expect(bodyCache1.proseRevision).toBe(proseRevBeforeFlush + 1);
+
+		// Metadata-only subscriber does NOT re-evaluate when only proseRevision bumped!
+		await roster.nudge(now, { onlyIfChanged: true });
+		expect(docCache.mutationRevision).toBe(docMutRevAfterStatSettle);
+		expect(metaSubUpdates).toBe(metaUpdatesAfterStatSettle);
+
+		// Rename re-keys ProseIndex in O(1) without disk reads
+		const readsBeforeRename = cachedReadCalls;
+		bodyCache1.rename('Notes/Neuro.md', 'Notes/RenamedNeuro.md');
+		expect(cachedReadCalls).toBe(readsBeforeRename);
+		expect(proseIndex.has('Notes/RenamedNeuro.md')).toBe(true);
+		const renamedDoc = normalizeObsidianMetadata(
+			makeTFile({ ...notes[0], path: 'Notes/RenamedNeuro.md' }),
+			{},
+			cfgRes.config,
+		);
+		expect(
+			proseIndex.matchesDocument(renamedDoc, {
+				phrases: [{ tokens: parseSearchQueryPhrase('dendritic spines').tokens }],
+				tags: [],
+				near: null,
+				fuzzy: 0,
+			}),
+		).toBe(true);
+		await bodyCache1.flushToIndexedDB();
+
+		// Cold session 2 hydrates ProseIndex from IndexedDB with ZERO cachedRead calls!
+		notes[0] = { ...notes[0], path: 'Notes/RenamedNeuro.md' };
+		cachedReadCalls = 0;
+		const store2 = new BodyScanIdbStore(dbName, fakeIdb as unknown as IDBFactory);
+		const bodyCache2 = new BodyScanCache(
+			app,
+			undefined,
+			store2,
+			() => now,
+			(p) => p.startsWith('Templates/'),
+		);
+		const proseIndex2 = await bodyCache2.ensureProseIndexReady();
+		expect(cachedReadCalls).toBe(0);
+		expect(
+			proseIndex2.matchesDocument(renamedDoc, {
+				phrases: [{ tokens: parseSearchQueryPhrase('dendritic spines').tokens }],
+				tags: [],
+				near: null,
+				fuzzy: 0,
+			}),
+		).toBe(true);
 	});
 });

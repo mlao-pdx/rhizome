@@ -5,39 +5,29 @@ import {
 	evaluateVault,
 	normalizeAST,
 	oracleEvaluateVault,
-	resolveQueryPropertyType,
-	VIRTUAL_FILE_KEYS_LIST,
-	type PropertyOperator,
+	type QueryComparisonOperator,
 	type ResolvedEngineConfig,
 	type SearchAST,
-	type ValueExprAST,
 } from '../../src/core/search';
 import { assertProperty } from '../support/assertProperty';
 import {
 	booleanAlgebraASTs,
 	boundedCompositionsArb,
-	distributionASTs,
 	logicalAST as logical,
-	type DistributionTarget,
+	negateAST,
 } from '../support/search-algebra';
 import {
 	normalizedVaultArb,
+	printableClosedWorldAstArb,
 	printableExecutableAstArb,
-	printableScopedFilterArb,
-	printableValueExprArb,
 	queryCaseArb,
-	unsignedNumberLiteralArb,
 } from '../support/search-arbitraries';
 import {
 	evaluationCaseArb,
 	evaluatorConfig,
 	evaluatorQuery,
 } from '../support/search-evaluator-documents';
-import {
-	buildCustomValueExprArb,
-	printableTemporalLiteralArb,
-	structuralRegexMatcherArb,
-} from '../support/search-leaf-arbitraries';
+import { printableTemporalLiteralArb } from '../support/search-leaf-arbitraries';
 import { printAST } from '../support/search-printer';
 
 const evaluators = [evaluateVault, oracleEvaluateVault] as const;
@@ -47,9 +37,25 @@ function prepare(ast: SearchAST, config: ResolvedEngineConfig, referenceTimeMs: 
 	return evaluatorQuery(printAST(ast), config, referenceTimeMs);
 }
 
-const algebraCaseArb = evaluationCaseArb.chain((sample) => {
+const openAndClosedDeMorganArb = evaluationCaseArb.chain((sample) => {
 	const config = evaluatorConfig(sample.timeZone);
 	const astArb = printableExecutableAstArb(config, sample.referenceTimeMs).filter(
+		(ast) => ast.type !== 'MATCH_ALL',
+	);
+	const compositionsArb = boundedCompositionsArb(
+		fc.tuple(astArb, astArb).map(([a, b]) => booleanAlgebraASTs(a, b)),
+	);
+	return fc.tuple(normalizedVaultArb(config), compositionsArb).map(([docs, asts]) => ({
+		config,
+		docs,
+		asts,
+		referenceTimeMs: sample.referenceTimeMs,
+	}));
+});
+
+const closedWorldComplementarityArb = evaluationCaseArb.chain((sample) => {
+	const config = evaluatorConfig(sample.timeZone);
+	const astArb = printableClosedWorldAstArb(config, sample.referenceTimeMs).filter(
 		(ast) => ast.type !== 'MATCH_ALL',
 	);
 	const compositionsArb = boundedCompositionsArb(
@@ -77,85 +83,13 @@ const timestampCaseArb = fc
 			.tuple(
 				normalizedVaultArb(config),
 				printableTemporalLiteralArb(config, sample.referenceTimeMs),
-				fc.constantFrom('file.modified', 'file.created'),
+				fc.constantFrom<'created' | 'modified'>('modified', 'created'),
 			)
-			.map(([docs, literal, key]) => ({ ...sample, config, docs, literal, key }));
+			.map(([docs, literal, field]) => ({ ...sample, config, docs, literal, field }));
 	});
 
-function distributionCaseArb(kind: 'scope' | 'property') {
-	return evaluationCaseArb.chain((sample) => {
-		const config = evaluatorConfig(sample.timeZone);
-		const targetArb: fc.Arbitrary<DistributionTarget> =
-			kind === 'scope'
-				? printableScopedFilterArb(config).filter(
-						(target) => (target.operator ?? ':') === ':',
-					)
-				: fc
-						.constantFrom(
-							...Object.keys(config.propertyTypes),
-							'unknown',
-							' SCORE ',
-							'Due Date',
-							...VIRTUAL_FILE_KEYS_LIST,
-						)
-						.map((rawKey) => ({
-							type: 'PROPERTY_FILTER' as const,
-							operator: ':' as const,
-							key: rawKey.trim().toLowerCase(),
-							rawKey,
-						}));
-		const astsArb = targetArb.chain((target) => {
-			let valueArb: fc.Arbitrary<ValueExprAST> = printableValueExprArb;
-			if (target.type === 'PROPERTY_FILTER') {
-				const propType = resolveQueryPropertyType(target.key, config.propertyTypes);
-				if (propType === 'checkbox') {
-					valueArb = fc.constantFrom('true', 'false').map((value): ValueExprAST => ({
-						type: 'VALUE_LEAF',
-						matcher: { kind: 'string', value, quoted: false },
-					}));
-				} else if (propType === 'number') {
-					valueArb = buildCustomValueExprArb(
-						fc.oneof(
-							unsignedNumberLiteralArb.map((value) => ({
-								kind: 'string' as const,
-								value,
-								quoted: false,
-							})),
-							structuralRegexMatcherArb,
-						),
-						1,
-					);
-				} else if (propType === 'date' || propType === 'datetime') {
-					valueArb = buildCustomValueExprArb(
-						fc.oneof(
-							printableTemporalLiteralArb(config, sample.referenceTimeMs).map(
-								(value) => ({
-									kind: 'string' as const,
-									value,
-									quoted: false,
-								}),
-							),
-							structuralRegexMatcherArb,
-						),
-						1,
-					);
-				}
-			}
-			return boundedCompositionsArb(
-				fc.tuple(valueArb, valueArb).map(([a, b]) => distributionASTs(target, a, b)),
-			);
-		});
-		return fc.tuple(normalizedVaultArb(config), astsArb).map(([docs, asts]) => ({
-			config,
-			docs,
-			asts,
-			referenceTimeMs: sample.referenceTimeMs,
-		}));
-	});
-}
-
-describe('Phase 7 AST-driven search invariants', () => {
-	it('Invariant 5: shared printable ASTs compile, round-trip, and normalize idempotently', async () => {
+describe('Liquid-harmonized AST-driven search invariants', () => {
+	it('compiles, round-trips, and normalizes shared printable ASTs idempotently', async () => {
 		const config = evaluatorConfig('America/New_York');
 		await assertProperty(
 			'search/phase7__printable-executable-ast-roundtrip',
@@ -169,22 +103,20 @@ describe('Phase 7 AST-driven search invariants', () => {
 		);
 	});
 
-	it('Invariant 6d: AST timestamp comparisons partition documents and interval equality is conjunctive', async () => {
+	it('partitions Closed-World file timestamps across <, ==, > and conjunctive >= / <= bounds', async () => {
 		await assertProperty(
 			'search/phase7__virtual-timestamp-partitioning',
-			fc.property(timestampCaseArb, ({ config, docs, literal, key, referenceTimeMs }) => {
-				const filter = (operator: PropertyOperator): SearchAST => ({
-					type: 'PROPERTY_FILTER',
-					key,
-					rawKey: key,
-					operator,
-					valueExpr: {
-						type: 'VALUE_LEAF',
-						matcher: { kind: 'string', value: literal, quoted: false },
-					},
+			fc.property(timestampCaseArb, ({ config, docs, literal, field, referenceTimeMs }) => {
+				const rhs = /^\d{4}$/.test(literal)
+					? ({ kind: 'number' as const, value: Number(literal), raw: literal } as const)
+					: ({ kind: 'temporal' as const, raw: literal } as const);
+				const filter = (operator: QueryComparisonOperator): SearchAST => ({
+					type: 'PREDICATE',
+					subject: { kind: 'file_field', field, rawPath: `file.${field}` },
+					predicate: { kind: 'compare', operator, rhs },
 				});
 				const less = prepare(filter('<'), config, referenceTimeMs);
-				const equal = prepare(filter('='), config, referenceTimeMs);
+				const equal = prepare(filter('=='), config, referenceTimeMs);
 				const greater = prepare(filter('>'), config, referenceTimeMs);
 				const greaterEqual = prepare(filter('>='), config, referenceTimeMs);
 				const lessEqual = prepare(filter('<='), config, referenceTimeMs);
@@ -221,18 +153,16 @@ describe('Phase 7 AST-driven search invariants', () => {
 		);
 	});
 
-	it('Invariant 7: AST complementarity and both De Morgan laws hold for both evaluators', async () => {
+	it('satisfies universal 4VL De Morgan laws and contradiction emptiness across all queries', async () => {
 		await assertProperty(
-			'search/phase7__boolean-algebra',
-			fc.property(algebraCaseArb, ({ config, docs, asts, referenceTimeMs }) => {
-				const tautology = prepare(asts.tautology, config, referenceTimeMs);
+			'search/phase7__4vl-demorgan-and-contradiction',
+			fc.property(openAndClosedDeMorganArb, ({ config, docs, asts, referenceTimeMs }) => {
 				const contradiction = prepare(asts.contradiction, config, referenceTimeMs);
 				const notAnd = prepare(asts.notAnd, config, referenceTimeMs);
 				const orNot = prepare(asts.orNot, config, referenceTimeMs);
 				const notOr = prepare(asts.notOr, config, referenceTimeMs);
 				const andNot = prepare(asts.andNot, config, referenceTimeMs);
 				for (const evaluate of evaluators) {
-					expect(evaluate(docs, tautology).matches).toEqual(docs);
 					expect(evaluate(docs, contradiction).matches).toEqual([]);
 					expect(evaluate(docs, notAnd).matches).toEqual(evaluate(docs, orNot).matches);
 					expect(evaluate(docs, notOr).matches).toEqual(evaluate(docs, andNot).matches);
@@ -241,33 +171,68 @@ describe('Phase 7 AST-driven search invariants', () => {
 		);
 	});
 
-	it.each(['scope', 'property'] as const)(
-		'Invariant 7: AST %s OR distributes and AND is contained in separate existential matches',
-		async (kind) => {
-			await assertProperty(
-				`search/phase7__${kind}-existential-distribution`,
-				fc.property(
-					distributionCaseArb(kind),
-					({ config, docs, asts, referenceTimeMs }) => {
-						const combinedOr = prepare(asts.combinedOr, config, referenceTimeMs);
-						const separateOr = prepare(asts.separateOr, config, referenceTimeMs);
-						const combinedAnd = prepare(asts.combinedAnd, config, referenceTimeMs);
-						const separateAnd = prepare(asts.separateAnd, config, referenceTimeMs);
-						for (const evaluate of evaluators) {
-							expect(evaluate(docs, combinedOr).matches).toEqual(
-								evaluate(docs, separateOr).matches,
-							);
-							const superset = new Set(evaluate(docs, separateAnd).matches);
-							for (const doc of evaluate(docs, combinedAnd).matches)
-								expect(superset.has(doc)).toBe(true);
-						}
-					},
-				),
-			);
-		},
-	);
+	it('satisfies 2VL Law of Excluded Middle on Closed-World ASTs and 4VL epistemic tri-partition on Open-World properties', async () => {
+		await assertProperty(
+			'search/phase7__closed-world-tautology-and-open-world-tripartition',
+			fc.property(
+				closedWorldComplementarityArb,
+				({ config, docs, asts, referenceTimeMs }) => {
+					const tautology = prepare(asts.tautology, config, referenceTimeMs);
+					const contradiction = prepare(asts.contradiction, config, referenceTimeMs);
+					for (const evaluate of evaluators) {
+						expect(evaluate(docs, tautology).matches).toEqual(docs);
+						expect(evaluate(docs, contradiction).matches).toEqual([]);
+					}
 
-	it('Invariant 8: AST queries are differentially equivalent, ordered, JSON-safe, and reusable', async () => {
+					// Exact 4VL 4-way completeness: P or (not P) or (is null) or (is invalid) === U!
+					const eq10: SearchAST = {
+						type: 'PREDICATE',
+						subject: {
+							kind: 'property',
+							key: 'score',
+							rawKey: 'score',
+							explicitNamespace: false,
+						},
+						predicate: {
+							kind: 'compare',
+							operator: '==',
+							rhs: { kind: 'number', value: 10, raw: '10' },
+						},
+					};
+					const neq10 = negateAST(eq10);
+					const isNull: SearchAST = {
+						type: 'PREDICATE',
+						subject: {
+							kind: 'property',
+							key: 'score',
+							rawKey: 'score',
+							explicitNamespace: false,
+						},
+						predicate: { kind: 'epistemic', state: 'null', negated: false },
+					};
+					const isInvalid: SearchAST = {
+						type: 'PREDICATE',
+						subject: {
+							kind: 'property',
+							key: 'score',
+							rawKey: 'score',
+							explicitNamespace: false,
+						},
+						predicate: { kind: 'epistemic', state: 'invalid', negated: false },
+					};
+					const fourWayComplete = prepare(
+						logical('OR', [eq10, neq10, isNull, isInvalid]),
+						config,
+						referenceTimeMs,
+					);
+					expect(evaluateVault(docs, fourWayComplete).matches).toEqual(docs);
+					expect(oracleEvaluateVault(docs, fourWayComplete).matches).toEqual(docs);
+				},
+			),
+		);
+	});
+
+	it('maintains differential equivalence between evaluateVault and oracleEvaluateVault across all ASTs', async () => {
 		await assertProperty(
 			'search/phase7__oracle-differential-equivalence',
 			fc.property(queryCaseArb, ({ docs, prepared }) => {

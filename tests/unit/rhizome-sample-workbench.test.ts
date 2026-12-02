@@ -165,7 +165,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			} as unknown as MarkdownPostProcessorContext;
 
 			const source = [
-				'{% query tasks %}#task [priority: >= 3]{% endquery %}',
+				'{% query tasks %}#task .priority >= 3{% endquery %}',
 				'{% for t in @query.tasks %}- {{ t.file.basename }}{% endfor %}',
 			].join('\n');
 
@@ -236,7 +236,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 		const blockSource = [
 			'{% target "Areas/Plans/Q4 Review" %}',
 			'{% frontmatter "roadmap" as tags %}',
-			'{% query related %}tag:@this.tags{% endquery %}',
+			'{% query related %}tags == @this.tags{% endquery %}',
 			'{{ "Top Title" | heading }}',
 			'Found: {{ @query.related[0].file.basename }}',
 		].join('\n');

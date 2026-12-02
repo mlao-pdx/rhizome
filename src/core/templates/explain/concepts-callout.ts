@@ -13,11 +13,23 @@ function renderConceptCardLines(
 	timeZone: string,
 ): string[] {
 	switch (key) {
+		case 'epistemic-4vl':
+			return [
+				'- **Epistemic 4-Valued Logic (`TRUE` / `FALSE` / `VACUOUS` / `INVALID`)**: Open-World user properties (`.prop`, `properties.prop`, `.(Classifier)`) evaluate to `VACUOUS` when missing/empty and `INVALID` when `types.json` coercion fails; `not` and `!=` preserve `VACUOUS` and `INVALID` (`{% query %}` and `| where:` retain only `TRUE`, while `| reject:` retains `FALSE`, `VACUOUS`, and `INVALID`). Closed-World document fields (`file.*`, `tags`, `tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`, `search(...)`) evaluate in crisp 2-valued logic (`TRUE` / `FALSE`). Use 2-valued `is [not] null | present | missing | valid | invalid` to test epistemic states explicitly.',
+			];
+		case 'classifier-selectors':
+			return [
+				'- **Classifier Selectors (`.(<Classifier>)`)**: Matches frontmatter and inline property occurrences by `(key, case-insensitive ordered context subsequence)`, supporting alternates (`|`), context chains (`>`), standalone `*` wildcards (`.(* > Inciting Incident)`), and DAG evaluation without an outcome cap.',
+			];
+		case 'prose-search':
+			return [
+				'- **Positional Block-Aligned Prose Search (`search(...)`)**: Tokenizes unmasked note prose with stopword-gap preservation. All items inside a single `search(...)` call must co-occur within the **same logical block** (`near: N` bounds the token span `maxEnd - minStart <= N`; `"stem*"` matches exact prefixes; `fuzzy: 1 | 2` applies bounded Levenshtein matching to unstarred words; `#tag` items require an inline tag in that same block).',
+			];
 		case 'temporal-intervals':
 			return [
 				'- **Half-Open Temporal Intervals & Timezone Resolution (`[start, end)`)**: Every date (`YYYY-MM-DD`), month/year/week grain, relative anchor (`@today`, `@thisweek`, `@now`), and range expands into a half-open interval `[start, end)` anchored to local midnight in the active IANA timezone (' +
 					formatInlineCode(timeZone) +
-					') before converting to UTC epoch milliseconds (`:` and `=` check containment `D ⊆ Q`).',
+					') before converting to UTC epoch milliseconds (`==` checks containment `D ⊆ Q`).',
 				...renderIntervalComparisonDiagram(referenceTimeMs, timeZone)
 					.split('\n')
 					.map((l) => `  ${l}`),

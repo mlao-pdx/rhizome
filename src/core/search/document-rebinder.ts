@@ -1,6 +1,8 @@
 import {
 	createNormalizedFileInfo,
 	getInternalFileEpochMs,
+	resolveObsidianFileExtension,
+	resolveObsidianFileName,
 	setInternalFileEpochMs,
 	validateFileStat,
 	type ObsidianFileInput,
@@ -254,10 +256,14 @@ export function rebindMovedDocument(
 			? prevDoc.file.modified
 			: formatEpochMsToMinuteIso(mtime, timeZone);
 
+	const nextName = resolveObsidianFileName(tfile);
+	const nextExtension = resolveObsidianFileExtension(tfile);
 	const file: NormalizedFileInfo = createNormalizedFileInfo({
 		path: tfile.path,
 		parent: tfile.parent?.path && tfile.parent.path !== '/' ? tfile.parent.path : '',
+		name: nextName,
 		basename: tfile.basename,
+		extension: nextExtension,
 		created,
 		modified,
 		size,
@@ -267,7 +273,10 @@ export function rebindMovedDocument(
 	const oldPath = prevDoc.file.path;
 	const oldBasename = prevDoc.file.basename;
 	const pathMoved = oldPath !== tfile.path;
-	const basenameChanged = oldBasename !== tfile.basename;
+	const basenameChanged =
+		oldBasename !== tfile.basename ||
+		prevDoc.file.name !== nextName ||
+		prevDoc.file.extension !== nextExtension;
 
 	if (!pathMoved && !basenameChanged) {
 		const reboundLinks = rebindLinksOnly(prevDoc.links, tfile.path, resolveLinkPath);

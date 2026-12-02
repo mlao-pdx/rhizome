@@ -37,23 +37,26 @@ const ISO_DATE_LITERAL_RE = /^(\d{4}-\d{2}(?:-\d{2})?)(?![a-zA-Z0-9_:-])/;
 const FINITE_NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
 /**
- * Unified 5-level operator precedence table (`4` tightest to `0` loosest).
+ * Unified 6-level operator precedence table (`5` tightest to `0` loosest),
+ * matching `{% query %}` (`and` tighter than `or`, `not` tighter than `and`).
  */
 export const RHIZOME_OPERATOR_PRECEDENCES: Readonly<Record<string, number>> = Object.freeze({
-	'*': 4,
-	'/': 4,
-	'%': 4,
-	'+': 3,
-	'-': 3,
-	'==': 2,
-	'!=': 2,
-	'>': 2,
-	'<': 2,
-	'>=': 2,
-	'<=': 2,
-	contains: 2,
-	not: 1,
-	and: 0,
+	'*': 5,
+	'/': 5,
+	'%': 5,
+	'+': 4,
+	'-': 4,
+	'==': 3,
+	'!=': 3,
+	'>': 3,
+	'<': 3,
+	'>=': 3,
+	'<=': 3,
+	contains: 3,
+	matches: 3,
+	is: 3,
+	not: 2,
+	and: 1,
 	or: 0,
 });
 
@@ -73,6 +76,7 @@ export const BINARY_NON_HYPHEN_OP_TRIE = createTrie({
 	'/': true,
 	'%': true,
 	contains: true,
+	matches: true,
 	and: true,
 	or: true,
 });

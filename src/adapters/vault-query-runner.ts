@@ -17,6 +17,7 @@ import {
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
 	type PreparedQuery,
+	ProseIndex,
 	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
@@ -37,6 +38,7 @@ import {
 	type BacklinkSnapshot,
 	type CachedSnapshotSourceEntry,
 } from './backlink-index';
+import type { BodyScanCache } from './body-scan-cache';
 import { createMemoizedLinkResolver } from './link-resolver-memo';
 import { markSensitive } from './logger-format';
 import type { DocumentCacheStats, NormalizedDocumentCache } from './normalized-document-cache';
@@ -134,6 +136,11 @@ export interface VaultQueryOptions {
 	 * its entries instead of normalizing every note inline.
 	 */
 	readonly cache?: NormalizedDocumentCache | undefined;
+	/**
+	 * Optional body-scan cache supplying lazy `ProseIndex` hydration for `search(...)` queries.
+	 * Defaults to `cache?.bodyScanner` when `cache` is provided.
+	 */
+	readonly bodyScanCache?: BodyScanCache | undefined;
 	/**
 	 * Optional backlink index reconciled before projection when `backlinks` is not already supplied.
 	 */
@@ -708,16 +715,50 @@ export async function runVaultQuery(
 
 	const queriedKeys = new Set<string>();
 	let anyUsesGraph = false;
+	let anyUsesProseSearch = false;
 	for (const entry of executableQueries) {
 		const plan = getExecutionPlan(entry.prepared);
 		if (plan.usesGraph) {
 			anyUsesGraph = true;
+		}
+		if (plan.usesProseSearch) {
+			anyUsesProseSearch = true;
 		}
 		for (const key of plan.queriedKeys) {
 			queriedKeys.add(key);
 		}
 	}
 	const propDiagnosticsAggregator = new QueriedPropertyDiagnosticsAggregator(queriedKeys);
+
+	const bodyScanner = options?.bodyScanCache ?? cache?.bodyScanner;
+	let proseIndex: ProseIndex | undefined;
+	if (anyUsesProseSearch) {
+		if (bodyScanner !== undefined) {
+			proseIndex = await bodyScanner.ensureProseIndexReady();
+		} else {
+			proseIndex = new ProseIndex();
+		}
+	}
+
+	const maybeHydrateStandaloneProse = async (
+		file: TFile,
+		cacheEntry?: ReturnType<App['metadataCache']['getFileCache']>,
+	): Promise<void> => {
+		if (
+			!anyUsesProseSearch ||
+			bodyScanner !== undefined ||
+			proseIndex === undefined ||
+			typeof app.vault?.cachedRead !== 'function'
+		) {
+			return;
+		}
+		try {
+			const text = await app.vault.cachedRead(file);
+			proseIndex.upsertNote(file.path, text, cacheEntry ?? undefined);
+		} catch {
+			// Ignore unreadable files in standalone mode
+		}
+	};
 
 	const executionWaves: ExecutableWaveEntry[][] = [];
 	const internalEntries = prelimCompiled
@@ -753,20 +794,25 @@ export async function runVaultQuery(
 				}
 				notesScanned++;
 				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
+				await maybeHydrateStandaloneProse(file);
 
 				let cachedProjection: CachedMatchProjection | undefined;
 				const ctx: DocumentEvaluationContext | undefined =
-					backlinks !== undefined
+					backlinks !== undefined || proseIndex !== undefined
 						? {
-								backlinks: () => {
-									cachedProjection ??= getOrUpdateCachedProjection(
-										doc,
-										backlinks,
-										file,
-										isIgnoredFile,
-									);
-									return cachedProjection.match.backlinks;
-								},
+								backlinks:
+									backlinks !== undefined
+										? () => {
+												cachedProjection ??= getOrUpdateCachedProjection(
+													doc,
+													backlinks,
+													file,
+													isIgnoredFile,
+												);
+												return cachedProjection.match.backlinks;
+											}
+										: () => EMPTY_BACKLINKS,
+								...(proseIndex !== undefined ? { proseIndex } : {}),
 							}
 						: undefined;
 
@@ -828,7 +874,17 @@ export async function runVaultQuery(
 					continue;
 				}
 				deepFreeze(doc);
-				const ctx = createBacklinkContext(backlinks, file, isIgnoredFile);
+				await maybeHydrateStandaloneProse(file, cacheEntry);
+				const baseBacklinkCtx = createBacklinkContext(backlinks, file, isIgnoredFile);
+				const ctx: DocumentEvaluationContext | undefined =
+					baseBacklinkCtx !== undefined || proseIndex !== undefined
+						? {
+								backlinks: baseBacklinkCtx
+									? baseBacklinkCtx.backlinks
+									: () => doc.backlinks ?? EMPTY_BACKLINKS,
+								...(proseIndex !== undefined ? { proseIndex } : {}),
+							}
+						: undefined;
 				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
 
 				let sharedMatch: VaultQueryMatch | undefined;
@@ -864,6 +920,7 @@ export async function runVaultQuery(
 				}
 				notesScanned++;
 				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
+				await maybeHydrateStandaloneProse(file);
 				let cachedProjection: CachedMatchProjection | undefined;
 				const getBacklinks = (): readonly BacklinkRef[] => {
 					if (backlinks === undefined) return EMPTY_BACKLINKS;
@@ -934,6 +991,7 @@ export async function runVaultQuery(
 					continue;
 				}
 				deepFreeze(doc);
+				await maybeHydrateStandaloneProse(file, cacheEntry);
 				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
 				const baseCtx = createBacklinkContext(backlinks, file, isIgnoredFile);
 				const getBacklinks = (): readonly BacklinkRef[] =>
@@ -1005,6 +1063,7 @@ export async function runVaultQuery(
 				const docCtx: DocumentEvaluationContext = {
 					backlinks: item.getBacklinks,
 					graphContext: graphCtx,
+					...(proseIndex !== undefined ? { proseIndex } : {}),
 				};
 				for (let j = 0; j < wave.length; j++) {
 					const entry = wave[j]!;

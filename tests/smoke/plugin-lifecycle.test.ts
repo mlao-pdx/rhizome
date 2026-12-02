@@ -231,7 +231,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 
 		const result = await plugin.query(
 			{
-				activeProjects: '#project [status: active]',
+				activeProjects: '#project .status == "active"',
 				allNotes: '',
 			},
 			{

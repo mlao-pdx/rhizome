@@ -431,7 +431,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 				],
 			}));
 			const template = [
-				'{%- query orders -%}tag:order{%- endquery -%}',
+				'{%- query orders -%}#order{%- endquery -%}',
 				'{%- assign shaped = @query.orders | prune: tagLocations | pick: file.basename as title, properties.amount, properties.due -%}',
 				'{%- assign stats = shaped | agg: amount as amountAgg, due as dueAgg -%}',
 				'{%- assign enriched = shaped | merge: stats -%}',
@@ -588,7 +588,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			]);
 
 			const tplRes = await renderRhizomeTemplate(
-				'{%- query words -%}tag:word{%- endquery -%}{% assign language = "invalid-shadow" %}{{ @query.words | map: w | sort | join: "," }}',
+				'{%- query words -%}#word{%- endquery -%}{% assign language = "invalid-shadow" %}{{ @query.words | map: w | sort | join: "," }}',
 				{
 					runQueries: async () => ({
 						words: [{ w: 'Note 10' }, { w: 'Note 2' }, { w: 'Éclair' }],
@@ -620,7 +620,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 
 			const res = await renderRhizomeTemplate(
 				[
-					'{%- query events -%}tag:event{%- endquery -%}',
+					'{%- query events -%}#event{%- endquery -%}',
 					'{%- assign grouped = @query.events | group: properties.at -%}',
 					'GroupCount={{ grouped.size }}|GroupIds={{ grouped[0].items | map: id | join: "," }}|UniqCount={{ @query.events | unique: properties.at | size }}',
 				].join('\n'),
@@ -679,7 +679,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 
 			expect(whereFilter(notes, parseArgListFromString('tags, "active"'))).toHaveLength(1);
 			expect(whereFilter(notes, parseArgListFromString('tags'))).toHaveLength(2);
-			expect(whereFilter(notes, parseArgListFromString('properties.due, nil'))).toHaveLength(
+			expect(whereFilter(notes, parseArgListFromString('properties.due, null'))).toHaveLength(
 				1,
 			);
 

@@ -8,7 +8,7 @@ Rhizome's template engine builds on **LiquidJS (`10.30.1`)** while replacing Liq
 
 1. **One `<ArgList>` Grammar Across Tags and Filters:** Positional arguments (`<Expr> [asc|desc] [as <TargetPath>]`) always precede named `key: <Expr> [as <TargetPath>]` options, separated by commas (`,`).
 2. **One `as` Keyword Meaning:** `as <TargetPath>` always names an output binding, column, or record path. Named options never use `as:` as an option key.
-3. **Universal `as` Omission Rule (`x` $\equiv$ `x as leaf(x)`):** Whenever `as` is omitted on a path expression (`file.basename`, `properties["due date"]`, `@this.tags`, `title`), the target key defaults to the path's leaf segment (`basename`, `due date`, `tags`, `title`). Literals (`"Book"`, `42`, `[...]`, `@today`) and computed `(...)` expressions require an explicit `as <TargetPath>` in named-slot contexts (`pick`, `agg`, `frontmatter`, `prompt`, `suggest`).
+3. **Universal `as` Omission Rule (`x` $\equiv$ `x as leaf(x)`):** Whenever `as` is omitted on a path expression (`file.basename`, `.status`, `."due date"`, `properties["due date"]`, `@this.tags`, `title`), the target key defaults to the path's leaf segment (`basename`, `status`, `due date`, `tags`, `title`). Literals (`"Book"`, `42`, `[...]`, `@today`), classifier selectors (`.(<Classifier>)`, `note.(<Classifier>)`, `@this.(<Classifier>)`), and computed `(...)` expressions require an explicit `as <TargetPath>` in named-slot contexts (`pick`, `agg`, `frontmatter`, `prompt`, `suggest`).
 4. **Quote Purity (`"..."` / `'...'` Means String Literal Only):** Single- and double-quoted strings are strictly string literals—never property paths or embedded mini-programs. Passing a static string literal in a property-key filter position (such as `| sort: "file.basename"` or `| map: "title"`) fails in Pass 1 with a diagnostic instructing the author to remove the quotes.
 5. **Universal Read-Only `@` Prefix:** Every Rhizome-provided runtime object, scoped loop/filter binding (`@item`, `@loop`), and relative temporal anchor (`@today`, `@now`, `@thisweek`) starts with `@` and is read-only. User bindings (`assign`, `capture`, `for`, `render`, `query`, `as`) cannot start with `@`.
 6. **Single-Word Naming (`camelCase` Only When Irreducible):** Every tag name, filter name, option key, and runtime property uses a single lowercase word (or `camelCase` such as `allowFalse`, `indexCount`, `totalSum`, `isDesktop` when two words are irreducible)—never `snake_case`.
@@ -29,12 +29,13 @@ AsClause       ::= "as" TargetPath
 TargetPath     ::= TargetSegment ( "." TargetSegment | "[" QuotedString "]" )*
 TargetSegment  ::= Identifier | QuotedString
 
-Expr           ::= Literal                  /* "text", 42, -5, true, false, nil, null */
+Expr           ::= Literal                  /* "text", 42, -5, true, false, null, empty, blank (nil is retired) */
                  | DurationLiteral          /* 7d, 2w, 3mo, 1y, 1q, 12h, 30min, 45s, 500ms */
                  | TemporalOrRange          /* @today, @today+7d, 2026-11-28, 2026-01..2026-03, 1..10 */
+                 | RegexLiteral             /* /pattern/imsu (after `matches`) */
                  | ArrayLiteral             /* [], ["a", "b", (x | upper)] */
-                 | PathAccess               /* file.basename, @this.tags, properties["due date"], arr[0] */
-                 | "(" FilteredExpr ")"     /* (file.size / 1024 | round: 1), (not done and score > 0) */
+                 | PathAccess               /* file.basename, .status, ."due date", .(Frodo > Act 1), @this.(up > primary), arr[0] */
+                 | "(" FilteredExpr ")"     /* (file.size / 1024 | round: 1), (not .done and .score > 0) */
 
 ArrayLiteral   ::= "[" ( Expr ( "," Expr )* ","? )? "]"
 FilteredExpr   ::= InfixExpr ( "|" FilterName ( ":" ArgList )? )*
@@ -59,13 +60,14 @@ InfixExpr      ::= UnaryOp* Expr ( BinaryOp UnaryOp* Expr )*
 
 Binary operators are **left-associative** (`10 - 3 - 2 == 5`, `12 / 3 * 2 == 8`); unary `not` is **right-associative** (`not not true == true`).
 
-|   Precedence   | Operators                                    | Associativity | Semantics                                                                                                                                                          |
-| :------------: | -------------------------------------------- | :-----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `4` (tightest) | `*`, `/`, `%`                                |     Left      | Floating-point multiplication, division, modulo. Returns `null` on `/ 0`, `% 0`, or non-numeric/`null` operands.                                                   |
-|      `3`       | `+`, `-`                                     |     Left      | Numeric addition/subtraction, **plus** temporal shifting (`TemporalDrop` or ISO date string $\pm$ duration literal, e.g. `@today + 7d`, `properties.due - 2w`).    |
-|      `2`       | `==`, `!=`, `>`, `<`, `>=`, `<=`, `contains` |     Left      | Interval-aware temporal comparisons (bidirectional containment `=` for `==`, boundary order for `<`/`<=`/`>`/`>=`) and standard value/substring/array comparisons. |
-|      `1`       | `not`                                        | Right (unary) | Logical negation of Liquid truthiness (`false` and `nil`/`null` are falsy; all other values including `0` and `""` are truthy in `{% if %}`).                      |
-| `0` (loosest)  | `and`, `or`                                  |     Left      | Logical conjunction and disjunction.                                                                                                                               |
+|   Precedence   | Operators                                                               | Associativity | Semantics                                                                                                                                                                                                                                 |
+| :------------: | ----------------------------------------------------------------------- | :-----------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `5` (tightest) | `*`, `/`, `%`                                                           |     Left      | Floating-point multiplication, division, modulo. Returns `null` on `/ 0`, `% 0`, or non-numeric/`null` operands.                                                                                                                          |
+|      `4`       | `+`, `-`                                                                |     Left      | Numeric addition/subtraction, **plus** temporal shifting (`TemporalDrop` or ISO date string $\pm$ duration literal, e.g. `@today + 7d`, `.due - 2w`).                                                                                     |
+|      `3`       | `==`, `!=`, `>`, `<`, `>=`, `<=`, `contains`, `matches`, `is [not] ...` |     Left      | 4VL existential value/temporal comparisons (`a != b` is `not (a == b)`), regex `matches /pattern/imsu`, and crisp 2VL epistemic postfix tests (`is [not] null \| present \| missing \| valid \| invalid`; `== null` lowers to `is null`). |
+|      `2`       | `not`                                                                   | Right (unary) | 4VL negation (swaps `TRUE` ↔ `FALSE`, preserving `VACUOUS` and `INVALID`). Collapses `{FALSE, VACUOUS, INVALID}` to `false` in `{% if %}`.                                                                                                |
+|      `1`       | `and`                                                                   |     Left      | 4VL conjunction (`FALSE` dominates; `INVALID` takes priority over `VACUOUS`).                                                                                                                                                             |
+| `0` (loosest)  | `or`                                                                    |     Left      | 4VL disjunction (`TRUE` dominates; `INVALID` takes priority over `VACUOUS`).                                                                                                                                                              |
 
 ### Hyphen (`-`) Lexical Disambiguation
 
@@ -150,8 +152,8 @@ Retired LiquidJS tags (`liquid`, `include`, `tablerow`, `cycle`, `increment`, `d
 
 | Filter    | Signature                                                                                          | Description                                                                                                                                                                                     |
 | --------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `where`   | `where: <BoolExpr>` \| `where: <ItemExpr>, <TargetExpr>`                                           | Keeps items where `<BoolExpr>` is non-vacuous/truthy, or where `<ItemExpr>` matches `<TargetExpr>` (vacuous-aware, array-membership-aware, bidirectional `=` temporal interval match).          |
-| `reject`  | `reject: <BoolExpr>` \| `reject: <ItemExpr>, <TargetExpr>`                                         | Inverse of `where`.                                                                                                                                                                             |
+| `where`   | `where: <BoolExpr>` \| `where: <ItemExpr>, <TargetExpr>`                                           | Keeps items evaluating to 4VL `TRUE` (1-arg predicate), or where `<ItemExpr>` matches `<TargetExpr>` (2-arg).                                                                                   |
+| `reject`  | `reject: <BoolExpr>` \| `reject: <ItemExpr>, <TargetExpr>`                                         | Exact partition complement of `where`: retains items evaluating to 4VL `FALSE`, `VACUOUS`, or `INVALID`.                                                                                        |
 | `find`    | `find: <BoolExpr> [, index: <BoolExpr>]` \| `find: <ItemExpr>, <TargetExpr> [, index: <BoolExpr>]` | Returns the first matching item (or its 0-based index when `index: true`), or `null` if none match.                                                                                             |
 | `has`     | `has: <BoolExpr>` \| `has: <ItemExpr>, <TargetExpr>`                                               | Returns `true` if any item matches, otherwise `false`.                                                                                                                                          |
 | `map`     | `map: <Expr>`                                                                                      | Evaluates `<Expr>` per item and returns the projected array.                                                                                                                                    |

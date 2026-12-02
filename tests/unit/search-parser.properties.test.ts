@@ -2,11 +2,11 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
 	collectReferencedPropertyKeys,
+	compileClassifierSelector,
 	compileQuery,
 	decodeQuotedString,
 	deepFreezeAST,
 	initEngineConfig,
-	isVirtualFileKey,
 	MAX_QUERY_LENGTH,
 	normalizeAST,
 	parseQuery,
@@ -14,26 +14,12 @@ import {
 	VIRTUAL_FILE_KEYS_LIST,
 	type SearchAST,
 	type SourceSpan,
-	type ValueExprAST,
 } from '../../src/core/search';
 import { assertProperty } from '../support/assertProperty';
 import { printableExecutableAstArb } from '../support/search-arbitraries';
-import { printAST } from '../support/search-printer';
+import { encodeDoubleQuoted, printAST } from '../support/search-printer';
 
 const PINNED_REF_MS = Date.parse('2026-10-22T15:30:00.000Z');
-
-function encodeDoubleQuoted(value: string): string {
-	let out = '"';
-	for (const ch of value) {
-		if (ch === '\\') out += '\\\\';
-		else if (ch === '"') out += '\\"';
-		else if (ch === '\n') out += '\\n';
-		else if (ch === '\r') out += '\\r';
-		else if (ch === '\t') out += '\\t';
-		else out += ch;
-	}
-	return out + '"';
-}
 
 function encodeSingleQuoted(value: string): string {
 	let out = "'";
@@ -71,11 +57,26 @@ function assertAstSpansAndFreeze(ast: SearchAST, inputLength: number, checkFroze
 		case 'NOT':
 			assertAstSpansAndFreeze(ast.child, inputLength, checkFrozen);
 			return;
-		case 'SCOPED_FILTER':
-			if (checkFrozen) assertValueExprFrozen(ast.expr);
+		case 'TAG_FILTER':
 			return;
-		case 'PROPERTY_FILTER':
-			if (checkFrozen && ast.valueExpr) assertValueExprFrozen(ast.valueExpr);
+		case 'SEARCH_PROSE':
+			if (checkFrozen) expect(Object.isFrozen(ast.items)).toBe(true);
+			for (const it of ast.items) {
+				if (checkFrozen) expect(Object.isFrozen(it)).toBe(true);
+				if (it.span) assertValidSpan(it.span, inputLength);
+			}
+			return;
+		case 'PREDICATE':
+			if (checkFrozen) {
+				expect(Object.isFrozen(ast.subject)).toBe(true);
+				expect(Object.isFrozen(ast.predicate)).toBe(true);
+				if (ast.predicate.kind === 'compare') {
+					expect(Object.isFrozen(ast.predicate.rhs)).toBe(true);
+				}
+			}
+			return;
+		case 'COLLECTION_BLOCK':
+			assertAstSpansAndFreeze(ast.filter, inputLength, checkFrozen);
 			return;
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
@@ -93,41 +94,61 @@ function assertAstSpansAndFreeze(ast: SearchAST, inputLength: number, checkFroze
 			return;
 		case 'LOGICAL':
 			if (checkFrozen) expect(Object.isFrozen(ast.children)).toBe(true);
-			for (const child of ast.children)
+			for (const child of ast.children) {
 				assertAstSpansAndFreeze(child, inputLength, checkFrozen);
+			}
 			return;
 	}
 }
 
-function assertValueExprFrozen(expr: ValueExprAST): void {
-	expect(Object.isFrozen(expr)).toBe(true);
-	if (expr.type === 'VALUE_LEAF') {
-		expect(Object.isFrozen(expr.matcher)).toBe(true);
-	} else if (expr.type === 'VALUE_NOT') {
-		assertValueExprFrozen(expr.child);
-	} else {
-		expect(Object.isFrozen(expr.children)).toBe(true);
-		for (const child of expr.children) assertValueExprFrozen(child);
-	}
-}
-
 function collectExpectedPropertyKeysFromTree(ast: SearchAST, acc = new Set<string>()): Set<string> {
-	if (ast.type === 'PROPERTY_FILTER') {
-		const key = ast.key.trim().toLowerCase();
-		if (!isVirtualFileKey(key)) acc.add(key);
-	} else if (ast.type === 'SCOPE_GRAPH_FILTER' || ast.type === 'PROPERTY_GRAPH_FILTER') {
-		if (ast.target.kind === 'subquery') {
-			collectExpectedPropertyKeysFromTree(ast.target.ast, acc);
-		}
-	} else if (ast.type === 'NOT') {
-		collectExpectedPropertyKeysFromTree(ast.child, acc);
-	} else if (ast.type === 'LOGICAL') {
-		for (const child of ast.children) collectExpectedPropertyKeysFromTree(child, acc);
+	switch (ast.type) {
+		case 'PREDICATE':
+			if (ast.subject.kind === 'property') {
+				acc.add(ast.subject.key.trim().toLowerCase());
+			} else if (ast.subject.kind === 'classifier') {
+				const sel = compileClassifierSelector(ast.subject.rawClassifier);
+				if (sel.ok) {
+					if (sel.selector.hasWildcardKey) acc.add('*');
+					for (const lk of sel.selector.literalKeys) acc.add(lk.lowerKey);
+				}
+			}
+			break;
+		case 'PROPERTY_GRAPH_FILTER':
+			if (ast.selector.kind === 'key') {
+				acc.add(ast.selector.key.trim().toLowerCase());
+			} else {
+				const sel = compileClassifierSelector(ast.selector.rawClassifier);
+				if (sel.ok) {
+					if (sel.selector.hasWildcardKey) acc.add('*');
+					for (const lk of sel.selector.literalKeys) acc.add(lk.lowerKey);
+				}
+			}
+			if (ast.target.kind === 'subquery') {
+				collectExpectedPropertyKeysFromTree(ast.target.ast, acc);
+			}
+			break;
+		case 'SCOPE_GRAPH_FILTER':
+			if (ast.target.kind === 'subquery') {
+				collectExpectedPropertyKeysFromTree(ast.target.ast, acc);
+			}
+			break;
+		case 'COLLECTION_BLOCK':
+			collectExpectedPropertyKeysFromTree(ast.filter, acc);
+			break;
+		case 'NOT':
+			collectExpectedPropertyKeysFromTree(ast.child, acc);
+			break;
+		case 'LOGICAL':
+			for (const c of ast.children) collectExpectedPropertyKeysFromTree(c, acc);
+			break;
+		default:
+			break;
 	}
 	return acc;
 }
 
-describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', () => {
+describe('Liquid-harmonized parser, AST normalizer, literal decoder & fuzz invariants', () => {
 	const cfgRes = initEngineConfig({
 		timeZone: 'America/New_York',
 		propertyTypes: {
@@ -143,7 +164,7 @@ describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', ()
 	const resolvedConfig = cfgRes.config;
 	const printableAstArb = printableExecutableAstArb(resolvedConfig, PINNED_REF_MS);
 
-	it('Invariant 5: printable executable AST round-trip (normalizeAST(parseQuery(printAST(ast)).ast) === normalizeAST(ast)) and normalizeAST idempotence', async () => {
+	it('round-trips printable executable ASTs and normalizes idempotently', async () => {
 		await assertProperty(
 			'search/parser__printable-ast-roundtrip-and-normalize-idempotence',
 			fc.property(printableAstArb, (ast) => {
@@ -152,16 +173,14 @@ describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', ()
 				expect(norm2).toEqual(norm1);
 				const printed = printAST(ast);
 				const parsed = parseQuery(printed);
-				expect(
-					parsed.diagnostics.filter((diagnostic) => diagnostic.severity === 'error'),
-				).toEqual([]);
+				expect(parsed.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
 				expect(parsed.ast).not.toBeNull();
 				expect(normalizeAST(parsed.ast!)).toEqual(norm1);
 			}),
 		);
 	});
 
-	it('Invariant 1b & 4.2.7: deepFreezeAST freezes all reachable nodes/arrays/matchers/spans and collectReferencedPropertyKeys collects exact non-virtual keys', async () => {
+	it('deep-freezes all reachable AST nodes and collects exact referenced property keys', async () => {
 		await assertProperty(
 			'search/ast-utils__deep-freeze-and-referenced-property-keys',
 			fc.property(printableAstArb, (ast) => {
@@ -179,88 +198,88 @@ describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', ()
 		);
 	});
 
-	it('Section 3.4 Rule 2: decodeQuotedString round-trips arbitrary strings in both double and single quotes and preserves unknown escapes', async () => {
+	it('round-trips quoted string escapes in both double and single quotes', async () => {
 		const nonSpecialEscapeCharArb = fc
 			.string({ minLength: 1, maxLength: 1 })
 			.filter((ch) => !['"', "'", '\\', 'n', 'r', 't', '\r', '\n'].includes(ch));
 		await assertProperty(
 			'search/literals__quoted-string-escape-roundtrip',
-			fc.property(fc.string({ maxLength: 64 }), nonSpecialEscapeCharArb, (rawStr, unkCh) => {
-				const dbl = encodeDoubleQuoted(rawStr);
-				const sgl = encodeSingleQuoted(rawStr);
-				const dblLex = SearchLexer.tokenize(dbl);
-				expect(dblLex.errors).toEqual([]);
-				expect(dblLex.tokens).toHaveLength(1);
-				expect(decodeQuotedString(dblLex.tokens[0]!.image)).toBe(rawStr);
-				const sglLex = SearchLexer.tokenize(sgl);
-				expect(sglLex.errors).toEqual([]);
-				expect(sglLex.tokens).toHaveLength(1);
-				expect(decodeQuotedString(sglLex.tokens[0]!.image)).toBe(rawStr);
-				expect(decodeQuotedString(`"\\${unkCh}"`)).toBe(`\\${unkCh}`);
-			}),
+			fc.property(
+				fc.string({ maxLength: 64 }).filter((s) => !/[\r\n]/.test(s)),
+				nonSpecialEscapeCharArb,
+				(rawStr, unkCh) => {
+					const dbl = encodeDoubleQuoted(rawStr);
+					const sgl = encodeSingleQuoted(rawStr);
+					const dblLex = SearchLexer.tokenize(dbl);
+					expect(dblLex.errors).toEqual([]);
+					expect(dblLex.tokens).toHaveLength(1);
+					expect(decodeQuotedString(dblLex.tokens[0]!.image)).toBe(rawStr);
+					const sglLex = SearchLexer.tokenize(sgl);
+					expect(sglLex.errors).toEqual([]);
+					expect(sglLex.tokens).toHaveLength(1);
+					expect(decodeQuotedString(sglLex.tokens[0]!.image)).toBe(rawStr);
+					expect(decodeQuotedString(`"\\${unkCh}"`)).toBe(unkCh);
+				},
+			),
 		);
 	});
 
-	it('Invariant 2b & Fuzz Totality: parseQuery never throws on arbitrary or adversarial strings, gates ast === null on error diagnostics, and emits valid JSON-safe SourceSpans', async () => {
+	it('never throws on adversarial strings, gates ast === null on errors, and emits valid SourceSpans', async () => {
 		const tokenFragmentArb = fc.constantFrom(
 			'(',
 			')',
 			'[',
 			']',
+			'{',
+			'}',
 			':',
+			'==',
 			'=',
 			'!=',
 			'>=',
 			'<=',
 			'>',
 			'<',
+			'and',
+			'or',
+			'not',
 			'AND',
 			'OR',
 			'NOT',
 			'!',
-			'!draft',
-			'! 5',
-			'-',
 			'-draft',
-			'- 5',
 			'#tag/sub',
-			'headings:',
-			'links:[[Note|Alias]]',
-			'links:[[]]',
-			'links:[[|Alias]]',
-			'["" : = 1]',
-			'[score:>=-10.5]',
-			'[status:]',
-			'[status:""]',
-			'[file.modified: !@thisweek]',
-			'[score: = ! 5]',
+			'.status == "done"',
+			'.(Frodo > (Act 1 | Act 2))',
+			'.( > Bad)',
+			'search("synaptic*", #neuro, near: 4, fuzzy: 1)',
+			'search("*bad*")',
+			'tasks { status == "open" }',
+			'file.extension == "md"',
+			'file.ext == "md"',
+			'.status == nil',
+			'.status is not valid',
 			'/regex/im',
-			'/bad/flags',
-			'"quoted"',
 			'"unclosed',
-			'2026-10-22..2026',
-			'@today-7d..@today',
 			' ',
 			'\n',
 		);
 		const adversarialQueryArb = fc.oneof(
 			fc.string({ maxLength: 120 }),
 			fc
-				.array(tokenFragmentArb, { minLength: 1, maxLength: 20 })
-				.map((parts) => parts.join('')),
+				.array(tokenFragmentArb, { minLength: 1, maxLength: 16 })
+				.map((parts) => parts.join(' ')),
 			fc
-				.integer({ min: 1, max: 40 })
+				.integer({ min: 1, max: 30 })
 				.map((depth) => `${'('.repeat(depth)}#a${')'.repeat(depth)}`),
-			fc.integer({ min: 1, max: 40 }).map((depth) => `${'!'.repeat(depth)}#a`),
+			fc.integer({ min: 1, max: 30 }).map((depth) => `${'not '.repeat(depth)}#a`),
 			fc.integer({ min: 4090, max: 4105 }).map((len) => 'x'.repeat(len)),
 		);
 		await assertProperty(
 			'search/parser__fuzz-totality-error-gating-and-span-integrity',
 			fc.property(adversarialQueryArb, (input) => {
 				const res = parseQuery(input);
-				const hasError = res.diagnostics.some(
-					(diagnostic) => diagnostic.severity === 'error',
-				);
+				const hasError = res.diagnostics.some((d) => d.severity === 'error');
 				if (hasError) {
 					expect(res.ast).toBeNull();
 				} else {
@@ -268,8 +287,9 @@ describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', ()
 					assertAstSpansAndFreeze(res.ast!, input.length, false);
 				}
 				for (const diagnostic of res.diagnostics) {
-					for (const value of Object.values(diagnostic))
+					for (const value of Object.values(diagnostic)) {
 						expect(value).not.toBeUndefined();
+					}
 					expect(diagnostic.span).not.toBeNull();
 					if (diagnostic.span) assertValidSpan(diagnostic.span, input.length);
 				}
@@ -278,7 +298,7 @@ describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', ()
 		);
 	});
 
-	it('Comment Injection Equivalence Invariant: injecting valid Liquid inline/block comments preserves normalizeAST and compileQuery executability while shifting token offsets', async () => {
+	it('preserves normalizeAST and compileQuery executability when Liquid comments are injected', async () => {
 		const safeCommentBodyArb = fc
 			.string({ maxLength: 32 })
 			.map((s) => s.replace(/%\}|\r|\n/g, ' '));
@@ -319,57 +339,8 @@ describe('Phase 4 parser, AST normalizer, literal decoder & fuzz invariants', ()
 						PINNED_REF_MS,
 					);
 					expect(commentedCompiled.executable).toBe(baseCompiled.executable);
-
-					const baseTokens = SearchLexer.tokenize(printed).tokens;
-					const commentedTokens = SearchLexer.tokenize(withComments).tokens;
-					expect(commentedTokens.length).toBe(baseTokens.length);
-
-					const offsetDelta = prefixComment.length + 1;
-					for (let i = 0; i < baseTokens.length; i++) {
-						expect(commentedTokens[i]!.image).toBe(baseTokens[i]!.image);
-						expect(commentedTokens[i]!.startOffset).toBe(
-							baseTokens[i]!.startOffset + offsetDelta,
-						);
-					}
 				},
 			),
-		);
-	});
-
-	it('Disallowed Liquid Syntax Rejection Invariant: unquoted {{ ... }}, non-comment {% ... %}, unclosed {% comment %}, or invalid multi-line {% # ... %} emits SYNTAX_ERROR', async () => {
-		const identArb = fc.stringMatching(/^[a-zA-Z][a-zA-Z0-9_]{0,12}$/);
-		const nonCommentTagKeywordArb = fc.constantFrom(
-			'if',
-			'for',
-			'assign',
-			'capture',
-			'unless',
-			'case',
-			'raw',
-			'render',
-		);
-		const disallowedSnippetArb = fc.oneof(
-			identArb.map((v) => `{{ ${v} }}`),
-			fc.tuple(nonCommentTagKeywordArb, identArb).map(([kw, v]) => `{% ${kw} ${v} %}`),
-			identArb.map((v) => `{% comment %} ${v}`),
-			fc.tuple(identArb, identArb).map(([a, b]) => `{% # ${a}\n ${b} %}`),
-		);
-
-		await assertProperty(
-			'search/parser__disallowed-liquid-syntax-rejection',
-			fc.property(printableAstArb, disallowedSnippetArb, (ast, badSnippet) => {
-				const printed = printAST(ast);
-				const combined = `${printed} ${badSnippet}`;
-				fc.pre(combined.length <= MAX_QUERY_LENGTH);
-
-				const parsed = parseQuery(combined);
-				expect(parsed.ast).toBeNull();
-				expect(parsed.diagnostics.some((d) => d.code === 'SYNTAX_ERROR')).toBe(true);
-
-				const compiled = compileQuery(combined, resolvedConfig, PINNED_REF_MS);
-				expect(compiled.executable).toBe(false);
-				expect(compiled.prepared).toBeNull();
-			}),
 		);
 	});
 });

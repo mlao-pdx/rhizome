@@ -1,9 +1,26 @@
-import { collectReferencedPropertyKeys } from './ast-utils';
-import { astUsesGraphFeatures, isGraphScopeCanonicalName } from './graph-dag';
-import { coerceHostScalarForProperty, resolveThisReference } from './host-reference';
+import {
+	compileClassifierSelector,
+	type CompiledClassifierSelector,
+} from '../scanner/classifier-selector';
+import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
+import { astUsesProseSearch, collectReferencedPropertyKeys } from './ast-utils';
+import {
+	FILE_SCALAR_FIELD_TYPES,
+	OBJECT_COLLECTION_SCHEMAS,
+	type FileScalarFieldName,
+	type ObjectCollectionName,
+	type StringCollectionName,
+} from './collection-schema';
+import { classifyEmptyComparisonLowering, type EpistemicStateKeyword } from './epistemic-4vl';
+import { astUsesGraphFeatures } from './graph-dag';
+import {
+	coerceHostScalarForProperty,
+	resolveThisReference,
+	type CoercedHostPropertyTarget,
+} from './host-reference';
 import { validateRegexLiteral } from './literals';
-import { resolveQueryPropertyType, STRICT_NUMBER_RE } from './property-coercion';
-import { normalizeScopeComparisonOperands } from './scopes';
+import { resolveQueryPropertyType } from './property-coercion';
+import type { CompiledProseSearchClause } from './prose-index';
 import { parseTemporalExpr } from './temporal';
 import type {
 	DateInterval,
@@ -13,409 +30,213 @@ import type {
 	NormalizedDocument,
 	ObsidianPropertyType,
 	PreparedQuery,
-	PropertyOperator,
+	QueryComparisonOperator,
+	QueryRhsOperandAST,
 	ResolvedEngineConfig,
-	ScopeDefinition,
-	ScopeOperator,
 	SearchAST,
-	ValueExprAST,
 } from './types';
 
-export type CompiledValueExprNode =
+export type CompiledTargetValue =
+	| { readonly kind: 'boolean'; readonly value: boolean }
+	| { readonly kind: 'number'; readonly value: number }
+	| { readonly kind: 'text'; readonly value: string }
+	| { readonly kind: 'temporal'; readonly interval: DateInterval }
+	| { readonly kind: 'regex'; readonly regex: RegExp }
 	| {
-			readonly type: 'VALUE_LOGICAL';
-			readonly operator: 'AND' | 'OR';
-			readonly children: readonly CompiledValueExprNode[];
+			readonly kind: 'this';
+			readonly resolved: boolean;
+			readonly targets: ReadonlyArray<
+				Exclude<CoercedHostPropertyTarget, { readonly ok: false }>
+			>;
 	  }
-	| { readonly type: 'VALUE_NOT'; readonly child: CompiledValueExprNode }
-	| { readonly type: 'VALUE_LEAF_REGEX'; readonly regex: RegExp }
-	| { readonly type: 'VALUE_LEAF_STRING'; readonly value: string; readonly quoted: boolean }
 	| {
-			readonly type: 'VALUE_LEAF_QUERY';
+			readonly kind: 'query';
 			readonly queryName: string;
 			readonly segments: readonly string[];
-	  };
-
-export type CompiledPropertyColonNode =
-	| {
-			readonly type: 'COLON_LOGICAL';
-			readonly operator: 'AND' | 'OR';
-			readonly children: readonly CompiledPropertyColonNode[];
-	  }
-	| { readonly type: 'COLON_NOT'; readonly child: CompiledPropertyColonNode }
-	| {
-			readonly type: 'COLON_REGEX';
-			readonly propType: ObsidianPropertyType;
-			readonly regex: RegExp;
-	  }
-	| { readonly type: 'COLON_NUMBER'; readonly rhsNum: number }
-	| { readonly type: 'COLON_CHECKBOX'; readonly rhsBool: boolean }
-	| { readonly type: 'COLON_TEMPORAL'; readonly rhsInterval: DateInterval }
-	| { readonly type: 'COLON_TEXT'; readonly value: string; readonly quoted: boolean }
-	| {
-			readonly type: 'COLON_QUERY';
 			readonly propType: ObsidianPropertyType;
 			readonly timeZone: string;
 			readonly referenceTimeMs: number;
-			readonly queryName: string;
-			readonly segments: readonly string[];
 	  };
 
-export type CompiledPropertyComparison =
-	| { readonly kind: 'number'; readonly operator: PropertyOperator; readonly rhsNum: number }
-	| { readonly kind: 'checkbox'; readonly operator: PropertyOperator; readonly rhsBool: boolean }
+export type CompiledPredicateSpec =
+	| { readonly kind: 'bare' }
 	| {
-			readonly kind: 'temporal';
-			readonly operator: PropertyOperator;
-			readonly rhsInterval: DateInterval;
+			readonly kind: 'epistemic';
+			readonly state: EpistemicStateKeyword;
+			readonly negated: boolean;
 	  }
-	| { readonly kind: 'text'; readonly operator: PropertyOperator; readonly rhsLower: string };
+	| {
+			readonly kind: 'compare';
+			readonly operator: QueryComparisonOperator;
+			readonly target: CompiledTargetValue;
+	  };
+
+export type CompiledSubjectSpec =
+	| { readonly kind: 'property'; readonly key: string; readonly propType: ObsidianPropertyType }
+	| {
+			readonly kind: 'classifier';
+			readonly selector: CompiledClassifierSelector;
+			readonly propType: ObsidianPropertyType;
+			readonly wildcardKey: boolean;
+	  }
+	| {
+			readonly kind: 'file_field';
+			readonly field: FileScalarFieldName;
+			readonly propType: ObsidianPropertyType;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+	  }
+	| { readonly kind: 'string_collection'; readonly collection: StringCollectionName }
+	| { readonly kind: 'object_collection'; readonly collection: ObjectCollectionName }
+	| {
+			readonly kind: 'collection_field';
+			readonly collection: ObjectCollectionName;
+			readonly field: string;
+			readonly propType: ObsidianPropertyType;
+			readonly isArray: boolean;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+	  }
+	| {
+			readonly kind: 'item_field';
+			readonly field: string;
+			readonly propType: ObsidianPropertyType;
+			readonly nullable: boolean;
+			readonly isArray: boolean;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+	  };
 
 export type CompiledGraphTarget =
-	| { readonly kind: 'this_ref'; readonly hostPath: string | null }
+	| { readonly kind: 'subquery'; readonly root: CompiledSearchNode }
 	| { readonly kind: 'query_ref'; readonly queryName: string }
-	| { readonly kind: 'subquery'; readonly subRoot: CompiledSearchNode };
-
-export type CompiledGraphEdge =
-	| { readonly kind: 'scope'; readonly scope: GraphScopeName }
-	| { readonly kind: 'property'; readonly lowerKey: string };
-
-export interface CompiledGraphFilterNode {
-	readonly type: 'GRAPH_FILTER';
-	readonly edge: CompiledGraphEdge;
-	readonly direction: GraphDirection;
-	readonly hops: HopBounds;
-	readonly target: CompiledGraphTarget;
-}
+	| { readonly kind: 'this_ref'; readonly hostPath: string | null };
 
 export type CompiledSearchNode =
 	| { readonly type: 'MATCH_ALL' }
+	| { readonly type: 'NOT'; readonly child: CompiledSearchNode }
 	| {
 			readonly type: 'LOGICAL';
 			readonly operator: 'AND' | 'OR';
 			readonly children: readonly CompiledSearchNode[];
 	  }
-	| { readonly type: 'NOT'; readonly child: CompiledSearchNode }
+	| { readonly type: 'TAG_FILTER'; readonly tag: string }
+	| { readonly type: 'SEARCH_PROSE'; readonly clause: CompiledProseSearchClause }
 	| {
-			readonly type: 'SCOPED_FILTER';
-			readonly scopeDef: ScopeDefinition;
-			readonly expr: CompiledValueExprNode;
+			readonly type: 'PREDICATE';
+			readonly subject: CompiledSubjectSpec;
+			readonly predicate: CompiledPredicateSpec;
 	  }
 	| {
-			readonly type: 'SCOPED_COMPARE';
-			readonly scopeDef: ScopeDefinition;
-			readonly operator: Exclude<ScopeOperator, ':'>;
-			readonly normalizedRhsValues: readonly string[];
+			readonly type: 'COLLECTION_BLOCK';
+			readonly collection: ObjectCollectionName;
+			readonly filter: CompiledSearchNode;
 	  }
 	| {
-			readonly type: 'SCOPED_COMPARE_QUERY';
-			readonly scopeDef: ScopeDefinition;
-			readonly operator: Exclude<ScopeOperator, ':'>;
-			readonly queryName: string;
-			readonly segments: readonly string[];
-	  }
-	| { readonly type: 'PROPERTY_EXISTS'; readonly lowerKey: string }
-	| { readonly type: 'PROPERTY_EMPTY'; readonly lowerKey: string }
-	| {
-			readonly type: 'PROPERTY_COLON';
-			readonly lowerKey: string;
-			readonly propType: ObsidianPropertyType;
-			readonly expr: CompiledPropertyColonNode;
+			readonly type: 'SCOPE_GRAPH_FILTER';
+			readonly scope: GraphScopeName;
+			readonly direction: GraphDirection;
+			readonly hops: HopBounds;
+			readonly target: CompiledGraphTarget;
 	  }
 	| {
-			readonly type: 'PROPERTY_COMPARE';
-			readonly lowerKey: string;
-			readonly comparisons: readonly CompiledPropertyComparison[];
-	  }
-	| {
-			readonly type: 'PROPERTY_COMPARE_QUERY';
-			readonly lowerKey: string;
-			readonly propType: ObsidianPropertyType;
-			readonly operator: PropertyOperator;
-			readonly timeZone: string;
-			readonly referenceTimeMs: number;
-			readonly queryName: string;
-			readonly segments: readonly string[];
-	  }
-	| CompiledGraphFilterNode;
+			readonly type: 'PROPERTY_GRAPH_FILTER';
+			readonly selector:
+				| { readonly kind: 'key'; readonly key: string }
+				| { readonly kind: 'classifier'; readonly compiled: CompiledClassifierSelector };
+			readonly direction: GraphDirection;
+			readonly hops: HopBounds;
+			readonly target: CompiledGraphTarget;
+	  };
 
 export interface ExecutionPlan {
 	readonly root: CompiledSearchNode;
 	readonly queriedKeys: ReadonlySet<string>;
 	readonly expectedFingerprint: string;
 	readonly usesGraph: boolean;
+	readonly usesProseSearch: boolean;
 }
 
-const EXECUTION_PLAN_CACHE = new WeakMap<PreparedQuery, ExecutionPlan>();
+const planCache = new WeakMap<PreparedQuery, ExecutionPlan>();
 
-function compileRegexOrThrow(pattern: string, flags: string): RegExp {
-	const rx = validateRegexLiteral(pattern, flags);
-	if (!rx) throw new Error(`Invalid regex literal in AST: /${pattern}/${flags}`);
-	return rx;
-}
-
-function compileValueExpr(
-	expr: ValueExprAST,
-	hostDoc: NormalizedDocument | null | undefined,
-): CompiledValueExprNode {
-	switch (expr.type) {
-		case 'VALUE_LOGICAL':
-			return {
-				type: 'VALUE_LOGICAL',
-				operator: expr.operator,
-				children: expr.children.map((c) => compileValueExpr(c, hostDoc)),
-			};
-		case 'VALUE_NOT':
-			return {
-				type: 'VALUE_NOT',
-				child: compileValueExpr(expr.child, hostDoc),
-			};
-		case 'VALUE_LEAF': {
-			if (expr.matcher.kind === 'regex') {
-				return {
-					type: 'VALUE_LEAF_REGEX',
-					regex: compileRegexOrThrow(expr.matcher.pattern, expr.matcher.flags),
-				};
-			}
-			if (expr.matcher.kind === 'this') {
-				const res = resolveThisReference(hostDoc, expr.matcher.segments);
-				return {
-					type: 'VALUE_LOGICAL',
-					operator: 'OR',
-					children: res.values.map((v) => ({
-						type: 'VALUE_LEAF_STRING',
-						value: String(v),
-						quoted: true,
-					})),
-				};
-			}
-			if (expr.matcher.kind === 'query') {
-				return {
-					type: 'VALUE_LEAF_QUERY',
-					queryName: expr.matcher.queryName,
-					segments: expr.matcher.segments,
-				};
-			}
-			return {
-				type: 'VALUE_LEAF_STRING',
-				value: expr.matcher.value,
-				quoted: expr.matcher.quoted,
-			};
-		}
-	}
-}
-
-function compilePropertyColonExpr(
-	expr: ValueExprAST,
+function compileTargetValue(
+	rhs: QueryRhsOperandAST,
 	propType: ObsidianPropertyType,
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
-	hostDoc: NormalizedDocument | null | undefined,
-): CompiledPropertyColonNode {
-	switch (expr.type) {
-		case 'VALUE_LOGICAL':
-			return {
-				type: 'COLON_LOGICAL',
-				operator: expr.operator,
-				children: expr.children.map((c) =>
-					compilePropertyColonExpr(c, propType, resolvedConfig, referenceTimeMs, hostDoc),
-				),
-			};
-		case 'VALUE_NOT':
-			return {
-				type: 'COLON_NOT',
-				child: compilePropertyColonExpr(
-					expr.child,
-					propType,
-					resolvedConfig,
-					referenceTimeMs,
-					hostDoc,
-				),
-			};
-		case 'VALUE_LEAF': {
-			if (expr.matcher.kind === 'regex') {
-				return {
-					type: 'COLON_REGEX',
-					propType,
-					regex: compileRegexOrThrow(expr.matcher.pattern, expr.matcher.flags),
-				};
-			}
-			if (expr.matcher.kind === 'this') {
-				const res = resolveThisReference(hostDoc, expr.matcher.segments);
-				const children: CompiledPropertyColonNode[] = [];
-				for (const val of res.values) {
-					const coerced = coerceHostScalarForProperty(
-						val,
-						propType,
-						resolvedConfig.timeZone,
-						referenceTimeMs,
-					);
-					if (!coerced.ok) continue;
-					switch (coerced.kind) {
-						case 'number':
-							children.push({ type: 'COLON_NUMBER', rhsNum: coerced.rhsNum });
-							break;
-						case 'checkbox':
-							children.push({ type: 'COLON_CHECKBOX', rhsBool: coerced.rhsBool });
-							break;
-						case 'temporal':
-							children.push({
-								type: 'COLON_TEMPORAL',
-								rhsInterval: coerced.rhsInterval,
-							});
-							break;
-						case 'text':
-							children.push({
-								type: 'COLON_TEXT',
-								value: coerced.rhsRaw,
-								quoted: true,
-							});
-							break;
-					}
-				}
-				return {
-					type: 'COLON_LOGICAL',
-					operator: 'OR',
-					children,
-				};
-			}
-			if (expr.matcher.kind === 'query') {
-				return {
-					type: 'COLON_QUERY',
-					propType,
+	hostDoc?: NormalizedDocument | null,
+): CompiledTargetValue {
+	switch (rhs.kind) {
+		case 'boolean':
+			return { kind: 'boolean', value: rhs.value };
+		case 'number':
+			if (propType === 'date' || propType === 'datetime') {
+				const parsed = parseTemporalExpr(rhs.raw, {
+					allowYearOnly: true,
+					allowRelative: true,
 					timeZone: resolvedConfig.timeZone,
 					referenceTimeMs,
-					queryName: expr.matcher.queryName,
-					segments: expr.matcher.segments,
-				};
-			}
-			const { value: rhsRaw, quoted } = expr.matcher;
-			switch (propType) {
-				case 'number': {
-					const trimmed = rhsRaw.trim();
-					const rhsNum = Number(trimmed);
-					if (quoted || !STRICT_NUMBER_RE.test(trimmed) || !Number.isFinite(rhsNum)) {
-						throw new Error(
-							`Unvalidated number literal reached execution plan: ${rhsRaw}`,
-						);
-					}
-					return { type: 'COLON_NUMBER', rhsNum };
+				});
+				if (!parsed.ok) {
+					throw new Error(`Invalid temporal year "${rhs.raw}" reached execution plan.`);
 				}
-				case 'checkbox': {
-					const lower = rhsRaw.trim().toLowerCase();
-					if (quoted || (lower !== 'true' && lower !== 'false')) {
-						throw new Error(
-							`Unvalidated checkbox literal reached execution plan: ${rhsRaw}`,
-						);
-					}
-					return { type: 'COLON_CHECKBOX', rhsBool: lower === 'true' };
-				}
-				case 'date':
-				case 'datetime': {
-					const res = parseTemporalExpr(rhsRaw, {
-						allowYearOnly: true,
-						allowRelative: true,
-						timeZone: resolvedConfig.timeZone,
-						referenceTimeMs,
-					});
-					if (!res.ok) {
-						throw new Error(
-							`Unvalidated temporal literal reached execution plan: ${rhsRaw}`,
-						);
-					}
-					return { type: 'COLON_TEMPORAL', rhsInterval: res.interval };
-				}
-				case 'text':
-				case 'multitext':
-					return { type: 'COLON_TEXT', value: rhsRaw, quoted };
+				return { kind: 'temporal', interval: parsed.interval };
 			}
-		}
-	}
-}
-
-function compilePropertyComparisons(
-	lowerKey: string,
-	propType: ObsidianPropertyType,
-	operator: PropertyOperator,
-	valueExpr: ValueExprAST | undefined,
-	resolvedConfig: ResolvedEngineConfig,
-	referenceTimeMs: number,
-	hostDoc: NormalizedDocument | null | undefined,
-): readonly CompiledPropertyComparison[] {
-	if (!valueExpr || valueExpr.type !== 'VALUE_LEAF' || valueExpr.matcher.kind === 'regex') {
-		throw new Error(`Invalid comparison expression for property "${lowerKey}".`);
-	}
-	if (valueExpr.matcher.kind === 'this') {
-		const res = resolveThisReference(hostDoc, valueExpr.matcher.segments);
-		const comparisons: CompiledPropertyComparison[] = [];
-		for (const val of res.values) {
-			const coerced = coerceHostScalarForProperty(
-				val,
-				propType,
-				resolvedConfig.timeZone,
-				referenceTimeMs,
-			);
-			if (!coerced.ok) continue;
-			switch (coerced.kind) {
-				case 'number':
-					comparisons.push({ kind: 'number', operator, rhsNum: coerced.rhsNum });
-					break;
-				case 'checkbox':
-					comparisons.push({ kind: 'checkbox', operator, rhsBool: coerced.rhsBool });
-					break;
-				case 'temporal':
-					comparisons.push({
-						kind: 'temporal',
-						operator,
-						rhsInterval: coerced.rhsInterval,
-					});
-					break;
-				case 'text':
-					comparisons.push({ kind: 'text', operator, rhsLower: coerced.rhsLower });
-					break;
-			}
-		}
-		return comparisons;
-	}
-	if (valueExpr.matcher.kind === 'query') {
-		throw new Error(
-			`Query scalar comparison for "${lowerKey}" must compile via PROPERTY_COMPARE_QUERY.`,
-		);
-	}
-	const { value: rhsRaw, quoted } = valueExpr.matcher;
-
-	switch (propType) {
-		case 'number': {
-			const trimmed = rhsRaw.trim();
-			const rhsNum = Number(trimmed);
-			if (quoted || !STRICT_NUMBER_RE.test(trimmed) || !Number.isFinite(rhsNum)) {
-				throw new Error(`Unvalidated number literal reached execution plan: ${rhsRaw}`);
-			}
-			return [{ kind: 'number', operator, rhsNum }];
-		}
-		case 'checkbox': {
-			const lower = rhsRaw.trim().toLowerCase();
-			if (quoted || (lower !== 'true' && lower !== 'false')) {
-				throw new Error(`Unvalidated checkbox literal reached execution plan: ${rhsRaw}`);
-			}
-			return [{ kind: 'checkbox', operator, rhsBool: lower === 'true' }];
-		}
-		case 'date':
-		case 'datetime': {
-			const res = parseTemporalExpr(rhsRaw, {
+			return { kind: 'number', value: rhs.value };
+		case 'string':
+			return { kind: 'text', value: rhs.value };
+		case 'temporal': {
+			const parsed = parseTemporalExpr(rhs.raw, {
 				allowYearOnly: true,
 				allowRelative: true,
 				timeZone: resolvedConfig.timeZone,
 				referenceTimeMs,
 			});
-			if (!res.ok) {
-				throw new Error(`Unvalidated temporal literal reached execution plan: ${rhsRaw}`);
+			if (!parsed.ok) {
+				throw new Error(`Invalid temporal literal "${rhs.raw}" reached execution plan.`);
 			}
-			return [{ kind: 'temporal', operator, rhsInterval: res.interval }];
+			return { kind: 'temporal', interval: parsed.interval };
 		}
-		case 'text':
-		case 'multitext':
-			return [{ kind: 'text', operator, rhsLower: rhsRaw.toLowerCase() }];
+		case 'regex': {
+			const rx = validateRegexLiteral(rhs.pattern, rhs.flags);
+			if (rx === null) {
+				throw new Error(`Invalid regex literal "${rhs.raw}" reached execution plan.`);
+			}
+			return { kind: 'regex', regex: rx };
+		}
+		case 'this': {
+			if (!hostDoc) {
+				return { kind: 'this', resolved: false, targets: [] };
+			}
+			const res = resolveThisReference(hostDoc, rhs.segments);
+			if (!res.resolved) {
+				return { kind: 'this', resolved: false, targets: [] };
+			}
+			const targets = res.values
+				.map((v) =>
+					coerceHostScalarForProperty(
+						v,
+						propType,
+						resolvedConfig.timeZone,
+						referenceTimeMs,
+					),
+				)
+				.filter(
+					(c): c is Exclude<CoercedHostPropertyTarget, { readonly ok: false }> => c.ok,
+				);
+			return { kind: 'this', resolved: true, targets };
+		}
+		case 'query':
+			return {
+				kind: 'query',
+				queryName: rhs.queryName,
+				segments: rhs.segments,
+				propType,
+				timeZone: resolvedConfig.timeZone,
+				referenceTimeMs,
+			};
+		case 'null':
+			throw new Error('Unlowered null RHS reached compileTargetValue.');
 	}
 }
 
@@ -424,185 +245,273 @@ function compileSearchNode(
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	hostDoc: NormalizedDocument | null | undefined,
+	collectionCtx: ObjectCollectionName | null,
 ): CompiledSearchNode {
 	switch (ast.type) {
 		case 'MATCH_ALL':
 			return { type: 'MATCH_ALL' };
+		case 'NOT':
+			return {
+				type: 'NOT',
+				child: compileSearchNode(
+					ast.child,
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					collectionCtx,
+				),
+			};
 		case 'LOGICAL':
 			return {
 				type: 'LOGICAL',
 				operator: ast.operator,
 				children: ast.children.map((c) =>
-					compileSearchNode(c, resolvedConfig, referenceTimeMs, hostDoc),
+					compileSearchNode(c, resolvedConfig, referenceTimeMs, hostDoc, collectionCtx),
 				),
 			};
-		case 'NOT':
+		case 'TAG_FILTER':
+			return { type: 'TAG_FILTER', tag: ast.tag };
+		case 'SEARCH_PROSE': {
+			const phrases = ast.items
+				.filter((it): it is Extract<typeof it, { kind: 'phrase' }> => it.kind === 'phrase')
+				.map((it) => ({ tokens: parseSearchQueryPhrase(it.value).tokens }));
+			const tags = ast.items
+				.filter((it): it is Extract<typeof it, { kind: 'tag' }> => it.kind === 'tag')
+				.map((it) => it.tag);
 			return {
-				type: 'NOT',
-				child: compileSearchNode(ast.child, resolvedConfig, referenceTimeMs, hostDoc),
-			};
-		case 'SCOPED_FILTER': {
-			const scopeDef =
-				ast.rawScope === '#'
-					? resolvedConfig.getScope('tag')
-					: resolvedConfig.getScope(ast.scope);
-			if (!scopeDef) throw new Error(`Unresolved scope in AST: ${ast.scope}`);
-			const op = ast.operator ?? ':';
-			if (op === ':') {
-				return {
-					type: 'SCOPED_FILTER',
-					scopeDef,
-					expr: compileValueExpr(ast.expr, hostDoc),
-				};
-			}
-			if (ast.expr.type !== 'VALUE_LEAF' || ast.expr.matcher.kind === 'regex') {
-				throw new Error(
-					`Invalid comparison expression for scope "${scopeDef.canonicalName}".`,
-				);
-			}
-			const canonical = scopeDef.canonicalName;
-			if (ast.expr.matcher.kind === 'query') {
-				return {
-					type: 'SCOPED_COMPARE_QUERY',
-					scopeDef,
-					operator: op,
-					queryName: ast.expr.matcher.queryName,
-					segments: ast.expr.matcher.segments,
-				};
-			}
-			const rawValues =
-				ast.expr.matcher.kind === 'this'
-					? resolveThisReference(hostDoc, ast.expr.matcher.segments).values.map(String)
-					: [ast.expr.matcher.value];
-			return {
-				type: 'SCOPED_COMPARE',
-				scopeDef,
-				operator: op,
-				normalizedRhsValues: normalizeScopeComparisonOperands(canonical, rawValues),
+				type: 'SEARCH_PROSE',
+				clause: { phrases, tags, near: ast.near, fuzzy: ast.fuzzy },
 			};
 		}
-		case 'SCOPE_GRAPH_FILTER': {
-			if (!isGraphScopeCanonicalName(ast.scope)) {
-				throw new Error(`Invalid graph scope in execution plan: "${ast.scope}".`);
-			}
-			const compiledTarget: CompiledGraphTarget =
-				ast.target.kind === 'this_ref'
-					? {
-							kind: 'this_ref',
-							hostPath: hostDoc ? hostDoc.file.path : null,
-						}
-					: ast.target.kind === 'query_ref'
-						? { kind: 'query_ref', queryName: ast.target.queryName }
-						: {
-								kind: 'subquery',
-								subRoot: compileSearchNode(
-									ast.target.ast,
-									resolvedConfig,
-									referenceTimeMs,
-									hostDoc,
-								),
-							};
+		case 'COLLECTION_BLOCK':
 			return {
-				type: 'GRAPH_FILTER',
-				edge: { kind: 'scope', scope: ast.scope },
+				type: 'COLLECTION_BLOCK',
+				collection: ast.collection,
+				filter: compileSearchNode(
+					ast.filter,
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					ast.collection,
+				),
+			};
+		case 'SCOPE_GRAPH_FILTER':
+			return {
+				type: 'SCOPE_GRAPH_FILTER',
+				scope: ast.scope,
 				direction: ast.direction,
 				hops: ast.hops,
-				target: compiledTarget,
+				target: compileGraphTarget(ast.target, resolvedConfig, referenceTimeMs, hostDoc),
 			};
-		}
 		case 'PROPERTY_GRAPH_FILTER': {
-			const lowerKey = ast.key.trim().toLowerCase();
-			const compiledTarget: CompiledGraphTarget =
-				ast.target.kind === 'this_ref'
-					? {
-							kind: 'this_ref',
-							hostPath: hostDoc ? hostDoc.file.path : null,
-						}
-					: ast.target.kind === 'query_ref'
-						? { kind: 'query_ref', queryName: ast.target.queryName }
-						: {
-								kind: 'subquery',
-								subRoot: compileSearchNode(
-									ast.target.ast,
-									resolvedConfig,
-									referenceTimeMs,
-									hostDoc,
-								),
-							};
-			return {
-				type: 'GRAPH_FILTER',
-				edge: { kind: 'property', lowerKey },
-				direction: ast.direction,
-				hops: ast.hops,
-				target: compiledTarget,
-			};
-		}
-		case 'PROPERTY_FILTER': {
-			const lowerKey = ast.key.trim().toLowerCase();
-			if (ast.operator === 'EXISTS') {
-				return { type: 'PROPERTY_EXISTS', lowerKey };
-			}
-			if (ast.operator === 'EMPTY') {
-				return { type: 'PROPERTY_EMPTY', lowerKey };
-			}
-			const propType = resolveQueryPropertyType(lowerKey, resolvedConfig.propertyTypes);
-			if (ast.operator === ':') {
-				if (!ast.valueExpr) {
-					throw new Error(`Missing valueExpr on PROPERTY_FILTER ":" for "${lowerKey}"`);
-				}
+			if (ast.selector.kind === 'key') {
 				return {
-					type: 'PROPERTY_COLON',
-					lowerKey,
-					propType,
-					expr: compilePropertyColonExpr(
-						ast.valueExpr,
-						propType,
+					type: 'PROPERTY_GRAPH_FILTER',
+					selector: { kind: 'key', key: ast.selector.key },
+					direction: ast.direction,
+					hops: ast.hops,
+					target: compileGraphTarget(
+						ast.target,
 						resolvedConfig,
 						referenceTimeMs,
 						hostDoc,
 					),
 				};
 			}
-			if (ast.valueExpr?.type === 'VALUE_LEAF' && ast.valueExpr.matcher.kind === 'query') {
-				return {
-					type: 'PROPERTY_COMPARE_QUERY',
-					lowerKey,
-					propType,
-					operator: ast.operator,
-					timeZone: resolvedConfig.timeZone,
-					referenceTimeMs,
-					queryName: ast.valueExpr.matcher.queryName,
-					segments: ast.valueExpr.matcher.segments,
-				};
+			const sel = compileClassifierSelector(ast.selector.rawClassifier);
+			if (!sel.ok) {
+				throw new Error(`Invalid classifier "${ast.selector.rawClassifier}" in plan.`);
 			}
 			return {
-				type: 'PROPERTY_COMPARE',
-				lowerKey,
-				comparisons: compilePropertyComparisons(
-					lowerKey,
-					propType,
-					ast.operator,
-					ast.valueExpr,
-					resolvedConfig,
-					referenceTimeMs,
-					hostDoc,
-				),
+				type: 'PROPERTY_GRAPH_FILTER',
+				selector: { kind: 'classifier', compiled: sel.selector },
+				direction: ast.direction,
+				hops: ast.hops,
+				target: compileGraphTarget(ast.target, resolvedConfig, referenceTimeMs, hostDoc),
+			};
+		}
+		case 'PREDICATE': {
+			const subj = ast.subject;
+			let compiledSubject: CompiledSubjectSpec;
+			let propType: ObsidianPropertyType = 'text';
+
+			switch (subj.kind) {
+				case 'property':
+					propType = resolveQueryPropertyType(subj.key, resolvedConfig.propertyTypes);
+					compiledSubject = { kind: 'property', key: subj.key, propType };
+					break;
+				case 'classifier': {
+					const sel = compileClassifierSelector(subj.rawClassifier);
+					if (!sel.ok) {
+						throw new Error(`Invalid classifier "${subj.rawClassifier}" in plan.`);
+					}
+					if (sel.selector.literalKeys.length > 0) {
+						propType = resolveQueryPropertyType(
+							sel.selector.literalKeys[0]!.lowerKey,
+							resolvedConfig.propertyTypes,
+						);
+						for (let i = 1; i < sel.selector.literalKeys.length; i++) {
+							const t = resolveQueryPropertyType(
+								sel.selector.literalKeys[i]!.lowerKey,
+								resolvedConfig.propertyTypes,
+							);
+							if (propType === 'date' && t === 'datetime') propType = 'datetime';
+							else if (propType === 'text' && t === 'multitext')
+								propType = 'multitext';
+						}
+					} else if (ast.predicate.kind === 'compare') {
+						const r = ast.predicate.rhs;
+						if (r.kind === 'boolean') propType = 'checkbox';
+						else if (r.kind === 'number') propType = 'number';
+						else if (r.kind === 'temporal') propType = 'datetime';
+						else propType = 'text';
+					}
+					compiledSubject = {
+						kind: 'classifier',
+						selector: sel.selector,
+						propType,
+						wildcardKey: sel.selector.hasWildcardKey,
+					};
+					break;
+				}
+				case 'file_field':
+					propType = FILE_SCALAR_FIELD_TYPES[subj.field];
+					compiledSubject = {
+						kind: 'file_field',
+						field: subj.field,
+						propType,
+						timeZone: resolvedConfig.timeZone,
+						referenceTimeMs,
+					};
+					break;
+				case 'string_collection':
+					propType = 'multitext';
+					compiledSubject = { kind: 'string_collection', collection: subj.collection };
+					break;
+				case 'object_collection':
+					compiledSubject = { kind: 'object_collection', collection: subj.collection };
+					break;
+				case 'collection_field': {
+					const meta = OBJECT_COLLECTION_SCHEMAS[subj.collection][subj.field]!;
+					propType = meta.propertyType;
+					compiledSubject = {
+						kind: 'collection_field',
+						collection: subj.collection,
+						field: subj.field,
+						propType,
+						isArray: meta.isArray,
+						timeZone: resolvedConfig.timeZone,
+						referenceTimeMs,
+					};
+					break;
+				}
+				case 'item_field': {
+					const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx!][subj.field]!;
+					propType = meta.propertyType;
+					compiledSubject = {
+						kind: 'item_field',
+						field: subj.field,
+						propType,
+						nullable: meta.nullable,
+						isArray: meta.isArray,
+						timeZone: resolvedConfig.timeZone,
+						referenceTimeMs,
+					};
+					break;
+				}
+			}
+
+			if (ast.predicate.kind === 'bare') {
+				return {
+					type: 'PREDICATE',
+					subject: compiledSubject,
+					predicate: { kind: 'bare' },
+				};
+			}
+			if (ast.predicate.kind === 'epistemic') {
+				return {
+					type: 'PREDICATE',
+					subject: compiledSubject,
+					predicate: {
+						kind: 'epistemic',
+						state: ast.predicate.state,
+						negated: ast.predicate.negated,
+					},
+				};
+			}
+
+			const { operator, rhs } = ast.predicate;
+			if (
+				(operator === '==' || operator === '!=') &&
+				(rhs.kind === 'null' || (rhs.kind === 'string' && rhs.value === ''))
+			) {
+				const low = classifyEmptyComparisonLowering(operator, rhs, propType);
+				if (low.kind === 'epistemic_null') {
+					return {
+						type: 'PREDICATE',
+						subject: compiledSubject,
+						predicate: {
+							kind: 'epistemic',
+							state: 'null',
+							negated: low.negated,
+						},
+					};
+				}
+			}
+
+			return {
+				type: 'PREDICATE',
+				subject: compiledSubject,
+				predicate: {
+					kind: 'compare',
+					operator,
+					target: compileTargetValue(
+						rhs,
+						propType,
+						resolvedConfig,
+						referenceTimeMs,
+						hostDoc,
+					),
+				},
 			};
 		}
 	}
 }
 
-export function getExecutionPlan(prepared: PreparedQuery): ExecutionPlan {
-	const cached = EXECUTION_PLAN_CACHE.get(prepared);
-	if (cached) return cached;
+function compileGraphTarget(
+	target: Extract<SearchAST, { type: 'SCOPE_GRAPH_FILTER' }>['target'],
+	resolvedConfig: ResolvedEngineConfig,
+	referenceTimeMs: number,
+	hostDoc: NormalizedDocument | null | undefined,
+): CompiledGraphTarget {
+	if (target.kind === 'subquery') {
+		return {
+			kind: 'subquery',
+			root: compileSearchNode(target.ast, resolvedConfig, referenceTimeMs, hostDoc, null),
+		};
+	}
+	if (target.kind === 'query_ref') {
+		return { kind: 'query_ref', queryName: target.queryName };
+	}
+	return { kind: 'this_ref', hostPath: hostDoc ? hostDoc.file.path : null };
+}
 
+/**
+ * Compiles and memoizes an `ExecutionPlan` for `prepared`.
+ */
+export function getExecutionPlan(prepared: PreparedQuery): ExecutionPlan {
+	const cached = planCache.get(prepared);
+	if (cached !== undefined) {
+		return cached;
+	}
 	const { ast, resolvedConfig, referenceTimeMs, hostDoc } = prepared;
 	const plan: ExecutionPlan = {
-		root: compileSearchNode(ast, resolvedConfig, referenceTimeMs, hostDoc),
+		root: compileSearchNode(ast, resolvedConfig, referenceTimeMs, hostDoc, null),
 		queriedKeys: collectReferencedPropertyKeys(ast),
 		expectedFingerprint: resolvedConfig.normalizationFingerprint,
 		usesGraph: astUsesGraphFeatures(ast),
+		usesProseSearch: astUsesProseSearch(ast),
 	};
-	EXECUTION_PLAN_CACHE.set(prepared, plan);
+	planCache.set(prepared, plan);
 	return plan;
 }

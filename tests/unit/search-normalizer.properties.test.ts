@@ -544,11 +544,13 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						(target) => `Resolved/${target}.md`,
 					);
 
-					// 0. Flattened 6-key file schema
+					// 0. Flattened 8-key file schema
 					expect(Object.keys(doc.file)).toEqual([
 						'path',
 						'parent',
+						'name',
 						'basename',
+						'extension',
 						'created',
 						'modified',
 						'size',

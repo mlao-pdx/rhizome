@@ -1,6 +1,9 @@
+import { classify } from '../scanner/classifier';
 import type { ExtractedTaskInput } from '../scanner/task-extractor';
 import {
 	createOriginTargetResolver,
+	extractExtensionFromPath,
+	extractFileNameFromPath,
 	isValidNonNegativeOffset,
 	resolveOriginTarget,
 	setRawLinkInputs,
@@ -73,20 +76,48 @@ export function setInternalFileEpochMs(
 export interface NormalizedFileInfoFields {
 	readonly path: string;
 	readonly parent: string;
+	readonly name?: string | undefined;
 	readonly basename: string;
+	readonly extension?: string | undefined;
 	readonly created: string;
 	readonly modified: string;
 	readonly size: number;
 }
 
+export function resolveObsidianFileName(tfile: Pick<ObsidianFileInput, 'path' | 'name'>): string {
+	return typeof tfile.name === 'string' && tfile.name.length > 0
+		? tfile.name
+		: extractFileNameFromPath(tfile.path);
+}
+
+export function resolveObsidianFileExtension(
+	tfile: Pick<ObsidianFileInput, 'path' | 'extension'>,
+): string {
+	const raw =
+		typeof tfile.extension === 'string'
+			? tfile.extension
+			: extractExtensionFromPath(tfile.path);
+	return raw.replace(/^\.+/, '').toLowerCase();
+}
+
 /**
- * Constructs a monomorphic 6-key `NormalizedFileInfo` plain object.
+ * Constructs a monomorphic 8-key `NormalizedFileInfo` plain object.
  */
 export function createNormalizedFileInfo(fields: NormalizedFileInfoFields): NormalizedFileInfo {
+	const name =
+		typeof fields.name === 'string' && fields.name.length > 0
+			? fields.name
+			: extractFileNameFromPath(fields.path);
+	const rawExt =
+		typeof fields.extension === 'string'
+			? fields.extension
+			: extractExtensionFromPath(fields.path);
 	return {
 		path: fields.path,
 		parent: fields.parent,
+		name,
 		basename: fields.basename,
+		extension: rawExt.replace(/^\.+/, '').toLowerCase(),
 		created: fields.created,
 		modified: fields.modified,
 		size: fields.size,
@@ -201,21 +232,33 @@ function sanitizeLinkPropertyKey(rawKey: string): string | null {
 	return trimmed;
 }
 
-function resolveFrontmatterLinkProperty(
+function resolveFrontmatterLinkProperties(
 	rawKey: string | undefined,
 	frontmatter: Readonly<Record<string, unknown>> | undefined,
-): string | null {
+): readonly (string | null)[] {
 	if (typeof rawKey !== 'string') {
-		return null;
+		return [null];
 	}
-	if (
+	const baseKey =
 		frontmatter &&
 		typeof frontmatter === 'object' &&
 		Object.prototype.hasOwnProperty.call(frontmatter, rawKey)
-	) {
-		return sanitizeLinkPropertyKey(rawKey);
+			? rawKey
+			: rawKey.replace(/(?:\.\d+)+$/, '');
+	const classified = classify(baseKey);
+	if (!classified.ok) {
+		return [sanitizeLinkPropertyKey(baseKey)];
 	}
-	return sanitizeLinkPropertyKey(rawKey.replace(/(?:\.\d+)+$/, ''));
+	const props: string[] = [];
+	const seen = new Set<string>();
+	for (let i = 0; i < classified.entries.length; i++) {
+		const clean = sanitizeLinkPropertyKey(classified.entries[i]!.key);
+		if (clean !== null && !seen.has(clean)) {
+			seen.add(clean);
+			props.push(clean);
+		}
+	}
+	return props.length === 0 ? [null] : props;
 }
 
 function extractWikilinksFromValue(val: unknown): ObsidianLinkCacheInput[] {
@@ -592,7 +635,16 @@ export function normalizeObsidianMetadata(
 	};
 
 	for (const [k, v] of Object.entries(cache?.frontmatter ?? {})) {
-		addOccurrence(k, v, 'frontmatter', null, null);
+		if (k === 'position') continue;
+		const classified = classify(k);
+		if (classified.ok) {
+			for (let i = 0; i < classified.entries.length; i++) {
+				const entry = classified.entries[i]!;
+				addOccurrence(entry.key, v, 'frontmatter', null, null, entry.contexts);
+			}
+		} else {
+			addOccurrence(k, v, 'frontmatter', null, null);
+		}
 	}
 	for (const inline of inlineProperties) {
 		const inlineSource: PropertySource = inline.source === 'rhizome' ? 'rhizome' : 'dataview';
@@ -657,18 +709,21 @@ export function normalizeObsidianMetadata(
 	const linkSpanPairs: Array<readonly [number, number] | null> = [];
 
 	for (const l of cache?.frontmatterLinks ?? []) {
-		linksBuf.push(
-			normalizeLinkItem(
-				l,
-				'frontmatter',
-				tfile.path,
-				originResolver.noteOrigin,
-				resolveLinkPath,
-				resolveFrontmatterLinkProperty(l.key, cache?.frontmatter),
-			),
-		);
-		rawLinkStrings.push(l.link);
-		linkSpanPairs.push(null);
+		const props = resolveFrontmatterLinkProperties(l.key, cache?.frontmatter);
+		for (let i = 0; i < props.length; i++) {
+			linksBuf.push(
+				normalizeLinkItem(
+					l,
+					'frontmatter',
+					tfile.path,
+					originResolver.noteOrigin,
+					resolveLinkPath,
+					props[i]!,
+				),
+			);
+			rawLinkStrings.push(l.link);
+			linkSpanPairs.push(null);
+		}
 	}
 
 	for (const l of cache?.links ?? []) {
@@ -894,7 +949,9 @@ export function normalizeObsidianMetadata(
 	const file: NormalizedFileInfo = createNormalizedFileInfo({
 		path: tfile.path,
 		parent: tfile.parent?.path && tfile.parent.path !== '/' ? tfile.parent.path : '',
+		name: resolveObsidianFileName(tfile),
 		basename: tfile.basename,
+		extension: resolveObsidianFileExtension(tfile),
 		created: formatEpochMsToMinuteIso(ctime, timeZone),
 		modified: formatEpochMsToMinuteIso(mtime, timeZone),
 		size,

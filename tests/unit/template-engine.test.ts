@@ -27,10 +27,10 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 
 		const template = [
 			'{%- query tasks -%}',
-			'  tag:task [status: = "open"]',
+			'  #task .status == "open"',
 			'{%- endquery -%}',
 			'{%- query emptyList -%}',
-			'  tag:none',
+			'  #none',
 			'{%- endquery -%}',
 			'Tasks ({{ @query.tasks.size }}):',
 			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
@@ -43,8 +43,8 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(res.queries).toHaveLength(2);
 		expect(runQueries).toHaveBeenCalledTimes(1);
 		expect(runQueries).toHaveBeenCalledWith({
-			tasks: '\n  tag:task [status: = "open"]\n',
-			emptyList: '\n  tag:none\n',
+			tasks: '\n  #task .status == "open"\n',
+			emptyList: '\n  #none\n',
 		});
 		expect(res.markdown).toContain('Tasks (2):');
 		expect(res.markdown).toContain('- Task A');
@@ -59,7 +59,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 
 		const template = [
 			'{% query validQuery %}',
-			'  tag:project',
+			'  #project',
 			'{% endquery %}',
 			'Count: {{ @query.validQuery.size }}',
 			'{% query brokenQuery %}',
@@ -96,7 +96,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 
 		const template = [
 			'{% query q %}',
-			'  tag:work {% comment %} ignore {% endquery %} inside comment {% endcomment %} [status: active]',
+			'  #work {% comment %} ignore {% endquery %} inside comment {% endcomment %} .status == "active"',
 			'{% endquery %}',
 			'Found: {{ @query.q.size }}',
 		].join('\n');
@@ -183,21 +183,21 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		}));
 
 		const validShieldedRes = await renderRhizomeTemplate(
-			'{% query quotedBraces %}file:"{{hello"{% endquery %}\nMatched: {{ @query.quotedBraces.size }}',
+			'{% query quotedBraces %}file.basename contains "{{hello"{% endquery %}\nMatched: {{ @query.quotedBraces.size }}',
 			{ runQueries },
 		);
 		expect(validShieldedRes.ok).toBe(true);
-		expect(validShieldedRes.queries[0]?.query).toBe('file:"{{hello"');
+		expect(validShieldedRes.queries[0]?.query).toBe('file.basename contains "{{hello"');
 		expect(validShieldedRes.markdown).toContain('Matched: 1');
 
 		const strayBraceRes = await renderRhizomeTemplate(
-			'{% query strayBrace %}{{% endquery %}\n{% query quotedBraces %}file:"{{hello"{% endquery %}',
+			'{% query strayBrace %}{{% endquery %}\n{% query quotedBraces %}file.basename contains "{{hello"{% endquery %}',
 			{ runQueries },
 		);
 		expect(strayBraceRes.ok).toBe(false);
 		expect(strayBraceRes.queries).toHaveLength(2);
 		expect(strayBraceRes.queries[0]?.query).toBe('{');
-		expect(strayBraceRes.queries[1]?.query).toBe('file:"{{hello"');
+		expect(strayBraceRes.queries[1]?.query).toBe('file.basename contains "{{hello"');
 		expect(strayBraceRes.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
 	});
 
@@ -237,7 +237,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 			'◊Rhizome/partials/doc-with-hr.md':
 				'---\ntitle: Safe Partial\n---\nBody mentions:\n◊Rhizome:\n  "001": Do not index or query.\n---\nSafe body footer',
 			'◊Rhizome/partials/nested-query.md':
-				'{% query inner %}tag:x{% endquery %}Inner={{ @query.inner.size }}',
+				'{% query inner %}#x{% endquery %}Inner={{ @query.inner.size }}',
 			'SecretOutside.md': 'Should never be accessible',
 		};
 
@@ -251,7 +251,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 
 		const validTemplate = [
 			"{% layout 'frame' %}",
-			'{% query tasks %}tag:task{% endquery %}',
+			'{% query tasks %}#task{% endquery %}',
 			'{% render "row", label: "Tasks", count: @query.tasks.size %}',
 		].join('\n');
 
@@ -304,20 +304,20 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 	it('supports multi-level (3+ deep) partials and layouts with {% query %} blocks, query body masking, flat {{ @query.<name> }} namespace, and file-accurate query error provenance', async () => {
 		const mockVaultFiles: Record<string, string> = {
 			'◊Rhizome/layouts/outer-layout.md': [
-				'{%- query layoutQ -%}tag:layout file:"{{masked"{%- endquery -%}',
+				'{%- query layoutQ -%}#layout file.basename contains "{{masked"{%- endquery -%}',
 				'LAYOUT[{{ @query.layoutQ.first.file.basename }}|{{ @query.leafQ.first.file.basename }}]:',
 				'{% block %}{% endblock %}',
 			].join('\n'),
 			'◊Rhizome/partials/level1.md': [
-				'{%- query p1Q -%}tag:p1{%- endquery -%}',
+				'{%- query p1Q -%}#p1{%- endquery -%}',
 				'L1({{ @query.p1Q.size }})->{% render "level2", passedFromRoot: rootVal %}',
 			].join('\n'),
 			'◊Rhizome/partials/level2.md': [
-				'{%- query p2Q, cutoff: 500 -%}tag:p2{%- endquery -%}',
+				'{%- query p2Q, cutoff: 500 -%}#p2{%- endquery -%}',
 				'L2({{ passedFromRoot }},{{ @query.p2Q.size }})->{% render "level3" %}',
 			].join('\n'),
 			'◊Rhizome/partials/level3.md': [
-				'{%- query leafQ -%}tag:leaf{%- endquery -%}',
+				'{%- query leafQ -%}#leaf{%- endquery -%}',
 				'L3(root={{ @query.rootQ.size }},layout={{ @query.layoutQ.size }},p1={{ @query.p1Q.size }})',
 			].join('\n'),
 		};
@@ -339,7 +339,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 
 		const rootSource = [
 			"{% layout 'outer-layout' %}",
-			'{%- query rootQ -%}tag:root{%- endquery -%}',
+			'{%- query rootQ -%}#root{%- endquery -%}',
 			'{% render "level1", rootVal: "hello" %}',
 		].join('\n');
 
@@ -351,11 +351,11 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(res.ok).toBe(true);
 		expect(runQueries).toHaveBeenCalledTimes(1);
 		expect(capturedBatches[0]).toEqual({
-			rootQ: 'tag:root',
-			p1Q: 'tag:p1',
-			p2Q: 'tag:p2',
-			leafQ: 'tag:leaf',
-			layoutQ: 'tag:layout file:"{{masked"',
+			rootQ: '#root',
+			p1Q: '#p1',
+			p2Q: '#p2',
+			leafQ: '#leaf',
+			layoutQ: '#layout file.basename contains "{{masked"',
 		});
 		expect(res.queries.map((q) => ({ name: q.name, file: q.file }))).toEqual([
 			{ name: 'rootQ', file: null },
@@ -386,7 +386,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 			'◊Rhizome/partials/branch-a.md': 'A[{% render "shared-leaf" %}]',
 			'◊Rhizome/partials/branch-b.md': 'B[{% render "shared-leaf.md" %}]',
 			'◊Rhizome/partials/shared-leaf.md':
-				'{%- query sharedQ -%}tag:shared{%- endquery -%}{{ label | default: "leaf" }}={{ @query.sharedQ.size }}',
+				'{%- query sharedQ -%}#shared{%- endquery -%}{{ label | default: "leaf" }}={{ @query.sharedQ.size }}',
 		};
 
 		const readTemplateFile = vi.fn(
@@ -535,7 +535,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		}));
 
 		const template = [
-			'{%- query myFirstQuery -%}tag:task{%- endquery -%}',
+			'{%- query myFirstQuery -%}#task{%- endquery -%}',
 			'Host: {{ @this.file.basename }} ({{ @this.file.path }})',
 			'Status: {{ @this.properties.status }}',
 			'Aliases: {% for a in @this.aliases %}{{ @loop.index }}.{{ a }}{% unless @loop.last %}, {% endunless %}{% endfor %}',
@@ -600,7 +600,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 				'  query tasks,',
 				'    # explicit limit on continuation line',
 				'    cutoff: 2',
-				'    #task [status: open]',
+				'    #task .status == "open"',
 				'  endquery',
 				'  assign activeItems = @query.tasks',
 				'    # comment before leading pipe continuation',
@@ -757,7 +757,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(res.markdown).toContain('cmp_due_today=YES');
 		expect(res.markdown).toContain('cmp_due_month=YES');
 		expect(res.markdown).toContain('cmp_window_month=YES');
-		expect(res.markdown).toContain('cmp_null_neq=YES');
+		expect(res.markdown).toContain('cmp_null_neq=NO');
 		expect(res.markdown).toContain('cmp_null_eq=NO');
 		expect(res.markdown).toContain('iter_months=2026-10;2026-11;2026-12;');
 		expect(res.markdown).toContain('iter_days=2026-10-29;2026-10-30;2026-10-31;');
@@ -842,7 +842,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(lenientRes.markdown).toBe('[][][]');
 
 		const unparenthesizedArgRangeRes = await renderRhizomeTemplate(
-			'{{ (nil | default: properties.missing..false) }}',
+			'{{ (null | default: properties.missing..false) }}',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: {
@@ -1005,7 +1005,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 	it('evaluates recursive parenthesized filtered expressions in filter args, tags, conditionals, and trailing property/index chains', async () => {
 		const res = await renderRhizomeTemplate(
 			[
-				'{%- query notes -%}tag:note{%- endquery -%}',
+				'{%- query notes -%}#note{%- endquery -%}',
 				'append={{ "Note: " | append: (@this.file.basename | upper) }}',
 				'{% assign a = 3 %}{% assign b = 5 %}',
 				'nested={{ ((a + 1) * (b - 1)) }}',
@@ -1014,7 +1014,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 				'chain={{ (@query.notes | sort: file.stat.mtime desc)[0].file.basename }}',
 				'lit_str={{ ("hello" | upper) }}',
 				'lit_num={{ (42 + 8) }}',
-				'lit_nil={{ (nil | default: "fallback") }}',
+				'lit_nil={{ (null | default: "fallback") }}',
 				'range_pipe={{ (1..3 | join: "-") }}',
 				'lenient_range_pipe={{ ((missingA..missingB) | default: "empty") }}',
 			].join('\n'),
@@ -1345,7 +1345,9 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(Object.keys(normDoc.file)).toEqual([
 			'path',
 			'parent',
+			'name',
 			'basename',
+			'extension',
 			'created',
 			'modified',
 			'size',
@@ -1353,15 +1355,17 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect('ext' in normDoc.file).toBe(false);
 		expect('ctime' in normDoc.file).toBe(false);
 		expect('mtime' in normDoc.file).toBe(false);
-		expect('name' in normDoc.file).toBe(false);
-		expect('extension' in normDoc.file).toBe(false);
+		expect(normDoc.file.name).toBe('Alpha.md');
+		expect(normDoc.file.extension).toBe('md');
 
 		const plainDocCopy: NormalizedDocument = {
 			...normDoc,
 			file: {
 				path: normDoc.file.path,
 				parent: normDoc.file.parent,
+				name: normDoc.file.name,
 				basename: normDoc.file.basename,
+				extension: normDoc.file.extension,
 				created: normDoc.file.created,
 				modified: normDoc.file.modified,
 				size: normDoc.file.size,
@@ -1445,8 +1449,8 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 			'{% query staticProjects, cutoff: 1 %}#project{% endquery %}',
 			'{% target "Areas/Work/Q4 Plan" %}',
 			'{% frontmatter "q4" as tags %}',
-			'{% query byThisTag %}tag:@this.tags AND [folder: = @this.file.parent]{% endquery %}',
-			'{% query downstream %}links -> @query.byThisTag AND links -> @query.staticProjects{% endquery %}',
+			'{% query byThisTag %}tags == @this.tags and file.parent == @this.file.parent{% endquery %}',
+			'{% query downstream %}links -> @query.byThisTag and links -> @query.staticProjects{% endquery %}',
 			'static={{ @query.staticProjects.size }}|host={{ @query.byThisTag[0].file.basename }}|down={{ @query.downstream[0].file.basename }}',
 		].join('\n');
 
@@ -1513,7 +1517,7 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 	it('seeds empty [] buckets and priorQueryPaths for lazy Pass-2 queries inside untaken conditionals in newNote mode', async () => {
 		let downstreamPriorPaths: Record<string, readonly string[]> | undefined;
 		const source = [
-			'{%- if false -%}{% query skipped %}tag:@this.tags{% endquery %}{%- endif -%}',
+			'{%- if false -%}{% query skipped %}tags == @this.tags{% endquery %}{%- endif -%}',
 			'{%- query downstream -%}links -> @query.skipped{%- endquery -%}',
 			'skipped={{ @query.skipped.size }}|down={{ @query.downstream.size }}',
 		].join('\n');

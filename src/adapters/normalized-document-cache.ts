@@ -166,6 +166,11 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		return isIgnoredCache(cache) || this.isIgnoredFile?.(file) === true;
 	}
 
+	/** Underlying two-plane body scanner cache when configured. */
+	get bodyScanner(): BodyScanCache | undefined {
+		return this.bodyScanCache;
+	}
+
 	/** Number of stored entries. */
 	get size(): number {
 		return this.store.size;
@@ -854,6 +859,8 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				storedAtPath.key.size === size &&
 				storedAtPath.doc.file.path === file.path &&
 				storedAtPath.doc.file.basename === file.basename &&
+				storedAtPath.doc.file.name === file.name &&
+				storedAtPath.doc.file.extension === file.extension.toLowerCase() &&
 				storedAtPath.doc.file.parent === normalizeParentPath(file)
 			) {
 				return rebindDocumentLinks(storedAtPath.doc, file.path, resolveLinkPath);

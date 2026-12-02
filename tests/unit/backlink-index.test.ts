@@ -538,7 +538,7 @@ describe('BacklinkIndex', () => {
 					field: (f: unknown) => (f === editorInfoField ? { file: host } : undefined),
 				},
 			} as never;
-			const codeBlock = '{% query q %}backlinks:@this.backlinks.path{% endquery %}';
+			const codeBlock = '{% query q %}backlinks.path == @this.backlinks.path{% endquery %}';
 
 			// Initial analysis primes hostResolutionCache at revision=1, projectionRevision=1
 			const ensureFreshSpy = vi.spyOn(docCache, 'ensureFresh');
@@ -550,7 +550,7 @@ describe('BacklinkIndex', () => {
 
 			// Calling again with a distinct codeblock while backlink projectionRevision is unchanged hits hostResolutionCache
 			analysisCache.getCachedAnalysis(
-				'{% query q2 %}backlinks:@this.backlinks.path{% endquery %}',
+				'{% query q2 %}backlinks.path == @this.backlinks.path{% endquery %}',
 				mockView,
 			);
 			expect(ensureFreshSpy).toHaveBeenCalledTimes(1);

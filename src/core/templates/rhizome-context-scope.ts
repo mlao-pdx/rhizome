@@ -1,4 +1,15 @@
-import { EMPTY_FROZEN_LOCATIONS, getMatchDocument, getOrBuildFrozenLocations } from '@core/search';
+import {
+	EMPTY_FROZEN_LOCATIONS,
+	filterOccurrencesByKey,
+	filterOccurrencesBySelector,
+	getMatchDocument,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
+	getPropertiesObjectOccurrences,
+	mergeOccurrencesCollisionValue,
+	registerMatchDocument,
+	type PropertyOccurrence,
+} from '@core/search';
 import {
 	Context,
 	Drop,
@@ -8,9 +19,21 @@ import {
 	toValueSync,
 	type ValueToken,
 } from 'liquidjs';
+import {
+	CLASSIFIER_PROP_SENTINEL_PREFIX,
+	ClosedWorldValueCarrier,
+	getCompiledTemplateSelector,
+	is4VLPredicateMode,
+	LEADING_DOT_ITEM_SENTINEL,
+	LEADING_DOT_PROPS_SENTINEL,
+	OpenWorldPropertyCarrier,
+	Truth4VLDrop,
+	unwrapPredicateCarrier,
+	with4VLPredicateModeSync,
+} from './liquid-4vl-tokens';
 import { TemporalDrop } from './temporal-drop';
 import { DurationOffsetDrop } from './rhizome-operators';
-import { NULL_MATCH_PROTO } from './types';
+import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
 
@@ -132,11 +155,46 @@ export function installContextAtScopePatch(): void {
 	if (proto[CONTEXT_SCOPE_PATCH_INSTALLED]) {
 		return;
 	}
+	const CLOSED_WORLD_DOC_KEYS = new Set([
+		'file',
+		'aliases',
+		'tags',
+		'cssclasses',
+		'headings',
+		'links',
+		'embeds',
+		'blocks',
+		'tasks',
+		'backlinks',
+	]);
+
+	function resolveTargetOccurrences(
+		targetObj: object,
+	): readonly PropertyOccurrence[] | undefined {
+		if (isRawNormalizedDocument(targetObj)) {
+			return targetObj.propertyOccurrences;
+		}
+		const doc = getMatchDocument(targetObj);
+		if (doc !== undefined) {
+			return doc.propertyOccurrences;
+		}
+		return getPropertiesObjectOccurrences(targetObj);
+	}
+
 	const originalFindScope = proto.findScope;
 	proto.findScope = function patchedFindScope(
 		this: InternalContextProto,
 		key: string,
 	): Record<string, unknown> {
+		if (key === LEADING_DOT_ITEM_SENTINEL || key === LEADING_DOT_PROPS_SENTINEL) {
+			for (let i = this.scopes.length - 1; i >= 0; i--) {
+				const candidate = this.scopes[i]!;
+				if ('@item' in candidate) {
+					return candidate;
+				}
+			}
+			return this.globals;
+		}
 		if (typeof key === 'string' && key.startsWith('@')) {
 			if (key === '@item' || key === '@loop') {
 				for (let i = this.scopes.length - 1; i >= 0; i--) {
@@ -161,13 +219,91 @@ export function installContextAtScopePatch(): void {
 		obj: unknown,
 		key: unknown,
 	): unknown {
+		const in4VL = is4VLPredicateMode(this as unknown as Context);
+		const unwrappedObj = unwrapPredicateCarrier(obj);
 		const unwrappedKey: unknown = key instanceof Drop ? (toValue(key) as unknown) : key;
+
 		if (typeof unwrappedKey === 'string') {
 			if (UNSAFE_PROTOTYPE_KEYS.has(unwrappedKey)) {
 				return undefined;
 			}
-			if (unwrappedKey === 'locations' && obj !== null && typeof obj === 'object') {
-				const targetObj = obj instanceof Drop ? (toValue(obj) as unknown) : obj;
+
+			if (unwrappedKey === LEADING_DOT_ITEM_SENTINEL) {
+				if (unwrappedObj !== null && typeof unwrappedObj === 'object') {
+					return (unwrappedObj as Record<string, unknown>)['@item'];
+				}
+				return undefined;
+			}
+
+			if (unwrappedKey === LEADING_DOT_PROPS_SENTINEL) {
+				if (unwrappedObj === null || typeof unwrappedObj !== 'object') {
+					return undefined;
+				}
+				const itemVal = (unwrappedObj as Record<string, unknown>)['@item'];
+				if (itemVal === null || typeof itemVal !== 'object') {
+					return undefined;
+				}
+				if (isRawNormalizedDocument(itemVal)) {
+					return getOrBuildFrozenProperties(itemVal);
+				}
+				if (
+					getMatchDocument(itemVal) !== undefined ||
+					(Object.prototype.hasOwnProperty.call(itemVal, 'properties') &&
+						typeof (itemVal as Record<string, unknown>).properties === 'object' &&
+						(itemVal as Record<string, unknown>).properties !== null &&
+						!Array.isArray((itemVal as Record<string, unknown>).properties))
+				) {
+					return (itemVal as Record<string, unknown>).properties;
+				}
+				return itemVal;
+			}
+
+			if (unwrappedKey.startsWith(CLASSIFIER_PROP_SENTINEL_PREFIX)) {
+				const selector = getCompiledTemplateSelector(unwrappedKey);
+				if (!selector || unwrappedObj === null || typeof unwrappedObj !== 'object') {
+					return in4VL ? new OpenWorldPropertyCarrier(null, [], 'text') : null;
+				}
+				if (Array.isArray(unwrappedObj)) {
+					const mapped: unknown[] = [];
+					for (const el of unwrappedObj as readonly unknown[]) {
+						if (el !== null && typeof el === 'object') {
+							const occs = resolveTargetOccurrences(el);
+							if (occs) {
+								const m = filterOccurrencesBySelector(occs, selector);
+								const v = mergeOccurrencesCollisionValue(m);
+								if (v !== null && v !== undefined) {
+									if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
+									else mapped.push(v);
+								}
+							}
+						}
+					}
+					return mapped;
+				}
+				const occs = resolveTargetOccurrences(unwrappedObj);
+				if (!occs) {
+					return in4VL ? new OpenWorldPropertyCarrier(null, [], 'text') : null;
+				}
+				const matched = filterOccurrencesBySelector(occs, selector);
+				const merged = mergeOccurrencesCollisionValue(matched);
+				return in4VL
+					? new OpenWorldPropertyCarrier(
+							merged,
+							matched,
+							matched[0]?.propertyType ?? 'text',
+						)
+					: merged;
+			}
+
+			if (
+				unwrappedKey === 'locations' &&
+				unwrappedObj !== null &&
+				typeof unwrappedObj === 'object'
+			) {
+				const targetObj =
+					unwrappedObj instanceof Drop
+						? (toValue(unwrappedObj) as unknown)
+						: unwrappedObj;
 				if (
 					targetObj !== null &&
 					typeof targetObj === 'object' &&
@@ -182,8 +318,80 @@ export function installContextAtScopePatch(): void {
 					}
 				}
 			}
+
+			if (unwrappedObj !== null && typeof unwrappedObj === 'object') {
+				const propOccs = getPropertiesObjectOccurrences(unwrappedObj);
+				if (propOccs !== undefined) {
+					const lowerKey = unwrappedKey.trim().toLowerCase();
+					const matchedOccs = filterOccurrencesByKey(propOccs, lowerKey);
+					const directHas = Object.prototype.hasOwnProperty.call(
+						unwrappedObj,
+						unwrappedKey,
+					);
+					const rawVal = directHas
+						? (unwrappedObj as Record<string, unknown>)[unwrappedKey]
+						: matchedOccs.length > 0
+							? mergeOccurrencesCollisionValue(matchedOccs)
+							: undefined;
+					if (in4VL) {
+						return new OpenWorldPropertyCarrier(
+							rawVal,
+							matchedOccs,
+							matchedOccs[0]?.propertyType ?? 'text',
+						);
+					}
+					return rawVal;
+				}
+
+				if (
+					Array.isArray(unwrappedObj) &&
+					!Object.prototype.hasOwnProperty.call(unwrappedObj, unwrappedKey) &&
+					unwrappedKey !== 'first' &&
+					unwrappedKey !== 'last' &&
+					unwrappedKey !== 'size' &&
+					unwrappedKey !== 'length' &&
+					!/^(?:0|[1-9]\d*)$/.test(unwrappedKey)
+				) {
+					const mapped: unknown[] = [];
+					for (const item of unwrappedObj) {
+						if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+							if (Object.prototype.hasOwnProperty.call(item, unwrappedKey)) {
+								const v = (item as Record<string, unknown>)[unwrappedKey];
+								if (v !== undefined && v !== null && v !== '') {
+									if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
+									else mapped.push(v);
+								}
+							}
+						}
+					}
+					return in4VL ? new ClosedWorldValueCarrier(mapped, true, true) : mapped;
+				}
+			}
 		}
-		return originalReadProperty.call(this, obj, key);
+
+		const result = originalReadProperty.call(this, unwrappedObj, key);
+		if (
+			in4VL &&
+			typeof unwrappedKey === 'string' &&
+			unwrappedObj !== null &&
+			typeof unwrappedObj === 'object'
+		) {
+			if (
+				(getMatchDocument(unwrappedObj) !== undefined ||
+					isRawNormalizedDocument(unwrappedObj)) &&
+				CLOSED_WORLD_DOC_KEYS.has(unwrappedKey)
+			) {
+				return new ClosedWorldValueCarrier(result, Array.isArray(result), true);
+			}
+			if (obj instanceof ClosedWorldValueCarrier && !Array.isArray(unwrappedObj)) {
+				return new ClosedWorldValueCarrier(
+					result,
+					Array.isArray(result),
+					Object.prototype.hasOwnProperty.call(unwrappedObj, unwrappedKey),
+				);
+			}
+		}
+		return result;
 	};
 	Object.defineProperty(proto, CONTEXT_SCOPE_PATCH_INSTALLED, {
 		value: true,
@@ -217,6 +425,7 @@ export function createItemScopeRecord(item: unknown): Record<string, unknown> {
 		if (!Object.prototype.hasOwnProperty.call(scope, 'locations')) {
 			const doc = getMatchDocument(item);
 			if (doc !== undefined) {
+				registerMatchDocument(scope, doc);
 				Object.defineProperty(scope, 'locations', {
 					enumerable: false,
 					configurable: true,
@@ -243,6 +452,39 @@ function unwrapNonTemporalDrop(val: unknown): unknown {
 		return toValue(val);
 	}
 	return val;
+}
+
+/**
+ * Evaluates `exprToken` with `item` pushed onto `ctx` in 4VL predicate mode,
+ * preserving `Truth4VLDrop`, `OpenWorldPropertyCarrier`, and `ClosedWorldValueCarrier` instances.
+ */
+export function evalExprWithItem4VLSync(
+	exprToken: ValueToken,
+	ctx: Context,
+	item: unknown,
+): unknown {
+	const scopeFrame = createItemScopeRecord(item);
+	ctx.push(scopeFrame);
+	try {
+		return with4VLPredicateModeSync(ctx, () => {
+			const raw: unknown = toValueSync(evalToken(exprToken, ctx, true));
+			if (raw instanceof Promise) {
+				throw new Error(
+					'Asynchronous filters cannot be evaluated inside a synchronous collection selector.',
+				);
+			}
+			if (
+				raw instanceof Truth4VLDrop ||
+				raw instanceof OpenWorldPropertyCarrier ||
+				raw instanceof ClosedWorldValueCarrier
+			) {
+				return raw;
+			}
+			return unwrapNonTemporalDrop(raw);
+		});
+	} finally {
+		ctx.pop();
+	}
 }
 
 /**

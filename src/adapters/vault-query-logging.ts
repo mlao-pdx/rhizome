@@ -232,8 +232,9 @@ export class QueriedPropertyDiagnosticsAggregator {
 			return;
 		}
 		let noteAffected = false;
+		const matchWildcard = this.queriedKeys.has('*');
 		for (const d of diagnostics) {
-			if (!this.queriedKeys.has(d.propertyKey.toLowerCase())) {
+			if (!matchWildcard && !this.queriedKeys.has(d.propertyKey.toLowerCase())) {
 				continue;
 			}
 			noteAffected = true;

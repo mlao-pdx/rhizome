@@ -253,7 +253,7 @@ describe('Liquid table filter (tableFilter, resolveTableAlignments, formatTableC
 			// Full Liquid template render using inline `table:` projections + German locale
 			const rendered = await renderRhizomeTemplate(
 				[
-					'{%- query books -%}tag:scifi{%- endquery -%}',
+					'{%- query books -%}#scifi{%- endquery -%}',
 					'{{ @query.books | table: file.basename as Titel, tags as Schlagworte, properties.rating as Wertung, right: "Wertung" }}',
 				].join('\n'),
 				{

@@ -100,10 +100,15 @@ describe('Phase 6 evaluator invariants', () => {
 				] as const) {
 					for (const source of [
 						input,
-						logicalQuery('OR', input, `NOT (${input})`),
-						logicalQuery('AND', input, `NOT (${input})`),
+						logicalQuery('OR', input, `not (${input})`),
+						logicalQuery('AND', input, `not (${input})`),
 					]) {
-						const prepared = evaluatorQuery(source, config, sample.referenceTimeMs);
+						const prepared = evaluatorQuery(
+							source,
+							config,
+							sample.referenceTimeMs,
+							docs[0] ?? null,
+						);
 						const report = evaluate(docs, prepared);
 						const expected = docs.filter((doc) => evaluateSingle(doc, prepared));
 						expect(report.matches).toHaveLength(expected.length);
@@ -165,7 +170,7 @@ describe('Phase 6 evaluator invariants', () => {
 						throw new Error(`Generated invalid temporal literal: ${literal}`);
 					const { start, end } = parsed.interval;
 					const times = [start - 1, start, end - 1, end, referenceTimeMs];
-					const operators = ['<', '=', '>', '>=', '<=', '!='] as const;
+					const operators = ['<', '==', '>', '>=', '<=', '!='] as const;
 					for (const [inputKey, virtualKey] of [
 						['mtime', 'modified'],
 						['ctime', 'created'],
@@ -178,7 +183,7 @@ describe('Phase 6 evaluator invariants', () => {
 							operators.map((op) => [
 								op,
 								evaluatorQuery(
-									`[file.${virtualKey}: ${op} ${literal}]`,
+									`file.${virtualKey} ${op} ${literal}`,
 									config,
 									referenceTimeMs,
 								),
@@ -196,18 +201,18 @@ describe('Phase 6 evaluator invariants', () => {
 								const t = times[i]!;
 								const matches = (op: (typeof operators)[number]) =>
 									results.get(op)!.has(doc);
-								expect([matches('<'), matches('='), matches('>')]).toEqual([
+								expect([matches('<'), matches('=='), matches('>')]).toEqual([
 									t < start,
 									t >= start && t < end,
 									t >= end,
 								]);
 								expect(
 									Number(matches('<')) +
-										Number(matches('=')) +
+										Number(matches('==')) +
 										Number(matches('>')),
 								).toBe(1);
-								expect(matches('=')).toBe(matches('>=') && matches('<='));
-								expect(matches('!=')).toBe(!matches('='));
+								expect(matches('==')).toBe(matches('>=') && matches('<='));
+								expect(matches('!=')).toBe(!matches('=='));
 							}
 						}
 					}
@@ -260,18 +265,18 @@ describe('Phase 6 evaluator invariants', () => {
 				.map(([s, a, t]) => `${s} ${a} ${t}`),
 			fc
 				.tuple(fc.constantFrom('up', 'related'), arrowArb, targetArb)
-				.map(([k, a, t]) => `[${k} ${a} ${t}]`),
+				.map(([k, a, t]) => `.${k} ${a} ${t}`),
 			fc.constantFrom(
-				'tag:@query.wave0.tags',
-				'[file.basename: = @query.wave0.file.basename]',
+				'tags == @query.wave0.tags',
+				'file.basename == @query.wave0.file.basename',
 			),
 		);
 		const compoundGraphQueryArb = fc.oneof(
 			graphFilterArb,
-			graphFilterArb.map((q) => `NOT (${q})`),
+			graphFilterArb.map((q) => `not (${q})`),
 			fc
 				.tuple(
-					fc.constantFrom('AND' as const, 'OR' as const),
+					fc.constantFrom('and' as const, 'or' as const),
 					graphFilterArb,
 					graphFilterArb,
 				)

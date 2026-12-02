@@ -27,16 +27,21 @@ const INLINE_LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'or',
 	'not',
 	'contains',
+	'matches',
+	'is',
+	'present',
+	'missing',
+	'valid',
+	'invalid',
 	'true',
 	'false',
-	'nil',
 	'null',
 	'empty',
 	'blank',
 ]);
 
 const INLINE_TOKEN_RE =
-	/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?)|([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
+	/((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\bmatches\s+\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
 
 function mapExprOffsetToRaw(exprOffsets: readonly number[], offset: number): number {
 	const maxIdx = exprOffsets.length - 1;
@@ -84,6 +89,24 @@ function scanUnquotedQueryReferences(
 		while (end < expr.length && expr[end] === '.') {
 			if (expr[end + 1] === '.') {
 				// Stop before `..` range operator (`@query..x`)
+				break;
+			}
+			if (expr[end + 1] === '(') {
+				let depth = 1;
+				let p = end + 2;
+				while (p < expr.length && depth > 0) {
+					if (expr[p] === '\\') {
+						p += 2;
+						continue;
+					}
+					if (expr[p] === '(') depth++;
+					else if (expr[p] === ')') depth--;
+					p++;
+				}
+				if (depth === 0) {
+					end = p;
+					continue;
+				}
 				break;
 			}
 			const segMatch = /^[a-zA-Z0-9_-]+/.exec(expr.slice(end + 1));
@@ -136,17 +159,33 @@ export function analyzeInlineRhizomeSpan(
 		if (rawEnd <= rawStart) {
 			continue;
 		}
-		let kind: CodeBlockTokenKind;
 		if (match[1] !== undefined) {
+			rawTokens.push({ startOffset: rawStart, endOffset: rawEnd, kind: 'liquid-variable' });
+			continue;
+		}
+		if (match[2] !== undefined) {
+			const slashIdx = match[2].indexOf('/');
+			const kwEnd = mapExprOffsetToRaw(exprOffsets, exprStart + 7);
+			const rxStart = mapExprOffsetToRaw(exprOffsets, exprStart + slashIdx);
+			if (kwEnd > rawStart) {
+				rawTokens.push({ startOffset: rawStart, endOffset: kwEnd, kind: 'liquid-keyword' });
+			}
+			if (rawEnd > rxStart) {
+				rawTokens.push({ startOffset: rxStart, endOffset: rawEnd, kind: 'liquid-string' });
+			}
+			continue;
+		}
+		let kind: CodeBlockTokenKind;
+		if (match[3] !== undefined) {
 			kind = 'liquid-string';
-		} else if (match[2] !== undefined) {
-			kind = 'liquid-filter';
-		} else if (match[3] !== undefined) {
-			kind = 'liquid-number';
 		} else if (match[4] !== undefined) {
+			kind = 'liquid-filter';
+		} else if (match[5] !== undefined) {
+			kind = 'liquid-number';
+		} else if (match[6] !== undefined) {
 			kind = 'liquid-variable';
 		} else {
-			const word = match[5] ?? '';
+			const word = match[7] ?? '';
 			kind = INLINE_LIQUID_KEYWORDS.has(word) ? 'liquid-keyword' : 'liquid-variable';
 		}
 		rawTokens.push({ startOffset: rawStart, endOffset: rawEnd, kind });

@@ -338,13 +338,13 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect(doc.tasks[0]?.origin).toBe('Projects/Roadmap.md#Roadmap');
 		expect(doc.tasks[1]?.origin).toBe('Projects/Roadmap.md#^pr-block');
 
-		// Built-in tasks: / task: scope
-		const q1 = compileQuery('task:specification', config, 1700000000000);
+		// Liquid-harmonized tasks.text & correlated tasks { ... } filter
+		const q1 = compileQuery('tasks.text contains "specification"', config, 1700000000000);
 		expect(q1.executable).toBe(true);
 		expect(evaluateDoc(doc, q1.prepared!)).toBe(true);
 
 		// @this.tasks resolution
-		const q2 = compileQuery('tasks:@this.tasks.0.text', config, 1700000000000, doc);
+		const q2 = compileQuery('tasks.text == @this.tasks.0.text', config, 1700000000000, doc);
 		expect(q2.executable).toBe(true);
 		expect(evaluateDoc(doc, q2.prepared!)).toBe(true);
 
@@ -352,9 +352,9 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		const tplCtx = buildRhizomeTemplateContext({ [HOST_QUERY_KEY]: [doc] });
 		expect((tplCtx['@this'] as { tasks: unknown[] }).tasks).toEqual(doc.tasks);
 
-		// Explain plan for tasks: scope
+		// Explain plan for tasks.text
 		const explained = analyzeQueryExplain(
-			'tasks:"Write specification"',
+			'tasks.text contains "Write specification"',
 			{
 				timeZone: 'UTC',
 				propertyTypes: {},
@@ -362,7 +362,7 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			1700000000000,
 		);
 		expect(explained.astBullets.join('\n')).toContain('contains `Write specification`');
-		expect(explained.astBullets.join('\n')).toContain('`tasks`');
+		expect(explained.astBullets.join('\n')).toContain('`tasks.text`');
 
 		// Document digest changes when tasks change
 		const docWithoutTasks = normalizeObsidianMetadata(

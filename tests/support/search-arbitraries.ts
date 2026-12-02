@@ -1,19 +1,23 @@
 import * as fc from 'fast-check';
 import {
+	FILE_SCALAR_FIELD_TYPES,
 	MAX_QUERY_LENGTH,
 	MAX_SYNTACTIC_DEPTH,
 	resolveQueryPropertyType,
-	VIRTUAL_FILE_KEYS_LIST,
-	type LeafMatcher,
+	type CollectionBlockNode,
+	type EpistemicStateKeyword,
+	type FileScalarFieldName,
 	type NormalizedDocument,
 	type ObsidianPropertyType,
+	type PredicateNode,
 	type PreparedQuery,
-	type PropertyFilterNode,
-	type PropertyOperator,
+	type QueryComparisonOperator,
+	type QueryRhsOperandAST,
+	type QuerySubjectAST,
 	type ResolvedEngineConfig,
-	type ScopedFilterNode,
 	type SearchAST,
-	type ValueExprAST,
+	type SearchProseNode,
+	type TagFilterNode,
 } from '../../src/core/search';
 import {
 	documentInputArb,
@@ -23,264 +27,280 @@ import {
 	evaluatorVault,
 } from './search-evaluator-documents';
 import {
-	buildCustomValueExprArb,
-	buildValueExprArb,
 	printableTemporalLiteralArb,
 	quotedValueArb,
-	rhsLeafMatcherArb,
-	structuralRegexMatcherArb,
-	unquotedIdentifierArb,
+	structuralRegexRhsArb,
 } from './search-leaf-arbitraries';
-import { computeSyntacticDepth, printAST } from './search-printer';
+import { computeSyntacticDepth, encodeDoubleQuoted, printAST } from './search-printer';
 
-export const printableValueExprArb = buildValueExprArb(2);
+const epistemicKeywordArb: fc.Arbitrary<EpistemicStateKeyword> = fc.constantFrom(
+	'null',
+	'present',
+	'missing',
+	'valid',
+	'invalid',
+);
 
-export function printableScopedFilterArb(
-	resolvedConfig: ResolvedEngineConfig,
-): fc.Arbitrary<ScopedFilterNode> {
-	const scopeNames = Array.from(
-		new Set(
-			resolvedConfig
-				.getAllScopeNames()
-				.map((name) => resolvedConfig.getScope(name)!.canonicalName),
-		),
-	);
-	const colonArb = fc
-		.tuple(
-			fc.constantFrom(...scopeNames),
-			fc.boolean(),
-			fc.oneof(
-				rhsLeafMatcherArb.map((matcher) => ({
-					type: 'VALUE_LEAF' as const,
-					matcher,
-				})),
-				printableValueExprArb,
-			),
-		)
-		.map(([scope, useHashShorthand, expr]) => {
-			if (scope === 'tag' && useHashShorthand) {
-				return {
-					type: 'SCOPED_FILTER' as const,
-					scope: 'tag',
-					rawScope: '#',
-					expr: {
-						type: 'VALUE_LEAF' as const,
-						matcher: { kind: 'string' as const, value: '#work/urgent', quoted: false },
-					},
-				};
-			}
-			return { type: 'SCOPED_FILTER' as const, scope, rawScope: scope, expr };
-		});
-	const comparisonMatcherArb: fc.Arbitrary<LeafMatcher> = fc.oneof(
-		unquotedIdentifierArb.map((value) => ({
-			kind: 'string' as const,
-			value,
-			quoted: false,
-		})),
-		quotedValueArb.map((value) => ({
-			kind: 'string' as const,
-			value,
-			quoted: true,
-		})),
-		unquotedIdentifierArb.map((value) => ({
-			kind: 'string' as const,
-			value: `-${value}`,
-			quoted: false,
-		})),
-	);
-	const comparisonArb: fc.Arbitrary<ScopedFilterNode> = fc
-		.tuple(
-			fc.constantFrom(...scopeNames),
-			fc.constantFrom(
-				'=' as const,
-				'!=' as const,
-				'<' as const,
-				'>' as const,
-				'<=' as const,
-				'>=' as const,
-			),
-			comparisonMatcherArb,
-		)
-		.map(([scope, operator, matcher]) => ({
-			type: 'SCOPED_FILTER' as const,
-			scope,
-			rawScope: scope,
-			operator,
-			expr: { type: 'VALUE_LEAF' as const, matcher },
-		}));
-	return fc.oneof({ weight: 4, arbitrary: colonArb }, { weight: 1, arbitrary: comparisonArb });
-}
+export const signedNumberArb: fc.Arbitrary<number> = fc.oneof(
+	fc.integer({ min: -500, max: 500 }),
+	fc.integer({ min: -1000, max: 1000 }).map((n) => n / 10),
+);
 
-export const unsignedNumberLiteralArb = fc
-	.tuple(
-		fc.integer({ min: 0, max: 99999 }),
-		fc.option(fc.integer({ min: 0, max: 999 }), { nil: null }),
-	)
-	.map(([integer, fraction]) => `${integer}${fraction !== null ? `.${fraction}` : ''}`);
-
-export const signedNumberLiteralArb = fc
-	.tuple(fc.boolean(), unsignedNumberLiteralArb)
-	.map(([negative, numStr]) => (negative && Number(numStr) > 0 ? `-${numStr}` : numStr));
-
-export function printableColonValueExprArb(
+function rhsForPropertyTypeArb(
 	propType: ObsidianPropertyType,
 	resolvedConfig: ResolvedEngineConfig,
 	refMs: number,
-): fc.Arbitrary<ValueExprAST> {
-	const temporalLiteralArb = printableTemporalLiteralArb(resolvedConfig, refMs);
+): fc.Arbitrary<{ readonly operator: QueryComparisonOperator; readonly rhs: QueryRhsOperandAST }> {
 	if (propType === 'checkbox') {
-		const boolLeafArb: fc.Arbitrary<LeafMatcher> = fc
-			.constantFrom('true', 'false')
-			.map((value) => ({
-				kind: 'string' as const,
-				value,
-				quoted: false,
+		return fc
+			.tuple(fc.constantFrom<'==' | '!='>('==', '!='), fc.boolean())
+			.map(([operator, value]) => ({
+				operator,
+				rhs: { kind: 'boolean', value, raw: String(value) },
 			}));
-		return buildCustomValueExprArb(boolLeafArb, 1);
 	}
 	if (propType === 'number') {
-		const numLeafArb: fc.Arbitrary<LeafMatcher> = fc.oneof(
-			signedNumberLiteralArb.map((value) => ({
-				kind: 'string' as const,
-				value,
-				quoted: false,
-			})),
-			structuralRegexMatcherArb,
-		);
-		return buildCustomValueExprArb(numLeafArb, 1);
+		return fc
+			.tuple(
+				fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
+				signedNumberArb,
+			)
+			.map(([operator, value]) => ({
+				operator,
+				rhs: {
+					kind: 'number',
+					value: value === 0 ? 0 : value,
+					raw: String(value === 0 ? 0 : value),
+				},
+			}));
 	}
 	if (propType === 'date' || propType === 'datetime') {
-		const tempLeafArb: fc.Arbitrary<LeafMatcher> = fc.oneof(
-			temporalLiteralArb.map((value) => ({
+		return fc
+			.tuple(
+				fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
+				printableTemporalLiteralArb(resolvedConfig, refMs),
+			)
+			.map(([operator, raw]) => ({
+				operator,
+				rhs: /^\d{4}$/.test(raw)
+					? { kind: 'number', value: Number(raw), raw }
+					: { kind: 'temporal', raw },
+			}));
+	}
+	// text / multitext
+	const strCompareArb = fc
+		.tuple(
+			fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>=', 'contains'),
+			quotedValueArb,
+		)
+		.map(([operator, value]) => ({
+			operator,
+			rhs: {
 				kind: 'string' as const,
 				value,
-				quoted: false,
+				quoted: true as const,
+				raw: encodeDoubleQuoted(value),
+			},
+		}));
+	const regexCompareArb = structuralRegexRhsArb.map((rhs) => ({
+		operator: 'matches' as const,
+		rhs,
+	}));
+	const nullEqArb = fc.constantFrom<'==' | '!='>('==', '!=').map((operator) => ({
+		operator,
+		rhs: { kind: 'null' as const },
+	}));
+	return fc.oneof({ weight: 4, arbitrary: strCompareArb }, regexCompareArb, nullEqArb);
+}
+
+export const printableTagFilterArb: fc.Arbitrary<TagFilterNode> = fc
+	.constantFrom('work', 'work/urgent', 'sprint', 'note', 'alpha')
+	.map((tag) => ({ type: 'TAG_FILTER', tag, rawTag: `#${tag}` }));
+
+export const printableSearchProseArb: fc.Arbitrary<SearchProseNode> = fc
+	.tuple(
+		fc.array(fc.constantFrom('synaptic plasticity', 'neuro*', 'action items', 'hippocampal'), {
+			minLength: 1,
+			maxLength: 2,
+		}),
+		fc.option(fc.constantFrom('work', 'sprint'), { nil: null }),
+		fc.constantFrom<number | null>(null, 4, 8),
+		fc.constantFrom<0 | 1 | 2>(0, 1, 2),
+	)
+	.map(([phrases, optTag, near, fuzzy]) => ({
+		type: 'SEARCH_PROSE',
+		items: [
+			...phrases.map((v) => ({
+				kind: 'phrase' as const,
+				value: v,
+				raw: encodeDoubleQuoted(v),
 			})),
-			structuralRegexMatcherArb,
-		);
-		return buildCustomValueExprArb(tempLeafArb, 1);
-	}
-	return fc.oneof(
-		rhsLeafMatcherArb.map((matcher): ValueExprAST => ({
-			type: 'VALUE_LEAF',
-			matcher,
-		})),
-		printableValueExprArb,
-	);
-}
+			...(optTag ? [{ kind: 'tag' as const, tag: optTag, raw: `#${optTag}` }] : []),
+		],
+		near,
+		fuzzy,
+	}));
 
-function printablePropertyFilterArb(
-	resolvedConfig: ResolvedEngineConfig,
-	refMs: number,
-): fc.Arbitrary<PropertyFilterNode> {
-	const propKeys = [
-		...Object.keys(resolvedConfig.propertyTypes),
-		' SCORE ',
-		'status',
-		'category',
-		'Due Date',
-		...VIRTUAL_FILE_KEYS_LIST,
-	];
-	const temporalLiteralArb = printableTemporalLiteralArb(resolvedConfig, refMs);
-	const propOperatorArb: fc.Arbitrary<PropertyOperator> = fc.constantFrom(
-		'EXISTS',
-		'EMPTY',
-		':',
-		'=',
-		'!=',
-		'<',
-		'>',
-		'<=',
-		'>=',
-	);
-
-	return fc
-		.tuple(fc.constantFrom(...propKeys), propOperatorArb)
-		.chain(([rawKey, requestedOp]) => {
-			const key = rawKey.trim().toLowerCase();
-			const propType = resolveQueryPropertyType(key, resolvedConfig.propertyTypes);
-			const op: PropertyOperator =
-				propType === 'checkbox' && ['<', '>', '<=', '>='].includes(requestedOp)
-					? '='
-					: requestedOp;
-			if (op === 'EXISTS' || op === 'EMPTY') {
-				return fc.constant<PropertyFilterNode>({
-					type: 'PROPERTY_FILTER',
-					key,
-					rawKey,
-					operator: op,
-				});
-			}
-			if (op === ':') {
-				return printableColonValueExprArb(propType, resolvedConfig, refMs).map(
-					(valueExpr) => ({
-						type: 'PROPERTY_FILTER' as const,
-						key,
-						rawKey,
-						operator: ':' as const,
-						valueExpr,
-					}),
-				);
-			}
-
-			let matcherArb: fc.Arbitrary<LeafMatcher>;
-			if (propType === 'number') {
-				matcherArb = signedNumberLiteralArb.map((value) => ({
-					kind: 'string' as const,
-					value,
-					quoted: false,
-				}));
-			} else if (propType === 'checkbox') {
-				matcherArb = fc.constantFrom('true', 'false').map((value) => ({
-					kind: 'string' as const,
-					value,
-					quoted: false,
-				}));
-			} else if (propType === 'date' || propType === 'datetime') {
-				matcherArb = temporalLiteralArb.map((value) => ({
-					kind: 'string' as const,
-					value,
-					quoted: false,
-				}));
-			} else {
-				matcherArb = fc.oneof(
-					unquotedIdentifierArb.map((value) => ({
-						kind: 'string' as const,
-						value,
-						quoted: false,
-					})),
-					quotedValueArb.map((value) => ({
-						kind: 'string' as const,
-						value,
-						quoted: true,
-					})),
-				);
-			}
-			return matcherArb.map((matcher) => ({
-				type: 'PROPERTY_FILTER' as const,
-				key,
-				rawKey,
-				operator: op,
-				valueExpr: { type: 'VALUE_LEAF' as const, matcher },
-			}));
-		});
-}
-
-export function printableExecutableAstArb(
+export function printableClosedWorldAtomArb(
 	resolvedConfig: ResolvedEngineConfig,
 	refMs: number,
 ): fc.Arbitrary<SearchAST> {
-	const atomAstArb: fc.Arbitrary<SearchAST> = fc.oneof(
-		printableScopedFilterArb(resolvedConfig),
-		printablePropertyFilterArb(resolvedConfig, refMs),
+	const fileFields = Object.keys(FILE_SCALAR_FIELD_TYPES) as FileScalarFieldName[];
+	const filePredArb: fc.Arbitrary<PredicateNode> = fc
+		.constantFrom(...fileFields)
+		.chain((field) => {
+			const propType = FILE_SCALAR_FIELD_TYPES[field];
+			const subj: QuerySubjectAST = {
+				kind: 'file_field',
+				field,
+				rawPath: `file.${field}`,
+			};
+			return fc.oneof(
+				rhsForPropertyTypeArb(propType, resolvedConfig, refMs).map(
+					({ operator, rhs }): PredicateNode => ({
+						type: 'PREDICATE',
+						subject: subj,
+						predicate: { kind: 'compare', operator, rhs },
+					}),
+				),
+				fc
+					.tuple(epistemicKeywordArb, fc.boolean())
+					.map(([state, negated]): PredicateNode => ({
+						type: 'PREDICATE',
+						subject: subj,
+						predicate: { kind: 'epistemic', state, negated },
+					})),
+			);
+		});
+
+	const strCollArb: fc.Arbitrary<PredicateNode> = fc
+		.constantFrom<'tags' | 'aliases' | 'cssclasses'>('tags', 'aliases', 'cssclasses')
+		.chain((collection) => {
+			const subj: QuerySubjectAST = { kind: 'string_collection', collection };
+			return fc.oneof(
+				fc.constant<PredicateNode>({
+					type: 'PREDICATE',
+					subject: subj,
+					predicate: { kind: 'bare' },
+				}),
+				rhsForPropertyTypeArb('multitext', resolvedConfig, refMs).map(
+					({ operator, rhs }): PredicateNode => ({
+						type: 'PREDICATE',
+						subject: subj,
+						predicate: { kind: 'compare', operator, rhs },
+					}),
+				),
+			);
+		});
+
+	const collBlockArb: fc.Arbitrary<CollectionBlockNode> = fc.oneof(
+		fc.constant<CollectionBlockNode>({
+			type: 'COLLECTION_BLOCK',
+			collection: 'headings',
+			rawCollection: 'headings',
+			filter: {
+				type: 'PREDICATE',
+				subject: { kind: 'item_field', field: 'level' },
+				predicate: {
+					kind: 'compare',
+					operator: '<=',
+					rhs: { kind: 'number', value: 3, raw: '3' },
+				},
+			},
+		}),
+		fc.constant<CollectionBlockNode>({
+			type: 'COLLECTION_BLOCK',
+			collection: 'tasks',
+			rawCollection: 'tasks',
+			filter: {
+				type: 'PREDICATE',
+				subject: { kind: 'item_field', field: 'status' },
+				predicate: {
+					kind: 'compare',
+					operator: '==',
+					rhs: { kind: 'string', value: 'open', quoted: true, raw: '"open"' },
+				},
+			},
+		}),
 	);
 
+	return fc.oneof(printableTagFilterArb, filePredArb, strCollArb, collBlockArb);
+}
+
+export function printablePropertyPredicateArb(
+	resolvedConfig: ResolvedEngineConfig,
+	refMs: number,
+): fc.Arbitrary<PredicateNode> {
+	const propKeys = [
+		...Object.keys(resolvedConfig.propertyTypes),
+		'status',
+		'category',
+		'Due Date',
+	];
+
+	const keySubjArb: fc.Arbitrary<{ subject: QuerySubjectAST; propType: ObsidianPropertyType }> =
+		fc.tuple(fc.constantFrom(...propKeys), fc.boolean()).map(([rawKey, explicitNamespace]) => {
+			const key = rawKey.trim().toLowerCase();
+			return {
+				subject: { kind: 'property', key, rawKey: rawKey.trim(), explicitNamespace },
+				propType: resolveQueryPropertyType(key, resolvedConfig.propertyTypes),
+			};
+		});
+
+	const clsSubjArb: fc.Arbitrary<{ subject: QuerySubjectAST; propType: ObsidianPropertyType }> =
+		fc
+			.tuple(
+				fc.constantFrom(
+					{ raw: 'status > primary', type: 'text' as const },
+					{ raw: 'score > (q1 | q2)', type: 'number' as const },
+					{ raw: '(status | category)', type: 'text' as const },
+				),
+				fc.boolean(),
+			)
+			.map(([spec, explicitNamespace]) => ({
+				subject: {
+					kind: 'classifier',
+					rawClassifier: spec.raw,
+					explicitNamespace,
+				},
+				propType: spec.type,
+			}));
+
+	return fc
+		.oneof({ weight: 3, arbitrary: keySubjArb }, clsSubjArb)
+		.chain(({ subject, propType }) =>
+			fc.oneof(
+				fc.constant<PredicateNode>({
+					type: 'PREDICATE',
+					subject,
+					predicate: { kind: 'bare' },
+				}),
+				fc
+					.tuple(epistemicKeywordArb, fc.boolean())
+					.map(([state, negated]): PredicateNode => ({
+						type: 'PREDICATE',
+						subject,
+						predicate: { kind: 'epistemic', state, negated },
+					})),
+				rhsForPropertyTypeArb(propType, resolvedConfig, refMs).map(
+					({ operator, rhs }): PredicateNode => ({
+						type: 'PREDICATE',
+						subject,
+						predicate: { kind: 'compare', operator, rhs },
+					}),
+				),
+			),
+		);
+}
+
+function buildAstFromAtomArb(atomAstArb: fc.Arbitrary<SearchAST>): fc.Arbitrary<SearchAST> {
 	function buildAstRec(depth: number): fc.Arbitrary<SearchAST> {
 		if (depth <= 0) return atomAstArb;
 		const subArb = buildAstRec(depth - 1);
-		const notArb: fc.Arbitrary<SearchAST> = fc
-			.tuple(fc.constantFrom('NOT' as const, '!' as const), subArb)
-			.map(([syntax, child]) => ({ type: 'NOT' as const, syntax, child }));
+		const notArb: fc.Arbitrary<SearchAST> = subArb.map((child) => ({
+			type: 'NOT' as const,
+			child,
+		}));
 		const logicalArb: fc.Arbitrary<SearchAST> = fc
 			.tuple(
 				fc.constantFrom('AND' as const, 'OR' as const),
@@ -303,6 +323,31 @@ export function printableExecutableAstArb(
 				printAST(ast).length <= MAX_QUERY_LENGTH &&
 				computeSyntacticDepth(ast) <= MAX_SYNTACTIC_DEPTH,
 		);
+}
+
+/** Generates arbitrary executable `SearchAST` trees (both Open-World 4VL and Closed-World 2VL). */
+export function printableExecutableAstArb(
+	resolvedConfig: ResolvedEngineConfig,
+	refMs: number,
+): fc.Arbitrary<SearchAST> {
+	return buildAstFromAtomArb(
+		fc.oneof(
+			printableClosedWorldAtomArb(resolvedConfig, refMs),
+			printablePropertyPredicateArb(resolvedConfig, refMs),
+			printableSearchProseArb,
+		),
+	);
+}
+
+/**
+ * Generates strictly 2VL Closed-World `SearchAST` trees where Classical Law of Excluded Middle
+ * (`A or not A = U`, `A and not A = ∅`) holds alongside De Morgan's Laws.
+ */
+export function printableClosedWorldAstArb(
+	resolvedConfig: ResolvedEngineConfig,
+	refMs: number,
+): fc.Arbitrary<SearchAST> {
+	return buildAstFromAtomArb(printableClosedWorldAtomArb(resolvedConfig, refMs));
 }
 
 export function normalizedDocumentArb(

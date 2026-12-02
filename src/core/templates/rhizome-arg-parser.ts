@@ -13,6 +13,11 @@ import {
 	evalExprOuterSync,
 	UNSAFE_PROTOTYPE_KEYS,
 } from './rhizome-context-scope';
+import {
+	hasClassifierSegmentSubToken,
+	LEADING_DOT_PROPS_SENTINEL,
+	SentinelPropertySubToken,
+} from './liquid-4vl-tokens';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
@@ -169,7 +174,8 @@ export function markStructuredEagerFilter<
 
 const PLAIN_OPTION_KEY_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*/;
 const PLAIN_KEYWORD_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*/;
-const BINARY_OP_START_RE = /^(?:==|!=|>=|<=|[+\-*/%><]|(?:and|or|contains)(?![a-zA-Z0-9_-]))/;
+const BINARY_OP_START_RE =
+	/^(?:==|!=|>=|<=|[+\-*/%><]|(?:and|or|contains|matches|is)(?![a-zA-Z0-9_-]))/;
 
 function isBlankChar(ch: string | undefined): boolean {
 	return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
@@ -493,7 +499,11 @@ export function resolveStaticTargetSegments(
 	if (arg.targetPath !== null) {
 		return arg.targetPath.segments;
 	}
-	if (!TypeGuards.isPropertyAccessToken(arg.expr) || arg.expr.variable !== undefined) {
+	if (
+		!TypeGuards.isPropertyAccessToken(arg.expr) ||
+		arg.expr.variable !== undefined ||
+		hasClassifierSegmentSubToken(arg.expr)
+	) {
 		return null;
 	}
 	const props = arg.expr.props;
@@ -513,6 +523,10 @@ export function resolveStaticTargetSegments(
 
 	for (let i = 0; i < props.length - 1; i++) {
 		const mid = props[i]!;
+		if (mid instanceof SentinelPropertySubToken) {
+			if (mid.isClassifier) return null;
+			continue;
+		}
 		if (isIdentifierSubToken(mid) && UNSAFE_PROTOTYPE_KEYS.has(mid.content)) {
 			return null;
 		}
@@ -522,6 +536,9 @@ export function resolveStaticTargetSegments(
 	}
 
 	const last = props[props.length - 1]!;
+	if (last instanceof SentinelPropertySubToken) {
+		return null;
+	}
 	if (isIdentifierSubToken(last)) {
 		const name = last.content;
 		if (name.startsWith('@') || UNSAFE_PROTOTYPE_KEYS.has(name)) return null;
@@ -545,13 +562,21 @@ export function resolveDynamicLeafTargetSegmentsSync(
 ): readonly string[] | null {
 	const staticSegs = resolveStaticTargetSegments(arg);
 	if (staticSegs !== null) return staticSegs;
-	if (!TypeGuards.isPropertyAccessToken(arg.expr) || arg.expr.variable !== undefined) {
+	if (
+		!TypeGuards.isPropertyAccessToken(arg.expr) ||
+		arg.expr.variable !== undefined ||
+		hasClassifierSegmentSubToken(arg.expr)
+	) {
 		return null;
 	}
 	const props = arg.expr.props;
 	if (props.length < 2) return null;
 	for (let i = 0; i < props.length - 1; i++) {
 		const mid = props[i]!;
+		if (mid instanceof SentinelPropertySubToken) {
+			if (mid.isClassifier) return null;
+			continue;
+		}
 		if (isIdentifierSubToken(mid) && UNSAFE_PROTOTYPE_KEYS.has(mid.content)) {
 			return null;
 		}
@@ -560,6 +585,7 @@ export function resolveDynamicLeafTargetSegmentsSync(
 		}
 	}
 	const last = props[props.length - 1]!;
+	if (last instanceof SentinelPropertySubToken) return null;
 	const evaluated = evalExprOuterSync(last, ctx, true);
 	if (typeof evaluated !== 'string' && typeof evaluated !== 'number') {
 		return null;
@@ -572,11 +598,15 @@ export function resolveDynamicLeafTargetSegmentsSync(
 }
 
 /**
- * Extracts static property path segments from a `PropertyAccessToken` (for `prune: properties.secret, properties["due date"]`),
+ * Extracts static property path segments from a `PropertyAccessToken` (for `prune: properties.secret, .secret`),
  * returning `null` if `token` is not a static property path or contains unsafe keys.
  */
 export function extractStaticPropertyPath(token: ValueToken): readonly string[] | null {
-	if (!TypeGuards.isPropertyAccessToken(token) || token.variable !== undefined) {
+	if (
+		!TypeGuards.isPropertyAccessToken(token) ||
+		token.variable !== undefined ||
+		hasClassifierSegmentSubToken(token)
+	) {
 		return null;
 	}
 	const propToken: PropertyAccessToken = token;
@@ -584,6 +614,13 @@ export function extractStaticPropertyPath(token: ValueToken): readonly string[] 
 	const out: string[] = [];
 	for (let i = 0; i < propToken.props.length; i++) {
 		const p = propToken.props[i]!;
+		if (p instanceof SentinelPropertySubToken) {
+			if (i === 0 && p.sentinelKey === LEADING_DOT_PROPS_SENTINEL) {
+				out.push('properties');
+				continue;
+			}
+			return null;
+		}
 		if (isIdentifierSubToken(p)) {
 			if ((i === 0 && p.content.startsWith('@')) || UNSAFE_PROTOTYPE_KEYS.has(p.content)) {
 				return null;

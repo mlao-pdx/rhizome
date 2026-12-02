@@ -32,7 +32,7 @@ describe('document cache integration', () => {
 
 		const result = await runVaultQuery(
 			vault.app,
-			{ active: '[status: active]' },
+			{ active: '.status == "active"' },
 			{
 				timeZone: 'UTC',
 				referenceTimeMs: 1_700_000_000_000,
@@ -81,13 +81,13 @@ describe('document cache integration', () => {
 
 		const first = await runVaultQuery(
 			vault.app,
-			{ work: '#work', all: 'path:"notes"' },
+			{ work: '#work', all: 'file.path contains "notes"' },
 			options,
 		);
 		const digest = cache.digest();
 		const second = await runVaultQuery(
 			vault.app,
-			{ work: '#work', all: 'path:"notes"' },
+			{ work: '#work', all: 'file.path contains "notes"' },
 			options,
 		);
 
@@ -111,7 +111,7 @@ describe('document cache integration', () => {
 		const cache = new NormalizedDocumentCache(vault.app, logger);
 		const index = new BacklinkIndex(vault.app, () => false, logger);
 		const roster = new ActiveQueryRoster(vault.app, logger, index, cache);
-		const queries = { all: 'path:"notes"' };
+		const queries = { all: 'file.path contains "notes"' };
 		const options = { timeZone: 'UTC', referenceTimeMs: 1_700_000_000_000 };
 		const initial = await runVaultQuery(vault.app, queries, {
 			...options,
@@ -155,7 +155,7 @@ describe('document cache integration', () => {
 
 		const result = await runVaultQuery(
 			vault.app,
-			{ all: 'path:"notes"' },
+			{ all: 'file.path contains "notes"' },
 			{ timeZone: 'UTC', referenceTimeMs: 1_700_000_000_000 },
 			logger,
 		);
@@ -196,7 +196,7 @@ describe('document cache integration', () => {
 		const cache = new NormalizedDocumentCache(vault.app, logger);
 		const index = new BacklinkIndex(vault.app, () => false);
 		const roster = new ActiveQueryRoster(vault.app, logger, index, cache);
-		const queries = { all: 'path:"notes"' };
+		const queries = { all: 'file.path contains "notes"' };
 		const options = { timeZone: 'UTC', referenceTimeMs: 1_700_000_000_000 };
 		const initial = await runVaultQuery(vault.app, queries, {
 			...options,
@@ -265,7 +265,7 @@ describe('document cache integration', () => {
 
 		await runVaultQuery(
 			vault.app,
-			{ all: 'path:"notes"' },
+			{ all: 'file.path contains "notes"' },
 			{
 				...options,
 				cache,
@@ -284,7 +284,7 @@ describe('document cache integration', () => {
 
 		await runVaultQuery(
 			vault.app,
-			{ all: 'path:"notes"' },
+			{ all: 'file.path contains "notes"' },
 			{
 				...options,
 				cache,
@@ -318,7 +318,7 @@ describe('document cache integration', () => {
 			backlinkIndex: index,
 		};
 
-		await runVaultQuery(vault.app, { all: 'path:"notes"' }, options);
+		await runVaultQuery(vault.app, { all: 'file.path contains "notes"' }, options);
 		const first = calls.filter((call) => call.source === 'query.cache').at(-1);
 		expect(first).toMatchObject({
 			add: 3,
@@ -329,7 +329,7 @@ describe('document cache integration', () => {
 			uncached: 0,
 		});
 
-		await runVaultQuery(vault.app, { all: 'path:"notes"' }, options);
+		await runVaultQuery(vault.app, { all: 'file.path contains "notes"' }, options);
 		const second = calls.filter((call) => call.source === 'query.cache').at(-1);
 		expect(second).toMatchObject({ add: 0, update: 0, remove: 0, hits: 3, stale: 0 });
 		expect(
@@ -344,7 +344,10 @@ describe('document cache integration', () => {
 		const cache = new NormalizedDocumentCache(vault.app);
 		const index = new BacklinkIndex(vault.app, () => false);
 		const roster = new ActiveQueryRoster(vault.app, undefined, index, cache);
-		const queries = { inbound: 'backlinks:"n2"', all: 'path:"notes"' };
+		const queries = {
+			inbound: 'backlinks.path contains "n2"',
+			all: 'file.path contains "notes"',
+		};
 		const options = { timeZone: 'UTC', referenceTimeMs: 1_700_000_000_000 };
 		const initial = await runVaultQuery(vault.app, queries, {
 			...options,

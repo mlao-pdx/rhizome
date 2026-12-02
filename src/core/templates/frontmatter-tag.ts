@@ -22,6 +22,7 @@ import {
 	measureSerializedFrontmatterCharsBounded,
 } from './render-limits';
 import { isArrayLiteralToken } from './rhizome-array-literal';
+import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	assertNoDirectionModifiers,
 	parseArgListFromString,
@@ -145,6 +146,14 @@ export function parseFrontmatterTagArgs(
 		}
 
 		for (const pos of parsed.positional) {
+			if (pos.targetPath === null && hasClassifierSegmentSubToken(pos.expr)) {
+				return failFrontmatterArgs(
+					`Classifier selector '${pos.rawExpr}' in '{% frontmatter %}' requires 'as <key>'.`,
+					`Specify an explicit target frontmatter key, e.g., '${pos.rawExpr} as value'.`,
+					headerSpan,
+					file,
+				);
+			}
 			if (pos.targetPath === null && isStaticScalarOrArrayToken(pos.expr)) {
 				return failFrontmatterArgs(
 					`Literal or temporal expression '${pos.rawExpr}' in '{% frontmatter %}' requires 'as <key>'.`,
