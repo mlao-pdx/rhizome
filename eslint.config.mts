@@ -23,22 +23,25 @@ export default defineConfig(
 		'scripts/audit-bundle.mjs',
 	]),
 	{
+		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],
 		languageOptions: {
 			globals: {
 				...globals.browser,
 				__DEV__: 'readonly',
 			},
+		},
+	},
+	{
+		languageOptions: {
 			parserOptions: {
 				projectService: {
 					allowDefaultProject: [
 						'eslint.config.mts',
-						'manifest.json',
 						'vitest.config.ts',
 						'vitest.properties.config.ts',
 					],
 				},
 				tsconfigRootDir: import.meta.dirname,
-				extraFileExtensions: ['.json'],
 			},
 		},
 	},

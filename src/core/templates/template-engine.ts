@@ -345,11 +345,11 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 const THIS_QUERY_REF_RE = /@this(?![a-zA-Z0-9_+-])/;
 const LIQUID_TAG_OR_OUTPUT_RE = /\{%-?([\s\S]*?)-?%\}|\{\{-?([\s\S]*?)-?\}\}/g;
 const LIQUID_QUOTED_STRING_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
-const AT_THIS_IDENTIFIER_RE = /(?<![a-zA-Z0-9_.-])@this(?![a-zA-Z0-9_-])/;
+const AT_THIS_IDENTIFIER_RE = /(?:^|[^a-zA-Z0-9_.-])@this(?![a-zA-Z0-9_-])/;
 const LOCATIONS_QUERY_REF_RE =
 	/@(?:this|query\.[a-zA-Z_][a-zA-Z0-9_-]*)\.locations(?![a-zA-Z0-9_-])/i;
 const LOCATIONS_LIQUID_REF_RE =
-	/(?<![a-zA-Z0-9_-])locations(?![a-zA-Z0-9_-])|\[\s*['"]locations['"]\s*\]/;
+	/(?:^|[^a-zA-Z0-9_-])locations(?![a-zA-Z0-9_-])|\[\s*['"]locations['"]\s*\]/;
 const SPATIAL_FILTER_REF_RE = /\|\s*(?:inside|encloses)(?![a-zA-Z0-9_-])/;
 const LOOP_TAG_RE =
 	/\{%-?\s*for\b|\{%-?\s*render\b[^%]*,\s*for\s*:|\{%-?\s*rhizome\b[\s\S]*?(?:\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b|\brender\b[^\r\n]*,\s*for\s*:)/;

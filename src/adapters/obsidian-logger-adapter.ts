@@ -65,7 +65,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	private readonly defaultRootPath: string;
 
 	private pendingLines: string[] = [];
-	private flushTimer: ReturnType<typeof setTimeout> | undefined;
+	private flushTimer: number | undefined;
 	private writeQueue: Promise<void> = Promise.resolve();
 	private activeSegmentPath: string | undefined;
 	private activeSegmentBytes = 0;
@@ -131,7 +131,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	 */
 	flush(): Promise<void> {
 		if (this.flushTimer !== undefined) {
-			clearTimeout(this.flushTimer);
+			window.clearTimeout(this.flushTimer);
 			this.flushTimer = undefined;
 		}
 		if (this.pendingLines.length > 0) {
@@ -151,7 +151,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 		if (this.flushTimer !== undefined) {
 			return;
 		}
-		this.flushTimer = setTimeout(() => {
+		this.flushTimer = window.setTimeout(() => {
 			this.flushTimer = undefined;
 			void this.flush();
 		}, this.debounceMs);
@@ -263,7 +263,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	 */
 	async clearLogs(): Promise<void> {
 		if (this.flushTimer !== undefined) {
-			clearTimeout(this.flushTimer);
+			window.clearTimeout(this.flushTimer);
 			this.flushTimer = undefined;
 		}
 		this.pendingLines.length = 0;

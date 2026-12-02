@@ -3,7 +3,7 @@
   "name": "Rhizome",
   "version": "0.1.0",
   "minAppVersion": "1.14.0",
-  "description": "An index and template engine for Obsidian.",
+  "description": "An index and template engine for your vault.",
   "author": "B.P. \"Beppie\" Shortway",
   "isDesktopOnly": false
 }
