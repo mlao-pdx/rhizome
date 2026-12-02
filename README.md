@@ -94,9 +94,9 @@ Lint runs on [ESLint](https://eslint.org/); config lives in
   `verbatimModuleSyntax`) already do lint-adjacent work — `tsc` (run via
   `npm run typecheck` or `npm run build`) catches things ESLint won't.
 
-## Licence
+## License
 
-0BSD — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+MIT — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Credits
 

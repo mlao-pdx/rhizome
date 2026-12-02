@@ -42,7 +42,7 @@
     "index",
     "templates"
   ],
-  "license": "0BSD",
+  "license": "MIT",
   "lint-staged": {
     "*.{ts,tsx,js,mjs,mts,cts,json,md,yml,yaml,css}": "prettier --write"
   },
