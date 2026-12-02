@@ -3,7 +3,7 @@
 ## Key Invariants (Summary)
 
 - **P1 (Lossless segmentation):** Concatenating `raw(seg)` across all returned segments reproduces the input UTF-16 string exactly with no empty or adjacent text segments.
-- **P2 (Reading-mode leak zero):** Every recognized `.` or `!` property, every header/closer of a `~` property, and every recognized PositionMarker lies strictly inside comment ranges hidden by Obsidian 1.14 Reading mode.
+- **P2 (Reading-mode leak zero):** Every recognized `.` or `!` property, every header/closer of a `~` property, and every recognized PositionMarker lies strictly inside comment ranges hidden by Obsidian 1.14 Reading mode (verified both statically against scanner rules in Vitest and end-to-end against live Obsidian 1.14 Reading mode via the BDD and soak suites in `docs/spec/Live Obsidian Testing and Soak Specification.md`).
 - **P3 (Leftmost non-nesting):** Bare attempt runs first on eligible non-task unordered list lines; otherwise inline comments scan left-to-right; recognized properties never nest.
 - **P4 (Classifier laws):** Associativity of `|`, `>`, and concatenation; idempotence `E(A|A) ≡ E(A)`; identity of empty operands `E(A|) ≡ E(A>) ≡ E(A()) ≡ E(A)`; right-distributivity `E((B|C)>A) ≡ E((B>A)|(C>A))`; `E(A\|B) ≡ E(A|B)`; max 32 raw outcomes.
 - **P5 (Tag excision & `\#` unescape):** Index value equals `content` with contained `MetadataCache` tags (and preceding whitespace) excised, odd-backslash `\#` unescaped to `#`, trimmed, and null-normalized (`""`, `null`, `Null`, `NULL` -> `null`).
