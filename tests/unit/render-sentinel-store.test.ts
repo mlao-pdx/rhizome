@@ -8,6 +8,7 @@ import {
 import {
 	computeCodeBlockSentinelHash,
 	MAX_SENTINEL_RECORDS,
+	mintSessionId,
 	RenderSentinelStore,
 	SENTINEL_OK_TTL_MS,
 } from '../../src/adapters/render-sentinel-store';
@@ -488,5 +489,53 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		expect(await blockedIdb.getAll()).toEqual([]);
 		await Promise.resolve();
 		expect(closedLateDb).toBe(true);
+	});
+
+	it('mints unique session IDs via randomUUID, getRandomValues fallback, and counter fallback without Math.random', () => {
+		const storeA = new RenderSentinelStore(fakeApp, undefined, {
+			idbStore: new RenderSentinelIdbStore('rhizome-sentinels-a', null),
+		});
+		const storeB = new RenderSentinelStore(fakeApp, undefined, {
+			idbStore: new RenderSentinelIdbStore('rhizome-sentinels-b', null),
+		});
+		expect(storeA.sessionId.length).toBeGreaterThan(0);
+		expect(storeA.sessionId).not.toBe(storeB.sessionId);
+
+		// Primary path: crypto.randomUUID
+		expect(
+			mintSessionId({
+				randomUUID: () => '00000000-0000-4000-8000-000000000001',
+			}),
+		).toBe('00000000-0000-4000-8000-000000000001');
+
+		// Secondary CSPRNG path: crypto.getRandomValues when randomUUID is absent
+		let fillByte = 0xab;
+		const hexId1 = mintSessionId({
+			getRandomValues: <T extends ArrayBufferView | null>(array: T): T => {
+				if (array) {
+					new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(fillByte);
+					fillByte += 1;
+				}
+				return array;
+			},
+		});
+		const hexId2 = mintSessionId({
+			getRandomValues: <T extends ArrayBufferView | null>(array: T): T => {
+				if (array) {
+					new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(fillByte);
+					fillByte += 1;
+				}
+				return array;
+			},
+		});
+		expect(hexId1).toBe('abababababababababababababababab');
+		expect(hexId2).toBe('acacacacacacacacacacacacacacacac');
+
+		// Last-resort deterministic counter path when Web Crypto is absent
+		const fallback1 = mintSessionId(null);
+		const fallback2 = mintSessionId({});
+		expect(fallback1).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
+		expect(fallback2).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
+		expect(fallback1).not.toBe(fallback2);
 	});
 });

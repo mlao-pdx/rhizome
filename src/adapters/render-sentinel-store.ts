@@ -47,11 +47,36 @@ function resolveSentinelDbName(app: App): string {
 	return `rhizome-sentinels-${suffix}`;
 }
 
-function mintSessionId(): string {
-	if (typeof crypto === 'object' && crypto !== null && typeof crypto.randomUUID === 'function') {
-		return crypto.randomUUID();
+let fallbackSessionCounter = 0;
+
+/**
+ * Mints a unique identifier for the current plugin load so startup hydration can distinguish
+ * orphaned `'running'` crash sentinels from prior Obsidian runs.
+ *
+ * @remarks
+ * (bugfix, 2026-12-03) Uses Web Crypto (`crypto.randomUUID` / `crypto.getRandomValues`) with a
+ * deterministic counter fallback rather than `Math.random()`. Although `sessionId` carries no
+ * credentials or auth state, CodeQL's `js/insecure-randomness` (CWE-338) heuristically treats
+ * any `sessionId` property as security-sensitive and flags weak PRNG taint flowing into it.
+ */
+export function mintSessionId(
+	cryptoObj: Partial<Pick<Crypto, 'randomUUID' | 'getRandomValues'>> | null = typeof crypto ===
+	'object'
+		? crypto
+		: null,
+): string {
+	if (typeof cryptoObj === 'object' && cryptoObj !== null) {
+		if (typeof cryptoObj.randomUUID === 'function') {
+			return cryptoObj.randomUUID();
+		}
+		if (typeof cryptoObj.getRandomValues === 'function') {
+			const bytes = new Uint8Array(16);
+			cryptoObj.getRandomValues(bytes);
+			return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+		}
 	}
-	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+	fallbackSessionCounter += 1;
+	return `${Date.now().toString(36)}-${fallbackSessionCounter.toString(36)}`;
 }
 
 function isValidStatus(val: unknown): val is RenderSentinelStatus {
