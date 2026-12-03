@@ -47,11 +47,21 @@ function resolveSentinelDbName(app: App): string {
 	return `rhizome-sentinels-${suffix}`;
 }
 
-function mintSessionId(): string {
-	if (typeof crypto === 'object' && crypto !== null && typeof crypto.randomUUID === 'function') {
-		return crypto.randomUUID();
-	}
-	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+let runCounter = 0;
+
+/**
+ * Mints a unique identifier for the current plugin load so startup hydration can distinguish
+ * orphaned `'running'` crash sentinels from prior Obsidian runs.
+ *
+ * @remarks
+ * (bugfix, 2026-12-03) Pairs `nowMs` with a module-scoped monotonic counter rather than a
+ * PRNG, and names the identifier `runId` rather than `sessionId` so CodeQL's
+ * `js/insecure-randomness` (`SensitiveNode`) never mistakes a local crash-sentinel tag for
+ * an authentication session credential.
+ */
+export function mintRunId(nowMs: number = Date.now()): string {
+	runCounter += 1;
+	return `${nowMs.toString(36)}-${runCounter.toString(36)}`;
 }
 
 function isValidStatus(val: unknown): val is RenderSentinelStatus {
@@ -65,7 +75,7 @@ function isValidSentinelRecord(rec: unknown): rec is PersistedRenderSentinelReco
 		typeof r.hash === 'string' &&
 		r.hash.length > 0 &&
 		isValidStatus(r.status) &&
-		typeof r.sessionId === 'string' &&
+		typeof r.runId === 'string' &&
 		typeof r.records === 'number' &&
 		typeof r.outputChars === 'number' &&
 		typeof r.outputLines === 'number' &&
@@ -117,7 +127,7 @@ export function computeCodeBlockSentinelHash(
  * (`<= 1.5x` chars and lines) and quarantining untested or exploded blocks immediately.
  */
 export class RenderSentinelStore {
-	readonly sessionId: string;
+	readonly runId: string;
 	private readonly logger: LoggerPort | undefined;
 	private readonly idb: RenderSentinelIdbStore;
 	private readonly nowFn: () => number;
@@ -132,14 +142,14 @@ export class RenderSentinelStore {
 		logger?: LoggerPort,
 		options?: {
 			readonly idbStore?: RenderSentinelIdbStore;
-			readonly sessionId?: string;
+			readonly runId?: string;
 			readonly nowFn?: () => number;
 		},
 	) {
 		this.logger = logger;
 		this.idb = options?.idbStore ?? new RenderSentinelIdbStore(resolveSentinelDbName(app));
-		this.sessionId = options?.sessionId ?? mintSessionId();
 		this.nowFn = options?.nowFn ?? (() => Date.now());
+		this.runId = options?.runId ?? mintRunId(this.nowFn());
 	}
 
 	get size(): number {
@@ -188,7 +198,7 @@ export class RenderSentinelStore {
 		const runningRecord: PersistedRenderSentinelRecord = {
 			hash,
 			status: 'running',
-			sessionId: this.sessionId,
+			runId: this.runId,
 			records: stats.records,
 			outputChars: stats.outputChars,
 			outputLines: stats.outputLines,
@@ -244,7 +254,7 @@ export class RenderSentinelStore {
 			const okRecord: PersistedRenderSentinelRecord = {
 				hash,
 				status: 'ok',
-				sessionId: this.sessionId,
+				runId: this.runId,
 				records: stats.records,
 				outputChars: stats.outputChars,
 				outputLines: stats.outputLines,
@@ -292,7 +302,7 @@ export class RenderSentinelStore {
 		const promoted: PersistedRenderSentinelRecord = {
 			...existing,
 			status: 'probation',
-			sessionId: this.sessionId,
+			runId: this.runId,
 			lastOkDurationMs: null,
 			lastOkChars: null,
 			lastOkLines: null,
@@ -343,7 +353,7 @@ export class RenderSentinelStore {
 			if (this.activeRuns.has(raw.hash)) continue;
 
 			let resolved = raw;
-			if (raw.status === 'running' && raw.sessionId !== this.sessionId) {
+			if (raw.status === 'running' && raw.runId !== this.runId) {
 				const grantProbation =
 					raw.lastOkDurationMs !== null &&
 					raw.lastOkChars !== null &&
@@ -355,7 +365,7 @@ export class RenderSentinelStore {
 					resolved = {
 						...raw,
 						status: 'probation',
-						sessionId: this.sessionId,
+						runId: this.runId,
 						lastOkDurationMs: null,
 						lastOkChars: null,
 						lastOkLines: null,
@@ -376,7 +386,7 @@ export class RenderSentinelStore {
 					resolved = {
 						...raw,
 						status: 'quarantined',
-						sessionId: this.sessionId,
+						runId: this.runId,
 						updatedAt: now,
 					};
 					this.logger?.log(

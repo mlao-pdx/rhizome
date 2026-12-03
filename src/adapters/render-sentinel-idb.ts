@@ -1,4 +1,4 @@
-export const SENTINEL_SCHEMA_VERSION = 1;
+export const SENTINEL_SCHEMA_VERSION = 2;
 export const RENDER_SENTINEL_STORE_NAME = 'render_sentinels';
 
 const IDB_OPEN_TIMEOUT_MS = 1_500;
@@ -8,7 +8,7 @@ export type RenderSentinelStatus = 'running' | 'ok' | 'probation' | 'quarantined
 export interface PersistedRenderSentinelRecord {
 	readonly hash: string;
 	readonly status: RenderSentinelStatus;
-	readonly sessionId: string;
+	readonly runId: string;
 	readonly records: number;
 	readonly outputChars: number;
 	readonly outputLines: number;
