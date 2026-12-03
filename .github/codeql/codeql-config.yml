@@ -1,0 +1,12 @@
+name: 'Rhizome CodeQL Configuration'
+
+# Restrict JavaScript/TypeScript analysis to plugin source bundled into main.js
+# (esbuild entryPoint: src/main.ts). Local Obsidian dev/test tooling (scripts/,
+# tests/), build/release scripts, and co-located test suites do not ship in
+# main.js and intentionally use eval/vm/CLI harnesses that generate noise.
+paths:
+  - src
+
+paths-ignore:
+  - '**/*.test.ts'
+  - '**/*.properties.test.ts'
