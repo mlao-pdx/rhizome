@@ -193,118 +193,36 @@ Subquery ::= "{" OrExpression? "}"
 
 Tokens are evaluated by `SearchLexer` in priority order (`ALL_TOKENS`). Every non-skipped token defines a concise `label` used in both the railroad diagrams above and runtime `SYNTAX_ERROR` messages.
 
-| Priority                                                         | Token Name            | Diagram & Diagnostic `label` | Pattern                                                                   |
-| ---------------------------------------------------------------- | --------------------- | ---------------------------- | ------------------------------------------------------------------------- |
-| 1                                                                | `WhiteSpace`          | _(skipped)_                  | `/\s+/`                                                                   |
-| 2                                                                | `LiquidInlineComment` | _(skipped)_                  | `/\{%-?[ \t]*#[^\r\n]*?(?:-?%\}\|(?:\r?\n[ \t]*(?:#[^\r\n]*?)?)*?-?%\})/` |
-| 3                                                                | `LiquidBlockComment`  | _(skipped)_                  | `/\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}/`             |
-| 4                                                                | `WikiLinkValue`       | `'[[wikilink]]'`             | `/\[\[[^\]\r\n]+\]\]/`                                                    |
-| 5                                                                | `ThisReference`       | `'@this reference'`          | `/(text, startOffset) => {                                                |
-| if (!text.startsWith('@this', startOffset)) return null;         |
-| const after = startOffset + 5;                                   |
-| if (after < text.length && /[a-zA-Z0-9_+-]/.test(text[after])) { |
-
-    return null;
-
-}
-const end =
-after < text.length && text[after] === '.' ? consumeDotPathTail(text, after) : after;
-return [text.slice(startOffset, end)];
-}/`|
-| 6 |`QueryReference`|`'@query reference'`|`/(text, startOffset) => {
-if (!text.startsWith('@query', startOffset)) return null;
-const after = startOffset + 6;
-if (after < text.length && /[a-zA-Z0-9_+-]/.test(text[after])) {
-return null;
-}
-const end =
-after < text.length && text[after] === '.' ? consumeDotPathTail(text, after) : after;
-return [text.slice(startOffset, end)];
-}/`|
-| 7 |`DateTimeLiteral`|`'date/time literal'`|`/(?:(?:(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?\|\d{4}-(?:Q[1-4]\|W\d{1,2}\|\d{2}(?:-\d{2}(?:[+-]\d+d\|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z\|[+-]\d{2}:?\d{2})?)?)?))\|\d{4})\.\.(?:(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?\|\d{4}-(?:Q[1-4]\|W\d{1,2}\|\d{2}(?:-\d{2}(?:[+-]\d+d\|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z\|[+-]\d{2}:?\d{2})?)?)?))\|\d{4})\|(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?\|\d{4}-(?:Q[1-4]\|W\d{1,2}\|\d{2}(?:-\d{2}(?:[+-]\d+d\|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z\|[+-]\d{2}:?\d{2})?)?)?)))(?![a-zA-Z0-9_+-])/`|
-| 8 |`NumberLiteral`|`'number'`|`/-?(?:0\|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])/`|
-| 9 |`DotSelector`|`'.property / .(classifier)'`|`/(text, startOffset) => {
-if (text.charCodeAt(startOffset) !== 46 /* '.' _/) return null;
-if (startOffset + 1 >= text.length) return null;
-const next = text[startOffset + 1];
-if (next === '.') return null;
-if (next !== '(' && next !== '"' && next !== "'") {
-const segEnd = matchStickyAt(UNICODE_SEGMENT_RE, text, startOffset + 1);
-if (segEnd === startOffset + 1) return null;
-}
-const end = consumeDotPathTail(text, startOffset);
-return end > startOffset + 1 ? [text.slice(startOffset, end)] : null;
-}/`|
-| 10 |`DottedPath`|`'dotted field path'`|`/(text, startOffset) => {
-const firstEnd = matchStickyAt(UNICODE_IDENT_START_RE, text, startOffset);
-if (firstEnd === startOffset) return null;
-const headEnd = matchStickyAt(UNICODE_SEGMENT_RE, text, startOffset);
-if (headEnd >= text.length \|\| text.charCodeAt(headEnd) !== 46 /_ '.' _/) return null;
-const end = consumeDotPathTail(text, headEnd);
-return [text.slice(startOffset, end)];
-}/`|
-| 11 |`GraphArrow`|`'graph arrow (-> / <-)'`|`/(?:->[^\s{@\]()]_\|<-+(?:\*\|\d*\.\.(?:\d+\|\*))?(?![^\s{@\]()]))/`|
-| 12 |`CompOp`|`'comparison operator'`|`/==\|!=\|>=\|<=\|>\|</`|
-| 13 |`LParen`|`'('`|`/\(/`|
-| 14 |`RParen`|`')'`|`/\)/`|
-| 15 |`LBrace`|`'{'`|`/\{/`|
-| 16 |`RBrace`|`'}'`|`/\}/`|
-| 17 |`Comma`|`','`|`/,/`|
-| 18 |`Colon`|`':'`|`/:/`|
-| 19 |`And`|`'and'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 20 |`Or`|`'or'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 21 |`Not`|`'not'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 22 |`IsKw`|`'is'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 23 |`ContainsKw`|`'contains'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 24 |`MatchesKw`|`'matches'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 25 |`SearchKw`|`'search'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 26 |`NullKw`|`'null'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 27 |`BooleanLiteral`|`'boolean (true / false)'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 28 |`RegexLiteral`|`'/regex/flags'`|`/\/(?:\\.\|[^/\\\r\n])+\/[a-zA-Z]_/`|
-| 29 |`QuotedString`|`'quoted string'`|`/"(?:\\.\|[^"\\\r\n])_"\|'(?:\\.\|[^'\\\r\n])*'/`|
-| 30 |`TagLiteral`|`'#tag'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/`|
-| 31 |`Identifier`|`'identifier'`|`/(text, startOffset) => {
-stickyRe.lastIndex = startOffset;
-const m = stickyRe.exec(text);
-return m ? [m[0]] : null;
-}/` |
+| Priority | Token Name            | Diagram & Diagnostic `label`  | Pattern                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------- | --------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1        | `WhiteSpace`          | _(skipped)_                   | `/\s+/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 2        | `LiquidInlineComment` | _(skipped)_                   | `/\{%-?[ \t]*#[^\r\n]*?(?:-?%\}\|(?:\r?\n[ \t]*(?:#[^\r\n]*?)?)*?-?%\})/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 3        | `LiquidBlockComment`  | _(skipped)_                   | `/\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 4        | `WikiLinkValue`       | `'[[wikilink]]'`              | `/\[\[[^\]\r\n]+\]\]/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 5        | `ThisReference`       | `'@this reference'`           | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 6        | `QueryReference`      | `'@query reference'`          | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 7        | `DateTimeLiteral`     | `'date/time literal'`         | `/(?:(?:(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?\|\d{4}-(?:Q[1-4]\|W\d{1,2}\|\d{2}(?:-\d{2}(?:[+-]\d+d\|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z\|[+-]\d{2}:?\d{2})?)?)?))\|\d{4})\.\.(?:(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?\|\d{4}-(?:Q[1-4]\|W\d{1,2}\|\d{2}(?:-\d{2}(?:[+-]\d+d\|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z\|[+-]\d{2}:?\d{2})?)?)?))\|\d{4})\|(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?\|\d{4}-(?:Q[1-4]\|W\d{1,2}\|\d{2}(?:-\d{2}(?:[+-]\d+d\|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z\|[+-]\d{2}:?\d{2})?)?)?)))(?![a-zA-Z0-9_+-])/` |
+| 8        | `NumberLiteral`       | `'number'`                    | `/-?(?:0\|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 9        | `DotSelector`         | `'.property / .(classifier)'` | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 10       | `DottedPath`          | `'dotted field path'`         | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 11       | `GraphArrow`          | `'graph arrow (-> / <-)'`     | `/(?:->[^\s{@\]()]*\|<-+(?:\*\|\d*\.\.(?:\d+\|\*))?(?![^\s{@\]()]))/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 12       | `CompOp`              | `'comparison operator'`       | `/==\|!=\|>=\|<=\|>\|</`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 13       | `LParen`              | `'('`                         | `/\(/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 14       | `RParen`              | `')'`                         | `/\)/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 15       | `LBrace`              | `'{'`                         | `/\{/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 16       | `RBrace`              | `'}'`                         | `/\}/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 17       | `Comma`               | `','`                         | `/,/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 18       | `Colon`               | `':'`                         | `/:/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 19       | `And`                 | `'and'`                       | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 20       | `Or`                  | `'or'`                        | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 21       | `Not`                 | `'not'`                       | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 22       | `IsKw`                | `'is'`                        | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 23       | `ContainsKw`          | `'contains'`                  | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 24       | `MatchesKw`           | `'matches'`                   | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 25       | `SearchKw`            | `'search'`                    | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 26       | `NullKw`              | `'null'`                      | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 27       | `BooleanLiteral`      | `'boolean (true / false)'`    | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 28       | `RegexLiteral`        | `'/regex/flags'`              | `/\/(?:\\.\|[^/\\\r\n])+\/[a-zA-Z]*/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 29       | `QuotedString`        | `'quoted string'`             | `/"(?:\\.\|[^"\\\r\n])*"\|'(?:\\.\|[^'\\\r\n])*'/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 30       | `TagLiteral`          | `'#tag'`                      | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 31       | `Identifier`          | `'identifier'`                | _(custom matcher)_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

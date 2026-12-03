@@ -287,8 +287,43 @@ const SECTIONS = [
 	},
 ];
 
-function escapeMarkdownTableCell(text) {
-	return String(text).replace(/\|/g, '\\|');
+/**
+ * Formats `text` as a single-line Markdown inline code span safe for a GFM pipe-table cell.
+ * Uses a wider backtick fence when `text` contains backticks, normalizes line breaks, and ensures
+ * every `|` is preceded by an odd number of backslashes so GFM never splits the cell, without
+ * double-escaping general regex backslashes inside the code span.
+ */
+export function formatTableCodeSpan(text) {
+	const singleLine = String(text).replace(/\r\n|\r|\n/g, ' ');
+	const pipeSafe = singleLine.replace(/(\\*)\|/g, (_, slashes) =>
+		slashes.length % 2 === 0 ? `${slashes}\\|` : `${slashes}|`,
+	);
+	let maxBackticks = 0;
+	for (const run of pipeSafe.match(/`+/g) ?? []) {
+		if (run.length > maxBackticks) {
+			maxBackticks = run.length;
+		}
+	}
+	const fence = '`'.repeat(maxBackticks + 1);
+	const pad =
+		pipeSafe.length === 0 ||
+		pipeSafe.startsWith('`') ||
+		pipeSafe.endsWith('`') ||
+		pipeSafe.startsWith(' ') ||
+		pipeSafe.endsWith(' ')
+			? ' '
+			: '';
+	return `${fence}${pad}${pipeSafe}${pad}${fence}`;
+}
+
+export function formatTokenPatternCell(pattern) {
+	if (pattern instanceof RegExp) {
+		return formatTableCodeSpan(`/${pattern.source}/`);
+	}
+	if (typeof pattern === 'function') {
+		return '*(custom matcher)*';
+	}
+	return formatTableCodeSpan(String(pattern ?? ''));
 }
 
 export async function generateRailroadDocs() {
@@ -400,12 +435,10 @@ export async function generateRailroadDocs() {
 
 	ALL_TOKENS.forEach((tok, idx) => {
 		const priority = idx + 1;
-		const name = `\`${tok.name}\``;
+		const name = formatTableCodeSpan(tok.name);
 		const isSkipped = isSkippedToken(tok);
-		const label = isSkipped ? '*(skipped)*' : `\`'${escapeMarkdownTableCell(tok.LABEL)}'\``;
-		const patternStr =
-			tok.PATTERN instanceof RegExp ? tok.PATTERN.source : String(tok.PATTERN ?? '');
-		const patternCell = `\`/${escapeMarkdownTableCell(patternStr)}/\``;
+		const label = isSkipped ? '*(skipped)*' : formatTableCodeSpan(`'${tok.LABEL}'`);
+		const patternCell = formatTokenPatternCell(tok.PATTERN);
 		lines.push(`| ${priority} | ${name} | ${label} | ${patternCell} |`);
 	});
 

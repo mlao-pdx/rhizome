@@ -20,6 +20,7 @@ export default defineConfig(
 		'scripts/promote-fast-check.mjs',
 		'scripts/check-licenses.mjs',
 		'scripts/generate-railroad.mjs',
+		'scripts/generate-railroad.d.mts',
 		'scripts/audit-bundle.mjs',
 		'scripts/release.mjs',
 		'scripts/release.d.mts',
