@@ -8,8 +8,9 @@ CHANGELOG.md
 # Vendored third-party docs — preserve upstream formatting exactly
 docs/llm/
 
-# Fixture vaults — content is test data, not source
+# Fixture vaults and Gherkin feature specs — preserve exact test formatting
 tests/vaults/
+*.feature
 
 # Backups
 *.bak

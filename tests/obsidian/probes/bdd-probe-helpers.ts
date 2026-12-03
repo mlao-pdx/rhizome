@@ -1,0 +1,297 @@
+import type { App, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
+import { XxHash64Accumulator } from '@core/hash/xxhash64';
+import type RhizomePlugin from '../../../src/main';
+import type { RhizomeSettings } from '../../../src/settings';
+import { assertTestMutationPath } from './probe-harness';
+
+interface TaggedLeaf extends WorkspaceLeaf {
+	__rhizomeBddScenarioLeaf?: boolean;
+}
+
+/** View modes supported by Live-Obsidian BDD workspace steps. */
+export type BddViewMode = 'Reading' | 'Live Preview' | 'Source';
+
+/** Decodes the active `BddViewMode` from a `WorkspaceLeaf`'s serialized view state. */
+export function resolveLeafViewMode(leaf: WorkspaceLeaf): BddViewMode {
+	const vs = leaf.getViewState();
+	const state = (vs.state ?? {}) as { mode?: unknown; source?: unknown };
+	if (state.mode === 'preview') {
+		return 'Reading';
+	}
+	return state.source === true ? 'Source' : 'Live Preview';
+}
+
+/** Type guard checking whether a `Vault` abstract entry is a `TFile` without runtime `obsidian` imports. */
+export function isVaultFile(entry: TAbstractFile | null | undefined): entry is TFile {
+	return (
+		entry !== null &&
+		entry !== undefined &&
+		'extension' in entry &&
+		!Array.isArray((entry as { children?: unknown }).children)
+	);
+}
+
+/** Type guard checking whether a `Vault` abstract entry is a `TFolder` without runtime `obsidian` imports. */
+export function isVaultFolder(entry: TAbstractFile | null | undefined): entry is TFolder {
+	return (
+		entry !== null &&
+		entry !== undefined &&
+		Array.isArray((entry as { children?: unknown }).children)
+	);
+}
+
+/** Marks a disposable tab leaf opened by a BDD scenario so teardown detaches only test leaves. */
+export function markScenarioLeaf(leaf: WorkspaceLeaf): void {
+	(leaf as TaggedLeaf).__rhizomeBddScenarioLeaf = true;
+}
+
+/** Checks whether `leaf` was opened by a BDD scenario. */
+export function isScenarioLeaf(leaf: WorkspaceLeaf): boolean {
+	return (leaf as TaggedLeaf).__rhizomeBddScenarioLeaf === true;
+}
+
+/** Finds an open scenario leaf currently displaying `filePath`, if any. */
+export function findScenarioLeafForPath(app: App, filePath: string): WorkspaceLeaf | null {
+	let matched: WorkspaceLeaf | null = null;
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (matched !== null || !isScenarioLeaf(leaf)) return;
+		const viewFile = (leaf.view as { file?: { path?: string } | null }).file;
+		if (viewFile?.path === filePath) {
+			matched = leaf;
+		}
+	});
+	return matched;
+}
+
+/** Cleanly unloads any open view on each scenario-opened workspace leaf before detaching it. */
+export async function detachScenarioLeaves(app: App): Promise<number> {
+	const targets: WorkspaceLeaf[] = [];
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (isScenarioLeaf(leaf)) targets.push(leaf);
+	});
+	for (const leaf of targets) {
+		try {
+			await leaf.setViewState({ type: 'empty', state: {} });
+		} catch {
+			// Ignore if leaf was already detached by workspace state transitions.
+		}
+		leaf.detach();
+	}
+	return targets.length;
+}
+
+/**
+ * Waits for Obsidian's asynchronous `MarkdownPreviewRenderer` to mount Reading-mode DOM sections
+ * on `leaf` using `setTimeout` ticks (safe even when the Electron window is occluded on macOS).
+ */
+export async function awaitLeafReadingPreviewReady(
+	leaf: WorkspaceLeaf,
+	timeoutMs: number = 3_000,
+): Promise<void> {
+	if (resolveLeafViewMode(leaf) !== 'Reading') {
+		return;
+	}
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		const viewObj = leaf.view as {
+			containerEl?: HTMLElement;
+			previewMode?: {
+				renderer?: {
+					cancelRender?: unknown;
+					parsing?: boolean;
+					asyncSections?: readonly unknown[];
+					onRender?: () => void;
+				};
+			};
+		};
+		const renderer = viewObj.previewMode?.renderer;
+		if (renderer && !renderer.parsing && Boolean(renderer.cancelRender)) {
+			// When the Obsidian window is occluded on macOS, Chromium throttles requestAnimationFrame;
+			// invoking onRender() flushes queued preview section mounting without stealing OS focus.
+			renderer.onRender?.();
+		}
+		const sizer = viewObj.containerEl?.querySelector<HTMLElement>('.markdown-preview-sizer');
+		const renderedBodySections = sizer
+			? Array.from(sizer.children).filter(
+					(child) =>
+						!child.classList.contains('markdown-preview-pusher') &&
+						!child.classList.contains('mod-header') &&
+						!child.classList.contains('mod-footer') &&
+						!child.classList.contains('frontmatter') &&
+						!child.classList.contains('el-yaml'),
+				)
+			: [];
+		const asyncCount = Array.isArray(renderer?.asyncSections)
+			? renderer.asyncSections.length
+			: 0;
+		const rendererBusy =
+			Boolean(renderer?.cancelRender) || renderer?.parsing === true || asyncCount > 0;
+		if (!rendererBusy && renderedBodySections.length > 0) {
+			break;
+		}
+		await new Promise<void>((resolve) => {
+			window.setTimeout(resolve, 16);
+		});
+	}
+	// One trailing macrotask so MarkdownPostProcessors invoked during section insertion register promises.
+	await new Promise<void>((resolve) => {
+		window.setTimeout(resolve, 16);
+	});
+}
+
+/** Dismisses any open `.modal-container` modals via their close button without invoking CTA buttons. */
+export function dismissOpenModals(): number {
+	if (typeof document === 'undefined') return 0;
+	const containers = Array.from(document.querySelectorAll<HTMLElement>('.modal-container'));
+	for (const container of containers) {
+		const closeBtn = container.querySelector<HTMLElement>('.modal-close-button');
+		if (closeBtn) {
+			closeBtn.click();
+		} else {
+			container.remove();
+		}
+	}
+	return containers.length;
+}
+
+/** Deep-clones a `RhizomeSettings` snapshot. */
+export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings {
+	return {
+		rhizomeFolder: settings.rhizomeFolder,
+		newNoteDefaultFolderRung: settings.newNoteDefaultFolderRung,
+		excludedFolders: [...settings.excludedFolders],
+		loggingEnabled: settings.loggingEnabled,
+		logLevel: settings.logLevel,
+	};
+}
+
+function settingFieldEquals(
+	a: RhizomeSettings,
+	b: RhizomeSettings,
+	key: keyof RhizomeSettings,
+): boolean {
+	if (key === 'excludedFolders') {
+		return (
+			a.excludedFolders.length === b.excludedFolders.length &&
+			a.excludedFolders.every((item, idx) => item === b.excludedFolders[idx])
+		);
+	}
+	return a[key] === b[key];
+}
+
+/** Restores drifted `RhizomeSettings` keys via `RhizomeSettingTab.setControlValue`. */
+export async function applySettingsViaSettingTab(
+	plugin: RhizomePlugin,
+	target: RhizomeSettings,
+	keys: ReadonlyArray<keyof RhizomeSettings>,
+): Promise<void> {
+	for (const key of keys) {
+		if (!settingFieldEquals(plugin.settings, target, key)) {
+			const nextVal = key === 'excludedFolders' ? [...target.excludedFolders] : target[key];
+			await plugin.settingTab.setControlValue(key, nextVal);
+		}
+	}
+}
+
+/** Checks whether `path` falls inside any preserved `Test/...` quarantine prefix. */
+export function isQuarantinedTestPath(
+	path: string,
+	quarantinedPrefixes: readonly string[],
+): boolean {
+	return quarantinedPrefixes.some((p) => path === p || path.startsWith(`${p}/`));
+}
+
+/** Trashes all non-quarantined files and empty child folders under `Test/` via `FileManager.trashFile`. */
+export async function trashNonQuarantinedTestEntries(
+	app: App,
+	quarantinedPrefixes: readonly string[],
+): Promise<string[]> {
+	const root = app.vault.getAbstractFileByPath('Test');
+	if (!isVaultFolder(root)) return [];
+
+	const files: TFile[] = [];
+	const folders: TFolder[] = [];
+	const visit = (folder: TFolder): void => {
+		for (const child of [...folder.children]) {
+			if (isQuarantinedTestPath(child.path, quarantinedPrefixes)) continue;
+			if (isVaultFile(child)) {
+				files.push(child);
+			} else if (isVaultFolder(child)) {
+				visit(child);
+				folders.push(child);
+			}
+		}
+	};
+	visit(root);
+
+	const trashed: string[] = [];
+	for (const file of files) {
+		assertTestMutationPath(file.path, app.vault.configDir);
+		await app.fileManager.trashFile(file);
+		trashed.push(file.path);
+	}
+	for (const folder of folders) {
+		const live = app.vault.getAbstractFileByPath(folder.path);
+		if (isVaultFolder(live) && live.children.length === 0) {
+			assertTestMutationPath(live.path, app.vault.configDir);
+			await app.fileManager.trashFile(live);
+			trashed.push(live.path);
+		}
+	}
+	return trashed;
+}
+
+function updateAccumulatorWithBytes(acc: XxHash64Accumulator, bytes: Uint8Array): void {
+	acc.updateU32(bytes.byteLength);
+	let i = 0;
+	const limit = bytes.byteLength - 3;
+	while (i < limit) {
+		const word =
+			bytes[i]! | (bytes[i + 1]! << 8) | (bytes[i + 2]! << 16) | (bytes[i + 3]! << 24);
+		acc.updateU32(word);
+		i += 4;
+	}
+	while (i < bytes.byteLength) {
+		acc.updateU32(bytes[i]!);
+		i++;
+	}
+}
+
+/** Computes recursive xxHash64 path + raw-byte content digests for each unique folder path. */
+export async function computeVaultFolderDigests(
+	app: App,
+	folderPaths: readonly string[],
+): Promise<Record<string, string>> {
+	const adapter = app.vault.adapter;
+	const unique = [
+		...new Set(
+			folderPaths.map((p) => p.trim().replace(/^\/+|\/+$/g, '')).filter((p) => p.length > 0),
+		),
+	];
+	const digests: Record<string, string> = {};
+	for (const rootPath of unique) {
+		const acc = new XxHash64Accumulator();
+		acc.updateString(rootPath);
+		if (!(await adapter.exists(rootPath))) {
+			acc.updateString('__FOLDER_ABSENT__');
+			digests[rootPath] = acc.digest().hex;
+			continue;
+		}
+		acc.updateString('__FOLDER_PRESENT__');
+		const walk = async (dirPath: string): Promise<void> => {
+			const listed = await adapter.list(dirPath);
+			for (const sub of [...listed.folders].sort()) {
+				acc.updateString(`D:${sub}`);
+				await walk(sub);
+			}
+			for (const filePath of [...listed.files].sort()) {
+				acc.updateString(`F:${filePath}`);
+				const buf = await adapter.readBinary(filePath);
+				updateAccumulatorWithBytes(acc, new Uint8Array(buf));
+			}
+		};
+		await walk(rootPath);
+		digests[rootPath] = acc.digest().hex;
+	}
+	return digests;
+}

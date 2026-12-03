@@ -46,7 +46,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.1** | Stage 2   | Fence `active` / `closed` `TabMode` & `{% target <Expr> [, mode: <Expr>] %}` unified `<ArgList>` parser                                                                      | Baseline            |
 | `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline            |
 | `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`               |
-| `[ ]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
+| `[x]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
 | `[ ]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
 | `[ ]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
 | `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`               |
@@ -110,7 +110,7 @@ Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), determin
   - Implement `__DEV__`-guarded `devFlushAndSettle()` on `RhizomePlugin` awaiting `waitForVaultReady()`, pending `REACTIVE_QUERY_DEBOUNCE_MS` / template-reset timers, in-flight IndexedDB writes, and active codeblock/inline render cycles; verify `main.js` production builds tree-shake `devFlushAndSettle()` completely.
 - **Done Gate:** `npm run build && npm run audit:bundle` confirms zero production bundle leakage, and `node scripts/obsidian-ctl.mjs` probes successfully round-trip against `obsidian-narradin`.
 
-### `[ ]` Chunk 0.3 — Official Gherkin + Vitest 4 Bridge & Baseline Smoke Features
+### `[x]` Chunk 0.3 — Official Gherkin + Vitest 4 Bridge & Baseline Smoke Features
 
 - **Depends on:** `0.2`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§2.3, §4)

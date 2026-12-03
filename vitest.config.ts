@@ -7,13 +7,13 @@ export default defineConfig({
 	},
 	test: {
 		include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
-		exclude: ['**/*.properties.test.ts', 'node_modules/**'],
+		exclude: ['**/*.properties.test.ts', '**/*.obsidian.test.ts', 'node_modules/**'],
 		environment: 'node',
 		coverage: {
 			provider: 'v8',
 			reporter: ['text', 'html'],
 			include: ['src/core/**/*.ts'],
-			exclude: ['**/*.test.ts', '**/*.properties.test.ts'],
+			exclude: ['**/*.test.ts', '**/*.properties.test.ts', '**/*.obsidian.test.ts'],
 		},
 	},
 	resolve: {

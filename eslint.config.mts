@@ -46,6 +46,7 @@ export default defineConfig(
 						'eslint.config.mts',
 						'vitest.config.ts',
 						'vitest.properties.config.ts',
+						'vitest.obsidian.config.ts',
 					],
 				},
 				tsconfigRootDir: import.meta.dirname,
@@ -62,7 +63,12 @@ export default defineConfig(
 	},
 	...obsidianmd.configs.recommended,
 	{
-		files: ['tests/**/*.ts', 'vitest.config.ts', 'vitest.properties.config.ts'],
+		files: [
+			'tests/**/*.ts',
+			'vitest.config.ts',
+			'vitest.properties.config.ts',
+			'vitest.obsidian.config.ts',
+		],
 		rules: {
 			'import/no-nodejs-modules': 'off',
 			'obsidianmd/no-nodejs-modules': 'off',

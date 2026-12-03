@@ -2,6 +2,7 @@ import {
 	type EditorState,
 	type Extension,
 	Facet,
+	Prec,
 	type Range,
 	StateEffect,
 	type StateEffectType,
@@ -220,7 +221,7 @@ export function createInlineLivePreviewExtension(
 			};
 		},
 		provide: (field) => [
-			EditorView.decorations.from(field, (val) => val.decorations),
+			Prec.highest(EditorView.decorations.from(field, (val) => val.decorations)),
 			inlineDecorationsFacet.from(field, (val) => val.decorations),
 		],
 	});

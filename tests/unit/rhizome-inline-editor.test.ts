@@ -1,5 +1,5 @@
-import { EditorState, Text } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorState, StateField, Text } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import type { App, Editor, EditorPosition, TFile as ObsidianTFile } from 'obsidian';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -437,5 +437,57 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 		);
 		insertInlineExpressionAtSelection(backtickSel.editor);
 		expect(backtickSel.getText()).toBe('`` ◊ "has ` tick" ``');
+	});
+
+	it('registers Live Preview inline widget decorations at highest precedence ahead of upstream backtick-hiding decorations', () => {
+		const hostFile = makeFile('Notes/Host.md');
+		const app = createMockApp({
+			files: [hostFile],
+			fileCache: new Map([[hostFile.path, { frontmatter: { phase: 'verified' } }]]),
+		}) as App;
+
+		const docCache = new NormalizedDocumentCache(app);
+		docCache.setReady(true);
+		const backlinkIndex = new BacklinkIndex(app, () => false);
+		const resolver = new InlineHostResolver(app, undefined, backlinkIndex, docCache);
+
+		const upstreamBacktickHider = StateField.define<DecorationSet>({
+			create(state) {
+				const idx = state.doc.toString().indexOf('`');
+				return idx >= 0
+					? Decoration.set([Decoration.replace({}).range(idx, idx + 1)])
+					: Decoration.none;
+			},
+			update(val) {
+				return val;
+			},
+			provide: (f) => EditorView.decorations.from(f),
+		});
+
+		const state = EditorState.create({
+			doc: '# Host\n\nPhase: `◊ @this.properties.phase | upper`\n',
+			selection: { anchor: 0 },
+			extensions: [
+				editorInfoField.init(() => ({ file: hostFile })),
+				editorLivePreviewField.init(() => true),
+				upstreamBacktickHider,
+				createRhizomeEditorExtension(app, undefined, backlinkIndex, docCache, resolver),
+			],
+		});
+
+		const decoProviders = state.facet(EditorView.decorations);
+		const firstSource = decoProviders[0];
+		expect(firstSource).toBeDefined();
+		const firstSet =
+			typeof firstSource === 'function' ? firstSource({} as EditorView) : firstSource!;
+		const widgets: InlineRhizomeWidget[] = [];
+		firstSet.between(0, state.doc.length, (_from, _to, deco) => {
+			const maybeWidget = (deco.spec as { widget?: unknown }).widget;
+			if (maybeWidget instanceof InlineRhizomeWidget) {
+				widgets.push(maybeWidget);
+			}
+		});
+		expect(widgets).toHaveLength(1);
+		expect(widgets[0]!.result).toEqual({ ok: true, markdown: 'VERIFIED' });
 	});
 });
