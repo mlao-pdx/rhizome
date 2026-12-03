@@ -1978,7 +1978,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		sentinelRecords.set(hash, {
 			hash,
 			status: 'running',
-			sessionId: 'crashed-session',
+			runId: 'crashed-run',
 			records: 19_000,
 			outputChars: 1_500_000,
 			outputLines: 19_000,
@@ -1993,7 +1993,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				'rhizome-sentinels-test',
 				fakeIdb as unknown as IDBFactory,
 			),
-			sessionId: 'current-session',
+			runId: 'current-run',
 		});
 		await plugin.renderSentinelStore.hydrate();
 		expect(plugin.renderSentinelStore.getQuarantined(hash)).toBeDefined();
@@ -2066,7 +2066,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		sentinelRecords.set(hash, {
 			hash,
 			status: 'quarantined',
-			sessionId: 'current-session',
+			runId: 'current-run',
 			records: 19_000,
 			outputChars: 1_500_000,
 			outputLines: 19_000,
@@ -2080,7 +2080,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				'rhizome-sentinels-test',
 				fakeIdb as unknown as IDBFactory,
 			),
-			sessionId: 'session-after-quarantine',
+			runId: 'run-after-quarantine',
 		});
 		await plugin.renderSentinelStore.hydrate();
 		expect(plugin.renderSentinelStore.getQuarantined(hash)).toBeDefined();

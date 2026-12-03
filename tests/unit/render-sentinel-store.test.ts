@@ -8,7 +8,7 @@ import {
 import {
 	computeCodeBlockSentinelHash,
 	MAX_SENTINEL_RECORDS,
-	mintSessionId,
+	mintRunId,
 	RenderSentinelStore,
 	SENTINEL_OK_TTL_MS,
 } from '../../src/adapters/render-sentinel-store';
@@ -165,7 +165,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		// Session 1: starts heavy render and crashes before finishRunning
 		const store1 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 'session-1',
+			runId: 'session-1',
 			nowFn: () => 1_000,
 		});
 		await store1.markRunning(hash, {
@@ -186,7 +186,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 			},
 			{
 				idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-				sessionId: 'session-2',
+				runId: 'session-2',
 				nowFn: () => 2_000,
 			},
 		);
@@ -210,7 +210,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		// Session 1: succeeds once, establishing lastOk baseline
 		const s1 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's1',
+			runId: 's1',
 			nowFn: () => 1_000,
 		});
 		await s1.markRunning(hash, { records: 5_000, outputChars: 100_000, outputLines: 5_000 });
@@ -224,7 +224,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		// Session 2: user quits app mid-render at 1.2x scale (<= 1.5x)
 		const s2 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's2',
+			runId: 's2',
 			nowFn: () => 2_000,
 		});
 		await s2.hydrate();
@@ -233,7 +233,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		// Session 3: reconciled to probation with wiped lastOk; crashes a second time!
 		const s3 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's3',
+			runId: 's3',
 			nowFn: () => 3_000,
 		});
 		await s3.hydrate();
@@ -249,7 +249,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		// Session 4: second consecutive crash -> quarantined!
 		const s4 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's4',
+			runId: 's4',
 			nowFn: () => 4_000,
 		});
 		await s4.hydrate();
@@ -268,7 +268,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 
 		const s1 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's1',
+			runId: 's1',
 			nowFn: () => 1_000,
 		});
 		await s1.markRunning(hash, { records: 5_000, outputChars: 100_000, outputLines: 5_000 });
@@ -281,7 +281,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		// Vault grows 5x -> crashes at 500,000 chars (> 150,000)
 		const s2 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's2',
+			runId: 's2',
 			nowFn: () => 2_000,
 		});
 		await s2.hydrate();
@@ -289,7 +289,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 
 		const s3 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's3',
+			runId: 's3',
 			nowFn: () => 3_000,
 		});
 		await s3.hydrate();
@@ -303,7 +303,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 
 		const store = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 'live-session',
+			runId: 'live-session',
 			nowFn: () => 10_000,
 		});
 
@@ -344,7 +344,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		const expiredOk: PersistedRenderSentinelRecord = {
 			hash: 'expired-ok',
 			status: 'ok',
-			sessionId: 'old',
+			runId: 'old',
 			records: 5_000,
 			outputChars: 70_000,
 			outputLines: 5_000,
@@ -360,7 +360,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 			records.push({
 				hash: `quar-${i}`,
 				status: 'quarantined',
-				sessionId: 'old',
+				runId: 'old',
 				records: 10_000,
 				outputChars: 200_000,
 				outputLines: 10_000,
@@ -374,7 +374,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 			records.push({
 				hash: `fresh-ok-${i}`,
 				status: 'ok',
-				sessionId: 'old',
+				runId: 'old',
 				records: 5_000,
 				outputChars: 80_000,
 				outputLines: 5_000,
@@ -388,7 +388,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 
 		const store = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory, 1),
-			sessionId: 'hydrate-session',
+			runId: 'hydrate-session',
 			nowFn: () => baseNow,
 		});
 		await store.hydrate();
@@ -421,7 +421,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 
 		const s1 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's1',
+			runId: 's1',
 			nowFn: () => 1_000,
 		});
 		await s1.markRunning(hash, { records: 5_000, outputChars: 100_000, outputLines: 5_000 });
@@ -452,7 +452,7 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 
 		const s2 = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore(dbName, idbFactory as unknown as IDBFactory),
-			sessionId: 's2',
+			runId: 's2',
 			nowFn: () => 2_000,
 		});
 		await s2.hydrate();
@@ -491,51 +491,27 @@ describe('RenderSentinelStore & RenderSentinelIdbStore', () => {
 		expect(closedLateDb).toBe(true);
 	});
 
-	it('mints unique session IDs via randomUUID, getRandomValues fallback, and counter fallback without Math.random', () => {
+	it('mints unique runIds via date+counter without any PRNG', () => {
 		const storeA = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore('rhizome-sentinels-a', null),
+			nowFn: () => 1_700_000_000_000,
 		});
 		const storeB = new RenderSentinelStore(fakeApp, undefined, {
 			idbStore: new RenderSentinelIdbStore('rhizome-sentinels-b', null),
+			nowFn: () => 1_700_000_000_000,
 		});
-		expect(storeA.sessionId.length).toBeGreaterThan(0);
-		expect(storeA.sessionId).not.toBe(storeB.sessionId);
+		expect(storeA.runId).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
+		expect(storeB.runId).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
+		expect(storeA.runId).not.toBe(storeB.runId);
 
-		// Primary path: crypto.randomUUID
-		expect(
-			mintSessionId({
-				randomUUID: () => '00000000-0000-4000-8000-000000000001',
-			}),
-		).toBe('00000000-0000-4000-8000-000000000001');
+		// Same millisecond increments monotonic counter suffix
+		const id1 = mintRunId(5_000);
+		const id2 = mintRunId(5_000);
+		expect(id1.split('-')[0]).toBe((5_000).toString(36));
+		expect(id2.split('-')[0]).toBe((5_000).toString(36));
+		expect(id1).not.toBe(id2);
 
-		// Secondary CSPRNG path: crypto.getRandomValues when randomUUID is absent
-		let fillByte = 0xab;
-		const hexId1 = mintSessionId({
-			getRandomValues: <T extends ArrayBufferView | null>(array: T): T => {
-				if (array) {
-					new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(fillByte);
-					fillByte += 1;
-				}
-				return array;
-			},
-		});
-		const hexId2 = mintSessionId({
-			getRandomValues: <T extends ArrayBufferView | null>(array: T): T => {
-				if (array) {
-					new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(fillByte);
-					fillByte += 1;
-				}
-				return array;
-			},
-		});
-		expect(hexId1).toBe('abababababababababababababababab');
-		expect(hexId2).toBe('acacacacacacacacacacacacacacacac');
-
-		// Last-resort deterministic counter path when Web Crypto is absent
-		const fallback1 = mintSessionId(null);
-		const fallback2 = mintSessionId({});
-		expect(fallback1).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
-		expect(fallback2).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
-		expect(fallback1).not.toBe(fallback2);
+		// Default wall-clock invocation produces valid `<epoch36>-<seq36>` identifier
+		expect(mintRunId()).toMatch(/^[0-9a-z]+-[0-9a-z]+$/);
 	});
 });

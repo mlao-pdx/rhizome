@@ -173,7 +173,7 @@ describe('RenderSentinelStore & Sentinel Hash Property Invariants', () => {
 								'rhizome-sentinels-prop',
 								idbFactory as unknown as IDBFactory,
 							),
-							sessionId: `sess-${sessionSeq++}`,
+							runId: `run-${sessionSeq++}`,
 							nowFn: () => {
 								clock += 100;
 								return clock;
