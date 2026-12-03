@@ -14,6 +14,7 @@ import {
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { hashVaultQueryResult } from './active-query-roster';
+import { trackDevPromise } from './dev-quiescence';
 import {
 	appendQuarantineRetryButton,
 	formatDynamicStandbyCallout,
@@ -241,25 +242,31 @@ export async function processRhizomeCodeBlock(
 		}
 
 		if (sentinelStore && shouldTrackSentinel) {
-			schedulePostRenderPaintCleanup(() => {
-				const stillCurrent =
-					rendered !== null &&
-					!outerAbortController.signal.aborted &&
-					!options.cycleSignal.aborted;
-				if (stillCurrent) {
-					const totalDurationMs =
-						options.parseMs +
-						options.liquidMs +
-						Math.max(0, Date.now() - paintStartedAt);
-					void sentinelStore.finishRunning(options.sentinelHash, {
-						committed: true,
-						durationMs: totalDurationMs,
-						stats: sentinelStats,
-					});
-				} else {
-					void sentinelStore.finishRunning(options.sentinelHash, { committed: false });
-				}
-			}, el);
+			schedulePostRenderPaintCleanup(
+				() => {
+					const stillCurrent =
+						rendered !== null &&
+						!outerAbortController.signal.aborted &&
+						!options.cycleSignal.aborted;
+					if (stillCurrent) {
+						const totalDurationMs =
+							options.parseMs +
+							options.liquidMs +
+							Math.max(0, Date.now() - paintStartedAt);
+						void sentinelStore.finishRunning(options.sentinelHash, {
+							committed: true,
+							durationMs: totalDurationMs,
+							stats: sentinelStats,
+						});
+					} else {
+						void sentinelStore.finishRunning(options.sentinelHash, {
+							committed: false,
+						});
+					}
+				},
+				el,
+				plugin.app,
+			);
 		} else if (sentinelStore && rendered !== null) {
 			void sentinelStore.clearProbationIfSubThreshold(options.sentinelHash);
 		}
@@ -282,7 +289,8 @@ export async function processRhizomeCodeBlock(
 		});
 	};
 
-	const runCycle = async (): Promise<void> => {
+	let runCycle!: () => Promise<void>;
+	const runCycleImpl = async (): Promise<void> => {
 		if (outerAbortController.signal.aborted) {
 			return;
 		}
@@ -495,13 +503,18 @@ export async function processRhizomeCodeBlock(
 				if (outerAbortController.signal.aborted) {
 					return;
 				}
-				void (async () => {
+				const retryPromise = (async () => {
 					await plugin.renderSentinelStore?.promoteToProbation(sentinelHash);
 					if (!outerAbortController.signal.aborted) {
 						cycleController.abort();
 						void runCycle();
 					}
 				})();
+				if (__DEV__) {
+					void trackDevPromise(plugin.app, retryPromise, 'codeblock.quarantineRetry');
+				} else {
+					void retryPromise;
+				}
 			});
 			hasCommittedRender = true;
 			lastCommittedMarkdown = null;
@@ -550,7 +563,7 @@ export async function processRhizomeCodeBlock(
 		const resolveCurrentHeadingLevel = (): number =>
 			lookupHostHeadingLevel(plugin, currentSourcePath, ctx, el);
 
-		const onUpdate = async (newPayload: VaultQueryResult): Promise<void> => {
+		const runOnUpdate = async (newPayload: VaultQueryResult): Promise<void> => {
 			if (outerAbortController.signal.aborted || cycleSignal.aborted) {
 				return;
 			}
@@ -646,6 +659,10 @@ export async function processRhizomeCodeBlock(
 				parseMs: 0,
 				liquidMs,
 			});
+		};
+		const onUpdate = (newPayload: VaultQueryResult): Promise<void> => {
+			const p = runOnUpdate(newPayload);
+			return __DEV__ ? trackDevPromise(plugin.app, p, 'codeblock.onUpdate') : p;
 		};
 
 		const initialGeneration = ++renderGeneration;
@@ -936,6 +953,11 @@ export async function processRhizomeCodeBlock(
 			standbyAlreadyShown: flight.isLeader && shared.standbyShownOnLeader,
 			cacheHit: flight.isLeader ? shared.cacheHit : 'coalesced',
 		});
+	};
+
+	runCycle = (): Promise<void> => {
+		const p = runCycleImpl();
+		return __DEV__ ? trackDevPromise(plugin.app, p, 'codeblock.runCycle') : p;
 	};
 
 	await runCycle();

@@ -18,6 +18,7 @@ import {
 import { HOST_QUERY_KEY } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BacklinkIndex } from './backlink-index';
+import { trackDevPromise } from './dev-quiescence';
 import { createMemoizedLinkResolver } from './link-resolver-memo';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
@@ -537,8 +538,11 @@ export class ActiveQueryRoster {
 		const promise = runLoop(referenceTimeMs).finally(() => {
 			this.activeNudgePromise = null;
 		});
-		this.activeNudgePromise = promise;
-		return promise;
+		const tracked = __DEV__
+			? trackDevPromise(this.app, promise, 'activeQueryRoster.nudge')
+			: promise;
+		this.activeNudgePromise = tracked;
+		return tracked;
 	}
 
 	/** Removes all active subscriptions immediately. */

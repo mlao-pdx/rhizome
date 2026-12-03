@@ -11,6 +11,7 @@ import type { LoggerPort } from '@ports/logger-port';
 import { hashVaultQueryMatch } from './active-query-roster';
 import { copyWithBacklinks, type BacklinkIndex } from './backlink-index';
 import { buildFallbackConfig } from './codemirror/rhizome-analysis-cache';
+import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import { loadVaultPropertyTypes } from './vault-query-logging';
@@ -137,7 +138,7 @@ export class InlineHostResolver {
 		}
 		this.configLoadPending = true;
 		this.configLoaded = true;
-		void loadVaultPropertyTypes(this.app, this.logger)
+		const loadPromise = loadVaultPropertyTypes(this.app, this.logger)
 			.then((registry) => {
 				this.config = buildFallbackConfig(registry);
 				this.memoByPath.clear();
@@ -146,6 +147,11 @@ export class InlineHostResolver {
 			.finally(() => {
 				this.configLoadPending = false;
 			});
+		if (__DEV__) {
+			void trackDevPromise(this.app, loadPromise, 'inlineHostResolver.refreshPropertyTypes');
+		} else {
+			void loadPromise;
+		}
 	}
 
 	/** Builds a `TemplateRuntimeContext` for inline evaluation against `sourcePath`. */

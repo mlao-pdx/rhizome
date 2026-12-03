@@ -10,6 +10,16 @@ import { BacklinkIndex } from './adapters/backlink-index';
 import { BodyScanCache } from './adapters/body-scan-cache';
 import { CodeBlockRenderCache } from './adapters/codeblock-render-cache';
 import { createRhizomeEditorExtension } from './adapters/codemirror/rhizome-editor-extension';
+import {
+	clearAllDevPendingMetadataParses,
+	clearDevPendingMetadataParse,
+	disposeDevQuiescenceController,
+	type FlushAndSettleOptions,
+	getDevQuiescenceController,
+	noteDevPendingMetadataParse,
+	registerDevFlushHook,
+	trackDevPromise,
+} from './adapters/dev-quiescence';
 import { InlineHostResolver } from './adapters/inline-host-resolver';
 import { NormalizedDocumentCache } from './adapters/normalized-document-cache';
 import { ObsidianLoggerAdapter } from './adapters/obsidian-logger-adapter';
@@ -66,6 +76,8 @@ function getAbstractFileCache(
 
 export default class RhizomePlugin extends Plugin {
 	declare settings: RhizomeSettings;
+	declare devFlushAndSettle?: (options?: FlushAndSettleOptions) => Promise<void>;
+	settingTab!: RhizomeSettingTab;
 	loggerAdapter!: ObsidianLoggerAdapter;
 	dataStore!: PluginDataStore;
 	activeQueryRoster!: ActiveQueryRoster;
@@ -208,6 +220,9 @@ export default class RhizomePlugin extends Plugin {
 		const markVaultReady = (): void => {
 			if (this.vaultReady) return;
 			this.vaultReady = true;
+			if (__DEV__) {
+				clearAllDevPendingMetadataParses(this.app);
+			}
 			this.documentCache.setReady(true);
 			this.backlinkIndex.dispose();
 			this.activeQueryRoster.markVaultDirty();
@@ -219,26 +234,28 @@ export default class RhizomePlugin extends Plugin {
 			if (this.activeQueryRoster.size > 0) {
 				scheduleRefresh();
 			}
-			startupTasks.push(
-				(async () => {
-					const hydrated = await this.bodyScanCache.hydrateFromIndexedDB();
-					if (hydrated > 0) {
-						this.activeQueryRoster.markVaultDirty();
-						this.inlineHostResolver.notifyIndexRebuilt();
-						if (this.activeQueryRoster.size > 0) {
-							scheduleRefresh();
-						}
-					}
-					let bodiesReconciled = false;
-					await this.bodyScanCache.reconcileVaultBodies(() => {
-						bodiesReconciled = true;
+			const rawStartupReconcile = (async () => {
+				const hydrated = await this.bodyScanCache.hydrateFromIndexedDB();
+				if (hydrated > 0) {
+					this.activeQueryRoster.markVaultDirty();
+					this.inlineHostResolver.notifyIndexRebuilt();
+					if (this.activeQueryRoster.size > 0) {
 						scheduleRefresh();
-					});
-					if (bodiesReconciled) {
-						this.inlineHostResolver.notifyIndexRebuilt();
 					}
-				})(),
-			);
+				}
+				let bodiesReconciled = false;
+				await this.bodyScanCache.reconcileVaultBodies(() => {
+					bodiesReconciled = true;
+					scheduleRefresh();
+				});
+				if (bodiesReconciled) {
+					this.inlineHostResolver.notifyIndexRebuilt();
+				}
+			})();
+			const startupReconcile = __DEV__
+				? trackDevPromise(this.app, rawStartupReconcile, 'startup.reconcile')
+				: rawStartupReconcile;
+			startupTasks.push(startupReconcile);
 		};
 
 		this.registerEvent(this.app.metadataCache.on('resolved', markVaultReady));
@@ -249,6 +266,9 @@ export default class RhizomePlugin extends Plugin {
 		// indexed and need eviction.
 		this.registerEvent(
 			this.app.metadataCache.on('changed', (file, data, cache) => {
+				if (__DEV__ && typeof file?.path === 'string') {
+					clearDevPendingMetadataParse(this.app, file.path);
+				}
 				if (isTemplateFolderNote(file?.path)) {
 					scheduleTemplateReset();
 				}
@@ -284,6 +304,9 @@ export default class RhizomePlugin extends Plugin {
 		);
 		this.registerEvent(
 			this.app.metadataCache.on('deleted', (file, prevCache) => {
+				if (__DEV__ && typeof file?.path === 'string') {
+					clearDevPendingMetadataParse(this.app, file.path);
+				}
 				if (isTemplateFolderNote(file?.path)) {
 					scheduleTemplateReset();
 				}
@@ -313,6 +336,14 @@ export default class RhizomePlugin extends Plugin {
 		);
 		this.registerEvent(
 			this.app.vault.on('rename', (file, oldPath) => {
+				if (__DEV__) {
+					if (typeof oldPath === 'string') {
+						clearDevPendingMetadataParse(this.app, oldPath);
+					}
+					if (typeof file?.path === 'string') {
+						clearDevPendingMetadataParse(this.app, file.path);
+					}
+				}
 				if (typeof oldPath === 'string' && typeof file?.path === 'string') {
 					const movedOutOfIgnored =
 						this.isPathIgnoredForIndexing(oldPath) &&
@@ -384,6 +415,58 @@ export default class RhizomePlugin extends Plugin {
 		);
 
 		if (__DEV__) {
+			this.registerEvent(
+				this.app.vault.on('create', (file) => {
+					if (this.vaultReady && isMarkdownPath(file?.path)) {
+						noteDevPendingMetadataParse(this.app, file.path);
+					}
+				}),
+			);
+			this.registerEvent(
+				this.app.vault.on('modify', (file) => {
+					if (this.vaultReady && isMarkdownPath(file?.path)) {
+						noteDevPendingMetadataParse(this.app, file.path);
+					}
+				}),
+			);
+			this.registerEvent(
+				this.app.vault.on('delete', (file) => {
+					if (typeof file?.path === 'string') {
+						clearDevPendingMetadataParse(this.app, file.path);
+					}
+				}),
+			);
+			this.register(
+				registerDevFlushHook(this.app, 'reset', () => {
+					if (resetTimer === null) {
+						return false;
+					}
+					window.clearTimeout(resetTimer);
+					resetTimer = null;
+					this.activeQueryRoster.resetAll();
+					return true;
+				}),
+			);
+			this.register(
+				registerDevFlushHook(this.app, 'refresh', () => {
+					if (refreshTimer === null) {
+						return false;
+					}
+					window.clearTimeout(refreshTimer);
+					refreshTimer = null;
+					runRefresh();
+					return true;
+				}),
+			);
+			this.register(() => {
+				delete this.devFlushAndSettle;
+				disposeDevQuiescenceController(this.app);
+			});
+			this.devFlushAndSettle = (options) =>
+				getDevQuiescenceController(this.app).flushAndSettle(
+					() => this.waitForVaultReady(),
+					options,
+				);
 			this.addCommand({
 				id: 'dev-dump-normalized-document-cache',
 				name: 'Dump normalized document cache digest',
@@ -398,7 +481,8 @@ export default class RhizomePlugin extends Plugin {
 		}
 
 		// This adds a settings tab so the user can configure various aspects of the plugin
-		this.addSettingTab(new RhizomeSettingTab(this.app, this));
+		this.settingTab = new RhizomeSettingTab(this.app, this);
+		this.addSettingTab(this.settingTab);
 
 		this.registerMarkdownCodeBlockProcessor('rhizome', (source, el, ctx) =>
 			processRhizomeCodeBlock(source, el, ctx, this, 'rhizome'),
@@ -466,18 +550,25 @@ export default class RhizomePlugin extends Plugin {
 		});
 	}
 
-	async rebuildIndex(): Promise<void> {
-		await this.bodyScanCache.clearAll();
-		await this.renderSentinelStore.clearAll();
-		this.codeBlockRenderCache.clear();
-		this.documentCache.clear();
-		this.backlinkIndex.dispose();
-		this.activeQueryRoster.markVaultDirty();
-		await this.bodyScanCache.reconcileVaultBodies(() => {
+	rebuildIndex(): Promise<void> {
+		const run = async (): Promise<void> => {
+			await this.bodyScanCache.clearAll();
+			await this.renderSentinelStore.clearAll();
+			this.codeBlockRenderCache.clear();
+			this.documentCache.clear();
+			this.backlinkIndex.dispose();
 			this.activeQueryRoster.markVaultDirty();
-		});
-		this.activeQueryRoster.resetAll();
-		this.inlineHostResolver.notifyIndexRebuilt();
+			await this.bodyScanCache.reconcileVaultBodies(() => {
+				this.activeQueryRoster.markVaultDirty();
+			});
+			this.activeQueryRoster.resetAll();
+			this.inlineHostResolver.notifyIndexRebuilt();
+		};
+		const promise = run();
+		if (__DEV__) {
+			return trackDevPromise(this.app, promise, 'plugin.rebuildIndex');
+		}
+		return promise;
 	}
 
 	override onunload() {
@@ -511,33 +602,40 @@ export default class RhizomePlugin extends Plugin {
 		);
 	}
 
-	async handleExcludedFoldersChanged(): Promise<void> {
-		if (this.documentCache) {
-			for (const cachedPath of [...this.documentCache.keys()]) {
-				if (this.isPathIgnoredForIndexing(cachedPath)) {
-					this.documentCache.delete(cachedPath);
+	handleExcludedFoldersChanged(): Promise<void> {
+		const run = async (): Promise<void> => {
+			if (this.documentCache) {
+				for (const cachedPath of [...this.documentCache.keys()]) {
+					if (this.isPathIgnoredForIndexing(cachedPath)) {
+						this.documentCache.delete(cachedPath);
+					}
 				}
 			}
-		}
-		this.codeBlockRenderCache?.clear();
-		this.backlinkIndex?.dispose();
-		this.activeQueryRoster?.markVaultDirty();
-		this.activeQueryRoster?.resetAll();
-		this.inlineHostResolver?.notifyIndexRebuilt();
+			this.codeBlockRenderCache?.clear();
+			this.backlinkIndex?.dispose();
+			this.activeQueryRoster?.markVaultDirty();
+			this.activeQueryRoster?.resetAll();
+			this.inlineHostResolver?.notifyIndexRebuilt();
 
-		if (this.vaultReady && this.bodyScanCache) {
-			let callbackFired = false;
-			const stats = await this.bodyScanCache.reconcileVaultBodies(() => {
-				callbackFired = true;
-				this.activeQueryRoster?.markVaultDirty();
-			});
-			if (stats.changed > 0 || callbackFired) {
-				this.codeBlockRenderCache?.clear();
-				this.activeQueryRoster?.markVaultDirty();
-				this.activeQueryRoster?.resetAll();
-				this.inlineHostResolver?.notifyIndexRebuilt();
+			if (this.vaultReady && this.bodyScanCache) {
+				let callbackFired = false;
+				const stats = await this.bodyScanCache.reconcileVaultBodies(() => {
+					callbackFired = true;
+					this.activeQueryRoster?.markVaultDirty();
+				});
+				if (stats.changed > 0 || callbackFired) {
+					this.codeBlockRenderCache?.clear();
+					this.activeQueryRoster?.markVaultDirty();
+					this.activeQueryRoster?.resetAll();
+					this.inlineHostResolver?.notifyIndexRebuilt();
+				}
 			}
+		};
+		const promise = run();
+		if (__DEV__) {
+			return trackDevPromise(this.app, promise, 'plugin.handleExcludedFoldersChanged');
 		}
+		return promise;
 	}
 
 	handleRhizomeFolderChanged(): void {

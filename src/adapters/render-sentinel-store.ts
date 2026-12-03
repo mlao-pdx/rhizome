@@ -2,6 +2,7 @@ import type { App } from 'obsidian';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import type { RhizomeCodeBlockFlavor } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
+import { trackDevPromise } from './dev-quiescence';
 import {
 	type PersistedRenderSentinelRecord,
 	RenderSentinelIdbStore,
@@ -136,6 +137,7 @@ export class RenderSentinelStore {
 	private hydratePromise: Promise<void> | null = null;
 	private clearEpoch = 0;
 	private disposed = false;
+	declare private devApp?: App;
 
 	constructor(
 		app: App,
@@ -150,6 +152,9 @@ export class RenderSentinelStore {
 		this.idb = options?.idbStore ?? new RenderSentinelIdbStore(resolveSentinelDbName(app));
 		this.nowFn = options?.nowFn ?? (() => Date.now());
 		this.runId = options?.runId ?? mintRunId(this.nowFn());
+		if (__DEV__) {
+			this.devApp = app;
+		}
 	}
 
 	get size(): number {
@@ -157,7 +162,13 @@ export class RenderSentinelStore {
 	}
 
 	hydrate(): Promise<void> {
-		this.hydratePromise ??= this.runHydration();
+		if (this.hydratePromise === null) {
+			const p = this.runHydration();
+			this.hydratePromise =
+				__DEV__ && this.devApp
+					? trackDevPromise(this.devApp, p, 'sentinelStore.hydrate')
+					: p;
+		}
 		return this.hydratePromise;
 	}
 
@@ -174,7 +185,14 @@ export class RenderSentinelStore {
 		return rec?.status === 'quarantined' ? rec : undefined;
 	}
 
-	async markRunning(hash: string, stats: SentinelRunStats): Promise<void> {
+	markRunning(hash: string, stats: SentinelRunStats): Promise<void> {
+		const p = this.runMarkRunning(hash, stats);
+		return __DEV__ && this.devApp
+			? trackDevPromise(this.devApp, p, 'sentinelStore.markRunning')
+			: p;
+	}
+
+	private async runMarkRunning(hash: string, stats: SentinelRunStats): Promise<void> {
 		if (this.disposed) return;
 		const epoch = this.clearEpoch;
 		await this.ensureHydrated();
@@ -231,7 +249,14 @@ export class RenderSentinelStore {
 		await putPromise;
 	}
 
-	async finishRunning(hash: string, outcome: SentinelFinishOutcome): Promise<void> {
+	finishRunning(hash: string, outcome: SentinelFinishOutcome): Promise<void> {
+		const p = this.runFinishRunning(hash, outcome);
+		return __DEV__ && this.devApp
+			? trackDevPromise(this.devApp, p, 'sentinelStore.finishRunning')
+			: p;
+	}
+
+	private async runFinishRunning(hash: string, outcome: SentinelFinishOutcome): Promise<void> {
 		if (this.disposed) return;
 		const active = this.activeRuns.get(hash);
 		if (!active) return;
@@ -280,49 +305,67 @@ export class RenderSentinelStore {
 		}
 	}
 
-	async clearProbationIfSubThreshold(hash: string): Promise<void> {
-		if (this.disposed) return;
-		const existing = this.store.get(hash);
-		if (existing?.status === 'probation' && !this.activeRuns.has(hash)) {
-			this.store.delete(hash);
-			await this.idb.delete(hash);
-		}
-	}
-
-	async promoteToProbation(hash: string): Promise<void> {
-		if (this.disposed) return;
-		const epoch = this.clearEpoch;
-		await this.ensureHydrated();
-		if (this.disposed || this.clearEpoch !== epoch) return;
-		const existing = this.store.get(hash);
-		if (!existing || existing.status !== 'quarantined' || this.activeRuns.has(hash)) {
-			return;
-		}
-
-		const promoted: PersistedRenderSentinelRecord = {
-			...existing,
-			status: 'probation',
-			runId: this.runId,
-			lastOkDurationMs: null,
-			lastOkChars: null,
-			lastOkLines: null,
-			updatedAt: this.nowFn(),
+	clearProbationIfSubThreshold(hash: string): Promise<void> {
+		const run = async (): Promise<void> => {
+			if (this.disposed) return;
+			const existing = this.store.get(hash);
+			if (existing?.status === 'probation' && !this.activeRuns.has(hash)) {
+				this.store.delete(hash);
+				await this.idb.delete(hash);
+			}
 		};
-		this.store.set(hash, promoted);
-		await this.idb.put(promoted);
+		const p = run();
+		return __DEV__ && this.devApp
+			? trackDevPromise(this.devApp, p, 'sentinelStore.clearProbation')
+			: p;
 	}
 
-	async clearAll(): Promise<void> {
+	promoteToProbation(hash: string): Promise<void> {
+		const run = async (): Promise<void> => {
+			if (this.disposed) return;
+			const epoch = this.clearEpoch;
+			await this.ensureHydrated();
+			if (this.disposed || this.clearEpoch !== epoch) return;
+			const existing = this.store.get(hash);
+			if (!existing || existing.status !== 'quarantined' || this.activeRuns.has(hash)) {
+				return;
+			}
+
+			const promoted: PersistedRenderSentinelRecord = {
+				...existing,
+				status: 'probation',
+				runId: this.runId,
+				lastOkDurationMs: null,
+				lastOkChars: null,
+				lastOkLines: null,
+				updatedAt: this.nowFn(),
+			};
+			this.store.set(hash, promoted);
+			await this.idb.put(promoted);
+		};
+		const p = run();
+		return __DEV__ && this.devApp
+			? trackDevPromise(this.devApp, p, 'sentinelStore.promoteToProbation')
+			: p;
+	}
+
+	clearAll(): Promise<void> {
 		this.clearEpoch += 1;
 		this.store.clear();
 		this.activeRuns.clear();
 		this.hydratePromise = Promise.resolve();
-		await this.idb.clear();
+		const p = this.idb.clear();
+		return __DEV__ && this.devApp
+			? trackDevPromise(this.devApp, p, 'sentinelStore.clearAll')
+			: p;
 	}
 
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		if (__DEV__) {
+			delete this.devApp;
+		}
 		this.clearEpoch += 1;
 		const puts: PersistedRenderSentinelRecord[] = [];
 		const deletes: string[] = [];

@@ -25,6 +25,8 @@ export default defineConfig(
 		'scripts/release.d.mts',
 		'scripts/release-notes.mjs',
 		'scripts/release-notes.d.mts',
+		'scripts/obsidian-ctl.mjs',
+		'scripts/obsidian-ctl.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],

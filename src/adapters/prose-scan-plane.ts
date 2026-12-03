@@ -7,6 +7,7 @@ import {
 import { ProseIndex } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BodyScanIdbStore, PersistedProseRecord } from './body-scan-idb';
+import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 
 export const PROSE_TYPING_DEBOUNCE_MS = 1000;
@@ -49,6 +50,7 @@ export class ProseScanPlane {
 	private generation = 0;
 	private disposed = false;
 	private onProseChanged: (() => void) | null = null;
+	declare private unregisterDevHooks?: () => void;
 
 	constructor(options: {
 		readonly app: App;
@@ -67,6 +69,31 @@ export class ProseScanPlane {
 		this.nowFn = options.nowFn;
 		this.isIgnoredEntry = options.isIgnoredEntry;
 		this.debounceMs = options.debounceMs ?? PROSE_TYPING_DEBOUNCE_MS;
+		if (__DEV__) {
+			const unregProse = registerDevFlushHook(this.app, 'prose', () => {
+				if (this.disposed || (this.typingTimer === null && this.pendingEdits.size === 0)) {
+					return false;
+				}
+				this.flushPendingEdits(true);
+				return true;
+			});
+			const unregIdb = registerDevFlushHook(this.app, 'idb', async () => {
+				if (
+					this.disposed ||
+					(this.idbFlushTimer === null &&
+						this.pendingPuts.size === 0 &&
+						this.pendingDeletes.size === 0)
+				) {
+					return false;
+				}
+				await this.flushToIndexedDB();
+				return true;
+			});
+			this.unregisterDevHooks = () => {
+				unregProse();
+				unregIdb();
+			};
+		}
 	}
 
 	get revision(): number {
@@ -132,22 +159,28 @@ export class ProseScanPlane {
 	}
 
 	/** Lazily hydrates `ProseIndex` from IDB + live vault delta on first `search(...)` run. */
-	async ensureReady(): Promise<ProseIndex> {
+	ensureReady(): Promise<ProseIndex> {
 		if (this.proseIndex !== null) {
 			this.flushPendingEdits(false);
-			return this.proseIndex;
+			return Promise.resolve(this.proseIndex);
 		}
-		this.hydrationPromise ??= this.hydrateAndReconcile();
+		if (this.hydrationPromise === null) {
+			const p = this.hydrateAndReconcile();
+			this.hydrationPromise = __DEV__
+				? trackDevPromise(this.app, p, 'prosePlane.hydrate')
+				: p;
+		}
 		return this.hydrationPromise;
 	}
 
 	/** Reconciles the live vault against `ProseIndex` when already hydrated. */
-	async reconcileIfHydrated(): Promise<number> {
+	reconcileIfHydrated(): Promise<number> {
 		if (this.disposed || this.proseIndex === null) {
-			return 0;
+			return Promise.resolve(0);
 		}
 		this.flushPendingEdits(false);
-		return this.reconcileLiveFiles(this.proseIndex, this.generation);
+		const p = this.reconcileLiveFiles(this.proseIndex, this.generation);
+		return __DEV__ ? trackDevPromise(this.app, p, 'prosePlane.reconcile') : p;
 	}
 
 	delete(path: string): boolean {
@@ -221,19 +254,24 @@ export class ProseScanPlane {
 		}
 	}
 
-	async flushToIndexedDB(): Promise<void> {
+	flushToIndexedDB(): Promise<void> {
 		this.clearIdbFlushTimer();
 		if (this.disposed || (this.pendingPuts.size === 0 && this.pendingDeletes.size === 0)) {
-			return;
+			return Promise.resolve();
 		}
 		const puts = [...this.pendingPuts.values()];
 		const deletes = [...this.pendingDeletes];
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
-		await this.idb.flushProseBatch(puts, deletes);
+		const p = this.idb.flushProseBatch(puts, deletes);
+		return __DEV__ ? trackDevPromise(this.app, p, 'prosePlane.flushProseBatch') : p;
 	}
 
 	dispose(): void {
+		if (__DEV__) {
+			this.unregisterDevHooks?.();
+			delete this.unregisterDevHooks;
+		}
 		this.generation++;
 		this.clearTypingTimer();
 		this.clearIdbFlushTimer();
@@ -247,7 +285,12 @@ export class ProseScanPlane {
 		this.proseIndex = null;
 		this.hydrationPromise = null;
 		if (puts.length > 0 || deletes.length > 0) {
-			void this.idb.flushProseBatch(puts, deletes);
+			const p = this.idb.flushProseBatch(puts, deletes);
+			if (__DEV__) {
+				void trackDevPromise(this.app, p, 'prosePlane.disposeFlush');
+			} else {
+				void p;
+			}
 		}
 		this.disposed = true;
 	}

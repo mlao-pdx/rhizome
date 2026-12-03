@@ -1,6 +1,7 @@
 import { type EditorView, WidgetType } from '@codemirror/view';
 import { type App, MarkdownRenderChild, MarkdownRenderer } from 'obsidian';
 import type { InlineEvaluationResult } from '@core/templates';
+import { trackDevPromise } from '../dev-quiescence';
 import {
 	createInlineEmptyBadge,
 	createInlineErrorPill,
@@ -160,7 +161,7 @@ export class InlineRhizomeWidget extends WidgetType {
 		lifecycle.renderChild = renderChild;
 		domLifecycleMap.set(container, lifecycle);
 
-		void MarkdownRenderer.render(
+		const renderPromise = MarkdownRenderer.render(
 			this.app,
 			this.result.markdown,
 			stagingEl,
@@ -177,6 +178,11 @@ export class InlineRhizomeWidget extends WidgetType {
 				view.requestMeasure();
 			}
 		});
+		if (__DEV__) {
+			void trackDevPromise(this.app, renderPromise, 'inlineWidget.toDOM');
+		} else {
+			void renderPromise;
+		}
 
 		return container;
 	}

@@ -13,6 +13,7 @@ import {
 } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import { BodyScanIdbStore, type PersistedBodyScanRecord } from './body-scan-idb';
+import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import { ProseScanPlane } from './prose-scan-plane';
 
@@ -76,6 +77,7 @@ export class BodyScanCache {
 	private nextRev = 1;
 	private reconcileToken = 0;
 	private disposed = false;
+	declare private unregisterDevHook?: () => void;
 
 	constructor(
 		app: App,
@@ -98,6 +100,20 @@ export class BodyScanCache {
 			isIgnoredEntry: (path, cache) => this.isIgnoredEntry(path, cache),
 			debounceMs: proseDebounceMs,
 		});
+		if (__DEV__) {
+			this.unregisterDevHook = registerDevFlushHook(this.app, 'idb', async () => {
+				if (
+					this.disposed ||
+					(this.flushTimer === null &&
+						this.pendingPuts.size === 0 &&
+						this.pendingDeletes.size === 0)
+				) {
+					return false;
+				}
+				await this.flushToIndexedDB();
+				return true;
+			});
+		}
 	}
 
 	private isIgnoredEntry(
@@ -163,7 +179,12 @@ export class BodyScanCache {
 	 * Hydrates the in-memory map from IndexedDB on startup without overwriting any
 	 * entry that was already populated by a newer live event.
 	 */
-	async hydrateFromIndexedDB(): Promise<number> {
+	hydrateFromIndexedDB(): Promise<number> {
+		const p = this.runHydrateFromIndexedDB();
+		return __DEV__ ? trackDevPromise(this.app, p, 'bodyScanCache.hydrate') : p;
+	}
+
+	private async runHydrateFromIndexedDB(): Promise<number> {
 		if (this.disposed) {
 			return 0;
 		}
@@ -430,7 +451,17 @@ export class BodyScanCache {
 	 * Reconciles all live Markdown files in the vault against the in-memory `BodyScanCache`,
 	 * reading and scanning only missing, stale, or future-dated files in batches.
 	 */
-	async reconcileVaultBodies(onTrueChange?: () => void): Promise<{
+	reconcileVaultBodies(onTrueChange?: () => void): Promise<{
+		scanned: number;
+		hits: number;
+		evicted: number;
+		changed: number;
+	}> {
+		const p = this.runReconcileVaultBodies(onTrueChange);
+		return __DEV__ ? trackDevPromise(this.app, p, 'bodyScanCache.reconcile') : p;
+	}
+
+	private async runReconcileVaultBodies(onTrueChange?: () => void): Promise<{
 		scanned: number;
 		hits: number;
 		evicted: number;
@@ -582,7 +613,7 @@ export class BodyScanCache {
 	/**
 	 * Clears all in-memory and persisted IndexedDB entries.
 	 */
-	async clearAll(): Promise<void> {
+	clearAll(): Promise<void> {
 		this.reconcileToken++;
 		this.clearFlushTimer();
 		this.prosePlane.clearInMemory();
@@ -591,23 +622,32 @@ export class BodyScanCache {
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.store.clear();
-		await this.idb.clear();
+		const p = this.idb.clear();
+		return __DEV__ ? trackDevPromise(this.app, p, 'bodyScanCache.clearAll') : p;
 	}
 
-	async flushToIndexedDB(): Promise<void> {
-		this.clearFlushTimer();
-		await this.prosePlane.flushToIndexedDB();
-		if (this.disposed || (this.pendingPuts.size === 0 && this.pendingDeletes.size === 0)) {
-			return;
-		}
-		const puts = [...this.pendingPuts.values()];
-		const deletes = [...this.pendingDeletes];
-		this.pendingPuts.clear();
-		this.pendingDeletes.clear();
-		await this.idb.flushBatch(puts, deletes);
+	flushToIndexedDB(): Promise<void> {
+		const run = async (): Promise<void> => {
+			this.clearFlushTimer();
+			await this.prosePlane.flushToIndexedDB();
+			if (this.disposed || (this.pendingPuts.size === 0 && this.pendingDeletes.size === 0)) {
+				return;
+			}
+			const puts = [...this.pendingPuts.values()];
+			const deletes = [...this.pendingDeletes];
+			this.pendingPuts.clear();
+			this.pendingDeletes.clear();
+			await this.idb.flushBatch(puts, deletes);
+		};
+		const p = run();
+		return __DEV__ ? trackDevPromise(this.app, p, 'bodyScanCache.flushBatch') : p;
 	}
 
 	dispose(): void {
+		if (__DEV__) {
+			this.unregisterDevHook?.();
+			delete this.unregisterDevHook;
+		}
 		this.reconcileToken++;
 		this.clearFlushTimer();
 		this.prosePlane.dispose();
@@ -618,7 +658,12 @@ export class BodyScanCache {
 		this.pendingDeletes.clear();
 		this.store.clear();
 		if (puts.length > 0 || deletes.length > 0) {
-			void this.idb.flushBatch(puts, deletes).finally(() => this.idb.close());
+			const p = this.idb.flushBatch(puts, deletes).finally(() => this.idb.close());
+			if (__DEV__) {
+				void trackDevPromise(this.app, p, 'bodyScanCache.disposeFlush');
+			} else {
+				void p;
+			}
 		} else {
 			this.idb.close();
 		}

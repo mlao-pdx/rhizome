@@ -7,6 +7,7 @@ import {
 	type MarkdownOutputMetrics,
 } from './codeblock-render-cache';
 import { markSensitive } from './logger-format';
+import { trackDevPromise } from './dev-quiescence';
 import type { PersistedRenderSentinelRecord } from './render-sentinel-idb';
 
 const COUNT_FORMATTER = new Intl.NumberFormat('en-US');
@@ -167,7 +168,21 @@ export function appendQuarantineRetryButton(
  * owning document is hidden/minimized so background or popout windows do not stall sentinel cleanup
  * while visible windows hold `'running'` across C++ table layout and PrismJS work.
  */
-export function schedulePostRenderPaintCleanup(cb: () => void, containerEl?: HTMLElement): void {
+export function schedulePostRenderPaintCleanup(
+	cb: () => void,
+	containerEl?: HTMLElement,
+	app?: object,
+): void {
+	let resolveDevCleanup: (() => void) | undefined;
+	if (__DEV__ && app) {
+		void trackDevPromise(
+			app,
+			new Promise<void>((resolve) => {
+				resolveDevCleanup = resolve;
+			}),
+			'codeblock.postRenderPaintCleanup',
+		);
+	}
 	const ownerWin =
 		(containerEl as { ownerDocument?: { defaultView?: Window | null } } | undefined)
 			?.ownerDocument?.defaultView ?? window;
@@ -175,10 +190,15 @@ export function schedulePostRenderPaintCleanup(cb: () => void, containerEl?: HTM
 
 	let settled = false;
 	let rafId: number | null = null;
+	let devFallbackTimerId: number | null = null;
 
 	const cleanupVisibility = (): void => {
 		if (doc && typeof doc.removeEventListener === 'function') {
 			doc.removeEventListener('visibilitychange', onVisibilityChange);
+		}
+		if (__DEV__ && devFallbackTimerId !== null) {
+			window.clearTimeout(devFallbackTimerId);
+			devFallbackTimerId = null;
 		}
 	};
 
@@ -186,7 +206,13 @@ export function schedulePostRenderPaintCleanup(cb: () => void, containerEl?: HTM
 		if (settled) return;
 		settled = true;
 		cleanupVisibility();
-		cb();
+		try {
+			cb();
+		} finally {
+			if (__DEV__) {
+				resolveDevCleanup?.();
+			}
+		}
 	};
 
 	const onVisibilityChange = (): void => {
@@ -210,6 +236,20 @@ export function schedulePostRenderPaintCleanup(cb: () => void, containerEl?: HTM
 			cleanupVisibility();
 			ownerWin.setTimeout(invokeOnce, 0);
 		});
+		if (__DEV__ && app) {
+			// Guard against macOS/Electron window occlusion where visibilityState stays 'visible'
+			// while Chromium suspends requestAnimationFrame behind a terminal window.
+			devFallbackTimerId = window.setTimeout(() => {
+				devFallbackTimerId = null;
+				if (!settled) {
+					if (rafId !== null && typeof ownerWin.cancelAnimationFrame === 'function') {
+						ownerWin.cancelAnimationFrame(rafId);
+						rafId = null;
+					}
+					invokeOnce();
+				}
+			}, PAINT_YIELD_FALLBACK_MS);
+		}
 		return;
 	}
 	ownerWin.setTimeout(invokeOnce, 0);

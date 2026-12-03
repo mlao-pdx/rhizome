@@ -11,6 +11,7 @@ import {
 	resolveCodeBlockHeadingLevel,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { trackDevPromise } from './dev-quiescence';
 import {
 	createInlineErrorPill,
 	createInlineOutputSpan,
@@ -181,7 +182,7 @@ export function processRhizomeInlineSpans(
 
 	let renderGeneration = 0;
 
-	const renderAllSlots = async (): Promise<void> => {
+	const renderAllSlotsImpl = async (): Promise<void> => {
 		if (signal.aborted) {
 			return;
 		}
@@ -265,7 +266,12 @@ export function processRhizomeInlineSpans(
 		}
 	};
 
-	void (async () => {
+	const renderAllSlots = (): Promise<void> => {
+		const p = renderAllSlotsImpl();
+		return __DEV__ ? trackDevPromise(plugin.app, p, 'inline.renderAllSlots') : p;
+	};
+
+	const mountPromise = (async () => {
 		if (typeof plugin.waitForVaultReady === 'function') {
 			await plugin.waitForVaultReady(signal);
 			if (signal.aborted) {
@@ -288,4 +294,9 @@ export function processRhizomeInlineSpans(
 		}
 		await renderAllSlots();
 	})();
+	if (__DEV__) {
+		void trackDevPromise(plugin.app, mountPromise, 'inline.mount');
+	} else {
+		void mountPromise;
+	}
 }

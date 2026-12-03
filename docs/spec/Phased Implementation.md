@@ -45,7 +45,7 @@ flowchart TD
 | `[x]`  | **Chunk 1.1** | Stage 1   | Standalone Classifier Algebra `classify()` + unit & `fast-check` property suite (`P17–P34`, model-printer oracle)                                                            | Baseline                  |
 | `[x]`  | **Chunk 2.1** | Stage 2   | Fence `active` / `closed` `TabMode` & `{% target <Expr> [, mode: <Expr>] %}` unified `<ArgList>` parser                                                                      | Baseline                  |
 | `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline                  |
-| `[ ]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`                     |
+| `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`                     |
 | `[ ]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`                     |
 | `[ ]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`              |
 | `[ ]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`                     |
@@ -99,7 +99,7 @@ Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), determin
   - Wire `RhizomeSettingTab.setControlValue('excludedFolders', ...)` to evict newly excluded paths from caches, reconcile newly included notes in `BodyScanCache`, notify `InlineHostResolver`, and reset `ActiveQueryRoster` live without a manual rebuild.
 - **Done Gate:** `npm test`, `npm run typecheck`, `npm run lint`, and `npm run build` pass with unit tests covering normalization, `isIgnoredNote` + `BodyScanCache` path scoping, and live eviction/reconciliation.
 
-### `[ ]` Chunk 0.2 — `obsidian-ctl.mjs`, `devFlushAndSettle()`, & CLI Skill Update
+### `[x]` Chunk 0.2 — `obsidian-ctl.mjs`, `devFlushAndSettle()`, & CLI Skill Update
 
 - **Depends on:** `0.1`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§3)

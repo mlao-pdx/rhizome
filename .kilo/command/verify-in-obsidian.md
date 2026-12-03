@@ -3,50 +3,65 @@ description: Reload the plugin in a running Obsidian instance and check for erro
 ---
 
 Codifies the manual "Develop/test cycle" from the `obsidian-cli` skill as a
-single repeatable sequence. Requires a running Obsidian instance with this
-plugin installed via the dev symlink (see `README.md`'s manual-install
-section). This is a manual, local-only verification step — it is not
-CI-gated, same posture as property tests, and it complements (does not
-replace) `tests/smoke/plugin-lifecycle.test.ts`: that test runs against a
-hand-rolled mock in `tests/support/mock-obsidian-app.ts` (the `obsidian`
-npm package ships TypeScript types only, no runtime), so it cannot catch
-real-Obsidian-runtime issues that this command can.
+single repeatable sequence routed through `node scripts/obsidian-ctl.mjs`
+(which pins `vault=obsidian-narradin` via `child_process.execFile`). Requires
+a running Obsidian desktop instance with `obsidian-narradin` open and this
+plugin installed in `.obsidian/plugins/rhizome`. This is a local-only
+verification step — it complements (does not replace)
+`tests/smoke/plugin-lifecycle.test.ts`, which runs against the headless mock
+in `tests/support/mock-obsidian-app.ts`.
 
-Optional argument: `$ARGUMENTS` — a description of what surface to
-inspect after reload (e.g. a CSS selector for `obsidian dev:dom
-selector="..." text`, or a note to take a full workspace screenshot). If
-no argument is given, default to a general workspace screenshot.
+Optional argument: `$ARGUMENTS` — a description of what surface to inspect
+after reload (e.g. a CSS selector for `dev:dom selector="..." text`, a probe
+under `tests/obsidian/probes/`, or a note to capture a workspace screenshot).
+If no argument is given, default to a general workspace screenshot.
 
 Steps:
 
-1. Reload the plugin using the `id` currently set in `manifest.json` (read
-   it — do not hardcode a specific id literal here, since the plugin id may
-   be renamed):
+1. Reload the plugin in `obsidian-narradin` and check `dev:errors` (reads
+   `id` from `manifest.json` automatically; pass `--build-dev` if `npm run dev`
+   is not already watching so `main.js` includes `__DEV__` quiescence hooks):
+   ```bash
+   node scripts/obsidian-ctl.mjs reload
    ```
-   obsidian plugin:reload id=<id from manifest.json>
+   - If `reload` exits non-zero or `node scripts/obsidian-ctl.mjs dev:errors`
+     reports any errors, **stop** — this is a fix-and-repeat loop, not a gate
+     to continue past. Report the error(s), fix the underlying code, rebuild,
+     and go back to step 1.
+2. Drain pending vault readiness, reactive debounce timers, IndexedDB writes,
+   and active codeblock/inline renders before inspecting UI or cache state:
+   ```bash
+   node scripts/obsidian-ctl.mjs settle
    ```
-2. Check for errors:
-   ```
-   obsidian dev:errors
-   ```
-   - If this reports any errors, **stop** — this is a fix-and-repeat
-     loop, not a gate to continue past. Report the error(s), fix the
-     underlying code, and go back to step 1.
-3. Enable debug mode and check the console for warnings/errors (console
-   output requires debug mode first):
-   ```
-   obsidian debug:on
-   obsidian dev:console level=error
+   - Note: `devFlushAndSettle()` is `__DEV__`-only and tree-shaken out of
+     production `npm run build` bundles. If intentionally verifying a
+     production `main.js` build where `settle` returns `DEV_BUILD_REQUIRED`,
+     inspect `node scripts/obsidian-ctl.mjs probe plugin-status --input '{"settle":false}'`
+     instead (or run `node scripts/obsidian-ctl.mjs reload --build-dev` when a
+     dev bundle is intended).
+3. Enable debug mode and check the console for warnings/errors (console output
+   requires `debug:on` first):
+   ```bash
+   node scripts/obsidian-ctl.mjs debug:on
+   node scripts/obsidian-ctl.mjs dev:console level=error
    ```
    - If this reports unexpected warnings or errors, investigate before
      continuing.
 4. Targeted verification based on `$ARGUMENTS`:
-   - If `$ARGUMENTS` names a CSS selector or UI surface, use
-     `obsidian dev:dom selector="..." text` to inspect it, or
-     `obsidian dev:css selector="..." prop=...` for style checks.
+   - If `$ARGUMENTS` names a CSS selector or UI surface, inspect it via:
+     ```bash
+     node scripts/obsidian-ctl.mjs dev:dom selector="..." text
+     node scripts/obsidian-ctl.mjs dev:css selector="..." prop=...
+     ```
+   - If `$ARGUMENTS` requires seeding temporary test notes, mutate strictly
+     inside `Test/` through a typed probe (`tests/obsidian/probes/*.ts`)
+     following the Idiomatic Mutation Ladder — never `obsidian create content=...`
+     or direct host `node:fs` writes — and trash temporary `Test/` fixtures via
+     `app.fileManager.trashFile(...)` before finishing.
    - If no argument was given, take a general screenshot instead:
+     ```bash
+     node scripts/obsidian-ctl.mjs dev:screenshot path=screenshot.png
      ```
-     obsidian dev:screenshot path=screenshot.png
-     ```
-5. Report back what was verified (errors found and fixed, console output,
-   screenshot/DOM findings) rather than silently declaring success.
+5. Report back what was verified (settle status, errors found and fixed,
+   console output, probe/screenshot/DOM findings) rather than silently
+   declaring success.

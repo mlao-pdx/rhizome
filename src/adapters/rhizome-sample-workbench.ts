@@ -39,6 +39,7 @@ import {
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { hashVaultQueryResult } from './active-query-roster';
+import { trackDevPromise } from './dev-quiescence';
 import {
 	appendQuarantineRetryButton,
 	formatQuarantinedCalloutMarkdown,
@@ -622,31 +623,38 @@ export async function processRhizomeSampleCodeBlock(
 		}
 
 		if (sentinelStore && shouldTrackSentinel) {
-			schedulePostRenderPaintCleanup(() => {
-				const stillCurrent =
-					committed &&
-					!outerAbortController.signal.aborted &&
-					!options.cycleSignal.aborted;
-				if (stillCurrent) {
-					const totalDurationMs =
-						options.parseMs +
-						options.liquidMs +
-						Math.max(0, Date.now() - paintStartedAt);
-					void sentinelStore.finishRunning(options.sentinelHash, {
-						committed: true,
-						durationMs: totalDurationMs,
-						stats: sentinelStats,
-					});
-				} else {
-					void sentinelStore.finishRunning(options.sentinelHash, { committed: false });
-				}
-			}, el);
+			schedulePostRenderPaintCleanup(
+				() => {
+					const stillCurrent =
+						committed &&
+						!outerAbortController.signal.aborted &&
+						!options.cycleSignal.aborted;
+					if (stillCurrent) {
+						const totalDurationMs =
+							options.parseMs +
+							options.liquidMs +
+							Math.max(0, Date.now() - paintStartedAt);
+						void sentinelStore.finishRunning(options.sentinelHash, {
+							committed: true,
+							durationMs: totalDurationMs,
+							stats: sentinelStats,
+						});
+					} else {
+						void sentinelStore.finishRunning(options.sentinelHash, {
+							committed: false,
+						});
+					}
+				},
+				el,
+				plugin.app,
+			);
 		} else if (sentinelStore && committed) {
 			void sentinelStore.clearProbationIfSubThreshold(options.sentinelHash);
 		}
 	};
 
-	const runCycle = async (): Promise<void> => {
+	let runCycle!: () => Promise<void>;
+	const runCycleImpl = async (): Promise<void> => {
 		if (outerAbortController.signal.aborted) {
 			return;
 		}
@@ -919,13 +927,18 @@ export async function processRhizomeSampleCodeBlock(
 				if (outerAbortController.signal.aborted) {
 					return;
 				}
-				void (async () => {
+				const retryPromise = (async () => {
 					await plugin.renderSentinelStore?.promoteToProbation(sentinelHash);
 					if (!outerAbortController.signal.aborted) {
 						cycleController.abort();
 						void runCycle();
 					}
 				})();
+				if (__DEV__) {
+					void trackDevPromise(plugin.app, retryPromise, 'sample.quarantineRetry');
+				} else {
+					void retryPromise;
+				}
 			});
 			plugin.loggerAdapter?.log(
 				'warn',
@@ -1108,7 +1121,7 @@ export async function processRhizomeSampleCodeBlock(
 		const resolveCurrentHeadingLevel = (): number =>
 			lookupHostHeadingLevel(plugin, currentSourcePath, ctx, el);
 
-		const onUpdate = async (newPayload: VaultQueryResult): Promise<void> => {
+		const runOnUpdate = async (newPayload: VaultQueryResult): Promise<void> => {
 			if (outerAbortController.signal.aborted || cycleSignal.aborted) {
 				return;
 			}
@@ -1165,6 +1178,10 @@ export async function processRhizomeSampleCodeBlock(
 				liquidMs: built.liquidMs,
 			});
 		};
+		const onUpdate = (newPayload: VaultQueryResult): Promise<void> => {
+			const p = runOnUpdate(newPayload);
+			return __DEV__ ? trackDevPromise(plugin.app, p, 'sample.onUpdate') : p;
+		};
 
 		const initialGeneration = ++renderGeneration;
 		const initialHeadingLevel = resolveCurrentHeadingLevel();
@@ -1199,7 +1216,7 @@ export async function processRhizomeSampleCodeBlock(
 			const snapshotBundle = activeBundle;
 			const snapshotResult = activeResult;
 			const snapshotGen = renderGeneration;
-			void (async () => {
+			const explainRefreshPromise = (async () => {
 				const { runtimeContext, resolvedConfig } =
 					await buildDynamicRuntimeContextWithConfig(
 						plugin,
@@ -1279,6 +1296,15 @@ export async function processRhizomeSampleCodeBlock(
 					nextExplainChild,
 				);
 			})();
+			if (__DEV__) {
+				void trackDevPromise(
+					plugin.app,
+					explainRefreshPromise,
+					'sample.explainCoercionRefresh',
+				);
+			} else {
+				void explainRefreshPromise;
+			}
 		};
 
 		const subscriptionOptions = {
@@ -1463,6 +1489,11 @@ export async function processRhizomeSampleCodeBlock(
 			parseMs: parseDurationMs,
 			liquidMs: flight.isLeader ? shared.liquidMs : 0,
 		});
+	};
+
+	runCycle = (): Promise<void> => {
+		const p = runCycleImpl();
+		return __DEV__ ? trackDevPromise(plugin.app, p, 'sample.runCycle') : p;
 	};
 
 	await runCycle();
