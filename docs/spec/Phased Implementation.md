@@ -19,7 +19,7 @@ flowchart TD
   S4["Stage 4: Interactive Modals & Template Triggers (4.1 -> 4.2 -> 4.3 -> 4.4 -> 4.5)"]
   S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after Stage 1; 5.4 docs use 2.0)"]
   S6["Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass (6.1 -> 6.2)"]
-  Post["Post-Release Track (Obsidian 1.15+): | visualize & Text Segmentation (P.1)"]
+  Post["Post-Core Track: | visualize & Text Segmentation (P.1)"]
 
   Base --> S0
   S0 --> S1
@@ -39,35 +39,35 @@ flowchart TD
 
 ## Master Progress Table
 
-| Status | Chunk         | Stage     | Summary                                                                                                                                                                      | Depends on                |
-| :----: | :------------ | :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------ |
-| `[x]`  | **Baseline**  | Shipped   | 4VL Search & Prose Indexer (`search()`), `@query` DAG & Spatial Filters, `rhizome-sample` & Extended Explain Plan, `◊` Inline Expressions, Baseline Runner & `rhizomeFolder` | —                         |
-| `[x]`  | **Chunk 1.1** | Stage 1   | Standalone Classifier Algebra `classify()` + unit & `fast-check` property suite (`P17–P34`, model-printer oracle)                                                            | Baseline                  |
-| `[x]`  | **Chunk 2.1** | Stage 2   | Fence `active` / `closed` `TabMode` & `{% target <Expr> [, mode: <Expr>] %}` unified `<ArgList>` parser                                                                      | Baseline                  |
-| `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline                  |
-| `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`                     |
-| `[ ]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`                     |
-| `[ ]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`              |
-| `[ ]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`                     |
-| `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`                     |
-| `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `0.3`                     |
-| `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split & unshadowable `isReactive` on `TemplateTargetState`                                                              | `2.1`, `2.2`              |
-| `[ ]`  | **Chunk 2.4** | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                         | `1.3`, `2.0`, `2.3`       |
-| `[ ]`  | **Chunk 3.1** | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects                                                                                          | `1.3`, `2.4`              |
-| `[ ]`  | **Chunk 3.2** | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`), standalone-line `PositionMarker` replacement, & existing-note `@this` binding                                 | `2.1`, `3.1`              |
-| `[ ]`  | **Chunk 3.3** | Stage 3   | `{% cursor [<Expr>] %}`, `@active`, `@created`, & Stage 3 live BDD + Reference docs                                                                                          | `3.2`                     |
-| `[ ]`  | **Chunk 4.1** | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`)                                                      | `3.3`                     |
-| `[ ]`  | **Chunk 4.2** | Stage 4   | `PromptModal`, `SuggestModal`, & `CollectTemplateInputs` authoring command                                                                                                   | `4.1`                     |
-| `[ ]`  | **Chunk 4.3** | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`) & `TemplateMapping` settings                                                          | `4.2`                     |
-| `[ ]`  | **Chunk 4.4** | Stage 4   | `InsertTemplateAtSelections` (`@selections`/`@selection`/`@clipboard`, single-Undo CM6 `changeByRange`, YAML offset shift)                                                   | `4.3`                     |
-| `[ ]`  | **Chunk 4.5** | Stage 4   | `NewNoteFromUnresolvedLink` isolated adapter (Live Preview, Reading View, Mobile tap, `editor-menu`)                                                                         | `4.4`                     |
-| `[ ]`  | **Chunk 5.1** | Stage 5   | CM6 `inputHandler` typing aids (`%%.`, `%%!`, `%%~` + `Tab`) & `@codemirror/lint` inline-property/marker diagnostics                                                         | `1.3`                     |
-| `[ ]`  | **Chunk 5.2** | Stage 5   | CM6 `StateField` Live Preview decorations (`~`, `.`, `bare`, `.` `PositionMarkers`, & opt-in plain-comment collapse toggle)                                                  | `5.1`                     |
-| `[ ]`  | **Chunk 5.3** | Stage 5   | Collapsed `!` (`single` & `!` `PositionMarkers`) `atomicRanges`, single-caret-stop / bare-Backspace filters, & IME freeze                                                    | `5.2`                     |
-| `[ ]`  | **Chunk 5.4** | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                             | `5.3`, `2.0`              |
-| `[ ]`  | **Chunk 6.1** | Stage 6   | Weighted Stateful Soak engine, Quarantine-and-Branch (`.soak-findings/`), & Five Oracles burn-in                                                                             | `4.5`, `5.4`              |
-| `[ ]`  | **Chunk 6.2** | Stage 6   | Diátaxis `tutorials/` & `how-to/` guides, automated clipped `dev:screenshot` PNGs, Gifox captures, & Publish readiness                                                       | `6.1`                     |
-| `[ ]`  | **Chunk P.1** | Post-1.15 | Visualization filter (`\| visualize`), `VizLockStore`, & `Intl.Segmenter` filters (`\| paragraphs`, `\| sentences`, `\| words`)                                              | `minAppVersion: "1.15.0"` |
+| Status | Chunk         | Stage     | Summary                                                                                                                                                                      | Depends on          |
+| :----: | :------------ | :-------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------ |
+| `[x]`  | **Baseline**  | Shipped   | 4VL Search & Prose Indexer (`search()`), `@query` DAG & Spatial Filters, `rhizome-sample` & Extended Explain Plan, `◊` Inline Expressions, Baseline Runner & `rhizomeFolder` | —                   |
+| `[x]`  | **Chunk 1.1** | Stage 1   | Standalone Classifier Algebra `classify()` + unit & `fast-check` property suite (`P17–P34`, model-printer oracle)                                                            | Baseline            |
+| `[x]`  | **Chunk 2.1** | Stage 2   | Fence `active` / `closed` `TabMode` & `{% target <Expr> [, mode: <Expr>] %}` unified `<ArgList>` parser                                                                      | Baseline            |
+| `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline            |
+| `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`               |
+| `[ ]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
+| `[ ]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
+| `[ ]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
+| `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`               |
+| `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `0.3`               |
+| `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split & unshadowable `isReactive` on `TemplateTargetState`                                                              | `2.1`, `2.2`        |
+| `[ ]`  | **Chunk 2.4** | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                         | `1.3`, `2.0`, `2.3` |
+| `[ ]`  | **Chunk 3.1** | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects                                                                                          | `1.3`, `2.4`        |
+| `[ ]`  | **Chunk 3.2** | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`), standalone-line `PositionMarker` replacement, & existing-note `@this` binding                                 | `2.1`, `3.1`        |
+| `[ ]`  | **Chunk 3.3** | Stage 3   | `{% cursor [<Expr>] %}`, `@active`, `@created`, & Stage 3 live BDD + Reference docs                                                                                          | `3.2`               |
+| `[ ]`  | **Chunk 4.1** | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`)                                                      | `3.3`               |
+| `[ ]`  | **Chunk 4.2** | Stage 4   | `PromptModal`, `SuggestModal`, & `CollectTemplateInputs` authoring command                                                                                                   | `4.1`               |
+| `[ ]`  | **Chunk 4.3** | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`) & `TemplateMapping` settings                                                          | `4.2`               |
+| `[ ]`  | **Chunk 4.4** | Stage 4   | `InsertTemplateAtSelections` (`@selections`/`@selection`/`@clipboard`, single-Undo CM6 `changeByRange`, YAML offset shift)                                                   | `4.3`               |
+| `[ ]`  | **Chunk 4.5** | Stage 4   | `NewNoteFromUnresolvedLink` isolated adapter (Live Preview, Reading View, Mobile tap, `editor-menu`)                                                                         | `4.4`               |
+| `[ ]`  | **Chunk 5.1** | Stage 5   | CM6 `inputHandler` typing aids (`%%.`, `%%!`, `%%~` + `Tab`) & `@codemirror/lint` inline-property/marker diagnostics                                                         | `1.3`               |
+| `[ ]`  | **Chunk 5.2** | Stage 5   | CM6 `StateField` Live Preview decorations (`~`, `.`, `bare`, `.` `PositionMarkers`, & opt-in plain-comment collapse toggle)                                                  | `5.1`               |
+| `[ ]`  | **Chunk 5.3** | Stage 5   | Collapsed `!` (`single` & `!` `PositionMarkers`) `atomicRanges`, single-caret-stop / bare-Backspace filters, & IME freeze                                                    | `5.2`               |
+| `[ ]`  | **Chunk 5.4** | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                             | `5.3`, `2.0`        |
+| `[ ]`  | **Chunk 6.1** | Stage 6   | Weighted Stateful Soak engine, Quarantine-and-Branch (`.soak-findings/`), & Five Oracles burn-in                                                                             | `4.5`, `5.4`        |
+| `[ ]`  | **Chunk 6.2** | Stage 6   | Diátaxis `tutorials/` & `how-to/` guides, automated clipped `dev:screenshot` PNGs, Gifox captures, & Publish readiness                                                       | `6.1`               |
+| `[ ]`  | **Chunk P.1** | Post-Core | Visualization filter (`\| visualize`), `VizLockStore`, & `Intl.Segmenter` filters (`\| paragraphs`, `\| sentences`, `\| words`)                                              | `6.2`               |
 
 ---
 
@@ -367,17 +367,17 @@ Validates all shipped Stages 0–5 subsystems together under long-horizon advers
 
 ---
 
-## Post-Release Track (Obsidian 1.15+)
+## Post-Core Track: Visualization & Text Segmentation
 
-Deferred out of the `minAppVersion: "1.14.0"` release track because `docs/spec/Visualize.md` relies on Obsidian `1.15.0` native Mermaid pan, zoom, and Light/Dark theme-color push-down.
+Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spec/Visualize.md` requires zero version-dependent runtime checks—Obsidian's built-in Pele Mermaid 12.1 renderer, live `--mermaid-*` CSS variable theming, responsive pan/zoom, and native `internal-link` diagram class resolution are guaranteed across every supported desktop and mobile installation. Scheduled after Stage 6 (`6.2`) so core indexing, one-time templates, CM6 inline properties, and soak verification land first (`@core` Pass 2 work requires `2.4`; end-to-end one-time trigger BDD coverage requires `4.5`).
 
 ### `[ ]` Chunk P.1 — Visualization Filter (`| visualize`) & Locale Text-Segmentation Helpers
 
-- **Depends on:** Bumping `manifest.json` `minAppVersion` to `"1.15.0"` (post-1.14 release)
+- **Depends on:** `6.2`
 - **Authoritative Specs:** `docs/spec/Visualize.md`
 - **Target Modules:** `src/core/templates/`, `src/adapters/`, `src/settings.ts`, `docs/user/`
 - **Scope:**
-  - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), deterministic `types.json`-backed `VizFlavor` scoring, isolated `VizSlot` child `MarkdownRenderChild` containers, and `VizLockStore` (`data.json` bounded LRU flavor locks).
+  - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), deterministic `types.json`-backed `VizFlavor` scoring, Pele source/edge limit guards (`<= 50,000` chars, `<= 2,500` / `5,000` edges), isolated `VizSlot` child `MarkdownRenderChild` containers, and `VizLockStore` (`data.json` bounded LRU flavor locks).
   - Implement synchronous `Intl.Segmenter`-backed locale filters (`| paragraphs`, `| sentences`, `| words`) using `@language`.
-  - Add unit, property, and live-Obsidian BDD tests plus `docs/user/reference/` and `how-to/` visualization guides.
-- **Done Gate:** Full unit, property, and live Obsidian 1.15+ BDD suites pass with zero hardcoded hex color overrides in emitted Mermaid blocks.
+  - Add unit tests, `fast-check` differential property tests against `pele.parse()` / `pele.render()` (`pele` in `devDependencies` only, `0` runtime bytes in `main.js`), and live-Obsidian `1.15.1+` BDD tests plus `docs/user/reference/` and `how-to/` visualization guides.
+- **Done Gate:** Full unit, `pele`-backed property, and live Obsidian `1.15.1+` BDD suites pass with zero hardcoded hex color overrides or `PeleError`s in emitted Mermaid blocks.

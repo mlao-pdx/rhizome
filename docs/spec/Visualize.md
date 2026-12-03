@@ -4,16 +4,16 @@
 
 Obsidian terms such as note, frontmatter, tag, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms are written in plain text using CamelCase.
 
-- **Rhizome** is the Obsidian plugin (`minAppVersion: "1.15.0"` for native Mermaid pan, zoom, and theme-color push-down).
-- **VizFlavor** is one of the supported visual projection kinds rendered via Obsidian's built-in Mermaid engine: `graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, or `pie`.
+- **Rhizome** is the Obsidian plugin (`minAppVersion: "1.15.1"` for Obsidian's built-in Pele Mermaid 12.1 renderer, container-width reflow, native pan/zoom, and live `--mermaid-*` CSS variable theming).
+- **VizFlavor** is one of the supported visual projection kinds rendered via Obsidian's built-in Pele Mermaid engine: `graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, or `pie`.
 - **FocusPath** is a positional `deep.path` selector argument passed to `| visualize` indicating an attribute the user wants prioritized in visual encoding, ordered from highest priority to lowest priority.
 - **VizSlot** is a single invocation of `| visualize` within a RhizomeCodeBlock, identified at runtime by its `0`-based `vizIndex` during Pass 2 rendering and mounted in its own isolated child `MarkdownRenderChild` container in ReactiveInsertBlocks.
 - **VizLockStore** is a bounded LRU map persisted in Rhizome's `data.json` (`lockedVisualizations[notePath][callKey] = VizFlavor`, where `callKey` hashes the code block source and `vizIndex`) that stores user-locked VizFlavor choices across reloads and Obsidian Sync without mutating vault Markdown.
 
 ## 1. Core Design Rules
 
-1. **Data-first, Mermaid-as-backend:** Users express _what structure and attributes to project_; Rhizome generates synthetic collision-free node IDs (`N0`, `N1`, …), entity-escapes reserved Mermaid characters (`()`, `[]`, `"`, `;`, `#`, and keywords such as `end`), attaches clickable Obsidian `internal-link` classes where supported, and emits a standard fenced ` ```mermaid ` Markdown block.
-2. **Theme push-down harmony:** Rhizome never emits hardcoded hex `style` or `classDef` color overrides, relying on Obsidian 1.15's native Light/Dark theme push-down. Special nodes (such as `focus:` or rollup sinks) are distinguished via Mermaid node geometry (`[["Focus"]]`, `(["Rollup"])`, `(("Hub"))`) and line styles (`-->`, `<-->`, `-.->`).
+1. **Data-first, Pele-Mermaid-as-backend:** Users express _what structure and attributes to project_; Rhizome generates synthetic collision-free node IDs (`N0`, `N1`, …), escapes reserved Mermaid 12.1 / Pele delimiters (`()`, `[]`, `"`, `;`, `#`, and keywords such as `end`), formats labels strictly for Pele's SVG `<text>` renderer (plain text, `\n` line breaks, Markdown bold/italic, and `$$...$$` math—never arbitrary inline HTML, with native Unicode/non-Latin/emoji support in `sankey` fields), attaches clickable Obsidian internal links strictly via `class N0,N1,... internal-link` on note nodes where supported (using `file.basename`—or vault-relative path without `.md` when disambiguating duplicate basenames—as the node text so Pele emits native `<a class="internal-link" data-href="...">` WikiLink navigation and Page Preview, never emitting `obsidian://` URIs or `click` directives alongside `internal-link`), and emits a standard fenced ` ```mermaid ` Markdown block.
+2. **Theme push-down harmony:** Rhizome never emits hardcoded hex `style` or `classDef` color overrides (nor `%%{init}%%` `theme` or `look` directives, which Pele ignores), relying on Obsidian 1.15's live `--mermaid-*` / `--pele-*` CSS variable cascade (`--mermaid-surface`, `--mermaid-border-color`, `--mermaid-accent`, and categorical series `--mermaid-color-1`..`8`) so Light/Dark mode and community theme switches apply instantaneously without re-rendering. Special nodes (such as `focus:` or rollup sinks) are distinguished via Mermaid node geometry (`[["Focus"]]`, `(["Rollup"])`, `(("Hub"))`), line styles (`-->`, `<-->`, `-.->`), and optional scoped CSS rules targeting `.rhizome-viz-slot .pele-node[data-id]` with theme CSS variables.
 3. **Strict opt-in encoding (no "spare slot" guessing):** `| visualize` encodes only (a) structure already present in the piped input (`GroupByBucket` nesting, `TreeNode` hierarchy, `NormalizedTask` status/dates, `file.basename` labels) and (b) the explicit FocusPaths and named options passed to `| visualize`. Unmentioned note properties are never pulled in automatically; when a numeric weight is omitted, item count (`1` per item) is used.
 4. **Synchronous Pass 2 purity:** `| visualize` operates purely on in-memory piped values and `ResolvedEngineConfig.propertyTypes`, checking `ctx.renderLimit` every `1,024` steps.
 
@@ -48,16 +48,16 @@ To support prose-analytics partials (such as sentence-cadence bar charts with `0
 - `labels: "property" | "alias" | "none"` — Controls edge naming on `links:` (`"property"` uses `link.property`; `"alias"` uses `link.displayText` when distinct from target name; `"none"` omits labels).
 - `chain: "within" | "across" | <FocusPath>` — Connects leaf items sequentially (`N_i --> N_{i+1}`) in sort order either `"within"` each lowest-level `GroupByBucket` or `"across"` the entire diagram.
 - `focus: <note_or_path>` — Highlights the focal node (for example, `focus: @this` on an `N`-hop `@this OR <->..N @this` ego query) using double-bordered `[["..."]]` geometry.
-- `direction: "TD" | "LR" | "BT" | "RL"` — Orientation for `graph` (defaults to `"TD"` to match Obsidian's vertical scroll axis under _Readable line length_; nested `subgraph` blocks omit explicit `direction` unless overridden so Mermaid cross-subgraph edge routing remains intact).
+- `direction: "TD" | "LR" | "BT" | "RL"` — Orientation for `graph` (defaults to `"TD"` to match Obsidian's vertical scroll axis under _Readable line length_; Pele preserves explicit subgraph directions across cross-subgraph edges and automatically reflows wide `LR` diagrams to vertical below `640px` container width, while nested `subgraph` blocks omit redundant `direction` declarations unless overridden).
 
 ### 3.2 Deterministic Flavor Scoring (When `chart:` Is Omitted)
 
 1. Resolve the domain of each FocusPath (`categorical`, `path`, `numeric`, `temporal`) using Obsidian's `types.json` Property Type Registry first (so empty query results do not flip chart types), falling back to non-null value inspection.
 2. Rank compatible VizFlavors:
    - `links:`, `chain:`, or `focus:` specified -> **`graph`** (`flowchart TD`), plus `mindmap` / `sankey` when grouped.
-   - Path (`file.path`) or `GroupByBucket[]` + `numeric` weight -> **`sankey`** (`sankey-beta`), **`bars`**, **`mindmap`**, **`pie`**.
+   - Path (`file.path`) or `GroupByBucket[]` + `numeric` weight -> **`sankey`** (`sankey`), **`bars`**, **`mindmap`**, **`pie`**.
    - `NormalizedTask[]` or `temporal` intervals -> **`gantt`**, **`timeline`**, **`bars`**.
-   - `temporal` or `categorical` buckets + `numeric` / scalar numeric sequence -> **`bars`** (`xychart-beta`, using numeric range `x-axis 1 --> N` on unlabeled sequences to prevent tick-label collisions), **`line`**, **`pie`**.
+   - `temporal` or `categorical` buckets + `numeric` / scalar numeric sequence -> **`bars`** (`xychart`, using numeric range `x-axis 1 --> N` on unlabeled sequences to prevent tick-label collisions), **`line`**, **`pie`**.
    - Two `numeric` FocusPaths -> **`quadrant`** (`quadrantChart`), **`bars`**.
    - `TreeNode[]` or `GroupByBucket[]` without weights or links -> **`mindmap`**, **`graph`**.
 
@@ -78,9 +78,10 @@ To support prose-analytics partials (such as sentence-cadence bar charts with `0
 3. **Sync-safe locking:** Changing the dropdown while unlocked performs **zero** `data.json` writes. Checking **Lock** runs the render-sentinel check first; once `MarkdownRenderer.render()` resolves cleanly on the selected flavor, Rhizome writes `lockedVisualizations[notePath][callKey] = flavor` to `data.json` (re-keyed on `vault.on('rename')` and pruned on `metadataCache.on('deleted')`). Unchecking **Lock** deletes the entry from `data.json`.
 4. **Copy Markdown accuracy:** Clicking the outer ReactiveInsertBlock's **Copy Markdown** button splices each VizSlot's `[startOffset, endOffset)` span with `flavors[currentActiveFlavor]` so the clipboard always receives the exact Mermaid diagram currently displayed on screen.
 
-## 5. Render-Time & Crash-Sentinel Guardrails
+## 5. Render-Time, Pele Limits, & Crash-Sentinel Guardrails
 
-Because a `35 KiB` Mermaid diagram with `1,500` cross-edges slips under character-count thresholds while still taxing Dagre's `O(V * E)` crossing minimizer:
+Although Obsidian 1.15's built-in Pele engine renders typical diagrams synchronously in sub-millisecond time without upstream `mermaid.js` or Dagre overhead, dense generated graphs can still tax layout/DOM work or trip Pele's built-in security limits (`limit: 50,000` source characters and `maxEdges: 5,000` flowchart edges, which otherwise fail at mount time with `PeleError` `code: 'limit'`):
 
 1. **Standby & Crash Sentinel integration:** In ReactiveInsertBlocks, any VizFlavor whose `nodes + edges` crosses `400` engages Rhizome's standby callout and write-ahead `RenderSentinelStore` probation/quarantine guard prior to calling `MarkdownRenderer.render()` (both on initial mount and on dropdown flavor switches).
-2. **Runaway edge ceiling:** `graph` enforces a protective edge cap (`2,500` edges under InteractiveRenderBudget; `10,000` under LongFormRenderBudget), failing fast with an actionable `TemplateDiagnostic` rather than hanging the UI thread.
+2. **Pele source & edge ceilings:** `| visualize` enforces a `50,000`-character emitted Mermaid source cap across all VizFlavors, and `graph` enforces a protective edge cap (`2,500` edges under InteractiveRenderBudget; `5,000` edges under LongFormRenderBudget, matching Pele's `maxEdges` limit), failing fast in Pass 2 with an actionable `TemplateDiagnostic` rather than hanging the UI thread or surfacing a raw Pele limit error.
+3. **Differential parser/renderer verification:** Rhizome's property-test suite (`pele` in `devDependencies`, `0` runtime bytes in `main.js`) validates generated blocks against `pele.parse()` and `pele.render()` across arbitrary Unicode titles, punctuation, reserved keywords, and bucket hierarchies to guarantee zero `syntax`, `semantic`, or `limit` `PeleError`s and intact `internal: true` entries on `RenderResult.links`.

@@ -26,7 +26,7 @@ solutioning rather than stacking edge-case gates or patches. Deviations must be 
   smaller, focused modules with a single, well-defined responsibility.
 - Bundle everything into `main.js` (no unbundled runtime deps).
 - Desktop and mobile plugin (`manifest.json` sets `isDesktopOnly: false`,
-  `minAppVersion: "1.14.0"`). Runtime code bundled into `main.js` must not
+  `minAppVersion: "1.15.1"`). Runtime code bundled into `main.js` must not
   depend on Node.js (`node:*`), Electron, or desktop-only Obsidian APIs
   (`FileSystemAdapter`) without a cross-platform path. A Git-backed feature
   set is explicitly out of scope.

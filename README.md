@@ -20,7 +20,7 @@ See [Design principles](docs/principles.md) for the 7 guiding choices this proje
 
 ## Support policy
 
-- Supports both desktop and mobile (`isDesktopOnly: false`, Obsidian `1.14.0+`).
+- Supports both desktop and mobile (`isDesktopOnly: false`, Obsidian `1.15.1+`).
 
 ## Testing
 

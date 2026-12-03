@@ -2,7 +2,7 @@
   "id": "rhizome",
   "name": "Rhizome",
   "version": "0.2.0",
-  "minAppVersion": "1.14.0",
+  "minAppVersion": "1.15.1",
   "description": "Index frontmatter and inline properties, query notes, and generate or update Markdown from templates.",
   "author": "B.P. \"Beppie\" Shortway",
   "authorUrl": "https://github.com/mlao-pdx",
