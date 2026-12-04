@@ -13,6 +13,8 @@ export interface PluginStatusOutput {
 	readonly pluginId: string;
 	readonly pluginVersion: string;
 	readonly hasDevFlushAndSettle: boolean;
+	readonly hasCdpBridge: boolean;
+	readonly hasCmBridge: boolean;
 	readonly settled: boolean;
 	readonly documentCacheSize: number;
 	readonly documentCacheDigest: string;
@@ -21,36 +23,40 @@ export interface PluginStatusOutput {
 	readonly settings: RhizomeSettings;
 }
 
-export default defineProbe<PluginStatusInput, PluginStatusOutput>(async ({ app, input }) => {
-	const plugin = getRhizomePlugin(app);
-	const shouldSettle = input.settle !== false;
-	const hasDevFlushAndSettle = typeof plugin.devFlushAndSettle === 'function';
+export default defineProbe<PluginStatusInput, PluginStatusOutput>(
+	async ({ app, input, cdp, cm }) => {
+		const plugin = getRhizomePlugin(app);
+		const shouldSettle = input.settle !== false;
+		const hasDevFlushAndSettle = typeof plugin.devFlushAndSettle === 'function';
 
-	if (shouldSettle) {
-		if (!hasDevFlushAndSettle || !plugin.devFlushAndSettle) {
-			throw new ProbeError(
-				'DEV_BUILD_REQUIRED',
-				'Rhizome is loaded from a production build without devFlushAndSettle(). Build a dev bundle before settling.',
+		if (shouldSettle) {
+			if (!hasDevFlushAndSettle || !plugin.devFlushAndSettle) {
+				throw new ProbeError(
+					'DEV_BUILD_REQUIRED',
+					'Rhizome is loaded from a production build without devFlushAndSettle(). Build a dev bundle before settling.',
+				);
+			}
+			await plugin.devFlushAndSettle(
+				typeof input.timeoutMs === 'number' ? { timeoutMs: input.timeoutMs } : undefined,
 			);
 		}
-		await plugin.devFlushAndSettle(
-			typeof input.timeoutMs === 'number' ? { timeoutMs: input.timeoutMs } : undefined,
-		);
-	}
 
-	return {
-		vaultName: app.vault.getName(),
-		pluginId: plugin.manifest.id,
-		pluginVersion: plugin.manifest.version,
-		hasDevFlushAndSettle,
-		settled: shouldSettle,
-		documentCacheSize: plugin.documentCache.size,
-		documentCacheDigest: plugin.documentCache.digest(),
-		bodyScanCacheSize: plugin.bodyScanCache.size,
-		activeQueryCount: plugin.activeQueryRoster.size,
-		settings: {
-			...plugin.settings,
-			excludedFolders: [...plugin.settings.excludedFolders],
-		},
-	};
-});
+		return {
+			vaultName: app.vault.getName(),
+			pluginId: plugin.manifest.id,
+			pluginVersion: plugin.manifest.version,
+			hasDevFlushAndSettle,
+			hasCdpBridge: cdp !== undefined,
+			hasCmBridge: cm !== undefined,
+			settled: shouldSettle,
+			documentCacheSize: plugin.documentCache.size,
+			documentCacheDigest: plugin.documentCache.digest(),
+			bodyScanCacheSize: plugin.bodyScanCache.size,
+			activeQueryCount: plugin.activeQueryRoster.size,
+			settings: {
+				...plugin.settings,
+				excludedFolders: [...plugin.settings.excludedFolders],
+			},
+		};
+	},
+);

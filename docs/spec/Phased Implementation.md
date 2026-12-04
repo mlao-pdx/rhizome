@@ -47,7 +47,7 @@ flowchart TD
 | `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline            |
 | `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`               |
 | `[x]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
-| `[ ]`  | **Chunk 0.4** | Stage 0   | Rung 1 Electron CDP input probe & CM6/lint/modal/workbench/Settings BDD inspection helpers                                                                                   | `0.3`               |
+| `[x]`  | **Chunk 0.4** | Stage 0   | Rung 1 Electron CDP input probe & CM6/lint/modal/workbench/Settings BDD inspection helpers                                                                                   | `0.3`               |
 | `[x]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
 | `[x]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
 | `[ ]`  | **Chunk 1.4** | Stage 1   | Shipped Baseline UX functional BDD suites (inline expressions, codeblocks/queries, sample workbench, settings/diagnostics, baseline templates)                               | `0.4`, `1.3`        |
@@ -123,7 +123,7 @@ Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), determin
   - Wire suite-level `plugin.settings` + `Rhizome/` digest snapshotting, `"Documentation"` exclusion, `afterEach` gates (`obsidian dev:errors` empty, `Test/` trashed via `FileManager.trashFile()`, `documentCache.digest()` check), and baseline smoke `.feature` scenarios exercising shipped `rhizome` blocks and `◊` inline expressions.
 - **Done Gate:** `npm run check:licenses`, `npm run audit:bundle`, `npm test`, and `npm run test:obsidian` pass cleanly with `obsidian-narradin` restored to its exact pre-run state.
 
-### `[ ]` Chunk 0.4 — Rung 1 CDP Input Probe & CM6/Modal/UI Assertion Helpers
+### `[x]` Chunk 0.4 — Rung 1 CDP Input Probe & CM6/Modal/UI Assertion Helpers
 
 - **Depends on:** `0.3`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§3.2, §4.3)

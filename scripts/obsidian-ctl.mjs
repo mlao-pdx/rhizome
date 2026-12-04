@@ -16,6 +16,9 @@ import {
 
 export { DEFAULT_VAULT };
 export const DEFAULT_CLI_TIMEOUT_MS = 30_000;
+export const DEFAULT_PREFLIGHT_TIMEOUT_MS = 3_000;
+export const DEFAULT_PREFLIGHT_RETRIES = 2;
+export const DEFAULT_PREFLIGHT_RETRY_DELAY_MS = 400;
 export const DEFAULT_CLI_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 const SETTLE_CLI_GRACE_MS = 5_000;
 
@@ -37,6 +40,18 @@ const PASSTHROUGH_COMMANDS = new Set([
 const FORBIDDEN_PROBE_RUNTIME_MODULES = new Set([
 	'obsidian',
 	'electron',
+	'@electron/remote',
+	'@codemirror/autocomplete',
+	'@codemirror/collab',
+	'@codemirror/commands',
+	'@codemirror/language',
+	'@codemirror/lint',
+	'@codemirror/search',
+	'@codemirror/state',
+	'@codemirror/view',
+	'@lezer/common',
+	'@lezer/highlight',
+	'@lezer/lr',
 	...builtinModules,
 	...builtinModules.map((name) => `node:${name}`),
 ]);
@@ -120,6 +135,13 @@ export function execObsidianCli(args, options = {}) {
 		);
 	}
 
+	if (args[0] === 'dev:cdp') {
+		throw new ObsidianCtlError(
+			'FORBIDDEN_RAW_CDP',
+			'Direct "obsidian dev:cdp" CLI calls can wedge Obsidian\'s IPC socket when the debugger is unattached. Dispatch CDP actions through typed probes (ctx.cdp / bdd-cdp-input) instead.',
+		);
+	}
+
 	const vault = options.vault ?? DEFAULT_VAULT;
 	const timeout = options.timeoutMs ?? DEFAULT_CLI_TIMEOUT_MS;
 	const maxBuffer = options.maxBufferBytes ?? DEFAULT_CLI_MAX_BUFFER_BYTES;
@@ -130,7 +152,7 @@ export function execObsidianCli(args, options = {}) {
 		execFileFn(
 			'obsidian',
 			fullArgs,
-			{ encoding: 'utf8', timeout, maxBuffer },
+			{ encoding: 'utf8', timeout, maxBuffer, killSignal: 'SIGKILL' },
 			(error, stdout, stderr) => {
 				const outStr = typeof stdout === 'string' ? stdout : String(stdout ?? '');
 				const errStr = typeof stderr === 'string' ? stderr : String(stderr ?? '');
@@ -243,12 +265,15 @@ function createForbidRuntimeHostImportsPlugin() {
 				if (
 					FORBIDDEN_PROBE_RUNTIME_MODULES.has(args.path) ||
 					args.path.startsWith('obsidian/') ||
+					args.path.startsWith('electron/') ||
+					args.path.startsWith('@codemirror/') ||
+					args.path.startsWith('@lezer/') ||
 					args.path.startsWith('node:')
 				) {
 					return {
 						errors: [
 							{
-								text: `Runtime import "${args.path}" is forbidden inside obsidian eval probes. Use "import type" and access Obsidian APIs via ctx.app (or pure @core/* helpers).`,
+								text: `Runtime import "${args.path}" is forbidden inside obsidian eval probes. Use "import type" and access Obsidian/Electron/CM6 APIs via ctx.app, ctx.cdp, or ctx.cm (or pure @core/* helpers).`,
 							},
 						],
 					};
@@ -346,6 +371,220 @@ export async function bundleProbeSource(probeNameOrPath, options = {}) {
 	return { code: outFile.text, entryPath, fromCache: false };
 }
 
+const PROBE_HOST_BRIDGE_PREAMBLE = `
+function __rhizomeBuildHostBridges(app) {
+	const g = typeof window !== 'undefined' ? window : globalThis;
+	const req = typeof g.require === 'function' ? g.require : null;
+	let cdp = (app && app.__rhizomeTestCdp) || g.__rhizomeTestCdp;
+	if (!cdp && req) {
+		let rem = null;
+		try {
+			const el = req('electron');
+			rem = (el && el.remote) || null;
+		} catch {}
+		if (!rem) {
+			try {
+				rem = req('@electron/remote');
+			} catch {}
+		}
+		const wc = rem && typeof rem.getCurrentWebContents === 'function' ? rem.getCurrentWebContents() : null;
+		const bw = rem && typeof rem.getCurrentWindow === 'function' ? rem.getCurrentWindow() : null;
+		if (wc && wc.debugger) {
+			const st = g.__rhizomeBddCdpState || (g.__rhizomeBddCdpState = {
+				attachedByHarness: false,
+				focusEmulated: false,
+				mouseMoved: false,
+			});
+			const ensureReady = async () => {
+				const dbg = wc.debugger;
+				if (!dbg.isAttached()) {
+					dbg.attach('1.3');
+					st.attachedByHarness = true;
+				}
+				if (!st.focusEmulated) {
+					try {
+						await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+						st.focusEmulated = true;
+					} catch {}
+				}
+			};
+			cdp = {
+				async sendCommand(method, params) {
+					if (
+						method === 'Input.dispatchKeyEvent' &&
+						params &&
+						typeof params.modifiers === 'number' &&
+						(params.modifiers & 4) !== 0
+					) {
+						throw new Error(
+							'Meta/Command key chords must not be dispatched over @electron/remote sendSync on macOS.',
+						);
+					}
+					await ensureReady();
+					if (
+						method === 'Input.dispatchMouseEvent' &&
+						params &&
+						(params.type === 'mouseMoved' || params.type === 'mousePressed')
+					) {
+						st.mouseMoved = true;
+					}
+					return wc.debugger.sendCommand(method, params || {});
+				},
+				async suspendFocusEmulation() {
+					const dbg = wc.debugger;
+					if (st.focusEmulated && dbg.isAttached()) {
+						try {
+							await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false });
+						} catch {}
+						st.focusEmulated = false;
+					}
+				},
+				isWindowFocused() {
+					return Boolean(bw && typeof bw.isFocused === 'function' ? bw.isFocused() : false);
+				},
+				async cleanup() {
+					const dbg = wc.debugger;
+					if (dbg.isAttached()) {
+						if (st.mouseMoved) {
+							try {
+								await dbg.sendCommand('Input.dispatchMouseEvent', {
+									type: 'mouseMoved',
+									x: 0,
+									y: 0,
+									button: 'none',
+									buttons: 0,
+									modifiers: 0,
+								});
+							} catch {}
+							st.mouseMoved = false;
+						}
+						if (st.focusEmulated) {
+							try {
+								await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false });
+							} catch {}
+							st.focusEmulated = false;
+						}
+						if (st.attachedByHarness) {
+							try {
+								dbg.detach();
+							} catch {}
+							st.attachedByHarness = false;
+						}
+					} else {
+						st.attachedByHarness = false;
+						st.focusEmulated = false;
+						st.mouseMoved = false;
+					}
+				},
+			};
+		}
+	}
+
+	let cm = (app && app.__rhizomeTestCm) || g.__rhizomeTestCm;
+	if (!cm && typeof window !== 'undefined' && req) {
+		let cmLint = null;
+		let cmState = null;
+		try {
+			cmLint = req('@codemirror/lint');
+		} catch {}
+		try {
+			cmState = req('@codemirror/state');
+		} catch {}
+		let cachedES = cmState && cmState.EditorSelection ? cmState.EditorSelection : undefined;
+		const resolveES = (state) => {
+			if (cachedES) return cachedES;
+			const fromState = state && state.selection && state.selection.constructor;
+			if (fromState && typeof fromState.create === 'function') {
+				cachedES = fromState;
+				return cachedES;
+			}
+			if (app && app.workspace && typeof app.workspace.iterateAllLeaves === 'function') {
+				app.workspace.iterateAllLeaves((leaf) => {
+					if (cachedES) return;
+					const v = leaf && leaf.view && leaf.view.editor && leaf.view.editor.cm;
+					const ctor = v && v.state && v.state.selection && v.state.selection.constructor;
+					if (ctor && typeof ctor.create === 'function') {
+						cachedES = ctor;
+					}
+				});
+			}
+			return cachedES;
+		};
+		cm = {
+			forceLinting(view) {
+				if (cmLint && typeof cmLint.forceLinting === 'function') {
+					cmLint.forceLinting(view);
+					return;
+				}
+				const plugins = (view && view.plugins) || [];
+				for (const entry of plugins) {
+					const val = entry && entry.value;
+					if (val && typeof val.force === 'function' && 'lintTime' in val) {
+						val.force();
+						return;
+					}
+				}
+			},
+			forEachDiagnostic(state, callback) {
+				if (cmLint && typeof cmLint.forEachDiagnostic === 'function') {
+					cmLint.forEachDiagnostic(state, callback);
+					return;
+				}
+				const values = (state && state.values) || [];
+				const ls = values.find(
+					(v) =>
+						v &&
+						typeof v === 'object' &&
+						'diagnostics' in v &&
+						'panel' in v &&
+						'selected' in v &&
+						v.diagnostics &&
+						typeof v.diagnostics.between === 'function',
+				);
+				if (!ls) return;
+				const byDiag = new Map();
+				ls.diagnostics.between(0, 1e9, (from, to, deco) => {
+					const ds = deco && deco.spec && deco.spec.diagnostics;
+					if (!Array.isArray(ds)) return;
+					for (const d of ds) {
+						const prev = byDiag.get(d);
+						if (!prev) {
+							byDiag.set(d, { from, to });
+						} else {
+							if (from < prev.from) prev.from = from;
+							if (to > prev.to) prev.to = to;
+						}
+					}
+				});
+				for (const [d, span] of byDiag.entries()) {
+					callback(d, span.from, span.to);
+				}
+			},
+			get EditorSelection() {
+				return resolveES(null);
+			},
+			createSelection(state, ranges, mainIndex = 0) {
+				const ES = resolveES(state);
+				if (!ES || typeof ES.create !== 'function' || typeof ES.range !== 'function') {
+					throw new Error('Singleton EditorSelection constructor is unavailable on active EditorState.');
+				}
+				return ES.create(
+					ranges.map((r) => ES.range(r.anchor, r.head === undefined ? r.anchor : r.head)),
+					mainIndex,
+				);
+			},
+		};
+	}
+
+	return {
+		...(cdp !== undefined ? { cdp } : {}),
+		...(cm !== undefined ? { cm } : {}),
+	};
+}
+`;
+
+const PROBE_HOST_BRIDGE_B64 = Buffer.from(PROBE_HOST_BRIDGE_PREAMBLE, 'utf8').toString('base64');
+
 /**
  * Encodes bundled probe source and JSON input as Base64 into a single-line,
  * zero-backslash `obsidian eval` async IIFE expression.
@@ -359,7 +598,7 @@ export function buildProbeEvalExpression(bundledCode, input = {}) {
 	const serializedInput = JSON.stringify(input ?? {});
 	const inputB64 = Buffer.from(serializedInput, 'utf8').toString('base64');
 
-	return `(async()=>{const dec=(b)=>new TextDecoder().decode(Uint8Array.from(atob(b),(c)=>c.charCodeAt(0)));const fn=new Function('ctx',dec('${codeB64}')+';const m=typeof __rhizomeProbeMod==="object"&&__rhizomeProbeMod!==null?__rhizomeProbeMod:undefined;const p=m&&(m.default||m.probe||m);if(!p||typeof p.execute!=="function"){throw new Error("Probe module did not export a default defineProbe() handler.");}return p.execute(ctx);');const env=await fn({app,input:JSON.parse(dec('${inputB64}'))});return JSON.stringify(env);})()`;
+	return `(async()=>{const dec=(b)=>new TextDecoder().decode(Uint8Array.from(atob(b),(c)=>c.charCodeAt(0)));const fn=new Function('app','rawInput',dec('${PROBE_HOST_BRIDGE_B64}')+';'+dec('${codeB64}')+';const m=typeof __rhizomeProbeMod==="object"&&__rhizomeProbeMod!==null?__rhizomeProbeMod:undefined;const p=m&&(m.default||m.probe||m);if(!p||typeof p.execute!=="function"){throw new Error("Probe module did not export a default defineProbe() handler.");}const bridges=__rhizomeBuildHostBridges(app);return p.execute({app,input:rawInput,...bridges});');const env=await fn(app,JSON.parse(dec('${inputB64}')));return JSON.stringify(env);})()`;
 }
 
 /**
@@ -472,6 +711,159 @@ export async function runProbe(probeNameOrPath, input = {}, options = {}) {
 	return envelope;
 }
 
+const PREFLIGHT_EVAL_SOURCE = `
+(() => {
+	if (typeof app !== 'object' || app === null || !app.workspace) {
+		return {
+			ok: true,
+			data: { ready: false, vaultName: '', closedSettings: false, dismissedModals: [], blockingModals: [] },
+		};
+	}
+	const layoutReady = app.workspace.layoutReady !== false;
+	const vaultName = app.vault && typeof app.vault.getName === 'function' ? app.vault.getName() : '';
+	if (!layoutReady) {
+		return {
+			ok: true,
+			data: { ready: false, vaultName, closedSettings: false, dismissedModals: [], blockingModals: [] },
+		};
+	}
+	const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+	const dismissedModals = [];
+	const blockingModals = [];
+	const setting = app.setting || null;
+	const settingEl = setting && setting.containerEl ? setting.containerEl : null;
+	let closedSettings = false;
+	if (setting && setting.isOpen && typeof setting.close === 'function') {
+		const tabId = setting.activeTab && setting.activeTab.id ? setting.activeTab.id : 'settings';
+		setting.close();
+		closedSettings = true;
+		dismissedModals.push('Settings (' + tabId + ')');
+	}
+	if (typeof document !== 'undefined') {
+		const containers = Array.from(document.querySelectorAll('.modal-container')).filter(
+			(el) => el !== settingEl && !el.classList.contains('mod-settings'),
+		);
+		const benignTitleRe = /^(?:what['\\u2019]s new\\b|release notes\\b|changelog\\b|about(?:\\s+obsidian)?\\b|obsidian\\s+v?\\d+\\.\\d+|updated to\\b)/i;
+		for (const container of containers) {
+			const title = norm(container.querySelector('.modal-title')?.textContent);
+			const hasDestructiveBtn = container.querySelector('button.mod-warning') !== null;
+			const isRhizomePicker =
+				container.querySelector('.rhizome-template-picker-row') !== null ||
+				String(container.querySelector('.prompt-input')?.getAttribute('placeholder') || '').includes('Select a template');
+			const isRhizomeError =
+				container.querySelector('.rhizome-template-error-summary, .rhizome-template-error-list') !== null;
+			const isRhizomeDiag = title === 'Diagnostic logging is enabled';
+			const isObsidianReleaseOrAbout =
+				!hasDestructiveBtn &&
+				(benignTitleRe.test(title) ||
+					container.querySelector('.release-notes-view, .changelog-view, .about-obsidian') !== null);
+			if (isRhizomePicker || isRhizomeError || isRhizomeDiag || isObsidianReleaseOrAbout) {
+				const label = title || (isRhizomePicker ? 'TemplatePickerModal' : 'BenignModal');
+				const closeBtn = container.querySelector('.modal-close-button');
+				const bgEl = container.querySelector('.modal-bg');
+				if (closeBtn) closeBtn.click();
+				else if (bgEl) bgEl.click();
+				if (container.isConnected) container.remove();
+				dismissedModals.push(label);
+			} else {
+				blockingModals.push(title || norm(container.querySelector('.modal')?.className) || 'Untitled modal');
+			}
+		}
+	}
+	return {
+		ok: true,
+		data: { ready: true, vaultName, closedSettings, dismissedModals, blockingModals },
+	};
+})()
+`;
+
+const PREFLIGHT_EVAL_B64 = Buffer.from(PREFLIGHT_EVAL_SOURCE.trim(), 'utf8').toString('base64');
+
+/**
+ * Builds the single-line, zero-backslash `obsidian eval` expression used by `ensureVaultReady`.
+ *
+ * @returns {string}
+ */
+export function buildPreflightEvalExpression() {
+	return `(()=>{const dec=(b)=>new TextDecoder().decode(Uint8Array.from(atob(b),(c)=>c.charCodeAt(0)));const fn=new Function('app','return '+dec('${PREFLIGHT_EVAL_B64}'));return JSON.stringify(fn(typeof app==='object'?app:null));})()`;
+}
+
+/**
+ * Verifies with a fast timeout and bounded retries that the target Obsidian vault's CLI IPC
+ * and workspace layout are responsive, auto-dismissing benign startup/version/Rhizome modals
+ * while failing fast with `BLOCKING_MODAL_OPEN` on unrecognized user confirmation dialogs.
+ *
+ * @param {{
+ *   vault?: string;
+ *   pingTimeoutMs?: number;
+ *   retries?: number;
+ *   retryDelayMs?: number;
+ *   failOnBlockingModal?: boolean;
+ *   execFileImpl?: typeof nodeExecFile;
+ * }} [options]
+ * @returns {Promise<{
+ *   ready: boolean;
+ *   vaultName: string;
+ *   closedSettings: boolean;
+ *   dismissedModals: string[];
+ *   blockingModals: string[];
+ *   attempts: number;
+ * }>}
+ */
+export async function ensureVaultReady(options = {}) {
+	const vault = options.vault ?? DEFAULT_VAULT;
+	const pingTimeoutMs = options.pingTimeoutMs ?? DEFAULT_PREFLIGHT_TIMEOUT_MS;
+	const maxAttempts = Math.max(1, (options.retries ?? DEFAULT_PREFLIGHT_RETRIES) + 1);
+	const retryDelayMs = options.retryDelayMs ?? DEFAULT_PREFLIGHT_RETRY_DELAY_MS;
+	const evalExpr = buildPreflightEvalExpression();
+
+	/** @type {unknown} */
+	let lastError = null;
+	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+		try {
+			const { stdout } = await execObsidianCli(['eval', `code=${evalExpr}`], {
+				vault,
+				timeoutMs: pingTimeoutMs,
+				...(options.execFileImpl !== undefined
+					? { execFileImpl: options.execFileImpl }
+					: {}),
+			});
+			const env = /** @type {ProbeEnvelope<{
+				ready: boolean;
+				vaultName: string;
+				closedSettings: boolean;
+				dismissedModals: string[];
+				blockingModals: string[];
+			}>} */ (parseEvalEnvelopeOutput(stdout));
+			if (env.ok && env.data.ready) {
+				if (options.failOnBlockingModal !== false && env.data.blockingModals.length > 0) {
+					throw new ObsidianCtlError(
+						'BLOCKING_MODAL_OPEN',
+						`Obsidian vault "${vault}" has an unrecognized modal open (${env.data.blockingModals.join(', ')}) — dismiss or resolve it before running automation.`,
+					);
+				}
+				return { ...env.data, attempts: attempt };
+			}
+			lastError = new Error(`Vault "${vault}" workspace layoutReady is still false.`);
+		} catch (err) {
+			if (err instanceof ObsidianCtlError && err.code === 'BLOCKING_MODAL_OPEN') {
+				throw err;
+			}
+			lastError = err;
+		}
+		if (attempt < maxAttempts && retryDelayMs > 0) {
+			await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+		}
+	}
+
+	const detail = lastError instanceof Error ? lastError.message : String(lastError);
+	throw new ObsidianCtlError(
+		'VAULT_NOT_READY',
+		`Obsidian vault "${vault}" did not respond on CLI IPC within ${pingTimeoutMs}ms (${maxAttempts} attempt(s)) — check whether Obsidian is closed, stuck on a pre-vault startup prompt, or hung (${detail}).`,
+		{ cause: lastError },
+	);
+}
+
 /**
  * Builds a one-shot development `main.js` (`__DEV__: true`) without starting watch mode.
  *
@@ -498,13 +890,32 @@ export async function buildDevPluginBundle(options = {}) {
  *   repoRoot?: string;
  *   vault?: string;
  *   buildDev?: boolean;
+ *   skipPreflight?: boolean;
+ *   pingTimeoutMs?: number;
  *   timeoutMs?: number;
  *   execFileImpl?: typeof nodeExecFile;
  * }} [options]
- * @returns {Promise<{ pluginId: string; reloadStdout: string; devErrors: string }>}
+ * @returns {Promise<{
+ *   pluginId: string;
+ *   reloadStdout: string;
+ *   devErrors: string;
+ *   dismissedModals: string[];
+ * }>}
  */
 export async function reloadPluginInObsidian(options = {}) {
 	const repoRoot = path.resolve(options.repoRoot ?? defaultRepoRoot());
+	/** @type {string[]} */
+	let dismissedModals = [];
+	if (!options.skipPreflight) {
+		const preflight = await ensureVaultReady({
+			...(options.vault !== undefined ? { vault: options.vault } : {}),
+			...(options.pingTimeoutMs !== undefined
+				? { pingTimeoutMs: options.pingTimeoutMs }
+				: {}),
+			...(options.execFileImpl !== undefined ? { execFileImpl: options.execFileImpl } : {}),
+		});
+		dismissedModals = preflight.dismissedModals;
+	}
 	if (options.buildDev) {
 		await buildDevPluginBundle({ repoRoot });
 	}
@@ -532,6 +943,7 @@ export async function reloadPluginInObsidian(options = {}) {
 		pluginId,
 		reloadStdout: reloadRes.stdout.trim(),
 		devErrors: errorsRes.stdout.trim(),
+		dismissedModals,
 	};
 }
 
@@ -637,6 +1049,38 @@ export function parseCtlCliArgs(argv) {
 		return { mode: 'reload', buildDev, timeoutMs };
 	}
 
+	if (subcommand === 'preflight') {
+		/** @type {number | undefined} */
+		let timeoutMs;
+		/** @type {number | undefined} */
+		let retries;
+		for (let i = 1; i < argv.length; i++) {
+			const arg = argv[i];
+			if (arg === '--timeout') {
+				const rawTimeout = Number(argv[++i]);
+				if (!Number.isFinite(rawTimeout) || rawTimeout <= 0) {
+					throw new ObsidianCtlError(
+						'INVALID_ARGS',
+						'Expected a positive number of milliseconds after --timeout.',
+					);
+				}
+				timeoutMs = Math.trunc(rawTimeout);
+			} else if (arg === '--retries') {
+				const rawRetries = Number(argv[++i]);
+				if (!Number.isFinite(rawRetries) || rawRetries < 0) {
+					throw new ObsidianCtlError(
+						'INVALID_ARGS',
+						'Expected a non-negative integer after --retries.',
+					);
+				}
+				retries = Math.trunc(rawRetries);
+			} else {
+				throw new ObsidianCtlError('INVALID_ARGS', `Unknown preflight option: "${arg}".`);
+			}
+		}
+		return { mode: 'preflight', timeoutMs, retries };
+	}
+
 	if (subcommand === 'build-dev') {
 		if (argv.length > 1) {
 			throw new ObsidianCtlError('INVALID_ARGS', `Unknown build-dev option: "${argv[1]}".`);
@@ -676,6 +1120,8 @@ export function formatUsageText() {
 		`      Bundle a TypeScript probe from tests/obsidian/probes/ and run it via obsidian eval.`,
 		`  settle [--timeout <ms>]`,
 		`      Await plugin.devFlushAndSettle() and print the plugin-status JSON envelope.`,
+		`  preflight [--timeout <ms>] [--retries <n>]`,
+		`      Verify vault CLI IPC readiness, dismiss benign version/Rhizome modals, and fail fast on blocking dialogs.`,
 		`  reload [--build-dev] [--timeout <ms>]`,
 		`      Optionally build a dev main.js, reload the plugin from manifest.json, and check dev:errors.`,
 		`  build-dev`,
@@ -708,6 +1154,17 @@ export async function runObsidianCtlCli(argv, io = {}) {
 		const parsed = parseCtlCliArgs(argv);
 		if (parsed.mode === 'help') {
 			writeOut(`${formatUsageText()}\n`);
+			return 0;
+		}
+
+		if (parsed.mode === 'preflight') {
+			const res = await ensureVaultReady({
+				vault: io.vault,
+				...(parsed.timeoutMs !== undefined ? { pingTimeoutMs: parsed.timeoutMs } : {}),
+				...(parsed.retries !== undefined ? { retries: parsed.retries } : {}),
+				execFileImpl: io.execFileImpl,
+			});
+			writeOut(`${JSON.stringify({ ok: true, data: res }, null, 2)}\n`);
 			return 0;
 		}
 

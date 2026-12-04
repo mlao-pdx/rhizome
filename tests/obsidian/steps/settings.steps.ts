@@ -1,5 +1,9 @@
 import { runProbe } from '../../../scripts/obsidian-ctl.mjs';
-import { invokeBddEditorSettings, setObsidianMobileEmulation } from '../bdd-harness';
+import {
+	invokeBddEditorSettings,
+	invokeBddUiOverlays,
+	setObsidianMobileEmulation,
+} from '../bdd-harness';
 import { Given, When } from '../gherkin-bridge';
 import type { PluginStatusOutput } from '../probes/plugin-status';
 
@@ -47,6 +51,38 @@ Given('the default new-note folder source is {string}', async (_world, rung: str
 		key: 'newNoteDefaultFolderRung',
 		value: rung,
 	});
+});
+
+When('I open the Rhizome settings tab', async () => {
+	await invokeBddUiOverlays({ action: 'openSettingsTab', tabId: 'rhizome' });
+});
+
+When('I close the Settings modal', async () => {
+	await invokeBddUiOverlays({ action: 'closeSettings' });
+});
+
+When('I open the Diagnostics settings sub-page', async () => {
+	await invokeBddUiOverlays({ action: 'openDiagnosticsSubPage' });
+});
+
+When('I add {string} via the Excluded folders setting UI', async (_world, folder: string) => {
+	await invokeBddUiOverlays({ action: 'addExcludedFolderUi', value: folder });
+});
+
+When('I remove {string} via the Excluded folders setting UI', async (_world, folder: string) => {
+	await invokeBddUiOverlays({ action: 'removeExcludedFolderUi', folder });
+});
+
+When('I click {string} in Rhizome settings', async (_world, buttonText: string) => {
+	await invokeBddUiOverlays({ action: 'clickSettingsButton', buttonText });
+});
+
+When('I toggle diagnostic logging in Settings', async () => {
+	await invokeBddUiOverlays({ action: 'toggleDiagnosticsLoggingUi' });
+});
+
+When('I select diagnostic log level {string} in Settings', async (_world, level: string) => {
+	await invokeBddUiOverlays({ action: 'selectDiagnosticsLogLevelUi', level });
 });
 
 Given('mobile emulation is {word}', async (world, rawState: string) => {

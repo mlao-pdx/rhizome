@@ -1,3 +1,4 @@
+import type { App } from 'obsidian';
 import type { RhizomeSettings } from '../../../src/settings';
 import {
 	applySettingsViaSettingTab,
@@ -8,6 +9,9 @@ import {
 	isQuarantinedTestPath,
 	trashNonQuarantinedTestEntries,
 } from './bdd-probe-helpers';
+import { getEditorSuggestManager, getSettingManager } from './bdd-settings-ui-helpers';
+import { dismissBenignStartupOverlays } from './bdd-startup-modal-guard';
+import { purgeSeededSentinels } from './bdd-workbench-helpers';
 import { defineProbe, ProbeError, requireDevRhizomePlugin } from './probe-harness';
 
 const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
@@ -45,6 +49,7 @@ export interface BddLifecycleSetupOutput {
 	readonly quarantinedPrefixes: readonly string[];
 	readonly wasMobile: boolean;
 	readonly preRunActiveFilePath: string | null;
+	readonly dismissedStartupModals: readonly string[];
 	readonly trackedAuthorFolders: readonly string[];
 	readonly authorFolderDigests: Readonly<Record<string, string>>;
 	readonly baselineDocumentCacheDigest: string;
@@ -54,8 +59,13 @@ export interface BddLifecycleSetupOutput {
 /** Output returned by `bdd-lifecycle` `afterEach`. */
 export interface BddLifecycleAfterEachOutput {
 	readonly action: 'afterEach';
+	readonly closedSuggests: number;
+	readonly closedSettings: boolean;
 	readonly closedModals: number;
 	readonly detachedLeaves: number;
+	readonly purgedSentinels: number;
+	readonly remainingModals: number;
+	readonly remainingSuggests: number;
 	readonly trashedPaths: readonly string[];
 	readonly documentCacheDigest: string;
 	readonly documentCacheSize: number;
@@ -75,7 +85,40 @@ export interface BddLifecycleTeardownOutput {
 export type BddLifecycleOutput =
 	BddLifecycleSetupOutput | BddLifecycleAfterEachOutput | BddLifecycleTeardownOutput;
 
-export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, input }) => {
+function dismissAllOpenOverlays(app: App): {
+	readonly closedSuggests: number;
+	readonly closedSettings: boolean;
+	readonly closedModals: number;
+} {
+	let closedSuggests = 0;
+	const es = getEditorSuggestManager(app);
+	if (es?.currentSuggest) {
+		es.currentSuggest.close?.();
+		closedSuggests++;
+	}
+	for (const s of es?.suggests ?? []) {
+		s.close?.();
+	}
+	if (typeof document !== 'undefined') {
+		for (const el of Array.from(
+			document.querySelectorAll<HTMLElement>('.suggestion-container'),
+		)) {
+			closedSuggests++;
+			el.remove();
+		}
+	}
+
+	const setting = getSettingManager(app);
+	const closedSettings = Boolean(setting?.isOpen);
+	if (closedSettings) {
+		setting?.close();
+	}
+
+	const closedModals = dismissOpenModals();
+	return { closedSuggests, closedSettings, closedModals };
+}
+
+export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, input, cdp }) => {
 	const plugin = requireDevRhizomePlugin(app);
 
 	if (input.action === 'setup') {
@@ -84,7 +127,8 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		const wasMobile = Boolean((app as { isMobile?: unknown }).isMobile);
 		const preRunActiveFilePath = app.workspace.getActiveFile()?.path ?? null;
 
-		dismissOpenModals();
+		const dismissedStartupModals = dismissBenignStartupOverlays(app);
+		await cdp?.cleanup();
 		if (plugin.settings.loggingEnabled) {
 			await plugin.settingTab.setControlValue('loggingEnabled', false);
 		}
@@ -93,7 +137,8 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		const quarantinedPrefixes = preRunSettings.excludedFolders.filter(
 			(folder) => folder === 'Test' || folder.startsWith('Test/'),
 		);
-		await detachScenarioLeaves(app);
+		await detachScenarioLeaves(app, quarantinedPrefixes);
+		await purgeSeededSentinels(plugin);
 		await trashNonQuarantinedTestEntries(app, quarantinedPrefixes);
 
 		const baselineExcluded = [...preRunSettings.excludedFolders];
@@ -122,6 +167,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			quarantinedPrefixes,
 			wasMobile,
 			preRunActiveFilePath,
+			dismissedStartupModals,
 			trackedAuthorFolders,
 			authorFolderDigests,
 			baselineDocumentCacheDigest: plugin.documentCache.digest(),
@@ -130,8 +176,11 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	}
 
 	if (input.action === 'afterEach') {
-		const closedModals = dismissOpenModals();
-		const detachedLeaves = await detachScenarioLeaves(app);
+		const { closedSuggests, closedSettings, closedModals } = dismissAllOpenOverlays(app);
+		const detachedLeaves = await detachScenarioLeaves(app, input.quarantinedPrefixes);
+		const purgedSentinels = await purgeSeededSentinels(plugin);
+		await cdp?.cleanup();
+
 		await applySettingsViaSettingTab(plugin, input.baselineSettings, ALL_SETTINGS_KEYS);
 		const trashedPaths = await trashNonQuarantinedTestEntries(app, input.quarantinedPrefixes);
 
@@ -143,11 +192,24 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 				cachedPath.startsWith('Test/') &&
 				!isQuarantinedTestPath(cachedPath, input.quarantinedPrefixes),
 		);
+		const remainingModals =
+			typeof document !== 'undefined'
+				? document.querySelectorAll('.modal-container').length
+				: 0;
+		const remainingSuggests =
+			typeof document !== 'undefined'
+				? document.querySelectorAll('.suggestion-container').length
+				: 0;
 
 		return {
 			action: 'afterEach',
+			closedSuggests,
+			closedSettings,
 			closedModals,
 			detachedLeaves,
+			purgedSentinels,
+			remainingModals,
+			remainingSuggests,
 			trashedPaths,
 			documentCacheDigest: plugin.documentCache.digest(),
 			documentCacheSize: plugin.documentCache.size,
@@ -156,8 +218,10 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	}
 
 	if (input.action === 'teardown') {
-		dismissOpenModals();
-		await detachScenarioLeaves(app);
+		dismissAllOpenOverlays(app);
+		await detachScenarioLeaves(app, input.quarantinedPrefixes);
+		await purgeSeededSentinels(plugin);
+		await cdp?.cleanup();
 
 		if (input.preRunActiveFilePath !== null) {
 			app.workspace.iterateAllLeaves((leaf) => {

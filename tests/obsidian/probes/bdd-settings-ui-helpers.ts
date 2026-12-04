@@ -1,0 +1,262 @@
+import type { App } from 'obsidian';
+import { validateRhizomeFolderPath } from '@core/templates/folder-paths';
+import type RhizomePlugin from '../../../src/main';
+import { assertTestMutationPath, ProbeError } from './probe-harness';
+
+/** Snapshot of Obsidian's Settings modal (`app.setting`) and `RhizomeSettingTab`. */
+export interface BddSettingsModalSnapshot {
+	readonly isOpen: boolean;
+	readonly activeTabId: string | null;
+	readonly activeSubPageTitle: string | null;
+	readonly rhizomeFolderInputValue: string | null;
+	readonly rhizomeFolderSavedValue: string;
+	readonly rhizomeFolderValidationError: string | null;
+	readonly excludedFoldersUiRows: readonly string[];
+	readonly excludedFoldersValidationError: string | null;
+	readonly loggingToggleChecked: boolean | null;
+	readonly logLevelDropdownValue: string | null;
+	readonly logLevelDisabled: boolean | null;
+}
+
+/** Settings UI actions delegated by `bdd-ui-overlays`. */
+export type BddSettingsUiAction =
+	| { readonly action: 'openSettingsTab'; readonly tabId?: string | undefined }
+	| { readonly action: 'closeSettings' }
+	| { readonly action: 'openDiagnosticsSubPage' }
+	| { readonly action: 'navigateSettingsBack' }
+	| { readonly action: 'setRhizomeFolderUi'; readonly value: string }
+	| { readonly action: 'addExcludedFolderUi'; readonly value: string }
+	| { readonly action: 'removeExcludedFolderUi'; readonly folder: string }
+	| { readonly action: 'clickSettingsButton'; readonly buttonText: string }
+	| { readonly action: 'toggleDiagnosticsLoggingUi' }
+	| { readonly action: 'selectDiagnosticsLogLevelUi'; readonly level: string };
+
+interface InternalSettingManager {
+	readonly isOpen?: boolean;
+	readonly containerEl?: HTMLElement;
+	readonly activeTab?: { readonly id?: string; readonly containerEl?: HTMLElement } | null;
+	readonly tabContentContainer?: HTMLElement;
+	readonly pageStack?: readonly unknown[];
+	readonly titleTextEl?: HTMLElement;
+	readonly backButtonEl?: HTMLElement;
+	open(): void;
+	openTabById(id: string): unknown;
+	close(): void;
+}
+
+interface InternalEditorSuggestManager {
+	readonly isShowingSuggestion?: () => boolean;
+	readonly currentSuggest?: { readonly isOpen?: boolean; close?: () => void } | null;
+	readonly suggests?: ReadonlyArray<{ close?: () => void }>;
+}
+
+function norm(value: string | null | undefined): string {
+	return (value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Accesses Obsidian's internal `app.setting` controller when available. */
+export function getSettingManager(app: App): InternalSettingManager | null {
+	return (app as { setting?: InternalSettingManager }).setting ?? null;
+}
+
+/** Accesses Obsidian's internal `app.workspace.editorSuggest` controller when available. */
+export function getEditorSuggestManager(app: App): InternalEditorSuggestManager | null {
+	return (
+		(app.workspace as { editorSuggest?: InternalEditorSuggestManager }).editorSuggest ?? null
+	);
+}
+
+function getActiveSettingsPageRoot(setting: InternalSettingManager): HTMLElement | null {
+	const pages = setting.tabContentContainer
+		? Array.from(
+				setting.tabContentContainer.querySelectorAll<HTMLElement>('.vertical-tab-content'),
+			)
+		: [];
+	return pages.length > 0 ? pages[pages.length - 1]! : (setting.activeTab?.containerEl ?? null);
+}
+
+function findSettingItemByName(root: HTMLElement | null, name: string): HTMLElement | null {
+	if (!root) return null;
+	return (
+		Array.from(root.querySelectorAll<HTMLElement>('.setting-item')).find(
+			(el) => norm(el.querySelector('.setting-item-name')?.textContent) === name,
+		) ?? null
+	);
+}
+
+/** Captures the current Obsidian Settings modal / `RhizomeSettingTab` UI state. */
+export function captureSettingsUiSnapshot(
+	app: App,
+	savedRhizomeFolder: string,
+): BddSettingsModalSnapshot {
+	const setting = getSettingManager(app);
+	const settingsOpen = Boolean(setting?.isOpen);
+	const pageRoot = settingsOpen && setting ? getActiveSettingsPageRoot(setting) : null;
+	const hasSubPage = Boolean(settingsOpen && (setting?.pageStack?.length ?? 0) > 0);
+	const folderItem = findSettingItemByName(pageRoot, 'Rhizome folder');
+	const folderInput = folderItem?.querySelector<HTMLInputElement>('input[type="text"]') ?? null;
+	const rawFolderVal = folderInput ? folderInput.value : null;
+	const domFolderErr = norm(
+		folderItem?.querySelector(
+			'.rhizome-setting-validation-error, .setting-item-validation-error',
+		)?.textContent,
+	);
+	const computedFolderErr =
+		rawFolderVal !== null && rawFolderVal !== savedRhizomeFolder
+			? (validateRhizomeFolderPath(rawFolderVal, app.vault.configDir) ?? null)
+			: null;
+
+	const excludedErrEl = pageRoot?.querySelector<HTMLElement>(
+		'.rhizome-excluded-folders-add-setting .rhizome-setting-validation-error',
+	);
+	const excludedRows = pageRoot
+		? Array.from(
+				pageRoot.querySelectorAll<HTMLElement>(
+					'.rhizome-excluded-folder-row .setting-item-name',
+				),
+			).map((el) => norm(el.textContent))
+		: [];
+
+	const toggleItem = findSettingItemByName(pageRoot, 'Write diagnostic logs to vault');
+	const toggleContainer = toggleItem?.querySelector<HTMLElement>('.checkbox-container') ?? null;
+	const toggleCheckbox =
+		toggleItem?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
+	const logLevelItem = findSettingItemByName(pageRoot, 'Log level');
+	const logLevelSelect =
+		logLevelItem?.querySelector<HTMLSelectElement>(
+			'select.dropdown:not(.is-measuring), select:not(.is-measuring)',
+		) ?? null;
+
+	return {
+		isOpen: settingsOpen,
+		activeTabId: settingsOpen ? (setting?.activeTab?.id ?? null) : null,
+		activeSubPageTitle: hasSubPage ? norm(setting?.titleTextEl?.textContent) || null : null,
+		rhizomeFolderInputValue: rawFolderVal,
+		rhizomeFolderSavedValue: savedRhizomeFolder,
+		rhizomeFolderValidationError: domFolderErr || computedFolderErr,
+		excludedFoldersUiRows: excludedRows,
+		excludedFoldersValidationError: excludedErrEl ? norm(excludedErrEl.textContent) : null,
+		loggingToggleChecked: toggleContainer
+			? toggleContainer.classList.contains('is-enabled') || Boolean(toggleCheckbox?.checked)
+			: null,
+		logLevelDropdownValue: logLevelSelect ? logLevelSelect.value : null,
+		logLevelDisabled: logLevelItem ? logLevelItem.classList.contains('is-disabled') : null,
+	};
+}
+
+/** Executes a Settings modal UI interaction if `input.action` belongs to `BddSettingsUiAction`. */
+export function tryExecuteSettingsUiAction(
+	app: App,
+	plugin: RhizomePlugin,
+	input: { readonly action: string },
+): boolean {
+	const setting = getSettingManager(app);
+	const act = input as BddSettingsUiAction;
+	if (act.action === 'openSettingsTab') {
+		if (!setting) throw new ProbeError('PROBE_RUNTIME_ERROR', 'app.setting is unavailable.');
+		setting.open();
+		setting.openTabById(act.tabId ?? 'rhizome');
+		return true;
+	}
+	if (act.action === 'closeSettings') {
+		setting?.close();
+		return true;
+	}
+	if (act.action === 'openDiagnosticsSubPage') {
+		const row = findSettingItemByName(
+			setting ? getActiveSettingsPageRoot(setting) : null,
+			'Diagnostics',
+		);
+		if (!row)
+			throw new ProbeError('OVERLAY_NOT_OPEN', 'Diagnostics row not found in Settings.');
+		row.click();
+		return true;
+	}
+	if (act.action === 'navigateSettingsBack') {
+		setting?.backButtonEl?.click();
+		return true;
+	}
+	if (act.action === 'setRhizomeFolderUi') {
+		if (validateRhizomeFolderPath(act.value, app.vault.configDir) === undefined) {
+			assertTestMutationPath(act.value, app.vault.configDir);
+		}
+		const inp = findSettingItemByName(
+			setting ? getActiveSettingsPageRoot(setting) : null,
+			'Rhizome folder',
+		)?.querySelector<HTMLInputElement>('input[type="text"]');
+		if (!inp) throw new ProbeError('OVERLAY_NOT_OPEN', 'Rhizome folder input is not open.');
+		inp.value = act.value;
+		inp.dispatchEvent(new Event('input', { bubbles: true }));
+		inp.dispatchEvent(new Event('change', { bubbles: true }));
+		return true;
+	}
+	if (act.action === 'addExcludedFolderUi') {
+		const row = (
+			setting ? getActiveSettingsPageRoot(setting) : null
+		)?.querySelector<HTMLElement>('.rhizome-excluded-folders-add-setting');
+		const inp = row?.querySelector<HTMLInputElement>('input[type="text"]');
+		const btn = row
+			? Array.from(row.querySelectorAll<HTMLButtonElement>('button')).find(
+					(b) => norm(b.textContent) === 'Add',
+				)
+			: undefined;
+		if (!inp || !btn)
+			throw new ProbeError('OVERLAY_NOT_OPEN', 'Excluded folders Add not open.');
+		inp.value = act.value;
+		inp.dispatchEvent(new Event('input', { bubbles: true }));
+		btn.click();
+		return true;
+	}
+	if (act.action === 'removeExcludedFolderUi') {
+		const root = setting ? getActiveSettingsPageRoot(setting) : null;
+		const row = root
+			? Array.from(root.querySelectorAll<HTMLElement>('.rhizome-excluded-folder-row')).find(
+					(el) =>
+						norm(el.querySelector('.setting-item-name')?.textContent) === act.folder,
+				)
+			: undefined;
+		const btn = row?.querySelector<HTMLElement>('.clickable-icon, button');
+		if (!btn) throw new ProbeError('INVALID_INPUT', `Excluded row "${act.folder}" not found.`);
+		btn.click();
+		return true;
+	}
+	if (act.action === 'clickSettingsButton') {
+		if (act.buttonText === 'Clear logs') {
+			assertTestMutationPath(plugin.settings.rhizomeFolder, app.vault.configDir);
+		}
+		const root = setting ? getActiveSettingsPageRoot(setting) : null;
+		const btn = root
+			? Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+					(b) => norm(b.textContent) === act.buttonText,
+				)
+			: undefined;
+		if (!btn) throw new ProbeError('OVERLAY_NOT_OPEN', `Button "${act.buttonText}" not found.`);
+		btn.click();
+		return true;
+	}
+	if (act.action === 'toggleDiagnosticsLoggingUi') {
+		if (!plugin.settings.loggingEnabled) {
+			assertTestMutationPath(plugin.settings.rhizomeFolder, app.vault.configDir);
+		}
+		const toggleEl = findSettingItemByName(
+			setting ? getActiveSettingsPageRoot(setting) : null,
+			'Write diagnostic logs to vault',
+		)?.querySelector<HTMLElement>('.checkbox-container');
+		if (!toggleEl) throw new ProbeError('OVERLAY_NOT_OPEN', 'Diagnostics toggle is not open.');
+		toggleEl.click();
+		return true;
+	}
+	if (act.action === 'selectDiagnosticsLogLevelUi') {
+		const selectEl = findSettingItemByName(
+			setting ? getActiveSettingsPageRoot(setting) : null,
+			'Log level',
+		)?.querySelector<HTMLSelectElement>(
+			'select.dropdown:not(.is-measuring), select:not(.is-measuring)',
+		);
+		if (!selectEl) throw new ProbeError('OVERLAY_NOT_OPEN', 'Log level dropdown is not open.');
+		selectEl.value = act.level;
+		selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+		return true;
+	}
+	return false;
+}

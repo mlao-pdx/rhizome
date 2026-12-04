@@ -1,3 +1,6 @@
+import type { Diagnostic } from '@codemirror/lint';
+import type { EditorSelection, EditorState } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import type { App } from 'obsidian';
 import type RhizomePlugin from '../../../src/main';
 
@@ -7,7 +10,36 @@ export type ProbeErrorCode =
 	| 'PLUGIN_NOT_LOADED'
 	| 'DEV_BUILD_REQUIRED'
 	| 'INVALID_INPUT'
+	| 'CDP_UNAVAILABLE'
+	| 'OVERLAY_NOT_OPEN'
+	| 'BLOCKING_MODAL_OPEN'
 	| 'PROBE_RUNTIME_ERROR';
+
+/** Window-scoped Electron `webContents.debugger` bridge injected by `obsidian-ctl`. */
+export interface ProbeCdpBridge {
+	sendCommand<TResult = unknown>(
+		method: string,
+		params?: Readonly<Record<string, unknown>>,
+	): Promise<TResult>;
+	suspendFocusEmulation?(): Promise<void>;
+	isWindowFocused(): boolean;
+	cleanup(): Promise<void>;
+}
+
+/** Singleton CodeMirror 6 runtime bridge injected by `obsidian-ctl`. */
+export interface ProbeCmBridge {
+	forceLinting(view: EditorView): void;
+	forEachDiagnostic(
+		state: EditorState,
+		callback: (diagnostic: Diagnostic, from: number, to: number) => void,
+	): void;
+	readonly EditorSelection?: typeof EditorSelection | undefined;
+	createSelection(
+		state: EditorState,
+		ranges: ReadonlyArray<{ readonly anchor: number; readonly head?: number | undefined }>,
+		mainIndex?: number,
+	): EditorSelection;
+}
 
 /** Successful JSON envelope returned by an `obsidian-ctl` probe. */
 export interface ProbeSuccessEnvelope<T> {
@@ -35,6 +67,8 @@ export type ProbeEnvelope<T> = ProbeSuccessEnvelope<T> | ProbeErrorEnvelope;
 export interface ProbeContext<TInput> {
 	readonly app: App;
 	readonly input: TInput;
+	readonly cdp?: ProbeCdpBridge | undefined;
+	readonly cm?: ProbeCmBridge | undefined;
 }
 
 /** Compiled probe wrapper exposing `execute` for `obsidian eval` invocation. */
@@ -42,6 +76,8 @@ export interface RegisteredProbe<TInput, TOutput> {
 	execute(rawContext: {
 		readonly app: App;
 		readonly input?: TInput | undefined;
+		readonly cdp?: ProbeCdpBridge | undefined;
+		readonly cm?: ProbeCmBridge | undefined;
 	}): Promise<ProbeEnvelope<TOutput>>;
 }
 
@@ -208,11 +244,15 @@ export function defineProbe<TInput = Record<string, never>, TOutput = unknown>(
 		async execute(rawContext: {
 			readonly app: App;
 			readonly input?: TInput | undefined;
+			readonly cdp?: ProbeCdpBridge | undefined;
+			readonly cm?: ProbeCmBridge | undefined;
 		}): Promise<ProbeEnvelope<TOutput>> {
 			try {
 				const data = await handler({
 					app: rawContext.app,
 					input: (rawContext.input ?? {}) as TInput,
+					...(rawContext.cdp !== undefined ? { cdp: rawContext.cdp } : {}),
+					...(rawContext.cm !== undefined ? { cm: rawContext.cm } : {}),
 				});
 				return { ok: true, data };
 			} catch (err: unknown) {

@@ -1,5 +1,13 @@
-import type { Editor, ViewState, WorkspaceLeaf } from 'obsidian';
+import type { Editor, EditorPosition, ViewState, WorkspaceLeaf } from 'obsidian';
 import type { RhizomeSettings } from '../../../src/settings';
+import {
+	type BddEditorPosition,
+	type BddSelectionRangeSpec,
+	getLeafCmView,
+	offsetToLineCh,
+	setCmCursor,
+	setCmSelections,
+} from './bdd-cm6-helpers';
 import {
 	awaitLeafReadingPreviewReady,
 	type BddViewMode,
@@ -8,6 +16,10 @@ import {
 	markScenarioLeaf,
 	resolveLeafViewMode,
 } from './bdd-probe-helpers';
+import {
+	clickQuarantineRetryInLeaf,
+	seedQuarantinedCodeBlockSentinel,
+} from './bdd-workbench-helpers';
 import {
 	assertTestMutationPath,
 	defineProbe,
@@ -30,8 +42,35 @@ export type BddEditorSettingsInput =
 	| {
 			readonly action: 'editorEdit';
 			readonly path: string;
-			readonly operation: 'setValue' | 'appendLine';
+			readonly operation: 'setValue' | 'appendLine' | 'replaceRange';
 			readonly text: string;
+			readonly from?: EditorPosition | undefined;
+			readonly to?: EditorPosition | undefined;
+			readonly preserveCursor?: boolean | undefined;
+	  }
+	| {
+			readonly action: 'setCursor';
+			readonly path: string;
+			readonly position: BddEditorPosition;
+	  }
+	| {
+			readonly action: 'setSelections';
+			readonly path: string;
+			readonly ranges: readonly BddSelectionRangeSpec[];
+			readonly mainIndex?: number | undefined;
+	  }
+	| {
+			readonly action: 'seedQuarantine';
+			readonly path: string;
+			readonly blockIndex?: number | undefined;
+			readonly records?: number | undefined;
+			readonly outputChars?: number | undefined;
+			readonly outputLines?: number | undefined;
+	  }
+	| {
+			readonly action: 'clickQuarantineRetry';
+			readonly path: string;
+			readonly blockIndex?: number | undefined;
 	  }
 	| {
 			readonly action: 'updateSetting';
@@ -44,16 +83,18 @@ export interface BddEditorSettingsOutput {
 	readonly action: BddEditorSettingsInput['action'];
 	readonly path?: string | undefined;
 	readonly activeMode?: BddViewMode | undefined;
+	readonly cursor?:
+		{ readonly line: number; readonly ch: number; readonly offset: number } | undefined;
+	readonly sentinelHash?: string | undefined;
 	readonly settings?: RhizomeSettings | undefined;
 }
 
 async function applyViewMode(leaf: WorkspaceLeaf, mode: BddViewMode): Promise<void> {
 	const current = leaf.getViewState();
-	const prevState = current.state ?? {};
 	const nextState: ViewState = {
 		...current,
 		state: {
-			...prevState,
+			...(current.state ?? {}),
 			mode: mode === 'Reading' ? 'preview' : 'source',
 			source: mode === 'Source',
 		},
@@ -78,10 +119,26 @@ function getLeafEditor(leaf: WorkspaceLeaf, path: string): Editor {
 	return candidate;
 }
 
+function requireOpenScenarioLeaf(
+	app: Parameters<Parameters<typeof defineProbe>[0]>[0]['app'],
+	rawPath: string,
+): { readonly safePath: string; readonly leaf: WorkspaceLeaf } {
+	const safePath = assertTestMutationPath(rawPath, app.vault.configDir);
+	const leaf = findScenarioLeafForPath(app, safePath);
+	if (!leaf) {
+		throw new ProbeError(
+			'INVALID_INPUT',
+			`No open scenario tab found for "${safePath}". Open the note first.`,
+		);
+	}
+	return { safePath, leaf };
+}
+
 export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
-	async ({ app, input }) => {
+	async ({ app, input, cdp, cm }) => {
 		const plugin = requireDevRhizomePlugin(app);
 		const configDir = app.vault.configDir;
+		await cdp?.suspendFocusEmulation?.();
 
 		if (input.action === 'openNote') {
 			const safePath = assertTestMutationPath(input.path, configDir);
@@ -97,55 +154,35 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 			} else {
 				app.workspace.setActiveLeaf(leaf, { focus: true });
 			}
-			if (input.mode) {
-				await applyViewMode(leaf, input.mode);
-			}
+			if (input.mode) await applyViewMode(leaf, input.mode);
 			await awaitLeafReadingPreviewReady(leaf);
 			await plugin.devFlushAndSettle();
-			return {
-				action: 'openNote',
-				path: safePath,
-				activeMode: resolveLeafViewMode(leaf),
-			};
+			return { action: 'openNote', path: safePath, activeMode: resolveLeafViewMode(leaf) };
 		}
 
 		if (input.action === 'switchMode') {
-			const safePath = assertTestMutationPath(input.path, configDir);
-			const leaf = findScenarioLeafForPath(app, safePath);
-			if (!leaf) {
-				throw new ProbeError(
-					'INVALID_INPUT',
-					`No open scenario tab found for "${safePath}". Open the note first.`,
-				);
-			}
+			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
 			app.workspace.setActiveLeaf(leaf, { focus: true });
 			await applyViewMode(leaf, input.mode);
 			await awaitLeafReadingPreviewReady(leaf);
 			await plugin.devFlushAndSettle();
-			return {
-				action: 'switchMode',
-				path: safePath,
-				activeMode: resolveLeafViewMode(leaf),
-			};
+			return { action: 'switchMode', path: safePath, activeMode: resolveLeafViewMode(leaf) };
 		}
 
 		if (input.action === 'editorEdit') {
-			const safePath = assertTestMutationPath(input.path, configDir);
-			const leaf = findScenarioLeafForPath(app, safePath);
-			if (!leaf) {
-				throw new ProbeError(
-					'INVALID_INPUT',
-					`No open scenario tab found for "${safePath}". Open the note first.`,
-				);
-			}
+			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
 			app.workspace.setActiveLeaf(leaf, { focus: true });
-			const currentMode = resolveLeafViewMode(leaf);
-			if (currentMode === 'Reading') {
+			if (resolveLeafViewMode(leaf) === 'Reading') {
 				await applyViewMode(leaf, 'Live Preview');
 			}
 			const editor = getLeafEditor(leaf, safePath);
 			if (input.operation === 'setValue') {
 				editor.setValue(input.text);
+			} else if (input.operation === 'replaceRange') {
+				if (!input.from) {
+					throw new ProbeError('INVALID_INPUT', 'replaceRange requires "from" position.');
+				}
+				editor.replaceRange(input.text, input.from, input.to);
 			} else {
 				const existing = editor.getValue();
 				const next = existing.endsWith('\n')
@@ -153,11 +190,58 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 					: `${existing}\n${input.text}\n`;
 				editor.setValue(next);
 			}
-			// Keep the caret at line 0 ch 0 so Live Preview body inline widgets stay rendered.
-			editor.setCursor({ line: 0, ch: 0 });
+			if (!input.preserveCursor) {
+				editor.setCursor({ line: 0, ch: 0 });
+			}
+			await plugin.devFlushAndSettle();
+			return { action: 'editorEdit', path: safePath, activeMode: resolveLeafViewMode(leaf) };
+		}
+
+		if (input.action === 'setCursor') {
+			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
+			app.workspace.setActiveLeaf(leaf, { focus: true });
+			const view = getLeafCmView(leaf, safePath);
+			setCmCursor(view, cm, input.position);
+			await plugin.devFlushAndSettle();
+			const head = view.state.selection.main.head;
+			const pos = offsetToLineCh(view, head);
+			return {
+				action: 'setCursor',
+				path: safePath,
+				activeMode: resolveLeafViewMode(leaf),
+				cursor: { line: pos.line, ch: pos.ch, offset: head },
+			};
+		}
+
+		if (input.action === 'setSelections') {
+			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
+			app.workspace.setActiveLeaf(leaf, { focus: true });
+			const view = getLeafCmView(leaf, safePath);
+			setCmSelections(view, cm, input.ranges, input.mainIndex ?? 0);
+			await plugin.devFlushAndSettle();
+			const head = view.state.selection.main.head;
+			const pos = offsetToLineCh(view, head);
+			return {
+				action: 'setSelections',
+				path: safePath,
+				activeMode: resolveLeafViewMode(leaf),
+				cursor: { line: pos.line, ch: pos.ch, offset: head },
+			};
+		}
+
+		if (input.action === 'seedQuarantine') {
+			const sentinelHash = await seedQuarantinedCodeBlockSentinel(app, plugin, input);
+			await plugin.devFlushAndSettle();
+			return { action: 'seedQuarantine', path: input.path, sentinelHash };
+		}
+
+		if (input.action === 'clickQuarantineRetry') {
+			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
+			clickQuarantineRetryInLeaf(leaf, input.blockIndex ?? 0);
+			await new Promise<void>((r) => setTimeout(r, 32));
 			await plugin.devFlushAndSettle();
 			return {
-				action: 'editorEdit',
+				action: 'clickQuarantineRetry',
 				path: safePath,
 				activeMode: resolveLeafViewMode(leaf),
 			};

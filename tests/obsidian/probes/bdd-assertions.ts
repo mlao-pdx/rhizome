@@ -1,4 +1,5 @@
 import type { WorkspaceLeaf } from 'obsidian';
+import { type BddCm6Snapshot, getLeafCmView, inspectCm6Snapshot } from './bdd-cm6-helpers';
 import {
 	awaitLeafReadingPreviewReady,
 	type BddViewMode,
@@ -6,11 +7,18 @@ import {
 	resolveLeafViewMode,
 } from './bdd-probe-helpers';
 import {
+	extractWorkbenchSnapshot,
+	inspectQuarantineControls,
+	type RenderedWorkbenchSnapshot,
+} from './bdd-workbench-helpers';
+import {
 	assertTestMutationPath,
 	defineProbe,
 	ProbeError,
 	requireDevRhizomePlugin,
 } from './probe-harness';
+
+export type { BddCm6Snapshot, RenderedWorkbenchSnapshot };
 
 /** Structured snapshot of a single rendered `rhizome` codeblock inside an open view. */
 export interface RenderedCodeblockSnapshot {
@@ -18,17 +26,18 @@ export interface RenderedCodeblockSnapshot {
 	readonly items: readonly string[];
 	readonly links: ReadonlyArray<{ readonly text: string; readonly href: string }>;
 	readonly hasErrorCallout: boolean;
-}
-
-/** Structured snapshot of rendered `rhizome-sample` workbenches inside an open view. */
-export interface RenderedWorkbenchSnapshot {
-	readonly text: string;
+	readonly hasQuarantineCallout: boolean;
+	readonly hasRetryButton: boolean;
 }
 
 /** Input union for `bdd-assertions` inspection and programmatic query checks. */
 export type BddAssertionsInput =
 	| {
 			readonly action: 'inspectNoteDom';
+			readonly path: string;
+	  }
+	| {
+			readonly action: 'inspectEditor';
 			readonly path: string;
 	  }
 	| {
@@ -52,6 +61,15 @@ export interface BddNoteDomSnapshot {
 	readonly inlineEmptyBadges: readonly string[];
 	readonly leakedRawInlineExpressions: readonly string[];
 	readonly leakedReadingCommentSyntax: readonly string[];
+	readonly cm6: BddCm6Snapshot | null;
+}
+
+/** Output returned by `bdd-assertions` when inspecting CM6 state/lints directly. */
+export interface BddEditorInspectionOutput {
+	readonly action: 'inspectEditor';
+	readonly path: string;
+	readonly activeMode: BddViewMode;
+	readonly cm6: BddCm6Snapshot;
 }
 
 /** Output returned by `bdd-assertions` when running a programmatic `plugin.query`. */
@@ -61,7 +79,7 @@ export interface BddQuerySnapshot {
 }
 
 /** Union of outputs returned by `bdd-assertions`. */
-export type BddAssertionsOutput = BddNoteDomSnapshot | BddQuerySnapshot;
+export type BddAssertionsOutput = BddNoteDomSnapshot | BddEditorInspectionOutput | BddQuerySnapshot;
 
 function resolveModeRootElement(leaf: WorkspaceLeaf, mode: BddViewMode): HTMLElement {
 	const containerEl = (leaf.view as { containerEl?: HTMLElement }).containerEl;
@@ -95,16 +113,34 @@ function normalizeText(value: string | null | undefined): string {
 	return (value ?? '').replace(/\s+/g, ' ').trim();
 }
 
-export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app, input }) => {
+export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app, input, cm }) => {
 	const plugin = requireDevRhizomePlugin(app);
 	await plugin.devFlushAndSettle();
 
 	if (input.action === 'runQuery') {
 		const res = await plugin.query({ match: input.query });
-		const matchedPaths = (res.match ?? []).map((m) => m.file.path);
 		return {
 			action: 'runQuery',
-			matchedPaths,
+			matchedPaths: (res.match ?? []).map((m) => m.file.path),
+		};
+	}
+
+	if (input.action === 'inspectEditor') {
+		const safePath = assertTestMutationPath(input.path, app.vault.configDir);
+		const leaf = findScenarioLeafForPath(app, safePath);
+		if (!leaf) {
+			throw new ProbeError(
+				'INVALID_INPUT',
+				`No open scenario tab found for "${safePath}". Open the note before inspecting editor state.`,
+			);
+		}
+		const activeMode = resolveLeafViewMode(leaf);
+		const cmView = getLeafCmView(leaf, safePath);
+		return {
+			action: 'inspectEditor',
+			path: safePath,
+			activeMode,
+			cm6: await inspectCm6Snapshot(cmView, cm),
 		};
 	}
 
@@ -124,32 +160,33 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 		}
 		const modeRoot = resolveModeRootElement(leaf, activeMode);
 
-		const codeblockEls = Array.from(
+		const codeblocks: RenderedCodeblockSnapshot[] = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('.block-language-rhizome'),
-		);
-		const codeblocks: RenderedCodeblockSnapshot[] = codeblockEls.map((el) => ({
-			text: normalizeText(el.textContent),
-			items: Array.from(el.querySelectorAll<HTMLElement>('li')).map((li) =>
-				normalizeText(li.textContent),
-			),
-			links: Array.from(el.querySelectorAll<HTMLAnchorElement>('a.internal-link')).map(
-				(a) => ({
-					text: normalizeText(a.textContent),
-					href: a.getAttribute('data-href') ?? a.getAttribute('href') ?? '',
-				}),
-			),
-			hasErrorCallout:
-				el.querySelector(
-					'.callout[data-callout="danger"], .callout[data-callout="warning"]',
-				) !== null,
-		}));
+		).map((el) => {
+			const quarantine = inspectQuarantineControls(el);
+			return {
+				text: normalizeText(el.textContent),
+				items: Array.from(el.querySelectorAll<HTMLElement>('li')).map((li) =>
+					normalizeText(li.textContent),
+				),
+				links: Array.from(el.querySelectorAll<HTMLAnchorElement>('a.internal-link')).map(
+					(a) => ({
+						text: normalizeText(a.textContent),
+						href: a.getAttribute('data-href') ?? a.getAttribute('href') ?? '',
+					}),
+				),
+				hasErrorCallout:
+					el.querySelector(
+						'.callout[data-callout="danger"], .callout[data-callout="warning"]',
+					) !== null,
+				hasQuarantineCallout: quarantine.hasQuarantineCallout,
+				hasRetryButton: quarantine.hasRetryButton,
+			};
+		});
 
-		const workbenchEls = Array.from(
+		const workbenches: RenderedWorkbenchSnapshot[] = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('.block-language-rhizome-sample'),
-		);
-		const workbenches: RenderedWorkbenchSnapshot[] = workbenchEls.map((el) => ({
-			text: normalizeText(el.textContent),
-		}));
+		).map(extractWorkbenchSnapshot);
 
 		const inlineOutputs = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('.rhizome-inline-output'),
@@ -165,10 +202,9 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			modeRoot.querySelectorAll<HTMLElement>('.rhizome-inline-empty'),
 		).map((el) => normalizeText(el.textContent));
 
-		const rawCodeCandidates = Array.from(
+		const leakedRawInlineExpressions = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('code, .cm-inline-code'),
-		);
-		const leakedRawInlineExpressions = rawCodeCandidates
+		)
 			.filter((el) => !el.closest('pre') && /^\s*`?◊(?:\s|$)/.test(el.textContent ?? ''))
 			.map((el) => normalizeText(el.textContent));
 
@@ -179,11 +215,8 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 		if (activeMode === 'Reading') {
 			for (const codeEl of Array.from(modeRoot.querySelectorAll<HTMLElement>('code'))) {
 				const txt = normalizeText(codeEl.textContent);
-				if (txt.length > 0) {
-					readingCodeTexts.push(txt);
-				}
+				if (txt.length > 0) readingCodeTexts.push(txt);
 			}
-
 			const proseChunks: string[] = [];
 			const walker = document.createTreeWalker(modeRoot, NodeFilter.SHOW_TEXT);
 			let current: Node | null = walker.nextNode();
@@ -207,6 +240,11 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			readingProseText = normalizeText(proseChunks.join(' '));
 		}
 
+		const cm6 =
+			activeMode !== 'Reading'
+				? await inspectCm6Snapshot(getLeafCmView(leaf, safePath), cm)
+				: null;
+
 		return {
 			action: 'inspectNoteDom',
 			path: safePath,
@@ -224,6 +262,7 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineEmptyBadges,
 			leakedRawInlineExpressions,
 			leakedReadingCommentSyntax,
+			cm6,
 		};
 	}
 

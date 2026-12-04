@@ -103,3 +103,53 @@ Feature: Baseline live-Obsidian rendering and reactive updates
         | mode         | initial_phase | expected_initial | updated_phase | expected_updated |
         | Reading      | draft         | DRAFT            | shipped       | SHIPPED          |
         | Live Preview | staging       | STAGING          | verified      | VERIFIED         |
+
+  Rule: Rung 1 focus-free CDP input, Live Preview CM6 inspection, and sample workbench interactions
+    Scenario: Focus-free CDP typing triggers and dismisses RhizomeInlineSuggest while cursor transitions toggle Live Preview widgets
+      Given a note "Test/rung1-inline.md" with content:
+        """markdown
+        ---
+        phase: live
+        ---
+
+        # Rung 1 Inline
+
+        Status: `◊ @this.properties.phase | upper`
+
+        Draft line: 
+        """
+      When I open "Test/rung1-inline.md" in "Live Preview" mode
+      Then Live Preview should mount 1 inline expression widget
+      And the rendered inline expression should show "LIVE"
+      When I place the cursor at line 6 column 12
+      Then Live Preview should mount 0 inline expression widgets
+      And Live Preview should reveal raw inline expression "◊ @this.properties.phase | upper"
+      When I place the cursor at line 8 column 12
+      Then Live Preview should mount 1 inline expression widget
+      When I type "`lo" in the active editor
+      Then the inline suggestion popup should be open
+      When I press "Escape"
+      Then the inline suggestion popup should be closed
+
+    Scenario: CM6 lint diagnostics report invalid syntax and Rung 1 click toggles sample workbench explain callouts in Live Preview
+      Given a note "Test/rung1-workbench.md" with content:
+        """markdown
+        # Rung 1 Workbench
+
+        ```rhizome-sample
+        {%- query items -%}
+          .bddSuite == "smoke" and file.parent == "Test/projects"
+        {%- endquery -%}
+        {% for item in @query.items %}- {{ item.file.basename }}
+        {% endfor %}
+        ```
+
+        Broken inline: `◊ |`
+        """
+      When I open "Test/rung1-workbench.md" in "Live Preview" mode
+      Then the editor should report a Rhizome lint error with code "TEMPLATE_SYNTAX_ERROR"
+      And the sample workbench summary should contain "1 query"
+      And the sample workbench explain callout "Template Explain Plan" should be collapsed
+      When I hover explain callout "Template Explain Plan" in the sample workbench
+      And I click explain callout "Template Explain Plan" in the sample workbench
+      Then the sample workbench explain callout "Template Explain Plan" should be expanded

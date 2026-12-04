@@ -1,4 +1,10 @@
-import { invokeBddEditorSettings, invokeObsidianCommand } from '../bdd-harness';
+import {
+	inspectScenarioNoteDom,
+	invokeBddCdpInput,
+	invokeBddEditorSettings,
+	invokeBddUiOverlays,
+	invokeObsidianCommand,
+} from '../bdd-harness';
 import { type BddScenarioWorld, Given, type PickleDocString, When } from '../gherkin-bridge';
 import type { BddViewMode } from '../probes/bdd-probe-helpers';
 
@@ -16,6 +22,22 @@ function requireActiveNotePath(world: BddScenarioWorld): string {
 		throw new Error('No scenario note is currently open in the workspace.');
 	}
 	return world.activeNotePath;
+}
+
+async function findExplainCalloutIndex(notePath: string, titleQuery: string): Promise<number> {
+	const snap = await inspectScenarioNoteDom(notePath);
+	const wb = snap.workbenches[0];
+	if (!wb) {
+		throw new Error(`No rendered rhizome-sample workbench found on "${notePath}".`);
+	}
+	const idx = wb.explainCallouts.findIndex((c) => c.title.includes(titleQuery));
+	if (idx === -1) {
+		const titles = wb.explainCallouts.map((c) => c.title).join(', ');
+		throw new Error(
+			`Explain callout matching "${titleQuery}" not found (available: [${titles}]).`,
+		);
+	}
+	return idx;
 }
 
 Given('I open {string} in {string} mode', async (world, notePath: string, rawMode: string) => {
@@ -59,6 +81,115 @@ When('I append {string} in the active editor', async (world, line: string) => {
 		operation: 'appendLine',
 		text: line,
 	});
+});
+
+When('I place the cursor at line {int} column {int}', async (world, line: number, ch: number) => {
+	const path = requireActiveNotePath(world);
+	await invokeBddEditorSettings({
+		action: 'setCursor',
+		path,
+		position: { line, ch },
+	});
+});
+
+When(
+	'I select from line {int} column {int} to line {int} column {int}',
+	async (world, anchorLine: number, anchorCh: number, headLine: number, headCh: number) => {
+		const path = requireActiveNotePath(world);
+		await invokeBddEditorSettings({
+			action: 'setSelections',
+			path,
+			ranges: [
+				{
+					anchor: { line: anchorLine, ch: anchorCh },
+					head: { line: headLine, ch: headCh },
+				},
+			],
+		});
+	},
+);
+
+When('I type {string} in the active editor', async (world, text: string) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'typeText',
+		path,
+		target: 'editor',
+		text,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I press {string}', async (world, keyChord: string) => {
+	const res = await invokeBddCdpInput({
+		action: 'pressKey',
+		...(world.activeNotePath !== null ? { path: world.activeNotePath } : {}),
+		target: 'active',
+		key: keyChord,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I accept the inline suggestion', async () => {
+	await invokeBddUiOverlays({ action: 'acceptSuggestion' });
+});
+
+When('I dismiss the active modal', async () => {
+	await invokeBddUiOverlays({ action: 'dismissModal' });
+});
+
+When('I filter the template picker by {string}', async (_world, query: string) => {
+	await invokeBddUiOverlays({ action: 'filterModalPicker', query });
+});
+
+When('I choose template {string} in the template picker', async (_world, title: string) => {
+	await invokeBddUiOverlays({ action: 'chooseModalItem', title });
+});
+
+When('I click the {string} button in the active modal', async (_world, buttonText: string) => {
+	await invokeBddUiOverlays({ action: 'clickModalButton', buttonText });
+});
+
+When(
+	'I hover explain callout {string} in the sample workbench',
+	async (world, titleQuery: string) => {
+		const path = requireActiveNotePath(world);
+		const idx = await findExplainCalloutIndex(path, titleQuery);
+		const res = await invokeBddCdpInput({
+			action: 'hover',
+			path,
+			scope: 'leaf',
+			selector: `.rhizome-sample-explain-stack > .callout:nth-child(${idx + 1}) > .callout-title > .callout-fold`,
+			index: 0,
+		});
+		world.scratch.lastCdpOutput = res;
+	},
+);
+
+When(
+	'I click explain callout {string} in the sample workbench',
+	async (world, titleQuery: string) => {
+		const path = requireActiveNotePath(world);
+		const idx = await findExplainCalloutIndex(path, titleQuery);
+		const res = await invokeBddCdpInput({
+			action: 'click',
+			path,
+			scope: 'leaf',
+			selector: `.rhizome-sample-explain-stack > .callout:nth-child(${idx + 1}) > .callout-title > .callout-fold`,
+			index: 0,
+		});
+		world.scratch.lastCdpOutput = res;
+	},
+);
+
+Given('a crash quarantine sentinel is seeded for the active note', async (world) => {
+	const path = requireActiveNotePath(world);
+	await invokeBddEditorSettings({ action: 'seedQuarantine', path });
+});
+
+When('I click the quarantine Retry button', async (world) => {
+	const path = requireActiveNotePath(world);
+	await invokeBddEditorSettings({ action: 'clickQuarantineRetry', path });
 });
 
 When('I run command {string}', async (_world, commandId: string) => {

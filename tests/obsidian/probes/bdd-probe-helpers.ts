@@ -24,8 +24,7 @@ export function resolveLeafViewMode(leaf: WorkspaceLeaf): BddViewMode {
 /** Type guard checking whether a `Vault` abstract entry is a `TFile` without runtime `obsidian` imports. */
 export function isVaultFile(entry: TAbstractFile | null | undefined): entry is TFile {
 	return (
-		entry !== null &&
-		entry !== undefined &&
+		entry != null &&
 		'extension' in entry &&
 		!Array.isArray((entry as { children?: unknown }).children)
 	);
@@ -33,11 +32,7 @@ export function isVaultFile(entry: TAbstractFile | null | undefined): entry is T
 
 /** Type guard checking whether a `Vault` abstract entry is a `TFolder` without runtime `obsidian` imports. */
 export function isVaultFolder(entry: TAbstractFile | null | undefined): entry is TFolder {
-	return (
-		entry !== null &&
-		entry !== undefined &&
-		Array.isArray((entry as { children?: unknown }).children)
-	);
+	return entry != null && Array.isArray((entry as { children?: unknown }).children);
 }
 
 /** Marks a disposable tab leaf opened by a BDD scenario so teardown detaches only test leaves. */
@@ -63,11 +58,19 @@ export function findScenarioLeafForPath(app: App, filePath: string): WorkspaceLe
 	return matched;
 }
 
-/** Cleanly unloads any open view on each scenario-opened workspace leaf before detaching it. */
-export async function detachScenarioLeaves(app: App): Promise<number> {
+/** Cleanly unloads scenario leaves and untagged non-quarantined `Test/...` leaves before detaching. */
+export async function detachScenarioLeaves(
+	app: App,
+	quarantinedPrefixes: readonly string[] = [],
+): Promise<number> {
 	const targets: WorkspaceLeaf[] = [];
 	app.workspace.iterateAllLeaves((leaf) => {
-		if (isScenarioLeaf(leaf)) targets.push(leaf);
+		const path = (leaf.view as { file?: { path?: string } | null }).file?.path;
+		const untaggedTest =
+			typeof path === 'string' &&
+			path.startsWith('Test/') &&
+			!isQuarantinedTestPath(path, quarantinedPrefixes);
+		if (isScenarioLeaf(leaf) || untaggedTest) targets.push(leaf);
 	});
 	for (const leaf of targets) {
 		try {
@@ -139,17 +142,16 @@ export async function awaitLeafReadingPreviewReady(
 	});
 }
 
-/** Dismisses any open `.modal-container` modals via their close button without invoking CTA buttons. */
+/** Dismisses open `.modal-container` modals via `.modal-close-button` or `.modal-bg` backdrop. */
 export function dismissOpenModals(): number {
 	if (typeof document === 'undefined') return 0;
 	const containers = Array.from(document.querySelectorAll<HTMLElement>('.modal-container'));
 	for (const container of containers) {
 		const closeBtn = container.querySelector<HTMLElement>('.modal-close-button');
-		if (closeBtn) {
-			closeBtn.click();
-		} else {
-			container.remove();
-		}
+		const bgEl = container.querySelector<HTMLElement>('.modal-bg');
+		if (closeBtn) closeBtn.click();
+		else if (bgEl) bgEl.click();
+		if (container.isConnected) container.remove();
 	}
 	return containers.length;
 }

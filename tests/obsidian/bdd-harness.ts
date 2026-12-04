@@ -16,9 +16,11 @@ import {
 import type {
 	BddAssertionsInput,
 	BddAssertionsOutput,
+	BddEditorInspectionOutput,
 	BddNoteDomSnapshot,
 	BddQuerySnapshot,
 } from './probes/bdd-assertions';
+import type { BddCdpInput, BddCdpInputOutput } from './probes/bdd-cdp-input';
 import type { BddEditorSettingsInput, BddEditorSettingsOutput } from './probes/bdd-editor-settings';
 import type {
 	BddLifecycleAfterEachOutput,
@@ -27,6 +29,7 @@ import type {
 	BddLifecycleSetupOutput,
 	BddLifecycleTeardownOutput,
 } from './probes/bdd-lifecycle';
+import type { BddUiOverlaysInput, BddUiOverlaysSnapshot } from './probes/bdd-ui-overlays';
 import type { BddVaultInput, BddVaultOutput } from './probes/bdd-vault';
 
 /** Runs `bdd-lifecycle` inside `obsidian-narradin` and returns its typed output payload. */
@@ -60,6 +63,31 @@ export async function invokeBddEditorSettings(
 	return env.data;
 }
 
+/** Dispatches focus-free Rung 1 CDP input inside `obsidian-narradin` via `bdd-cdp-input`. */
+export async function invokeBddCdpInput(input: BddCdpInput): Promise<BddCdpInputOutput> {
+	const env = await runProbe<BddCdpInputOutput>('bdd-cdp-input', input);
+	if (!env.ok) {
+		throw new Error(`bdd-cdp-input failed [${env.error.code}]: ${env.error.message}`);
+	}
+	return env.data;
+}
+
+/** Drives or inspects modals, Settings UI, and `EditorSuggest` popups via `bdd-ui-overlays`. */
+export async function invokeBddUiOverlays(
+	input: BddUiOverlaysInput,
+): Promise<BddUiOverlaysSnapshot> {
+	const env = await runProbe<BddUiOverlaysSnapshot>('bdd-ui-overlays', input);
+	if (!env.ok) {
+		throw new Error(`bdd-ui-overlays failed [${env.error.code}]: ${env.error.message}`);
+	}
+	return env.data;
+}
+
+/** Inspects active modals, Settings UI, and `EditorSuggest` popups via `bdd-ui-overlays`. */
+export async function inspectScenarioOverlays(): Promise<BddUiOverlaysSnapshot> {
+	return invokeBddUiOverlays({ action: 'inspect' });
+}
+
 /** Inspects the settled DOM of an open scenario note via `bdd-assertions`. */
 export async function inspectScenarioNoteDom(notePath: string): Promise<BddNoteDomSnapshot> {
 	const env = await runProbe<BddAssertionsOutput>('bdd-assertions', {
@@ -67,6 +95,22 @@ export async function inspectScenarioNoteDom(notePath: string): Promise<BddNoteD
 		path: notePath,
 	} satisfies BddAssertionsInput);
 	if (!env.ok || env.data.action !== 'inspectNoteDom') {
+		throw new Error(
+			!env.ok
+				? `bdd-assertions failed [${env.error.code}]: ${env.error.message}`
+				: 'Unexpected bdd-assertions response variant.',
+		);
+	}
+	return env.data;
+}
+
+/** Inspects CodeMirror 6 state, selections, lint diagnostics, and Live Preview widgets. */
+export async function inspectScenarioEditor(notePath: string): Promise<BddEditorInspectionOutput> {
+	const env = await runProbe<BddAssertionsOutput>('bdd-assertions', {
+		action: 'inspectEditor',
+		path: notePath,
+	} satisfies BddAssertionsInput);
+	if (!env.ok || env.data.action !== 'inspectEditor') {
 		throw new Error(
 			!env.ok
 				? `bdd-assertions failed [${env.error.code}]: ${env.error.message}`
@@ -99,6 +143,15 @@ export async function invokeObsidianCommand(commandId: string): Promise<void> {
 }
 
 let mobileEmulationDirty = false;
+let devBuildReloadPromise: Promise<void> | null = null;
+
+/** Builds the dev bundle and reloads Rhizome once per Vitest worker run. */
+export async function ensureDevPluginReloaded(repoRoot: string): Promise<void> {
+	if (!devBuildReloadPromise) {
+		devBuildReloadPromise = reloadPluginInObsidian({ repoRoot, buildDev: true }).then(() => {});
+	}
+	await devBuildReloadPromise;
+}
 
 /** Toggles mobile emulation in `obsidian-narradin` via `obsidian dev:mobile` and settles. */
 export async function setObsidianMobileEmulation(enabled: boolean): Promise<void> {
@@ -121,11 +174,8 @@ function discoverFeatureFiles(featuresDir: string): string[] {
 	const walk = (dir: string): void => {
 		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
 			const full = path.join(dir, entry.name);
-			if (entry.isDirectory()) {
-				walk(full);
-			} else if (entry.isFile() && entry.name.endsWith('.feature')) {
-				results.push(full);
-			}
+			if (entry.isDirectory()) walk(full);
+			else if (entry.isFile() && entry.name.endsWith('.feature')) results.push(full);
 		}
 	};
 	walk(featuresDir);
@@ -150,7 +200,7 @@ export function runLiveObsidianFeatures(featuresDir: string): void {
 	let currentWorld: BddScenarioWorld | null = null;
 
 	beforeAll(async () => {
-		await reloadPluginInObsidian({ repoRoot, buildDev: true });
+		await ensureDevPluginReloaded(repoRoot);
 		setupState = await invokeBddLifecycle<BddLifecycleSetupOutput>({ action: 'setup' });
 		await assertCleanDevErrors('suite setup');
 	});
@@ -184,6 +234,8 @@ export function runLiveObsidianFeatures(featuresDir: string): void {
 		});
 		await assertCleanDevErrors('afterEach cleanup');
 
+		expect(afterState.remainingModals).toBe(0);
+		expect(afterState.remainingSuggests).toBe(0);
 		expect(afterState.leakedTestCachePaths).toEqual([]);
 		expect(afterState.documentCacheSize).toBe(setupState.baselineDocumentCacheSize);
 		expect(afterState.documentCacheDigest).toBe(setupState.baselineDocumentCacheDigest);

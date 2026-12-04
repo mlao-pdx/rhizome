@@ -174,6 +174,21 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 			});
 			expect(evalExpr.includes('\\')).toBe(false);
 			expect(evalExpr.includes('\n')).toBe(false);
+
+			for (const probeName of [
+				'bdd-cdp-input',
+				'bdd-ui-overlays',
+				'bdd-editor-settings',
+				'bdd-assertions',
+				'bdd-lifecycle',
+				'bdd-vault',
+			]) {
+				const bundled = await bundleProbeSource(probeName, { repoRoot: REPO_ROOT });
+				const expr = buildProbeEvalExpression(bundled.code, { action: 'inspect' });
+				expect(expr.includes('\\'), probeName).toBe(false);
+				expect(expr.includes('\n'), probeName).toBe(false);
+				expect(expr.length, `${probeName} argv length`).toBeLessThan(120_000);
+			}
 		});
 
 		it('executes bundled probes end-to-end against a simulated Obsidian app context via Base64 eval', async () => {
@@ -350,6 +365,26 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 				await expect(
 					bundleProbeSource('bad-node', { repoRoot: tmpRoot, useCache: false }),
 				).rejects.toThrow(/Runtime import "node:fs" is forbidden/);
+
+				const badCmProbe = path.join(probesDir, 'bad-cm.ts');
+				fs.writeFileSync(
+					badCmProbe,
+					`import { forceLinting } from '@codemirror/lint';\nexport default { execute: async () => ({ ok: true, data: Boolean(forceLinting) }) };\n`,
+					'utf8',
+				);
+				await expect(
+					bundleProbeSource('bad-cm', { repoRoot: tmpRoot, useCache: false }),
+				).rejects.toThrow(/Runtime import "@codemirror\/lint" is forbidden/);
+
+				const badElectronProbe = path.join(probesDir, 'bad-electron.ts');
+				fs.writeFileSync(
+					badElectronProbe,
+					`import electron from 'electron';\nexport default { execute: async () => ({ ok: true, data: Boolean(electron) }) };\n`,
+					'utf8',
+				);
+				await expect(
+					bundleProbeSource('bad-electron', { repoRoot: tmpRoot, useCache: false }),
+				).rejects.toThrow(/Runtime import "electron" is forbidden/);
 			} finally {
 				fs.rmSync(tmpRoot, { recursive: true, force: true });
 			}
