@@ -6,7 +6,7 @@ Security fixes are applied to the latest published release of Rhizome. Older rel
 
 ## Reporting a Vulnerability
 
-Please report security issues through [GitHub private vulnerability reporting](https://github.com/mlao-pdx/rhizome/security/advisories/new):
+Please report security issues through [GitHub private vulnerability reporting](https://github.com/mlao-pdx/rhizome/security/advisories/new).
 
 If private reporting is unavailable, open a public issue asking for a private reporting channel and do not include exploit details.
 
