@@ -11,6 +11,7 @@ import { runVaultQuery } from '../../src/adapters/vault-query-runner';
 import { digestNormalizedDocument } from '../../src/core/cache/doc-digest';
 import {
 	getInternalFileEpochMs,
+	getOrBuildFrozenLocations,
 	getOrBuildFrozenProperties,
 	INTERNAL_RHIZOME_CODES,
 	normalizeObsidianMetadata,
@@ -561,5 +562,148 @@ describe('NormalizedDocumentCache', () => {
 			'archive/new-arrival.md',
 			'archive/renamed-warm.md',
 		]);
+	});
+
+	it('reconciles §8 Rhizome inline properties across metaRev and bodyRev updates and preserves contexts/tags across link and move rebinding', () => {
+		const file = makeFile('Story/Scene.md');
+		const initialMd = '- age>ch3:: 34 #character\nSee [[TargetNote]]';
+		file.stat = { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: initialMd.length };
+
+		const tagStart = initialMd.indexOf('#character');
+		const linkStart = initialMd.indexOf('[[TargetNote]]');
+		const initialMeta: CachedMetadata = {
+			tags: [
+				{
+					tag: '#character',
+					position: {
+						start: { line: 0, col: tagStart, offset: tagStart },
+						end: {
+							line: 0,
+							col: tagStart + '#character'.length,
+							offset: tagStart + '#character'.length,
+						},
+					},
+				},
+			],
+			links: [
+				{
+					link: 'TargetNote',
+					original: '[[TargetNote]]',
+					position: {
+						start: { line: 1, col: 4, offset: linkStart },
+						end: {
+							line: 1,
+							col: 4 + '[[TargetNote]]'.length,
+							offset: linkStart + '[[TargetNote]]'.length,
+						},
+					},
+				},
+			],
+		};
+
+		const caches = new Map<string, CachedMetadata | null>([[file.path, initialMeta]]);
+		const resolvedLinks: Record<string, Record<string, number>> = {
+			'Story/Scene.md': { 'Targets/TargetNote.md': 1 },
+		};
+		const app = createMockApp({
+			files: [file],
+			markdownFiles: [file],
+			fileCache: caches,
+			resolvedLinks,
+		}) as App;
+
+		const bodyScan = new BodyScanCache(app, undefined, new BodyScanIdbStore('test-db', null));
+		bodyScan.ingestFromText(file, initialMd, initialMeta);
+
+		const cache = new NormalizedDocumentCache(app, undefined, bodyScan);
+		const config = makeConfig({ age: 'number' });
+		let linkTargetFolder = 'Targets';
+		const dynResolver = (raw: string) => `${linkTargetFolder}/${raw}.md`;
+
+		cache.reconcile([file], config, dynResolver);
+		const doc1 = cache.get('Story/Scene.md')!;
+		expect(getOrBuildFrozenProperties(doc1)['age']).toBe('34');
+		expect(doc1.propertyOccurrences[0]?.typedValues).toEqual([
+			{ kind: 'number', value: 34, raw: '34' },
+		]);
+		expect(getOrBuildFrozenLocations(doc1).properties).toEqual([
+			{
+				property: 'age',
+				contexts: ['ch3'],
+				tags: ['character'],
+				value: '34',
+				source: 'rhizome',
+				origin: 'Story/Scene.md',
+			},
+		]);
+
+		// 1. Link-only target change triggers rebindDocumentLinks and preserves Rhizome contexts & tags
+		linkTargetFolder = 'MovedTargets';
+		resolvedLinks['Story/Scene.md'] = { 'MovedTargets/TargetNote.md': 1 };
+		expect(cache.reconcile([file], config, dynResolver).stats.update).toBe(1);
+		const docAfterLinkRebind = cache.get('Story/Scene.md')!;
+		expect(docAfterLinkRebind.links[0]?.path).toBe('MovedTargets/TargetNote.md');
+		expect(getOrBuildFrozenLocations(docAfterLinkRebind).properties).toEqual([
+			{
+				property: 'age',
+				contexts: ['ch3'],
+				tags: ['character'],
+				value: '34',
+				source: 'rhizome',
+				origin: 'Story/Scene.md',
+			},
+		]);
+
+		// 2. Vault rename triggers rebindMovedDocument and updates origin while preserving contexts & tags
+		caches.delete('Story/Scene.md');
+		delete resolvedLinks['Story/Scene.md'];
+		bodyScan.rename('Story/Scene.md', 'Archive/Scene.md');
+		cache.rename('Story/Scene.md', 'Archive/Scene.md');
+		file.path = 'Archive/Scene.md';
+		file.parent = { path: 'Archive' } as TFile['parent'];
+		caches.set('Archive/Scene.md', initialMeta);
+		resolvedLinks['Archive/Scene.md'] = { 'MovedTargets/TargetNote.md': 1 };
+
+		expect(cache.reconcile([file], config, dynResolver).stats.add).toBe(1);
+		const docAfterMove = cache.get('Archive/Scene.md')!;
+		expect(getOrBuildFrozenLocations(docAfterMove).properties).toEqual([
+			{
+				property: 'age',
+				contexts: ['ch3'],
+				tags: ['character'],
+				value: '34',
+				source: 'rhizome',
+				origin: 'Archive/Scene.md',
+			},
+		]);
+
+		// 3. CachedMetadata.tags update (`metaRev` bump) re-runs §8 tag attribution
+		const updatedMeta: CachedMetadata = { ...initialMeta, tags: [] };
+		caches.set('Archive/Scene.md', updatedMeta);
+		expect(cache.reconcile([file], config, dynResolver).stats.update).toBe(1);
+		const docWithoutTag = cache.get('Archive/Scene.md')!;
+		expect(docWithoutTag.propertyOccurrences[0]?.typedValues[0]?.kind).toBe('invalid'); // "34 #character" fails number coercion without tag excision
+		expect(getOrBuildFrozenLocations(docWithoutTag).properties[0]?.tags).toEqual([]);
+
+		// 4. BodyScanCache update (`bodyRev` bump) re-runs normalization with new Rhizome inline property
+		const nextMd = '%%.age>ch4:: 35%%\nSee [[TargetNote]]';
+		file.stat = { ...file.stat, mtime: file.stat.mtime + 10, size: nextMd.length };
+		bodyScan.ingestFromText(file, nextMd, updatedMeta);
+		expect(cache.reconcile([file], config, dynResolver).stats.update).toBe(1);
+		const docAfterBodyEdit = cache.get('Archive/Scene.md')!;
+		expect(docAfterBodyEdit.propertyOccurrences[0]?.typedValues).toEqual([
+			{ kind: 'number', value: 35, raw: '35' },
+		]);
+		expect(getOrBuildFrozenLocations(docAfterBodyEdit).properties).toEqual([
+			{
+				property: 'age',
+				contexts: ['ch4'],
+				tags: [],
+				value: '35',
+				source: 'rhizome',
+				origin: 'Archive/Scene.md',
+			},
+		]);
+		expectDeepFrozen(cache.get('Archive/Scene.md')!);
 	});
 });

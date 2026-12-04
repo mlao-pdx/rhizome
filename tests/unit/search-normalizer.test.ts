@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
+import { scanNoteBody } from '../../src/core/scanner';
 import {
 	buildPropertiesViews,
 	coercePropertyValue,
+	compileQuery,
 	createOriginTargetResolver,
 	EMPTY_FROZEN_ARRAY,
+	evaluateDoc,
 	FORBIDDEN_KEYS,
 	getOrBuildFrozenLocations,
 	getOrBuildFrozenProperties,
 	initEngineConfig,
 	MAX_SAFE_EPOCH_MS,
 	normalizeObsidianMetadata,
+	oracleEvaluateDoc,
 	resolveQueryPropertyType,
 	resolveUserPropertyType,
 	sanitizeLineNumber,
@@ -17,6 +21,11 @@ import {
 	type ObsidianFileInput,
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
+import {
+	HOST_QUERY_KEY,
+	projectVaultQueryMatch,
+	renderRhizomeTemplate,
+} from '../../src/core/templates';
 
 function getStandardConfig(): ResolvedEngineConfig {
 	const res = initEngineConfig({
@@ -1206,5 +1215,161 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			},
 		]);
 		expect(doc.embeds[0]?.property).toBeNull();
+	});
+
+	it('evaluates YAML frontmatter classify(), Rhizome inline §8 tag attribution, Stage-2 locations.properties, and multi-outcome link parity', async () => {
+		const resCfg = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: { age: 'number', score: 'number' },
+		});
+		if (!resCfg.ok) throw new Error('Expected valid config');
+		const config = resCfg.config;
+
+		const markdown = [
+			'---',
+			'"score>(book|author)": 4.5',
+			'"(lead|sponsor)": "[[Alice]]"',
+			'---',
+			'- age>ch3:: 34 #character',
+			'- (owner| steward ):: [[Bob|Robert]]',
+			'%%~reviewer>(ch1|ch2)::%% [[Carol]] %%%%',
+			'%%.(mentor|coach):: [[Dan]]%%',
+			String.raw`%%!hex:: \#ff0000%%`,
+		].join('\n');
+
+		const scanned = scanNoteBody(markdown);
+		const tagIdx = markdown.indexOf('#character');
+		const bobIdx = markdown.indexOf('[[Bob|Robert]]');
+		const carolIdx = markdown.indexOf('[[Carol]]');
+		const resolveLinkPath = (raw: string) => `People/${raw}.md`;
+
+		const doc = normalizeObsidianMetadata(
+			makeFile({
+				path: 'Story/Cast.md',
+				name: 'Cast.md',
+				basename: 'Cast',
+				stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: markdown.length },
+			}),
+			{
+				frontmatter: {
+					'score>(book|author)': 4.5,
+					'(lead|sponsor)': '[[Alice]]',
+				},
+				frontmatterLinks: [{ link: 'Alice', key: '(lead|sponsor)' }],
+				tags: [
+					{
+						tag: '#character',
+						position: {
+							start: { line: 4, col: 15, offset: tagIdx },
+							end: { line: 4, col: 25, offset: tagIdx + '#character'.length },
+						},
+					},
+				],
+				links: [
+					{
+						link: 'Bob',
+						original: '[[Bob|Robert]]',
+						displayText: 'Robert',
+						position: {
+							start: { line: 5, col: 21, offset: bobIdx },
+							end: { line: 5, col: 35, offset: bobIdx + '[[Bob|Robert]]'.length },
+						},
+					},
+					{
+						link: 'Carol',
+						original: '[[Carol]]',
+						position: {
+							start: { line: 6, col: 26, offset: carolIdx },
+							end: { line: 6, col: 35, offset: carolIdx + '[[Carol]]'.length },
+						},
+					},
+				],
+			},
+			config,
+			scanned.inlineProperties,
+			resolveLinkPath,
+			scanned.tasks,
+		);
+
+		const props = getOrBuildFrozenProperties(doc);
+		expect(props['score']).toEqual([4.5, 4.5]);
+		expect(props['age']).toBe('34');
+		expect(props['hex']).toBe('#ff0000');
+		expect(doc.propertyOccurrences.find((o) => o.key === 'age')?.typedValues).toEqual([
+			{ kind: 'number', value: 34, raw: '34' },
+		]);
+
+		const locs = getOrBuildFrozenLocations(doc).properties;
+		expect(locs.filter((l) => l.property === 'score')).toEqual([
+			{
+				property: 'score',
+				contexts: ['book'],
+				tags: [],
+				value: 4.5,
+				source: 'frontmatter',
+				origin: 'Story/Cast.md',
+			},
+			{
+				property: 'score',
+				contexts: ['author'],
+				tags: [],
+				value: 4.5,
+				source: 'frontmatter',
+				origin: 'Story/Cast.md',
+			},
+		]);
+		expect(locs.find((l) => l.property === 'age')).toEqual({
+			property: 'age',
+			contexts: ['ch3'],
+			tags: ['character'],
+			value: '34',
+			source: 'rhizome',
+			origin: 'Story/Cast.md',
+		});
+
+		// Multi-outcome link attribution parity across frontmatter, bare, pair, and single carriers
+		expect(
+			doc.links.map((l) => ({
+				target: l.target,
+				source: l.source,
+				property: l.property,
+				label: l.label,
+			})),
+		).toEqual([
+			{ target: 'People/Alice.md', source: 'frontmatter', property: 'lead', label: null },
+			{ target: 'People/Alice.md', source: 'frontmatter', property: 'sponsor', label: null },
+			{ target: 'People/Bob.md', source: 'inline', property: 'owner', label: 'Robert' },
+			{ target: 'People/Bob.md', source: 'inline', property: 'steward', label: 'Robert' },
+			// Context alternation on same key `reviewer>(ch1|ch2)` emits a single link entry
+			{ target: 'People/Carol.md', source: 'inline', property: 'reviewer', label: null },
+			{ target: 'People/Dan.md', source: 'inline', property: 'mentor', label: null },
+			{ target: 'People/Dan.md', source: 'inline', property: 'coach', label: null },
+		]);
+
+		// Query evaluation parity between compiled evaluator and 4VL oracle
+		const queries: ReadonlyArray<readonly [string, boolean]> = [
+			['.(score > book) == 4.5 and .(score > author) == 4.5', true],
+			['.(score > film) == 4.5', false],
+			['.(age > ch3) == 34 and #character', true],
+			['.hex == "#ff0000"', true],
+		];
+
+		for (const [qText, expected] of queries) {
+			const compiled = compileQuery(qText, config, 1_700_000_000_000);
+			expect(compiled.executable, qText).toBe(true);
+			expect(evaluateDoc(doc, compiled.prepared!), qText).toBe(expected);
+			expect(oracleEvaluateDoc(doc, compiled.prepared!), qText).toBe(expected);
+		}
+
+		// Stage-2 Liquid `| locations: "properties"` filters occurrence-level `tags` and `source`
+		const match = projectVaultQueryMatch(doc);
+		const tplRes = await renderRhizomeTemplate(
+			'{%- query notes -%}{%- endquery -%}{{ @this | locations: "properties" | where: (tags contains "character") | map: property | join: "," }}|{{ @this | locations: "properties" | where: (source == "rhizome") | map: property | join: "," }}',
+			{
+				runQueries: async () => ({ notes: [match], [HOST_QUERY_KEY]: [match] }),
+			},
+		);
+		expect(tplRes.ok).toBe(true);
+		expect(tplRes.markdown).toBe('age|age,owner,steward,reviewer,reviewer,mentor,coach,hex');
 	});
 });

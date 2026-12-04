@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
 	parseInlineDocument,
+	scanNoteBody,
 	scanUnifiedMarkdown,
 	type InlineParserFailureReason,
 	type PositionMarkerSigil,
 	type RhizomePropertySigil,
 } from '../../src/core/scanner';
+import {
+	deriveIndexedInlinePropertyValue,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
+	initEngineConfig,
+	normalizeObsidianMetadata,
+	preparePositionedCacheTags,
+	unescapeOddBackslashHashes,
+	type ObsidianPosInput,
+} from '../../src/core/search';
 
 type ExpectedPropTuple = readonly [string, readonly string[], string | null];
 
@@ -519,5 +530,227 @@ describe('Carrier Range Geometry, §7 Dataview Coexistence, §3.6 Observations, 
 			expect.objectContaining({ key: 'final', value: 'done' }),
 		]);
 		expect(elapsedMs).toBeLessThan(200);
+	});
+});
+
+interface TagIndexConformanceCase {
+	readonly id: string;
+	readonly input: string;
+	readonly cacheTags: readonly string[];
+	readonly expectedSegments: readonly (
+		| { readonly text: string }
+		| {
+				readonly prop: readonly ExpectedPropTuple[];
+				readonly tags: readonly string[];
+		  }
+	)[];
+}
+
+function buildTagFixtures(
+	text: string,
+	tagLiterals: readonly string[],
+): ReadonlyArray<{ readonly tag: string; readonly position: ObsidianPosInput }> {
+	let cursor = 0;
+	return tagLiterals.map((tag) => {
+		const start = text.indexOf(tag, cursor);
+		if (start === -1) {
+			throw new Error(`Tag "${tag}" not found in "${text}" starting at ${cursor}`);
+		}
+		const end = start + tag.length;
+		cursor = end;
+		return {
+			tag,
+			position: {
+				start: { line: 0, col: start, offset: start },
+				end: { line: 0, col: end, offset: end },
+			},
+		};
+	});
+}
+
+const SECTION_T_CASES: readonly TagIndexConformanceCase[] = [
+	{
+		id: 'T01',
+		input: '- age>ch3:: 34 #character',
+		cacheTags: ['#character'],
+		expectedSegments: [{ text: '- ' }, { prop: [['age', ['ch3'], '34']], tags: ['character'] }],
+	},
+	{
+		id: 'T02',
+		input: '%%.k:: #onlytag%%',
+		cacheTags: ['#onlytag'],
+		expectedSegments: [{ prop: [['k', [], null]], tags: ['onlytag'] }],
+	},
+	{
+		id: 'T03',
+		input: '%%.color:: #ff0000%%',
+		cacheTags: ['#ff0000'],
+		expectedSegments: [{ prop: [['color', [], null]], tags: ['ff0000'] }],
+	},
+	{
+		id: 'T04',
+		input: String.raw`%%.color:: \#ff0000%%`,
+		cacheTags: [],
+		expectedSegments: [{ prop: [['color', [], '#ff0000']], tags: [] }],
+	},
+	{
+		id: 'T05',
+		input: String.raw`- color:: \#ff0000`,
+		cacheTags: [],
+		expectedSegments: [{ text: '- ' }, { prop: [['color', [], '#ff0000']], tags: [] }],
+	},
+];
+
+describe('§8 Index Tag Attribution & \\# Unescaping Conformance Suite (T01–T05)', () => {
+	const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+	if (!cfgRes.ok) throw new Error('Expected valid config');
+	const textConfig = cfgRes.config;
+
+	it.each(SECTION_T_CASES)('$id: $input', (tc) => {
+		const parsed = parseInlineDocument(tc.input);
+		const rawCacheTags = buildTagFixtures(tc.input, tc.cacheTags);
+		const positionedTags = preparePositionedCacheTags(rawCacheTags);
+
+		expect(parsed.segments).toHaveLength(tc.expectedSegments.length);
+		for (let i = 0; i < tc.expectedSegments.length; i++) {
+			const exp = tc.expectedSegments[i]!;
+			const seg = parsed.segments[i]!;
+			if ('text' in exp) {
+				expect(seg.kind).toBe('text');
+				expect(tc.input.slice(seg.from, seg.to)).toBe(exp.text);
+			} else {
+				expect(seg.kind).toBe('property');
+				if (seg.kind === 'property') {
+					const derived = deriveIndexedInlinePropertyValue(
+						seg.property.rawContent,
+						seg.property.contentRange,
+						positionedTags,
+					);
+					const expanded = seg.property.entries.map(
+						(e) => [e.key, e.contexts, derived.value] as const,
+					);
+					expect(expanded).toEqual(exp.prop);
+					expect(derived.tags).toEqual(exp.tags);
+				}
+			}
+		}
+
+		// End-to-end verification through scanNoteBody + normalizeObsidianMetadata
+		const scanned = scanNoteBody(tc.input);
+		const doc = normalizeObsidianMetadata(
+			{
+				path: 'Test/Note.md',
+				basename: 'Note',
+				parent: { path: 'Test' },
+				stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: tc.input.length },
+			},
+			{ tags: rawCacheTags },
+			textConfig,
+			scanned.inlineProperties,
+			undefined,
+			scanned.tasks,
+		);
+
+		const propExpectations = tc.expectedSegments.filter(
+			(s): s is Extract<typeof s, { readonly prop: unknown }> => 'prop' in s,
+		);
+		const locs = getOrBuildFrozenLocations(doc).properties;
+		const expectedLocations = propExpectations.flatMap((pe) =>
+			pe.prop.map(([key, contexts, value]) => ({
+				property: key,
+				contexts,
+				tags: pe.tags,
+				value,
+				source: 'rhizome' as const,
+				origin: 'Test/Note.md',
+			})),
+		);
+		expect(locs).toEqual(expectedLocations);
+	});
+
+	it('handles multi-tag excision, odd/even \\# backslash runs, closer-comment tag non-attribution, \\u00A0 preservation, and Dataview [k:: v #tag]', () => {
+		expect(unescapeOddBackslashHashes(String.raw`\#a`)).toBe('#a');
+		expect(unescapeOddBackslashHashes(String.raw`\\#a`)).toBe(String.raw`\\#a`);
+		expect(unescapeOddBackslashHashes(String.raw`\\\#a`)).toBe(String.raw`\#a`);
+		expect(unescapeOddBackslashHashes(String.raw`\\\\#a`)).toBe(String.raw`\\\\#a`);
+		expect(unescapeOddBackslashHashes(String.raw`\\\\\#a`)).toBe(String.raw`\\#a`);
+		expect(unescapeOddBackslashHashes(String.raw`a \] b C:\path\\`)).toBe(
+			String.raw`a \] b C:\path\\`,
+		);
+
+		const markdown = [
+			'%%.summary:: hello #a world #b%%',
+			'%%~role::%%Lead #cast%%~ #closer_note%%',
+			'See [dv_prop:: alpha #dvtag] and %%.nbsp:: \u00a0 #trimmed%%',
+			String.raw`%%.escaped:: \\\#hex #palette%%`,
+		].join('\n');
+
+		const tagTokens = ['#a', '#b', '#cast', '#closer_note', '#dvtag', '#trimmed', '#palette'];
+		const rawCacheTags = buildTagFixtures(markdown, tagTokens);
+		const scanned = scanNoteBody(markdown);
+		const doc = normalizeObsidianMetadata(
+			{
+				path: 'Test/Edge.md',
+				basename: 'Edge',
+				parent: { path: 'Test' },
+				stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: markdown.length },
+			},
+			{ tags: rawCacheTags },
+			textConfig,
+			scanned.inlineProperties,
+		);
+
+		const locs = getOrBuildFrozenLocations(doc).properties;
+		expect(locs).toEqual([
+			{
+				property: 'summary',
+				contexts: [],
+				tags: ['a', 'b'],
+				value: 'hello world',
+				source: 'rhizome',
+				origin: 'Test/Edge.md',
+			},
+			{
+				property: 'role',
+				contexts: [],
+				tags: ['cast'],
+				value: 'Lead',
+				source: 'rhizome',
+				origin: 'Test/Edge.md',
+			},
+			{
+				property: 'dv_prop',
+				contexts: [],
+				tags: ['dvtag'],
+				value: 'alpha',
+				source: 'dataview',
+				origin: 'Test/Edge.md',
+			},
+			{
+				property: 'nbsp',
+				contexts: [],
+				tags: ['trimmed'],
+				value: '\u00a0',
+				source: 'rhizome',
+				origin: 'Test/Edge.md',
+			},
+			{
+				property: 'escaped',
+				contexts: [],
+				tags: ['palette'],
+				value: String.raw`\#hex`,
+				source: 'rhizome',
+				origin: 'Test/Edge.md',
+			},
+		]);
+
+		const props = getOrBuildFrozenProperties(doc);
+		expect(props['summary']).toBe('hello world');
+		expect(props['role']).toBe('Lead');
+		expect(props['dv_prop']).toBe('alpha');
+		expect(props['nbsp']).toBe('\u00a0');
+		expect(props['escaped']).toBe(String.raw`\#hex`);
+		// Note-level tags still retain #closer_note even though it lies outside role's contentRange
+		expect(doc.tags).toContain('closer_note');
 	});
 });

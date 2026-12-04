@@ -223,7 +223,6 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			scanned.inlineProperties.map((p) => ({ key: p.key, value: p.value, line: p.line })),
 		).toEqual([
 			{ key: 'status', value: 'active', line: 4 },
-			{ key: 'secret', value: '42', line: 4 },
 			{ key: 'taskOnly', value: 'alpha', line: 13 },
 			{ key: 'taskOnly', value: 'beta', line: 14 },
 		]);
@@ -427,5 +426,139 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			}),
 			{ numRuns: 50 },
 		);
+	});
+
+	it('scans Rhizome single (./!), pair (~), and bare carriers alongside Dataview fallback in ascending offset order while skipping PositionMarkers', () => {
+		const markdown = [
+			'%% ◊prepend — top anchor %%',
+			'Intro [dv_first:: 1] then %%.dot_prop>ctx:: alpha%% and %%!bang_prop:: beta%%.',
+			'Prose %%~pair_prop::%%visible text%%~ closer%% plus (dv_after:: 2).',
+			'- (bare_a|bare_b)>ch1:: 42',
+			'%%! ◊append — bottom anchor %%',
+		].join('\n');
+
+		const scanned = scanNoteBody(markdown);
+		expect(
+			scanned.inlineProperties.map((p) => ({
+				key: p.key,
+				contexts: p.contexts,
+				value: p.value,
+				source: p.source,
+				line: p.line,
+				rawContent: p.rawContent,
+			})),
+		).toEqual([
+			{
+				key: 'dv_first',
+				contexts: [],
+				value: '1',
+				source: 'dataview',
+				line: 2,
+				rawContent: ' 1',
+			},
+			{
+				key: 'dot_prop',
+				contexts: ['ctx'],
+				value: 'alpha',
+				source: 'rhizome',
+				line: 2,
+				rawContent: ' alpha',
+			},
+			{
+				key: 'bang_prop',
+				contexts: [],
+				value: 'beta',
+				source: 'rhizome',
+				line: 2,
+				rawContent: ' beta',
+			},
+			{
+				key: 'pair_prop',
+				contexts: [],
+				value: 'visible text',
+				source: 'rhizome',
+				line: 3,
+				rawContent: 'visible text',
+			},
+			{
+				key: 'dv_after',
+				contexts: [],
+				value: '2',
+				source: 'dataview',
+				line: 3,
+				rawContent: ' 2',
+			},
+			{
+				key: 'bare_a',
+				contexts: ['ch1'],
+				value: '42',
+				source: 'rhizome',
+				line: 4,
+				rawContent: ' 42',
+			},
+			{
+				key: 'bare_b',
+				contexts: ['ch1'],
+				value: '42',
+				source: 'rhizome',
+				line: 4,
+				rawContent: ' 42',
+			},
+		]);
+
+		for (let i = 1; i < scanned.inlineProperties.length; i++) {
+			expect(scanned.inlineProperties[i - 1]!.position!.start.offset).toBeLessThanOrEqual(
+				scanned.inlineProperties[i]!.position!.start.offset,
+			);
+		}
+	});
+
+	it('preserves container-prefix tasks (- [ ] %%) and extends parent task subtrees across multi-line block comments with unindented lines', () => {
+		const markdown = [
+			'- [ ] %%',
+			'container comment body',
+			'%%',
+			'  - [x] Child under container-comment task',
+			'- [ ] Outer parent task',
+			'  %%',
+			'unindented interior comment line',
+			'  %%',
+			'  - [ ] Child after indented block comment',
+		].join('\n');
+
+		const scanned = scanNoteBody(markdown);
+		expect(
+			scanned.tasks.map((t) => ({
+				text: t.text,
+				status: t.status,
+				startOffset: t.position?.start?.offset,
+				subtreeEndOffset: t.subtreeEndOffset,
+			})),
+		).toEqual([
+			{
+				text: '',
+				status: 'todo',
+				startOffset: 0,
+				subtreeEndOffset: markdown.indexOf('\n- [ ] Outer parent task'),
+			},
+			{
+				text: 'Child under container-comment task',
+				status: 'done',
+				startOffset: markdown.indexOf('  - [x] Child under container-comment task'),
+				subtreeEndOffset: markdown.indexOf('\n- [ ] Outer parent task'),
+			},
+			{
+				text: 'Outer parent task',
+				status: 'todo',
+				startOffset: markdown.indexOf('- [ ] Outer parent task'),
+				subtreeEndOffset: markdown.length,
+			},
+			{
+				text: 'Child after indented block comment',
+				status: 'todo',
+				startOffset: markdown.indexOf('  - [ ] Child after indented block comment'),
+				subtreeEndOffset: markdown.length,
+			},
+		]);
 	});
 });

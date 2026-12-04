@@ -48,7 +48,7 @@ flowchart TD
 | `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`               |
 | `[x]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
 | `[x]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
-| `[ ]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
+| `[x]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
 | `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`               |
 | `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `0.3`               |
 | `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split & unshadowable `isReactive` on `TemplateTargetState`                                                              | `2.1`, `2.2`        |
@@ -138,7 +138,7 @@ Built ahead of Stages 2–5 because three downstream subsystems (`| body`, stand
   - Implement the Rhizome inline property parser (`single` `.` / `!`, `pair` `~`, and `bare` unordered non-task list lines) alongside legacy Dataview `[k:: v]` / `(k:: v)` fallback on remaining plain-text segments.
 - **Done Gate:** Conformance cases `A–S` and `fast-check` invariants `P1` (lossless segmentation) and `P3` (leftmost non-nesting) pass in `npm test` and `npm run test:properties`.
 
-### `[ ]` Chunk 1.3 — §8 Tag Containment Excision, `\#` Unescaping, & Live P2 BDD Verification
+### `[x]` Chunk 1.3 — §8 Tag Containment Excision, `\#` Unescaping, & Live P2 BDD Verification
 
 - **Depends on:** `1.2`
 - **Authoritative Specs:** `docs/spec/Inline Property, Scanner, and Index Specification.md` (§8), `docs/spec/Conformance Test Suite & Key Invariants.md` (`P2`, `P5`, cases `T`), `docs/spec/Live Obsidian Testing and Soak Specification.md` (§4)

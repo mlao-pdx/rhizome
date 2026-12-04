@@ -1,6 +1,19 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { classify, parseInlineDocument, type TextRange } from '../../src/core/scanner';
+import {
+	classify,
+	parseInlineDocument,
+	scanNoteBody,
+	type TextRange,
+} from '../../src/core/scanner';
+import {
+	deriveIndexedInlinePropertyValue,
+	getOrBuildFrozenLocations,
+	initEngineConfig,
+	normalizeObsidianMetadata,
+	preparePositionedCacheTags,
+	type ObsidianPosInput,
+} from '../../src/core/search';
 import { assertProperty } from '../support/assertProperty';
 
 const scannerTokenArb = fc.constantFrom(
@@ -92,7 +105,7 @@ function rangesOverlap(a: TextRange, b: TextRange): boolean {
 	return a.from < b.to && b.from < a.to;
 }
 
-describe('Unified Scanner & Inline Property Parser Properties (P1–P4)', () => {
+describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => {
 	it('P1: segments form a lossless, contiguous, non-empty, non-adjacent-text partition of UTF-16 input', async () => {
 		await assertProperty(
 			'scanner/inline-parser__p1-lossless-segmentation',
@@ -293,6 +306,250 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P4)', () => 
 				expect(pairRes.properties[0]!.value).toBe(expectedVal);
 				expect(bareRes.properties[0]!.value).toBe(expectedVal);
 			}),
+		);
+	});
+
+	it('P5: §8 tag containment excision, odd-backslash \\# unescaping, space/tab trim, and null normalization match reference model across all carriers', async () => {
+		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+		if (!cfgRes.ok) throw new Error('Expected valid config');
+		const textConfig = cfgRes.config;
+
+		type ContentPiece =
+			| { readonly kind: 'text'; readonly raw: string }
+			| {
+					readonly kind: 'tag';
+					readonly ws: string;
+					readonly tag: string;
+					readonly trailingWs: string;
+			  };
+
+		// Safe text tokens free of `%%`, `]`, `::`, and newlines so every carrier (`single`, `pair`, `bare`, `dataview`) stays intact
+		const textPieceArb: fc.Arbitrary<ContentPiece> = fc
+			.constantFrom(
+				'',
+				' ',
+				'\t',
+				'\u00a0',
+				'34',
+				'hello',
+				'world',
+				'null',
+				'Null',
+				'NULL',
+				'~',
+				'nil',
+				'nuLL',
+				String.raw`\#ff0000`,
+				String.raw`\\#kept`,
+				String.raw`\\\#one`,
+				String.raw`\\\\#two`,
+				String.raw`\\\\\#pair`,
+				String.raw`C:\vault\note`,
+				String.raw`\~`,
+			)
+			.map((raw) => ({ kind: 'text', raw }));
+
+		const tagPieceArb: fc.Arbitrary<ContentPiece> = fc
+			.tuple(
+				fc.constantFrom('', ' ', '  ', '\t', ' \t'),
+				fc.constantFrom('#character', '#book/ch3', '#alpha', '#beta'),
+				fc.constantFrom('', ' ', '\t'),
+			)
+			.map(([ws, tag, trailingWs]) => ({ kind: 'tag', ws, tag, trailingWs }));
+
+		const piecesArb = fc.array(fc.oneof(textPieceArb, tagPieceArb), {
+			minLength: 0,
+			maxLength: 7,
+		});
+
+		const carrierKindArb = fc.constantFrom(
+			'single-dot',
+			'single-bang',
+			'pair-empty',
+			'pair-closer-tag',
+			'bare',
+			'dataview',
+		);
+
+		function referenceDerive(pieces: readonly ContentPiece[]): {
+			readonly value: string | null;
+			readonly tags: readonly string[];
+		} {
+			let acc = '';
+			const seen = new Set<string>();
+			const tags: string[] = [];
+
+			for (const piece of pieces) {
+				if (piece.kind === 'text') {
+					acc += piece.raw;
+				} else {
+					acc = (acc + piece.ws).replace(/[ \t]+$/, '') + piece.trailingWs;
+					const stripped = piece.tag.slice(1);
+					if (!seen.has(stripped)) {
+						seen.add(stripped);
+						tags.push(stripped);
+					}
+				}
+			}
+
+			const unescaped = acc.replace(/(\\*)(#)/g, (match, bs: string) =>
+				bs.length % 2 === 1 ? `${'\\'.repeat(Math.floor(bs.length / 2))}#` : match,
+			);
+			const trimmed = unescaped.replace(/^[ \t]+|[ \t]+$/g, '');
+			const value =
+				trimmed === '' || trimmed === 'null' || trimmed === 'Null' || trimmed === 'NULL'
+					? null
+					: trimmed;
+			return { value, tags };
+		}
+
+		function makePos(offset: number, length: number, line = 0): ObsidianPosInput {
+			return {
+				start: { line, col: offset, offset },
+				end: { line, col: offset + length, offset: offset + length },
+			};
+		}
+
+		await assertProperty(
+			'scanner/inline-indexer__p5-tag-excision-and-hash-unescape',
+			fc.property(
+				carrierKindArb,
+				validClassifierArb,
+				piecesArb,
+				fc.boolean(),
+				(carrier, clsExpr, pieces, includeOuterTags) => {
+					const clsCheck = classify(clsExpr);
+					if (!clsCheck.ok) return;
+
+					// Build rawContent and record relative offsets of contained tags
+					let rawContent = '';
+					const relTagSpans: Array<{ readonly tag: string; readonly relStart: number }> =
+						[];
+					for (const piece of pieces) {
+						if (piece.kind === 'text') {
+							rawContent += piece.raw;
+						} else {
+							rawContent += piece.ws;
+							relTagSpans.push({ tag: piece.tag, relStart: rawContent.length });
+							rawContent += piece.tag;
+							rawContent += piece.trailingWs;
+						}
+					}
+
+					const prefixLine = includeOuterTags ? 'Intro #outer_before\n' : '';
+					const suffixLine = includeOuterTags ? '\nOutro #outer_after' : '';
+					let carrierLine: string;
+					let closerTagOffsetInLine: number | null = null;
+
+					if (carrier === 'single-dot') {
+						carrierLine = `%%.${clsExpr}::${rawContent}%%`;
+					} else if (carrier === 'single-bang') {
+						carrierLine = `%%!${clsExpr}::${rawContent}%%`;
+					} else if (carrier === 'pair-empty') {
+						carrierLine = `%%~${clsExpr}::%%${rawContent}%%%%`;
+					} else if (carrier === 'pair-closer-tag') {
+						const header = `%%~${clsExpr}::%%${rawContent}`;
+						closerTagOffsetInLine = header.length + '%%~ '.length;
+						carrierLine = `${header}%%~ #closer_only%%`;
+					} else if (carrier === 'bare') {
+						carrierLine = `- ${clsExpr}::${rawContent}`;
+					} else {
+						carrierLine = `Lead [dv_key::${rawContent}]`;
+					}
+
+					const docText = `${prefixLine}${carrierLine}${suffixLine}`;
+					const scanned = scanNoteBody(docText);
+					expect(scanned.inlineProperties.length).toBeGreaterThan(0);
+
+					const firstProp = scanned.inlineProperties[0]!;
+					const contentStart = firstProp.contentRange!.from;
+
+					const cacheTags: Array<{
+						readonly tag: string;
+						readonly position: ObsidianPosInput;
+					}> = [];
+					if (includeOuterTags) {
+						const beforeIdx = docText.indexOf('#outer_before');
+						cacheTags.push({
+							tag: '#outer_before',
+							position: makePos(beforeIdx, '#outer_before'.length, 0),
+						});
+					}
+					for (const rt of relTagSpans) {
+						cacheTags.push({
+							tag: rt.tag,
+							position: makePos(contentStart + rt.relStart, rt.tag.length, 1),
+						});
+					}
+					if (closerTagOffsetInLine !== null) {
+						cacheTags.push({
+							tag: '#closer_only',
+							position: makePos(
+								prefixLine.length + closerTagOffsetInLine,
+								'#closer_only'.length,
+								1,
+							),
+						});
+					}
+					if (includeOuterTags) {
+						const afterIdx = docText.lastIndexOf('#outer_after');
+						cacheTags.push({
+							tag: '#outer_after',
+							position: makePos(afterIdx, '#outer_after'.length, 2),
+						});
+					}
+
+					const expected = referenceDerive(pieces);
+					const directDerived = deriveIndexedInlinePropertyValue(
+						firstProp.rawContent!,
+						firstProp.contentRange,
+						preparePositionedCacheTags(cacheTags),
+					);
+					expect(directDerived).toEqual(expected);
+
+					const doc = normalizeObsidianMetadata(
+						{
+							path: 'Test/Prop.md',
+							basename: 'Prop',
+							parent: { path: 'Test' },
+							stat: {
+								ctime: 1_700_000_000_000,
+								mtime: 1_700_000_000_000,
+								size: docText.length,
+							},
+						},
+						{ tags: cacheTags },
+						textConfig,
+						scanned.inlineProperties,
+					);
+
+					const propLocs = getOrBuildFrozenLocations(doc).properties;
+					if (carrier === 'dataview') {
+						expect(propLocs).toEqual([
+							{
+								property: 'dv_key',
+								contexts: [],
+								tags: expected.tags,
+								value: expected.value,
+								source: 'dataview',
+								origin: 'Test/Prop.md',
+							},
+						]);
+					} else {
+						expect(propLocs).toHaveLength(clsCheck.entries.length);
+						for (let i = 0; i < clsCheck.entries.length; i++) {
+							expect(propLocs[i]).toEqual({
+								property: clsCheck.entries[i]!.key,
+								contexts: clsCheck.entries[i]!.contexts,
+								tags: expected.tags,
+								value: expected.value,
+								source: 'rhizome',
+								origin: 'Test/Prop.md',
+							});
+						}
+					}
+				},
+			),
 		);
 	});
 });

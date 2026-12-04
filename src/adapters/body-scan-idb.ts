@@ -1,7 +1,7 @@
 import type { ExtractedTaskInput } from '@core/scanner';
 import type { InlinePropertyInput } from '@core/search';
 
-export const SCANNER_SCHEMA_VERSION = 3;
+export const SCANNER_SCHEMA_VERSION = 4;
 export const BODY_SCAN_STORE_NAME = 'body_text_cache';
 export const PROSE_INDEX_STORE_NAME = 'prose_index_cache';
 

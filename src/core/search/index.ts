@@ -15,6 +15,7 @@ export * from './config';
 export * from './temporal';
 export * from './property-coercion';
 export * from './host-reference';
+export * from './inline-tag-excision';
 export * from './metadata-normalizer';
 export * from './document-rebinder';
 export * from './tokens';

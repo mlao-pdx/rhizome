@@ -42,6 +42,8 @@ export interface BddNoteDomSnapshot {
 	readonly path: string;
 	readonly activeMode: BddViewMode;
 	readonly viewText: string;
+	readonly readingProseText: string;
+	readonly readingCodeTexts: readonly string[];
 	readonly modeHtmlSample: string;
 	readonly codeblocks: readonly RenderedCodeblockSnapshot[];
 	readonly workbenches: readonly RenderedWorkbenchSnapshot[];
@@ -49,6 +51,7 @@ export interface BddNoteDomSnapshot {
 	readonly inlineErrors: readonly string[];
 	readonly inlineEmptyBadges: readonly string[];
 	readonly leakedRawInlineExpressions: readonly string[];
+	readonly leakedReadingCommentSyntax: readonly string[];
 }
 
 /** Output returned by `bdd-assertions` when running a programmatic `plugin.query`. */
@@ -169,11 +172,48 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			.filter((el) => !el.closest('pre') && /^\s*`?◊(?:\s|$)/.test(el.textContent ?? ''))
 			.map((el) => normalizeText(el.textContent));
 
+		const readingCodeTexts: string[] = [];
+		const leakedReadingCommentSyntax: string[] = [];
+		let readingProseText = '';
+
+		if (activeMode === 'Reading') {
+			for (const codeEl of Array.from(modeRoot.querySelectorAll<HTMLElement>('code'))) {
+				const txt = normalizeText(codeEl.textContent);
+				if (txt.length > 0) {
+					readingCodeTexts.push(txt);
+				}
+			}
+
+			const proseChunks: string[] = [];
+			const walker = document.createTreeWalker(modeRoot, NodeFilter.SHOW_TEXT);
+			let current: Node | null = walker.nextNode();
+			while (current !== null) {
+				const parent = current.parentElement;
+				const rawText = current.nodeValue ?? '';
+				if (
+					parent !== null &&
+					rawText.length > 0 &&
+					parent.closest(
+						'pre, code, .frontmatter, .metadata-container, .mod-header, .mod-footer, script, style',
+					) === null
+				) {
+					proseChunks.push(rawText);
+					if (/%%|◊prepend|◊append/.test(rawText)) {
+						leakedReadingCommentSyntax.push(normalizeText(rawText));
+					}
+				}
+				current = walker.nextNode();
+			}
+			readingProseText = normalizeText(proseChunks.join(' '));
+		}
+
 		return {
 			action: 'inspectNoteDom',
 			path: safePath,
 			activeMode,
 			viewText: normalizeText(modeRoot.textContent),
+			readingProseText,
+			readingCodeTexts,
 			modeHtmlSample: modeRoot.innerHTML
 				.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>')
 				.slice(0, 900),
@@ -183,6 +223,7 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineErrors,
 			inlineEmptyBadges,
 			leakedRawInlineExpressions,
+			leakedReadingCommentSyntax,
 		};
 	}
 

@@ -73,6 +73,33 @@ Then('no raw inline expression syntax should leak in the view', async (world) =>
 	expect(snap.leakedRawInlineExpressions).toEqual([]);
 });
 
+Then('no raw comment or inline property syntax should leak in Reading mode', async (world) => {
+	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
+	expect(snap.activeMode).toBe('Reading');
+	expect(
+		snap.leakedReadingCommentSyntax,
+		`leaked=${JSON.stringify(snap.leakedReadingCommentSyntax)} prose=${JSON.stringify(snap.readingProseText)}`,
+	).toEqual([]);
+});
+
+Then('the Reading mode prose should contain {string}', async (world, expectedText: string) => {
+	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
+	expect(snap.activeMode).toBe('Reading');
+	expect(snap.readingProseText).toContain(expectedText);
+});
+
+Then('the Reading mode prose should not contain {string}', async (world, forbiddenText: string) => {
+	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
+	expect(snap.activeMode).toBe('Reading');
+	expect(snap.readingProseText).not.toContain(forbiddenText);
+});
+
+Then('the rendered code spans should include {string}', async (world, expectedCode: string) => {
+	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
+	expect(snap.activeMode).toBe('Reading');
+	expect(snap.readingCodeTexts).toContain(expectedCode);
+});
+
 When('I query notes matching {string}', async (world, query: string) => {
 	const res = await runLiveVaultQuery(query);
 	world.lastQueryMatches = res.matchedPaths;
@@ -81,6 +108,10 @@ When('I query notes matching {string}', async (world, query: string) => {
 Then('the query matches should be:', (world, table: PickleTable) => {
 	const expected = extractSingleColumnValues(table);
 	expect(world.lastQueryMatches).toEqual(expected);
+});
+
+Then('the query matches should be empty', (world) => {
+	expect(world.lastQueryMatches).toEqual([]);
 });
 
 Then('the note {string} should exist on disk', async (_world, notePath: string) => {

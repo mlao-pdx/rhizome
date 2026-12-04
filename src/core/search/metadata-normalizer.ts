@@ -1,6 +1,11 @@
 import { classify } from '../scanner/classifier';
 import type { ExtractedTaskInput } from '../scanner/task-extractor';
 import {
+	deriveIndexedInlinePropertyValue,
+	preparePositionedCacheTags,
+	type DerivedInlinePropertyContent,
+} from './inline-tag-excision';
+import {
 	createOriginTargetResolver,
 	extractExtensionFromPath,
 	extractFileNameFromPath,
@@ -187,6 +192,8 @@ export interface InlinePropertyInput {
 	readonly value: unknown;
 	readonly contexts?: readonly string[] | undefined;
 	readonly tags?: readonly string[] | undefined;
+	readonly rawContent?: string | undefined;
+	readonly contentRange?: { readonly from: number; readonly to: number } | null | undefined;
 	readonly source?: 'dataview' | 'rhizome' | undefined;
 	readonly line?: number | null | undefined;
 	readonly position?: ObsidianPosInput | null | undefined;
@@ -646,34 +653,59 @@ export function normalizeObsidianMetadata(
 			addOccurrence(k, v, 'frontmatter', null, null);
 		}
 	}
-	for (const inline of inlineProperties) {
+	const inlineAttributions: PreparedInlineAttribution[] = [];
+	const positionedInlineAttributions: PreparedInlineAttribution[] = [];
+	let seenPositionedAttributionKeys: Set<string> | null = null;
+
+	const positionedCacheTags =
+		inlineProperties.length > 0 ? preparePositionedCacheTags(cache?.tags) : EMPTY_FROZEN_ARRAY;
+	let prevRawContent: string | undefined;
+	let prevContentFrom: number | null | undefined;
+	let prevContentTo: number | null | undefined;
+	let prevDerivedContent: DerivedInlinePropertyContent | undefined;
+
+	for (let i = 0; i < inlineProperties.length; i++) {
+		const inline = inlineProperties[i]!;
 		const inlineSource: PropertySource = inline.source === 'rhizome' ? 'rhizome' : 'dataview';
+
+		let effectiveValue: unknown = inline.value;
+		let effectiveTags: readonly string[] | undefined = inline.tags;
+		if (typeof inline.rawContent === 'string') {
+			const cFrom = inline.contentRange?.from ?? null;
+			const cTo = inline.contentRange?.to ?? null;
+			if (
+				prevDerivedContent !== undefined &&
+				inline.rawContent === prevRawContent &&
+				cFrom === prevContentFrom &&
+				cTo === prevContentTo
+			) {
+				effectiveValue = prevDerivedContent.value;
+				effectiveTags = prevDerivedContent.tags;
+			} else {
+				const derived = deriveIndexedInlinePropertyValue(
+					inline.rawContent,
+					inline.contentRange,
+					positionedCacheTags,
+				);
+				prevRawContent = inline.rawContent;
+				prevContentFrom = cFrom;
+				prevContentTo = cTo;
+				prevDerivedContent = derived;
+				effectiveValue = derived.value;
+				effectiveTags = derived.tags;
+			}
+		}
+
 		addOccurrence(
 			inline.key,
-			inline.value,
+			effectiveValue,
 			inlineSource,
 			inline.line,
 			inline.position,
 			inline.contexts,
-			inline.tags,
+			effectiveTags,
 		);
-	}
 
-	for (const t of cache?.tags ?? []) {
-		const stripped = stripTagHash(t.tag);
-		if (stripped) {
-			tagSet.add(stripped);
-			tagLocationTuplesBuf.push(stripped, 'inline', originResolver.resolve(t.position));
-			const tagSpan = extractValidSpan(t.position);
-			observeSpan(tagSpan);
-			tagSpanPairs.push(tagSpan);
-		}
-	}
-
-	const inlineAttributions: PreparedInlineAttribution[] = [];
-	const positionedInlineAttributions: PreparedInlineAttribution[] = [];
-	for (let i = 0; i < inlineProperties.length; i++) {
-		const inline = inlineProperties[i]!;
 		const prop = typeof inline.key === 'string' ? sanitizeLinkPropertyKey(inline.key) : null;
 		if (prop === null) {
 			continue;
@@ -682,9 +714,17 @@ export function normalizeObsidianMetadata(
 		const pEnd = inline.position?.end?.offset;
 		const hasValidSpan =
 			isValidNonNegativeOffset(pStart) && isValidNonNegativeOffset(pEnd) && pStart <= pEnd;
+		if (hasValidSpan) {
+			const spanKey = `${pStart}:${pEnd}:${prop}`;
+			seenPositionedAttributionKeys ??= new Set<string>();
+			if (seenPositionedAttributionKeys.has(spanKey)) {
+				continue;
+			}
+			seenPositionedAttributionKeys.add(spanKey);
+		}
 		const entry: PreparedInlineAttribution = {
 			property: prop,
-			value: inline.value,
+			value: effectiveValue,
 			position: inline.position,
 			startOffset: hasValidSpan ? pStart : null,
 			endOffset: hasValidSpan ? pEnd : null,
@@ -702,6 +742,17 @@ export function normalizeObsidianMetadata(
 			(a, b) =>
 				a.span - b.span || b.startOffset! - a.startOffset! || a.orderIndex - b.orderIndex,
 		);
+	}
+
+	for (const t of cache?.tags ?? []) {
+		const stripped = stripTagHash(t.tag);
+		if (stripped) {
+			tagSet.add(stripped);
+			tagLocationTuplesBuf.push(stripped, 'inline', originResolver.resolve(t.position));
+			const tagSpan = extractValidSpan(t.position);
+			observeSpan(tagSpan);
+			tagSpanPairs.push(tagSpan);
+		}
 	}
 
 	const linksBuf: NormalizedLink[] = [];
@@ -728,6 +779,9 @@ export function normalizeObsidianMetadata(
 
 	for (const l of cache?.links ?? []) {
 		let matchedProperty: string | null = null;
+		let extraMatchedProperties: string[] | null = null;
+		let matchStart = -1;
+		let matchEnd = -1;
 		const lStart = l.position?.start?.offset;
 		const lEnd = l.position?.end?.offset;
 		if (isValidNonNegativeOffset(lStart) && positionedInlineAttributions.length > 0) {
@@ -737,8 +791,15 @@ export function normalizeObsidianMetadata(
 				const attr = positionedInlineAttributions[i]!;
 				const aStart = attr.startOffset!;
 				const aEnd = attr.endOffset!;
-				if (matchedProperty === null && aStart <= lStart && effectiveEnd <= aEnd) {
-					matchedProperty = attr.property;
+				if (aStart <= lStart && effectiveEnd <= aEnd) {
+					if (matchedProperty === null) {
+						matchedProperty = attr.property;
+						matchStart = aStart;
+						matchEnd = aEnd;
+					} else if (aStart === matchStart && aEnd === matchEnd) {
+						extraMatchedProperties ??= [];
+						extraMatchedProperties.push(attr.property);
+					}
 				}
 				const overlaps =
 					lStart === effectiveEnd
@@ -752,20 +813,37 @@ export function normalizeObsidianMetadata(
 				}
 			}
 		}
+		const resolvedOrigin = originResolver.resolve(l.position);
+		const linkSpan = extractValidSpan(l.position);
+		observeSpan(linkSpan);
 		linksBuf.push(
 			normalizeLinkItem(
 				l,
 				'inline',
 				tfile.path,
-				originResolver.resolve(l.position),
+				resolvedOrigin,
 				resolveLinkPath,
 				matchedProperty,
 			),
 		);
 		rawLinkStrings.push(l.link);
-		const linkSpan = extractValidSpan(l.position);
-		observeSpan(linkSpan);
 		linkSpanPairs.push(linkSpan);
+		if (extraMatchedProperties !== null) {
+			for (let i = 0; i < extraMatchedProperties.length; i++) {
+				linksBuf.push(
+					normalizeLinkItem(
+						l,
+						'inline',
+						tfile.path,
+						resolvedOrigin,
+						resolveLinkPath,
+						extraMatchedProperties[i]!,
+					),
+				);
+				rawLinkStrings.push(l.link);
+				linkSpanPairs.push(linkSpan);
+			}
+		}
 	}
 
 	for (let i = 0; i < inlineAttributions.length; i++) {

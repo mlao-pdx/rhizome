@@ -1,10 +1,11 @@
 import { XxHash64Accumulator } from '../hash/xxhash64';
 import type { InlinePropertyInput } from '../search/metadata-normalizer';
-import type { ObsidianPosInput } from '../search/types';
-import { extractDataviewInlinePropertiesFromLine } from './dataview-inline-extractor';
+import { EMPTY_FROZEN_ARRAY, type ObsidianPosInput } from '../search/types';
+import { parseInlineDocument } from './inline-property-parser';
 import { maskInlineCodeAndMath } from './line-masker';
 import { extractTaskFromLine, TASK_LINE_RE, type ExtractedTaskInput } from './task-extractor';
 import { parseDataviewSignifier } from './task-signifiers';
+import type { ScannedLine } from './unified-scanner-types';
 
 export interface ObsidianSectionCacheInput {
 	readonly type: string;
@@ -35,7 +36,6 @@ const SKIPPED_SECTION_TYPES: ReadonlySet<string> = new Set([
 	'html',
 ]);
 
-const FENCE_OPEN_RE = /^[\s\t>]*(`{3,}|~{3,})/;
 const MATH_BLOCK_DELIM_RE = /^[\s\t>]*\$\$(?!.*?\$\$)/;
 const LIST_ITEM_INDENT_RE = /^([\s\t>]*)([-*+]|[0-9]+[.)]) +/;
 const HEADING_LINE_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
@@ -82,9 +82,29 @@ function buildSkippedLinesMask(
 
 type MutableTaskEntry = ExtractedTaskInput & { subtreeEndOffset: number };
 
+function toLinePosInput(
+	scannedLine: ScannedLine,
+	rangeFrom: number,
+	rangeTo: number,
+): ObsidianPosInput {
+	return {
+		start: {
+			line: scannedLine.lineIndex,
+			col: rangeFrom - scannedLine.from,
+			offset: rangeFrom,
+		},
+		end: {
+			line: scannedLine.lineIndex,
+			col: rangeTo - scannedLine.from,
+			offset: rangeTo,
+		},
+	};
+}
+
 /**
- * Scans a Markdown note body in a single pass for note-level Dataview inline
- * properties (`[key:: value]` and `(key:: value)`) and `obsidian-tasks` / Dataview tasks,
+ * Scans a Markdown note body via the Stage-1 Unified Scanner (`parseInlineDocument`)
+ * for Rhizome inline properties (`single`, `pair`, `bare`), legacy Dataview inline
+ * properties (`[key:: value]` and `(key:: value)`), and `obsidian-tasks` / Dataview tasks,
  * tracking full indented child/subtask `subtreeEndOffset` spans on tasks.
  */
 export function scanNoteBody(
@@ -95,58 +115,25 @@ export function scanNoteBody(
 		return { inlineProperties: [], tasks: [] };
 	}
 
-	const lines: string[] = [];
-	const lineOffsets: number[] = [];
-	let lineStart = 0;
-	const textLen = text.length;
-
-	for (let i = 0; i < textLen; i++) {
-		const code = text.charCodeAt(i);
-		if (code === 10 /* \n */) {
-			const end = i > lineStart && text.charCodeAt(i - 1) === 13 /* \r */ ? i - 1 : i;
-			lines.push(text.slice(lineStart, end));
-			lineOffsets.push(lineStart);
-			lineStart = i + 1;
-		} else if (code === 13 /* \r */ && (i + 1 >= textLen || text.charCodeAt(i + 1) !== 10)) {
-			lines.push(text.slice(lineStart, i));
-			lineOffsets.push(lineStart);
-			lineStart = i + 1;
-		}
-	}
-	if (lineStart <= textLen) {
-		lines.push(text.slice(lineStart));
-		lineOffsets.push(lineStart);
-	}
-
+	const parseRes = parseInlineDocument(text);
+	const { lines, excludedRanges } = parseRes.scan;
 	const lineCount = lines.length;
 	const skippedLines = buildSkippedLinesMask(lineCount, cache?.sections);
 
-	const listItemsByLine = new Map<number, ObsidianListItemCacheInput>();
-	if (cache?.listItems) {
+	let listItemsByLine: Map<number, ObsidianListItemCacheInput> | null = null;
+	if (cache?.listItems && cache.listItems.length > 0) {
+		listItemsByLine = new Map<number, ObsidianListItemCacheInput>();
 		for (const item of cache.listItems) {
 			listItemsByLine.set(item.position.start.line, item);
 		}
 	}
 
-	// Fallback frontmatter range detection when cache?.sections is absent
-	let yamlEndLine = -1;
-	if (!skippedLines && lineCount > 1 && lines[0]!.trim() === '---') {
-		for (let l = 1; l < lineCount; l++) {
-			const trimmed = lines[l]!.trim();
-			if (trimmed === '---' || trimmed === '...') {
-				yamlEndLine = l;
-				break;
-			}
-		}
-	}
-
-	const inlineProperties: InlinePropertyInput[] = [];
 	const tasks: MutableTaskEntry[] = [];
 	const openTasks: Array<{ taskIndex: number; quoteDepth: number; indent: number }> = [];
-
-	let activeFenceChar: string | null = null;
-	let activeFenceLen = 0;
+	const nonDataviewLines = new Uint8Array(lineCount);
+	let taskLinesMask: Uint8Array | null = null;
 	let inMathBlock = false;
+	let exclCursor = 0;
 
 	const popOpenTasksForIndent = (quoteDepth: number, indent: number): void => {
 		while (openTasks.length > 0) {
@@ -172,125 +159,230 @@ export function scanNoteBody(
 	};
 
 	for (let lineIdx = 0; lineIdx < lineCount; lineIdx++) {
-		if (lineIdx <= yamlEndLine || (skippedLines && skippedLines[lineIdx] === 1)) {
-			const line = lines[lineIdx]!;
-			if (lineIdx <= yamlEndLine) {
-				openTasks.length = 0;
-			} else if (line.trim().length > 0) {
-				const { quoteDepth, indent } = measureQuoteAndIndent(line);
+		const lineObj = lines[lineIdx]!;
+
+		while (
+			exclCursor < excludedRanges.length &&
+			excludedRanges[exclCursor]!.to <= lineObj.from
+		) {
+			exclCursor++;
+		}
+
+		let blockExclKind:
+			'frontmatter' | 'fenced-code' | 'indented-code' | 'block-comment' | null = null;
+		let blockExclStartLine = -1;
+		let blockExclFrom = -1;
+		for (
+			let e = exclCursor;
+			e < excludedRanges.length && excludedRanges[e]!.from < lineObj.to;
+			e++
+		) {
+			const ex = excludedRanges[e]!;
+			if (ex.to > lineObj.from && ex.kind !== 'inline-code') {
+				blockExclKind = ex.kind;
+				blockExclStartLine = ex.startLineIndex;
+				blockExclFrom = ex.from;
+				break;
+			}
+		}
+
+		if (blockExclKind === 'frontmatter') {
+			openTasks.length = 0;
+			nonDataviewLines[lineIdx] = 1;
+			continue;
+		}
+
+		if (blockExclKind === 'fenced-code') {
+			nonDataviewLines[lineIdx] = 1;
+			if (lineIdx === blockExclStartLine) {
+				const lineStr = text.slice(lineObj.from, lineObj.to);
+				const { quoteDepth, indent } = measureQuoteAndIndent(lineStr);
 				popOpenTasksForIndent(quoteDepth, indent);
-				extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+				extendOpenTaskSubtrees(lineObj.to);
+			} else if (openTasks.length > 0) {
+				extendOpenTaskSubtrees(lineObj.to);
 			}
 			continue;
 		}
 
-		const line = lines[lineIdx]!;
-
-		// Track fenced code blocks (including inside callouts/blockquotes)
-		const fenceMatch = FENCE_OPEN_RE.exec(line);
-		if (fenceMatch && fenceMatch[1]) {
-			const marker = fenceMatch[1];
-			const ch = marker[0]!;
-			const { quoteDepth, indent } = measureQuoteAndIndent(line);
-			popOpenTasksForIndent(quoteDepth, indent);
-			extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
-			if (activeFenceChar === null) {
-				activeFenceChar = ch;
-				activeFenceLen = marker.length;
-				continue;
-			} else if (activeFenceChar === ch && marker.length >= activeFenceLen) {
-				const rest = line.slice(fenceMatch[0].length).trim();
-				if (rest.length === 0) {
-					activeFenceChar = null;
-					activeFenceLen = 0;
-					continue;
+		if (blockExclKind === 'indented-code') {
+			nonDataviewLines[lineIdx] = 1;
+			if (openTasks.length > 0) {
+				const lineStr = text.slice(lineObj.from, lineObj.to);
+				if (lineStr.trim().length > 0) {
+					const { quoteDepth, indent } = measureQuoteAndIndent(lineStr);
+					popOpenTasksForIndent(quoteDepth, indent);
+					extendOpenTaskSubtrees(lineObj.to);
 				}
 			}
+			continue;
 		}
-		if (activeFenceChar !== null) {
-			if (openTasks.length > 0) {
-				extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+
+		if (blockExclKind === 'block-comment') {
+			if (lineIdx === blockExclStartLine) {
+				const prefixStr =
+					blockExclFrom > lineObj.from ? text.slice(lineObj.from, blockExclFrom) : '';
+				const { quoteDepth, indent } = measureQuoteAndIndent(prefixStr);
+				if (openTasks.length > 0) {
+					popOpenTasksForIndent(quoteDepth, indent);
+					extendOpenTaskSubtrees(lineObj.to);
+				}
+				if (prefixStr.length > 0) {
+					const listMatch = LIST_ITEM_INDENT_RE.exec(prefixStr);
+					const cachedListItem = listItemsByLine?.get(lineIdx);
+					const isCandidateTask =
+						(cachedListItem !== undefined && cachedListItem.task !== undefined) ||
+						(listMatch !== null && TASK_LINE_RE.test(prefixStr));
+					if (isCandidateTask) {
+						const maskedPrefix = maskInlineCodeAndMath(prefixStr);
+						const task = extractTaskFromLine(
+							prefixStr,
+							maskedPrefix,
+							lineObj.lineNumber,
+							lineObj.from,
+						);
+						if (task !== null) {
+							taskLinesMask ??= new Uint8Array(lineCount);
+							taskLinesMask[lineIdx] = 1;
+							tasks.push({
+								...task,
+								position: toLinePosInput(lineObj, lineObj.from, lineObj.to),
+								subtreeEndOffset: lineObj.to,
+							});
+							openTasks.push({ taskIndex: tasks.length - 1, quoteDepth, indent });
+						}
+					}
+				}
+			} else if (openTasks.length > 0) {
+				extendOpenTaskSubtrees(lineObj.to);
 			}
 			continue;
 		}
 
-		// Track multi-line $$ math blocks
-		if (MATH_BLOCK_DELIM_RE.test(line)) {
-			const { quoteDepth, indent } = measureQuoteAndIndent(line);
+		if (skippedLines && skippedLines[lineIdx] === 1) {
+			nonDataviewLines[lineIdx] = 1;
+			if (openTasks.length > 0) {
+				const lineStr = text.slice(lineObj.from, lineObj.to);
+				if (lineStr.trim().length > 0) {
+					const { quoteDepth, indent } = measureQuoteAndIndent(lineStr);
+					popOpenTasksForIndent(quoteDepth, indent);
+					extendOpenTaskSubtrees(lineObj.to);
+				}
+			}
+			continue;
+		}
+
+		const lineStr = text.slice(lineObj.from, lineObj.to);
+
+		if (MATH_BLOCK_DELIM_RE.test(lineStr)) {
+			nonDataviewLines[lineIdx] = 1;
+			const { quoteDepth, indent } = measureQuoteAndIndent(lineStr);
 			popOpenTasksForIndent(quoteDepth, indent);
-			extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+			extendOpenTaskSubtrees(lineObj.to);
 			inMathBlock = !inMathBlock;
 			continue;
 		}
 		if (inMathBlock) {
+			nonDataviewLines[lineIdx] = 1;
 			if (openTasks.length > 0) {
-				extendOpenTaskSubtrees(lineOffsets[lineIdx]! + line.length);
+				extendOpenTaskSubtrees(lineObj.to);
 			}
 			continue;
 		}
 
-		if (line.trim().length === 0) {
+		if (lineStr.trim().length === 0) {
 			continue;
 		}
 
-		if (HEADING_LINE_RE.test(line)) {
+		if (HEADING_LINE_RE.test(lineStr)) {
 			openTasks.length = 0;
 		}
 
-		const lineNumberOneBased = lineIdx + 1;
-		const lineStartOffset = lineOffsets[lineIdx]!;
-		const lineEndOffset = lineStartOffset + line.length;
-		const { quoteDepth, indent } = measureQuoteAndIndent(line);
-
+		const { quoteDepth, indent } = measureQuoteAndIndent(lineStr);
 		if (openTasks.length > 0) {
 			popOpenTasksForIndent(quoteDepth, indent);
-			extendOpenTaskSubtrees(lineEndOffset);
+			extendOpenTaskSubtrees(lineObj.to);
 		}
 
-		const listMatch = LIST_ITEM_INDENT_RE.exec(line);
-		const cachedListItem = listItemsByLine.get(lineIdx);
+		const listMatch = LIST_ITEM_INDENT_RE.exec(lineStr);
+		const cachedListItem = listItemsByLine?.get(lineIdx);
 		const isCandidateTask =
 			(cachedListItem !== undefined && cachedListItem.task !== undefined) ||
-			(listMatch !== null && TASK_LINE_RE.test(line));
-		const hasDataviewSep = line.includes('::');
-
-		if (!isCandidateTask && !hasDataviewSep) {
-			continue;
-		}
-
-		const maskedLine = maskInlineCodeAndMath(line);
-		let isTaskLine = false;
+			(listMatch !== null && TASK_LINE_RE.test(lineStr));
 
 		if (isCandidateTask) {
-			const task = extractTaskFromLine(line, maskedLine, lineNumberOneBased, lineStartOffset);
+			const maskedLine = maskInlineCodeAndMath(lineStr);
+			const task = extractTaskFromLine(lineStr, maskedLine, lineObj.lineNumber, lineObj.from);
 			if (task !== null) {
-				isTaskLine = true;
-				const mutableTask: MutableTaskEntry = {
+				taskLinesMask ??= new Uint8Array(lineCount);
+				taskLinesMask[lineIdx] = 1;
+				tasks.push({
 					...task,
-					subtreeEndOffset: lineEndOffset,
-				};
-				tasks.push(mutableTask);
+					subtreeEndOffset: lineObj.to,
+				});
 				openTasks.push({ taskIndex: tasks.length - 1, quoteDepth, indent });
 			}
 		}
+	}
 
-		if (hasDataviewSep) {
-			const props = extractDataviewInlinePropertiesFromLine(
-				line,
-				maskedLine,
-				lineNumberOneBased,
-				lineStartOffset,
-			);
-			for (const p of props) {
-				if (isTaskLine) {
-					const lowerKey = p.key.trim().toLowerCase();
-					const strVal = typeof p.value === 'string' ? p.value : null;
-					if (parseDataviewSignifier(lowerKey, strVal).matched) {
-						continue;
-					}
-				}
-				inlineProperties.push(p);
+	const inlineProperties: InlinePropertyInput[] = [];
+	const rhizomeProps = parseRes.properties;
+	const dvProps = parseRes.dataviewProperties;
+	let rIdx = 0;
+	let dIdx = 0;
+
+	while (rIdx < rhizomeProps.length || dIdx < dvProps.length) {
+		while (dIdx < dvProps.length) {
+			const candidateDv = dvProps[dIdx]!;
+			if (nonDataviewLines[candidateDv.lineIndex] === 1) {
+				dIdx++;
+				continue;
 			}
+			if (taskLinesMask !== null && taskLinesMask[candidateDv.lineIndex] === 1) {
+				const lowerKey = candidateDv.key.trim().toLowerCase();
+				if (parseDataviewSignifier(lowerKey, candidateDv.value).matched) {
+					dIdx++;
+					continue;
+				}
+			}
+			break;
+		}
+
+		const takeRhizome =
+			rIdx < rhizomeProps.length &&
+			(dIdx >= dvProps.length || rhizomeProps[rIdx]!.range.from <= dvProps[dIdx]!.range.from);
+
+		if (takeRhizome) {
+			const prop = rhizomeProps[rIdx++]!;
+			const scannedLine = lines[prop.lineIndex]!;
+			const position = toLinePosInput(scannedLine, prop.range.from, prop.range.to);
+			for (let eIdx = 0; eIdx < prop.entries.length; eIdx++) {
+				const entry = prop.entries[eIdx]!;
+				inlineProperties.push({
+					key: entry.key,
+					value: prop.value,
+					contexts: entry.contexts.length === 0 ? EMPTY_FROZEN_ARRAY : entry.contexts,
+					rawContent: prop.rawContent,
+					contentRange: prop.contentRange,
+					source: 'rhizome',
+					line: prop.lineNumber,
+					position,
+				});
+			}
+		} else if (dIdx < dvProps.length) {
+			const dv = dvProps[dIdx++]!;
+			const scannedLine = lines[dv.lineIndex]!;
+			const position = toLinePosInput(scannedLine, dv.range.from, dv.range.to);
+			inlineProperties.push({
+				key: dv.key,
+				value: dv.value,
+				contexts: EMPTY_FROZEN_ARRAY,
+				rawContent: dv.rawContent,
+				contentRange: dv.contentRange,
+				source: 'dataview',
+				line: dv.lineNumber,
+				position,
+			});
 		}
 	}
 
