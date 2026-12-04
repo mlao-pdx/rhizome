@@ -11,13 +11,13 @@ Rhizome's remaining implementation follows the **data, parser, and verification 
 ```mermaid
 flowchart TD
   Base["Completed Baseline (4VL Search, @query DAG, Explain Plan, ◊ Inline, Classifier 1.1, Fence/Target Parser 2.1)"]
-  S0["Stage 0: Live-Obsidian Test & Vault Foundation (0.1 -> 0.2 -> 0.3)"]
-  S1["Stage 1: Unified Scanner & Inline Property Indexing (1.2 -> 1.3)"]
+  S0["Stage 0: Live-Obsidian Test & Vault Foundation (0.1 -> 0.2 -> 0.3 -> 0.4)"]
+  S1["Stage 1: Unified Scanner, Inline Property Indexing, & Baseline UX BDD (1.2 -> 1.3 -> 1.4)"]
   S20["Chunk 2.0: User-Docs Sync Pipeline & Baseline Reference Docs"]
   S2["Stage 2: Codeblock Guards, Render Budgets, & | body (2.2 -> 2.3 -> 2.4)"]
   S3["Stage 3: Non-Interactive One-Time Tags & PositionMarkers (3.1 -> 3.2 -> 3.3)"]
   S4["Stage 4: Interactive Modals & Template Triggers (4.1 -> 4.2 -> 4.3 -> 4.4 -> 4.5)"]
-  S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after Stage 1; 5.4 docs use 2.0)"]
+  S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after 1.4; 5.4 docs use 2.0)"]
   S6["Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass (6.1 -> 6.2)"]
   Post["Post-Core Track: | visualize & Text Segmentation (P.1)"]
 
@@ -47,21 +47,23 @@ flowchart TD
 | `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline            |
 | `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`               |
 | `[x]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
+| `[ ]`  | **Chunk 0.4** | Stage 0   | Rung 1 Electron CDP input probe & CM6/lint/modal/workbench/Settings BDD inspection helpers                                                                                   | `0.3`               |
 | `[x]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
 | `[x]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
+| `[ ]`  | **Chunk 1.4** | Stage 1   | Shipped Baseline UX functional BDD suites (inline expressions, codeblocks/queries, sample workbench, settings/diagnostics, baseline templates)                               | `0.4`, `1.3`        |
 | `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`               |
-| `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `0.3`               |
-| `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split & unshadowable `isReactive` on `TemplateTargetState`                                                              | `2.1`, `2.2`        |
+| `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `1.4`               |
+| `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                       | `2.1`, `2.2`        |
 | `[ ]`  | **Chunk 2.4** | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                         | `1.3`, `2.0`, `2.3` |
-| `[ ]`  | **Chunk 3.1** | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects                                                                                          | `1.3`, `2.4`        |
-| `[ ]`  | **Chunk 3.2** | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`), standalone-line `PositionMarker` replacement, & existing-note `@this` binding                                 | `2.1`, `3.1`        |
-| `[ ]`  | **Chunk 3.3** | Stage 3   | `{% cursor [<Expr>] %}`, `@active`, `@created`, & Stage 3 live BDD + Reference docs                                                                                          | `3.2`               |
+| `[ ]`  | **Chunk 3.1** | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                  | `1.3`, `2.4`        |
+| `[ ]`  | **Chunk 3.2** | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`), standalone-line `PositionMarker` replacement, existing-note `@this` binding, & live BDD                       | `2.1`, `3.1`        |
+| `[ ]`  | **Chunk 3.3** | Stage 3   | `{% cursor [<Expr>] %}`, `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                             | `3.2`               |
 | `[ ]`  | **Chunk 4.1** | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`)                                                      | `3.3`               |
 | `[ ]`  | **Chunk 4.2** | Stage 4   | `PromptModal`, `SuggestModal`, & `CollectTemplateInputs` authoring command                                                                                                   | `4.1`               |
 | `[ ]`  | **Chunk 4.3** | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`) & `TemplateMapping` settings                                                          | `4.2`               |
 | `[ ]`  | **Chunk 4.4** | Stage 4   | `InsertTemplateAtSelections` (`@selections`/`@selection`/`@clipboard`, single-Undo CM6 `changeByRange`, YAML offset shift)                                                   | `4.3`               |
 | `[ ]`  | **Chunk 4.5** | Stage 4   | `NewNoteFromUnresolvedLink` isolated adapter (Live Preview, Reading View, Mobile tap, `editor-menu`)                                                                         | `4.4`               |
-| `[ ]`  | **Chunk 5.1** | Stage 5   | CM6 `inputHandler` typing aids (`%%.`, `%%!`, `%%~` + `Tab`) & `@codemirror/lint` inline-property/marker diagnostics                                                         | `1.3`               |
+| `[ ]`  | **Chunk 5.1** | Stage 5   | CM6 `inputHandler` typing aids (`%%.`, `%%!`, `%%~` + `Tab`) & `@codemirror/lint` inline-property/marker diagnostics                                                         | `1.4`               |
 | `[ ]`  | **Chunk 5.2** | Stage 5   | CM6 `StateField` Live Preview decorations (`~`, `.`, `bare`, `.` `PositionMarkers`, & opt-in plain-comment collapse toggle)                                                  | `5.1`               |
 | `[ ]`  | **Chunk 5.3** | Stage 5   | Collapsed `!` (`single` & `!` `PositionMarkers`) `atomicRanges`, single-caret-stop / bare-Backspace filters, & IME freeze                                                    | `5.2`               |
 | `[ ]`  | **Chunk 5.4** | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                             | `5.3`, `2.0`        |
@@ -121,11 +123,22 @@ Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), determin
   - Wire suite-level `plugin.settings` + `Rhizome/` digest snapshotting, `"Documentation"` exclusion, `afterEach` gates (`obsidian dev:errors` empty, `Test/` trashed via `FileManager.trashFile()`, `documentCache.digest()` check), and baseline smoke `.feature` scenarios exercising shipped `rhizome` blocks and `◊` inline expressions.
 - **Done Gate:** `npm run check:licenses`, `npm run audit:bundle`, `npm test`, and `npm run test:obsidian` pass cleanly with `obsidian-narradin` restored to its exact pre-run state.
 
+### `[ ]` Chunk 0.4 — Rung 1 CDP Input Probe & CM6/Modal/UI Assertion Helpers
+
+- **Depends on:** `0.3`
+- **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§3.2, §4.3)
+- **Target Modules:** `scripts/obsidian-ctl.mjs` (if host/Electron CDP bridge wiring is needed), `tests/obsidian/probes/`, `tests/obsidian/bdd-harness.ts`, `tests/obsidian/steps/*.steps.ts`, `tests/unit/`
+- **Scope:**
+  - Implement window-scoped Rung 1 input dispatch (`tests/obsidian/probes/bdd-cdp-input.ts`) using Electron `webContents.debugger` (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`, `Input.synthesizeScrollGesture`) without stealing OS focus, followed by deterministic `devFlushAndSettle()`; keep any required Node/Electron host bridge logic inside `scripts/obsidian-ctl.mjs` so `tests/obsidian/probes/*.ts` never introduce static `electron` or `node:*` imports.
+  - Extend `tests/obsidian/probes/` (`bdd-editor-settings.ts`, `bdd-assertions.ts`, and focused `<300`-line probe helpers) to set/inspect CM6 cursor & multi-range selections, active `@codemirror/lint` diagnostics, Live Preview `InlineRhizomeWidget` replacement vs. raw-source state, `.modal-container` modals (`TemplatePickerModal`, `TemplateErrorModal`, `DiagnosticsLoggingModal`, Settings modal / `RhizomeSettingTab`), `.suggestion-container` `EditorSuggest` popups (`RhizomeInlineSuggest`), structured `rhizome-sample` workbench regions/pills/explain callouts, and codeblock error/quarantine retry controls.
+  - Extend `bdd-lifecycle.ts` `afterEach` cleanup to dismiss any open modals, `EditorSuggest` popups, or Settings tabs before asserting vault/cache hygiene, while keeping thin step definitions partitioned across the four canonical step modules (`vault.steps.ts`, `editor.steps.ts`, `settings.steps.ts`, and `assertions.steps.ts`).
+- **Done Gate:** `npm test`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle` (zero `main.js` reachability), and `npm run test:obsidian` pass with Rung 1 focus-free keystroke/hover round-trip and modal cleanup verification.
+
 ---
 
-## Stage 1: Unified Scanner & Inline Property Indexing (`@core/scanner`, `@core/search`)
+## Stage 1: Unified Scanner, Inline Property Indexing, & Baseline UX BDD (`@core/scanner`, `@core/search`, `tests/obsidian`)
 
-Built ahead of Stages 2–5 because three downstream subsystems (`| body`, standalone-line `PositionMarkers` `%%[.!]? ◊prepend ... %%` / `%%[.!]? ◊append ... %%`, and `{% frontmatter sourceNote %}`) depend on it. Once Stage 1 lands, inline properties are immediately indexed, queryable, and hidden natively by Obsidian in Reading mode and PDF export even before Stage 5's Live Preview decorations exist.
+Built ahead of Stages 2–5 because three downstream subsystems (`| body`, standalone-line `PositionMarkers` `%%[.!]? ◊prepend ... %%` / `%%[.!]? ◊append ... %%`, and `{% frontmatter sourceNote %}`) depend on the scanner, and all already-shipped Baseline UX surfaces need live regression gates before Stages 2–5 modify codeblocks, templates, or CM6 extensions. Once Stage 1 lands, inline properties are immediately indexed, queryable, and hidden natively by Obsidian in Reading mode and PDF export even before Stage 5's Live Preview decorations exist.
 
 ### `[x]` Chunk 1.2 — Unified Scanner, `PositionMarkers`, & Rhizome Inline Properties
 
@@ -149,6 +162,19 @@ Built ahead of Stages 2–5 because three downstream subsystems (`| body`, stand
   - Add live-Obsidian `.feature` scenarios verifying inline property querying and end-to-end **P2** (zero leaked comment/sigil syntax across `.`, `!`, `~` headers/closers, and `PositionMarkers` in Obsidian 1.14 Reading mode).
 - **Done Gate:** Conformance cases `T`, property `P5`, `npm test`, `npm run test:properties`, and `npm run test:obsidian` Reading-mode **P2** scenarios pass.
 
+### `[ ]` Chunk 1.4 — Shipped Baseline UX Functional BDD Suite
+
+- **Depends on:** `0.4`, `1.3`
+- **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§2.3, §4), `docs/spec/Extended Explain Plan.md`, `docs/spec/One-time Templates.md`
+- **Target Modules:** `tests/obsidian/features/`, `tests/obsidian/probes/`, `tests/obsidian/steps/*.steps.ts`
+- **Scope:**
+  - `inline-expressions.feature`: Live Preview cursor-enter raw reveal & cursor-leave widget restore; `rhizome:insert-inline-expression` at empty cursor and around selected text; `RhizomeInlineSuggest` (`` `lo `` / `` `loz `` popup trigger in prose, suppression inside YAML/fenced code/`%%...%%` comments, keyboard accept, `Escape` dismissal); `.rhizome-inline-empty` badge, `.rhizome-inline-error` indicator, and `@codemirror/lint` inline expression diagnostics.
+  - `codeblocks-and-queries.feature`: `rhizome` reactive codeblock rendering in **Live Preview**; multi-wave `@query` DAGs, `search()` prose updates, backlink/outlink updates, `inside` / `encloses` spatial filters, and live `FileManager.renameFile` + `FileManager.trashFile` reactivity; syntax/runtime error callout recovery, invalid opening-fence lint diagnostics (` ```rhizome invalid `), and crash-sentinel quarantine callout + retry recovery.
+  - `sample-workbench.feature`: `rhizome-sample` two-region workbench rendering in Reading & Live Preview (`Sample preview` header/summary, target/tab-mode pills, preview body/empty notice) and Extended Explain Plan callouts (query waves, coercion diagnostics, concepts reference), verifying that clicking an explain callout header in Live Preview toggles the callout without collapsing the fenced block into raw source.
+  - `settings-and-diagnostics.feature`: Opening `RhizomeSettingTab` in Obsidian Settings, adding/removing `excludedFolders` via the UI control (including invalid-path rejection for `..` and `.obsidian`), `rhizomeFolder` validation, clicking **Rebuild index**, navigating the trailing **Diagnostics** sub-page (`loggingEnabled`, `logLevel`, **Clear logs**), and `DiagnosticsLoggingModal` ("Turn off logging" vs. "Continue logging").
+  - `templates-baseline.feature`: Forward-compatible live UX scenarios (preserving behavior across Stages 3–4 without testing omitted-target `InsertBlock` promotion or multi-cursor ranges ahead of `4.3`/`4.4`) for `rhizome:create-note-from-template` (`TemplatePickerModal` selection & `Escape` cancel, explicit `{% target "Test/..." %}` creation, `active` / `background` / `closed` `tabMode`, and `TemplateErrorModal` zero-write preflight abort) and `rhizome:insert-from-template` (single-cursor insertion, surrounding heading-level shift, inline `[!danger]` error callout fallback, and single `Mod+Z` Undo).
+- **Done Gate:** `npm test`, `npm run lint`, and `npm run test:obsidian` pass across all `.feature` suites (keeping each `.feature` and probe helper `<300` lines) with zero `obsidian dev:errors` and byte-identical pre/post-run settings and `Rhizome/` digests.
+
 ---
 
 ## Stage 2: User Docs Sync Pipeline & Codeblock / `| body` Upgrades (`@core/templates`, `rhizome-codeblock.ts`)
@@ -168,61 +194,65 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
 
 ### `[ ]` Chunk 2.2 — Nested Block Guard, Hover Copy Markdown Button, & Preview Heading Fix
 
-- **Depends on:** `0.3`
+- **Depends on:** `1.4`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`RhizomeCodeBlock`, `{% heading %}`, `ReactiveInsertBlock`)
 - **Target Modules:** `src/adapters/rhizome-codeblock.ts`, `src/adapters/codeblock-lifecycle.ts`, `styles.css`, `tests/obsidian/features/`
 - **Scope:**
   - Add the 2-line `[data-rhizome-block]` DOM ancestor guard in `rhizome-codeblock.ts` so nested `rhizome` / `rhizome-sample` fences inside rendered output stay inert code blocks without executing.
   - Add the hover-revealed **Copy Markdown** button on healthy committed `ReactiveInsertBlock` renders (offset beside Obsidian's edit-block button in Live Preview, shown on hover in Reading View, hidden during standby/error/quarantine states) copying the committed rendered Markdown string to the clipboard.
   - Remove the `headingLevel: 0` override on reactive `TemplateDirectory` previews in `codeblock-lifecycle.ts` so surrounding note headings shift `{% heading %}` previews consistently.
-- **Done Gate:** `npm test` and live BDD `.feature` scenarios verifying nested-block inertness, Copy Markdown payload accuracy, and reactive preview heading shifts pass.
+  - Add live BDD `.feature` scenarios using Chunk `0.4`'s Rung 1 hover dispatch to verify hover-revealed **Copy Markdown** visibility in Reading View & Live Preview (and hidden state during standby/error/quarantine), clipboard payload accuracy, `[data-rhizome-block]` nested-block inertness, and `TemplateDirectory` preview heading shifts.
+- **Done Gate:** `npm test` and `npm run test:obsidian` pass across all nested-block, Rung 1 hover Copy Markdown, and reactive preview heading-shift `.feature` scenarios.
 
 ### `[ ]` Chunk 2.3 — `InteractiveRenderBudget` vs. `LongFormRenderBudget` & `isReactive`
 
 - **Depends on:** `2.1`, `2.2`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (_Render Budgets and Triggers_)
-- **Target Modules:** `src/core/templates/render-limits.ts`, `src/core/templates/template-target-state.ts`, `src/adapters/codeblock-lifecycle.ts`, `src/adapters/template-runner.ts`
+- **Target Modules:** `src/core/templates/render-limits.ts`, `src/core/templates/template-target-state.ts`, `src/adapters/codeblock-lifecycle.ts`, `src/adapters/template-runner.ts`, `tests/obsidian/features/`
 - **Scope:**
   - Split `render-limits.ts` into `InteractiveRenderBudget` (applied to `ReactiveInsertBlocks`, `CollectTemplateInputs`, `InsertTemplateAtSelections`, and `NewNoteFromUnresolvedLink`) and `LongFormRenderBudget` (elevated desktop vs. mobile ceilings applied to `NewNoteFromTemplate` `CreateBlocks` and promoted `InsertBlocks`).
   - Record unshadowable `isReactive` state on `TemplateTargetState` so downstream tags and filters distinguish reactive codeblock renders from one-time `TemplateTriggers` without relying on shadowable scope variables.
-- **Done Gate:** Unit tests verify budget selection across trigger kinds, desktop vs. mobile `LongFormRenderBudget` scaling, and unshadowable `isReactive` propagation.
+  - Add live BDD `.feature` scenarios verifying that: (a) a `ReactiveInsertBlock` tripping `InteractiveRenderBudget` renders an inline `[!danger]` budget callout cleanly without hanging the view, and (b) a `NewNoteFromTemplate` template tripping `LongFormRenderBudget` aborts with zero vault writes and opens `TemplateErrorModal` (including desktop vs. `obsidian dev:mobile` scaling).
+- **Done Gate:** `npm test` (unit tests verifying budget selection across trigger kinds, desktop vs. mobile `LongFormRenderBudget` scaling, and unshadowable `isReactive` propagation) and `npm run test:obsidian` pass cleanly.
 
 ### `[ ]` Chunk 2.4 — Async Pass 2 `| body` Filter
 
 - **Depends on:** `1.3`, `2.0`, `2.3`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`| body`), `docs/spec/Template Syntax.md`
-- **Target Modules:** `src/core/templates/`, `src/adapters/`, `docs/user/reference/`
+- **Target Modules:** `src/core/templates/`, `src/adapters/`, `tests/obsidian/features/`, `docs/user/reference/`
 - **Scope:**
   - Implement the asynchronous Pass 2 **`| body` filter** (`{{ note_or_path | body [: exclude: [...], language: [...], codeblock: [...], comments: [...], heading: [...], transclusions: [...]] }}`), disallowing it inside synchronous collection-filter item expressions (`where` / `sort` / `group`) and synchronous inline `` `◊` `` spans.
   - Reuse Stage 1's Unified Scanner for mandatory frontmatter removal, fenced/indented code, and `%%...%%` Obsidian comments; strip `rhizome` and `rhizome-sample` fences automatically when `TemplateTargetState.isReactive` is true; emit the `language:` + `codeblock:` conflict warning (last specified option wins); and collapse runs of 3+ blank lines left by stripped blocks down to `\n\n`.
-  - Document `| body` in `docs/user/reference/`.
-- **Done Gate:** Unit tests, live BDD reactive-cycle/exclusion `.feature` scenarios, and `sync-user-docs.mjs --check` pass.
+  - Add live BDD `.feature` scenarios covering reactive `rhizome` / `rhizome-sample` fence stripping to prevent transclusion cycles, option exclusions + 3+-blank-line collapse in Reading & Live Preview, `language:` + `codeblock:` conflict warning callout, and diagnostic rejection in synchronous `where` / `sort` / `group` filters and `` `◊` `` inline spans; document `| body` in `docs/user/reference/`.
+- **Done Gate:** `npm test`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass.
 
 ---
 
 ## Stage 3: Non-Interactive One-Time Tags & `PositionMarkers` (`@core/templates`)
 
-Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically before introducing interactive modals.
+Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically in both headless unit tests and live `template-runner.ts` BDD scenarios as each tag lands before introducing interactive modals.
 
 ### `[ ]` Chunk 3.1 — `{% frontmatter %}` on `VaultQueryMatch` (Frontmatter-Only Cloning)
 
 - **Depends on:** `1.3`, `2.4`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{% frontmatter <ArgList> %}`), `docs/spec/Inline Property, Scanner, and Index Specification.md` (§1)
-- **Target Modules:** `src/core/templates/frontmatter-tag.ts`, `tests/`
+- **Target Modules:** `src/core/templates/frontmatter-tag.ts`, `tests/unit/`, `tests/obsidian/features/`
 - **Scope:**
   - Expand `{% frontmatter <ArgList> %}` when given a `VaultQueryMatch` note object (`{% frontmatter sourceNote %}`) to copy **strictly** `source === 'frontmatter'` metadata (`locations.properties` / `propertyLocations`, `locations.tags` / `tagLocations`, `locations.aliases` / `aliasLocations`, plus `cssclasses`, excluding `◊Rhizome`) while preserving full merged-map copying when `sourceNote.properties` is passed explicitly.
-- **Done Gate:** Unit tests verify `{% frontmatter sourceNote %}` paired with `{{ sourceNote | body }}` clones YAML metadata without duplicating inline `%%.k:: v%%` / `[k:: v]` properties or prose `#tags` into frontmatter.
+  - Add live BDD `.feature` verification running `Create new note from template` on `{% frontmatter sourceNote %}` + `{{ sourceNote | body }}` to confirm only `source === 'frontmatter'` YAML metadata (excluding `◊Rhizome`) is written to the created note's frontmatter while inline `%%.k:: v%%` / `[k:: v]` properties and prose `#tags` are not duplicated into YAML (contrasted with `{% frontmatter sourceNote.properties %}`).
+- **Done Gate:** `npm test` and `npm run test:obsidian` verify frontmatter-only vs. merged-property cloning end-to-end without inline property or prose `#tag` duplication.
 
 ### `[ ]` Chunk 3.2 — `{% target %}` Edit Modes (`if_missing`, `prepend`, `append`) & `PositionMarker` Replacement
 
 - **Depends on:** `2.1`, `3.1`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`PositionMarkers`, `{% target %}`, `ThisNote`, `CreateBlock`)
-- **Target Modules:** `src/core/templates/target-tag.ts`, `src/core/templates/template-target-state.ts`, `src/adapters/template-runner.ts`
+- **Target Modules:** `src/core/templates/target-tag.ts`, `src/core/templates/template-target-state.ts`, `src/adapters/template-runner.ts`, `tests/obsidian/features/`
 - **Scope:**
   - Upgrade `{% target <Expr> [, mode: <Expr>] %}` with `mode: "if_missing" | "prepend" | "append" | ["prepend", "append"]` (enforcing mutual exclusion between `"if_missing"` and `"prepend"` / `"append"`, and treating bypassed/skipped `CreateBlocks` as no-ops rather than falling back to `InsertBlocks`).
   - Implement standalone-line `PositionMarker` matching and replacement via Stage 1's Unified Scanner: matching only `0..3`-space (`U+0020`) standalone lines outside excluded ranges (`Frontmatter`, `FencedCode`, `IndentedCode`, `InlineCode`, `BlockComment`), preserving each matched marker's exact raw leading spaces, visibility sigil (`.` / `!`), and explanation text (`<markerLine>\n<rendered>` for `◊prepend`; `<rendered>\n<markerLine>` for `◊append`), falling back to implicit top-of-body / EOF positions when absent, and avoiding duplicate default edge markers when a newly created note's rendered body already contains explicit `PositionMarkers` for an active mode.
   - Initialize `@this` (`ThisNote`) from the existing `TargetNote`'s normalized metadata (on disk or staged earlier in the pass) when `prepend` / `append` targets an existing note, updating dynamically as `{% frontmatter %}` executes.
-- **Done Gate:** Unit tests cover collision renaming vs. `if_missing` vs. `prepend`/`append`/`["prepend", "append"]`, `0..3`-space / fence / block-comment marker exclusions, explicit-marker deduplication on creation, and existing-note `@this` binding.
+  - Add immediate live BDD `.feature` verification exercising `if_missing` (no-op skip without fallback), `prepend`, `append`, and `["prepend", "append"]` via `template-runner.ts`, standalone-line `PositionMarker` preservation (`0..3` spaces, `.`/`!` sigils, explanation text, fence/block-comment exclusion, explicit-marker deduplication on creation, and Reading-mode **P2** hiding), and existing-note `@this` binding during `{% frontmatter %}` updates.
+- **Done Gate:** `npm test` and `npm run test:obsidian` pass across all collision/edit-mode, `PositionMarker` exclusion/deduplication/Reading-mode **P2**, and existing-note `@this` scenarios.
 
 ### `[ ]` Chunk 3.3 — `{% cursor %}`, `@active`, `@created`, & Stage 3 BDD + Reference Docs
 
@@ -232,8 +262,8 @@ Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically before
 - **Scope:**
   - Implement `{% cursor %}` and `{% cursor <Expr> %}` emitting `""` or rendered `<Expr>` text while recording body-relative UTF-16 anchor/head selection offsets on `TemplateTargetState` (tracked across concatenated `InsertBlocks`; no-op in `ReactiveInsertBlocks` with explain-plan diagnostic).
   - Expose `{{ @active }}` (normalized metadata of `ActiveNote`, or `null`) and read-only `{{ @created }}` (virtual normalized note objects with final resolved `file.path` and `file.basename` for prior non-skipped `CreateBlocks` in the current pass).
-  - Add live-Obsidian `.feature` tests for `{% target %}` edit modes, `PositionMarkers`, `@created` cross-note linking, and CM6 `{% cursor %}` placement; update `docs/user/reference/`.
-- **Done Gate:** `npm test`, `npm run test:obsidian`, and `sync-user-docs.mjs --check` pass.
+  - Add live-Obsidian `.feature` tests for `{{ @active }}`, `{{ @created }}` cross-note linking across multi-note creation, CM6 `{% cursor %}` / `{% cursor <Expr> %}` selection placement in opened tabs, `{% cursor %}` no-op + Explain Plan diagnostic behavior inside `ReactiveInsertBlocks`, and Stage 3 cross-feature composition; update `docs/user/reference/`.
+- **Done Gate:** `npm test`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass.
 
 ---
 
@@ -245,11 +275,12 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
 
 - **Depends on:** `3.3`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{{ @input }}`, `{% prompt %}`, `{% suggest %}`)
-- **Target Modules:** `src/core/templates/template-engine.ts`, `src/core/templates/render-limits.ts`, `src/core/templates/template-target-state.ts`
+- **Target Modules:** `src/core/templates/template-engine.ts`, `src/core/templates/render-limits.ts`, `src/core/templates/template-target-state.ts`, `tests/unit/`
 - **Scope:**
   - Extend `walkTemplateTreePass1` (`template-engine.ts`) to reject `{% prompt %}` and `{% suggest %}` inside direct and indirect (`{% render %}` / `{% layout %}`) loops, and add modal wait-time pausing/resuming to `ctx.renderLimit` (`render-limits.ts`) so user think-time never trips render timeouts.
   - Implement unshadowable `{{ @input }}` deep-path state on `TemplateTargetState`: `untouched -> touched` tracking (distinct from `null`, `""`, `false`, `0`), scalar/object subtree overwrite clearing of invalidated ancestor/descendant touched markers, type-compatibility skipping + coercible pre-filling for `{% prompt %}` (`text` satisfies `multiline`), and candidate-membership skipping (`file.path` for notes, strict equality for scalars/temporals) for `{% suggest %}`.
-- **Done Gate:** Unit and property tests cover Pass 1 loop rejection (including across partials), clock pause accounting, and `@input` touched/overwrite/skip transitions.
+  - Keep `4.1` pure `@core/templates` headless unit + property gated; live modal and loop-rejection UX scenarios execute immediately in Chunk `4.2` once `PromptModal` and `SuggestModal` mount.
+- **Done Gate:** `npm test` and `npm run test:properties` cover Pass 1 loop rejection (including across partials), clock pause accounting, and `@input` touched/overwrite/skip transitions.
 
 ### `[ ]` Chunk 4.2 — `PromptModal`, `SuggestModal`, & `CollectTemplateInputs` Command
 
@@ -259,7 +290,8 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
 - **Scope:**
   - Build Obsidian `PromptModal` (`text`, `multiline`, `number`, `checkbox`, `date`, `datetime`, humanized labels from `<TargetPath>`, skipping already-compatible touched fields, `Escape` cancelling the entire `TemplateTrigger`) and `SuggestModal` (sequential `FuzzySuggestModal` displaying note basename/path while binding full note objects, wrapping scalars in single-element arrays, `Escape` cancelling) using unified `<ArgList>` syntax (`{% prompt text: "Untitled" as title, multiline: "" as summary %}` and `{% suggest @query.projects as project %}`).
   - Wire the **`CollectTemplateInputs`** authoring command (`checkCallback` active whenever `ActiveNote` is in `TemplateDirectory` regardless of Source vs. Reading tab focus, `view.save()` buffer flush, full top-to-bottom in-memory pass under `InteractiveRenderBudget` with zero disk writes, ephemeral snapshot keyed by `ActiveNote.path` storing `@input` + simulated `@created`, prior-snapshot modal default seeding with fresh untouched state, reactive pane refresh preserving tab focus, and cleanup when all leaves for that Template close).
-- **Done Gate:** `npm test` and live CDP modal `.feature` scenarios (multi-field submit, `Escape` cancellation with zero side effects, and `CollectTemplateInputs` reactive preview seeding) pass.
+  - Add live BDD `.feature` scenarios driven via Chunk `0.4`'s Rung 1 CDP probe covering multi-field `PromptModal` / `SuggestModal` submission, `@input` touched-field skipping, Pass 1 loop-rejection error surfacing, `Escape` cancellation with zero side effects, and `CollectTemplateInputs` reactive preview seeding.
+- **Done Gate:** `npm test` and `npm run test:obsidian` pass across all Rung 1 CDP modal and `CollectTemplateInputs` `.feature` scenarios.
 
 ### `[ ]` Chunk 4.3 — `NewNoteFromTemplate` Multi-Block Commits & `TemplateMapping` Settings
 
@@ -269,8 +301,8 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
 - **Scope:**
   - Upgrade `NewNoteFromTemplate` to execute `CreateBlocks` independently in document order and concatenate `InsertBlocks` with `\n\n` (sharing heading state, merging staged `{% frontmatter %}`, resolving `TabMode` precedence across blocks, and tracking `{% cursor %}` offsets) under `LongFormRenderBudget`.
   - Commit `prepend` / `append` edits atomically via `Vault.process()`, apply frontmatter via `FileManager.processFrontMatter()`, and place `{% cursor %}` selection(s) after frontmatter mutation completes.
-  - Add `TemplateMapping` configuration in `src/settings.ts` (above the **Diagnostics** sub-page bar) plus the companion _Create new note from chosen template_ command that always opens `TemplatePicker` even in mapped folders; update `docs/user/reference/`.
-- **Done Gate:** `npm test`, live BDD `.feature` scenarios (`CreateBlock` + `InsertBlock`, `TabMode`, `TemplateMapping` vs. explicit picker, `{% cursor %}`), and `sync-user-docs.mjs --check` pass.
+  - Add `TemplateMapping` configuration in `src/settings.ts` (above the **Diagnostics** sub-page bar) plus the companion _Create new note from chosen template_ command that always opens `TemplatePicker` even in mapped folders; add live BDD `.feature` scenarios using Chunk `0.4`'s Rung 1 CDP/Settings probe to verify `TemplateMapping` Settings UI edits, mapped-folder auto-selection vs. _Create new note from chosen template_, and multi-block `CreateBlock` + concatenated `InsertBlock` commits; update `docs/user/reference/`.
+- **Done Gate:** `npm test`, `npm run test:obsidian` (`CreateBlock` + `InsertBlock`, `TabMode`, live Settings UI `TemplateMapping` vs. explicit picker, `{% cursor %}`), and `node scripts/sync-user-docs.mjs --check` pass.
 
 ### `[ ]` Chunk 4.4 — `InsertTemplateAtSelections` (Single-Undo CM6 `changeByRange` & YAML Offset Shift)
 
@@ -279,8 +311,8 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
 - **Target Modules:** `src/adapters/template-runner.ts`, `src/ui/template-picker-modal.ts`, `tests/obsidian/features/`, `docs/user/reference/`
 - **Scope:**
   - Expose `{{ @selections }}`, per-iteration `{{ @selection }}`, and lazy `{{ @clipboard }}` (read from system clipboard only when referenced by `ActiveTemplate`).
-  - Implement `TemplatePicker` eligibility filtering for `InsertTemplateAtSelections` (never applying `TemplateMapping`), the ascending-sorted per-`Selection` evaluation loop under `InteractiveRenderBudget` (inheriting surrounding heading depth at each `Selection`), single-Undo CodeMirror 6 `changeByRange` replacement, and `ActiveNote` `processFrontMatter` merge with post-YAML byte/UTF-16 length-delta selection adjustment so placed `{% cursor %}` selections remain exact; update `docs/user/reference/`.
-- **Done Gate:** `npm test` and live CDP multi-cursor `.feature` scenarios (verifying per-selection replacement, frontmatter length-delta cursor accuracy, and single `Mod+Z` Undo) pass.
+  - Implement `TemplatePicker` eligibility filtering for `InsertTemplateAtSelections` (never applying `TemplateMapping`), the ascending-sorted per-`Selection` evaluation loop under `InteractiveRenderBudget` (inheriting surrounding heading depth at each `Selection`), single-Undo CodeMirror 6 `changeByRange` replacement, and `ActiveNote` `processFrontMatter` merge with post-YAML byte/UTF-16 length-delta selection adjustment so placed `{% cursor %}` selections remain exact; verify via Chunk `0.4`'s Rung 1 CDP multi-cursor and `Mod+Z` probe helpers; update `docs/user/reference/`.
+- **Done Gate:** `npm test`, `npm run test:obsidian` (Rung 1 CDP multi-cursor `.feature` scenarios verifying per-selection replacement, frontmatter length-delta cursor accuracy, and single `Mod+Z` Undo), and `node scripts/sync-user-docs.mjs --check` pass.
 
 ### `[ ]` Chunk 4.5 — `NewNoteFromUnresolvedLink` Adapter (Live Preview, Reading, Mobile, Context Menu)
 
@@ -289,24 +321,24 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
 - **Target Modules:** `src/adapters/` (self-contained unresolved-link adapter), `src/main.ts`, `tests/obsidian/features/`, `docs/user/reference/`
 - **Scope:**
   - Isolate unresolved wiki-link and Markdown-link activation interception across Live Preview, Reading View, Mobile tap, and the `editor-menu` / command trigger into a self-contained adapter module registered cleanly via `this.register*` helpers.
-  - Evaluate eligible single-note `ActiveTemplates` (honoring `TemplateMapping` or `TemplatePicker`) under `InteractiveRenderBudget` to create the missing `.md` note so the activated link resolves cleanly; update `docs/user/reference/`.
-- **Done Gate:** `npm test`, desktop + `obsidian dev:mobile` live BDD `.feature` scenarios across Live Preview, Reading View, and context menu, and `sync-user-docs.mjs --check` pass.
+  - Evaluate eligible single-note `ActiveTemplates` (honoring `TemplateMapping` or `TemplatePicker`) under `InteractiveRenderBudget` to create the missing `.md` note so the activated link resolves cleanly; verify click/tap/context-menu flows via Chunk `0.4`'s Rung 1 CDP mouse/key probe; update `docs/user/reference/`.
+- **Done Gate:** `npm test`, desktop + `obsidian dev:mobile` `npm run test:obsidian` `.feature` scenarios across Live Preview, Reading View, and context menu, and `node scripts/sync-user-docs.mjs --check` pass.
 
 ---
 
 ## Stage 5: Inline Property Live Preview UX, Linter, & Sidebar (`src/adapters/codemirror`, `src/ui`)
 
-Chunks 5.1–5.3 are independent of Stages 2–4 once Stage 1 is complete (with Chunk 5.4's reference-doc sync using Chunk 2.0); scheduled after Stage 4 on the linear critical path so core indexing and template features ship unblocked before CM6 atomic-caret polish.
+Chunks 5.1–5.3 are independent of Stages 2–4 once Chunk `1.4` is complete—building directly on Chunk `0.4`'s Rung 1 CDP/CM6-lint probe and Chunk `1.4`'s baseline inline-expression/lint BDD suite (with Chunk 5.4's reference-doc sync using Chunk 2.0); scheduled after Stage 4 on the linear critical path so core indexing and template features ship unblocked before CM6 atomic-caret polish.
 
 ### `[ ]` Chunk 5.1 — CM6 Typing Aids (`%%.`, `%%!`, `%%~` + `Tab`) & Linter Diagnostics
 
-- **Depends on:** `1.3`
+- **Depends on:** `1.4`
 - **Authoritative Specs:** `docs/spec/Rendering, Editor, and Sidebar Specification.md` (§2.3, §2.4), `docs/spec/Conformance Test Suite & Key Invariants.md`
 - **Target Modules:** `src/adapters/codemirror/`, `tests/obsidian/features/`
 - **Scope:**
   - Implement CM6 `EditorView.inputHandler` typing aids in Source mode and Live Preview outside excluded ranges: `%%.` -> `%%.^%%`, `%%!` -> `%%!^%%`, and `%%~` -> `%%~^::%%%%%%` plus `Tab` jump from inside the `~` classifier into the content slot (`%%~k::%%^%%%%`).
   - Implement `@codemirror/lint` diagnostics (no gutter, suppressed on whichever attempt the caret currently touches): unclosed plain-line `%%` line-count `warning` (plus table/mismatched-block warnings), unclosed container-line `%%` `info`, failed sigiled property `info` diagnostics (`"no :: found"`, `text-after-header`, `no-closer` / `bad-closer`, `invalid-classifier`, `control-character`, `%%%` / `\%%` closer hazard), and `PositionMarker` `info` diagnostics (`invalid-position-marker` and `mid-line-position-marker`).
-- **Done Gate:** `npm test` and live CDP typing-aid / linter `.feature` scenarios pass.
+- **Done Gate:** `npm test` and `npm run test:obsidian` (live Rung 1 CDP typing-aid and `@codemirror/lint` `.feature` scenarios) pass.
 
 ### `[ ]` Chunk 5.2 — Live Preview Decorations (`~`, `.`, `bare`, `PositionMarkers`, & Plain-Comment Collapse Toggle)
 
@@ -316,7 +348,7 @@ Chunks 5.1–5.3 are independent of Stages 2–4 once Stage 1 is complete (with 
 - **Scope:**
   - Implement CM6 `StateField` Live Preview decorations: `~` independent header/closer `Decoration.replace` + non-dimmed dotted-underline `Decoration.mark`; `.` interpunct widget (`·`) with `aria-label` + hover preview tooltip (`key`, `contexts`, `value`) for properties and distinct marker badge + hover tooltip (`◊prepend` / `◊append` + explanation) for `.` `PositionMarkers`; `bare` dotted-underline `Decoration.mark` (on content or `::` when empty); and same-transaction touch-to-reveal when a caret or selection touches hidden `~` or `.` ranges.
   - Add settings toggles (above the **Diagnostics** sub-page bar) for Live Preview inline property rendering (on by default), Diagnostics (on by default), and the opt-in single-line Plain-Comment Collapse toggle + command (off by default, never collapsing multi-line block comments, keeping plain `PositionMarkers` visually distinct).
-- **Done Gate:** `npm test` and live CDP hover/touch-to-reveal/toggle `.feature` scenarios pass.
+- **Done Gate:** `npm test` and `npm run test:obsidian` (live Rung 1 CDP hover, touch-to-reveal, and Settings toggle `.feature` scenarios) pass.
 
 ### `[ ]` Chunk 5.3 — Collapsed `!` Atomic Caret Stops, Backspace Filter, & IME Freeze
 
@@ -325,7 +357,7 @@ Chunks 5.1–5.3 are independent of Stages 2–4 once Stage 1 is complete (with 
 - **Target Modules:** `src/adapters/codemirror/`, `tests/obsidian/features/`
 - **Scope:**
   - Implement collapsed `!` (`single` properties and `!` `PositionMarkers`, preserving standalone line breaks) with `Decoration.replace`, `EditorView.atomicRanges`, and caret/deletion transaction filters: single caret stop across collapsed `!` (and adjacent collapsed `!` spans), single-character Left/Right arrow traversal, typing landing outside on the arrival side, bare-caret Backspace/Delete deleting the visible character beyond the hidden span, reveal-on-selection-overlap / programmatic jump / live creation at caret, and visibility freeze across active IME composition (`compositionstart` .. `compositionend`).
-- **Done Gate:** `npm test` and live CDP arrow-key, Backspace/Delete, range-selection, and IME composition `.feature` scenarios pass.
+- **Done Gate:** `npm test` and `npm run test:obsidian` (live Rung 1 CDP arrow-key, Backspace/Delete, range-selection, and IME composition `.feature` scenarios) pass.
 
 ### `[ ]` Chunk 5.4 — Read-Only Inline Properties Sidebar View & Stage 5 Reference Docs
 
@@ -335,7 +367,7 @@ Chunks 5.1–5.3 are independent of Stages 2–4 once Stage 1 is complete (with 
 - **Scope:**
   - Build the read-only Inline Properties Sidebar view listing the active Markdown view's live parsed inline data properties (`Line`, `Key`, `Contexts`, `Value` from raw parser values so unsaved edits update immediately without waiting on disk cache; omitting structural `PositionMarkers`), highlighting and scrolling along with the primary caret line in Source/Live Preview, and jumping the caret after the opener (or after `::` for `bare`) when a row is clicked.
   - Update `docs/user/reference/` and `docs/user/explanation/` for Live Preview modes, linter diagnostics, settings toggles, and the Sidebar view.
-- **Done Gate:** `npm test`, live BDD sidebar caret-sync/click-to-jump `.feature` scenarios, and `sync-user-docs.mjs --check` pass.
+- **Done Gate:** `npm test`, `npm run test:obsidian` (live sidebar caret-sync and click-to-jump `.feature` scenarios), and `node scripts/sync-user-docs.mjs --check` pass.
 
 ---
 
@@ -347,12 +379,12 @@ Validates all shipped Stages 0–5 subsystems together under long-horizon advers
 
 - **Depends on:** `4.5`, `5.4`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§5, §6)
-- **Target Modules:** `tests/obsidian/soak/`, `scripts/`, `package.json`, `.gitignore`
+- **Target Modules:** `tests/obsidian/soak/`, `tests/obsidian/features/`, `scripts/`, `package.json`, `.gitignore`
 - **Scope:**
-  - Implement `npm run test:soak -- --duration <span|ms> [--seed <int>]` driving the weighted Markov user simulation (~95% authoring, navigation, inline properties, modal template flows, renames/frontmatter; ~5% template edits and un-settled `REACTIVE_QUERY_DEBOUNCE_MS` race bursts) via window-scoped CDP inside `Test/branch-k/`.
+  - Implement `npm run test:soak -- --duration <span|ms> [--seed <int>]` driving the weighted Markov user simulation (~95% authoring, navigation, inline properties, modal template flows, renames/frontmatter; ~5% template edits and un-settled `REACTIVE_QUERY_DEBOUNCE_MS` race bursts) inside `Test/branch-k/`, reusing Chunk `0.4`'s window-scoped Rung 1 CDP input probe and Chunks `1.3`/`1.4`'s DOM, Reading-mode **P2**, and leak-oracle helpers.
   - Implement **Quarantine-and-Branch** (`.gitignore` verification, `.soak-findings/<timestamp>-branch-k/` artifact capture with seed, JSON step log, last-`N`-steps Gherkin `.feature` draft, `dev:screenshot`, `dev:errors`, `‼️...‼️`-redacted diagnostic log tail, automatic `"Test/branch-k"` addition to `excludedFolders`, modal/leaf sweep, continuation on `Test/branch-(k+1)/`, and a **20 GB free-disk hard stop** protecting host system sanity) plus the **Five Oracles** (runtime health, Reading-mode **P2** zero-leak, periodic `documentCache.digest()` differential `rebuildIndex()` check, `activeQueryRoster.size` leak check, and `.modal-container` hygiene).
   - Execute burn-in soak runs, promote any discovered regressions into `tests/obsidian/features/`, and fix underlying root causes.
-- **Done Gate:** Unattended soak burn-in completes across multiple branches with zero unfixed oracle failures and clean post-run vault restoration.
+- **Done Gate:** Unattended soak burn-in completes across multiple branches with zero unfixed oracle failures, `npm run test:obsidian` passes, and post-run vault state is cleanly restored.
 
 ### `[ ]` Chunk 6.2 — Diátaxis Tutorials, How-To Guides, Clipped Screenshots, & Gifox Captures
 
@@ -375,9 +407,9 @@ Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spe
 
 - **Depends on:** `6.2`
 - **Authoritative Specs:** `docs/spec/Visualize.md`
-- **Target Modules:** `src/core/templates/`, `src/adapters/`, `src/settings.ts`, `docs/user/`
+- **Target Modules:** `src/core/templates/`, `src/adapters/`, `src/settings.ts`, `tests/obsidian/features/`, `docs/user/`
 - **Scope:**
   - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), deterministic `types.json`-backed `VizFlavor` scoring, Pele source/edge limit guards (`<= 50,000` chars, `<= 2,500` / `5,000` edges), isolated `VizSlot` child `MarkdownRenderChild` containers, and `VizLockStore` (`data.json` bounded LRU flavor locks).
   - Implement synchronous `Intl.Segmenter`-backed locale filters (`| paragraphs`, `| sentences`, `| words`) using `@language`.
-  - Add unit tests, `fast-check` differential property tests against `pele.parse()` / `pele.render()` (`pele` in `devDependencies` only, `0` runtime bytes in `main.js`), and live-Obsidian `1.15.1+` BDD tests plus `docs/user/reference/` and `how-to/` visualization guides.
-- **Done Gate:** Full unit, `pele`-backed property, and live Obsidian `1.15.1+` BDD suites pass with zero hardcoded hex color overrides or `PeleError`s in emitted Mermaid blocks.
+  - Add unit tests, `fast-check` differential property tests against `pele.parse()` / `pele.render()` (`pele` in `devDependencies` only, `0` runtime bytes in `main.js`), live-Obsidian `1.15.1+` BDD `.feature` scenarios covering rendered Mermaid SVGs inside `VizSlot`, native `internal-link` navigation, `VizLockStore` flavor persistence, Pele size/edge guard callouts, and `| paragraphs` / `| sentences` / `| words` output, plus `docs/user/reference/` and `how-to/` visualization guides.
+- **Done Gate:** `npm test`, `pele`-backed `npm run test:properties`, `npm run test:obsidian` (`1.15.1+` visualization and text-segmentation `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass with zero hardcoded hex color overrides or `PeleError`s in emitted Mermaid blocks.

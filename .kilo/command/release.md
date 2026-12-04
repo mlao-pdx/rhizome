@@ -8,6 +8,7 @@ Steps:
 
 1. **Pre-flight and commit-range inspection:**
    - Verify the repository is on branch `main` (`git rev-parse --abbrev-ref HEAD`) and `git status --porcelain` is clean (unless the user asked only for a dry-run preview). If uncommitted changes exist, stop and ask the user how to proceed before cutting a release.
+   - For non-dry-run releases, verify Obsidian desktop is open with the `obsidian-narradin` vault loaded and run `npm run test:obsidian` cleanly before proceeding (`package.json`'s `preversion` script intentionally keeps headless `npm test` so automated/CI workflows do not require a live GUI session). If Obsidian is closed or any live BDD scenario fails, stop and resolve before cutting the release.
    - Run `npm run release:dry-run` (or `npm run release:dry-run -- --promote-1.0.0` when promoting to `1.0.0`) to inspect the current version, resolved `Base tag`, computed `Next version`, and raw Conventional-Commit breakdown.
    - Inspect the full commit subjects and bodies across the release range (`git log <base-tag>..HEAD` when a prior SemVer tag exists, or `git log HEAD` for the initial release) so multi-commit arcs and `BREAKING CHANGE:` footers are understood in context.
 
@@ -27,7 +28,7 @@ Steps:
    - If the user requested a dry-run only, show the preview, ask whether to keep or remove `.release-notes.md`, and stop here.
 
 3. **Execute the local release (`npm run release`):**
-   - Explain briefly to the user that `npm run release` will run the `preversion` verification suite (`build`, `lint`, `check:licenses`, `test`, `audit:bundle`), update `package.json`, `manifest.json`, `versions.json`, `CHANGELOG.md`, and `README.md`, remove `.release-notes.md`, and create the local `chore(release): <nextVersion>` commit and `<nextVersion>` annotated git tag.
+   - Confirm Step 1's live `npm run test:obsidian` suite already passed, then explain briefly to the user that `npm run release` will run the headless `preversion` verification suite (`build`, `lint`, `check:licenses`, `test`, `audit:bundle`), update `package.json`, `manifest.json`, `versions.json`, `CHANGELOG.md`, and `README.md`, remove `.release-notes.md`, and create the local `chore(release): <nextVersion>` commit and `<nextVersion>` annotated git tag.
    - Run `npm run release` (or `npm run release -- --promote-1.0.0`).
    - If `preversion` fails on any quality gate, `.release-notes.md` remains intact on disk — fix or report the failing check without discarding the authored notes.
 
