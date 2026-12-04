@@ -47,7 +47,7 @@ flowchart TD
 | `[x]`  | **Chunk 0.1** | Stage 0   | `excludedFolders` indexing setting & live cache eviction/reconciliation                                                                                                      | Baseline            |
 | `[x]`  | **Chunk 0.2** | Stage 0   | `scripts/obsidian-ctl.mjs`, `__DEV__` `devFlushAndSettle()`, & CLI skill/command alignment                                                                                   | `0.1`               |
 | `[x]`  | **Chunk 0.3** | Stage 0   | Official `@cucumber/gherkin` + Vitest 4 Pickle bridge & baseline smoke `.feature` suite                                                                                      | `0.2`               |
-| `[ ]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
+| `[x]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
 | `[ ]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
 | `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`               |
 | `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `0.3`               |
@@ -127,7 +127,7 @@ Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), determin
 
 Built ahead of Stages 2–5 because three downstream subsystems (`| body`, standalone-line `PositionMarkers` `%%[.!]? ◊prepend ... %%` / `%%[.!]? ◊append ... %%`, and `{% frontmatter sourceNote %}`) depend on it. Once Stage 1 lands, inline properties are immediately indexed, queryable, and hidden natively by Obsidian in Reading mode and PDF export even before Stage 5's Live Preview decorations exist.
 
-### `[ ]` Chunk 1.2 — Unified Scanner, `PositionMarkers`, & Rhizome Inline Properties
+### `[x]` Chunk 1.2 — Unified Scanner, `PositionMarkers`, & Rhizome Inline Properties
 
 - **Depends on:** `1.1`, `0.3`
 - **Authoritative Specs:** `docs/spec/Inline Property, Scanner, and Index Specification.md` (§1–§7), `docs/spec/Conformance Test Suite & Key Invariants.md` (`P1–P4`, cases `A–S`)
