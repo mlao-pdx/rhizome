@@ -1,4 +1,11 @@
-import { type App, type CachedMetadata, Plugin, type TAbstractFile, TFile } from 'obsidian';
+import {
+	type App,
+	type CachedMetadata,
+	parseYaml,
+	Plugin,
+	type TAbstractFile,
+	TFile,
+} from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import {
 	isPathInExcludedFolders,
@@ -77,6 +84,7 @@ function getAbstractFileCache(
 export default class RhizomePlugin extends Plugin {
 	declare settings: RhizomeSettings;
 	declare devFlushAndSettle?: (options?: FlushAndSettleOptions) => Promise<void>;
+	declare devParseYaml?: (yaml: string) => unknown;
 	settingTab!: RhizomeSettingTab;
 	loggerAdapter!: ObsidianLoggerAdapter;
 	dataStore!: PluginDataStore;
@@ -460,6 +468,7 @@ export default class RhizomePlugin extends Plugin {
 			);
 			this.register(() => {
 				delete this.devFlushAndSettle;
+				delete this.devParseYaml;
 				disposeDevQuiescenceController(this.app);
 			});
 			this.devFlushAndSettle = (options) =>
@@ -467,6 +476,7 @@ export default class RhizomePlugin extends Plugin {
 					() => this.waitForVaultReady(),
 					options,
 				);
+			this.devParseYaml = (yaml) => parseYaml(yaml);
 			this.addCommand({
 				id: 'dev-dump-normalized-document-cache',
 				name: 'Dump normalized document cache digest',
@@ -552,17 +562,23 @@ export default class RhizomePlugin extends Plugin {
 
 	rebuildIndex(): Promise<void> {
 		const run = async (): Promise<void> => {
+			const startMs = performance.now();
 			await this.bodyScanCache.clearAll();
 			await this.renderSentinelStore.clearAll();
 			this.codeBlockRenderCache.clear();
 			this.documentCache.clear();
 			this.backlinkIndex.dispose();
 			this.activeQueryRoster.markVaultDirty();
-			await this.bodyScanCache.reconcileVaultBodies(() => {
+			const stats = await this.bodyScanCache.reconcileVaultBodies(() => {
 				this.activeQueryRoster.markVaultDirty();
 			});
 			this.activeQueryRoster.resetAll();
 			this.inlineHostResolver.notifyIndexRebuilt();
+			this.loggerAdapter?.log('debug', 'Rebuilt metadata index', {
+				source: 'lifecycle',
+				durationMs: Math.round(performance.now() - startMs),
+				count: stats.scanned,
+			});
 		};
 		const promise = run();
 		if (__DEV__) {

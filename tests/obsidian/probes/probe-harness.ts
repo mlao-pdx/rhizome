@@ -41,6 +41,11 @@ export interface ProbeCmBridge {
 	): EditorSelection;
 }
 
+/** Obsidian YAML 1.2 parser bridge injected by `obsidian-ctl`. */
+export interface ProbeYamlBridge {
+	parseYaml(yaml: string): unknown;
+}
+
 /** Successful JSON envelope returned by an `obsidian-ctl` probe. */
 export interface ProbeSuccessEnvelope<T> {
 	readonly ok: true;
@@ -69,6 +74,7 @@ export interface ProbeContext<TInput> {
 	readonly input: TInput;
 	readonly cdp?: ProbeCdpBridge | undefined;
 	readonly cm?: ProbeCmBridge | undefined;
+	readonly yaml?: ProbeYamlBridge | undefined;
 }
 
 /** Compiled probe wrapper exposing `execute` for `obsidian eval` invocation. */
@@ -78,6 +84,7 @@ export interface RegisteredProbe<TInput, TOutput> {
 		readonly input?: TInput | undefined;
 		readonly cdp?: ProbeCdpBridge | undefined;
 		readonly cm?: ProbeCmBridge | undefined;
+		readonly yaml?: ProbeYamlBridge | undefined;
 	}): Promise<ProbeEnvelope<TOutput>>;
 }
 
@@ -107,16 +114,15 @@ function hasControlChars(value: string): boolean {
 	return false;
 }
 
-/**
- * Validates and normalizes a vault-relative mutation target path, enforcing that automated
- * test mutations stay strictly inside `Test/<child...>` and never touch `Rhizome/`,
- * `Documentation/`, `.obsidian/`, hidden dot-segments, or the vault root.
- */
-export function assertTestMutationPath(rawPath: unknown, configDir: string = '.obsidian'): string {
+function assertSandboxedMutationPath(
+	rawPath: unknown,
+	rootSegment: 'Test' | 'Documentation',
+	configDir: string = '.obsidian',
+): string {
 	if (typeof rawPath !== 'string') {
 		throw new ProbeError(
 			'PATH_GUARD_VIOLATION',
-			'Mutation target path must be a non-empty string under "Test/".',
+			`Mutation target path must be a non-empty string under "${rootSegment}/".`,
 		);
 	}
 	if (hasControlChars(rawPath)) {
@@ -130,7 +136,7 @@ export function assertTestMutationPath(rawPath: unknown, configDir: string = '.o
 	if (normalizedSpaces.length === 0) {
 		throw new ProbeError(
 			'PATH_GUARD_VIOLATION',
-			'Mutation target path cannot be empty (must reside under "Test/").',
+			`Mutation target path cannot be empty (must reside under "${rootSegment}/").`,
 		);
 	}
 	if (normalizedSpaces.startsWith('/')) {
@@ -188,14 +194,39 @@ export function assertTestMutationPath(rawPath: unknown, configDir: string = '.o
 		);
 	}
 
-	if (cleanSegments.length < 2 || cleanSegments[0] !== 'Test' || !joined.startsWith('Test/')) {
+	if (
+		cleanSegments.length < 2 ||
+		cleanSegments[0] !== rootSegment ||
+		!joined.startsWith(`${rootSegment}/`)
+	) {
 		throw new ProbeError(
 			'PATH_GUARD_VIOLATION',
-			`Mutation target path "${joined}" is outside the "Test/" sandbox boundary.`,
+			`Mutation target path "${joined}" is outside the "${rootSegment}/" sandbox boundary.`,
 		);
 	}
 
 	return joined;
+}
+
+/**
+ * Validates and normalizes a vault-relative mutation target path, enforcing that automated
+ * test mutations stay strictly inside `Test/<child...>` and never touch `Rhizome/`,
+ * `Documentation/`, `.obsidian/`, hidden dot-segments, or the vault root.
+ */
+export function assertTestMutationPath(rawPath: unknown, configDir: string = '.obsidian'): string {
+	return assertSandboxedMutationPath(rawPath, 'Test', configDir);
+}
+
+/**
+ * Validates and normalizes a vault-relative documentation target path, enforcing that
+ * user-docs sync mutations stay strictly inside `Documentation/<child...>` and never touch
+ * `Rhizome/`, `Test/`, `.obsidian/`, hidden dot-segments, or the vault root.
+ */
+export function assertDocumentationMutationPath(
+	rawPath: unknown,
+	configDir: string = '.obsidian',
+): string {
+	return assertSandboxedMutationPath(rawPath, 'Documentation', configDir);
 }
 
 interface AppWithPluginRegistry extends App {
@@ -246,6 +277,7 @@ export function defineProbe<TInput = Record<string, never>, TOutput = unknown>(
 			readonly input?: TInput | undefined;
 			readonly cdp?: ProbeCdpBridge | undefined;
 			readonly cm?: ProbeCmBridge | undefined;
+			readonly yaml?: ProbeYamlBridge | undefined;
 		}): Promise<ProbeEnvelope<TOutput>> {
 			try {
 				const data = await handler({
@@ -253,6 +285,7 @@ export function defineProbe<TInput = Record<string, never>, TOutput = unknown>(
 					input: (rawContext.input ?? {}) as TInput,
 					...(rawContext.cdp !== undefined ? { cdp: rawContext.cdp } : {}),
 					...(rawContext.cm !== undefined ? { cm: rawContext.cm } : {}),
+					...(rawContext.yaml !== undefined ? { yaml: rawContext.yaml } : {}),
 				});
 				return { ok: true, data };
 			} catch (err: unknown) {

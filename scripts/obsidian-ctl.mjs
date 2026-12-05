@@ -303,7 +303,7 @@ function createForbidRuntimeHostImportsPlugin() {
 					return {
 						errors: [
 							{
-								text: `Runtime import "${args.path}" is forbidden inside obsidian eval probes. Use "import type" and access Obsidian/Electron/CM6 APIs via ctx.app, ctx.cdp, or ctx.cm (or pure @core/* helpers).`,
+								text: `Runtime import "${args.path}" is forbidden inside obsidian eval probes. Use "import type" and access Obsidian/Electron/CM6 APIs via ctx.app, ctx.cdp, ctx.cm, or ctx.yaml (or pure @core/* helpers).`,
 							},
 						],
 					};
@@ -606,9 +606,38 @@ function __rhizomeBuildHostBridges(app) {
 		};
 	}
 
+	let yaml = (app && app.__rhizomeTestYaml) || g.__rhizomeTestYaml;
+	if (!yaml) {
+		const pluginParseYaml =
+			app &&
+			app.plugins &&
+			app.plugins.plugins &&
+			app.plugins.plugins.rhizome &&
+			app.plugins.plugins.rhizome.devParseYaml;
+		if (typeof pluginParseYaml === 'function') {
+			yaml = {
+				parseYaml(src) {
+					return pluginParseYaml(src);
+				},
+			};
+		} else if (req) {
+			try {
+				const obs = req('obsidian');
+				if (obs && typeof obs.parseYaml === 'function') {
+					yaml = {
+						parseYaml(src) {
+							return obs.parseYaml(src);
+						},
+					};
+				}
+			} catch {}
+		}
+	}
+
 	return {
 		...(cdp !== undefined ? { cdp } : {}),
 		...(cm !== undefined ? { cm } : {}),
+		...(yaml !== undefined ? { yaml } : {}),
 	};
 }
 `;

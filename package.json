@@ -17,6 +17,8 @@
     "dev": "node esbuild.config.mjs",
     "build": "node scripts/generate-railroad.mjs && prettier --check . && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "docs:railroad": "node scripts/generate-railroad.mjs",
+    "docs:sync": "node scripts/sync-user-docs.mjs",
+    "docs:check": "node scripts/sync-user-docs.mjs --check",
     "typecheck": "tsc --noEmit",
     "version": "node version-bump.mjs && node scripts/release.mjs --apply-release-notes && prettier --write CHANGELOG.md README.md && git add manifest.json versions.json CHANGELOG.md README.md",
     "postversion": "node scripts/release.mjs --cleanup-release-notes",

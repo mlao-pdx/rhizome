@@ -28,6 +28,8 @@ export default defineConfig(
 		'scripts/release-notes.d.mts',
 		'scripts/obsidian-ctl.mjs',
 		'scripts/obsidian-ctl.d.mts',
+		'scripts/sync-user-docs.mjs',
+		'scripts/sync-user-docs.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],

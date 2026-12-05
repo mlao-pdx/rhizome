@@ -52,7 +52,7 @@ flowchart TD
 | `[x]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
 | `[x]`  | **Chunk 1.4** | Stage 1   | Shipped Baseline UX functional BDD suites (inline expressions, codeblocks/queries, sample workbench, settings/diagnostics, baseline templates)                               | `0.4`, `1.3`        |
 | `[x]`  | **Chunk 1.5** | Stage 1   | Obsidian-aligned automatic property type assessment (frontmatter + inline, one-way frontmatter -> inline propagation) & harmonized 4VL coercion                              | `1.4`               |
-| `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`, `1.5`        |
+| `[x]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`, `1.5`        |
 | `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `1.4`               |
 | `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                       | `2.1`, `2.2`        |
 | `[ ]`  | **Chunk 2.4** | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                         | `1.3`, `2.0`, `2.3` |
@@ -197,7 +197,7 @@ Built ahead of Stages 2–5 because three downstream subsystems (`| body`, stand
 
 Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once query and inline-property syntax is frozen, and lands low-risk codeblock, render-budget, and `| body` upgrades needed by Stage 3.
 
-### `[ ]` Chunk 2.0 — Idiomatic User-Docs Sync Script & Baseline Reference/Explanation Docs
+### `[x]` Chunk 2.0 — Idiomatic User-Docs Sync Script & Baseline Reference/Explanation Docs
 
 - **Depends on:** `1.3`, `1.5`
 - **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§3), `docs/spec/Filter Syntax.md`, `docs/spec/Inline Property, Scanner, and Index Specification.md`

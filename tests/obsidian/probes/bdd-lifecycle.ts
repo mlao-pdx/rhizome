@@ -138,15 +138,17 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		}
 		await plugin.loggerAdapter.flush();
 
-		const quarantinedPrefixes = preRunSettings.excludedFolders.filter(
-			(folder) => folder === 'Test' || folder.startsWith('Test/'),
+		const quarantinedPrefixes = preRunSettings.excludedFolders.filter((folder) =>
+			folder.startsWith('Test/'),
 		);
 		await detachScenarioLeaves(app, quarantinedPrefixes);
 		await purgeSeededSentinels(plugin);
 		await purgeSeededPropertyTypes(app, plugin);
 		await trashNonQuarantinedTestEntries(app, quarantinedPrefixes);
 
-		const baselineExcluded = [...preRunSettings.excludedFolders];
+		const baselineExcluded = preRunSettings.excludedFolders.filter(
+			(folder) => folder !== 'Test',
+		);
 		if (!baselineExcluded.includes('Documentation')) {
 			baselineExcluded.push('Documentation');
 		}

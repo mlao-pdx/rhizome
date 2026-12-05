@@ -3,9 +3,10 @@ import type {
 	ProbeCmBridge,
 	ProbeContext,
 	ProbeEnvelope,
+	ProbeYamlBridge,
 } from '../tests/obsidian/probes/probe-harness';
 
-export type { ProbeCdpBridge, ProbeCmBridge, ProbeContext, ProbeEnvelope };
+export type { ProbeCdpBridge, ProbeCmBridge, ProbeContext, ProbeEnvelope, ProbeYamlBridge };
 
 export const DEFAULT_VAULT: 'obsidian-narradin';
 export const DEFAULT_CLI_TIMEOUT_MS: number;

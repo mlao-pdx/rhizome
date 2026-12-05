@@ -286,6 +286,7 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 				'bdd-assertions',
 				'bdd-lifecycle',
 				'bdd-vault',
+				'user-docs-sync',
 			]) {
 				const bundled = await bundleProbeSource(probeName, { repoRoot: REPO_ROOT });
 				const expr = buildProbeEvalExpression(bundled.code, { action: 'inspect' });
