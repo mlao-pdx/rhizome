@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import {
+	inspectPluginStatus,
 	inspectScenarioEditor,
 	inspectScenarioNoteDom,
 	inspectScenarioOverlays,
@@ -8,216 +9,283 @@ import {
 } from '../bdd-harness';
 import { type BddScenarioWorld, type PickleTable, Then, When } from '../gherkin-bridge';
 
-function requireActiveNote(world: BddScenarioWorld): string {
-	if (!world.activeNotePath) {
-		throw new Error('No scenario note is currently open in the workspace.');
-	}
+function activeNote(world: BddScenarioWorld): string {
+	if (!world.activeNotePath) throw new Error('No scenario note is currently open.');
 	return world.activeNotePath;
 }
 
-function extractSingleColumnValues(table: PickleTable): string[] {
-	if (table.rows.length === 0) return [];
-	const firstCell = table.rows[0]!.cells[0]?.value.trim().toLowerCase() ?? '';
-	const hasHeader =
-		table.rows.length > 1 &&
-		table.rows[0]!.cells.length === 1 &&
-		(firstCell === 'item' || firstCell === 'value' || firstCell === 'path');
-	const dataRows = hasHeader ? table.rows.slice(1) : table.rows;
-	return dataRows.map((row) => (row.cells[0]?.value ?? '').trim());
+const dom = (world: BddScenarioWorld) => inspectScenarioNoteDom(activeNote(world));
+const editor = (world: BddScenarioWorld) => inspectScenarioEditor(activeNote(world));
+
+async function firstCodeblock(world: BddScenarioWorld) {
+	const snap = await dom(world);
+	expect(snap.codeblocks.length, `viewText=${snap.viewText}`).toBeGreaterThan(0);
+	return snap.codeblocks[0]!;
 }
 
-Then('the rendered Rhizome block should list:', async (world, table: PickleTable) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.codeblocks.length).toBeGreaterThan(0);
-	const expectedItems = extractSingleColumnValues(table);
-	expect(snap.codeblocks[0]!.items).toEqual(expectedItems);
+async function firstWorkbench(world: BddScenarioWorld) {
+	const snap = await dom(world);
+	expect(snap.workbenches.length, `viewText=${snap.viewText}`).toBeGreaterThan(0);
+	return snap.workbenches[0]!;
+}
+
+function colValues(table: PickleTable): string[] {
+	if (table.rows.length === 0) return [];
+	const head = table.rows[0]!.cells[0]?.value.trim().toLowerCase() ?? '';
+	const skip =
+		table.rows.length > 1 &&
+		table.rows[0]!.cells.length === 1 &&
+		(head === 'item' || head === 'value' || head === 'path' || head === 'title');
+	return (skip ? table.rows.slice(1) : table.rows).map((r) => (r.cells[0]?.value ?? '').trim());
+}
+
+Then('the rendered Rhizome block should list:', async (w, table: PickleTable) => {
+	expect((await firstCodeblock(w)).items).toEqual(colValues(table));
+});
+Then('the rendered Rhizome block should contain {string}', async (w, text: string) => {
+	expect((await firstCodeblock(w)).text).toContain(text);
+});
+Then('the rendered Rhizome block should not contain {string}', async (w, text: string) => {
+	expect((await firstCodeblock(w)).text).not.toContain(text);
+});
+Then('the rendered Rhizome block should have no error callouts', async (w) => {
+	const cb = await firstCodeblock(w);
+	expect(cb.hasErrorCallout, cb.text).toBe(false);
+});
+Then('the rendered Rhizome block should show an error callout', async (w) => {
+	expect((await firstCodeblock(w)).hasErrorCallout).toBe(true);
+});
+Then('the rendered Rhizome block should show a crash quarantine callout', async (w) => {
+	const cb = await firstCodeblock(w);
+	expect(cb.hasQuarantineCallout).toBe(true);
+	expect(cb.hasRetryButton).toBe(true);
 });
 
-Then('the rendered Rhizome block should contain {string}', async (world, expectedText: string) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.codeblocks.length).toBeGreaterThan(0);
-	expect(snap.codeblocks[0]!.text).toContain(expectedText);
-});
-
-Then(
-	'the rendered Rhizome block should not contain {string}',
-	async (world, forbiddenText: string) => {
-		const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-		expect(snap.codeblocks.length).toBeGreaterThan(0);
-		expect(snap.codeblocks[0]!.text).not.toContain(forbiddenText);
-	},
-);
-
-Then('the rendered Rhizome block should have no error callouts', async (world) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.codeblocks.length, `viewText=${snap.viewText}`).toBeGreaterThan(0);
-	expect(snap.codeblocks[0]!.hasErrorCallout, snap.codeblocks[0]!.text).toBe(false);
-});
-
-Then('the rendered Rhizome block should show a crash quarantine callout', async (world) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.codeblocks.length).toBeGreaterThan(0);
-	expect(snap.codeblocks[0]!.hasQuarantineCallout).toBe(true);
-	expect(snap.codeblocks[0]!.hasRetryButton).toBe(true);
-});
-
-Then('the rendered inline expressions should be:', async (world, table: PickleTable) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	const expected = extractSingleColumnValues(table);
+Then('the rendered inline expressions should be:', async (w, table: PickleTable) => {
+	const s = await dom(w);
 	expect(
-		snap.inlineOutputs,
-		`mode=${snap.activeMode} empty=${JSON.stringify(snap.inlineEmptyBadges)} errors=${JSON.stringify(snap.inlineErrors)} leaked=${JSON.stringify(snap.leakedRawInlineExpressions)} html=${JSON.stringify(snap.modeHtmlSample)}`,
-	).toEqual(expected);
+		s.inlineOutputs,
+		`mode=${s.activeMode} errors=${JSON.stringify(s.inlineErrors)}`,
+	).toEqual(colValues(table));
+});
+Then('the rendered inline expression should show {string}', async (w, text: string) => {
+	expect((await dom(w)).inlineOutputs).toContain(text);
+});
+Then('an inline expression error indicator should be shown', async (w) => {
+	expect((await dom(w)).inlineErrors.length).toBeGreaterThan(0);
+});
+Then('an empty inline expression badge should be shown', async (w) => {
+	expect((await dom(w)).inlineEmptyBadges.length).toBeGreaterThan(0);
+});
+Then('no empty inline expression badge should be shown', async (w) => {
+	expect((await dom(w)).inlineEmptyBadges).toEqual([]);
+});
+Then('no raw inline expression syntax should leak in the view', async (w) => {
+	expect((await dom(w)).leakedRawInlineExpressions).toEqual([]);
 });
 
-Then('the rendered inline expression should show {string}', async (world, expectedText: string) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.inlineOutputs).toContain(expectedText);
+Then('no raw comment or inline property syntax should leak in Reading mode', async (w) => {
+	const s = await dom(w);
+	expect(s.activeMode).toBe('Reading');
+	expect(s.leakedReadingCommentSyntax, s.readingProseText).toEqual([]);
 });
-
-Then('an inline expression error indicator should be shown', async (world) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.inlineErrors.length).toBeGreaterThan(0);
+Then('the Reading mode prose should contain {string}', async (w, text: string) => {
+	const s = await dom(w);
+	expect(s.activeMode).toBe('Reading');
+	expect(s.readingProseText).toContain(text);
 });
-
-Then('no raw inline expression syntax should leak in the view', async (world) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.leakedRawInlineExpressions).toEqual([]);
+Then('the Reading mode prose should not contain {string}', async (w, text: string) => {
+	const s = await dom(w);
+	expect(s.activeMode).toBe('Reading');
+	expect(s.readingProseText).not.toContain(text);
 });
-
-Then('no raw comment or inline property syntax should leak in Reading mode', async (world) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.activeMode).toBe('Reading');
-	expect(
-		snap.leakedReadingCommentSyntax,
-		`leaked=${JSON.stringify(snap.leakedReadingCommentSyntax)} prose=${JSON.stringify(snap.readingProseText)}`,
-	).toEqual([]);
-});
-
-Then('the Reading mode prose should contain {string}', async (world, expectedText: string) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.activeMode).toBe('Reading');
-	expect(snap.readingProseText).toContain(expectedText);
-});
-
-Then('the Reading mode prose should not contain {string}', async (world, forbiddenText: string) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.activeMode).toBe('Reading');
-	expect(snap.readingProseText).not.toContain(forbiddenText);
-});
-
-Then('the rendered code spans should include {string}', async (world, expectedCode: string) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.activeMode).toBe('Reading');
-	expect(snap.readingCodeTexts).toContain(expectedCode);
+Then('the rendered code spans should include {string}', async (w, code: string) => {
+	const s = await dom(w);
+	expect(s.activeMode).toBe('Reading');
+	expect(s.readingCodeTexts).toContain(code);
 });
 
 Then('the inline suggestion popup should be open', async () => {
-	const overlays = await inspectScenarioOverlays();
-	expect(overlays.suggest.isOpen).toBe(true);
-	expect(overlays.suggest.items.some((item) => item.includes('Inline expression'))).toBe(true);
+	const o = await inspectScenarioOverlays();
+	expect(o.suggest.isOpen).toBe(true);
+	expect(o.suggest.items.some((item) => item.includes('Inline expression'))).toBe(true);
 });
-
 Then('the inline suggestion popup should be closed', async () => {
-	const overlays = await inspectScenarioOverlays();
-	expect(overlays.suggest.isOpen).toBe(false);
+	expect((await inspectScenarioOverlays()).suggest.isOpen).toBe(false);
 });
-
-Then(
-	'Live Preview should mount {int} inline expression widget(s)',
-	async (world, count: number) => {
-		const res = await inspectScenarioEditor(requireActiveNote(world));
-		expect(res.activeMode).toBe('Live Preview');
-		expect(res.cm6.replacedInlineWidgets.length).toBe(count);
-	},
-);
-
-Then(
-	'Live Preview should reveal raw inline expression {string}',
-	async (world, expectedRaw: string) => {
-		const res = await inspectScenarioEditor(requireActiveNote(world));
-		expect(res.activeMode).toBe('Live Preview');
-		expect(res.cm6.revealedInlineSources.some((src) => src.includes(expectedRaw))).toBe(true);
-	},
-);
-
+Then('Live Preview should mount {int} inline expression widget(s)', async (w, count: number) => {
+	const res = await editor(w);
+	expect(res.activeMode).toBe('Live Preview');
+	expect(res.cm6.replacedInlineWidgets.length).toBe(count);
+});
+Then('Live Preview should reveal raw inline expression {string}', async (w, raw: string) => {
+	const res = await editor(w);
+	expect(res.activeMode).toBe('Live Preview');
+	expect(res.cm6.revealedInlineSources.some((src) => src.includes(raw))).toBe(true);
+});
+Then('the active editor text should contain {string}', async (w, expected: string) => {
+	expect((await editor(w)).cm6.value).toContain(expected);
+});
+Then('the active editor text should not contain {string}', async (w, forbidden: string) => {
+	expect((await editor(w)).cm6.value).not.toContain(forbidden);
+});
 Then(
 	'the editor should report a Rhizome lint error with code {string}',
-	async (world, expectedCode: string) => {
-		const res = await inspectScenarioEditor(requireActiveNote(world));
+	async (w, code: string) => {
+		const diags = (await editor(w)).cm6.diagnostics;
 		expect(
-			res.cm6.diagnostics.some((d) => d.severity === 'error' && d.code === expectedCode),
-			`diagnostics=${JSON.stringify(res.cm6.diagnostics)}`,
+			diags.some((d) => d.severity === 'error' && d.code === code),
+			JSON.stringify(diags),
 		).toBe(true);
 	},
 );
-
-Then('the editor should have no Rhizome lint diagnostics', async (world) => {
-	const res = await inspectScenarioEditor(requireActiveNote(world));
-	const rhizomeDiags = res.cm6.diagnostics.filter((d) => d.source === 'rhizome');
-	expect(rhizomeDiags).toEqual([]);
+Then('the editor should have no Rhizome lint diagnostics', async (w) => {
+	expect((await editor(w)).cm6.diagnostics.filter((d) => d.source === 'rhizome')).toEqual([]);
 });
 
 Then('the template picker modal should be open', async () => {
-	const overlays = await inspectScenarioOverlays();
-	expect(overlays.modal?.kind).toBe('templatePicker');
+	expect((await inspectScenarioOverlays()).modal?.kind).toBe('templatePicker');
 });
-
+Then('the template picker should list:', async (_w, table: PickleTable) => {
+	const o = await inspectScenarioOverlays();
+	expect(o.modal?.kind).toBe('templatePicker');
+	expect(o.modal?.pickerItems.map((i) => i.title)).toEqual(colValues(table));
+});
+Then('the diagnostics logging modal should be open', async () => {
+	expect((await inspectScenarioOverlays()).modal?.kind).toBe('diagnosticsLogging');
+});
 Then('no modal should be open', async () => {
-	const overlays = await inspectScenarioOverlays();
-	expect(overlays.modal).toBeNull();
+	expect((await inspectScenarioOverlays()).modal).toBeNull();
+});
+Then('the template error modal should show code {string}', async (_w, code: string) => {
+	const o = await inspectScenarioOverlays();
+	expect(o.modal?.kind).toBe('templateError');
+	expect(o.modal?.diagnosticCodes).toContain(code);
 });
 
-Then('the template error modal should show code {string}', async (_world, expectedCode: string) => {
-	const overlays = await inspectScenarioOverlays();
-	expect(overlays.modal?.kind).toBe('templateError');
-	expect(overlays.modal?.diagnosticCodes).toContain(expectedCode);
+Then('the sample workbench summary should contain {string}', async (w, expected: string) => {
+	const wb = await firstWorkbench(w);
+	expect(wb.badge).toBe('Sample preview');
+	expect(wb.headerSummary).toContain(expected);
 });
-
-Then('the sample workbench summary should contain {string}', async (world, expected: string) => {
-	const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-	expect(snap.workbenches.length).toBeGreaterThan(0);
-	expect(snap.workbenches[0]!.badge).toBe('Sample preview');
-	expect(snap.workbenches[0]!.headerSummary).toContain(expected);
+Then('the sample workbench preview should list:', async (w, table: PickleTable) => {
+	expect((await firstWorkbench(w)).previewItems).toEqual(colValues(table));
 });
-
+Then('the sample workbench empty notice should contain {string}', async (w, expected: string) => {
+	expect((await firstWorkbench(w)).previewEmptyNotice).toContain(expected);
+});
+Then('the sample workbench target pill should be {string}', async (w, expected: string) => {
+	expect((await firstWorkbench(w)).targetPathPill).toBe(expected);
+});
+Then('the sample workbench tab pill should be {string}', async (w, expected: string) => {
+	expect((await firstWorkbench(w)).tabModePill).toBe(expected);
+});
+Then('Live Preview should keep the sample workbench mounted', async (w) => {
+	const s = await dom(w);
+	expect(s.activeMode).toBe('Live Preview');
+	expect(s.workbenches.length).toBeGreaterThan(0);
+});
 Then(
 	'the sample workbench explain callout {string} should be {word}',
-	async (world, titleQuery: string, rawState: string) => {
-		if (rawState !== 'collapsed' && rawState !== 'expanded') {
-			throw new Error(`Expected "collapsed" or "expanded", received "${rawState}".`);
-		}
-		const snap = await inspectScenarioNoteDom(requireActiveNote(world));
-		expect(
-			snap.workbenches.length,
-			`mode=${snap.activeMode} viewText=${snap.viewText}`,
-		).toBeGreaterThan(0);
-		const matched = snap.workbenches[0]!.explainCallouts.find((c) =>
-			c.title.includes(titleQuery),
-		);
-		expect(
-			matched,
-			`callouts=${JSON.stringify(snap.workbenches[0]!.explainCallouts)}`,
-		).toBeDefined();
-		expect(matched!.collapsed).toBe(rawState === 'collapsed');
+	async (w, titleQuery: string, rawState: string) => {
+		const mode = expectWord(rawState, ['collapsed', 'expanded'] as const);
+		const wb = await firstWorkbench(w);
+		const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
+		expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
+		expect(hit!.collapsed).toBe(mode === 'collapsed');
+	},
+);
+Then(
+	'the sample workbench explain callout {string} should contain {string}',
+	async (w, titleQuery: string, expected: string) => {
+		const wb = await firstWorkbench(w);
+		const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
+		expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
+		expect(hit!.text).toContain(expected);
+	},
+);
+Then(
+	'the sample workbench explain callout {string} should not contain {string}',
+	async (w, titleQuery: string, forbidden: string) => {
+		const wb = await firstWorkbench(w);
+		const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
+		expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
+		expect(hit!.text).not.toContain(forbidden);
 	},
 );
 
-When('I query notes matching {string}', async (world, query: string) => {
-	const res = await runLiveVaultQuery(query);
-	world.lastQueryMatches = res.matchedPaths;
+function expectWord<T extends string>(raw: string, allowed: readonly T[]): T {
+	if (!allowed.includes(raw as T)) {
+		throw new Error(`Expected ${allowed.join(' or ')}, received "${raw}".`);
+	}
+	return raw as T;
+}
+
+Then('the Rhizome folder setting should show a validation error', async () => {
+	expect((await inspectScenarioOverlays()).settings.rhizomeFolderValidationError).toBeTruthy();
+});
+Then('the saved Rhizome folder should be {string}', async (_w, expected: string) => {
+	expect((await inspectPluginStatus()).settings.rhizomeFolder).toBe(expected);
+});
+Then('the Excluded folders setting should show a validation error', async () => {
+	expect((await inspectScenarioOverlays()).settings.excludedFoldersValidationError).toBeTruthy();
+});
+Then('the Excluded folders UI list should contain {string}', async (_w, folder: string) => {
+	expect((await inspectScenarioOverlays()).settings.excludedFoldersUiRows).toContain(folder);
+});
+Then('the Excluded folders UI list should not contain {string}', async (_w, folder: string) => {
+	expect((await inspectScenarioOverlays()).settings.excludedFoldersUiRows).not.toContain(folder);
+});
+Then('diagnostic logging should be {word}', async (_w, state: string) => {
+	const mode = expectWord(state, ['enabled', 'disabled'] as const);
+	expect((await inspectPluginStatus()).settings.loggingEnabled).toBe(mode === 'enabled');
+});
+Then('the diagnostic log level control should be {word}', async (_w, state: string) => {
+	const mode = expectWord(state, ['enabled', 'disabled'] as const);
+	expect((await inspectScenarioOverlays()).settings.logLevelDisabled).toBe(mode === 'disabled');
+});
+Then('the saved diagnostic log level should be {string}', async (_w, level: string) => {
+	expect((await inspectPluginStatus()).settings.logLevel).toBe(level);
+});
+Then('diagnostic log files in the Test Rhizome folder should be {word}', async (_w, st: string) => {
+	const mode = expectWord(st, ['present', 'empty'] as const);
+	const count = (await inspectPluginStatus()).testLogFileCount;
+	if (mode === 'present') expect(count).toBeGreaterThan(0);
+	else expect(count).toBe(0);
 });
 
-Then('the query matches should be:', (world, table: PickleTable) => {
-	const expected = extractSingleColumnValues(table);
-	expect(world.lastQueryMatches).toEqual(expected);
+When('I query notes matching {string}', async (w, query: string) => {
+	w.lastQueryMatches = (await runLiveVaultQuery(query)).matchedPaths;
+});
+Then('the query matches should be:', (w, table: PickleTable) => {
+	expect(w.lastQueryMatches).toEqual(colValues(table));
+});
+Then('the query matches should be empty', (w) => {
+	expect(w.lastQueryMatches).toEqual([]);
 });
 
-Then('the query matches should be empty', (world) => {
-	expect(world.lastQueryMatches).toEqual([]);
+Then('the note {string} should exist on disk', async (_w, path: string) => {
+	expect((await invokeBddVault({ action: 'readNote', path })).exists).toBe(true);
 });
-
-Then('the note {string} should exist on disk', async (_world, notePath: string) => {
-	const res = await invokeBddVault({ action: 'readNote', path: notePath });
-	expect(res.exists).toBe(true);
+Then('the note {string} should not exist on disk', async (_w, path: string) => {
+	expect((await invokeBddVault({ action: 'readNote', path })).exists).toBe(false);
+});
+Then('the note {string} should contain {string}', async (_w, path: string, expected: string) => {
+	expect((await invokeBddVault({ action: 'readNote', path })).content ?? '').toContain(expected);
+});
+Then(
+	'the note {string} should have frontmatter {string} equal to {string}',
+	async (_w, path: string, key: string, expected: string) => {
+		const res = await invokeBddVault({ action: 'readNote', path });
+		expect(String(res.frontmatter?.[key])).toBe(expected);
+	},
+);
+Then('the active workspace note should be {string}', async (_w, expectedPath: string) => {
+	expect((await inspectPluginStatus()).activeFilePath).toBe(expectedPath);
+});
+Then('a workspace tab should be open for {string}', async (_w, expectedPath: string) => {
+	expect((await inspectPluginStatus()).openTestLeafPaths).toContain(expectedPath);
+});
+Then('no workspace tab should be open for {string}', async (_w, forbiddenPath: string) => {
+	expect((await inspectPluginStatus()).openTestLeafPaths).not.toContain(forbiddenPath);
 });

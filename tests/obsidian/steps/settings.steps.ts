@@ -2,6 +2,7 @@ import { runProbe } from '../../../scripts/obsidian-ctl.mjs';
 import {
 	invokeBddEditorSettings,
 	invokeBddUiOverlays,
+	reloadPluginForStartupModalCheck,
 	setObsidianMobileEmulation,
 } from '../bdd-harness';
 import { Given, When } from '../gherkin-bridge';
@@ -83,6 +84,29 @@ When('I toggle diagnostic logging in Settings', async () => {
 
 When('I select diagnostic log level {string} in Settings', async (_world, level: string) => {
 	await invokeBddUiOverlays({ action: 'selectDiagnosticsLogLevelUi', level });
+});
+
+Given('diagnostic logging is {word}', async (_world, rawState: string) => {
+	if (rawState !== 'enabled' && rawState !== 'disabled') {
+		throw new Error(`Expected "enabled" or "disabled", received "${rawState}".`);
+	}
+	await invokeBddEditorSettings({
+		action: 'updateSetting',
+		key: 'loggingEnabled',
+		value: rawState === 'enabled',
+	});
+});
+
+When('I enter {string} in the Rhizome folder setting UI', async (_world, value: string) => {
+	await invokeBddUiOverlays({ action: 'setRhizomeFolderUi', value });
+});
+
+When('I navigate back from the Settings sub-page', async () => {
+	await invokeBddUiOverlays({ action: 'navigateSettingsBack' });
+});
+
+When('Rhizome reloads on startup', async () => {
+	await reloadPluginForStartupModalCheck();
 });
 
 Given('mobile emulation is {word}', async (world, rawState: string) => {

@@ -1,4 +1,5 @@
 import type { Editor, EditorPosition, ViewState, WorkspaceLeaf } from 'obsidian';
+import type { ObsidianPropertyType } from '@core/search/types';
 import type { RhizomeSettings } from '../../../src/settings';
 import {
 	type BddEditorPosition,
@@ -16,6 +17,7 @@ import {
 	markScenarioLeaf,
 	resolveLeafViewMode,
 } from './bdd-probe-helpers';
+import { setSeededTestPropertyType } from './bdd-property-type-helpers';
 import {
 	clickQuarantineRetryInLeaf,
 	seedQuarantinedCodeBlockSentinel,
@@ -76,6 +78,11 @@ export type BddEditorSettingsInput =
 			readonly action: 'updateSetting';
 			readonly key: keyof RhizomeSettings;
 			readonly value: unknown;
+	  }
+	| {
+			readonly action: 'setTestPropertyType';
+			readonly key: string;
+			readonly propertyType: ObsidianPropertyType;
 	  };
 
 /** Output returned by `bdd-editor-settings` operations. */
@@ -193,6 +200,7 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 			if (!input.preserveCursor) {
 				editor.setCursor({ line: 0, ch: 0 });
 			}
+			await (leaf.view as { save?: () => Promise<void> }).save?.();
 			await plugin.devFlushAndSettle();
 			return { action: 'editorEdit', path: safePath, activeMode: resolveLeafViewMode(leaf) };
 		}
@@ -262,6 +270,12 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 					excludedFolders: [...plugin.settings.excludedFolders],
 				},
 			};
+		}
+
+		if (input.action === 'setTestPropertyType') {
+			await setSeededTestPropertyType(app, plugin, input.key, input.propertyType);
+			await plugin.devFlushAndSettle();
+			return { action: 'setTestPropertyType' };
 		}
 
 		throw new ProbeError(

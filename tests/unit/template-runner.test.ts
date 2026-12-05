@@ -144,13 +144,33 @@ async function createRunnerHarness(activeFilePath?: string): Promise<InMemoryVau
 			fileCaches.set(file.path, { ...(fileCaches.get(file.path) ?? {}), frontmatter: fm });
 		},
 	};
+	let currentActiveLeaf: {
+		path: string | null;
+		openFile?: (file: ObsidianTFile, state?: { active?: boolean }) => Promise<void>;
+	} = { path: activeFilePath ?? null };
 	rawApp.workspace['getActiveFile'] = () =>
-		activeFilePath ? (files.find((f) => f.path === activeFilePath) ?? null) : null;
-	rawApp.workspace['getLeaf'] = () => ({
-		openFile: async (file: ObsidianTFile, state?: { active?: boolean }) => {
-			openedTabs.push({ path: file.path, active: state?.active === true });
-		},
-	});
+		currentActiveLeaf.path
+			? (files.find((f) => f.path === currentActiveLeaf.path) ?? null)
+			: null;
+	rawApp.workspace['getMostRecentLeaf'] = () => currentActiveLeaf;
+	rawApp.workspace['setActiveLeaf'] = (leaf: typeof currentActiveLeaf) => {
+		currentActiveLeaf = leaf;
+	};
+	rawApp.workspace['getLeaf'] = () => {
+		const createdLeaf: typeof currentActiveLeaf = {
+			path: null,
+			openFile: async (file: ObsidianTFile, state?: { active?: boolean }) => {
+				createdLeaf.path = file.path;
+				openedTabs.push({ path: file.path, active: state?.active === true });
+				if (state?.active === true) {
+					currentActiveLeaf = createdLeaf;
+				}
+			},
+		};
+		// Simulate Obsidian's default `focusNewTab: true` activating newly created tabs immediately.
+		currentActiveLeaf = createdLeaf;
+		return createdLeaf;
+	};
 
 	const baseApp = rawApp as unknown as App;
 	const plugin = new RhizomePlugin(baseApp, createMockManifest() as PluginManifest);
@@ -242,6 +262,31 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			{ path: 'Projects/Current/Alpha 1.md', active: false },
 			{ path: 'Projects/Current/Gamma.md', active: true },
 		]);
+		expect(h.app.workspace.getActiveFile()?.path).toBe('Projects/Current/Gamma.md');
+	});
+
+	it('preserves the prior active leaf when all created notes use background or closed tab modes under focusNewTab', async () => {
+		const h = await createRunnerHarness('Projects/Current/Context.md');
+		h.putNote('Projects/Current/Context.md', 'active context');
+		const tpl = h.putNote(
+			'◊Rhizome/templates/Background Pack.md',
+			[
+				'```rhizome',
+				'{%- target "Projects/Current/BgOne" -%}',
+				'Background one',
+				'```',
+				'',
+				'```rhizome closed',
+				'{%- target "Projects/Current/ClosedTwo" -%}',
+				'Closed two',
+				'```',
+			].join('\n'),
+		);
+
+		const res = await executeCreateNoteFromTemplate(h.plugin, tpl);
+		expect(res.ok).toBe(true);
+		expect(h.openedTabs).toEqual([{ path: 'Projects/Current/BgOne.md', active: false }]);
+		expect(h.app.workspace.getActiveFile()?.path).toBe('Projects/Current/Context.md');
 	});
 
 	it('aborts all-or-nothing during preflight when a later block fails, writing zero files and opening TemplateErrorModal', async () => {

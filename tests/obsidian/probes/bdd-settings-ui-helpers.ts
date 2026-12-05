@@ -39,6 +39,8 @@ interface InternalSettingManager {
 	readonly pageStack?: readonly unknown[];
 	readonly titleTextEl?: HTMLElement;
 	readonly backButtonEl?: HTMLElement;
+	getCurrentPageEl?: () => HTMLElement | null;
+	closePage?: () => void;
 	open(): void;
 	openTabById(id: string): unknown;
 	close(): void;
@@ -67,6 +69,10 @@ export function getEditorSuggestManager(app: App): InternalEditorSuggestManager 
 }
 
 function getActiveSettingsPageRoot(setting: InternalSettingManager): HTMLElement | null {
+	if (typeof setting.getCurrentPageEl === 'function') {
+		const current = setting.getCurrentPageEl();
+		if (current) return current;
+	}
 	const pages = setting.tabContentContainer
 		? Array.from(
 				setting.tabContentContainer.querySelectorAll<HTMLElement>('.vertical-tab-content'),
@@ -173,7 +179,8 @@ export function tryExecuteSettingsUiAction(
 		return true;
 	}
 	if (act.action === 'navigateSettingsBack') {
-		setting?.backButtonEl?.click();
+		if (typeof setting?.closePage === 'function') setting.closePage();
+		else setting?.backButtonEl?.click();
 		return true;
 	}
 	if (act.action === 'setRhizomeFolderUi') {

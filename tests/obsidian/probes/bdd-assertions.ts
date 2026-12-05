@@ -121,7 +121,7 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 		const res = await plugin.query({ match: input.query });
 		return {
 			action: 'runQuery',
-			matchedPaths: (res.match ?? []).map((m) => m.file.path),
+			matchedPaths: [...(res.match ?? []).map((m) => m.file.path)].sort(),
 		};
 	}
 

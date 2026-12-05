@@ -31,56 +31,56 @@ import type {
 } from './probes/bdd-lifecycle';
 import type { BddUiOverlaysInput, BddUiOverlaysSnapshot } from './probes/bdd-ui-overlays';
 import type { BddVaultInput, BddVaultOutput } from './probes/bdd-vault';
+import type { PluginStatusOutput } from './probes/plugin-status';
+
+async function unwrapProbe<T>(name: string, input: unknown): Promise<T> {
+	const env = await runProbe<T>(name, input);
+	if (!env.ok) throw new Error(`${name} failed [${env.error.code}]: ${env.error.message}`);
+	return env.data;
+}
 
 /** Runs `bdd-lifecycle` inside `obsidian-narradin` and returns its typed output payload. */
 export async function invokeBddLifecycle<T extends BddLifecycleOutput = BddLifecycleOutput>(
 	input: BddLifecycleInput,
 ): Promise<T> {
-	const env = await runProbe<T>('bdd-lifecycle', input);
-	if (!env.ok) {
-		throw new Error(`bdd-lifecycle failed [${env.error.code}]: ${env.error.message}`);
-	}
-	return env.data;
+	return unwrapProbe<T>('bdd-lifecycle', input);
 }
 
 /** Runs `bdd-vault` inside `obsidian-narradin` and returns its typed output payload. */
 export async function invokeBddVault(input: BddVaultInput): Promise<BddVaultOutput> {
-	const env = await runProbe<BddVaultOutput>('bdd-vault', input);
-	if (!env.ok) {
-		throw new Error(`bdd-vault failed [${env.error.code}]: ${env.error.message}`);
-	}
-	return env.data;
+	return unwrapProbe<BddVaultOutput>('bdd-vault', input);
 }
 
 /** Runs `bdd-editor-settings` inside `obsidian-narradin` and returns its typed output payload. */
 export async function invokeBddEditorSettings(
 	input: BddEditorSettingsInput,
 ): Promise<BddEditorSettingsOutput> {
-	const env = await runProbe<BddEditorSettingsOutput>('bdd-editor-settings', input);
-	if (!env.ok) {
-		throw new Error(`bdd-editor-settings failed [${env.error.code}]: ${env.error.message}`);
-	}
-	return env.data;
+	return unwrapProbe<BddEditorSettingsOutput>('bdd-editor-settings', input);
 }
 
 /** Dispatches focus-free Rung 1 CDP input inside `obsidian-narradin` via `bdd-cdp-input`. */
 export async function invokeBddCdpInput(input: BddCdpInput): Promise<BddCdpInputOutput> {
-	const env = await runProbe<BddCdpInputOutput>('bdd-cdp-input', input);
-	if (!env.ok) {
-		throw new Error(`bdd-cdp-input failed [${env.error.code}]: ${env.error.message}`);
-	}
-	return env.data;
+	return unwrapProbe<BddCdpInputOutput>('bdd-cdp-input', input);
 }
 
 /** Drives or inspects modals, Settings UI, and `EditorSuggest` popups via `bdd-ui-overlays`. */
 export async function invokeBddUiOverlays(
 	input: BddUiOverlaysInput,
 ): Promise<BddUiOverlaysSnapshot> {
-	const env = await runProbe<BddUiOverlaysSnapshot>('bdd-ui-overlays', input);
-	if (!env.ok) {
-		throw new Error(`bdd-ui-overlays failed [${env.error.code}]: ${env.error.message}`);
-	}
-	return env.data;
+	return unwrapProbe<BddUiOverlaysSnapshot>('bdd-ui-overlays', input);
+}
+
+/** Inspects settled plugin, workspace, and Test log state via `plugin-status`. */
+export async function inspectPluginStatus(): Promise<PluginStatusOutput> {
+	return unwrapProbe<PluginStatusOutput>('plugin-status', { settle: true });
+}
+
+/** Reloads Rhizome without preflight modal dismissal so `DiagnosticsLoggingModal` can open on startup. */
+export async function reloadPluginForStartupModalCheck(
+	repoRoot: string = path.resolve(import.meta.dirname, '../..'),
+): Promise<PluginStatusOutput> {
+	await reloadPluginInObsidian({ repoRoot, skipPreflight: true, buildDev: false });
+	return inspectPluginStatus();
 }
 
 /** Inspects active modals, Settings UI, and `EditorSuggest` popups via `bdd-ui-overlays`. */
@@ -274,6 +274,7 @@ export function runLiveObsidianFeatures(featuresDir: string): void {
 		expect(teardownState.finalIsMobile).toBe(setupState.wasMobile);
 		expect(teardownState.finalSettings).toEqual(setupState.preRunSettings);
 		expect(teardownState.authorFolderDigests).toEqual(setupState.authorFolderDigests);
+		expect(teardownState.typesJsonDigest).toEqual(setupState.typesJsonDigest);
 	});
 
 	registerCompiledFeatures(compiledFeatures, {

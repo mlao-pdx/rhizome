@@ -150,6 +150,10 @@ When('I click the {string} button in the active modal', async (_world, buttonTex
 	await invokeBddUiOverlays({ action: 'clickModalButton', buttonText });
 });
 
+When('I select {string} in the active modal dropdown', async (_world, value: string) => {
+	await invokeBddUiOverlays({ action: 'setModalDropdown', value });
+});
+
 When(
 	'I hover explain callout {string} in the sample workbench',
 	async (world, titleQuery: string) => {

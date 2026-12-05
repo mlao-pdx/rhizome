@@ -149,14 +149,23 @@ export function execObsidianCli(args, options = {}) {
 	const fullArgs = [`vault=${vault}`, ...args];
 
 	return new Promise((resolve, reject) => {
-		execFileFn(
+		let streamedOut = '';
+		let settledAfterEvalFlush = false;
+		/** @type {ReturnType<typeof setTimeout> | null} */
+		let postEvalExitTimer = null;
+
+		const child = execFileFn(
 			'obsidian',
 			fullArgs,
 			{ encoding: 'utf8', timeout, maxBuffer, killSignal: 'SIGKILL' },
 			(error, stdout, stderr) => {
+				if (postEvalExitTimer !== null) {
+					clearTimeout(postEvalExitTimer);
+					postEvalExitTimer = null;
+				}
 				const outStr = typeof stdout === 'string' ? stdout : String(stdout ?? '');
 				const errStr = typeof stderr === 'string' ? stderr : String(stderr ?? '');
-				if (error) {
+				if (error && !settledAfterEvalFlush) {
 					const rawCode = /** @type {{ code?: unknown }} */ (error).code;
 					const exitCode = typeof rawCode === 'number' ? rawCode : null;
 					reject(
@@ -173,9 +182,30 @@ export function execObsidianCli(args, options = {}) {
 					);
 					return;
 				}
-				resolve({ stdout: outStr, stderr: errStr, args: fullArgs });
+				resolve({ stdout: outStr || streamedOut, stderr: errStr, args: fullArgs });
 			},
 		);
+
+		if (args[0] === 'eval' && child && child.stdout && typeof child.stdout.on === 'function') {
+			child.stdout.on('data', (chunk) => {
+				streamedOut += String(chunk);
+				if (
+					postEvalExitTimer === null &&
+					streamedOut.endsWith('\n') &&
+					/(?:^|\n)=>\s*\S/.test(streamedOut)
+				) {
+					postEvalExitTimer = setTimeout(() => {
+						settledAfterEvalFlush = true;
+						try {
+							child.kill('SIGKILL');
+						} catch {
+							// Ignore if already exited.
+						}
+					}, 250);
+					postEvalExitTimer.unref?.();
+				}
+			});
+		}
 	});
 }
 

@@ -292,7 +292,9 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 					remaining.folders.length === 0 &&
 					typeof adapter.rmdir === 'function'
 				) {
-					await adapter.rmdir(logsFolder, false);
+					// Electron's FileSystemAdapter#rmdir forwards `recursive` to `fsPromises.rm`,
+					// which throws EISDIR when `recursive` is false even on an empty directory.
+					await adapter.rmdir(logsFolder, true);
 				}
 			}
 		});

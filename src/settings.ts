@@ -14,6 +14,7 @@ import {
 	validateRhizomeFolderPath,
 } from '@core/templates';
 import type { LogLevel } from '@ports/logger-port';
+import { trackDevPromise } from './adapters/dev-quiescence';
 import { LEVEL_ORDER } from './adapters/logger-format';
 import { mergeSettings } from './adapters/plugin-data-store';
 import RhizomePlugin from './main';
@@ -87,19 +88,29 @@ export class DiagnosticsLoggingModal extends Modal {
 				button
 					.setCta()
 					.setButtonText('Turn off logging')
-					.onClick(async () => {
-						this.plugin.settings.loggingEnabled = false;
-						this.plugin.settings.logLevel = this.selectedLevel;
-						await this.plugin.saveSettings();
-						this.close();
+					.onClick(() => {
+						const savePromise = (async () => {
+							this.plugin.settings.loggingEnabled = false;
+							this.plugin.settings.logLevel = this.selectedLevel;
+							await this.plugin.saveSettings();
+							this.close();
+						})();
+						return __DEV__
+							? trackDevPromise(this.app, savePromise, 'diagnosticsModal.turnOff')
+							: savePromise;
 					}),
 			)
 			.addButton((button) =>
-				button.setButtonText('Continue logging').onClick(async () => {
-					this.plugin.settings.loggingEnabled = true;
-					this.plugin.settings.logLevel = this.selectedLevel;
-					await this.plugin.saveSettings();
-					this.close();
+				button.setButtonText('Continue logging').onClick(() => {
+					const savePromise = (async () => {
+						this.plugin.settings.loggingEnabled = true;
+						this.plugin.settings.logLevel = this.selectedLevel;
+						await this.plugin.saveSettings();
+						this.close();
+					})();
+					return __DEV__
+						? trackDevPromise(this.app, savePromise, 'diagnosticsModal.continue')
+						: savePromise;
 				}),
 			);
 	}
@@ -134,35 +145,41 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 * persist through `this.plugin.saveSettings()` (`PluginDataStore`) rather
 	 * than Obsidian's default `this.plugin.saveData(this.plugin.settings)`.
 	 */
-	override async setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
-		const prevExcluded = this.plugin.settings.excludedFolders;
-		this.plugin.settings = mergeSettings(
-			DEFAULT_SETTINGS,
-			{
-				...this.plugin.settings,
-				[key]: value,
-			},
-			this.app.vault.configDir,
-		);
-		await this.plugin.saveSettings();
-		if (key === 'rhizomeFolder') {
-			this.plugin.handleRhizomeFolderChanged?.();
-		} else if (key === 'newNoteDefaultFolderRung') {
-			this.plugin.codeBlockRenderCache?.clear();
-			this.plugin.activeQueryRoster?.resetAll();
-		} else if (key === 'excludedFolders') {
-			this.update();
-			const nextExcluded = this.plugin.settings.excludedFolders;
-			const excludedChanged =
-				nextExcluded.length !== prevExcluded.length ||
-				nextExcluded.some((folder, idx) => folder !== prevExcluded[idx]);
-			if (excludedChanged) {
-				await this.plugin.handleExcludedFoldersChanged?.();
+	override setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
+		const run = async (): Promise<void> => {
+			const prevExcluded = this.plugin.settings.excludedFolders;
+			this.plugin.settings = mergeSettings(
+				DEFAULT_SETTINGS,
+				{
+					...this.plugin.settings,
+					[key]: value,
+				},
+				this.app.vault.configDir,
+			);
+			await this.plugin.saveSettings();
+			if (key === 'rhizomeFolder') {
+				this.plugin.handleRhizomeFolderChanged?.();
+			} else if (key === 'newNoteDefaultFolderRung') {
+				this.plugin.codeBlockRenderCache?.clear();
+				this.plugin.activeQueryRoster?.resetAll();
+			} else if (key === 'excludedFolders') {
+				this.update();
+				const nextExcluded = this.plugin.settings.excludedFolders;
+				const excludedChanged =
+					nextExcluded.length !== prevExcluded.length ||
+					nextExcluded.some((folder, idx) => folder !== prevExcluded[idx]);
+				if (excludedChanged) {
+					await this.plugin.handleExcludedFoldersChanged?.();
+				}
 			}
-		}
-		if (key === 'loggingEnabled' || key === 'logLevel') {
-			this.update();
-		}
+			if (key === 'loggingEnabled' || key === 'logLevel') {
+				this.update();
+			}
+		};
+		const promise = run();
+		return __DEV__
+			? trackDevPromise(this.app, promise, `settings.setControlValue:${key}`)
+			: promise;
 	}
 
 	/**
@@ -310,8 +327,15 @@ export class RhizomeSettingTab extends PluginSettingTab {
 							button
 								.setDestructive()
 								.setButtonText('Clear logs')
-								.onClick(async () => {
-									await this.plugin.loggerAdapter.clearLogs();
+								.onClick(() => {
+									const clearPromise = this.plugin.loggerAdapter.clearLogs();
+									return __DEV__
+										? trackDevPromise(
+												this.app,
+												clearPromise,
+												'settings.clearLogs',
+											)
+										: clearPromise;
 								}),
 						);
 					},

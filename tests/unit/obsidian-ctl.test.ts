@@ -16,6 +16,12 @@ import {
 	runObsidianCtlCli,
 	runProbe,
 } from '../../scripts/obsidian-ctl.mjs';
+import {
+	assertSeededTestPropertyKey,
+	computeTypesJsonDigest,
+	purgeSeededPropertyTypes,
+	setSeededTestPropertyType,
+} from '../obsidian/probes/bdd-property-type-helpers';
 import type { PluginStatusOutput } from '../obsidian/probes/plugin-status';
 import { assertTestMutationPath, ProbeError } from '../obsidian/probes/probe-harness';
 import type { TestSandboxRoundtripOutput } from '../obsidian/probes/test-sandbox-roundtrip';
@@ -74,6 +80,104 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 					expect((err as ProbeError).code).toBe('PATH_GUARD_VIOLATION');
 				}
 			}
+		});
+	});
+
+	describe('bdd-property-type-helpers', () => {
+		it('enforces the bdd* key guard and restores pre-run types.json digests on purge', async () => {
+			expect(assertSeededTestPropertyKey('bddEstimate')).toBe('bddEstimate');
+			expect(assertSeededTestPropertyKey('  bdd_score_2  ')).toBe('bdd_score_2');
+
+			for (const badKey of [undefined, null, '', 'status', 'priority', 'bdd-bad', 'x_bdd']) {
+				expect(() => assertSeededTestPropertyKey(badKey)).toThrow(ProbeError);
+				try {
+					assertSeededTestPropertyKey(badKey);
+				} catch (err) {
+					expect((err as ProbeError).code).toBe('PATH_GUARD_VIOLATION');
+				}
+			}
+
+			let typesJsonText = JSON.stringify(
+				{ types: { status: 'text', bddExisting: 'text' } },
+				null,
+				2,
+			);
+			const assignedWidgets: Record<string, { name: string; widget: string }> = {
+				status: { name: 'status', widget: 'text' },
+				bddexisting: { name: 'bddExisting', widget: 'text' },
+			};
+			const flushTypes = (): void => {
+				const out: Record<string, string> = {};
+				for (const entry of Object.values(assignedWidgets)) {
+					out[entry.name] = entry.widget;
+				}
+				typesJsonText = JSON.stringify({ types: out }, null, 2);
+			};
+
+			let clearedDocs = 0;
+			let notifiedTypesPath = '';
+			let failFirstUnset = true;
+			const mockApp = {
+				vault: {
+					configDir: '.obsidian',
+					adapter: {
+						exists: async (p: string) => p === '.obsidian/types.json',
+						read: async () => typesJsonText,
+					},
+				},
+				metadataTypeManager: {
+					assignedWidgets,
+					setType: async (name: string, widget: string) => {
+						const lower = name.toLowerCase();
+						if (assignedWidgets[lower]) {
+							assignedWidgets[lower].widget = widget;
+						} else {
+							assignedWidgets[lower] = { name, widget };
+						}
+						flushTypes();
+					},
+					unsetType: async (name: string) => {
+						if (failFirstUnset) {
+							failFirstUnset = false;
+							throw new Error('simulated transient write error');
+						}
+						delete assignedWidgets[name.toLowerCase()];
+						flushTypes();
+					},
+				},
+			} as unknown as Parameters<typeof setSeededTestPropertyType>[0];
+
+			const mockPlugin = {
+				documentCache: {
+					clear: () => {
+						clearedDocs++;
+					},
+				},
+				codeBlockRenderCache: { clear: () => {} },
+				inlineHostResolver: {
+					notifyMetadataChanged: (p: string) => {
+						notifiedTypesPath = p;
+					},
+				},
+				activeQueryRoster: {
+					markVaultDirty: () => {},
+					resetAll: () => {},
+				},
+			} as unknown as Parameters<typeof setSeededTestPropertyType>[1];
+
+			const beforeDigest = await computeTypesJsonDigest(mockApp);
+			await setSeededTestPropertyType(mockApp, mockPlugin, 'bddEstimate', 'number');
+			await setSeededTestPropertyType(mockApp, mockPlugin, 'bddExisting', 'checkbox');
+			expect(clearedDocs).toBe(2);
+			expect(notifiedTypesPath).toBe('.obsidian/types.json');
+			expect(await computeTypesJsonDigest(mockApp)).not.toBe(beforeDigest);
+
+			await expect(purgeSeededPropertyTypes(mockApp, mockPlugin)).rejects.toThrow(
+				'simulated transient write error',
+			);
+			const purgedCount = await purgeSeededPropertyTypes(mockApp, mockPlugin);
+			expect(purgedCount).toBe(2);
+			expect(await computeTypesJsonDigest(mockApp)).toBe(beforeDigest);
 		});
 	});
 

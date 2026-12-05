@@ -1,6 +1,7 @@
 import { type App, MarkdownView, Modal, Setting, type TFile } from 'obsidian';
 import { formatSourceCaretSnippet } from '@core/search';
 import type { TemplateDiagnostic } from '@core/templates';
+import { trackDevPromise } from '../adapters/dev-quiescence';
 
 /**
  * Diagnostics collected for a single top-level `rhizome` codeblock during preflight.
@@ -126,7 +127,16 @@ export class TemplateErrorModal extends Modal {
 					.setCta()
 					.onClick(() => {
 						this.close();
-						void this.openTemplateAtErrorLine();
+						const openPromise = this.openTemplateAtErrorLine();
+						if (__DEV__) {
+							void trackDevPromise(
+								this.app,
+								openPromise,
+								'templateErrorModal.openTemplate',
+							);
+						} else {
+							void openPromise;
+						}
 					}),
 			);
 	}

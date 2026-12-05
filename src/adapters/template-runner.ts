@@ -6,6 +6,7 @@ import {
 	Notice,
 	Platform,
 	type TFile,
+	type WorkspaceLeaf,
 } from 'obsidian';
 import {
 	hasInternalRhizomeFlag,
@@ -30,6 +31,7 @@ import {
 import type RhizomePlugin from '../main';
 import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
+import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import {
 	buildTemplateMetadataSnapshot,
@@ -228,7 +230,7 @@ async function ensureParentFolders(app: App, normalizedFilePath: string): Promis
  * if any block fails, and otherwise creates each note, applies frontmatter via `processFrontMatter`,
  * and opens tabs according to each block's `tabMode`.
  */
-export async function executeCreateNoteFromTemplate(
+async function executeCreateNoteFromTemplateImpl(
 	plugin: RhizomePlugin,
 	templateFile: TFile,
 ): Promise<CreateNoteFromTemplateResult> {
@@ -346,6 +348,18 @@ export async function executeCreateNoteFromTemplate(
 		}
 	}
 
+	const workspaceWithTabs = plugin.app.workspace as {
+		getMostRecentLeaf?: () => WorkspaceLeaf | null;
+		setActiveLeaf?: (leaf: WorkspaceLeaf, params?: { focus?: boolean }) => void;
+		getLeaf?: (newLeaf?: boolean | 'tab') => WorkspaceLeaf;
+	};
+	const priorActiveLeaf =
+		typeof workspaceWithTabs.getMostRecentLeaf === 'function'
+			? workspaceWithTabs.getMostRecentLeaf()
+			: null;
+	let targetActiveLeaf: WorkspaceLeaf | null = null;
+	let openedBackgroundTab = false;
+
 	for (let i = 0; i < stagedCreates.length; i++) {
 		const staged = stagedCreates[i]!;
 		const finalPath = normalizePath(claimRegistry.reverifyClaim(i, staged.targetPath));
@@ -366,18 +380,28 @@ export async function executeCreateNoteFromTemplate(
 
 		createdFiles.push(createdFile);
 
-		if (staged.tabMode !== 'closed') {
-			const workspaceWithGetLeaf = plugin.app.workspace as {
-				getLeaf?: (newLeaf?: boolean | 'tab') => {
-					openFile: (file: TFile, openState?: { active?: boolean }) => Promise<void>;
-				};
-			};
-			if (typeof workspaceWithGetLeaf.getLeaf === 'function') {
-				const shouldActivate = staged.tabMode === 'active' && i === lastActiveIndex;
-				const leaf = workspaceWithGetLeaf.getLeaf('tab');
-				await leaf.openFile(createdFile, { active: shouldActivate });
+		if (staged.tabMode !== 'closed' && typeof workspaceWithTabs.getLeaf === 'function') {
+			const shouldActivate = staged.tabMode === 'active' && i === lastActiveIndex;
+			const leaf = workspaceWithTabs.getLeaf('tab');
+			await leaf.openFile(createdFile, { active: shouldActivate });
+			if (shouldActivate) {
+				targetActiveLeaf = leaf;
+			} else {
+				openedBackgroundTab = true;
 			}
 		}
+	}
+
+	// Obsidian's `workspace.getLeaf('tab')` activates the newly created tab immediately when
+	// `focusNewTab` is enabled, even before `openFile(..., { active: false })` runs. Restore
+	// the intended active leaf whenever a background tab was opened.
+	const desiredLeaf = targetActiveLeaf ?? priorActiveLeaf;
+	if (
+		openedBackgroundTab &&
+		desiredLeaf !== null &&
+		typeof workspaceWithTabs.setActiveLeaf === 'function'
+	) {
+		workspaceWithTabs.setActiveLeaf(desiredLeaf, { focus: false });
 	}
 
 	plugin.loggerAdapter?.log(
@@ -399,13 +423,21 @@ export async function executeCreateNoteFromTemplate(
 	return { ok: true, createdFiles, errorGroups: [] };
 }
 
+export function executeCreateNoteFromTemplate(
+	plugin: RhizomePlugin,
+	templateFile: TFile,
+): Promise<CreateNoteFromTemplateResult> {
+	const promise = executeCreateNoteFromTemplateImpl(plugin, templateFile);
+	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.createNote') : promise;
+}
+
 /**
  * Executes `"atCursor"` mode on `templateFile`: renders all top-level `rhizome` and `rhizome-sample`
  * blocks in memory against the real `hostFile` (`this`), collecting rendered Markdown (including
  * inline `[!danger]` error callouts if any block fails) and inserting all blocks joined by `\n\n`
  * in a single `editor.replaceSelection(...)` call so one Undo reverts the entire insertion.
  */
-export async function executeInsertFromTemplate(
+async function executeInsertFromTemplateImpl(
 	plugin: RhizomePlugin,
 	editor: Editor,
 	hostFile: TFile | null,
@@ -534,48 +566,66 @@ export async function executeInsertFromTemplate(
 	return { ok: true, insertedMarkdown: joinedMarkdown, errorGroups: [] };
 }
 
+export function executeInsertFromTemplate(
+	plugin: RhizomePlugin,
+	editor: Editor,
+	hostFile: TFile | null,
+	templateFile: TFile,
+): Promise<InsertFromTemplateResult> {
+	const promise = executeInsertFromTemplateImpl(plugin, editor, hostFile, templateFile);
+	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.insertAtCursor') : promise;
+}
+
 /**
  * Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"newNote"`.
  */
-export async function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): Promise<void> {
-	const folderConfig: TemplateFolderConfig = {
-		rhizomeFolder: plugin.settings.rhizomeFolder,
-		configDir: plugin.app.vault.configDir,
+export function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): Promise<void> {
+	const run = async (): Promise<void> => {
+		const folderConfig: TemplateFolderConfig = {
+			rhizomeFolder: plugin.settings.rhizomeFolder,
+			configDir: plugin.app.vault.configDir,
+		};
+		const items = await discoverExecutableTemplates(plugin.app, folderConfig);
+		if (items.length === 0) {
+			const resolved = resolveTemplateFolders(folderConfig);
+			new Notice(
+				`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
+			);
+			return;
+		}
+		new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
+			void executeCreateNoteFromTemplate(plugin, chosen.file);
+		}).open();
 	};
-	const items = await discoverExecutableTemplates(plugin.app, folderConfig);
-	if (items.length === 0) {
-		const resolved = resolveTemplateFolders(folderConfig);
-		new Notice(
-			`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
-		);
-		return;
-	}
-	new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
-		void executeCreateNoteFromTemplate(plugin, chosen.file);
-	}).open();
+	const promise = run();
+	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openCreatePicker') : promise;
 }
 
 /**
  * Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`.
  */
-export async function openInsertFromTemplatePicker(
+export function openInsertFromTemplatePicker(
 	plugin: RhizomePlugin,
 	editor: Editor,
 	hostFile: TFile | null,
 ): Promise<void> {
-	const folderConfig: TemplateFolderConfig = {
-		rhizomeFolder: plugin.settings.rhizomeFolder,
-		configDir: plugin.app.vault.configDir,
+	const run = async (): Promise<void> => {
+		const folderConfig: TemplateFolderConfig = {
+			rhizomeFolder: plugin.settings.rhizomeFolder,
+			configDir: plugin.app.vault.configDir,
+		};
+		const items = await discoverExecutableTemplates(plugin.app, folderConfig);
+		if (items.length === 0) {
+			const resolved = resolveTemplateFolders(folderConfig);
+			new Notice(
+				`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
+			);
+			return;
+		}
+		new TemplatePickerModal(plugin.app, items, 'atCursor', (chosen) => {
+			void executeInsertFromTemplate(plugin, editor, hostFile, chosen.file);
+		}).open();
 	};
-	const items = await discoverExecutableTemplates(plugin.app, folderConfig);
-	if (items.length === 0) {
-		const resolved = resolveTemplateFolders(folderConfig);
-		new Notice(
-			`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
-		);
-		return;
-	}
-	new TemplatePickerModal(plugin.app, items, 'atCursor', (chosen) => {
-		void executeInsertFromTemplate(plugin, editor, hostFile, chosen.file);
-	}).open();
+	const promise = run();
+	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openInsertPicker') : promise;
 }

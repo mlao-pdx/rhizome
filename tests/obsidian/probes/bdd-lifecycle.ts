@@ -9,6 +9,7 @@ import {
 	isQuarantinedTestPath,
 	trashNonQuarantinedTestEntries,
 } from './bdd-probe-helpers';
+import { computeTypesJsonDigest, purgeSeededPropertyTypes } from './bdd-property-type-helpers';
 import { getEditorSuggestManager, getSettingManager } from './bdd-settings-ui-helpers';
 import { dismissBenignStartupOverlays } from './bdd-startup-modal-guard';
 import { purgeSeededSentinels } from './bdd-workbench-helpers';
@@ -52,6 +53,7 @@ export interface BddLifecycleSetupOutput {
 	readonly dismissedStartupModals: readonly string[];
 	readonly trackedAuthorFolders: readonly string[];
 	readonly authorFolderDigests: Readonly<Record<string, string>>;
+	readonly typesJsonDigest: string;
 	readonly baselineDocumentCacheDigest: string;
 	readonly baselineDocumentCacheSize: number;
 }
@@ -64,6 +66,7 @@ export interface BddLifecycleAfterEachOutput {
 	readonly closedModals: number;
 	readonly detachedLeaves: number;
 	readonly purgedSentinels: number;
+	readonly purgedPropertyTypes: number;
 	readonly remainingModals: number;
 	readonly remainingSuggests: number;
 	readonly trashedPaths: readonly string[];
@@ -78,6 +81,7 @@ export interface BddLifecycleTeardownOutput {
 	readonly finalSettings: RhizomeSettings;
 	readonly finalIsMobile: boolean;
 	readonly authorFolderDigests: Readonly<Record<string, string>>;
+	readonly typesJsonDigest: string;
 	readonly trashedPaths: readonly string[];
 }
 
@@ -139,6 +143,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		);
 		await detachScenarioLeaves(app, quarantinedPrefixes);
 		await purgeSeededSentinels(plugin);
+		await purgeSeededPropertyTypes(app, plugin);
 		await trashNonQuarantinedTestEntries(app, quarantinedPrefixes);
 
 		const baselineExcluded = [...preRunSettings.excludedFolders];
@@ -159,6 +164,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			...new Set([preRunSettings.rhizomeFolder, '◊Rhizome', 'Rhizome']),
 		];
 		const authorFolderDigests = await computeVaultFolderDigests(app, trackedAuthorFolders);
+		const typesJsonDigest = await computeTypesJsonDigest(app);
 
 		return {
 			action: 'setup',
@@ -170,6 +176,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			dismissedStartupModals,
 			trackedAuthorFolders,
 			authorFolderDigests,
+			typesJsonDigest,
 			baselineDocumentCacheDigest: plugin.documentCache.digest(),
 			baselineDocumentCacheSize: plugin.documentCache.size,
 		};
@@ -181,7 +188,18 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		const purgedSentinels = await purgeSeededSentinels(plugin);
 		await cdp?.cleanup();
 
-		await applySettingsViaSettingTab(plugin, input.baselineSettings, ALL_SETTINGS_KEYS);
+		if (plugin.settings.loggingEnabled) {
+			await plugin.settingTab.setControlValue('loggingEnabled', false);
+		}
+		await plugin.loggerAdapter.flush();
+		if (plugin.settings.rhizomeFolder.startsWith('Test/')) {
+			await plugin.loggerAdapter.clearLogs();
+		}
+		const purgedPropertyTypes = await purgeSeededPropertyTypes(app, plugin);
+		await applySettingsViaSettingTab(plugin, input.baselineSettings, NON_LOGGING_KEYS);
+		if (input.baselineSettings.loggingEnabled) {
+			await plugin.settingTab.setControlValue('loggingEnabled', true);
+		}
 		const trashedPaths = await trashNonQuarantinedTestEntries(app, input.quarantinedPrefixes);
 
 		await plugin.devFlushAndSettle();
@@ -208,6 +226,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			closedModals,
 			detachedLeaves,
 			purgedSentinels,
+			purgedPropertyTypes,
 			remainingModals,
 			remainingSuggests,
 			trashedPaths,
@@ -232,10 +251,15 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			});
 		}
 
-		const trashedPaths = await trashNonQuarantinedTestEntries(app, input.quarantinedPrefixes);
 		if (plugin.settings.loggingEnabled) {
 			await plugin.settingTab.setControlValue('loggingEnabled', false);
 		}
+		await plugin.loggerAdapter.flush();
+		if (plugin.settings.rhizomeFolder.startsWith('Test/')) {
+			await plugin.loggerAdapter.clearLogs();
+		}
+		await purgeSeededPropertyTypes(app, plugin);
+		const trashedPaths = await trashNonQuarantinedTestEntries(app, input.quarantinedPrefixes);
 		await applySettingsViaSettingTab(plugin, input.preRunSettings, NON_LOGGING_KEYS);
 		await plugin.devFlushAndSettle();
 		await plugin.query({});
@@ -249,12 +273,14 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			app,
 			input.trackedAuthorFolders,
 		);
+		const typesJsonDigest = await computeTypesJsonDigest(app);
 
 		return {
 			action: 'teardown',
 			finalSettings,
 			finalIsMobile: Boolean((app as { isMobile?: unknown }).isMobile),
 			authorFolderDigests,
+			typesJsonDigest,
 			trashedPaths,
 		};
 	}

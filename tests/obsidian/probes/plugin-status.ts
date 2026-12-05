@@ -1,5 +1,8 @@
 import type { RhizomeSettings } from '../../../src/settings';
+import { markScenarioLeaf } from './bdd-probe-helpers';
 import { defineProbe, getRhizomePlugin, ProbeError } from './probe-harness';
+
+const LOG_SEGMENT_RE = /(?:^|\/)\d+\.md$/;
 
 /** Optional input parameters for `plugin-status`. */
 export interface PluginStatusInput {
@@ -20,6 +23,9 @@ export interface PluginStatusOutput {
 	readonly documentCacheDigest: string;
 	readonly bodyScanCacheSize: number;
 	readonly activeQueryCount: number;
+	readonly activeFilePath: string | null;
+	readonly openTestLeafPaths: readonly string[];
+	readonly testLogFileCount: number;
 	readonly settings: RhizomeSettings;
 }
 
@@ -41,6 +47,35 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 			);
 		}
 
+		const activeFilePath = app.workspace?.getActiveFile?.()?.path ?? null;
+		const openTestLeafPaths: string[] = [];
+		app.workspace?.iterateAllLeaves?.((leaf) => {
+			const filePath = (leaf.view as { file?: { path?: string } | null })?.file?.path;
+			if (typeof filePath === 'string' && filePath.startsWith('Test/')) {
+				markScenarioLeaf(leaf);
+				if (!openTestLeafPaths.includes(filePath)) {
+					openTestLeafPaths.push(filePath);
+				}
+			}
+		});
+
+		let testLogFileCount = 0;
+		if (plugin.settings.rhizomeFolder.startsWith('Test/') && plugin.loggerAdapter) {
+			await plugin.loggerAdapter.flush?.();
+			const logsFolder = plugin.loggerAdapter.logsFolderPath;
+			const adapter = app.vault?.adapter;
+			if (
+				typeof logsFolder === 'string' &&
+				adapter &&
+				typeof adapter.exists === 'function' &&
+				typeof adapter.list === 'function' &&
+				(await adapter.exists(logsFolder))
+			) {
+				const listed = await adapter.list(logsFolder);
+				testLogFileCount = listed.files.filter((f) => LOG_SEGMENT_RE.test(f)).length;
+			}
+		}
+
 		return {
 			vaultName: app.vault.getName(),
 			pluginId: plugin.manifest.id,
@@ -53,6 +88,9 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 			documentCacheDigest: plugin.documentCache.digest(),
 			bodyScanCacheSize: plugin.bodyScanCache.size,
 			activeQueryCount: plugin.activeQueryRoster.size,
+			activeFilePath,
+			openTestLeafPaths,
+			testLogFileCount,
 			settings: {
 				...plugin.settings,
 				excludedFolders: [...plugin.settings.excludedFolders],

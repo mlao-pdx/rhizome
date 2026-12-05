@@ -12,7 +12,7 @@ Rhizome's remaining implementation follows the **data, parser, and verification 
 flowchart TD
   Base["Completed Baseline (4VL Search, @query DAG, Explain Plan, ◊ Inline, Classifier 1.1, Fence/Target Parser 2.1)"]
   S0["Stage 0: Live-Obsidian Test & Vault Foundation (0.1 -> 0.2 -> 0.3 -> 0.4)"]
-  S1["Stage 1: Unified Scanner, Inline Property Indexing, & Baseline UX BDD (1.2 -> 1.3 -> 1.4)"]
+  S1["Stage 1: Unified Scanner, Inline Property Indexing, Baseline UX BDD, & Auto-Type Coercion (1.2 -> 1.3 -> 1.4 -> 1.5)"]
   S20["Chunk 2.0: User-Docs Sync Pipeline & Baseline Reference Docs"]
   S2["Stage 2: Codeblock Guards, Render Budgets, & | body (2.2 -> 2.3 -> 2.4)"]
   S3["Stage 3: Non-Interactive One-Time Tags & PositionMarkers (3.1 -> 3.2 -> 3.3)"]
@@ -50,12 +50,13 @@ flowchart TD
 | `[x]`  | **Chunk 0.4** | Stage 0   | Rung 1 Electron CDP input probe & CM6/lint/modal/workbench/Settings BDD inspection helpers                                                                                   | `0.3`               |
 | `[x]`  | **Chunk 1.2** | Stage 1   | Single-pass Unified Scanner, standalone-line `PositionMarkers`, & Rhizome inline property parser (`.` / `!` / `~` / `bare` + Dataview fallback)                              | `1.1`, `0.3`        |
 | `[x]`  | **Chunk 1.3** | Stage 1   | §8 tag containment attribution/excision, `\#` unescaping, frontmatter `classify()`, & live Reading-mode **P2** BDD verification                                              | `1.2`               |
-| `[ ]`  | **Chunk 1.4** | Stage 1   | Shipped Baseline UX functional BDD suites (inline expressions, codeblocks/queries, sample workbench, settings/diagnostics, baseline templates)                               | `0.4`, `1.3`        |
-| `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`               |
+| `[x]`  | **Chunk 1.4** | Stage 1   | Shipped Baseline UX functional BDD suites (inline expressions, codeblocks/queries, sample workbench, settings/diagnostics, baseline templates)                               | `0.4`, `1.3`        |
+| `[ ]`  | **Chunk 1.5** | Stage 1   | Obsidian-aligned automatic property type assessment (frontmatter + inline, one-way frontmatter -> inline propagation) & harmonized 4VL coercion                              | `1.4`               |
+| `[ ]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                               | `1.3`, `1.5`        |
 | `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                               | `1.4`               |
 | `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                       | `2.1`, `2.2`        |
 | `[ ]`  | **Chunk 2.4** | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                         | `1.3`, `2.0`, `2.3` |
-| `[ ]`  | **Chunk 3.1** | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                  | `1.3`, `2.4`        |
+| `[ ]`  | **Chunk 3.1** | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                  | `1.5`, `2.4`        |
 | `[ ]`  | **Chunk 3.2** | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`), standalone-line `PositionMarker` replacement, existing-note `@this` binding, & live BDD                       | `2.1`, `3.1`        |
 | `[ ]`  | **Chunk 3.3** | Stage 3   | `{% cursor [<Expr>] %}`, `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                             | `3.2`               |
 | `[ ]`  | **Chunk 4.1** | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`)                                                      | `3.3`               |
@@ -136,9 +137,9 @@ Establishes vault segmentation (`Rhizome/`, `Test/`, `Documentation/`), determin
 
 ---
 
-## Stage 1: Unified Scanner, Inline Property Indexing, & Baseline UX BDD (`@core/scanner`, `@core/search`, `tests/obsidian`)
+## Stage 1: Unified Scanner, Inline Property Indexing, Baseline UX BDD, & Auto-Type Coercion (`@core/scanner`, `@core/search`, `tests/obsidian`)
 
-Built ahead of Stages 2–5 because three downstream subsystems (`| body`, standalone-line `PositionMarkers` `%%[.!]? ◊prepend ... %%` / `%%[.!]? ◊append ... %%`, and `{% frontmatter sourceNote %}`) depend on the scanner, and all already-shipped Baseline UX surfaces need live regression gates before Stages 2–5 modify codeblocks, templates, or CM6 extensions. Once Stage 1 lands, inline properties are immediately indexed, queryable, and hidden natively by Obsidian in Reading mode and PDF export even before Stage 5's Live Preview decorations exist.
+Built ahead of Stages 2–5 because three downstream subsystems (`| body`, standalone-line `PositionMarkers` `%%[.!]? ◊prepend ... %%` / `%%[.!]? ◊append ... %%`, and `{% frontmatter sourceNote %}`) depend on the scanner, all already-shipped Baseline UX surfaces need live regression gates before Stages 2–5 modify codeblocks, templates, or CM6 extensions, and reference docs / templates depend on unified automatic property type assessment across frontmatter and inline properties. Once Stage 1 lands, inline properties are immediately indexed, automatically type-coerced, queryable, and hidden natively by Obsidian in Reading mode and PDF export even before Stage 5's Live Preview decorations exist.
 
 ### `[x]` Chunk 1.2 — Unified Scanner, `PositionMarkers`, & Rhizome Inline Properties
 
@@ -162,7 +163,7 @@ Built ahead of Stages 2–5 because three downstream subsystems (`| body`, stand
   - Add live-Obsidian `.feature` scenarios verifying inline property querying and end-to-end **P2** (zero leaked comment/sigil syntax across `.`, `!`, `~` headers/closers, and `PositionMarkers` in Obsidian 1.14 Reading mode).
 - **Done Gate:** Conformance cases `T`, property `P5`, `npm test`, `npm run test:properties`, and `npm run test:obsidian` Reading-mode **P2** scenarios pass.
 
-### `[ ]` Chunk 1.4 — Shipped Baseline UX Functional BDD Suite
+### `[x]` Chunk 1.4 — Shipped Baseline UX Functional BDD Suite
 
 - **Depends on:** `0.4`, `1.3`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§2.3, §4), `docs/spec/Extended Explain Plan.md`, `docs/spec/One-time Templates.md`
@@ -175,6 +176,21 @@ Built ahead of Stages 2–5 because three downstream subsystems (`| body`, stand
   - `templates-baseline.feature`: Forward-compatible live UX scenarios (preserving behavior across Stages 3–4 without testing omitted-target `InsertBlock` promotion or multi-cursor ranges ahead of `4.3`/`4.4`) for `rhizome:create-note-from-template` (`TemplatePickerModal` selection & `Escape` cancel, explicit `{% target "Test/..." %}` creation, `active` / `background` / `closed` `tabMode`, and `TemplateErrorModal` zero-write preflight abort) and `rhizome:insert-from-template` (single-cursor insertion, surrounding heading-level shift, inline `[!danger]` error callout fallback, and single `Mod+Z` Undo).
 - **Done Gate:** `npm test`, `npm run lint`, and `npm run test:obsidian` pass across all `.feature` suites (keeping each `.feature` and probe helper `<300` lines) with zero `obsidian dev:errors` and byte-identical pre/post-run settings and `Rhizome/` digests.
 
+### `[ ]` Chunk 1.5 — Automatic Property Type Assessment & Harmonized Coercion
+
+- **Depends on:** `1.4`
+- **Authoritative Specs:** `docs/spec/Filter Syntax.md` (§1, §3, §4), `docs/spec/Inline Property, Scanner, and Index Specification.md` (§7–§8), `docs/spec/Extended Explain Plan.md`, `docs/principles.md`, `docs/language-principles.md`
+- **Target Modules:** `src/core/search/property-coercion.ts`, `src/core/search/metadata-normalizer.ts`, `src/core/search/validator.ts`, `src/core/search/execution-plan.ts`, `src/core/search/evaluator.ts`, `src/core/templates/liquid-4vl-predicates.ts`, `src/adapters/vault-query-logging.ts`, `src/adapters/normalized-document-cache.ts`, `docs/spec/Filter Syntax.md`, `docs/spec/Inline Property, Scanner, and Index Specification.md`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Implement a **three-rung property type resolution & assessment model** without mutating `.obsidian/types.json` or Obsidian's `MetadataTypeManager`:
+    1. **Explicit `.obsidian/types.json` assignment (strict):** Authoritative across both YAML frontmatter and inline occurrences (`single`, `pair`, `bare`, `dataview`, including `classify()`-derived base keys); retains strict Pass-1 `ERROR_TYPE_MISMATCH` diagnostics when comparing an explicitly typed property against an incompatible RHS literal.
+    2. **One-way Frontmatter -> Inline type propagation:** When a key has no explicit `.obsidian/types.json` entry, any Obsidian automatic type established by frontmatter (via Obsidian's frontmatter property assessment / indexed frontmatter occurrences matching that case-insensitive key) propagates to inline properties sharing that key—whereas inline properties **never** drive or override frontmatter property types.
+    3. **Per-occurrence automatic assessment (unassigned keys):** For YAML frontmatter occurrences, honor YAML's parsed scalar/array types (`number`, `boolean` -> `checkbox`, string arrays -> `multitext`) plus ISO `date` / `datetime` strings while keeping explicitly YAML-quoted numeric/boolean strings (`"4.8"`, `"true"`, `"007"`) as `text`. For inline occurrences not constrained by Rungs 1–2, infer finite JSON-style numbers (excluding leading-zero digit strings such as `007`), `true` / `false` (`checkbox`), and ISO `date` / `datetime` strings, falling back to `text`.
+  - Project coerced JS scalars (`number` `4.8`, `boolean` `true`, etc.) symmetrically onto `note.properties.<key>` and `note.locations.properties` across both frontmatter and inline properties so Liquid output (`{{ note.properties.rating }}`), `| sort:`, `| agg:`, `| table`, `| list`, and `| json` behave identically regardless of property source.
+  - Harmonize target-coerced 4VL comparisons across `{% query %}` and Liquid (`| where:`, `| reject:`, `{% if %}`, `◊` inline expressions): allow comparisons on unassigned properties against typed RHS literals and `@this.*` / `@query.*` references (e.g., `.rating > 4.3`, `.due <= @today`, `.done == true`) without Pass-1 `ERROR_TYPE_MISMATCH`—returning `VACUOUS` when absent (including when zero vault notes define the property yet), coercing compatible occurrences toward the target type (`4.8 > 4.3` -> `TRUE`), and evaluating non-coercible outliers (e.g., `"TBD"` against `> 4.3`) to `4VL INVALID` with Explain Plan coercion warnings. Preserve incremental `NormalizedDocumentCache` reconciliation when frontmatter-driven key types are unchanged and re-normalize affected keys cleanly when frontmatter introduces or changes an unassigned key's type; codify the rules in `docs/spec/Filter Syntax.md` and `docs/spec/Inline Property, Scanner, and Index Specification.md` (§7–§8).
+  - Add unit tests, `fast-check` property tests (evaluator-vs-oracle parity and `{% query %}` <-> `| where:` 4VL partition equivalence across unassigned numeric/boolean/temporal/mixed/empty-vault cases, YAML-quoted vs. unquoted scalars, leading-zero strings, and one-way frontmatter -> inline propagation), and live-Obsidian `.feature` scenarios verifying unassigned frontmatter (`rating: 4.8`) and inline (`%%.rating:: 4.8%%`) comparisons against `4.3` across `rhizome` codeblocks, `rhizome-sample` Explain Plan coercion callouts, and `◊` inline expressions, plus frontmatter -> inline propagation and reverse non-propagation.
+- **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` pass with full evaluator/oracle and Query/Liquid 4VL parity across explicit `types.json`, frontmatter-driven, and standalone automatic property types.
+
 ---
 
 ## Stage 2: User Docs Sync Pipeline & Codeblock / `| body` Upgrades (`@core/templates`, `rhizome-codeblock.ts`)
@@ -183,13 +199,13 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
 
 ### `[ ]` Chunk 2.0 — Idiomatic User-Docs Sync Script & Baseline Reference/Explanation Docs
 
-- **Depends on:** `1.3`
+- **Depends on:** `1.3`, `1.5`
 - **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§3), `docs/spec/Filter Syntax.md`, `docs/spec/Inline Property, Scanner, and Index Specification.md`
 - **Target Modules:** `scripts/sync-user-docs.mjs`, `package.json`, `docs/user/`
 - **Scope:**
   - Implement `scripts/sync-user-docs.mjs` routing exclusively through `scripts/obsidian-ctl.mjs` (`FileManager.processFrontMatter` for YAML + `.obsidian/types.json` preservation, `Editor` / `Vault.process` for un-mangled Markdown bodies, `FileManager.renameFile` / `trashFile` for moves/deletions, `Vault.createBinary` / `modifyBinary` for `docs/railroad/assets/*.svg` and images, provenance comment stamps, and `--check` drift detection).
   - Scaffold the Diátaxis `docs/user/` tree (`index.md`, `tutorials/`, `how-to/`, `reference/`, `explanation/`, `examples/`, `assets/`) with `◊Rhizome: {"001": "Do not index or query."}` isolation on pure prose pages.
-  - Author initial `docs/user/reference/` and `docs/user/explanation/` pages covering frozen Filter Syntax (with railroad SVGs), 4VL semantics, Classifier Algebra, and Inline Properties.
+  - Author initial `docs/user/reference/` and `docs/user/explanation/` pages covering frozen Filter Syntax (with railroad SVGs), 4VL semantics, automatic property type assessment & coercion, Classifier Algebra, and Inline Properties.
 - **Done Gate:** Syncing `docs/user/` into `obsidian-narradin/Documentation/` and running `node scripts/sync-user-docs.mjs --check` succeeds with zero `obsidian dev:errors` and clean isolation from `Test/`.
 
 ### `[ ]` Chunk 2.2 — Nested Block Guard, Hover Copy Markdown Button, & Preview Heading Fix
@@ -234,7 +250,7 @@ Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically in bot
 
 ### `[ ]` Chunk 3.1 — `{% frontmatter %}` on `VaultQueryMatch` (Frontmatter-Only Cloning)
 
-- **Depends on:** `1.3`, `2.4`
+- **Depends on:** `1.5`, `2.4`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{% frontmatter <ArgList> %}`), `docs/spec/Inline Property, Scanner, and Index Specification.md` (§1)
 - **Target Modules:** `src/core/templates/frontmatter-tag.ts`, `tests/unit/`, `tests/obsidian/features/`
 - **Scope:**

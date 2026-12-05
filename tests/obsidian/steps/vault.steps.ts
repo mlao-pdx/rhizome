@@ -1,4 +1,5 @@
-import { invokeBddVault } from '../bdd-harness';
+import { isValidPropertyType } from '@core/search/types';
+import { invokeBddEditorSettings, invokeBddVault } from '../bdd-harness';
 import {
 	dataTableToRecords,
 	Given,
@@ -158,3 +159,17 @@ When('I move {string} to trash', async (world, notePath: string) => {
 		world.activeNotePath = null;
 	}
 });
+
+Given(
+	'test property {string} has vault type {string}',
+	async (_world, key: string, rawType: string) => {
+		if (!isValidPropertyType(rawType)) {
+			throw new Error(`Unsupported Obsidian property type "${rawType}".`);
+		}
+		await invokeBddEditorSettings({
+			action: 'setTestPropertyType',
+			key,
+			propertyType: rawType,
+		});
+	},
+);
