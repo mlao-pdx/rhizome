@@ -7,11 +7,14 @@ import {
 	type TextRange,
 } from '../../src/core/scanner';
 import {
+	assessInlineStringType,
+	coercePropertyValue,
 	deriveIndexedInlinePropertyValue,
 	getOrBuildFrozenLocations,
 	initEngineConfig,
 	normalizeObsidianMetadata,
 	preparePositionedCacheTags,
+	projectCoercedScalar,
 	type ObsidianPosInput,
 } from '../../src/core/search';
 import { assertProperty } from '../support/assertProperty';
@@ -523,6 +526,18 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 						scanned.inlineProperties,
 					);
 
+					const expectedLocValue =
+						expected.value === null
+							? null
+							: projectCoercedScalar(
+									coercePropertyValue(
+										expected.value,
+										assessInlineStringType(expected.value, 'UTC') ?? 'text',
+										'UTC',
+									),
+									expected.value,
+									false,
+								);
 					const propLocs = getOrBuildFrozenLocations(doc).properties;
 					if (carrier === 'dataview') {
 						expect(propLocs).toEqual([
@@ -530,7 +545,7 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 								property: 'dv_key',
 								contexts: [],
 								tags: expected.tags,
-								value: expected.value,
+								value: expectedLocValue,
 								source: 'dataview',
 								origin: 'Test/Prop.md',
 							},
@@ -542,7 +557,7 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 								property: clsCheck.entries[i]!.key,
 								contexts: clsCheck.entries[i]!.contexts,
 								tags: expected.tags,
-								value: expected.value,
+								value: expectedLocValue,
 								source: 'rhizome',
 								origin: 'Test/Prop.md',
 							});

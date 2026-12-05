@@ -10,12 +10,14 @@ import {
 	rebindDocumentLinks,
 	rebindMovedDocument,
 	type NormalizedDocument,
+	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
 } from '@core/search';
 import type { DocumentCachePort } from '@ports/document-cache-port';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BodyScanCache } from './body-scan-cache';
+import { FrontmatterTypeTracker } from './frontmatter-type-tracker';
 import {
 	type CachedLinkSnapshot,
 	computeLinkSnapshotFromCache,
@@ -143,6 +145,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	private readonly store = new Map<string, CacheEntry>();
 	private readonly entriesByFile = new WeakMap<TFile, CacheEntry>();
 	private readonly metadataRevisions = new WeakMap<object, number>();
+	private readonly fmTracker = new FrontmatterTypeTracker();
 	private nextRevision = 1;
 	private passCounter = 0;
 	private cacheGeneration = 0;
@@ -169,6 +172,61 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	/** Underlying two-plane body scanner cache when configured. */
 	get bodyScanner(): BodyScanCache | undefined {
 		return this.bodyScanCache;
+	}
+
+	/** Snapshot of vault-wide Rung-2 frontmatter property types. */
+	getFrontmatterTypes(): Readonly<PropertyTypeRegistry> {
+		return this.fmTracker.snapshot();
+	}
+
+	private ensureFrontmatterTrackerHydratedForSinglePath(config: ResolvedEngineConfig): void {
+		if (this.fmTracker.hasMatchingFingerprint(config.normalizationFingerprint)) {
+			return;
+		}
+		this.fmTracker.resetIfFingerprintChanged(config.normalizationFingerprint);
+		const vault = this.app.vault as { getMarkdownFiles?: () => TFile[] };
+		if (typeof vault.getMarkdownFiles !== 'function') {
+			return;
+		}
+		for (const f of vault.getMarkdownFiles()) {
+			if ((f as { deleted?: boolean }).deleted || !f.path.toLowerCase().endsWith('.md')) {
+				continue;
+			}
+			const ce = this.app.metadataCache.getFileCache(f);
+			if (this.isIgnoredNote(f, ce)) continue;
+			this.fmTracker.upsertFrontmatterFromRecord(f.path, ce?.frontmatter, config);
+		}
+	}
+
+	/**
+	 * Incrementally updates Rung-2 frontmatter property types for `path` against live
+	 * `metadataCache` and returns `true` iff any effective vault frontmatter type changed.
+	 */
+	syncFrontmatterTypesForPath(path: string, config: ResolvedEngineConfig): boolean {
+		if (!this.ready) return false;
+		this.ensureFrontmatterTrackerHydratedForSinglePath(config);
+		const vault = this.app.vault as {
+			getFileByPath?: (p: string) => TFile | null;
+			getMarkdownFiles?: () => TFile[];
+		};
+		const file =
+			typeof vault.getFileByPath === 'function'
+				? vault.getFileByPath(path)
+				: typeof vault.getMarkdownFiles === 'function'
+					? (vault.getMarkdownFiles().find((f) => f.path === path) ?? null)
+					: null;
+		if (
+			!file ||
+			(file as { deleted?: boolean }).deleted ||
+			!path.toLowerCase().endsWith('.md')
+		) {
+			return this.fmTracker.deletePath(path);
+		}
+		const cache = this.app.metadataCache.getFileCache(file);
+		if (this.isIgnoredNote(file, cache)) {
+			return this.fmTracker.deletePath(path);
+		}
+		return this.fmTracker.upsertFrontmatterFromRecord(path, cache?.frontmatter, config);
 	}
 
 	/** Number of stored entries. */
@@ -225,6 +283,11 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 
 	/** Removes an entry. */
 	delete(path: string): void {
+		this.fmTracker.deletePath(path);
+		this.deleteEntryOnly(path);
+	}
+
+	private deleteEntryOnly(path: string): void {
 		if (this.store.delete(path)) {
 			this.mutationCount++;
 		}
@@ -251,6 +314,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	clear(): void {
 		this.cacheGeneration++;
 		this.passCounter++;
+		this.fmTracker.clear();
 		if (this.store.size > 0) {
 			this.mutationCount++;
 		}
@@ -298,9 +362,12 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			return null;
 		}
 		const stored = this.store.get(file.path);
+		this.ensureFrontmatterTrackerHydratedForSinglePath(config);
+		this.fmTracker.upsertFrontmatterFromRecord(file.path, cache?.frontmatter, config);
 		if (
 			stored !== undefined &&
-			this.isEntryFresh(stored, file, cache, config.normalizationFingerprint)
+			this.isEntryFresh(stored, file, cache, config.normalizationFingerprint) &&
+			!this.fmTracker.hasStalePropagatedInlineTypes(stored.doc, config)
 		) {
 			return stored.doc;
 		}
@@ -311,7 +378,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		const metaRev = this.metadataRevision(cache);
 		const bodyRev = this.bodyScanCache?.getBodyRevision(file.path) ?? 0;
 		if (stored !== undefined) {
-			this.delete(file.path);
+			this.deleteEntryOnly(file.path);
 		}
 		const doc = this.normalizeOrRebind(
 			file,
@@ -343,8 +410,10 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				metaRev,
 				bodyRev,
 				linkSnapshot,
-				config.normalizationFingerprint,
+				config,
 			);
+		} else {
+			this.fmTracker.deletePath(file.path);
 		}
 		return doc;
 	}
@@ -402,12 +471,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		readonly update: number;
 		readonly removedOnFailedUpdate: number;
 	} {
-		const fingerprint = config.normalizationFingerprint;
-		const { hits, uncached, remove, pending } = this.classifyAndEvict(
-			files,
-			fingerprint,
-			passId,
-		);
+		const { hits, uncached, remove, pending } = this.classifyAndEvict(files, config, passId);
 
 		let add = 0;
 		let update = 0;
@@ -417,7 +481,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			for (let i = 0; i < pending.length; i++) {
 				const item = pending[i]!;
 				if (item.kind === 'update') {
-					this.delete(item.expectedPath);
+					this.deleteEntryOnly(item.expectedPath);
 				}
 				const doc = this.normalizeOrRebind(
 					item.file,
@@ -432,6 +496,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 					item.prevEntryAtPath,
 				);
 				if (doc === null) {
+					this.fmTracker.deletePath(item.expectedPath);
 					if (item.kind === 'update') {
 						removedOnFailedUpdate++;
 					}
@@ -452,7 +517,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 					item.metaRev,
 					item.bodyRev,
 					effectiveLinkSnapshot,
-					fingerprint,
+					config,
 					passId,
 				);
 				if (item.kind === 'add') {
@@ -529,7 +594,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		const fingerprint = config.normalizationFingerprint;
 		const sliceBudgetMs = Math.max(0, options?.sliceBudgetMs ?? DEFAULT_SLICE_BUDGET_MS);
 
-		const classified = this.classifyAndEvict(files, fingerprint, passId);
+		const classified = this.classifyAndEvict(files, config, passId);
 		const hits = classified.hits;
 		const uncached = classified.uncached;
 		let remove = classified.remove;
@@ -581,26 +646,34 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 						(file as { deleted?: boolean }).deleted ||
 						file.path !== item.expectedPath
 					) {
+						this.fmTracker.deletePath(item.expectedPath);
 						if (this.store.has(item.expectedPath)) {
-							this.delete(item.expectedPath);
+							this.deleteEntryOnly(item.expectedPath);
 							removedOnFailedUpdate++;
 						}
 						continue;
 					}
 					cache = this.app.metadataCache.getFileCache(file);
 					if (this.isIgnoredNote(file, cache)) {
+						this.fmTracker.deletePath(item.expectedPath);
 						if (this.store.has(item.expectedPath)) {
-							this.delete(item.expectedPath);
+							this.deleteEntryOnly(item.expectedPath);
 							removedOnFailedUpdate++;
 						}
 						continue;
 					}
+					this.fmTracker.upsertFrontmatterFromRecord(
+						item.expectedPath,
+						cache?.frontmatter,
+						config,
+					);
 					const liveStored = this.store.get(item.expectedPath);
 					prevEntry = liveStored ?? item.prevEntryAtPath;
 					if (
 						liveStored !== undefined &&
 						liveStored !== item.prevEntryAtPath &&
-						this.isEntryFresh(liveStored, file, cache, fingerprint)
+						this.isEntryFresh(liveStored, file, cache, fingerprint) &&
+						!this.fmTracker.hasStalePropagatedInlineTypes(liveStored.doc, config)
 					) {
 						continue;
 					}
@@ -627,7 +700,8 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 						(prevEntry.metaRev === undefined || prevEntry.metaRev === metaRev) &&
 						(prevEntry.bodyRev === undefined || prevEntry.bodyRev === bodyRev) &&
 						prevEntry.linkSnapshot !== undefined &&
-						prevEntry.linkSnapshot.signature === linkSnapshot.signature
+						prevEntry.linkSnapshot.signature === linkSnapshot.signature &&
+						!this.fmTracker.hasStalePropagatedInlineTypes(prevEntry.doc, config)
 					) {
 						prevEntry.linkSnapshot = linkSnapshot;
 						continue;
@@ -635,7 +709,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				}
 
 				if (item.kind === 'update') {
-					this.delete(item.expectedPath);
+					this.deleteEntryOnly(item.expectedPath);
 				}
 
 				const doc = this.normalizeOrRebind(
@@ -651,6 +725,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 					prevEntry,
 				);
 				if (doc === null) {
+					this.fmTracker.deletePath(item.expectedPath);
 					if (item.kind === 'update') {
 						removedOnFailedUpdate++;
 					}
@@ -671,7 +746,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 					metaRev,
 					bodyRev,
 					effectiveLinkSnapshot,
-					fingerprint,
+					config,
 					passId,
 				);
 				if (item.kind === 'add') {
@@ -718,7 +793,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 
 	private classifyAndEvict(
 		files: readonly TFile[],
-		fingerprint: string,
+		config: ResolvedEngineConfig,
 		passId: number,
 	): {
 		readonly hits: number;
@@ -726,10 +801,14 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		readonly remove: number;
 		readonly pending: PendingReconcileItem[] | undefined;
 	} {
+		const fingerprint = config.normalizationFingerprint;
+		this.fmTracker.resetIfFingerprintChanged(fingerprint);
+		const changedFmKeys = new Set<string>();
 		let uncached = 0;
 		let hits = 0;
 		let seenStoredCount = 0;
 		let pending: PendingReconcileItem[] | undefined;
+		let inlineHitItems: Map<string, PendingReconcileItem> | undefined;
 
 		for (let i = 0; i < files.length; i++) {
 			const file = files[i]!;
@@ -777,7 +856,39 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 						fingerprint,
 					)
 				) {
+					if (!this.fmTracker.isPathTracked(file.path)) {
+						this.fmTracker.upsertFrontmatterFromRecord(
+							file.path,
+							cache?.frontmatter,
+							config,
+							changedFmKeys,
+						);
+						this.fmTracker.recordInlineOccurrences(
+							file.path,
+							stored.doc.propertyOccurrences,
+							config,
+						);
+					}
 					hits++;
+					const hasInline = stored.doc.propertyOccurrences.some(
+						(o) => o.source !== 'frontmatter',
+					);
+					if (hasInline) {
+						inlineHitItems ??= new Map<string, PendingReconcileItem>();
+						inlineHitItems.set(file.path, {
+							kind: 'update',
+							file,
+							expectedPath: file.path,
+							cache,
+							ctime,
+							mtime,
+							size,
+							metaRev,
+							bodyRev,
+							linkSnapshot,
+							prevEntryAtPath: stored,
+						});
+					}
 					continue;
 				}
 				pending ??= [];
@@ -818,13 +929,65 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			}
 		}
 
+		if (pending !== undefined) {
+			for (let i = 0; i < pending.length; i++) {
+				const item = pending[i]!;
+				if (item.kind === 'add' && item.metaRev > 0) {
+					const moved = this.entriesByFile.get(item.file);
+					if (
+						moved !== undefined &&
+						moved.generation === this.cacheGeneration &&
+						moved.metaRev === item.metaRev &&
+						moved.key.fingerprint === fingerprint &&
+						this.fmTracker.isPathTracked(moved.key.path)
+					) {
+						const movedFm = this.fmTracker.getPathFrontmatterMap(moved.key.path);
+						this.fmTracker.markPathTracked(item.expectedPath);
+						if (movedFm !== undefined) {
+							this.fmTracker.applyPathFrontmatterMap(
+								item.expectedPath,
+								movedFm,
+								changedFmKeys,
+							);
+						}
+						continue;
+					}
+				}
+				this.fmTracker.upsertFrontmatterFromRecord(
+					item.expectedPath,
+					item.cache?.frontmatter,
+					config,
+					changedFmKeys,
+				);
+			}
+		}
+
 		let remove = 0;
 		if (seenStoredCount < this.store.size) {
 			for (const [path, entry] of this.store) {
 				if (entry.lastSeenPass !== passId) {
+					this.fmTracker.deletePath(path, changedFmKeys);
 					this.store.delete(path);
 					this.mutationCount++;
 					remove++;
+				}
+			}
+		}
+
+		if (inlineHitItems !== undefined && inlineHitItems.size > 0 && changedFmKeys.size > 0) {
+			for (const path of this.fmTracker.getAffectedInlinePaths(changedFmKeys)) {
+				const hitItem = inlineHitItems.get(path);
+				if (!hitItem || !hitItem.prevEntryAtPath) continue;
+				if (
+					this.fmTracker.hasStalePropagatedInlineTypes(
+						hitItem.prevEntryAtPath.doc,
+						config,
+					)
+				) {
+					inlineHitItems.delete(path);
+					hits--;
+					pending ??= [];
+					pending.push(hitItem);
 				}
 			}
 		}
@@ -861,7 +1024,8 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				storedAtPath.doc.file.basename === file.basename &&
 				storedAtPath.doc.file.name === file.name &&
 				storedAtPath.doc.file.extension === file.extension.toLowerCase() &&
-				storedAtPath.doc.file.parent === normalizeParentPath(file)
+				storedAtPath.doc.file.parent === normalizeParentPath(file) &&
+				!this.fmTracker.hasStalePropagatedInlineTypes(storedAtPath.doc, config)
 			) {
 				return rebindDocumentLinks(storedAtPath.doc, file.path, resolveLinkPath);
 			}
@@ -880,7 +1044,8 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				moveCandidate.metaRev === metaRev &&
 				moveCandidate.bodyRev !== undefined &&
 				moveCandidate.bodyRev === bodyRev &&
-				moveCandidate.key.fingerprint === fingerprint
+				moveCandidate.key.fingerprint === fingerprint &&
+				!this.fmTracker.hasStalePropagatedInlineTypes(moveCandidate.doc, config)
 			) {
 				return rebindMovedDocument(moveCandidate.doc, file, config, resolveLinkPath);
 			}
@@ -894,6 +1059,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 				inlineProps,
 				resolveLinkPath,
 				tasks,
+				this.fmTracker.snapshot(),
 			);
 		} catch (error) {
 			this.logger?.log(
@@ -918,10 +1084,12 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		metaRev: number,
 		bodyRev: number,
 		linkSnapshot: CachedLinkSnapshot,
-		fingerprint: string,
+		config: ResolvedEngineConfig,
 		lastSeenPass?: number,
 	): void {
+		const fingerprint = config.normalizationFingerprint;
 		const frozen = deepFreeze(doc);
+		this.fmTracker.recordInlineOccurrences(path, frozen.propertyOccurrences, config);
 		const key: DocumentCacheKey = Object.freeze({
 			path,
 			mtime,

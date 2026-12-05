@@ -8,6 +8,7 @@ import { classifyEmptyComparisonLowering } from './epistemic-4vl';
 import { suggestQueryNameHint } from './graph-dag';
 import { coerceHostScalarForProperty, resolveThisReference } from './host-reference';
 import { validateRegexLiteral } from './literals';
+import { isExplicitlyTypedQueryProperty } from './property-assessment';
 import { FORBIDDEN_KEYS, resolveQueryPropertyType } from './property-coercion';
 import { parseTemporalExpr } from './temporal';
 import type {
@@ -136,7 +137,7 @@ export function validateQueryAST(
 	function resolveSubjectPropertyType(
 		node: PredicateNode,
 		collectionCtx: ObjectCollectionName | null,
-	): ObsidianPropertyType | null {
+	): { readonly propType: ObsidianPropertyType; readonly unassigned: boolean } | null {
 		const subj = node.subject;
 		const span = subj.span ?? node.span ?? null;
 
@@ -153,7 +154,13 @@ export function validateQueryAST(
 					invalidPredicateNodes.add(node);
 					return null;
 				}
-				return resolveQueryPropertyType(subj.key, resolvedConfig.propertyTypes);
+				if (!isExplicitlyTypedQueryProperty(subj.key, resolvedConfig.propertyTypes)) {
+					return { propType: 'text', unassigned: true };
+				}
+				return {
+					propType: resolveQueryPropertyType(subj.key, resolvedConfig.propertyTypes),
+					unassigned: false,
+				};
 			}
 			case 'classifier': {
 				const compiled = compileClassifierSelector(subj.rawClassifier);
@@ -169,31 +176,29 @@ export function validateQueryAST(
 					return null;
 				}
 				if (node.predicate.kind !== 'compare' || node.predicate.rhs.kind === 'null') {
-					return 'text';
+					return { propType: 'text', unassigned: false };
 				}
-				const lks = compiled.selector.literalKeys;
-				if (lks.length === 0) {
-					const rhs = node.predicate.rhs;
-					if (rhs.kind === 'boolean') return 'checkbox';
-					if (rhs.kind === 'number') return 'number';
-					if (rhs.kind === 'temporal') return 'datetime';
-					return 'text';
+				const explicitKeys = compiled.selector.literalKeys.filter((lk) =>
+					isExplicitlyTypedQueryProperty(lk.lowerKey, resolvedConfig.propertyTypes),
+				);
+				if (explicitKeys.length === 0) {
+					return { propType: 'text', unassigned: true };
 				}
 				let chosenType = resolveQueryPropertyType(
-					lks[0]!.lowerKey,
+					explicitKeys[0]!.lowerKey,
 					resolvedConfig.propertyTypes,
 				);
 				const firstFamily = typeFamily(chosenType);
-				for (let i = 1; i < lks.length; i++) {
+				for (let i = 1; i < explicitKeys.length; i++) {
 					const nextType = resolveQueryPropertyType(
-						lks[i]!.lowerKey,
+						explicitKeys[i]!.lowerKey,
 						resolvedConfig.propertyTypes,
 					);
 					if (typeFamily(nextType) !== firstFamily) {
 						diagnostics.push({
 							code: 'ERROR_TYPE_MISMATCH',
 							severity: 'error',
-							issue: `Classifier selector "${formatSubjectDisplay(subj)}" combines properties with incompatible types ("${lks[0]!.rawKey}": ${chosenType}, "${lks[i]!.rawKey}": ${nextType}) in a value comparison.`,
+							issue: `Classifier selector "${formatSubjectDisplay(subj)}" combines properties with incompatible types ("${explicitKeys[0]!.rawKey}": ${chosenType}, "${explicitKeys[i]!.rawKey}": ${nextType}) in a value comparison.`,
 							hint: 'Split incompatible property types into separate "or" clauses.',
 							span,
 						});
@@ -206,22 +211,22 @@ export function validateQueryAST(
 						chosenType = 'multitext';
 					}
 				}
-				return chosenType;
+				return { propType: chosenType, unassigned: false };
 			}
 			case 'file_field':
-				return FILE_SCALAR_FIELD_TYPES[subj.field];
+				return { propType: FILE_SCALAR_FIELD_TYPES[subj.field], unassigned: false };
 			case 'string_collection':
-				return 'multitext';
+				return { propType: 'multitext', unassigned: false };
 			case 'object_collection':
 				return null;
 			case 'collection_field': {
 				const meta = OBJECT_COLLECTION_SCHEMAS[subj.collection][subj.field];
-				return meta ? meta.propertyType : null;
+				return meta ? { propType: meta.propertyType, unassigned: false } : null;
 			}
 			case 'item_field': {
 				if (collectionCtx === null) return null;
 				const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx][subj.field];
-				return meta ? meta.propertyType : null;
+				return meta ? { propType: meta.propertyType, unassigned: false } : null;
 			}
 		}
 	}
@@ -234,7 +239,7 @@ export function validateQueryAST(
 			return;
 		}
 
-		const propType = resolveSubjectPropertyType(node, collectionCtx);
+		const resolvedSubj = resolveSubjectPropertyType(node, collectionCtx);
 		if (invalidPredicateNodes.has(node)) {
 			return;
 		}
@@ -242,9 +247,10 @@ export function validateQueryAST(
 		if (node.predicate.kind !== 'compare') {
 			return;
 		}
-		if (propType === null) {
+		if (resolvedSubj === null) {
 			return;
 		}
+		const { propType, unassigned } = resolvedSubj;
 
 		const { operator, rhs } = node.predicate;
 		const rhsSpan = rhs.span ?? node.span ?? null;
@@ -354,6 +360,108 @@ export function validateQueryAST(
 					span: rhsSpan,
 				});
 				invalidPredicateNodes.add(node);
+			}
+			return;
+		}
+
+		if (unassigned) {
+			if (
+				operator === 'contains' &&
+				rhs.kind !== 'string' &&
+				rhs.kind !== 'this' &&
+				rhs.kind !== 'query'
+			) {
+				diagnostics.push({
+					code: 'ERROR_TYPE_MISMATCH',
+					severity: 'error',
+					issue: `Unquoted ${rhs.kind} "${rhs.raw}" cannot be used with "contains" on "${subjLabel}".`,
+					hint: `Wrap "${rhs.raw}" in quotes or use "==" for equality.`,
+					span: rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+				return;
+			}
+			if (
+				rhs.kind === 'boolean' &&
+				(operator === '<' || operator === '<=' || operator === '>' || operator === '>=')
+			) {
+				diagnostics.push({
+					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+					severity: 'error',
+					issue: `Ordering operator "${operator}" is not valid for boolean literal "${rhs.raw}" on "${subjLabel}".`,
+					hint: `Use "${subjLabel} == ${rhs.raw}", "${subjLabel} != ${rhs.raw}", or bare "${subjLabel}".`,
+					span: node.span ?? rhsSpan,
+				});
+				invalidPredicateNodes.add(node);
+				return;
+			}
+			if (rhs.kind === 'temporal') {
+				const parsedTemp = parseTemporalExpr(rhs.raw, {
+					allowYearOnly: true,
+					allowRelative: true,
+					timeZone: resolvedConfig.timeZone,
+					referenceTimeMs,
+				});
+				if (!parsedTemp.ok) {
+					if (parsedTemp.reason === 'REVERSED_RANGE') {
+						diagnostics.push({
+							code: 'SYNTAX_ERROR',
+							severity: 'error',
+							issue: `The left endpoint '${parsedTemp.leftRaw}' starts on or after the exclusive end contributed by '${parsedTemp.rightRaw}'.`,
+							hint: parsedTemp.hint,
+							span: rhsSpan,
+						});
+					} else {
+						diagnostics.push({
+							code: 'ERROR_TYPE_MISMATCH',
+							severity: 'error',
+							issue: `"${rhs.raw}" is not a valid date/datetime literal for "${subjLabel}".`,
+							hint: null,
+							span: rhsSpan,
+						});
+					}
+					invalidPredicateNodes.add(node);
+				}
+				return;
+			}
+			if (rhs.kind === 'this') {
+				if (hostDoc !== undefined) {
+					if (hostDoc === null) {
+						diagnostics.push({
+							code: 'WARN_MISSING_THIS_VALUE',
+							severity: 'warning',
+							issue: `Host note "@this" is unavailable while evaluating "${rhs.raw}".`,
+							hint: null,
+							span: rhsSpan,
+						});
+					} else {
+						const resolved = resolveThisReference(hostDoc, rhs.segments);
+						if (!resolved.resolved) {
+							diagnostics.push({
+								code: 'WARN_MISSING_THIS_VALUE',
+								severity: 'warning',
+								issue: `Host note reference "${rhs.raw}" resolved to no value on "${hostDoc.file.path}".`,
+								hint: null,
+								span: rhsSpan,
+							});
+						} else if (
+							(operator === '<' ||
+								operator === '<=' ||
+								operator === '>' ||
+								operator === '>=') &&
+							resolved.values.every((v) => typeof v === 'boolean')
+						) {
+							diagnostics.push({
+								code: 'WARN_THIS_TYPE_MISMATCH',
+								severity: 'warning',
+								issue: `Boolean value(s) from "${rhs.raw}" cannot be ordered with "${operator}" for "${subjLabel}".`,
+								hint: null,
+								span: rhsSpan,
+							});
+						}
+					}
+				}
+				return;
 			}
 			return;
 		}

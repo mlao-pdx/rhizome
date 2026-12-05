@@ -6,10 +6,15 @@ import {
 } from 'obsidian';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
+	collectQueryTargetCoercionDiagnostics,
 	type ExplainConceptKey,
+	extractFrontmatterKeyTypesFromRecord,
+	joinInferredPropertyTypes,
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
+	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
+	type UnassignedTargetExpectation,
 } from '@core/search';
 import {
 	buildConceptsReferenceCallout,
@@ -73,6 +78,7 @@ interface SampleWorkbenchRenderBundle {
 	readonly previewEmptyNotice: string | null;
 	readonly explainMarkdown: string;
 	readonly queriedKeysUnion: ReadonlySet<string>;
+	readonly unassignedExpectations: readonly UnassignedTargetExpectation[];
 	readonly coercionDigest: string;
 	readonly metricsByName: ReadonlyMap<string, QuerySampleMetrics>;
 	readonly lazyHostDocsByName: ReadonlyMap<string, NormalizedDocument | null>;
@@ -93,20 +99,48 @@ function createVaultCoercionIterable(
 		*[Symbol.iterator](): Iterator<CoercionInspectableDocument> {
 			if (plugin.documentCache && plugin.documentCache.size > 0) {
 				for (const [, doc] of plugin.documentCache.entries()) {
-					if (doc.diagnostics.length > 0) {
+					if (doc.diagnostics.length > 0 || doc.propertyOccurrences.length > 0) {
 						yield doc;
 					}
 				}
 				return;
 			}
-			for (const file of plugin.app.vault.getMarkdownFiles()) {
+			const mdFiles = plugin.app.vault.getMarkdownFiles();
+			const fmTypes = Object.create(null) as PropertyTypeRegistry;
+			for (const f of mdFiles) {
+				if ((f as { deleted?: boolean }).deleted || plugin.isIgnoredNote(f)) continue;
+				const ce = plugin.app.metadataCache.getFileCache(f);
+				const local = extractFrontmatterKeyTypesFromRecord(
+					ce?.frontmatter,
+					resolvedConfig.timeZone,
+					resolvedConfig.propertyTypes,
+				);
+				for (const k of Object.keys(local)) {
+					const joined = joinInferredPropertyTypes(fmTypes[k], local[k]);
+					if (joined !== undefined) {
+						fmTypes[k] = joined;
+					}
+				}
+			}
+			for (const file of mdFiles) {
 				if ((file as { deleted?: boolean }).deleted || plugin.isIgnoredNote(file)) {
 					continue;
 				}
 				const cacheEntry = plugin.app.metadataCache.getFileCache(file);
 				try {
-					const normalized = normalizeObsidianMetadata(file, cacheEntry, resolvedConfig);
-					if (normalized.diagnostics.length > 0) {
+					const normalized = normalizeObsidianMetadata(
+						file,
+						cacheEntry,
+						resolvedConfig,
+						[],
+						undefined,
+						[],
+						fmTypes,
+					);
+					if (
+						normalized.diagnostics.length > 0 ||
+						normalized.propertyOccurrences.length > 0
+					) {
 						yield normalized;
 					}
 				} catch {
@@ -120,14 +154,18 @@ function createVaultCoercionIterable(
 function computeCoercionDiagnosticsDigest(
 	plugin: RhizomePlugin,
 	queriedKeys: ReadonlySet<string>,
+	unassignedExpectations: readonly UnassignedTargetExpectation[],
+	resolvedConfig: ResolvedEngineConfig,
+	referenceTimeMs: number,
 	documents: Iterable<CoercionInspectableDocument>,
 ): string {
-	if (queriedKeys.size === 0) {
+	if (queriedKeys.size === 0 && unassignedExpectations.length === 0) {
 		return '';
 	}
-	const keysSig = [...queriedKeys].sort().join('\0');
+	const canMemoize = unassignedExpectations.length === 0;
+	const keysSig = canMemoize ? [...queriedKeys].sort().join('\0') : '';
 	const rosterRev = plugin.activeQueryRoster?.stateRevision;
-	if (typeof rosterRev === 'number') {
+	if (canMemoize && typeof rosterRev === 'number') {
 		const cached = coercionDigestMemo.get(plugin);
 		if (cached && cached.stateRevision === rosterRev) {
 			const hit = cached.byKeysSig.get(keysSig);
@@ -137,11 +175,25 @@ function computeCoercionDiagnosticsDigest(
 		}
 	}
 
+	const matchAll = queriedKeys.has('*');
 	const entries: string[] = [];
 	for (const doc of documents) {
 		for (const d of doc.diagnostics) {
 			const lower = d.propertyKey.toLowerCase();
-			if (queriedKeys.has(lower)) {
+			if (matchAll || queriedKeys.has(lower)) {
+				entries.push(`${doc.file.path}\0${lower}\0${d.expectedType}\0${d.rawValue}`);
+			}
+		}
+		if (unassignedExpectations.length > 0) {
+			const targetDiags = collectQueryTargetCoercionDiagnostics(
+				doc,
+				unassignedExpectations,
+				resolvedConfig,
+				referenceTimeMs,
+			);
+			for (let i = 0; i < targetDiags.length; i++) {
+				const d = targetDiags[i]!;
+				const lower = d.propertyKey.toLowerCase();
 				entries.push(`${doc.file.path}\0${lower}\0${d.expectedType}\0${d.rawValue}`);
 			}
 		}
@@ -158,7 +210,7 @@ function computeCoercionDiagnosticsDigest(
 		digest = acc.digest().hex;
 	}
 
-	if (typeof rosterRev === 'number') {
+	if (canMemoize && typeof rosterRev === 'number') {
 		let bucket = coercionDigestMemo.get(plugin);
 		if (!bucket || bucket.stateRevision !== rosterRev) {
 			bucket = { stateRevision: rosterRev, byKeysSig: new Map<string, string>() };
@@ -329,6 +381,7 @@ function assembleExplainStackMarkdown(params: {
 }): {
 	readonly explainMarkdown: string;
 	readonly queriedKeysUnion: ReadonlySet<string>;
+	readonly unassignedExpectations: readonly UnassignedTargetExpectation[];
 	readonly coercionDigest: string;
 } {
 	const {
@@ -395,12 +448,16 @@ function assembleExplainStackMarkdown(params: {
 	const coercionDigest = computeCoercionDiagnosticsDigest(
 		plugin,
 		queryExplainRes.queriedKeysUnion,
+		queryExplainRes.unassignedExpectations,
+		resolvedConfig,
+		referenceTimeMs,
 		coercionDocs,
 	);
 
 	return {
 		explainMarkdown,
 		queriedKeysUnion: queryExplainRes.queriedKeysUnion,
+		unassignedExpectations: queryExplainRes.unassignedExpectations,
 		coercionDigest,
 	};
 }
@@ -841,7 +898,7 @@ export async function processRhizomeSampleCodeBlock(
 					? createVaultCoercionIterable(plugin, resolvedCfg)
 					: [];
 			const telemetry = new RenderTelemetryCollector();
-			const { explainMarkdown, queriedKeysUnion, coercionDigest } =
+			const { explainMarkdown, queriedKeysUnion, unassignedExpectations, coercionDigest } =
 				assembleExplainStackMarkdown({
 					plugin,
 					source,
@@ -867,6 +924,7 @@ export async function processRhizomeSampleCodeBlock(
 						'Preview skipped due to a template syntax error — see Template Explain Plan below.',
 					explainMarkdown,
 					queriedKeysUnion,
+					unassignedExpectations,
 					coercionDigest,
 					metricsByName: new Map(),
 					lazyHostDocsByName: new Map(),
@@ -1073,7 +1131,7 @@ export async function processRhizomeSampleCodeBlock(
 					? createVaultCoercionIterable(plugin, resolvedCfg)
 					: [];
 			const hostDoc = resolveCurrentHostDoc(resolvedCfg);
-			const { explainMarkdown, queriedKeysUnion, coercionDigest } =
+			const { explainMarkdown, queriedKeysUnion, unassignedExpectations, coercionDigest } =
 				assembleExplainStackMarkdown({
 					plugin,
 					source,
@@ -1108,6 +1166,7 @@ export async function processRhizomeSampleCodeBlock(
 				previewEmptyNotice,
 				explainMarkdown,
 				queriedKeysUnion,
+				unassignedExpectations,
 				coercionDigest,
 				metricsByName: combinedMetrics,
 				lazyHostDocsByName: lazyHostDocs,
@@ -1207,7 +1266,8 @@ export async function processRhizomeSampleCodeBlock(
 				stateRev === lastCheckedCoercionStateRev ||
 				activeBundle === null ||
 				activeResult === null ||
-				activeBundle.queriedKeysUnion.size === 0 ||
+				(activeBundle.queriedKeysUnion.size === 0 &&
+					activeBundle.unassignedExpectations.length === 0) ||
 				activeExplainEl === null
 			) {
 				return;
@@ -1237,6 +1297,9 @@ export async function processRhizomeSampleCodeBlock(
 				const nextDigest = computeCoercionDiagnosticsDigest(
 					plugin,
 					snapshotBundle.queriedKeysUnion,
+					snapshotBundle.unassignedExpectations,
+					resolvedConfig,
+					runtimeContext.referenceTimeMs ?? Date.now(),
 					coerceDocs,
 				);
 				if (nextDigest === snapshotBundle.coercionDigest) {
@@ -1278,6 +1341,7 @@ export async function processRhizomeSampleCodeBlock(
 				activeBundle = {
 					...snapshotBundle,
 					explainMarkdown: rebuilt.explainMarkdown,
+					unassignedExpectations: rebuilt.unassignedExpectations,
 					coercionDigest: rebuilt.coercionDigest,
 				};
 				lastCommittedExplainMd = rebuilt.explainMarkdown;

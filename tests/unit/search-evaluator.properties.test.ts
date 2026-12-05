@@ -1,9 +1,11 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+	collectQueryTargetCoercionDiagnostics,
 	collectReferencedPropertyKeys,
 	evaluateDoc,
 	evaluateVault,
+	extractUnassignedTargetExpectations,
 	normalizeAST,
 	normalizeObsidianMetadata,
 	oracleEvaluateDoc,
@@ -89,11 +91,26 @@ describe('Phase 6 evaluator invariants', () => {
 			fc.property(evaluationCaseArb, executableQueryArb, (sample, input) => {
 				const config = evaluatorConfig(sample.timeZone);
 				const docs = evaluatorVault(sample.documents, config).flatMap((doc) => [doc, doc]);
-				const query = evaluatorQuery(input, config, sample.referenceTimeMs);
+				const hostDoc = docs[0] ?? null;
+				const query = evaluatorQuery(input, config, sample.referenceTimeMs, hostDoc);
 				const keys = collectReferencedPropertyKeys(query.ast);
-				const diagnostics = docs
-					.flatMap((doc) => doc.diagnostics)
-					.filter((diag) => keys.has(diag.propertyKey));
+				const expectations = extractUnassignedTargetExpectations(
+					query.ast,
+					config,
+					sample.referenceTimeMs,
+					hostDoc,
+				);
+				const diagnostics = docs.flatMap((doc) => [
+					...doc.diagnostics.filter(
+						(diag) => keys.has('*') || keys.has(diag.propertyKey),
+					),
+					...collectQueryTargetCoercionDiagnostics(
+						doc,
+						expectations,
+						config,
+						sample.referenceTimeMs,
+					),
+				]);
 				for (const [evaluate, evaluateSingle] of [
 					[evaluateVault, evaluateDoc],
 					[oracleEvaluateVault, oracleEvaluateDoc],
@@ -107,7 +124,7 @@ describe('Phase 6 evaluator invariants', () => {
 							source,
 							config,
 							sample.referenceTimeMs,
-							docs[0] ?? null,
+							hostDoc,
 						);
 						const report = evaluate(docs, prepared);
 						const expected = docs.filter((doc) => evaluateSingle(doc, prepared));

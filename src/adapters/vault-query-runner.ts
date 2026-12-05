@@ -2,17 +2,21 @@ import { type App, normalizePath, type TFile } from 'obsidian';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
 	analyzeQueryDependencyDag,
+	collectQueryTargetCoercionDiagnostics,
 	compileQuery,
 	createGraphEvaluationContext,
 	EMPTY_FROZEN_ARRAY,
 	evaluateDoc,
+	extractFrontmatterKeyTypesFromRecord,
 	FORBIDDEN_KEYS,
 	getExecutionPlan,
 	hasInternalRhizomeFlag,
 	initEngineConfig,
 	INTERNAL_RHIZOME_CODES,
+	joinInferredPropertyTypes,
 	type BacklinkRef,
 	type CompileResult,
+	type DocumentDiagnostic,
 	type DocumentEvaluationContext,
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
@@ -21,6 +25,7 @@ import {
 	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
+	type UnassignedTargetExpectation,
 	VaultGraphSnapshot,
 } from '@core/search';
 import { HOST_QUERY_KEY, projectVaultQueryMatch, type VaultQueryMatch } from '@core/templates';
@@ -714,6 +719,7 @@ export async function runVaultQuery(
 	}
 
 	const queriedKeys = new Set<string>();
+	const allExpectations: UnassignedTargetExpectation[] = [];
 	let anyUsesGraph = false;
 	let anyUsesProseSearch = false;
 	for (const entry of executableQueries) {
@@ -727,8 +733,45 @@ export async function runVaultQuery(
 		for (const key of plan.queriedKeys) {
 			queriedKeys.add(key);
 		}
+		for (const exp of plan.unassignedTargetExpectations) {
+			allExpectations.push(exp);
+		}
 	}
 	const propDiagnosticsAggregator = new QueriedPropertyDiagnosticsAggregator(queriedKeys);
+
+	const collectStandaloneFileEntries = () => {
+		const fmTypes = Object.create(null) as PropertyTypeRegistry;
+		const entries: Array<{
+			readonly file: TFile;
+			readonly cacheEntry: ReturnType<App['metadataCache']['getFileCache']>;
+		}> = [];
+		for (const f of app.vault.getMarkdownFiles()) {
+			if ((f as { deleted?: boolean }).deleted) continue;
+			const ce = app.metadataCache.getFileCache(f);
+			if (
+				hasInternalRhizomeFlag(
+					ce?.frontmatter,
+					INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
+				) ||
+				options?.isIgnoredFile?.(f) === true
+			) {
+				continue;
+			}
+			entries.push({ file: f, cacheEntry: ce });
+			const local = extractFrontmatterKeyTypesFromRecord(
+				ce?.frontmatter,
+				resolvedConfig.timeZone,
+				resolvedConfig.propertyTypes,
+			);
+			for (const k of Object.keys(local)) {
+				const joined = joinInferredPropertyTypes(fmTypes[k], local[k]);
+				if (joined !== undefined) {
+					fmTypes[k] = joined;
+				}
+			}
+		}
+		return { entries, fmTypes };
+	};
 
 	const bodyScanner = options?.bodyScanCache ?? cache?.bodyScanner;
 	let proseIndex: ProseIndex | undefined;
@@ -793,7 +836,6 @@ export async function runVaultQuery(
 					continue;
 				}
 				notesScanned++;
-				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
 				await maybeHydrateStandaloneProse(file);
 
 				let cachedProjection: CachedMatchProjection | undefined;
@@ -815,6 +857,20 @@ export async function runVaultQuery(
 								...(proseIndex !== undefined ? { proseIndex } : {}),
 							}
 						: undefined;
+				const extraDiags =
+					allExpectations.length > 0
+						? collectQueryTargetCoercionDiagnostics(
+								doc,
+								allExpectations,
+								resolvedConfig,
+								rawRefTimeMs,
+								ctx,
+							)
+						: EMPTY_FROZEN_ARRAY;
+				propDiagnosticsAggregator.recordNote(
+					file.path,
+					extraDiags.length > 0 ? [...doc.diagnostics, ...extraDiags] : doc.diagnostics,
+				);
 
 				let sharedMatch: VaultQueryMatch | undefined;
 				for (const entry of executableQueries) {
@@ -835,20 +891,9 @@ export async function runVaultQuery(
 				}
 			}
 		} else {
-			for (const file of app.vault.getMarkdownFiles()) {
-				if ((file as { deleted?: boolean }).deleted) {
-					continue;
-				}
-				const cacheEntry = app.metadataCache.getFileCache(file);
-				if (
-					hasInternalRhizomeFlag(
-						cacheEntry?.frontmatter,
-						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-					) ||
-					options?.isIgnoredFile?.(file) === true
-				) {
-					continue;
-				}
+			const { entries: standaloneEntries, fmTypes: standaloneFmTypes } =
+				collectStandaloneFileEntries();
+			for (const { file, cacheEntry } of standaloneEntries) {
 				notesScanned++;
 				if (cacheEntry === null) {
 					uncachedNotes++;
@@ -861,6 +906,8 @@ export async function runVaultQuery(
 						resolvedConfig,
 						[],
 						resolveLinkPath,
+						[],
+						standaloneFmTypes,
 					);
 				} catch (error) {
 					logger?.log(
@@ -885,7 +932,20 @@ export async function runVaultQuery(
 								...(proseIndex !== undefined ? { proseIndex } : {}),
 							}
 						: undefined;
-				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
+				const extraDiags =
+					allExpectations.length > 0
+						? collectQueryTargetCoercionDiagnostics(
+								doc,
+								allExpectations,
+								resolvedConfig,
+								rawRefTimeMs,
+								ctx,
+							)
+						: EMPTY_FROZEN_ARRAY;
+				propDiagnosticsAggregator.recordNote(
+					file.path,
+					extraDiags.length > 0 ? [...doc.diagnostics, ...extraDiags] : doc.diagnostics,
+				);
 
 				let sharedMatch: VaultQueryMatch | undefined;
 				for (const entry of executableQueries) {
@@ -919,7 +979,6 @@ export async function runVaultQuery(
 					continue;
 				}
 				notesScanned++;
-				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
 				await maybeHydrateStandaloneProse(file);
 				let cachedProjection: CachedMatchProjection | undefined;
 				const getBacklinks = (): readonly BacklinkRef[] => {
@@ -952,20 +1011,9 @@ export async function runVaultQuery(
 				passDocByPath.set(doc.file.path, item);
 			}
 		} else {
-			for (const file of app.vault.getMarkdownFiles()) {
-				if ((file as { deleted?: boolean }).deleted) {
-					continue;
-				}
-				const cacheEntry = app.metadataCache.getFileCache(file);
-				if (
-					hasInternalRhizomeFlag(
-						cacheEntry?.frontmatter,
-						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-					) ||
-					options?.isIgnoredFile?.(file) === true
-				) {
-					continue;
-				}
+			const { entries: standaloneEntries, fmTypes: standaloneFmTypes } =
+				collectStandaloneFileEntries();
+			for (const { file, cacheEntry } of standaloneEntries) {
 				notesScanned++;
 				if (cacheEntry === null) {
 					uncachedNotes++;
@@ -978,6 +1026,8 @@ export async function runVaultQuery(
 						resolvedConfig,
 						[],
 						resolveLinkPath,
+						[],
+						standaloneFmTypes,
 					);
 				} catch (error) {
 					logger?.log(
@@ -992,7 +1042,6 @@ export async function runVaultQuery(
 				}
 				deepFreeze(doc);
 				await maybeHydrateStandaloneProse(file, cacheEntry);
-				propDiagnosticsAggregator.recordNote(file.path, doc.diagnostics);
 				const baseCtx = createBacklinkContext(backlinks, file, isIgnoredFile);
 				const getBacklinks = (): readonly BacklinkRef[] =>
 					baseCtx ? baseCtx.backlinks() : (doc.backlinks ?? EMPTY_BACKLINKS);
@@ -1051,8 +1100,16 @@ export async function runVaultQuery(
 			}
 		}
 
+		const extraDiagsByPath = new Map<string, DocumentDiagnostic[]>();
 		for (let w = 0; w < executionWaves.length; w++) {
 			const wave = executionWaves[w]!;
+			const waveExpectations: UnassignedTargetExpectation[] = [];
+			for (let j = 0; j < wave.length; j++) {
+				for (const exp of getExecutionPlan(wave[j]!.prepared)
+					.unassignedTargetExpectations) {
+					waveExpectations.push(exp);
+				}
+			}
 			const graphCtx = createGraphEvaluationContext(
 				graphSnapshot,
 				priorQueryDocs,
@@ -1065,6 +1122,23 @@ export async function runVaultQuery(
 					graphContext: graphCtx,
 					...(proseIndex !== undefined ? { proseIndex } : {}),
 				};
+				if (waveExpectations.length > 0) {
+					const waveDiags = collectQueryTargetCoercionDiagnostics(
+						item.doc,
+						waveExpectations,
+						resolvedConfig,
+						rawRefTimeMs,
+						docCtx,
+					);
+					if (waveDiags.length > 0) {
+						let list = extraDiagsByPath.get(item.file.path);
+						if (!list) {
+							list = [];
+							extraDiagsByPath.set(item.file.path, list);
+						}
+						list.push(...waveDiags);
+					}
+				}
 				for (let j = 0; j < wave.length; j++) {
 					const entry = wave[j]!;
 					if (evaluateDoc(item.doc, entry.prepared, docCtx)) {
@@ -1082,6 +1156,16 @@ export async function runVaultQuery(
 				const entry = wave[j]!;
 				priorQueryDocs.set(entry.name, entry.matchedDocs);
 			}
+		}
+		for (let i = 0; i < passDocs.length; i++) {
+			const item = passDocs[i]!;
+			const extra = extraDiagsByPath.get(item.file.path);
+			propDiagnosticsAggregator.recordNote(
+				item.file.path,
+				extra && extra.length > 0
+					? [...item.doc.diagnostics, ...extra]
+					: item.doc.diagnostics,
+			);
 		}
 	}
 

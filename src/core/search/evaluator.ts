@@ -10,6 +10,7 @@ import {
 	matchesWhereBoundary,
 	not4VL,
 	or4VL,
+	reduceElementTruths4VL,
 	reduceOpenWorldEntries4VL,
 	type Truth4VL,
 	type ValidTypedPropertyEntry,
@@ -19,6 +20,7 @@ import {
 	type CompiledGraphTarget,
 	type CompiledSearchNode,
 	type CompiledTargetValue,
+	type ExecutionPlan,
 } from './execution-plan';
 import {
 	coerceQueryScalarsForProperty,
@@ -31,6 +33,21 @@ import {
 import type { CoercedHostPropertyTarget } from './host-reference';
 import { getInternalFileEpochMs } from './metadata-normalizer';
 import type { ProseIndex } from './prose-index';
+import {
+	buildVaultFrontmatterEvalOverlay,
+	collectQueryTargetCoercionDiagnostics,
+} from './query-coercion-diagnostics';
+import {
+	compareNumbers,
+	compareRuntimeOperands4VL,
+	compareStrings,
+	entryToRuntimeOperand,
+	hostTargetToRuntimeOperand,
+	reduceOpenWorldTruths4VL,
+	stringifyValidEntryForTextOp,
+	type RuntimeCoercibleOperand,
+	type TemporalCoercionContext,
+} from './target-coercion';
 import { compareDateIntervals, parseTemporalExpr } from './temporal';
 import type {
 	DocumentDiagnostic,
@@ -56,46 +73,6 @@ function hierarchicalTagMatches(docTag: string, lowerTarget: string): boolean {
 			d.startsWith(lowerTarget) &&
 			d.charCodeAt(lowerTarget.length) === 47)
 	);
-}
-
-function compareStrings(
-	actual: string,
-	op: Exclude<QueryComparisonOperator, '!=' | 'matches'>,
-	expected: string,
-): boolean {
-	switch (op) {
-		case '==':
-			return actual === expected;
-		case '<':
-			return actual < expected;
-		case '<=':
-			return actual <= expected;
-		case '>':
-			return actual > expected;
-		case '>=':
-			return actual >= expected;
-		case 'contains':
-			return expected.length > 0 && actual.includes(expected);
-	}
-}
-
-function compareNumbers(
-	actual: number,
-	op: Exclude<QueryComparisonOperator, '!=' | 'contains' | 'matches'>,
-	expected: number,
-): boolean {
-	switch (op) {
-		case '==':
-			return actual === expected;
-		case '<':
-			return actual < expected;
-		case '<=':
-			return actual <= expected;
-		case '>':
-			return actual > expected;
-		case '>=':
-			return actual >= expected;
-	}
 }
 
 function evalEntryAgainstScalarTarget(
@@ -181,6 +158,7 @@ function resolveDynamicHostTargets(
 			target.propType,
 			target.timeZone,
 			target.referenceTimeMs,
+			target.unassigned,
 		);
 		graphCtx.queryScalarCache.set(cacheNodeKey, cached);
 	}
@@ -236,6 +214,21 @@ function rawScalarToTypedEntries(
 	}
 }
 
+function compiledScalarTargetToOperand(
+	target: Exclude<CompiledTargetValue, { kind: 'this' | 'query' | 'regex' }>,
+): RuntimeCoercibleOperand {
+	switch (target.kind) {
+		case 'boolean':
+			return { kind: 'checkbox', value: target.value };
+		case 'number':
+			return { kind: 'number', value: target.value };
+		case 'text':
+			return { kind: 'text', value: target.value };
+		case 'temporal':
+			return { kind: 'temporal', interval: target.interval, raw: target.interval.raw };
+	}
+}
+
 function evalCompareOnEntries(
 	entries: readonly TypedPropertyValue[],
 	operator: QueryComparisonOperator,
@@ -243,6 +236,8 @@ function evalCompareOnEntries(
 	cacheKey: object,
 	ctx: DocumentEvaluationContext | undefined,
 	closedWorld: boolean,
+	unassigned: boolean,
+	temporalCtx: TemporalCoercionContext,
 ): Truth4VL {
 	const baseOp: Exclude<QueryComparisonOperator, '!='> = operator === '!=' ? '==' : operator;
 
@@ -261,6 +256,18 @@ function evalCompareOnEntries(
 			);
 			return fromBoolean2VL(operator === '!=' ? !hit : hit);
 		}
+		if (unassigned) {
+			const rhsOperands = dyn.targets.map(hostTargetToRuntimeOperand);
+			const baseRes = reduceOpenWorldTruths4VL(entries, (e) => {
+				const lhs = entryToRuntimeOperand(e);
+				return reduceElementTruths4VL(
+					rhsOperands.map((rhs) =>
+						compareRuntimeOperands4VL(baseOp, lhs, rhs, temporalCtx),
+					),
+				);
+			});
+			return operator === '!=' ? not4VL(baseRes) : baseRes;
+		}
 		const baseRes = reduceOpenWorldEntries4VL(entries, (e) =>
 			dyn.targets.some((t) => evalEntryAgainstHostTarget(e, baseOp, t)),
 		);
@@ -277,6 +284,24 @@ function evalCompareOnEntries(
 		return fromBoolean2VL(operator === '!=' ? !hit : hit);
 	}
 
+	if (unassigned) {
+		if (baseOp === 'matches' || target.kind === 'regex') {
+			const baseRes = reduceOpenWorldEntries4VL(
+				entries,
+				(e) =>
+					baseOp === 'matches' &&
+					target.kind === 'regex' &&
+					target.regex.test(stringifyValidEntryForTextOp(e)),
+			);
+			return operator === '!=' ? not4VL(baseRes) : baseRes;
+		}
+		const rhsOperand = compiledScalarTargetToOperand(target);
+		const baseRes = reduceOpenWorldTruths4VL(entries, (e) =>
+			compareRuntimeOperands4VL(baseOp, entryToRuntimeOperand(e), rhsOperand, temporalCtx),
+		);
+		return operator === '!=' ? not4VL(baseRes) : baseRes;
+	}
+
 	const baseRes = reduceOpenWorldEntries4VL(entries, (e) =>
 		evalEntryAgainstScalarTarget(e, baseOp, target),
 	);
@@ -291,6 +316,7 @@ function evaluateGraphMatchedSet(
 	hops: HopBounds,
 	target: CompiledGraphTarget,
 	graphCtx: GraphEvaluationContext,
+	plan: ExecutionPlan,
 ): ReadonlySet<string> {
 	const cached = graphCtx.graphNodeCache.get(cacheNode);
 	if (cached !== undefined) return cached;
@@ -318,7 +344,7 @@ function evaluateGraphMatchedSet(
 						: (cand.backlinks ?? []),
 				graphContext: graphCtx,
 			};
-			if (matchesWhereBoundary(evalNode4VL(cand, target.root, candCtx, null))) {
+			if (matchesWhereBoundary(evalNode4VL(cand, target.root, plan, candCtx, null))) {
 				targetIndices.push(i);
 			}
 		}
@@ -332,26 +358,31 @@ function evaluateGraphMatchedSet(
 function evalNode4VL(
 	doc: NormalizedDocument,
 	node: CompiledSearchNode,
+	plan: ExecutionPlan,
 	ctx: DocumentEvaluationContext | undefined,
 	activeItem: Record<string, unknown> | null,
 ): Truth4VL {
+	const temporalCtx: TemporalCoercionContext = {
+		timeZone: plan.resolvedConfig.timeZone,
+		referenceTimeMs: plan.referenceTimeMs,
+	};
 	switch (node.type) {
 		case 'MATCH_ALL':
 			return 'TRUE';
 		case 'NOT':
-			return not4VL(evalNode4VL(doc, node.child, ctx, activeItem));
+			return not4VL(evalNode4VL(doc, node.child, plan, ctx, activeItem));
 		case 'LOGICAL': {
 			if (node.operator === 'AND') {
 				let acc: Truth4VL = 'TRUE';
 				for (let i = 0; i < node.children.length; i++) {
-					acc = and4VL(acc, evalNode4VL(doc, node.children[i]!, ctx, activeItem));
+					acc = and4VL(acc, evalNode4VL(doc, node.children[i]!, plan, ctx, activeItem));
 					if (acc === 'FALSE') return 'FALSE';
 				}
 				return acc;
 			}
 			let acc: Truth4VL = 'FALSE';
 			for (let i = 0; i < node.children.length; i++) {
-				acc = or4VL(acc, evalNode4VL(doc, node.children[i]!, ctx, activeItem));
+				acc = or4VL(acc, evalNode4VL(doc, node.children[i]!, plan, ctx, activeItem));
 				if (acc === 'TRUE') return 'TRUE';
 			}
 			return acc;
@@ -368,7 +399,7 @@ function evalNode4VL(
 		case 'COLLECTION_BLOCK': {
 			const items = getObjectCollectionItems(doc, node.collection, ctx?.backlinks);
 			for (let i = 0; i < items.length; i++) {
-				if (evalNode4VL(doc, node.filter, ctx, items[i]!) === 'TRUE') {
+				if (evalNode4VL(doc, node.filter, plan, ctx, items[i]!) === 'TRUE') {
 					return 'TRUE';
 				}
 			}
@@ -383,6 +414,7 @@ function evalNode4VL(
 				node.hops,
 				node.target,
 				graphCtx,
+				plan,
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}
@@ -399,6 +431,7 @@ function evalNode4VL(
 				node.hops,
 				node.target,
 				graphCtx,
+				plan,
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}
@@ -448,6 +481,8 @@ function evalNode4VL(
 					node,
 					ctx,
 					false,
+					subject.unassigned,
+					temporalCtx,
 				);
 			}
 
@@ -486,6 +521,8 @@ function evalNode4VL(
 					node,
 					ctx,
 					true,
+					false,
+					temporalCtx,
 				);
 			}
 
@@ -531,6 +568,8 @@ function evalNode4VL(
 					node,
 					ctx,
 					true,
+					false,
+					temporalCtx,
 				);
 			}
 
@@ -570,6 +609,8 @@ function evalNode4VL(
 					node,
 					ctx,
 					true,
+					false,
+					temporalCtx,
 				);
 			}
 
@@ -614,6 +655,8 @@ function evalNode4VL(
 				node,
 				ctx,
 				isClosed,
+				false,
+				temporalCtx,
 			);
 		}
 	}
@@ -642,9 +685,9 @@ export function evaluateDoc(
 			graphContext: graphCtx,
 			...(ctx?.proseIndex !== undefined ? { proseIndex: ctx.proseIndex } : {}),
 		};
-		return matchesWhereBoundary(evalNode4VL(doc, plan.root, mergedCtx, null));
+		return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, mergedCtx, null));
 	}
-	return matchesWhereBoundary(evalNode4VL(doc, plan.root, ctx, null));
+	return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, ctx, null));
 }
 
 /**
@@ -658,7 +701,15 @@ export function evaluateVault(
 	proseIndex?: ProseIndex,
 ): VaultEvaluationReport {
 	const plan = getExecutionPlan(prepared);
-	const { expectedFingerprint, queriedKeys, root, usesGraph } = plan;
+	const {
+		expectedFingerprint,
+		queriedKeys,
+		referenceTimeMs,
+		resolvedConfig,
+		root,
+		unassignedTargetExpectations,
+		usesGraph,
+	} = plan;
 	const matches: NormalizedDocument[] = [];
 	const propertyDiagnostics: DocumentDiagnostic[] = [];
 
@@ -670,29 +721,45 @@ export function evaluateVault(
 		}
 	}
 
+	const overlay = buildVaultFrontmatterEvalOverlay(docs, resolvedConfig);
+	const evalDocs = overlay ? docs.map((d) => overlay.get(d) ?? d) : docs;
+
 	const graphCtx = usesGraph
-		? createGraphEvaluationContext(new VaultGraphSnapshot(docs), priorQueryDocs)
+		? createGraphEvaluationContext(new VaultGraphSnapshot(evalDocs), priorQueryDocs)
 		: undefined;
 
 	const matchAllKeys = queriedKeys.has('*');
-	for (const doc of docs) {
+	for (let i = 0; i < docs.length; i++) {
+		const doc = docs[i]!;
+		const evalDoc = evalDocs[i]!;
 		const ctx: DocumentEvaluationContext | undefined =
 			graphCtx !== undefined || proseIndex !== undefined
 				? {
-						backlinks: () => doc.backlinks ?? [],
+						backlinks: () => evalDoc.backlinks ?? [],
 						...(graphCtx !== undefined ? { graphContext: graphCtx } : {}),
 						...(proseIndex !== undefined ? { proseIndex } : {}),
 					}
 				: undefined;
-		if (matchesWhereBoundary(evalNode4VL(doc, root, ctx, null))) {
+		if (matchesWhereBoundary(evalNode4VL(evalDoc, root, plan, ctx, null))) {
 			matches.push(doc);
 		}
-		if (queriedKeys.size > 0 && doc.diagnostics.length > 0) {
-			for (const diag of doc.diagnostics) {
+		if (queriedKeys.size > 0 && evalDoc.diagnostics.length > 0) {
+			for (const diag of evalDoc.diagnostics) {
 				if (matchAllKeys || queriedKeys.has(diag.propertyKey)) {
 					propertyDiagnostics.push(diag);
 				}
 			}
+		}
+		if (unassignedTargetExpectations.length > 0) {
+			propertyDiagnostics.push(
+				...collectQueryTargetCoercionDiagnostics(
+					evalDoc,
+					unassignedTargetExpectations,
+					resolvedConfig,
+					referenceTimeMs,
+					ctx,
+				),
+			);
 		}
 	}
 

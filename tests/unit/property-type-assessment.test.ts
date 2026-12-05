@@ -1,0 +1,401 @@
+import type { App, CachedMetadata, TFile } from 'obsidian';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', () => import('../support/mock-obsidian-app'));
+
+import { BodyScanCache } from '../../src/adapters/body-scan-cache';
+import { BodyScanIdbStore } from '../../src/adapters/body-scan-idb';
+import { InlineHostResolver } from '../../src/adapters/inline-host-resolver';
+import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
+import {
+	assessFrontmatterValueType,
+	assessInlineStringType,
+	compileQuery,
+	evaluateVault,
+	getOrBuildFrozenLocations,
+	getOrBuildFrozenProperties,
+	initEngineConfig,
+	joinInferredPropertyTypes,
+	normalizeObsidianMetadata,
+	oracleEvaluateVault,
+	type InlinePropertyInput,
+	type NormalizedDocument,
+} from '../../src/core/search';
+import {
+	buildQueryExplainCallouts,
+	projectVaultQueryMatch,
+	renderRhizomeTemplate,
+} from '../../src/core/templates';
+import { createMockApp } from '../support/mock-obsidian-app';
+
+const REF_MS = Date.UTC(2026, 4, 20, 12, 0, 0);
+
+function makeFile(path: string, mtime = 1_700_000_000_000): TFile {
+	const slash = path.lastIndexOf('/');
+	const name = slash === -1 ? path : path.slice(slash + 1);
+	const dot = name.lastIndexOf('.');
+	return {
+		path,
+		name,
+		basename: dot === -1 ? name : name.slice(0, dot),
+		extension: dot === -1 ? '' : name.slice(dot + 1),
+		parent: { path: slash === -1 ? '' : path.slice(0, slash) },
+		stat: { ctime: mtime, mtime, size: 100 },
+	} as unknown as TFile;
+}
+
+describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercion', () => {
+	const emptyCfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+	if (!emptyCfgRes.ok) throw new Error('Expected valid empty config');
+	const emptyConfig = emptyCfgRes.config;
+
+	it('assesses Rung-3 frontmatter and standalone inline values with JSON_NUMBER_RE and day-precision ISO guards', () => {
+		expect(assessFrontmatterValueType(4.8, 'UTC')).toBe('number');
+		expect(assessFrontmatterValueType('4.8', 'UTC')).toBe('text');
+		expect(assessFrontmatterValueType(true, 'UTC')).toBe('checkbox');
+		expect(assessFrontmatterValueType('true', 'UTC')).toBe('text');
+		expect(assessFrontmatterValueType('2026-05-12', 'UTC')).toBe('date');
+		expect(assessFrontmatterValueType('2026-05-12T10:30:00Z', 'UTC')).toBe('datetime');
+		expect(assessFrontmatterValueType('4000-12', 'UTC')).toBe('text');
+		expect(assessFrontmatterValueType('1234-56-78', 'UTC')).toBe('text');
+		expect(assessFrontmatterValueType([1, 2], 'UTC')).toBe('number');
+		expect(assessFrontmatterValueType([1, 'two'], 'UTC')).toBe('multitext');
+		expect(assessFrontmatterValueType([], 'UTC')).toBeUndefined();
+		expect(assessFrontmatterValueType(null, 'UTC')).toBeUndefined();
+
+		expect(assessInlineStringType('4.8', 'UTC')).toBe('number');
+		expect(assessInlineStringType('-0.25', 'UTC')).toBe('number');
+		expect(assessInlineStringType('007', 'UTC')).toBe('text');
+		expect(assessInlineStringType('.5', 'UTC')).toBe('text');
+		expect(assessInlineStringType('TRUE', 'UTC')).toBe('checkbox');
+		expect(assessInlineStringType('2026-05-12..2026-05-20', 'UTC')).toBe('date');
+		expect(assessInlineStringType('4000-12', 'UTC')).toBe('text');
+		expect(assessInlineStringType('', 'UTC')).toBeUndefined();
+
+		expect(joinInferredPropertyTypes('date', 'datetime')).toBe('datetime');
+		expect(joinInferredPropertyTypes('number', 'text')).toBe('text');
+		expect(joinInferredPropertyTypes('number', 'multitext')).toBe('multitext');
+	});
+
+	it('projects coerced JS scalars symmetrically onto note.properties and note.locations.properties', () => {
+		const inlines: InlinePropertyInput[] = [
+			{
+				key: 'rating',
+				value: '4.8',
+				contexts: ['book'],
+				tags: ['fav'],
+				source: 'rhizome',
+				position: null,
+			},
+			{
+				key: 'done',
+				value: 'true',
+				contexts: [],
+				tags: [],
+				source: 'rhizome',
+				position: null,
+			},
+			{
+				key: 'code',
+				value: '007',
+				contexts: [],
+				tags: [],
+				source: 'rhizome',
+				position: null,
+			},
+		];
+		const doc = normalizeObsidianMetadata(
+			makeFile('Notes/Item.md'),
+			{ frontmatter: { quoted: '4.8', arr: [null, 'a', ''] } },
+			emptyConfig,
+			inlines,
+		);
+		const props = getOrBuildFrozenProperties(doc);
+		const locs = getOrBuildFrozenLocations(doc).properties;
+
+		expect(props['rating']).toBe(4.8);
+		expect(props['done']).toBe(true);
+		expect(props['code']).toBe('007');
+		expect(props['quoted']).toBe('4.8');
+		expect(props['arr']).toEqual([null, 'a', '']);
+		expect(locs.find((l) => l.property === 'rating')?.value).toBe(4.8);
+		expect(locs.find((l) => l.property === 'done')?.value).toBe(true);
+		expect(locs.find((l) => l.property === 'code')?.value).toBe('007');
+	});
+
+	it('propagates Rung-2 frontmatter types order-independently in NormalizedDocumentCache and reverts on deletion', () => {
+		const fileA = makeFile('Notes/A.md', 100);
+		const fileB = makeFile('Notes/B.md', 100);
+		const caches = new Map<string, CachedMetadata | null>([
+			['Notes/A.md', { frontmatter: { code: 42, rating: 4.8 } }],
+			['Notes/B.md', {}],
+		]);
+		const app = createMockApp({
+			files: [fileA, fileB],
+			markdownFiles: [fileA, fileB],
+			fileCache: caches,
+		}) as App;
+		const bodyScan = new BodyScanCache(app, undefined, new BodyScanIdbStore('test-db', null));
+		bodyScan.ingestFromText(
+			fileB,
+			'%%.code:: 007%%\n%%.rating:: TBD%%',
+			caches.get('Notes/B.md'),
+		);
+
+		const cacheAB = new NormalizedDocumentCache(app, undefined, bodyScan);
+		cacheAB.reconcile([fileB, fileA], emptyConfig, () => null);
+
+		const cacheBA = new NormalizedDocumentCache(app, undefined, bodyScan);
+		cacheBA.reconcile([fileA, fileB], emptyConfig, () => null);
+		expect(cacheAB.digest()).toBe(cacheBA.digest());
+
+		const docB1 = cacheAB.get('Notes/B.md')!;
+		expect(getOrBuildFrozenProperties(docB1)['code']).toBe(7);
+		expect(docB1.diagnostics.map((d) => d.propertyKey)).toEqual(['rating']);
+
+		// Quote `code` in Note A -> Note B's inline `007` re-normalizes to `'007'`
+		fileA.stat.mtime = 200;
+		caches.set('Notes/A.md', { frontmatter: { code: '42', rating: 4.8 } });
+		expect(cacheAB.reconcile([fileA, fileB], emptyConfig, () => null).changed).toBe(true);
+		expect(getOrBuildFrozenProperties(cacheAB.get('Notes/B.md')!)['code']).toBe('007');
+
+		// Delete Note A -> Note B reverts to standalone Rung 3 (`007` stays `'007'`, `TBD` clears invalid diagnostic)
+		caches.delete('Notes/A.md');
+		expect(cacheAB.reconcile([fileB], emptyConfig, () => null).changed).toBe(true);
+		const docB3 = cacheAB.get('Notes/B.md')!;
+		expect(getOrBuildFrozenProperties(docB3)['code']).toBe('007');
+		expect(docB3.diagnostics).toEqual([]);
+	});
+
+	it('notifies open InlineHostResolver subscribers when another note changes frontmatter-propagated inline types', () => {
+		const fileA = makeFile('Notes/Source.md', 100);
+		const fileB = makeFile('Notes/Host.md', 100);
+		const caches = new Map<string, CachedMetadata | null>([
+			['Notes/Source.md', { frontmatter: { code: 42 } }],
+			['Notes/Host.md', {}],
+		]);
+		const app = createMockApp({
+			files: [fileA, fileB],
+			markdownFiles: [fileA, fileB],
+			fileCache: caches,
+		}) as App;
+		const bodyScan = new BodyScanCache(app, undefined, new BodyScanIdbStore('test-db', null));
+		bodyScan.ingestFromText(fileB, '%%.code:: 007%%', caches.get('Notes/Host.md'));
+		const docCache = new NormalizedDocumentCache(app, undefined, bodyScan);
+		docCache.reconcile([fileA, fileB], emptyConfig, () => null);
+
+		const resolver = new InlineHostResolver(app, undefined, undefined, docCache);
+		const onChange = vi.fn();
+		const unsub = resolver.subscribe('Notes/Host.md', { onChange });
+		expect(resolver.resolveSync('Notes/Host.md').hostMatch?.properties['code']).toBe(7);
+
+		fileA.stat.mtime = 200;
+		caches.set('Notes/Source.md', { frontmatter: { code: '42' } });
+		resolver.notifyMetadataChanged('Notes/Source.md');
+		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(resolver.resolveSync('Notes/Host.md').hostMatch?.properties['code']).toBe('007');
+		unsub();
+	});
+
+	it('preserves Rung-1 strictness while evaluating unassigned mixed-type comparisons identically across Query,Oracle, and Liquid 4VL', async () => {
+		const strictCfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: { strict_num: 'number' },
+		});
+		if (!strictCfgRes.ok) throw new Error('Expected valid config');
+		const strictCfg = strictCfgRes.config;
+
+		const badStrict = compileQuery('.strict_num == "4.3"', strictCfg, REF_MS);
+		expect(badStrict.executable).toBe(false);
+		expect(badStrict.diagnostics[0]?.code).toBe('ERROR_TYPE_MISMATCH');
+
+		const badBoolOrder = compileQuery('.unassigned > true', strictCfg, REF_MS);
+		expect(badBoolOrder.executable).toBe(false);
+		expect(badBoolOrder.diagnostics[0]?.code).toBe('ERROR_INVALID_OPERATOR_FOR_TYPE');
+
+		const mkDoc = (
+			name: string,
+			fm: Record<string, unknown>,
+			inline?: InlinePropertyInput[],
+		): NormalizedDocument =>
+			normalizeObsidianMetadata(
+				makeFile(`Notes/${name}.md`),
+				{ frontmatter: fm },
+				strictCfg,
+				inline,
+			);
+
+		const docs = [
+			mkDoc('High', { rating: 4.8, due: '2026-05-12', code: '007', age: 34 }),
+			mkDoc('QuotedHigh', { rating: '4.6', due: '2026-05-25', code: 7 }),
+			mkDoc('InlineHigh', {}, [
+				{
+					key: 'rating',
+					value: '4.9',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+			]),
+			mkDoc('Low', { rating: 3.9, due: '2026-06-01' }),
+			mkDoc('Outlier', { rating: 'TBD', due: 'TBD' }),
+			mkDoc('Absent', { other: 'x' }),
+		];
+
+		const checkParity = async (
+			queryExpr: string,
+			expectedMatches: string[],
+			expectedRejects?: string[],
+		) => {
+			const compiled = compileQuery(queryExpr, strictCfg, REF_MS);
+			expect(compiled.executable, JSON.stringify(compiled.diagnostics)).toBe(true);
+			const evalRep = evaluateVault(docs, compiled.prepared!);
+			const oracleRep = oracleEvaluateVault(docs, compiled.prepared!);
+			expect(evalRep.matches.map((d) => d.file.basename)).toEqual(expectedMatches);
+			expect(oracleRep.matches.map((d) => d.file.basename)).toEqual(expectedMatches);
+			expect(evalRep.propertyDiagnostics).toEqual(oracleRep.propertyDiagnostics);
+
+			if (expectedRejects) {
+				const matches = docs.map((d) => projectVaultQueryMatch(d));
+				const tpl = [
+					'{%- query all -%}{%- endquery -%}',
+					`W:{{ @query.all | where: (${queryExpr}) | map: file.basename | join: "," }}|R:{{ @query.all | reject: (${queryExpr}) | map: file.basename | join: "," }}`,
+				].join('\n');
+				const rendered = await renderRhizomeTemplate(tpl, {
+					runQueries: async () => ({ all: matches }),
+					runtimeContext: {
+						resolvedConfig: strictCfg,
+						referenceTimeMs: REF_MS,
+						timeZone: 'UTC',
+					},
+				});
+				expect(rendered.ok && rendered.markdown.trim()).toBe(
+					`W:${expectedMatches.join(',')}|R:${expectedRejects.join(',')}`,
+				);
+			}
+		};
+
+		await checkParity(
+			'.rating > 4.3',
+			['High', 'QuotedHigh', 'InlineHigh'],
+			['Low', 'Outlier', 'Absent'],
+		);
+		await checkParity(
+			'.rating != 4.3',
+			['High', 'QuotedHigh', 'InlineHigh', 'Low'],
+			['Outlier', 'Absent'],
+		);
+		await checkParity(
+			'.code == 7',
+			['QuotedHigh'],
+			['High', 'InlineHigh', 'Low', 'Outlier', 'Absent'],
+		);
+		await checkParity(
+			'.code == "007"',
+			['High'],
+			['QuotedHigh', 'InlineHigh', 'Low', 'Outlier', 'Absent'],
+		);
+		await checkParity('.age == "34"', ['High']);
+		await checkParity('.age contains "3"', ['High']);
+		await checkParity('.age matches /^34$/', ['High']);
+		await checkParity('.due <= @today', ['High']);
+		await checkParity('.due == 2026', ['High', 'QuotedHigh', 'Low']);
+		await checkParity(
+			'.neverDefined > 10',
+			[],
+			['High', 'QuotedHigh', 'InlineHigh', 'Low', 'Outlier', 'Absent'],
+		);
+
+		// Inline/if scalar 4VL check: `"TBD" != 4.3` is INVALID -> falsey in `{% if %}`
+		const outlierMatch = projectVaultQueryMatch(docs[4]!);
+		const ifRes = await renderRhizomeTemplate(
+			'{% if @this.properties.rating != 4.3 %}YES{% else %}NO{% endif %}',
+			{
+				runQueries: async () => ({}),
+				resolveHost: () => outlierMatch,
+				runtimeContext: {
+					sourcePath: 'Notes/Outlier.md',
+					resolvedConfig: strictCfg,
+					referenceTimeMs: REF_MS,
+					timeZone: 'UTC',
+				},
+			},
+		);
+		expect(ifRes.ok && ifRes.markdown).toBe('NO');
+
+		// Explain Plan callout surfaces query-scoped coercion warning on `"TBD"`
+		const dummySpan = {
+			startLine: 1,
+			startColumn: 1,
+			startOffset: 0,
+			endLine: 1,
+			endColumn: 10,
+			endOffset: 9,
+		};
+		const explain = buildQueryExplainCallouts({
+			queries: [
+				{
+					name: 'q',
+					query: '.rating > 4.3',
+					cutoff: 500,
+					explicitCutoff: false,
+					headerSpan: dummySpan,
+					bodySpan: dummySpan,
+					fullSpan: dummySpan,
+				},
+			],
+			resolvedConfig: strictCfg,
+			referenceTimeMs: REF_MS,
+			isNewNoteMode: false,
+			metricsByName: new Map([
+				[
+					'q',
+					{
+						matchedCount: 3,
+						sampledCount: 3,
+						baseStrideCount: 3,
+						referentialTopUpCount: 0,
+						effectiveCutoff: 500,
+						downsampled: false,
+						cutoffBound: false,
+						exceedsProductionCutoff: false,
+					},
+				],
+			]),
+			coercionDocuments: docs,
+		});
+		expect(explain.callouts[0]).toContain('1 property coercion warning');
+		expect(explain.callouts[0]).toContain('TBD');
+
+		// Standalone eval overlay preserves original pre-projection text ('4.80') when frontmatter widens to text
+		const fmTextDoc = mkDoc('FmText', { ver: 'alpha' });
+		const inlineVerDoc = mkDoc('InlineVer', {}, [
+			{
+				key: 'ver',
+				value: '4.80',
+				contexts: [],
+				tags: [],
+				source: 'rhizome',
+				position: null,
+			},
+		]);
+		const verCompiled = compileQuery('.ver == "4.80"', strictCfg, REF_MS);
+		expect(
+			evaluateVault([fmTextDoc, inlineVerDoc], verCompiled.prepared!).matches.map(
+				(d) => d.file.basename,
+			),
+		).toEqual(['InlineVer']);
+
+		// Multi-target @this coercion diagnostic attributes expectedType to the failing target operand
+		const hostMixed = mkDoc('HostMixed', { thresholds: ['', 4.3] });
+		const dynCompiled = compileQuery(
+			'.rating == @this.properties.thresholds',
+			strictCfg,
+			REF_MS,
+			hostMixed,
+		);
+		const dynRep = evaluateVault([docs[4]!], dynCompiled.prepared!);
+		expect(dynRep.propertyDiagnostics[0]?.expectedType).toBe('number');
+	});
+});

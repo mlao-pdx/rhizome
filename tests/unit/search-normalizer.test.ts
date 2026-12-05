@@ -1293,7 +1293,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		const props = getOrBuildFrozenProperties(doc);
 		expect(props['score']).toEqual([4.5, 4.5]);
-		expect(props['age']).toBe('34');
+		expect(props['age']).toBe(34);
 		expect(props['hex']).toBe('#ff0000');
 		expect(doc.propertyOccurrences.find((o) => o.key === 'age')?.typedValues).toEqual([
 			{ kind: 'number', value: 34, raw: '34' },
@@ -1322,7 +1322,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			property: 'age',
 			contexts: ['ch3'],
 			tags: ['character'],
-			value: '34',
+			value: 34,
 			source: 'rhizome',
 			origin: 'Story/Cast.md',
 		});

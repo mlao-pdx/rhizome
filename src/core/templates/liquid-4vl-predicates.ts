@@ -1,6 +1,8 @@
 import {
 	and4VL,
-	compareDateIntervals,
+	assessIsoTemporalString,
+	compareRuntimeOperands4VL,
+	entryToRuntimeOperand,
 	evalClosedWorldCollectionEpistemic,
 	evalOpenWorldEpistemic,
 	evalRuntimeValueEpistemic,
@@ -11,7 +13,10 @@ import {
 	parseTemporalExpr,
 	reduceElementTruths4VL,
 	reduceOpenWorldEntries4VL,
+	reduceOpenWorldTruths4VL,
+	stringifyValidEntryForTextOp,
 	type EpistemicStateKeyword,
+	type RuntimeCoercibleOperand,
 	type Truth4VL,
 } from '@core/search';
 import { Drop, type Context } from 'liquidjs';
@@ -56,21 +61,53 @@ function wrapTruthResult(truth: Truth4VL, ctx?: Context): Truth4VLDrop | boolean
 	return is4VLPredicateMode(ctx) ? new Truth4VLDrop(truth) : truth === 'TRUE';
 }
 
-function extractTemporalInterval(val: unknown, ctx?: Context) {
-	if (val instanceof TemporalDrop) return val.toDateInterval();
+function plainScalarToRuntimeOperand(val: unknown, ctx?: Context): RuntimeCoercibleOperand | null {
+	if (val instanceof TemporalDrop) {
+		return { kind: 'temporal', interval: val.toDateInterval(), raw: val.raw };
+	}
+	if (typeof val === 'number') {
+		if (!Number.isFinite(val)) return null;
+		return { kind: 'number', value: val === 0 ? 0 : val };
+	}
+	if (typeof val === 'boolean') {
+		return { kind: 'checkbox', value: val };
+	}
 	if (typeof val === 'string') {
 		const trimmed = val.trim();
-		if (!trimmed) return null;
 		const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+		if (assessIsoTemporalString(trimmed, timeZone) !== null) {
+			const parsed = parseTemporalExpr(trimmed, {
+				allowYearOnly: false,
+				allowRelative: false,
+				timeZone,
+				referenceTimeMs,
+			});
+			if (parsed.ok) {
+				return { kind: 'temporal', interval: parsed.interval, raw: val };
+			}
+		}
 		const norm = normalizeRelativeTemporalString(trimmed);
-		const parsed = parseTemporalExpr(norm, {
-			allowYearOnly: false,
-			allowRelative: norm.includes('@'),
-			timeZone,
-			referenceTimeMs,
-		});
-		return parsed.ok ? parsed.interval : null;
+		if (norm.includes('@')) {
+			const parsed = parseTemporalExpr(norm, {
+				allowYearOnly: false,
+				allowRelative: true,
+				timeZone,
+				referenceTimeMs,
+			});
+			if (parsed.ok) {
+				return { kind: 'temporal', interval: parsed.interval, raw: val };
+			}
+		}
+		return { kind: 'text', value: val };
 	}
+	return null;
+}
+
+function stringifyPlainValueForRegex(val: unknown): string | null {
+	if (val instanceof TemporalDrop) return val.raw.trim();
+	if (typeof val === 'string') return val;
+	if (typeof val === 'number' && Number.isFinite(val)) return String(val === 0 ? 0 : val);
+	if (typeof val === 'boolean') return val ? 'true' : 'false';
 	return null;
 }
 
@@ -79,77 +116,29 @@ function compareScalarValues4VL(
 	lhsScalar: unknown,
 	rhsScalar: unknown,
 	ctx?: Context,
+	arrayMembershipContains = false,
 ): Truth4VL {
-	if (lhsScalar === null || lhsScalar === undefined || lhsScalar === '') return 'VACUOUS';
-
-	const lInt = extractTemporalInterval(lhsScalar, ctx);
-	const rInt =
-		rhsScalar instanceof TemporalDrop
-			? rhsScalar.toDateInterval()
-			: lInt !== null &&
-				  typeof rhsScalar === 'number' &&
-				  Number.isSafeInteger(rhsScalar) &&
-				  rhsScalar >= 1000 &&
-				  rhsScalar <= 9999
-				? (() => {
-						const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
-						const p = parseTemporalExpr(String(rhsScalar), {
-							allowYearOnly: true,
-							allowRelative: false,
-							timeZone,
-							referenceTimeMs,
-						});
-						return p.ok ? p.interval : null;
-					})()
-				: extractTemporalInterval(rhsScalar, ctx);
-
-	if (lInt !== null && rInt !== null) {
-		if (op === 'contains') return 'FALSE';
-		if (op === '==') {
-			return fromBoolean2VL(
-				compareDateIntervals(lInt, '==', rInt) || compareDateIntervals(rInt, '==', lInt),
-			);
-		}
-		return fromBoolean2VL(compareDateIntervals(lInt, op, rInt));
+	if (
+		lhsScalar === null ||
+		lhsScalar === undefined ||
+		lhsScalar === '' ||
+		rhsScalar === null ||
+		rhsScalar === undefined ||
+		rhsScalar === ''
+	) {
+		return 'VACUOUS';
 	}
 
-	if (op === 'contains') {
-		if (typeof lhsScalar === 'string' && typeof rhsScalar === 'string') {
-			return fromBoolean2VL(rhsScalar.length > 0 && lhsScalar.includes(rhsScalar));
-		}
-		return fromBoolean2VL(lhsScalar === rhsScalar);
+	const lhsOpnd = plainScalarToRuntimeOperand(lhsScalar, ctx);
+	const rhsOpnd = plainScalarToRuntimeOperand(rhsScalar, ctx);
+	if (lhsOpnd === null || rhsOpnd === null) {
+		return 'INVALID';
 	}
 
-	if (typeof lhsScalar === 'number' && typeof rhsScalar === 'number') {
-		return fromBoolean2VL(
-			op === '=='
-				? lhsScalar === rhsScalar
-				: op === '<'
-					? lhsScalar < rhsScalar
-					: op === '<='
-						? lhsScalar <= rhsScalar
-						: op === '>'
-							? lhsScalar > rhsScalar
-							: lhsScalar >= rhsScalar,
-		);
-	}
-	if (typeof lhsScalar === 'string' && typeof rhsScalar === 'string') {
-		return fromBoolean2VL(
-			op === '=='
-				? lhsScalar === rhsScalar
-				: op === '<'
-					? lhsScalar < rhsScalar
-					: op === '<='
-						? lhsScalar <= rhsScalar
-						: op === '>'
-							? lhsScalar > rhsScalar
-							: lhsScalar >= rhsScalar,
-		);
-	}
-	if (typeof lhsScalar === 'boolean' && typeof rhsScalar === 'boolean') {
-		return op === '==' ? fromBoolean2VL(lhsScalar === rhsScalar) : 'FALSE';
-	}
-	return 'FALSE';
+	return compareRuntimeOperands4VL(op, lhsOpnd, rhsOpnd, readContextTemporalMeta(ctx), {
+		symmetricTemporalEq: true,
+		arrayMembershipContains,
+	});
 }
 
 function evalOpenWorldComparison4VL(
@@ -159,51 +148,16 @@ function evalOpenWorldComparison4VL(
 	ctx?: Context,
 ): Truth4VL {
 	if (!carrier.hasOccurrence || carrier.entries.length === 0) return 'VACUOUS';
+	if (uRhs === null || uRhs === undefined || uRhs === '') return 'VACUOUS';
 
-	const rawScalars: unknown[] = [];
-	for (const occ of carrier.occurrences) {
-		if (Array.isArray(occ.rawValue)) rawScalars.push(...occ.rawValue);
-		else rawScalars.push(occ.rawValue);
+	const rhsOpnd = plainScalarToRuntimeOperand(uRhs, ctx);
+	if (rhsOpnd === null) {
+		return 'INVALID';
 	}
-
-	let sawNonNull = false;
-	let sawInvalid = false;
-	for (let i = 0; i < carrier.entries.length; i++) {
-		const e = carrier.entries[i]!;
-		if (e.kind === 'null') continue;
-		sawNonNull = true;
-		if (e.kind === 'invalid') {
-			sawInvalid = true;
-			continue;
-		}
-		let scalarVal: unknown;
-		if (e.kind === 'number' || e.kind === 'checkbox') {
-			scalarVal = e.value;
-		} else if (e.kind === 'text') {
-			scalarVal =
-				rawScalars[i] !== undefined &&
-				(typeof rawScalars[i] === 'number' || typeof rawScalars[i] === 'boolean') &&
-				typeof uRhs === typeof rawScalars[i]
-					? rawScalars[i]
-					: e.value;
-		} else {
-			const meta = readContextTemporalMeta(ctx);
-			scalarVal = new TemporalDrop({
-				start: e.interval.start,
-				end: e.interval.end,
-				grain: 'day',
-				isRange: false,
-				timeZone: meta.timeZone,
-				referenceTimeMs: meta.referenceTimeMs,
-				raw: e.raw,
-			});
-		}
-		if (compareScalarValues4VL(op, scalarVal, uRhs, ctx) === 'TRUE') {
-			return 'TRUE';
-		}
-	}
-	if (!sawNonNull) return 'VACUOUS';
-	return sawInvalid ? 'INVALID' : 'FALSE';
+	const temporalMeta = readContextTemporalMeta(ctx);
+	return reduceOpenWorldTruths4VL(carrier.entries, (e) =>
+		compareRuntimeOperands4VL(op, entryToRuntimeOperand(e), rhsOpnd, temporalMeta),
+	);
 }
 
 function evalEpistemicCheck4VL(
@@ -271,24 +225,37 @@ export function evalLiquidBinaryOperator(
 		if (rx === null) return wrapTruthResult('FALSE', ctx);
 		if (lhs instanceof OpenWorldPropertyCarrier) {
 			return wrapTruthResult(
-				reduceOpenWorldEntries4VL(
-					lhs.entries,
-					(e) => e.kind === 'text' && rx.test(e.value),
+				reduceOpenWorldEntries4VL(lhs.entries, (e) =>
+					rx.test(stringifyValidEntryForTextOp(e)),
 				),
 				ctx,
 			);
 		}
 		if (lhs instanceof ClosedWorldValueCarrier) {
 			const hit = Array.isArray(uLhs)
-				? uLhs.some((el) => typeof el === 'string' && rx.test(el))
-				: typeof uLhs === 'string' && rx.test(uLhs);
+				? uLhs.some((el) => {
+						const s = stringifyPlainValueForRegex(unwrapLiquidValue(el));
+						return s !== null && rx.test(s);
+					})
+				: (() => {
+						const s = stringifyPlainValueForRegex(uLhs);
+						return s !== null && rx.test(s);
+					})();
 			return wrapTruthResult(fromBoolean2VL(hit), ctx);
 		}
 		if (isVacuous4VLValue(uLhs)) return wrapTruthResult('VACUOUS', ctx);
-		const hit = Array.isArray(uLhs)
-			? uLhs.some((el) => typeof el === 'string' && rx.test(el))
-			: typeof uLhs === 'string' && rx.test(uLhs);
-		return wrapTruthResult(fromBoolean2VL(hit), ctx);
+		if (Array.isArray(uLhs)) {
+			const outcomes = uLhs.map((el) => {
+				const rawEl = unwrapLiquidValue(el);
+				if (isVacuous4VLValue(rawEl)) return 'VACUOUS' as const;
+				const s = stringifyPlainValueForRegex(rawEl);
+				return s === null ? ('INVALID' as const) : fromBoolean2VL(rx.test(s));
+			});
+			return wrapTruthResult(reduceElementTruths4VL(outcomes), ctx);
+		}
+		const strLhs = stringifyPlainValueForRegex(uLhs);
+		if (strLhs === null) return wrapTruthResult('INVALID', ctx);
+		return wrapTruthResult(fromBoolean2VL(rx.test(strLhs)), ctx);
 	}
 
 	if (op === '==' || op === '!=') {
@@ -306,12 +273,15 @@ export function evalLiquidBinaryOperator(
 		}
 		if (uRhs === '') {
 			if (lhs instanceof OpenWorldPropertyCarrier) {
-				if (lhs.propType === 'text' || lhs.propType === 'multitext') {
-					return wrapTruthResult(evalEpistemicCheck4VL(lhs, 'null', neg), ctx);
-				}
-				return wrapTruthResult('INVALID', ctx);
+				return wrapTruthResult(evalEpistemicCheck4VL(lhs, 'null', neg), ctx);
 			}
-			if (typeof uLhs === 'string' || isVacuous4VLValue(uLhs)) {
+			if (
+				typeof uLhs === 'string' ||
+				typeof uLhs === 'number' ||
+				typeof uLhs === 'boolean' ||
+				uLhs instanceof TemporalDrop ||
+				isVacuous4VLValue(uLhs)
+			) {
 				return wrapTruthResult(evalEpistemicCheck4VL(lhs, 'null', neg), ctx);
 			}
 		}
@@ -348,13 +318,24 @@ export function evalLiquidBinaryOperator(
 				? []
 				: [uLhs];
 		baseTruth = fromBoolean2VL(
-			arr.some((el) => compareScalarValues4VL(baseOp, el, uRhs, ctx) === 'TRUE'),
+			arr.some(
+				(el) =>
+					compareScalarValues4VL(baseOp, el, uRhs, ctx, baseOp === 'contains') === 'TRUE',
+			),
 		);
 	} else if (isVacuous4VLValue(uLhs) || isVacuous4VLValue(uRhs)) {
 		baseTruth = 'VACUOUS';
 	} else if (Array.isArray(uLhs)) {
 		baseTruth = reduceElementTruths4VL(
-			uLhs.map((el) => compareScalarValues4VL(baseOp, unwrapLiquidValue(el), uRhs, ctx)),
+			uLhs.map((el) =>
+				compareScalarValues4VL(
+					baseOp,
+					unwrapLiquidValue(el),
+					uRhs,
+					ctx,
+					baseOp === 'contains',
+				),
+			),
 		);
 	} else {
 		baseTruth = compareScalarValues4VL(baseOp, uLhs, uRhs, ctx);

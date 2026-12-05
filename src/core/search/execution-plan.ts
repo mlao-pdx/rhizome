@@ -15,12 +15,19 @@ import { classifyEmptyComparisonLowering, type EpistemicStateKeyword } from './e
 import { astUsesGraphFeatures } from './graph-dag';
 import {
 	coerceHostScalarForProperty,
+	coerceHostScalarForUnassignedProperty,
 	resolveThisReference,
 	type CoercedHostPropertyTarget,
 } from './host-reference';
 import { validateRegexLiteral } from './literals';
+import { isExplicitlyTypedQueryProperty } from './property-assessment';
 import { resolveQueryPropertyType } from './property-coercion';
 import type { CompiledProseSearchClause } from './prose-index';
+import {
+	extractUnassignedTargetExpectations,
+	selectorHasUnassignedKey,
+	type UnassignedTargetExpectation,
+} from './query-coercion-diagnostics';
 import { parseTemporalExpr } from './temporal';
 import type {
 	DateInterval,
@@ -54,6 +61,7 @@ export type CompiledTargetValue =
 			readonly queryName: string;
 			readonly segments: readonly string[];
 			readonly propType: ObsidianPropertyType;
+			readonly unassigned: boolean;
 			readonly timeZone: string;
 			readonly referenceTimeMs: number;
 	  };
@@ -72,12 +80,18 @@ export type CompiledPredicateSpec =
 	  };
 
 export type CompiledSubjectSpec =
-	| { readonly kind: 'property'; readonly key: string; readonly propType: ObsidianPropertyType }
+	| {
+			readonly kind: 'property';
+			readonly key: string;
+			readonly propType: ObsidianPropertyType;
+			readonly unassigned: boolean;
+	  }
 	| {
 			readonly kind: 'classifier';
 			readonly selector: CompiledClassifierSelector;
 			readonly propType: ObsidianPropertyType;
 			readonly wildcardKey: boolean;
+			readonly unassigned: boolean;
 	  }
 	| {
 			readonly kind: 'file_field';
@@ -155,6 +169,9 @@ export interface ExecutionPlan {
 	readonly expectedFingerprint: string;
 	readonly usesGraph: boolean;
 	readonly usesProseSearch: boolean;
+	readonly resolvedConfig: ResolvedEngineConfig;
+	readonly referenceTimeMs: number;
+	readonly unassignedTargetExpectations: readonly UnassignedTargetExpectation[];
 }
 
 const planCache = new WeakMap<PreparedQuery, ExecutionPlan>();
@@ -162,6 +179,7 @@ const planCache = new WeakMap<PreparedQuery, ExecutionPlan>();
 function compileTargetValue(
 	rhs: QueryRhsOperandAST,
 	propType: ObsidianPropertyType,
+	unassigned: boolean,
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	hostDoc?: NormalizedDocument | null,
@@ -170,7 +188,7 @@ function compileTargetValue(
 		case 'boolean':
 			return { kind: 'boolean', value: rhs.value };
 		case 'number':
-			if (propType === 'date' || propType === 'datetime') {
+			if (!unassigned && (propType === 'date' || propType === 'datetime')) {
 				const parsed = parseTemporalExpr(rhs.raw, {
 					allowYearOnly: true,
 					allowRelative: true,
@@ -212,18 +230,23 @@ function compileTargetValue(
 			if (!res.resolved) {
 				return { kind: 'this', resolved: false, targets: [] };
 			}
-			const targets = res.values
-				.map((v) =>
-					coerceHostScalarForProperty(
-						v,
-						propType,
-						resolvedConfig.timeZone,
-						referenceTimeMs,
-					),
-				)
-				.filter(
-					(c): c is Exclude<CoercedHostPropertyTarget, { readonly ok: false }> => c.ok,
-				);
+			const targets = unassigned
+				? res.values.map((v) =>
+						coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
+					)
+				: res.values
+						.map((v) =>
+							coerceHostScalarForProperty(
+								v,
+								propType,
+								resolvedConfig.timeZone,
+								referenceTimeMs,
+							),
+						)
+						.filter(
+							(c): c is Exclude<CoercedHostPropertyTarget, { readonly ok: false }> =>
+								c.ok,
+						);
 			return { kind: 'this', resolved: true, targets };
 		}
 		case 'query':
@@ -232,6 +255,7 @@ function compileTargetValue(
 				queryName: rhs.queryName,
 				segments: rhs.segments,
 				propType,
+				unassigned,
 				timeZone: resolvedConfig.timeZone,
 				referenceTimeMs,
 			};
@@ -334,25 +358,39 @@ function compileSearchNode(
 			const subj = ast.subject;
 			let compiledSubject: CompiledSubjectSpec;
 			let propType: ObsidianPropertyType = 'text';
+			let unassigned = false;
 
 			switch (subj.kind) {
 				case 'property':
-					propType = resolveQueryPropertyType(subj.key, resolvedConfig.propertyTypes);
-					compiledSubject = { kind: 'property', key: subj.key, propType };
+					unassigned = !isExplicitlyTypedQueryProperty(
+						subj.key,
+						resolvedConfig.propertyTypes,
+					);
+					propType = unassigned
+						? 'text'
+						: resolveQueryPropertyType(subj.key, resolvedConfig.propertyTypes);
+					compiledSubject = { kind: 'property', key: subj.key, propType, unassigned };
 					break;
 				case 'classifier': {
 					const sel = compileClassifierSelector(subj.rawClassifier);
 					if (!sel.ok) {
 						throw new Error(`Invalid classifier "${subj.rawClassifier}" in plan.`);
 					}
-					if (sel.selector.literalKeys.length > 0) {
+					unassigned = selectorHasUnassignedKey(
+						sel.selector,
+						resolvedConfig.propertyTypes,
+					);
+					const explicitKeys = sel.selector.literalKeys.filter((lk) =>
+						isExplicitlyTypedQueryProperty(lk.lowerKey, resolvedConfig.propertyTypes),
+					);
+					if (explicitKeys.length > 0) {
 						propType = resolveQueryPropertyType(
-							sel.selector.literalKeys[0]!.lowerKey,
+							explicitKeys[0]!.lowerKey,
 							resolvedConfig.propertyTypes,
 						);
-						for (let i = 1; i < sel.selector.literalKeys.length; i++) {
+						for (let i = 1; i < explicitKeys.length; i++) {
 							const t = resolveQueryPropertyType(
-								sel.selector.literalKeys[i]!.lowerKey,
+								explicitKeys[i]!.lowerKey,
 								resolvedConfig.propertyTypes,
 							);
 							if (propType === 'date' && t === 'datetime') propType = 'datetime';
@@ -371,6 +409,7 @@ function compileSearchNode(
 						selector: sel.selector,
 						propType,
 						wildcardKey: sel.selector.hasWildcardKey,
+						unassigned,
 					};
 					break;
 				}
@@ -445,7 +484,11 @@ function compileSearchNode(
 				(operator === '==' || operator === '!=') &&
 				(rhs.kind === 'null' || (rhs.kind === 'string' && rhs.value === ''))
 			) {
-				const low = classifyEmptyComparisonLowering(operator, rhs, propType);
+				const low = classifyEmptyComparisonLowering(
+					operator,
+					rhs,
+					unassigned ? 'text' : propType,
+				);
 				if (low.kind === 'epistemic_null') {
 					return {
 						type: 'PREDICATE',
@@ -468,6 +511,7 @@ function compileSearchNode(
 					target: compileTargetValue(
 						rhs,
 						propType,
+						unassigned,
 						resolvedConfig,
 						referenceTimeMs,
 						hostDoc,
@@ -511,6 +555,14 @@ export function getExecutionPlan(prepared: PreparedQuery): ExecutionPlan {
 		expectedFingerprint: resolvedConfig.normalizationFingerprint,
 		usesGraph: astUsesGraphFeatures(ast),
 		usesProseSearch: astUsesProseSearch(ast),
+		resolvedConfig,
+		referenceTimeMs,
+		unassignedTargetExpectations: extractUnassignedTargetExpectations(
+			ast,
+			resolvedConfig,
+			referenceTimeMs,
+			hostDoc,
+		),
 	};
 	planCache.set(prepared, plan);
 	return plan;

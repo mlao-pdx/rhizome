@@ -126,8 +126,10 @@ function describeRhsForExplain(
 		return `${operator} projected scalar(s) from ${formatInlineCode(rhs.raw)}`;
 	}
 	if (
-		(propType === 'date' || propType === 'datetime') &&
-		(rhs.kind === 'temporal' || (rhs.kind === 'number' && /^\d{4}$/.test(rhs.raw))) &&
+		(rhs.kind === 'temporal' ||
+			((propType === 'date' || propType === 'datetime') &&
+				rhs.kind === 'number' &&
+				/^\d{4}$/.test(rhs.raw))) &&
 		validRefTime
 	) {
 		concepts.add('temporal-intervals');

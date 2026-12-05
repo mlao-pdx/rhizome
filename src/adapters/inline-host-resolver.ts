@@ -336,6 +336,13 @@ export class InlineHostResolver {
 		this.loggedWarningsByPath.delete(normalized);
 		this.memoByPath.delete(normalized);
 
+		const fmTypesChanged =
+			this.documentCache !== undefined &&
+			this.documentCache.syncFrontmatterTypesForPath(normalized, this.config);
+		if (fmTypesChanged) {
+			this.memoByPath.clear();
+		}
+
 		const outgoingLinksChanged =
 			this.backlinkIndex !== undefined &&
 			(!this.backlinkIndex.isBuilt || this.backlinkIndex.hasSourceChanged(normalized));
@@ -345,7 +352,7 @@ export class InlineHostResolver {
 		if (this.bucketsByPath.size === 0) {
 			return;
 		}
-		if (outgoingLinksChanged) {
+		if (outgoingLinksChanged || fmTypesChanged) {
 			this.checkAllBucketsForChanges();
 			return;
 		}

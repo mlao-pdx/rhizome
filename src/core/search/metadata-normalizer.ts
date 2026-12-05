@@ -14,6 +14,15 @@ import {
 	setRawLinkInputs,
 } from './origin-resolver';
 import {
+	assessFrontmatterScalarType,
+	assessFrontmatterValueType,
+	assessInlineStringType,
+	assessInlineValueType,
+	isExplicitlyTypedUserProperty,
+	joinInferredPropertyTypes,
+	projectCoercedScalar,
+} from './property-assessment';
+import {
 	coercePropertyValue,
 	FORBIDDEN_KEYS,
 	OMITTED_PROPERTY_VIEW_KEYS,
@@ -42,8 +51,10 @@ import {
 	type NormalizedLink,
 	type NormalizedTask,
 	type ObsidianPosInput,
+	type ObsidianPropertyType,
 	type PropertyOccurrence,
 	type PropertySource,
+	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
 	type SanitizedScalar,
 	type TypedPropertyValue,
@@ -420,9 +431,11 @@ export function normalizeObsidianMetadata(
 	inlineProperties: readonly InlinePropertyInput[] = [],
 	resolveLinkPath?: ResolveLinkPathFn,
 	extractedTasks: readonly ExtractedTaskInput[] = [],
+	inferredFrontmatterTypes?: Readonly<PropertyTypeRegistry>,
 ): NormalizedDocument {
 	const { ctime, mtime, size } = validateFileStat(tfile);
 	const { timeZone, propertyTypes, normalizationFingerprint } = resolvedConfig;
+	const localFrontmatterTypes = Object.create(null) as PropertyTypeRegistry;
 
 	const originResolver = createOriginTargetResolver(tfile.path, cache?.blocks, cache?.headings);
 
@@ -573,7 +586,41 @@ export function normalizeObsidianMetadata(
 		}
 
 		const line = sanitizeLineNumber(rawLine);
-		const propertyType = resolveUserPropertyType(key, propertyTypes);
+		const isExplicit = isExplicitlyTypedUserProperty(key, propertyTypes);
+		let propertyType: ObsidianPropertyType;
+		let isConstrainedType = isExplicit;
+
+		if (isExplicit) {
+			propertyType = resolveUserPropertyType(key, propertyTypes);
+		} else if (source === 'frontmatter') {
+			if (!Array.isArray(val) && !sanitizeScalar(val).valid) return;
+			const assessed = assessFrontmatterValueType(val, timeZone);
+			if (assessed !== undefined) {
+				const joined = joinInferredPropertyTypes(localFrontmatterTypes[key], assessed);
+				if (joined !== undefined) {
+					localFrontmatterTypes[key] = joined;
+				}
+			}
+			propertyType = assessed ?? (Array.isArray(val) ? 'multitext' : 'text');
+		} else {
+			const vaultPropagated =
+				inferredFrontmatterTypes !== undefined &&
+				Object.prototype.hasOwnProperty.call(inferredFrontmatterTypes, key)
+					? inferredFrontmatterTypes[key]
+					: undefined;
+			const propagated = joinInferredPropertyTypes(
+				localFrontmatterTypes[key],
+				vaultPropagated,
+			);
+			if (propagated !== undefined) {
+				propertyType = propagated;
+				isConstrainedType = true;
+			} else {
+				const assessed = assessInlineValueType(val, timeZone);
+				propertyType = assessed ?? (Array.isArray(val) ? 'multitext' : 'text');
+			}
+		}
+
 		const occurrenceIndex = propertyOccurrencesBuf.length;
 		const occOrigin =
 			source === 'frontmatter'
@@ -590,12 +637,20 @@ export function normalizeObsidianMetadata(
 		if (Array.isArray(val)) {
 			const sanitizedList: SanitizedScalar[] = [];
 			const typedValues: TypedPropertyValue[] = [];
+			const assessEachMultitextElement = !isConstrainedType && propertyType === 'multitext';
 			for (const item of val as readonly unknown[]) {
 				const s = sanitizeScalar(item);
 				if (!s.valid) continue;
-				sanitizedList.push(s.scalar);
 				const valueIndex = typedValues.length;
-				const tv = coercePropertyValue(item, propertyType, timeZone);
+				const elemType = assessEachMultitextElement
+					? source === 'frontmatter'
+						? (assessFrontmatterScalarType(item, timeZone) ?? 'text')
+						: typeof item === 'string'
+							? (assessInlineStringType(item, timeZone) ?? 'text')
+							: (assessFrontmatterScalarType(item, timeZone) ?? 'text')
+					: propertyType;
+				const tv = coercePropertyValue(item, elemType, timeZone);
+				sanitizedList.push(projectCoercedScalar(tv, s.scalar, true));
 				typedValues.push(tv);
 				recordDocDiagnosticIfInvalid(
 					tv,
@@ -634,7 +689,7 @@ export function normalizeObsidianMetadata(
 				origin: occOrigin,
 				line,
 				propertyType,
-				rawValue: s.scalar,
+				rawValue: projectCoercedScalar(tv, s.scalar, false),
 				typedValues: [tv],
 			});
 			propertySpanPairs.push(occSpan);

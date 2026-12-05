@@ -2,6 +2,7 @@ import { compileClassifierSelector } from '../scanner/classifier-selector';
 import { filterOccurrencesBySelector, mergeOccurrencesCollisionValue } from './epistemic-4vl';
 import { isClassifierSegment, unwrapClassifierSegment } from './literals';
 import { extractExtensionFromPath, extractFileNameFromPath } from './origin-resolver';
+import { assessIsoTemporalString } from './property-assessment';
 import { FORBIDDEN_KEYS, STRICT_NUMBER_RE } from './property-coercion';
 import { getOrBuildFrozenLocations, getOrBuildFrozenProperties } from './stage0-digests';
 import { parseTemporalExpr } from './temporal';
@@ -284,4 +285,38 @@ export function coerceHostScalarForProperty(
 				rhsLower: raw.toLowerCase(),
 			};
 	}
+}
+
+/**
+ * Preserves a resolved `@this.*` / `@query.*` scalar's own runtime domain (`number`,
+ * `checkbox`, day-precision ISO `temporal`, or `text`) when compared against an unassigned
+ * Open-World property.
+ */
+export function coerceHostScalarForUnassignedProperty(
+	val: ResolvedHostScalar,
+	timeZone: string,
+): Exclude<CoercedHostPropertyTarget, { readonly ok: false }> {
+	if (typeof val === 'number') {
+		const clean = val === 0 ? 0 : val;
+		return { ok: true, kind: 'number', rhsNum: clean };
+	}
+	if (typeof val === 'boolean') {
+		return { ok: true, kind: 'checkbox', rhsBool: val };
+	}
+	if (assessIsoTemporalString(val, timeZone) !== null) {
+		const res = parseTemporalExpr(val, {
+			allowYearOnly: false,
+			allowRelative: false,
+			timeZone,
+		});
+		if (res.ok) {
+			return { ok: true, kind: 'temporal', rhsInterval: res.interval };
+		}
+	}
+	return {
+		ok: true,
+		kind: 'text',
+		rhsRaw: val,
+		rhsLower: val.toLowerCase(),
+	};
 }

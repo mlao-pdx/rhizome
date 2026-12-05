@@ -20,16 +20,40 @@ import {
 	matchesWhereBoundary,
 	not4VL,
 	or4VL,
+	reduceElementTruths4VL,
 	reduceOpenWorldEntries4VL,
 	resolveClassifierLinkedPaths,
 	type Truth4VL,
 	type ValidTypedPropertyEntry,
 } from './epistemic-4vl';
-import { coerceQueryScalarsForProperty, resolveQueryScalarValues } from './graph-evaluator';
-import { coerceHostScalarForProperty, resolveThisReference } from './host-reference';
+import {
+	coerceQueryScalarsForProperty,
+	createGraphEvaluationContext,
+	resolveQueryScalarValues,
+	VaultGraphSnapshot,
+} from './graph-evaluator';
+import {
+	coerceHostScalarForProperty,
+	coerceHostScalarForUnassignedProperty,
+	resolveThisReference,
+} from './host-reference';
 import { getInternalFileEpochMs } from './metadata-normalizer';
+import { isExplicitlyTypedQueryProperty } from './property-assessment';
 import { resolveQueryPropertyType } from './property-coercion';
 import type { ProseIndex } from './prose-index';
+import {
+	buildVaultFrontmatterEvalOverlay,
+	collectQueryTargetCoercionDiagnostics,
+	extractUnassignedTargetExpectations,
+	selectorHasUnassignedKey,
+} from './query-coercion-diagnostics';
+import {
+	compareRuntimeOperands4VL,
+	entryToRuntimeOperand,
+	hostTargetToRuntimeOperand,
+	reduceOpenWorldTruths4VL,
+	stringifyValidEntryForTextOp,
+} from './target-coercion';
 import { compareDateIntervals, parseTemporalExpr } from './temporal';
 import type {
 	DocumentDiagnostic,
@@ -508,10 +532,17 @@ function oracleEvalAst4VL(
 			let entries: TypedPropertyValue[] = [];
 			let hasOcc = false;
 			let closedWorld = true;
+			let unassigned = false;
 
 			if (subject.kind === 'property') {
 				closedWorld = false;
-				propType = resolveQueryPropertyType(subject.key, resolvedConfig.propertyTypes);
+				unassigned = !isExplicitlyTypedQueryProperty(
+					subject.key,
+					resolvedConfig.propertyTypes,
+				);
+				propType = unassigned
+					? 'text'
+					: resolveQueryPropertyType(subject.key, resolvedConfig.propertyTypes);
 				const occs = filterOccurrencesByKey(doc.propertyOccurrences, subject.key);
 				hasOcc = occs.length > 0;
 				entries = occs.flatMap((o) => o.typedValues);
@@ -519,12 +550,16 @@ function oracleEvalAst4VL(
 				closedWorld = false;
 				const sel = compileClassifierSelector(subject.rawClassifier);
 				if (!sel.ok) return 'VACUOUS';
-				if (sel.selector.literalKeys.length > 0) {
+				unassigned = selectorHasUnassignedKey(sel.selector, resolvedConfig.propertyTypes);
+				const explicitKeys = sel.selector.literalKeys.filter((lk) =>
+					isExplicitlyTypedQueryProperty(lk.lowerKey, resolvedConfig.propertyTypes),
+				);
+				if (explicitKeys.length > 0) {
 					propType = resolveQueryPropertyType(
-						sel.selector.literalKeys[0]!.lowerKey,
+						explicitKeys[0]!.lowerKey,
 						resolvedConfig.propertyTypes,
 					);
-					for (const lk of sel.selector.literalKeys) {
+					for (const lk of explicitKeys) {
 						const t = resolveQueryPropertyType(
 							lk.lowerKey,
 							resolvedConfig.propertyTypes,
@@ -692,7 +727,11 @@ function oracleEvalAst4VL(
 				(operator === '==' || operator === '!=') &&
 				(rhs.kind === 'null' || (rhs.kind === 'string' && rhs.value === ''))
 			) {
-				const low = classifyEmptyComparisonLowering(operator, rhs, propType);
+				const low = classifyEmptyComparisonLowering(
+					operator,
+					rhs,
+					unassigned ? 'text' : propType,
+				);
 				if (low.kind === 'epistemic_null') {
 					if (subject.kind === 'string_collection') {
 						return evalClosedWorldCollectionEpistemic(
@@ -736,15 +775,17 @@ function oracleEvalAst4VL(
 				const res = resolveThisReference(hostDoc, rhs.segments);
 				if (
 					!res.resolved ||
-					!res.values.some(
-						(v) =>
-							coerceHostScalarForProperty(
-								v,
-								propType,
-								resolvedConfig.timeZone,
-								referenceTimeMs,
-							).ok,
-					)
+					(!unassigned &&
+						!res.values.some(
+							(v) =>
+								coerceHostScalarForProperty(
+									v,
+									propType,
+									resolvedConfig.timeZone,
+									referenceTimeMs,
+								).ok,
+						)) ||
+					(unassigned && res.values.length === 0)
 				) {
 					return 'VACUOUS';
 				}
@@ -758,6 +799,7 @@ function oracleEvalAst4VL(
 					propType,
 					resolvedConfig.timeZone,
 					referenceTimeMs,
+					unassigned,
 				);
 				if (targets.length === 0) {
 					return closedWorld ? 'FALSE' : 'VACUOUS';
@@ -784,6 +826,108 @@ function oracleEvalAst4VL(
 						),
 				);
 				return fromBoolean2VL(operator === '!=' ? !hit : hit);
+			}
+
+			if (unassigned) {
+				const temporalCtx = { timeZone: resolvedConfig.timeZone, referenceTimeMs };
+				if (baseOp === 'matches') {
+					const openMatch = reduceOpenWorldEntries4VL(
+						entries,
+						(e) =>
+							rhs.kind === 'regex' &&
+							evalRegexMatch(
+								stringifyValidEntryForTextOp(e),
+								rhs.pattern,
+								rhs.flags,
+							) === true,
+					);
+					return operator === '!=' ? not4VL(openMatch) : openMatch;
+				}
+				if (rhs.kind === 'this' || rhs.kind === 'query') {
+					const scalars =
+						rhs.kind === 'this'
+							? hostDoc
+								? resolveThisReference(hostDoc, rhs.segments).values
+								: []
+							: resolveQueryScalarValues(
+									state.priorQueryDocs?.get(rhs.queryName),
+									rhs.segments,
+								);
+					const rhsOperands = scalars.map((v) =>
+						hostTargetToRuntimeOperand(
+							coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
+						),
+					);
+					const dynRes = reduceOpenWorldTruths4VL(entries, (e) => {
+						const lhs = entryToRuntimeOperand(e);
+						return reduceElementTruths4VL(
+							rhsOperands.map((rOpnd) =>
+								compareRuntimeOperands4VL(baseOp, lhs, rOpnd, temporalCtx),
+							),
+						);
+					});
+					return operator === '!=' ? not4VL(dynRes) : dynRes;
+				}
+				if (rhs.kind === 'boolean') {
+					const rOpnd = { kind: 'checkbox' as const, value: rhs.value };
+					const res = reduceOpenWorldTruths4VL(entries, (e) =>
+						compareRuntimeOperands4VL(
+							baseOp,
+							entryToRuntimeOperand(e),
+							rOpnd,
+							temporalCtx,
+						),
+					);
+					return operator === '!=' ? not4VL(res) : res;
+				}
+				if (rhs.kind === 'number') {
+					const rOpnd = { kind: 'number' as const, value: rhs.value };
+					const res = reduceOpenWorldTruths4VL(entries, (e) =>
+						compareRuntimeOperands4VL(
+							baseOp,
+							entryToRuntimeOperand(e),
+							rOpnd,
+							temporalCtx,
+						),
+					);
+					return operator === '!=' ? not4VL(res) : res;
+				}
+				if (rhs.kind === 'temporal') {
+					const parsed = parseTemporalExpr(rhs.raw, {
+						allowYearOnly: true,
+						allowRelative: true,
+						timeZone: resolvedConfig.timeZone,
+						referenceTimeMs,
+					});
+					if (!parsed.ok) return 'FALSE';
+					const rOpnd = {
+						kind: 'temporal' as const,
+						interval: parsed.interval,
+						raw: rhs.raw,
+					};
+					const res = reduceOpenWorldTruths4VL(entries, (e) =>
+						compareRuntimeOperands4VL(
+							baseOp,
+							entryToRuntimeOperand(e),
+							rOpnd,
+							temporalCtx,
+						),
+					);
+					return operator === '!=' ? not4VL(res) : res;
+				}
+				if (rhs.kind === 'string') {
+					const rOpnd = { kind: 'text' as const, value: rhs.value };
+					const res = reduceOpenWorldTruths4VL(entries, (e) =>
+						compareRuntimeOperands4VL(
+							baseOp,
+							entryToRuntimeOperand(e),
+							rOpnd,
+							temporalCtx,
+						),
+					);
+					return operator === '!=' ? not4VL(res) : res;
+				}
+				return 'FALSE';
 			}
 
 			const openRes = reduceOpenWorldEntries4VL(entries, (e) =>
@@ -840,26 +984,42 @@ export function oracleEvaluateVault(
 	const { ast, resolvedConfig, referenceTimeMs, hostDoc } = prepared;
 	const expectedFp = resolvedConfig.normalizationFingerprint;
 	const queriedKeys = collectReferencedPropertyKeys(ast);
+	const expectations = extractUnassignedTargetExpectations(
+		ast,
+		resolvedConfig,
+		referenceTimeMs,
+		hostDoc,
+	);
 	const matches: NormalizedDocument[] = [];
 	const propertyDiagnostics: DocumentDiagnostic[] = [];
 
-	const docsByPath = new Map<string, NormalizedDocument>();
 	for (const doc of docs) {
 		if (doc.normalizationFingerprint !== expectedFp) {
 			throw new Error(
 				`Document "${doc.file.path}" normalizationFingerprint mismatch: expected ${expectedFp}, got ${doc.normalizationFingerprint}`,
 			);
 		}
-		docsByPath.set(doc.file.path, doc);
 	}
-	const state: OracleGraphState = { docsByPath, allDocs: docs, priorQueryDocs, proseIndex };
-	const matchAllKeys = queriedKeys.has('*');
 
-	for (const doc of docs) {
+	const overlay = buildVaultFrontmatterEvalOverlay(docs, resolvedConfig);
+	const evalDocs = overlay ? docs.map((d) => overlay.get(d) ?? d) : docs;
+	const docsByPath = new Map<string, NormalizedDocument>();
+	for (const evalDoc of evalDocs) {
+		docsByPath.set(evalDoc.file.path, evalDoc);
+	}
+	const state: OracleGraphState = { docsByPath, allDocs: evalDocs, priorQueryDocs, proseIndex };
+	const matchAllKeys = queriedKeys.has('*');
+	const diagGraphCtx = expectations.some((e) => e.target.kind === 'query')
+		? createGraphEvaluationContext(new VaultGraphSnapshot(evalDocs), priorQueryDocs)
+		: undefined;
+
+	for (let i = 0; i < docs.length; i++) {
+		const doc = docs[i]!;
+		const evalDoc = evalDocs[i]!;
 		if (
 			matchesWhereBoundary(
 				oracleEvalAst4VL(
-					doc,
+					evalDoc,
 					ast,
 					resolvedConfig,
 					referenceTimeMs,
@@ -872,12 +1032,25 @@ export function oracleEvaluateVault(
 		) {
 			matches.push(doc);
 		}
-		if (queriedKeys.size > 0 && doc.diagnostics.length > 0) {
-			for (const diag of doc.diagnostics) {
+		if (queriedKeys.size > 0 && evalDoc.diagnostics.length > 0) {
+			for (const diag of evalDoc.diagnostics) {
 				if (matchAllKeys || queriedKeys.has(diag.propertyKey)) {
 					propertyDiagnostics.push(diag);
 				}
 			}
+		}
+		if (expectations.length > 0) {
+			propertyDiagnostics.push(
+				...collectQueryTargetCoercionDiagnostics(
+					evalDoc,
+					expectations,
+					resolvedConfig,
+					referenceTimeMs,
+					diagGraphCtx
+						? { backlinks: () => evalDoc.backlinks ?? [], graphContext: diagGraphCtx }
+						: undefined,
+				),
+			);
 		}
 	}
 

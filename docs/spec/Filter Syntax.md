@@ -85,12 +85,12 @@ RhsOperand     ::= "null" | "true" | "false" | NumberLiteral | DateTimeLiteral
 
 ### 3.1 Four Truth States
 
-|   State   | Meaning                                                                                     | Retained by `{% query %}` / `\| where:` | Retained by `\| reject:` |
-| :-------: | ------------------------------------------------------------------------------------------- | :-------------------------------------: | :----------------------: |
-|  `TRUE`   | At least one valid coerced value satisfies the predicate.                                   |                 **Yes**                 |            No            |
-|  `FALSE`  | Valid value(s) exist (or a Closed-World set is empty) and none satisfy the predicate.       |                   No                    |         **Yes**          |
-| `VACUOUS` | Open-World property is absent or all occurrences are vacuous (`null`, `""`, `[]`).          |                   No                    |         **Yes**          |
-| `INVALID` | Open-World property failed `.obsidian/types.json` coercion (and no sibling matched `TRUE`). |                   No                    |         **Yes**          |
+|   State   | Meaning                                                                                                                             | Retained by `{% query %}` / `\| where:` | Retained by `\| reject:` |
+| :-------: | ----------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------: | :----------------------: |
+|  `TRUE`   | At least one valid coerced value satisfies the predicate.                                                                           |                 **Yes**                 |            No            |
+|  `FALSE`  | Valid value(s) exist (or a Closed-World set is empty) and none satisfy the predicate.                                               |                   No                    |         **Yes**          |
+| `VACUOUS` | Open-World property is absent or all occurrences are vacuous (`null`, `""`, `[]`).                                                  |                   No                    |         **Yes**          |
+| `INVALID` | Open-World property failed normalization coercion (Rungs 1–2) or query-time target coercion (Rung 3) and no sibling matched `TRUE`. |                   No                    |         **Yes**          |
 
 - **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `file.*`, graph arrows, and `search(...)` evaluate strictly to `{TRUE, FALSE}`. Negating a Closed-World filter (`not #work`, `tags != "work"`) evaluates to `TRUE` on empty collections.
 - **Open-World (`4VL`):** User properties (`.prop`, `properties.prop`, `.(Classifier)`) and nullable task/link sub-fields inside `{ ... }` blocks evaluate to `{TRUE, FALSE, VACUOUS, INVALID}`.
@@ -121,16 +121,26 @@ RhsOperand     ::= "null" | "true" | "false" | NumberLiteral | DateTimeLiteral
 
 Every `is [not] <state>` check evaluates strictly to `TRUE` or `FALSE`:
 
-| Check        | Open-World Property (`.prop` / `.(Classifier)`)                 | Closed-World Collection (`tags`, `tasks`, …) |
-| ------------ | --------------------------------------------------------------- | -------------------------------------------- |
-| `is missing` | Key absent from note (`0` occurrences).                         | `length === 0`                               |
-| `is present` | Key written on note (even if empty/null or invalid).            | `length > 0`                                 |
-| `is null`    | Absent **or** all occurrences are vacuous (`null`, `""`, `[]`). | `length === 0`                               |
-| `is valid`   | At least one non-null entry coerced cleanly under `types.json`. | `length > 0`                                 |
-| `is invalid` | At least one entry failed `types.json` coercion.                | Always `FALSE`                               |
+| Check        | Open-World Property (`.prop` / `.(Classifier)`)                                                                      | Closed-World Collection (`tags`, `tasks`, …) |
+| ------------ | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `is missing` | Key absent from note (`0` occurrences).                                                                              | `length === 0`                               |
+| `is present` | Key written on note (even if empty/null or invalid).                                                                 | `length > 0`                                 |
+| `is null`    | Absent **or** all occurrences are vacuous (`null`, `""`, `[]`).                                                      | `length === 0`                               |
+| `is valid`   | At least one non-null entry coerced cleanly at normalization (Rungs 1–3).                                            | `length > 0`                                 |
+| `is invalid` | At least one entry failed normalization coercion (Rung 1 `types.json` or Rung 2 frontmatter-propagated inline type). | Always `FALSE`                               |
 
 - **`x == null` / `x != null`** lower automatically to `x is null` / `x is not null`.
-- **`x == ""` / `x != ""`** lower to `x is null` / `x is not null` on `text` / `multitext` fields, and emit Pass-1 `ERROR_TYPE_MISMATCH` on `number`, `date`, `datetime`, and `checkbox` fields.
+- **`x == ""` / `x != ""`** lower to `x is null` / `x is not null` on unassigned and `text` / `multitext` fields, and emit Pass-1 `ERROR_TYPE_MISMATCH` on explicit Rung-1 `number`, `date`, `datetime`, and `checkbox` fields.
+
+### 3.4 Three-Rung Property Type Precedence & Unassigned Target Coercion
+
+1. **Rung 1 — Explicit `.obsidian/types.json` (Strict):** Keys explicitly assigned in `.obsidian/types.json` (and closed-world `file.*` / collection schemas) enforce strict Pass-1 operator and literal checking (`ERROR_TYPE_MISMATCH`, `ERROR_INVALID_OPERATOR_FOR_TYPE`).
+2. **Rung 2 — Frontmatter-Propagated Inline Types:** For keys absent from `.obsidian/types.json`, indexed YAML frontmatter occurrences establish a vault-wide propagated inline type via an order-independent widening semilattice join (`null`/`""`/`[]` neutral; `T ⊔ T = T`; `date ⊔ datetime = datetime`; conflicting concrete scalars widen to `text`; conflicting `multitext` widens to `multitext`). Propagation is strictly one-way (frontmatter $\to$ inline); inline occurrences never override frontmatter YAML types.
+3. **Rung 3 — Per-Occurrence Assessment & Commutative Target Coercion:**
+   - Frontmatter occurrences without Rung 1 honor YAML's parsed JS scalars (`number`, `boolean`, quoted `string`) plus day-precision ISO `date` / `datetime` (`^\d{4}-\d{2}-\d{2}`, keeping year-month/identifier strings like `"4000-12"` as `text`).
+   - Standalone inline occurrences without Rungs 1–2 assess finite JSON-style numbers (`^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`, keeping leading-zero identifiers like `"007"` as `text`), case-insensitive `true`/`false`, and day-precision ISO `date`/`datetime`.
+   - Unassigned Open-World queries permit `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`, and `is` without Pass-1 `ERROR_TYPE_MISMATCH` on the property (while still rejecting ordering on `null`/`boolean`, non-string `contains` literals, and malformed/reversed temporal ranges).
+   - Shared commutative runtime comparison across `{% query %}`, `| where:`, `| reject:`, `{% if %}`, and inline `◊` narrows valid JSON-number strings, `true`/`false` strings, and ISO-temporal strings (plus 4-digit year integers `1000..9999` paired with a temporal operand) toward typed operands (`4.8 > 4.3` $\to$ `TRUE`; `"4.8" > 4.3` $\to$ `TRUE`; `34 == "34"` $\to$ `TRUE`; `"007" == 7` $\to$ `INVALID`; `"TBD" != 4.3` $\to$ `INVALID`), stringifies scalars canonically for `contains` / `matches`, and emits query-scoped `DOC_INVALID_PROPERTY_VALUE` diagnostics when an unassigned entry evaluates to `INVALID`.
 
 ---
 

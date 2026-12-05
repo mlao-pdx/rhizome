@@ -2,6 +2,7 @@ import type { CompiledClassifierSelector } from '../scanner/classifier-selector'
 import { resolveClassifierLinkedPaths } from './epistemic-4vl';
 import {
 	coerceHostScalarForProperty,
+	coerceHostScalarForUnassignedProperty,
 	resolveThisReference,
 	type ResolvedHostScalar,
 } from './host-reference';
@@ -446,7 +447,11 @@ export function coerceQueryScalarsForProperty(
 	propType: ObsidianPropertyType,
 	timeZone: string,
 	referenceTimeMs: number,
+	unassigned = false,
 ) {
+	if (unassigned) {
+		return scalars.map((val) => coerceHostScalarForUnassignedProperty(val, timeZone));
+	}
 	return scalars
 		.map((val) => coerceHostScalarForProperty(val, propType, timeZone, referenceTimeMs))
 		.filter((c): c is Exclude<typeof c, { readonly ok: false }> => c.ok);

@@ -660,7 +660,7 @@ describe('§8 Index Tag Attribution & \\# Unescaping Conformance Suite (T01–T0
 				property: key,
 				contexts,
 				tags: pe.tags,
-				value,
+				value: value === '34' ? 34 : value,
 				source: 'rhizome' as const,
 				origin: 'Test/Note.md',
 			})),

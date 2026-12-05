@@ -1,10 +1,13 @@
 import * as fc from 'fast-check';
 import {
 	compileQuery,
+	extractFrontmatterKeyTypesFromRecord,
 	initEngineConfig,
+	joinInferredPropertyTypes,
 	normalizeObsidianMetadata,
 	type NormalizedDocument,
 	type PreparedQuery,
+	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
 import { textArb } from './search-evaluator-queries';
@@ -180,6 +183,21 @@ export function evaluatorVault(
 	inputs: readonly DocumentInput[],
 	config: ResolvedEngineConfig,
 ): NormalizedDocument[] {
+	const fmTypes = Object.create(null) as PropertyTypeRegistry;
+	for (const input of inputs) {
+		if (input.cacheMissing) continue;
+		const local = extractFrontmatterKeyTypesFromRecord(
+			Object.fromEntries(input.frontmatter),
+			config.timeZone,
+			config.propertyTypes,
+		);
+		for (const k of Object.keys(local)) {
+			const joined = joinInferredPropertyTypes(fmTypes[k], local[k]);
+			if (joined !== undefined) {
+				fmTypes[k] = joined;
+			}
+		}
+	}
 	return inputs.map((input, index) => {
 		const basename = `${input.basename}-${index}`;
 		const name = `${basename}.${input.extension}`;
@@ -207,6 +225,8 @@ export function evaluatorVault(
 			config,
 			input.inline,
 			(rawTarget) => (rawTarget === 'Missing' ? null : `Resolved/${rawTarget}.md`),
+			[],
+			fmTypes,
 		);
 	});
 }

@@ -622,7 +622,7 @@ describe('NormalizedDocumentCache', () => {
 
 		cache.reconcile([file], config, dynResolver);
 		const doc1 = cache.get('Story/Scene.md')!;
-		expect(getOrBuildFrozenProperties(doc1)['age']).toBe('34');
+		expect(getOrBuildFrozenProperties(doc1)['age']).toBe(34);
 		expect(doc1.propertyOccurrences[0]?.typedValues).toEqual([
 			{ kind: 'number', value: 34, raw: '34' },
 		]);
@@ -631,7 +631,7 @@ describe('NormalizedDocumentCache', () => {
 				property: 'age',
 				contexts: ['ch3'],
 				tags: ['character'],
-				value: '34',
+				value: 34,
 				source: 'rhizome',
 				origin: 'Story/Scene.md',
 			},
@@ -648,7 +648,7 @@ describe('NormalizedDocumentCache', () => {
 				property: 'age',
 				contexts: ['ch3'],
 				tags: ['character'],
-				value: '34',
+				value: 34,
 				source: 'rhizome',
 				origin: 'Story/Scene.md',
 			},
@@ -671,7 +671,7 @@ describe('NormalizedDocumentCache', () => {
 				property: 'age',
 				contexts: ['ch3'],
 				tags: ['character'],
-				value: '34',
+				value: 34,
 				source: 'rhizome',
 				origin: 'Archive/Scene.md',
 			},
@@ -699,7 +699,7 @@ describe('NormalizedDocumentCache', () => {
 				property: 'age',
 				contexts: ['ch4'],
 				tags: [],
-				value: '35',
+				value: 35,
 				source: 'rhizome',
 				origin: 'Archive/Scene.md',
 			},

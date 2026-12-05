@@ -1,16 +1,20 @@
 import {
 	analyzeQueryDependencyDag,
 	analyzeQueryExplain,
+	collectQueryTargetCoercionDiagnostics,
 	type DocumentDiagnostic,
 	type ExplainConceptKey,
+	extractUnassignedTargetExpectations,
 	formatInlineCode,
 	formatSourceCaretSnippet,
 	getOrBuildFrozenProperties,
 	type NormalizedDocument,
+	type PropertyOccurrence,
 	type QueryExplainAnalysis,
 	type ResolvedEngineConfig,
 	type SearchAST,
 	type SearchDiagnostic,
+	type UnassignedTargetExpectation,
 } from '@core/search';
 import { partitionNewNoteQueries } from '../query-partitioner';
 import type { QuerySampleMetrics } from '../query-sampler';
@@ -79,8 +83,9 @@ export function prefixCalloutBodyLines(lines: readonly string[]): string[] {
  * Minimal document shape required to aggregate queried property coercion diagnostics.
  */
 export interface CoercionInspectableDocument {
-	readonly file: { readonly path: string };
+	readonly file: { readonly path: string; readonly basename?: string | undefined };
 	readonly diagnostics: readonly DocumentDiagnostic[];
+	readonly propertyOccurrences?: readonly PropertyOccurrence[] | undefined;
 }
 
 interface AggregatedCoercionGroup {
@@ -91,54 +96,52 @@ interface AggregatedCoercionGroup {
 	readonly sampleRawValue: string;
 }
 
-type CoercionIndexByKey = ReadonlyMap<string, readonly AggregatedCoercionGroup[]>;
+interface RawCoercionBucket {
+	readonly propertyKey: string;
+	readonly expectedType: string;
+	totalFailures: number;
+	readonly notePaths: Set<string>;
+	readonly sampleRawValue: string;
+}
 
-function buildCoercionIndexForKeys(
-	targetKeys: ReadonlySet<string>,
-	documents: Iterable<CoercionInspectableDocument> | undefined,
-): CoercionIndexByKey {
-	const result = new Map<string, AggregatedCoercionGroup[]>();
-	if (!documents || targetKeys.size === 0) {
-		return result;
+type CoercionIndexByKey = ReadonlyMap<string, readonly RawCoercionBucket[]>;
+
+function recordCoercionDiagnosticIntoBuckets(
+	buckets: Map<string, RawCoercionBucket>,
+	filePath: string,
+	diag: DocumentDiagnostic,
+): void {
+	const lowerKey = diag.propertyKey.toLowerCase();
+	const mapKey = `${lowerKey}\0${diag.expectedType}`;
+	let bucket = buckets.get(mapKey);
+	if (!bucket) {
+		bucket = {
+			propertyKey: lowerKey,
+			expectedType: diag.expectedType,
+			totalFailures: 0,
+			notePaths: new Set<string>(),
+			sampleRawValue: diag.rawValue,
+		};
+		buckets.set(mapKey, bucket);
 	}
+	bucket.totalFailures++;
+	bucket.notePaths.add(filePath);
+}
 
-	const buckets = new Map<
-		string,
-		{
-			propertyKey: string;
-			expectedType: string;
-			totalFailures: number;
-			notePaths: Set<string>;
-			sampleRawValue: string;
-		}
-	>();
-
-	for (const doc of documents) {
-		for (const diag of doc.diagnostics) {
-			const lowerKey = diag.propertyKey.toLowerCase();
-			if (!targetKeys.has(lowerKey)) {
-				continue;
-			}
-			const mapKey = `${lowerKey}\0${diag.expectedType}`;
-			let bucket = buckets.get(mapKey);
-			if (!bucket) {
-				bucket = {
-					propertyKey: lowerKey,
-					expectedType: diag.expectedType,
-					totalFailures: 0,
-					notePaths: new Set<string>(),
-					sampleRawValue: diag.rawValue,
-				};
-				buckets.set(mapKey, bucket);
-			}
-			bucket.totalFailures++;
-			bucket.notePaths.add(doc.file.path);
-		}
-	}
-
-	const sortedGroups = [...buckets.values()]
+function finalizeCoercionBuckets(
+	buckets: Map<string, RawCoercionBucket>,
+): AggregatedCoercionGroup[] {
+	return [...buckets.values()]
 		.sort((a, b) =>
-			a.propertyKey < b.propertyKey ? -1 : a.propertyKey > b.propertyKey ? 1 : 0,
+			a.propertyKey < b.propertyKey
+				? -1
+				: a.propertyKey > b.propertyKey
+					? 1
+					: a.expectedType < b.expectedType
+						? -1
+						: a.expectedType > b.expectedType
+							? 1
+							: 0,
 		)
 		.map((b) => ({
 			propertyKey: b.propertyKey,
@@ -147,14 +150,37 @@ function buildCoercionIndexForKeys(
 			sampleNotePaths: [...b.notePaths].sort().slice(0, MAX_COERCION_SAMPLE_NOTES),
 			sampleRawValue: b.sampleRawValue,
 		}));
+}
 
-	for (const group of sortedGroups) {
-		let list = result.get(group.propertyKey);
+function buildCoercionIndexForKeys(
+	targetKeys: ReadonlySet<string>,
+	documents: readonly CoercionInspectableDocument[] | undefined,
+): CoercionIndexByKey {
+	const result = new Map<string, RawCoercionBucket[]>();
+	if (!documents || documents.length === 0 || targetKeys.size === 0) {
+		return result;
+	}
+
+	const matchAll = targetKeys.has('*');
+	const buckets = new Map<string, RawCoercionBucket>();
+
+	for (const doc of documents) {
+		for (const diag of doc.diagnostics) {
+			const lowerKey = diag.propertyKey.toLowerCase();
+			if (!matchAll && !targetKeys.has(lowerKey)) {
+				continue;
+			}
+			recordCoercionDiagnosticIntoBuckets(buckets, doc.file.path, diag);
+		}
+	}
+
+	for (const bucket of buckets.values()) {
+		let list = result.get(bucket.propertyKey);
 		if (!list) {
 			list = [];
-			result.set(group.propertyKey, list);
+			result.set(bucket.propertyKey, list);
 		}
-		list.push(group);
+		list.push(bucket);
 	}
 	return result;
 }
@@ -162,18 +188,51 @@ function buildCoercionIndexForKeys(
 function lookupCoercionGroupsForQuery(
 	queriedKeys: ReadonlySet<string>,
 	coercionIndex: CoercionIndexByKey,
+	expectations: readonly UnassignedTargetExpectation[],
+	documents: readonly CoercionInspectableDocument[] | undefined,
+	resolvedConfig: ResolvedEngineConfig,
+	referenceTimeMs: number,
 ): readonly AggregatedCoercionGroup[] {
-	if (queriedKeys.size === 0 || coercionIndex.size === 0) {
+	if (queriedKeys.size === 0 && expectations.length === 0) {
 		return [];
 	}
-	const out: AggregatedCoercionGroup[] = [];
-	for (const k of [...queriedKeys].sort()) {
-		const groups = coercionIndex.get(k);
-		if (groups) {
-			out.push(...groups);
+	const buckets = new Map<string, RawCoercionBucket>();
+
+	if (queriedKeys.size > 0 && coercionIndex.size > 0) {
+		const keysToRead = queriedKeys.has('*')
+			? [...coercionIndex.keys()].sort()
+			: [...queriedKeys].sort();
+		for (const k of keysToRead) {
+			const groups = coercionIndex.get(k);
+			if (!groups) continue;
+			for (const g of groups) {
+				buckets.set(`${g.propertyKey}\0${g.expectedType}`, {
+					propertyKey: g.propertyKey,
+					expectedType: g.expectedType,
+					totalFailures: g.totalFailures,
+					notePaths: new Set(g.notePaths),
+					sampleRawValue: g.sampleRawValue,
+				});
+			}
 		}
 	}
-	return out;
+
+	if (expectations.length > 0 && documents && documents.length > 0) {
+		for (let i = 0; i < documents.length; i++) {
+			const doc = documents[i]!;
+			const targetDiags = collectQueryTargetCoercionDiagnostics(
+				doc,
+				expectations,
+				resolvedConfig,
+				referenceTimeMs,
+			);
+			for (let j = 0; j < targetDiags.length; j++) {
+				recordCoercionDiagnosticIntoBuckets(buckets, doc.file.path, targetDiags[j]!);
+			}
+		}
+	}
+
+	return finalizeCoercionBuckets(buckets);
 }
 
 function detectExcludedFolderLiterals(
@@ -283,6 +342,7 @@ export interface QueryExplainCalloutsResult {
 	readonly triggeredConcepts: ReadonlySet<ExplainConceptKey>;
 	readonly waveByQueryName: ReadonlyMap<string, number>;
 	readonly lazyQueryNames: ReadonlySet<string>;
+	readonly unassignedExpectations: readonly UnassignedTargetExpectation[];
 }
 
 interface EnrichedQueryEntry {
@@ -294,6 +354,7 @@ interface EnrichedQueryEntry {
 	readonly skippedInSample: boolean;
 	readonly analysis: QueryExplainAnalysis;
 	readonly lazyHostDoc: NormalizedDocument | null | undefined;
+	readonly expectations: readonly UnassignedTargetExpectation[];
 }
 
 function formatRecordsShortPhrase(metrics: QuerySampleMetrics): string {
@@ -313,6 +374,9 @@ function renderSingleQueryCallout(
 	metrics: QuerySampleMetrics | undefined,
 	folderConfig: TemplateFolderConfig | undefined,
 	coercionIndex: CoercionIndexByKey,
+	coercionDocs: readonly CoercionInspectableDocument[] | undefined,
+	resolvedConfig: ResolvedEngineConfig,
+	referenceTimeMs: number,
 	conceptsOut: Set<ExplainConceptKey>,
 ): string {
 	const { block, analysis } = entry;
@@ -327,7 +391,14 @@ function renderSingleQueryCallout(
 	if (excludedLiterals.length > 0) {
 		conceptsOut.add('template-modes-virtual-this');
 	}
-	const coercionGroups = lookupCoercionGroupsForQuery(analysis.queriedKeys, coercionIndex);
+	const coercionGroups = lookupCoercionGroupsForQuery(
+		analysis.queriedKeys,
+		coercionIndex,
+		entry.expectations,
+		coercionDocs,
+		resolvedConfig,
+		referenceTimeMs,
+	);
 	if (coercionGroups.length > 0) {
 		conceptsOut.add('property-coercion');
 	}
@@ -543,6 +614,7 @@ export function buildQueryExplainCallouts(
 			triggeredConcepts: new Set<ExplainConceptKey>(),
 			waveByQueryName: new Map<string, number>(),
 			lazyQueryNames: new Set<string>(),
+			unassignedExpectations: Object.freeze([]),
 		};
 	}
 
@@ -644,6 +716,15 @@ export function buildQueryExplainCallouts(
 		const blockedByCycleOrError =
 			!analysis.executable || fullDag.blockedQueryNames.has(block.name);
 		const skippedInSample = isLazy && !blockedByCycleOrError && !hasLazyMetrics;
+		const expectations =
+			!blockedByCycleOrError && !skippedInSample && analysis.ast
+				? extractUnassignedTargetExpectations(
+						analysis.ast,
+						resolvedConfig,
+						referenceTimeMs,
+						effectiveHostDoc,
+					)
+				: [];
 
 		enriched.push({
 			block,
@@ -654,11 +735,18 @@ export function buildQueryExplainCallouts(
 			skippedInSample,
 			analysis,
 			lazyHostDoc,
+			expectations,
 		});
 	});
 
-	// Pre-bucket coercion diagnostics across vault docs ONCE (`O(docs)` instead of `O(queries * docs)`)
-	const coercionIndex = buildCoercionIndexForKeys(queriedKeysUnion, coercionDocuments);
+	const allExpectations = enriched.flatMap((e) => e.expectations);
+	const coercionDocsArray =
+		coercionDocuments && (queriedKeysUnion.size > 0 || allExpectations.length > 0)
+			? [...coercionDocuments]
+			: undefined;
+
+	// Pre-bucket normalization coercion diagnostics across vault docs ONCE
+	const coercionIndex = buildCoercionIndexForKeys(queriedKeysUnion, coercionDocsArray);
 
 	const errorEntries = enriched.filter((e) => e.blockedByCycleOrError);
 	const staticEntries = enriched
@@ -678,6 +766,9 @@ export function buildQueryExplainCallouts(
 			metricsByName.get(entry.block.name),
 			folderConfig,
 			coercionIndex,
+			coercionDocsArray,
+			resolvedConfig,
+			referenceTimeMs,
 			triggeredConcepts,
 		);
 		if (
@@ -700,5 +791,6 @@ export function buildQueryExplainCallouts(
 		triggeredConcepts,
 		waveByQueryName,
 		lazyQueryNames: partitioned.lazyQueryNames,
+		unassignedExpectations: Object.freeze(allExpectations),
 	};
 }
