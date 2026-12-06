@@ -9,6 +9,7 @@ import {
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import {
 	isPathInExcludedFolders,
+	isPathInRhizomeFolder,
 	isPathInTemplateFolders,
 	type TemplateFolderConfig,
 } from '@core/templates';
@@ -531,6 +532,7 @@ export default class RhizomePlugin extends Plugin {
 				this.documentCache,
 				this.inlineHostResolver,
 				(signal) => this.waitForVaultReady(signal),
+				(file) => this.isIgnoredNote(file),
 			),
 		);
 
@@ -605,16 +607,16 @@ export default class RhizomePlugin extends Plugin {
 	isPathIgnoredForIndexing(path: unknown): boolean {
 		return (
 			isMarkdownPath(path) &&
-			(isPathInTemplateFolders(path, this.getTemplateFolderConfig()) ||
+			(isPathInRhizomeFolder(path, this.getTemplateFolderConfig()) ||
 				isPathInExcludedFolders(path, this.settings.excludedFolders))
 		);
 	}
 
 	isIgnoredNote(file: TFile): boolean {
 		return (
-			isDoNotIndexFrontmatter(getAbstractFileCache(this.app, file)) ||
-			isPathInTemplateFolders(file.path, this.getTemplateFolderConfig()) ||
-			isPathInExcludedFolders(file.path, this.settings.excludedFolders)
+			isPathInRhizomeFolder(file.path, this.getTemplateFolderConfig()) ||
+			isPathInExcludedFolders(file.path, this.settings.excludedFolders) ||
+			isDoNotIndexFrontmatter(getAbstractFileCache(this.app, file))
 		);
 	}
 
@@ -658,7 +660,7 @@ export default class RhizomePlugin extends Plugin {
 		const folderCfg = this.getTemplateFolderConfig();
 		if (this.documentCache) {
 			for (const cachedPath of [...this.documentCache.keys()]) {
-				if (isPathInTemplateFolders(cachedPath, folderCfg)) {
+				if (isPathInRhizomeFolder(cachedPath, folderCfg)) {
 					this.documentCache.delete(cachedPath);
 				}
 			}

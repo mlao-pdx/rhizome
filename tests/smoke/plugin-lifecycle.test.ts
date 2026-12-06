@@ -362,7 +362,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			expect(nudgeSpy).toHaveBeenCalledTimes(1);
 			expect(updates).toHaveLength(1);
 
-			// Notes with ◊Rhizome: { "001": ... } (DO_NOT_INDEX_OR_QUERY) are ignored
+			// Notes with ◊Rhizome: { "001": ... } (DO_NOT_INDEX_OR_QUERY) outside rhizomeFolder are ignored
 			nudgeSpy.mockClear();
 			const doNotIndexCache = {
 				frontmatter: {
@@ -372,26 +372,26 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 				},
 			};
 			app.metadataCache.getFileCache = (file) =>
-				file?.path?.startsWith('◊Rhizome/logs/')
+				file?.path?.startsWith('Documentation/')
 					? doNotIndexCache
 					: { tags: [{ tag: '#project', position: {} as never }] };
 
 			app.metadataCache.trigger(
 				'changed',
-				{ path: '◊Rhizome/logs/1700000000000.md' },
+				{ path: 'Documentation/Guide-1.md' },
 				'',
 				doNotIndexCache,
 			);
-			app.metadataCache.trigger('changed', { path: '◊Rhizome/logs/1700000000001.md' });
+			app.metadataCache.trigger('changed', { path: 'Documentation/Guide-2.md' });
 			app.metadataCache.trigger(
 				'deleted',
-				{ path: '◊Rhizome/logs/1700000000000.md' },
+				{ path: 'Documentation/Guide-1.md' },
 				doNotIndexCache,
 			);
 			app.vault.trigger(
 				'rename',
-				{ path: '◊Rhizome/logs/1700000000002.md' },
-				'◊Rhizome/logs/1700000000001.md',
+				{ path: 'Documentation/Guide-3.md' },
+				'Documentation/Guide-2.md',
 			);
 			await vi.advanceTimersByTimeAsync(600);
 			expect(nudgeSpy).not.toHaveBeenCalled();
@@ -625,6 +625,97 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		}
 		expect(plugin.inlineHostResolver.activePathCount).toBe(0);
 		unsub();
+	});
+
+	it('excludes the entire rhizomeFolder (including uncached logs during debug flushes) without triggering index/backlink loops or template resets', async () => {
+		vi.useFakeTimers();
+		try {
+			const hostNote = makeTFile('notes/host.md');
+			const customNote = makeTFile('Custom/Rhizome/README.md');
+			const customLog = makeTFile('Custom/Rhizome/logs/1700000000000.md');
+			const logNote = makeTFile('◊Rhizome/logs/1700000000001.md');
+			const rootRhizomeNote = makeTFile('◊Rhizome/scratch.md');
+			const files = [hostNote, customNote, customLog, logNote, rootRhizomeNote];
+
+			// Simulate MetadataCache worker race: getFileCache returns null for logNote & rootRhizomeNote
+			const fileCache = new Map<string, unknown>([
+				[hostNote.path, { frontmatter: { status: 'active' } }],
+				[customNote.path, { frontmatter: { status: 'active' } }],
+				[customLog.path, null],
+				[logNote.path, null],
+				[rootRhizomeNote.path, null],
+			]);
+
+			const app = createMockApp({
+				files,
+				markdownFiles: files,
+				fileCache,
+			}) as App & {
+				metadataCache: { trigger: (event: string, ...args: unknown[]) => void };
+				vault: { trigger: (event: string, ...args: unknown[]) => void };
+			};
+
+			const plugin = new RhizomePlugin(app, createMockManifest() as PluginManifest);
+			plugin.loadData = async () => ({
+				settings: { loggingEnabled: true, logLevel: 'debug' },
+			});
+			await plugin.onload();
+			app.metadataCache.trigger('resolved');
+
+			let resetCalls = 0;
+			const initial = await plugin.query(
+				{ all: '' },
+				{
+					timeZone: 'UTC',
+					referenceTimeMs: 1700000000000,
+					onReset: () => {
+						resetCalls++;
+					},
+				},
+				() => {},
+			);
+			const unsubInline = plugin.inlineHostResolver.subscribe(hostNote.path, {
+				onChange: () => {},
+			});
+
+			// ◊Rhizome/logs and ◊Rhizome/scratch.md are excluded even with getFileCache === null;
+			// Custom/Rhizome/* is initially indexed while rhizomeFolder is still "◊Rhizome".
+			expect((initial['all'] ?? []).map((m) => m.file.path).sort()).toEqual([
+				'Custom/Rhizome/README.md',
+				'Custom/Rhizome/logs/1700000000000.md',
+				'notes/host.md',
+			]);
+			expect(plugin.documentCache.get(logNote.path)).toBeUndefined();
+			expect(plugin.documentCache.get(rootRhizomeNote.path)).toBeUndefined();
+
+			const nudgeSpy = vi.spyOn(plugin.activeQueryRoster, 'nudge');
+			const reconcileSpy = vi.spyOn(plugin.backlinkIndex, 'reconcile');
+
+			// Rapid 50 ms append events on uncached logNote must not schedule refreshes,
+			// reconcile backlinks, or trigger template resets.
+			for (let tick = 0; tick < 5; tick++) {
+				logNote.stat.mtime += 50;
+				logNote.stat.size += 250;
+				app.metadataCache.trigger('changed', logNote, '| row |\n', null);
+				app.metadataCache.trigger('resolve', logNote);
+				await vi.advanceTimersByTimeAsync(50);
+			}
+			await vi.advanceTimersByTimeAsync(600);
+
+			expect(nudgeSpy).not.toHaveBeenCalled();
+			expect(reconcileSpy).not.toHaveBeenCalled();
+			expect(resetCalls).toBe(0);
+			expect(plugin.documentCache.get(logNote.path)).toBeUndefined();
+
+			// Switching rhizomeFolder to "Custom/Rhizome" immediately evicts both Custom/Rhizome/* notes.
+			await plugin.settingTab.setControlValue('rhizomeFolder', 'Custom/Rhizome');
+			expect(plugin.documentCache.get(customNote.path)).toBeUndefined();
+			expect(plugin.documentCache.get(customLog.path)).toBeUndefined();
+
+			unsubInline();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

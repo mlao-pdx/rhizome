@@ -86,6 +86,7 @@ export function createRhizomeAnalysisCache(
 	backlinkIndex?: BacklinkIndex,
 	documentCache?: NormalizedDocumentCache,
 	initialConfig: ResolvedEngineConfig = buildFallbackConfig({}),
+	isIgnoredFile?: (file: TFile) => boolean,
 ): RhizomeAnalysisCache {
 	let cachedConfig = initialConfig;
 	const analysisCache = new Map<string, CodeBlockAnalysis>();
@@ -132,6 +133,7 @@ export function createRhizomeAnalysisCache(
 				const resolveLinkPath = (rawTarget: string, sourcePath: string) =>
 					app.metadataCache.getFirstLinkpathDest?.(rawTarget, sourcePath)?.path ?? null;
 				const isIgnored = (file: TFile): boolean =>
+					isIgnoredFile?.(file) === true ||
 					hasInternalRhizomeFlag(
 						app.metadataCache.getFileCache(file)?.frontmatter,
 						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,

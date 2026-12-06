@@ -7,7 +7,7 @@ import {
 	ViewPlugin,
 	type ViewUpdate,
 } from '@codemirror/view';
-import type { App } from 'obsidian';
+import type { App, TFile } from 'obsidian';
 import { analyzeInlineRhizomeSpan, type CodeBlockTokenKind } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BacklinkIndex } from '../backlink-index';
@@ -66,11 +66,18 @@ export function createRhizomeEditorExtension(
 	documentCache?: NormalizedDocumentCache,
 	inlineHostResolver?: InlineHostResolver,
 	waitForVaultReady?: (signal?: AbortSignal) => Promise<void>,
+	isIgnoredFile?: (file: TFile) => boolean,
 ): Extension {
 	let refreshPending = false;
 	const activeViews = new Set<EditorView>();
 	const configRefreshEffect = StateEffect.define<void>();
-	const analysisCache = createRhizomeAnalysisCache(app, backlinkIndex, documentCache);
+	const analysisCache = createRhizomeAnalysisCache(
+		app,
+		backlinkIndex,
+		documentCache,
+		undefined,
+		isIgnoredFile,
+	);
 
 	const refreshPropertyTypes = (): void => {
 		if (refreshPending) {

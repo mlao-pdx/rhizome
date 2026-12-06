@@ -175,6 +175,8 @@ function isContainedInVaultFolder(
 	return true;
 }
 
+const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
+
 /**
  * Checks whether a vault-relative folder or file path equals or resides inside the configured
  * `rhizomeFolder` root directory.
@@ -185,10 +187,15 @@ export function isPathInRhizomeFolder(vaultPath: unknown, config?: TemplateFolde
 	}
 	const resolved = resolveTemplateFolders(config);
 	const normPath = vaultPath
+		.replace(NBSP_CHAR_RE, ' ')
 		.trim()
 		.replace(/\\/g, '/')
+		.replace(/\/+/g, '/')
 		.replace(/^\/+|\/+$/g, '')
 		.toLowerCase();
+	if (normPath.length === 0) {
+		return false;
+	}
 	const lowerRoot = resolved.rhizomeFolder.toLowerCase();
 	return normPath === lowerRoot || normPath.startsWith(`${lowerRoot}/`);
 }
