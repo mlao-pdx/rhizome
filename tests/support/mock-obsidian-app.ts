@@ -474,6 +474,12 @@ export const Platform = {
 
 export class App {}
 
+export function setIcon(el: HTMLElement, iconId: string): void {
+	if (el && typeof el.setAttribute === 'function') {
+		el.setAttribute('data-icon', iconId);
+	}
+}
+
 export function setTooltip(el: HTMLElement, tooltip: string): void {
 	if (el && typeof el.setAttribute === 'function') {
 		el.setAttribute('data-tooltip', tooltip);

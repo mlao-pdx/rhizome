@@ -85,6 +85,8 @@ function getAbstractFileCache(
 export default class RhizomePlugin extends Plugin {
 	declare settings: RhizomeSettings;
 	declare devFlushAndSettle?: (options?: FlushAndSettleOptions) => Promise<void>;
+	declare devHoldStandby?: () => void;
+	declare devReleaseStandby?: () => void;
 	declare devParseYaml?: (yaml: string) => unknown;
 	settingTab!: RhizomeSettingTab;
 	loggerAdapter!: ObsidianLoggerAdapter;
@@ -472,6 +474,8 @@ export default class RhizomePlugin extends Plugin {
 			);
 			this.register(() => {
 				delete this.devFlushAndSettle;
+				delete this.devHoldStandby;
+				delete this.devReleaseStandby;
 				delete this.devParseYaml;
 				disposeDevQuiescenceController(this.app);
 			});
@@ -480,6 +484,8 @@ export default class RhizomePlugin extends Plugin {
 					() => this.waitForVaultReady(),
 					options,
 				);
+			this.devHoldStandby = () => getDevQuiescenceController(this.app).holdStandby();
+			this.devReleaseStandby = () => getDevQuiescenceController(this.app).releaseStandby();
 			this.devParseYaml = (yaml) => parseYaml(yaml);
 			this.addCommand({
 				id: 'dev-dump-normalized-document-cache',

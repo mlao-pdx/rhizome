@@ -250,7 +250,6 @@ export async function buildNewNotePreviewRuntimeContext(
 	);
 	return {
 		...base,
-		headingLevel: 0,
 		trigger: 'newNote',
 		tabMode: inspectMountedCodeBlockFence(ctx, el, 'rhizome').tabMode,
 		template: templateMeta,

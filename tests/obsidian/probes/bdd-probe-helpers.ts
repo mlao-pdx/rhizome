@@ -127,19 +127,15 @@ export async function awaitLeafReadingPreviewReady(
 		const asyncCount = Array.isArray(renderer?.asyncSections)
 			? renderer.asyncSections.length
 			: 0;
+		const hasHeldStandby = sizer?.querySelector('[data-rhizome-standby="true"]') !== null;
 		const rendererBusy =
-			Boolean(renderer?.cancelRender) || renderer?.parsing === true || asyncCount > 0;
-		if (!rendererBusy && renderedBodySections.length > 0) {
-			break;
-		}
-		await new Promise<void>((resolve) => {
-			window.setTimeout(resolve, 16);
-		});
+			Boolean(renderer?.cancelRender) ||
+			renderer?.parsing === true ||
+			(asyncCount > 0 && !hasHeldStandby);
+		if (!rendererBusy && renderedBodySections.length > 0) break;
+		await new Promise<void>((r) => window.setTimeout(r, 16));
 	}
-	// One trailing macrotask so MarkdownPostProcessors invoked during section insertion register promises.
-	await new Promise<void>((resolve) => {
-		window.setTimeout(resolve, 16);
-	});
+	await new Promise<void>((r) => window.setTimeout(r, 16));
 }
 
 /** Dismisses open `.modal-container` modals via `.modal-close-button` or `.modal-bg` backdrop. */

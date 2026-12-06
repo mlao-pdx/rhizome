@@ -1,5 +1,6 @@
 import { setTooltip } from 'obsidian';
 import type { TemplateDiagnostic } from '@core/templates';
+import { RHIZOME_BLOCK_ATTR } from './codeblock-dom-controls';
 
 /**
  * Diagnostic DOM attribute written onto plugin-created inline output wrappers.
@@ -17,7 +18,10 @@ const trustedInlineDepthMap = new WeakMap<HTMLElement, number>();
 export function createInlineOutputSpan(depth: number): HTMLSpanElement {
 	const span = createSpan({
 		cls: 'rhizome-inline-output',
-		attr: { [INLINE_DEPTH_ATTR]: String(depth) },
+		attr: {
+			[INLINE_DEPTH_ATTR]: String(depth),
+			[RHIZOME_BLOCK_ATTR]: 'inline',
+		},
 	});
 	trustedInlineDepthMap.set(span, depth);
 	return span;
@@ -71,6 +75,7 @@ export function createInlineStagingElement(depth: number): HTMLDivElement {
 		cls: 'rhizome-inline-output',
 		attr: {
 			[INLINE_DEPTH_ATTR]: String(depth),
+			[RHIZOME_BLOCK_ATTR]: 'inline',
 		},
 	});
 	trustedInlineDepthMap.set(stagingEl, depth);
@@ -154,7 +159,10 @@ export function unwrapStagingToReadingElement(
 	if (isBlock) {
 		const blockEl = createDiv({
 			cls: 'rhizome-inline-output rhizome-inline-output-block',
-			attr: { [INLINE_DEPTH_ATTR]: String(depth) },
+			attr: {
+				[INLINE_DEPTH_ATTR]: String(depth),
+				[RHIZOME_BLOCK_ATTR]: 'inline',
+			},
 		});
 		trustedInlineDepthMap.set(blockEl, depth);
 		while (stagingEl.firstChild) {

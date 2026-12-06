@@ -50,6 +50,7 @@ import {
 	formatQuarantinedCalloutMarkdown,
 	schedulePostRenderPaintCleanup,
 } from './codeblock-callouts';
+import { guardOrMarkRhizomeBlock } from './codeblock-dom-controls';
 import {
 	buildDynamicRuntimeContextWithConfig,
 	buildNewNotePreviewRuntimeContext,
@@ -473,6 +474,9 @@ export async function processRhizomeSampleCodeBlock(
 	ctx: MarkdownPostProcessorContext,
 	plugin: RhizomePlugin,
 ): Promise<void> {
+	if (guardOrMarkRhizomeBlock(el, source, 'rhizome-sample')) {
+		return;
+	}
 	let currentSourcePath = typeof ctx.sourcePath === 'string' ? ctx.sourcePath : '';
 	const onSourcePathRename = (newPath: string): void => {
 		if (currentSourcePath.length > 0 && currentSourcePath !== newPath) {

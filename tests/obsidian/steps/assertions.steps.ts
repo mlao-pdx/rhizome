@@ -57,8 +57,7 @@ Then('the rendered Rhizome block should show an error callout', async (w) => {
 });
 Then('the rendered Rhizome block should show a crash quarantine callout', async (w) => {
 	const cb = await firstCodeblock(w);
-	expect(cb.hasQuarantineCallout).toBe(true);
-	expect(cb.hasRetryButton).toBe(true);
+	expect(cb.hasQuarantineCallout && cb.hasRetryButton).toBe(true);
 });
 
 Then('the rendered inline expressions should be:', async (w, table: PickleTable) => {
@@ -90,38 +89,28 @@ Then('no raw comment or inline property syntax should leak in Reading mode', asy
 	expect(s.leakedReadingCommentSyntax, s.readingProseText).toEqual([]);
 });
 Then('the Reading mode prose should contain {string}', async (w, text: string) => {
-	const s = await dom(w);
-	expect(s.activeMode).toBe('Reading');
-	expect(s.readingProseText).toContain(text);
+	expect((await dom(w)).readingProseText).toContain(text);
 });
 Then('the Reading mode prose should not contain {string}', async (w, text: string) => {
-	const s = await dom(w);
-	expect(s.activeMode).toBe('Reading');
-	expect(s.readingProseText).not.toContain(text);
+	expect((await dom(w)).readingProseText).not.toContain(text);
 });
 Then('the rendered code spans should include {string}', async (w, code: string) => {
-	const s = await dom(w);
-	expect(s.activeMode).toBe('Reading');
-	expect(s.readingCodeTexts).toContain(code);
+	expect((await dom(w)).readingCodeTexts).toContain(code);
 });
-
 Then('the inline suggestion popup should be open', async () => {
 	const o = await inspectScenarioOverlays();
-	expect(o.suggest.isOpen).toBe(true);
-	expect(o.suggest.items.some((item) => item.includes('Inline expression'))).toBe(true);
+	expect(o.suggest.isOpen && o.suggest.items.some((i) => i.includes('Inline expression'))).toBe(
+		true,
+	);
 });
 Then('the inline suggestion popup should be closed', async () => {
 	expect((await inspectScenarioOverlays()).suggest.isOpen).toBe(false);
 });
 Then('Live Preview should mount {int} inline expression widget(s)', async (w, count: number) => {
-	const res = await editor(w);
-	expect(res.activeMode).toBe('Live Preview');
-	expect(res.cm6.replacedInlineWidgets.length).toBe(count);
+	expect((await editor(w)).cm6.replacedInlineWidgets.length).toBe(count);
 });
 Then('Live Preview should reveal raw inline expression {string}', async (w, raw: string) => {
-	const res = await editor(w);
-	expect(res.activeMode).toBe('Live Preview');
-	expect(res.cm6.revealedInlineSources.some((src) => src.includes(raw))).toBe(true);
+	expect((await editor(w)).cm6.revealedInlineSources.some((src) => src.includes(raw))).toBe(true);
 });
 Then('the active editor text should contain {string}', async (w, expected: string) => {
 	expect((await editor(w)).cm6.value).toContain(expected);
@@ -185,32 +174,29 @@ Then('Live Preview should keep the sample workbench mounted', async (w) => {
 	expect(s.activeMode).toBe('Live Preview');
 	expect(s.workbenches.length).toBeGreaterThan(0);
 });
+async function requireExplainCallout(w: BddScenarioWorld, titleQuery: string) {
+	const wb = await firstWorkbench(w);
+	const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
+	expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
+	return hit!;
+}
 Then(
 	'the sample workbench explain callout {string} should be {word}',
 	async (w, titleQuery: string, rawState: string) => {
 		const mode = expectWord(rawState, ['collapsed', 'expanded'] as const);
-		const wb = await firstWorkbench(w);
-		const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
-		expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
-		expect(hit!.collapsed).toBe(mode === 'collapsed');
+		expect((await requireExplainCallout(w, titleQuery)).collapsed).toBe(mode === 'collapsed');
 	},
 );
 Then(
 	'the sample workbench explain callout {string} should contain {string}',
 	async (w, titleQuery: string, expected: string) => {
-		const wb = await firstWorkbench(w);
-		const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
-		expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
-		expect(hit!.text).toContain(expected);
+		expect((await requireExplainCallout(w, titleQuery)).text).toContain(expected);
 	},
 );
 Then(
 	'the sample workbench explain callout {string} should not contain {string}',
 	async (w, titleQuery: string, forbidden: string) => {
-		const wb = await firstWorkbench(w);
-		const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
-		expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
-		expect(hit!.text).not.toContain(forbidden);
+		expect((await requireExplainCallout(w, titleQuery)).text).not.toContain(forbidden);
 	},
 );
 

@@ -141,6 +141,7 @@ export class MockElement {
 	readonly childNodes: MockChildNode[] = [];
 	parentElement: MockElement | null = null;
 	private readonly attrs = new Map<string, string>();
+	private readonly cssProps = new Map<string, string>();
 	private readonly listeners = new Map<string, Set<(evt: unknown) => void>>();
 
 	constructor(tag: string, options?: MockDomElementOptions | string) {
@@ -214,6 +215,16 @@ export class MockElement {
 
 	removeAttribute(name: string): void {
 		this.attrs.delete(name);
+	}
+
+	setCssProps(props: Record<string, string>): void {
+		for (const [k, v] of Object.entries(props)) {
+			this.cssProps.set(k, v);
+		}
+	}
+
+	getCssProp(name: string): string | null {
+		return this.cssProps.get(name) ?? null;
 	}
 
 	appendChild<T extends MockChildNode>(node: T): T {

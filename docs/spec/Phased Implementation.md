@@ -53,7 +53,7 @@ flowchart TD
 | `[x]`  | **Chunk 1.4** | Stage 1   | Shipped Baseline UX functional BDD suites (inline expressions, codeblocks/queries, sample workbench, settings/diagnostics, baseline templates)                                  | `0.4`, `1.3`        |
 | `[x]`  | **Chunk 1.5** | Stage 1   | Obsidian-aligned automatic property type assessment (frontmatter + inline, one-way frontmatter -> inline propagation) & harmonized 4VL coercion                                 | `1.4`               |
 | `[x]`  | **Chunk 2.0** | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                                  | `1.3`, `1.5`        |
-| `[ ]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                                  | `1.4`               |
+| `[x]`  | **Chunk 2.2** | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                                  | `1.4`               |
 | `[ ]`  | **Chunk 2.3** | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                          | `2.1`, `2.2`        |
 | `[ ]`  | **Chunk 2.4** | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                            | `1.3`, `2.0`, `2.3` |
 | `[ ]`  | **Chunk 2.5** | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts) | `1.5`, `2.4`        |
@@ -209,7 +209,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Author initial `docs/user/reference/` and `docs/user/explanation/` pages covering frozen Filter Syntax (with railroad SVGs), 4VL semantics, automatic property type assessment & coercion, Classifier Algebra, and Inline Properties.
 - **Done Gate:** Syncing `docs/user/` into `obsidian-narradin/Documentation/` and running `node scripts/sync-user-docs.mjs --check` succeeds with zero `obsidian dev:errors` and clean isolation from `Test/`.
 
-### `[ ]` Chunk 2.2 — Nested Block Guard, Hover Copy Markdown Button, & Preview Heading Fix
+### `[x]` Chunk 2.2 — Nested Block Guard, Hover Copy Markdown Button, & Preview Heading Fix
 
 - **Depends on:** `1.4`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`RhizomeCodeBlock`, `{% heading %}`, `ReactiveInsertBlock`)

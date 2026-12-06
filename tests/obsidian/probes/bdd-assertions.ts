@@ -1,16 +1,19 @@
 import type { WorkspaceLeaf } from 'obsidian';
 import { type BddCm6Snapshot, getLeafCmView, inspectCm6Snapshot } from './bdd-cm6-helpers';
 import {
+	extractInertNestedCodeblocks,
+	extractRenderedCodeblockSnapshot,
+	type InertNestedCodeblockSnapshot,
+	readBddClipboardText,
+	type RenderedCodeblockSnapshot,
+} from './bdd-codeblock-helpers';
+import {
 	awaitLeafReadingPreviewReady,
 	type BddViewMode,
 	findScenarioLeafForPath,
 	resolveLeafViewMode,
 } from './bdd-probe-helpers';
-import {
-	extractWorkbenchSnapshot,
-	inspectQuarantineControls,
-	type RenderedWorkbenchSnapshot,
-} from './bdd-workbench-helpers';
+import { extractWorkbenchSnapshot, type RenderedWorkbenchSnapshot } from './bdd-workbench-helpers';
 import {
 	assertTestMutationPath,
 	defineProbe,
@@ -18,17 +21,12 @@ import {
 	requireDevRhizomePlugin,
 } from './probe-harness';
 
-export type { BddCm6Snapshot, RenderedWorkbenchSnapshot };
-
-/** Structured snapshot of a single rendered `rhizome` codeblock inside an open view. */
-export interface RenderedCodeblockSnapshot {
-	readonly text: string;
-	readonly items: readonly string[];
-	readonly links: ReadonlyArray<{ readonly text: string; readonly href: string }>;
-	readonly hasErrorCallout: boolean;
-	readonly hasQuarantineCallout: boolean;
-	readonly hasRetryButton: boolean;
-}
+export type {
+	BddCm6Snapshot,
+	InertNestedCodeblockSnapshot,
+	RenderedCodeblockSnapshot,
+	RenderedWorkbenchSnapshot,
+};
 
 /** Input union for `bdd-assertions` inspection and programmatic query checks. */
 export type BddAssertionsInput =
@@ -55,7 +53,9 @@ export interface BddNoteDomSnapshot {
 	readonly readingCodeTexts: readonly string[];
 	readonly modeHtmlSample: string;
 	readonly codeblocks: readonly RenderedCodeblockSnapshot[];
+	readonly inertNestedCodeblocks: readonly InertNestedCodeblockSnapshot[];
 	readonly workbenches: readonly RenderedWorkbenchSnapshot[];
+	readonly clipboardText: string;
 	readonly inlineOutputs: readonly string[];
 	readonly inlineErrors: readonly string[];
 	readonly inlineEmptyBadges: readonly string[];
@@ -161,31 +161,17 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 		const modeRoot = resolveModeRootElement(leaf, activeMode);
 
 		const codeblocks: RenderedCodeblockSnapshot[] = Array.from(
-			modeRoot.querySelectorAll<HTMLElement>('.block-language-rhizome'),
-		).map((el) => {
-			const quarantine = inspectQuarantineControls(el);
-			return {
-				text: normalizeText(el.textContent),
-				items: Array.from(el.querySelectorAll<HTMLElement>('li')).map((li) =>
-					normalizeText(li.textContent),
-				),
-				links: Array.from(el.querySelectorAll<HTMLAnchorElement>('a.internal-link')).map(
-					(a) => ({
-						text: normalizeText(a.textContent),
-						href: a.getAttribute('data-href') ?? a.getAttribute('href') ?? '',
-					}),
-				),
-				hasErrorCallout:
-					el.querySelector(
-						'.callout[data-callout="danger"], .callout[data-callout="warning"]',
-					) !== null,
-				hasQuarantineCallout: quarantine.hasQuarantineCallout,
-				hasRetryButton: quarantine.hasRetryButton,
-			};
-		});
+			modeRoot.querySelectorAll<HTMLElement>(
+				'.block-language-rhizome[data-rhizome-block="rhizome"]',
+			),
+		).map(extractRenderedCodeblockSnapshot);
+
+		const inertNestedCodeblocks = extractInertNestedCodeblocks(modeRoot);
 
 		const workbenches: RenderedWorkbenchSnapshot[] = Array.from(
-			modeRoot.querySelectorAll<HTMLElement>('.block-language-rhizome-sample'),
+			modeRoot.querySelectorAll<HTMLElement>(
+				'.block-language-rhizome-sample[data-rhizome-block="rhizome-sample"]',
+			),
 		).map(extractWorkbenchSnapshot);
 
 		const inlineOutputs = Array.from(
@@ -256,7 +242,9 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 				.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>')
 				.slice(0, 900),
 			codeblocks,
+			inertNestedCodeblocks,
 			workbenches,
+			clipboardText: readBddClipboardText(),
 			inlineOutputs,
 			inlineErrors,
 			inlineEmptyBadges,

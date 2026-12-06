@@ -119,17 +119,15 @@ async function focusTargetBeforeKeys(
 			await cdp.suspendFocusEmulation?.();
 			app.workspace.setActiveLeaf(leaf, { focus: true });
 		}
+		await cdp.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
 		const cmView = (leaf.view as { editor?: { cm?: { focus?: () => void } } }).editor?.cm;
 		if (typeof cmView?.focus === 'function') cmView.focus();
 		else leafEl?.querySelector<HTMLElement>('.cm-content')?.focus({ preventScroll: true });
 	}
 }
 
-function queryEls(selector: string): HTMLElement[] {
-	return typeof document !== 'undefined'
-		? Array.from(document.querySelectorAll<HTMLElement>(selector))
-		: [];
-}
+const queryEls = (s: string): HTMLElement[] =>
+	typeof document !== 'undefined' ? Array.from(document.querySelectorAll<HTMLElement>(s)) : [];
 
 function resolvePointerCoords(
 	leaf: WorkspaceLeaf | null,

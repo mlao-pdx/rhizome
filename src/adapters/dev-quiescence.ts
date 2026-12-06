@@ -22,9 +22,18 @@ export interface FlushAndSettleOptions {
 	readonly maxIterations?: number | undefined;
 }
 
+/** Handle for a tracked render cycle that may park on the `__DEV__` standby gate. */
+export interface DevTrackedCycle {
+	awaitStandbyIfHeld(outerSignal: AbortSignal, cycleSignal: AbortSignal): Promise<void>;
+	finish(): void;
+}
+
 /** Per-`App` quiescence tracker coordinating parse tickets, timer hooks, and in-flight promises. */
 export interface DevQuiescenceController {
 	trackPromise<T>(promise: Promise<T>, label?: string): Promise<T>;
+	startTrackedCycle(label?: string): DevTrackedCycle;
+	holdStandby(): void;
+	releaseStandby(): void;
 	registerFlushHook(phase: DevFlushPhase, fn: DevFlushHook): () => void;
 	notePendingMetadataParse(path: string, safetyTimeoutMs?: number): void;
 	clearPendingMetadataParse(path: string): void;
@@ -60,12 +69,17 @@ function createDevQuiescenceController(): DevQuiescenceController {
 	const phaseOrder: readonly DevFlushPhase[] = ['prose', 'reset', 'refresh', 'idb'];
 	const inFlight = new Map<Promise<unknown>, string>();
 	const pendingParses = new Map<string, PendingMetadataTicket>();
+	const standbyWaiters = new Set<{
+		readonly resume: () => void;
+		readonly abort: () => void;
+	}>();
 	const hooksByPhase: Record<DevFlushPhase, Set<DevFlushHook>> = {
 		prose: new Set(),
 		reset: new Set(),
 		refresh: new Set(),
 		idb: new Set(),
 	};
+	let standbyHeld = false;
 	let disposed = false;
 
 	const settleTicket = (key: string): void => {
@@ -136,6 +150,92 @@ function createDevQuiescenceController(): DevQuiescenceController {
 			return promise.finally(() => {
 				inFlight.delete(settled);
 			});
+		},
+
+		startTrackedCycle(label: string = 'anonymous'): DevTrackedCycle {
+			let currentTicket: Promise<void> | null = null;
+			let resolveTicket: (() => void) | null = null;
+			let finished = false;
+
+			const allocateTicket = (ticketLabel: string): void => {
+				if (disposed || finished || currentTicket !== null) {
+					return;
+				}
+				const ticket = new Promise<void>((resolve) => {
+					resolveTicket = resolve;
+				});
+				currentTicket = ticket;
+				inFlight.set(ticket, ticketLabel);
+			};
+
+			const settleTicketNow = (): void => {
+				if (currentTicket !== null) {
+					inFlight.delete(currentTicket);
+					currentTicket = null;
+				}
+				const res = resolveTicket;
+				resolveTicket = null;
+				res?.();
+			};
+
+			allocateTicket(label);
+
+			return {
+				awaitStandbyIfHeld(
+					outerSignal: AbortSignal,
+					cycleSignal: AbortSignal,
+				): Promise<void> {
+					if (disposed || !standbyHeld || outerSignal.aborted || cycleSignal.aborted) {
+						return Promise.resolve();
+					}
+					settleTicketNow();
+					return new Promise<void>((resolve) => {
+						let done = false;
+						const cleanup = (): void => {
+							outerSignal.removeEventListener('abort', onAbort);
+							cycleSignal.removeEventListener('abort', onAbort);
+							standbyWaiters.delete(waiter);
+						};
+						const onAbort = (): void => {
+							if (done) return;
+							done = true;
+							cleanup();
+							resolve();
+						};
+						const waiter = {
+							resume: (): void => {
+								if (done) return;
+								done = true;
+								cleanup();
+								allocateTicket(`${label}.resumed`);
+								resolve();
+							},
+							abort: onAbort,
+						};
+						standbyWaiters.add(waiter);
+						outerSignal.addEventListener('abort', onAbort, { once: true });
+						cycleSignal.addEventListener('abort', onAbort, { once: true });
+					});
+				},
+				finish(): void {
+					finished = true;
+					settleTicketNow();
+				},
+			};
+		},
+
+		holdStandby(): void {
+			if (!disposed) {
+				standbyHeld = true;
+			}
+		},
+
+		releaseStandby(): void {
+			standbyHeld = false;
+			for (const waiter of [...standbyWaiters]) {
+				waiter.resume();
+			}
+			standbyWaiters.clear();
 		},
 
 		registerFlushHook(phase: DevFlushPhase, fn: DevFlushHook): () => void {
@@ -303,6 +403,11 @@ function createDevQuiescenceController(): DevQuiescenceController {
 				return;
 			}
 			disposed = true;
+			standbyHeld = false;
+			for (const waiter of [...standbyWaiters]) {
+				waiter.abort();
+			}
+			standbyWaiters.clear();
 			clearAllPendingMetadataParses();
 			inFlight.clear();
 			hooksByPhase.prose.clear();
@@ -339,6 +444,11 @@ export function disposeDevQuiescenceController(app: object): void {
 /** Registers `promise` on `app`'s quiescence controller and returns `promise` unchanged. */
 export function trackDevPromise<T>(app: object, promise: Promise<T>, label?: string): Promise<T> {
 	return getDevQuiescenceController(app).trackPromise(promise, label);
+}
+
+/** Starts a controllable `DevTrackedCycle` on `app`'s quiescence controller. */
+export function startDevTrackedCycle(app: object, label?: string): DevTrackedCycle {
+	return getDevQuiescenceController(app).startTrackedCycle(label);
 }
 
 /** Registers a causal timer-flush hook on `app`'s quiescence controller. */

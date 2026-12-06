@@ -14,7 +14,7 @@ import {
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { hashVaultQueryResult } from './active-query-roster';
-import { trackDevPromise } from './dev-quiescence';
+import { type DevTrackedCycle, startDevTrackedCycle, trackDevPromise } from './dev-quiescence';
 import {
 	appendQuarantineRetryButton,
 	formatDynamicStandbyCallout,
@@ -25,6 +25,11 @@ import {
 	type StandbyTrigger,
 	yieldForBrowserPaint,
 } from './codeblock-callouts';
+import {
+	appendCopyMarkdownButton,
+	guardOrMarkRhizomeBlock,
+	RHIZOME_STANDBY_ATTR,
+} from './codeblock-dom-controls';
 import {
 	buildBaseRuntimeContext,
 	buildDynamicRuntimeContextWithConfig,
@@ -83,6 +88,9 @@ export async function processRhizomeCodeBlock(
 	plugin: RhizomePlugin,
 	flavor: RhizomeCodeBlockFlavor = 'rhizome',
 ): Promise<void> {
+	if (guardOrMarkRhizomeBlock(el, source, flavor)) {
+		return;
+	}
 	if (flavor === 'rhizome-sample') {
 		await processRhizomeSampleCodeBlock(source, el, ctx, plugin);
 		return;
@@ -128,6 +136,9 @@ export async function processRhizomeCodeBlock(
 		if (activeRenderChild !== null) {
 			outerChild.removeChild(activeRenderChild);
 		}
+		if (typeof el.removeAttribute === 'function') {
+			el.removeAttribute(RHIZOME_STANDBY_ATTR);
+		}
 		const emptyFn = (el as { empty?: () => void }).empty;
 		if (typeof emptyFn === 'function') {
 			emptyFn.call(el);
@@ -152,13 +163,20 @@ export async function processRhizomeCodeBlock(
 		trigger: StandbyTrigger,
 		generation: number,
 		cycleSignal: AbortSignal,
+		devCycle?: DevTrackedCycle | null,
 	): Promise<boolean> => {
 		const standbyMarkdown = formatDynamicStandbyCallout(trigger);
 		const rendered = await renderIntoContainer(standbyMarkdown, generation, cycleSignal);
 		if (rendered === null) {
 			return false;
 		}
+		if (typeof el.setAttribute === 'function') {
+			el.setAttribute(RHIZOME_STANDBY_ATTR, 'true');
+		}
 		await yieldForBrowserPaint(outerAbortController.signal, cycleSignal);
+		if (__DEV__ && devCycle) {
+			await devCycle.awaitStandbyIfHeld(outerAbortController.signal, cycleSignal);
+		}
 		return (
 			!outerAbortController.signal.aborted &&
 			!cycleSignal.aborted &&
@@ -177,6 +195,7 @@ export async function processRhizomeCodeBlock(
 			readonly liquidMs: number;
 			readonly standbyAlreadyShown?: boolean | undefined;
 			readonly cacheHit?: 'remount' | 'payload' | 'coalesced' | undefined;
+			readonly devCycle?: DevTrackedCycle | null | undefined;
 		},
 	): Promise<void> => {
 		const outputMetrics = measureMarkdownOutput(result.markdown);
@@ -191,6 +210,7 @@ export async function processRhizomeCodeBlock(
 				{ kind: 'output', metrics: outputMetrics },
 				options.generation,
 				options.cycleSignal,
+				options.devCycle,
 			);
 			if (!ok) {
 				return;
@@ -277,6 +297,13 @@ export async function processRhizomeCodeBlock(
 
 		hasCommittedRender = true;
 		lastCommittedMarkdown = result.markdown;
+		if (result.ok && result.markdown.trim().length > 0) {
+			appendCopyMarkdownButton(
+				el,
+				rendered.renderChild,
+				() => lastCommittedMarkdown ?? result.markdown,
+			);
+		}
 		logCodeBlockRenderResult(plugin.loggerAdapter, currentSourcePath, result, {
 			parseMs: options.parseMs,
 			liquidMs: options.liquidMs,
@@ -290,7 +317,7 @@ export async function processRhizomeCodeBlock(
 	};
 
 	let runCycle!: () => Promise<void>;
-	const runCycleImpl = async (): Promise<void> => {
+	const runCycleImpl = async (devCycle: DevTrackedCycle | null): Promise<void> => {
 		if (outerAbortController.signal.aborted) {
 			return;
 		}
@@ -563,7 +590,10 @@ export async function processRhizomeCodeBlock(
 		const resolveCurrentHeadingLevel = (): number =>
 			lookupHostHeadingLevel(plugin, currentSourcePath, ctx, el);
 
-		const runOnUpdate = async (newPayload: VaultQueryResult): Promise<void> => {
+		const runOnUpdate = async (
+			newPayload: VaultQueryResult,
+			updateDevCycle: DevTrackedCycle | null,
+		): Promise<void> => {
 			if (outerAbortController.signal.aborted || cycleSignal.aborted) {
 				return;
 			}
@@ -658,11 +688,21 @@ export async function processRhizomeCodeBlock(
 				totalRecords,
 				parseMs: 0,
 				liquidMs,
+				devCycle: updateDevCycle,
 			});
 		};
 		const onUpdate = (newPayload: VaultQueryResult): Promise<void> => {
-			const p = runOnUpdate(newPayload);
-			return __DEV__ ? trackDevPromise(plugin.app, p, 'codeblock.onUpdate') : p;
+			if (__DEV__) {
+				return (async () => {
+					const updateDevCycle = startDevTrackedCycle(plugin.app, 'codeblock.onUpdate');
+					try {
+						await runOnUpdate(newPayload, updateDevCycle);
+					} finally {
+						updateDevCycle.finish();
+					}
+				})();
+			}
+			return runOnUpdate(newPayload, null);
 		};
 
 		const initialGeneration = ++renderGeneration;
@@ -727,6 +767,7 @@ export async function processRhizomeCodeBlock(
 				parseMs: parseDurationMs,
 				liquidMs: 0,
 				cacheHit: 'remount',
+				devCycle,
 			});
 			return;
 		}
@@ -837,6 +878,7 @@ export async function processRhizomeCodeBlock(
 					{ kind: 'records', totalRecords },
 					initialGeneration,
 					cycleSignal,
+					devCycle,
 				);
 				if (ok) {
 					standbyShownOnLeader = true;
@@ -952,12 +994,22 @@ export async function processRhizomeCodeBlock(
 			liquidMs: flight.isLeader ? shared.liquidMs : 0,
 			standbyAlreadyShown: flight.isLeader && shared.standbyShownOnLeader,
 			cacheHit: flight.isLeader ? shared.cacheHit : 'coalesced',
+			devCycle,
 		});
 	};
 
 	runCycle = (): Promise<void> => {
-		const p = runCycleImpl();
-		return __DEV__ ? trackDevPromise(plugin.app, p, 'codeblock.runCycle') : p;
+		if (__DEV__) {
+			return (async () => {
+				const devCycle = startDevTrackedCycle(plugin.app, 'codeblock.runCycle');
+				try {
+					await runCycleImpl(devCycle);
+				} finally {
+					devCycle.finish();
+				}
+			})();
+		}
+		return runCycleImpl(null);
 	};
 
 	await runCycle();

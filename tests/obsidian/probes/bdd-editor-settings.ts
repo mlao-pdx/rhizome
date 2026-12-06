@@ -18,6 +18,7 @@ import {
 	resolveLeafViewMode,
 } from './bdd-probe-helpers';
 import { setSeededTestPropertyType } from './bdd-property-type-helpers';
+import { injectTopRightTestIconInLeaf } from './bdd-codeblock-helpers';
 import {
 	clickQuarantineRetryInLeaf,
 	seedQuarantinedCodeBlockSentinel,
@@ -71,6 +72,13 @@ export type BddEditorSettingsInput =
 	  }
 	| {
 			readonly action: 'clickQuarantineRetry';
+			readonly path: string;
+			readonly blockIndex?: number | undefined;
+	  }
+	| { readonly action: 'holdStandby' }
+	| { readonly action: 'releaseStandby' }
+	| {
+			readonly action: 'injectTopRightIcon';
 			readonly path: string;
 			readonly blockIndex?: number | undefined;
 	  }
@@ -179,58 +187,37 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 		if (input.action === 'editorEdit') {
 			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
 			app.workspace.setActiveLeaf(leaf, { focus: true });
-			if (resolveLeafViewMode(leaf) === 'Reading') {
-				await applyViewMode(leaf, 'Live Preview');
-			}
+			if (resolveLeafViewMode(leaf) === 'Reading') await applyViewMode(leaf, 'Live Preview');
 			const editor = getLeafEditor(leaf, safePath);
 			if (input.operation === 'setValue') {
 				editor.setValue(input.text);
 			} else if (input.operation === 'replaceRange') {
-				if (!input.from) {
-					throw new ProbeError('INVALID_INPUT', 'replaceRange requires "from" position.');
-				}
+				if (!input.from)
+					throw new ProbeError('INVALID_INPUT', 'replaceRange requires "from".');
 				editor.replaceRange(input.text, input.from, input.to);
 			} else {
-				const existing = editor.getValue();
-				const next = existing.endsWith('\n')
-					? `${existing}${input.text}\n`
-					: `${existing}\n${input.text}\n`;
-				editor.setValue(next);
+				const cur = editor.getValue();
+				editor.setValue(
+					cur.endsWith('\n') ? `${cur}${input.text}\n` : `${cur}\n${input.text}\n`,
+				);
 			}
-			if (!input.preserveCursor) {
-				editor.setCursor({ line: 0, ch: 0 });
-			}
+			if (!input.preserveCursor) editor.setCursor({ line: 0, ch: 0 });
 			await (leaf.view as { save?: () => Promise<void> }).save?.();
 			await plugin.devFlushAndSettle();
 			return { action: 'editorEdit', path: safePath, activeMode: resolveLeafViewMode(leaf) };
 		}
 
-		if (input.action === 'setCursor') {
+		if (input.action === 'setCursor' || input.action === 'setSelections') {
 			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
 			app.workspace.setActiveLeaf(leaf, { focus: true });
 			const view = getLeafCmView(leaf, safePath);
-			setCmCursor(view, cm, input.position);
+			if (input.action === 'setCursor') setCmCursor(view, cm, input.position);
+			else setCmSelections(view, cm, input.ranges, input.mainIndex ?? 0);
 			await plugin.devFlushAndSettle();
 			const head = view.state.selection.main.head;
 			const pos = offsetToLineCh(view, head);
 			return {
-				action: 'setCursor',
-				path: safePath,
-				activeMode: resolveLeafViewMode(leaf),
-				cursor: { line: pos.line, ch: pos.ch, offset: head },
-			};
-		}
-
-		if (input.action === 'setSelections') {
-			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
-			app.workspace.setActiveLeaf(leaf, { focus: true });
-			const view = getLeafCmView(leaf, safePath);
-			setCmSelections(view, cm, input.ranges, input.mainIndex ?? 0);
-			await plugin.devFlushAndSettle();
-			const head = view.state.selection.main.head;
-			const pos = offsetToLineCh(view, head);
-			return {
-				action: 'setSelections',
+				action: input.action,
 				path: safePath,
 				activeMode: resolveLeafViewMode(leaf),
 				cursor: { line: pos.line, ch: pos.ch, offset: head },
@@ -250,6 +237,28 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 			await plugin.devFlushAndSettle();
 			return {
 				action: 'clickQuarantineRetry',
+				path: safePath,
+				activeMode: resolveLeafViewMode(leaf),
+			};
+		}
+
+		if (input.action === 'holdStandby') {
+			plugin.devHoldStandby?.();
+			return { action: 'holdStandby' };
+		}
+
+		if (input.action === 'releaseStandby') {
+			plugin.devReleaseStandby?.();
+			await new Promise<void>((r) => setTimeout(r, 32));
+			await plugin.devFlushAndSettle();
+			return { action: 'releaseStandby' };
+		}
+
+		if (input.action === 'injectTopRightIcon') {
+			const { safePath, leaf } = requireOpenScenarioLeaf(app, input.path);
+			injectTopRightTestIconInLeaf(leaf, input.blockIndex ?? 0);
+			return {
+				action: 'injectTopRightIcon',
 				path: safePath,
 				activeMode: resolveLeafViewMode(leaf),
 			};

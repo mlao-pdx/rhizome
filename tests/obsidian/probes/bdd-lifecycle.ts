@@ -9,6 +9,11 @@ import {
 	isQuarantinedTestPath,
 	trashNonQuarantinedTestEntries,
 } from './bdd-probe-helpers';
+import {
+	installBddClipboardShim,
+	resetBddCodeblockTestState,
+	restoreBddClipboardShim,
+} from './bdd-codeblock-helpers';
 import { computeTypesJsonDigest, purgeSeededPropertyTypes } from './bdd-property-type-helpers';
 import { getEditorSuggestManager, getSettingManager } from './bdd-settings-ui-helpers';
 import { dismissBenignStartupOverlays } from './bdd-startup-modal-guard';
@@ -99,9 +104,7 @@ function dismissAllOpenOverlays(app: App): {
 		es.currentSuggest.close?.();
 		closedSuggests++;
 	}
-	for (const s of es?.suggests ?? []) {
-		s.close?.();
-	}
+	for (const s of es?.suggests ?? []) s.close?.();
 	if (typeof document !== 'undefined') {
 		for (const el of Array.from(
 			document.querySelectorAll<HTMLElement>('.suggestion-container'),
@@ -110,13 +113,9 @@ function dismissAllOpenOverlays(app: App): {
 			el.remove();
 		}
 	}
-
 	const setting = getSettingManager(app);
 	const closedSettings = Boolean(setting?.isOpen);
-	if (closedSettings) {
-		setting?.close();
-	}
-
+	if (closedSettings) setting?.close();
 	const closedModals = dismissOpenModals();
 	return { closedSuggests, closedSettings, closedModals };
 }
@@ -125,6 +124,8 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	const plugin = requireDevRhizomePlugin(app);
 
 	if (input.action === 'setup') {
+		resetBddCodeblockTestState(plugin);
+		installBddClipboardShim();
 		await plugin.devFlushAndSettle();
 		const preRunSettings = cloneRhizomeSettings(plugin.settings);
 		const wasMobile = Boolean((app as { isMobile?: unknown }).isMobile);
@@ -184,6 +185,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	}
 
 	if (input.action === 'afterEach') {
+		resetBddCodeblockTestState(plugin);
 		const { closedSuggests, closedSettings, closedModals } = dismissAllOpenOverlays(app);
 		const detachedLeaves = await detachScenarioLeaves(app, input.quarantinedPrefixes);
 		const purgedSentinels = await purgeSeededSentinels(plugin);
@@ -238,6 +240,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	}
 
 	if (input.action === 'teardown') {
+		restoreBddClipboardShim(plugin);
 		dismissAllOpenOverlays(app);
 		await detachScenarioLeaves(app, input.quarantinedPrefixes);
 		await purgeSeededSentinels(plugin);

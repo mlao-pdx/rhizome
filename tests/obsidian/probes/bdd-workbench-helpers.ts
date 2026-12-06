@@ -26,6 +26,7 @@ export interface RenderedWorkbenchSnapshot {
 	readonly previewEmptyNotice: string | null;
 	readonly previewBodyText: string;
 	readonly previewItems: readonly string[];
+	readonly previewHeadings: ReadonlyArray<{ readonly level: number; readonly text: string }>;
 	readonly explainCallouts: readonly BddExplainCalloutSnapshot[];
 	readonly hasErrorCallout: boolean;
 	readonly hasQuarantineCallout: boolean;
@@ -140,6 +141,14 @@ export function extractWorkbenchSnapshot(el: HTMLElement): RenderedWorkbenchSnap
 		previewItems: previewBodyEl
 			? Array.from(previewBodyEl.querySelectorAll<HTMLElement>('li')).map((li) =>
 					normalizeText(li.textContent),
+				)
+			: [],
+		previewHeadings: previewBodyEl
+			? Array.from(previewBodyEl.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')).map(
+					(h) => ({
+						level: Number(h.tagName.slice(1)),
+						text: normalizeText(h.textContent),
+					}),
 				)
 			: [],
 		explainCallouts,

@@ -111,6 +111,56 @@
 	margin-top: var(--size-4-2, 8px);
 }
 
+/* Production `rhizome` codeblock container & hover Copy Markdown control */
+.block-language-rhizome[data-rhizome-block] {
+	position: relative;
+}
+
+.cm-embed-block .block-language-rhizome[data-rhizome-block] {
+	position: static;
+}
+
+button.clickable-icon.rhizome-copy-markdown-button {
+	align-items: center;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 4px);
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: var(--cursor, pointer);
+	display: flex;
+	height: 24px;
+	justify-content: center;
+	opacity: 0;
+	padding: var(--size-2-1, 2px) var(--size-2-2, 4px);
+	pointer-events: none;
+	position: absolute;
+	right: var(--rhizome-copy-right, var(--size-2-2, 4px));
+	top: var(--rhizome-copy-top, var(--size-2-2, 4px));
+	width: 28px;
+	z-index: 2;
+}
+
+.block-language-rhizome[data-rhizome-block]:hover
+	> button.clickable-icon.rhizome-copy-markdown-button,
+.el-pre:hover
+	> .block-language-rhizome[data-rhizome-block]
+	> button.clickable-icon.rhizome-copy-markdown-button,
+.cm-embed-block:hover button.clickable-icon.rhizome-copy-markdown-button,
+button.clickable-icon.rhizome-copy-markdown-button:focus-visible {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+button.clickable-icon.rhizome-copy-markdown-button:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+}
+
+button.clickable-icon.rhizome-copy-markdown-button.is-copied {
+	color: var(--text-success);
+}
+
 /* Inline `◊ ...` expressions */
 .rhizome-inline-output {
 	display: inline;

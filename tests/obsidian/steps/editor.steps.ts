@@ -186,6 +186,49 @@ When(
 	},
 );
 
+Given('standby rendering is held for inspection', async () => {
+	await invokeBddEditorSettings({ action: 'holdStandby' });
+});
+
+When('I release standby rendering', async () => {
+	await invokeBddEditorSettings({ action: 'releaseStandby' });
+});
+
+When('I hover the Rhizome block', async (world) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'hover',
+		path,
+		scope: 'leaf',
+		selector: '.block-language-rhizome[data-rhizome-block="rhizome"]',
+		index: 0,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I move the pointer away from the Rhizome block', async (world) => {
+	const res = await invokeBddCdpInput({ action: 'hover', x: 2, y: 2 });
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I click the Copy Markdown button on the Rhizome block', async (world) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'click',
+		path,
+		scope: 'leaf',
+		selector:
+			'.block-language-rhizome[data-rhizome-block="rhizome"] > .rhizome-copy-markdown-button',
+		index: 0,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('a top-right plugin icon is present on the Rhizome block', async (world) => {
+	const path = requireActiveNotePath(world);
+	await invokeBddEditorSettings({ action: 'injectTopRightIcon', path });
+});
+
 Given('a crash quarantine sentinel is seeded for the active note', async (world) => {
 	const path = requireActiveNotePath(world);
 	await invokeBddEditorSettings({ action: 'seedQuarantine', path });

@@ -280,18 +280,41 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			const previewBody = container.querySelector('.rhizome-sample-preview-body');
 			expect(previewBody?.textContent).toContain('> [!info]- Simulated Frontmatter (YAML)');
 			expect(previewBody?.textContent).toContain('roadmap');
-			// Fix #3 check: simulated newNote always starts at headingLevel 0 (`# Top Title`, NOT `### Top Title`)
-			expect(previewBody?.textContent).toContain('# Top Title');
-			expect(previewBody?.textContent).not.toContain('### Top Title');
+			// Chunk 2.2: reactive TemplateDirectory previews inherit surrounding note heading level (`H2` -> `## Top Title`)
+			expect(previewBody?.textContent).toContain('## Top Title');
+			expect(previewBody?.textContent).not.toContain('\n# Top Title');
 			expect(previewBody?.textContent).toContain('Found: Seed');
 
 			const explainStack = container.querySelector('.rhizome-sample-explain-stack');
 			expect(explainStack?.textContent).toContain(
-				'Initial heading level: `H0` (document root)',
+				'Initial heading level: `H2` (inherited from enclosing note heading)',
 			);
 			expect(explainStack?.textContent).toContain('Virtual `@this` Snapshot');
 			expect(explainStack?.textContent).toContain('Areas/Plans/Q4 Review.md');
 			expect(h.contents.has('Areas/Plans/Q4 Review.md')).toBe(false);
+
+			// Unheaded TemplateDirectory preview starts at H0 (`# Top Title`)
+			const unheadedDoc = `\`\`\`rhizome-sample\n${blockSource}\n\`\`\``;
+			h.putNote('◊Rhizome/templates/UnheadedTpl.md', unheadedDoc, {});
+			const unheadedContainer = new MockElement('div');
+			const unheadedCtx = {
+				sourcePath: '◊Rhizome/templates/UnheadedTpl.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 7, text: unheadedDoc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				blockSource,
+				unheadedContainer as unknown as HTMLElement,
+				unheadedCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			expect(
+				unheadedContainer.querySelector('.rhizome-sample-preview-body')?.textContent,
+			).toContain('# Top Title');
+			expect(
+				unheadedContainer.querySelector('.rhizome-sample-explain-stack')?.textContent,
+			).toContain('Initial heading level: `H0` (document root)');
 
 			// Fix #7: invalid opening fence options surface TEMPLATE_SYNTAX_ERROR in rendered previews
 			const badFenceDoc = '```rhizome-sample bogus\nHello\n```';
