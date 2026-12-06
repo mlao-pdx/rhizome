@@ -39,17 +39,14 @@ Feature: Rhizome settings validation, live excluded-folder eviction, and diagnos
         | Test/settings/muted/sub.md |
 
   Rule: Trailing Diagnostics sub-page and startup DiagnosticsLoggingModal manage vault log writing safely
-    Scenario: Diagnostics sub-page enables debug logging into the Test Rhizome folder and clears log segments on demand
+    Scenario: Diagnostics sub-page enables logging into the Test Rhizome folder immediately and clears log segments on demand
       Given the Rhizome folder is set to "Test/_rhizome"
       When I open the Rhizome settings tab
       And I open the Diagnostics settings sub-page
       Then diagnostic logging should be disabled
-      And the diagnostic log level control should be disabled
       When I toggle diagnostic logging in Settings
       Then diagnostic logging should be enabled
-      And the diagnostic log level control should be enabled
-      When I select diagnostic log level "debug" in Settings
-      Then the saved diagnostic log level should be "debug"
+      And diagnostic log files in the Test Rhizome folder should be present
       When I navigate back from the Settings sub-page
       And I click "Rebuild index" in Rhizome settings
       Then diagnostic log files in the Test Rhizome folder should be present
@@ -64,11 +61,9 @@ Feature: Rhizome settings validation, live excluded-folder eviction, and diagnos
       And diagnostic logging is enabled
       When Rhizome reloads on startup
       Then the diagnostics logging modal should be open
-      When I select "debug" in the active modal dropdown
-      And I click the "Continue logging" button in the active modal
+      When I click the "Continue logging" button in the active modal
       Then no modal should be open
       And diagnostic logging should be enabled
-      And the saved diagnostic log level should be "debug"
       When Rhizome reloads on startup
       Then the diagnostics logging modal should be open
       When I click the "Turn off logging" button in the active modal

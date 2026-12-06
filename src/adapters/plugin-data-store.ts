@@ -6,7 +6,6 @@ import {
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { RhizomeSettings } from '../settings';
-import { isLogLevel } from './logger-format';
 
 /**
  * Owns the shape of `data.json` and is the only caller of
@@ -152,6 +151,5 @@ export function mergeSettings(
 			typeof candidate.loggingEnabled === 'boolean'
 				? candidate.loggingEnabled
 				: defaults.loggingEnabled,
-		logLevel: isLogLevel(candidate.logLevel) ? candidate.logLevel : defaults.logLevel,
 	};
 }

@@ -240,13 +240,6 @@ Then('diagnostic logging should be {word}', async (_w, state: string) => {
 	const mode = expectWord(state, ['enabled', 'disabled'] as const);
 	expect((await inspectPluginStatus()).settings.loggingEnabled).toBe(mode === 'enabled');
 });
-Then('the diagnostic log level control should be {word}', async (_w, state: string) => {
-	const mode = expectWord(state, ['enabled', 'disabled'] as const);
-	expect((await inspectScenarioOverlays()).settings.logLevelDisabled).toBe(mode === 'disabled');
-});
-Then('the saved diagnostic log level should be {string}', async (_w, level: string) => {
-	expect((await inspectPluginStatus()).settings.logLevel).toBe(level);
-});
 Then('diagnostic log files in the Test Rhizome folder should be {word}', async (_w, st: string) => {
 	const mode = expectWord(st, ['present', 'empty'] as const);
 	const count = (await inspectPluginStatus()).testLogFileCount;

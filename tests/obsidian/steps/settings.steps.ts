@@ -82,10 +82,6 @@ When('I toggle diagnostic logging in Settings', async () => {
 	await invokeBddUiOverlays({ action: 'toggleDiagnosticsLoggingUi' });
 });
 
-When('I select diagnostic log level {string} in Settings', async (_world, level: string) => {
-	await invokeBddUiOverlays({ action: 'selectDiagnosticsLogLevelUi', level });
-});
-
 Given('diagnostic logging is {word}', async (_world, rawState: string) => {
 	if (rawState !== 'enabled' && rawState !== 'disabled') {
 		throw new Error(`Expected "enabled" or "disabled", received "${rawState}".`);

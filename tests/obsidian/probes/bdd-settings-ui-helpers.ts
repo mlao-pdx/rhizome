@@ -14,8 +14,6 @@ export interface BddSettingsModalSnapshot {
 	readonly excludedFoldersUiRows: readonly string[];
 	readonly excludedFoldersValidationError: string | null;
 	readonly loggingToggleChecked: boolean | null;
-	readonly logLevelDropdownValue: string | null;
-	readonly logLevelDisabled: boolean | null;
 }
 
 /** Settings UI actions delegated by `bdd-ui-overlays`. */
@@ -28,8 +26,7 @@ export type BddSettingsUiAction =
 	| { readonly action: 'addExcludedFolderUi'; readonly value: string }
 	| { readonly action: 'removeExcludedFolderUi'; readonly folder: string }
 	| { readonly action: 'clickSettingsButton'; readonly buttonText: string }
-	| { readonly action: 'toggleDiagnosticsLoggingUi' }
-	| { readonly action: 'selectDiagnosticsLogLevelUi'; readonly level: string };
+	| { readonly action: 'toggleDiagnosticsLoggingUi' };
 
 interface InternalSettingManager {
 	readonly isOpen?: boolean;
@@ -127,11 +124,6 @@ export function captureSettingsUiSnapshot(
 	const toggleContainer = toggleItem?.querySelector<HTMLElement>('.checkbox-container') ?? null;
 	const toggleCheckbox =
 		toggleItem?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
-	const logLevelItem = findSettingItemByName(pageRoot, 'Log level');
-	const logLevelSelect =
-		logLevelItem?.querySelector<HTMLSelectElement>(
-			'select.dropdown:not(.is-measuring), select:not(.is-measuring)',
-		) ?? null;
 
 	return {
 		isOpen: settingsOpen,
@@ -145,8 +137,6 @@ export function captureSettingsUiSnapshot(
 		loggingToggleChecked: toggleContainer
 			? toggleContainer.classList.contains('is-enabled') || Boolean(toggleCheckbox?.checked)
 			: null,
-		logLevelDropdownValue: logLevelSelect ? logLevelSelect.value : null,
-		logLevelDisabled: logLevelItem ? logLevelItem.classList.contains('is-disabled') : null,
 	};
 }
 
@@ -251,18 +241,6 @@ export function tryExecuteSettingsUiAction(
 		)?.querySelector<HTMLElement>('.checkbox-container');
 		if (!toggleEl) throw new ProbeError('OVERLAY_NOT_OPEN', 'Diagnostics toggle is not open.');
 		toggleEl.click();
-		return true;
-	}
-	if (act.action === 'selectDiagnosticsLogLevelUi') {
-		const selectEl = findSettingItemByName(
-			setting ? getActiveSettingsPageRoot(setting) : null,
-			'Log level',
-		)?.querySelector<HTMLSelectElement>(
-			'select.dropdown:not(.is-measuring), select:not(.is-measuring)',
-		);
-		if (!selectEl) throw new ProbeError('OVERLAY_NOT_OPEN', 'Log level dropdown is not open.');
-		selectEl.value = act.level;
-		selectEl.dispatchEvent(new Event('change', { bubbles: true }));
 		return true;
 	}
 	return false;

@@ -240,7 +240,6 @@ export function createSimulatedDocsVault(initialExcluded: readonly string[] = []
 		newNoteDefaultFolderRung: 'vaultRoot' as const,
 		excludedFolders: [...initialExcluded],
 		loggingEnabled: false,
-		logLevel: 'warn' as const,
 	};
 
 	const computeIndexedKeys = (): string[] => {

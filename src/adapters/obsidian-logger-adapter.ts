@@ -1,7 +1,7 @@
 import { App, Notice, type TAbstractFile, normalizePath } from 'obsidian';
 import { normalizeRhizomeFolderPath, resolveTemplateFolders } from '@core/templates';
 import type { LogEntryMeta, LoggerPort, LogLevel } from '@ports/logger-port';
-import { formatLogLine, LOG_FILE_HEADER, shouldLog } from './logger-format';
+import { formatLogLine, isLogLevel, LOG_FILE_HEADER } from './logger-format';
 
 /** Maximum size, in bytes, of a single Markdown log segment before rolling over to a new epoch file. */
 export const SEGMENT_CAP_BYTES = 512 * 1024;
@@ -32,7 +32,6 @@ interface AppWithPlugins extends App {
 export interface ObsidianLoggerSettings {
 	readonly rhizomeFolder?: string;
 	readonly loggingEnabled: boolean;
-	readonly logLevel: LogLevel;
 }
 
 function byteLength(str: string): number {
@@ -115,14 +114,63 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 
 	log(level: LogLevel, message: string, meta: LogEntryMeta): void {
 		const settings = this.getSettings();
-		// No I/O at all below the configured threshold or while disabled —
-		// this check must happen before any file access, not after.
-		if (!settings.loggingEnabled || !shouldLog(settings.logLevel, level)) {
+		// No I/O at all while disabled — this check happens before any file access.
+		if (!settings.loggingEnabled || !isLogLevel(level)) {
 			return;
 		}
 		const line = formatLogLine(new Date().toISOString(), level, message, meta);
 		this.pendingLines.push(line);
 		this.scheduleFlush();
+	}
+
+	/**
+	 * Records an immediate lifecycle log entry when diagnostic logging is turned
+	 * on or off so the user sees immediate confirmation in `<rhizomeFolder>/logs/`.
+	 */
+	recordLoggingStateChange(enabled: boolean): Promise<void> {
+		if (enabled) {
+			const onLine = formatLogLine(
+				new Date().toISOString(),
+				'debug',
+				'Diagnostic logging turned on',
+				{ source: 'lifecycle' },
+			);
+			this.pendingLines.push(onLine);
+			return this.flush();
+		}
+
+		if (this.flushTimer !== undefined) {
+			window.clearTimeout(this.flushTimer);
+			this.flushTimer = undefined;
+		}
+		const buffered = this.pendingLines.splice(0, this.pendingLines.length);
+		const offLine = formatLogLine(
+			new Date().toISOString(),
+			'debug',
+			'Diagnostic logging turned off',
+			{ source: 'lifecycle' },
+		);
+		const task = this.writeQueue.then(async () => {
+			if (buffered.length > 0) {
+				await this.writeBatch([...buffered, offLine]);
+				return;
+			}
+			const adapter = this.app.vault.adapter as
+				{ exists?: (path: string) => Promise<boolean> } | undefined;
+			const logsFolder = this.logsFolderPath;
+			const folderExists =
+				this.activeSegmentPath !== undefined ||
+				(typeof adapter?.exists === 'function' && (await adapter.exists(logsFolder))) ||
+				(typeof this.app.vault.getAbstractFileByPath === 'function' &&
+					this.app.vault.getAbstractFileByPath(logsFolder) !== null);
+			if (folderExists) {
+				await this.writeBatch([offLine]);
+			}
+		});
+		this.writeQueue = task.catch((err: unknown) => {
+			console.error('[Rhizome] Failed to write diagnostic log segment:', err);
+		});
+		return this.writeQueue;
 	}
 
 	/**
@@ -138,8 +186,29 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 			const batch = this.pendingLines.splice(0, this.pendingLines.length);
 			this.writeQueue = this.writeQueue
 				.then(() => this.writeBatch(batch))
-				.catch(() => undefined);
+				.catch((err: unknown) => {
+					console.error('[Rhizome] Failed to write diagnostic log segment:', err);
+				});
 		}
+		return this.writeQueue;
+	}
+
+	/**
+	 * Ensures `logsFolderPath` exists while logging is enabled, serialized on the write queue.
+	 */
+	ensureLogsDirectory(): Promise<void> {
+		if (!this.getSettings().loggingEnabled) {
+			return Promise.resolve();
+		}
+		const task = this.writeQueue.then(() => {
+			if (!this.getSettings().loggingEnabled) {
+				return;
+			}
+			return this.ensureLogsFolder(this.logsFolderPath);
+		});
+		this.writeQueue = task.catch((err: unknown) => {
+			console.error('[Rhizome] Failed to create diagnostic logs folder:', err);
+		});
 		return this.writeQueue;
 	}
 
@@ -170,13 +239,47 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	}
 
 	private async ensureLogsFolder(logsFolder: string): Promise<void> {
-		const adapter = this.app.vault.adapter;
+		const adapter = this.app.vault.adapter as
+			| {
+					exists?: (path: string) => Promise<boolean>;
+					mkdir?: (path: string) => Promise<void>;
+			  }
+			| undefined;
+		const vaultWithCreate = this.app.vault as {
+			createFolder?: (path: string) => Promise<unknown>;
+			getAbstractFileByPath?: (path: string) => TAbstractFile | null;
+		};
 		const segments = logsFolder.split('/').filter((seg) => seg.length > 0);
 		let currentPrefix = '';
 		for (const seg of segments) {
 			currentPrefix = currentPrefix.length === 0 ? seg : `${currentPrefix}/${seg}`;
 			const normPrefix = normalizePath(currentPrefix);
-			if (!(await adapter.exists(normPrefix))) {
+			if (typeof adapter?.exists === 'function' && (await adapter.exists(normPrefix))) {
+				continue;
+			}
+			if (
+				typeof vaultWithCreate.getAbstractFileByPath === 'function' &&
+				vaultWithCreate.getAbstractFileByPath(normPrefix) !== null
+			) {
+				continue;
+			}
+			if (typeof vaultWithCreate.createFolder === 'function') {
+				try {
+					await vaultWithCreate.createFolder(normPrefix);
+					continue;
+				} catch (err: unknown) {
+					if (
+						typeof adapter?.exists === 'function' &&
+						(await adapter.exists(normPrefix))
+					) {
+						continue;
+					}
+					if (typeof adapter?.mkdir !== 'function') {
+						throw err;
+					}
+				}
+			}
+			if (typeof adapter?.mkdir === 'function') {
 				await adapter.mkdir(normPrefix);
 			}
 		}
@@ -186,9 +289,16 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 		if (lines.length === 0) {
 			return;
 		}
+		const adapter = this.app.vault.adapter as
+			| (typeof this.app.vault.adapter & {
+					write?: (path: string, data: string) => Promise<void>;
+			  })
+			| undefined;
+		if (typeof adapter?.write !== 'function') {
+			return;
+		}
 		const logsFolder = this.logsFolderPath;
 		await this.ensureLogsFolder(logsFolder);
-		const adapter = this.app.vault.adapter;
 
 		let currentSize = 0;
 		let isNewSegment = false;
@@ -298,7 +408,9 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 				}
 			}
 		});
-		this.writeQueue = task.catch(() => undefined);
+		this.writeQueue = task.catch((err: unknown) => {
+			console.error('[Rhizome] Failed to clear diagnostic logs:', err);
+		});
 		await task;
 	}
 

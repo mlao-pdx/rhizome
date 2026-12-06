@@ -36,7 +36,7 @@ describe('ObsidianLoggerAdapter', () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
-			() => ({ loggingEnabled: false, logLevel: 'warn' }),
+			() => ({ loggingEnabled: false }),
 			TEST_PLUGIN_NAME,
 			0,
 		);
@@ -48,10 +48,7 @@ describe('ObsidianLoggerAdapter', () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
-			() => ({
-				loggingEnabled: false,
-				logLevel: 'debug',
-			}),
+			() => ({ loggingEnabled: false }),
 			TEST_PLUGIN_NAME,
 			0,
 		);
@@ -63,22 +60,85 @@ describe('ObsidianLoggerAdapter', () => {
 		expect(adapter.dirs.size).toBe(0);
 	});
 
-	it('does not write below the configured level', async () => {
+	it('writes debug, warn, and error entries whenever logging is enabled and ignores unrecognized levels', async () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
-			() => ({
-				loggingEnabled: true,
-				logLevel: 'warn',
-			}),
+			() => ({ loggingEnabled: true }),
 			TEST_PLUGIN_NAME,
 			0,
 		);
 
-		logger.log('debug', 'should not write', { source: 'test' });
+		logger.log('info' as never, 'ignored invalid level', { source: 'test' });
+		await logger.flush();
+		expect(adapter.files.size).toBe(0);
+
+		logger.log('debug', 'debug entry', { source: 'test' });
+		logger.log('warn', 'warn entry', { source: 'test' });
+		logger.log('error', 'error entry', { source: 'test' });
 		await logger.flush();
 
+		const logPath = logger.currentLogPath!;
+		const content = adapter.files.get(logPath) ?? '';
+		expect(content).toContain('| DEBUG | test |');
+		expect(content).toContain('| WARN | test |');
+		expect(content).toContain('| ERROR | test |');
+	});
+
+	it('recordLoggingStateChange writes on/off lifecycle entries immediately, avoids recreating a cleared logs folder on turn-off, and surfaces write errors', async () => {
+		const adapter = createInMemoryDataAdapter();
+		let enabled = false;
+		const logger = new ObsidianLoggerAdapter(
+			createApp(adapter),
+			() => ({ loggingEnabled: enabled }),
+			TEST_PLUGIN_NAME,
+			0,
+		);
+
+		// No-op while disabled
+		await logger.ensureLogsDirectory();
+		expect(adapter.dirs.size).toBe(0);
+
+		// Turning logging ON immediately creates ◊Rhizome/logs/<epoch>.md with a turned-on entry
+		enabled = true;
+		await logger.recordLoggingStateChange(true);
+		expect(adapter.dirs.has('◊Rhizome')).toBe(true);
+		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(true);
+		const logPath = logger.currentLogPath!;
+		expect(logPath).toMatch(/^◊Rhizome\/logs\/\d+\.md$/);
+		expect(adapter.files.get(logPath)).toContain(
+			'| DEBUG | lifecycle |  |  | Diagnostic logging turned on | Diagnostic logging turned on |',
+		);
+
+		// Turning logging OFF appends a turned-off entry into the active segment
+		enabled = false;
+		await logger.recordLoggingStateChange(false);
+		expect(adapter.files.get(logPath)).toContain(
+			'| DEBUG | lifecycle |  |  | Diagnostic logging turned off | Diagnostic logging turned off |',
+		);
+
+		// If the user cleared logs (removing ◊Rhizome/logs) before turning logging OFF, disk stays clean
+		await logger.clearLogs();
+		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(false);
 		expect(adapter.files.size).toBe(0);
+		await logger.recordLoggingStateChange(false);
+		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(false);
+		expect(adapter.files.size).toBe(0);
+
+		// Surfaces disk write failures to console.error instead of swallowing silently
+		enabled = true;
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			vi.spyOn(adapter, 'write').mockRejectedValueOnce(new Error('ENOSPC'));
+			logger.log('error', 'boom', { source: 'test' });
+			await logger.flush();
+			expect(errSpy).toHaveBeenCalledWith(
+				'[Rhizome] Failed to write diagnostic log segment:',
+				expect.any(Error),
+			);
+		} finally {
+			errSpy.mockRestore();
+		}
 	});
 
 	it('writes a Markdown table file with ◊Rhizome frontmatter under ◊Rhizome/logs/<epoch>.md', async () => {
@@ -87,7 +147,6 @@ describe('ObsidianLoggerAdapter', () => {
 			createApp(adapter),
 			() => ({
 				loggingEnabled: true,
-				logLevel: 'debug',
 			}),
 			TEST_PLUGIN_NAME,
 			0,
@@ -120,7 +179,6 @@ describe('ObsidianLoggerAdapter', () => {
 			createApp(adapter),
 			() => ({
 				loggingEnabled: true,
-				logLevel: 'debug',
 			}),
 			TEST_PLUGIN_NAME,
 			25,
@@ -147,7 +205,6 @@ describe('ObsidianLoggerAdapter', () => {
 			createApp(adapter),
 			() => ({
 				loggingEnabled: true,
-				logLevel: 'debug',
 			}),
 			TEST_PLUGIN_NAME,
 			0,
@@ -179,7 +236,6 @@ describe('ObsidianLoggerAdapter', () => {
 			createApp(adapter),
 			() => ({
 				loggingEnabled: true,
-				logLevel: 'debug',
 			}),
 			TEST_PLUGIN_NAME,
 			0,
@@ -217,7 +273,6 @@ describe('ObsidianLoggerAdapter', () => {
 			createApp(adapter),
 			() => ({
 				loggingEnabled: true,
-				logLevel: 'debug',
 			}),
 			TEST_PLUGIN_NAME,
 			0,
@@ -256,7 +311,6 @@ describe('ObsidianLoggerAdapter', () => {
 			() => ({
 				rhizomeFolder: currentRoot,
 				loggingEnabled: true,
-				logLevel: 'debug',
 			}),
 			TEST_PLUGIN_NAME,
 			0,
@@ -287,7 +341,7 @@ describe('ObsidianLoggerAdapter', () => {
 			const adapter = createInMemoryDataAdapter();
 			const logger = new ObsidianLoggerAdapter(
 				createApp(adapter),
-				() => ({ loggingEnabled: true, logLevel: 'warn' }),
+				() => ({ loggingEnabled: true }),
 				TEST_PLUGIN_NAME,
 				0,
 			);
@@ -333,7 +387,7 @@ describe('ObsidianLoggerAdapter', () => {
 			} as unknown as App;
 			const logger = new ObsidianLoggerAdapter(
 				app,
-				() => ({ loggingEnabled: true, logLevel: 'warn' }),
+				() => ({ loggingEnabled: true }),
 				TEST_PLUGIN_NAME,
 				0,
 			);
@@ -374,7 +428,7 @@ describe('ObsidianLoggerAdapter', () => {
 			} as unknown as App;
 			const logger = new ObsidianLoggerAdapter(
 				app,
-				() => ({ loggingEnabled: true, logLevel: 'warn' }),
+				() => ({ loggingEnabled: true }),
 				TEST_PLUGIN_NAME,
 				0,
 			);
@@ -401,7 +455,7 @@ describe('ObsidianLoggerAdapter', () => {
 			} as unknown as App;
 			const logger = new ObsidianLoggerAdapter(
 				app,
-				() => ({ loggingEnabled: true, logLevel: 'warn' }),
+				() => ({ loggingEnabled: true }),
 				TEST_PLUGIN_NAME,
 				0,
 			);

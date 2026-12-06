@@ -83,7 +83,7 @@ export interface LogEntryMeta {
 export interface LoggerPort {
 	/**
 	 * Record a diagnostic entry at `level`. No-ops when diagnostic logging
-	 * is disabled or `level` is below the configured threshold.
+	 * is disabled.
 	 *
 	 * @remarks
 	 * Callers do not need to guard calls themselves — the check happens

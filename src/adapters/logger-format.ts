@@ -58,13 +58,7 @@ export function markSensitive(value: unknown): string {
 }
 
 /**
- * Severity order, lowest to highest. The single source of truth for every
- * `LogLevel` list.
- *
- * @remarks
- * (design, 2026-08-01) The Diagnostics settings dropdown (`settings.ts`)
- * imports this instead of re-declaring its own copy, so adding/removing a
- * level can't desync the UI from `shouldLog()`'s comparison.
+ * Recognized `LogLevel` values in ascending severity order.
  */
 export const LEVEL_ORDER: readonly LogLevel[] = ['debug', 'warn', 'error'];
 
@@ -117,16 +111,6 @@ const RELATIVE_DATE_ANCHOR_RE =
 /** True when `value` is a recognized `LogLevel`. */
 export function isLogLevel(value: unknown): value is LogLevel {
 	return typeof value === 'string' && (LEVEL_ORDER as readonly string[]).includes(value);
-}
-
-/** True when `level` is at or above `threshold` in severity. */
-export function shouldLog(threshold: LogLevel, level: LogLevel): boolean {
-	const thresholdIndex = LEVEL_ORDER.indexOf(threshold);
-	const levelIndex = LEVEL_ORDER.indexOf(level);
-	if (thresholdIndex === -1 || levelIndex === -1) {
-		return false;
-	}
-	return levelIndex >= thresholdIndex;
 }
 
 /**

@@ -18,7 +18,6 @@ const DEFAULTS: RhizomeSettings = {
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
-	logLevel: 'warn',
 };
 
 function createStore(initial?: unknown, configDir?: string) {
@@ -45,18 +44,16 @@ describe('PluginDataStore.loadSettings', () => {
 		expect(await store.loadSettings()).toEqual({
 			...DEFAULTS,
 			loggingEnabled: true,
-			logLevel: 'debug',
 		});
 	});
 
-	it('falls back to the default logLevel when a legacy or invalid logLevel is persisted', async () => {
+	it('harmlessly ignores legacy logLevel fields persisted in older data.json files', async () => {
 		const { store } = createStore({
-			settings: { loggingEnabled: true, logLevel: 'info' },
+			settings: { loggingEnabled: true, logLevel: 'error' },
 		});
 		expect(await store.loadSettings()).toEqual({
 			...DEFAULTS,
 			loggingEnabled: true,
-			logLevel: 'warn',
 		});
 	});
 
@@ -229,10 +226,10 @@ describe('PluginDataStore.saveSettings', () => {
 		const { data, store } = createStore();
 		await Promise.all([
 			store.saveSettings({ ...DEFAULTS, loggingEnabled: true }),
-			store.saveSettings({ ...DEFAULTS, loggingEnabled: true, logLevel: 'debug' }),
+			store.saveSettings({ ...DEFAULTS, rhizomeFolder: 'Custom/Rhizome' }),
 		]);
 		const last = data.writes[data.writes.length - 1] as PluginData;
-		expect(last.settings.logLevel).toBe('debug');
+		expect(last.settings.rhizomeFolder).toBe('Custom/Rhizome');
 		expect(data.writes).toHaveLength(2);
 	});
 
@@ -253,8 +250,8 @@ describe('PluginDataStore.saveSettings', () => {
 		await expect(store.saveSettings({ ...DEFAULTS, loggingEnabled: true })).rejects.toThrow(
 			'disk full',
 		);
-		await store.saveSettings({ ...DEFAULTS, logLevel: 'debug' });
+		await store.saveSettings({ ...DEFAULTS, rhizomeFolder: 'Custom/Rhizome' });
 		expect(data.writes).toHaveLength(1);
-		expect((data.writes[0] as PluginData).settings.logLevel).toBe('debug');
+		expect((data.writes[0] as PluginData).settings.rhizomeFolder).toBe('Custom/Rhizome');
 	});
 });

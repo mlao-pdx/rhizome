@@ -13,9 +13,7 @@ import {
 	type NewNoteDefaultFolderRung,
 	validateRhizomeFolderPath,
 } from '@core/templates';
-import type { LogLevel } from '@ports/logger-port';
 import { trackDevPromise } from './adapters/dev-quiescence';
-import { LEVEL_ORDER } from './adapters/logger-format';
 import { mergeSettings } from './adapters/plugin-data-store';
 import RhizomePlugin from './main';
 import { buildExcludedFoldersSettingItems } from './ui/excluded-folders-setting';
@@ -29,10 +27,8 @@ export interface RhizomeSettings {
 	newNoteDefaultFolderRung: NewNoteDefaultFolderRung;
 	/** Vault-relative folder prefixes excluded from indexing and queries. */
 	excludedFolders: readonly string[];
-	/** Diagnostics: write logs to the vault. Off by default. */
+	/** Diagnostics: write debug/warn/error logs to the vault. Off by default. */
 	loggingEnabled: boolean;
-	/** Diagnostics: minimum severity written once logging is enabled. */
-	logLevel: LogLevel;
 }
 
 export const DEFAULT_SETTINGS: RhizomeSettings = {
@@ -40,7 +36,6 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
-	logLevel: 'warn',
 };
 
 /**
@@ -48,14 +43,11 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
  * is still enabled from a previous session, preventing silent disk usage.
  */
 export class DiagnosticsLoggingModal extends Modal {
-	private selectedLevel: LogLevel;
-
 	constructor(
 		app: App,
 		private readonly plugin: RhizomePlugin,
 	) {
 		super(app);
-		this.selectedLevel = plugin.settings.logLevel;
 	}
 
 	override onOpen(): void {
@@ -66,22 +58,9 @@ export class DiagnosticsLoggingModal extends Modal {
 
 		contentEl.createEl('p', {
 			text:
-				`Rhizome is currently writing diagnostic logs at the "${this.plugin.settings.logLevel}" ` +
-				`level to ${this.plugin.loggerAdapter.logsFolderPath}/. Turn logging off when you are ` +
-				'not actively troubleshooting so log files do not accumulate on disk.',
+				`Rhizome is currently writing diagnostic logs to ${this.plugin.loggerAdapter.logsFolderPath}/. ` +
+				'Turn logging off when you are not actively troubleshooting so log files do not accumulate on disk.',
 		});
-
-		new Setting(contentEl)
-			.setName('Log level')
-			.setDesc('Minimum severity written while logging remains enabled.')
-			.addDropdown((dropdown) => {
-				for (const level of LEVEL_ORDER) {
-					dropdown.addOption(level, level);
-				}
-				dropdown.setValue(this.selectedLevel).onChange((value) => {
-					this.selectedLevel = value as LogLevel;
-				});
-			});
 
 		new Setting(contentEl)
 			.addButton((button) =>
@@ -91,8 +70,8 @@ export class DiagnosticsLoggingModal extends Modal {
 					.onClick(() => {
 						const savePromise = (async () => {
 							this.plugin.settings.loggingEnabled = false;
-							this.plugin.settings.logLevel = this.selectedLevel;
 							await this.plugin.saveSettings();
+							await this.plugin.loggerAdapter?.recordLoggingStateChange(false);
 							this.close();
 						})();
 						return __DEV__
@@ -104,8 +83,8 @@ export class DiagnosticsLoggingModal extends Modal {
 				button.setButtonText('Continue logging').onClick(() => {
 					const savePromise = (async () => {
 						this.plugin.settings.loggingEnabled = true;
-						this.plugin.settings.logLevel = this.selectedLevel;
 						await this.plugin.saveSettings();
+						await this.plugin.loggerAdapter?.ensureLogsDirectory();
 						this.close();
 					})();
 					return __DEV__
@@ -137,8 +116,8 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	}
 
 	/**
-	 * Mutates `this.plugin.settings` (normalizing folder paths and validating
-	 * `logLevel`) and persists via `PluginDataStore`.
+	 * Mutates `this.plugin.settings` (normalizing folder paths) and persists via
+	 * `PluginDataStore`.
 	 *
 	 * @remarks
 	 * (obsidian-idiom, 2026-10-30) Overridden so declarative `control` bindings
@@ -148,6 +127,7 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	override setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
 		const run = async (): Promise<void> => {
 			const prevExcluded = this.plugin.settings.excludedFolders;
+			const prevLoggingEnabled = this.plugin.settings.loggingEnabled;
 			this.plugin.settings = mergeSettings(
 				DEFAULT_SETTINGS,
 				{
@@ -159,6 +139,9 @@ export class RhizomeSettingTab extends PluginSettingTab {
 			await this.plugin.saveSettings();
 			if (key === 'rhizomeFolder') {
 				this.plugin.handleRhizomeFolderChanged?.();
+				if (this.plugin.settings.loggingEnabled) {
+					await this.plugin.loggerAdapter?.ensureLogsDirectory();
+				}
 			} else if (key === 'newNoteDefaultFolderRung') {
 				this.plugin.codeBlockRenderCache?.clear();
 				this.plugin.activeQueryRoster?.resetAll();
@@ -172,7 +155,12 @@ export class RhizomeSettingTab extends PluginSettingTab {
 					await this.plugin.handleExcludedFoldersChanged?.();
 				}
 			}
-			if (key === 'loggingEnabled' || key === 'logLevel') {
+			if (key === 'loggingEnabled') {
+				if (this.plugin.settings.loggingEnabled !== prevLoggingEnabled) {
+					await this.plugin.loggerAdapter?.recordLoggingStateChange(
+						this.plugin.settings.loggingEnabled,
+					);
+				}
 				this.update();
 			}
 		};
@@ -263,19 +251,11 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 * Nothing is written until "Write diagnostic logs to vault" is turned on.
 	 */
 	private getDiagnosticsPageDefinition(): SettingDefinitionPage<keyof RhizomeSettings> {
-		const logLevelOptions: Record<string, string> = {};
-		for (const level of LEVEL_ORDER) {
-			logLevelOptions[level] = level;
-		}
-
 		return {
 			type: 'page',
 			name: 'Diagnostics',
 			desc: 'Configure local diagnostic logging for troubleshooting and bug reports.',
-			displayValue: () =>
-				this.plugin.settings.loggingEnabled
-					? `Logging (${this.plugin.settings.logLevel})`
-					: 'Off',
+			displayValue: () => (this.plugin.settings.loggingEnabled ? 'On' : 'Off'),
 			status: () => (this.plugin.settings.loggingEnabled ? 'warning' : null),
 			items: [
 				{
@@ -289,17 +269,6 @@ export class RhizomeSettingTab extends PluginSettingTab {
 						type: 'toggle',
 						key: 'loggingEnabled',
 						defaultValue: DEFAULT_SETTINGS.loggingEnabled,
-					},
-				},
-				{
-					name: 'Log level',
-					desc: 'Minimum severity written to the log file. Only takes effect while logging is enabled.',
-					control: {
-						type: 'dropdown',
-						key: 'logLevel',
-						defaultValue: DEFAULT_SETTINGS.logLevel,
-						options: logLevelOptions,
-						disabled: () => !this.plugin.settings.loggingEnabled,
 					},
 				},
 				{

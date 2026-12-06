@@ -19,7 +19,6 @@ const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	'rhizomeFolder',
 	'newNoteDefaultFolderRung',
 	'excludedFolders',
-	'logLevel',
 ];
 const ALL_SETTINGS_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	...NON_LOGGING_KEYS,
@@ -267,15 +266,16 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		await plugin.query({});
 		await plugin.loggerAdapter.flush();
 
-		if (input.preRunSettings.loggingEnabled) {
-			await plugin.settingTab.setControlValue('loggingEnabled', true);
-		}
-		const finalSettings = cloneRhizomeSettings(plugin.settings);
 		const authorFolderDigests = await computeVaultFolderDigests(
 			app,
 			input.trackedAuthorFolders,
 		);
 		const typesJsonDigest = await computeTypesJsonDigest(app);
+
+		if (input.preRunSettings.loggingEnabled) {
+			await plugin.settingTab.setControlValue('loggingEnabled', true);
+		}
+		const finalSettings = cloneRhizomeSettings(plugin.settings);
 
 		return {
 			action: 'teardown',

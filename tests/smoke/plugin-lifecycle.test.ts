@@ -45,7 +45,6 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		const plugin = createPlugin();
 		await plugin.onload();
 		expect(plugin.settings.loggingEnabled).toBe(false);
-		expect(plugin.settings.logLevel).toBe('warn');
 		expect(plugin.settings.excludedFolders).toEqual([]);
 		expect(openedModals).toHaveLength(0);
 	});
@@ -62,12 +61,12 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(plugin.loggerAdapter.logsFolderPath).toBe('◊Rhizome/logs');
 	});
 
-	it('opens DiagnosticsLoggingModal on layout ready when loggingEnabled is true and allows changing level or turning off logging', async () => {
+	it('opens DiagnosticsLoggingModal on layout ready when loggingEnabled is true with no level dropdown and allows turning off logging', async () => {
 		openedModals.length = 0;
 		createdSettings.length = 0;
 		const plugin = createPlugin();
 		plugin.loadData = async () => ({
-			settings: { loggingEnabled: true, logLevel: 'debug' },
+			settings: { loggingEnabled: true },
 		});
 		const savedData: unknown[] = [];
 		plugin.saveData = async (data: unknown) => {
@@ -80,18 +79,13 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		const modal = openedModals[0]!;
 		expect(modal.title).toBe('Diagnostic logging is enabled');
 		expect(modal.paragraphs[0]).toContain('◊Rhizome/logs/');
-		expect(modal.paragraphs[0]).toContain('"debug"');
-
-		const dropdown = createdSettings.flatMap((s) => s.dropdowns)[0]!;
-		expect(dropdown.value).toBe('debug');
-		dropdown.changeHandler?.('warn');
+		expect(createdSettings.flatMap((s) => s.dropdowns)).toHaveLength(0);
 
 		const buttons = createdSettings.flatMap((s) => s.buttons);
 		expect(buttons.map((b) => b.buttonText)).toEqual(['Turn off logging', 'Continue logging']);
 
 		await buttons[0]!.clickHandler?.({} as MouseEvent);
 		expect(plugin.settings.loggingEnabled).toBe(false);
-		expect(plugin.settings.logLevel).toBe('warn');
 		expect(modal.isOpen).toBe(false);
 		expect(savedData).toHaveLength(1);
 	});
@@ -99,7 +93,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 	it('registers a declarative RhizomeSettingTab with the Diagnostics sub-page bar anchored at the bottom of the opening page', async () => {
 		const plugin = createPlugin();
 		plugin.loadData = async () => ({
-			settings: { loggingEnabled: false, logLevel: 'warn' },
+			settings: { loggingEnabled: false },
 		});
 		const savedData: unknown[] = [];
 		plugin.saveData = async (data: unknown) => {
@@ -157,17 +151,9 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		const pageItems = lastItem.items ?? [];
 		expect(pageItems.map((item) => ('name' in item ? item.name : undefined))).toEqual([
 			'Write diagnostic logs to vault',
-			'Log level',
 			'Reveal log folder',
 			'Clear logs',
 		]);
-
-		const logLevelItem = pageItems[1] as SettingDefinitionControl<keyof RhizomeSettings>;
-		const isLogLevelDisabled = () =>
-			typeof logLevelItem.control.disabled === 'function'
-				? logLevelItem.control.disabled()
-				: Boolean(logLevelItem.control.disabled);
-		expect(isLogLevelDisabled()).toBe(true);
 
 		// Folder path normalization, live logsFolderPath update, and PluginDataStore persistence
 		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
@@ -184,17 +170,14 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
 		expect(plugin.loggerAdapter.logsFolderPath).toBe('◊Rhizome/logs');
 
-		// Toggling loggingEnabled updates the sub-page disabled predicate, bar status, and calls update()
+		// Toggling loggingEnabled records lifecycle state change, updates bar status, and calls update()
+		const stateChangeSpy = vi.spyOn(plugin.loggerAdapter, 'recordLoggingStateChange');
 		const updateSpy = vi.spyOn(settingTab, 'update');
 		await settingTab.setControlValue('loggingEnabled', true);
+		expect(stateChangeSpy).toHaveBeenCalledWith(true);
 		expect(updateSpy).toHaveBeenCalledTimes(1);
-		expect(isLogLevelDisabled()).toBe(false);
-		expect(resolveDisplayValue()).toBe('Logging (warn)');
+		expect(resolveDisplayValue()).toBe('On');
 		expect(resolveStatus()).toBe('warning');
-
-		await settingTab.setControlValue('logLevel', 'debug');
-		expect(updateSpy).toHaveBeenCalledTimes(2);
-		expect(resolveDisplayValue()).toBe('Logging (debug)');
 
 		// Reveal log folder and Clear logs action buttons on the Diagnostics sub-page
 		const revealSpy = vi
@@ -202,14 +185,14 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			.mockResolvedValue(undefined);
 		const clearSpy = vi.spyOn(plugin.loggerAdapter, 'clearLogs').mockResolvedValue(undefined);
 
-		const revealItem = pageItems[2] as SettingDefinitionRender;
+		const revealItem = pageItems[1] as SettingDefinitionRender;
 		const revealSetting = new Setting({});
 		revealItem.render(revealSetting as never, {} as SettingGroup);
 		expect(revealSetting.buttons[0]?.buttonText).toBe('Reveal log folder');
 		revealSetting.buttons[0]?.clickHandler?.({} as MouseEvent);
 		expect(revealSpy).toHaveBeenCalledTimes(1);
 
-		const clearItem = pageItems[3] as SettingDefinitionRender;
+		const clearItem = pageItems[2] as SettingDefinitionRender;
 		const clearSetting = new Setting({});
 		clearItem.render(clearSetting as never, {} as SettingGroup);
 		expect(clearSetting.buttons[0]?.buttonText).toBe('Clear logs');
@@ -657,7 +640,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 
 			const plugin = new RhizomePlugin(app, createMockManifest() as PluginManifest);
 			plugin.loadData = async () => ({
-				settings: { loggingEnabled: true, logLevel: 'debug' },
+				settings: { loggingEnabled: true },
 			});
 			await plugin.onload();
 			app.metadataCache.trigger('resolved');

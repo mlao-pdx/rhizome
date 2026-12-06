@@ -121,6 +121,9 @@ export default class RhizomePlugin extends Plugin {
 			this.app.vault.configDir,
 		);
 		await this.loadSettings();
+		if (this.settings.loggingEnabled) {
+			void this.loggerAdapter.ensureLogsDirectory();
+		}
 
 		this.loggerAdapter.log('debug', `${this.manifest.name} loaded`, {
 			source: 'lifecycle',

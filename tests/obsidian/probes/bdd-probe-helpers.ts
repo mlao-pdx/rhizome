@@ -163,7 +163,6 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 		newNoteDefaultFolderRung: settings.newNoteDefaultFolderRung,
 		excludedFolders: [...settings.excludedFolders],
 		loggingEnabled: settings.loggingEnabled,
-		logLevel: settings.logLevel,
 	};
 }
 

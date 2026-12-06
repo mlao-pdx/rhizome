@@ -3,34 +3,22 @@ import {
 	escapeMarkdownTableCell,
 	formatDescriptions,
 	formatLogLine,
+	isLogLevel,
 	LEVEL_ORDER,
 	LOG_FILE_HEADER,
 	markSensitive,
 	redactQuerySyntax,
 	redactSensitiveText,
-	shouldLog,
 } from '../../src/adapters/logger-format';
 
-describe('LEVEL_ORDER', () => {
-	it('defines the three severity levels in ascending order', () => {
+describe('LEVEL_ORDER & isLogLevel', () => {
+	it('defines the three severity levels in ascending order and validates them', () => {
 		expect(LEVEL_ORDER).toEqual(['debug', 'warn', 'error']);
-	});
-});
-
-describe('shouldLog', () => {
-	it('is true when the level is at or above the threshold', () => {
-		expect(shouldLog('warn', 'warn')).toBe(true);
-		expect(shouldLog('warn', 'error')).toBe(true);
-		expect(shouldLog('debug', 'error')).toBe(true);
-		expect(shouldLog('debug', 'warn')).toBe(true);
-		expect(shouldLog('debug', 'debug')).toBe(true);
-	});
-
-	it('is false when the level is below the threshold or unrecognized', () => {
-		expect(shouldLog('warn', 'debug')).toBe(false);
-		expect(shouldLog('error', 'warn')).toBe(false);
-		expect(shouldLog('error', 'debug')).toBe(false);
-		expect(shouldLog('info' as never, 'debug')).toBe(false);
+		expect(isLogLevel('debug')).toBe(true);
+		expect(isLogLevel('warn')).toBe(true);
+		expect(isLogLevel('error')).toBe(true);
+		expect(isLogLevel('info')).toBe(false);
+		expect(isLogLevel(null)).toBe(false);
 	});
 });
 

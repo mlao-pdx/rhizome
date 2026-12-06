@@ -308,7 +308,6 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 					newNoteDefaultFolderRung: 'notebookNavigator',
 					excludedFolders: [],
 					loggingEnabled: false,
-					logLevel: 'warn',
 				},
 				documentCache: {
 					get size() {
