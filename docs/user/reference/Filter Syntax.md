@@ -57,7 +57,14 @@ Queries evaluate against the 11-field `VaultQueryMatch` document record with zer
 
 ### Top-Level Query & Boolean Precedence
 
-Operator precedence from loosest to tightest is `or` < `and` (including implicit whitespace conjunction) < `not` < `primary`.
+Unified 6-level operator precedence from loosest to tightest (matching Liquid template expressions):
+
+1. `or` (4VL disjunction)
+2. `and` and implicit whitespace conjunction (4VL conjunction)
+3. `not` (unary 4VL negation)
+4. Non-chaining comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`) and `is [not] ...`
+5. `+`, `-` (left-associative numeric addition/subtraction and 9-unit temporal duration shifting; binary `-` requires surrounding spaces)
+6. `*`, `/`, `%` (left-associative numeric multiplication, division, and modulo; `/ 0` and `% 0` evaluate to `VACUOUS`)
 
 #### `query`
 
@@ -101,15 +108,17 @@ NotExpression ::= "not" NotExpression | Primary
 
 #### `primary`
 
-Atomic filter unit: parenthesized boolean group, `#tag` shorthand, positional `search(...)` prose clause, or subject-led clause.
+Atomic filter unit: `#tag` shorthand, positional `search(...)` prose clause, or a 6-level expression/subject/collection/graph clause.
 
 ```ebnf
-Primary ::= Parenthesized | TagShorthand | SearchClause | SubjectClause
+Primary ::= TagShorthand | SearchClause | ClauseExpression
 ```
 
 ![[assets/primary.svg]]
 
 #### `parenthesized`
+
+Groups a boolean filter or scalar arithmetic subexpression inside `(...)`.
 
 ```ebnf
 Parenthesized ::= "(" OrExpression ")"
@@ -138,20 +147,20 @@ SearchClause ::= "search" "(" ( SearchArg ( "," SearchArg )* )? ")"
 #### `searchArg`
 
 ```ebnf
-SearchArg ::= Identifier ":" ( NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral
+SearchArg ::= Identifier ":" ( "-"? NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral
 ```
 
 ![[assets/searchArg.svg]]
 
-### Subjects, Epistemic Checks, & Comparisons
+### 6-Level Scalar/Temporal Expressions, Comparisons, & Epistemic Checks
 
-#### `subjectClause`
+#### `clauseExpression`
 
 ```ebnf
-SubjectClause ::= Subject ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?
+ClauseExpression ::= AdditiveExpr ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?
 ```
 
-![[assets/subjectClause.svg]]
+![[assets/clauseExpression.svg]]
 
 #### `subject`
 
@@ -172,18 +181,42 @@ EpistemicTail ::= "is" "not"? ( "null" | Identifier )
 #### `comparisonTail`
 
 ```ebnf
-ComparisonTail ::= ( CompOp | "contains" | "matches" ) RhsOperand
+ComparisonTail ::= ( CompOp | "contains" | "matches" ) AdditiveExpr
 ```
 
 ![[assets/comparisonTail.svg]]
 
-#### `rhsOperand`
+#### `additiveExpr`
 
 ```ebnf
-RhsOperand ::= "null" | BooleanLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference | Identifier
+AdditiveExpr ::= MultiplicativeExpr ( ( "+" | "-" ) MultiplicativeExpr )*
 ```
 
-![[assets/rhsOperand.svg]]
+![[assets/additiveExpr.svg]]
+
+#### `multiplicativeExpr`
+
+```ebnf
+MultiplicativeExpr ::= UnaryScalarExpr ( ( "*" | "/" | "%" ) UnaryScalarExpr )*
+```
+
+![[assets/multiplicativeExpr.svg]]
+
+#### `unaryScalarExpr`
+
+```ebnf
+UnaryScalarExpr ::= ( "-" | "+" ) UnaryScalarExpr | ScalarAtom
+```
+
+![[assets/unaryScalarExpr.svg]]
+
+#### `scalarAtom`
+
+```ebnf
+ScalarAtom ::= Parenthesized | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference
+```
+
+![[assets/scalarAtom.svg]]
 
 ### Correlated Collection Blocks & Graph Traversal
 
@@ -207,16 +240,21 @@ Subquery ::= "{" OrExpression? "}"
 
 ## 3. Operators & Epistemic Checks
 
-### Value Comparisons
+### Value Comparisons, Arithmetic, & Temporal Shifts
 
-| Operator             | Supported Operands                                              | Behavior                                                                                                  |
-| :------------------- | :-------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
-| `==`, `!=`           | `null`, `boolean`, `number`, temporal, `string`, `[[wikilink]]` | Typed equality and 4VL negation (`a != b` is strictly `not (a == b)`).                                    |
-| `<`, `<=`, `>`, `>=` | `number`, ISO/relative `date` & `datetime`, `string`            | Numeric, half-open temporal interval, or Unicode code-point ordering. Disallowed on `null` and `boolean`. |
-| `contains`           | `string` or `[[wikilink]]`                                      | Case-sensitive substring match on scalars or element match across multi-value collections.                |
-| `matches`            | `/pattern/imsu`                                                 | Regular expression test (`i`, `m`, `s`, `u` flags supported).                                             |
+| Operator             | Supported Operands                                              | Behavior                                                                                                                 |
+| :------------------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `==`, `!=`           | `null`, `boolean`, `number`, temporal, `string`, `[[wikilink]]` | Typed equality, directional temporal containment (`LHS ⊆ RHS`), and 4VL negation (`a != b` is strictly `not (a == b)`).  |
+| `<`, `<=`, `>`, `>=` | `number`, ISO/relative `date` & `datetime`, `string`            | Numeric, half-open temporal interval, or Unicode code-point ordering. Disallowed on `null` and `boolean`.                |
+| `contains`           | `string` or `[[wikilink]]`                                      | Case-sensitive substring match on scalars or element match across multi-value collections.                               |
+| `matches`            | `/pattern/imsu`                                                 | Regular expression test (`i`, `m`, `s`, `u` flags supported; lexed contextually immediately after comparison operators). |
+| `*`, `/`, `%`        | `number` (including `@this.*` and `@query.*` projections)       | Left-associative floating-point arithmetic; `/ 0`, `% 0`, and missing operands propagate `4VL VACUOUS`.                  |
+| `+`, `-`             | `number ± number`, `temporal ± duration`, `duration + temporal` | Numeric addition/subtraction or 9-unit temporal shifting (`y`, `q`, `mo`, `w`, `d`, `h`, `min`/`m`, `s`, `ms`).          |
 
-Temporal literals include ISO dates (`2026-12-15`), datetimes (`2026-11-28T09:30`), quarters (`2026-Q4`), weeks (`2026-W49`), relative anchors (`@today`, `@today-7d`, `@now`), and inclusive `..` ranges (`2026-01-01..2026-12-31`).
+- **Same-note & general LHS/RHS expressions:** Any scalar or temporal expression can appear on either side of a comparison — for example, `(.done / .total) * 100 >= 80`, `.due <= .start + 3w`, `tasks { completed > due }`, or `@today == .window`.
+- **Directional temporal `==`:** `A == B` tests whether interval `A` falls entirely within `B` (`A.start >= B.start && A.end <= B.end`), so `@today == 2026-Q4` is `TRUE` while `2026-Q4 == @today` is `FALSE`.
+- **Temporal literals & 9-unit offsets:** Support ISO years (`2026`), months (`2026-12`), ISO quarters (`2026-Q1..2026-Q4`), ISO weeks (`2026-W01..2026-W53`, validated for 52- vs. 53-week ISO years), dates (`2026-12-15`), datetimes (`2026-11-28T09:30:45.125Z`), all 19 `@` relative anchors (`@now`, `@today`, `@thisweek`, `@thisquarter`, `@thisyear`, …), compact or spaced offsets across all 9 units (`@today-3w`, `@now + 30min`, `2026-12-06-14d`), and inclusive `..` ranges (`2026-Q1..2026-Q3`).
+- **Syntax guards:** Binary `-` requires surrounding whitespace (`.score - 5 > 0`), standalone literals or arithmetic without a comparison fail Pass 1 with `SYNTAX_ERROR`, and subtracting two dates (`.due - .start`) fails Pass 1 with `ERROR_INVALID_OPERATOR_FOR_TYPE` and a hint to shift one side by a duration instead (`.due > .start + 3w`).
 
 ### Crisp Two-Valued Epistemic Operators (`is [not] ...`)
 

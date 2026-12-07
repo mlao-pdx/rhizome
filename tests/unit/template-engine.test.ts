@@ -733,9 +733,9 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(res.markdown).toContain('year=2026');
 		expect(res.markdown).toContain('lastyear=2025');
 		expect(res.markdown).toContain('nextyear=2027');
-		expect(res.markdown).toContain('quarter=2026-10..2026-12');
+		expect(res.markdown).toContain('quarter=2026-Q4');
 		expect(res.markdown).toContain('month=2026-10');
-		expect(res.markdown).toContain('week=2026-10-26..2026-11-01');
+		expect(res.markdown).toContain('week=2026-W44');
 		expect(res.markdown).toContain('today=2026-10-31');
 		expect(res.markdown).toContain('yesterday=2026-10-30');
 		expect(res.markdown).toContain('tomorrow=2026-11-01');
@@ -1538,5 +1538,98 @@ describe('renderRhizomeTemplate, unified @* context, {% query %}, {% rhizome %},
 		expect(res.ok).toBe(true);
 		expect(res.markdown.trim()).toBe('skipped=0|down=0');
 		expect(downstreamPriorPaths).toEqual({ skipped: [] });
+	});
+
+	it('propagates 4VL VACUOUS and INVALID through arithmetic in where/reject filters and enforces directional temporal ==', async () => {
+		const cfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: {
+				done: 'number',
+				total: 'number',
+				due: 'date',
+			},
+		});
+		if (!cfgRes.ok) throw new Error('Expected valid config');
+		const cfg = cfgRes.config;
+		const refMs = Date.UTC(2026, 9, 22, 12, 0, 0);
+
+		const makeNote = (basename: string, fm: Record<string, unknown>): NormalizedDocument =>
+			normalizeObsidianMetadata(
+				{
+					path: `${basename}.md`,
+					name: `${basename}.md`,
+					basename,
+					extension: 'md',
+					parent: { path: '/' },
+					stat: { ctime: refMs, mtime: refMs, size: 100 },
+				},
+				{ frontmatter: fm },
+				cfg,
+			);
+
+		const items = [
+			makeNote('HighRatio', {
+				done: 9,
+				total: 10,
+				start: '2026-10-01',
+				due: '2026-10-22',
+				window: '2026-10',
+			}),
+			makeNote('LowRatio', {
+				done: 2,
+				total: 10,
+				start: '2026-10-01',
+				due: '2026-11-15',
+				window: '2026-10-22',
+			}),
+			makeNote('ZeroDiv', { done: 5, total: 0 }),
+			makeNote('Mistyped', { done: 5, total: 'TBD' }),
+		];
+
+		const tpl = [
+			'{%- query all -%}{%- endquery -%}',
+			'where_ratio={{ @query.all | where: (.done / .total >= 0.8) | map: file.basename | join: "," }}',
+			'where_not_ratio={{ @query.all | where: (not (.done / .total >= 0.8)) | map: file.basename | join: "," }}',
+			'where_div_null={{ @query.all | where: ((.done / .total) is null) | map: file.basename | join: "," }}',
+			'where_div_inv={{ @query.all | where: ((.done / .total) is invalid) | map: file.basename | join: "," }}',
+			'where_date_sub_null={{ @query.all | where: ((.due - .start) is null) | map: file.basename | join: "," }}',
+			'where_date_sub_inv={{ @query.all | where: ((.due - .start) is invalid) | map: file.basename | join: "," }}',
+			'reject_ratio={{ @query.all | reject: (.done / .total >= 0.8) | map: file.basename | join: "," }}',
+			'dir_fine_in_coarse={{ @query.all | where: (@today == .window) | map: file.basename | join: "," }}',
+			'dir_coarse_in_fine={{ @query.all | where: (.window == @today) | map: file.basename | join: "," }}',
+			'two_arg_dir={{ @query.all | where: .window, @today | map: file.basename | join: "," }}',
+			'now_min={{ @now }}|now_sec={{ @now + 5s }}|now_ms={{ @now + 250ms }}',
+		].join('\n');
+
+		const res = await renderRhizomeTemplate(tpl, {
+			runQueries: async () => ({ all: items }),
+			runtimeContext: {
+				referenceTimeMs: refMs,
+				timeZone: 'UTC',
+				resolvedConfig: cfg,
+			},
+		});
+
+		expect(res.ok).toBe(true);
+		expect(res.markdown).toBe(
+			[
+				'where_ratio=HighRatio',
+				// In 4VL `not (...)`, ZeroDiv (VACUOUS) and Mistyped (INVALID) stay non-TRUE and are excluded!
+				'where_not_ratio=LowRatio',
+				'where_div_null=ZeroDiv',
+				'where_div_inv=Mistyped',
+				// Dynamic `Date - Date` evaluates to 4VL VACUOUS (`is null`), never `INVALID`!
+				'where_date_sub_null=HighRatio,LowRatio,ZeroDiv,Mistyped',
+				'where_date_sub_inv=',
+				// `reject:` retains {FALSE, VACUOUS, INVALID} to partition `where:`
+				'reject_ratio=LowRatio,ZeroDiv,Mistyped',
+				// 2026-10-22 ⊆ 2026-10 (HighRatio) AND 2026-10-22 ⊆ 2026-10-22 (LowRatio)
+				'dir_fine_in_coarse=HighRatio,LowRatio',
+				// 2026-10 is NOT ⊆ 2026-10-22, so only LowRatio matches!
+				'dir_coarse_in_fine=LowRatio',
+				'two_arg_dir=LowRatio',
+				'now_min=2026-10-22T12:00|now_sec=2026-10-22T12:00:05|now_ms=2026-10-22T12:00:00.250',
+			].join('\n'),
+		);
 	});
 });

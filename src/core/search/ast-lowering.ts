@@ -1,37 +1,34 @@
-import type { CstElement, CstNode, IToken } from 'chevrotain';
+import type { CstNode } from 'chevrotain';
 import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
-import {
-	FILE_LEGACY_FIELD_HINTS,
-	isFileScalarFieldName,
-	isObjectCollectionName,
-	isStringCollectionName,
-	OBJECT_COLLECTION_SCHEMAS,
-	type ObjectCollectionName,
-} from './collection-schema';
+import { OBJECT_COLLECTION_SCHEMAS, type ObjectCollectionName } from './collection-schema';
 import { isEpistemicStateKeyword } from './epistemic-4vl';
 import { isGraphScopeCanonicalName, parseGraphArrow } from './graph-dag';
+import { decodeQueryReference, decodeQuotedString } from './literals';
 import {
-	decodeQueryReference,
-	decodeQuotedString,
-	decodeRegexLiteral,
-	decodeThisReference,
-	decodeWikiLinkValue,
-	isClassifierSegment,
-	parseDotSegments,
-	unwrapClassifierSegment,
-} from './literals';
+	coerceLoweredToScalar,
+	lowerAdditiveExpr,
+	type LoweredExprValue,
+	type ScalarLoweringContext,
+} from './scalar-expr-lowering';
 import {
-	getSystemScopeForPropertyKey,
-	type GraphTargetAST,
-	type PredicateNode,
-	type QueryComparisonOperator,
-	type QueryRhsOperandAST,
-	type QuerySubjectAST,
-	type SearchAST,
-	type SearchDiagnostic,
-	type SearchProseItemAST,
-	type SourceSpan,
+	asCstNodes,
+	asCstTokens,
+	endOfInputSpan,
+	mergeSpans,
+	tokenToSpan,
+	type SubjectUsageRole,
+} from './subject-lowering';
+import type {
+	GraphTargetAST,
+	PredicateNode,
+	QueryComparisonOperator,
+	SearchAST,
+	SearchDiagnostic,
+	SearchProseItemAST,
+	SourceSpan,
 } from './types';
+
+export { endOfInputSpan, mergeSpans, tokenToSpan };
 
 export interface LoweredQueryResult {
 	readonly ast: SearchAST;
@@ -39,126 +36,93 @@ export interface LoweredQueryResult {
 	readonly invalidPredicateNodes: ReadonlySet<PredicateNode>;
 }
 
-const SINGULAR_COLLECTION_HINTS: Readonly<Record<string, string>> = Object.freeze({
-	tag: 'tags',
-	alias: 'aliases',
-	cssclass: 'cssclasses',
-	heading: 'headings',
-	task: 'tasks',
-	link: 'links',
-	embed: 'embeds',
-	block: 'blocks',
-	backlink: 'backlinks',
-	property: 'properties',
-});
-
-export function endOfInputSpan(input: string): SourceSpan {
-	let line = 1;
-	let col = 1;
-	for (let i = 0; i < input.length; i++) {
-		if (input[i] === '\n') {
-			line++;
-			col = 1;
-		} else {
-			col++;
-		}
-	}
-	return {
-		startOffset: input.length,
-		endOffset: input.length,
-		startLine: line,
-		startColumn: col,
-	};
-}
-
-export function tokenToSpan(
-	token: IToken | undefined,
-	fallbackToken?: IToken,
-	input = '',
-): SourceSpan {
-	const isValid = (t: IToken | undefined): t is IToken =>
-		Boolean(t && Number.isSafeInteger(t.startOffset) && t.startOffset >= 0);
-	const tok = isValid(token) ? token : isValid(fallbackToken) ? fallbackToken : undefined;
-	if (!tok) return endOfInputSpan(input);
-
-	const startOffset = tok.startOffset;
-	const rawEnd =
-		tok.endOffset !== undefined && Number.isSafeInteger(tok.endOffset) && tok.endOffset >= 0
-			? tok.endOffset + 1
-			: startOffset + tok.image.length;
-	return {
-		startOffset,
-		endOffset: Math.max(startOffset, rawEnd),
-		startLine:
-			tok.startLine !== undefined && Number.isSafeInteger(tok.startLine) && tok.startLine >= 1
-				? tok.startLine
-				: 1,
-		startColumn:
-			tok.startColumn !== undefined &&
-			Number.isSafeInteger(tok.startColumn) &&
-			tok.startColumn >= 1
-				? tok.startColumn
-				: 1,
-	};
-}
-
-export function mergeSpans(start: SourceSpan, end: SourceSpan): SourceSpan {
-	return {
-		startOffset: start.startOffset,
-		endOffset: end.endOffset,
-		startLine: start.startLine,
-		startColumn: start.startColumn,
-	};
-}
-
-function asNodes(elems: CstElement[] | undefined): CstNode[] {
-	return (elems ?? []) as CstNode[];
-}
-
-function asTokens(elems: CstElement[] | undefined): IToken[] {
-	return (elems ?? []) as IToken[];
-}
-
-function checkSystemPropertyKey(
-	rawKey: string,
-	span: SourceSpan,
-	diagnostics: SearchDiagnostic[],
-): void {
-	const sys = getSystemScopeForPropertyKey(rawKey);
-	if (sys !== undefined) {
-		const replacement =
-			sys === 'tag'
-				? '"#tag" (hierarchical) or "tags == ..."'
-				: `"${sys} == ..." or "${sys} contains ..."`;
-		diagnostics.push({
-			code: 'ERROR_UNKNOWN_FIELD',
-			severity: 'error',
-			issue: `Frontmatter "${rawKey}" is normalized onto the document root rather than "properties".`,
-			hint: `Use ${replacement} without a leading "." or "properties.".`,
-			span,
-		});
-	}
-}
-
 /**
  * Lowers a Chevrotain `query` CST into a `SearchAST` and collects lowering-time diagnostics.
  */
-export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
+export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 	const diagnostics: SearchDiagnostic[] = [];
 	const invalidPredicateNodes = new Set<PredicateNode>();
 	let activeCollection: ObjectCollectionName | null = null;
+
+	const scalarCtx: ScalarLoweringContext = {
+		input,
+		diagnostics,
+		getActiveCollection: () => activeCollection,
+		lowerParenthesizedOr(orNode: CstNode, parenSpan: SourceSpan): LoweredExprValue {
+			const andNodes = [
+				...asCstNodes(orNode.children.lhs),
+				...asCstNodes(orNode.children.rhs),
+			];
+			if (andNodes.length === 1) {
+				const andNode = andNodes[0]!;
+				const notNodes = [
+					...asCstNodes(andNode.children.lhs),
+					...asCstNodes(andNode.children.rhs),
+				];
+				if (notNodes.length === 1) {
+					const notNode = notNodes[0]!;
+					if (asCstTokens(notNode.children.Not).length === 0) {
+						const prim = asCstNodes(notNode.children.primary)[0]!;
+						const clause = asCstNodes(prim.children.clauseExpression)[0];
+						if (clause) {
+							const cch = clause.children;
+							const hasClauseTail = Boolean(
+								asCstTokens(cch.GraphArrow)[0] ||
+								asCstNodes(cch.collectionBlock)[0] ||
+								asCstNodes(cch.epistemicTail)[0] ||
+								asCstNodes(cch.comparisonTail)[0],
+							);
+							if (!hasClauseTail) {
+								const inner = lowerAdditiveExpr(
+									asCstNodes(cch.lhs)[0]!,
+									'standalone',
+									scalarCtx,
+								);
+								if (inner.form === 'scalar') {
+									const wrappedExpr =
+										inner.expr.kind === 'binary'
+											? {
+													...inner.expr,
+													parenthesized: true,
+													span: parenSpan,
+												}
+											: { ...inner.expr, span: parenSpan };
+									return {
+										form: 'scalar',
+										expr: wrappedExpr,
+										bareSubject: inner.bareSubject,
+										span: parenSpan,
+									};
+								}
+								return { ...inner, span: parenSpan };
+							}
+						}
+					}
+				}
+			}
+			const innerAst = lowerOrExpression(orNode);
+			if (innerAst.type === 'MATCH_ALL') {
+				return { form: 'boolean', ast: innerAst, span: parenSpan };
+			}
+			const wrappedAst: SearchAST =
+				innerAst.type === 'LOGICAL'
+					? { ...innerAst, parenthesized: true, span: parenSpan }
+					: { ...innerAst, span: parenSpan };
+			return { form: 'boolean', ast: wrappedAst, span: parenSpan };
+		},
+	};
 
 	function lowerSubquery(
 		subNode: CstNode,
 		collectionCtx: ObjectCollectionName | null,
 	): { ast: SearchAST; span: SourceSpan } {
-		const lbrace = asTokens(subNode.children.LBrace)[0]!;
-		const rbrace = asTokens(subNode.children.RBrace)[0]!;
+		const lbrace = asCstTokens(subNode.children.LBrace)[0]!;
+		const rbrace = asCstTokens(subNode.children.RBrace)[0]!;
 		const span = mergeSpans(tokenToSpan(lbrace), tokenToSpan(rbrace));
 		const prevCtx = activeCollection;
 		activeCollection = collectionCtx;
 		try {
-			const innerOr = asNodes(subNode.children.orExpression)[0];
+			const innerOr = asCstNodes(subNode.children.orExpression)[0];
 			const ast: SearchAST = innerOr ? lowerOrExpression(innerOr) : { type: 'MATCH_ALL' };
 			return { ast, span };
 		} finally {
@@ -167,7 +131,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 	}
 
 	function lowerGraphTarget(gtNode: CstNode): { target: GraphTargetAST; span: SourceSpan } {
-		const subNode = asNodes(gtNode.children.subquery)[0];
+		const subNode = asCstNodes(gtNode.children.subquery)[0];
 		if (subNode) {
 			const lowered = lowerSubquery(subNode, null);
 			return {
@@ -175,7 +139,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				span: lowered.span,
 			};
 		}
-		const queryTok = asTokens(gtNode.children.QueryReference)[0];
+		const queryTok = asCstTokens(gtNode.children.QueryReference)[0];
 		if (queryTok) {
 			const span = tokenToSpan(queryTok);
 			const decoded = decodeQueryReference(queryTok.image);
@@ -211,8 +175,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				span,
 			};
 		}
-
-		const thisTok = asTokens(gtNode.children.ThisReference)[0]!;
+		const thisTok = asCstTokens(gtNode.children.ThisReference)[0]!;
 		const span = tokenToSpan(thisTok);
 		if (thisTok.image !== '@this') {
 			diagnostics.push({
@@ -226,482 +189,10 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 		return { target: { kind: 'this_ref', raw: thisTok.image, span }, span };
 	}
 
-	function lowerRhsOperand(rhsNode: CstNode): { rhs: QueryRhsOperandAST; span: SourceSpan } {
-		const ch = rhsNode.children;
-		const nullTok = asTokens(ch.NullKw)[0];
-		if (nullTok) {
-			const span = tokenToSpan(nullTok);
-			return { rhs: { kind: 'null', span }, span };
-		}
-		const boolTok = asTokens(ch.BooleanLiteral)[0];
-		if (boolTok) {
-			const span = tokenToSpan(boolTok);
-			return {
-				rhs: { kind: 'boolean', value: boolTok.image === 'true', raw: boolTok.image, span },
-				span,
-			};
-		}
-		const numTok = asTokens(ch.NumberLiteral)[0];
-		if (numTok) {
-			const span = tokenToSpan(numTok);
-			const val = Number(numTok.image);
-			if (!Number.isFinite(val)) {
-				diagnostics.push({
-					code: 'ERROR_TYPE_MISMATCH',
-					severity: 'error',
-					issue: `Numeric literal "${numTok.image}" is out of range.`,
-					hint: null,
-					span,
-				});
-			}
-			return {
-				rhs: {
-					kind: 'number',
-					value: Number.isFinite(val) ? val : 0,
-					raw: numTok.image,
-					span,
-				},
-				span,
-			};
-		}
-		const dtTok = asTokens(ch.DateTimeLiteral)[0];
-		if (dtTok) {
-			const span = tokenToSpan(dtTok);
-			return { rhs: { kind: 'temporal', raw: dtTok.image, span }, span };
-		}
-		const strTok = asTokens(ch.QuotedString)[0];
-		if (strTok) {
-			const span = tokenToSpan(strTok);
-			return {
-				rhs: {
-					kind: 'string',
-					value: decodeQuotedString(strTok.image),
-					quoted: true,
-					raw: strTok.image,
-					span,
-				},
-				span,
-			};
-		}
-		const rxTok = asTokens(ch.RegexLiteral)[0];
-		if (rxTok) {
-			const span = tokenToSpan(rxTok);
-			const { pattern, flags } = decodeRegexLiteral(rxTok.image);
-			return { rhs: { kind: 'regex', pattern, flags, raw: rxTok.image, span }, span };
-		}
-		const wikiTok = asTokens(ch.WikiLinkValue)[0];
-		if (wikiTok) {
-			const span = tokenToSpan(wikiTok);
-			const target = decodeWikiLinkValue(wikiTok.image);
-			if (target.length === 0) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: 'Wikilink value cannot have an empty target.',
-					hint: null,
-					span,
-				});
-			} else {
-				diagnostics.push({
-					code: 'HINT_WIKILINK_BRACKETS_IN_SCOPE',
-					severity: 'hint',
-					issue: 'Wikilink brackets "[[...]]" are not needed.',
-					hint: 'Stripped "[[...]]" automatically.',
-					span,
-				});
-			}
-			return {
-				rhs: { kind: 'string', value: target, quoted: true, raw: wikiTok.image, span },
-				span,
-			};
-		}
-		const thisTok = asTokens(ch.ThisReference)[0];
-		if (thisTok) {
-			const span = tokenToSpan(thisTok);
-			const decoded = decodeThisReference(thisTok.image);
-			if (!decoded.ok) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: decoded.issue,
-					hint: decoded.hint,
-					span,
-				});
-				return { rhs: { kind: 'this', raw: thisTok.image, segments: [], span }, span };
-			}
-			return {
-				rhs: { kind: 'this', raw: thisTok.image, segments: decoded.segments, span },
-				span,
-			};
-		}
-		const queryTok = asTokens(ch.QueryReference)[0];
-		if (queryTok) {
-			const span = tokenToSpan(queryTok);
-			const decoded = decodeQueryReference(queryTok.image);
-			if (!decoded.ok) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: decoded.issue,
-					hint: decoded.hint,
-					span,
-				});
-				return {
-					rhs: { kind: 'query', raw: queryTok.image, queryName: '', segments: [], span },
-					span,
-				};
-			}
-			if (decoded.segments.length === 0) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Query reference "${queryTok.image}" requires a field path when used as a scalar value (e.g. "${queryTok.image}.file.basename").`,
-					hint: `Specify a field path such as "${queryTok.image}.file.basename", or use a graph arrow ("links -> ${queryTok.image}").`,
-					span,
-				});
-			}
-			return {
-				rhs: {
-					kind: 'query',
-					raw: queryTok.image,
-					queryName: decoded.queryName,
-					segments: decoded.segments,
-					span,
-				},
-				span,
-			};
-		}
-
-		const identTok = asTokens(ch.unquotedIdent)[0]!;
-		const span = tokenToSpan(identTok);
-		if (identTok.image === 'nil') {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: '"nil" is not supported in Rhizome.',
-				hint: 'Use "null" instead of "nil".',
-				span,
-			});
-			return { rhs: { kind: 'null', span }, span };
-		}
-		diagnostics.push({
-			code: 'SYNTAX_ERROR',
-			severity: 'error',
-			issue: `Unquoted text "${identTok.image}" is not valid as a comparison value.`,
-			hint: `Wrap string literals in quotes (e.g. "${identTok.image}").`,
-			span,
-		});
-		return {
-			rhs: {
-				kind: 'string',
-				value: identTok.image,
-				quoted: true,
-				raw: identTok.image,
-				span,
-			},
-			span,
-		};
-	}
-
-	function lowerSubject(
-		subjNode: CstNode,
-		hasPredicateTail: boolean,
-	): { subject: QuerySubjectAST; span: SourceSpan } {
-		const ch = subjNode.children;
-		const dotSelTok = asTokens(ch.DotSelector)[0];
-		if (dotSelTok) {
-			const span = tokenToSpan(dotSelTok);
-			if (activeCollection !== null) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Leading-dot property selector "${dotSelTok.image}" is not valid inside "${activeCollection} { ... }".`,
-					hint: `Reference sub-fields of "${activeCollection}" directly without a leading "." (e.g. "${Object.keys(OBJECT_COLLECTION_SCHEMAS[activeCollection])[0]}").`,
-					span,
-				});
-			}
-			const parsed = parseDotSegments(dotSelTok.image, dotSelTok.image, {
-				requireNonEmpty: true,
-				bareErrorIssue: 'Empty "." property selector.',
-				bareErrorHint: 'Specify a property name after "." (e.g. ".status").',
-				trailingDotHint: 'Specify a property name after "." (e.g. ".status").',
-			});
-			if (!parsed.ok) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: parsed.issue,
-					hint: parsed.hint,
-					span,
-				});
-				return {
-					subject: {
-						kind: 'property',
-						key: '',
-						rawKey: '',
-						explicitNamespace: false,
-						span,
-					},
-					span,
-				};
-			}
-			if (parsed.segments.length > 1) {
-				const withoutDot = dotSelTok.image.slice(1);
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Multi-segment leading-dot path "${dotSelTok.image}" is not valid.`,
-					hint: `Use "${withoutDot}" without a leading "." for document fields, or '."${withoutDot}"' for a literal property name containing a dot.`,
-					span,
-				});
-			}
-			const first = parsed.segments[0] ?? '';
-			if (isClassifierSegment(first)) {
-				return {
-					subject: {
-						kind: 'classifier',
-						rawClassifier: unwrapClassifierSegment(first),
-						explicitNamespace: false,
-						span,
-					},
-					span,
-				};
-			}
-			checkSystemPropertyKey(first, span, diagnostics);
-			return {
-				subject: {
-					kind: 'property',
-					key: first.trim().toLowerCase(),
-					rawKey: first,
-					explicitNamespace: false,
-					span,
-				},
-				span,
-			};
-		}
-
-		const dottedTok = asTokens(ch.DottedPath)[0];
-		if (dottedTok) {
-			const span = tokenToSpan(dottedTok);
-			const raw = dottedTok.image;
-			const dotIdx = raw.indexOf('.');
-			const head = raw.slice(0, dotIdx);
-			const rest = raw.slice(dotIdx);
-			if (activeCollection !== null) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Dotted path "${raw}" is not valid inside "${activeCollection} { ... }".`,
-					hint: `Reference sub-fields of "${activeCollection}" directly inside "{ ... }".`,
-					span,
-				});
-			}
-			const parsed = parseDotSegments(rest, raw, {
-				requireNonEmpty: true,
-				bareErrorIssue: `Invalid field path "${raw}".`,
-				bareErrorHint: `Specify a field name after "${head}."`,
-				trailingDotHint: `Specify a field name after "${head}."`,
-			});
-			if (!parsed.ok) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: parsed.issue,
-					hint: parsed.hint,
-					span,
-				});
-				return {
-					subject: {
-						kind: 'property',
-						key: '',
-						rawKey: '',
-						explicitNamespace: true,
-						span,
-					},
-					span,
-				};
-			}
-			const seg0 = parsed.segments[0] ?? '';
-			if (parsed.segments.length > 1) {
-				diagnostics.push({
-					code: 'ERROR_UNKNOWN_FIELD',
-					severity: 'error',
-					issue: `Nested path "${raw}" has too many segments.`,
-					hint: null,
-					span,
-				});
-			}
-
-			if (head === 'properties') {
-				if (isClassifierSegment(seg0)) {
-					return {
-						subject: {
-							kind: 'classifier',
-							rawClassifier: unwrapClassifierSegment(seg0),
-							explicitNamespace: true,
-							span,
-						},
-						span,
-					};
-				}
-				checkSystemPropertyKey(seg0, span, diagnostics);
-				return {
-					subject: {
-						kind: 'property',
-						key: seg0.trim().toLowerCase(),
-						rawKey: seg0,
-						explicitNamespace: true,
-						span,
-					},
-					span,
-				};
-			}
-
-			if (head === 'file') {
-				if (isFileScalarFieldName(seg0)) {
-					return {
-						subject: { kind: 'file_field', field: seg0, rawPath: raw, span },
-						span,
-					};
-				}
-				const legacyReplacement = FILE_LEGACY_FIELD_HINTS[seg0.toLowerCase()];
-				diagnostics.push({
-					code: 'ERROR_UNKNOWN_FIELD',
-					severity: 'error',
-					issue: `Unknown file metadata field "${raw}".`,
-					hint: legacyReplacement
-						? `Use "file.${legacyReplacement}" instead of "${raw}".`
-						: 'Supported file fields: file.path, file.parent, file.name, file.basename, file.extension, file.created, file.modified, file.size.',
-					span,
-				});
-				return {
-					subject: { kind: 'file_field', field: 'path', rawPath: raw, span },
-					span,
-				};
-			}
-
-			if (isObjectCollectionName(head)) {
-				const schema = OBJECT_COLLECTION_SCHEMAS[head];
-				if (Object.prototype.hasOwnProperty.call(schema, seg0)) {
-					return {
-						subject: {
-							kind: 'collection_field',
-							collection: head,
-							field: seg0,
-							rawPath: raw,
-							span,
-						},
-						span,
-					};
-				}
-				diagnostics.push({
-					code: 'ERROR_UNKNOWN_FIELD',
-					severity: 'error',
-					issue: `Unknown "${head}" sub-field "${seg0}" in "${raw}".`,
-					hint: `Supported "${head}" fields: ${Object.keys(schema).join(', ')}.`,
-					span,
-				});
-				return {
-					subject: {
-						kind: 'collection_field',
-						collection: head,
-						field: Object.keys(schema)[0]!,
-						rawPath: raw,
-						span,
-					},
-					span,
-				};
-			}
-
-			const pluralHint = SINGULAR_COLLECTION_HINTS[head.toLowerCase()];
-			diagnostics.push({
-				code: 'ERROR_UNKNOWN_FIELD',
-				severity: 'error',
-				issue: `Unknown namespace "${head}" in "${raw}".`,
-				hint: pluralHint
-					? `Did you mean "${pluralHint}.${seg0}"?`
-					: head.toLowerCase() === 'file'
-						? `Use lowercase "file.${seg0}".`
-						: `Prefix user properties with "." or "properties." (e.g. 'properties."${raw}"').`,
-				span,
-			});
-			return {
-				subject: {
-					kind: 'property',
-					key: raw.toLowerCase(),
-					rawKey: raw,
-					explicitNamespace: false,
-					span,
-				},
-				span,
-			};
-		}
-
-		const idTok = asTokens(ch.Identifier)[0]!;
-		const span = tokenToSpan(idTok);
-		const name = idTok.image;
-
-		if (activeCollection !== null) {
-			const schema = OBJECT_COLLECTION_SCHEMAS[activeCollection];
-			if (Object.prototype.hasOwnProperty.call(schema, name)) {
-				return { subject: { kind: 'item_field', field: name, span }, span };
-			}
-			diagnostics.push({
-				code: 'ERROR_UNKNOWN_FIELD',
-				severity: 'error',
-				issue: `Unknown sub-field "${name}" inside "${activeCollection} { ... }".`,
-				hint: `Supported "${activeCollection}" fields: ${Object.keys(schema).join(', ')}.`,
-				span,
-			});
-			return { subject: { kind: 'item_field', field: name, span }, span };
-		}
-
-		if (isStringCollectionName(name)) {
-			return { subject: { kind: 'string_collection', collection: name, span }, span };
-		}
-		if (isObjectCollectionName(name)) {
-			return { subject: { kind: 'object_collection', collection: name, span }, span };
-		}
-
-		const plural = SINGULAR_COLLECTION_HINTS[name.toLowerCase()];
-		if (!hasPredicateTail) {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: `Bare word "${name}" is not a valid query filter.`,
-				hint: plural
-					? `Did you mean "${plural}"? Otherwise use 'search("${name}")' for prose, ".${name}" for a property, or "#${name}" for a tag.`
-					: `Use 'search("${name}")' for prose search, ".${name}" for a property, or "#${name}" for a tag.`,
-				span,
-			});
-		} else {
-			diagnostics.push({
-				code: 'ERROR_UNKNOWN_FIELD',
-				severity: 'error',
-				issue: `Unknown document field "${name}".`,
-				hint: plural
-					? `Did you mean "${plural}"? Otherwise prefix user properties with "." (e.g. ".${name}").`
-					: `Prefix user properties with "." (e.g. ".${name}") or "properties.${name}".`,
-				span,
-			});
-		}
-		return {
-			subject: {
-				kind: 'property',
-				key: name.toLowerCase(),
-				rawKey: name,
-				explicitNamespace: false,
-				span,
-			},
-			span,
-		};
-	}
-
 	function lowerSearchClause(node: CstNode): SearchAST {
-		const searchTok = asTokens(node.children.SearchKw)[0]!;
-		const rparenTok = asTokens(node.children.RParen)[0]!;
+		const searchTok = asCstTokens(node.children.SearchKw)[0]!;
+		const rparenTok = asCstTokens(node.children.RParen)[0]!;
 		const span = mergeSpans(tokenToSpan(searchTok), tokenToSpan(rparenTok));
-
 		if (activeCollection !== null) {
 			diagnostics.push({
 				code: 'SYNTAX_ERROR',
@@ -712,8 +203,10 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 			});
 		}
 
-		const argNodes = [...asNodes(node.children.firstArg), ...asNodes(node.children.restArgs)];
-
+		const argNodes = [
+			...asCstNodes(node.children.firstArg),
+			...asCstNodes(node.children.restArgs),
+		];
 		const items: SearchProseItemAST[] = [];
 		let near: number | null = null;
 		let fuzzy: 0 | 1 | 2 = 0;
@@ -726,13 +219,18 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 
 		for (const arg of argNodes) {
 			const ach = arg.children;
-			const kwNameTok = asTokens(ach.kwName)[0];
+			const kwNameTok = asCstTokens(ach.kwName)[0];
 			if (kwNameTok) {
 				sawKwarg = true;
-				const kwValTok = asTokens(ach.kwNumber)[0] ?? asTokens(ach.kwInvalidVal)[0]!;
+				const kwMinusTok = asCstTokens(ach.kwMinus)[0];
+				const kwNumTok = asCstTokens(ach.kwNumber)[0];
+				const kwValTok = kwNumTok ?? asCstTokens(ach.kwInvalidVal)[0]!;
 				const kwSpan = mergeSpans(tokenToSpan(kwNameTok), tokenToSpan(kwValTok));
 				const kw = kwNameTok.image;
-				const numVal = asTokens(ach.kwNumber)[0] ? Number(kwValTok.image) : NaN;
+				const rawValStr = kwNumTok
+					? `${kwMinusTok ? '-' : ''}${kwNumTok.image}`
+					: kwValTok.image;
+				const numVal = kwNumTok ? Number(rawValStr) : NaN;
 
 				if (kw === 'near') {
 					if (sawNear) {
@@ -749,7 +247,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 						diagnostics.push({
 							code: 'SYNTAX_ERROR',
 							severity: 'error',
-							issue: `"near:" expects an integer >= 1 (got "${kwValTok.image}").`,
+							issue: `"near:" expects an integer >= 1 (got "${rawValStr}").`,
 							hint: 'Use a positive word distance such as "near: 8".',
 							span: kwSpan,
 						});
@@ -771,7 +269,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 						diagnostics.push({
 							code: 'SYNTAX_ERROR',
 							severity: 'error',
-							issue: `"fuzzy:" expects 0, 1, or 2 (got "${kwValTok.image}").`,
+							issue: `"fuzzy:" expects 0, 1, or 2 (got "${rawValStr}").`,
 							hint: 'Use "fuzzy: 1" or "fuzzy: 2" for bounded Levenshtein typo tolerance.',
 							span: kwSpan,
 						});
@@ -791,7 +289,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 			}
 
 			if (sawKwarg) {
-				const posTok = (asTokens(ach.phrase)[0] ?? asTokens(ach.tag)[0])!;
+				const posTok = (asCstTokens(ach.phrase)[0] ?? asCstTokens(ach.tag)[0])!;
 				diagnostics.push({
 					code: 'SYNTAX_ERROR',
 					severity: 'error',
@@ -801,13 +299,12 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				});
 			}
 
-			const phraseTok = asTokens(ach.phrase)[0];
+			const phraseTok = asCstTokens(ach.phrase)[0];
 			if (phraseTok) {
 				phraseCount++;
 				const pSpan = tokenToSpan(phraseTok);
 				const decoded = decodeQuotedString(phraseTok.image);
 				const parsedPhrase = parseSearchQueryPhrase(decoded);
-
 				for (const d of parsedPhrase.diagnostics) {
 					if (d.kind === 'REDUNDANT_PREFIX_WILDCARD') {
 						diagnostics.push({
@@ -859,7 +356,6 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 						});
 					}
 				}
-
 				for (const tok of parsedPhrase.tokens) {
 					totalParsedTokens++;
 					if (!tok.prefix) allTokensPrefix = false;
@@ -868,7 +364,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				continue;
 			}
 
-			const tagTok = asTokens(ach.tag)[0]!;
+			const tagTok = asCstTokens(ach.tag)[0]!;
 			const tSpan = tokenToSpan(tagTok);
 			items.push({
 				kind: 'tag',
@@ -895,21 +391,24 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				span,
 			});
 		}
-
 		return { type: 'SEARCH_PROSE', items, near, fuzzy, span };
 	}
 
-	function lowerSubjectClause(node: CstNode): SearchAST {
+	function lowerClauseExpression(node: CstNode): SearchAST {
 		const ch = node.children;
 		const diagBefore = diagnostics.length;
-		const graphArrowTok = asTokens(ch.GraphArrow)[0];
-		const collBlockNode = asNodes(ch.collectionBlock)[0];
-		const epistemicNode = asNodes(ch.epistemicTail)[0];
-		const compNode = asNodes(ch.comparisonTail)[0];
+		const graphArrowTok = asCstTokens(ch.GraphArrow)[0];
+		const collBlockNode = asCstNodes(ch.collectionBlock)[0];
+		const epistemicNode = asCstNodes(ch.epistemicTail)[0];
+		const compNode = asCstNodes(ch.comparisonTail)[0];
 		const hasTail = Boolean(graphArrowTok || collBlockNode || epistemicNode || compNode);
 
-		const loweredSubj = lowerSubject(asNodes(ch.subject)[0]!, hasTail);
-		const subj = loweredSubj.subject;
+		const lhsRole: SubjectUsageRole = compNode
+			? 'scalar_operand'
+			: hasTail
+				? 'lhs_tail'
+				: 'standalone';
+		const loweredLhs = lowerAdditiveExpr(asCstNodes(ch.lhs)[0]!, lhsRole, scalarCtx);
 
 		if (graphArrowTok) {
 			const parsedArrow = parseGraphArrow(graphArrowTok.image);
@@ -922,8 +421,8 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 					span: tokenToSpan(graphArrowTok),
 				});
 			}
-			const gt = lowerGraphTarget(asNodes(ch.graphTarget)[0]!);
-			const span = mergeSpans(loweredSubj.span, gt.span);
+			const gt = lowerGraphTarget(asCstNodes(ch.graphTarget)[0]!);
+			const span = mergeSpans(loweredLhs.span, gt.span);
 
 			if (activeCollection !== null) {
 				diagnostics.push({
@@ -934,8 +433,8 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 					span,
 				});
 			}
-
-			if (subj.kind === 'object_collection' && isGraphScopeCanonicalName(subj.collection)) {
+			const subj = loweredLhs.form === 'scalar' ? loweredLhs.bareSubject : null;
+			if (subj?.kind === 'object_collection' && isGraphScopeCanonicalName(subj.collection)) {
 				return {
 					type: 'SCOPE_GRAPH_FILTER',
 					scope: subj.collection,
@@ -946,8 +445,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 					span,
 				};
 			}
-
-			if (subj.kind === 'property') {
+			if (subj?.kind === 'property') {
 				return {
 					type: 'PROPERTY_GRAPH_FILTER',
 					selector: { kind: 'key', key: subj.key, rawKey: subj.rawKey },
@@ -957,8 +455,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 					span,
 				};
 			}
-
-			if (subj.kind === 'classifier') {
+			if (subj?.kind === 'classifier') {
 				return {
 					type: 'PROPERTY_GRAPH_FILTER',
 					selector: { kind: 'classifier', rawClassifier: subj.rawClassifier },
@@ -968,7 +465,6 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 					span,
 				};
 			}
-
 			diagnostics.push({
 				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
 				severity: 'error',
@@ -988,14 +484,14 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 		}
 
 		if (collBlockNode) {
-			if (subj.kind !== 'object_collection') {
-				const rawSubSpan = loweredSubj.span;
+			const subj = loweredLhs.form === 'scalar' ? loweredLhs.bareSubject : null;
+			if (subj?.kind !== 'object_collection') {
 				diagnostics.push({
 					code: 'SYNTAX_ERROR',
 					severity: 'error',
 					issue: 'Correlated "{ ... }" blocks apply only to object collections (headings, tasks, links, embeds, blocks, backlinks).',
 					hint: 'Use "->" before "{ ... }" for property/link graph traversal, or use an object collection such as "tasks { status == \\"open\\" }".',
-					span: rawSubSpan,
+					span: loweredLhs.span,
 				});
 				const dummy = lowerSubquery(collBlockNode, null);
 				return {
@@ -1003,7 +499,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 					collection: 'tasks',
 					rawCollection: 'tasks',
 					filter: dummy.ast,
-					span: mergeSpans(rawSubSpan, dummy.span),
+					span: mergeSpans(loweredLhs.span, dummy.span),
 				};
 			}
 			const loweredBlock = lowerSubquery(collBlockNode, subj.collection);
@@ -1012,17 +508,17 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				collection: subj.collection,
 				rawCollection: subj.collection,
 				filter: loweredBlock.ast,
-				span: mergeSpans(loweredSubj.span, loweredBlock.span),
+				span: mergeSpans(loweredLhs.span, loweredBlock.span),
 			};
 		}
 
 		if (epistemicNode) {
 			const ech = epistemicNode.children;
-			const negated = asTokens(ech.Not).length > 0;
-			const nullTok = asTokens(ech.NullKw)[0];
-			const wordTok = asTokens(ech.stateWord)[0];
+			const negated = asCstTokens(ech.Not).length > 0;
+			const nullTok = asCstTokens(ech.NullKw)[0];
+			const wordTok = asCstTokens(ech.stateWord)[0];
 			const endTok = (nullTok ?? wordTok)!;
-			const span = mergeSpans(loweredSubj.span, tokenToSpan(endTok));
+			const span = mergeSpans(loweredLhs.span, tokenToSpan(endTok));
 
 			let stateKw = nullTok ? 'null' : wordTok!.image;
 			if (stateKw === 'nil') {
@@ -1045,11 +541,39 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				stateKw = 'null';
 			}
 
+			const subj = loweredLhs.form === 'scalar' ? loweredLhs.bareSubject : null;
+			if (!subj) {
+				diagnostics.push({
+					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+					severity: 'error',
+					issue: 'Epistemic check "is ..." requires a property or document field subject (e.g. ".score is not null").',
+					hint: null,
+					span,
+				});
+				const fallbackNode: PredicateNode = {
+					type: 'PREDICATE',
+					predicate: {
+						kind: 'epistemic',
+						subject: {
+							kind: 'property',
+							key: '',
+							rawKey: '',
+							explicitNamespace: false,
+						},
+						state: isEpistemicStateKeyword(stateKw) ? stateKw : 'null',
+						negated,
+					},
+					span,
+				};
+				invalidPredicateNodes.add(fallbackNode);
+				return fallbackNode;
+			}
+
 			const predNode: PredicateNode = {
 				type: 'PREDICATE',
-				subject: subj,
 				predicate: {
 					kind: 'epistemic',
+					subject: subj,
 					state: isEpistemicStateKeyword(stateKw) ? stateKw : 'null',
 					negated,
 				},
@@ -1061,60 +585,87 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 
 		if (compNode) {
 			const cch = compNode.children;
-			const opTok = (asTokens(cch.CompOp)[0] ??
-				asTokens(cch.ContainsKw)[0] ??
-				asTokens(cch.MatchesKw)[0])!;
+			const opTok = (asCstTokens(cch.CompOp)[0] ??
+				asCstTokens(cch.ContainsKw)[0] ??
+				asCstTokens(cch.MatchesKw)[0])!;
 			const operator = opTok.image as QueryComparisonOperator;
-			const loweredRhs = lowerRhsOperand(asNodes(cch.rhsOperand)[0]!);
-			const span = mergeSpans(loweredSubj.span, loweredRhs.span);
+			const opSpan = tokenToSpan(opTok);
+			const lhsScalar = coerceLoweredToScalar(loweredLhs, scalarCtx);
+			const rhsLowered = lowerAdditiveExpr(
+				asCstNodes(cch.rhs)[0]!,
+				'scalar_operand',
+				scalarCtx,
+			);
+			const rhsScalar = coerceLoweredToScalar(rhsLowered, scalarCtx);
+			const span = mergeSpans(lhsScalar.span, rhsScalar.span);
 
-			if (subj.kind === 'object_collection') {
-				const fields = Object.keys(OBJECT_COLLECTION_SCHEMAS[subj.collection]);
-				diagnostics.push({
-					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-					severity: 'error',
-					issue: `Object collection "${subj.collection}" cannot be compared directly with "${operator}".`,
-					hint: `Specify a sub-field such as "${subj.collection}.${fields[0]} ${operator} ..." or use "${subj.collection} { ... }" or "${subj.collection} is not null".`,
-					span,
-				});
+			for (const exprSide of [lhsScalar.expr, rhsScalar.expr]) {
+				if (exprSide.kind === 'subject' && exprSide.subject.kind === 'object_collection') {
+					const coll = exprSide.subject.collection;
+					const fields = Object.keys(OBJECT_COLLECTION_SCHEMAS[coll]);
+					diagnostics.push({
+						code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+						severity: 'error',
+						issue: `Object collection "${coll}" cannot be compared directly with "${operator}".`,
+						hint: `Specify a sub-field such as "${coll}.${fields[0]} ${operator} ..." or use "${coll} { ... }" or "${coll} is not null".`,
+						span,
+					});
+				}
 			}
 
 			const predNode: PredicateNode = {
 				type: 'PREDICATE',
-				subject: subj,
-				predicate: { kind: 'compare', operator, rhs: loweredRhs.rhs },
+				predicate: {
+					kind: 'compare',
+					lhs: lhsScalar.expr,
+					operator,
+					rhs: rhsScalar.expr,
+					opSpan,
+				},
 				span,
 			};
 			if (diagnostics.length > diagBefore) invalidPredicateNodes.add(predNode);
 			return predNode;
 		}
 
-		const predNode: PredicateNode = {
+		if (loweredLhs.form === 'boolean') {
+			return loweredLhs.ast;
+		}
+		if (loweredLhs.bareSubject !== null) {
+			const predNode: PredicateNode = {
+				type: 'PREDICATE',
+				predicate: { kind: 'bare', subject: loweredLhs.bareSubject },
+				span: loweredLhs.span,
+			};
+			if (diagnostics.length > diagBefore) invalidPredicateNodes.add(predNode);
+			return predNode;
+		}
+
+		const rawSlice = input.slice(loweredLhs.span.startOffset, loweredLhs.span.endOffset).trim();
+		diagnostics.push({
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: `Standalone value or arithmetic expression "${rawSlice}" is not a filter predicate.`,
+			hint: `Add a comparison operator (e.g. '${rawSlice} == ...' or '${rawSlice} >= ...'), or filter by a property, "#tag", or "search(...)".`,
+			span: loweredLhs.span,
+		});
+		const dummyPred: PredicateNode = {
 			type: 'PREDICATE',
-			subject: subj,
-			predicate: { kind: 'bare' },
-			span: loweredSubj.span,
+			predicate: {
+				kind: 'bare',
+				subject: { kind: 'property', key: '', rawKey: '', explicitNamespace: false },
+			},
+			span: loweredLhs.span,
 		};
-		if (diagnostics.length > diagBefore) invalidPredicateNodes.add(predNode);
-		return predNode;
+		invalidPredicateNodes.add(dummyPred);
+		return dummyPred;
 	}
 
 	function lowerPrimary(node: CstNode): SearchAST {
 		const ch = node.children;
-		const paren = asNodes(ch.parenthesized)[0];
-		if (paren) {
-			const lparen = asTokens(paren.children.LParen)[0]!;
-			const rparen = asTokens(paren.children.RParen)[0]!;
-			const span = mergeSpans(tokenToSpan(lparen), tokenToSpan(rparen));
-			const inner = lowerOrExpression(asNodes(paren.children.orExpression)[0]!);
-			if (inner.type === 'MATCH_ALL') return inner;
-			if (inner.type === 'LOGICAL') return { ...inner, parenthesized: true, span };
-			return { ...inner, span };
-		}
-
-		const tagShort = asNodes(ch.tagShorthand)[0];
+		const tagShort = asCstNodes(ch.tagShorthand)[0];
 		if (tagShort) {
-			const tagTok = asTokens(tagShort.children.TagLiteral)[0]!;
+			const tagTok = asCstTokens(tagShort.children.TagLiteral)[0]!;
 			const span = tokenToSpan(tagTok);
 			if (activeCollection !== null && activeCollection !== 'tasks') {
 				diagnostics.push({
@@ -1132,19 +683,17 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				span,
 			};
 		}
-
-		const searchNode = asNodes(ch.searchClause)[0];
+		const searchNode = asCstNodes(ch.searchClause)[0];
 		if (searchNode) {
 			return lowerSearchClause(searchNode);
 		}
-
-		return lowerSubjectClause(asNodes(ch.subjectClause)[0]!);
+		return lowerClauseExpression(asCstNodes(ch.clauseExpression)[0]!);
 	}
 
 	function lowerNotExpression(node: CstNode): SearchAST {
-		const notTok = asTokens(node.children.Not)[0];
+		const notTok = asCstTokens(node.children.Not)[0];
 		if (notTok) {
-			const child = lowerNotExpression(asNodes(node.children.operand)[0]!);
+			const child = lowerNotExpression(asCstNodes(node.children.operand)[0]!);
 			const childSpan = 'span' in child && child.span ? child.span : tokenToSpan(notTok);
 			return {
 				type: 'NOT',
@@ -1152,12 +701,12 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 				span: mergeSpans(tokenToSpan(notTok), childSpan),
 			};
 		}
-		return lowerPrimary(asNodes(node.children.primary)[0]!);
+		return lowerPrimary(asCstNodes(node.children.primary)[0]!);
 	}
 
 	function lowerAndExpression(node: CstNode): SearchAST {
-		const subNodes = [...asNodes(node.children.lhs), ...asNodes(node.children.rhs)];
-		const andTokens = asTokens(node.children.And);
+		const subNodes = [...asCstNodes(node.children.lhs), ...asCstNodes(node.children.rhs)];
+		const andTokens = asCstTokens(node.children.And);
 		const children = subNodes.map(lowerNotExpression);
 		if (children.length === 1) return children[0]!;
 		const first = children[0]!;
@@ -1176,7 +725,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 	}
 
 	function lowerOrExpression(node: CstNode): SearchAST {
-		const subNodes = [...asNodes(node.children.lhs), ...asNodes(node.children.rhs)];
+		const subNodes = [...asCstNodes(node.children.lhs), ...asCstNodes(node.children.rhs)];
 		const children = subNodes.map(lowerAndExpression);
 		if (children.length === 1) return children[0]!;
 		const first = children[0]!;
@@ -1193,7 +742,7 @@ export function lowerQueryCst(cst: CstNode): LoweredQueryResult {
 		};
 	}
 
-	const rootOr = asNodes(cst.children.orExpression)[0];
+	const rootOr = asCstNodes(cst.children.orExpression)[0];
 	const ast: SearchAST = rootOr ? lowerOrExpression(rootOr) : { type: 'MATCH_ALL' };
 	return { ast, diagnostics, invalidPredicateNodes };
 }

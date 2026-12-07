@@ -195,14 +195,14 @@ const RULE_METADATA = {
 			'Unary 4-valued negation (`not`, swapping `TRUE` ↔ `FALSE` while preserving `VACUOUS` and `INVALID`) or a `Primary` filter atom. Increments syntactic nesting depth by `+1`.',
 	},
 	primary: {
-		ebnf: 'Primary ::= Parenthesized | TagShorthand | SearchClause | SubjectClause',
+		ebnf: 'Primary ::= TagShorthand | SearchClause | ClauseExpression',
 		description:
-			'Disambiguated atomic filter unit: parenthesized boolean group, `#tag` shorthand, positional `search(...)` prose clause, or a subject-led predicate/collection/graph clause.',
+			'Disambiguated atomic filter unit: `#tag` shorthand, positional `search(...)` prose clause, or a 6-level expression/subject/collection/graph clause.',
 	},
 	parenthesized: {
 		ebnf: 'Parenthesized ::= "(" OrExpression ")"',
 		description:
-			'Groups a boolean expression inside `(...)`. Increments syntactic nesting depth by `+1`.',
+			'Groups a boolean filter or scalar arithmetic subexpression inside `(...)`. Increments syntactic nesting depth by `+1`.',
 	},
 	tagShorthand: {
 		ebnf: 'TagShorthand ::= TagLiteral',
@@ -215,14 +215,14 @@ const RULE_METADATA = {
 			'Positional block-aligned prose search requiring all quoted phrases and inline `#tag` items in a single `search(...)` call to co-occur within the same logical prose block.',
 	},
 	searchArg: {
-		ebnf: 'SearchArg ::= Identifier ":" ( NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral',
+		ebnf: 'SearchArg ::= Identifier ":" ( "-"? NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral',
 		description:
 			'Single argument inside `search(...)`: a quoted word/phrase (supporting trailing `"stem*"` prefix wildcards), an inline `#tag`, or keyword options `near: <PositiveInt>` and `fuzzy: <0 | 1 | 2>`.',
 	},
-	subjectClause: {
-		ebnf: 'SubjectClause ::= Subject ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?',
+	clauseExpression: {
+		ebnf: 'ClauseExpression ::= AdditiveExpr ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?',
 		description:
-			'Subject-led filter supporting graph traversal (`->`, `<-`), correlated collection `{ ... }` blocks, 2-valued epistemic `is [not] ...` tests, binary comparisons, or bare Liquid truthiness.',
+			'Unified clause supporting graph traversal (`->`, `<-`), correlated collection `{ ... }` blocks, 2-valued epistemic `is [not] ...` tests, general LHS/RHS scalar comparisons, parenthesized boolean groups, or bare `Subject` truthiness.',
 	},
 	subject: {
 		ebnf: 'Subject ::= DotSelector | DottedPath | Identifier',
@@ -235,14 +235,29 @@ const RULE_METADATA = {
 			'Crisp 2-valued epistemic state test (`is [not] null | present | missing | valid | invalid`), always evaluating to `TRUE` or `FALSE`.',
 	},
 	comparisonTail: {
-		ebnf: 'ComparisonTail ::= ( CompOp | "contains" | "matches" ) RhsOperand',
+		ebnf: 'ComparisonTail ::= ( CompOp | "contains" | "matches" ) AdditiveExpr',
 		description:
-			'Infix value comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), substring/element check (`contains`), or regular expression test (`matches /pattern/imsu`).',
+			'Non-chaining infix value comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), substring/element check (`contains`), or regular expression test (`matches /pattern/imsu`) over scalar/temporal expressions.',
 	},
-	rhsOperand: {
-		ebnf: 'RhsOperand ::= "null" | BooleanLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference | Identifier',
+	additiveExpr: {
+		ebnf: 'AdditiveExpr ::= MultiplicativeExpr ( ( "+" | "-" ) MultiplicativeExpr )*',
 		description:
-			'Right-hand operand of a comparison: `null`, boolean (`true`/`false`), number, ISO/relative date or `..` range, quoted string, `/regex/imsu`, `[[wikilink]]`, `@this.<path>`, or `@query.<name>.<path>`.',
+			'Left-associative numeric addition/subtraction and 9-unit temporal duration shifting (`Temporal ± Duration`, `Duration + Temporal`). Binary `-` requires surrounding whitespace.',
+	},
+	multiplicativeExpr: {
+		ebnf: 'MultiplicativeExpr ::= UnaryScalarExpr ( ( "*" | "/" | "%" ) UnaryScalarExpr )*',
+		description:
+			'Tightest binary precedence level: left-associative floating-point multiplication (`*`), division (`/`), and modulo (`%`), propagating `VACUOUS` on `/ 0` and `% 0`.',
+	},
+	unaryScalarExpr: {
+		ebnf: 'UnaryScalarExpr ::= ( "-" | "+" ) UnaryScalarExpr | ScalarAtom',
+		description:
+			'Unary numeric/duration sign prefix (`-`, `+`) or an atomic `ScalarAtom` operand.',
+	},
+	scalarAtom: {
+		ebnf: 'ScalarAtom ::= Parenthesized | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
+		description:
+			'Atomic scalar or parenthesized expression: `(...)`, `Subject`, `null`, boolean, 9-unit `DurationLiteral`, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`, `..` range), string, contextual `/regex/imsu`, `[[wikilink]]`, `@this.<path>`, or `@query.<name>.<path>`.',
 	},
 	graphTarget: {
 		ebnf: 'GraphTarget ::= Subquery | QueryReference | ThisReference',
@@ -276,9 +291,18 @@ const SECTIONS = [
 		rules: ['searchClause', 'searchArg'],
 	},
 	{
-		title: '3. Property/Field Subjects, 4VL Comparisons & Epistemic Checks',
-		intro: 'Liquid-harmonized subjects (`.prop`, `.(Classifier)`, `file.*`, collections) combine with bare truthiness, 2-valued `is [not] ...` epistemic tests, or typed infix comparisons.',
-		rules: ['subjectClause', 'subject', 'epistemicTail', 'comparisonTail', 'rhsOperand'],
+		title: '3. 6-Level Scalar/Temporal Expressions, Comparisons & Epistemic Checks',
+		intro: 'Subjects, literals, `@this.*`, and `@query.<name>.*` compose through left-associative `* / %` and `+ -` arithmetic/duration-shift expressions into non-chaining 4VL comparisons or 2-valued `is [not] ...` epistemic tests.',
+		rules: [
+			'clauseExpression',
+			'subject',
+			'epistemicTail',
+			'comparisonTail',
+			'additiveExpr',
+			'multiplicativeExpr',
+			'unaryScalarExpr',
+			'scalarAtom',
+		],
 	},
 	{
 		title: '4. Correlated Collection Blocks & Graph Traversal',

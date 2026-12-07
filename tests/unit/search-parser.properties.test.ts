@@ -12,6 +12,9 @@ import {
 	parseQuery,
 	SearchLexer,
 	VIRTUAL_FILE_KEYS_LIST,
+	walkScalarExpr,
+	type QueryScalarExpr,
+	type QuerySubjectAST,
 	type SearchAST,
 	type SourceSpan,
 } from '../../src/core/search';
@@ -68,9 +71,11 @@ function assertAstSpansAndFreeze(ast: SearchAST, inputLength: number, checkFroze
 			return;
 		case 'PREDICATE':
 			if (checkFrozen) {
-				expect(Object.isFrozen(ast.subject)).toBe(true);
 				expect(Object.isFrozen(ast.predicate)).toBe(true);
-				if (ast.predicate.kind === 'compare') {
+				if (ast.predicate.kind === 'bare' || ast.predicate.kind === 'epistemic') {
+					expect(Object.isFrozen(ast.predicate.subject)).toBe(true);
+				} else {
+					expect(Object.isFrozen(ast.predicate.lhs)).toBe(true);
 					expect(Object.isFrozen(ast.predicate.rhs)).toBe(true);
 				}
 			}
@@ -101,17 +106,29 @@ function assertAstSpansAndFreeze(ast: SearchAST, inputLength: number, checkFroze
 	}
 }
 
+function addSubjectKeys(subj: QuerySubjectAST, acc: Set<string>): void {
+	if (subj.kind === 'property') {
+		acc.add(subj.key.trim().toLowerCase());
+	} else if (subj.kind === 'classifier') {
+		const sel = compileClassifierSelector(subj.rawClassifier);
+		if (sel.ok) {
+			if (sel.selector.hasWildcardKey) acc.add('*');
+			for (const lk of sel.selector.literalKeys) acc.add(lk.lowerKey);
+		}
+	}
+}
+
 function collectExpectedPropertyKeysFromTree(ast: SearchAST, acc = new Set<string>()): Set<string> {
 	switch (ast.type) {
 		case 'PREDICATE':
-			if (ast.subject.kind === 'property') {
-				acc.add(ast.subject.key.trim().toLowerCase());
-			} else if (ast.subject.kind === 'classifier') {
-				const sel = compileClassifierSelector(ast.subject.rawClassifier);
-				if (sel.ok) {
-					if (sel.selector.hasWildcardKey) acc.add('*');
-					for (const lk of sel.selector.literalKeys) acc.add(lk.lowerKey);
-				}
+			if (ast.predicate.kind === 'bare' || ast.predicate.kind === 'epistemic') {
+				addSubjectKeys(ast.predicate.subject, acc);
+			} else {
+				const fromExpr = (n: QueryScalarExpr): void => {
+					if (n.kind === 'subject') addSubjectKeys(n.subject, acc);
+				};
+				walkScalarExpr(ast.predicate.lhs, fromExpr);
+				walkScalarExpr(ast.predicate.rhs, fromExpr);
 			}
 			break;
 		case 'PROPERTY_GRAPH_FILTER':

@@ -1,4 +1,6 @@
-import type { QueryRhsOperandAST, QuerySubjectAST, SearchAST } from '../../src/core/search';
+import type { QueryScalarExpr, QuerySubjectAST, SearchAST } from '../../src/core/search';
+
+const SIMPLE_IDENT_RE = /^[\p{L}_][\p{L}\p{N}_]*(?:-+[\p{L}\p{N}_]+)*$/u;
 
 export function encodeDoubleQuoted(value: string): string {
 	let out = '"';
@@ -13,17 +15,14 @@ export function encodeDoubleQuoted(value: string): string {
 	return out + '"';
 }
 
-function printPropNameSegment(rawKey: string): string {
-	if (/^[\p{L}_](?:[\p{L}\p{N}_]|-(?!>))*$/u.test(rawKey)) {
-		return rawKey;
-	}
-	return encodeDoubleQuoted(rawKey);
+function formatPropertyKeySegment(key: string): string {
+	return SIMPLE_IDENT_RE.test(key) ? key : encodeDoubleQuoted(key);
 }
 
 export function printSubject(subject: QuerySubjectAST): string {
 	switch (subject.kind) {
 		case 'property': {
-			const seg = printPropNameSegment(subject.rawKey);
+			const seg = formatPropertyKeySegment(subject.rawKey);
 			return subject.explicitNamespace ? `properties.${seg}` : `.${seg}`;
 		}
 		case 'classifier':
@@ -42,37 +41,114 @@ export function printSubject(subject: QuerySubjectAST): string {
 	}
 }
 
-export function printRhsOperand(rhs: QueryRhsOperandAST): string {
-	switch (rhs.kind) {
+function binaryOpPrec(op: '*' | '/' | '%' | '+' | '-'): number {
+	return op === '*' || op === '/' || op === '%' ? 5 : 4;
+}
+
+export function printScalarExpr(
+	expr: QueryScalarExpr,
+	parentPrec = 0,
+	isRightChild = false,
+): string {
+	switch (expr.kind) {
 		case 'null':
 			return 'null';
 		case 'boolean':
-			return rhs.value ? 'true' : 'false';
+			return String(expr.value);
 		case 'number':
-			return String(rhs.value === 0 ? 0 : rhs.value);
+			return String(expr.value === 0 ? 0 : expr.value);
 		case 'string':
-			return encodeDoubleQuoted(rhs.value);
+			return encodeDoubleQuoted(expr.value);
+		case 'wikilink':
+			return `[[${expr.target}]]`;
 		case 'temporal':
-			return rhs.raw;
+			return expr.raw.trim();
+		case 'duration':
+			return `${String(expr.amount)}${expr.unit}`;
 		case 'regex':
-			return `/${rhs.pattern}/${rhs.flags}`;
+			return `/${expr.pattern}/${expr.flags}`;
+		case 'subject':
+			return printSubject(expr.subject);
 		case 'this':
+			return expr.raw;
 		case 'query':
-			return rhs.raw;
+			return expr.raw;
+		case 'binary': {
+			const myPrec = binaryOpPrec(expr.operator);
+			const lhsStr = printScalarExpr(expr.lhs, myPrec, false);
+			const rhsStr = printScalarExpr(expr.rhs, myPrec, true);
+			const inner = `${lhsStr} ${expr.operator} ${rhsStr}`;
+			const needParens =
+				Boolean(expr.parenthesized) ||
+				myPrec < parentPrec ||
+				(isRightChild && myPrec === parentPrec);
+			return needParens ? `(${inner})` : inner;
+		}
 	}
 }
 
-function printSearchAST(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): string {
+export const printRhs = printScalarExpr;
+
+function computeScalarDepth(expr: QueryScalarExpr, parentPrec = 0, isRightChild = false): number {
+	if (expr.kind !== 'binary') return 0;
+	const myPrec = binaryOpPrec(expr.operator);
+	const needParens =
+		Boolean(expr.parenthesized) ||
+		myPrec < parentPrec ||
+		(isRightChild && myPrec === parentPrec);
+	const childMax = Math.max(
+		computeScalarDepth(expr.lhs, myPrec, false),
+		computeScalarDepth(expr.rhs, myPrec, true),
+	);
+	return childMax + (needParens ? 1 : 0);
+}
+
+export function computeSyntacticDepth(ast: SearchAST): number {
+	switch (ast.type) {
+		case 'MATCH_ALL':
+		case 'TAG_FILTER':
+		case 'SEARCH_PROSE':
+			return 0;
+		case 'PREDICATE':
+			return ast.predicate.kind === 'compare'
+				? Math.max(
+						computeScalarDepth(ast.predicate.lhs),
+						computeScalarDepth(ast.predicate.rhs),
+					)
+				: 0;
+		case 'COLLECTION_BLOCK':
+			return 1 + computeSyntacticDepth(ast.filter);
+		case 'SCOPE_GRAPH_FILTER':
+		case 'PROPERTY_GRAPH_FILTER':
+			return ast.target.kind === 'subquery' ? 1 + computeSyntacticDepth(ast.target.ast) : 0;
+		case 'NOT':
+			if (ast.child.type === 'LOGICAL' || ast.child.type === 'MATCH_ALL') {
+				return 2 + computeSyntacticDepth(ast.child);
+			}
+			return 1 + computeSyntacticDepth(ast.child);
+		case 'LOGICAL': {
+			let maxChild = 0;
+			for (const child of ast.children) {
+				const needParens =
+					child.type === 'MATCH_ALL' ||
+					(child.type === 'LOGICAL' &&
+						(Boolean(child.parenthesized) ||
+							(ast.operator === 'AND' && child.operator === 'OR')));
+				const childDepth = computeSyntacticDepth(child) + (needParens ? 1 : 0);
+				if (childDepth > maxChild) maxChild = childDepth;
+			}
+			return maxChild + (ast.parenthesized ? 1 : 0);
+		}
+	}
+}
+
+/**
+ * Serializes a `SearchAST` into canonical Liquid-harmonized query syntax.
+ */
+export function printAST(ast: SearchAST): string {
 	switch (ast.type) {
 		case 'MATCH_ALL':
 			return '';
-		case 'NOT': {
-			const child =
-				ast.child.type === 'LOGICAL'
-					? `(${printSearchAST(ast.child)})`
-					: printSearchAST(ast.child, 'NOT');
-			return `not ${child}`;
-		}
 		case 'TAG_FILTER':
 			return `#${ast.tag}`;
 		case 'SEARCH_PROSE': {
@@ -84,82 +160,60 @@ function printSearchAST(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): string
 			return `search(${parts.join(', ')})`;
 		}
 		case 'PREDICATE': {
-			const subj = printSubject(ast.subject);
-			if (ast.predicate.kind === 'bare') return subj;
+			if (ast.predicate.kind === 'bare') {
+				return printSubject(ast.predicate.subject);
+			}
 			if (ast.predicate.kind === 'epistemic') {
+				const subj = printSubject(ast.predicate.subject);
 				return `${subj} is ${ast.predicate.negated ? 'not ' : ''}${ast.predicate.state}`;
 			}
-			return `${subj} ${ast.predicate.operator} ${printRhsOperand(ast.predicate.rhs)}`;
-		}
-		case 'COLLECTION_BLOCK': {
-			const inner = printSearchAST(ast.filter);
-			return inner.length > 0 ? `${ast.collection} { ${inner} }` : `${ast.collection} {}`;
-		}
-		case 'SCOPE_GRAPH_FILTER': {
-			const targetStr =
-				ast.target.kind === 'subquery'
-					? `{ ${printSearchAST(ast.target.ast)} }`
-					: ast.target.raw;
-			return `${ast.scope} ${ast.hops.raw} ${targetStr}`;
-		}
-		case 'PROPERTY_GRAPH_FILTER': {
-			const selStr =
-				ast.selector.kind === 'key'
-					? `.${printPropNameSegment(ast.selector.rawKey)}`
-					: `.(${ast.selector.rawClassifier})`;
-			const targetStr =
-				ast.target.kind === 'subquery'
-					? `{ ${printSearchAST(ast.target.ast)} }`
-					: ast.target.raw;
-			return `${selStr} ${ast.hops.raw} ${targetStr}`;
-		}
-		case 'LOGICAL': {
-			const kw = ast.operator === 'OR' ? ' or ' : ast.implicit ? ' ' : ' and ';
-			const joined = ast.children
-				.map((child) => printSearchAST(child, ast.operator))
-				.join(kw);
-			return ast.parenthesized || (parentOp && parentOp !== ast.operator)
-				? `(${joined})`
-				: joined;
-		}
-	}
-}
-
-/** Pretty-prints a `SearchAST` into a valid Liquid-harmonized query string. */
-export function printAST(ast: SearchAST): string {
-	return printSearchAST(ast);
-}
-
-/** Computes the printed syntactic nesting depth of a `SearchAST`. */
-export function computeSyntacticDepth(ast: SearchAST, parentOp?: 'AND' | 'OR' | 'NOT'): number {
-	switch (ast.type) {
-		case 'MATCH_ALL':
-		case 'TAG_FILTER':
-		case 'SEARCH_PROSE':
-		case 'PREDICATE':
-			return 0;
-		case 'NOT': {
-			const needsParens = ast.child.type === 'LOGICAL';
-			return (
-				1 +
-				(needsParens ? 1 : 0) +
-				computeSyntacticDepth(ast.child, needsParens ? undefined : 'NOT')
-			);
+			return `${printScalarExpr(ast.predicate.lhs)} ${ast.predicate.operator} ${printScalarExpr(ast.predicate.rhs)}`;
 		}
 		case 'COLLECTION_BLOCK':
-			return 1 + computeSyntacticDepth(ast.filter);
-		case 'SCOPE_GRAPH_FILTER':
-		case 'PROPERTY_GRAPH_FILTER':
-			return ast.target.kind === 'subquery' ? 1 + computeSyntacticDepth(ast.target.ast) : 0;
+			return `${ast.collection} { ${printAST(ast.filter)} }`;
+		case 'SCOPE_GRAPH_FILTER': {
+			const arrow = `${ast.direction === 'outgoing' ? '->' : '<-'}${ast.hops.raw}`;
+			const tgt =
+				ast.target.kind === 'subquery'
+					? `{ ${printAST(ast.target.ast)} }`
+					: ast.target.kind === 'query_ref'
+						? `@query.${ast.target.queryName}`
+						: '@this';
+			return `${ast.scope} ${arrow} ${tgt}`;
+		}
+		case 'PROPERTY_GRAPH_FILTER': {
+			const sel =
+				ast.selector.kind === 'key'
+					? `.${formatPropertyKeySegment(ast.selector.rawKey)}`
+					: `.(${ast.selector.rawClassifier})`;
+			const arrow = `${ast.direction === 'outgoing' ? '->' : '<-'}${ast.hops.raw}`;
+			const tgt =
+				ast.target.kind === 'subquery'
+					? `{ ${printAST(ast.target.ast)} }`
+					: ast.target.kind === 'query_ref'
+						? `@query.${ast.target.queryName}`
+						: '@this';
+			return `${sel} ${arrow} ${tgt}`;
+		}
+		case 'NOT': {
+			const inner = printAST(ast.child);
+			return ast.child.type === 'LOGICAL' || ast.child.type === 'MATCH_ALL'
+				? `not (${inner})`
+				: `not ${inner}`;
+		}
 		case 'LOGICAL': {
-			const needsParens = Boolean(
-				ast.parenthesized || (parentOp && parentOp !== ast.operator),
-			);
-			const maxChild = Math.max(
-				0,
-				...ast.children.map((child) => computeSyntacticDepth(child, ast.operator)),
-			);
-			return (needsParens ? 1 : 0) + maxChild;
+			const sep = ast.operator === 'AND' ? (ast.implicit ? ' ' : ' and ') : ' or ';
+			const rendered = ast.children.map((child) => {
+				const childStr = printAST(child);
+				const needParens =
+					child.type === 'MATCH_ALL' ||
+					(child.type === 'LOGICAL' &&
+						(Boolean(child.parenthesized) ||
+							(ast.operator === 'AND' && child.operator === 'OR')));
+				return needParens ? `(${childStr})` : childStr;
+			});
+			const body = rendered.join(sep);
+			return ast.parenthesized ? `(${body})` : body;
 		}
 	}
 }

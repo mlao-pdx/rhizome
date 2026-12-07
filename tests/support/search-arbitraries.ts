@@ -5,6 +5,7 @@ import {
 	MAX_SYNTACTIC_DEPTH,
 	resolveQueryPropertyType,
 	type CollectionBlockNode,
+	type DurationUnit,
 	type EpistemicStateKeyword,
 	type FileScalarFieldName,
 	type NormalizedDocument,
@@ -13,6 +14,7 @@ import {
 	type PreparedQuery,
 	type QueryComparisonOperator,
 	type QueryRhsOperandAST,
+	type QueryScalarExpr,
 	type QuerySubjectAST,
 	type ResolvedEngineConfig,
 	type SearchAST,
@@ -159,16 +161,19 @@ export function printableClosedWorldAtomArb(
 				rhsForPropertyTypeArb(propType, resolvedConfig, refMs).map(
 					({ operator, rhs }): PredicateNode => ({
 						type: 'PREDICATE',
-						subject: subj,
-						predicate: { kind: 'compare', operator, rhs },
+						predicate: {
+							kind: 'compare',
+							lhs: { kind: 'subject', subject: subj },
+							operator,
+							rhs,
+						},
 					}),
 				),
 				fc
 					.tuple(epistemicKeywordArb, fc.boolean())
 					.map(([state, negated]): PredicateNode => ({
 						type: 'PREDICATE',
-						subject: subj,
-						predicate: { kind: 'epistemic', state, negated },
+						predicate: { kind: 'epistemic', subject: subj, state, negated },
 					})),
 			);
 		});
@@ -180,14 +185,17 @@ export function printableClosedWorldAtomArb(
 			return fc.oneof(
 				fc.constant<PredicateNode>({
 					type: 'PREDICATE',
-					subject: subj,
-					predicate: { kind: 'bare' },
+					predicate: { kind: 'bare', subject: subj },
 				}),
 				rhsForPropertyTypeArb('multitext', resolvedConfig, refMs).map(
 					({ operator, rhs }): PredicateNode => ({
 						type: 'PREDICATE',
-						subject: subj,
-						predicate: { kind: 'compare', operator, rhs },
+						predicate: {
+							kind: 'compare',
+							lhs: { kind: 'subject', subject: subj },
+							operator,
+							rhs,
+						},
 					}),
 				),
 			);
@@ -200,9 +208,9 @@ export function printableClosedWorldAtomArb(
 			rawCollection: 'headings',
 			filter: {
 				type: 'PREDICATE',
-				subject: { kind: 'item_field', field: 'level' },
 				predicate: {
 					kind: 'compare',
+					lhs: { kind: 'subject', subject: { kind: 'item_field', field: 'level' } },
 					operator: '<=',
 					rhs: { kind: 'number', value: 3, raw: '3' },
 				},
@@ -214,9 +222,9 @@ export function printableClosedWorldAtomArb(
 			rawCollection: 'tasks',
 			filter: {
 				type: 'PREDICATE',
-				subject: { kind: 'item_field', field: 'status' },
 				predicate: {
 					kind: 'compare',
+					lhs: { kind: 'subject', subject: { kind: 'item_field', field: 'status' } },
 					operator: '==',
 					rhs: { kind: 'string', value: 'open', quoted: true, raw: '"open"' },
 				},
@@ -266,31 +274,133 @@ export function printablePropertyPredicateArb(
 				propType: spec.type,
 			}));
 
-	return fc
-		.oneof({ weight: 3, arbitrary: keySubjArb }, clsSubjArb)
-		.chain(({ subject, propType }) =>
-			fc.oneof(
-				fc.constant<PredicateNode>({
+	const durationUnitArb = fc.constantFrom<DurationUnit>(
+		'y',
+		'q',
+		'mo',
+		'w',
+		'd',
+		'h',
+		'min',
+		's',
+		'ms',
+	);
+	const durationLiteralArb: fc.Arbitrary<QueryScalarExpr> = fc
+		.tuple(fc.integer({ min: 1, max: 14 }), durationUnitArb)
+		.map(([amount, unit]) => ({
+			kind: 'duration' as const,
+			amount,
+			unit,
+			raw: `${String(amount)}${unit}`,
+		}));
+
+	const arithmeticOrShiftPredArb: fc.Arbitrary<PredicateNode> = fc.oneof(
+		fc
+			.tuple(
+				fc.constantFrom<'*' | '/' | '%' | '+' | '-'>('*', '/', '%', '+', '-'),
+				fc.integer({ min: -10, max: 10 }),
+				fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
+				fc.integer({ min: -50, max: 50 }),
+				fc.boolean(),
+			)
+			.map(([arithOp, k, cmpOp, target, flipped]): PredicateNode => {
+				const binExpr: QueryScalarExpr = {
+					kind: 'binary',
+					operator: arithOp,
+					lhs: {
+						kind: 'subject',
+						subject: {
+							kind: 'property',
+							key: 'score',
+							rawKey: 'score',
+							explicitNamespace: false,
+						},
+					},
+					rhs: { kind: 'number', value: k, raw: String(k) },
+				};
+				const numExpr: QueryScalarExpr = {
+					kind: 'number',
+					value: target,
+					raw: String(target),
+				};
+				return {
 					type: 'PREDICATE',
-					subject,
-					predicate: { kind: 'bare' },
-				}),
-				fc
-					.tuple(epistemicKeywordArb, fc.boolean())
-					.map(([state, negated]): PredicateNode => ({
-						type: 'PREDICATE',
-						subject,
-						predicate: { kind: 'epistemic', state, negated },
-					})),
-				rhsForPropertyTypeArb(propType, resolvedConfig, refMs).map(
-					({ operator, rhs }): PredicateNode => ({
-						type: 'PREDICATE',
-						subject,
-						predicate: { kind: 'compare', operator, rhs },
-					}),
+					predicate: {
+						kind: 'compare',
+						lhs: flipped ? numExpr : binExpr,
+						operator: cmpOp,
+						rhs: flipped ? binExpr : numExpr,
+					},
+				};
+			}),
+		fc
+			.tuple(
+				fc.constantFrom<'+' | '-'>('+', '-'),
+				durationLiteralArb,
+				fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
+				fc.constantFrom('@today', '2026-Q4', '2026-W44', '2026-10-22'),
+				fc.boolean(),
+			)
+			.map(([shiftOp, dur, cmpOp, anchorRaw, shiftLhs]): PredicateNode => {
+				const dueExpr: QueryScalarExpr = {
+					kind: 'subject',
+					subject: {
+						kind: 'property',
+						key: 'due',
+						rawKey: 'due',
+						explicitNamespace: false,
+					},
+				};
+				const anchorExpr: QueryScalarExpr = { kind: 'temporal', raw: anchorRaw };
+				return {
+					type: 'PREDICATE',
+					predicate: {
+						kind: 'compare',
+						lhs: shiftLhs
+							? { kind: 'binary', operator: shiftOp, lhs: dueExpr, rhs: dur }
+							: dueExpr,
+						operator: cmpOp,
+						rhs: shiftLhs
+							? anchorExpr
+							: { kind: 'binary', operator: shiftOp, lhs: anchorExpr, rhs: dur },
+					},
+				};
+			}),
+	);
+
+	return fc.oneof(
+		{
+			weight: 4,
+			arbitrary: fc
+				.oneof({ weight: 3, arbitrary: keySubjArb }, clsSubjArb)
+				.chain(({ subject, propType }) =>
+					fc.oneof(
+						fc.constant<PredicateNode>({
+							type: 'PREDICATE',
+							predicate: { kind: 'bare', subject },
+						}),
+						fc
+							.tuple(epistemicKeywordArb, fc.boolean())
+							.map(([state, negated]): PredicateNode => ({
+								type: 'PREDICATE',
+								predicate: { kind: 'epistemic', subject, state, negated },
+							})),
+						rhsForPropertyTypeArb(propType, resolvedConfig, refMs).map(
+							({ operator, rhs }): PredicateNode => ({
+								type: 'PREDICATE',
+								predicate: {
+									kind: 'compare',
+									lhs: { kind: 'subject', subject },
+									operator,
+									rhs,
+								},
+							}),
+						),
+					),
 				),
-			),
-		);
+		},
+		arithmeticOrShiftPredArb,
+	);
 }
 
 function buildAstFromAtomArb(atomAstArb: fc.Arbitrary<SearchAST>): fc.Arbitrary<SearchAST> {

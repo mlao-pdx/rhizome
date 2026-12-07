@@ -64,7 +64,12 @@ describe('Liquid-Harmonized Query Parser', () => {
 				const parsed = parseQuery(q);
 				expect(parsed.diagnostics).toEqual([]);
 				const node = parsed.ast as PredicateNode;
-				expect(node.predicate).toEqual({ kind: 'epistemic', state: kw, negated: neg });
+				expect(node.predicate).toMatchObject({
+					kind: 'epistemic',
+					subject: { kind: 'property', key: 'score' },
+					state: kw,
+					negated: neg,
+				});
 			}
 		}
 	});
@@ -167,5 +172,49 @@ describe('Liquid-Harmonized Query Parser', () => {
 
 		expect(parseQuery('#a '.repeat(MAX_QUERY_LENGTH)).ast).toBeNull();
 		expect(parseQuery(`${'not '.repeat(MAX_SYNTACTIC_DEPTH + 1)}#a`).ast).toBeNull();
+	});
+
+	it('parses 6-level arithmetic/temporal precedence, contextual / division vs regex, and guards unspaced "-" and standalone leaves', () => {
+		// Contextual `/` lexes as division after operands/parens even with two slashes on the same line
+		const twoDivs = parseQuery('(.done / .total) + (.extra / .cap) >= 1');
+		expect(twoDivs.diagnostics).toEqual([]);
+		expect(twoDivs.ast).not.toBeNull();
+
+		// Precedence: `* / %` > `+ -` > `CompOp` > `not` > `and` > `or`, left-associative
+		const prec = parseQuery('not .a + .b * 2 == 10 - 3 - 1 and @today == .window or #inbox');
+		expect(prec.diagnostics).toEqual([]);
+		expect(prec.ast?.type).toBe('LOGICAL');
+
+		// Regex still lexes immediately after `matches` (and `==` for operator-misuse diagnostics)
+		const rxOk = parseQuery('.title matches /^Phase\\s+2/i');
+		expect(rxOk.diagnostics).toEqual([]);
+		expect(rxOk.ast).not.toBeNull();
+
+		// Unspaced binary `-` footgun guard
+		for (const unspaced of ['.score -5 > 0', '.due -7d >= @today', '.(score)-5 > 0']) {
+			const bad = parseQuery(unspaced);
+			expect(bad.ast, unspaced).toBeNull();
+			expect(bad.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
+			expect(bad.diagnostics[0]?.hint).toContain('Surround binary "-" with spaces');
+		}
+
+		// Standalone leaf guard
+		for (const standalone of [
+			'42',
+			'"note"',
+			'@today + 7d',
+			'.score + 5',
+			'(.done / .total)',
+		]) {
+			const bad = parseQuery(standalone);
+			expect(bad.ast, standalone).toBeNull();
+			expect(bad.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
+		}
+
+		// Chained comparisons rejected
+		const chained = parseQuery('1 < .score < 10');
+		expect(chained.ast).toBeNull();
+		expect(chained.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
+		expect(chained.diagnostics[0]?.hint).toContain('and');
 	});
 });

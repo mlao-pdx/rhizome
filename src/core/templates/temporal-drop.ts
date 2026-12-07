@@ -4,6 +4,7 @@ import {
 	type DateInterval,
 	formatEpochMsToMinuteIso,
 	MAX_SAFE_EPOCH_MS,
+	parseSingleTemporalAtom,
 	parseTemporalExpr,
 	wallClockToUtcMs,
 } from '@core/search';
@@ -11,37 +12,37 @@ import { Drop, toValue } from 'liquidjs';
 
 /**
  * Display and iteration boundary grains supported by `TemporalDrop`, ordered from
- * coarsest (`year`) to finest (`minute`).
+ * coarsest (`year`) to finest (`ms`).
  */
-export type DisplayGrain = 'year' | 'month' | 'day' | 'minute';
+export type DisplayGrain =
+	'year' | 'quarter' | 'month' | 'week' | 'day' | 'minute' | 'second' | 'ms';
 
 const GRAIN_RANK: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 	year: 0,
-	month: 1,
-	day: 2,
-	minute: 3,
+	quarter: 1,
+	month: 2,
+	week: 3,
+	day: 4,
+	minute: 5,
+	second: 6,
+	ms: 7,
 });
 
 const BARE_RELATIVE_ATOM_RE =
-	/^(?:now|(?:today|yesterday|tomorrow|(?:last|this|next)day)(?:[+-]\d+d?)?|(?:last|this|next)(?:week|month|quarter|year))$/i;
+	/^(?:(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s))?|(?:today|yesterday|tomorrow|(?:last|this|next)day)[+-]\d+)$/i;
+
+const NOW_COARSE_RAW_RE = /^@?now(?:[+-]\d+(?:h|min|m|d|w|mo|q|y))?$/i;
+const COMPACT_OFFSET_TAIL_RE = /[+-]\d+(ms|min|mo|y|q|w|d|h|m|s)$/i;
 
 /**
  * Maximum number of elements materialized by a temporal or numeric range in Liquid templates.
  */
 export const MAX_RANGE_STEPS = 10_000;
 
-/**
- * Checks whether `raw` is a bare relative temporal anchor or signed day-offset identifier
- * (`now`, `today`, `yesterday+3d`, `thisweek`, `thisquarter`, etc.).
- */
 export function isBareRelativeTemporalAtom(raw: string): boolean {
 	return BARE_RELATIVE_ATOM_RE.test(raw);
 }
 
-/**
- * Normalizes a bare relative temporal atom or `a..b` expression by prefixing relative
- * segments (`now`, `today`, `yesterday+3d`, `thisweek`, etc.) with `@` for `@core/search`.
- */
 export function normalizeRelativeTemporalString(raw: string): string {
 	const trimmed = raw.trim();
 	const parts = trimmed.split('..');
@@ -55,9 +56,6 @@ export function normalizeRelativeTemporalString(raw: string): string {
 	return isBareRelativeTemporalAtom(trimmed) ? `@${trimmed}` : trimmed;
 }
 
-/**
- * Returns the finer of two `DisplayGrain` values (`'year' -> 'month' -> 'day' -> 'minute'`).
- */
 export function finestDisplayGrain(a: DisplayGrain, b: DisplayGrain): DisplayGrain {
 	return GRAIN_RANK[a] >= GRAIN_RANK[b] ? a : b;
 }
@@ -69,25 +67,25 @@ const GRAIN_DISPLAY_MAP: Readonly<
 	>
 > = Object.freeze({
 	year: { displayGrain: 'year', isRange: false },
-	quarter: { displayGrain: 'month', isRange: true },
+	quarter: { displayGrain: 'quarter', isRange: false },
 	month: { displayGrain: 'month', isRange: false },
-	week: { displayGrain: 'day', isRange: true },
+	week: { displayGrain: 'week', isRange: false },
 	day: { displayGrain: 'day', isRange: false },
 	minute: { displayGrain: 'minute', isRange: false },
-	second: { displayGrain: 'minute', isRange: false },
-	ms: { displayGrain: 'minute', isRange: false },
+	second: { displayGrain: 'second', isRange: false },
+	ms: { displayGrain: 'ms', isRange: false },
 	range: { displayGrain: 'day', isRange: true },
 });
 
-/**
- * Maps a `DateInterval.grain` from `@core/search` to its `DisplayGrain` and whether
- * it represents a multi-unit range (`'week' -> 7 days`, `'quarter' -> 3 months'`).
- */
 export function mapIntervalGrainToDisplay(grain: DateInterval['grain']): {
 	readonly displayGrain: DisplayGrain;
 	readonly isRange: boolean;
 } {
 	return GRAIN_DISPLAY_MAP[grain];
+}
+
+function formatSignedYear(year: number): string {
+	return year < 0 ? `-${String(Math.abs(year)).padStart(4, '0')}` : String(year).padStart(4, '0');
 }
 
 /**
@@ -98,16 +96,99 @@ export function formatEpochMsAtGrain(
 	grain: DisplayGrain,
 	timeZone: string,
 ): string {
-	const minuteIso = formatEpochMsToMinuteIso(epochMs, timeZone);
-	if (grain === 'minute') return minuteIso;
-	if (grain === 'day') return minuteIso.slice(0, -6);
-	if (grain === 'month') return minuteIso.slice(0, -9);
-	return minuteIso.slice(0, -12);
+	if (grain === 'minute' || grain === 'day' || grain === 'month' || grain === 'year') {
+		const minuteIso = formatEpochMsToMinuteIso(epochMs, timeZone);
+		if (grain === 'minute') return minuteIso;
+		if (grain === 'day') return minuteIso.slice(0, -6);
+		if (grain === 'month') return minuteIso.slice(0, -9);
+		return minuteIso.slice(0, -12);
+	}
+	const zdt = Temporal.Instant.fromEpochMilliseconds(epochMs).toZonedDateTimeISO(timeZone);
+	if (grain === 'quarter') {
+		const q = Math.floor((zdt.month - 1) / 3) + 1;
+		return `${formatSignedYear(zdt.year)}-Q${String(q)}`;
+	}
+	if (grain === 'week') {
+		const pd = zdt.toPlainDate();
+		return `${formatSignedYear(pd.yearOfWeek!)}-W${String(pd.weekOfYear!).padStart(2, '0')}`;
+	}
+	const yyyy = formatSignedYear(zdt.year);
+	const mm = String(zdt.month).padStart(2, '0');
+	const dd = String(zdt.day).padStart(2, '0');
+	const hh = String(zdt.hour).padStart(2, '0');
+	const mi = String(zdt.minute).padStart(2, '0');
+	const ss = String(zdt.second).padStart(2, '0');
+	if (grain === 'second') {
+		return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}`;
+	}
+	return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}.${String(zdt.millisecond).padStart(3, '0')}`;
 }
 
-/**
- * Options for constructing a `TemporalDrop`.
- */
+function inferIntervalDisplayMeta(
+	interval: DateInterval,
+	timeZone: string,
+	referenceTimeMs: number,
+): { readonly displayGrain: DisplayGrain; readonly isRange: boolean } {
+	const raw = interval.raw.trim();
+	if (interval.grain === 'ms') {
+		if (NOW_COARSE_RAW_RE.test(raw)) {
+			return { displayGrain: 'minute', isRange: false };
+		}
+		if (/^@?now[+-]\d+s$/i.test(raw)) {
+			return { displayGrain: 'second', isRange: false };
+		}
+		return { displayGrain: 'ms', isRange: false };
+	}
+	if (interval.grain === 'range') {
+		if (raw.includes('..')) {
+			const parts = raw.split('..');
+			if (parts.length === 2) {
+				const lAtom = parseSingleTemporalAtom(parts[0]!.trim(), {
+					allowYearOnly: true,
+					allowRelative: true,
+					timeZone,
+					referenceTimeMs,
+				});
+				const rAtom = parseSingleTemporalAtom(parts[1]!.trim(), {
+					allowYearOnly: true,
+					allowRelative: true,
+					timeZone,
+					referenceTimeMs,
+				});
+				if (lAtom.ok && rAtom.ok) {
+					const lMeta = inferIntervalDisplayMeta(
+						lAtom.interval,
+						timeZone,
+						referenceTimeMs,
+					);
+					const rMeta = inferIntervalDisplayMeta(
+						rAtom.interval,
+						timeZone,
+						referenceTimeMs,
+					);
+					return {
+						displayGrain: finestDisplayGrain(lMeta.displayGrain, rMeta.displayGrain),
+						isRange: true,
+					};
+				}
+			}
+		}
+		const tailMatch = COMPACT_OFFSET_TAIL_RE.exec(raw);
+		if (tailMatch) {
+			const u = tailMatch[1]!.toLowerCase();
+			if (u === 'ms') return { displayGrain: 'ms', isRange: true };
+			if (u === 's') return { displayGrain: 'second', isRange: true };
+			if (u === 'h' || u === 'min' || u === 'm') {
+				return { displayGrain: 'minute', isRange: true };
+			}
+			if (u === 'mo') return { displayGrain: 'month', isRange: true };
+			if (u === 'q') return { displayGrain: 'quarter', isRange: true };
+		}
+		return { displayGrain: 'day', isRange: true };
+	}
+	return GRAIN_DISPLAY_MAP[interval.grain];
+}
+
 export interface TemporalDropInit {
 	readonly start: number;
 	readonly end: number;
@@ -120,13 +201,7 @@ export interface TemporalDropInit {
 
 /**
  * LiquidJS `Drop` representing a half-open UTC millisecond interval `[start, end)`
- * with a display/boundary grain (`year`, `month`, `day`, or `minute`).
- *
- * @remarks
- * (design, 2026-10-31) Does not override `valueOf()` to return a primitive so LiquidJS's
- * `toValue(drop)` preserves the `TemporalDrop` instance for `{% for %}` iteration
- * (`[Symbol.iterator]`), direct `{{ ... }}` output (`toString()`), and interval comparison
- * operators.
+ * with a display/boundary grain (`year`, `quarter`, `month`, `week`, `day`, `minute`, `second`, or `ms`).
  */
 export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 	public readonly start: number;
@@ -148,15 +223,12 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 		this.raw = init.raw;
 	}
 
-	/**
-	 * Creates a `TemporalDrop` from a `DateInterval` parsed by `@core/search`.
-	 */
 	public static fromDateInterval(
 		interval: DateInterval,
 		timeZone: string,
 		referenceTimeMs: number,
 	): TemporalDrop {
-		const mapped = mapIntervalGrainToDisplay(interval.grain);
+		const mapped = inferIntervalDisplayMeta(interval, timeZone, referenceTimeMs);
 		return new TemporalDrop({
 			start: interval.start,
 			end: interval.end,
@@ -168,9 +240,6 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 		});
 	}
 
-	/**
-	 * Converts this `TemporalDrop` to a `@core/search` `DateInterval`.
-	 */
 	public toDateInterval(): DateInterval {
 		return Object.freeze({
 			start: this.start,
@@ -180,9 +249,6 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 		});
 	}
 
-	/**
-	 * Renders the temporal value or range as a grain-guided ISO-8601 string.
-	 */
 	public override toString(): string {
 		const leftIso = formatEpochMsAtGrain(this.start, this.grain, this.timeZone);
 		if (!this.isRange) return leftIso;
@@ -191,29 +257,26 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 		return `${leftIso}..${rightIso}`;
 	}
 
-	/**
-	 * Iterates across `[start, end)` in `timeZone` by one unit of `grain`, yielding
-	 * a single-unit `TemporalDrop` for each step.
-	 */
 	public *[Symbol.iterator](): IterableIterator<TemporalDrop> {
 		let steps = 0;
-		if (this.grain === 'minute') {
-			let cursorMs = Math.floor(this.start / 60_000) * 60_000;
+		if (this.grain === 'minute' || this.grain === 'second' || this.grain === 'ms') {
+			const stepMs = this.grain === 'ms' ? 1 : this.grain === 'second' ? 1_000 : 60_000;
+			let cursorMs = stepMs === 1 ? this.start : Math.floor(this.start / stepMs) * stepMs;
 			while (cursorMs < this.end) {
 				if (++steps > MAX_RANGE_STEPS) {
 					throw new Error(
 						`Temporal range '${this.raw}' exceeds maximum iteration length (${MAX_RANGE_STEPS})`,
 					);
 				}
-				const nextMs = cursorMs + 60_000;
+				const nextMs = cursorMs + stepMs;
 				yield new TemporalDrop({
 					start: cursorMs,
 					end: nextMs,
-					grain: 'minute',
+					grain: this.grain,
 					isRange: false,
 					timeZone: this.timeZone,
 					referenceTimeMs: this.referenceTimeMs,
-					raw: formatEpochMsAtGrain(cursorMs, 'minute', this.timeZone),
+					raw: formatEpochMsAtGrain(cursorMs, this.grain, this.timeZone),
 				});
 				cursorMs = nextMs;
 			}
@@ -223,22 +286,25 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 		const startZdt = Temporal.Instant.fromEpochMilliseconds(this.start).toZonedDateTimeISO(
 			this.timeZone,
 		);
-		let pd =
-			this.grain === 'year'
-				? Temporal.PlainDate.from({ year: startZdt.year, month: 1, day: 1 })
-				: this.grain === 'month'
-					? Temporal.PlainDate.from({
-							year: startZdt.year,
-							month: startZdt.month,
-							day: 1,
-						})
-					: startZdt.toPlainDate();
-		const durationStep =
-			this.grain === 'year'
-				? { years: 1 }
-				: this.grain === 'month'
-					? { months: 1 }
-					: { days: 1 };
+		let pd: Temporal.PlainDate;
+		let durationStep: Temporal.DurationLike;
+		if (this.grain === 'year') {
+			pd = Temporal.PlainDate.from({ year: startZdt.year, month: 1, day: 1 });
+			durationStep = { years: 1 };
+		} else if (this.grain === 'quarter') {
+			const qMonth = Math.floor((startZdt.month - 1) / 3) * 3 + 1;
+			pd = Temporal.PlainDate.from({ year: startZdt.year, month: qMonth, day: 1 });
+			durationStep = { months: 3 };
+		} else if (this.grain === 'month') {
+			pd = Temporal.PlainDate.from({ year: startZdt.year, month: startZdt.month, day: 1 });
+			durationStep = { months: 1 };
+		} else if (this.grain === 'week') {
+			pd = startZdt.toPlainDate().subtract({ days: startZdt.dayOfWeek - 1 });
+			durationStep = { weeks: 1 };
+		} else {
+			pd = startZdt.toPlainDate();
+			durationStep = { days: 1 };
+		}
 
 		let stepStart = wallClockToUtcMs(pd.year, pd.month, pd.day, 0, 0, 0, 0, this.timeZone);
 		while (stepStart < this.end) {
@@ -258,14 +324,6 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 				0,
 				this.timeZone,
 			);
-			const yyyy = String(pd.year).padStart(4, '0');
-			const mm = String(pd.month).padStart(2, '0');
-			const raw =
-				this.grain === 'year'
-					? yyyy
-					: this.grain === 'month'
-						? `${yyyy}-${mm}`
-						: `${yyyy}-${mm}-${String(pd.day).padStart(2, '0')}`;
 			yield new TemporalDrop({
 				start: stepStart,
 				end: stepEnd,
@@ -273,7 +331,7 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 				isRange: false,
 				timeZone: this.timeZone,
 				referenceTimeMs: this.referenceTimeMs,
-				raw,
+				raw: formatEpochMsAtGrain(stepStart, this.grain, this.timeZone),
 			});
 			pd = nextPd;
 			stepStart = stepEnd;
@@ -282,9 +340,7 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 
 	public equals(rhs: unknown): boolean {
 		const other = coerceOperandToDateInterval(rhs, this.timeZone, this.referenceTimeMs);
-		if (!other) return false;
-		const self = this.toDateInterval();
-		return compareDateIntervals(self, '=', other) || compareDateIntervals(other, '=', self);
+		return other ? compareDateIntervals(this.toDateInterval(), '==', other) : false;
 	}
 
 	public gt(rhs: unknown): boolean {
@@ -308,17 +364,10 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 	}
 }
 
-/**
- * Unwraps a LiquidJS value via `toValue`.
- */
 export function unwrapLiquidValue(val: unknown): unknown {
 	return toValue(val) as unknown;
 }
 
-/**
- * Coerces a Liquid expression operand (`TemporalDrop`, finite safe integer epoch ms,
- * or ISO/relative date string) into a `DateInterval` for interval comparisons.
- */
 export function coerceOperandToDateInterval(
 	val: unknown,
 	timeZone: string,
@@ -352,11 +401,6 @@ export function coerceOperandToDateInterval(
 	return null;
 }
 
-/**
- * Combines two temporal endpoints (`lhs..rhs`) into a range `TemporalDrop` using the
- * Positional Range Rule (`[s1, e2)` iff `s1 < e2`) and the finest of the two endpoint grains.
- * Throws an `Error` with a `.hint` property when the range is reversed (`s1 >= e2`).
- */
 export function combineTemporalRange(
 	lhs: TemporalDrop,
 	rhs: TemporalDrop,

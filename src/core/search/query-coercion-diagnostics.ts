@@ -37,6 +37,8 @@ import type {
 	ObsidianPropertyType,
 	PropertyOccurrence,
 	PropertyTypeRegistry,
+	QueryScalarExpr,
+	QuerySubjectAST,
 	ResolvedEngineConfig,
 	SanitizedScalar,
 	SearchAST,
@@ -99,6 +101,37 @@ export function selectorHasUnassignedKey(
 	);
 }
 
+function isDurationScalarExpr(expr: QueryScalarExpr): boolean {
+	return (
+		expr.kind === 'duration' ||
+		(expr.kind === 'binary' && isDurationScalarExpr(expr.lhs) && isDurationScalarExpr(expr.rhs))
+	);
+}
+
+function isTemporalScalarExpr(expr: QueryScalarExpr): boolean {
+	if (expr.kind === 'temporal') return true;
+	if (expr.kind !== 'binary') return false;
+	if (expr.operator !== '+' && expr.operator !== '-') return false;
+	return (
+		(isDurationScalarExpr(expr.lhs) || isDurationScalarExpr(expr.rhs)) &&
+		!isDurationScalarExpr(expr)
+	);
+}
+
+function flipBaseOp(op: '==' | '<' | '<=' | '>' | '>='): '==' | '<' | '<=' | '>' | '>=' {
+	if (op === '<') return '>';
+	if (op === '<=') return '>=';
+	if (op === '>') return '<';
+	if (op === '>=') return '<=';
+	return '==';
+}
+
+const SYNTHETIC_DAY_OPERAND: RuntimeCoercibleOperand = Object.freeze({
+	kind: 'temporal',
+	interval: Object.freeze({ start: 0, end: 86_400_000, grain: 'day', raw: '1970-01-01' }),
+	raw: '1970-01-01',
+});
+
 /**
  * Extracts query-scoped target-domain expectations for unassigned Open-World properties.
  */
@@ -110,6 +143,193 @@ export function extractUnassignedTargetExpectations(
 ): readonly UnassignedTargetExpectation[] {
 	if (!ast) return [];
 	const out: UnassignedTargetExpectation[] = [];
+
+	const resolveUnassignedSubj = (subj: QuerySubjectAST): UnassignedExpectationSubject | null => {
+		if (subj.kind === 'property') {
+			return !isExplicitlyTypedQueryProperty(subj.key, resolvedConfig.propertyTypes)
+				? { kind: 'key', key: subj.key }
+				: null;
+		}
+		if (subj.kind === 'classifier') {
+			const compiled = compileClassifierSelector(subj.rawClassifier);
+			return compiled.ok &&
+				selectorHasUnassignedKey(compiled.selector, resolvedConfig.propertyTypes)
+				? { kind: 'classifier', selector: compiled.selector }
+				: null;
+		}
+		return null;
+	};
+
+	const pushNumberExpectation = (subject: UnassignedExpectationSubject): void => {
+		out.push({
+			subject,
+			baseOp: '==',
+			target: {
+				kind: 'scalar',
+				operand: { kind: 'number', value: 0 },
+				expectedType: 'number',
+			},
+		});
+	};
+
+	const pushTemporalExpectation = (subject: UnassignedExpectationSubject): void => {
+		out.push({
+			subject,
+			baseOp: '==',
+			target: {
+				kind: 'scalar',
+				operand: SYNTHETIC_DAY_OPERAND,
+				expectedType: 'date',
+			},
+		});
+	};
+
+	const visitBinaryExpr = (expr: QueryScalarExpr): void => {
+		if (expr.kind !== 'binary') return;
+		visitBinaryExpr(expr.lhs);
+		visitBinaryExpr(expr.rhs);
+
+		if (expr.operator === '*' || expr.operator === '/' || expr.operator === '%') {
+			if (expr.lhs.kind === 'subject') {
+				const s = resolveUnassignedSubj(expr.lhs.subject);
+				if (s) pushNumberExpectation(s);
+			}
+			if (expr.rhs.kind === 'subject') {
+				const s = resolveUnassignedSubj(expr.rhs.subject);
+				if (s) pushNumberExpectation(s);
+			}
+			return;
+		}
+
+		const lDur = isDurationScalarExpr(expr.lhs);
+		const rDur = isDurationScalarExpr(expr.rhs);
+		if (rDur && !lDur && expr.lhs.kind === 'subject') {
+			const s = resolveUnassignedSubj(expr.lhs.subject);
+			if (s) pushTemporalExpectation(s);
+		} else if (expr.operator === '+' && lDur && !rDur && expr.rhs.kind === 'subject') {
+			const s = resolveUnassignedSubj(expr.rhs.subject);
+			if (s) pushTemporalExpectation(s);
+		} else if (!lDur && !rDur) {
+			if (expr.lhs.kind === 'subject') {
+				const s = resolveUnassignedSubj(expr.lhs.subject);
+				if (s) pushNumberExpectation(s);
+			}
+			if (expr.rhs.kind === 'subject') {
+				const s = resolveUnassignedSubj(expr.rhs.subject);
+				if (s) pushNumberExpectation(s);
+			}
+		}
+	};
+
+	const recordComparePair = (
+		subjExpr: QueryScalarExpr,
+		peerExpr: QueryScalarExpr,
+		baseOp: '==' | '<' | '<=' | '>' | '>=',
+	): void => {
+		if (subjExpr.kind !== 'subject') return;
+		const subject = resolveUnassignedSubj(subjExpr.subject);
+		if (!subject) return;
+
+		switch (peerExpr.kind) {
+			case 'number':
+				out.push({
+					subject,
+					baseOp,
+					target: {
+						kind: 'scalar',
+						operand: { kind: 'number', value: peerExpr.value },
+						expectedType: 'number',
+					},
+				});
+				return;
+			case 'boolean':
+				out.push({
+					subject,
+					baseOp,
+					target: {
+						kind: 'scalar',
+						operand: { kind: 'checkbox', value: peerExpr.value },
+						expectedType: 'checkbox',
+					},
+				});
+				return;
+			case 'temporal': {
+				const parsed = parseTemporalExpr(peerExpr.raw, {
+					allowYearOnly: true,
+					allowRelative: true,
+					timeZone: resolvedConfig.timeZone,
+					referenceTimeMs,
+				});
+				if (!parsed.ok) return;
+				const opnd: RuntimeCoercibleOperand = {
+					kind: 'temporal',
+					interval: parsed.interval,
+					raw: peerExpr.raw,
+				};
+				out.push({
+					subject,
+					baseOp,
+					target: {
+						kind: 'scalar',
+						operand: opnd,
+						expectedType: expectedTypeForOperand(opnd),
+					},
+				});
+				return;
+			}
+			case 'string':
+			case 'wikilink': {
+				const val = peerExpr.kind === 'string' ? peerExpr.value : peerExpr.target;
+				out.push({
+					subject,
+					baseOp,
+					target: {
+						kind: 'scalar',
+						operand: { kind: 'text', value: val },
+						expectedType: 'text',
+					},
+				});
+				return;
+			}
+			case 'this': {
+				if (!hostDoc) return;
+				const res = resolveThisReference(hostDoc, peerExpr.segments);
+				if (!res.resolved) return;
+				const operands = res.values.map((v) => {
+					const t = coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone);
+					const operand = hostTargetToRuntimeOperand(t);
+					return { operand, expectedType: expectedTypeForOperand(operand) };
+				});
+				if (operands.length > 0) {
+					out.push({ subject, baseOp, target: { kind: 'this', operands } });
+				}
+				return;
+			}
+			case 'query':
+				out.push({
+					subject,
+					baseOp,
+					target: {
+						kind: 'query',
+						queryName: peerExpr.queryName,
+						segments: peerExpr.segments,
+					},
+				});
+				return;
+			case 'binary':
+				if (isTemporalScalarExpr(peerExpr)) {
+					pushTemporalExpectation(subject);
+				} else if (!isDurationScalarExpr(peerExpr)) {
+					pushNumberExpectation(subject);
+				}
+				return;
+			case 'null':
+			case 'duration':
+			case 'regex':
+			case 'subject':
+				return;
+		}
+	};
 
 	const visit = (node: SearchAST, inCollection: boolean): void => {
 		switch (node.type) {
@@ -134,128 +354,27 @@ export function extractUnassignedTargetExpectations(
 				return;
 			case 'PREDICATE': {
 				if (inCollection || node.predicate.kind !== 'compare') return;
-				const { operator, rhs } = node.predicate;
+				const { lhs, operator, rhs } = node.predicate;
+				visitBinaryExpr(lhs);
+				visitBinaryExpr(rhs);
 				if (operator === 'matches' || operator === 'contains') return;
-				if (
-					(operator === '==' || operator === '!=') &&
-					(rhs.kind === 'null' || (rhs.kind === 'string' && rhs.value === ''))
-				) {
-					const low = classifyEmptyComparisonLowering(operator, rhs, 'text');
-					if (low.kind === 'epistemic_null') return;
-				}
-
-				let subject: UnassignedExpectationSubject | null = null;
-				if (node.subject.kind === 'property') {
-					if (
-						!isExplicitlyTypedQueryProperty(
-							node.subject.key,
-							resolvedConfig.propertyTypes,
-						)
-					) {
-						subject = { kind: 'key', key: node.subject.key };
-					}
-				} else if (node.subject.kind === 'classifier') {
-					const compiled = compileClassifierSelector(node.subject.rawClassifier);
-					if (
-						compiled.ok &&
-						selectorHasUnassignedKey(compiled.selector, resolvedConfig.propertyTypes)
-					) {
-						subject = { kind: 'classifier', selector: compiled.selector };
-					}
-				}
-				if (!subject) return;
-
-				const baseOp = operator === '!=' ? '==' : operator;
-				switch (rhs.kind) {
-					case 'number':
-						out.push({
-							subject,
-							baseOp,
-							target: {
-								kind: 'scalar',
-								operand: { kind: 'number', value: rhs.value },
-								expectedType: 'number',
-							},
-						});
-						return;
-					case 'boolean':
-						out.push({
-							subject,
-							baseOp,
-							target: {
-								kind: 'scalar',
-								operand: { kind: 'checkbox', value: rhs.value },
-								expectedType: 'checkbox',
-							},
-						});
-						return;
-					case 'temporal': {
-						const parsed = parseTemporalExpr(rhs.raw, {
-							allowYearOnly: true,
-							allowRelative: true,
-							timeZone: resolvedConfig.timeZone,
-							referenceTimeMs,
-						});
-						if (!parsed.ok) return;
-						const opnd: RuntimeCoercibleOperand = {
-							kind: 'temporal',
-							interval: parsed.interval,
-							raw: rhs.raw,
-						};
-						out.push({
-							subject,
-							baseOp,
-							target: {
-								kind: 'scalar',
-								operand: opnd,
-								expectedType: expectedTypeForOperand(opnd),
-							},
-						});
-						return;
-					}
-					case 'string':
-						out.push({
-							subject,
-							baseOp,
-							target: {
-								kind: 'scalar',
-								operand: { kind: 'text', value: rhs.value },
-								expectedType: 'text',
-							},
-						});
-						return;
-					case 'this': {
-						if (!hostDoc) return;
-						const res = resolveThisReference(hostDoc, rhs.segments);
-						if (!res.resolved) return;
-						const operands = res.values.map((v) => {
-							const t = coerceHostScalarForUnassignedProperty(
-								v,
-								resolvedConfig.timeZone,
-							);
-							const operand = hostTargetToRuntimeOperand(t);
-							return { operand, expectedType: expectedTypeForOperand(operand) };
-						});
-						if (operands.length > 0) {
-							out.push({ subject, baseOp, target: { kind: 'this', operands } });
+				if (operator === '==' || operator === '!=') {
+					for (const side of [rhs, lhs]) {
+						if (
+							side.kind === 'null' ||
+							(side.kind === 'string' &&
+								side.value === '' &&
+								classifyEmptyComparisonLowering(operator, side, 'text').kind ===
+									'epistemic_null')
+						) {
+							return;
 						}
-						return;
 					}
-					case 'query':
-						out.push({
-							subject,
-							baseOp,
-							target: {
-								kind: 'query',
-								queryName: rhs.queryName,
-								segments: rhs.segments,
-							},
-						});
-						return;
-					case 'null':
-					case 'regex':
-						return;
 				}
+				const baseOp = operator === '!=' ? '==' : operator;
+				recordComparePair(lhs, rhs, baseOp);
+				recordComparePair(rhs, lhs, flipBaseOp(baseOp));
+				return;
 			}
 		}
 	};

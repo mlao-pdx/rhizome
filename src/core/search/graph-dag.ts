@@ -1,7 +1,9 @@
+import { walkScalarExpr } from './ast-utils';
 import type {
 	GraphDirection,
 	GraphScopeName,
 	HopBounds,
+	QueryScalarExpr,
 	SearchAST,
 	SearchDiagnostic,
 	SourceSpan,
@@ -218,13 +220,19 @@ export function collectQueryReferences(
 		case 'COLLECTION_BLOCK':
 			return collectQueryReferences(ast.filter, out);
 		case 'PREDICATE':
-			if (ast.predicate.kind === 'compare' && ast.predicate.rhs.kind === 'query') {
-				out.push({
-					queryName: ast.predicate.rhs.queryName,
-					raw: ast.predicate.rhs.raw,
-					span: ast.predicate.rhs.span ?? ast.span ?? null,
-					kind: 'scalar_projection',
-				});
+			if (ast.predicate.kind === 'compare') {
+				const pushQueryRefs = (node: QueryScalarExpr): void => {
+					if (node.kind === 'query') {
+						out.push({
+							queryName: node.queryName,
+							raw: node.raw,
+							span: node.span ?? ast.span ?? null,
+							kind: 'scalar_projection',
+						});
+					}
+				};
+				walkScalarExpr(ast.predicate.lhs, pushQueryRefs);
+				walkScalarExpr(ast.predicate.rhs, pushQueryRefs);
 			}
 			return out;
 		case 'SCOPE_GRAPH_FILTER':
@@ -258,8 +266,16 @@ export function astUsesHostReference(ast: SearchAST): boolean {
 			return ast.children.some(astUsesHostReference);
 		case 'COLLECTION_BLOCK':
 			return astUsesHostReference(ast.filter);
-		case 'PREDICATE':
-			return ast.predicate.kind === 'compare' && ast.predicate.rhs.kind === 'this';
+		case 'PREDICATE': {
+			if (ast.predicate.kind !== 'compare') return false;
+			let foundThis = false;
+			const checkThis = (node: QueryScalarExpr): void => {
+				if (node.kind === 'this') foundThis = true;
+			};
+			walkScalarExpr(ast.predicate.lhs, checkThis);
+			if (!foundThis) walkScalarExpr(ast.predicate.rhs, checkThis);
+			return foundThis;
+		}
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
 			if (ast.target.kind === 'this_ref') return true;
@@ -284,8 +300,16 @@ export function astUsesGraphFeatures(ast: SearchAST): boolean {
 			return ast.children.some(astUsesGraphFeatures);
 		case 'COLLECTION_BLOCK':
 			return astUsesGraphFeatures(ast.filter);
-		case 'PREDICATE':
-			return ast.predicate.kind === 'compare' && ast.predicate.rhs.kind === 'query';
+		case 'PREDICATE': {
+			if (ast.predicate.kind !== 'compare') return false;
+			let foundQuery = false;
+			const checkQuery = (node: QueryScalarExpr): void => {
+				if (node.kind === 'query') foundQuery = true;
+			};
+			walkScalarExpr(ast.predicate.lhs, checkQuery);
+			if (!foundQuery) walkScalarExpr(ast.predicate.rhs, checkQuery);
+			return foundQuery;
+		}
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
 			return true;

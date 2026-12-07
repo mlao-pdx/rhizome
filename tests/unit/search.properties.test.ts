@@ -112,8 +112,15 @@ describe('Liquid-harmonized AST-driven search invariants', () => {
 					: ({ kind: 'temporal' as const, raw: literal } as const);
 				const filter = (operator: QueryComparisonOperator): SearchAST => ({
 					type: 'PREDICATE',
-					subject: { kind: 'file_field', field, rawPath: `file.${field}` },
-					predicate: { kind: 'compare', operator, rhs },
+					predicate: {
+						kind: 'compare',
+						lhs: {
+							kind: 'subject',
+							subject: { kind: 'file_field', field, rawPath: `file.${field}` },
+						},
+						operator,
+						rhs,
+					},
 				});
 				const less = prepare(filter('<'), config, referenceTimeMs);
 				const equal = prepare(filter('=='), config, referenceTimeMs);
@@ -185,16 +192,17 @@ describe('Liquid-harmonized AST-driven search invariants', () => {
 					}
 
 					// Exact 4VL 4-way completeness: P or (not P) or (is null) or (is invalid) === U!
+					const scoreSubj = {
+						kind: 'property' as const,
+						key: 'score',
+						rawKey: 'score',
+						explicitNamespace: false,
+					};
 					const eq10: SearchAST = {
 						type: 'PREDICATE',
-						subject: {
-							kind: 'property',
-							key: 'score',
-							rawKey: 'score',
-							explicitNamespace: false,
-						},
 						predicate: {
 							kind: 'compare',
+							lhs: { kind: 'subject', subject: scoreSubj },
 							operator: '==',
 							rhs: { kind: 'number', value: 10, raw: '10' },
 						},
@@ -202,23 +210,21 @@ describe('Liquid-harmonized AST-driven search invariants', () => {
 					const neq10 = negateAST(eq10);
 					const isNull: SearchAST = {
 						type: 'PREDICATE',
-						subject: {
-							kind: 'property',
-							key: 'score',
-							rawKey: 'score',
-							explicitNamespace: false,
+						predicate: {
+							kind: 'epistemic',
+							subject: scoreSubj,
+							state: 'null',
+							negated: false,
 						},
-						predicate: { kind: 'epistemic', state: 'null', negated: false },
 					};
 					const isInvalid: SearchAST = {
 						type: 'PREDICATE',
-						subject: {
-							kind: 'property',
-							key: 'score',
-							rawKey: 'score',
-							explicitNamespace: false,
+						predicate: {
+							kind: 'epistemic',
+							subject: scoreSubj,
+							state: 'invalid',
+							negated: false,
 						},
-						predicate: { kind: 'epistemic', state: 'invalid', negated: false },
 					};
 					const fourWayComplete = prepare(
 						logical('OR', [eq10, neq10, isNull, isInvalid]),

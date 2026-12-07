@@ -46,9 +46,13 @@ export type SortDirection = 'asc' | 'desc';
 
 const GRAIN_ORDER: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 	year: 0,
-	month: 1,
-	day: 2,
-	minute: 3,
+	quarter: 1,
+	month: 2,
+	week: 3,
+	day: 4,
+	minute: 5,
+	second: 6,
+	ms: 7,
 });
 
 const ALLOWED_SORT_NAMED_KEYS: ReadonlySet<string> = new Set(['exact']);

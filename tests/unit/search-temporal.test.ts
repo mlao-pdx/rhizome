@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+	CalendarShiftMemo,
 	compareDateIntervals,
 	daysInMonth,
 	isLeapYear,
+	isoWeeksInYear,
 	isValidReferenceTimeMs,
 	MAX_SAFE_EPOCH_MS,
+	parseDurationLiteral,
 	parseSingleTemporalAtom,
 	parseTemporalExpr,
+	shiftDateInterval,
 	wallClockToUtcMs,
 	type DateInterval,
 	type TemporalParseOptions,
@@ -620,5 +624,160 @@ describe('compareDateIntervals', () => {
 
 		expect(compareDateIntervals(inside, 'EXISTS', Q)).toBe(false);
 		expect(compareDateIntervals(inside, ':', Q)).toBe(false);
+	});
+
+	it('parses YYYY-Q1..Q4 and YYYY-W01..W53 (52- vs 53-week ISO years) and rejects malformed quarters/weeks', () => {
+		const utcOpts: TemporalParseOptions = {
+			allowYearOnly: true,
+			allowRelative: true,
+			timeZone: 'UTC',
+			referenceTimeMs: REF_TIME_MS,
+		};
+
+		expect(parseTemporalExpr('2026-Q1', utcOpts)).toEqual({
+			ok: true,
+			interval: {
+				start: Date.UTC(2026, 0, 1),
+				end: Date.UTC(2026, 3, 1),
+				grain: 'quarter',
+				raw: '2026-Q1',
+			},
+		});
+		expect(parseTemporalExpr('2026-Q4', utcOpts)).toEqual({
+			ok: true,
+			interval: {
+				start: Date.UTC(2026, 9, 1),
+				end: Date.UTC(2027, 0, 1),
+				grain: 'quarter',
+				raw: '2026-Q4',
+			},
+		});
+
+		// 2025 is a 52-week ISO year; 2026 is a 53-week ISO year (2026-01-01 is Thursday)
+		expect(isoWeeksInYear(2025)).toBe(52);
+		expect(isoWeeksInYear(2026)).toBe(53);
+
+		expect(parseTemporalExpr('2026-W01', utcOpts)).toEqual({
+			ok: true,
+			interval: {
+				start: Date.UTC(2025, 11, 29),
+				end: Date.UTC(2026, 0, 5),
+				grain: 'week',
+				raw: '2026-W01',
+			},
+		});
+		expect(parseTemporalExpr('2026-W53', utcOpts)).toEqual({
+			ok: true,
+			interval: {
+				start: Date.UTC(2026, 11, 28),
+				end: Date.UTC(2027, 0, 4),
+				grain: 'week',
+				raw: '2026-W53',
+			},
+		});
+		expect(parseTemporalExpr('2026-Q1..2026-Q3', utcOpts)).toEqual({
+			ok: true,
+			interval: {
+				start: Date.UTC(2026, 0, 1),
+				end: Date.UTC(2026, 9, 1),
+				grain: 'range',
+				raw: '2026-Q1..2026-Q3',
+			},
+		});
+
+		for (const bad of [
+			'2025-W53',
+			'2026-W00',
+			'2026-W54',
+			'2026-W1',
+			'2026-Q0',
+			'2026-Q5',
+			'2026-q4',
+			'2026-w01',
+		]) {
+			expect(parseTemporalExpr(bad, utcOpts).ok, bad).toBe(false);
+		}
+	});
+
+	it('resolves all 9 compact and spaced duration units across DST transitions, memoization, and overflow bounds', () => {
+		const laOpts: TemporalParseOptions = {
+			allowYearOnly: true,
+			allowRelative: true,
+			timeZone: 'America/Los_Angeles',
+			referenceTimeMs: Date.parse('2026-03-07T20:00:00Z'), // Sat before US spring-forward DST
+		};
+
+		expect(parseDurationLiteral('30m')).toEqual({ amount: 30, unit: 'min', raw: '30m' });
+		expect(parseDurationLiteral('-250ms')).toEqual({ amount: -250, unit: 'ms', raw: '-250ms' });
+
+		// Spring-forward 2026-03-08 in America/Los_Angeles is a 23-hour local day
+		const springDay = parseTemporalExpr('@today+1d', laOpts);
+		expect(springDay.ok).toBe(true);
+		if (springDay.ok) {
+			expect(springDay.interval.end - springDay.interval.start).toBe(23 * 3_600_000);
+		}
+
+		// Fall-back 2026-11-01 in America/Los_Angeles is a 25-hour local day
+		const fallOpts: TemporalParseOptions = {
+			...laOpts,
+			referenceTimeMs: Date.parse('2026-10-31T20:00:00Z'),
+		};
+		const fallDay = parseTemporalExpr('@today+1d', fallOpts);
+		expect(fallDay.ok).toBe(true);
+		if (fallDay.ok) {
+			expect(fallDay.interval.end - fallDay.interval.start).toBe(25 * 3_600_000);
+		}
+
+		// Compact 9-unit offsets on non-day `@` anchors and YYYY-MM-DD literals
+		for (const expr of [
+			'@now-30min',
+			'@now+5s',
+			'@now-250ms',
+			'@thisquarter+1q',
+			'@thisweek-2w',
+			'@thismonth+3mo',
+			'@thisyear-1y',
+			'@today+9h',
+			'2026-12-06-14d',
+			'2026-12-06+2w',
+			'2026-12-06+6h',
+		]) {
+			expect(parseTemporalExpr(expr, laOpts).ok, expr).toBe(true);
+		}
+		expect(parseTemporalExpr('@thisweek+1', laOpts).ok).toBe(false);
+		expect(parseTemporalExpr('@now-5', laOpts).ok).toBe(false);
+
+		// Sub-day clock shifts translate [start + deltaMs, end + deltaMs) purely & invertibly
+		const baseRes = parseTemporalExpr('2026-03-08', laOpts);
+		expect(baseRes.ok).toBe(true);
+		if (baseRes.ok) {
+			const plus9h = shiftDateInterval(baseRes.interval, 9, 'h', 'America/Los_Angeles')!;
+			expect(plus9h.start).toBe(baseRes.interval.start + 9 * 3_600_000);
+			expect(plus9h.end).toBe(baseRes.interval.end + 9 * 3_600_000);
+			const back = shiftDateInterval(plus9h, -9, 'h', 'America/Los_Angeles')!;
+			expect(back.start).toBe(baseRes.interval.start);
+			expect(back.end).toBe(baseRes.interval.end);
+
+			const memo = new CalendarShiftMemo('America/Los_Angeles');
+			const m1 = shiftDateInterval(baseRes.interval, 3, 'w', 'America/Los_Angeles', memo);
+			const m2 = shiftDateInterval(baseRes.interval, 3, 'w', 'America/Los_Angeles', memo);
+			expect(memo.size).toBe(1);
+			expect(m2).toBe(m1);
+
+			expect(shiftDateInterval(baseRes.interval, 400_000, 'y', 'UTC')).toBeNull();
+			expect(
+				shiftDateInterval(
+					{
+						start: MAX_SAFE_EPOCH_MS - 500,
+						end: MAX_SAFE_EPOCH_MS - 100,
+						grain: 'ms',
+						raw: '',
+					},
+					1,
+					's',
+					'UTC',
+				),
+			).toBeNull();
+		}
 	});
 });

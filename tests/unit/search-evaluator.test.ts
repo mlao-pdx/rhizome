@@ -352,4 +352,194 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		assertHostQuery('.num > @this.properties.bad_num', []);
 		assertHostQuery('not (.num > @this.properties.bad_num)', []);
 	});
+
+	it('evaluates Tier-1/2/3 arithmetic & duration shifts, /0 & %0 vacuity, directional temporal ==, tasks correlation, and mistyped INVALID diagnostics', () => {
+		const cfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: {
+				done: 'number',
+				total: 'number',
+				due: 'date',
+				start: 'date',
+			},
+		});
+		if (!cfgRes.ok) throw new Error('Config failed');
+		const cfg = cfgRes.config;
+		const ref = Date.parse('2026-10-22T12:00:00Z');
+
+		const host = makeDoc(cfg, 'Host.md', { frontmatter: { cap: 80 } });
+		const priorSprint = makeDoc(cfg, 'Sprint.md', { frontmatter: { end: '2026-11-01' } });
+		const priorMap = new Map([['sprint', [priorSprint]]]);
+
+		const nPass: NormalizedDocument = {
+			...makeDoc(cfg, 'Pass.md', {
+				frontmatter: {
+					done: 9,
+					total: 10,
+					start: '2026-10-01',
+					due: '2026-10-20',
+					window: '2026-10',
+					budget: 100,
+					actual: 120,
+				},
+			}),
+			tasks: [
+				{
+					text: 'Late task',
+					status: 'done',
+					symbol: 'x',
+					done: true,
+					priority: 'normal',
+					due: '2026-10-10',
+					scheduled: null,
+					start: null,
+					created: null,
+					completed: '2026-10-15',
+					cancelled: null,
+					repeat: null,
+					id: null,
+					dependsOn: [],
+					tags: [],
+					origin: 'Pass.md#L2',
+				},
+			],
+		};
+		const nZeroDiv = makeDoc(cfg, 'ZeroDiv.md', {
+			frontmatter: {
+				done: 5,
+				total: 0,
+				start: '2026-10-01',
+				due: '2026-11-15',
+				window: '2026-10-22',
+				budget: 100,
+				actual: 105,
+			},
+		});
+		const nMistyped = makeDoc(cfg, 'Mistyped.md', {
+			frontmatter: {
+				done: 9,
+				total: 10,
+				budget: 'TBD',
+				actual: 200,
+			},
+		});
+		const docs = [nPass, nZeroDiv, nMistyped];
+
+		const checkBoth = (q: string, expectedPaths: string[], expectDiagCount?: number) => {
+			const compiled = compileQuery(q, cfg, ref, host, new Set(['sprint']));
+			expect(compiled.executable, q).toBe(true);
+			const fast = evaluateVault(docs, compiled.prepared!, priorMap);
+			const oracle = oracleEvaluateVault(docs, compiled.prepared!, priorMap);
+			expect(
+				fast.matches.map((d) => d.file.path),
+				q,
+			).toEqual(expectedPaths);
+			expect(
+				oracle.matches.map((d) => d.file.path),
+				q,
+			).toEqual(expectedPaths);
+			if (expectDiagCount !== undefined) {
+				expect(fast.propertyDiagnostics.length).toBe(expectDiagCount);
+				expect(oracle.propertyDiagnostics).toEqual(fast.propertyDiagnostics);
+			}
+		};
+
+		// Tier-3 ratio + Tier-1 `@this` fold; `/ 0` is VACUOUS so `not (...)` ALSO excludes `ZeroDiv.md`!
+		checkBoth('(.done / .total) * 100 >= @this.properties.cap', ['Pass.md', 'Mistyped.md']);
+		checkBoth('not ((.done / .total) * 100 >= @this.properties.cap)', []);
+		checkBoth('.done % .total == 0', []);
+		checkBoth('not (.done % .total == 0)', ['Pass.md', 'Mistyped.md']);
+
+		// Tier-3 candidate property + duration (`start + 3w`) and Tier-2 `@query` + duration (`@query.sprint.end + 1w`)
+		checkBoth('.due <= .start + 3w', ['Pass.md']);
+		checkBoth('.due <= @query.sprint.properties.end + 1w', ['Pass.md']);
+
+		// Directional `@today == .window`: 2026-10-22 ⊆ 2026-10 AND 2026-10-22 ⊆ 2026-10-22, while `.window == @today` only matches exact day!
+		checkBoth('@today == .window', ['Pass.md', 'ZeroDiv.md']);
+		checkBoth('.window == @today', ['ZeroDiv.md']);
+
+		// Unassigned mistyped `"TBD"` inside arithmetic evaluates to INVALID and emits DOC_INVALID_PROPERTY_VALUE
+		checkBoth('.actual > .budget * 1.1', ['Pass.md'], 1);
+		checkBoth('not (.actual > .budget * 1.1)', ['ZeroDiv.md'], 1);
+
+		// Correlated task sub-field comparison `tasks { completed > due }`
+		checkBoth('tasks { completed > due }', ['Pass.md']);
+	});
+
+	it('meets the < 50 ms 20,000-note latency gate for numeric ratio and calendar duration-shift queries', () => {
+		const cfgRes = initEngineConfig({
+			timeZone: 'America/New_York',
+			propertyTypes: {
+				done: 'number',
+				total: 'number',
+				due: 'date',
+				start: 'date',
+			},
+		});
+		if (!cfgRes.ok) throw new Error('Config failed');
+		const cfg = cfgRes.config;
+		const ref = Date.parse('2026-10-22T15:30:00Z');
+
+		const startDates = [
+			'2026-01-15',
+			'2026-03-07',
+			'2026-03-08',
+			'2026-06-01',
+			'2026-10-01',
+			'2026-10-31',
+			'2026-11-01',
+			'2026-12-10',
+		];
+		const dueDates = [
+			'2026-01-25',
+			'2026-04-10',
+			'2026-03-20',
+			'2026-07-01',
+			'2026-10-20',
+			'2026-11-15',
+			'2026-12-01',
+			'2026-12-25',
+		];
+
+		const vault20k = Array.from({ length: 20_000 }, (_, i) =>
+			makeDoc(cfg, `Bench/note-${String(i)}.md`, {
+				frontmatter: {
+					done: i % 10,
+					total: i % 25 === 0 ? 0 : 10,
+					start: startDates[i % startDates.length]!,
+					due: dueDates[i % dueDates.length]!,
+				},
+			}),
+		);
+
+		const ratioPrepared = compileQuery('.done / .total >= 0.8', cfg, ref).prepared!;
+		const shiftPrepared = compileQuery('.due <= .start + 3w', cfg, ref).prepared!;
+
+		// Warm up JIT, then take best of 3 passes to isolate evaluation cost from fixture GC pauses
+		evaluateVault(vault20k.slice(0, 200), ratioPrepared);
+		evaluateVault(vault20k.slice(0, 200), shiftPrepared);
+
+		let ratioMs = Infinity;
+		let ratioCount = 0;
+		for (let pass = 0; pass < 3; pass++) {
+			const t0 = performance.now();
+			const ratioRes = evaluateVault(vault20k, ratioPrepared);
+			ratioMs = Math.min(ratioMs, performance.now() - t0);
+			ratioCount = ratioRes.matches.length;
+		}
+
+		let shiftMs = Infinity;
+		let shiftCount = 0;
+		for (let pass = 0; pass < 3; pass++) {
+			const t1 = performance.now();
+			const shiftRes = evaluateVault(vault20k, shiftPrepared);
+			shiftMs = Math.min(shiftMs, performance.now() - t1);
+			shiftCount = shiftRes.matches.length;
+		}
+
+		expect(ratioCount).toBeGreaterThan(0);
+		expect(shiftCount).toBeGreaterThan(0);
+		expect(ratioMs).toBeLessThan(50);
+		expect(shiftMs).toBeLessThan(50);
+	});
 });

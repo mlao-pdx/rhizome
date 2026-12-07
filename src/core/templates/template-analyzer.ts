@@ -11,6 +11,7 @@ import {
 	type DiagnosticCode,
 	DotSelector,
 	DottedPath,
+	DurationLiteral,
 	GraphArrow,
 	Identifier,
 	IsKw,
@@ -18,11 +19,14 @@ import {
 	LIQUID_INLINE_COMMENT_PATTERN,
 	LParen,
 	MatchesKw,
+	Minus,
 	type NormalizedDocument,
 	Not,
 	NullKw,
 	NumberLiteral,
 	Or,
+	Percent,
+	Plus,
 	QueryReference,
 	QuotedString,
 	RBrace,
@@ -34,7 +38,9 @@ import {
 	type SearchAST,
 	SearchKw,
 	SearchLexer,
+	Slash,
 	type SourceSpan,
+	Star,
 	TagLiteral,
 	ThisReference,
 	WikiLinkValue,
@@ -266,7 +272,7 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 	}
 
 	const tokenRe =
-		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\bmatches\s+\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gm;
+		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\bmatches\s+\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+(?:ms|min|mo|y|q|w|d|h|m|s)?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
 	let match: RegExpExecArray | null;
 	while ((match = tokenRe.exec(inner)) !== null) {
 		if (match[1] !== undefined) {
@@ -552,7 +558,16 @@ function analyzeQueryBody(
 			type === BooleanLiteral
 		) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-keyword' });
-		} else if (type === CompOp || type === Colon || type === GraphArrow) {
+		} else if (
+			type === CompOp ||
+			type === Colon ||
+			type === GraphArrow ||
+			type === Star ||
+			type === Slash ||
+			type === Percent ||
+			type === Plus ||
+			type === Minus
+		) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-operator' });
 		} else if (type === DotSelector) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-property' });
@@ -564,6 +579,7 @@ function analyzeQueryBody(
 			});
 		} else if (
 			type === DateTimeLiteral ||
+			type === DurationLiteral ||
 			type === NumberLiteral ||
 			type === ThisReference ||
 			type === QueryReference

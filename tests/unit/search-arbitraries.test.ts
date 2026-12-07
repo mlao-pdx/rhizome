@@ -41,9 +41,12 @@ describe('printable executable AST generator', () => {
 		for (const operator of ['==', '!=', '<', '>', '<=', '>=', 'contains'] as const) {
 			const ast: SearchAST = {
 				type: 'PREDICATE',
-				subject: { kind: 'string_collection', collection: 'tags' },
 				predicate: {
 					kind: 'compare',
+					lhs: {
+						kind: 'subject',
+						subject: { kind: 'string_collection', collection: 'tags' },
+					},
 					operator,
 					rhs: { kind: 'string', value: 'work', quoted: true, raw: '"work"' },
 				},
@@ -75,14 +78,17 @@ describe('printable executable AST generator', () => {
 		);
 		const pred = (val: string): SearchAST => ({
 			type: 'PREDICATE',
-			subject: {
-				kind: 'property',
-				key: 'labels',
-				rawKey: 'labels',
-				explicitNamespace: false,
-			},
 			predicate: {
 				kind: 'compare',
+				lhs: {
+					kind: 'subject',
+					subject: {
+						kind: 'property',
+						key: 'labels',
+						rawKey: 'labels',
+						explicitNamespace: false,
+					},
+				},
 				operator: '==',
 				rhs: { kind: 'string', value: val, quoted: true, raw: `"${val}"` },
 			},
@@ -103,9 +109,16 @@ describe('printable executable AST generator', () => {
 			const config = evaluatorConfig('UTC');
 			const leaf = (value: string): SearchAST => ({
 				type: 'PREDICATE',
-				subject: { kind: 'file_field', field: 'basename', rawPath: 'file.basename' },
 				predicate: {
 					kind: 'compare',
+					lhs: {
+						kind: 'subject',
+						subject: {
+							kind: 'file_field',
+							field: 'basename',
+							rawPath: 'file.basename',
+						},
+					},
 					operator: 'contains',
 					rhs: { kind: 'string', value, quoted: true, raw: JSON.stringify(value) },
 				},

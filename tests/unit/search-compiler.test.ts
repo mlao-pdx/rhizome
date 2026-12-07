@@ -134,4 +134,42 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 		expect(neqHint.executable).toBe(true);
 		expect(neqHint.diagnostics.map((d) => d.code)).toContain('HINT_PROP_NEQ_EXISTENCE');
 	});
+
+	it('type-checks arithmetic & 9-unit duration shifts in Pass 1 and rejects Date - Date with a duration-shift hint', () => {
+		for (const valid of [
+			'(.score / .rating) * 100 >= 80',
+			'.due <= @today + 3w',
+			'1w + .due >= 2026-Q4',
+			'@today == .due',
+			'10 < .score + 2',
+			'.due >= @thisquarter - 1q',
+			'.meeting <= @now + 30min',
+		]) {
+			const res = compileQuery(valid, config, REF_MS);
+			expect(res.executable, `${valid}: ${JSON.stringify(res.diagnostics)}`).toBe(true);
+		}
+
+		// Subtracting two temporal expressions fails Pass 1 with fix-it hint
+		for (const dateMinusDate of [
+			'.due - .meeting > 7d',
+			'@today - .due > 7d',
+			'.unassigned_due - @today > 7d',
+			'file.modified - file.created > 7d',
+		]) {
+			const res = compileQuery(dateMinusDate, config, REF_MS);
+			expect(res.executable, dateMinusDate).toBe(false);
+			expect(res.diagnostics.map((d) => d.code)).toContain('ERROR_INVALID_OPERATOR_FOR_TYPE');
+			expect(res.diagnostics.some((d) => (d.hint ?? '').includes('+'))).toBe(true);
+		}
+
+		// Unitless number shifted onto temporal fails Pass 1 with unit hint
+		const unitlessShift = compileQuery('@today + 7 == .due', config, REF_MS);
+		expect(unitlessShift.executable).toBe(false);
+		expect(unitlessShift.diagnostics[0]?.hint).toContain('7d');
+
+		// Standalone duration comparison fails Pass 1
+		const rawDurCmp = compileQuery('.score == 3w', config, REF_MS);
+		expect(rawDurCmp.executable).toBe(false);
+		expect(rawDurCmp.diagnostics[0]?.code).toBe('ERROR_INVALID_OPERATOR_FOR_TYPE');
+	});
 });

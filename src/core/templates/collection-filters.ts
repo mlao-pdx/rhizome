@@ -153,10 +153,7 @@ function matchesPreparedWhereTarget(actualVal: unknown, target: PreparedWhereTar
 			true,
 		);
 		if (intActual) {
-			return (
-				compareDateIntervals(intActual, '=', intExpected) ||
-				compareDateIntervals(intExpected, '=', intActual)
-			);
+			return compareDateIntervals(intActual, '==', intExpected);
 		}
 	}
 

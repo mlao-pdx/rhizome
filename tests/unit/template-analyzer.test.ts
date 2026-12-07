@@ -388,5 +388,18 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		expect(scriptSliceTexts('liquid-variable')).toContain('@query.tasks');
 		expect(scriptSliceTexts('comment')).toContain('# post-query comment');
 		expect(scriptSliceTexts('liquid-delimiter')).toEqual(['{%', '%}']);
+
+		// Arithmetic operators, contextual division `/` vs regex, and 9-unit durations highlight cleanly
+		const arithSrc =
+			'{% query q %}(.done / .total) * 100 >= 80 and .due <= @today + 3w and .title matches /^ok/i{% endquery %}';
+		const arithAnalysis = analyzeRhizomeCodeBlock(arithSrc, cfgRes.config, PINNED_REF_MS);
+		expect(arithAnalysis.diagnostics).toEqual([]);
+		const arithByKind = (kind: string) =>
+			arithAnalysis.tokens
+				.filter((t) => t.kind === kind)
+				.map((t) => arithSrc.slice(t.startOffset, t.endOffset));
+		expect(arithByKind('query-operator')).toEqual(['/', '*', '>=', '<=', '+']);
+		expect(arithByKind('query-date')).toEqual(['100', '80', '@today', '3w']);
+		expect(arithByKind('query-regex')).toEqual(['/^ok/i']);
 	});
 });

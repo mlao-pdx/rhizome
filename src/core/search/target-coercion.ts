@@ -120,18 +120,13 @@ function evalTemporalPair(
 	lInt: DateInterval,
 	op: '==' | '<' | '<=' | '>' | '>=',
 	rInt: DateInterval,
-	symmetricTemporalEq: boolean,
 ): 'TRUE' | 'FALSE' {
-	if (op === '==' && symmetricTemporalEq) {
-		return fromBoolean2VL(
-			compareDateIntervals(lInt, '==', rInt) || compareDateIntervals(rInt, '==', lInt),
-		);
-	}
 	return fromBoolean2VL(compareDateIntervals(lInt, op, rInt));
 }
 
 /**
  * Shared commutative target-coerced 4VL comparison across `@core/search` and Liquid 4VL predicates.
+ * Temporal `==` is strictly directional containment (`lhs ⊆ rhs`).
  */
 export function compareRuntimeOperands4VL(
 	op: '==' | '<' | '<=' | '>' | '>=' | 'contains',
@@ -139,7 +134,6 @@ export function compareRuntimeOperands4VL(
 	rhs: RuntimeCoercibleOperand,
 	temporalCtx: TemporalCoercionContext,
 	options?: {
-		readonly symmetricTemporalEq?: boolean;
 		readonly arrayMembershipContains?: boolean;
 	},
 ): Truth4VL {
@@ -152,8 +146,6 @@ export function compareRuntimeOperands4VL(
 		return fromBoolean2VL(rhsStr.length > 0 && lhsStr.includes(rhsStr));
 	}
 
-	const symEq = options?.symmetricTemporalEq === true;
-
 	if (lhs.kind === 'number' && rhs.kind === 'number') {
 		return fromBoolean2VL(compareNumbers(lhs.value, op, rhs.value));
 	}
@@ -161,7 +153,7 @@ export function compareRuntimeOperands4VL(
 		return op === '==' ? fromBoolean2VL(lhs.value === rhs.value) : 'INVALID';
 	}
 	if (lhs.kind === 'temporal' && rhs.kind === 'temporal') {
-		return evalTemporalPair(lhs.interval, op, rhs.interval, symEq);
+		return evalTemporalPair(lhs.interval, op, rhs.interval);
 	}
 	if (lhs.kind === 'text' && rhs.kind === 'text') {
 		return fromBoolean2VL(compareStrings(lhs.value, op, rhs.value));
@@ -194,7 +186,7 @@ export function compareRuntimeOperands4VL(
 			timeZone: temporalCtx.timeZone,
 			referenceTimeMs: temporalCtx.referenceTimeMs,
 		});
-		return parsed.ok ? evalTemporalPair(lhs.interval, op, parsed.interval, symEq) : 'INVALID';
+		return parsed.ok ? evalTemporalPair(lhs.interval, op, parsed.interval) : 'INVALID';
 	}
 	if (lhs.kind === 'text' && rhs.kind === 'temporal') {
 		const parsed = parseTemporalExpr(lhs.value, {
@@ -202,7 +194,7 @@ export function compareRuntimeOperands4VL(
 			allowRelative: false,
 			timeZone: temporalCtx.timeZone,
 		});
-		return parsed.ok ? evalTemporalPair(parsed.interval, op, rhs.interval, symEq) : 'INVALID';
+		return parsed.ok ? evalTemporalPair(parsed.interval, op, rhs.interval) : 'INVALID';
 	}
 
 	if (lhs.kind === 'temporal' && rhs.kind === 'number') {
@@ -214,7 +206,7 @@ export function compareRuntimeOperands4VL(
 			allowRelative: false,
 			timeZone: temporalCtx.timeZone,
 		});
-		return parsed.ok ? evalTemporalPair(lhs.interval, op, parsed.interval, symEq) : 'INVALID';
+		return parsed.ok ? evalTemporalPair(lhs.interval, op, parsed.interval) : 'INVALID';
 	}
 	if (lhs.kind === 'number' && rhs.kind === 'temporal') {
 		if (!Number.isSafeInteger(lhs.value) || lhs.value < 1000 || lhs.value > 9999) {
@@ -225,7 +217,7 @@ export function compareRuntimeOperands4VL(
 			allowRelative: false,
 			timeZone: temporalCtx.timeZone,
 		});
-		return parsed.ok ? evalTemporalPair(parsed.interval, op, rhs.interval, symEq) : 'INVALID';
+		return parsed.ok ? evalTemporalPair(parsed.interval, op, rhs.interval) : 'INVALID';
 	}
 
 	return 'INVALID';

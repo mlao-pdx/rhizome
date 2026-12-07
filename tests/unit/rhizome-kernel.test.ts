@@ -319,5 +319,57 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 				/Remove quotes around property paths/i,
 			);
 		});
+
+		it('supports ISO quarter/week/datetime literals, :ss/.sss display precision, clock-shifted day ranges, and rejects malformed ISO tokens', async () => {
+			const liquid = createTestEngine();
+			const ctx = new Context(
+				{},
+				liquid.options,
+				{ globals: createPinnedGlobals() },
+				{ liquid },
+			);
+
+			const rendered = (await liquid.parseAndRender(
+				[
+					'q={{ 2026-Q4 }}',
+					'qplus={{ 2026-Q4 + 1q }}',
+					'w={{ 2026-W53 }}',
+					'w01={{ 2026-W01 }}',
+					'sec={{ 2026-10-31T08:30:45Z }}',
+					'ms={{ 2026-10-31T08:30:45.125Z }}',
+					'day9h={{ 2026-10-31 + 9h }}',
+					'combo={{ 2026-10-01 + (1w + 2d) }}',
+					'iterq={% for q in 2026-Q1..2026-Q3 %}{{ q }};{% endfor %}',
+					'iterw={% for w in 2026-W01..2026-W03 %}{{ w }};{% endfor %}',
+				].join('\n'),
+				ctx,
+			)) as string;
+
+			expect(rendered).toBe(
+				[
+					'q=2026-Q4',
+					'qplus=2027-Q1',
+					'w=2026-W53',
+					'w01=2026-W01',
+					'sec=2026-10-31T08:30:45',
+					'ms=2026-10-31T08:30:45.125',
+					'day9h=2026-10-31T09:00..2026-11-01T08:59',
+					'combo=2026-10-10',
+					'iterq=2026-Q1;2026-Q2;2026-Q3;',
+					'iterw=2026-W01;2026-W02;2026-W03;',
+				].join('\n'),
+			);
+
+			for (const malformed of [
+				'{{ 2025-W53 }}',
+				'{{ 2026-W1 }}',
+				'{{ 2026-W00 }}',
+				'{{ 2026-Q5 }}',
+				'{{ 2026-02-30 }}',
+				'{{ @thisweek+1 }}',
+			]) {
+				expect(() => liquid.parse(malformed), malformed).toThrow();
+			}
+		});
 	});
 });

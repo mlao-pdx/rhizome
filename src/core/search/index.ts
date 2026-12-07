@@ -12,10 +12,16 @@ export * from './span-table';
 export * from './stage0-digests';
 export * from './scopes';
 export * from './config';
+export * from './temporal-shift';
 export * from './temporal';
 export * from './property-coercion';
 export * from './property-assessment';
 export * from './target-coercion';
+export {
+	combineScalarOutcomes,
+	type ScalarExprValue,
+	type ScalarOutcome,
+} from './scalar-expr-plan';
 export * from './query-coercion-diagnostics';
 export * from './host-reference';
 export * from './inline-tag-excision';

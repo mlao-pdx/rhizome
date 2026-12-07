@@ -287,12 +287,14 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 			return `search(${args.join(', ')})`;
 		}
 		case 'PREDICATE': {
-			const s = formatSubjectDisplay(node.subject);
-			if (node.predicate.kind === 'bare') return s;
+			if (node.predicate.kind === 'bare') {
+				return formatSubjectDisplay(node.predicate.subject);
+			}
 			if (node.predicate.kind === 'epistemic') {
+				const s = formatSubjectDisplay(node.predicate.subject);
 				return `${s} is ${node.predicate.negated ? 'not ' : ''}${node.predicate.state}`;
 			}
-			return `${s} ${node.predicate.operator} ${formatRhsOperandDisplay(node.predicate.rhs)}`;
+			return `${formatRhsOperandDisplay(node.predicate.lhs)} ${node.predicate.operator} ${formatRhsOperandDisplay(node.predicate.rhs)}`;
 		}
 		case 'COLLECTION_BLOCK': {
 			const inner = extractAstSlice('', node.filter);

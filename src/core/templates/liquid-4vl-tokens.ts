@@ -6,6 +6,7 @@ import {
 	type EpistemicStateKeyword,
 	type ObsidianPropertyType,
 	type PropertyOccurrence,
+	type ScalarOutcome,
 	type Truth4VL,
 	type TypedPropertyValue,
 } from '@core/search';
@@ -129,9 +130,40 @@ export class ClosedWorldValueCarrier extends Drop {
 	}
 }
 
+/** Drop carrying computed 4VL scalar/temporal outcomes across arithmetic/shift subexpressions. */
+export class Computed4VLCarrier extends Drop {
+	readonly outcomes: readonly ScalarOutcome[];
+	readonly closedWorld: boolean;
+
+	constructor(outcomes: readonly ScalarOutcome[], closedWorld = false) {
+		super();
+		this.outcomes = outcomes;
+		this.closedWorld = closedWorld;
+	}
+
+	override valueOf(): unknown {
+		for (const o of this.outcomes) {
+			if (o.state === 'value') {
+				if (
+					o.value.kind === 'number' ||
+					o.value.kind === 'checkbox' ||
+					o.value.kind === 'text'
+				) {
+					return o.value.value;
+				}
+				return o.value.raw;
+			}
+		}
+		return null;
+	}
+}
+
 export function unwrapPredicateCarrier(val: unknown): unknown {
 	if (val instanceof OpenWorldPropertyCarrier || val instanceof ClosedWorldValueCarrier) {
 		return val.rawValue;
+	}
+	if (val instanceof Computed4VLCarrier) {
+		return val.valueOf();
 	}
 	if (val instanceof Truth4VLDrop) {
 		return val.truth === 'TRUE';

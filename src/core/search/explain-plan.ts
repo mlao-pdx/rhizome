@@ -2,7 +2,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { classify } from '../scanner/classifier';
 import { compileClassifierSelector } from '../scanner/classifier-selector';
 import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
-import { collectReferencedPropertyKeys } from './ast-utils';
+import { collectReferencedPropertyKeys, walkScalarExpr } from './ast-utils';
 import {
 	FILE_SCALAR_FIELD_TYPES,
 	OBJECT_COLLECTION_SCHEMAS,
@@ -24,6 +24,7 @@ import { resolveThisReference } from './host-reference';
 import { lintQueryAST } from './linter';
 import { parseAndLowerQuery } from './parser';
 import { FORBIDDEN_KEYS } from './property-coercion';
+import { compileScalarExpr } from './scalar-expr-plan';
 import { isValidReferenceTimeMs, parseTemporalExpr } from './temporal';
 import {
 	type EngineConfig,
@@ -31,7 +32,8 @@ import {
 	type NormalizedDocument,
 	type ObsidianPropertyType,
 	type PropertyTypeRegistry,
-	type QueryRhsOperandAST,
+	type QueryScalarExpr,
+	type QuerySubjectAST,
 	type ResolvedEngineConfig,
 	type SearchAST,
 	type SearchDiagnostic,
@@ -98,16 +100,58 @@ function buildFallbackResolvedConfig(raw: EngineConfig): ResolvedEngineConfig {
 	return minimal.config;
 }
 
+function tryResolveStaticTemporalInterval(
+	expr: QueryScalarExpr,
+	propType: ObsidianPropertyType,
+	resolvedConfig: ResolvedEngineConfig,
+	referenceTimeMs: number,
+	hostDoc?: NormalizedDocument | null,
+) {
+	if (
+		expr.kind === 'temporal' ||
+		((propType === 'date' || propType === 'datetime') &&
+			expr.kind === 'number' &&
+			/^\d{4}$/.test(expr.raw))
+	) {
+		const parsed = parseTemporalExpr(expr.raw, {
+			allowYearOnly: true,
+			allowRelative: true,
+			timeZone: resolvedConfig.timeZone,
+			referenceTimeMs,
+		});
+		return parsed.ok ? parsed.interval : null;
+	}
+	if (expr.kind === 'binary') {
+		try {
+			const compiled = compileScalarExpr(
+				expr,
+				null,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				null,
+			);
+			if (compiled.tier === 1 && compiled.singleInterval !== null) {
+				return compiled.singleInterval;
+			}
+		} catch {
+			return null;
+		}
+	}
+	return null;
+}
+
 function describeRhsForExplain(
-	rhs: QueryRhsOperandAST,
+	rhs: QueryScalarExpr,
 	operator: string,
 	propType: ObsidianPropertyType,
-	timeZone: string,
+	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	validRefTime: boolean,
 	concepts: Set<ExplainConceptKey>,
 	hostDoc?: NormalizedDocument | null,
 ): string {
+	const timeZone = resolvedConfig.timeZone;
 	if (rhs.kind === 'regex') {
 		const url = buildRegex101Url(rhs.pattern, rhs.flags);
 		return `matches [${formatInlineCode(rhs.raw)}](${url})`;
@@ -125,22 +169,16 @@ function describeRhsForExplain(
 		concepts.add('cross-query-waves');
 		return `${operator} projected scalar(s) from ${formatInlineCode(rhs.raw)}`;
 	}
-	if (
-		(rhs.kind === 'temporal' ||
-			((propType === 'date' || propType === 'datetime') &&
-				rhs.kind === 'number' &&
-				/^\d{4}$/.test(rhs.raw))) &&
-		validRefTime
-	) {
-		concepts.add('temporal-intervals');
-		const parsed = parseTemporalExpr(rhs.raw, {
-			allowYearOnly: true,
-			allowRelative: true,
-			timeZone,
+	if (validRefTime) {
+		const staticInterval = tryResolveStaticTemporalInterval(
+			rhs,
+			propType,
+			resolvedConfig,
 			referenceTimeMs,
-		});
+			hostDoc,
+		);
 		if (
-			parsed.ok &&
+			staticInterval &&
 			(operator === '==' ||
 				operator === '!=' ||
 				operator === '<' ||
@@ -148,7 +186,8 @@ function describeRhsForExplain(
 				operator === '>' ||
 				operator === '>=')
 		) {
-			return formatDateIntervalWindow(parsed.interval, operator, timeZone).plainEnglish;
+			concepts.add('temporal-intervals');
+			return formatDateIntervalWindow(staticInterval, operator, timeZone).plainEnglish;
 		}
 	}
 	const valCode = formatInlineCode(
@@ -400,96 +439,133 @@ export function analyzeQueryExplain(
 				return;
 			}
 			case 'PREDICATE': {
-				const { subject, predicate } = node;
-				const subjLabel = formatInlineCode(formatSubjectDisplay(subject));
-
-				if (
-					subject.kind === 'file_field' &&
-					(subject.field === 'path' || subject.field === 'parent') &&
-					predicate.kind === 'compare' &&
-					predicate.rhs.kind === 'string' &&
-					predicate.rhs.value.length > 0
-				) {
-					pathFilterLiterals.push(predicate.rhs.value);
-				}
-
-				const isOpenWorld = subject.kind === 'property' || subject.kind === 'classifier';
-				if (isOpenWorld) {
-					concepts.add('epistemic-4vl');
-					concepts.add('property-coercion');
-				}
-				if (subject.kind === 'classifier') {
-					concepts.add('classifier-selectors');
-				}
-
-				let typeBadge = '';
-				let propType: ObsidianPropertyType = 'text';
-				if (subject.kind === 'property') {
-					const ti = resolvePropertyTypeWithOrigin(
-						subject.key,
-						effectiveConfig.propertyTypes,
-					);
-					propType = ti.type;
-					typeBadge = ` ${formatPropertyTypeInlineBadge(ti)}`;
-				} else if (subject.kind === 'classifier') {
-					const std = classify(subject.rawClassifier);
-					const sel = compileClassifierSelector(subject.rawClassifier);
-					if (sel.ok && sel.selector.literalKeys.length > 0) {
+				const { predicate } = node;
+				const resolveSubjExplain = (
+					subject: QuerySubjectAST,
+				): {
+					subjLabel: string;
+					typeBadge: string;
+					propType: ObsidianPropertyType;
+					isOpenWorld: boolean;
+				} => {
+					const subjLabel = formatInlineCode(formatSubjectDisplay(subject));
+					const isOpenWorld =
+						subject.kind === 'property' || subject.kind === 'classifier';
+					if (isOpenWorld) {
+						concepts.add('epistemic-4vl');
+						concepts.add('property-coercion');
+					}
+					if (subject.kind === 'classifier') concepts.add('classifier-selectors');
+					let typeBadge = '';
+					let propType: ObsidianPropertyType = 'text';
+					if (subject.kind === 'property') {
 						const ti = resolvePropertyTypeWithOrigin(
-							sel.selector.literalKeys[0]!.lowerKey,
+							subject.key,
 							effectiveConfig.propertyTypes,
 						);
 						propType = ti.type;
-						const modeNote = std.ok
-							? `${std.entries.length} outcome(s)`
-							: 'DAG selector (>32 outcomes / wildcard)';
-						typeBadge = ` *(${modeNote}, \`${propType}\`)*`;
-					} else {
-						typeBadge = ' *(DAG wildcard selector)*';
+						typeBadge = ` ${formatPropertyTypeInlineBadge(ti)}`;
+					} else if (subject.kind === 'classifier') {
+						const std = classify(subject.rawClassifier);
+						const sel = compileClassifierSelector(subject.rawClassifier);
+						if (sel.ok && sel.selector.literalKeys.length > 0) {
+							const ti = resolvePropertyTypeWithOrigin(
+								sel.selector.literalKeys[0]!.lowerKey,
+								effectiveConfig.propertyTypes,
+							);
+							propType = ti.type;
+							const modeNote = std.ok
+								? `${std.entries.length} outcome(s)`
+								: 'DAG selector (>32 outcomes / wildcard)';
+							typeBadge = ` *(${modeNote}, \`${propType}\`)*`;
+						} else {
+							typeBadge = ' *(DAG wildcard selector)*';
+						}
+					} else if (subject.kind === 'file_field') {
+						propType = FILE_SCALAR_FIELD_TYPES[subject.field];
+						typeBadge = ` *(Closed-World \`${propType}\`)*`;
+					} else if (subject.kind === 'collection_field') {
+						propType =
+							OBJECT_COLLECTION_SCHEMAS[subject.collection][subject.field]
+								?.propertyType ?? 'text';
+						typeBadge = ` *(Closed-World \`${propType}\`)*`;
+					} else if (subject.kind === 'item_field' && collectionCtx !== null) {
+						propType =
+							OBJECT_COLLECTION_SCHEMAS[collectionCtx][subject.field]?.propertyType ??
+							'text';
 					}
-				} else if (subject.kind === 'file_field') {
-					propType = FILE_SCALAR_FIELD_TYPES[subject.field];
-					typeBadge = ` *(Closed-World \`${propType}\`)*`;
-				} else if (subject.kind === 'collection_field') {
-					propType =
-						OBJECT_COLLECTION_SCHEMAS[subject.collection][subject.field]
-							?.propertyType ?? 'text';
-					typeBadge = ` *(Closed-World \`${propType}\`)*`;
-				} else if (subject.kind === 'item_field' && collectionCtx !== null) {
-					propType =
-						OBJECT_COLLECTION_SCHEMAS[collectionCtx][subject.field]?.propertyType ??
-						'text';
-				}
+					return { subjLabel, typeBadge, propType, isOpenWorld };
+				};
 
 				bulletLines.push(`${indent}- ${sliceCode}`);
-				const worldTag = isOpenWorld ? 'Open-World `4VL`' : 'Closed-World `2VL`';
 
 				if (predicate.kind === 'bare') {
+					const info = resolveSubjExplain(predicate.subject);
+					const worldTag = info.isOpenWorld ? 'Open-World `4VL`' : 'Closed-World `2VL`';
 					bulletLines.push(
-						`${indent}  ${worldTag}: ${subjLabel}${typeBadge} is truthy (non-empty and not \`false\`).${badges}`,
+						`${indent}  ${worldTag}: ${info.subjLabel}${info.typeBadge} is truthy (non-empty and not \`false\`).${badges}`,
 					);
 					return;
 				}
 				if (predicate.kind === 'epistemic') {
+					const info = resolveSubjExplain(predicate.subject);
 					bulletLines.push(
-						`${indent}  Crisp \`2VL\` epistemic check: ${subjLabel}${typeBadge} \`is ${predicate.negated ? 'not ' : ''}${predicate.state}\`.${badges}`,
+						`${indent}  Crisp \`2VL\` epistemic check: ${info.subjLabel}${info.typeBadge} \`is ${predicate.negated ? 'not ' : ''}${predicate.state}\`.${badges}`,
 					);
 					return;
 				}
 
+				for (const [fSide, sSide] of [
+					[predicate.lhs, predicate.rhs] as const,
+					[predicate.rhs, predicate.lhs] as const,
+				]) {
+					if (
+						fSide.kind === 'subject' &&
+						fSide.subject.kind === 'file_field' &&
+						(fSide.subject.field === 'path' || fSide.subject.field === 'parent') &&
+						sSide.kind === 'string' &&
+						sSide.value.length > 0
+					) {
+						pathFilterLiterals.push(sSide.value);
+					}
+				}
+
+				let hasOpenWorld = false;
+				const scanExpr = (exprNode: QueryScalarExpr): void => {
+					if (exprNode.kind === 'subject') {
+						const info = resolveSubjExplain(exprNode.subject);
+						if (info.isOpenWorld) hasOpenWorld = true;
+					} else if (exprNode.kind === 'temporal' || exprNode.kind === 'duration') {
+						concepts.add('temporal-intervals');
+					} else if (exprNode.kind === 'query') {
+						concepts.add('cross-query-waves');
+					}
+				};
+				walkScalarExpr(predicate.lhs, scanExpr);
+				walkScalarExpr(predicate.rhs, scanExpr);
+
+				let lhsLabel: string;
+				let lhsPropType: ObsidianPropertyType = 'text';
+				if (predicate.lhs.kind === 'subject') {
+					const info = resolveSubjExplain(predicate.lhs.subject);
+					lhsLabel = `${info.subjLabel}${info.typeBadge}`;
+					lhsPropType = info.propType;
+				} else {
+					lhsLabel = formatInlineCode(formatRhsOperandDisplay(predicate.lhs));
+				}
+
+				const worldTag = hasOpenWorld ? 'Open-World `4VL`' : 'Closed-World `2VL`';
 				const rhsDesc = describeRhsForExplain(
 					predicate.rhs,
 					predicate.operator,
-					propType,
-					effectiveConfig.timeZone,
+					lhsPropType,
+					effectiveConfig,
 					effectiveRefTimeMs,
 					validRefTime,
 					concepts,
 					hostDoc,
 				);
-				bulletLines.push(
-					`${indent}  ${worldTag}: ${subjLabel}${typeBadge} ${rhsDesc}.${badges}`,
-				);
+				bulletLines.push(`${indent}  ${worldTag}: ${lhsLabel} ${rhsDesc}.${badges}`);
 				return;
 			}
 		}

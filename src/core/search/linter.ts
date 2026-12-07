@@ -1,6 +1,6 @@
 import type {
 	PredicateNode,
-	QueryRhsOperandAST,
+	QueryScalarExpr,
 	ResolvedEngineConfig,
 	SearchAST,
 	SearchDiagnostic,
@@ -30,21 +30,31 @@ export function encodeDoubleQuoted(value: string): string {
 	return out + '"';
 }
 
-export function formatRhsOperandDisplay(rhs: QueryRhsOperandAST): string {
-	switch (rhs.kind) {
+export function formatScalarExprDisplay(expr: QueryScalarExpr): string {
+	switch (expr.kind) {
 		case 'null':
 			return 'null';
 		case 'boolean':
 		case 'number':
 		case 'temporal':
+		case 'duration':
 		case 'regex':
+		case 'wikilink':
 		case 'this':
 		case 'query':
-			return rhs.raw;
+			return expr.raw;
 		case 'string':
-			return encodeDoubleQuoted(rhs.value);
+			return encodeDoubleQuoted(expr.value);
+		case 'subject':
+			return formatSubjectDisplay(expr.subject);
+		case 'binary': {
+			const inner = `${formatScalarExprDisplay(expr.lhs)} ${expr.operator} ${formatScalarExprDisplay(expr.rhs)}`;
+			return expr.parenthesized ? `(${inner})` : inner;
+		}
 	}
 }
+
+export const formatRhsOperandDisplay = formatScalarExprDisplay;
 
 export function createWikilinkBracketsHint(span: SourceSpan | null): SearchDiagnostic {
 	return {
@@ -56,15 +66,16 @@ export function createWikilinkBracketsHint(span: SourceSpan | null): SearchDiagn
 	};
 }
 
-function extractSingleValueEquality(child: SearchAST): SingleValueEquality | null {
+function asSingleValuedFileEquality(
+	fileExpr: QueryScalarExpr,
+	valExpr: QueryScalarExpr,
+): SingleValueEquality | null {
 	if (
-		child.type === 'PREDICATE' &&
-		child.subject.kind === 'file_field' &&
-		child.predicate.kind === 'compare' &&
-		child.predicate.operator === '==' &&
-		child.predicate.rhs.kind === 'string'
+		fileExpr.kind === 'subject' &&
+		fileExpr.subject.kind === 'file_field' &&
+		(valExpr.kind === 'string' || valExpr.kind === 'wikilink')
 	) {
-		const f = child.subject.field;
+		const f = fileExpr.subject.field;
 		if (
 			f === 'extension' ||
 			f === 'name' ||
@@ -72,7 +83,7 @@ function extractSingleValueEquality(child: SearchAST): SingleValueEquality | nul
 			f === 'path' ||
 			f === 'parent'
 		) {
-			const val = child.predicate.rhs.value;
+			const val = valExpr.kind === 'string' ? valExpr.value : valExpr.target;
 			return {
 				field: `file.${f}`,
 				normalized: f === 'extension' ? val.toLowerCase() : val,
@@ -81,6 +92,33 @@ function extractSingleValueEquality(child: SearchAST): SingleValueEquality | nul
 		}
 	}
 	return null;
+}
+
+function extractSingleValueEquality(child: SearchAST): SingleValueEquality | null {
+	if (
+		child.type === 'PREDICATE' &&
+		child.predicate.kind === 'compare' &&
+		child.predicate.operator === '=='
+	) {
+		return (
+			asSingleValuedFileEquality(child.predicate.lhs, child.predicate.rhs) ??
+			asSingleValuedFileEquality(child.predicate.rhs, child.predicate.lhs)
+		);
+	}
+	return null;
+}
+
+function isPropertyOrClassifierExpr(
+	expr: QueryScalarExpr,
+): expr is Extract<QueryScalarExpr, { kind: 'subject' }> {
+	return (
+		expr.kind === 'subject' &&
+		(expr.subject.kind === 'property' || expr.subject.kind === 'classifier')
+	);
+}
+
+function isEmptyCheckExpr(expr: QueryScalarExpr): boolean {
+	return expr.kind === 'null' || (expr.kind === 'string' && expr.value === '');
 }
 
 /**
@@ -104,21 +142,34 @@ export function lintQueryAST(
 			case 'PREDICATE': {
 				if (invalidPredicateNodes?.has(node)) return;
 				if (
-					(node.subject.kind === 'property' || node.subject.kind === 'classifier') &&
 					node.predicate.kind === 'compare' &&
 					node.predicate.operator === '!=' &&
-					node.predicate.rhs.kind !== 'null' &&
-					!(node.predicate.rhs.kind === 'string' && node.predicate.rhs.value === '')
+					!isEmptyCheckExpr(node.predicate.lhs) &&
+					!isEmptyCheckExpr(node.predicate.rhs)
 				) {
-					const subjDisplay = formatSubjectDisplay(node.subject);
-					const rhsDisplay = formatRhsOperandDisplay(node.predicate.rhs);
-					diagnostics.push({
-						code: 'HINT_PROP_NEQ_EXISTENCE',
-						severity: 'hint',
-						issue: `"${subjDisplay} != ${rhsDisplay}" requires "${subjDisplay}" to have a valid non-empty value.`,
-						hint: `To also include notes where "${subjDisplay}" is missing or empty, use "(${subjDisplay} != ${rhsDisplay} or ${subjDisplay} is null)".`,
-						span: node.span ?? null,
-					});
+					const lhsIsProp = isPropertyOrClassifierExpr(node.predicate.lhs);
+					const rhsIsProp = isPropertyOrClassifierExpr(node.predicate.rhs);
+					if (lhsIsProp && !rhsIsProp) {
+						const subjDisplay = formatSubjectDisplay(node.predicate.lhs.subject);
+						const rhsDisplay = formatScalarExprDisplay(node.predicate.rhs);
+						diagnostics.push({
+							code: 'HINT_PROP_NEQ_EXISTENCE',
+							severity: 'hint',
+							issue: `"${subjDisplay} != ${rhsDisplay}" requires "${subjDisplay}" to have a valid non-empty value.`,
+							hint: `To also include notes where "${subjDisplay}" is missing or empty, use "(${subjDisplay} != ${rhsDisplay} or ${subjDisplay} is null)".`,
+							span: node.span ?? null,
+						});
+					} else if (rhsIsProp && !lhsIsProp) {
+						const subjDisplay = formatSubjectDisplay(node.predicate.rhs.subject);
+						const lhsDisplay = formatScalarExprDisplay(node.predicate.lhs);
+						diagnostics.push({
+							code: 'HINT_PROP_NEQ_EXISTENCE',
+							severity: 'hint',
+							issue: `"${lhsDisplay} != ${subjDisplay}" requires "${subjDisplay}" to have a valid non-empty value.`,
+							hint: `To also include notes where "${subjDisplay}" is missing or empty, use "(${lhsDisplay} != ${subjDisplay} or ${subjDisplay} is null)".`,
+							span: node.span ?? null,
+						});
+					}
 				}
 				return;
 			}

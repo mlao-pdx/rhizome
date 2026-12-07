@@ -6,10 +6,13 @@ import {
 	compareDateIntervals,
 	daysInMonth,
 	formatEpochMsToMinuteIso,
+	isoWeeksInYear,
 	MAX_SAFE_EPOCH_MS,
 	parseSingleTemporalAtom,
 	parseTemporalExpr,
+	shiftDateInterval,
 	type DateInterval,
+	type DurationUnit,
 	type PropertyOperator,
 	type TypedPropertyValue,
 } from '../../src/core/search';
@@ -683,6 +686,154 @@ describe('search temporal property invariants', () => {
 			'search/temporal__format-epoch-ms-matches-temporal-instant',
 			fc.property(epochArb, zoneArb, (epochMs, tz) => {
 				expect(formatEpochMsToMinuteIso(epochMs, tz)).toBe(referenceFormat(epochMs, tz));
+			}),
+		);
+	});
+
+	it('satisfies compact vs spaced 9-unit shift identity on all 19 @ anchors and YYYY-MM-DD literals', async () => {
+		const unitArb = fc.constantFrom<DurationUnit>(
+			'y',
+			'q',
+			'mo',
+			'w',
+			'd',
+			'h',
+			'min',
+			's',
+			'ms',
+		);
+		const refArb = fc.integer({ min: 0, max: 3_000_000_000_000 });
+		const tzArb = fc.constantFrom(...TIME_ZONES);
+		const deltaArb = fc.integer({ min: -40, max: 40 });
+		const baseArb = fc.oneof(
+			fc.constantFrom(...ALL_RELATIVE_ANCHORS),
+			fc
+				.tuple(
+					fc.integer({ min: 1990, max: 2050 }),
+					fc.integer({ min: 1, max: 12 }),
+					fc.integer({ min: 1, max: 28 }),
+				)
+				.map(([y, m, d]) => `${pad4(y)}-${pad2(m)}-${pad2(d)}`),
+		);
+
+		await assertProperty(
+			'search/temporal__compact-vs-spaced-shift-identity',
+			fc.property(
+				baseArb,
+				deltaArb,
+				unitArb,
+				tzArb,
+				refArb,
+				(base, delta, unit, tz, refMs) => {
+					const opts = {
+						allowYearOnly: true,
+						allowRelative: true,
+						timeZone: tz,
+						referenceTimeMs: refMs,
+					};
+					const baseParsed = parseTemporalExpr(base, opts);
+					if (!baseParsed.ok) return;
+
+					const signStr = delta >= 0 ? '+' : '';
+					const compact = parseTemporalExpr(
+						`${base}${signStr}${String(delta)}${unit}`,
+						opts,
+					);
+					const spaced = shiftDateInterval(baseParsed.interval, delta, unit, tz);
+
+					if (spaced === null) {
+						expect(compact.ok).toBe(false);
+					} else {
+						expect(compact.ok).toBe(true);
+						if (compact.ok) {
+							expect(compact.interval.start).toBe(spaced.start);
+							expect(compact.interval.end).toBe(spaced.end);
+							expect(compact.interval.grain).toBe(spaced.grain);
+						}
+					}
+				},
+			),
+		);
+	});
+
+	it('satisfies associativity and invertibility for all sub-day clock units across DST boundaries', async () => {
+		const clockUnitArb = fc.constantFrom<'h' | 'min' | 's' | 'ms'>('h', 'min', 's', 'ms');
+		const tzArb = fc.constantFrom(
+			'UTC',
+			'America/Los_Angeles',
+			'America/New_York',
+			'Europe/London',
+		);
+		const refArb = fc.constantFrom(
+			Date.parse('2026-03-08T08:00:00Z'), // US spring-forward DST
+			Date.parse('2026-11-01T08:00:00Z'), // US fall-back DST
+			Date.parse('2026-06-15T12:30:00Z'),
+		);
+
+		await assertProperty(
+			'search/temporal__clock-unit-associativity-and-invertibility',
+			fc.property(
+				fc.constantFrom(...ALL_RELATIVE_ANCHORS),
+				clockUnitArb,
+				fc.integer({ min: -100, max: 100 }),
+				fc.integer({ min: -100, max: 100 }),
+				tzArb,
+				refArb,
+				(anchor, unit, a, b, tz, refMs) => {
+					const base = parseTemporalExpr(anchor, {
+						allowYearOnly: true,
+						allowRelative: true,
+						timeZone: tz,
+						referenceTimeMs: refMs,
+					});
+					if (!base.ok) return;
+					const step1 = shiftDateInterval(base.interval, a, unit, tz)!;
+					const step2 = shiftDateInterval(step1, b, unit, tz)!;
+					const combined = shiftDateInterval(base.interval, a + b, unit, tz)!;
+					expect(step2.start).toBe(combined.start);
+					expect(step2.end).toBe(combined.end);
+
+					const roundTrip = shiftDateInterval(step1, -a, unit, tz)!;
+					expect(roundTrip.start).toBe(base.interval.start);
+					expect(roundTrip.end).toBe(base.interval.end);
+				},
+			),
+		);
+	});
+
+	it('partitions ISO years into contiguous YYYY-Q1..Q4 quarters and YYYY-W01..W52/53 weeks', async () => {
+		const yearArb = fc.integer({ min: 1970, max: 2100 });
+		const tzArb = fc.constantFrom('UTC', 'America/New_York', 'Asia/Tokyo');
+
+		await assertProperty(
+			'search/temporal__iso-quarter-and-week-contiguity',
+			fc.property(yearArb, tzArb, (year, tz) => {
+				const opts = { allowYearOnly: true, allowRelative: false, timeZone: tz };
+				const yearInt = parseTemporalExpr(pad4(year), opts);
+				expect(yearInt.ok).toBe(true);
+				if (!yearInt.ok) return;
+
+				const q1 = parseTemporalExpr(`${pad4(year)}-Q1`, opts);
+				const q2 = parseTemporalExpr(`${pad4(year)}-Q2`, opts);
+				const q3 = parseTemporalExpr(`${pad4(year)}-Q3`, opts);
+				const q4 = parseTemporalExpr(`${pad4(year)}-Q4`, opts);
+				expect(q1.ok && q2.ok && q3.ok && q4.ok).toBe(true);
+				if (q1.ok && q2.ok && q3.ok && q4.ok) {
+					expect(q1.interval.start).toBe(yearInt.interval.start);
+					expect(q1.interval.end).toBe(q2.interval.start);
+					expect(q2.interval.end).toBe(q3.interval.start);
+					expect(q3.interval.end).toBe(q4.interval.start);
+					expect(q4.interval.end).toBe(yearInt.interval.end);
+				}
+
+				const maxW = isoWeeksInYear(year);
+				expect(maxW === 52 || maxW === 53).toBe(true);
+				const wFirst = parseTemporalExpr(`${pad4(year)}-W01`, opts);
+				const wLast = parseTemporalExpr(`${pad4(year)}-W${pad2(maxW)}`, opts);
+				const wBeyond = parseTemporalExpr(`${pad4(year)}-W${pad2(maxW + 1)}`, opts);
+				expect(wFirst.ok).toBe(true);
+				expect(wLast.ok).toBe(true);
+				expect(wBeyond.ok).toBe(false);
 			}),
 		);
 	});

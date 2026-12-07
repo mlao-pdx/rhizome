@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" class="railroad-diagram" width="633" height="162" viewBox="0 0 633 162" aria-label="clauseExpression railroad diagram">
+<style>
+  :root {
+    --rr-bg: #f8fafc;
+    --rr-card-border: #e2e8f0;
+    --rr-track: #334155;
+    --rr-term-fill: #e0f2fe;
+    --rr-term-stroke: #0284c7;
+    --rr-term-text: #0c4a6e;
+    --rr-nonterm-fill: #ede9fe;
+    --rr-nonterm-stroke: #7c3aed;
+    --rr-nonterm-text: #2e1065;
+    --rr-comment-text: #475569;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --rr-bg: #0f172a;
+      --rr-card-border: #334155;
+      --rr-track: #cbd5e1;
+      --rr-term-fill: #0c4a6e;
+      --rr-term-stroke: #38bdf8;
+      --rr-term-text: #f0f9ff;
+      --rr-nonterm-fill: #2e1065;
+      --rr-nonterm-stroke: #a78bfa;
+      --rr-nonterm-text: #f5f3ff;
+      --rr-comment-text: #94a3b8;
+    }
+  }
+  svg.railroad-diagram {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+  rect.railroad-card {
+    fill: var(--rr-bg);
+    stroke: var(--rr-card-border);
+    stroke-width: 1.5;
+  }
+  svg.railroad-diagram path {
+    stroke-width: 2;
+    stroke: var(--rr-track);
+    fill: none;
+  }
+  svg.railroad-diagram text {
+    font: 600 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    text-anchor: middle;
+  }
+  svg.railroad-diagram g.terminal rect {
+    fill: var(--rr-term-fill);
+    stroke: var(--rr-term-stroke);
+    stroke-width: 1.5;
+  }
+  svg.railroad-diagram g.terminal text {
+    fill: var(--rr-term-text);
+  }
+  svg.railroad-diagram g.non-terminal rect {
+    fill: var(--rr-nonterm-fill);
+    stroke: var(--rr-nonterm-stroke);
+    stroke-width: 1.5;
+  }
+  svg.railroad-diagram g.non-terminal text {
+    fill: var(--rr-nonterm-text);
+  }
+  svg.railroad-diagram text.comment {
+    font: italic 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    fill: var(--rr-comment-text);
+  }
+</style>
+<rect class="railroad-card" x="1" y="1" width="631" height="160" rx="8" ry="8"></rect>
+<g transform="translate(.5 .5)">
+<path d="M 20 31 v 20 m 10 -20 v 20 m -10 -10 h 20.5"></path>
+<path d="M40 41h10"></path>
+<g class="non-terminal">
+<path d="M50 41h0"></path>
+<path d="M166 41h0"></path>
+<rect x="50" y="30" width="116" height="22"></rect>
+<text x="108" y="45" topRuleName="clauseExpression" ruleName="additiveExpr">additiveExpr</text>
+</g>
+<path d="M166 41h10"></path>
+<g>
+<path d="M176 41h0"></path>
+<path d="M592 41h0"></path>
+<path d="M176 41a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"></path>
+<g>
+<path d="M196 21h376"></path>
+</g>
+<path d="M572 21a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"></path>
+<path d="M176 41h20"></path>
+<g>
+<path d="M196 41h0"></path>
+<path d="M572 41h0"></path>
+<path d="M196 41h20"></path>
+<g>
+<path d="M216 41h0"></path>
+<path d="M552 41h0"></path>
+<path d="M216 41h10"></path>
+<g class="terminal">
+<path d="M226 41h0"></path>
+<path d="M414 41h0"></path>
+<rect x="226" y="30" width="188" height="22" rx="10" ry="10"></rect>
+<text x="320" y="45" topRuleName="clauseExpression" dslRuleName="consume" tokenName="GraphArrow" label="graph arrow (-&gt; / &lt;-)">graph arrow (-&gt; / &lt;-)</text>
+<title>(?:-&gt;[^\s{@\]()]*|&lt;-+(?:\*|\d*\.\.(?:\d+|\*))?(?![^\s{@\]()]))</title>
+</g>
+<path d="M414 41h10"></path>
+<path d="M424 41h10"></path>
+<g class="non-terminal">
+<path d="M434 41h0"></path>
+<path d="M542 41h0"></path>
+<rect x="434" y="30" width="108" height="22"></rect>
+<text x="488" y="45" topRuleName="clauseExpression" ruleName="graphTarget">graphTarget</text>
+</g>
+<path d="M542 41h10"></path>
+</g>
+<path d="M552 41h20"></path>
+<path d="M196 41a10 10 0 0 1 10 10v10a10 10 0 0 0 10 10"></path>
+<g>
+<path d="M216 71h116"></path>
+<path d="M436 71h116"></path>
+<path d="M332 71h10"></path>
+<g class="non-terminal">
+<path d="M342 71h0"></path>
+<path d="M426 71h0"></path>
+<rect x="342" y="60" width="84" height="22"></rect>
+<text x="384" y="75" topRuleName="clauseExpression" ruleName="subquery">subquery</text>
+</g>
+<path d="M426 71h10"></path>
+</g>
+<path d="M552 71a10 10 0 0 0 10 -10v-10a10 10 0 0 1 10 -10"></path>
+<path d="M196 41a10 10 0 0 1 10 10v40a10 10 0 0 0 10 10"></path>
+<g>
+<path d="M216 101h96"></path>
+<path d="M456 101h96"></path>
+<path d="M312 101h10"></path>
+<g class="non-terminal">
+<path d="M322 101h0"></path>
+<path d="M446 101h0"></path>
+<rect x="322" y="90" width="124" height="22"></rect>
+<text x="384" y="105" topRuleName="clauseExpression" ruleName="epistemicTail">epistemicTail</text>
+</g>
+<path d="M446 101h10"></path>
+</g>
+<path d="M552 101a10 10 0 0 0 10 -10v-40a10 10 0 0 1 10 -10"></path>
+<path d="M196 41a10 10 0 0 1 10 10v70a10 10 0 0 0 10 10"></path>
+<g>
+<path d="M216 131h92"></path>
+<path d="M460 131h92"></path>
+<path d="M308 131h10"></path>
+<g class="non-terminal">
+<path d="M318 131h0"></path>
+<path d="M450 131h0"></path>
+<rect x="318" y="120" width="132" height="22"></rect>
+<text x="384" y="135" topRuleName="clauseExpression" ruleName="comparisonTail">comparisonTail</text>
+</g>
+<path d="M450 131h10"></path>
+</g>
+<path d="M552 131a10 10 0 0 0 10 -10v-70a10 10 0 0 1 10 -10"></path>
+</g>
+<path d="M572 41h20"></path>
+</g>
+<path d="M 592 41 h 20 m -10 -10 v 20 m 10 -20 v 20"></path>
+</g>
+</svg>

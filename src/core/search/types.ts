@@ -6,6 +6,7 @@ import type {
 } from './collection-schema';
 import type { EpistemicStateKeyword } from './epistemic-4vl';
 import type { ProseIndex } from './prose-index';
+import type { DurationUnit } from './temporal-shift';
 
 /** Shared zero-allocation frozen empty array singleton across all `@core` and `@adapters` collections. */
 export const EMPTY_FROZEN_ARRAY: readonly never[] = Object.freeze([]);
@@ -449,7 +450,9 @@ export type QuerySubjectAST =
 export type QueryComparisonOperator =
 	'==' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'matches';
 
-export type QueryRhsOperandAST =
+export type QueryArithmeticOperator = '*' | '/' | '%' | '+' | '-';
+
+export type QueryScalarExpr =
 	| { readonly kind: 'null'; readonly span?: SourceSpan }
 	| {
 			readonly kind: 'boolean';
@@ -470,12 +473,30 @@ export type QueryRhsOperandAST =
 			readonly raw: string;
 			readonly span?: SourceSpan;
 	  }
+	| {
+			readonly kind: 'wikilink';
+			readonly target: string;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
 	| { readonly kind: 'temporal'; readonly raw: string; readonly span?: SourceSpan }
+	| {
+			readonly kind: 'duration';
+			readonly amount: number;
+			readonly unit: DurationUnit;
+			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
 	| {
 			readonly kind: 'regex';
 			readonly pattern: string;
 			readonly flags: string;
 			readonly raw: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'subject';
+			readonly subject: QuerySubjectAST;
 			readonly span?: SourceSpan;
 	  }
 	| {
@@ -490,24 +511,36 @@ export type QueryRhsOperandAST =
 			readonly queryName: string;
 			readonly segments: readonly string[];
 			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'binary';
+			readonly operator: QueryArithmeticOperator;
+			readonly lhs: QueryScalarExpr;
+			readonly rhs: QueryScalarExpr;
+			readonly parenthesized?: boolean;
+			readonly span?: SourceSpan;
 	  };
 
+export type QueryRhsOperandAST = QueryScalarExpr;
+
 export type QueryPredicateOpAST =
-	| { readonly kind: 'bare' }
+	| { readonly kind: 'bare'; readonly subject: QuerySubjectAST }
 	| {
 			readonly kind: 'epistemic';
+			readonly subject: QuerySubjectAST;
 			readonly state: EpistemicStateKeyword;
 			readonly negated: boolean;
 	  }
 	| {
 			readonly kind: 'compare';
+			readonly lhs: QueryScalarExpr;
 			readonly operator: QueryComparisonOperator;
-			readonly rhs: QueryRhsOperandAST;
+			readonly rhs: QueryScalarExpr;
+			readonly opSpan?: SourceSpan;
 	  };
 
 export interface PredicateNode {
 	readonly type: 'PREDICATE';
-	readonly subject: QuerySubjectAST;
 	readonly predicate: QueryPredicateOpAST;
 	readonly span?: SourceSpan;
 }

@@ -18,16 +18,20 @@ import {
 	DateTimeLiteral,
 	DotSelector,
 	DottedPath,
+	DurationLiteral,
 	GraphArrow,
 	Identifier,
 	IsKw,
 	LBrace,
 	LParen,
 	MatchesKw,
+	Minus,
 	Not,
 	NullKw,
 	NumberLiteral,
 	Or,
+	Percent,
+	Plus,
 	QueryReference,
 	QuotedString,
 	RBrace,
@@ -35,6 +39,8 @@ import {
 	RParen,
 	SearchKw,
 	SearchLexer,
+	Slash,
+	Star,
 	TagLiteral,
 	ThisReference,
 	WikiLinkValue,
@@ -56,7 +62,7 @@ export interface InternalParseAndLowerResult {
 }
 
 /**
- * Disambiguated LL(k) Chevrotain parser for the Liquid-harmonized query language.
+ * Disambiguated LL(k) Chevrotain parser for the 6-level Liquid-harmonized query language.
  */
 export class SearchParser extends CstParser {
 	constructor() {
@@ -80,11 +86,17 @@ export class SearchParser extends CstParser {
 
 	public andExpression = this.RULE('andExpression', () => {
 		this.SUBRULE(this.notExpression, { LABEL: 'lhs' });
-		this.MANY(() => {
-			this.OPTION(() => {
-				this.CONSUME(And);
-			});
-			this.SUBRULE2(this.notExpression, { LABEL: 'rhs' });
+		this.MANY({
+			GATE: () => {
+				const la1 = this.LA(1).tokenType;
+				return la1 !== Plus && la1 !== Minus;
+			},
+			DEF: () => {
+				this.OPTION(() => {
+					this.CONSUME(And);
+				});
+				this.SUBRULE2(this.notExpression, { LABEL: 'rhs' });
+			},
 		});
 	});
 
@@ -102,10 +114,9 @@ export class SearchParser extends CstParser {
 
 	public primary = this.RULE('primary', () => {
 		this.OR([
-			{ ALT: () => this.SUBRULE(this.parenthesized) },
 			{ ALT: () => this.SUBRULE(this.tagShorthand) },
 			{ ALT: () => this.SUBRULE(this.searchClause) },
-			{ ALT: () => this.SUBRULE(this.subjectClause) },
+			{ ALT: () => this.SUBRULE(this.clauseExpression) },
 		]);
 	});
 
@@ -139,7 +150,14 @@ export class SearchParser extends CstParser {
 					this.CONSUME(Identifier, { LABEL: 'kwName' });
 					this.CONSUME(Colon);
 					this.OR2([
-						{ ALT: () => this.CONSUME(NumberLiteral, { LABEL: 'kwNumber' }) },
+						{
+							ALT: () => {
+								this.OPTION(() => {
+									this.CONSUME(Minus, { LABEL: 'kwMinus' });
+								});
+								this.CONSUME(NumberLiteral, { LABEL: 'kwNumber' });
+							},
+						},
 						{ ALT: () => this.CONSUME(QuotedString, { LABEL: 'kwInvalidVal' }) },
 						{ ALT: () => this.CONSUME2(Identifier, { LABEL: 'kwInvalidVal' }) },
 						{ ALT: () => this.CONSUME(BooleanLiteral, { LABEL: 'kwInvalidVal' }) },
@@ -151,8 +169,8 @@ export class SearchParser extends CstParser {
 		]);
 	});
 
-	public subjectClause = this.RULE('subjectClause', () => {
-		this.SUBRULE(this.subject);
+	public clauseExpression = this.RULE('clauseExpression', () => {
+		this.SUBRULE(this.additiveExpr, { LABEL: 'lhs' });
 		this.OPTION(() => {
 			this.OR([
 				{
@@ -193,13 +211,54 @@ export class SearchParser extends CstParser {
 			{ ALT: () => this.CONSUME(ContainsKw) },
 			{ ALT: () => this.CONSUME(MatchesKw) },
 		]);
-		this.SUBRULE(this.rhsOperand);
+		this.SUBRULE(this.additiveExpr, { LABEL: 'rhs' });
 	});
 
-	public rhsOperand = this.RULE('rhsOperand', () => {
+	public additiveExpr = this.RULE('additiveExpr', () => {
+		this.SUBRULE(this.multiplicativeExpr, { LABEL: 'first' });
+		this.MANY(() => {
+			this.OR([
+				{ ALT: () => this.CONSUME(Plus, { LABEL: 'ops' }) },
+				{ ALT: () => this.CONSUME(Minus, { LABEL: 'ops' }) },
+			]);
+			this.SUBRULE2(this.multiplicativeExpr, { LABEL: 'rest' });
+		});
+	});
+
+	public multiplicativeExpr = this.RULE('multiplicativeExpr', () => {
+		this.SUBRULE(this.unaryScalarExpr, { LABEL: 'first' });
+		this.MANY(() => {
+			this.OR([
+				{ ALT: () => this.CONSUME(Star, { LABEL: 'ops' }) },
+				{ ALT: () => this.CONSUME(Slash, { LABEL: 'ops' }) },
+				{ ALT: () => this.CONSUME(Percent, { LABEL: 'ops' }) },
+			]);
+			this.SUBRULE2(this.unaryScalarExpr, { LABEL: 'rest' });
+		});
+	});
+
+	public unaryScalarExpr = this.RULE('unaryScalarExpr', () => {
 		this.OR([
+			{
+				ALT: () => {
+					this.OR2([
+						{ ALT: () => this.CONSUME(Minus, { LABEL: 'sign' }) },
+						{ ALT: () => this.CONSUME(Plus, { LABEL: 'sign' }) },
+					]);
+					this.SUBRULE(this.unaryScalarExpr, { LABEL: 'operand' });
+				},
+			},
+			{ ALT: () => this.SUBRULE(this.scalarAtom, { LABEL: 'atom' }) },
+		]);
+	});
+
+	public scalarAtom = this.RULE('scalarAtom', () => {
+		this.OR([
+			{ ALT: () => this.SUBRULE(this.parenthesized) },
+			{ ALT: () => this.SUBRULE(this.subject) },
 			{ ALT: () => this.CONSUME(NullKw) },
 			{ ALT: () => this.CONSUME(BooleanLiteral) },
+			{ ALT: () => this.CONSUME(DurationLiteral) },
 			{ ALT: () => this.CONSUME(NumberLiteral) },
 			{ ALT: () => this.CONSUME(DateTimeLiteral) },
 			{ ALT: () => this.CONSUME(QuotedString) },
@@ -207,7 +266,6 @@ export class SearchParser extends CstParser {
 			{ ALT: () => this.CONSUME(WikiLinkValue) },
 			{ ALT: () => this.CONSUME(ThisReference) },
 			{ ALT: () => this.CONSUME(QueryReference) },
-			{ ALT: () => this.CONSUME(Identifier, { LABEL: 'unquotedIdent' }) },
 		]);
 	});
 
@@ -277,30 +335,12 @@ function formatLexError(input: string, err: ILexingError): SearchDiagnostic {
 			span,
 		};
 	}
-	if (ch === '-') {
-		return {
-			code: 'SYNTAX_ERROR',
-			severity: 'error',
-			issue: 'Prefix "-" negation is not supported.',
-			hint: 'Use lowercase "not ..." instead of "-" (e.g. "not #tag").',
-			span,
-		};
-	}
 	if (ch === '"' || ch === "'") {
 		return {
 			code: 'SYNTAX_ERROR',
 			severity: 'error',
 			issue: `Unclosed ${ch === '"' ? 'double' : 'single'}-quoted string literal.`,
 			hint: `Add a matching closing ${ch} before the end of the line.`,
-			span,
-		};
-	}
-	if (ch === '/') {
-		return {
-			code: 'SYNTAX_ERROR',
-			severity: 'error',
-			issue: 'Unclosed regular expression literal.',
-			hint: 'Close the pattern with "/" (e.g. \'matches /pattern/i\') or wrap literal text in quotes.',
 			span,
 		};
 	}
@@ -330,6 +370,24 @@ function detectTokenStreamMigrationErrors(
 		if (searchParenDepth > 0) {
 			if (tok.tokenType === LParen) searchParenDepth++;
 			else if (tok.tokenType === RParen) searchParenDepth--;
+			continue;
+		}
+
+		if (
+			tok.tokenType === Minus &&
+			tokens[i + 1]?.tokenType === TagLiteral &&
+			(tok.endOffset ?? tok.startOffset) + 1 === tokens[i + 1]!.startOffset
+		) {
+			diagnostics.push({
+				code: 'SYNTAX_ERROR',
+				severity: 'error',
+				issue: 'Prefix "-" negation is not supported.',
+				hint: `Use lowercase "not ..." instead of "-" (e.g. "not ${tokens[i + 1]!.image}").`,
+				span: mergeSpans(
+					tokenToSpan(tok, undefined, input),
+					tokenToSpan(tokens[i + 1], undefined, input),
+				),
+			});
 			continue;
 		}
 
@@ -408,6 +466,41 @@ function formatParseError(
 	const tok = err.token;
 	const prevTok = tokens[tokens.length - 1];
 	const span = tokenToSpan(tok, prevTok, input);
+
+	if (tok.tokenType === Slash) {
+		const idx = tokens.indexOf(tok);
+		const before = idx > 0 ? tokens[idx - 1] : undefined;
+		if (
+			before &&
+			(before.tokenType === MatchesKw ||
+				before.tokenType === CompOp ||
+				before.tokenType === ContainsKw)
+		) {
+			return {
+				code: 'SYNTAX_ERROR',
+				severity: 'error',
+				issue: 'Unclosed or empty regular expression literal.',
+				hint: 'Close a non-empty pattern with "/" (e.g. \'matches /pattern/i\') or wrap literal text in quotes.',
+				span,
+			};
+		}
+	}
+
+	if (
+		tok.tokenType === CompOp ||
+		tok.tokenType === ContainsKw ||
+		tok.tokenType === MatchesKw ||
+		tok.tokenType === IsKw
+	) {
+		return {
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: `Unexpected comparison operator "${tok.image}" (comparisons cannot be chained).`,
+			hint: 'Join separate comparisons with "and" (e.g. ".x >= 1 and .x <= 10").',
+			span,
+		};
+	}
+
 	const found = tok.image ? `"${tok.image}"` : 'end of query';
 	return {
 		code: 'SYNTAX_ERROR',
@@ -493,7 +586,7 @@ export function parseAndLowerQuery(input: string): InternalParseAndLowerResult {
 		};
 	}
 
-	const lowered = lowerQueryCst(cst);
+	const lowered = lowerQueryCst(cst, input);
 	const hasErrors = lowered.diagnostics.some((d) => d.severity === 'error');
 	return {
 		ast: hasErrors ? null : lowered.ast,

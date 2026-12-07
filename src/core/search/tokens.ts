@@ -45,7 +45,7 @@ export const LiquidBlockComment = createToken({
 });
 
 const UNICODE_IDENT_START_RE = /[\p{L}_]/uy;
-const UNICODE_SEGMENT_RE = /(?:[\p{L}\p{N}_]|-(?!>))+/uy;
+const UNICODE_SEGMENT_RE = /[\p{L}\p{N}_]+(?:-+[\p{L}\p{N}_]+)*/uy;
 
 function matchStickyAt(re: RegExp, text: string, pos: number): number {
 	re.lastIndex = pos;
@@ -106,7 +106,7 @@ function consumeDotPathTail(text: string, startPos: number): number {
 const matchAtThis: CustomPatternMatcherFunc = (text, startOffset) => {
 	if (!text.startsWith('@this', startOffset)) return null;
 	const after = startOffset + 5;
-	if (after < text.length && /[a-zA-Z0-9_+-]/.test(text[after]!)) {
+	if (after < text.length && /[a-zA-Z0-9_-]/.test(text[after]!)) {
 		return null;
 	}
 	const end =
@@ -117,7 +117,7 @@ const matchAtThis: CustomPatternMatcherFunc = (text, startOffset) => {
 const matchAtQuery: CustomPatternMatcherFunc = (text, startOffset) => {
 	if (!text.startsWith('@query', startOffset)) return null;
 	const after = startOffset + 6;
-	if (after < text.length && /[a-zA-Z0-9_+-]/.test(text[after]!)) {
+	if (after < text.length && /[a-zA-Z0-9_-]/.test(text[after]!)) {
 		return null;
 	}
 	const end =
@@ -167,20 +167,27 @@ export const QueryReference = createToken({
 	line_breaks: true,
 });
 
-const TEMPORAL_ATOM = String.raw`(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]+)?|\d{4}-(?:Q[1-4]|W\d{1,2}|\d{2}(?:-\d{2}(?:[+-]\d+d|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))`;
+const COMPACT_OFFSET_UNIT = String.raw`(?:[mM][sS]|[mM][iI][nN]|[mM][oO]|[yYqQwWdDhHmMsS])`;
+const TEMPORAL_ATOM = String.raw`(?:@[a-zA-Z]+(?:[+-]\d+[a-zA-Z]*)?|\d{4}-(?:Q\d+|W\d+|\d{2}(?:-\d{2}(?:[+-]\d+${COMPACT_OFFSET_UNIT}(?![a-zA-Z0-9_])|T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))`;
 
 export const DateTimeLiteral = createToken({
 	name: 'DateTimeLiteral',
 	label: 'date/time literal',
 	pattern: new RegExp(
-		`(?:(?:${TEMPORAL_ATOM}|\\d{4})\\.\\.(?:${TEMPORAL_ATOM}|\\d{4})|${TEMPORAL_ATOM})(?![a-zA-Z0-9_+-])`,
+		`(?:(?:${TEMPORAL_ATOM}|\\d{4})\\.\\.(?:${TEMPORAL_ATOM}|\\d{4})|${TEMPORAL_ATOM})(?![a-zA-Z0-9_])`,
 	),
+});
+
+export const DurationLiteral = createToken({
+	name: 'DurationLiteral',
+	label: 'duration literal',
+	pattern: /\d+(?:ms|min|mo|y|q|w|d|h|m|s)(?![a-zA-Z0-9_])/i,
 });
 
 export const NumberLiteral = createToken({
 	name: 'NumberLiteral',
 	label: 'number',
-	pattern: /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])/,
+	pattern: /(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])/,
 });
 
 export const DotSelector = createToken({
@@ -279,11 +286,37 @@ export const BooleanLiteral = createToken({
 	line_breaks: false,
 });
 
+const STICKY_REGEX_LITERAL_RE = /\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*/y;
+
+const matchContextualRegexLiteral: CustomPatternMatcherFunc = (
+	text,
+	startOffset,
+	matchedTokens,
+) => {
+	if (text.charCodeAt(startOffset) !== 47 /* '/' */) return null;
+	const prev = matchedTokens[matchedTokens.length - 1];
+	if (
+		!prev ||
+		(prev.tokenType !== MatchesKw && prev.tokenType !== CompOp && prev.tokenType !== ContainsKw)
+	) {
+		return null;
+	}
+	STICKY_REGEX_LITERAL_RE.lastIndex = startOffset;
+	return STICKY_REGEX_LITERAL_RE.exec(text);
+};
+
 export const RegexLiteral = createToken({
 	name: 'RegexLiteral',
 	label: '/regex/flags',
-	pattern: /\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*/,
+	pattern: matchContextualRegexLiteral,
+	line_breaks: false,
 });
+
+export const Star = createToken({ name: 'Star', label: '*', pattern: /\*/ });
+export const Slash = createToken({ name: 'Slash', label: '/', pattern: /\// });
+export const Percent = createToken({ name: 'Percent', label: '%', pattern: /%/ });
+export const Plus = createToken({ name: 'Plus', label: '+', pattern: /\+/ });
+export const Minus = createToken({ name: 'Minus', label: '-', pattern: /-/ });
 
 export const QuotedString = createToken({
 	name: 'QuotedString',
@@ -301,7 +334,7 @@ export const TagLiteral = createToken({
 export const Identifier = createToken({
 	name: 'Identifier',
 	label: 'identifier',
-	pattern: unicodeStickyPattern(/[\p{L}_](?:[\p{L}\p{N}_]|-(?!>))*/uy),
+	pattern: unicodeStickyPattern(/[\p{L}_][\p{L}\p{N}_]*(?:-+[\p{L}\p{N}_]+)*/uy),
 	line_breaks: false,
 });
 
@@ -313,6 +346,7 @@ export const ALL_TOKENS = [
 	ThisReference,
 	QueryReference,
 	DateTimeLiteral,
+	DurationLiteral,
 	NumberLiteral,
 	DotSelector,
 	DottedPath,
@@ -334,6 +368,11 @@ export const ALL_TOKENS = [
 	NullKw,
 	BooleanLiteral,
 	RegexLiteral,
+	Star,
+	Slash,
+	Percent,
+	Plus,
+	Minus,
 	QuotedString,
 	TagLiteral,
 	Identifier,

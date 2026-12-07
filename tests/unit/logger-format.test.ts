@@ -60,6 +60,9 @@ describe('redactQuerySyntax', () => {
 		expect(redactQuerySyntax('file.created == @today-7d..@today+14d')).toBe(
 			'file.created == @today-9d..@today+99d',
 		);
+		expect(
+			redactQuerySyntax('(.done / .total) * 100 >= 80 and .due <= @thisquarter-1q + 30min'),
+		).toBe('(.xxxx / .xxxxx) * 999 >= 99 and .xxx <= @thisquarter-9q + 99min');
 	});
 
 	it('redacts sensitive letters and digits inside skipped Liquid inline and block comments while preserving query operators and built-in fields', () => {

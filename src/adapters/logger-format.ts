@@ -9,6 +9,7 @@ import {
 	DateTimeLiteral,
 	DotSelector,
 	DottedPath,
+	DurationLiteral,
 	EPISTEMIC_STATE_KEYWORDS,
 	GraphArrow,
 	Identifier,
@@ -21,17 +22,22 @@ import {
 	LBrace,
 	LParen,
 	MatchesKw,
+	Minus,
 	Not,
 	NullKw,
 	NumberLiteral,
 	Or,
 	parseQuery,
+	Percent,
+	Plus,
 	QuotedString,
 	RBrace,
 	RegexLiteral,
 	RParen,
 	SearchKw,
 	SearchLexer,
+	Slash,
+	Star,
 	TagLiteral,
 	WikiLinkValue,
 } from '@core/search';
@@ -106,7 +112,9 @@ const BUILT_IN_PROP_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const RELATIVE_DATE_ANCHOR_RE =
-	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:([+-])(\d+)(d?))?$/i;
+	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:([+-])(\d+)((?:ms|min|mo|y|q|w|d|h|m|s)?))?$/i;
+
+const DURATION_TOKEN_REDACT_RE = /^(\d+)(ms|min|mo|y|q|w|d|h|m|s)$/i;
 
 /** True when `value` is a recognized `LogLevel`. */
 export function isLogLevel(value: unknown): value is LogLevel {
@@ -272,6 +280,11 @@ export function redactQuerySyntax(query: string): string {
 			type === Colon ||
 			type === CompOp ||
 			type === GraphArrow ||
+			type === Star ||
+			type === Slash ||
+			type === Percent ||
+			type === Plus ||
+			type === Minus ||
 			type === Or ||
 			type === And ||
 			type === Not ||
@@ -285,6 +298,9 @@ export function redactQuerySyntax(query: string): string {
 			out += tok.image;
 		} else if (type === DateTimeLiteral) {
 			out += redactDateTimeTokenImage(tok.image);
+		} else if (type === DurationLiteral) {
+			const dm = DURATION_TOKEN_REDACT_RE.exec(tok.image);
+			out += dm ? `${'9'.repeat(dm[1]!.length)}${dm[2]!}` : redactSensitiveText(tok.image);
 		} else if (type === NumberLiteral) {
 			out += redactSensitiveText(tok.image);
 		} else if (type === DotSelector) {

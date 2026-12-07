@@ -77,8 +77,9 @@ Across `{% query %}`, `| where:`, `| reject:`, `{% if %}`, and `◊` inline expr
 
 When comparing two operands at runtime:
 
-- Valid JSON-number strings, `true`/`false` strings, and ISO temporal strings narrow commutatively toward a typed counterpart (`4.8 > 4.3` → `TRUE`; `"4.8" > 4.3` → `TRUE`; `34 == "34"` → `TRUE`).
+- Valid JSON-number strings, `true`/`false` strings, and ISO temporal strings (including `"2026-Q4"` and `"2026-W49"` when paired with a temporal operand or duration shift) narrow commutatively toward a typed counterpart (`4.8 > 4.3` → `TRUE`; `"4.8" > 4.3` → `TRUE`; `34 == "34"` → `TRUE`).
+- Temporal equality (`==`) is strictly **directional interval containment** (`LHS ⊆ RHS`): `2026-10-22 == 2026-10` and `@today == .window` (where `window: 2026-Q4`) evaluate to `TRUE`, whereas `2026-10 == 2026-10-22` evaluates to `FALSE` across `{% query %}`, `| where:`, `{% if %}`, and `◊` inline expressions.
 - Four-digit year integers (`1000..9999`) paired with a temporal operand coerce to that calendar year interval.
-- Leading-zero identifier strings (`"007" == 7`) and non-coercible text outliers (`"TBD" != 4.3`, `"TBD" > 0`) evaluate to **`4VL INVALID`** rather than `FALSE` or throwing a fatal template error.
+- Leading-zero identifier strings (`"007" == 7`) and non-coercible text outliers — both in direct comparisons (`"TBD" != 4.3`, `"TBD" > 0`) and inside arithmetic or 9-unit duration shifts (`.actual > .budget * 1.1` when `budget: "TBD"`, or `.due <= .start + 3w` when `start: "soon"`) — evaluate to **`4VL INVALID`** rather than `FALSE` or throwing a fatal template error, while `/ 0` and `% 0` propagate **`4VL VACUOUS`**.
 - For `contains` and `matches`, numeric and boolean scalars stringify canonically (`4.8` → `"4.8"`, `true` → `"true"`).
-- When an unassigned occurrence evaluates to `INVALID` during a query, Rhizome records a query-scoped `DOC_INVALID_PROPERTY_VALUE` coercion warning visible in `rhizome-sample` Explain Plan callouts.
+- When an unassigned occurrence evaluates to `INVALID` during a query comparison, arithmetic operation, or duration shift, Rhizome records a query-scoped `DOC_INVALID_PROPERTY_VALUE` coercion warning visible in `rhizome-sample` Explain Plan callouts.

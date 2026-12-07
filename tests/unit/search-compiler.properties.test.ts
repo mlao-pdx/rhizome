@@ -50,8 +50,13 @@ function assertAstDeepFrozen(ast: SearchAST): void {
 			assertAstDeepFrozen(ast.child);
 			return;
 		case 'PREDICATE':
-			expect(Object.isFrozen(ast.subject)).toBe(true);
 			expect(Object.isFrozen(ast.predicate)).toBe(true);
+			if (ast.predicate.kind === 'bare' || ast.predicate.kind === 'epistemic') {
+				expect(Object.isFrozen(ast.predicate.subject)).toBe(true);
+			} else {
+				expect(Object.isFrozen(ast.predicate.lhs)).toBe(true);
+				expect(Object.isFrozen(ast.predicate.rhs)).toBe(true);
+			}
 			return;
 		case 'COLLECTION_BLOCK':
 			assertAstDeepFrozen(ast.filter);

@@ -6,22 +6,27 @@ import type {
 	GraphTargetAST,
 	LogicalNode,
 	QueryPredicateOpAST,
-	QueryRhsOperandAST,
+	QueryScalarExpr,
 	QuerySubjectAST,
 	SearchAST,
 } from './types';
 
-function deepFreezeRhs(rhs: QueryRhsOperandAST): QueryRhsOperandAST {
-	if (rhs.span) Object.freeze(rhs.span);
-	if (rhs.kind === 'this' || rhs.kind === 'query') {
-		Object.freeze(rhs.segments);
-	}
-	return Object.freeze(rhs);
-}
-
 function deepFreezeSubject(subject: QuerySubjectAST): QuerySubjectAST {
 	if (subject.span) Object.freeze(subject.span);
 	return Object.freeze(subject);
+}
+
+function deepFreezeScalarExpr(expr: QueryScalarExpr): QueryScalarExpr {
+	if (expr.span) Object.freeze(expr.span);
+	if (expr.kind === 'this' || expr.kind === 'query') {
+		Object.freeze(expr.segments);
+	} else if (expr.kind === 'subject') {
+		deepFreezeSubject(expr.subject);
+	} else if (expr.kind === 'binary') {
+		deepFreezeScalarExpr(expr.lhs);
+		deepFreezeScalarExpr(expr.rhs);
+	}
+	return Object.freeze(expr);
 }
 
 function deepFreezeGraphTarget(target: GraphTargetAST): GraphTargetAST {
@@ -30,6 +35,17 @@ function deepFreezeGraphTarget(target: GraphTargetAST): GraphTargetAST {
 		deepFreezeAST(target.ast);
 	}
 	return Object.freeze(target);
+}
+
+/**
+ * Visits every node in a `QueryScalarExpr` tree in pre-order.
+ */
+export function walkScalarExpr(expr: QueryScalarExpr, fn: (node: QueryScalarExpr) => void): void {
+	fn(expr);
+	if (expr.kind === 'binary') {
+		walkScalarExpr(expr.lhs, fn);
+		walkScalarExpr(expr.rhs, fn);
+	}
 }
 
 /**
@@ -53,9 +69,12 @@ export function deepFreezeAST(ast: SearchAST): SearchAST {
 			Object.freeze(ast.items);
 			return Object.freeze(ast);
 		case 'PREDICATE':
-			deepFreezeSubject(ast.subject);
-			if (ast.predicate.kind === 'compare') {
-				deepFreezeRhs(ast.predicate.rhs);
+			if (ast.predicate.kind === 'bare' || ast.predicate.kind === 'epistemic') {
+				deepFreezeSubject(ast.predicate.subject);
+			} else {
+				if (ast.predicate.opSpan) Object.freeze(ast.predicate.opSpan);
+				deepFreezeScalarExpr(ast.predicate.lhs);
+				deepFreezeScalarExpr(ast.predicate.rhs);
 			}
 			Object.freeze(ast.predicate);
 			return Object.freeze(ast);
@@ -78,6 +97,19 @@ export function deepFreezeAST(ast: SearchAST): SearchAST {
 	}
 }
 
+function addSubjectPropertyKeys(subject: QuerySubjectAST, out: Set<string>): void {
+	if (subject.kind === 'property') {
+		const k = subject.key.trim().toLowerCase();
+		if (k.length > 0) out.add(k);
+	} else if (subject.kind === 'classifier') {
+		const compiled = compileClassifierSelector(subject.rawClassifier);
+		if (compiled.ok) {
+			if (compiled.selector.hasWildcardKey) out.add('*');
+			for (const lk of compiled.selector.literalKeys) out.add(lk.lowerKey);
+		}
+	}
+}
+
 /**
  * Collects all non-virtual user property keys referenced anywhere in `ast`,
  * including inside nested `{ ... }` graph subqueries (`'*'` when a wildcard classifier key is used).
@@ -88,15 +120,14 @@ export function collectReferencedPropertyKeys(
 ): Set<string> {
 	switch (ast.type) {
 		case 'PREDICATE': {
-			if (ast.subject.kind === 'property') {
-				const k = ast.subject.key.trim().toLowerCase();
-				if (k.length > 0) out.add(k);
-			} else if (ast.subject.kind === 'classifier') {
-				const compiled = compileClassifierSelector(ast.subject.rawClassifier);
-				if (compiled.ok) {
-					if (compiled.selector.hasWildcardKey) out.add('*');
-					for (const lk of compiled.selector.literalKeys) out.add(lk.lowerKey);
-				}
+			if (ast.predicate.kind === 'bare' || ast.predicate.kind === 'epistemic') {
+				addSubjectPropertyKeys(ast.predicate.subject, out);
+			} else {
+				const collectFromExpr = (node: QueryScalarExpr): void => {
+					if (node.kind === 'subject') addSubjectPropertyKeys(node.subject, out);
+				};
+				walkScalarExpr(ast.predicate.lhs, collectFromExpr);
+				walkScalarExpr(ast.predicate.rhs, collectFromExpr);
 			}
 			return out;
 		}
@@ -185,50 +216,82 @@ function normalizeSubject(subject: QuerySubjectAST): QuerySubjectAST {
 	}
 }
 
-function normalizeRhs(rhs: QueryRhsOperandAST): QueryRhsOperandAST {
-	switch (rhs.kind) {
+function normalizeScalarExpr(expr: QueryScalarExpr): QueryScalarExpr {
+	switch (expr.kind) {
 		case 'null':
 			return { kind: 'null' };
 		case 'boolean':
-			return { kind: 'boolean', value: rhs.value, raw: String(rhs.value) };
+			return { kind: 'boolean', value: expr.value, raw: String(expr.value) };
 		case 'number':
 			return {
 				kind: 'number',
-				value: rhs.value === 0 ? 0 : rhs.value,
-				raw: String(rhs.value),
+				value: expr.value === 0 ? 0 : expr.value,
+				raw: String(expr.value === 0 ? 0 : expr.value),
 			};
 		case 'string':
 			return {
 				kind: 'string',
-				value: rhs.value,
+				value: expr.value,
 				quoted: true,
-				raw: JSON.stringify(rhs.value),
+				raw: JSON.stringify(expr.value),
 			};
+		case 'wikilink':
+			return { kind: 'wikilink', target: expr.target, raw: `[[${expr.target}]]` };
 		case 'temporal':
-			return { kind: 'temporal', raw: rhs.raw.trim() };
+			return { kind: 'temporal', raw: expr.raw.trim() };
+		case 'duration':
+			return {
+				kind: 'duration',
+				amount: expr.amount,
+				unit: expr.unit,
+				raw: `${String(expr.amount)}${expr.unit}`,
+			};
 		case 'regex':
 			return {
 				kind: 'regex',
-				pattern: rhs.pattern,
-				flags: rhs.flags,
-				raw: `/${rhs.pattern}/${rhs.flags}`,
+				pattern: expr.pattern,
+				flags: expr.flags,
+				raw: `/${expr.pattern}/${expr.flags}`,
 			};
+		case 'subject':
+			return { kind: 'subject', subject: normalizeSubject(expr.subject) };
 		case 'this':
-			return { kind: 'this', raw: rhs.raw, segments: [...rhs.segments] };
+			return { kind: 'this', raw: expr.raw, segments: [...expr.segments] };
 		case 'query':
 			return {
 				kind: 'query',
-				raw: rhs.raw,
-				queryName: rhs.queryName,
-				segments: [...rhs.segments],
+				raw: expr.raw,
+				queryName: expr.queryName,
+				segments: [...expr.segments],
+			};
+		case 'binary':
+			return {
+				kind: 'binary',
+				operator: expr.operator,
+				lhs: normalizeScalarExpr(expr.lhs),
+				rhs: normalizeScalarExpr(expr.rhs),
 			};
 	}
 }
 
 function normalizePredicateOp(op: QueryPredicateOpAST): QueryPredicateOpAST {
-	if (op.kind === 'bare') return { kind: 'bare' };
-	if (op.kind === 'epistemic') return { kind: 'epistemic', state: op.state, negated: op.negated };
-	return { kind: 'compare', operator: op.operator, rhs: normalizeRhs(op.rhs) };
+	if (op.kind === 'bare') {
+		return { kind: 'bare', subject: normalizeSubject(op.subject) };
+	}
+	if (op.kind === 'epistemic') {
+		return {
+			kind: 'epistemic',
+			subject: normalizeSubject(op.subject),
+			state: op.state,
+			negated: op.negated,
+		};
+	}
+	return {
+		kind: 'compare',
+		lhs: normalizeScalarExpr(op.lhs),
+		operator: op.operator,
+		rhs: normalizeScalarExpr(op.rhs),
+	};
 }
 
 function normalizeGraphTarget(target: GraphTargetAST): GraphTargetAST {
@@ -271,7 +334,6 @@ export function normalizeAST(ast: SearchAST): SearchAST {
 		case 'PREDICATE':
 			return {
 				type: 'PREDICATE',
-				subject: normalizeSubject(ast.subject),
 				predicate: normalizePredicateOp(ast.predicate),
 			};
 		case 'COLLECTION_BLOCK':

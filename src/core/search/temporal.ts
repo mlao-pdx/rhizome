@@ -1,13 +1,32 @@
 import { Temporal } from '@js-temporal/polyfill';
+import {
+	isValidIntervalBounds,
+	MAX_SAFE_EPOCH_MS,
+	normalizeDurationUnit,
+	shiftDateIntervalDetailed,
+	wallClockToUtcMs,
+} from './temporal-shift';
 import type { DateInterval, DateParseResult, PropertyOperator } from './types';
 
+export { MAX_SAFE_EPOCH_MS, wallClockToUtcMs };
+
 const STRICT_ISO_ATOM_RE =
-	/^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:([+-]\d+)d|[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?)?)?$/;
+	/^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:([+-]\d+)([mM][sS]|[mM][iI][nN]|[mM][oO]|[yYqQwWdDhHmMsS])|[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?)?)?$/;
 
-const RELATIVE_DAY_RE = /^@(today|yesterday|tomorrow|(?:last|this|next)day)(?:([+-]\d+)d?)?$/i;
-const RELATIVE_COARSE_RE = /^@(last|this|next)(week|month|quarter|year)$/i;
+const ISO_QUARTER_RE = /^(\d{4})-Q([1-4])$/;
+const ISO_WEEK_RE = /^(\d{4})-W(\d{2})$/;
 
-export const MAX_SAFE_EPOCH_MS = 8_640_000_000_000_000;
+const RELATIVE_AT_RE =
+	/^@(now|today|yesterday|tomorrow|(?:last|this|next)day|(?:last|this|next)(?:week|month|quarter|year))(?:([+-]\d+)(ms|min|mo|y|q|w|d|h|m|s)?)?$/i;
+const DAY_ANCHOR_NAMES = new Set([
+	'today',
+	'yesterday',
+	'tomorrow',
+	'lastday',
+	'thisday',
+	'nextday',
+]);
+
 const MAX_DAY_OFFSET = 36_525;
 const MAX_4DIGIT_YEAR_EPOCH_MS = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
 const MIN_MODERN_INTL_EPOCH_MS = 94_694_400_000; // 1973-01-01T00:00:00.000Z (after sub-minute LMT offsets ended)
@@ -126,22 +145,8 @@ export function daysInMonth(year: number, month: number): number {
 	}
 }
 
-export function wallClockToUtcMs(
-	year: number,
-	month: number,
-	day: number,
-	hour: number,
-	minute: number,
-	second: number,
-	ms: number,
-	timeZone: string,
-): number {
-	if (timeZone === 'UTC' && year >= 100 && year <= 9_999) {
-		return Date.UTC(year, month - 1, day, hour, minute, second, ms);
-	}
-	const pdt = new Temporal.PlainDateTime(year, month, day, hour, minute, second, ms);
-	const zdt = pdt.toZonedDateTime(timeZone, { disambiguation: 'compatible' });
-	return zdt.epochMilliseconds;
+export function isoWeeksInYear(isoYear: number): number {
+	return new Temporal.PlainDate(isoYear, 12, 28).weekOfYear!;
 }
 
 /**
@@ -236,192 +241,260 @@ export function parseSingleTemporalAtom(
 		if (!isValidReferenceTimeMs(referenceTimeMs)) {
 			return { ok: false, reason: 'INVALID_FORMAT' };
 		}
-		const lower = str.toLowerCase();
 
-		if (lower === '@now') {
-			return {
-				ok: true,
-				interval: Object.freeze({
-					start: referenceTimeMs,
-					end: referenceTimeMs + 1,
-					grain: 'ms',
-					raw: str,
-				}),
-			};
+		const relMatch = RELATIVE_AT_RE.exec(str);
+		if (!relMatch || relMatch[1] === undefined) {
+			return { ok: false, reason: 'INVALID_FORMAT' };
 		}
+		const anchor = relMatch[1].toLowerCase();
+		const offsetAmountStr = relMatch[2];
+		const offsetUnitStr = relMatch[3];
+		const isDayAnchor = DAY_ANCHOR_NAMES.has(anchor);
 
-		let todayDate: Temporal.PlainDate;
-		try {
-			todayDate = Temporal.Instant.fromEpochMilliseconds(referenceTimeMs)
-				.toZonedDateTimeISO(timeZone)
-				.toPlainDate();
-		} catch {
+		if (offsetAmountStr !== undefined && offsetUnitStr === undefined && !isDayAnchor) {
 			return { ok: false, reason: 'INVALID_FORMAT' };
 		}
 
-		const dayMatch = RELATIVE_DAY_RE.exec(str);
-		if (dayMatch && dayMatch[1] !== undefined) {
-			const anchor = dayMatch[1].toLowerCase();
-			const offsetStr = dayMatch[2];
-			let baseDelta = 0;
-			if (anchor === 'yesterday' || anchor === 'lastday') baseDelta = -1;
-			else if (anchor === 'tomorrow' || anchor === 'nextday') baseDelta = 1;
-
-			let extraOffset = 0;
-			if (offsetStr !== undefined) {
-				extraOffset = Number(offsetStr);
-				if (!Number.isSafeInteger(extraOffset) || Math.abs(extraOffset) > MAX_DAY_OFFSET) {
-					return { ok: false, reason: 'INVALID_FORMAT' };
-				}
-			}
+		let baseInterval: DateInterval;
+		if (anchor === 'now') {
+			baseInterval = Object.freeze({
+				start: referenceTimeMs,
+				end: referenceTimeMs + 1,
+				grain: 'ms',
+				raw: str,
+			});
+		} else {
+			let todayDate: Temporal.PlainDate;
 			try {
-				const targetDate = todayDate.add({ days: baseDelta + extraOffset });
-				const interval = plainDateToDayInterval(targetDate, timeZone, str);
-				if (!Number.isSafeInteger(interval.start) || !Number.isSafeInteger(interval.end)) {
-					return { ok: false, reason: 'INVALID_FORMAT' };
-				}
-				if (interval.start >= interval.end) return { ok: false, reason: 'SKIPPED_DATE' };
-				return { ok: true, interval };
+				todayDate = Temporal.Instant.fromEpochMilliseconds(referenceTimeMs)
+					.toZonedDateTimeISO(timeZone)
+					.toPlainDate();
 			} catch {
 				return { ok: false, reason: 'INVALID_FORMAT' };
 			}
-		}
-
-		const coarseMatch = RELATIVE_COARSE_RE.exec(str);
-		if (coarseMatch && coarseMatch[1] !== undefined && coarseMatch[2] !== undefined) {
-			const dir = coarseMatch[1].toLowerCase();
-			const unit = coarseMatch[2].toLowerCase();
-			const shift = dir === 'last' ? -1 : dir === 'next' ? 1 : 0;
 
 			try {
-				if (unit === 'week') {
-					const currentMonday = todayDate
-						.subtract({ days: todayDate.dayOfWeek - 1 })
-						.add({ weeks: shift });
-					const nextMonday = currentMonday.add({ weeks: 1 });
-					const start = wallClockToUtcMs(
-						currentMonday.year,
-						currentMonday.month,
-						currentMonday.day,
-						0,
-						0,
-						0,
-						0,
+				if (isDayAnchor) {
+					let baseDelta = 0;
+					if (anchor === 'yesterday' || anchor === 'lastday') baseDelta = -1;
+					else if (anchor === 'tomorrow' || anchor === 'nextday') baseDelta = 1;
+					baseInterval = plainDateToDayInterval(
+						todayDate.add({ days: baseDelta }),
 						timeZone,
+						str,
 					);
-					const end = wallClockToUtcMs(
-						nextMonday.year,
-						nextMonday.month,
-						nextMonday.day,
-						0,
-						0,
-						0,
-						0,
-						timeZone,
-					);
-					if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
-						return { ok: false, reason: 'INVALID_FORMAT' };
+				} else {
+					const dir = anchor.slice(0, 4);
+					const coarseUnit = anchor.slice(4);
+					const shift = dir === 'last' ? -1 : dir === 'next' ? 1 : 0;
+					if (coarseUnit === 'week') {
+						const currentMonday = todayDate
+							.subtract({ days: todayDate.dayOfWeek - 1 })
+							.add({ weeks: shift });
+						const nextMonday = currentMonday.add({ weeks: 1 });
+						const start = wallClockToUtcMs(
+							currentMonday.year,
+							currentMonday.month,
+							currentMonday.day,
+							0,
+							0,
+							0,
+							0,
+							timeZone,
+						);
+						const end = wallClockToUtcMs(
+							nextMonday.year,
+							nextMonday.month,
+							nextMonday.day,
+							0,
+							0,
+							0,
+							0,
+							timeZone,
+						);
+						baseInterval = Object.freeze({ start, end, grain: 'week', raw: str });
+					} else if (coarseUnit === 'month') {
+						const targetMonthStart = Temporal.PlainDate.from({
+							year: todayDate.year,
+							month: todayDate.month,
+							day: 1,
+						}).add({ months: shift });
+						const nextMonthStart = targetMonthStart.add({ months: 1 });
+						const start = wallClockToUtcMs(
+							targetMonthStart.year,
+							targetMonthStart.month,
+							1,
+							0,
+							0,
+							0,
+							0,
+							timeZone,
+						);
+						const end = wallClockToUtcMs(
+							nextMonthStart.year,
+							nextMonthStart.month,
+							1,
+							0,
+							0,
+							0,
+							0,
+							timeZone,
+						);
+						baseInterval = Object.freeze({ start, end, grain: 'month', raw: str });
+					} else if (coarseUnit === 'quarter') {
+						const currentQuarterStartMonth =
+							Math.floor((todayDate.month - 1) / 3) * 3 + 1;
+						const targetQuarterStart = Temporal.PlainDate.from({
+							year: todayDate.year,
+							month: currentQuarterStartMonth,
+							day: 1,
+						}).add({ months: shift * 3 });
+						const nextQuarterStart = targetQuarterStart.add({ months: 3 });
+						const start = wallClockToUtcMs(
+							targetQuarterStart.year,
+							targetQuarterStart.month,
+							1,
+							0,
+							0,
+							0,
+							0,
+							timeZone,
+						);
+						const end = wallClockToUtcMs(
+							nextQuarterStart.year,
+							nextQuarterStart.month,
+							1,
+							0,
+							0,
+							0,
+							0,
+							timeZone,
+						);
+						baseInterval = Object.freeze({ start, end, grain: 'quarter', raw: str });
+					} else {
+						const targetYear = todayDate.year + shift;
+						const start = wallClockToUtcMs(targetYear, 1, 1, 0, 0, 0, 0, timeZone);
+						const end = wallClockToUtcMs(targetYear + 1, 1, 1, 0, 0, 0, 0, timeZone);
+						baseInterval = Object.freeze({ start, end, grain: 'year', raw: str });
 					}
-					if (start >= end) return { ok: false, reason: 'SKIPPED_DATE' };
-					return {
-						ok: true,
-						interval: Object.freeze({ start, end, grain: 'week', raw: str }),
-					};
-				}
-				if (unit === 'month') {
-					const firstOfThisMonth = Temporal.PlainDate.from({
-						year: todayDate.year,
-						month: todayDate.month,
-						day: 1,
-					});
-					const targetMonthStart = firstOfThisMonth.add({ months: shift });
-					const nextMonthStart = targetMonthStart.add({ months: 1 });
-					const start = wallClockToUtcMs(
-						targetMonthStart.year,
-						targetMonthStart.month,
-						1,
-						0,
-						0,
-						0,
-						0,
-						timeZone,
-					);
-					const end = wallClockToUtcMs(
-						nextMonthStart.year,
-						nextMonthStart.month,
-						1,
-						0,
-						0,
-						0,
-						0,
-						timeZone,
-					);
-					if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
-						return { ok: false, reason: 'INVALID_FORMAT' };
-					}
-					if (start >= end) return { ok: false, reason: 'SKIPPED_DATE' };
-					return {
-						ok: true,
-						interval: Object.freeze({ start, end, grain: 'month', raw: str }),
-					};
-				}
-				if (unit === 'quarter') {
-					const currentQuarterStartMonth = Math.floor((todayDate.month - 1) / 3) * 3 + 1;
-					const firstOfThisQuarter = Temporal.PlainDate.from({
-						year: todayDate.year,
-						month: currentQuarterStartMonth,
-						day: 1,
-					});
-					const targetQuarterStart = firstOfThisQuarter.add({ months: shift * 3 });
-					const nextQuarterStart = targetQuarterStart.add({ months: 3 });
-					const start = wallClockToUtcMs(
-						targetQuarterStart.year,
-						targetQuarterStart.month,
-						1,
-						0,
-						0,
-						0,
-						0,
-						timeZone,
-					);
-					const end = wallClockToUtcMs(
-						nextQuarterStart.year,
-						nextQuarterStart.month,
-						1,
-						0,
-						0,
-						0,
-						0,
-						timeZone,
-					);
-					if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
-						return { ok: false, reason: 'INVALID_FORMAT' };
-					}
-					if (start >= end) return { ok: false, reason: 'SKIPPED_DATE' };
-					return {
-						ok: true,
-						interval: Object.freeze({ start, end, grain: 'quarter', raw: str }),
-					};
-				}
-				if (unit === 'year') {
-					const targetYear = todayDate.year + shift;
-					const start = wallClockToUtcMs(targetYear, 1, 1, 0, 0, 0, 0, timeZone);
-					const end = wallClockToUtcMs(targetYear + 1, 1, 1, 0, 0, 0, 0, timeZone);
-					if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
-						return { ok: false, reason: 'INVALID_FORMAT' };
-					}
-					if (start >= end) return { ok: false, reason: 'SKIPPED_DATE' };
-					return {
-						ok: true,
-						interval: Object.freeze({ start, end, grain: 'year', raw: str }),
-					};
 				}
 			} catch {
 				return { ok: false, reason: 'INVALID_FORMAT' };
 			}
 		}
 
-		return { ok: false, reason: 'INVALID_FORMAT' };
+		if (!Number.isSafeInteger(baseInterval.start) || !Number.isSafeInteger(baseInterval.end)) {
+			return { ok: false, reason: 'INVALID_FORMAT' };
+		}
+		if (baseInterval.start >= baseInterval.end) {
+			return { ok: false, reason: 'SKIPPED_DATE' };
+		}
+		if (!isValidIntervalBounds(baseInterval.start, baseInterval.end)) {
+			return { ok: false, reason: 'INVALID_FORMAT' };
+		}
+
+		if (offsetAmountStr === undefined) {
+			return { ok: true, interval: baseInterval };
+		}
+
+		const offsetAmount = Number(offsetAmountStr);
+		const offsetUnit = offsetUnitStr ? normalizeDurationUnit(offsetUnitStr) : 'd';
+		if (
+			!Number.isSafeInteger(offsetAmount) ||
+			offsetUnit === null ||
+			(offsetUnit === 'd' && Math.abs(offsetAmount) > MAX_DAY_OFFSET)
+		) {
+			return { ok: false, reason: 'INVALID_FORMAT' };
+		}
+		const shifted = shiftDateIntervalDetailed(
+			baseInterval,
+			offsetAmount,
+			offsetUnit,
+			timeZone,
+			undefined,
+			str,
+		);
+		if (!shifted.ok) {
+			return {
+				ok: false,
+				reason: shifted.reason === 'SKIPPED_DATE' ? 'SKIPPED_DATE' : 'INVALID_FORMAT',
+			};
+		}
+		return { ok: true, interval: shifted.interval };
+	}
+
+	const quarterMatch = ISO_QUARTER_RE.exec(str);
+	if (quarterMatch) {
+		const year = Number(quarterMatch[1]);
+		if (year < 1000 || year > 9999) return { ok: false, reason: 'INVALID_FORMAT' };
+		const quarter = Number(quarterMatch[2]);
+		const startMonth = (quarter - 1) * 3 + 1;
+		try {
+			const firstPd = Temporal.PlainDate.from({ year, month: startMonth, day: 1 });
+			const nextPd = firstPd.add({ months: 3 });
+			const start = wallClockToUtcMs(firstPd.year, firstPd.month, 1, 0, 0, 0, 0, timeZone);
+			const end = wallClockToUtcMs(nextPd.year, nextPd.month, 1, 0, 0, 0, 0, timeZone);
+			if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
+				return { ok: false, reason: 'INVALID_FORMAT' };
+			}
+			if (start >= end) return { ok: false, reason: 'SKIPPED_DATE' };
+			if (!isValidIntervalBounds(start, end)) return { ok: false, reason: 'INVALID_FORMAT' };
+			return {
+				ok: true,
+				interval: Object.freeze({ start, end, grain: 'quarter', raw: str }),
+			};
+		} catch {
+			return { ok: false, reason: 'INVALID_FORMAT' };
+		}
+	}
+
+	const weekMatch = ISO_WEEK_RE.exec(str);
+	if (weekMatch) {
+		const isoYear = Number(weekMatch[1]);
+		const isoWeek = Number(weekMatch[2]);
+		if (isoYear < 1000 || isoYear > 9999 || isoWeek < 1 || isoWeek > 53) {
+			return { ok: false, reason: 'INVALID_FORMAT' };
+		}
+		try {
+			if (isoWeek > isoWeeksInYear(isoYear)) {
+				return { ok: false, reason: 'INVALID_FORMAT' };
+			}
+			const jan4 = new Temporal.PlainDate(isoYear, 1, 4);
+			const week1Monday = jan4.subtract({ days: jan4.dayOfWeek - 1 });
+			const targetMonday = week1Monday.add({ weeks: isoWeek - 1 });
+			const nextMonday = targetMonday.add({ weeks: 1 });
+			const start = wallClockToUtcMs(
+				targetMonday.year,
+				targetMonday.month,
+				targetMonday.day,
+				0,
+				0,
+				0,
+				0,
+				timeZone,
+			);
+			const end = wallClockToUtcMs(
+				nextMonday.year,
+				nextMonday.month,
+				nextMonday.day,
+				0,
+				0,
+				0,
+				0,
+				timeZone,
+			);
+			if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
+				return { ok: false, reason: 'INVALID_FORMAT' };
+			}
+			if (start >= end) return { ok: false, reason: 'SKIPPED_DATE' };
+			if (!isValidIntervalBounds(start, end)) return { ok: false, reason: 'INVALID_FORMAT' };
+			return {
+				ok: true,
+				interval: Object.freeze({ start, end, grain: 'week', raw: str }),
+			};
+		} catch {
+			return { ok: false, reason: 'INVALID_FORMAT' };
+		}
 	}
 
 	const m = STRICT_ISO_ATOM_RE.exec(str);
@@ -432,7 +505,8 @@ export function parseSingleTemporalAtom(
 		yStr,
 		moStr,
 		dStr,
-		isoDayOffsetStr,
+		isoOffsetAmountStr,
+		isoOffsetUnitStr,
 		hStr,
 		miStr,
 		sStr,
@@ -492,15 +566,43 @@ export function parseSingleTemporalAtom(
 			const end = wallClockToUtcMs(nextY, nextM, 1, 0, 0, 0, 0, timeZone);
 			interval = Object.freeze({ start, end, grain: 'month', raw: str });
 		} else if (!hStr) {
-			let baseDate = Temporal.PlainDate.from({ year, month, day });
-			if (isoDayOffsetStr !== undefined) {
-				const delta = Number(isoDayOffsetStr);
-				if (!Number.isSafeInteger(delta) || Math.abs(delta) > MAX_DAY_OFFSET) {
+			const baseInterval = plainDateToDayInterval(
+				Temporal.PlainDate.from({ year, month, day }),
+				timeZone,
+				str,
+			);
+			if (baseInterval.start >= baseInterval.end) {
+				return { ok: false, reason: 'SKIPPED_DATE' };
+			}
+			if (isoOffsetAmountStr !== undefined && isoOffsetUnitStr !== undefined) {
+				const delta = Number(isoOffsetAmountStr);
+				const unit = normalizeDurationUnit(isoOffsetUnitStr);
+				if (
+					!Number.isSafeInteger(delta) ||
+					unit === null ||
+					(unit === 'd' && Math.abs(delta) > MAX_DAY_OFFSET)
+				) {
 					return { ok: false, reason: 'INVALID_FORMAT' };
 				}
-				baseDate = baseDate.add({ days: delta });
+				const shifted = shiftDateIntervalDetailed(
+					baseInterval,
+					delta,
+					unit,
+					timeZone,
+					undefined,
+					str,
+				);
+				if (!shifted.ok) {
+					return {
+						ok: false,
+						reason:
+							shifted.reason === 'SKIPPED_DATE' ? 'SKIPPED_DATE' : 'INVALID_FORMAT',
+					};
+				}
+				interval = shifted.interval;
+			} else {
+				interval = baseInterval;
 			}
-			interval = plainDateToDayInterval(baseDate, timeZone, str);
 		} else {
 			const start = wallClockToUtcMs(year, month, day, hour, minute, second, ms, timeZone);
 			if (!sStr) {
@@ -520,6 +622,9 @@ export function parseSingleTemporalAtom(
 	}
 	if (interval.start >= interval.end) {
 		return { ok: false, reason: 'SKIPPED_DATE' };
+	}
+	if (!isValidIntervalBounds(interval.start, interval.end)) {
+		return { ok: false, reason: 'INVALID_FORMAT' };
 	}
 	return { ok: true, interval };
 }

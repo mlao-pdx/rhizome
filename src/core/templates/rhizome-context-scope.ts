@@ -14,6 +14,7 @@ import { Context, Drop, evalToken, Tokenizer, toValue, type ValueToken } from 'l
 import {
 	CLASSIFIER_PROP_SENTINEL_PREFIX,
 	ClosedWorldValueCarrier,
+	Computed4VLCarrier,
 	getCompiledTemplateSelector,
 	is4VLPredicateMode,
 	LEADING_DOT_ITEM_SENTINEL,
@@ -24,14 +25,17 @@ import {
 	with4VLPredicateModeSync,
 } from './liquid-4vl-tokens';
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
-import { TemporalDrop } from './temporal-drop';
+import { isBareRelativeTemporalAtom, TemporalDrop } from './temporal-drop';
 import { DurationOffsetDrop } from './rhizome-operators';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
 
-const AT_DAY_ANCHOR_RE = /^@(?:today|yesterday|tomorrow|(?:last|this|next)day)$/i;
-const POSITIVE_DAY_OFFSET_SUFFIX_RE = /^\+\d+d?(?![a-zA-Z0-9_-])/i;
+const AT_TEMPORAL_ANCHOR_RE =
+	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))$/i;
+const AT_TEMPORAL_ANCHOR_PREFIX_RE =
+	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:[+-]|$)/i;
+const POSITIVE_COMPACT_OFFSET_SUFFIX_RE = /^\+\d+(?:ms|min|mo|y|q|w|d|h|m|s)?(?![a-zA-Z0-9_-])/i;
 const AT_IDENT_START_RE = /^[a-zA-Z_]/;
 const IDENT_WORD_CHAR_RE = /^[a-zA-Z0-9_-]/;
 
@@ -117,11 +121,18 @@ export function readRhizomeIdentifier(
 			tokenizer.advance(1);
 		}
 		const baseIdent = tokenizer.input.slice(begin, tokenizer.p);
-		if (AT_DAY_ANCHOR_RE.test(baseIdent) && tokenizer.peek() === '+') {
-			const suffixMatch = POSITIVE_DAY_OFFSET_SUFFIX_RE.exec(tokenizer.remaining());
+		if (AT_TEMPORAL_ANCHOR_RE.test(baseIdent) && tokenizer.peek() === '+') {
+			const suffixMatch = POSITIVE_COMPACT_OFFSET_SUFFIX_RE.exec(tokenizer.remaining());
 			if (suffixMatch) {
 				tokenizer.advance(suffixMatch[0].length);
 			}
+		}
+		const fullIdent = tokenizer.input.slice(begin, tokenizer.p);
+		if (
+			AT_TEMPORAL_ANCHOR_PREFIX_RE.test(fullIdent) &&
+			!isBareRelativeTemporalAtom(fullIdent.slice(1))
+		) {
+			throw tokenizer.error(`Invalid temporal anchor '${fullIdent}'.`, begin);
 		}
 		return new IdentCtor(tokenizer.input, begin, tokenizer.p, tokenizer.file);
 	}
@@ -472,7 +483,8 @@ export function evalExprWithItem4VLSync(
 			if (
 				raw instanceof Truth4VLDrop ||
 				raw instanceof OpenWorldPropertyCarrier ||
-				raw instanceof ClosedWorldValueCarrier
+				raw instanceof ClosedWorldValueCarrier ||
+				raw instanceof Computed4VLCarrier
 			) {
 				return raw;
 			}
