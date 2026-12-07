@@ -145,8 +145,7 @@ class ConstantExpr<T> extends Expression {
 		super([]);
 		this.val = val;
 	}
-	// eslint-disable-next-line require-yield -- LiquidJS Expression.evaluate requires a generator
-	override *evaluate(): Generator<unknown, T, unknown> {
+	override evaluate(): T {
 		return this.val;
 	}
 	override valid(): boolean {
@@ -159,6 +158,7 @@ export class EpistemicSpecToken extends Token {
 	readonly initial: Expression;
 	readonly filters: LiquidFilterToken[] = [];
 	readonly spec: { readonly state: EpistemicStateKeyword; readonly negated: boolean };
+	readonly content: { readonly state: EpistemicStateKeyword; readonly negated: boolean };
 
 	constructor(
 		state: EpistemicStateKeyword,
@@ -170,6 +170,7 @@ export class EpistemicSpecToken extends Token {
 	) {
 		super(TokenKind.FilteredValue, input, begin, end, file);
 		this.spec = Object.freeze({ state, negated });
+		this.content = this.spec;
 		this.initial = new ConstantExpr(this.spec);
 	}
 }
@@ -179,10 +180,12 @@ export class RegexLiteralValueToken extends Token {
 	readonly initial: Expression;
 	readonly filters: LiquidFilterToken[] = [];
 	readonly regex: RegExp;
+	readonly content: RegExp;
 
 	constructor(regex: RegExp, input: string, begin: number, end: number, file?: string) {
 		super(TokenKind.FilteredValue, input, begin, end, file);
 		this.regex = regex;
+		this.content = regex;
 		this.initial = new ConstantExpr(regex);
 	}
 }
@@ -193,6 +196,7 @@ export class SentinelPropertySubToken extends Token {
 	readonly filters: LiquidFilterToken[] = [];
 	readonly sentinelKey: string;
 	readonly isClassifier: boolean;
+	readonly content: string;
 
 	constructor(
 		sentinelKey: string,
@@ -205,6 +209,7 @@ export class SentinelPropertySubToken extends Token {
 		super(TokenKind.FilteredValue, input, begin, end, file);
 		this.sentinelKey = sentinelKey;
 		this.isClassifier = isClassifier;
+		this.content = sentinelKey;
 		this.initial = new ConstantExpr(sentinelKey);
 	}
 }

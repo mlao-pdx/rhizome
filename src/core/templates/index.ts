@@ -1,4 +1,5 @@
 export * from './types';
+export * from './rhizome-sync-eval';
 export * from './rhizome-arg-parser';
 export * from './rhizome-context-scope';
 export * from './rhizome-array-literal';

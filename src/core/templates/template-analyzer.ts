@@ -15,7 +15,6 @@ import {
 	Identifier,
 	IsKw,
 	LBrace,
-	LIQUID_BLOCK_COMMENT_PATTERN,
 	LIQUID_INLINE_COMMENT_PATTERN,
 	LParen,
 	MatchesKw,
@@ -30,6 +29,8 @@ import {
 	RegexLiteral,
 	type ResolvedEngineConfig,
 	RParen,
+	scanLiquidBlockCommentEnd,
+	scanLiquidBlockCommentSpans,
 	type SearchAST,
 	SearchKw,
 	SearchLexer,
@@ -47,6 +48,7 @@ import {
 	scanQueryBlockSpans,
 	unclosedQueryDiagnostic,
 } from './query-tag';
+import { scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import { parseRhizomeTemplatePass1ForAnalysis } from './template-engine';
 import type { ExtractedQueryBlock, TemplateDiagnosticCode } from './types';
 
@@ -160,11 +162,35 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 ]);
 
 const LIQUID_INLINE_COMMENT_GLOBAL_RE = new RegExp(LIQUID_INLINE_COMMENT_PATTERN.source, 'g');
-const LIQUID_BLOCK_COMMENT_GLOBAL_RE = new RegExp(LIQUID_BLOCK_COMMENT_PATTERN.source, 'g');
 const LIQUID_INLINE_COMMENT_AT_START_RE = new RegExp(
 	`^(?:${LIQUID_INLINE_COMMENT_PATTERN.source})`,
 );
-const LIQUID_BLOCK_COMMENT_AT_START_RE = new RegExp(`^(?:${LIQUID_BLOCK_COMMENT_PATTERN.source})`);
+const RHIZOME_INNER_HEADER_RE = /^(\s*)(rhizome)(?![a-zA-Z0-9_?\-\u0080-\uFFFF])/;
+
+function scanRhizomeScriptSlice(
+	inner: string,
+	scriptStart: number,
+	scriptEnd: number,
+	baseOffset: number,
+	out: CodeBlockTokenSpan[],
+): void {
+	const commentSpans = scanRhizomeScriptCommentSpansInRange(inner, scriptStart, scriptEnd);
+	let pos = scriptStart;
+	for (const [cStart, cEnd] of commentSpans) {
+		if (cStart > pos) {
+			scanLiquidTagInner(inner.slice(pos, cStart), baseOffset + pos, out);
+		}
+		out.push({
+			startOffset: baseOffset + cStart,
+			endOffset: baseOffset + cEnd,
+			kind: 'comment',
+		});
+		pos = cEnd;
+	}
+	if (pos < scriptEnd) {
+		scanLiquidTagInner(inner.slice(pos, scriptEnd), baseOffset + pos, out);
+	}
+}
 
 function scanHeaderAndFooterTokens(
 	source: string,
@@ -200,7 +226,20 @@ function scanSingleLiquidTag(
 		const innerStart = start + leftLen;
 		const innerEnd = end - rightLen;
 		if (innerEnd > innerStart) {
-			scanLiquidTagInner(source.slice(innerStart, innerEnd), innerStart, out);
+			const innerSlice = source.slice(innerStart, innerEnd);
+			const rhHeader = raw.startsWith('{%') ? RHIZOME_INNER_HEADER_RE.exec(innerSlice) : null;
+			if (rhHeader) {
+				const kwStart = rhHeader[1]!.length;
+				const kwEnd = kwStart + rhHeader[2]!.length;
+				out.push({
+					startOffset: innerStart + kwStart,
+					endOffset: innerStart + kwEnd,
+					kind: 'liquid-keyword',
+				});
+				scanRhizomeScriptSlice(innerSlice, kwEnd, innerSlice.length, innerStart, out);
+			} else {
+				scanLiquidTagInner(innerSlice, innerStart, out);
+			}
 		}
 		if (rightLen > 0 && end - rightLen >= start + leftLen) {
 			out.push({ startOffset: end - rightLen, endOffset: end, kind: 'liquid-delimiter' });
@@ -344,7 +383,7 @@ function scanOuterLiquidRegion(
 			const rightLen = closeIdx > 0 && region[closeIdx - 1] === '-' ? 3 : 2;
 			const innerEnd = Math.max(0, end - rightLen);
 			if (innerEnd > 0) {
-				scanLiquidTagInner(region.slice(0, innerEnd), regionStart, out);
+				scanRhizomeScriptSlice(region, 0, innerEnd, regionStart, out);
 			}
 			out.push({
 				startOffset: regionStart + innerEnd,
@@ -356,7 +395,7 @@ function scanOuterLiquidRegion(
 		} else {
 			const partialEnd = nextOpen !== -1 ? nextOpen : region.length;
 			if (partialEnd > 0) {
-				scanLiquidTagInner(region.slice(0, partialEnd), regionStart, out);
+				scanRhizomeScriptSlice(region, 0, partialEnd, regionStart, out);
 			}
 			if (nextOpen === -1) {
 				return;
@@ -403,15 +442,14 @@ function scanOuterLiquidRegion(
 				cursor = end;
 				continue;
 			}
-			const blockComment = LIQUID_BLOCK_COMMENT_AT_START_RE.exec(rest);
-			if (blockComment) {
-				const end = openIdx + blockComment[0].length;
+			const blockCommentEnd = scanLiquidBlockCommentEnd(region, openIdx);
+			if (blockCommentEnd !== null) {
 				out.push({
 					startOffset: regionStart + openIdx,
-					endOffset: regionStart + end,
+					endOffset: regionStart + blockCommentEnd,
 					kind: 'comment',
 				});
-				cursor = end;
+				cursor = blockCommentEnd;
 				continue;
 			}
 		}
@@ -457,13 +495,27 @@ function analyzeQueryBody(
 	const body = block.query;
 	const baseOffset = block.bodySpan.startOffset;
 
-	for (const re of [LIQUID_INLINE_COMMENT_GLOBAL_RE, LIQUID_BLOCK_COMMENT_GLOBAL_RE]) {
-		re.lastIndex = 0;
-		let m: RegExpExecArray | null;
-		while ((m = re.exec(body)) !== null) {
+	const blockCommentSpans = scanLiquidBlockCommentSpans(body);
+	for (const span of blockCommentSpans) {
+		tokensOut.push({
+			startOffset: baseOffset + span.startOffset,
+			endOffset: baseOffset + span.endOffset,
+			kind: 'comment',
+		});
+	}
+
+	LIQUID_INLINE_COMMENT_GLOBAL_RE.lastIndex = 0;
+	let m: RegExpExecArray | null;
+	while ((m = LIQUID_INLINE_COMMENT_GLOBAL_RE.exec(body)) !== null) {
+		const mStart = m.index;
+		const mEnd = mStart + m[0].length;
+		const insideBlockComment = blockCommentSpans.some(
+			(s) => mStart >= s.startOffset && mEnd <= s.endOffset,
+		);
+		if (!insideBlockComment) {
 			tokensOut.push({
-				startOffset: baseOffset + m.index,
-				endOffset: baseOffset + m.index + m[0].length,
+				startOffset: baseOffset + mStart,
+				endOffset: baseOffset + mEnd,
 				kind: 'comment',
 			});
 		}

@@ -10,15 +10,7 @@ import {
 	registerMatchDocument,
 	type PropertyOccurrence,
 } from '@core/search';
-import {
-	Context,
-	Drop,
-	evalToken,
-	Tokenizer,
-	toValue,
-	toValueSync,
-	type ValueToken,
-} from 'liquidjs';
+import { Context, Drop, evalToken, Tokenizer, toValue, type ValueToken } from 'liquidjs';
 import {
 	CLASSIFIER_PROP_SENTINEL_PREFIX,
 	ClosedWorldValueCarrier,
@@ -31,6 +23,7 @@ import {
 	unwrapPredicateCarrier,
 	with4VLPredicateModeSync,
 } from './liquid-4vl-tokens';
+import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
 import { TemporalDrop } from './temporal-drop';
 import { DurationOffsetDrop } from './rhizome-operators';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
@@ -454,6 +447,11 @@ function unwrapNonTemporalDrop(val: unknown): unknown {
 	return val;
 }
 
+const SYNC_SELECTOR_ASYNC_ERROR_MSG =
+	'Asynchronous filters cannot be evaluated inside a synchronous collection selector.';
+const SYNC_OPTION_ASYNC_ERROR_MSG =
+	'Asynchronous filters cannot be evaluated inside a synchronous filter option.';
+
 /**
  * Evaluates `exprToken` with `item` pushed onto `ctx` in 4VL predicate mode,
  * preserving `Truth4VLDrop`, `OpenWorldPropertyCarrier`, and `ClosedWorldValueCarrier` instances.
@@ -467,12 +465,10 @@ export function evalExprWithItem4VLSync(
 	ctx.push(scopeFrame);
 	try {
 		return with4VLPredicateModeSync(ctx, () => {
-			const raw: unknown = toValueSync(evalToken(exprToken, ctx, true));
-			if (raw instanceof Promise) {
-				throw new Error(
-					'Asynchronous filters cannot be evaluated inside a synchronous collection selector.',
-				);
-			}
+			const raw: unknown = resolveSyncValueNoPromise(
+				evalToken(exprToken, ctx, true),
+				SYNC_SELECTOR_ASYNC_ERROR_MSG,
+			);
 			if (
 				raw instanceof Truth4VLDrop ||
 				raw instanceof OpenWorldPropertyCarrier ||
@@ -480,7 +476,10 @@ export function evalExprWithItem4VLSync(
 			) {
 				return raw;
 			}
-			return unwrapNonTemporalDrop(raw);
+			return resolveSyncValueNoPromise(
+				unwrapNonTemporalDrop(raw),
+				SYNC_SELECTOR_ASYNC_ERROR_MSG,
+			);
 		});
 	} finally {
 		ctx.pop();
@@ -495,13 +494,11 @@ export function evalExprWithItemSync(exprToken: ValueToken, ctx: Context, item: 
 	const scopeFrame = createItemScopeRecord(item);
 	ctx.push(scopeFrame);
 	try {
-		const raw: unknown = toValueSync(evalToken(exprToken, ctx, true));
-		if (raw instanceof Promise) {
-			throw new Error(
-				'Asynchronous filters cannot be evaluated inside a synchronous collection selector.',
-			);
-		}
-		return unwrapNonTemporalDrop(raw);
+		const raw: unknown = resolveSyncValueNoPromise(
+			evalToken(exprToken, ctx, true),
+			SYNC_SELECTOR_ASYNC_ERROR_MSG,
+		);
+		return resolveSyncValueNoPromise(unwrapNonTemporalDrop(raw), SYNC_SELECTOR_ASYNC_ERROR_MSG);
 	} finally {
 		ctx.pop();
 	}
@@ -530,13 +527,11 @@ export function* evalExprWithItemGenerator(
  * preserving {@link TemporalDrop}s.
  */
 export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient = true): unknown {
-	const raw: unknown = toValueSync(evalToken(exprToken, ctx, lenient));
-	if (raw instanceof Promise) {
-		throw new Error(
-			'Asynchronous filters cannot be evaluated inside a synchronous filter option.',
-		);
-	}
-	return unwrapNonTemporalDrop(raw);
+	const raw: unknown = resolveSyncValueNoPromise(
+		evalToken(exprToken, ctx, lenient),
+		SYNC_OPTION_ASYNC_ERROR_MSG,
+	);
+	return resolveSyncValueNoPromise(unwrapNonTemporalDrop(raw), SYNC_OPTION_ASYNC_ERROR_MSG);
 }
 
 /**

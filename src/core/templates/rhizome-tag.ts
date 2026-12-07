@@ -1,3 +1,4 @@
+import { readUndelimitedLiquidTagName } from '@core/search';
 import {
 	Tag,
 	Tokenizer,
@@ -176,18 +177,43 @@ function maskSpanRangesToSpaces(
 	return out;
 }
 
-/**
- * Shared scanner locating nested `query <name> [, cutoff: <Expr>] ... endquery` spans inside
- * `[scriptBodyStart, scriptBodyEnd)` of a `{% rhizome ... %}` script block, supporting multi-line
- * `query` headers and skipping `#` comment lines outside quotes.
- */
-export function scanRhizomeScriptQuerySpansInRange(
+function getScriptLineTagName(line: ScriptLineSpan): string {
+	const leadWs = line.rawText.length - line.rawText.trimStart().length;
+	return readUndelimitedLiquidTagName(line.rawText, leadWs, line.rawText.length);
+}
+
+function findMatchingScriptEndCommentIdx(
+	lines: readonly ScriptLineSpan[],
+	openIdx: number,
+): number {
+	let depth = 1;
+	for (let k = openIdx + 1; k < lines.length; k++) {
+		const tagName = getScriptLineTagName(lines[k]!);
+		if (tagName === 'comment') {
+			depth++;
+		} else if (tagName === 'endcomment' && --depth === 0) {
+			return k;
+		}
+	}
+	return -1;
+}
+
+interface ScannedScriptSections {
+	readonly querySpans: readonly ScannedScriptQuerySpan[];
+	readonly blockCommentSpans: ReadonlyArray<readonly [number, number]>;
+	readonly hashCommentSpans: ReadonlyArray<readonly [number, number]>;
+}
+
+function scanRhizomeScriptSections(
 	source: string,
 	scriptBodyStart: number,
 	scriptBodyEnd: number,
-): readonly ScannedScriptQuerySpan[] {
+	collectQueries: boolean,
+): ScannedScriptSections {
 	const lines = splitScriptLines(source, scriptBodyStart, scriptBodyEnd);
-	const outSpans: ScannedScriptQuerySpan[] = [];
+	const querySpans: ScannedScriptQuerySpan[] = [];
+	const blockCommentSpans: Array<readonly [number, number]> = [];
+	const hashCommentSpans: Array<readonly [number, number]> = [];
 	const outerBalance: BalanceState = {
 		quote: null,
 		escaped: false,
@@ -203,66 +229,141 @@ export function scanRhizomeScriptQuerySpansInRange(
 			continue;
 		}
 		if (outerBalance.quote === null && line.trimmed.startsWith('#')) {
+			const leadWs = line.rawText.length - line.rawText.trimStart().length;
+			hashCommentSpans.push([line.start + leadWs, line.end]);
 			i++;
 			continue;
 		}
-		if (outerBalance.quote === null && QUERY_STATEMENT_START_RE.test(line.trimmed)) {
-			const leadWs = line.rawText.length - line.rawText.trimStart().length;
-			const headerStart = line.start + leadWs;
-			const { headerEndIdx, commentLineIndices } = findScriptQueryHeaderEndIdx(lines, i);
-			const headerEnd = lines[headerEndIdx]!.end;
-			const maskedHeaderSource = maskSpanRangesToSpaces(
-				source,
-				commentLineIndices.map((idx) => [lines[idx]!.start, lines[idx]!.end] as const),
-			);
-			const rawHeaderSlice = maskedHeaderSource.slice(headerStart, headerEnd);
-			const rawArgs = rawHeaderSlice.replace(/^query(?:\s+|$)/, '');
+		if (
+			outerBalance.quote === null &&
+			outerBalance.parenDepth === 0 &&
+			outerBalance.bracketDepth === 0
+		) {
+			if (getScriptLineTagName(line) === 'comment') {
+				const closeCommentIdx = findMatchingScriptEndCommentIdx(lines, i);
+				if (closeCommentIdx !== -1) {
+					const leadWs = line.rawText.length - line.rawText.trimStart().length;
+					blockCommentSpans.push([line.start + leadWs, lines[closeCommentIdx]!.end]);
+					i = closeCommentIdx + 1;
+				} else {
+					i++;
+				}
+				continue;
+			}
+			if (QUERY_STATEMENT_START_RE.test(line.trimmed)) {
+				const leadWs = line.rawText.length - line.rawText.trimStart().length;
+				const headerStart = line.start + leadWs;
+				const { headerEndIdx, commentLineIndices } = findScriptQueryHeaderEndIdx(lines, i);
+				const headerEnd = lines[headerEndIdx]!.end;
+				for (const idx of commentLineIndices) {
+					const cLine = lines[idx]!;
+					const cLeadWs = cLine.rawText.length - cLine.rawText.trimStart().length;
+					hashCommentSpans.push([cLine.start + cLeadWs, cLine.end]);
+				}
 
-			let closeIdx = headerEndIdx + 1;
-			let matchedClose = false;
-			while (closeIdx < lines.length) {
-				if (ENDQUERY_LINE_RE.test(lines[closeIdx]!.rawText)) {
-					const endLine = lines[closeIdx]!;
-					const endLeadWs = endLine.rawText.length - endLine.rawText.trimStart().length;
-					outSpans.push(
+				let closeIdx = headerEndIdx + 1;
+				let matchedClose = false;
+				while (closeIdx < lines.length) {
+					if (ENDQUERY_LINE_RE.test(lines[closeIdx]!.rawText)) {
+						if (collectQueries) {
+							const maskedHeaderSource = maskSpanRangesToSpaces(
+								source,
+								commentLineIndices.map(
+									(idx) => [lines[idx]!.start, lines[idx]!.end] as const,
+								),
+							);
+							const rawArgs = maskedHeaderSource
+								.slice(headerStart, headerEnd)
+								.replace(/^query(?:\s+|$)/, '');
+							const endLine = lines[closeIdx]!;
+							const endLeadWs =
+								endLine.rawText.length - endLine.rawText.trimStart().length;
+							querySpans.push(
+								Object.freeze({
+									headerStart,
+									headerEnd,
+									rawArgs,
+									bodyStart: headerEnd,
+									bodyEnd: endLine.start + endLeadWs,
+									closeStart: endLine.start + endLeadWs,
+									closeEnd: endLine.end,
+								}),
+							);
+						}
+						closeIdx++;
+						matchedClose = true;
+						break;
+					}
+					closeIdx++;
+				}
+				if (!matchedClose && collectQueries) {
+					const maskedHeaderSource = maskSpanRangesToSpaces(
+						source,
+						commentLineIndices.map(
+							(idx) => [lines[idx]!.start, lines[idx]!.end] as const,
+						),
+					);
+					const rawArgs = maskedHeaderSource
+						.slice(headerStart, headerEnd)
+						.replace(/^query(?:\s+|$)/, '');
+					querySpans.push(
 						Object.freeze({
 							headerStart,
 							headerEnd,
 							rawArgs,
 							bodyStart: headerEnd,
-							bodyEnd: endLine.start + endLeadWs,
-							closeStart: endLine.start + endLeadWs,
-							closeEnd: endLine.end,
+							bodyEnd: scriptBodyEnd,
+							closeStart: null,
+							closeEnd: null,
 						}),
 					);
-					closeIdx++;
-					matchedClose = true;
-					break;
 				}
-				closeIdx++;
+				i = closeIdx;
+				continue;
 			}
-			if (!matchedClose) {
-				outSpans.push(
-					Object.freeze({
-						headerStart,
-						headerEnd,
-						rawArgs,
-						bodyStart: headerEnd,
-						bodyEnd: scriptBodyEnd,
-						closeStart: null,
-						closeEnd: null,
-					}),
-				);
-			}
-			i = closeIdx;
-			continue;
 		}
 
 		advanceBalanceState(line.rawText, outerBalance);
 		i++;
 	}
 
-	return outSpans;
+	return { querySpans, blockCommentSpans, hashCommentSpans };
+}
+
+/**
+ * Shared scanner locating nested `query <name> [, cutoff: <Expr>] ... endquery` spans inside
+ * `[scriptBodyStart, scriptBodyEnd)` of a `{% rhizome ... %}` script block, supporting multi-line
+ * `query` headers and skipping `#` comment lines and balanced `comment ... endcomment` blocks.
+ */
+export function scanRhizomeScriptQuerySpansInRange(
+	source: string,
+	scriptBodyStart: number,
+	scriptBodyEnd: number,
+): readonly ScannedScriptQuerySpan[] {
+	return scanRhizomeScriptSections(source, scriptBodyStart, scriptBodyEnd, true).querySpans;
+}
+
+/**
+ * Scans `[scriptBodyStart, scriptBodyEnd)` inside a `{% rhizome ... %}` block for depth-balanced
+ * `comment ... endcomment` spans (and optionally `# ...` inline comment lines outside quotes and
+ * `query ... endquery` bodies).
+ */
+export function scanRhizomeScriptCommentSpansInRange(
+	source: string,
+	scriptBodyStart: number,
+	scriptBodyEnd: number,
+	options?: { readonly includeHashLines?: boolean },
+): ReadonlyArray<readonly [number, number]> {
+	const { blockCommentSpans, hashCommentSpans } = scanRhizomeScriptSections(
+		source,
+		scriptBodyStart,
+		scriptBodyEnd,
+		false,
+	);
+	if (!options?.includeHashLines || hashCommentSpans.length === 0) {
+		return blockCommentSpans;
+	}
+	return [...blockCommentSpans, ...hashCommentSpans].sort((a, b) => a[0] - b[0]);
 }
 
 /**
@@ -294,6 +395,21 @@ export function tokenizeRhizomeScriptBody(
 
 		const leadWs = line.rawText.length - line.rawText.trimStart().length;
 		const stmtBegin = line.start + leadWs;
+
+		if (getScriptLineTagName(line) === 'comment') {
+			tokens.push(new Ctor(input, stmtBegin, line.end, options, file));
+			const closeCommentIdx = findMatchingScriptEndCommentIdx(lines, i);
+			if (closeCommentIdx === -1) {
+				break;
+			}
+			const closeLine = lines[closeCommentIdx]!;
+			const closeLeadWs = closeLine.rawText.length - closeLine.rawText.trimStart().length;
+			tokens.push(
+				new Ctor(input, closeLine.start + closeLeadWs, closeLine.end, options, file),
+			);
+			i = closeCommentIdx + 1;
+			continue;
+		}
 
 		if (QUERY_STATEMENT_START_RE.test(line.trimmed)) {
 			const { headerEndIdx, commentLineIndices } = findScriptQueryHeaderEndIdx(lines, i);

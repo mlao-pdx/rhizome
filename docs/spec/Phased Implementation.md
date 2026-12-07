@@ -54,7 +54,7 @@ flowchart TD
 | `[x]`  | **Chunk 1.5**  | Stage 1   | Obsidian-aligned automatic property type assessment (frontmatter + inline, one-way frontmatter -> inline propagation) & harmonized 4VL coercion                                 | `1.4`               |
 | `[x]`  | **Chunk 2.0**  | Stage 2   | Idiomatic `scripts/sync-user-docs.mjs` pipeline, `docs/user/` skeleton, & baseline Reference/Explanation pages                                                                  | `1.3`, `1.5`        |
 | `[x]`  | **Chunk 2.2**  | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                                  | `1.4`               |
-| `[ ]`  | **Chunk 2.2a** | Stage 2   | Exact `liquidjs@10.31.0` upgrade, zero-generator sync kernel/token fast path, & depth-balanced nested `{% comment %}` / `{%- endraw-%}` scanner alignment                       | `2.2`               |
+| `[x]`  | **Chunk 2.2a** | Stage 2   | Exact `liquidjs@10.31.0` upgrade, zero-generator sync kernel/token fast path, & depth-balanced nested `{% comment %}` / `{%- endraw-%}` scanner alignment                       | `2.2`               |
 | `[ ]`  | **Chunk 2.3**  | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                          | `2.1`, `2.2a`       |
 | `[ ]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| body` filter (reusing Stage 1 Unified Scanner + reactive `rhizome`-fence stripping)                                                                            | `1.3`, `2.0`, `2.3` |
 | `[ ]`  | **Chunk 2.5**  | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts) | `1.5`, `2.4`        |
@@ -222,7 +222,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Add live BDD `.feature` scenarios using Chunk `0.4`'s Rung 1 hover dispatch to verify hover-revealed **Copy Markdown** visibility in Reading View & Live Preview (and hidden state during standby/error/quarantine), clipboard payload accuracy, `[data-rhizome-block]` nested-block inertness, and `TemplateDirectory` preview heading shifts.
 - **Done Gate:** `npm test` and `npm run test:obsidian` pass across all nested-block, Rung 1 hover Copy Markdown, and reactive preview heading-shift `.feature` scenarios.
 
-### `[ ]` Chunk 2.2a — Exact `liquidjs@10.31.0` Upgrade, Sync Kernel Fast Path, & Nested Comment/Raw Scanner Parity
+### `[x]` Chunk 2.2a — Exact `liquidjs@10.31.0` Upgrade, Sync Kernel Fast Path, & Nested Comment/Raw Scanner Parity
 
 - **Depends on:** `2.2`
 - **Authoritative Specs:** `docs/spec/Template Syntax.md` (§4–§6), `docs/language-principles.md` (§3), `AGENTS.md` (_Supply-chain security_)

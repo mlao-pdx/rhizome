@@ -1,7 +1,8 @@
 import {
 	FORBIDDEN_KEYS,
-	LIQUID_BLOCK_COMMENT_PATTERN,
 	LIQUID_INLINE_COMMENT_PATTERN,
+	scanLiquidBlockCommentEnd,
+	scanLiquidRawBlockEnd,
 	type SourceSpan,
 } from '@core/search';
 import {
@@ -341,27 +342,25 @@ export interface ScannedQueryBlockSpan {
 	readonly closeEnd: number | null;
 }
 
-const QUERY_OPEN_TAG_RE = /^\{%-?\s*query(?:\s+([\s\S]*?)-?%\}|%\}|\s+-%\})$/;
-const ENDQUERY_TAG_RE = /^\{%-?\s*endquery(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})$/;
-const COMMENT_OPEN_TAG_RE = /^\{%-?\s*comment(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})$/;
-const ENDCOMMENT_TAG_RE = /^\{%-?\s*endcomment(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})$/;
+const RAW_OPEN_TAG_RE = /^\{%-?\s*raw(?:\s+[\s\S]*?-?%\}|-?%\})$/;
+const QUERY_OPEN_TAG_RE = /^\{%-?\s*query(?:\s+([\s\S]*?)-?%\}|-?%\})$/;
+const ENDQUERY_TAG_RE = /^\{%-?\s*endquery(?:\s+[\s\S]*?-?%\}|-?%\})$/;
+const COMMENT_OPEN_TAG_RE = /^\{%-?\s*comment(?:\s+[\s\S]*?-?%\}|-?%\})$/;
+const ENDCOMMENT_TAG_RE = /^\{%-?\s*endcomment(?:\s+[\s\S]*?-?%\}|-?%\})$/;
 
-const RHIZOME_SCRIPT_TAG_RE = /^\{%-?\s*rhizome(?:\s+([\s\S]*?)-?%\}|%\}|\s+-%\})$/;
+const RHIZOME_SCRIPT_TAG_RE = /^\{%-?\s*rhizome(?:\s+([\s\S]*?)-?%\}|-?%\})$/;
 
 const UNIFIED_OUTER_SCAN_RE = new RegExp(
 	[
-		/\{%-?\s*raw(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})[\s\S]*?\{%-?\s*endraw(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})/
-			.source,
-		LIQUID_BLOCK_COMMENT_PATTERN.source,
 		LIQUID_INLINE_COMMENT_PATTERN.source,
 		RHIZOME_SCRIPT_TAG_RE.source.slice(1, -1),
-		/\{%-?\s*(?:query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})/.source,
+		/\{%-?\s*(?:raw|query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|-?%\})/.source,
 	].join('|'),
 	'g',
 );
 
 const UNIFIED_INNER_TAG_RE =
-	/\{%-?\s*(?:query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})/g;
+	/\{%-?\s*(?:query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|-?%\})/g;
 
 interface InnerControlTag {
 	readonly kind: 'query' | 'endquery' | 'comment' | 'endcomment';
@@ -418,6 +417,20 @@ export function scanQueryBlockSpans(source: string): readonly ScannedQueryBlockS
 				const bodyStart = tagStart + openPrefixMatch[0].length;
 				const bodyEnd = tagStart + matchedText.length - closeLen;
 				spans.push(...scanRhizomeScriptQuerySpansInRange(source, bodyStart, bodyEnd));
+			}
+			continue;
+		}
+		if (RAW_OPEN_TAG_RE.test(matchedText)) {
+			const rawEnd = scanLiquidRawBlockEnd(source, outerMatch.index);
+			if (rawEnd !== null) {
+				UNIFIED_OUTER_SCAN_RE.lastIndex = rawEnd;
+			}
+			continue;
+		}
+		if (COMMENT_OPEN_TAG_RE.test(matchedText)) {
+			const closeEnd = scanLiquidBlockCommentEnd(source, outerMatch.index);
+			if (closeEnd !== null) {
+				UNIFIED_OUTER_SCAN_RE.lastIndex = closeEnd;
 			}
 			continue;
 		}

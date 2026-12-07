@@ -7,6 +7,7 @@ import {
 	type Context,
 	type ValueToken,
 } from 'liquidjs';
+import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
@@ -67,12 +68,33 @@ export class ArrayLiteralExpression extends Expression {
 		this.elements = elements;
 	}
 
-	override *evaluate(ctx: Context, lenient?: boolean): Generator<unknown, unknown[], unknown> {
+	override evaluate(
+		ctx: Context,
+		lenient?: boolean,
+	): unknown[] | Generator<unknown, unknown[], unknown> {
 		const resolved: unknown[] = [];
-		for (const el of this.elements) {
+		for (let i = 0; i < this.elements.length; i++) {
 			ctx.memoryLimit.use(1);
-			const val: unknown = yield evalToken(el, ctx, lenient);
+			const val: unknown = evalToken(this.elements[i], ctx, lenient);
+			if (isPromiseLike(val) || isIteratorLike(val)) {
+				return this.resumeArrayElements(val, resolved, i + 1, ctx, lenient);
+			}
 			resolved.push(val);
+		}
+		return resolved;
+	}
+
+	private *resumeArrayElements(
+		pending: unknown,
+		resolved: unknown[],
+		startIdx: number,
+		ctx: Context,
+		lenient?: boolean,
+	): Generator<unknown, unknown[], unknown> {
+		resolved.push(yield pending);
+		for (let i = startIdx; i < this.elements.length; i++) {
+			ctx.memoryLimit.use(1);
+			resolved.push(yield evalToken(this.elements[i], ctx, lenient));
 		}
 		return resolved;
 	}

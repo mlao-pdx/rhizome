@@ -1,4 +1,21 @@
 import { createToken, Lexer, type CustomPatternMatcherFunc } from 'chevrotain';
+import {
+	matchLiquidBlockComment,
+	readUndelimitedLiquidTagName,
+	scanLiquidBlockCommentEnd,
+	scanLiquidBlockCommentSpans,
+	scanLiquidRawBlockEnd,
+	type LiquidCommentSpan,
+} from './liquid-comment-matcher';
+
+export {
+	matchLiquidBlockComment,
+	readUndelimitedLiquidTagName,
+	scanLiquidBlockCommentEnd,
+	scanLiquidBlockCommentSpans,
+	scanLiquidRawBlockEnd,
+	type LiquidCommentSpan,
+};
 
 export const WhiteSpace = createToken({
 	name: 'WhiteSpace',
@@ -13,9 +30,6 @@ export const WhiteSpace = createToken({
 export const LIQUID_INLINE_COMMENT_PATTERN =
 	/\{%-?[ \t]*#[^\r\n]*?(?:-?%\}|(?:\r?\n[ \t]*(?:#[^\r\n]*?)?)*?-?%\})/;
 
-export const LIQUID_BLOCK_COMMENT_PATTERN =
-	/\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}/;
-
 export const LiquidInlineComment = createToken({
 	name: 'LiquidInlineComment',
 	pattern: LIQUID_INLINE_COMMENT_PATTERN,
@@ -25,7 +39,7 @@ export const LiquidInlineComment = createToken({
 
 export const LiquidBlockComment = createToken({
 	name: 'LiquidBlockComment',
-	pattern: LIQUID_BLOCK_COMMENT_PATTERN,
+	pattern: matchLiquidBlockComment,
 	line_breaks: true,
 	group: Lexer.SKIPPED,
 });

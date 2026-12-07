@@ -442,11 +442,11 @@ under the License.
 
 </details>
 
-## liquidjs 10.30.1
+## liquidjs 10.31.0
 
 Includes CLI transitive package listed in `liquidjs` `dependencies` (only the zero-dependency browser bundle `dist/liquid.browser.mjs` is bundled into `main.js`):
 
-- `liquidjs` 10.30.1
+- `liquidjs` 10.31.0
 - `commander` 10.0.1
 
 - License: MIT

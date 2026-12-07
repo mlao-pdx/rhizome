@@ -16,6 +16,7 @@ import {
 	TEMPLATE_MEMORY_LIMIT,
 	TEMPLATE_RENDER_LIMIT_MS,
 } from './render-limits';
+import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
 import { buildRhizomeTemplateContext, HOST_QUERY_KEY } from './template-context';
 import { extractLiquidErrorDiagnostic } from './template-engine';
 import {
@@ -89,6 +90,9 @@ export type InlineEvaluationResult =
 	| { readonly ok: true; readonly markdown: string }
 	| { readonly ok: false; readonly diagnostic: TemplateDiagnostic };
 
+const INLINE_ASYNC_FILTER_ERROR_MSG =
+	'Asynchronous filters cannot be evaluated inside an inline Rhizome expression.';
+
 class InlineValueTemplate implements Template {
 	readonly token: FilteredValueToken;
 	readonly value: Value;
@@ -98,9 +102,16 @@ class InlineValueTemplate implements Template {
 		this.value = new Value(token, liquid);
 	}
 
-	*render(ctx: Context, emitter: Emitter): IterableIterator<unknown> {
-		const val: unknown = yield toValue(yield this.value.value(ctx, false));
-		emitter.write(val);
+	render(ctx: Context, emitter: Emitter): void {
+		const evaluated: unknown = resolveSyncValueNoPromise(
+			this.value.value(ctx, false),
+			INLINE_ASYNC_FILTER_ERROR_MSG,
+		);
+		const unwrapped: unknown = resolveSyncValueNoPromise(
+			toValue(evaluated),
+			INLINE_ASYNC_FILTER_ERROR_MSG,
+		);
+		emitter.write(unwrapped);
 	}
 }
 
@@ -128,6 +139,32 @@ function getInlineLiquidInstance(): Liquid {
 	registerPayloadLiquidFilters(liquid);
 	inlineLiquidSingleton = liquid;
 	return liquid;
+}
+
+/**
+ * Temporarily registers `filterImpl` on the shared inline `Liquid` instance for unit tests
+ * and clears `compiledInlineCache` + restores filter state afterward.
+ */
+export function withInlineFilterForTesting<T>(
+	name: string,
+	filterImpl: Parameters<Liquid['registerFilter']>[1],
+	fn: () => T,
+): T {
+	const liquid = getInlineLiquidInstance();
+	const filters = liquid.filters as Record<string, unknown>;
+	const hadPrev = Object.prototype.hasOwnProperty.call(filters, name);
+	const prev = filters[name];
+	liquid.registerFilter(name, filterImpl);
+	try {
+		return fn();
+	} finally {
+		compiledInlineCache.clear();
+		if (hadPrev) {
+			filters[name] = prev;
+		} else {
+			delete filters[name];
+		}
+	}
 }
 
 /**

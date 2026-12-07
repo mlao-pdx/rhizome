@@ -336,7 +336,7 @@ function* renderTemplatesInstrumented(
  * opt-in per-AST-node character deltas and `{% render %}` call-site error stacks when a
  * `RenderTelemetryCollector` is attached on `ctx.globals`, with zero overhead in production renders.
  *
- * SUPERSEDED (design, 2026-11-20): LiquidJS `10.30.1`'s built-in `SimpleEmitter` concatenates output into
+ * SUPERSEDED (design, 2026-11-20): LiquidJS `10.31.0`'s built-in `SimpleEmitter` concatenates output into
  * `this.buffer` without charging `ctx.memoryLimit`. Separating `rootChars`, `layoutChars`, and
  * `captureChars` per `ctx.renderLimit` ensures final output is measured at its true size while
  * still capping unrendered `{% capture %}` loops and oversized `{% layout %}` bodies.
@@ -439,7 +439,7 @@ export function checkFilterRenderLimit(filterThis: LiquidFilterThis | void): voi
 		return;
 	}
 	const renderLimit = (
-		filterThis.context as { renderLimit?: { check?: (now: number) => void } } | undefined
+		filterThis.context as { renderLimit?: { check?: (now?: number) => void } } | undefined
 	)?.renderLimit;
 	if (renderLimit && typeof renderLimit.check === 'function') {
 		renderLimit.check(readMonotonicNowMs());

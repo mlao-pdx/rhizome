@@ -1,4 +1,10 @@
-import { formatSourceCaretSnippet, type SourceSpan } from '@core/search';
+import {
+	formatSourceCaretSnippet,
+	readUndelimitedLiquidTagName,
+	scanLiquidBlockCommentEnd,
+	scanLiquidRawBlockEnd,
+	type SourceSpan,
+} from '@core/search';
 import { Context, Liquid, LiquidError, Tag, type Template, toPromise } from 'liquidjs';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
@@ -39,7 +45,7 @@ import {
 	resolveDynamicQueryCutoff,
 } from './query-tag';
 import { registerRhizomeCoreTagsAndPurge } from './rhizome-core-tags';
-import { registerRhizomeScriptTag } from './rhizome-tag';
+import { registerRhizomeScriptTag, scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import { registerTargetTag, TaggedTemplateDiagnosticError } from './target-tag';
 import {
 	buildRhizomeTemplateContext,
@@ -354,11 +360,113 @@ const SPATIAL_FILTER_REF_RE = /\|\s*(?:inside|encloses)(?![a-zA-Z0-9_-])/;
 const LOOP_TAG_RE =
 	/\{%-?\s*for\b|\{%-?\s*render\b[^%]*,\s*for\s*:|\{%-?\s*rhizome\b[\s\S]*?(?:\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b|\brender\b[^\r\n]*,\s*for\s*:)/;
 
+function skipOutputTokenEnd(text: string, openOffset: number): number {
+	let quote: '"' | "'" | null = null;
+	for (let i = openOffset + 2; i < text.length; i++) {
+		const ch = text[i]!;
+		if (quote !== null) {
+			if (ch === '\\') {
+				i++;
+				continue;
+			}
+			if (ch === quote) quote = null;
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			continue;
+		}
+		if (ch === '}' && text[i + 1] === '}') {
+			return i + 2;
+		}
+	}
+	return text.length;
+}
+
+function maskRangesPreservingNewlines(
+	text: string,
+	baseStart: number,
+	baseEnd: number,
+	ranges: ReadonlyArray<readonly [number, number]>,
+): string {
+	if (ranges.length === 0) return text.slice(baseStart, baseEnd);
+	let out = '';
+	let cursor = baseStart;
+	for (const [start, end] of ranges) {
+		const clampedStart = Math.max(cursor, start);
+		const clampedEnd = Math.min(baseEnd, end);
+		if (clampedStart > cursor) {
+			out += text.slice(cursor, clampedStart);
+		}
+		for (let k = clampedStart; k < clampedEnd; k++) {
+			const ch = text[k]!;
+			out += ch === '\n' || ch === '\r' ? ch : ' ';
+		}
+		if (clampedEnd > cursor) cursor = clampedEnd;
+	}
+	if (cursor < baseEnd) {
+		out += text.slice(cursor, baseEnd);
+	}
+	return out;
+}
+
 function stripLiquidRawAndComments(source: string): string {
-	return maskQueryBlockBodies(source).replace(
-		/\{%-?\s*raw(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})[\s\S]*?\{%-?\s*endraw(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})|\{%-?\s*comment(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})[\s\S]*?\{%-?\s*endcomment(?:\s+[\s\S]*?-?%\}|%\}|\s+-%\})|\{%-?\s*#[\s\S]*?-?%\}/g,
-		'',
-	);
+	const masked = maskQueryBlockBodies(source);
+	let out = '';
+	let cursor = 0;
+	while (cursor < masked.length) {
+		const tagOpen = masked.indexOf('{%', cursor);
+		if (tagOpen === -1) {
+			out += masked.slice(cursor);
+			break;
+		}
+		const outOpen = masked.indexOf('{{', cursor);
+		if (outOpen !== -1 && outOpen < tagOpen) {
+			const outEnd = skipOutputTokenEnd(masked, outOpen);
+			out += masked.slice(cursor, outEnd);
+			cursor = outEnd;
+			continue;
+		}
+		out += masked.slice(cursor, tagOpen);
+		const tagClose = masked.indexOf('%}', tagOpen + 2);
+		if (tagClose === -1) {
+			out += masked.slice(tagOpen);
+			break;
+		}
+		const tagName = readUndelimitedLiquidTagName(masked, tagOpen + 2, tagClose);
+		if (tagName === 'raw') {
+			const rawEnd = scanLiquidRawBlockEnd(masked, tagOpen);
+			if (rawEnd !== null) {
+				cursor = rawEnd;
+				continue;
+			}
+		} else if (tagName === 'comment') {
+			const commentEnd = scanLiquidBlockCommentEnd(masked, tagOpen);
+			if (commentEnd !== null) {
+				cursor = commentEnd;
+				continue;
+			}
+		} else if (tagName === '#') {
+			cursor = tagClose + 2;
+			continue;
+		} else if (tagName === 'rhizome') {
+			const openPrefix = /^\{%-?\s*rhizome/.exec(masked.slice(tagOpen, tagClose));
+			const scriptBodyStart = openPrefix ? tagOpen + openPrefix[0].length : tagOpen + 2;
+			const scriptBodyEnd = masked[tagClose - 1] === '-' ? tagClose - 1 : tagClose;
+			const scriptComments = scanRhizomeScriptCommentSpansInRange(
+				masked,
+				scriptBodyStart,
+				scriptBodyEnd,
+				{ includeHashLines: true },
+			);
+			out += maskRangesPreservingNewlines(masked, tagOpen, tagClose + 2, scriptComments);
+			cursor = tagClose + 2;
+			continue;
+		}
+		out += masked.slice(tagOpen, tagClose + 2);
+		cursor = tagClose + 2;
+	}
+	return out;
 }
 
 function liquidSourceReferencesThis(rawSource: string): boolean {

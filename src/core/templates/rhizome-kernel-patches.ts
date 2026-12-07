@@ -1,11 +1,12 @@
 import { compileClassifierSelector } from '@core/scanner';
 import { scanBalancedParenSegment } from '@core/search';
 import {
-	evalTokenValue,
+	evalToken,
 	Expression,
 	Filter,
 	Liquid,
 	Tokenizer,
+	toValue,
 	TypeGuards,
 	type Context,
 	type PropertyAccessToken,
@@ -17,6 +18,7 @@ type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
 type LiquidFilterArg = LiquidFilterToken['args'][number];
 import {
+	ArrayLiteralToken,
 	enterNestedSyntaxGroup,
 	exitNestedSyntaxGroup,
 	readArrayLiteralToken,
@@ -44,6 +46,7 @@ import {
 import { installContextAtScopePatch, readRhizomeIdentifier } from './rhizome-context-scope';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
+	IsoDateLiteralToken,
 	type OperatorTokenShape,
 	readDurationLiteralToken,
 	readIsoDateLiteralToken,
@@ -55,9 +58,14 @@ import {
 	createRhizomeLiquidOperators,
 	readContextLiquidInstance,
 } from './temporal-liquid-extensions';
+import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 import { createRangeEvaluationToken, getRangeEvaluationCarrier } from './temporal-range-tokenizer';
 
 const KERNEL_PATCHES_INSTALLED = Symbol.for('rhizome.kernelPatchesInstalled');
+const EMPTY_PARSED_ARGS: ParsedArgList = Object.freeze({
+	positional: Object.freeze([]),
+	named: Object.freeze([]),
+});
 
 let fallbackStandaloneLiquid: Liquid | null = null;
 let fallbackFilterInitializer: ((liquid: Liquid) => void) | null = null;
@@ -199,22 +207,44 @@ export function installRhizomeKernelPatches(): void {
 	// 2. `@`-prefixed context lookup guard + Expression.prototype.evaluate context readiness
 	installContextAtScopePatch();
 	const exprProto = Expression.prototype as unknown as {
-		evaluate: (
+		evaluate: (this: Expression, ctx: Context, lenient?: boolean) => unknown;
+		step: (
 			this: Expression,
+			token: Token,
+			operands: unknown[],
 			ctx: Context,
 			lenient?: boolean,
-		) => Generator<unknown, unknown, unknown>;
+		) => unknown;
 	};
 	const origExprEvaluate = exprProto.evaluate;
-	exprProto.evaluate = function* patchedExpressionEvaluate(
+	exprProto.evaluate = function patchedExpressionEvaluate(
 		this: Expression,
 		ctx: Context,
 		lenient?: boolean,
-	): Generator<unknown, unknown, unknown> {
+	): unknown {
 		if (ctx) {
 			ensureRhizomeContextReady(ctx);
 		}
-		return yield origExprEvaluate.call(this, ctx, lenient);
+		if (this.postfix.length === 1) {
+			const single = this.postfix[0];
+			if (single instanceof IsoDateLiteralToken || single instanceof ArrayLiteralToken) {
+				return single.initial.evaluate(ctx, lenient);
+			}
+		}
+		return origExprEvaluate.call(this, ctx, lenient);
+	};
+	const origExprStep = exprProto.step;
+	exprProto.step = function patchedExpressionStep(
+		this: Expression,
+		token: Token,
+		operands: unknown[],
+		ctx: Context,
+		lenient?: boolean,
+	): unknown {
+		if (token instanceof IsoDateLiteralToken || token instanceof ArrayLiteralToken) {
+			return token.initial.evaluate(ctx, lenient);
+		}
+		return origExprStep.call(this, token, operands, ctx, lenient);
 	};
 
 	// 3. `@`-prefixed identifier + compact `@today+Nd` patch, `nil` retirement, and `.prop` / `.(Classifier)` property segments
@@ -681,27 +711,96 @@ export function installRhizomeKernelPatches(): void {
 		};
 		token: EnrichedFilterToken;
 		liquid: unknown;
-		render: (
-			this: InternalFilterProto,
-			value: unknown,
-			context: Context,
-		) => Generator<unknown, unknown, unknown>;
+		render: (this: InternalFilterProto, value: unknown, context: Context) => unknown;
 	}
+
+	function evalStructuredArgSyncOrPending(expr: ValueToken, context: Context): unknown {
+		const raw: unknown = evalToken(expr, context, false);
+		if (isPromiseLike(raw) || isIteratorLike(raw)) {
+			return resumeEvalTokenValue(raw);
+		}
+		return toValue(raw);
+	}
+
+	function* resumeEvalTokenValue(pendingRaw: unknown): Generator<unknown, unknown, unknown> {
+		const resolved: unknown = yield pendingRaw;
+		return yield toValue(resolved);
+	}
+
+	function* resumeStructuredEagerPositional(
+		filterSelf: InternalFilterProto,
+		value: unknown,
+		context: Context,
+		parsedArgs: ParsedArgList,
+		positional: unknown[],
+		pendingVal: unknown,
+		nextPosIdx: number,
+	): Generator<unknown, unknown, unknown> {
+		positional.push(yield pendingVal);
+		for (let i = nextPosIdx; i < parsedArgs.positional.length; i++) {
+			positional.push(
+				yield evalStructuredArgSyncOrPending(parsedArgs.positional[i]!.expr, context),
+			);
+		}
+		const named = new Map<string, unknown>();
+		const duplicateNamedKeys: string[] = [];
+		for (let j = 0; j < parsedArgs.named.length; j++) {
+			const n = parsedArgs.named[j]!;
+			if (named.has(n.key)) {
+				duplicateNamedKeys.push(n.key);
+			}
+			named.set(n.key, yield evalStructuredArgSyncOrPending(n.expr, context));
+		}
+		const evaled: EvaluatedArgList = { positional, named, duplicateNamedKeys };
+		return yield filterSelf.handler.call(
+			{ context, token: filterSelf.token, liquid: filterSelf.liquid },
+			value,
+			evaled,
+		);
+	}
+
+	function* resumeStructuredEagerNamed(
+		filterSelf: InternalFilterProto,
+		value: unknown,
+		context: Context,
+		parsedArgs: ParsedArgList,
+		positional: unknown[],
+		named: Map<string, unknown>,
+		duplicateNamedKeys: string[],
+		pendingKey: string,
+		pendingVal: unknown,
+		nextNamedIdx: number,
+	): Generator<unknown, unknown, unknown> {
+		named.set(pendingKey, yield pendingVal);
+		for (let j = nextNamedIdx; j < parsedArgs.named.length; j++) {
+			const n = parsedArgs.named[j]!;
+			if (named.has(n.key)) {
+				duplicateNamedKeys.push(n.key);
+			}
+			named.set(n.key, yield evalStructuredArgSyncOrPending(n.expr, context));
+		}
+		const evaled: EvaluatedArgList = { positional, named, duplicateNamedKeys };
+		return yield filterSelf.handler.call(
+			{ context, token: filterSelf.token, liquid: filterSelf.liquid },
+			value,
+			evaled,
+		);
+	}
+
 	const filterProto = Filter.prototype as unknown as InternalFilterProto;
 	const originalFilterRender = filterProto.render;
-	filterProto.render = function* patchedFilterRender(
+	filterProto.render = function patchedFilterRender(
 		this: InternalFilterProto,
 		rawValue: unknown,
 		context: Context,
-	): Generator<unknown, unknown, unknown> {
+	): unknown {
 		ensureRhizomeContextReady(context);
 		const value = unwrapPredicateCarrier(rawValue);
 		const parsedArgs: ParsedArgList =
-			this.token?.[RHIZOME_PARSED_ARGS_SYMBOL] ??
-			Object.freeze({ positional: Object.freeze([]), named: Object.freeze([]) });
+			this.token?.[RHIZOME_PARSED_ARGS_SYMBOL] ?? EMPTY_PARSED_ARGS;
 
 		if (this.handler?.[RHIZOME_LAZY_FILTER_SYMBOL] === true) {
-			return yield this.handler.call(
+			return this.handler.call(
 				{ context, token: this.token, liquid: this.liquid },
 				value,
 				parsedArgs,
@@ -713,26 +812,57 @@ export function installRhizomeKernelPatches(): void {
 
 		if (this.handler?.[RHIZOME_STRUCTURED_EAGER_FILTER_SYMBOL] === true) {
 			const positional: unknown[] = [];
-			for (const p of parsedArgs.positional) {
-				positional.push(yield evalTokenValue(p.expr, context));
+			for (let i = 0; i < parsedArgs.positional.length; i++) {
+				const argVal: unknown = evalStructuredArgSyncOrPending(
+					parsedArgs.positional[i]!.expr,
+					context,
+				);
+				if (isPromiseLike(argVal) || isIteratorLike(argVal)) {
+					return resumeStructuredEagerPositional(
+						this,
+						value,
+						context,
+						parsedArgs,
+						positional,
+						argVal,
+						i + 1,
+					);
+				}
+				positional.push(argVal);
 			}
 			const named = new Map<string, unknown>();
 			const duplicateNamedKeys: string[] = [];
-			for (const n of parsedArgs.named) {
+			for (let j = 0; j < parsedArgs.named.length; j++) {
+				const n = parsedArgs.named[j]!;
 				if (named.has(n.key)) {
 					duplicateNamedKeys.push(n.key);
 				}
-				named.set(n.key, yield evalTokenValue(n.expr, context));
+				const argVal: unknown = evalStructuredArgSyncOrPending(n.expr, context);
+				if (isPromiseLike(argVal) || isIteratorLike(argVal)) {
+					return resumeStructuredEagerNamed(
+						this,
+						value,
+						context,
+						parsedArgs,
+						positional,
+						named,
+						duplicateNamedKeys,
+						n.key,
+						argVal,
+						j + 1,
+					);
+				}
+				named.set(n.key, argVal);
 			}
 			const evaled: EvaluatedArgList = { positional, named, duplicateNamedKeys };
-			return yield this.handler.call(
+			return this.handler.call(
 				{ context, token: this.token, liquid: this.liquid },
 				value,
 				evaled,
 			);
 		}
 
-		return yield originalFilterRender.call(this, value, context);
+		return originalFilterRender.call(this, value, context);
 	};
 
 	Object.defineProperty(tokenizerProto, KERNEL_PATCHES_INSTALLED, {

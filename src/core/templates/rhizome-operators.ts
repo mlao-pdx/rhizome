@@ -18,6 +18,7 @@ import {
 	type Operators,
 } from 'liquidjs';
 import { type DisplayGrain, TemporalDrop } from './temporal-drop';
+import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
@@ -116,8 +117,7 @@ class ConstantDropExpression<T> extends Expression {
 		this.constantValue = constantValue;
 	}
 
-	// eslint-disable-next-line require-yield -- LiquidJS Expression.evaluate requires a generator
-	override *evaluate(): Generator<unknown, T, unknown> {
+	override evaluate(): T {
 		return this.constantValue;
 	}
 
@@ -134,8 +134,7 @@ class IsoDateLiteralExpression extends Expression {
 		this.rawIso = rawIso;
 	}
 
-	// eslint-disable-next-line require-yield -- LiquidJS Expression.evaluate requires a generator
-	override *evaluate(ctx: Context): Generator<unknown, TemporalDrop | string, unknown> {
+	override evaluate(ctx: Context): TemporalDrop | string {
 		const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
 		const parsed = parseSingleTemporalAtom(this.rawIso, {
 			allowYearOnly: false,
@@ -161,6 +160,7 @@ export class DurationLiteralToken extends Token {
 	readonly initial: Expression;
 	readonly filters: LiquidFilterToken[] = [];
 	readonly drop: DurationOffsetDrop;
+	readonly content: DurationOffsetDrop;
 
 	constructor(
 		drop: DurationOffsetDrop,
@@ -171,6 +171,7 @@ export class DurationLiteralToken extends Token {
 	) {
 		super(TokenKind.FilteredValue, input, begin, end, file);
 		this.drop = drop;
+		this.content = drop;
 		this.initial = new ConstantDropExpression(drop);
 	}
 }
@@ -460,6 +461,105 @@ function normalizeZero(n: number): number | null {
 	return n === 0 ? 0 : n;
 }
 
+function resolveOperandToValueSyncOrPending(operand: unknown): unknown {
+	if (isPromiseLike(operand) || isIteratorLike(operand)) {
+		return resumeOperandToValue(operand);
+	}
+	return toValue(operand);
+}
+
+function* resumeOperandToValue(operand: unknown): Generator<unknown, unknown, unknown> {
+	const resolved: unknown = yield operand;
+	return yield toValue(resolved);
+}
+
+function* resumeNumericBinaryOp(
+	lPendingOrVal: unknown,
+	rhs: unknown,
+	compute: (l: number, r: number) => number | null,
+): Generator<unknown, number | null, unknown> {
+	const lVal: unknown =
+		isPromiseLike(lPendingOrVal) || isIteratorLike(lPendingOrVal)
+			? yield lPendingOrVal
+			: lPendingOrVal;
+	const rCandidate: unknown = resolveOperandToValueSyncOrPending(rhs);
+	const rVal: unknown =
+		isPromiseLike(rCandidate) || isIteratorLike(rCandidate) ? yield rCandidate : rCandidate;
+	const l = toArithmeticNumber(lVal);
+	const r = toArithmeticNumber(rVal);
+	if (l === null || r === null) return null;
+	return compute(l, r);
+}
+
+function evalNumericBinaryOp(
+	lhs: unknown,
+	rhs: unknown,
+	compute: (l: number, r: number) => number | null,
+): number | null | Generator<unknown, number | null, unknown> {
+	const lVal: unknown = resolveOperandToValueSyncOrPending(lhs);
+	if (isPromiseLike(lVal) || isIteratorLike(lVal)) {
+		return resumeNumericBinaryOp(lVal, rhs, compute);
+	}
+	const rVal: unknown = resolveOperandToValueSyncOrPending(rhs);
+	if (isPromiseLike(rVal) || isIteratorLike(rVal)) {
+		return resumeNumericBinaryOp(lVal, rVal, compute);
+	}
+	const l = toArithmeticNumber(lVal);
+	const r = toArithmeticNumber(rVal);
+	if (l === null || r === null) return null;
+	return compute(l, r);
+}
+
+function evalAddResolved(
+	lhs: unknown,
+	rhs: unknown,
+	ctx: Context,
+): number | TemporalDrop | null | Generator<unknown, number | null, unknown> {
+	if (rhs instanceof DurationOffsetDrop) {
+		const tDrop = coerceTemporalForDurationOp(lhs, ctx);
+		if (tDrop) return shiftTemporalDropByDuration(tDrop, rhs, 1);
+	}
+	if (lhs instanceof DurationOffsetDrop) {
+		const tDrop = coerceTemporalForDurationOp(rhs, ctx);
+		if (tDrop) return shiftTemporalDropByDuration(tDrop, lhs, 1);
+	}
+	return evalNumericBinaryOp(lhs, rhs, (l, r) => normalizeZero(l + r));
+}
+
+function* resumeAddOp(
+	lhs: unknown,
+	rhs: unknown,
+	ctx: Context,
+): Generator<unknown, number | TemporalDrop | null, unknown> {
+	const lResolved: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
+	const rResolved: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
+	const out = evalAddResolved(lResolved, rResolved, ctx);
+	return isIteratorLike(out) ? yield* out : out;
+}
+
+function evalSubtractResolved(
+	lhs: unknown,
+	rhs: unknown,
+	ctx: Context,
+): number | TemporalDrop | null | Generator<unknown, number | null, unknown> {
+	if (rhs instanceof DurationOffsetDrop) {
+		const tDrop = coerceTemporalForDurationOp(lhs, ctx);
+		if (tDrop) return shiftTemporalDropByDuration(tDrop, rhs, -1);
+	}
+	return evalNumericBinaryOp(lhs, rhs, (l, r) => normalizeZero(l - r));
+}
+
+function* resumeSubtractOp(
+	lhs: unknown,
+	rhs: unknown,
+	ctx: Context,
+): Generator<unknown, number | TemporalDrop | null, unknown> {
+	const lResolved: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
+	const rResolved: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
+	const out = evalSubtractResolved(lResolved, rResolved, ctx);
+	return isIteratorLike(out) ? yield* out : out;
+}
+
 /**
  * Extends `baseOperators` with Rhizome's binary `*`, `/`, `%`, `+`, `-` operators
  * (supporting numeric arithmetic with `null` propagation on `/ 0`, `% 0`, or missing values,
@@ -468,55 +568,33 @@ function normalizeZero(n: number): number | null {
 export function buildRhizomeOperators(baseOperators: Operators): Operators {
 	return {
 		...baseOperators,
-		'*': function* (lhs: unknown, rhs: unknown): Generator<unknown, number | null, unknown> {
-			const l = toArithmeticNumber(yield toValue(lhs));
-			const r = toArithmeticNumber(yield toValue(rhs));
-			if (l === null || r === null) return null;
-			return normalizeZero(l * r);
-		},
-		'/': function* (lhs: unknown, rhs: unknown): Generator<unknown, number | null, unknown> {
-			const l = toArithmeticNumber(yield toValue(lhs));
-			const r = toArithmeticNumber(yield toValue(rhs));
-			if (l === null || r === null || r === 0) return null;
-			return normalizeZero(l / r);
-		},
-		'%': function* (lhs: unknown, rhs: unknown): Generator<unknown, number | null, unknown> {
-			const l = toArithmeticNumber(yield toValue(lhs));
-			const r = toArithmeticNumber(yield toValue(rhs));
-			if (l === null || r === null || r === 0) return null;
-			return normalizeZero(l % r);
-		},
-		'+': function* (
-			lhs: unknown,
-			rhs: unknown,
-			ctx: Context,
-		): Generator<unknown, number | TemporalDrop | null, unknown> {
-			if (rhs instanceof DurationOffsetDrop) {
-				const tDrop = coerceTemporalForDurationOp(lhs, ctx);
-				if (tDrop) return shiftTemporalDropByDuration(tDrop, rhs, 1);
+		'*': (lhs: unknown, rhs: unknown) =>
+			evalNumericBinaryOp(lhs, rhs, (l, r) => normalizeZero(l * r)),
+		'/': (lhs: unknown, rhs: unknown) =>
+			evalNumericBinaryOp(lhs, rhs, (l, r) => (r === 0 ? null : normalizeZero(l / r))),
+		'%': (lhs: unknown, rhs: unknown) =>
+			evalNumericBinaryOp(lhs, rhs, (l, r) => (r === 0 ? null : normalizeZero(l % r))),
+		'+': (lhs: unknown, rhs: unknown, ctx: Context) => {
+			if (
+				isPromiseLike(lhs) ||
+				isIteratorLike(lhs) ||
+				isPromiseLike(rhs) ||
+				isIteratorLike(rhs)
+			) {
+				return resumeAddOp(lhs, rhs, ctx);
 			}
-			if (lhs instanceof DurationOffsetDrop) {
-				const tDrop = coerceTemporalForDurationOp(rhs, ctx);
-				if (tDrop) return shiftTemporalDropByDuration(tDrop, lhs, 1);
-			}
-			const l = toArithmeticNumber(yield toValue(lhs));
-			const r = toArithmeticNumber(yield toValue(rhs));
-			if (l === null || r === null) return null;
-			return normalizeZero(l + r);
+			return evalAddResolved(lhs, rhs, ctx);
 		},
-		'-': function* (
-			lhs: unknown,
-			rhs: unknown,
-			ctx: Context,
-		): Generator<unknown, number | TemporalDrop | null, unknown> {
-			if (rhs instanceof DurationOffsetDrop) {
-				const tDrop = coerceTemporalForDurationOp(lhs, ctx);
-				if (tDrop) return shiftTemporalDropByDuration(tDrop, rhs, -1);
+		'-': (lhs: unknown, rhs: unknown, ctx: Context) => {
+			if (
+				isPromiseLike(lhs) ||
+				isIteratorLike(lhs) ||
+				isPromiseLike(rhs) ||
+				isIteratorLike(rhs)
+			) {
+				return resumeSubtractOp(lhs, rhs, ctx);
 			}
-			const l = toArithmeticNumber(yield toValue(lhs));
-			const r = toArithmeticNumber(yield toValue(rhs));
-			if (l === null || r === null) return null;
-			return normalizeZero(l - r);
+			return evalSubtractResolved(lhs, rhs, ctx);
 		},
 	} as unknown as Operators;
 }

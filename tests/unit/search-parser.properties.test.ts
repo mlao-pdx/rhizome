@@ -301,15 +301,20 @@ describe('Liquid-harmonized parser, AST normalizer, literal decoder & fuzz invar
 	it('preserves normalizeAST and compileQuery executability when Liquid comments are injected', async () => {
 		const safeCommentBodyArb = fc
 			.string({ maxLength: 32 })
-			.map((s) => s.replace(/%\}|\r|\n/g, ' '));
+			.map((s) => s.replace(/\{%|%\}|\r|\n/g, ' '));
 		const validLiquidCommentArb = fc.oneof(
 			safeCommentBodyArb.map((body) => `{% # ${body} %}`),
 			fc
 				.tuple(safeCommentBodyArb, safeCommentBodyArb)
 				.map(([l1, l2]) => `{%- # ${l1}\n  # ${l2} -%}`),
-			safeCommentBodyArb
-				.map((s) => s.replace(/endcomment/gi, 'end_comment'))
-				.map((body) => `{% comment %}${body}{% endcomment %}`),
+			safeCommentBodyArb.map((body) => `{% comment %}${body}{% endcomment %}`),
+			safeCommentBodyArb.map((body) => `{% comment-%}${body}{%-endcomment-%}`),
+			fc
+				.tuple(safeCommentBodyArb, safeCommentBodyArb, safeCommentBodyArb)
+				.map(
+					([b1, b2, b3]) =>
+						`{% comment %}${b1}{% comment-%}${b2}{%-endcomment-%}${b3}{% endcomment %}`,
+				),
 		);
 
 		await assertProperty(
