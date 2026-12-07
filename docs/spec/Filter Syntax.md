@@ -1,11 +1,11 @@
 ---
 ~created: 2026-10-20T17:11:34-07:00
-~modified: 2026-12-01T17:45:00-08:00
+~modified: 2026-12-06T17:00:00-08:00
 ---
 
 # Rhizome Query & Prose Search Specification
 
-Rhizome's `{% query <name> %} ... {% endquery %}` language is **Liquid-harmonized**: every property accessor, document metadata path, comparison operator, epistemic state check, and 4-valued truth table matches Rhizome's Liquid template expressions (`| where:`, `| reject:`, `| find:`, `| has:`).
+Rhizome's `{% query <name> %} ... {% endquery %}` language is **Liquid-harmonized**: every property accessor, document metadata path, 6-level scalar/temporal arithmetic and boolean precedence rule, comparison operator, epistemic state check, and 4-valued truth table matches Rhizome's Liquid template expressions (`{{ ... }}`, `{% if %}`, `| where:`, `| reject:`, `| find:`, `| has:`, `` `◊ ...` ``).
 
 ---
 
@@ -36,7 +36,7 @@ Queries operate directly on the exact 11-field `VaultQueryMatch` model with **ze
 
 ---
 
-## 2. Formal Grammar (EBNF)
+## 2. Formal Grammar (EBNF) & Operator Precedence
 
 See [`docs/railroad/README.md`](../railroad/README.md) for Chevrotain-generated SVG railroad diagrams.
 
@@ -46,20 +46,36 @@ OrExpression   ::= AndExpression ( "or" AndExpression )*
 AndExpression  ::= NotExpression ( "and"? NotExpression )*
 NotExpression  ::= "not" NotExpression | Primary
 
-Primary        ::= "(" OrExpression ")"
+Primary        ::= "(" OrExpression ")"                         /* boolean group (when not followed by scalar/comparison tail) */
                  | TagLiteral
                  | SearchClause
-                 | SubjectClause
+                 | Subject ( GraphArrow GraphTarget
+                           | "{" OrExpression? "}" )?
+                 | AddExpr ( CompOp ( RegexLiteral | AddExpr )
+                           | "is" "not"? ( "null" | "present" | "missing" | "valid" | "invalid" ) )
+
+AddExpr        ::= MulExpr ( ( "+" | WhitespaceMinus ) MulExpr )*
+MulExpr        ::= ScalarAtom ( ( "*" | "/" | "%" ) ScalarAtom )*
+ScalarAtom     ::= Subject
+                 | "null" | "true" | "false"
+                 | NumberLiteral | DurationLiteral | TemporalLiteral
+                 | QuotedString | WikiLinkValue
+                 | "@this." SegmentChain | "@query." Identifier "." SegmentChain
+                 | "(" AddExpr ")"
+
+CompOp         ::= "==" | "!=" | "<" | "<=" | ">" | ">=" | "contains" | "matches"
+
+DurationLiteral ::= ( "+" | "-" )? Digits ( "ms" | "min" | "mo" | "y" | "q" | "w" | "d" | "h" | "m" | "s" )
+TemporalLiteral ::= TemporalAtom ( ".." TemporalAtom )?
+TemporalAtom   ::= IsoYear | IsoMonth | IsoQuarter | IsoWeek
+                 | IsoDate CompactOffset?
+                 | IsoDateTime
+                 | RelativeAnchor CompactOffset?
 
 SearchClause   ::= "search" "(" SearchItem ( "," SearchItem )* ( "," SearchKwarg )* ")"
 SearchItem     ::= QuotedString | TagLiteral
 SearchKwarg    ::= "near" ":" PositiveInt
                  | "fuzzy" ":" ( "0" | "1" | "2" )
-
-SubjectClause  ::= Subject ( GraphArrow GraphTarget
-                           | "{" OrExpression? "}"
-                           | "is" "not"? ( "null" | "present" | "missing" | "valid" | "invalid" )
-                           | ( "==" | "!=" | "<" | "<=" | ">" | ">=" | "contains" | "matches" ) RhsOperand )?
 
 Subject        ::= "." ( Identifier | QuotedString | "(" Classifier ")" )
                  | "properties." ( Identifier | QuotedString | "(" Classifier ")" )
@@ -69,15 +85,38 @@ Subject        ::= "." ( Identifier | QuotedString | "(" Classifier ")" )
 
 GraphArrow     ::= ( "->" | "<-" ) ( "*" | Int? ".." ( Int | "*" ) )?
 GraphTarget    ::= "{" OrExpression? "}" | "@query." Identifier | "@this"
-
-RhsOperand     ::= "null" | "true" | "false" | NumberLiteral | DateTimeLiteral
-                 | QuotedString | RegexLiteral | WikiLinkValue
-                 | "@this." SegmentChain | "@query." Identifier "." SegmentChain
 ```
 
-- **Resource bounds:** `MAX_QUERY_LENGTH = 4096` characters; `MAX_SYNTACTIC_DEPTH = 16`.
-- **`null` only:** `nil` is retired across both Query and Liquid templates in favor of `null`.
-- **Retired legacy constructs** (uppercase `AND`/`OR`/`NOT`, prefix `!` / `-`, bracket `[prop:val]`, colon scopes `tag:foo`, single `=`, `file.ext`/`file.ctime`/`file.mtime`, unquoted RHS strings) emit Pass-1 `SYNTAX_ERROR` / `ERROR_UNKNOWN_FIELD` diagnostics with actionable fix-it hints.
+### 2.1 Shared 6-Level Operator Precedence
+
+Query shares the exact 6-level operator precedence hierarchy of Rhizome Liquid templates (`docs/spec/Template Syntax.md` §3):
+
+|   Precedence   | Operators                                                               | Associativity | Semantics                                                                                                                                                                                                                                  |
+| :------------: | ----------------------------------------------------------------------- | :-----------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `5` (tightest) | `*`, `/`, `%`                                                           |     Left      | Floating-point multiplication, division, modulo (`(.done / .total) * 100 >= 80`). `/ 0` and `% 0` propagate vacuousness (`VACUOUS`).                                                                                                       |
+|      `4`       | `+`, whitespace-delimited `-`                                           |     Left      | Numeric addition/subtraction, **plus** 9-unit temporal shifting (`Temporal + Duration`, `Duration + Temporal`, `Temporal - Duration`, e.g. `.due <= .start + 3w`, `@now - 30min`). `Date - Date` is rejected in Pass 1.                    |
+|      `3`       | `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`, `is [not] ...` | Non-chaining  | Same-note/same-item field comparisons (`tasks { completed > due }`), LHS/RHS literal comparisons (`@today == .window`, `0 < .score`), regex `matches /pattern/imsu`, and crisp 2VL epistemic postfix tests (`is [not] null \| present …`). |
+|      `2`       | `not`                                                                   | Right (unary) | 4VL negation (swaps `TRUE` ↔ `FALSE`, preserving `VACUOUS` and `INVALID`).                                                                                                                                                                 |
+|      `1`       | `and` (explicit `"and"` or implicit whitespace)                         |     Left      | 4VL conjunction (`FALSE` dominates; `INVALID` takes priority over `VACUOUS`).                                                                                                                                                              |
+| `0` (loosest)  | `or`                                                                    |     Left      | 4VL disjunction (`TRUE` dominates; `INVALID` takes priority over `VACUOUS`).                                                                                                                                                               |
+
+### 2.2 Temporal, Duration & Compact Offset Literals
+
+- **9 duration units (`DurationLiteral`):** `y` (calendar years), `q` (calendar quarters = `3` months), `mo` (calendar months), `w` (`7` calendar days), `d` (calendar days in active `timeZone`), `h` (`3,600,000 ms`), `min` / alias `m` (`60,000 ms`), `s` (`1,000 ms`), and `ms` (`1 ms`). Longest-unit-first matching keeps `ms`, `min`, and `mo` unambiguous against `m` and `s`.
+- **Unquoted ISO temporal literals (`TemporalAtom`):**
+  - Years (`YYYY`), months (`YYYY-MM`), quarters (`YYYY-Q[1-4]`), ISO-8601 weeks (`YYYY-W01..W53`, validating 52- vs. 53-week ISO years as Monday-start `[start, end)` local weeks), calendar dates (`YYYY-MM-DD`), and unquoted `T`-separated datetimes (`YYYY-MM-DDTHH:mm[:ss[.sss]][Z|±HH[:]mm]`).
+  - Relative `@` anchors (`@now`, `@today`, `@yesterday`, `@tomorrow`, `@(last|this|next)(day|week|month|quarter|year)`).
+- **Spaced vs. compact shifts:** Both spaced infix `+` / `-` on arbitrary expressions (`@today + 7d`, `.start + 3w`, `(@thisquarter - 1q)`) and compact unspaced `±<N><unit>` across all 9 units on `@` anchors and `YYYY-MM-DD` date literals (`@today-3w`, `@now-30min`, `@thisquarter+1q`, `2026-12-06-14d`) resolve through the same `shiftDateInterval` semantics (preserving unitless `@<dayAnchor>±N` day default, e.g. `@today-7`, for backward compatibility).
+- **Compact `..` ranges:** `lhs..rhs` (e.g. `2026-Q1..2026-Q3`, `2026-W01..2026-W12`, `@today-7d..@today`) merges `[min(lhs.start, rhs.start), max(lhs.end, rhs.end))` when `lhs.start <= rhs.start` and rejects reversed bounds in Pass 1.
+
+### 2.3 Lexical Disambiguation, Syntactic Guards & Selection Boundaries
+
+1. **Standalone Leaf Guard (Principle #5 — _Explicit Targets Only_):** A leaf clause without a `CompOp`, `is [not] ...`, `GraphArrow`, or `{ ... }` tail must be a `Subject`, `TagLiteral` (`#tag`), or `SearchClause` (`search(...)`). Bare literals, anchors, or standalone arithmetic expressions without a comparison operator (e.g. `42`, `"note"`, `@today + 7d`, `.score + 5`) fail Pass 1 with `SYNTAX_ERROR` and an actionable hint.
+2. **Whitespace-Delimited Binary `-` & Implicit-`and` Footgun Guard:** Binary subtraction (`-`) requires surrounding whitespace (`a - b`), keeping kebab-case identifiers (`.reading-status`), ISO dates/quarters/weeks (`2026-12-06`, `2026-Q4`, `2026-W49`), compact offsets (`@today-3w`, `2026-12-06-14d`), and operand-position negative literals (`-5`, `-7d`) unambiguous. An unspaced signed number or duration immediately following a scalar operand without an explicit `and` (e.g. `.score -5 > 0`, `.due -7d >= @today`) fails Pass 1 with `SYNTAX_ERROR` and hint `Surround binary "-" with spaces (e.g. ".score - 5")` rather than silently parsing as an implicit `and`.
+3. **Contextual `/` Lexing (`Slash` vs. `RegexLiteral`):** `RegexLiteral` (`/pattern/imsu`) is lexed **only** immediately after a comparison operator (`matches`, or `==` / `!=` / `<` / `<=` / `>` / `>=` / `contains` so operator-misuse hints such as `.title == /foo/` remain intact). After any value, `Subject`, or `)`, `/` lexes as division `Slash`, preventing multi-division expressions (`(.done / .total) + (.extra / .cap) >= 1`) from greedily lexing across slashes as a regex literal.
+4. **Pass-1 `Date - Date` Rejection:** Subtracting two temporal expressions (`.due - .start`, `@today - .created`) fails Pass 1 with `ERROR_INVALID_OPERATOR_FOR_TYPE` and a fix-it hint to shift one side by a duration instead (e.g. `".due > .start + 3w"` or `".due - 3w > .start"`), avoiding DST (`23h`/`25h` local days) and variable-month-length anomalies.
+5. **Uncorrelated Graph Traversal (`Select` vs. `Shape` Boundary):** Graph subqueries (`-> { ... }`, `<- { ... }`) evaluate strictly against target notes without binding outer-note properties, keeping `computeReachablePaths` in $O(V + E)$ across multi-hop cycles. Cross-note property value joins belong in Template via `| lookup` ($O(N)$ hash join). Filter pipelines (`| ...`) and `[...]` array literals remain Template-only; `#tag/sub` prefix shorthand, `search(...)`, graph arrows, bare `Subject` clauses, and implicit whitespace `and` remain Query-only.
+6. **Resource bounds, `null` & retired constructs:** `MAX_QUERY_LENGTH = 4096` characters; `MAX_SYNTACTIC_DEPTH = 16`. `nil` is retired across Query and Liquid templates in favor of `null`. Legacy constructs (uppercase `AND`/`OR`/`NOT`, prefix `!` / `-`, bracket `[prop:val]`, colon scopes `tag:foo`, single `=`, `file.ext`/`file.ctime`/`file.mtime` in Query, unquoted RHS strings) emit Pass-1 `SYNTAX_ERROR` / `ERROR_UNKNOWN_FIELD` diagnostics with actionable fix-it hints.
 
 ---
 
@@ -89,10 +128,10 @@ RhsOperand     ::= "null" | "true" | "false" | NumberLiteral | DateTimeLiteral
 | :-------: | ----------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------: | :----------------------: |
 |  `TRUE`   | At least one valid coerced value satisfies the predicate.                                                                           |                 **Yes**                 |            No            |
 |  `FALSE`  | Valid value(s) exist (or a Closed-World set is empty) and none satisfy the predicate.                                               |                   No                    |         **Yes**          |
-| `VACUOUS` | Open-World property is absent or all occurrences are vacuous (`null`, `""`, `[]`).                                                  |                   No                    |         **Yes**          |
+| `VACUOUS` | Open-World property is absent, all occurrences are vacuous (`null`, `""`, `[]`), or arithmetic produced vacuous (`/ 0`, `% 0`).     |                   No                    |         **Yes**          |
 | `INVALID` | Open-World property failed normalization coercion (Rungs 1–2) or query-time target coercion (Rung 3) and no sibling matched `TRUE`. |                   No                    |         **Yes**          |
 
-- **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `file.*`, graph arrows, and `search(...)` evaluate strictly to `{TRUE, FALSE}`. Negating a Closed-World filter (`not #work`, `tags != "work"`) evaluates to `TRUE` on empty collections.
+- **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `file.*`, graph arrows, and `search(...)` evaluate strictly to `{TRUE, FALSE}` (except when combined with a vacuous arithmetic divisor `/ 0` or an Open-World operand). Negating a Closed-World filter (`not #work`, `tags != "work"`) evaluates to `TRUE` on empty collections.
 - **Open-World (`4VL`):** User properties (`.prop`, `properties.prop`, `.(Classifier)`) and nullable task/link sub-fields inside `{ ... }` blocks evaluate to `{TRUE, FALSE, VACUOUS, INVALID}`.
 - **`!=` Identity:** `a != b` is strictly `not (a == b)` (`not4VL` swaps `TRUE` ↔ `FALSE` while preserving `VACUOUS` and `INVALID`). On multi-entry properties, `{ kind: 'null' }` entries act as identity elements when $\ge 1$ non-null entry exists, and non-null entries combine via `or4VL`.
 
@@ -129,18 +168,34 @@ Every `is [not] <state>` check evaluates strictly to `TRUE` or `FALSE`:
 | `is valid`   | At least one non-null entry coerced cleanly at normalization (Rungs 1–3).                                            | `length > 0`                                 |
 | `is invalid` | At least one entry failed normalization coercion (Rung 1 `types.json` or Rung 2 frontmatter-propagated inline type). | Always `FALSE`                               |
 
-- **`x == null` / `x != null`** lower automatically to `x is null` / `x is not null`.
-- **`x == ""` / `x != ""`** lower to `x is null` / `x is not null` on unassigned and `text` / `multitext` fields, and emit Pass-1 `ERROR_TYPE_MISMATCH` on explicit Rung-1 `number`, `date`, `datetime`, and `checkbox` fields.
+- **`x == null` / `x != null`** (and `null == x` / `null != x`) lower automatically to `x is null` / `x is not null`.
+- **`x == ""` / `x != ""`** (and `"" == x` / `"" != x`) lower to `x is null` / `x is not null` on unassigned and `text` / `multitext` fields, and emit Pass-1 `ERROR_TYPE_MISMATCH` on explicit Rung-1 `number`, `date`, `datetime`, and `checkbox` fields.
 
 ### 3.4 Three-Rung Property Type Precedence & Unassigned Target Coercion
 
-1. **Rung 1 — Explicit `.obsidian/types.json` (Strict):** Keys explicitly assigned in `.obsidian/types.json` (and closed-world `file.*` / collection schemas) enforce strict Pass-1 operator and literal checking (`ERROR_TYPE_MISMATCH`, `ERROR_INVALID_OPERATOR_FOR_TYPE`).
+1. **Rung 1 — Explicit `.obsidian/types.json` (Strict):** Keys explicitly assigned in `.obsidian/types.json` (and closed-world `file.*` / collection schemas) enforce strict Pass-1 operator and expression type checking (`ERROR_TYPE_MISMATCH`, `ERROR_INVALID_OPERATOR_FOR_TYPE`).
 2. **Rung 2 — Frontmatter-Propagated Inline Types:** For keys absent from `.obsidian/types.json`, indexed YAML frontmatter occurrences establish a vault-wide propagated inline type via an order-independent widening semilattice join (`null`/`""`/`[]` neutral; `T ⊔ T = T`; `date ⊔ datetime = datetime`; conflicting concrete scalars widen to `text`; conflicting `multitext` widens to `multitext`). Propagation is strictly one-way (frontmatter $\to$ inline); inline occurrences never override frontmatter YAML types.
 3. **Rung 3 — Per-Occurrence Assessment & Commutative Target Coercion:**
-   - Frontmatter occurrences without Rung 1 honor YAML's parsed JS scalars (`number`, `boolean`, quoted `string`) plus day-precision ISO `date` / `datetime` (`^\d{4}-\d{2}-\d{2}`, keeping year-month/identifier strings like `"4000-12"` as `text`).
-   - Standalone inline occurrences without Rungs 1–2 assess finite JSON-style numbers (`^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`, keeping leading-zero identifiers like `"007"` as `text`), case-insensitive `true`/`false`, and day-precision ISO `date`/`datetime`.
-   - Unassigned Open-World queries permit `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`, and `is` without Pass-1 `ERROR_TYPE_MISMATCH` on the property (while still rejecting ordering on `null`/`boolean`, non-string `contains` literals, and malformed/reversed temporal ranges).
-   - Shared commutative runtime comparison across `{% query %}`, `| where:`, `| reject:`, `{% if %}`, and inline `◊` narrows valid JSON-number strings, `true`/`false` strings, and ISO-temporal strings (plus 4-digit year integers `1000..9999` paired with a temporal operand) toward typed operands (`4.8 > 4.3` $\to$ `TRUE`; `"4.8" > 4.3` $\to$ `TRUE`; `34 == "34"` $\to$ `TRUE`; `"007" == 7` $\to$ `INVALID`; `"TBD" != 4.3` $\to$ `INVALID`), stringifies scalars canonically for `contains` / `matches`, and emits query-scoped `DOC_INVALID_PROPERTY_VALUE` diagnostics when an unassigned entry evaluates to `INVALID`.
+   - Frontmatter occurrences without Rung 1 honor YAML's parsed JS scalars (`number`, `boolean`, quoted `string`) plus day-precision ISO `date` / `datetime` (`^\d{4}-\d{2}-\d{2}`, keeping year-month, quarter, week, or code strings like `"4000-12"`, `"2026-Q4"`, and `"2026-W1"` as `text`).
+   - Standalone inline occurrences without Rungs 1–2 assess finite JSON-style numbers (`^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`, keeping leading-zero identifiers like `"007"` as `text`), case-insensitive `true`/`false`, and day-precision ISO `date`/`datetime` (`^\d{4}-\d{2}-\d{2}`).
+   - Unassigned Open-World queries permit arithmetic (`*`, `/`, `%`, `+`, `-`), duration shifts, `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`, and `is` without Pass-1 `ERROR_TYPE_MISMATCH` on the property (while still rejecting ordering on `null`/`boolean`, `Date - Date`, non-string `contains` literals, and malformed/reversed temporal ranges).
+   - Shared commutative runtime comparison across `{% query %}`, `| where:`, `| reject:`, `| find:`, `| has:`, `{% if %}`, and inline `◊` narrows valid JSON-number strings, `true`/`false` strings, and ISO-temporal strings—including `YYYY-Q[1-4]` and ISO-8601 `YYYY-W01..W53` via `parseSingleTemporalAtom`, plus 4-digit year integers `1000..9999` paired with a temporal operand—toward typed operands (`4.8 > 4.3` $\to$ `TRUE`; `"4.8" > 4.3` $\to$ `TRUE`; `34 == "34"` $\to$ `TRUE`; `"007" == 7` $\to$ `INVALID`; `"TBD" != 4.3` $\to$ `INVALID`), stringifies scalars canonically for `contains` / `matches`, and emits query-scoped `DOC_INVALID_PROPERTY_VALUE` diagnostics when an unassigned entry evaluates to `INVALID`.
+
+### 3.5 Scalar/Temporal Arithmetic Propagation, Directional `==` & 3-Tier Execution
+
+1. **Arithmetic & Temporal-Shift Epistemic Propagation:**
+   - **Vacuous propagation (`/ 0`, `% 0`, missing/null):** Division or modulo by zero (`/ 0`, `% 0`) and missing/vacuous operands (`{ kind: 'null' }`) produce a vacuous scalar state (`VACUOUS` when compared), preserving Kleene/Belnap symmetry (`(.done / .total > 0.5) == VACUOUS` and `not (.done / .total > 0.5) == VACUOUS` when `.total == 0`).
+   - **Invalid propagation:** Non-coercible text on unassigned or mistyped properties inside arithmetic or duration shifts (e.g. `.budget == "TBD"` in `.actual > .budget * 1.1`, or `.start == "soon"` in `.due <= .start + 3w`) evaluates that occurrence to `INVALID` and records `DOC_INVALID_PROPERTY_VALUE` (unless another occurrence on the same note satisfies the comparison as `TRUE`).
+2. **Directional Temporal `==` Containment (`LHS ⊆ RHS`):**
+   - Across Query and Template, temporal interval equality `A == B` is **directional containment**: `A.start >= B.start && A.end <= B.end` (and `A != B` is strictly `not (A == B)`; `A < B` is `A.end <= B.start`; `A <= B` is `A.end <= B.end`; `A > B` is `A.start >= B.end`; `A >= B` is `A.start >= B.start`).
+   - Directional containment preserves transitivity, the partial-order lattice law `(A == B) <=> (A >= B and A <= B)`, and invariance under `{% assign %}` extraction (`symmetricTemporalEq` is retired). Because literals and `@` anchors are valid on both sides of `==`, containment can be tested explicitly in either direction (`.due == @thismonth` tests `.due ⊆ @thismonth`; `@today == .window` tests `@today ⊆ .window`).
+3. **Multi-Occurrence Reduction & Complexity Bounds:**
+   - Comparisons over multi-occurrence properties combine non-null evaluations via `or4VL`.
+   - Pure ordering comparisons (`<`, `<=`, `>`, `>=`) over scalar or single-property shifted multi-occurrence sides reduce in $O(|L| + |R|)$ via min/max endpoint extrema; binary same-note multi-occurrence arithmetic (`.a + .b > 10`) evaluates bounded non-null occurrence pairs.
+4. **3-Tier Query Compilation & Memoized Execution (`execution-plan.ts` / `evaluator.ts`):**
+   - **Tier 1 (Compile-Time Constant & `@this` Folding):** Subtrees composed solely of literals, `@` anchors, and `@this.*` paths fold once during Pass-1/plan compilation into unboxed numbers or `DateInterval` bounds.
+   - **Tier 2 (Pass-Scoped `@query.<name>` Folding):** Subtrees referencing `@query.<name>.*` fold once per query pass against the upstream wave match set before scanning candidate notes.
+   - **Tier 3 (Unboxed Per-Note Evaluation & Calendar-Shift Memo):** Candidate-dependent expressions evaluate on unboxed JS primitives and `DateInterval` structs without invoking LiquidJS or allocating `Drop` wrappers; clock units (`ms`, `s`, `min`/`m`, `h`) shift via direct integer millisecond math, and calendar units (`d`, `w`, `mo`, `q`, `y` in active `timeZone`) consult a pass-scoped `Map` memo keyed by `(startMs, endMs, unit, amount)` so `@js-temporal/polyfill` runs at most once per distinct date interval per query pass.
 
 ---
 
@@ -175,3 +230,61 @@ In query and template selectors (`.(<Classifier>)`, `properties.(<Classifier>)`,
    - Leading `"*..."`, interior `"con*solidat"`, `< 2`-char stems (`"*"`, `"c*"`), or empty strings emit Pass-1 `SYNTAX_ERROR`.
    - `near: N`: requires `maxEndOffset - minStartOffset <= N` across matched items in the candidate block.
 5. **Two-plane lazy persistence:** Stored in a dedicated `'prose_index_cache'` IndexedDB object store (`SCANNER_SCHEMA_VERSION = 3`), hydrated lazily on first `search(...)` execution, and isolated from metadata-only edits via a 1000 ms idle debounce and separate `proseRevision`.
+
+---
+
+## 6. Decision Record
+
+```mermaid
+flowchart TD
+  I001{{"(Rev 1.1)<br/>Issue: How should Rhizome align boolean, arithmetic, and<br/>temporal expressions between query blocks and templates<br/>without sacrificing 20k-note scan performance?"}}
+
+  I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Literal-only Query RHS;<br/>arithmetic and field math in Template only"])
+  I001 ip002@==> P002(["REJECTED<br/>(Rev 1.1)<br/>Embed LiquidJS filter pipelines and<br/>correlated cross-note joins inside Query"])
+  I001 ip003@==> P003(["ACCEPTED<br/>(Rev 1.1)<br/>Shared 6-level scalar and temporal expression core<br/>with 3-tier compilation and uncorrelated graph BFS"])
+
+  P003 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Trivial flat parser and constant<br/>RHS pre-resolution"]
+  P001 con001@-. "-" .-> P005["(Rev 1.1 - cost)<br/>Forces Select predicates like .due <= .start + 3w<br/>into post-cutoff Liquid where pipelines"]
+  P001 con002@-. "-" .-> P006["(Rev 1.1 - cost)<br/>Diverges on unquoted ISO datetimes,<br/>YYYY-Q / YYYY-W, 9-unit shifts, and =="]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.1 - benefit)<br/>Zero syntactic boundary between<br/>Query and Template expressions"]
+  P002 con003@-. "-" .-> P008["(Rev 1.1 - cost)<br/>Per-note LiquidJS Drop and scope allocations<br/>degrade 20k-note mobile scans"]
+  P002 con004@-. "-" .-> P009["(Rev 1.1 - cost)<br/>Correlated -> subqueries degrade O(V + E)<br/>graph reachability to O(V * (V + E))"]
+
+  P003 pro003@-- "+" --> P010["(Rev 1.1 - benefit)<br/>Identical 6-level precedence, 9-unit shifts,<br/>YYYY-Q / YYYY-W, and directional == everywhere"]
+  P003 pro004@-- "+" --> P011["(Rev 1.1 - benefit)<br/>3-tier folding plus pass-memoized calendar shifts<br/>keep Tier-3 scans unboxed and allocation-free"]
+  P003 pro005@-- "+" --> P012["(Rev 1.1 - benefit)<br/>Uncorrelated -> subqueries preserve O(V + E) BFS<br/>while lookup handles O(N) joins in Template"]
+  P003 con005@-. "-" .-> P013["(Rev 1.1 - cost)<br/>Requires contextual Slash vs. RegexLiteral lexing<br/>and Pass-1 unspaced binary minus guard"]
+
+  P010 thus001@---> C001("(Rev 1.1)<br/>Retire symmetricTemporalEq; directional LHS ⊆ RHS == everywhere")
+  P010 thus002@---> C002("(Rev 1.1)<br/>Reject Date - Date in Pass 1 with duration-shift hint")
+  P011 thus003@---> C003("(Rev 1.1)<br/>3-tier compilation + pass-scoped shiftDateInterval memo")
+  P012 thus004@---> C004("(Rev 1.1)<br/>Graph -> subqueries stay uncorrelated; pipelines stay in Template")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I001 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
+  class C001,C002,C003,C004 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004,con005 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con005@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+  thus004@{ animate: true }
+```
