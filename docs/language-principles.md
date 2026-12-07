@@ -47,11 +47,11 @@ query language into a clunky SQL/aggregates engine or forcing users to write
 
 - **Same word, same meaning:** shared semantics for shared concepts.
   - Temporal literals/anchors (`@today`, `2026-01..2026-03`, half-open
-    intervals `[start, end)`), property coercion rules, and comment syntax
-    (`{% # ... %}`, `{% comment %}`) must behave identically whether written
-    inside `{% query %}` or in surrounding Liquid expressions. A date or
-    property should never mean one thing during filtering and another thing
-    during rendering.
+    intervals `[start, end)`), property coercion rules, reserved host/query
+    keywords (`this`, `query.<name>`), and comment syntax (`{% # ... %}`) must
+    behave identically whether written inside `{% query %}` or in surrounding
+    Liquid expressions. A date or property should never mean one thing during
+    filtering and another thing during rendering.
 
 ---
 
@@ -138,11 +138,12 @@ query language into a clunky SQL/aggregates engine or forcing users to write
   - In standard Liquid, grouping, multi-key sorting, aggregating, or reshaping
     nested arrays requires deeply nested `{% for %}` loops and
     string-splitting hacks.
-  - Rhizome's template filters (`group`, `sort`, `agg`, `pick`, `where`, `map`,
-    `unique`, `lookup`, `tree`) should let users express _data
-    transformations_ declaratively in a pipeline (`@query.items | where: ... |
-group: ... | sort: ...`), reserving `{% for %}` loops strictly for
-    final layout emission.
+  - Rhizome's template filters (`group` with named rollups, `cumulative`,
+    `sort`, `pick`, `where`, `map`, `flatten`, `unique`, `lookup`, `tree`)
+    should let users express _data transformations_ declaratively in a pipeline
+    (`query.items | where: ... | group: .act, sum: .words | sort: ...` or
+    `query.scenes | sort: .chapter | cumulative: sum: .words`), reserving
+    `{% for %}` loops strictly for final layout emission.
 
 ### 12. Dates Are Values
 

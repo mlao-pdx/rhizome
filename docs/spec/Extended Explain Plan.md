@@ -2,11 +2,11 @@
 
 ## 1. Motivation & Goals
 
-As Rhizome's query language (graph traversal arrows `->` / `<-`, hop quantifiers, `{ ... }` subqueries, `@query.<name>` wave dependencies) and template language (`| lookup`, `| targets`, `| group`, `| tree`, `| table`, `{% layout %}`, `{% render %}`, `{% target %}`, `{% frontmatter %}`) grow more expressive, an inline `{% query <name> explain %}` modifier is no longer the right diagnostic primitive:
+As Rhizome's query language (graph traversal arrows `->` / `<-`, hop quantifiers, `{ ... }` subqueries, `query.<name>` wave dependencies) and template language (`| lookup`, `| targets`, `| group`, `| cumulative`, `| tree`, `| table`, `{% layout %}`, `{% render %}`, `{% target %}`, `{% frontmatter %}`) grow more expressive, an inline `{% query <name> explain %}` modifier is no longer the right diagnostic primitive:
 
 1. **Inline `explain` mutates template output:** Emitting an explain plan directly into the template stream at the `{% query %}` declaration site breaks surrounding layouts, tables, and partials.
 2. **Markdown footnote collisions & callout fragility:** Multiple `explain` outputs emit colliding `[^1]` definitions, and Markdown footnotes do not render reliably across Obsidian blockquote callout boundaries.
-3. **Blindness at the Query–Template seam:** Users most frequently get lost _between_ queries (`@query.<name>` waves), across **virtual `@this` mutations & lazy Pass-2 `@this` queries** when authoring templates inside `templatesFolder`, and _inside_ Liquid pipelines (`| lookup`, `| where`, `{% frontmatter %}` selectors, `{% render %}` scope isolation)—places a single-query static explain cannot see.
+3. **Blindness at the Query–Template seam:** Users most frequently get lost _between_ queries (`query.<name>` waves), across **virtual `this` mutations & lazy Pass-2 `this` queries** when authoring templates inside `templatesFolder` (or pinned `from "<path>"` hosts), and _inside_ Liquid pipelines (`| lookup`, `| where`, `| group`, `| cumulative`, `{% frontmatter %}` selectors, `{% render %}` scope isolation)—places a single-query static explain cannot see.
 4. **Heavy-render fear while authoring:** Iterating on a codeblock in a large vault risks triggering massive Liquid renders, Chromium table layout stalls, or 200 KB PrismJS syntax-highlighting hangs.
 
 ### Solution Overview
@@ -16,8 +16,8 @@ Replace the per-query `explain` tag option with a dedicated second fenced codebl
 Across Rhizome's three execution surfaces (`@trigger: 'dynamicCodeblock' | 'newNote' | 'atCursor'`):
 
 - **` ```rhizome ` (`dynamicCodeblock` & `templatesFolder` live preview)** — Production rendering mode. Executes full queries (subject to `cutoff:`), renders the template output directly (using non-mutating `newNote` simulation when mounted inside `templatesFolder`), and surfaces compact `[!danger]` callouts only on compile/render errors (plus `[!warning]-` on runtime `cutoff` truncation).
-- **` ```rhizome-sample ` (Live authoring & diagnostic workbench)** — Evaluates the full query DAG in memory (including static pre-template queries and inline `@this` queries when authoring inside `templatesFolder`), renders the template against a deterministic, referentially-aware sample (`100` evenly spaced base notes, up to `500` with linked-note top-up), and presents a two-region workbench:
-  1. **Top `Sample preview` region** — Displays a compact header bar (`Sample preview` badge + query/note count summary), target/tab-mode pills and a collapsed `Simulated Frontmatter (YAML)` callout when previewing inside `templatesFolder`, and an isolated preview body rendering the unwrapped Markdown output—or an expanded `[!danger]+` callout distinguishing `0`-character empty output (`Empty sample output`), non-empty whitespace-only output (`Blank sample output (whitespace only)` with exact character and line counts), and syntax/runtime failures (`Sample preview unavailable`), checked independently of staged frontmatter.
+- **` ```rhizome-sample ` (Live authoring & diagnostic workbench)** — Evaluates the full query DAG in memory (including static pre-template queries and inline `this` queries when authoring inside `templatesFolder`), renders the template against a deterministic, referentially-aware sample (`100` evenly spaced base notes, up to `500` with linked-note top-up), and presents a two-region workbench:
+  1. **Top `Sample preview` region** — Displays a compact header bar (`Sample preview` badge + query/note count summary), host/target/tab-mode pills (`From: <fromPath>` when fence `from "<path>"` is set; `Target: <targetPath>` and `Tab: <tabMode>` when previewing inside `templatesFolder`) and a collapsed `Simulated Frontmatter (YAML)` callout when previewing inside `templatesFolder`, and an isolated preview body rendering the unwrapped Markdown output—or an expanded `[!danger]+` callout distinguishing `0`-character empty output (`Empty sample output`), non-empty whitespace-only output (`Blank sample output (whitespace only)` with exact character and line counts), and syntax/runtime failures (`Sample preview unavailable`), checked independently of staged frontmatter.
   2. **Bottom Explain Stack** — Floats any failed `[!danger]+` callouts to the top (expanded), and otherwise presents collapsed (`-`), plain-language callouts in **teaching-first order**:
      - **`Template Walkthrough`** — Starts with a deterministic whole-template **`**Summary**`** paragraph, followed by **`**Steps**`** pairing clean fenced `liquid` code chunks with `1.`-numbered sub-steps, inside-out `{% layout %}` slot assembly, `<li>`-indented `[!abstract]-` isolated-scope boxes for `{% render %}` partials, and `[~1.2 KB]` extrapolated size badges.
      - **`Query <name>`** (one per query in execution order) — Summarizes provenance, execution timing, matched/sampled note counts, and a condensed `Date & Time Reference`, followed by a single line-numbered `rhizome-query` **`**Query Code**`** block, a plain-language `1.`-numbered **`**How Notes Match**`** condition tree, and `1.`-numbered **`**Things to Check**`** diagnostics.
@@ -54,23 +54,23 @@ Because Rhizome is pre-release with no legacy installed base:
 
 ### 3.1 Shared Top-Level Fence Scanner, Editor & Runner Parity
 
-- Update `RHIZOME_INFO_RE` in `src/core/templates/template-blocks.ts` from `/^rhizome(?:\s|$)/i` to `/^rhizome(?:-sample)?(?:\s|$)/i`, and expose `flavor: 'rhizome' | 'rhizome-sample'` on `FenceScanState`, `TopLevelRhizomeBlock`, and `FencedRhizomeBlock` (`src/adapters/codemirror/rhizome-code-blocks.ts`).
+- Update `RHIZOME_INFO_RE` in `src/core/templates/template-blocks.ts` from `/^rhizome(?:\s|$)/i` to `/^rhizome(?:-sample)?(?:\s|$)/i`, and expose `flavor: 'rhizome' | 'rhizome-sample'` and optional `fromPath: string | null` (`rhizome[-sample] [from "<vault-path>"] [active|closed]`) on `FenceScanState`, `TopLevelRhizomeBlock`, and `FencedRhizomeBlock` (`src/adapters/codemirror/rhizome-code-blocks.ts`).
 - `findRhizomeCodeBlocks` (CodeMirror 6), `discoverExecutableTemplates` (`TemplatePickerModal`), and `prepareTemplateSession` (`template-runner.ts`) all recognize both `rhizome` and `rhizome-sample` fences:
-  - In the editor, `rhizome-sample` receives 100% verbatim CM6 syntax highlighting, `@codemirror/lint` squiggles, and hover diagnostic tooltips.
+  - In the editor, `rhizome-sample` receives 100% verbatim CM6 syntax highlighting, `@codemirror/lint` squiggles, and hover diagnostic tooltips (including Pass-1 `from "<path>"` validation and mutual exclusion with `{% target %}`).
   - During run-once `newNote` (`executeCreateNoteFromTemplate`) and `atCursor` (`executeInsertFromTemplate`) execution, `rhizome-sample` blocks inside `templatesFolder` execute as full, unsampled production `rhizome` blocks without workbench UI.
 
 ### 3.2 Flavor-Scoped Caching, `isTemplatePreview` & Crash Quarantine (`RenderSentinelStore`)
 
 - Register `rhizome-sample` via `this.registerMarkdownCodeBlockProcessor('rhizome-sample', ...)`.
 - **Simulated `newNote` Preview inside `templatesFolder` (`isTemplatePreview`):**
-  - When a `rhizome-sample` codeblock is mounted in a note inside `templatesFolder` (`isTemplatePreview = isPathInTemplatesFolder(sourcePath, folderConfig)`—specifically `templatesFolder`, distinct from `isPathInTemplateFolders` which covers `templatesFolder`, `partialsFolder`, and `layoutsFolder` for index exclusion), it constructs the non-mutating `newNote` preview runtime context (`buildNewNotePreviewRuntimeContext`: `trigger: 'newNote'`, `template` metadata snapshot with `template.folders.*`, and a fresh per-block `TargetPathClaimRegistry` seeded against on-disk vault files).
+  - When a `rhizome-sample` codeblock without an explicit `from "<path>"` is mounted in a note inside `templatesFolder` (`isTemplatePreview = isPathInTemplatesFolder(sourcePath, folderConfig) && fromPath === null`—specifically `templatesFolder`, distinct from `isPathInTemplateFolders` which covers `templatesFolder`, `partialsFolder`, and `layoutsFolder` for index exclusion), it constructs the non-mutating `newNote` preview runtime context (`buildNewNotePreviewRuntimeContext`: `trigger: 'newNote'`, `template` metadata snapshot with `template.folders.*`, and a fresh per-block `TargetPathClaimRegistry` seeded against on-disk vault files).
   - **Multi-block isolation boundary:** Each mounted `rhizome-sample` codeblock runs an independent `MarkdownPostProcessor` lifecycle with its own `TargetPathClaimRegistry` against existing vault files (cross-block unsaved claims only pair up during `executeCreateNoteFromTemplate`). Never introduce shared mutable global claim state across independent DOM mounts.
 - **Caching & Crash Quarantine:**
   1. **`computeCodeBlockSentinelHash`** (`RenderSentinelStore`):
-     - Include `flavor` (`'rhizome'` vs `'rhizome-sample'`) in the sentinel hash. `rhizome-sample` **neither bypasses nor relaxes** crash quarantine, `TEMPLATE_RENDER_LIMIT_MS` (`5,000 ms`), `TEMPLATE_MEMORY_LIMIT` (`32 MB`), or `MAX_TEMPLATE_OUTPUT_CHARS` (`3.25 MiB`). A pathological template loop such as `{% for i in (1..99999999) %}` is still caught and quarantined.
+     - Include `flavor` (`'rhizome'` vs `'rhizome-sample'`) and resolved `fromPath` in the sentinel hash. `rhizome-sample` **neither bypasses nor relaxes** crash quarantine, `TEMPLATE_RENDER_LIMIT_MS` (`5,000 ms`), `TEMPLATE_MEMORY_LIMIT` (`32 MB`), or `MAX_TEMPLATE_OUTPUT_CHARS` (`3.25 MiB`). A pathological template loop such as `{% for i in (1..99999999) %}` is still caught and quarantined.
      - Because `flavor` is part of the hash, if a heavy ` ```rhizome ` block is quarantined due to 12,000 records stalling DOM layout, changing the fence to ` ```rhizome-sample ` hashes to a fresh identity—giving the block a safe new life on ~100 sampled records so the author can diagnose and fix it.
   2. **`CodeBlockRenderCache`**:
-     - Outside `templatesFolder` (`!isTemplatePreview`), key Pass-2 render cache entries by `flavor` so switching between `rhizome` and `rhizome-sample` (or mounting both in the same note) never cross-pollutes cached renders. (Pass-1 AST cache remains shared since template/query parsing is identical.)
+     - Outside `templatesFolder` (`!isTemplatePreview`), key Pass-2 render cache entries by `flavor` and resolved `fromPath` so switching between `rhizome` and `rhizome-sample` (or mounting blocks with distinct `from` paths in the same note) never cross-pollutes cached renders. (Pass-1 AST cache remains shared since template/query parsing is identical.)
      - Inside `templatesFolder` (`isTemplatePreview`), **bypass `CodeBlockRenderCache`** (matching `rhizome`) because live `template.folders.*` rung resolution and on-disk collision checks depend on live workspace/vault directory state.
 
 ---
@@ -80,11 +80,11 @@ Because Rhizome is pre-release with no legacy installed base:
 ### 4.1 Unsampled In-Memory Evaluation & Hybrid Static + Lazy Partitioning
 
 1. **Standard Single-Stage Flow (`trigger: 'dynamicCodeblock'`):**
-   - Execute `runVaultQuery` **unsampled** across all topological DAG waves in Pass 1.5 against `NormalizedDocumentCache` and `VaultGraphSnapshot`, recording full matched document paths in `uncutQueryPaths`, exact match counts (`YYYY` in `sampled XXX of YYYY`), and complete vault property coercion diagnostics before applying two-phase RI sampling (§4.3).
+   - Execute `runVaultQuery` **unsampled** across all topological DAG waves in Pass 1.5 against `NormalizedDocumentCache` and `VaultGraphSnapshot` (using the hosting note—or pinned `from "<path>"` note, falling back to an empty `NULL_MATCH_PROTO` snapshot when missing on disk—as `this`), recording full matched document paths in `uncutQueryPaths`, exact match counts (`YYYY` in `sampled XXX of YYYY`), and complete vault property coercion diagnostics before applying two-phase RI sampling (§4.3).
 2. **Hybrid Static + Lazy Pass-2 Flow (`trigger: 'newNote'` in `isTemplatePreview`):**
-   - `partitionNewNoteQueries` splits extracted queries into Pass-1.5 `staticQueries` (no direct `@this` or transitive `@query.<lazy>` dependency) and Pass-2 `lazyQueryNames` (depends on `@this` or transitively on another lazy query), pre-seeding `query.<lazyName> = Object.freeze([])` before Pass 2.
-   - **Stage A — Pass-1.5 `staticQueries`:** Execute `staticQueries` unsampled; store full pre-cutoff matched paths in `uncutQueryPaths` (`extractMatchedDocumentPaths`, preserving exact `@query.<name>` wave inputs for downstream lazy queries); run Phase-1 stride (`<= 100`) and Phase-2 RI top-up (`<= 500`) across `staticQueries`, retaining `LinkedPaths` seeded from their `Base_i` sets.
-   - **Stage B — Pass-2 `lazyQueryNames` (`QueryBlockTag.render`):** As Liquid control flow reaches each lazy `@this` query (after preceding `{% target %}` / `{% frontmatter %}` mutations have updated `state.virtualDoc`), execute it unsampled against current `state.virtualDoc` and `uncutQueryPaths` (`priorQueryPaths`); record its full matched paths in `uncutQueryPaths`, capture its full match count `M`, coercion diagnostics, and active virtual `@this` snapshot; then apply `effectiveCutoff` vs. Phase-1 stride (`<= 100`) + Phase-2 RI top-up (`<= 500` against `LinkedPaths`, contributing `Base_lazy`'s links to `LinkedPaths` for any subsequent lazy queries) before binding `state.rootRecord['@query'][name]`.
+   - `partitionNewNoteQueries` splits extracted queries into Pass-1.5 `staticQueries` (no direct `this` or transitive `query.<lazy>` dependency) and Pass-2 `lazyQueryNames` (depends on `this` or transitively on another lazy query), pre-seeding `query.<lazyName> = Object.freeze([])` before Pass 2.
+   - **Stage A — Pass-1.5 `staticQueries`:** Execute `staticQueries` unsampled; store full pre-cutoff matched paths in `uncutQueryPaths` (`extractMatchedDocumentPaths`, preserving exact `query.<name>` wave inputs for downstream lazy queries); run Phase-1 stride (`<= 100`) and Phase-2 RI top-up (`<= 500`) across `staticQueries`, retaining `LinkedPaths` seeded from their `Base_i` sets.
+   - **Stage B — Pass-2 `lazyQueryNames` (`QueryBlockTag.render`):** As Liquid control flow reaches each lazy `this` query (after preceding `{% target %}` / `{% frontmatter %}` mutations have updated `state.virtualDoc`), execute it unsampled against current `state.virtualDoc` and `uncutQueryPaths` (`priorQueryPaths`); record its full matched paths in `uncutQueryPaths`, capture its full match count `M`, coercion diagnostics, and active virtual `this` snapshot; then apply `effectiveCutoff` vs. Phase-1 stride (`<= 100`) + Phase-2 RI top-up (`<= 500` against `LinkedPaths`, contributing `Base_lazy`'s links to `LinkedPaths` for any subsequent lazy queries) before binding `state.rootRecord['query'][name]`.
 
 ### 4.2 Effective Limit Precedence (`cutoff` vs. Sample)
 
@@ -143,9 +143,10 @@ el
       │      </div>
       │
       ├── 2. <div class="rhizome-sample-preview">
-      │        ├── <div class="rhizome-sample-target-bar">   [only when isTemplatePreview && effectiveResult.ok]
-      │        │     ├── <span class="rhizome-sample-pill">Target: <targetPath></span>
-      │        │     └── <span class="rhizome-sample-pill rhizome-sample-pill-muted">Tab: <tabMode></span>
+      │        ├── <div class="rhizome-sample-target-bar">   [when (isTemplatePreview || fromPath !== null) && effectiveResult.ok]
+      │        │     ├── <span class="rhizome-sample-pill">From: <fromPath></span>            [when fromPath !== null]
+      │        │     ├── <span class="rhizome-sample-pill">Target: <targetPath></span>        [when isTemplatePreview]
+      │        │     └── <span class="rhizome-sample-pill rhizome-sample-pill-muted">Tab: <tabMode></span>   [when isTemplatePreview]
       │        │   </div>
       │        └── <div class="rhizome-sample-preview-body">
       │              (Isolated MarkdownRenderer.render() with its own MarkdownRenderChild:
@@ -194,24 +195,24 @@ Muted `.rhizome-sample-empty` placeholder text is retired. Whenever `Sample prev
 1. **Failure float rule (`[!danger]+`):** Only `[!danger]+` callouts start expanded (`+`). Any failed callout floats to the top of `.rhizome-sample-explain-stack` (`Template Walkthrough` first when `!effectiveResult.ok`, followed by failed `` Query `<name>` `` callouts in declaration order) so actionable errors sit immediately below `Sample preview`.
 2. **Teaching-first default stack order (collapsed `-`):** All healthy (`[!check]-`), warning (`[!warning]-`), skipped-branch (`[!info]-`), and reference (`[!abstract]-` / nested `[!info]-`) callouts start collapsed in top-down reading order:
    1. **`Template Walkthrough`** — whole-template summary and step-by-step Liquid walkthrough first,
-   2. **`` Query `<name>` ``** — one callout per query in execution order (pre-template static queries in dependency order, followed by inline `@this` queries in Pass-2 declaration order),
+   2. **`` Query `<name>` ``** — one callout per query in execution order (pre-template static queries in dependency order, followed by inline `this` queries in Pass-2 declaration order),
    3. **`Concepts Reference`** — single `> [!abstract]- Concepts Reference (<N> topics)` container at the bottom wrapping collapsed nested `> > [!info]- <Topic>` cards in `EXPLAIN_CONCEPT_ORDER` (omitted when `0` topics were triggered).
 
-| Region & Section           | Condition                                                                                                     | Callout Header & Fold State                                                                      |
-| :------------------------- | :------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------- |
-| **`Sample preview` YAML**  | `isTemplatePreview && effectiveResult.ok && hasFrontmatterMutations`                                          | `> [!info]- Simulated Frontmatter (YAML)`                                                        |
-| **`Sample preview` Body**  | `effectiveResult.ok && effectiveResult.markdown.length === 0`                                                 | `> [!danger]+ Empty sample output`                                                               |
-| **`Sample preview` Body**  | `effectiveResult.ok && effectiveResult.markdown.length > 0 && effectiveResult.markdown.trim().length === 0`   | `> [!danger]+ Blank sample output (whitespace only)`                                             |
-| **`Sample preview` Body**  | `!effectiveResult.ok` (Pass-1 syntax/fence error or Pass-2 runtime/budget error)                              | `> [!danger]+ Sample preview unavailable`                                                        |
-| **`Template Walkthrough`** | Pass-1 syntax/fence error or Pass-2 runtime/budget error (floated to top of Explain Stack)                    | ``> [!danger]+ Template Walkthrough — `<CODE>` (Failed)``                                        |
-| **`Template Walkthrough`** | Sample or extrapolated full output approaches/exceeds render budget, query exceeds cutoff, or warnings exist  | `> [!warning]- Template Walkthrough — <sample size> sample · <warning summary>`                  |
-| **`Template Walkthrough`** | Healthy & within active render budget with `0` warnings                                                       | `> [!check]- Template Walkthrough — <sample size>[ · ~<est> full scale]`                         |
-| **`Query <name>`**         | Compile, DAG cycle, or upstream `@query` blocker error (floated to top of Explain Stack)                      | ``> [!danger]+ Query `<name>` — <N> error(s) (Not executable)``                                  |
-| **`Query <name>`**         | Inline `@this` query inside an untaken `{% if %}` / `{% unless %}` / `{% case %}` branch in `newNote` preview | ``> [!info]- Query `<name>` — Skipped (branch not entered in sample)``                           |
-| **`Query <name>`**         | Executed query with `0` matched notes                                                                         | ``> [!warning]- Query `<name>` — 0 notes matched[ · <warning summary>]``                         |
-| **`Query <name>`**         | Exceeds `cutoff`, has query lint warnings, targets excluded template folder, or has unusable property values  | ``> [!warning]- Query `<name>` — <all M \| sampled S of M> notes · <warning summary>``           |
-| **`Query <name>`**         | Healthy (`> 0` matched notes, within cutoff, `0` warnings)                                                    | ``> [!check]- Query `<name>` — <all M \| sampled S of M> notes``                                 |
-| **`Concepts Reference`**   | `>= 1` Rhizome concepts triggered across queries or template                                                  | `> [!abstract]- Concepts Reference (<N> topics)` wrapping nested `> > [!info]- <Topic>` callouts |
+| Region & Section           | Condition                                                                                                    | Callout Header & Fold State                                                                      |
+| :------------------------- | :----------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| **`Sample preview` YAML**  | `isTemplatePreview && effectiveResult.ok && hasFrontmatterMutations`                                         | `> [!info]- Simulated Frontmatter (YAML)`                                                        |
+| **`Sample preview` Body**  | `effectiveResult.ok && effectiveResult.markdown.length === 0`                                                | `> [!danger]+ Empty sample output`                                                               |
+| **`Sample preview` Body**  | `effectiveResult.ok && effectiveResult.markdown.length > 0 && effectiveResult.markdown.trim().length === 0`  | `> [!danger]+ Blank sample output (whitespace only)`                                             |
+| **`Sample preview` Body**  | `!effectiveResult.ok` (Pass-1 syntax/fence error or Pass-2 runtime/budget error)                             | `> [!danger]+ Sample preview unavailable`                                                        |
+| **`Template Walkthrough`** | Pass-1 syntax/fence error or Pass-2 runtime/budget error (floated to top of Explain Stack)                   | ``> [!danger]+ Template Walkthrough — `<CODE>` (Failed)``                                        |
+| **`Template Walkthrough`** | Sample or extrapolated full output approaches/exceeds render budget, query exceeds cutoff, or warnings exist | `> [!warning]- Template Walkthrough — <sample size> sample · <warning summary>`                  |
+| **`Template Walkthrough`** | Healthy & within active render budget with `0` warnings                                                      | `> [!check]- Template Walkthrough — <sample size>[ · ~<est> full scale]`                         |
+| **`Query <name>`**         | Compile, DAG cycle, or upstream `query` blocker error (floated to top of Explain Stack)                      | ``> [!danger]+ Query `<name>` — <N> error(s) (Not executable)``                                  |
+| **`Query <name>`**         | Inline `this` query inside an untaken `{% if %}` / `{% case %}` branch in `newNote` preview                  | ``> [!info]- Query `<name>` — Skipped (branch not entered in sample)``                           |
+| **`Query <name>`**         | Executed query with `0` matched notes                                                                        | ``> [!warning]- Query `<name>` — 0 notes matched[ · <warning summary>]``                         |
+| **`Query <name>`**         | Exceeds `cutoff`, has query lint warnings, targets excluded template folder, or has unusable property values | ``> [!warning]- Query `<name>` — <all M \| sampled S of M> notes · <warning summary>``           |
+| **`Query <name>`**         | Healthy (`> 0` matched notes, within cutoff, `0` warnings)                                                   | ``> [!check]- Query `<name>` — <all M \| sampled S of M> notes``                                 |
+| **`Concepts Reference`**   | `>= 1` Rhizome concepts triggered across queries or template                                                 | `> [!abstract]- Concepts Reference (<N> topics)` wrapping nested `> > [!info]- <Topic>` callouts |
 
 ### 5.2 Typography, Plain-Language Vocabulary & CommonMark Indentation Rules
 
@@ -228,8 +229,8 @@ Explain output teaches Obsidian authors how their notes, properties, queries, an
 | `FALSE dominates; INVALID beats VACUOUS`        | **``All of these must match (`and`)``**                                                                                                        |
 | `TRUE dominates; INVALID beats VACUOUS`         | **``At least one of these must match (`or`)``**                                                                                                |
 | `records` (for query results)                   | **`notes`** (`sampled 120 of 850 notes`, `all 14 notes`, `0 notes matched`); use **`items`** for arbitrary array elements in Liquid filters.   |
-| `Pass 1.5 · Wave <W>`                           | **`Runs before the template`** (or **``Runs before the template (after `@query.<dep>`)``** when chaining queries).                             |
-| `Pass 2 Lazy — depends on virtual @this`        | **``Runs inline during rendering (uses staged `@this` target and frontmatter)``**                                                              |
+| `Pass 1.5 · Wave <W>`                           | **`Runs before the template`** (or **``Runs before the template (after `query.<dep>`)``** when chaining queries).                              |
+| `Pass 2 Lazy — depends on virtual this`         | **``Runs inline during rendering (uses staged `this` target and frontmatter)``**                                                               |
 | `<B> stride + <R> referential top-up`           | **`<B> evenly spaced notes + <R> linked notes`**                                                                                               |
 | `(@+N)` token offsets in `search(...)`          | Plain whole-word & ignored-word slot descriptions (_"`art` followed 2 words later by `deal` (with 1 ignored filler-word slot between them)"_). |
 | `nil`                                           | `null` (matching Rhizome's language-wide retirement of `nil`).                                                                                 |
@@ -275,13 +276,13 @@ Per [`Classifier Algebra.md`](./Classifier%20Algebra.md) §5 (item 2: _"The firs
 
 ## 6. `Query <name>` Walkthrough Contents
 
-Rendered as one callout per `{% query %}`—failed `[!danger]+` queries floated to the top of the Explain Stack (after any failed `Template Walkthrough`), and all other queries placed beneath `Template Walkthrough` in execution order (pre-template static queries in dependency order, then inline `@this` queries in Pass-2 declaration order):
+Rendered as one callout per `{% query %}`—failed `[!danger]+` queries floated to the top of the Explain Stack (after any failed `Template Walkthrough`), and all other queries placed beneath `Template Walkthrough` in execution order (pre-template static queries in dependency order, then inline `this` queries in Pass-2 declaration order):
 
 1. **Plain-Language Header Metadata Bullets (`- **Leader**: text`):**
    - `- **Defined**: Line <L> of this codeblock` (or `[[Partial/path.md]] (line <L>)` when declared in a layout or partial).
-   - `- **Timing**: Runs before the template` (appending ``(after `@query.<dep>`)`` when referencing upstream static queries), ``Runs inline during rendering (uses staged `@this` target and frontmatter)`` for lazy `@this` queries in `newNote` mode, or `Blocked — fix the error below before this query can run`.
-   - **``Staged `@this` Note`` (executed inline `@this` queries in `newNote` mode):** Captures the active virtual `@this` state at `QueryBlockTag.render(ctx)` time (`@this.file.path`, `basename`, `parent`) with `2`-space indented `- **Leader**: ...` sub-bullets for non-empty staged `@this.properties`, `@this.tags`, `@this.aliases`, `@this.cssclasses`, and frontmatter `@this.links`.
-   - **Untaken conditional inline queries:** If an inline `@this` query inside `{% if %}` / `{% unless %}` / `{% case %}` was never entered during the sample render (`@query.<name>` remains `[]`), render ``> [!info]- Query `<name>` — Skipped (branch not entered in sample)`` with its static `**Query Code**` and `**How Notes Match**` walkthrough rather than `[!warning]- 0 notes matched`.
+   - `- **Timing**: Runs before the template` (appending ``(after `query.<dep>`)`` when referencing upstream static queries), ``Runs inline during rendering (uses staged `this` target and frontmatter)`` for lazy `this` queries in `newNote` mode, or `Blocked — fix the error below before this query can run`.
+   - **``Staged `this` Note`` (executed inline `this` queries in `newNote` mode):** Captures the active virtual `this` state at `QueryBlockTag.render(ctx)` time (`this.file.path`, `basename`, `parent`) with `2`-space indented `- **Leader**: ...` sub-bullets for non-empty staged `this.properties`, `this.tags`, `this.aliases`, `this.cssclasses`, and frontmatter `this.links`.
+   - **Untaken conditional inline queries:** If an inline `this` query inside `{% if %}` / `{% case %}` was never entered during the sample render (`query.<name>` remains `[]`), render ``> [!info]- Query `<name>` — Skipped (branch not entered in sample)`` with its static `**Query Code**` and `**How Notes Match**` walkthrough rather than `[!warning]- 0 notes matched`.
    - `- **Results**:`
      - Unsampled: ``Matched `<M>` notes (all shown in sample; limit: `5,000` default)`` (or explicit `cutoff: <C>` / ``unlimited (`cutoff: 0`)``).
      - Downsampled: ``Matched `<M>` notes · Sampled `<S>` notes (`<B>` evenly spaced notes + `<R>` linked notes)``. If `M > effectiveCutoff`, append an explicit warning that full renders (`rhizome`, `newNote`, `atCursor`) will cap results at `<C>` notes.
@@ -295,7 +296,7 @@ Rendered as one callout per `{% query %}`—failed `[!danger]+` queries floated 
      - **Tags & built-in fields:** Plain descriptions of `#tag` hierarchy matching (`#scene` or any nested `#scene/...`, case-insensitive), `file.*` fields, and `tasks { ... }` / `links { ... }` collection blocks (with nested `1.` sub-steps for inner checks).
      - **Properties, contextual classifiers, arithmetic & same-note comparisons:** Plain-language descriptions covering:
        - Property/classifier reads (e.g., _"The `.Frodo` property under context `Climax` ..."_ per §5.2, noting property type origin such as ``configured as `number` in Obsidian``, ``type `date` from frontmatter``, or `assessed automatically per value`).
-       - Scalar arithmetic (`*`, `/`, `%`, `+`, `-`) and 9-unit duration-shifted comparisons (e.g., `.actual > .budget * 1.1`, `.due <= .start + 3w`, `@now - 30min`), displaying pre-folded local numeric values or `[start, end)` date/time windows inline whenever a constant, `@<anchor>`, or `@this.*` sub-expression folds ahead of scanning, and noting in plain language that division/modulo by `0` or missing/unusable operands skip matching.
+       - Scalar arithmetic (`*`, `/`, `%`, `+`, `-`) and 9-unit duration-shifted comparisons (e.g., `.actual > .budget * 1.1`, `.due <= .start + 3w`, `@now - 30min`), displaying pre-folded local numeric values or `[start, end)` date/time windows inline whenever a constant, `@<anchor>`, or `this.*` sub-expression folds ahead of scanning, and noting in plain language that division/modulo by `0` or missing/unusable operands skip matching.
        - Same-note (`Subject <op> Subject`, e.g., `.due <= .start + 3w`, `.actual > .budget`) and same-item (`tasks { completed > due }`) field-to-field comparisons, plus literal-on-LHS directional containment checks (`@today == .window` explained as checking that `@today` falls inside `.window`).
        - Unquoted ISO calendar windows including quarters (`2026-Q4`), ISO-8601 weeks (`2026-W49`), full ISO datetimes (`2026-12-06T14:30:00-08:00`), and compact 9-unit anchor/date offsets (`@today-3w`, `@thisquarter+1q`, `2026-12-06-14d`).
      - **Link arrows (`->`, `<-`):** Plain-language outgoing/incoming note link descriptions with hop counts (`1` step, `1` to `3` steps, `0` or more steps including the note itself) and nested `1.` sub-steps for `{ ... }` target subqueries.
@@ -321,24 +322,25 @@ Rendered as one callout per `{% query %}`—failed `[!danger]+` queries floated 
    - Renders ``> [!danger]+ Template Walkthrough — `<CODE>` (Failed)`` at the top of `.rhizome-sample-explain-stack`, starting with `**Things to Check**` (`1.`-numbered error items with file provenance, line/column, `childIndent`-indented `‼️...‼️` caret fence, and `**Fix**: ...` guidance), followed by `**Summary**` and `**Steps**` whenever a Pass-1 AST is available (Pass-2 runtime failures).
 2. **`**Summary**`** _(preceded and followed by an empty `>` line)_:
    - A deterministic 2–3 sentence plain-language overview synthesized from the Pass-1 AST and Pass-2 telemetry:
-     - **Sentence 1 — Execution mode & target/heading context:** States whether the block runs as a live codeblock inside the current note (`@trigger == "dynamicCodeblock"`, noting the inherited enclosing heading level `H1`–`H6` or `H0` document root) or as a simulated new-note preview inside `templatesFolder` (`@trigger == "newNote"`, naming the resolved target path, `tabMode`, and staged YAML frontmatter keys while confirming zero files are written during preview).
-     - **Sentence 2 — Queries, composition & output shapes:** Summarizes how many queries run and how many notes they matched/sampled (noting any inline `@this` queries or production `cutoff` truncations), whether output wraps in a `{% layout %}` or calls `{% render %}` partials, and the primary Markdown structures emitted (headings, tables, lists, transcluded note bodies via `| body`, static prose, or frontmatter-only staging).
+     - **Sentence 1 — Execution mode & target/heading context:** States whether the block runs as a live codeblock inside the current note (`@trigger == "dynamicCodeblock"`, noting any pinned `from "<path>"` host note for `this` and the inherited enclosing heading level `H1`–`H6` or `H0` document root) or as a simulated new-note preview inside `templatesFolder` (`@trigger == "newNote"`, naming the resolved target path, `tabMode`, and staged YAML frontmatter keys while confirming zero files are written during preview).
+     - **Sentence 2 — Queries, composition & output shapes:** Summarizes how many queries run and how many notes they matched/sampled (noting any inline `this` queries or production `cutoff` truncations), whether output wraps in a `{% layout %}` or calls `{% render %}` partials, and the primary Markdown structures emitted (headings, tables, lists, transcluded note bodies via `| body`, static prose, or frontmatter-only staging).
      - **Sentence 3 — Output size vs. active render budget & issue count:** Reports measured sample output size (including staged YAML frontmatter when active) and extrapolated full-scale size against the active render budget (`InteractiveRenderBudget` for live reactive codeblocks, `CollectTemplateInputs`, `InsertTemplateAtSelections`, and `NewNoteFromUnresolvedLink` vs. `LongFormRenderBudget` for `NewNoteFromTemplate`, once Chunk `2.3` lands; `MAX_TEMPLATE_OUTPUT_CHARS` until then), plus total warnings/hints (or confirmation that `0` warnings were found).
 3. **`**Steps**`** _(preceded and followed by an empty `>` line)_:
    - Built via `ExplainListItem` (`1.`-numbered at every nesting level, with `3`-space `childIndent` under `1.`–`9.` and `4`-space `childIndent` under `10.`+):
      - **Multi-stage pipelines & multi-arg state tags (`liquid` chunk + `1.` sub-steps):** When a `{{ ... | ... }}` output, `{% echo ... %}`, `{% assign ... %}`, `{% frontmatter ... %}`, or `{% target ... %}` step has multiple filter stages or arguments, emit a concise plain-language lead (plus `[~1.2 KB]` size badge when applicable), render the clean `liquid` snippet **once** inside a `childIndent`-indented ` ```liquid ` code fence, and follow it with `1.`-numbered sub-steps explaining each stage in order—including data-shape changes, `.(Key > Context)` direction, and behavior when values or collections are missing, empty, or unusable. Simple single-access steps (`{{ scene.file.basename }}`, static Markdown headings/prose) stay a clean single numbered sentence without redundant fences.
-     - **Container tags show header tag only:** Block-bodied tags (`{% for ... %}`, `{% if ... %}` / `{% elsif ... %}` / `{% unless ... %}`, `{% case ... %}`, `{% heading ... %}`, `{% capture ... %}`) render **only their opening header tag** (never dumping the entire inner template body into a code fence), followed by `1.`-numbered child steps walking the inner body and any `else` / empty-collection fallback (explicitly stating what happens when `0` notes or items match).
+     - **Container tags show header tag only:** Block-bodied tags (`{% for ... %}`, `{% if ... %}` / `{% elsif ... %}`, `{% case ... %}`, `{% heading ... %}`, `{% capture ... %}`) render **only their opening header tag** (never dumping the entire inner template body into a code fence), followed by `1.`-numbered child steps walking the inner body and any `else` / empty-collection fallback (explicitly stating what happens when `0` notes or items match).
      - **Query step pointers & placement warnings:**
-       - Loops (`QUERY_IN_LOOP_ERROR`): Pass 1 rejects all `{% query %}` blocks inside direct loops and rejects inline `@this` queries inside indirect loop partials with a `[!danger]+` error.
-       - Pre-template static queries render as a concise step (``Runs query `<name>` before the template renders and stores matching notes in `@query.<name>` — see **Query `<name>`** below.``), adding a warning sub-item if placed inside a conditional or indirect partial (since static queries run once unconditionally before rendering).
-       - Inline `@this` queries (`newNote` mode) explain that `@query.<name>` runs at that exact step against the `@this` target path and frontmatter staged so far (and stays `[]` if its conditional branch is skipped).
-     - **State tags, `| body`, & Stage 1–2 filter/expression phrasing:**
-       - `{% target <Expr> [, mode: <Expr>] %}` & `{% frontmatter <ArgList> %}`: Explain path resolution, collision-safe naming, last-executed-wins frontmatter staging (and frontmatter-only copying on note objects once Chunk `3.1` lands), virtual `@this` updates in `newNote` mode, and explicit mode-mismatch warnings when used in a live codeblock outside `templatesFolder`.
-       - `| where:` / `| reject:` / `| find:` / `| has:` & conditional expressions: Explain matching in plain language (_"`where` keeps items that match; `reject` keeps items that do not match, including items where the property is missing or unusable"_), covering scalar arithmetic (`*`, `/`, `%`, `+`, `-`), 9-unit duration shifts (`.due <= .start + 3w`, `@now - 30min`, displaying pre-folded local windows when constant/`@this`-anchored), same-note / same-task field-to-field comparisons, directional `==` interval containment (`LHS` inside `RHS`), and unquoted ISO quarters (`2026-Q4`), ISO weeks (`2026-W49`), and full ISO datetimes.
-       - `| body` (Stage 2 Chunk `2.4`): Explain reading each note's Markdown body without YAML frontmatter, collapsing runs of 3+ blank lines, automatically stripping `rhizome` / `rhizome-sample` fences in live reactive codeblocks to prevent transclusion cycles, and applying any `exclude:`, `language:`, `codeblock:`, `comments:`, `heading:`, or `transclusions:` options (surfacing the `language:` + `codeblock:` conflict warning when both are specified).
+       - Loops (`QUERY_IN_LOOP_ERROR`): Pass 1 rejects all `{% query %}` blocks inside direct loops and rejects inline `this` queries inside indirect loop partials with a `[!danger]+` error.
+       - Pre-template static queries render as a concise step (``Runs query `<name>` before the template renders and stores matching notes in `query.<name>` — see **Query `<name>`** below.``), adding a warning sub-item if placed inside a conditional or indirect partial (since static queries run once unconditionally before rendering).
+       - Inline `this` queries (`newNote` mode) explain that `query.<name>` runs at that exact step against the `this` target path and frontmatter staged so far (and stays `[]` if its conditional branch is skipped).
+     - **State tags, aggregation, `| body`, & Stage 1–2 filter/expression phrasing:**
+       - `{% target <Expr> [, mode: <Expr>] %}` & `{% frontmatter <ArgList> %}`: Explain path resolution, collision-safe naming, last-executed-wins frontmatter staging (and frontmatter-only copying on note objects once Chunk `3.1` lands), virtual `this` updates in `newNote` mode, and explicit mode-mismatch warnings when used in a live codeblock outside `templatesFolder`.
+       - `| where:` / `| reject:` / `| has:` & conditional expressions: Explain matching in plain language (_"`where` keeps items that match; `reject` keeps items that do not match, including items where the property is missing or unusable"_), covering scalar arithmetic (`*`, `/`, `%`, `+`, `-`), 9-unit duration shifts (`.due <= .start + 3w`, `@now - 30min`, displaying pre-folded local windows when constant/`this`-anchored), same-note / same-task field-to-field comparisons, directional `==` interval containment (`LHS` inside `RHS`), and unquoted ISO quarters (`2026-Q4`), ISO weeks (`2026-W49`), and full ISO datetimes.
+       - `| flatten`, scalar reducers (`sum` / `avg` / `min` / `max`), `| group` rollups, & `| cumulative`: Explain `| flatten` (`1`-level default or `<depth>` levels, skipping `null` items), scalar totals/means/extrema across numbers and dates (`sum`, `avg`, `min`, `max`), bottom-up `| group` bucket rollups (`sum:`, `count:`, `avg:`, `min:`, `max:` attached alongside `name`, `items`, `size`, and `groups` at every hierarchy level, where `count:` counts items matching as true), and item-enriching `| cumulative` running step fields cloned onto each item.
+       - `| body` (Stage 2 Chunk `2.4`): Explain reading each note's Markdown body without YAML frontmatter, collapsing runs of 3+ blank lines, applying additive `exclude:` (`"comments"`, `"codeblocks"`, `"embeds"`, `"links"`, `"headings"`, `"tags"`), `heading:`, and `language:` exclusions, evaluating embedded `` `◊ ...` `` inline expressions against the source note as `this`, and stripping `rhizome` / `rhizome-sample` fences in live reactive previews (or rewriting `from`-less fences with `from "<source.file.path>"` in one-time template runs).
        - File shorthand aliases (`file.ext`, `file.ctime`, `file.mtime`): Explain them as shorthand for `file.extension`, `file.created`, and `file.modified` (omitted from `| table` and `| json`, which include only standard fields).
 4. **`**Things to Check**`** _(when `renderResult.ok` has static/mode/cutoff/budget warnings)_:
-   - Lists any non-fatal template warnings (mode mismatches on `{% target %}` / `{% frontmatter %}`, null `@template.*` reads outside `templatesFolder`, unbound outer variables in partials, orphaned content outside `{% block %}`, dynamic `Date - Date` subtraction attempts returning `null` with `**Fix**: Shift one date by a duration instead, such as \`.due > .start + 3w\` or \`.due - 3w > .start\`.`, `| body`option conflicts, production`cutoff`notices, or render-budget proximity warnings) as`1.`-numbered items with `**Fix**: ...` guidance.
+   - Lists any non-fatal template warnings (missing `from "<path>"` host notes on disk resolving `this` to an empty note snapshot, child templates reading `@input.*` outside `{% block %}` while wrapping a `{% layout %}` with `{% prompt %}` / `{% suggest %}` inputs, mode mismatches on `{% target %}` / `{% frontmatter %}`, null `@template.*` reads outside `templatesFolder`, unbound outer variables in partials, orphaned content outside `{% block %}`, dynamic `Date - Date` subtraction attempts returning `null` with `**Fix**: Shift one date by a duration instead, such as \`.due > .start + 3w\` or \`.due - 3w > .start\`.`, production `cutoff`notices, or render-budget proximity warnings) as`1.`-numbered items with `**Fix**: ...` guidance.
 
 ### 7.2 Inside-Out `{% layout %}` Resolution
 
@@ -346,7 +348,7 @@ Layouts invert control flow relative to how source is written. To show how the f
 
 - Resolve `{% layout %}` chains from the **outermost layout inward** as numbered steps in `**Steps**`.
 - Inline each child `{% block <name> %}` override directly into the corresponding slot step of the parent layout (marking whether each slot uses the child override or the layout's default content).
-- Flag any orphaned child content outside `{% block %}` tags that LiquidJS discards when the layout has no anonymous `{% block %}`.
+- Flag any orphaned child content outside `{% block %}` tags that LiquidJS discards when the layout has no anonymous `{% block %}`, and warn when a child template reads `@input.*` outside `{% block %}` while the layout collects interactive inputs via `{% prompt %}` or `{% suggest %}`.
 - Layouts are never deduplicated (a render chain has a single active layout spine).
 
 ### 7.3 `{% render %}` Isolated Scope Boxes Indented Inside `<li>`
@@ -356,14 +358,14 @@ Because Pass 1 enforces static filenames and an acyclic partial graph (DAG), par
 1. **Numbered Step + `childIndent`-Indented `[!abstract]-` Scope Callout:**
    - Every `{% render %}` call is a numbered step in `**Steps**`.
    - When expanded, its isolated-scope callout (`> [!abstract]- Partial [[Partials/row.md]] (isolated scope)`) is emitted as a child block of that `ExplainListItem` indented by `childIndent` (`3` spaces under `1.`–`9.`, `4` spaces under `10.`+) so Obsidian nests the callout cleanly **inside** the `<ol><li>` element without breaking numbering for subsequent steps.
-   - Inside the nested `[!abstract]-` box, plain-language bullets list passed bindings (``- **Inputs**: `scene` ← `item`, ...``, or `` runs once per item in `<collection>` as `<ident>` ``), note that `@*` runtime globals (`@query`, `@this`, `@trigger`, `@template`, `@target`, `@frontmatter`, `@vault`, `@tz`, `@language`, `@platform`, and `@today`/`@now`) remain accessible while caller `{% assign %}` and `{% for %}` variables are isolated, note any shared `@target` / `@frontmatter` / heading-level updates, and walk the partial's own `1.`-numbered steps.
+   - Inside the nested `[!abstract]-` box, plain-language bullets list passed bindings (``- **Inputs**: `scene` ← `item`, ...``), note that `this`, `query`, and `@*` runtime globals (`@trigger`, `@template`, `@target`, `@frontmatter`, `@vault`, `@tz`, `@language`, `@platform`, and `@today`/`@now`) remain accessible while caller `{% assign %}` and `{% for %}` variables are isolated, note any shared `@target` / `@frontmatter` / heading-level updates, and walk the partial's own `1.`-numbered steps.
 2. **Static Variable & Mode Diagnostics:**
-   - **Root `@*` Globals:** `@*` runtime bindings never trigger false unbound-variable warnings, and lazy collection-filter item expressions (`file.basename`, `.status`) are distinguished from outer-evaluated argument slots.
+   - **Root Keywords & `@*` Globals:** `this`, `query`, and `@*` runtime bindings never trigger false unbound-variable warnings, and lazy collection-filter item expressions (`file.basename`, `.status`) are distinguished from outer-evaluated argument slots.
    - **Shadowing:** Note when a passed binding or local `{% assign %}` / loop variable shadows an outer caller variable or query name.
    - **Null `@template` Warning:** Flag `@template.*` reads when rendered in `dynamicCodeblock` outside `templatesFolder` (where `@template` is `null`).
    - **Unbound Outer Variable Trap:** Detect free variables read inside the partial that exist in the caller's scope but were not passed via `{% render %}`, warning that they evaluate to `null` inside the isolated partial.
 3. **Complexity-Gated Fan-Out & Runtime Error Pinpointing:**
-   - Classify a partial as **Simple** if its AST has no conditionals (`if`/`unless`/`case`), no loops (`for`), and no nested `render` tags; otherwise **Complex**.
+   - Classify a partial as **Simple** if its AST has no conditionals (`if`/`case`), no loops (`for`), and no nested `render` tags; otherwise **Complex**.
    - **1st static occurrence:** Always include the collapsible `[!abstract]-` scope callout.
    - **2nd+ static occurrences:** Include the `[!abstract]-` box for **Complex** partials (up to `16` total complex expansions); emit a compact single-step summary for **Simple** partials listing `[[Partials/name.md]]`, all call-site inputs, any shared state updates or scope warnings, and its `[~...]` size badge.
    - **Runtime Error Override:** If a Pass-2 runtime error occurs inside a partial at a specific 2nd+ call site, force-expand (`[!danger]+` / `[!abstract]+`) that call site's inset box so the error snippet and offending inputs appear together in place.
@@ -400,12 +402,12 @@ Placed at the bottom of `.rhizome-sample-explain-stack` as **`> [!abstract]- Con
      - **Proximity & typo options**: Summarizes `"stem*"` prefix matching, `near: N` maximum word-span windows, and `fuzzy: 1 | 2` typo tolerance on unstarred words.
   4. **`temporal-intervals` → `Dates, Times & Timezone Windows`**: Explains how calendar dates (`2026-12-05`), ISO weeks (`2026-W49`), quarters (`2026-Q4`), months/years, relative anchors (`@today`, `@thisweek`, `@now`), and 9-unit duration shifts (`+ 3w`, `- 30min`) expand into start-inclusive, end-exclusive `[start, end)` windows in the active timezone, how directional `==` checks whether the left-hand window falls inside the right-hand window (`.due == @thismonth` vs. `@today == .window`), and renders the nested Mermaid `gantt` interval diagram (emitted at most once per workbench, prefixed with `> > `).
   5. **`graph-traversal` → `Following Note Links (-> and <-)`**: Explains outgoing (`->`), incoming (`<-`), property-scoped (`.author ->`), and multi-step (`->1..3`, `->*`, `0`-hop self-inclusion) link filters along cycle-free note paths.
-  6. **`cross-query-waves` → `Chaining Queries (@query.<name>)`**: Explains how queries referencing `@query.<name>` run automatically after the upstream query finishes, and why `rhizome-sample` feeds the **complete unsampled** upstream match set into downstream queries so link and property joins never miss matches during sampling.
+  6. **`cross-query-waves` → `Chaining Queries (query.<name>)`**: Explains how queries referencing `query.<name>` run automatically after the upstream query finishes, and why `rhizome-sample` feeds the **complete unsampled** upstream match set into downstream queries so link and property joins never miss matches during sampling.
   7. **`property-coercion` → `Automatic Property Types & Unusable Values`**: Explains Rhizome's three-step property type rules (explicit Obsidian `.obsidian/types.json` settings, one-way frontmatter-to-inline type sharing, and automatic per-value number/checkbox/date assessment) and why unparseable values are skipped and flagged under **Things to Check**.
   8. **`template-graph-joins` → `Joining Linked Notes in Templates (targets, lookup, tree)`**: Explains how `targets`, `lookup`, and `tree` connect notes across queries, and how `rhizome-sample` tops up its `100` evenly spaced sample notes with up to `400` linked notes (`<= 500` total) so cross-note joins stay connected.
   9. **`relative-headings` → `Automatic Heading Levels ({% heading %} & | heading)`**: Explains how headings inherit the enclosing host-note heading depth (`H0`–`H6`), adjust via `"promote"`, `"demote"`, or `1..6`, and fall back to indented list items past `H6`.
-  10. **`partials-and-layouts` → `Reusable Partials ({% render %}) & Layouts ({% layout %})`**: Contrasts isolated variable scope in `{% render %}` (caller `assign`/`for` variables hidden unless passed; `@*` globals and `@target`/`@frontmatter` shared) against shared variable scope and `{% block %}` slot overrides in `{% layout %}`.
-  11. **`template-modes-virtual-this` → `Template Previews, @this & Excluded Template Folders`**: Explains simulated new-note previews inside `templatesFolder`, `newNote`-only file/frontmatter writes vs. `atCursor` / `dynamicCodeblock` in-memory behavior, inline `@this` query timing, and why notes inside `templatesFolder`, `partialsFolder`, and `layoutsFolder` are excluded from search results.
+  10. **`partials-and-layouts` → `Reusable Partials ({% render %}) & Layouts ({% layout %})`**: Contrasts isolated variable scope in `{% render %}` (caller `assign`/`for` variables hidden unless passed; `this`, `query`, `@*` globals, and `@target`/`@frontmatter` shared) against shared variable scope and `{% block %}` slot overrides in `{% layout %}`.
+  11. **`template-modes-virtual-this` → `Template Previews, this & Excluded Template Folders`**: Explains simulated new-note previews inside `templatesFolder`, pinned `from "<path>"` host overrides, `newNote`-only file/frontmatter writes vs. `atCursor` / `dynamicCodeblock` in-memory behavior, inline `this` query timing, and why notes inside `templatesFolder`, `partialsFolder`, and `layoutsFolder` are excluded from search results.
 
 ---
 
@@ -421,7 +423,7 @@ and search("the art of the deal", near: 8)
 {% endquery %}
 {% heading "demote" %}
 {{ "Matching Scenes" | heading }}
-{% assign ranked = @query.scenes | sort: .(Frodo > Climax) desc, file.basename asc %}
+{% assign ranked = query.scenes | sort: .(Frodo > Climax) desc, file.basename asc %}
 {% if ranked.size > 0 %}
 {{ ranked | pick: file.basename as Scene, .(Frodo > Climax) as Tension | table }}
 {% for scene in (ranked | slice: 0, 3) %}
@@ -445,14 +447,14 @@ The `.rhizome-sample-explain-stack` renders the following callout Markdown—dem
 >
 > **Steps**
 >
-> 1. **Run query `scenes`**: Runs before the template renders and stores matching notes in `@query.scenes` — see **Query `scenes`** below.
+> 1. **Run query `scenes`**: Runs before the template renders and stores matching notes in `query.scenes` — see **Query `scenes`** below.
 > 2. **Shift heading depth**: Opens a `{% heading "demote" %}` block, moving the active heading level from `H2` to `H3` (`###`) for steps inside this block.
 >    1. **Emit section heading**: Outputs `{{ "Matching Scenes" | heading }}` as `### Matching Scenes`.
 >    2. **Sort matching notes into `ranked`**:
 >       ```liquid
->       {% assign ranked = @query.scenes | sort: .(Frodo > Climax) desc, file.basename asc %}
+>       {% assign ranked = query.scenes | sort: .(Frodo > Climax) desc, file.basename asc %}
 >       ```
->       1. **Read input**: Starts from `@query.scenes` (`100` sampled notes of `540` matches).
+>       1. **Read input**: Starts from `query.scenes` (`100` sampled notes of `540` matches).
 >       2. **Sort notes**: Orders notes highest-to-lowest by the `.Frodo` property under context `Climax`, breaking ties A–Z by `file.basename` (notes missing that property sort last).
 >    3. **Branch on `{% if ranked.size > 0 %}`** `[~3.4 KB]`:
 >       1. **When at least 1 note matched**:
@@ -466,7 +468,7 @@ The `.rhizome-sample-explain-stack` renders the following callout Markdown—dem
 >             1. **Render partial [[Rhizome/partials/scene-card.md]]** `[~310 B]`:
 >                > [!abstract]- Partial [[Rhizome/partials/scene-card.md]] (isolated scope)
 >                >
->                > - **Inputs**: `scene` ← `scene`, `rank` ← `@loop.index` (`@*` globals remain readable; outer variables like `ranked` are isolated).
+>                > - **Inputs**: `scene` ← `scene`, `rank` ← `@loop.index` (`this`, `query`, and `@*` globals remain readable; outer variables like `ranked` are isolated).
 >                >
 >                > **Steps**
 >                >
@@ -475,7 +477,7 @@ The `.rhizome-sample-explain-stack` renders the following callout Markdown—dem
 >                >    ```liquid
 >                >    {{ scene | body: exclude: ["comments"] }}
 >                >    ```
->                >    1. **Read note body (`body`)**: Reads `scene`'s Markdown body without YAML frontmatter, strips `%%...%%` comments, automatically strips `rhizome` / `rhizome-sample` codeblocks in this live preview, and collapses 3+ blank lines.
+>                >    1. **Read note body (`body`)**: Reads `scene`'s Markdown body without YAML frontmatter, strips `%%...%%` and `<!--...-->` comments, evaluates embedded `` `◊ ...` `` inline spans against `scene`, automatically strips `rhizome` / `rhizome-sample` codeblocks in this live preview, and collapses 3+ blank lines.
 >       2. **Otherwise (`{% else %}` — when `0` notes match)**: Emits `_No matching scenes yet._`.
 
 > [!warning]- Query `scenes` — sampled 100 of 540 notes · 1 unusable property value
@@ -550,7 +552,7 @@ The `.rhizome-sample-explain-stack` renders the following callout Markdown—dem
 > >
 > > Partials and layouts organize shared template fragments with predictable variable scoping:
 > >
-> > - **Isolated partials (`{% render %}`)**: Outer `{% assign %}` and `{% for %}` variables are hidden unless passed explicitly as named inputs, while `@*` globals (`@query`, `@this`, `@today`, `@target`, `@frontmatter`) and heading depth stay shared.
+> > - **Isolated partials (`{% render %}`)**: Outer `{% assign %}` and `{% for %}` variables are hidden unless passed explicitly as named inputs, while `this`, `query`, `@*` globals (`@today`, `@target`, `@frontmatter`), and heading depth stay shared.
 > > - **Shared-scope layouts (`{% layout %}`)**: Wrap output from the outermost layout inward, sharing outer variables and filling `{% block <name> %}` slots with child overrides.
 ````
 
