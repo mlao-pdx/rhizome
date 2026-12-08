@@ -22,10 +22,10 @@ Obsidian terms such as note, frontmatter, tag, and vault are assumed to be under
 `| visualize` accepts any of the following piped inputs:
 
 - **`VaultQueryMatch[]`:** Normalized note arrays from `query.*` or collection pipelines.
-- **`GroupByBucket[]`:** Single-level or recursive multi-level symbol-tagged `{ name, items, size, groups?, ...rollups }` hierarchies produced by `| group` (where named rollups such as `| group: .act, .chapter, sum: .words` attach focus weights directly onto every bucket level for `| visualize: words`).
+- **`GroupByBucket[]`:** Single-level or recursive multi-level symbol-tagged `{ name, items, size, groups?, ...rollups }` hierarchies produced by `| group` (where named rollups such as `| group: .act, .chapter, sum: .words` or `| content: "Scene Prose" as prose | group: .act, sum: (prose | words | size) as words` attach focus weights directly onto every bucket level for `| visualize: words`, and `Duration / Duration` ratios such as `((.completed - .started) / 1d)` produce numeric weights).
 - **`TreeNode[]`:** `{ item, children, depth, size }` hierarchies produced by `| tree`.
 - **`NormalizedTask[]`:** Task arrays with `cleanText`, `done`, `statusType`, `priority`, `start`, `scheduled`, and `due`.
-- **Plain records (`Record<string, unknown>[]`) and scalar sequences (`(number | string)[]`):** Including stringified numbers produced by Liquid `{% capture %}` + `| split:` inside partials, coerced via `parseFiniteRangeNumber`.
+- **Plain records (`Record<string, unknown>[]`) and scalar sequences (`(number | string)[]`):** Including matrix rows produced by `| pivot` and stringified numbers produced by Liquid `{% capture %}` + `| split:` inside partials, coerced via `parseFiniteRangeNumber`.
 
 To support prose-analytics partials (such as sentence-cadence bar charts with `0` bars between paragraphs) without third-party dependencies, Rhizome also provides three synchronous locale-aware filters backed by JavaScript's built-in `Intl.Segmenter` (using the context's `@language` global):
 
