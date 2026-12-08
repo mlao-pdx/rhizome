@@ -258,7 +258,7 @@ Retired tags (`unless`, `comment` / `endcomment`—both `{% comment %}` and inne
 | `replace` / `remove`                    | `replace: <Old>, <New> [, at: "first" \| "last"]`, `remove: <Sub> [, at: "first" \| "last"]` | Substring replacement/removal across all occurrences (default) or only the `"first"` / `"last"` match.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `append` / `prepend` / `split` / `join` | `append: <Str>`, `prepend: <Str>`, `split: <Sep>`, `join [: <Sep>]`                          | String concatenation and splitting/joining. `split: ""` splits into Unicode code points without tearing surrogate pairs; `split: " "` trims leading/trailing ASCII whitespace and splits on runs of ASCII whitespace (`[ \t\n\v\f\r]+`) per standard Liquid.                                                                                                                                                                                                                                                                                                                                |
 | `truncate`                              | `truncate [: <Len>, by: "words", ellipsis: <Str>]`                                           | Truncates by character length (default `50`) or word count (`by: "words"`, default `15`) with custom `ellipsis:` (default `"..."`).                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `paragraphs` / `sentences` / `words`    | `paragraphs`, `sentences`, `words`                                                           | Synchronous locale-aware text segmentation (`string -> string[]`, `[]` on vacuous input; `Intl.Segmenter(@language)` for `sentences` and word-like `words`; see `docs/spec/Visualize.md`).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `paragraphs` / `sentences` / `words`    | `paragraphs`, `sentences`, `words`                                                           | Synchronous locale-aware text segmentation (`string -> string[]`, `[]` on vacuous input; `Intl.Segmenter(@language)` for `sentences` and word-like `words`, stripping `.rhizome-icon` spans so rendered icons add `0` words; see `docs/spec/Visualize.md` and `docs/spec/Icon.md`).                                                                                                                                                                                                                                                                                                         |
 | `slug`                                  | `slug`                                                                                       | Generates a Unicode lowercase hyphen-slug (zero options; legacy `mode:` presets and `cased:` are retired).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `uri`                                   | `uri [: mode: "component" \| "full"]`                                                        | RFC 3986 `%20` + Markdown-safe `%28`/`%29` URI encoding (`"component"` default, `"full"` full-URI; `mode: "decode"` is retired).                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `date`                                  | `date [: <MomentOrPresetExpr>, tz: <TzExpr>]`                                                | Formats timestamps and `TemporalDrop` values using Obsidian Moment tokens or `"iso" \| "short" \| "medium" \| "long" \| "full"` presets, localized via `@language` and shifted to `tz:` (default `@tz`). `strftime` `%` directives are rejected in Pass 1.                                                                                                                                                                                                                                                                                                                                  |
@@ -272,6 +272,7 @@ Retired tags (`unless`, `comment` / `endcomment`—both `{% comment %}` and inne
 | `list`      | `list [: <Expr> [as <TargetPath>], ...] [, markers: <Markers>]`                                       | Renders nested Markdown bullet, numbered, and task lists across arrays, records, `NormalizedTask` items (natively emitting `- [<symbol>] <text>` or `- [<symbol>] <ProjectedText>`), `group` buckets, and `tree` hierarchies (`markers:` accepts `'-'`, `'1.'`, `'- [ ]'`, `'- [x]'`, and `'...'` as a string or array).                                                                                                                                                                                                                                                                                                                                                      |
 | `heading`   | `heading [: <Expr>, ...] [, level: <Expr>, markers: <Markers>]`                                       | Renders scalar values and recursive `GroupByBucket` hierarchies as relative ATX headings (`H1..H6`, falling back automatically to `list` with `markers:` past `H6`, with optional positional leaf-item projection; plain-record decomposition and `as` on `heading` are retired).                                                                                                                                                                                                                                                                                                                                                                                             |
 | `sentence`  | `sentence [: <ConnectorExpr>]`                                                                        | Joins items into a locale-aware conjunction list (`Intl.ListFormat(@language)`), or uses an explicit `<ConnectorExpr>`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `icon`      | `icon [: size: <NumberExpr>, color: <ColorExpr>]`                                                     | Renders Obsidian Lucide icons vectorized over `string[]` (`""` on vacuous input, stripping optional `"lucide-"` prefix): emits single-line `<span class="rhizome-icon[ rhizome-icon-<token>]" aria-hidden="true">` inline SVG when `isReactive === true` vs. minimal canonical `` `◊ "<name>" \| icon...` `` code spans in one-time templates (`isReactive === false`), centered via `0.5cap` square `size:` (`(0, 10]`, default `1`) and closed `15`-token theme `color:` (`normal`, `muted`/`dimmed`, `faint`, `accent`, `error`, `warning`, `success`, `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, `pink`; see `docs/spec/Icon.md`).                     |
 | `content`   | `content [: <SectionExpr> [as <TargetPath>], ...] [, exclude: <RuleOrArray>, transclude: <BoolExpr>]` | Async Pass-2 content extractor and record enricher: reads whole note bodies or level-agnostic `#Heading` / `^block` sections (with single-read `as <TargetPath>` enrichment over `VaultQueryMatch[]`), recursively inlines `.md` transclusions up to depth `5` inheriting `exclude:` only (`transclude: true` default), and applies scanner-backed `exclude:` rules (`"title"`, `"#<Heading>"`, `"^<block-id>"`, `"blockids"`, `"comments"`, `"properties"`, `"codeblocks"`, `"```<lang>"`, `"callouts"`, `"[!<type>]"`, `"embeds"`, `"links"`, `"tags"`, `"tasks"`, `"footnotes"`, `"tables"`, plus ordered-last `/regex/` literals; see `docs/spec/One-time Templates.md`). |
 | `visualize` | `visualize [: <FocusExpr>, ...]`                                                                      | Renders interactive hierarchy visualizations across `group` and `tree` outputs (see `docs/spec/Visualize.md`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `json`      | `json`                                                                                                | Serializes any value to JSON for inspection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -559,4 +560,58 @@ flowchart TD
   con003@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
+```
+
+### `I006` — Theme-Aware `| icon` Filter, Mode-Split Emission, & Closed Theme Color Vocabulary
+
+```mermaid
+flowchart TD
+  I006{{"(Rev 1.2)<br/>Issue: How should authors render Lucide icons<br/>across reactive views, one-time templates, and inline spans?"}}
+
+  I006 ip001@==> P001(["REJECTED<br/>(Rev 1.2)<br/>Positional {% icon name size color rot anim %} tag<br/>emitting raw SVG everywhere with arbitrary CSS colors"])
+  I006 ip002@==> P002(["ACCEPTED<br/>(Rev 1.2)<br/>| icon filter with named size:/color:, 15 theme tokens,<br/>0.5cap geometry, mode-split emission, and EditorSuggest"])
+
+  P002 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P003["(Rev 1.2 - benefit)<br/>Reads keyword-first when typed standalone<br/>without editor autocomplete"]
+  P001 con001@-. "-" .-> P004["(Rev 1.2 - cost)<br/>Cannot compose inside inline ◊ expressions,<br/>| pick, | map, | table, or | list pipelines"]
+  P001 con002@-. "-" .-> P005["(Rev 1.2 - cost)<br/>One-time templates dump multi-hundred-byte raw SVG<br/>into vault Markdown and break | content idempotence"]
+  P001 con003@-. "-" .-> P006["(Rev 1.2 - cost)<br/>Arbitrary #hex and rgb() colors clash across<br/>Light/Dark mode switches and community themes"]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.2 - benefit)<br/>Single | icon filter composes everywhere:<br/>{{ }}, echo, | pick, | map, | table, | list, and inline ◊"]
+  P002 pro003@-- "+" --> P008["(Rev 1.2 - benefit)<br/>isReactive emits single-line span SVG reactively<br/>and clean ◊ inline spans in one-time templates"]
+  P002 pro004@-- "+" --> P009["(Rev 1.2 - benefit)<br/>Closed 15-token --text-* / --color-* classes and<br/>0.5cap inline-flex square stay theme- and line-safe"]
+  P002 pro005@-- "+" --> P010["(Rev 1.2 - benefit)<br/>EditorSuggest expands prose and expression-start<br/>icon triggers with zero bundled catalog bytes"]
+  P002 con004@-. "-" .-> P011["(Rev 1.2 - cost)<br/>Requires hexagonal IconPort, 0-word stripping in | words,<br/>and four-context EditorSuggest trigger parsing"]
+
+  P007 thus001@---> C001("(Rev 1.2)<br/>No {% icon %} tag, rotate:, or spin:; | icon vectorizes over string[]")
+  P008 thus002@---> C002("(Rev 1.2)<br/>One-time triggers emit minimal canonical ◊ spans; | words strips .rhizome-icon")
+  P009 thus003@---> C003("(Rev 1.2)<br/>color: accepts only 7 Theme text + 8 Theme color tokens (+ dimmed -> muted)")
+  P010 thus004@---> C004("(Rev 1.2)<br/>RhizomeIconSuggest queries getIconIds() lazily with live swatches and SVGs")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I006 issue
+  class P001 rejected
+  class P002 accepted
+  class P003,P004,P005,P006,P007,P008,P009,P010,P011 argument
+  class C001,C002,C003,C004 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004 linkCon
+
+  ip002@{ animate: true }
+  pro002@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con004@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+  thus004@{ animate: true }
 ```
