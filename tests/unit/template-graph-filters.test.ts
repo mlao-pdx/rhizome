@@ -135,7 +135,7 @@ describe('Template graph shaping filters: targets, lookup, tree & list integrati
 		const tpl = [
 			'{% query projects %}#project{% endquery %}',
 			'{% query tasks %}#task{% endquery %}',
-			'{% assign enriched = @query.tasks | lookup: @query.projects, (links | targets: "up") as parents %}',
+			'{% assign enriched = query.tasks | lookup: query.projects, (links | targets: "up") as parents %}',
 			'{% for t in enriched %}{{ t.file.basename }}: {{ t.parents | map: file.basename | join: ", " }}\n{% endfor %}',
 		].join('\n');
 
@@ -230,7 +230,7 @@ describe('Template graph shaping filters: targets, lookup, tree & list integrati
 
 		const fullTpl = [
 			'{%- query items -%}{%- endquery -%}',
-			'{{ @query.items | tree: (links | targets: "up") | list: file.basename, markers: ["-", "1.", "-"] }}',
+			'{{ query.items | tree: (links | targets: "up") | list: file.basename, markers: ["-", "1.", "-"] }}',
 		].join('');
 
 		const res1 = await renderRhizomeTemplate(fullTpl, {
@@ -243,7 +243,7 @@ describe('Template graph shaping filters: targets, lookup, tree & list integrati
 
 		const horizonTpl = [
 			'{%- query items -%}{%- endquery -%}',
-			'{{ @query.items | tree: (links | targets: "up") | list: file.basename, markers: ["-", "1."] }}',
+			'{{ query.items | tree: (links | targets: "up") | list: file.basename, markers: ["-", "1."] }}',
 		].join('');
 		const res2 = await renderRhizomeTemplate(horizonTpl, {
 			runQueries: async () => ({ items: [goal, p1, t1, t2] }),
@@ -258,7 +258,7 @@ describe('Template graph shaping filters: targets, lookup, tree & list integrati
 		});
 		const vacuousParentTpl = [
 			'{%- query items -%}{%- endquery -%}',
-			'{{ @query.items | tree: (links | targets: "up") | list: properties.title }}',
+			'{{ query.items | tree: (links | targets: "up") | list: properties.title }}',
 		].join('');
 		const res3 = await renderRhizomeTemplate(vacuousParentTpl, {
 			runQueries: async () => ({ items: [untitledGoal, titledChild] }),

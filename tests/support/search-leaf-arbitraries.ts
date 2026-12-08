@@ -29,6 +29,8 @@ export const unquotedIdentifierArb: fc.Arbitrary<string> = fc
 				'nil',
 				'true',
 				'false',
+				'this',
+				'query',
 			].includes(value),
 	);
 

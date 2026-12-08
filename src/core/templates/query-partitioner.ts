@@ -8,8 +8,8 @@ import { Tag, type Template } from 'liquidjs';
 import { offsetRangeToSourceSpan, type QueryTagEnvironment } from './query-tag';
 import type { ExtractedQueryBlock } from './types';
 
-const THIS_REF_FALLBACK_RE = /@this(?![a-zA-Z0-9_+-])/;
-const QUERY_REF_FALLBACK_RE = /@query\.([a-zA-Z_][a-zA-Z0-9_-]*)/g;
+const THIS_REF_FALLBACK_RE = /(?:^|[^\p{L}\p{N}_@.-])this(?![\p{L}\p{N}_-])/u;
+const QUERY_REF_FALLBACK_RE = /(?:^|[^\p{L}\p{N}_@.-])query\.([a-zA-Z_][a-zA-Z0-9_-]*)/gu;
 
 interface LoopInspectableTag {
 	readonly name: string;
@@ -63,18 +63,8 @@ function resolveTagSpan(
 }
 
 /**
- * Returns `true` when `tag` is a `{% render ..., for: ... %}` loop tag.
- */
-export function isRenderLoopTag(tag: {
-	readonly name: string;
-	readonly forBinding?: unknown;
-}): boolean {
-	return tag.name === 'render' && tag.forBinding !== undefined;
-}
-
-/**
  * Walks an in-file `Template[]` AST and records `QUERY_IN_LOOP_ERROR` whenever a `{% query %}`
- * block appears inside `{% for %}` or a partial invoked via `{% render ..., for: %}`.
+ * block appears inside a `{% for %}` loop.
  */
 export function validateQueriesNotInLoop(
 	rootSource: string,
@@ -109,7 +99,7 @@ export function validateQueriesNotInLoop(
 						Object.freeze({
 							code: 'QUERY_IN_LOOP_ERROR',
 							severity: 'error',
-							issue: `'{% query %}' blocks cannot be nested inside loop tags ('{% for %}', '{% tablerow %}', or '{% render ... for %}')${inFileSuffix}.`,
+							issue: `'{% query %}' blocks cannot be nested inside '{% for %}' loops${inFileSuffix}.`,
 							hint: "Hoist '{% query %}' outside the loop so the vault is queried once and filter its results inside the loop.",
 							span,
 							file: currentFile,
@@ -120,7 +110,7 @@ export function validateQueriesNotInLoop(
 			continue;
 		}
 
-		const nextInLoop = inLoop || tag.name === 'for' || tag.name === 'tablerow';
+		const nextInLoop = inLoop || tag.name === 'for';
 		const children = getDirectChildTemplates(tag);
 		if (children.length > 0) {
 			validateQueriesNotInLoop(

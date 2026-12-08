@@ -444,7 +444,7 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 				'Templates/layouts/wrapper.md':
 					'{{ "LayoutHeader" | heading }}{% heading "demote" %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}',
 				'Templates/partials/section.md':
-					'{% query items %}#item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ @query.items | heading: file.basename }}{% endheading %}',
+					'{% query items %}#item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ query.items | heading: file.basename }}{% endheading %}',
 			};
 
 			const source = [

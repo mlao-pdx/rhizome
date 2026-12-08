@@ -19,8 +19,7 @@ import { parseArgListFromTokenizer, type ParsedNamedArg } from './rhizome-arg-pa
 import { assertWritableUserIdentifier } from './rhizome-context-scope';
 
 /**
- * Read-only loop metadata Drop bound to `@loop` inside `{% for %}` blocks and
- * `{% render "...", for: <Expr> as <ident> %}` partial loops.
+ * Read-only loop metadata Drop bound to `@loop` inside `{% for %}` blocks.
  */
 export class RhizomeLoopDrop extends Drop {
 	private idx = 0;
@@ -88,13 +87,6 @@ function toLoopArray(val: unknown): unknown[] {
 		}
 	}
 	return [];
-}
-
-function derivePartialDefaultVarName(partialPath: string): string {
-	const clean = partialPath.replace(/\\/g, '/').split('/').pop() ?? 'item';
-	const withoutExt = clean.replace(/\.md$/i, '');
-	const sanitized = withoutExt.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^[^a-zA-Z_]+/, '');
-	return sanitized.length > 0 ? sanitized : 'item';
 }
 
 interface InternalLoopContext {
@@ -263,17 +255,9 @@ class RhizomeForTag extends Tag {
 	}
 }
 
-export interface RenderForLoopSpec {
-	readonly collectionExpr: ValueToken;
-	readonly alias: string | null;
-}
-
 class RhizomeRenderTag extends Tag {
 	public readonly file: string | ValueToken | undefined;
 	public readonly currentFile?: string;
-	public readonly forLoopSpec: RenderForLoopSpec | null;
-	public readonly forBinding: RenderForLoopSpec | undefined;
-	public readonly hasForAttribute: boolean;
 	public readonly namedParams: readonly ParsedNamedArg[];
 
 	public constructor(token: TagToken, remainTokens: TopLevelToken[], liquid: Liquid) {
@@ -295,23 +279,32 @@ class RhizomeRenderTag extends Tag {
 			this.file = fileTok;
 		}
 
-		let forSpec: RenderForLoopSpec | null = null;
 		const params: ParsedNamedArg[] = [];
 		tokenizer.skipBlank();
 		if (!tokenizer.end()) {
 			const savedPos = tokenizer.p;
 			const maybeKw = tokenizer.readIdentifier();
-			if (maybeKw.content === 'with' || maybeKw.content === 'for') {
+			if (
+				maybeKw.content === 'with' ||
+				maybeKw.content === 'for' ||
+				maybeKw.content === 'as'
+			) {
 				tokenizer.skipBlank();
 				if (tokenizer.peek() !== ':') {
+					const partialLabel =
+						typeof this.file === 'string'
+							? `"${this.file}"`
+							: fileTok.getText() || '"partial"';
 					const replacementHint =
 						maybeKw.content === 'for'
-							? "Use ', for: <collection> as <item>' with a comma and colon."
-							: "Pass explicit ', key: <Expr>' named arguments instead of retired 'with'.";
-					throw tokenizer.error(
-						`Legacy '${maybeKw.content}' syntax on '{% render %}' is retired. ${replacementHint}`,
+							? `Wrap '{% render ${partialLabel}, item: x %}' inside '{% for x in ... %}...{% endfor %}' instead of retired 'for'.`
+							: `Pass explicit ', key: <Expr>' named arguments instead of retired '${maybeKw.content}'.`;
+					const err = tokenizer.error(
+						`Legacy '${maybeKw.content}' syntax on '{% render %}' is retired.`,
 						savedPos,
-					);
+					) as Error & { hint?: string };
+					err.hint = replacementHint;
+					throw err;
 				}
 			}
 			tokenizer.p = savedPos;
@@ -342,28 +335,26 @@ class RhizomeRenderTag extends Tag {
 				seen.add(nam.key);
 
 				if (nam.key === 'for') {
-					let alias: string | null = null;
-					if (nam.targetPath !== null) {
-						if (nam.targetPath.segments.length !== 1) {
-							throw tokenizer.error(
-								`'for: ... as ${nam.targetPath.raw}' in '{% render %}' requires a single variable name, not a dotted path.`,
-								nam.begin,
-							);
-						}
-						alias = nam.targetPath.segments[0]!;
-						assertWritableUserIdentifier(alias, "'{% render ..., for: %}' alias", (m) =>
-							tokenizer.error(m, nam.begin),
-						);
-					}
-					forSpec = { collectionExpr: nam.expr, alias };
-					continue;
+					const alias = nam.targetPath?.segments[0] ?? 'item';
+					const partialLabel =
+						typeof this.file === 'string'
+							? `"${this.file}"`
+							: fileTok.getText() || '"partial"';
+					const err = tokenizer.error(
+						`'for:' loop shorthand on '{% render %}' is retired.`,
+						nam.begin,
+					) as Error & { hint?: string };
+					err.hint = `Wrap '{% render ${partialLabel}, ${alias}: ${alias} %}' inside '{% for ${alias} in ${nam.rawExpr} %}...{% endfor %}'.`;
+					throw err;
 				}
 
 				if (nam.targetPath !== null) {
-					throw tokenizer.error(
-						`Unexpected 'as ${nam.targetPath.raw}' on parameter '${nam.key}:' in '{% render %}' (only 'for: <Expr> as <item>' accepts 'as').`,
+					const err = tokenizer.error(
+						`Unexpected 'as ${nam.targetPath.raw}' on parameter '${nam.key}:' in '{% render %}' ('as' is retired on '{% render %}').`,
 						nam.begin,
-					);
+					) as Error & { hint?: string };
+					err.hint = `Pass named parameters directly as '${nam.key}: ${nam.rawExpr}'.`;
+					throw err;
 				}
 				assertWritableUserIdentifier(nam.key, "'{% render %}' argument", (m) =>
 					tokenizer.error(m, nam.begin),
@@ -371,9 +362,6 @@ class RhizomeRenderTag extends Tag {
 				params.push(nam);
 			}
 		}
-		this.forLoopSpec = forSpec;
-		this.forBinding = forSpec ?? undefined;
-		this.hasForAttribute = forSpec !== null;
 		this.namedParams = Object.freeze(params);
 	}
 
@@ -393,36 +381,6 @@ class RhizomeRenderTag extends Tag {
 		const evaluatedNamed: Array<[string, unknown]> = [];
 		for (const nam of this.namedParams) {
 			evaluatedNamed.push([nam.key, yield evalToken(nam.expr, ctx)]);
-		}
-
-		if (this.forLoopSpec !== null) {
-			const rawColl: unknown = yield evalToken(this.forLoopSpec.collectionExpr, ctx);
-			const items = toLoopArray(rawColl);
-			if (items.length === 0) {
-				return;
-			}
-			const itemVar = this.forLoopSpec.alias ?? derivePartialDefaultVarName(this.file);
-			const existingParent = ctx.getSync(['@loop']);
-			const parentLoop =
-				existingParent instanceof RhizomeLoopDrop ? existingParent : undefined;
-			const loopDrop = new RhizomeLoopDrop(
-				items.length,
-				this.forLoopSpec.collectionExpr.getText(),
-				itemVar,
-				parentLoop,
-			);
-			const childCtx = ctx.spawn();
-			const bottom = childCtx.bottom();
-			for (const [k, v] of evaluatedNamed) {
-				bottom[k] = v;
-			}
-			bottom['@loop'] = loopDrop;
-			for (let i = 0; i < items.length; i++) {
-				bottom[itemVar] = items[i];
-				yield this.liquid.renderer.renderTemplates(templates, childCtx, emitter);
-				loopDrop.next();
-			}
-			return;
 		}
 
 		const childCtx = ctx.spawn();
@@ -446,15 +404,10 @@ class RhizomeRenderTag extends Tag {
 
 	public partialScope(): { name: string; isolated: boolean; scope: string[] } | undefined {
 		if (typeof this.file === 'string') {
-			const scopeNames = this.namedParams.map((n) => n.key);
-			if (this.forLoopSpec !== null) {
-				const itemVar = this.forLoopSpec.alias ?? derivePartialDefaultVarName(this.file);
-				scopeNames.push(itemVar, '@loop');
-			}
 			return {
 				name: this.file,
 				isolated: true,
-				scope: scopeNames,
+				scope: this.namedParams.map((n) => n.key),
 			};
 		}
 		return undefined;
@@ -463,9 +416,6 @@ class RhizomeRenderTag extends Tag {
 	public *arguments(): IterableIterator<ValueToken> {
 		if (this.file && typeof this.file !== 'string') {
 			yield this.file;
-		}
-		if (this.forLoopSpec !== null) {
-			yield this.forLoopSpec.collectionExpr;
 		}
 		for (const nam of this.namedParams) {
 			yield nam.expr;
@@ -476,6 +426,10 @@ class RhizomeRenderTag extends Tag {
 const RETIRED_LIQUID_TAG_NAMES: readonly string[] = Object.freeze([
 	'liquid',
 	'include',
+	'unless',
+	'endunless',
+	'comment',
+	'endcomment',
 	'tablerow',
 	'cycle',
 	'increment',

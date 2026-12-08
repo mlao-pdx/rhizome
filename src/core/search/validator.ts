@@ -75,7 +75,7 @@ export function formatSubjectDisplay(subject: QuerySubjectAST): string {
 }
 
 /**
- * Validates semantic types, operators, classifier selectors, `@this`, and `@query` references.
+ * Validates semantic types, operators, classifier selectors, `this`, and `query` references.
  */
 export function validateQueryAST(
 	ast: SearchAST,
@@ -162,7 +162,7 @@ export function validateQueryAST(
 						diagnostics.push({
 							code: 'WARN_MISSING_THIS_VALUE',
 							severity: 'warning',
-							issue: 'Host note "@this" is unavailable for graph traversal.',
+							issue: 'Host note "this" is unavailable for graph traversal.',
 							hint: null,
 							span: node.target.span ?? node.span ?? null,
 						});

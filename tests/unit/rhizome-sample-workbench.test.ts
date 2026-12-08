@@ -86,8 +86,15 @@ async function createWorkbenchHarness(typesJson?: Record<string, string>) {
 }
 
 describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
-	it('namespaces sentinel hashes and CodeBlockRenderCache entries by fence flavor', () => {
+	it('namespaces sentinel hashes and CodeBlockRenderCache entries by fence flavor and pinned fromPath', () => {
 		const hProd = computeCodeBlockSentinelHash('Dash.md', '{{ "hi" }}', new Map(), 'rhizome');
+		const hProdPinned = computeCodeBlockSentinelHash(
+			'Dash.md',
+			'{{ "hi" }}',
+			new Map(),
+			'rhizome',
+			'Projects/Alpha.md',
+		);
 		const hSample = computeCodeBlockSentinelHash(
 			'Dash.md',
 			'{{ "hi" }}',
@@ -95,11 +102,18 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			'rhizome-sample',
 		);
 		expect(hProd).not.toBe(hSample);
+		expect(hProd).not.toBe(hProdPinned);
 
 		const cache = new CodeBlockRenderCache();
 		const fakeResult = Object.freeze({
 			ok: true,
 			markdown: 'PROD',
+			queries: Object.freeze([]),
+			diagnostics: Object.freeze([]),
+		});
+		const fakePinnedResult = Object.freeze({
+			ok: true,
+			markdown: 'PROD_PINNED',
 			queries: Object.freeze([]),
 			diagnostics: Object.freeze([]),
 		});
@@ -119,6 +133,20 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			1,
 			'hash1',
 			{},
+			fakePinnedResult,
+			'rhizome',
+			undefined,
+			'Projects/Alpha.md',
+		);
+		cache.setRender(
+			'Dash.md',
+			'src',
+			0,
+			{},
+			0,
+			1,
+			'hash1',
+			{},
 			fakeSampleResult,
 			'rhizome-sample',
 			{ explainMarkdown: 'EXPLAIN' },
@@ -128,11 +156,18 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			'PROD',
 		);
 		expect(
+			cache.getRemountHit('Dash.md', 'src', 0, {}, 0, 1, 'rhizome', 'Projects/Alpha.md')
+				?.result.markdown,
+		).toBe('PROD_PINNED');
+		expect(
 			cache.getRemountHit('Dash.md', 'src', 0, {}, 0, 1, 'rhizome-sample')?.result.markdown,
 		).toBe('SAMPLE');
 
 		cache.deleteForSourcePath('Dash.md');
 		expect(cache.getRemountHit('Dash.md', 'src', 0, {}, 0, 1, 'rhizome')).toBeUndefined();
+		expect(
+			cache.getRemountHit('Dash.md', 'src', 0, {}, 0, 1, 'rhizome', 'Projects/Alpha.md'),
+		).toBeUndefined();
 		expect(
 			cache.getRemountHit('Dash.md', 'src', 0, {}, 0, 1, 'rhizome-sample'),
 		).toBeUndefined();
@@ -166,7 +201,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 
 			const source = [
 				'{% query tasks %}#task .priority >= 3{% endquery %}',
-				'{% for t in @query.tasks %}- {{ t.file.basename }}{% endfor %}',
+				'{% for t in query.tasks %}- {{ t.file.basename }}{% endfor %}',
 			].join('\n');
 
 			await processRhizomeCodeBlock(
@@ -236,9 +271,9 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 		const blockSource = [
 			'{% target "Areas/Plans/Q4 Review" %}',
 			'{% frontmatter "roadmap" as tags %}',
-			'{% query related %}tags == @this.tags{% endquery %}',
+			'{% query related %}tags == this.tags{% endquery %}',
 			'{{ "Top Title" | heading }}',
-			'Found: {{ @query.related[0].file.basename }}',
+			'Found: {{ query.related[0].file.basename }}',
 		].join('\n');
 		const fullDocText = `## Enclosing Template Doc Heading\n\`\`\`rhizome-sample active\n${blockSource}\n\`\`\``;
 		h.putNote('◊Rhizome/templates/ReviewTpl.md', fullDocText, {
@@ -289,7 +324,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			expect(explainStack?.textContent).toContain(
 				'Initial heading level: `H2` (inherited from enclosing note heading)',
 			);
-			expect(explainStack?.textContent).toContain('Virtual `@this` Snapshot');
+			expect(explainStack?.textContent).toContain('Virtual `this` Snapshot');
 			expect(explainStack?.textContent).toContain('Areas/Plans/Q4 Review.md');
 			expect(h.contents.has('Areas/Plans/Q4 Review.md')).toBe(false);
 
@@ -333,6 +368,59 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			);
 			const badExplain = badContainer.querySelector('.rhizome-sample-explain-stack');
 			expect(badExplain?.textContent).toContain("Unrecognized fence option 'bogus'");
+
+			// Opening fence `from "<path>"` pins `this` even inside `templatesFolder`, renders `From:` pill, and warns when missing
+			h.putNote('Projects/Alpha.md', 'body', {
+				frontmatter: { owner: 'Ada' },
+			});
+			const pinnedSrc = 'Pinned={{ this.file.basename }} ({{ this.properties.owner }})';
+			const pinnedDoc = `\`\`\`rhizome-sample from "Projects/Alpha"\n${pinnedSrc}\n\`\`\``;
+			const pinnedEl = new MockElement('div');
+			const pinnedCtx = {
+				sourcePath: '◊Rhizome/templates/PinnedInsert.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 2, text: pinnedDoc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				pinnedSrc,
+				pinnedEl as unknown as HTMLElement,
+				pinnedCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			expect(pinnedEl.querySelector('.rhizome-sample-from-pill')?.textContent).toBe(
+				'From: Projects/Alpha.md',
+			);
+			expect(pinnedEl.querySelector('.rhizome-sample-preview-body')?.textContent).toContain(
+				'Pinned=Alpha (Ada)',
+			);
+			expect(pinnedEl.querySelector('.rhizome-sample-explain-stack')?.textContent).toContain(
+				'Pinned Host',
+			);
+
+			const missingDoc = `\`\`\`rhizome-sample from "Projects/Missing"\n{{ this.file | default: "NULL_FILE" }}\n\`\`\``;
+			const missingEl = new MockElement('div');
+			const missingCtx = {
+				sourcePath: 'Dashboards/Overview.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 2, text: missingDoc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				'{{ this.file | default: "NULL_FILE" }}',
+				missingEl as unknown as HTMLElement,
+				missingCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			expect(missingEl.querySelector('.rhizome-sample-from-pill')?.textContent).toBe(
+				'From: Projects/Missing.md',
+			);
+			expect(missingEl.querySelector('.rhizome-sample-preview-body')?.textContent).toContain(
+				'NULL_FILE',
+			);
+			expect(missingEl.querySelector('.rhizome-sample-explain-stack')?.textContent).toContain(
+				'Missing Pinned Host',
+			);
 		} finally {
 			renderSpy.mockRestore();
 		}

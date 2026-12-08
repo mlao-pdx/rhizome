@@ -1,13 +1,12 @@
-import {
-	formatSourceCaretSnippet,
-	readUndelimitedLiquidTagName,
-	scanLiquidBlockCommentEnd,
-	scanLiquidRawBlockEnd,
-	type SourceSpan,
-} from '@core/search';
+import { formatSourceCaretSnippet, type SourceSpan } from '@core/search';
 import { Context, Liquid, LiquidError, Tag, type Template, toPromise } from 'liquidjs';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
+import {
+	collectLayoutInputOutsideBlockWarnings,
+	registerInteractiveStubTags,
+} from './interactive-stub-tags';
+import { readUndelimitedLiquidTagName, scanLiquidRawBlockEnd } from './liquid-raw-scanner';
 import { registerPayloadLiquidFilters } from './payload-filters';
 import { applyQueryCutoffs } from './query-cutoff';
 import {
@@ -19,7 +18,6 @@ import {
 } from './query-diagnostics';
 import {
 	extractMatchedDocumentPaths,
-	isRenderLoopTag,
 	partitionNewNoteQueries,
 	validateQueriesNotInLoop,
 } from './query-partitioner';
@@ -100,6 +98,10 @@ export function extractLiquidErrorDiagnostic(
 	let resolvedHint: string | null = defaultHint;
 
 	if (LiquidError.is(err)) {
+		const directHint = (err as { hint?: unknown }).hint;
+		if (typeof directHint === 'string' && directHint.trim().length > 0) {
+			resolvedHint = directHint.trim();
+		}
 		if (err.originalError instanceof Error && err.originalError.message.trim().length > 0) {
 			rawMessage = err.originalError.message.trim();
 			const customHint = (err.originalError as { hint?: unknown }).hint;
@@ -149,6 +151,14 @@ export function extractLiquidErrorDiagnostic(
 				resolvedHint = "Use '{% rhizome %}' instead of retired '{% liquid %}'.";
 			} else if (unknownTag === 'include') {
 				resolvedHint = "Use '{% render \"...\" %}' instead of retired '{% include %}'.";
+			} else if (unknownTag === 'unless' || unknownTag === 'endunless') {
+				resolvedHint = "Use '{% if not (...) %}' instead of retired '{% unless %}'.";
+			} else if (unknownTag === 'comment' || unknownTag === 'endcomment') {
+				resolvedHint =
+					"Use inline '{% # ... %}' comments (or '# ...' lines inside '{% rhizome %}') instead of retired '{% comment %}'.";
+			} else if (unknownTag === 'endrhizome') {
+				resolvedHint =
+					"'{% rhizome ... %}' is a single multi-line tag closed by '%}', not '{% endrhizome %}'.";
 			} else if (unknownTag === 'targetPath') {
 				resolvedHint =
 					"Use '{% target ... %}' instead of '{% targetPath %}', and move 'active' / 'closed' onto the opening '```rhizome' fence.";
@@ -270,6 +280,7 @@ function buildRhizomeLiquidInstance(
 	registerHeadingTag(liquid, getBinding);
 	registerTargetTag(liquid, getBinding);
 	registerFrontmatterTag(liquid, getBinding);
+	registerInteractiveStubTags(liquid, getBinding);
 	registerTemporalLiquidExtensions(liquid);
 	registerPayloadLiquidFilters(liquid);
 	return liquid;
@@ -348,17 +359,16 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 	date_to_long_string: "Use '| date: \"long\"' instead of retired '| date_to_long_string'.",
 });
 
-const THIS_QUERY_REF_RE = /@this(?![a-zA-Z0-9_+-])/;
+const THIS_QUERY_REF_RE = /(?:^|[^\p{L}\p{N}_@.-])this(?![\p{L}\p{N}_-])/u;
 const LIQUID_TAG_OR_OUTPUT_RE = /\{%-?([\s\S]*?)-?%\}|\{\{-?([\s\S]*?)-?\}\}/g;
 const LIQUID_QUOTED_STRING_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
-const AT_THIS_IDENTIFIER_RE = /(?:^|[^a-zA-Z0-9_.-])@this(?![a-zA-Z0-9_-])/;
+const THIS_IDENTIFIER_RE = /(?:^|[^\p{L}\p{N}_@.-])this(?![\p{L}\p{N}_-])/u;
 const LOCATIONS_QUERY_REF_RE =
-	/@(?:this|query\.[a-zA-Z_][a-zA-Z0-9_-]*)\.locations(?![a-zA-Z0-9_-])/i;
+	/(?:^|[^\p{L}\p{N}_@.-])(?:this|query\.[a-zA-Z_][a-zA-Z0-9_-]*)\.locations(?![a-zA-Z0-9_-])/iu;
 const LOCATIONS_LIQUID_REF_RE =
 	/(?:^|[^a-zA-Z0-9_-])locations(?![a-zA-Z0-9_-])|\[\s*['"]locations['"]\s*\]/;
 const SPATIAL_FILTER_REF_RE = /\|\s*(?:inside|encloses)(?![a-zA-Z0-9_-])/;
-const LOOP_TAG_RE =
-	/\{%-?\s*for\b|\{%-?\s*render\b[^%]*,\s*for\s*:|\{%-?\s*rhizome\b[\s\S]*?(?:\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b|\brender\b[^\r\n]*,\s*for\s*:)/;
+const LOOP_TAG_RE = /\{%-?\s*for\b|\{%-?\s*rhizome\b[\s\S]*?\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b/;
 
 function skipOutputTokenEnd(text: string, openOffset: number): number {
 	let quote: '"' | "'" | null = null;
@@ -440,12 +450,6 @@ function stripLiquidRawAndComments(source: string): string {
 				cursor = rawEnd;
 				continue;
 			}
-		} else if (tagName === 'comment') {
-			const commentEnd = scanLiquidBlockCommentEnd(masked, tagOpen);
-			if (commentEnd !== null) {
-				cursor = commentEnd;
-				continue;
-			}
 		} else if (tagName === '#') {
 			cursor = tagClose + 2;
 			continue;
@@ -470,12 +474,15 @@ function stripLiquidRawAndComments(source: string): string {
 }
 
 function liquidSourceReferencesThis(rawSource: string): boolean {
+	if (!rawSource.includes('this')) {
+		return false;
+	}
 	const cleaned = stripLiquidRawAndComments(rawSource);
 	LIQUID_TAG_OR_OUTPUT_RE.lastIndex = 0;
 	let match: RegExpExecArray | null;
 	while ((match = LIQUID_TAG_OR_OUTPUT_RE.exec(cleaned)) !== null) {
 		const inner = (match[1] ?? match[2] ?? '').replace(LIQUID_QUOTED_STRING_RE, ' ');
-		if (AT_THIS_IDENTIFIER_RE.test(inner)) {
+		if (THIS_IDENTIFIER_RE.test(inner)) {
 			return true;
 		}
 	}
@@ -599,6 +606,20 @@ export function parsedTemplateReferencesSpatialTopology(
 }
 
 /**
+ * Returns `true` when `diagnostics` contains at least one fatal `'error'` diagnostic
+ * (as opposed to non-fatal `'warning'` or `'hint'` items).
+ */
+export function hasFatalTemplateDiagnostics(
+	diagnostics: readonly { readonly severity: string }[],
+): boolean {
+	return diagnostics.some((d) => d.severity === 'error');
+}
+
+export interface Pass1ParseOptions {
+	readonly fromPath?: string | null | undefined;
+}
+
+/**
  * Parses the masked root source, validates static partial/layout filenames, and records any
  * Liquid parse error in `env.diagnostics`. Shared by the synchronous Pass 1 entry points so
  * analyzer and render diagnostics cannot drift.
@@ -607,6 +628,7 @@ function parseAndValidateRoot(
 	liquid: Liquid,
 	source: string,
 	env: QueryTagEnvironment,
+	options?: Pass1ParseOptions,
 ): Template[] | null {
 	let templates: Template[] | null = null;
 
@@ -614,6 +636,7 @@ function parseAndValidateRoot(
 		templates = liquid.parse(maskQueryBlockBodies(source));
 		validateStaticPartialAndLayoutFilenames(source, env, templates, null);
 		validateQueriesNotInLoop(source, env, templates, null, false);
+		validateNoTargetTagWithPinnedFrom(source, env, templates, null, options?.fromPath);
 	} catch (err: unknown) {
 		env.diagnostics.push(
 			extractLiquidErrorDiagnostic(
@@ -638,10 +661,11 @@ export function parseRhizomeTemplatePass1(
 	source: string,
 	folders?: TemplateFolderConfig,
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>,
+	options?: Pass1ParseOptions,
 ): ParsedRhizomeTemplate {
 	const env = createQueryTagEnvironment();
 	const liquid = createRhizomeLiquidInstance(env, source, folders, readTemplateFile);
-	const templates = parseAndValidateRoot(liquid, source, env);
+	const templates = parseAndValidateRoot(liquid, source, env, options);
 
 	return { liquid, env, templates };
 }
@@ -658,7 +682,10 @@ let analysisBinding: QueryTagBinding | null = null;
  * configured `Liquid` instance across calls so keystroke-driven analysis does not rebuild the
  * filesystem, operators, tokenizer extensions, tags, and filters on every cache miss.
  */
-export function parseRhizomeTemplatePass1ForAnalysis(source: string): ParsedRhizomeTemplate {
+export function parseRhizomeTemplatePass1ForAnalysis(
+	source: string,
+	options?: Pass1ParseOptions,
+): ParsedRhizomeTemplate {
 	const env = createQueryTagEnvironment();
 	analysisBinding = { env, originalSource: source };
 
@@ -675,7 +702,7 @@ export function parseRhizomeTemplatePass1ForAnalysis(source: string): ParsedRhiz
 	}
 
 	const liquid = analysisLiquidCache.liquid;
-	const templates = parseAndValidateRoot(liquid, source, env);
+	const templates = parseAndValidateRoot(liquid, source, env, options);
 
 	return { liquid, env, templates };
 }
@@ -810,6 +837,62 @@ function validateStaticPartialAndLayoutFilenames(
 	}
 }
 
+function findFirstTargetTagNode(templates: readonly Template[]): InspectableTag | null {
+	for (const tpl of templates) {
+		if (!(tpl instanceof Tag)) {
+			continue;
+		}
+		const tag = tpl as unknown as InspectableTag;
+		if (tag.name === 'target') {
+			return tag;
+		}
+		const children = getInFileChildTemplates(tag);
+		if (children.length > 0) {
+			const hit = findFirstTargetTagNode(children);
+			if (hit !== null) {
+				return hit;
+			}
+		}
+	}
+	return null;
+}
+
+function validateNoTargetTagWithPinnedFrom(
+	rootSource: string,
+	env: QueryTagEnvironment,
+	templates: readonly Template[],
+	currentFile: string | null,
+	fromPath: string | null | undefined,
+): void {
+	if (typeof fromPath !== 'string' || fromPath.trim().length === 0) {
+		return;
+	}
+	const targetTag = findFirstTargetTagNode(templates);
+	if (targetTag === null) {
+		return;
+	}
+	const span = resolveTemplateNodeFileSpan(rootSource, env, currentFile, targetTag.token);
+	const inFileSuffix = currentFile !== null ? ` (in '${currentFile}')` : '';
+	const already = env.diagnostics.some(
+		(d) =>
+			d.code === 'TEMPLATE_SYNTAX_ERROR' &&
+			d.file === currentFile &&
+			d.span?.startOffset === span?.startOffset,
+	);
+	if (!already) {
+		env.diagnostics.push(
+			Object.freeze({
+				code: 'TEMPLATE_SYNTAX_ERROR',
+				severity: 'error',
+				issue: `Cannot combine opening-fence 'from "${fromPath}"' with '{% target %}'${inFileSuffix}.`,
+				hint: "Remove 'from \"...\"' from the opening fence to create/edit a target note, or remove '{% target %}' to render with a pinned 'this' host.",
+				span,
+				file: currentFile,
+			}),
+		);
+	}
+}
+
 async function walkTemplateTreePass1(
 	rootSource: string,
 	parsed: ParsedRhizomeTemplate,
@@ -818,13 +901,13 @@ async function walkTemplateTreePass1(
 	currentFile: string | null,
 	activeStack: Set<string>,
 	visitedFiles: Map<string, { readonly templates: Template[]; readonly resolvedFile: string }>,
-	visitedDirectLoopFiles: Set<string>,
 	indirectLoopFiles: Map<
 		string,
 		{ readonly templates: Template[]; readonly resolvedFile: string }
 	>,
 	inDirectLoop: boolean = false,
 	inIndirectLoop: boolean = false,
+	fromPath?: string | null,
 ): Promise<void> {
 	for (const tpl of templates) {
 		if (!(tpl instanceof Tag)) {
@@ -849,10 +932,10 @@ async function walkTemplateTreePass1(
 					currentFile,
 					activeStack,
 					visitedFiles,
-					visitedDirectLoopFiles,
 					indirectLoopFiles,
 					inDirectLoop,
 					inIndirectLoop,
+					fromPath,
 				);
 			}
 
@@ -867,8 +950,7 @@ async function walkTemplateTreePass1(
 				continue;
 			}
 
-			const childDirectLoop = isRenderLoopTag(tag);
-			const childIndirectLoop = !childDirectLoop && (inDirectLoop || inIndirectLoop);
+			const childIndirectLoop = inDirectLoop || inIndirectLoop;
 			const canonicalKey = normalizeLookupCacheKey(tag.name, rawFile);
 			if (activeStack.has(canonicalKey)) {
 				const cycleChain = [...activeStack, canonicalKey].join(' -> ');
@@ -900,16 +982,7 @@ async function walkTemplateTreePass1(
 					rawFile,
 					visitedEntry.templates,
 				);
-				if (childDirectLoop && !visitedDirectLoopFiles.has(canonicalKey)) {
-					visitedDirectLoopFiles.add(canonicalKey);
-					validateQueriesNotInLoop(
-						rootSource,
-						parsed.env,
-						visitedEntry.templates,
-						visitedEntry.resolvedFile,
-						true,
-					);
-				} else if (childIndirectLoop && !indirectLoopFiles.has(canonicalKey)) {
+				if (childIndirectLoop && !indirectLoopFiles.has(canonicalKey)) {
 					indirectLoopFiles.set(canonicalKey, visitedEntry);
 					activeStack.add(canonicalKey);
 					await walkTemplateTreePass1(
@@ -920,10 +993,10 @@ async function walkTemplateTreePass1(
 						visitedEntry.resolvedFile,
 						activeStack,
 						visitedFiles,
-						visitedDirectLoopFiles,
 						indirectLoopFiles,
 						false,
 						true,
+						fromPath,
 					);
 					activeStack.delete(canonicalKey);
 				}
@@ -1001,12 +1074,17 @@ async function walkTemplateTreePass1(
 					templates: childTemplates,
 					resolvedFile: resolvedChildFile,
 				};
-				if (childDirectLoop) {
-					visitedDirectLoopFiles.add(canonicalKey);
-				} else if (childIndirectLoop) {
+				if (childIndirectLoop) {
 					indirectLoopFiles.set(canonicalKey, entry);
 				}
 				visitedFiles.set(canonicalKey, entry);
+				validateNoTargetTagWithPinnedFrom(
+					rootSource,
+					parsed.env,
+					childTemplates,
+					resolvedChildFile,
+					fromPath,
+				);
 				await walkTemplateTreePass1(
 					rootSource,
 					parsed,
@@ -1015,17 +1093,17 @@ async function walkTemplateTreePass1(
 					resolvedChildFile,
 					activeStack,
 					visitedFiles,
-					visitedDirectLoopFiles,
 					indirectLoopFiles,
-					childDirectLoop,
+					false,
 					childIndirectLoop,
+					fromPath,
 				);
 			}
 			activeStack.delete(canonicalKey);
 			continue;
 		}
 
-		const nextDirectLoop = inDirectLoop || tag.name === 'for' || tag.name === 'tablerow';
+		const nextDirectLoop = inDirectLoop || tag.name === 'for';
 		const nestedTemplates = getInFileChildTemplates(tag);
 		if (nestedTemplates.length > 0) {
 			await walkTemplateTreePass1(
@@ -1036,13 +1114,21 @@ async function walkTemplateTreePass1(
 				currentFile,
 				activeStack,
 				visitedFiles,
-				visitedDirectLoopFiles,
 				indirectLoopFiles,
 				nextDirectLoop,
 				inIndirectLoop,
+				fromPath,
 			);
 		}
 	}
+
+	collectLayoutInputOutsideBlockWarnings(
+		rootSource,
+		parsed.env,
+		templates,
+		currentFile,
+		normalizeLookupCacheKey,
+	);
 }
 
 /**
@@ -1054,13 +1140,13 @@ export async function parseRhizomeTemplatePass1Async(
 	source: string,
 	folders?: TemplateFolderConfig,
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>,
+	options?: Pass1ParseOptions,
 ): Promise<ParsedRhizomeTemplate> {
-	const parsed = parseRhizomeTemplatePass1(source, folders, readTemplateFile);
-	if (parsed.templates !== null && parsed.env.diagnostics.length === 0) {
+	const parsed = parseRhizomeTemplatePass1(source, folders, readTemplateFile, options);
+	if (parsed.templates !== null && !hasFatalTemplateDiagnostics(parsed.env.diagnostics)) {
 		const resolvedFolders = resolveTemplateFolders(folders);
 		const activeStack = new Set<string>();
 		const visitedFiles = parsed.env.visitedFiles;
-		const visitedDirectLoopFiles = new Set<string>();
 		const indirectLoopFiles = new Map<
 			string,
 			{ readonly templates: Template[]; readonly resolvedFile: string }
@@ -1073,10 +1159,10 @@ export async function parseRhizomeTemplatePass1Async(
 			null,
 			activeStack,
 			visitedFiles,
-			visitedDirectLoopFiles,
 			indirectLoopFiles,
 			false,
 			false,
+			options?.fromPath,
 		);
 		if (indirectLoopFiles.size > 0 && parsed.env.queries.length > 0) {
 			const { lazyQueryNames } = partitionNewNoteQueries(parsed.env.queries);
@@ -1171,7 +1257,7 @@ export async function renderParsedRhizomeTemplate(
 ): Promise<TemplateRenderResult> {
 	const queries: readonly ExtractedQueryBlock[] = Object.freeze([...parsed.env.queries]);
 
-	if (parsed.env.diagnostics.length > 0 || parsed.templates === null) {
+	if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {
 		const frozenDiags = Object.freeze([...parsed.env.diagnostics]);
 		return Object.freeze({
 			ok: false,
@@ -1199,7 +1285,9 @@ export async function renderParsedRhizomeTemplate(
 			const rawSafePayload: Readonly<Record<string, unknown[]>> =
 				payload && typeof payload === 'object' ? payload : Object.freeze({});
 			const isNewNoteLazyMode =
-				runtimeContext?.trigger === 'newNote' && typeof lazyRunQueries === 'function';
+				runtimeContext?.trigger === 'newNote' &&
+				runtimeContext?.hostPinned !== true &&
+				typeof lazyRunQueries === 'function';
 			const partitioned = isNewNoteLazyMode ? partitionNewNoteQueries(queries) : null;
 			const pass15Queries = partitioned ? partitioned.staticQueries : queries;
 
@@ -1470,11 +1558,12 @@ export async function renderParsedRhizomeTemplate(
 						}
 					: {};
 
+			const pass1NonFatal = parsed.env.diagnostics.filter((d) => d.severity !== 'error');
 			return Object.freeze({
 				ok: true,
 				markdown: finalMarkdown,
 				queries,
-				diagnostics: Object.freeze([]),
+				diagnostics: Object.freeze(pass1NonFatal),
 				...newNoteFields,
 			});
 		} catch (err: unknown) {
@@ -1547,10 +1636,11 @@ export async function renderRhizomeTemplate(
 		source,
 		callbacks.folders,
 		callbacks.readTemplateFile,
+		callbacks.fromPath !== undefined ? { fromPath: callbacks.fromPath } : undefined,
 	);
 	const queries: readonly ExtractedQueryBlock[] = Object.freeze([...parsed.env.queries]);
 
-	if (parsed.env.diagnostics.length > 0 || parsed.templates === null) {
+	if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {
 		const frozenDiags = Object.freeze([...parsed.env.diagnostics]);
 		return Object.freeze({
 			ok: false,
@@ -1565,8 +1655,12 @@ export async function renderRhizomeTemplate(
 	}
 
 	try {
-		const isNewNoteMode = callbacks.runtimeContext?.trigger === 'newNote';
-		const pass15Queries = isNewNoteMode
+		const hasPinnedFrom =
+			callbacks.runtimeContext?.hostPinned === true ||
+			(typeof callbacks.fromPath === 'string' && callbacks.fromPath.length > 0);
+		const isNewNoteVirtualHost =
+			callbacks.runtimeContext?.trigger === 'newNote' && !hasPinnedFrom;
+		const pass15Queries = isNewNoteVirtualHost
 			? partitionNewNoteQueries(queries).staticQueries
 			: queries;
 
@@ -1597,9 +1691,12 @@ export async function renderRhizomeTemplate(
 		for (const q of pass15Queries) {
 			queryMap[q.name] = q.query;
 		}
-		const sourcePath = callbacks.runtimeContext?.sourcePath;
+		const sourcePath =
+			typeof callbacks.fromPath === 'string' && callbacks.fromPath.length > 0
+				? callbacks.fromPath
+				: callbacks.runtimeContext?.sourcePath;
 		const hasSourcePath =
-			!isNewNoteMode && typeof sourcePath === 'string' && sourcePath.length > 0;
+			!isNewNoteVirtualHost && typeof sourcePath === 'string' && sourcePath.length > 0;
 		const hasQueries = Object.keys(queryMap).length > 0;
 
 		if (typeof callbacks.resolveHost === 'function') {
@@ -1620,27 +1717,33 @@ export async function renderRhizomeTemplate(
 			}
 		}
 
+		const baseRuntimeCtx =
+			hasPinnedFrom && callbacks.runtimeContext
+				? { ...callbacks.runtimeContext, hostPinned: true }
+				: callbacks.runtimeContext;
 		const effectiveRuntimeContext =
 			callbacks.folders !== undefined
 				? {
-						...callbacks.runtimeContext,
-						...(callbacks.runtimeContext?.rhizomeFolder === undefined &&
+						...baseRuntimeCtx,
+						...(baseRuntimeCtx?.rhizomeFolder === undefined &&
 						callbacks.folders.rhizomeFolder !== undefined
 							? { rhizomeFolder: callbacks.folders.rhizomeFolder }
 							: {}),
-						...(callbacks.runtimeContext?.configDir === undefined &&
+						...(baseRuntimeCtx?.configDir === undefined &&
 						callbacks.folders.configDir !== undefined
 							? { configDir: callbacks.folders.configDir }
 							: {}),
 					}
-				: callbacks.runtimeContext;
+				: baseRuntimeCtx;
 
 		return await renderParsedRhizomeTemplate(
 			source,
 			parsed,
 			payload,
 			effectiveRuntimeContext,
-			isNewNoteMode ? (qMap, lazyOpts) => callbacks.runQueries(qMap, lazyOpts) : undefined,
+			isNewNoteVirtualHost
+				? (qMap, lazyOpts) => callbacks.runQueries(qMap, lazyOpts)
+				: undefined,
 		);
 	} catch (err: unknown) {
 		const renderDiag = extractLiquidErrorDiagnostic(

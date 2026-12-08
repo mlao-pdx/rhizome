@@ -665,7 +665,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
@@ -714,8 +714,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 	it('serializes concurrent renderParsedRhizomeTemplate calls on the same ParsedRhizomeTemplate instance', async () => {
 		const source = [
-			'{% query tasks %}.status == @this.properties.status{% endquery %}',
-			'{% for item in @query.tasks %}{{ item.label }}{% endfor %}',
+			'{% query tasks %}.status == this.properties.status{% endquery %}',
+			'{% for item in query.tasks %}{{ item.label }}{% endfor %}',
 		].join('\n');
 		const parsed = parseRhizomeTemplatePass1(source);
 
@@ -790,7 +790,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		// Pre-warm Pass-1 AST in CodeBlockRenderCache so we can gate its Liquid instance on Pass-2 #1
@@ -896,7 +896,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		} as unknown as MarkdownPostProcessorContext;
 
 		const source =
-			'Note={{ @this.file.basename }} | Status={{ @this.properties.status }} | Alias={{ @this.aliases.first }} | Vault={{ @vault }}';
+			'Note={{ this.file.basename }} | Status={{ this.properties.status }} | Alias={{ this.aliases.first }} | Vault={{ @vault }}';
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
 
@@ -981,7 +981,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			{
 				path: '◊Rhizome/partials/summary.md',
 				content:
-					'{% query tasks %}#task{% endquery %}Tasks={{ @query.tasks.first.file.basename }}',
+					'{% query tasks %}#task{% endquery %}Tasks={{ query.tasks.first.file.basename }}',
 				cache: {},
 			},
 		]);
@@ -1008,7 +1008,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				{
 					path: '◊Rhizome/partials/summary.md',
 					content:
-						'{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ @query.tasks.size }},Projs={{ @query.projs.first.file.basename }}',
+						'{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}',
 					cache: {},
 				},
 			]);
@@ -1069,7 +1069,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		vi.useFakeTimers();
@@ -1087,7 +1087,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		renderSpy.mockRestore();
 	});
 
-	it('isolates identical @this.tags queries across multiple open host notes in a single vault scan and updates sourcePath on file rename', async () => {
+	it('isolates identical this.tags queries across multiple open host notes in a single vault scan and updates sourcePath on file rename', async () => {
 		const harness = createMutableVaultApp([
 			{
 				path: 'Projects/Apollo.md',
@@ -1133,8 +1133,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const children: MarkdownRenderChild[] = [];
 		const sharedCodeblock = [
-			'{%- query related -%}tags contains @this.tags and file.path != @this.file.path{%- endquery -%}',
-			'Host={{ @this.file.basename }} ({{ @this.file.path }}) -> {% for n in @query.related %}{{ n.file.basename }};{% endfor %}',
+			'{%- query related -%}tags contains this.tags and file.path != this.file.path{%- endquery -%}',
+			'Host={{ this.file.basename }} ({{ this.file.path }}) -> {% for n in query.related %}{{ n.file.basename }};{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(
@@ -1287,7 +1287,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
 			'{{ "Section" | heading: level: "demote" }}',
-			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		// 1. Initial mount runs query and LiquidJS render
@@ -1394,7 +1394,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const source = [
 			'{% query tasks %}#task{% endquery %}',
 			'{{ "Tasks" | heading: level: "demote" }}',
-			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
@@ -1434,23 +1434,26 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		renderSpy.mockRestore();
 	});
 
-	it('parsedTemplateReferencesHost distinguishes real @this usage from plain text, quoted strings, and comments', () => {
+	it('parsedTemplateReferencesHost distinguishes real bare this usage from plain text, property keys, quoted strings, and comments', () => {
 		const check = (src: string) =>
 			parsedTemplateReferencesHost(src, parseRhizomeTemplatePass1(src));
 
-		// Plain English "@this" between two Liquid tags or inside quoted string literals -> false
-		expect(check('{{ @query.tasks.size }} items in @this vault: {{ @vault }}')).toBe(false);
-		expect(check('{{ "in @this section" | heading }}')).toBe(false);
-		expect(check("{% assign label = '@this is a test' %}{{ label }}")).toBe(false);
-		expect(check('{% comment %}{{ @this.file.name }}{% endcomment %}')).toBe(false);
-		expect(check('{% raw %}{{ @this.file.name }}{% endraw %}')).toBe(false);
-		expect(check('{% # {{ @this.file.name }} %}')).toBe(false);
-		expect(check('{{ item.this }} {{ @thisweek }} {{ this.file.basename }}')).toBe(false);
+		// Plain English "this" between Liquid tags, inside quoted string literals, comments, or `.this`/`properties.this`/`@thisweek` -> false
+		expect(check('{{ query.tasks.size }} items in this vault: {{ @vault }}')).toBe(false);
+		expect(check('{{ "in this section" | heading }}')).toBe(false);
+		expect(check("{% assign label = 'this is a test' %}{{ label }}")).toBe(false);
+		expect(check('{% raw %}{{ this.file.name }}{% endraw %}')).toBe(false);
+		expect(check('{% # {{ this.file.name }} %}')).toBe(false);
+		expect(
+			check(
+				'{{ item.this }} {{ .this }} {{ properties.this }} {{ @thisweek }} {{ this_other.file.basename }}',
+			),
+		).toBe(false);
 
-		// Real `@this` in Liquid expressions or `@this` in queries -> true
-		expect(check('{{ @this.file.basename }}')).toBe(true);
-		expect(check('{% if @this.properties.status == "active" %}ok{% endif %}')).toBe(true);
-		expect(check('{% query q %}tag:@this.tags{% endquery %}')).toBe(true);
+		// Real bare `this` in Liquid expressions or `this` in queries -> true
+		expect(check('{{ this.file.basename }}')).toBe(true);
+		expect(check('{% if this.properties.status == "active" %}ok{% endif %}')).toBe(true);
+		expect(check('{% query q %}tags == this.tags{% endquery %}')).toBe(true);
 	});
 
 	it('isolates Pass 1 cached ParsedRhizomeTemplate instances per host note sourcePath', async () => {
@@ -1626,7 +1629,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// but standby callout must only be rendered once before the final output.
 		const source = [
 			'{% query myQuery, cutoff: 0 %}#daily{% endquery %}',
-			'{% for item in @query.myQuery %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.myQuery %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
@@ -1658,7 +1661,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		// Loop-free summary template ({{ query.myQuery.size }}) skips Checkpoint 1 on BOTH initial mount AND remount!
 		const summarySource =
-			'{% query myQuery, cutoff: 0 %}#daily{% endquery %}Count={{ @query.myQuery.size }}';
+			'{% query myQuery, cutoff: 0 %}#daily{% endquery %}Count={{ query.myQuery.size }}';
 		renderedMarkdowns.length = 0;
 		const elSummary1 = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(summarySource, elSummary1, ctx, plugin);
@@ -1713,7 +1716,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const source = [
 			'{% query tasks, cutoff: 0 %}#task{% endquery %}',
-			'{% for item in @query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
+			'{% for item in query.tasks %}- {{ item.file.basename }}\n{% endfor %}',
 		].join('\n');
 
 		// 1. Initial mount: 5,200 records (< 12,000 Checkpoint 1), 5,202 lines (>= 5,000 Checkpoint 2, < 100,000 chars)
@@ -1808,7 +1811,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 2. Query-bearing block waits at waitForVaultReady without running a wasted 0-match query
 		const elQuery = { empty: () => {} } as unknown as HTMLElement;
 		const queryBlockPromise = processRhizomeCodeBlock(
-			'{% query q %}#ready{% endquery %}Count={{ @query.q.size }}',
+			'{% query q %}#ready{% endquery %}Count={{ query.q.size }}',
 			elQuery,
 			makeCtx(),
 			plugin,
@@ -1869,7 +1872,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const elEditor = { empty: () => {} } as unknown as HTMLElement;
 		const elMinimap = { empty: () => {} } as unknown as HTMLElement;
-		const source = '{% query tasks %}#task{% endquery %}Count={{ @query.tasks.size }}';
+		const source = '{% query tasks %}#task{% endquery %}Count={{ query.tasks.size }}';
 
 		// Mount Editor and Minimap concurrently on the exact same tick
 		await Promise.all([
@@ -1973,7 +1976,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			deleteDatabase: () => ({}) as unknown as IDBOpenDBRequest,
 		};
 
-		const source = '{% query tasks %}#task{% endquery %}Items={{ @query.tasks.size }}';
+		const source = '{% query tasks %}#task{% endquery %}Items={{ query.tasks.size }}';
 		const hash = computeCodeBlockSentinelHash('dashboard.md', source, new Map());
 		sentinelRecords.set(hash, {
 			hash,
@@ -2240,7 +2243,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(hProse).not.toBe(hRelated);
 	});
 
-	it('deduplicates identical @query.<name> pipelines across subscribers while isolating distinct @this host contexts transitively', async () => {
+	it('deduplicates identical query.<name> pipelines across subscribers while isolating distinct @this host contexts transitively', async () => {
 		const notes = new Map<
 			string,
 			{
@@ -2311,18 +2314,18 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const sharedUpdates1: VaultQueryResult[] = [];
 		const sharedUpdates2: VaultQueryResult[] = [];
 
-		// Notice `leaf_tasks` does NOT mention `@this` directly; it depends on `@query.projs`, which uses `@this`!
+		// Notice `leaf_tasks` does NOT mention `@this` directly; it depends on `query.projs`, which uses `@this`!
 		const hostPipeline = {
-			projs: '.up -> @this',
-			leaf_tasks: '.up -> @query.projs',
+			projs: '.up -> this',
+			leaf_tasks: '.up -> query.projs',
 		};
 		const sharedPipelineA = {
 			g: '#goal',
-			all_projs: '.up -> @query.g',
+			all_projs: '.up -> query.g',
 		};
 		const sharedPipelineB = {
 			roots: '#goal',
-			all_projs: '.up -> @query.roots',
+			all_projs: '.up -> query.roots',
 		};
 
 		roster.register(
@@ -2370,9 +2373,9 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		rosterWithLogger.register(
 			{
 				active_tasks: '#task',
-				typo_ref: '.up -> @query.actve_tasks',
-				alpha: 'links -> @query.beta',
-				beta: 'links -> @query.alpha',
+				typo_ref: '.up -> query.actve_tasks',
+				alpha: 'links -> query.beta',
+				beta: 'links -> query.alpha',
 			},
 			{ timeZone: 'UTC' },
 			{},
@@ -2381,10 +2384,10 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		await rosterWithLogger.nudge(1700000000000);
 		const joinedLogs = loggedMessages.join('\n');
 		expect(joinedLogs).toContain('‼️typo_ref‼️');
-		expect(joinedLogs).toContain('.up -> @query.actve_tasks');
+		expect(joinedLogs).toContain('.up -> query.actve_tasks');
 		expect(joinedLogs).toContain('ERROR_UNKNOWN_QUERY_REF');
 		expect(joinedLogs).toContain('‼️alpha‼️');
-		expect(joinedLogs).toContain('links -> @query.beta');
+		expect(joinedLogs).toContain('links -> query.beta');
 		expect(joinedLogs).toContain('ERROR_CIRCULAR_QUERY_REF');
 		expect(joinedLogs).not.toContain('__missing_');
 		expect(joinedLogs).not.toContain('__cyc_');
@@ -2722,7 +2725,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		roster.clear();
 	});
 
-	it('clamps default-cutoff 14,000-match queries to 5,000 records (skipping Checkpoint 1 standby), emits [!warning]- callouts, preserves full @query.<name> sibling waves, and threads cutoff into explain plans', async () => {
+	it('clamps default-cutoff 14,000-match queries to 5,000 records (skipping Checkpoint 1 standby), emits [!warning]- callouts, preserves full query.<name> sibling waves, and threads cutoff into explain plans', async () => {
 		const harness = createMutableVaultApp([
 			{ path: 'goals/G1.md', cache: { tags: [{ tag: '#goal', position: {} as never }] } },
 			{ path: 'goals/G2.md', cache: { tags: [{ tag: '#goal', position: {} as never }] } },
@@ -2765,11 +2768,11 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			addChild: (c: MarkdownRenderChild) => children.push(c),
 		} as unknown as MarkdownPostProcessorContext;
 
-		// 1. Sibling @query.goals wave sees all 3 goals even when {% query goals cutoff: 1 %} truncates Pass 2 to 1 goal
+		// 1. Sibling query.goals wave sees all 3 goals even when {% query goals cutoff: 1 %} truncates Pass 2 to 1 goal
 		const waveSource = [
 			'{% query goals, cutoff: 1 %}#goal{% endquery %}',
-			'{% query tasks, cutoff: 25 %}#task and .up -> @query.goals{% endquery %}',
-			'Goals={{ @query.goals.size }} Tasks={{ @query.tasks | map: file.basename | join: "," }}',
+			'{% query tasks, cutoff: 25 %}#task and .up -> query.goals{% endquery %}',
+			'Goals={{ query.goals.size }} Tasks={{ query.tasks | map: file.basename | join: "," }}',
 		].join('\n');
 		const elWave = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(waveSource, elWave, ctx, plugin);
@@ -2796,7 +2799,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		logCalls.length = 0;
 		const bigLoopSource = [
 			'{% query big %}#goal{% endquery %}',
-			'{% for item in (@query.big | slice: 0, 10) %}{{ item.file.basename }},{% endfor %}|Total={{ @query.big.size }}',
+			'{% for item in (query.big | slice: 0, 10) %}{{ item.file.basename }},{% endfor %}|Total={{ query.big.size }}',
 		].join('\n');
 		const elBig = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(bigLoopSource, elBig, ctx, plugin);
@@ -2822,7 +2825,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 3. Renaming the hosting note on a non-`this` codeblock refreshes the inline [!warning]- provenance wikilink
 		renderedMarkdowns.length = 0;
 		const renameSource =
-			'{% query goals, cutoff: 1 %}#goal{% endquery %}Count={{ @query.goals.size }}';
+			'{% query goals, cutoff: 1 %}#goal{% endquery %}Count={{ query.goals.size }}';
 		const elRename = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(renameSource, elRename, ctx, plugin);
 		expect(renderedMarkdowns).toHaveLength(1);
@@ -2899,13 +2902,13 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		} as unknown as MarkdownPostProcessorContext;
 
 		const source =
-			'{% query one %}#Apples{% endquery %}Tasks={{ @this.tasks.size }} Matches={{ @query.one.size }}';
+			'{% query one %}#Apples{% endquery %}Tasks={{ this.tasks.size }} Matches={{ query.one.size }}';
 
 		const livePreviewEl = { empty: () => {} } as unknown as HTMLElement;
 		await processRhizomeCodeBlock(source, livePreviewEl, livePreviewCtx, plugin);
 		expect(renderedMarkdowns).toEqual(['Tasks=1 Matches=1']);
 
-		// 1. Edit @this.tasks in Source-mode tab; companion view (e.g. minimap / second render)
+		// 1. Edit this.tasks in Source-mode tab; companion view (e.g. minimap / second render)
 		// reconciles shared documentCache via plugin.query BEFORE the 500ms debounced nudge runs.
 		hostContent = '# Test Pick\n\n- [  Test Rhizome\n';
 		hostMtime += 2_000;
@@ -3104,5 +3107,93 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		await roster.nudge(1_700_000_000_000, { onlyIfChanged: true });
 		expect(updates).toHaveLength(0);
 		roster.clear();
+	});
+
+	it('pins this to pinnedFromPath without mutating pinnedFromPath on rename, transitioning cleanly between missing and live host notes', async () => {
+		let alphaPath = 'Projects/Alpha.md';
+		let alphaStatus = 'active';
+		let alphaPresent = true;
+		let alphaMtime = 10_000;
+
+		const makeNotes = () => [
+			{
+				path: 'Dashboards/Overview.md',
+				cache: { frontmatter: { status: 'dashboard-host' } },
+				stat: { ctime: 1_000, mtime: 1_000, size: 50 },
+			},
+			...(alphaPresent
+				? [
+						{
+							path: alphaPath,
+							cache: { frontmatter: { status: alphaStatus, tags: ['focus'] } },
+							stat: { ctime: 1_000, mtime: alphaMtime, size: 80 },
+						},
+					]
+				: []),
+			{
+				path: 'Tasks/Build.md',
+				cache: { frontmatter: { tags: ['focus', 'task'] } },
+				stat: { ctime: 1_000, mtime: 1_000, size: 40 },
+			},
+		];
+
+		const harness = createMutableVaultApp(makeNotes());
+		const plugin = new RhizomePlugin(harness.app, createMockManifest() as PluginManifest);
+		await plugin.onload();
+
+		const renderedMarkdowns: string[] = [];
+		const renderSpy = vi
+			.spyOn(MarkdownRenderer, 'render')
+			.mockImplementation(async (_app, markdown) => {
+				renderedMarkdowns.push(markdown);
+			});
+
+		const source = [
+			'{%- query matching -%}#task and tags == this.tags{%- endquery -%}',
+			'From={{ this.file.basename | default: "MISSING" }}|Status={{ this.properties.status | default: "NONE" }}|Tasks={{ query.matching | map: file.basename | join: "," }}',
+		].join('\n');
+		const fullDoc = `\`\`\`rhizome from "Projects/Alpha"\n${source}\n\`\`\``;
+		const children: MarkdownRenderChild[] = [];
+		const ctx = {
+			sourcePath: 'Dashboards/Overview.md',
+			addChild: (c: MarkdownRenderChild) => children.push(c),
+			getSectionInfo: () => ({ lineStart: 0, lineEnd: 3, text: fullDoc }),
+		} as unknown as MarkdownPostProcessorContext;
+
+		try {
+			const el = { empty: () => {} } as unknown as HTMLElement;
+			await processRhizomeCodeBlock(source, el, ctx, plugin);
+			expect(renderedMarkdowns).toEqual(['From=Alpha|Status=active|Tasks=Build']);
+
+			// 1. Mutate pinned note frontmatter -> re-renders live
+			alphaStatus = 'shipped';
+			alphaMtime += 1_000;
+			harness.setNotes(makeNotes());
+			harness.emitMetadataChanged('Projects/Alpha.md');
+			await plugin.activeQueryRoster.nudge(alphaMtime, { onlyIfChanged: true });
+			expect(renderedMarkdowns.at(-1)).toBe('From=Alpha|Status=shipped|Tasks=Build');
+
+			// 2. Rename Projects/Alpha.md -> Archive/AlphaOld.md: pinnedFromPath stays "Projects/Alpha.md" and transitions to missing!
+			alphaPath = 'Archive/AlphaOld.md';
+			alphaMtime += 1_000;
+			harness.setNotes(makeNotes());
+			plugin.documentCache.delete('Projects/Alpha.md');
+			plugin.activeQueryRoster.handleFileRename('Projects/Alpha.md', 'Archive/AlphaOld.md');
+			await plugin.activeQueryRoster.nudge(alphaMtime, { onlyIfChanged: true });
+			expect(renderedMarkdowns.at(-1)).toBe('From=MISSING|Status=NONE|Tasks=');
+
+			// 3. Rename back to Projects/Alpha.md -> hydrates live on the next nudge!
+			alphaPath = 'Projects/Alpha.md';
+			alphaStatus = 'restored';
+			alphaMtime += 1_000;
+			harness.setNotes(makeNotes());
+			plugin.documentCache.delete('Archive/AlphaOld.md');
+			plugin.activeQueryRoster.handleFileRename('Archive/AlphaOld.md', 'Projects/Alpha.md');
+			await plugin.activeQueryRoster.nudge(alphaMtime, { onlyIfChanged: true });
+			expect(renderedMarkdowns.at(-1)).toBe('From=Alpha|Status=restored|Tasks=Build');
+		} finally {
+			for (const c of children) c.unload();
+			renderSpy.mockRestore();
+		}
 	});
 });

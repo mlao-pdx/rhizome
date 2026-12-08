@@ -24,11 +24,11 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		const chunk = 'x'.repeat(100_000);
 		const items = new Array(36).fill(chunk);
 		const parsed = parseRhizomeTemplatePass1(
-			'{% query q %}#x{% endquery %}{% for item in @query.q %}{{ item }}{% endfor %}',
+			'{% query q %}#x{% endquery %}{% for item in query.q %}{{ item }}{% endfor %}',
 		);
 
 		const res = await renderParsedRhizomeTemplate(
-			'{% query q %}#x{% endquery %}{% for item in @query.q %}{{ item }}{% endfor %}',
+			'{% query q %}#x{% endquery %}{% for item in query.q %}{{ item }}{% endfor %}',
 			parsed,
 			{ q: items },
 		);
@@ -45,7 +45,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		const items = new Array(36).fill(chunk);
 
 		const captureSource =
-			'{% query q %}#x{% endquery %}{% for item in @query.q %}{% capture buf %}{{ item }}{% endcapture %}{% endfor %}done';
+			'{% query q %}#x{% endquery %}{% for item in query.q %}{% capture buf %}{{ item }}{% endcapture %}{% endfor %}done';
 		const captureRes = await renderRhizomeTemplate(captureSource, {
 			runQueries: async () => ({ q: items }),
 		});
@@ -58,7 +58,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			['◊Rhizome/layouts/frame.md', 'Header\n{% block %}{% endblock %}\nFooter'],
 		]);
 		const partialSource =
-			"{% query q %}#x{% endquery %}{% for item in @query.q %}{% render 'row', val: item %}{% endfor %}";
+			"{% query q %}#x{% endquery %}{% for item in query.q %}{% render 'row', val: item %}{% endfor %}";
 		const partialRes = await renderRhizomeTemplate(partialSource, {
 			runQueries: async () => ({ q: items }),
 			readTemplateFile: async (p) => files.get(p) ?? null,
@@ -68,7 +68,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		expect(partialRes.diagnostics[0]?.issue).toContain('3.25 MiB');
 
 		const layoutSource =
-			"{% layout 'frame' %}{% query q %}#x{% endquery %}{% for item in @query.q %}{{ item }}{% endfor %}";
+			"{% layout 'frame' %}{% query q %}#x{% endquery %}{% for item in query.q %}{{ item }}{% endfor %}";
 		const layoutRes = await renderRhizomeTemplate(layoutSource, {
 			runQueries: async () => ({ q: items }),
 			readTemplateFile: async (p) => files.get(p) ?? null,
@@ -86,7 +86,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		expect(layoutTrueSizeRes.markdown.length).toBeGreaterThan(2_600_000);
 
 		const capturePrintSource =
-			'{% query q %}#x{% endquery %}{% capture buf %}{% for item in @query.q %}{{ item }}{% endfor %}{% endcapture %}{{ buf }}';
+			'{% query q %}#x{% endquery %}{% capture buf %}{% for item in query.q %}{{ item }}{% endfor %}{% endcapture %}{{ buf }}';
 		const captureTrueSizeRes = await renderRhizomeTemplate(capturePrintSource, {
 			runQueries: async () => ({ q: items25Mb }),
 		});
@@ -101,7 +101,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			},
 		}));
 		const directArrayRes = await renderRhizomeTemplate(
-			'{% query q %}#x{% endquery %}{{ @query.q }}',
+			'{% query q %}#x{% endquery %}{{ query.q }}',
 			{
 				runQueries: async () => ({ q: trackedArray }),
 			},
@@ -112,10 +112,10 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 	});
 
 	it.each([
-		['list', '{{ @query.q | list }}'],
-		['table', '{{ @query.q | table }}'],
-		['heading', '{{ @query.q | heading }}'],
-		['sentence', '{{ @query.q | map: body | sentence }}'],
+		['list', '{{ query.q | list }}'],
+		['table', '{{ query.q | table }}'],
+		['heading', '{{ query.q | heading }}'],
+		['sentence', '{{ query.q | map: body | sentence }}'],
 	])(
 		'enforces the 3.25 MiB output cap inside custom %s filter before allocating oversized Markdown',
 		async (_filterName, expr) => {
@@ -141,7 +141,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		});
 
 		const source =
-			'{% query q %}#x{% endquery %}{% for item in @query.q %}{{ item }}{% endfor %}';
+			'{% query q %}#x{% endquery %}{% for item in query.q %}{{ item }}{% endfor %}';
 		const parsed = parseRhizomeTemplatePass1(source);
 		const res = await renderParsedRhizomeTemplate(source, parsed, {
 			q: ['a', 'b', 'c', 'd', 'e'],
@@ -154,18 +154,18 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 	});
 
 	it.each([
-		['sort', '{{ @query.q | sort: n | size }}'],
-		['sort exact', '{{ @query.q | sort: s, exact: true | size }}'],
-		['group', '{{ @query.q | group: s | size }}'],
-		['where', '{{ @query.q | where: s, "match" | size }}'],
-		['reject', '{{ @query.q | reject: s, "match" | size }}'],
-		['map', '{{ @query.q | map: s | size }}'],
-		['unique', '{{ @query.q | unique: s | size }}'],
-		['pick', '{{ @query.q | pick: s | size }}'],
-		['agg', '{{ @query.q | agg: n | size }}'],
-		['list', '{{ @query.q | list }}'],
-		['table', '{{ @query.q | table }}'],
-		['heading', '{{ @query.q | heading }}'],
+		['sort', '{{ query.q | sort: n | size }}'],
+		['sort exact', '{{ query.q | sort: s, exact: true | size }}'],
+		['group', '{{ query.q | group: s | size }}'],
+		['where', '{{ query.q | where: s, "match" | size }}'],
+		['reject', '{{ query.q | reject: s, "match" | size }}'],
+		['map', '{{ query.q | map: s | size }}'],
+		['unique', '{{ query.q | unique: s | size }}'],
+		['pick', '{{ query.q | pick: s | size }}'],
+		['agg', '{{ query.q | agg: n | size }}'],
+		['list', '{{ query.q | list }}'],
+		['table', '{{ query.q | table }}'],
+		['heading', '{{ query.q | heading }}'],
 	])(
 		'enforces the 5,000 ms renderLimit inside custom %s filter every 1,024 items',
 		async (_name, expr) => {
@@ -195,28 +195,22 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		},
 	);
 
-	it('parsedTemplateHasLoopTag detects for and render for: in inline or partial templates while ignoring comments and raw blocks', async () => {
-		const summary = '{% query q %}#x{% endquery %}Count: {{ @query.q.size }}';
+	it('parsedTemplateHasLoopTag detects for in inline or partial templates while ignoring inline comments and raw blocks', async () => {
+		const summary = '{% query q %}#x{% endquery %}Count: {{ query.q.size }}';
 		expect(parsedTemplateHasLoopTag(summary, parseRhizomeTemplatePass1(summary))).toBe(false);
 
-		const commented =
-			'{% comment %}{% for x in @query.q %}{{ x }}{% endfor %}{% endcomment %}{{ @vault }}';
+		const commented = '{% # for x in query.q %}{{ @vault }}';
 		expect(parsedTemplateHasLoopTag(commented, parseRhizomeTemplatePass1(commented))).toBe(
 			false,
 		);
 
-		const rawBlock = '{% raw %}{% for x in @query.q %}{{ x }}{% endfor %}{% endraw %}';
+		const rawBlock = '{% raw %}{% for x in query.q %}{{ x }}{% endfor %}{% endraw %}';
 		expect(parsedTemplateHasLoopTag(rawBlock, parseRhizomeTemplatePass1(rawBlock))).toBe(false);
 
-		const inlineFor = '{% for x in @query.q %}{{ x }}{% endfor %}';
+		const inlineFor = '{% for x in query.q %}{{ x }}{% endfor %}';
 		expect(parsedTemplateHasLoopTag(inlineFor, parseRhizomeTemplatePass1(inlineFor))).toBe(
 			true,
 		);
-
-		const inlineRenderFor = "{%- render 'row', for: @query.q as item -%}";
-		expect(
-			parsedTemplateHasLoopTag(inlineRenderFor, parseRhizomeTemplatePass1(inlineRenderFor)),
-		).toBe(true);
 
 		const partialSource = "{% render 'loop-list' %}";
 		const parsedWithPartial = await parseRhizomeTemplatePass1Async(
@@ -224,7 +218,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			undefined,
 			async (path) =>
 				path === '◊Rhizome/partials/loop-list.md'
-					? '{% for item in @query.q %}- {{ item }}\n{% endfor %}'
+					? '{% for item in query.q %}- {{ item }}\n{% endfor %}'
 					: null,
 		);
 		expect(parsedTemplateHasLoopTag(partialSource, parsedWithPartial)).toBe(true);
@@ -233,7 +227,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 	it('enforces the 3.25 MiB cap across staged frontmatter + Markdown and records AST telemetry & failing partial call stacks', async () => {
 		const bigText = 'm'.repeat(2_000_000);
 		const fmOverflowSource =
-			'{% query q %}#x{% endquery %}{% assign big = @query.q[0] %}{% frontmatter big as body_copy %}{{ big }}';
+			'{% query q %}#x{% endquery %}{% assign big = query.q[0] %}{% frontmatter big as body_copy %}{{ big }}';
 		const fmOverflowRes = await renderRhizomeTemplate(fmOverflowSource, {
 			runQueries: async () => ({ q: [bigText] }),
 			runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
@@ -251,7 +245,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		const telemetrySource = [
 			'{% query q %}#x{% endquery %}',
 			'{% capture hidden %}{{ "ignored" }}{% endcapture %}',
-			'{% for x in @query.q %}{{ x }}{% endfor %}',
+			'{% for x in query.q %}{{ x }}{% endfor %}',
 			"{% render 'row', val: 'ok', fail: false %}",
 			"{% render 'row', val: 'ok2', fail: false %}",
 		].join('\n');

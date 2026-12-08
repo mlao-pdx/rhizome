@@ -56,7 +56,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.2**  | Stage 2   | `[data-rhizome-block]` nested guard, hover **Copy Markdown** button, & `TemplateDirectory` preview heading fix                                                                                              | `1.4`                       |
 | `[x]`  | **Chunk 2.2a** | Stage 2   | Exact `liquidjs@10.31.0` upgrade, zero-generator sync kernel/token fast path, & depth-balanced nested `{% comment %}` / `{%- endraw-%}` scanner alignment                                                   | `2.2`                       |
 | `[x]`  | **Chunk 2.2b** | Stage 2   | Bidirectional Query/Template boolean, scalar-arithmetic (`* / % + -`), & temporal parity (`YYYY-Q`/`YYYY-W`, 9-unit shifts, same-note field comparisons, directional `==`, unquoted template ISO datetimes) | `1.5`, `2.0`, `2.2a`        |
-| `[ ]`  | **Chunk 2.2c** | Stage 2   | Bare `this`/`query` keywords, fence `from "<path>"` host pinning, & tag cleanup (`unless`, block `comment`, `render` `for:`)                                                                                | `2.1`, `2.2b`               |
+| `[x]`  | **Chunk 2.2c** | Stage 2   | Bare `this`/`query` keywords, fence `from "<path>"` host pinning, & tag cleanup (`unless`, block `comment`, `render` `for:`)                                                                                | `2.1`, `2.2b`               |
 | `[ ]`  | **Chunk 2.2d** | Stage 2   | Filter surface cleanup (retire 16 filters, 1-arg predicates), `\| flatten`, `\| group` rollups, & `\| cumulative`                                                                                           | `2.2c`                      |
 | `[ ]`  | **Chunk 2.2e** | Stage 2   | Grain-resolving `Date - Date`, dimensional duration algebra (`Duration / Duration -> number`), timespan reducers, & `\| duration`                                                                           | `2.2c`, `2.2d`              |
 | `[ ]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                      |
@@ -260,7 +260,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Unit tests, `fast-check` differential parity suites (`evaluator` vs. `oracle` vs. Liquid `| where:` / `| reject:` across arithmetic, `/ 0`, 9-unit DST shifts, `YYYY-Q`/`YYYY-W`, directional `==`, and same-note/same-task field comparisons), 20k-note benchmark/regression assertion, live-Obsidian BDD `.feature` scenarios, and synced `docs/user/reference/` updates.
 - **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run docs:railroad` (zero uncommitted drift), `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` all pass cleanly.
 
-### `[ ]` Chunk 2.2c — Bare `this`/`query` Keywords, Fence `from "<path>"` Host Pinning, & Tag Cleanup
+### `[x]` Chunk 2.2c — Bare `this`/`query` Keywords, Fence `from "<path>"` Host Pinning, & Tag Cleanup
 
 - **Depends on:** `2.1`, `2.2b`
 - **Authoritative Specs:** `docs/spec/Template Syntax.md` (§1.4, §4, §5, §7), `docs/spec/Filter Syntax.md` (§2, §3.5, §4), `docs/spec/One-time Templates.md` (`ThisNote`, `HostPin`, `RhizomeCodeBlock`)

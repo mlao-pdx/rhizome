@@ -199,6 +199,7 @@ export class CodeBlockRenderCache {
 		source: string,
 		folders: TemplateFolderConfig,
 		templateRevision: number,
+		fromPath: string | null = null,
 	):
 		| {
 				readonly parsed: ParsedRhizomeTemplate;
@@ -209,7 +210,7 @@ export class CodeBlockRenderCache {
 		  }
 		| undefined {
 		const folderKey = buildFolderKey(folders);
-		const key = `${sourcePath}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${source}`;
 		const hit = this.pass1Cache.get(key);
 		if (
 			hit !== undefined &&
@@ -237,8 +238,9 @@ export class CodeBlockRenderCache {
 		hasLoopTag?: boolean,
 		referencesLocations?: boolean,
 		referencesTopology?: boolean,
+		fromPath: string | null = null,
 	): void {
-		const key = `${sourcePath}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${source}`;
 		setBounded(this.pass1Cache, key, {
 			templateRevision,
 			folderKey: buildFolderKey(folders),
@@ -256,9 +258,10 @@ export class CodeBlockRenderCache {
 		folders: TemplateFolderConfig,
 		templateRevision: number,
 		factory: () => Promise<T>,
+		fromPath: string | null = null,
 	): Promise<T> {
 		const folderKey = buildFolderKey(folders);
-		const key = `${sourcePath}\0${templateRevision}\0${folderKey}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${templateRevision}\0${folderKey}\0${source}`;
 		const existing = this.pass1InFlight.get(key) as Promise<T> | undefined;
 		if (existing !== undefined) {
 			return existing;
@@ -274,8 +277,8 @@ export class CodeBlockRenderCache {
 
 	/**
 	 * Returns a cached `(payload, result, extra)` when the codeblock is remounted at the exact same
-	 * `stateRevision` and `templateRevision` with the same `source`, `sourcePath`, `flavor`, and
-	 * `headingLevel`.
+	 * `stateRevision` and `templateRevision` with the same `source`, `sourcePath`, `fromPath`, `flavor`,
+	 * and `headingLevel`.
 	 */
 	getRemountHit(
 		sourcePath: string,
@@ -285,6 +288,7 @@ export class CodeBlockRenderCache {
 		templateRevision: number,
 		stateRevision: number,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
+		fromPath: string | null = null,
 	):
 		| {
 				readonly payload: VaultQueryResult;
@@ -292,7 +296,7 @@ export class CodeBlockRenderCache {
 				readonly extra?: unknown;
 		  }
 		| undefined {
-		const key = `${sourcePath}\0${flavor}\0${headingLevel}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		const hit = this.renderCache.get(key);
 		if (
 			hit !== undefined &&
@@ -308,7 +312,7 @@ export class CodeBlockRenderCache {
 	/**
 	 * Returns a cached `TemplateRenderResult` when a query run or reactive nudge produces
 	 * the exact same `payloadHash` (which already folds in `headingLevel`) for the same
-	 * `source`, `sourcePath`, `flavor`, and `templateRevision`.
+	 * `source`, `sourcePath`, `fromPath`, `flavor`, and `templateRevision`.
 	 */
 	getRenderByPayloadHash(
 		sourcePath: string,
@@ -318,6 +322,7 @@ export class CodeBlockRenderCache {
 		templateRevision: number,
 		payloadHash: string,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
+		fromPath: string | null = null,
 	): TemplateRenderResult | undefined {
 		return this.getRenderEntryByPayloadHash(
 			sourcePath,
@@ -327,6 +332,7 @@ export class CodeBlockRenderCache {
 			templateRevision,
 			payloadHash,
 			flavor,
+			fromPath,
 		)?.result;
 	}
 
@@ -341,8 +347,9 @@ export class CodeBlockRenderCache {
 		templateRevision: number,
 		payloadHash: string,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
+		fromPath: string | null = null,
 	): { readonly result: TemplateRenderResult; readonly extra?: unknown } | undefined {
-		const key = `${sourcePath}\0${flavor}\0${headingLevel}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		const hit = this.renderCache.get(key);
 		if (
 			hit !== undefined &&
@@ -367,8 +374,9 @@ export class CodeBlockRenderCache {
 		result: TemplateRenderResult,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		extra?: unknown,
+		fromPath: string | null = null,
 	): void {
-		const key = `${sourcePath}\0${flavor}\0${headingLevel}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		setBounded(this.renderCache, key, {
 			templateRevision,
 			folderKey: buildFolderKey(folders),
@@ -394,8 +402,9 @@ export class CodeBlockRenderCache {
 		payloadHash: string,
 		stateRevision: number,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
+		fromPath: string | null = null,
 	): void {
-		const key = `${sourcePath}\0${flavor}\0${headingLevel}\0${source}`;
+		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		const hit = this.renderCache.get(key);
 		if (
 			hit !== undefined &&
@@ -426,6 +435,7 @@ export class CodeBlockRenderCache {
 			readonly templateRevision: number;
 			readonly stateRevision: number;
 			readonly flavor?: RhizomeCodeBlockFlavor | undefined;
+			readonly fromPath?: string | null | undefined;
 		},
 		callerSignal: AbortSignal,
 		factory: (hasLiveSubscribers: () => boolean) => Promise<T>,
@@ -435,7 +445,7 @@ export class CodeBlockRenderCache {
 		}
 		const flavor = params.flavor ?? 'rhizome';
 		const folderKey = buildFolderKey(params.folders);
-		const key = `${params.sourcePath}\0${flavor}\0${params.headingLevel}\0${params.templateRevision}\0${params.stateRevision}\0${folderKey}\0${params.source}`;
+		const key = `${params.sourcePath}\0${params.fromPath ?? ''}\0${flavor}\0${params.headingLevel}\0${params.templateRevision}\0${params.stateRevision}\0${folderKey}\0${params.source}`;
 
 		let entry = this.inFlight.get(key) as InFlightSubscriptionEntry<T> | undefined;
 		const isLeader = entry === undefined;

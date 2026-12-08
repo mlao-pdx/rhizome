@@ -101,12 +101,12 @@ Feature: Shipped baseline one-time template note creation and single-cursor inse
       Then no modal should be open
 
   Rule: Insert from template renders against the active host note, shifts relative headings, handles errors inline, and reverts with one Undo
-    Scenario: Insert from template resolves @this metadata, shifts relative headings under H2, and reverts multi-block output in a single Undo
+    Scenario: Insert from template resolves this metadata, shifts relative headings under H2, and reverts multi-block output in a single Undo
       Given a template "Section Snippet" in "Test/_rhizome" with content:
         """markdown
         ```rhizome
-        {%- heading "demote" -%}{{ "Summary for " | append: @this.properties.project | heading }}{%- endheading -%}
-        Owner: {{ @this.properties.owner }}
+        {%- heading "demote" -%}{{ "Summary for " | append: this.properties.project | heading }}{%- endheading -%}
+        Owner: {{ this.properties.owner }}
         ```
 
         ```rhizome

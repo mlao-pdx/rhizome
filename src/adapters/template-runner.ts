@@ -135,7 +135,9 @@ async function prepareTemplateSession(
 		return null;
 	}
 
-	const blocks = extractTopLevelRhizomeBlocks(templateText);
+	const blocks = extractTopLevelRhizomeBlocks(templateText, {
+		configDir: plugin.app.vault.configDir,
+	});
 	if (blocks.length === 0) {
 		new Notice(
 			`No top-level \`\`\`rhizome or \`\`\`rhizome-sample codeblocks found in "${templateFile.path}".`,
@@ -194,8 +196,8 @@ function buildFenceInfoDiagnostic(block: TopLevelRhizomeBlock): TemplateDiagnost
 	return Object.freeze({
 		code: 'TEMPLATE_SYNTAX_ERROR',
 		severity: 'error',
-		issue: `Unrecognized fence option '${block.fenceInfoError.rawExtra}' on opening '\`\`\`${block.flavor}' fence.`,
-		hint: `Supported opening fence tab modes are 'active' and 'closed' (or omit for 'background'), e.g., '\`\`\`${block.flavor} active'.`,
+		issue: block.fenceInfoError.issue,
+		hint: block.fenceInfoError.hint,
 		span: null,
 		file: null,
 	});
@@ -252,6 +254,26 @@ async function executeCreateNoteFromTemplateImpl(
 		readonly hasFrontmatterMutations: boolean;
 	}> = [];
 
+	const resolveVaultHostMatch = async (sourcePath: string): Promise<object | null> => {
+		if (sourcePath.length === 0) {
+			return null;
+		}
+		if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) {
+			plugin.backlinkIndex.reconcile();
+		}
+		const doc = resolveHostDocument(
+			plugin.app,
+			sourcePath,
+			session.resolvedConfig,
+			undefined,
+			plugin.loggerAdapter,
+			plugin.backlinkIndex?.snapshot(),
+			(f) => plugin.isIgnoredNote(f),
+			plugin.documentCache,
+		);
+		return doc ? toVaultQueryMatch(doc) : null;
+	};
+
 	for (let i = 0; i < session.blocks.length; i++) {
 		const block = session.blocks[i]!;
 		const fenceDiag = buildFenceInfoDiagnostic(block);
@@ -268,11 +290,14 @@ async function executeCreateNoteFromTemplateImpl(
 		}
 		const res = await renderRhizomeTemplate(block.source, {
 			folders: session.folderConfig,
+			fromPath: block.fromPath,
 			readTemplateFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
+			...(block.fromPath !== null ? { resolveHost: resolveVaultHostMatch } : {}),
 			runQueries: (qMap, lazyOpts) =>
 				plugin.query(qMap, {
 					timeZone: session.timeZone,
 					referenceTimeMs: session.referenceTimeMs,
+					...(block.fromPath !== null ? { pinnedFromPath: block.fromPath } : {}),
 					...(lazyOpts?.hostDoc !== undefined ? { hostDoc: lazyOpts.hostDoc } : {}),
 					...(lazyOpts?.priorQueryPaths !== undefined
 						? { priorQueryPaths: lazyOpts.priorQueryPaths }
@@ -294,6 +319,7 @@ async function executeCreateNoteFromTemplateImpl(
 				resolvedConfig: session.resolvedConfig,
 				configDir: plugin.app.vault.configDir,
 				rhizomeFolder: plugin.settings.rhizomeFolder,
+				hostPinned: block.fromPath !== null,
 			},
 		});
 
@@ -456,7 +482,7 @@ async function executeInsertFromTemplateImpl(
 	}
 
 	const resolveHostMatch = async (sourcePath: string): Promise<object | null> => {
-		if (!hostFile || sourcePath.length === 0) {
+		if (sourcePath.length === 0) {
 			return null;
 		}
 		if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) {
@@ -495,8 +521,10 @@ async function executeInsertFromTemplateImpl(
 			});
 			continue;
 		}
+		const effectiveHostPath = block.fromPath ?? hostPath;
 		const res = await renderRhizomeTemplate(block.source, {
 			folders: session.folderConfig,
+			fromPath: block.fromPath,
 			readTemplateFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
 			resolveHost: resolveHostMatch,
 			runQueries: (qMap) =>
@@ -504,9 +532,10 @@ async function executeInsertFromTemplateImpl(
 					timeZone: session.timeZone,
 					referenceTimeMs: session.referenceTimeMs,
 					...(hostPath.length > 0 ? { sourcePath: hostPath } : {}),
+					...(block.fromPath !== null ? { pinnedFromPath: block.fromPath } : {}),
 				}),
 			runtimeContext: {
-				sourcePath: hostPath,
+				sourcePath: effectiveHostPath,
 				referenceTimeMs: session.referenceTimeMs,
 				timeZone: session.timeZone,
 				vault: session.vaultName,
@@ -520,6 +549,7 @@ async function executeInsertFromTemplateImpl(
 				resolvedConfig: session.resolvedConfig,
 				configDir: plugin.app.vault.configDir,
 				rhizomeFolder: plugin.settings.rhizomeFolder,
+				hostPinned: block.fromPath !== null,
 			},
 		});
 

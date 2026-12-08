@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import { editorInfoField, type App, type TFile } from 'obsidian';
+import { editorInfoField, normalizePath, type App, TFile } from 'obsidian';
 import {
 	hasInternalRhizomeFlag,
 	initEngineConfig,
@@ -67,7 +67,11 @@ export function buildFallbackConfig(propertyTypes: PropertyTypeRegistry): Resolv
  * Shared, bounded caches for codeblock analysis and host-document resolution.
  */
 export interface RhizomeAnalysisCache {
-	readonly getCachedAnalysis: (source: string, view: EditorView) => CodeBlockAnalysis;
+	readonly getCachedAnalysis: (
+		source: string,
+		view: EditorView,
+		fromPath?: string | null,
+	) => CodeBlockAnalysis;
 	readonly setConfig: (config: ResolvedEngineConfig) => void;
 	readonly clear: () => void;
 }
@@ -93,22 +97,38 @@ export function createRhizomeAnalysisCache(
 	const hostResolutionCache = new Map<string, HostResolutionCacheEntry>();
 	let hostSigCounter = 0;
 
+	const lookupVaultFile = (vaultPath: string): TFile | null => {
+		const normalized = normalizePath(vaultPath);
+		const vaultWithGet = app.vault as { getFileByPath?: (p: string) => TFile | null };
+		if (typeof vaultWithGet.getFileByPath === 'function') {
+			return vaultWithGet.getFileByPath(normalized);
+		}
+		const found = app.vault.getAbstractFileByPath(normalized);
+		return found instanceof TFile ? found : null;
+	};
+
 	const resolveHostDoc = (
 		view: EditorView,
+		fromPath?: string | null,
 	): {
 		hostDoc: NormalizedDocument | null | undefined;
 		cacheSignature: string;
 	} => {
-		const hostFile = resolveEditorHostFile(view);
+		const hasPinnedFrom = typeof fromPath === 'string' && fromPath.length > 0;
+		const hostFile = hasPinnedFrom ? lookupVaultFile(fromPath) : resolveEditorHostFile(view);
 		if (!hostFile) {
-			return { hostDoc: null, cacheSignature: 'null' };
+			return {
+				hostDoc: null,
+				cacheSignature: hasPinnedFrom ? `missing:${fromPath}` : 'null',
+			};
 		}
 		const cache = app.metadataCache.getFileCache(hostFile);
 		const mtime = hostFile.stat?.mtime ?? 0;
 		const revision = backlinkIndex?.projectionRevision ?? 0;
 		const cacheReady = documentCache?.isReady ?? false;
 		const cacheRevision = documentCache?.getKey(hostFile.path)?.revision ?? '';
-		const cached = hostResolutionCache.get(hostFile.path);
+		const hostCacheKey = `${hasPinnedFrom ? 'pinned:' : 'auto:'}${hostFile.path}`;
+		const cached = hostResolutionCache.get(hostCacheKey);
 		if (
 			cached !== undefined &&
 			cached.cache === cache &&
@@ -141,19 +161,24 @@ export function createRhizomeAnalysisCache(
 				const hostDoc =
 					documentCache !== undefined
 						? documentCache.ensureFresh(hostFile, cachedConfig, resolveLinkPath)
-						: normalizeObsidianMetadata(
-								hostFile,
-								cache,
-								cachedConfig,
-								[],
-								resolveLinkPath,
-							);
+						: isIgnored(hostFile)
+							? null
+							: normalizeObsidianMetadata(
+									hostFile,
+									cache,
+									cachedConfig,
+									[],
+									resolveLinkPath,
+								);
 				// When `documentCache.ensureFresh` returns `null` for a non-DO_NOT_INDEX_OR_QUERY note
 				// (such as a template file inside `templatesFolder`), leave `hostDoc` as `undefined`
-				// so `@this.*` queries inside templates are not flagged with missing-host warnings.
+				// when `!hasPinnedFrom` (simulated `newNote` mode), but preserve `null` when
+				// `hasPinnedFrom` is true (`from` disables simulated `newNote` mode and `this` is unavailable).
 				const withBacklinks =
 					hostDoc === null
-						? undefined
+						? hasPinnedFrom
+							? null
+							: undefined
 						: documentCache !== undefined && backlinkIndex !== undefined
 							? copyWithBacklinks(
 									hostDoc,
@@ -164,7 +189,7 @@ export function createRhizomeAnalysisCache(
 							: (backlinkIndex?.attach(hostDoc, hostFile) ?? hostDoc);
 				resolved = {
 					hostDoc: withBacklinks,
-					cacheSignature: `${hostFile.path}:${mtime}:${revision}:${++hostSigCounter}`,
+					cacheSignature: `${hostCacheKey}:${mtime}:${revision}:${++hostSigCounter}`,
 				};
 			} catch {
 				resolved = { hostDoc: null, cacheSignature: `${hostFile.path}:err` };
@@ -175,7 +200,7 @@ export function createRhizomeAnalysisCache(
 		const effectiveCacheRevision =
 			documentCache?.getKey(hostFile.path)?.revision ?? cacheRevision;
 
-		hostResolutionCache.set(hostFile.path, {
+		hostResolutionCache.set(hostCacheKey, {
 			cache,
 			mtime,
 			revision: effectiveRevision,
@@ -203,9 +228,13 @@ export function createRhizomeAnalysisCache(
 		clear();
 	};
 
-	const getCachedAnalysis = (source: string, view: EditorView): CodeBlockAnalysis => {
-		const { hostDoc, cacheSignature } = resolveHostDoc(view);
-		const cacheKey = `${cacheSignature}\0${source}`;
+	const getCachedAnalysis = (
+		source: string,
+		view: EditorView,
+		fromPath?: string | null,
+	): CodeBlockAnalysis => {
+		const { hostDoc, cacheSignature } = resolveHostDoc(view, fromPath);
+		const cacheKey = `${cacheSignature}\0${fromPath ?? ''}\0${source}`;
 		const hit = analysisCache.get(cacheKey);
 		if (hit) {
 			return hit;
@@ -216,7 +245,13 @@ export function createRhizomeAnalysisCache(
 				analysisCache.delete(oldestKey);
 			}
 		}
-		const computed = analyzeRhizomeCodeBlock(source, cachedConfig, Date.now(), hostDoc);
+		const computed = analyzeRhizomeCodeBlock(
+			source,
+			cachedConfig,
+			Date.now(),
+			hostDoc,
+			fromPath !== undefined ? { fromPath } : undefined,
+		);
 		analysisCache.set(cacheKey, computed);
 		return computed;
 	};

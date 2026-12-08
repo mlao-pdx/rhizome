@@ -86,7 +86,7 @@ export function checkKnownQueryRef(
 		env.diagnostics.push({
 			code: 'ERROR_UNKNOWN_QUERY_REF',
 			severity: 'error',
-			issue: `Unknown query reference "@query.${queryName}".`,
+			issue: `Unknown query reference "query.${queryName}".`,
 			hint: suggestQueryNameHint(queryName, env.knownQueryNames),
 			span,
 		});
@@ -302,7 +302,7 @@ function inferScalarExprInfo(
 					env.diagnostics.push({
 						code: 'WARN_MISSING_THIS_VALUE',
 						severity: 'warning',
-						issue: `Host note "@this" is unavailable while evaluating "${expr.raw}".`,
+						issue: `Host note "this" is unavailable while evaluating "${expr.raw}".`,
 						hint: null,
 						span,
 					});

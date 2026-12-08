@@ -52,6 +52,8 @@ export const UNSAFE_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
  * Reserved language keywords that cannot be bound as unquoted user variable or target names.
  */
 export const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = new Set([
+	'this',
+	'query',
 	'true',
 	'false',
 	'nil',
@@ -128,6 +130,22 @@ export function readRhizomeIdentifier(
 			}
 		}
 		const fullIdent = tokenizer.input.slice(begin, tokenizer.p);
+		if (fullIdent === '@this') {
+			const err = tokenizer.error(
+				"Retired '@this' syntax; host-note references now use bare 'this'",
+				begin,
+			) as Error & { hint?: string };
+			err.hint = "Use 'this' instead of '@this'.";
+			throw err;
+		}
+		if (fullIdent === '@query') {
+			const err = tokenizer.error(
+				"Retired '@query' syntax; query results now use bare 'query'",
+				begin,
+			) as Error & { hint?: string };
+			err.hint = "Use 'query.<name>' instead of '@query.<name>'.";
+			throw err;
+		}
 		if (
 			AT_TEMPORAL_ANCHOR_PREFIX_RE.test(fullIdent) &&
 			!isBareRelativeTemporalAtom(fullIdent.slice(1))
@@ -196,6 +214,12 @@ export function installContextAtScopePatch(): void {
 				if ('@item' in candidate) {
 					return candidate;
 				}
+			}
+			return this.globals;
+		}
+		if (key === 'this' || key === 'query') {
+			if (key in this.environments) {
+				return this.environments;
 			}
 			return this.globals;
 		}
@@ -422,7 +446,12 @@ export function createItemScopeRecord(item: unknown): Record<string, unknown> {
 		const keys = Object.keys(item);
 		for (let i = 0; i < keys.length; i++) {
 			const k = keys[i]!;
-			if (!k.startsWith('@') && !UNSAFE_PROTOTYPE_KEYS.has(k)) {
+			if (
+				!k.startsWith('@') &&
+				k !== 'this' &&
+				k !== 'query' &&
+				!UNSAFE_PROTOTYPE_KEYS.has(k)
+			) {
 				scope[k] = item[k];
 			}
 		}

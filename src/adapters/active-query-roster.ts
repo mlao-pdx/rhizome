@@ -241,6 +241,7 @@ interface ActiveSubscription {
 	readonly headingLevel: number | (() => number) | undefined;
 	lastHeadingLevel: number | undefined;
 	sourcePath: string | undefined;
+	readonly pinnedFromPath: string | null;
 	lastPayloadHash: string | null;
 }
 
@@ -385,8 +386,14 @@ export class ActiveQueryRoster {
 			typeof options?.sourcePath === 'string' && options.sourcePath.length > 0
 				? options.sourcePath
 				: undefined;
+		const pinnedFromPath =
+			typeof options?.pinnedFromPath === 'string' && options.pinnedFromPath.length > 0
+				? options.pinnedFromPath
+				: null;
+		const effectiveHostPath = pinnedFromPath ?? sourcePath;
 		const hasUpdateTarget =
-			(entries.length > 0 || sourcePath !== undefined) && typeof onUpdate === 'function';
+			(entries.length > 0 || effectiveHostPath !== undefined) &&
+			typeof onUpdate === 'function';
 		if ((!hasUpdateTarget && typeof onReset !== 'function') || signal?.aborted === true) {
 			return () => {};
 		}
@@ -445,6 +452,7 @@ export class ActiveQueryRoster {
 			headingLevel,
 			lastHeadingLevel: resolvedHeadingLevel,
 			sourcePath,
+			pinnedFromPath,
 			lastPayloadHash: hashVaultQueryResult(initialResult, {
 				includeHost: includeHostInHash,
 				includeLocations: includeLocationsInHash,
@@ -579,11 +587,20 @@ export class ActiveQueryRoster {
 				continue;
 			}
 			if (
+				sub.pinnedFromPath !== null &&
+				normOld !== normNew &&
+				(normalizePath(sub.pinnedFromPath) === normOld ||
+					normalizePath(sub.pinnedFromPath) === normNew)
+			) {
+				sub.lastPayloadHash = null;
+				this.renameRevision++;
+			}
+			if (
 				sub.sourcePath !== undefined &&
 				(sub.sourcePath === oldPath || normalizePath(sub.sourcePath) === normOld)
 			) {
 				sub.sourcePath = newPath;
-				if (normOld !== normNew) {
+				if (normOld !== normNew && sub.pinnedFromPath === null) {
 					sub.lastPayloadHash = null;
 				}
 				this.renameRevision++;
@@ -621,8 +638,9 @@ export class ActiveQueryRoster {
 				}
 				continue;
 			}
+			const effectiveSubHostPath = sub.pinnedFromPath ?? sub.sourcePath;
 			const hasUpdateTarget =
-				(sub.entries.length > 0 || sub.sourcePath !== undefined) &&
+				(sub.entries.length > 0 || effectiveSubHostPath !== undefined) &&
 				typeof sub.onUpdate === 'function';
 			if (!hasUpdateTarget) {
 				continue;
@@ -683,14 +701,15 @@ export class ActiveQueryRoster {
 
 			const uniqueSourcePaths = new Set<string>();
 			for (const sub of group.subs) {
-				if (sub.sourcePath === undefined) {
+				const effectiveHostPath = sub.pinnedFromPath ?? sub.sourcePath;
+				if (effectiveHostPath === undefined) {
 					continue;
 				}
 				const usesThisInQueries = sub.entries.some(([, rawQuery]) =>
-					/@this(?![a-zA-Z0-9_+-])/.test(rawQuery),
+					/(?:^|[^\p{L}\p{N}_@.-])this(?![\p{L}\p{N}_-])/u.test(rawQuery),
 				);
 				if (sub.includeHostInHash || usesThisInQueries) {
-					uniqueSourcePaths.add(sub.sourcePath);
+					uniqueSourcePaths.add(effectiveHostPath);
 				}
 			}
 
@@ -831,9 +850,10 @@ export class ActiveQueryRoster {
 						}
 						continue;
 					}
+					const effectiveHostPath = sub.pinnedFromPath ?? sub.sourcePath;
 					const subscriberResult: VaultQueryResult = {};
-					if (sub.sourcePath !== undefined && sub.includeHostInHash) {
-						const hostDoc = hostDocsByPath.get(sub.sourcePath) ?? null;
+					if (effectiveHostPath !== undefined && sub.includeHostInHash) {
+						const hostDoc = hostDocsByPath.get(effectiveHostPath) ?? null;
 						subscriberResult[HOST_QUERY_KEY] = hostDoc
 							? [toVaultQueryMatch(hostDoc)]
 							: [];
@@ -848,12 +868,12 @@ export class ActiveQueryRoster {
 					sub.lastHeadingLevel = resolvedSubHeadingLevel;
 					if (nextHash !== sub.lastPayloadHash) {
 						sub.lastPayloadHash = nextHash;
-						if (sub.sourcePath !== undefined && !sub.includeHostInHash) {
+						if (effectiveHostPath !== undefined && !sub.includeHostInHash) {
 							const hostDoc =
 								engineConfig !== null
 									? resolveHostDocument(
 											this.app,
-											sub.sourcePath,
+											effectiveHostPath,
 											engineConfig,
 											resolveLinkPath,
 											this.logger,
@@ -951,7 +971,7 @@ export class ActiveQueryRoster {
 					} else if (tok.tokenType === QueryReference) {
 						const decoded = decodeQueryReference(tok.image);
 						if (decoded.ok) {
-							const prefixLen = 7 + decoded.queryName.length; // '@query.' + queryName
+							const prefixLen = 6 + decoded.queryName.length; // 'query.' + queryName
 							queryRefs.push({
 								startOffset: tok.startOffset,
 								endOffset: tok.startOffset + tok.image.length,
@@ -967,10 +987,11 @@ export class ActiveQueryRoster {
 			};
 
 			for (const sub of group.subs) {
-				const subSourceKey = sub.sourcePath ?? '';
+				const effectiveHostPath = sub.pinnedFromPath ?? sub.sourcePath;
+				const subSourceKey = effectiveHostPath ?? '';
 				const subHostDoc =
-					sub.sourcePath !== undefined
-						? (hostDocsByPath.get(sub.sourcePath) ?? null)
+					effectiveHostPath !== undefined
+						? (hostDocsByPath.get(effectiveHostPath) ?? null)
 						: undefined;
 
 				const localInfoMap = new Map<string, TokenizedSubQuery>();
@@ -1037,7 +1058,7 @@ export class ActiveQueryRoster {
 					for (let i = info.queryRefs.length - 1; i >= 0; i--) {
 						const ref = info.queryRefs[i]!;
 						const depKey = resolvedRefKeys[i]!;
-						const replacement = `@query.${depKey}${ref.suffixAfterName}`;
+						const replacement = `query.${depKey}${ref.suffixAfterName}`;
 						rewritten =
 							rewritten.slice(0, ref.startOffset) +
 							replacement +
@@ -1052,7 +1073,7 @@ export class ActiveQueryRoster {
 						dedupKey = `__q${qIdx++}`;
 						queryToDedupKey.set(compositeKey, dedupKey);
 						dedupQueries[dedupKey] = rewritten;
-						if (info.directUsesThis && sub.sourcePath !== undefined) {
+						if (info.directUsesThis && effectiveHostPath !== undefined) {
 							queryHostDocs[dedupKey] = subHostDoc;
 						}
 					}
@@ -1106,9 +1127,10 @@ export class ActiveQueryRoster {
 					continue;
 				}
 
+				const effectiveHostPath = sub.pinnedFromPath ?? sub.sourcePath;
 				const subscriberResult: VaultQueryResult = {};
-				if (sub.sourcePath !== undefined && sub.includeHostInHash) {
-					const hostDoc = hostDocsByPath.get(sub.sourcePath) ?? null;
+				if (effectiveHostPath !== undefined && sub.includeHostInHash) {
+					const hostDoc = hostDocsByPath.get(effectiveHostPath) ?? null;
 					subscriberResult[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
 				}
 				const subResolvedMap = subDedupMaps.get(sub.id);
@@ -1132,13 +1154,13 @@ export class ActiveQueryRoster {
 				sub.lastHeadingLevel = resolvedSubHeadingLevel;
 				if (nextHash !== sub.lastPayloadHash) {
 					sub.lastPayloadHash = nextHash;
-					if (sub.sourcePath !== undefined && !sub.includeHostInHash) {
-						let hostDoc = hostDocsByPath.get(sub.sourcePath);
+					if (effectiveHostPath !== undefined && !sub.includeHostInHash) {
+						let hostDoc = hostDocsByPath.get(effectiveHostPath);
 						if (hostDoc === undefined && engineConfig !== null) {
 							hostDoc =
 								resolveHostDocument(
 									this.app,
-									sub.sourcePath,
+									effectiveHostPath,
 									engineConfig,
 									resolveLinkPath,
 									this.logger,
@@ -1146,7 +1168,7 @@ export class ActiveQueryRoster {
 									this.isIgnoredFile,
 									this.documentCache,
 								) ?? null;
-							hostDocsByPath.set(sub.sourcePath, hostDoc);
+							hostDocsByPath.set(effectiveHostPath, hostDoc);
 						}
 						subscriberResult[HOST_QUERY_KEY] = hostDoc
 							? [toVaultQueryMatch(hostDoc)]

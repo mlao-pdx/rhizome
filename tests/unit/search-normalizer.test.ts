@@ -1364,7 +1364,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 		// Stage-2 Liquid `| locations: "properties"` filters occurrence-level `tags` and `source`
 		const match = projectVaultQueryMatch(doc);
 		const tplRes = await renderRhizomeTemplate(
-			'{%- query notes -%}{%- endquery -%}{{ @this | locations: "properties" | where: (tags contains "character") | map: property | join: "," }}|{{ @this | locations: "properties" | where: (source == "rhizome") | map: property | join: "," }}',
+			'{%- query notes -%}{%- endquery -%}{{ this | locations: "properties" | where: (tags contains "character") | map: property | join: "," }}|{{ this | locations: "properties" | where: (source == "rhizome") | map: property | join: "," }}',
 			{
 				runQueries: async () => ({ notes: [match], [HOST_QUERY_KEY]: [match] }),
 			},

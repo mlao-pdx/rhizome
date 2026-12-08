@@ -49,7 +49,8 @@ function createPinnedGlobals(): Record<string, unknown> {
 	});
 	const globals: Record<string, unknown> = {
 		'@today': todayDrop,
-		'@this': { file: { basename: 'HostNote' }, tags: ['#host'] },
+		this: { file: { basename: 'HostNote' }, tags: ['#host'] },
+		query: { tasks: [{ title: 'T1' }] },
 		'@tz': 'UTC',
 	};
 	Object.defineProperty(globals, TEMPORAL_CONTEXT_META_SYMBOL, {
@@ -76,7 +77,7 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			const out = (await liquid.parseAndRender(
 				[
 					'empty={{ [].size }}',
-					'items={{ ["alpha", (x | upcase), (y * 2), @this.file.basename] | join: "|" }}',
+					'items={{ ["alpha", (x | upcase), (y * 2), this.file.basename] | join: "|" }}',
 					'sub={{ ["zero", "one", "two"][1] }}',
 					'nested={{ [[1, 2], [3, 4,]][1][0] }}',
 					'loop={% for tag in ["#a", "#b"] %}{{ tag }};{% endfor %}',
@@ -217,9 +218,9 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			expect(parsed.named.map((n) => n.key)).toEqual(['right', 'cutoff']);
 		});
 
-		it('enforces x -> leaf(x) omission on paths while requiring explicit as on literals and computed groups', () => {
+		it('enforces x -> leaf(x) omission on paths while requiring explicit as on literals, bare this/query, and computed groups', () => {
 			const parsed = parseArgListFromString(
-				'file.basename, @this.tags, title, "Book", 42, [1, 2], @today, (a + b)',
+				'file.basename, this.tags, title, "Book", 42, [1, 2], @today, (a + b), this, query',
 			);
 			expect(resolveStaticTargetSegments(parsed.positional[0]!)).toEqual(['basename']);
 			expect(resolveStaticTargetSegments(parsed.positional[1]!)).toEqual(['tags']);
@@ -229,17 +230,33 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			expect(resolveStaticTargetSegments(parsed.positional[5]!)).toBeNull();
 			expect(resolveStaticTargetSegments(parsed.positional[6]!)).toBeNull();
 			expect(resolveStaticTargetSegments(parsed.positional[7]!)).toBeNull();
+			expect(resolveStaticTargetSegments(parsed.positional[8]!)).toBeNull();
+			expect(resolveStaticTargetSegments(parsed.positional[9]!)).toBeNull();
 		});
 
-		it('rejects positional-after-named, as: option key, prototype pollution, @* bindings, and static quoted property paths', () => {
+		it('rejects positional-after-named, as: option key, prototype pollution, @* bindings, reserved this/query bindings, retired @this/@query, and static quoted property paths', () => {
 			expect(() => parseArgListFromString('right: "Qty", file.basename')).toThrow(
 				/cannot appear after named option/i,
 			);
 			expect(() => parseArgListFromString('as: "sankey"')).toThrow(/'as' is a keyword/i);
 			expect(() => parseArgListFromString('title as __proto__.polluted')).toThrow(/unsafe/i);
 			expect(() => parseArgListFromString('title as @illegal')).toThrow(/read-only '@'/i);
+			expect(() => parseArgListFromString('title as this')).toThrow(
+				/reserved keyword 'this'/i,
+			);
+			expect(() => parseArgListFromString('title as query')).toThrow(
+				/reserved keyword 'query'/i,
+			);
+			expect(() => parseArgListFromString('@this.file.basename')).toThrow(/Retired '@this'/i);
+			expect(() => parseArgListFromString('@query.tasks')).toThrow(/Retired '@query'/i);
 			expect(() => assertWritableUserIdentifier('@foo', "'assign'")).toThrow(
 				/read-only '@'/i,
+			);
+			expect(() => assertWritableUserIdentifier('this', "'assign'")).toThrow(
+				/reserved keyword 'this'/i,
+			);
+			expect(() => assertWritableUserIdentifier('query', "'assign'")).toThrow(
+				/reserved keyword 'query'/i,
 			);
 
 			const quotedArg = parseArgListFromString('"file.basename"').positional[0]!;
@@ -293,7 +310,15 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 
 			const ctx = new Context(
 				{
-					rows: [{ score: 10, '@this': { file: { basename: 'SPOOF' } } }, { score: 25 }],
+					rows: [
+						{
+							score: 10,
+							this: { file: { basename: 'SPOOF' } },
+							query: { tasks: [] },
+							properties: { this: 'propThisVal', query: 'propQueryVal' },
+						},
+						{ score: 25, properties: { this: 'secondThis', query: 'secondQuery' } },
+					],
 					scalars: [2, 5],
 					factor: 3,
 				},
@@ -305,7 +330,9 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			const out = (await liquid.parseAndRender(
 				[
 					'obj={{ rows | testSelect: (score * factor) | join: "," }}',
-					'host={{ rows | testSelect: @this.file.basename | join: "," }}',
+					'host={{ rows | testSelect: this.file.basename | join: "," }}',
+					'qsize={{ rows | testSelect: (query.tasks | size) | join: "," }}',
+					'propThis={{ rows | testSelect: .this | join: "," }}|{{ rows | testSelect: properties.query | join: "," }}',
 					'scalar={{ scalars | testSelect: (@item + 10) | join: "," }}',
 					'eager={{ "hi" | testPad: 5, with: "." }}',
 				].join('\n'),
@@ -313,7 +340,14 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			)) as string;
 
 			expect(out).toBe(
-				['obj=30,75', 'host=HostNote,HostNote', 'scalar=12,15', 'eager=hi...'].join('\n'),
+				[
+					'obj=30,75',
+					'host=HostNote,HostNote',
+					'qsize=1,1',
+					'propThis=propThisVal,secondThis|propQueryVal,secondQuery',
+					'scalar=12,15',
+					'eager=hi...',
+				].join('\n'),
 			);
 			expect(() => liquid.parse('{{ rows | testSelect: "score" }}')).toThrow(
 				/Remove quotes around property paths/i,

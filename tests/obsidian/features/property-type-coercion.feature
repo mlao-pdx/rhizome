@@ -53,7 +53,7 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         bddRating: "TBD"
         ---
 
-        Outliercheck: `◊ @this.properties.bddRating != 4.3`
+        Outliercheck: `◊ this.properties.bddRating != 4.3`
         """
       And a note "Test/coerce/book-absent.md" with content:
         """markdown
@@ -109,9 +109,9 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         {%- query pool -%}
           .bddSuite == "coerce-1-5"
         {%- endquery -%}
-        - whereGt: {{ @query.pool | where: (.bddRating > 4.3) | sort: file.basename | map: file.basename | join: "," }}
-        - whereNeq: {{ @query.pool | where: (.bddRating != 4.3) | sort: file.basename | map: file.basename | join: "," }}
-        - rejectNeq: {{ @query.pool | reject: (.bddRating != 4.3) | sort: file.basename | map: file.basename | join: "," }}
+        - whereGt: {{ query.pool | where: (.bddRating > 4.3) | sort: file.basename | map: file.basename | join: "," }}
+        - whereNeq: {{ query.pool | where: (.bddRating != 4.3) | sort: file.basename | map: file.basename | join: "," }}
+        - rejectNeq: {{ query.pool | reject: (.bddRating != 4.3) | sort: file.basename | map: file.basename | join: "," }}
         ```
         """
       When I open "Test/coerce/dashboard.md" in "Reading" mode
@@ -168,9 +168,9 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         {%- query peers -%}
           .bddSuite == "coerce-wb"
         {%- endquery -%}
-        {% for item in @query.highScores %}- {{ item.file.basename }} ({{ item.properties.bddScore }})
+        {% for item in query.highScores %}- {{ item.file.basename }} ({{ item.properties.bddScore }})
         {% endfor %}
-        {%- assign sortedPeers = @query.peers | sort: file.basename -%}
+        {%- assign sortedPeers = query.peers | sort: file.basename -%}
         {% for p in sortedPeers %}{% if p.file.basename == "fm-source" %}- fmQuoted={{ p.properties.bddOnlyInline | json }}{% endif %}{% if p.file.basename == "inline-peer" %}- peerNum={{ p.properties.bddPropNum | json }}{% endif %}
         {% endfor %}
         ```

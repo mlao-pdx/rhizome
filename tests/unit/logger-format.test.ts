@@ -65,11 +65,11 @@ describe('redactQuerySyntax', () => {
 		).toBe('(.xxxx / .xxxxx) * 999 >= 99 and .xxx <= @thisquarter-9q + 99min');
 	});
 
-	it('redacts sensitive letters and digits inside skipped Liquid inline and block comments while preserving query operators and built-in fields', () => {
+	it('redacts sensitive letters and digits inside skipped Liquid inline comments and preserves bare this/query keywords while redacting user query names and custom properties', () => {
 		const raw =
-			'{% # SecretNote 42 %} #work and {%- comment -%} Private 99 {%- endcomment -%} file.modified >= @today';
+			'{% # SecretNote 42 %} #work and {%- # Private 99 -%} file.modified >= @today and links -> this and .owner == this.properties.secretOwner and .up -> query.ActiveGoals and .score >= query.ActiveGoals.properties.minScore and .path == query.ActiveGoals.file.basename';
 		expect(redactQuerySyntax(raw)).toBe(
-			'{% # XxxxxxXxxx 99 %} #xxxx and {%- xxxxxxx -%} Xxxxxxx 99 {%- xxxxxxxxxx -%} file.modified >= @today',
+			'{% # XxxxxxXxxx 99 %} #xxxx and {%- # Xxxxxxx 99 -%} file.modified >= @today and links -> this and .xxxxx == this.properties.xxxxxxXxxxx and .xx -> query.XxxxxxXxxxx and .xxxxx >= query.XxxxxxXxxxx.properties.xxxXxxxx and .xxxx == query.XxxxxxXxxxx.file.basename',
 		);
 
 		const commentOnly = '{% # OnlySecret 123 %}';

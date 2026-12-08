@@ -1,6 +1,8 @@
 import {
 	analyzeQueryDependencyDag,
 	And,
+	AtQuery,
+	AtThis,
 	BooleanLiteral,
 	Colon,
 	Comma,
@@ -33,8 +35,6 @@ import {
 	RegexLiteral,
 	type ResolvedEngineConfig,
 	RParen,
-	scanLiquidBlockCommentEnd,
-	scanLiquidBlockCommentSpans,
 	type SearchAST,
 	SearchKw,
 	SearchLexer,
@@ -121,6 +121,8 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'endheading',
 	'target',
 	'frontmatter',
+	'prompt',
+	'suggest',
 	'render',
 	'layout',
 	'block',
@@ -131,8 +133,6 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'elsif',
 	'else',
 	'endif',
-	'unless',
-	'endunless',
 	'case',
 	'when',
 	'endcase',
@@ -141,8 +141,6 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'endcapture',
 	'raw',
 	'endraw',
-	'comment',
-	'endcomment',
 	'echo',
 	'in',
 	'as',
@@ -448,16 +446,6 @@ function scanOuterLiquidRegion(
 				cursor = end;
 				continue;
 			}
-			const blockCommentEnd = scanLiquidBlockCommentEnd(region, openIdx);
-			if (blockCommentEnd !== null) {
-				out.push({
-					startOffset: regionStart + openIdx,
-					endOffset: regionStart + blockCommentEnd,
-					kind: 'comment',
-				});
-				cursor = blockCommentEnd;
-				continue;
-			}
 		}
 
 		const { closeIdx, nextOpenIdx } = scanTagDelimiters(region, openIdx + 2, isTag);
@@ -501,30 +489,14 @@ function analyzeQueryBody(
 	const body = block.query;
 	const baseOffset = block.bodySpan.startOffset;
 
-	const blockCommentSpans = scanLiquidBlockCommentSpans(body);
-	for (const span of blockCommentSpans) {
-		tokensOut.push({
-			startOffset: baseOffset + span.startOffset,
-			endOffset: baseOffset + span.endOffset,
-			kind: 'comment',
-		});
-	}
-
 	LIQUID_INLINE_COMMENT_GLOBAL_RE.lastIndex = 0;
 	let m: RegExpExecArray | null;
 	while ((m = LIQUID_INLINE_COMMENT_GLOBAL_RE.exec(body)) !== null) {
-		const mStart = m.index;
-		const mEnd = mStart + m[0].length;
-		const insideBlockComment = blockCommentSpans.some(
-			(s) => mStart >= s.startOffset && mEnd <= s.endOffset,
-		);
-		if (!insideBlockComment) {
-			tokensOut.push({
-				startOffset: baseOffset + mStart,
-				endOffset: baseOffset + mEnd,
-				kind: 'comment',
-			});
-		}
+		tokensOut.push({
+			startOffset: baseOffset + m.index,
+			endOffset: baseOffset + m.index + m[0].length,
+			kind: 'comment',
+		});
 	}
 
 	const lexResult = SearchLexer.tokenize(body);
@@ -582,7 +554,9 @@ function analyzeQueryBody(
 			type === DurationLiteral ||
 			type === NumberLiteral ||
 			type === ThisReference ||
-			type === QueryReference
+			type === QueryReference ||
+			type === AtThis ||
+			type === AtQuery
 		) {
 			tokensOut.push({ startOffset, endOffset, kind: 'query-date' });
 		} else if (type === RegexLiteral) {
@@ -684,6 +658,10 @@ function templatesContainExternalInclude(templates: readonly Template[]): boolea
 	return false;
 }
 
+export interface AnalyzeRhizomeCodeBlockOptions {
+	readonly fromPath?: string | null | undefined;
+}
+
 /**
  * Analyzes a `rhizome` codeblock's outer LiquidJS syntax and inner `{% query %}` DSL blocks,
  * returning sorted, non-overlapping highlight token spans and sorted diagnostic spans.
@@ -693,8 +671,12 @@ export function analyzeRhizomeCodeBlock(
 	config: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	hostDoc?: NormalizedDocument | null,
+	options?: AnalyzeRhizomeCodeBlockOptions,
 ): CodeBlockAnalysis {
-	const { env, templates } = parseRhizomeTemplatePass1ForAnalysis(source);
+	const { env, templates } = parseRhizomeTemplatePass1ForAnalysis(
+		source,
+		options?.fromPath !== undefined ? { fromPath: options.fromPath } : undefined,
+	);
 	const queries: ExtractedQueryBlock[] = [...env.queries];
 	const rawTokens: CodeBlockTokenSpan[] = [];
 	const rawDiags: CodeBlockDiagnosticSpan[] = [];

@@ -1,10 +1,5 @@
-import {
-	FORBIDDEN_KEYS,
-	LIQUID_INLINE_COMMENT_PATTERN,
-	scanLiquidBlockCommentEnd,
-	scanLiquidRawBlockEnd,
-	type SourceSpan,
-} from '@core/search';
+import { FORBIDDEN_KEYS, LIQUID_INLINE_COMMENT_PATTERN, type SourceSpan } from '@core/search';
+import { scanLiquidRawBlockEnd } from './liquid-raw-scanner';
 import {
 	evalToken,
 	type Context,
@@ -189,7 +184,13 @@ export function parseQueryTagArgs(
 	if (rawName === 'this' || rawName === '@this') {
 		return fail(
 			`Reserved host reference '${rawName}' cannot be used as a query variable name.`,
-			"Choose a different variable name (for example '{% query current %}'); '@this' is reserved for the hosting note.",
+			"Choose a different variable name (for example '{% query current %}'); 'this' is reserved for the hosting note.",
+		);
+	}
+	if (rawName === 'query' || rawName === '@query') {
+		return fail(
+			`Reserved keyword '${rawName}' cannot be used as a query variable name.`,
+			"Choose a different variable name (for example '{% query results %}'); 'query' is reserved for query result collections.",
 		);
 	}
 	if (rawName === 'cutoff') {
@@ -280,55 +281,6 @@ export async function resolveDynamicQueryCutoff(
 }
 
 /**
- * Generic two-phase lookahead checking whether a `comment` tag at `fromIndex - 1` has a
- * matching `endcomment` followed by an `endquery` before the next `query`.
- */
-function hasMatchingCommentBeforeEndQuery<T>(
-	items: readonly T[],
-	fromIndex: number,
-	getTagName: (item: T) => string | null,
-): boolean {
-	let depth = 1;
-	let endCommentIdx = -1;
-	for (let i = fromIndex; i < items.length; i++) {
-		const name = getTagName(items[i]!);
-		if (name === 'comment') {
-			depth++;
-		} else if (name === 'endcomment') {
-			depth--;
-			if (depth === 0) {
-				endCommentIdx = i;
-				break;
-			}
-		}
-	}
-	if (endCommentIdx === -1) {
-		return false;
-	}
-	for (let j = endCommentIdx + 1; j < items.length; j++) {
-		const name = getTagName(items[j]!);
-		if (name === 'endquery') {
-			return true;
-		}
-		if (name === 'query') {
-			return false;
-		}
-	}
-	return false;
-}
-
-/**
- * Checks whether a `{% comment %}` token at the current front of `remainTokens` has a matching
- * `{% endcomment %}` that is still followed by a closing `{% endquery %}` before the next
- * `{% query %}` block.
- */
-function hasMatchingEndComment(remainTokens: readonly TopLevelToken[]): boolean {
-	return hasMatchingCommentBeforeEndQuery(remainTokens, 0, (tok) =>
-		TypeGuards.isTagToken(tok) ? tok.name : null,
-	);
-}
-
-/**
  * Raw character offsets and argument strings for a `{% query %} ... {% endquery %}` region
  * discovered by `scanQueryBlockSpans`.
  */
@@ -345,8 +297,6 @@ export interface ScannedQueryBlockSpan {
 const RAW_OPEN_TAG_RE = /^\{%-?\s*raw(?:\s+[\s\S]*?-?%\}|-?%\})$/;
 const QUERY_OPEN_TAG_RE = /^\{%-?\s*query(?:\s+([\s\S]*?)-?%\}|-?%\})$/;
 const ENDQUERY_TAG_RE = /^\{%-?\s*endquery(?:\s+[\s\S]*?-?%\}|-?%\})$/;
-const COMMENT_OPEN_TAG_RE = /^\{%-?\s*comment(?:\s+[\s\S]*?-?%\}|-?%\})$/;
-const ENDCOMMENT_TAG_RE = /^\{%-?\s*endcomment(?:\s+[\s\S]*?-?%\}|-?%\})$/;
 
 const RHIZOME_SCRIPT_TAG_RE = /^\{%-?\s*rhizome(?:\s+([\s\S]*?)-?%\}|-?%\})$/;
 
@@ -354,16 +304,15 @@ const UNIFIED_OUTER_SCAN_RE = new RegExp(
 	[
 		LIQUID_INLINE_COMMENT_PATTERN.source,
 		RHIZOME_SCRIPT_TAG_RE.source.slice(1, -1),
-		/\{%-?\s*(?:raw|query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|-?%\})/.source,
+		/\{%-?\s*(?:raw|query|endquery)(?:\s+[\s\S]*?-?%\}|-?%\})/.source,
 	].join('|'),
 	'g',
 );
 
-const UNIFIED_INNER_TAG_RE =
-	/\{%-?\s*(?:query|endquery|comment|endcomment)(?:\s+[\s\S]*?-?%\}|-?%\})/g;
+const UNIFIED_INNER_TAG_RE = /\{%-?\s*(?:query|endquery)(?:\s+[\s\S]*?-?%\}|-?%\})/g;
 
 interface InnerControlTag {
-	readonly kind: 'query' | 'endquery' | 'comment' | 'endcomment';
+	readonly kind: 'query' | 'endquery';
 	readonly start: number;
 	readonly end: number;
 }
@@ -380,25 +329,14 @@ function collectInnerControlTags(source: string): InnerControlTag[] {
 			tags.push({ kind: 'query', start, end });
 		} else if (ENDQUERY_TAG_RE.test(text)) {
 			tags.push({ kind: 'endquery', start, end });
-		} else if (COMMENT_OPEN_TAG_RE.test(text)) {
-			tags.push({ kind: 'comment', start, end });
-		} else if (ENDCOMMENT_TAG_RE.test(text)) {
-			tags.push({ kind: 'endcomment', start, end });
 		}
 	}
 	return tags;
 }
 
-function hasClosingCommentAndEndQuery(
-	tags: readonly InnerControlTag[],
-	fromIndex: number,
-): boolean {
-	return hasMatchingCommentBeforeEndQuery(tags, fromIndex, (tag) => tag.kind);
-}
-
 /**
  * Scans `source` in linear time for `{% query ... %} ... {% endquery %}` regions (and nested
- * `query ... endquery` blocks inside `{% rhizome %}`) outside outer `{% raw %}` and `{% comment %}` blocks.
+ * `query ... endquery` blocks inside `{% rhizome %}`) outside outer `{% raw %}` blocks.
  */
 export function scanQueryBlockSpans(source: string): readonly ScannedQueryBlockSpan[] {
 	const innerTags = collectInnerControlTags(source);
@@ -427,13 +365,6 @@ export function scanQueryBlockSpans(source: string): readonly ScannedQueryBlockS
 			}
 			continue;
 		}
-		if (COMMENT_OPEN_TAG_RE.test(matchedText)) {
-			const closeEnd = scanLiquidBlockCommentEnd(source, outerMatch.index);
-			if (closeEnd !== null) {
-				UNIFIED_OUTER_SCAN_RE.lastIndex = closeEnd;
-			}
-			continue;
-		}
 		const qMatch = QUERY_OPEN_TAG_RE.exec(matchedText);
 		if (!qMatch) {
 			continue;
@@ -448,19 +379,10 @@ export function scanQueryBlockSpans(source: string): readonly ScannedQueryBlockS
 			startTagIdx++;
 		}
 
-		let commentDepth = 0;
 		let closeTag: InnerControlTag | null = null;
 		for (let i = startTagIdx; i < innerTags.length; i++) {
 			const tag = innerTags[i]!;
-			if (tag.kind === 'comment') {
-				if (commentDepth > 0 || hasClosingCommentAndEndQuery(innerTags, i + 1)) {
-					commentDepth++;
-				}
-			} else if (tag.kind === 'endcomment') {
-				if (commentDepth > 0) {
-					commentDepth--;
-				}
-			} else if (commentDepth === 0 && tag.kind === 'endquery') {
+			if (tag.kind === 'endquery') {
 				closeTag = tag;
 				break;
 			}
@@ -506,7 +428,7 @@ export interface SeenQueryDefinition {
 	readonly file: string | null;
 }
 
-const QUERY_REF_IN_TEXT_RE = /@query\.([a-zA-Z_][a-zA-Z0-9_-]*)/g;
+const QUERY_REF_IN_TEXT_RE = /(?:^|[^a-zA-Z0-9_@.-])query\.([a-zA-Z_][a-zA-Z0-9_-]*)/g;
 
 /**
  * Parsed external partial or layout AST retained during Pass 1 for synchronous explain analysis.
@@ -660,27 +582,12 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 			const parsedArgs = parseQueryTagArgs(tagToken.args, headerSpan, externalFile);
 
 			let endTagToken: TagToken | null = null;
-			let commentDepth = 0;
 
 			while (remainTokens.length > 0) {
 				const tok = remainTokens.shift()!;
-				if (TypeGuards.isTagToken(tok)) {
-					if (tok.name === 'comment') {
-						if (commentDepth > 0 || hasMatchingEndComment(remainTokens)) {
-							commentDepth++;
-						}
-						continue;
-					}
-					if (tok.name === 'endcomment') {
-						if (commentDepth > 0) {
-							commentDepth--;
-						}
-						continue;
-					}
-					if (commentDepth === 0 && tok.name === 'endquery') {
-						endTagToken = tok;
-						break;
-					}
+				if (TypeGuards.isTagToken(tok) && tok.name === 'endquery') {
+					endTagToken = tok;
+					break;
 				}
 			}
 
@@ -816,7 +723,7 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 					const frozenPayload = Object.freeze(nextPayload);
 					env.payload = frozenPayload;
 					if (state !== null) {
-						state.rootRecord['@query'] = frozenPayload;
+						state.rootRecord['query'] = frozenPayload;
 					}
 					if (lazyRes.calloutMarkdown.length > 0) {
 						env.lazyCutoffCallouts.push(lazyRes.calloutMarkdown);
@@ -831,7 +738,7 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 					const frozenPayload = Object.freeze(nextPayload);
 					env.payload = frozenPayload;
 					if (state !== null) {
-						state.rootRecord['@query'] = frozenPayload;
+						state.rootRecord['query'] = frozenPayload;
 					}
 				}
 			}

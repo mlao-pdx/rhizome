@@ -14,7 +14,7 @@ Feature: Sample workbench preview regions, Extended Explain Plan, and Live Previ
         {%- query items -%}
           .bddSuite == "workbench"
         {%- endquery -%}
-        {%- assign ordered = @query.items | sort: file.basename -%}
+        {%- assign ordered = query.items | sort: file.basename -%}
         {% for item in ordered %}- {{ item.file.basename }}
         {% endfor %}
         ```
@@ -89,9 +89,9 @@ Feature: Sample workbench preview regions, Extended Explain Plan, and Live Previ
           .bddSuite == "wb-explain" and .kind == "epic"
         {%- endquery -%}
         {%- query stories -%}
-          .bddSuite == "wb-explain" and .kind == "task" and links -> @query.epics and .bddEstimate >= 1
+          .bddSuite == "wb-explain" and .kind == "task" and links -> query.epics and .bddEstimate >= 1
         {%- endquery -%}
-        {% for s in @query.stories %}- {{ s.file.basename }} ({{ s.properties.bddEstimate }})
+        {% for s in query.stories %}- {{ s.file.basename }} ({{ s.properties.bddEstimate }})
         {% endfor %}
         ```
         """
@@ -123,7 +123,7 @@ Feature: Sample workbench preview regions, Extended Explain Plan, and Live Previ
         {%- query items -%}
           file.parent == "Test/wb"
         {%- endquery -%}
-        - Count: {{ @query.items | size }}
+        - Count: {{ query.items | size }}
         ```
         """
       When I open "Test/wb/fold-guard.md" in "Live Preview" mode

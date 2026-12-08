@@ -1,5 +1,6 @@
 import { type MarkdownPostProcessorContext, MarkdownRenderChild, MarkdownRenderer } from 'obsidian';
 import {
+	hasFatalTemplateDiagnostics,
 	isPathInTemplatesFolder,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesHost,
@@ -343,11 +344,19 @@ export async function processRhizomeCodeBlock(
 		const renderCache = plugin.codeBlockRenderCache;
 		const templateRevision = plugin.activeQueryRoster?.templateRevision ?? 0;
 
+		const { fromPath, fenceDiagnostic } = inspectMountedCodeBlockFence(
+			ctx,
+			el,
+			'rhizome',
+			plugin.app.vault.configDir,
+		);
+
 		const cachedPass1 = renderCache?.getPass1(
 			currentSourcePath,
 			source,
 			folderConfig,
 			templateRevision,
+			fromPath,
 		);
 		let parsed: Awaited<ReturnType<typeof parseRhizomeTemplatePass1Async>>;
 		let referencesHost: boolean;
@@ -372,12 +381,13 @@ export async function processRhizomeCodeBlock(
 					source,
 					folderConfig,
 					(vaultRelativePath) => readVaultTemplateNote(plugin, vaultRelativePath),
+					fromPath !== null ? { fromPath } : undefined,
 				);
 				const refHost = parsedTemplateReferencesHost(source, p);
 				const loopTag = parsedTemplateHasLoopTag(source, p);
 				const refLocs = parsedTemplateReferencesLocations(source, p);
 				const refTopo = parsedTemplateReferencesSpatialTopology(source, p);
-				if (p.env.diagnostics.length === 0 && p.templates !== null) {
+				if (!hasFatalTemplateDiagnostics(p.env.diagnostics) && p.templates !== null) {
 					renderCache?.setPass1(
 						currentSourcePath,
 						source,
@@ -388,6 +398,7 @@ export async function processRhizomeCodeBlock(
 						loopTag,
 						refLocs,
 						refTopo,
+						fromPath,
 					);
 				}
 				return {
@@ -405,6 +416,7 @@ export async function processRhizomeCodeBlock(
 						folderConfig,
 						templateRevision,
 						runPass1,
+						fromPath,
 					)
 				: await runPass1();
 			parseDurationMs = Math.max(0, Date.now() - parseStartedAt);
@@ -419,7 +431,6 @@ export async function processRhizomeCodeBlock(
 			return;
 		}
 
-		const { fenceDiagnostic } = inspectMountedCodeBlockFence(ctx, el, 'rhizome');
 		if (fenceDiagnostic !== null) {
 			parsed = {
 				...parsed,
@@ -431,7 +442,7 @@ export async function processRhizomeCodeBlock(
 			};
 		}
 
-		if (parsed.env.diagnostics.length > 0 || parsed.templates === null) {
+		if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {
 			const generation = ++renderGeneration;
 			await plugin.query(Object.freeze({}), {
 				referenceTimeMs,
@@ -497,6 +508,7 @@ export async function processRhizomeCodeBlock(
 			source,
 			parsed.env.fileSources,
 			'rhizome',
+			fromPath,
 		);
 		if (plugin.renderSentinelStore) {
 			await plugin.renderSentinelStore.ensureHydrated();
@@ -563,6 +575,7 @@ export async function processRhizomeCodeBlock(
 
 		const isTemplatePreview =
 			currentSourcePath.length > 0 &&
+			fromPath === null &&
 			isPathInTemplatesFolder(currentSourcePath, folderConfig);
 		const queries = parsed.env.queries;
 		const pass15Queries = isTemplatePreview
@@ -674,6 +687,8 @@ export async function processRhizomeCodeBlock(
 					newPayload,
 					updatedResult,
 					'rhizome',
+					undefined,
+					fromPath,
 				);
 			}
 			if (hasCommittedRender && updatedResult.markdown === lastCommittedMarkdown) {
@@ -720,6 +735,7 @@ export async function processRhizomeCodeBlock(
 				unchangedPayloadHash,
 				stateRev,
 				'rhizome',
+				fromPath,
 			);
 		};
 		const subscriptionOptions = {
@@ -735,8 +751,12 @@ export async function processRhizomeCodeBlock(
 			...(!isTemplatePreview && currentSourcePath.length > 0
 				? { sourcePath: currentSourcePath }
 				: {}),
+			...(fromPath !== null ? { pinnedFromPath: fromPath } : {}),
 		};
-		const mountOnUpdate = hasAnyQueries || currentSourcePath.length > 0 ? onUpdate : undefined;
+		const mountOnUpdate =
+			hasAnyQueries || currentSourcePath.length > 0 || fromPath !== null
+				? onUpdate
+				: undefined;
 
 		const currentTemplateRevAtMount = plugin.activeQueryRoster?.templateRevision ?? 0;
 		const stateRevisionBeforeQuery = plugin.activeQueryRoster?.stateRevision ?? 0;
@@ -749,6 +769,7 @@ export async function processRhizomeCodeBlock(
 					currentTemplateRevAtMount,
 					stateRevisionBeforeQuery,
 					'rhizome',
+					fromPath,
 				)
 			: undefined;
 		if (remountHit !== undefined) {
@@ -840,6 +861,7 @@ export async function processRhizomeCodeBlock(
 							templateRevision,
 							payloadHash,
 							'rhizome',
+							fromPath,
 						)
 					: undefined;
 			if (cachedByPayload !== undefined) {
@@ -854,6 +876,8 @@ export async function processRhizomeCodeBlock(
 					initialPayload,
 					cachedByPayload,
 					'rhizome',
+					undefined,
+					fromPath,
 				);
 				return {
 					payload: initialPayload,
@@ -928,6 +952,8 @@ export async function processRhizomeCodeBlock(
 					initialPayload,
 					initialResult,
 					'rhizome',
+					undefined,
+					fromPath,
 				);
 			}
 
@@ -951,6 +977,7 @@ export async function processRhizomeCodeBlock(
 							templateRevision: currentTemplateRevAtMount,
 							stateRevision: stateRevisionBeforeQuery,
 							flavor: 'rhizome',
+							fromPath,
 						},
 						cycleSignal,
 						executeInitialQueryAndPass2,

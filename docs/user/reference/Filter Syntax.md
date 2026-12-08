@@ -248,7 +248,7 @@ Subquery ::= "{" OrExpression? "}"
 | `<`, `<=`, `>`, `>=` | `number`, ISO/relative `date` & `datetime`, `string`            | Numeric, half-open temporal interval, or Unicode code-point ordering. Disallowed on `null` and `boolean`.                |
 | `contains`           | `string` or `[[wikilink]]`                                      | Case-sensitive substring match on scalars or element match across multi-value collections.                               |
 | `matches`            | `/pattern/imsu`                                                 | Regular expression test (`i`, `m`, `s`, `u` flags supported; lexed contextually immediately after comparison operators). |
-| `*`, `/`, `%`        | `number` (including `@this.*` and `@query.*` projections)       | Left-associative floating-point arithmetic; `/ 0`, `% 0`, and missing operands propagate `4VL VACUOUS`.                  |
+| `*`, `/`, `%`        | `number` (including `this.*` and `query.*` projections)         | Left-associative floating-point arithmetic; `/ 0`, `% 0`, and missing operands propagate `4VL VACUOUS`.                  |
 | `+`, `-`             | `number ± number`, `temporal ± duration`, `duration + temporal` | Numeric addition/subtraction or 9-unit temporal shifting (`y`, `q`, `mo`, `w`, `d`, `h`, `min`/`m`, `s`, `ms`).          |
 
 - **Same-note & general LHS/RHS expressions:** Any scalar or temporal expression can appear on either side of a comparison — for example, `(.done / .total) * 100 >= 80`, `.due <= .start + 3w`, `tasks { completed > due }`, or `@today == .window`.
@@ -297,7 +297,7 @@ Traverse outgoing (`links ->`, `embeds ->`) or incoming (`backlinks <-` / `links
 {% endquery %}
 ```
 
-Graph targets can be an inline `{ ... }` subquery, a prior `@query.<name>` result set, or the hosting note `@this`.
+Graph targets can be an inline `{ ... }` subquery, a prior `query.<name>` result set, or the hosting note `this`.
 
 ---
 
@@ -321,4 +321,4 @@ Graph targets can be an inline `{ ... }` subquery, a prior `@query.<name>` resul
 
 ## 6. Retired Legacy Constructs
 
-Uppercase boolean keywords (`AND`, `OR`, `NOT`), prefix `!` / `-` negation, single `=` equality, unquoted RHS strings, colon scopes (`tag:work`), and legacy Dataview field aliases (`file.ext`, `file.ctime`, `file.mtime`) are rejected in Pass 1 with targeted fix-it hints.
+Uppercase boolean keywords (`AND`, `OR`, `NOT`), prefix `!` / `-` negation, single `=` equality, unquoted RHS strings, colon scopes (`tag:work`), legacy `@this` / `@query` sigils (`Use 'this' instead of '@this'`; `Use 'query.<name>' instead of '@query.<name>'`), block `{% comment %}...{% endcomment %}` comments (`Use inline '{% # ... %}' comments instead`), and legacy Dataview field aliases (`file.ext`, `file.ctime`, `file.mtime`) are rejected in Pass 1 with targeted fix-it hints.

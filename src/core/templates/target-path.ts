@@ -193,6 +193,12 @@ export function normalizeAndValidateTargetPath(
 	return { ok: true, path: joined };
 }
 
+export {
+	type PinnedFromPathValidationResult,
+	validateAndNormalizePinnedFromPath,
+	type ValidatePinnedFromPathOptions,
+} from './pinned-from-path';
+
 function normalizeExistingPathLower(rawPath: string): string {
 	return rawPath
 		.replace(NBSP_CHAR_RE, ' ')

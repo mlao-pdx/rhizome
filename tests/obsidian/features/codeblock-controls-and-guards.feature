@@ -63,7 +63,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
 
         ```rhizome
         {%- query items -%}.bddSuite == "cb22-copy"{%- endquery -%}
-        {%- assign ordered = @query.items | sort: file.basename -%}
+        {%- assign ordered = query.items | sort: file.basename -%}
         {{ "**Items**: " }}{{ ordered | map: file.basename | join: ", " }}
         ```
         """

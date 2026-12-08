@@ -167,19 +167,22 @@ export async function buildDynamicRuntimeContextWithConfig(
 
 /**
  * Inspects the opening fence line of a mounted `rhizome` or `rhizome-sample` codeblock via
- * `ctx.getSectionInfo(el)` using {@link parseOpeningFenceLine}, returning its `tabMode` and any
- * Pass-1 `TEMPLATE_SYNTAX_ERROR` diagnostic when invalid extra fence tokens are present.
+ * `ctx.getSectionInfo(el)` using {@link parseOpeningFenceLine}, returning its `tabMode`,
+ * normalized `fromPath`, and any Pass-1 `TEMPLATE_SYNTAX_ERROR` diagnostic when invalid
+ * fence options are present.
  */
 export function inspectMountedCodeBlockFence(
 	ctx: MarkdownPostProcessorContext,
 	el: HTMLElement,
 	fallbackFlavor: RhizomeCodeBlockFlavor = 'rhizome',
+	configDir?: string | null,
 ): {
 	readonly tabMode: TemplateTargetTabMode;
+	readonly fromPath: string | null;
 	readonly fenceDiagnostic: TemplateDiagnostic | null;
 } {
 	if (typeof ctx.getSectionInfo !== 'function') {
-		return { tabMode: 'background', fenceDiagnostic: null };
+		return { tabMode: 'background', fromPath: null, fenceDiagnostic: null };
 	}
 	const sectionInfo = ctx.getSectionInfo(el);
 	const lineStart = sectionInfo?.lineStart;
@@ -191,29 +194,34 @@ export function inspectMountedCodeBlockFence(
 		typeof docText !== 'string' ||
 		docText.length === 0
 	) {
-		return { tabMode: 'background', fenceDiagnostic: null };
+		return { tabMode: 'background', fromPath: null, fenceDiagnostic: null };
 	}
 	const lines = docText.split(/\r?\n/);
 	const fenceLine = lines[lineStart] ?? '';
-	const parsed = parseOpeningFenceLine(fenceLine, 0);
+	const parsed = parseOpeningFenceLine(
+		fenceLine,
+		0,
+		configDir !== undefined ? { configDir } : undefined,
+	);
 	if (!parsed || parsed.flavor === null) {
-		return { tabMode: 'background', fenceDiagnostic: null };
+		return { tabMode: parsed?.tabMode ?? 'background', fromPath: null, fenceDiagnostic: null };
 	}
 	if (parsed.fenceInfoError !== null) {
-		const flavor = parsed.flavor ?? fallbackFlavor;
+		void fallbackFlavor;
 		return {
 			tabMode: 'background',
+			fromPath: null,
 			fenceDiagnostic: Object.freeze({
 				code: 'TEMPLATE_SYNTAX_ERROR',
 				severity: 'error',
-				issue: `Unrecognized fence option '${parsed.fenceInfoError.rawExtra}' on opening '\`\`\`${flavor}' fence.`,
-				hint: `Supported opening fence tab modes are 'active' and 'closed' (or omit for 'background'), e.g., '\`\`\`${flavor} active'.`,
+				issue: parsed.fenceInfoError.issue,
+				hint: parsed.fenceInfoError.hint,
 				span: null,
 				file: null,
 			}),
 		};
 	}
-	return { tabMode: parsed.tabMode, fenceDiagnostic: null };
+	return { tabMode: parsed.tabMode, fromPath: parsed.fromPath, fenceDiagnostic: null };
 }
 
 export async function buildNewNotePreviewRuntimeContext(

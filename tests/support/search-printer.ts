@@ -177,8 +177,8 @@ export function printAST(ast: SearchAST): string {
 				ast.target.kind === 'subquery'
 					? `{ ${printAST(ast.target.ast)} }`
 					: ast.target.kind === 'query_ref'
-						? `@query.${ast.target.queryName}`
-						: '@this';
+						? `query.${ast.target.queryName}`
+						: 'this';
 			return `${ast.scope} ${arrow} ${tgt}`;
 		}
 		case 'PROPERTY_GRAPH_FILTER': {
@@ -191,8 +191,8 @@ export function printAST(ast: SearchAST): string {
 				ast.target.kind === 'subquery'
 					? `{ ${printAST(ast.target.ast)} }`
 					: ast.target.kind === 'query_ref'
-						? `@query.${ast.target.queryName}`
-						: '@this';
+						? `query.${ast.target.queryName}`
+						: 'this';
 			return `${sel} ${arrow} ${tgt}`;
 		}
 		case 'NOT': {

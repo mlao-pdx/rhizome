@@ -189,9 +189,9 @@ const atomArb = fc.oneof(
 	textComparisonArb,
 	regexMatchArb,
 	fc.constantFrom(
-		'.status == @this.properties.status',
-		'tags == @this.tags',
-		'file.basename == @this.file.basename',
+		'.status == this.properties.status',
+		'tags == this.tags',
+		'file.basename == this.file.basename',
 	),
 );
 

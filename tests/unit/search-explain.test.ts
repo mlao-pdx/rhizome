@@ -75,7 +75,7 @@ describe('Query Explain Analysis & Callout Rendering', () => {
 			'and .(Frodo > (Inciting Incident | Hero Moment)) is not null',
 			'and tasks { status == "open" and priority == "high" }',
 			'and search("synaptic*", #neuro, near: 6, fuzzy: 1)',
-			'and links ->1..2 @query.goals',
+			'and links ->1..2 query.goals',
 		].join(' ');
 
 		const analysis = analyzeQueryExplain(query, cfg, REF_TIME_MS, {

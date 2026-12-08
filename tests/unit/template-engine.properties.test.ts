@@ -14,6 +14,7 @@ import { assertProperty } from '../support/assertProperty';
 
 const RESERVED_NAMES = new Set([
 	'this',
+	'query',
 	'explain',
 	'cutoff',
 	'as',
@@ -69,7 +70,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 				const template = specs
 					.map(
 						(s) =>
-							`{% query ${s.name} %}${s.query}{% endquery %}\n{{ @query.${s.name}.size }}`,
+							`{% query ${s.name} %}${s.query}{% endquery %}\n{{ query.${s.name}.size }}`,
 					)
 					.join('\n');
 
@@ -119,11 +120,11 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 				const template = entries
 					.map(
 						(e) =>
-							`{% query ${e.name} %}${e.status === 'failed' ? '[unclosed' : e.query}{% endquery %}\nCOUNT_${e.name}={{ @query.${e.name}.size | default: -1 }}`,
+							`{% query ${e.name} %}${e.status === 'failed' ? '[unclosed' : e.query}{% endquery %}\nCOUNT_${e.name}={{ query.${e.name}.size | default: -1 }}`,
 					)
 					.concat([
-						'HOST={{ @this.file.basename }}',
-						'HIDDEN_HOST={{ @query["◊host"] | default: "NONE" }}',
+						'HOST={{ this.file.basename }}',
+						'HIDDEN_HOST={{ query["◊host"] | default: "NONE" }}',
 						'RANGE={{ @yesterday..@tomorrow }}',
 						'CMP={% if @today == @thisyear and @yesterday < @today and @tomorrow > @today %}OK{% endif %}',
 					])
@@ -200,8 +201,9 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 			'{% endcomment %}',
 			'{%-endcomment-%}',
 			'{% comment %} a {% comment %} b {% endcomment %} c {% endcomment %}',
-			'{% raw-%}{{ @this }}{%-endraw-%}',
+			'{% raw-%}{{ this }}{%-endraw-%}',
 			'{% # comment %}',
+			'{{ query.a.size }}',
 			'{{ @query.a.size }}',
 			'{% for x in ["a", "b"] %}{{ x }}{{ @loop.index }}{% endfor %}',
 			'{% if unclosed %}',
@@ -368,7 +370,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					expect(formatMomentDate(ms, 'YYYY-MM-DD', 'UTC', 'UTC', locale)).toBe(isoDate);
 
 					const res = await renderRhizomeTemplate(
-						`M={{ @this.file.created | date: ${JSON.stringify(momentFmt)}, tz: ${JSON.stringify(tz)} }}\nP={{ @this.file.created | date: ${JSON.stringify(preset)}, tz: ${JSON.stringify(tz)} }}`,
+						`M={{ this.file.created | date: ${JSON.stringify(momentFmt)}, tz: ${JSON.stringify(tz)} }}\nP={{ this.file.created | date: ${JSON.stringify(preset)}, tz: ${JSON.stringify(tz)} }}`,
 						{
 							runQueries: async () => ({
 								'◊host': [{ file: { created: ms }, properties: {} }],
@@ -426,7 +428,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 									: `cutoff: ${s.cutoffOpt}`;
 						const headerArgs =
 							cutoffArg.length > 0 ? `${s.name}, ${cutoffArg}` : s.name;
-						return `{% query ${headerArgs} %}#tag{% endquery %}\nSIZE_${s.name}={{ @query.${s.name}.size }}`;
+						return `{% query ${headerArgs} %}#tag{% endquery %}\nSIZE_${s.name}={{ query.${s.name}.size }}`;
 					})
 					.join('\n');
 				const template = `BODY_START\n${templateBody}`;

@@ -254,7 +254,7 @@ describe('Liquid table filter (tableFilter, resolveTableAlignments, formatTableC
 			const rendered = await renderRhizomeTemplate(
 				[
 					'{%- query books -%}#scifi{%- endquery -%}',
-					'{{ @query.books | table: file.basename as Titel, tags as Schlagworte, properties.rating as Wertung, right: "Wertung" }}',
+					'{{ query.books | table: file.basename as Titel, tags as Schlagworte, properties.rating as Wertung, right: "Wertung" }}',
 				].join('\n'),
 				{
 					runQueries: async () => ({ books: matches }),

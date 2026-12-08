@@ -39,6 +39,14 @@ function colValues(table: PickleTable): string[] {
 	return (skip ? table.rows.slice(1) : table.rows).map((r) => (r.cells[0]?.value ?? '').trim());
 }
 
+Then(
+	'the rendered Rhizome block at index {int} should list:',
+	async (w, idx: number, table: PickleTable) => {
+		const snap = await dom(w);
+		expect(snap.codeblocks.length, `viewText=${snap.viewText}`).toBeGreaterThan(idx);
+		expect(snap.codeblocks[idx]!.items).toEqual(colValues(table));
+	},
+);
 Then('the rendered Rhizome block should list:', async (w, table: PickleTable) => {
 	expect((await firstCodeblock(w)).items).toEqual(colValues(table));
 });
@@ -128,6 +136,16 @@ Then(
 		).toBe(true);
 	},
 );
+Then(
+	'the editor should report a Rhizome lint warning with code {string}',
+	async (w, code: string) => {
+		const diags = (await editor(w)).cm6.diagnostics;
+		expect(
+			diags.some((d) => d.severity === 'warning' && d.code === code),
+			JSON.stringify(diags),
+		).toBe(true);
+	},
+);
 Then('the editor should have no Rhizome lint diagnostics', async (w) => {
 	expect((await editor(w)).cm6.diagnostics.filter((d) => d.source === 'rhizome')).toEqual([]);
 });
@@ -168,6 +186,12 @@ Then('the sample workbench target pill should be {string}', async (w, expected: 
 });
 Then('the sample workbench tab pill should be {string}', async (w, expected: string) => {
 	expect((await firstWorkbench(w)).tabModePill).toBe(expected);
+});
+Then('the sample workbench from pill should be {string}', async (w, expected: string) => {
+	expect((await firstWorkbench(w)).fromPathPill).toBe(expected);
+});
+Then('the sample workbench should have no target pill', async (w) => {
+	expect((await firstWorkbench(w)).targetPathPill).toBeNull();
 });
 Then('Live Preview should keep the sample workbench mounted', async (w) => {
 	const s = await dom(w);

@@ -16,6 +16,7 @@ Rhizome's documentation follows the four Diátaxis quadrants alongside a live sa
 Complete syntax, grammar, type coercion, and normalization specifications:
 
 - [[Reference/Filter Syntax|Filter Syntax]] — Document data model (`VaultQueryMatch`), formal grammar with generated railroad diagrams, boolean/comparison/epistemic operators, graph traversal arrows, correlated subqueries, and positional `search(...)`.
+- [[Reference/Template Syntax|Template Syntax]] — LiquidJS `10.31.0` execution model, bare `this` and `query` namespaces, read-only `@*` runtime globals, opening-fence `from "<path>"` host pinning, inline `◊` expressions, partials/layouts, and supported vs. retired tags.
 - [[Reference/Property Types and Coercion|Property Types and Coercion]] — Three-rung property type precedence (explicit `.obsidian/types.json`, one-way frontmatter-to-inline propagation, and per-occurrence assessment), symmetric scalar projection, and harmonized runtime target coercion.
 - [[Reference/Classifier Algebra|Classifier Algebra]] — Structured `classify()` headers (`(...)`, adjacency concatenation, context `>`, alternate `|`), escaping rules, outcome limits, classified frontmatter keys, and wildcard `.(...)` selectors.
 - [[Reference/Inline Properties|Inline Properties]] — Delimited `.` / `!` / `~` comment carriers, `bare` list properties, standalone `◊prepend` / `◊append` PositionMarkers, Unified Scanner excluded ranges, tag attribution, and legacy Dataview fallback.

@@ -1,21 +1,4 @@
 import { createToken, Lexer, type CustomPatternMatcherFunc } from 'chevrotain';
-import {
-	matchLiquidBlockComment,
-	readUndelimitedLiquidTagName,
-	scanLiquidBlockCommentEnd,
-	scanLiquidBlockCommentSpans,
-	scanLiquidRawBlockEnd,
-	type LiquidCommentSpan,
-} from './liquid-comment-matcher';
-
-export {
-	matchLiquidBlockComment,
-	readUndelimitedLiquidTagName,
-	scanLiquidBlockCommentEnd,
-	scanLiquidBlockCommentSpans,
-	scanLiquidRawBlockEnd,
-	type LiquidCommentSpan,
-};
 
 export const WhiteSpace = createToken({
 	name: 'WhiteSpace',
@@ -37,14 +20,8 @@ export const LiquidInlineComment = createToken({
 	group: Lexer.SKIPPED,
 });
 
-export const LiquidBlockComment = createToken({
-	name: 'LiquidBlockComment',
-	pattern: matchLiquidBlockComment,
-	line_breaks: true,
-	group: Lexer.SKIPPED,
-});
-
 const UNICODE_IDENT_START_RE = /[\p{L}_]/uy;
+const UNICODE_IDENT_CONT_RE = /[\p{L}\p{N}_-]/uy;
 const UNICODE_SEGMENT_RE = /[\p{L}\p{N}_]+(?:-+[\p{L}\p{N}_]+)*/uy;
 
 function matchStickyAt(re: RegExp, text: string, pos: number): number {
@@ -103,6 +80,28 @@ function consumeDotPathTail(text: string, startPos: number): number {
 	return i;
 }
 
+const matchThis: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (!text.startsWith('this', startOffset)) return null;
+	const after = startOffset + 4;
+	if (after < text.length && matchStickyAt(UNICODE_IDENT_CONT_RE, text, after) !== after) {
+		return null;
+	}
+	const end =
+		after < text.length && text[after] === '.' ? consumeDotPathTail(text, after) : after;
+	return [text.slice(startOffset, end)] as RegExpExecArray;
+};
+
+const matchQuery: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (!text.startsWith('query', startOffset)) return null;
+	const after = startOffset + 5;
+	if (after < text.length && matchStickyAt(UNICODE_IDENT_CONT_RE, text, after) !== after) {
+		return null;
+	}
+	const end =
+		after < text.length && text[after] === '.' ? consumeDotPathTail(text, after) : after;
+	return [text.slice(startOffset, end)] as RegExpExecArray;
+};
+
 const matchAtThis: CustomPatternMatcherFunc = (text, startOffset) => {
 	if (!text.startsWith('@this', startOffset)) return null;
 	const after = startOffset + 5;
@@ -153,17 +152,31 @@ export const WikiLinkValue = createToken({
 	pattern: /\[\[[^\]\r\n]+\]\]/,
 });
 
+export const AtThis = createToken({
+	name: 'AtThis',
+	label: 'retired @this',
+	pattern: matchAtThis,
+	line_breaks: true,
+});
+
+export const AtQuery = createToken({
+	name: 'AtQuery',
+	label: 'retired @query',
+	pattern: matchAtQuery,
+	line_breaks: true,
+});
+
 export const ThisReference = createToken({
 	name: 'ThisReference',
-	label: '@this reference',
-	pattern: matchAtThis,
+	label: 'this reference',
+	pattern: matchThis,
 	line_breaks: true,
 });
 
 export const QueryReference = createToken({
 	name: 'QueryReference',
-	label: '@query reference',
-	pattern: matchAtQuery,
+	label: 'query reference',
+	pattern: matchQuery,
 	line_breaks: true,
 });
 
@@ -341,8 +354,9 @@ export const Identifier = createToken({
 export const ALL_TOKENS = [
 	WhiteSpace,
 	LiquidInlineComment,
-	LiquidBlockComment,
 	WikiLinkValue,
+	AtThis,
+	AtQuery,
 	ThisReference,
 	QueryReference,
 	DateTimeLiteral,

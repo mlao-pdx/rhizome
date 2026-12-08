@@ -538,7 +538,7 @@ describe('BacklinkIndex', () => {
 					field: (f: unknown) => (f === editorInfoField ? { file: host } : undefined),
 				},
 			} as never;
-			const codeBlock = '{% query q %}backlinks.path == @this.backlinks.path{% endquery %}';
+			const codeBlock = '{% query q %}backlinks.path == this.backlinks.path{% endquery %}';
 
 			// Initial analysis primes hostResolutionCache at revision=1, projectionRevision=1
 			const ensureFreshSpy = vi.spyOn(docCache, 'ensureFresh');
@@ -550,7 +550,7 @@ describe('BacklinkIndex', () => {
 
 			// Calling again with a distinct codeblock while backlink projectionRevision is unchanged hits hostResolutionCache
 			analysisCache.getCachedAnalysis(
-				'{% query q2 %}backlinks.path == @this.backlinks.path{% endquery %}',
+				'{% query q2 %}backlinks.path == this.backlinks.path{% endquery %}',
 				mockView,
 			);
 			expect(ensureFreshSpy).toHaveBeenCalledTimes(1);
@@ -566,6 +566,38 @@ describe('BacklinkIndex', () => {
 			const second = analysisCache.getCachedAnalysis(codeBlock, mockView);
 			expect(second.diagnostics).toEqual([]);
 			expect(ensureFreshSpy).toHaveBeenCalledTimes(2);
+
+			// Excluded template notes: unpinned analysis omits missing-host warning (simulated newNote mode),
+			// whereas explicit `fromPath` pointing to the excluded template note reports WARN_MISSING_THIS_VALUE!
+			const tplFile = makeFile('◊Rhizome/templates/Daily.md');
+			const ignoreTemplates = (f: TFile) => f.path.startsWith('◊Rhizome/templates/');
+			const tplApp = createMockApp({ files: [tplFile] }) as App;
+			const tplIndex = new BacklinkIndex(tplApp, ignoreTemplates);
+			const tplDocCache = new NormalizedDocumentCache(
+				tplApp,
+				undefined,
+				undefined,
+				ignoreTemplates,
+			);
+			const tplAnalysisCache = createRhizomeAnalysisCache(
+				tplApp,
+				tplIndex,
+				tplDocCache,
+				cfgRes.config,
+				ignoreTemplates,
+			);
+			const tplView = {
+				state: {
+					field: (f: unknown) => (f === editorInfoField ? { file: tplFile } : undefined),
+				},
+			} as never;
+			const thisQuery = '{% query q %}links -> this{% endquery %}';
+			expect(tplAnalysisCache.getCachedAnalysis(thisQuery, tplView).diagnostics).toEqual([]);
+			expect(
+				tplAnalysisCache
+					.getCachedAnalysis(thisQuery, tplView, '◊Rhizome/templates/Daily.md')
+					.diagnostics.map((d) => d.code),
+			).toContain('WARN_MISSING_THIS_VALUE');
 		});
 
 		it('handles empty/NaN resolvedLinks records, key-order permutations, and count/target deltas in reconcile and hasSourceChanged', () => {

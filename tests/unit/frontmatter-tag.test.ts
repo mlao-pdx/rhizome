@@ -26,9 +26,9 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		const source = [
 			'{% query seeds %}#seed{% endquery %}',
 			'{% assign title = "Kickoff" %}',
-			'{% frontmatter (@query.seeds[0].properties | pick: author), title, (null | default: "in-progress") as status, "Ada" as meta.owner, @today as created, (@today + 7d) as due, 42 as priority, true as active %}',
+			'{% frontmatter (query.seeds[0].properties | pick: author), title, (null | default: "in-progress") as status, "Ada" as meta.owner, @today as created, (@today + 7d) as due, 42 as priority, true as active %}',
 			'FM={{ @frontmatter | json }}',
-			'PROPS={{ @this.properties | json }}',
+			'PROPS={{ this.properties | json }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -72,7 +72,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			'{% block main %}',
 			'{% frontmatter ["#alpha", "#beta"] as tags, "child" as meta.layer %}',
 			'{% render "override", override_status: "final-status", partial_tags: ["gamma"] %}',
-			'status={{ @frontmatter.status }}|layer={{ @frontmatter.meta.layer }}|shared={{ @frontmatter.meta.shared }}|tags={{ @this.tags | join: "," }}',
+			'status={{ @frontmatter.status }}|layer={{ @frontmatter.meta.layer }}|shared={{ @frontmatter.meta.shared }}|tags={{ this.tags | join: "," }}',
 			'{% endblock %}',
 		].join('\n');
 
@@ -98,10 +98,10 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		expect(res.markdown).toContain('status=final-status|layer=child|shared=keep|tags=gamma');
 	});
 
-	it('promotes tags, aliases, and cssclasses onto virtual @this in newNote mode while omitting them from @this.properties', async () => {
+	it('promotes tags, aliases, and cssclasses onto virtual this in newNote mode while omitting them from this.properties', async () => {
 		const source = [
 			'{% frontmatter ["#Work/Q4", "#urgent"] as tags, ["Alias One", "Alias Two"] as aliases, "wide-page" as cssclasses, "open" as state %}',
-			'tags={{ @this.tags | join: "|" }};aliases={{ @this.aliases | join: "|" }};css={{ @this.cssclasses | join: "|" }};props={{ @this.properties | json }}',
+			'tags={{ this.tags | join: "|" }};aliases={{ this.aliases | join: "|" }};css={{ this.cssclasses | join: "|" }};props={{ this.properties | json }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -119,7 +119,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		);
 	});
 
-	it('updates {{ @frontmatter }} while acting as a non-mutating noop on @this in atCursor and dynamicCodeblock modes', async () => {
+	it('updates {{ @frontmatter }} while acting as a non-mutating noop on this in atCursor and dynamicCodeblock modes', async () => {
 		const hostMatch = {
 			file: { path: 'Notes/Host.md', basename: 'Host' },
 			tags: ['original-host-tag'],
@@ -127,7 +127,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		};
 		const source = [
 			'{%- frontmatter "mutated" as state, "new-tag" as tags -%}',
-			'{{ @trigger }}|fm={{ @frontmatter.state }}|this={{ @this.properties.state }}|tags={{ @this.tags | join: "," }}',
+			'{{ @trigger }}|fm={{ @frontmatter.state }}|this={{ this.properties.state }}|tags={{ this.tags | join: "," }}',
 		].join('\n');
 
 		for (const trigger of ['atCursor', 'dynamicCodeblock'] as const) {
@@ -203,12 +203,12 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		const seedMatch = projectVaultQueryMatch(sourceDoc);
 
 		// Confirm Stage-1 properties merged both frontmatter + inline ('Alice' + 'BobInline'),
-		// whereas {% frontmatter @query.seeds[0] %} copies strictly frontmatter-sourced entries!
+		// whereas {% frontmatter query.seeds[0] %} copies strictly frontmatter-sourced entries!
 		expect(seedMatch.properties['owner']).toEqual(['Alice', 'BobInline']);
 		expect(seedMatch.properties['inlineOnly']).toBe('excluded');
 
 		const res = await renderRhizomeTemplate(
-			'{% query seeds %}{% endquery %}{%- frontmatter @query.seeds[0] -%}done',
+			'{% query seeds %}{% endquery %}{%- frontmatter query.seeds[0] -%}done',
 			{
 				runQueries: async () => ({ seeds: [seedMatch] }),
 				runtimeContext: {

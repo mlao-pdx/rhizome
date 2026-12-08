@@ -101,11 +101,13 @@ export function computeCodeBlockSentinelHash(
 	source: string,
 	fileSources: ReadonlyMap<string, string>,
 	flavor: RhizomeCodeBlockFlavor = 'rhizome',
+	fromPath: string | null = null,
 ): string {
 	const acc = new XxHash64Accumulator();
-	acc.updateTag(0x53, 2);
+	acc.updateTag(0x53, 3);
 	acc.updateString(flavor);
 	acc.updateString(sourcePath);
+	acc.updateString(fromPath ?? '');
 	acc.updateString(source);
 	const entries = [...fileSources.entries()].sort((a, b) =>
 		a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,

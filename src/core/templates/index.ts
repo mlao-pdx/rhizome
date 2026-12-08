@@ -38,6 +38,7 @@ export * from './rhizome-core-tags';
 export * from './rhizome-tag';
 export * from './target-tag';
 export * from './frontmatter-tag';
+export * from './interactive-stub-tags';
 export * from './template-target-state';
 export * from './template-context';
 export * from './template-engine';

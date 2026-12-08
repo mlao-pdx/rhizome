@@ -75,10 +75,15 @@ export interface VaultQueryOptions {
 	 */
 	readonly onReset?: (() => void) | undefined;
 	/**
-	 * Optional vault-relative path of the hosting Markdown note for O(1) `@this.*` and `this.*`
+	 * Optional vault-relative path of the hosting Markdown note for O(1) `this.*`
 	 * resolution prior to query compilation.
 	 */
 	readonly sourcePath?: string | undefined;
+	/**
+	 * Optional vault-relative note path from opening-fence `from "<path>"` overriding `this`
+	 * host resolution while keeping `sourcePath` anchored to the physical containing note.
+	 */
+	readonly pinnedFromPath?: string | null | undefined;
 	/**
 	 * Optional pre-normalized hosting note document (takes precedence over `sourcePath` when provided).
 	 */
@@ -594,12 +599,17 @@ export async function runVaultQuery(
 	const reconcileMs = preReconcileMs + Math.max(0, Date.now() - reconcileStartedAt);
 	const backlinks = prepared.backlinks;
 
+	const effectiveHostPath =
+		typeof options?.pinnedFromPath === 'string' && options.pinnedFromPath.length > 0
+			? options.pinnedFromPath
+			: options?.sourcePath;
+
 	const hostDoc: NormalizedDocument | null | undefined =
 		options?.hostDoc !== undefined
 			? options.hostDoc
 			: resolveHostDocument(
 					app,
-					options?.sourcePath,
+					effectiveHostPath,
 					resolvedConfig,
 					resolveLinkPath,
 					logger,
@@ -611,7 +621,7 @@ export async function runVaultQuery(
 	const results: VaultQueryResult = {};
 	const hasHostContext =
 		options?.hostDoc !== undefined ||
-		(typeof options?.sourcePath === 'string' && options.sourcePath.length > 0);
+		(typeof effectiveHostPath === 'string' && effectiveHostPath.length > 0);
 	if (hasHostContext) {
 		results[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
 	}

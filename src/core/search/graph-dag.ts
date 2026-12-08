@@ -165,7 +165,7 @@ function editDistance(a: string, b: string): number {
 }
 
 /**
- * Produces an actionable fix-it hint for an unknown `@query.<name>` reference,
+ * Produces an actionable fix-it hint for an unknown `query.<name>` reference,
  * suggesting the closest declared query name within Levenshtein distance 2 when available.
  */
 export function suggestQueryNameHint(queryName: string, knownQueryNames: Iterable<string>): string {
@@ -182,12 +182,12 @@ export function suggestQueryNameHint(queryName: string, knownQueryNames: Iterabl
 		}
 	}
 	if (bestMatch !== null) {
-		return `Did you mean "@query.${bestMatch}"?`;
+		return `Did you mean "query.${bestMatch}"?`;
 	}
 	if (candidates.length > 0 && candidates.length <= 5) {
-		return `Available queries: ${candidates.map((c) => `"@query.${c}"`).join(', ')}.`;
+		return `Available queries: ${candidates.map((c) => `"query.${c}"`).join(', ')}.`;
 	}
-	return `Declare "{% query ${queryName} %}...{% endquery %}" before referencing "@query.${queryName}".`;
+	return `Declare "{% query ${queryName} %}...{% endquery %}" before referencing "query.${queryName}".`;
 }
 
 export interface QueryReferenceOccurrence {
@@ -379,7 +379,7 @@ export function analyzeQueryDependencyDag(
 					list.push({
 						code: 'ERROR_UNKNOWN_QUERY_REF',
 						severity: 'error',
-						issue: `Unknown query reference "@query.${ref.queryName}".`,
+						issue: `Unknown query reference "query.${ref.queryName}".`,
 						hint: suggestQueryNameHint(ref.queryName, others),
 						span: ref.span,
 					});
@@ -442,7 +442,7 @@ export function analyzeQueryDependencyDag(
 			list.push({
 				code: 'ERROR_CIRCULAR_QUERY_REF',
 				severity: 'error',
-				issue: `Circular @query reference detected: ${displayChain}.`,
+				issue: `Circular query reference detected: ${displayChain}.`,
 				hint: `Break the "${pureCycleDisplay}" dependency cycle between your "{% query %}" blocks.`,
 				span: matchingRef?.span ?? null,
 			});

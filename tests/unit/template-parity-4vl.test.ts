@@ -74,7 +74,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 			'{{ nil }}',
 			'{% if x == nil %}yes{% endif %}',
 			'{{ x | default: nil }}',
-			'{{ @query.notes | where: (.score is nil) | size }}',
+			'{{ query.notes | where: (.score is nil) | size }}',
 		]) {
 			const res = await renderRhizomeTemplate(badTpl, {
 				runQueries: async () => ({ notes: [] }),
@@ -84,7 +84,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 		}
 	});
 
-	it('resolves .prop, ."Quoted Key", and .(Classifier) across @item, note, properties, and @this with Collision Resolution', async () => {
+	it('resolves .prop, ."Quoted Key", and .(Classifier) across @item, note, properties, and this with Collision Resolution', async () => {
 		const host = makeMatch('Notes/Host.md', {
 			'Frodo > Act 1 > Inciting Incident': 'Leaves Shire',
 			'Frodo > Act 3 > Climax': 'Mount Doom',
@@ -97,12 +97,12 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 
 		const tpl = [
 			'{%- query notes -%}{%- endquery -%}{%- query nums -%}{%- endquery -%}',
-			'host_cls={{ @this.(Frodo > (Inciting Incident | Climax)) | join: " -> " }}',
-			'host_props_cls={{ @this.properties.(Frodo > Climax) }}',
-			'where_cls={% for n in (@query.notes | where: .(Frodo | Sam > Climax)) %}{{ n.file.basename }};{% endfor %}',
-			'where_quoted={% for n in (@query.notes | where: (."Review Status" == "Approved")) %}{{ n.file.basename }};{% endfor %}',
-			'pick_ok={{ (@query.notes | pick: ."Review Status", .(Frodo > Climax) as climax)[0].climax }}',
-			'agg_ok={{ (@query.nums | agg: .(score > q1) as q1).totalSum }}',
+			'host_cls={{ this.(Frodo > (Inciting Incident | Climax)) | join: " -> " }}',
+			'host_props_cls={{ this.properties.(Frodo > Climax) }}',
+			'where_cls={% for n in (query.notes | where: .(Frodo | Sam > Climax)) %}{{ n.file.basename }};{% endfor %}',
+			'where_quoted={% for n in (query.notes | where: (."Review Status" == "Approved")) %}{{ n.file.basename }};{% endfor %}',
+			'pick_ok={{ (query.notes | pick: ."Review Status", .(Frodo > Climax) as climax)[0].climax }}',
+			'agg_ok={{ (query.nums | agg: .(score > q1) as q1).totalSum }}',
 		].join('\n');
 
 		const numNote1 = makeMatch('Notes/N1.md', { 'score > q1': 12 });
@@ -135,10 +135,10 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 
 		// Rejects .( > X) leading empty key and missing `as` on `pick`, `agg`, and `frontmatter`
 		for (const bad of [
-			'{{ @this.( > Climax) }}',
-			'{{ @query.notes | pick: .(Frodo > Climax) }}',
-			'{{ @query.notes | agg: .(score > q1) }}',
-			'{% frontmatter @this.(Frodo > Climax) %}',
+			'{{ this.( > Climax) }}',
+			'{{ query.notes | pick: .(Frodo > Climax) }}',
+			'{{ query.notes | agg: .(score > q1) }}',
+			'{% frontmatter this.(Frodo > Climax) %}',
 		]) {
 			const r = await renderRhizomeTemplate(bad, {
 				runQueries: async () => ({ '◊host': [host], notes: [host] }),
@@ -183,8 +183,8 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 		const evalPartition = async (predExpr: string) => {
 			const tpl = [
 				'{%- query c -%}{%- endquery -%}',
-				`W={% for n in (@query.c | where: (${predExpr})) %}{{ n.file.basename }},{% endfor %}`,
-				`R={% for n in (@query.c | reject: (${predExpr})) %}{{ n.file.basename }},{% endfor %}`,
+				`W={% for n in (query.c | where: (${predExpr})) %}{{ n.file.basename }},{% endfor %}`,
+				`R={% for n in (query.c | reject: (${predExpr})) %}{{ n.file.basename }},{% endfor %}`,
 			].join('\n');
 			const r = await renderRhizomeTemplate(tpl, {
 				runQueries: async () => ({ c: corpus }),
@@ -258,7 +258,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 
 		const host = makeMatch('Notes/Host.md', { 'Frodo > k0': 'Ring' });
 		for (let i = 0; i < 600; i++) {
-			await renderRhizomeTemplate(`{{ @this.(Frodo > k${i}) }}`, {
+			await renderRhizomeTemplate(`{{ this.(Frodo > k${i}) }}`, {
 				runQueries: async () => ({ '◊host': [host] }),
 				runtimeContext: { sourcePath: 'Notes/Host.md' },
 			});
@@ -266,7 +266,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 		expect(getCompiledSelectorCacheSizeForTesting()).toBeLessThanOrEqual(512);
 
 		// Evicted `k0` selector still re-compiles on demand accurately
-		const evictedRes = await renderRhizomeTemplate('{{ @this.(Frodo > k0) }}', {
+		const evictedRes = await renderRhizomeTemplate('{{ this.(Frodo > k0) }}', {
 			runQueries: async () => ({ '◊host': [host] }),
 			runtimeContext: { sourcePath: 'Notes/Host.md' },
 		});

@@ -388,7 +388,7 @@ describe('Liquid list and sentence filters', () => {
 			const rendered = await renderRhizomeTemplate(
 				[
 					'{%- query tasks -%}#task{%- endquery -%}',
-					'{{ @query.tasks | group: properties.status | list: file.basename, markers: "1." }}',
+					'{{ query.tasks | group: properties.status | list: file.basename, markers: "1." }}',
 				].join('\n'),
 				{
 					runQueries: async () => ({ tasks }),

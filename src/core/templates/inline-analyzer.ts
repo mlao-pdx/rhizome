@@ -72,7 +72,7 @@ function scanUnquotedQueryReferences(
 			quote = ch;
 			continue;
 		}
-		if (ch !== '@' || expr.slice(i, i + 6) !== '@query') {
+		if (ch !== 'q' || expr.slice(i, i + 5) !== 'query') {
 			continue;
 		}
 
@@ -80,15 +80,15 @@ function scanUnquotedQueryReferences(
 		if (prevChar === '.' || /[a-zA-Z0-9_@-]/.test(prevChar)) {
 			continue;
 		}
-		const afterWord = expr[i + 6] ?? '';
+		const afterWord = expr[i + 5] ?? '';
 		if (/[a-zA-Z0-9_-]/.test(afterWord)) {
 			continue;
 		}
 
-		let end = i + 6;
+		let end = i + 5;
 		while (end < expr.length && expr[end] === '.') {
 			if (expr[end + 1] === '.') {
-				// Stop before `..` range operator (`@query..x`)
+				// Stop before `..` range operator (`query..x`)
 				break;
 			}
 			if (expr[end + 1] === '(') {
@@ -240,8 +240,8 @@ export function analyzeInlineRhizomeSpan(
 				endOffset: clampedSpan.endOffset,
 				code: 'INLINE_QUERY_SCOPE_UNAVAILABLE',
 				severity: 'warning',
-				issue: "Inline '◊' expressions cannot access '@query' results from fenced 'rhizome' codeblocks; '@query' is always empty here.",
-				hint: "Use '@this.<field>' for the hosting note's metadata, or move vault queries into a fenced 'rhizome' codeblock.",
+				issue: "Inline '◊' expressions cannot access 'query' results from fenced 'rhizome' codeblocks; 'query' is always empty here.",
+				hint: "Use 'this.<field>' for the hosting note's metadata, or move vault queries into a fenced 'rhizome' codeblock.",
 				span: clampedSpan,
 			}),
 		);

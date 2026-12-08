@@ -32,7 +32,7 @@ import {
 } from './size-badge';
 
 const MAX_COMPLEX_PARTIAL_EXPANSIONS = 16;
-const QUERY_COLLECTION_REF_RE = /@query\.([a-zA-Z_][a-zA-Z0-9_-]*)\b/;
+const QUERY_COLLECTION_REF_RE = /(?:^|[^a-zA-Z0-9_@.-])query\.([a-zA-Z_][a-zA-Z0-9_-]*)\b/;
 
 export interface BuildTemplateExplainPlanOptions {
 	readonly source: string;
@@ -44,6 +44,8 @@ export interface BuildTemplateExplainPlanOptions {
 	readonly lazyQueryNames: ReadonlySet<string>;
 	readonly telemetry?: RenderTelemetryCollector | undefined;
 	readonly stagedYamlChars?: number | undefined;
+	readonly pinnedFromPath?: string | null | undefined;
+	readonly pinnedFromMissing?: boolean | undefined;
 }
 
 export interface TemplateExplainPlanResult {
@@ -121,7 +123,8 @@ function isNonEmittingMetaTag(tpl: Template): boolean {
 		name === 'query' ||
 		name === 'target' ||
 		name === 'frontmatter' ||
-		name === 'comment' ||
+		name === 'prompt' ||
+		name === 'suggest' ||
 		name === '#' ||
 		name === 'assign' ||
 		name === 'capture'
@@ -277,8 +280,14 @@ function walkTemplatesStaticOutline(
 		);
 
 		switch (tagName) {
-			case 'comment':
 			case '#':
+				break;
+
+			case 'prompt':
+			case 'suggest':
+				out.push(
+					`${indent}- Interactive input \`{% ${tagName}${tagArgs ? ` ${tagArgs}` : ''} %}\` *(no-op in non-interactive sample preview)*.`,
+				);
 				break;
 
 			case 'raw':
@@ -289,10 +298,10 @@ function walkTemplatesStaticOutline(
 				const qName = (tpl as unknown as { readonly queryName?: string | null }).queryName;
 				if (qName) {
 					const stageNote = ctx.lazyQueryNames.has(qName)
-						? 'Pass 2 Lazy — evaluates against current virtual `@this` snapshot'
+						? 'Pass 2 Lazy — evaluates against current virtual `this` snapshot'
 						: `Pass 1.5 · Wave ${ctx.waveByQueryName.get(qName) ?? 1}`;
 					out.push(
-						`${indent}- Binds ${formatInlineCode(`@query.${qName}`)} (${stageNote}; see **Query ${formatInlineCode(qName)}** above).`,
+						`${indent}- Binds ${formatInlineCode(`query.${qName}`)} (${stageNote}; see **Query ${formatInlineCode(qName)}** above).`,
 					);
 				}
 				break;
@@ -311,7 +320,7 @@ function walkTemplatesStaticOutline(
 					);
 				}
 				const noopSuffix = ctx.isNewNoteMode
-					? ' (updates `@target` and virtual `@this.file.*`)'
+					? ' (updates `@target` and virtual `this.file.*`)'
 					: ' — ⚠️ *Mode mismatch: updates in-memory `{{ @target }}` only outside `"newNote"` mode (no file is created or renamed).*';
 				out.push(`${indent}- Sets \`@target\` (${exp.summary})${noopSuffix}`);
 				break;
@@ -326,7 +335,7 @@ function walkTemplatesStaticOutline(
 					);
 				}
 				const noopSuffix = ctx.isNewNoteMode
-					? ' (stages YAML `@frontmatter` and re-normalizes virtual `@this`).'
+					? ' (stages YAML `@frontmatter` and re-normalizes virtual `this`).'
 					: ' — ⚠️ *Mode mismatch: stages `{{ @frontmatter }}` in memory only; host note frontmatter is never mutated outside `"newNote"` mode.*';
 				out.push(
 					`${indent}- Stages frontmatter ${formatInlineCode(tagArgs || '...')}${noopSuffix}`,
@@ -463,8 +472,7 @@ function walkTemplatesStaticOutline(
 				);
 				break;
 
-			case 'if':
-			case 'unless': {
+			case 'if': {
 				const condTag = tpl as unknown as {
 					readonly branches?: readonly {
 						readonly value?: unknown;
@@ -638,21 +646,7 @@ function walkTemplatesStaticOutline(
 				const nextCount = prevCount + 1;
 				ctx.seenPartialsCount.set(partialId, nextCount);
 
-				const forBinding = scopeInfo.bindings.find((b) => b.kind === 'for');
-				const forDrivingQuery = forBinding
-					? extractDrivingQueryName(forBinding.sourceExpr, scopeState.localQueryVarMap)
-					: null;
-				const partialScale =
-					forDrivingQuery !== null
-						? scopeState.activeLoopScaleFactor *
-							resolveQueryScaleFactor(forDrivingQuery, ctx.metricsByName)
-						: scopeState.activeLoopScaleFactor;
-				recordAttributedQueryChars(
-					ctx,
-					forDrivingQuery,
-					nodeChars,
-					scopeState.insideAttributedLoop,
-				);
+				const partialScale = scopeState.activeLoopScaleFactor;
 				const renderBadge = formatNodeSizeBadge(
 					nodeChars,
 					ctx.totalSampleChars,
@@ -736,8 +730,7 @@ function walkTemplatesStaticOutline(
 						callerLocals: partialLocals,
 						localQueryVarMap: new Map(),
 						activeLoopScaleFactor: partialScale,
-						insideAttributedLoop:
-							scopeState.insideAttributedLoop || forDrivingQuery !== null,
+						insideAttributedLoop: scopeState.insideAttributedLoop,
 					};
 					ctx.activeFileChain.add(visited.resolvedFile);
 					boxLines.push(
@@ -955,6 +948,8 @@ export function buildTemplateExplainPlanCallout(
 		lazyQueryNames,
 		telemetry,
 		stagedYamlChars = 0,
+		pinnedFromPath = null,
+		pinnedFromMissing = false,
 	} = options;
 
 	const isNewNoteMode = runtimeContext?.trigger === 'newNote';
@@ -1006,6 +1001,17 @@ export function buildTemplateExplainPlanCallout(
 					rootScopeState,
 				)
 			: [];
+
+	const pass1Warnings = parsed.env.diagnostics.filter((d) => d.severity === 'warning');
+	for (const warnDiag of pass1Warnings) {
+		addWarningUnique(walkCtx, warnDiag.issue);
+	}
+	if (typeof pinnedFromPath === 'string' && pinnedFromPath.length > 0 && pinnedFromMissing) {
+		addWarningUnique(
+			walkCtx,
+			`Pinned host note ${formatInlineCode(pinnedFromPath)} does not exist on disk; \`this\` resolves to an empty note snapshot (\`this.file == null\`).`,
+		);
+	}
 
 	const sizeEstimate = estimateFullScaleOutput(
 		totalSampleChars,
@@ -1059,6 +1065,23 @@ export function buildTemplateExplainPlanCallout(
 			? '`H0` (document root)'
 			: `\`H${initialHeadingLevel}\` (inherited from enclosing note heading)`;
 	body.push(`- **Execution Mode**: ${modeDesc} · Initial heading level: ${headingInitDesc}`);
+
+	if (typeof pinnedFromPath === 'string' && pinnedFromPath.length > 0) {
+		if (pinnedFromMissing) {
+			body.push(
+				`- **⚠️ Missing Pinned Host**: Opening fence \`from "${escapeExplainProse(pinnedFromPath)}"\` does not exist in the vault; \`this\` resolves to an empty snapshot (\`this.file == null\`) until that note is created.`,
+			);
+		} else {
+			body.push(
+				`- **Pinned Host**: \`this\` pinned to ${formatSafeExplainFileLink(pinnedFromPath)} via opening fence \`from "${escapeExplainProse(pinnedFromPath)}"\``,
+			);
+		}
+	}
+
+	for (const warnDiag of pass1Warnings) {
+		const fixPart = warnDiag.hint ? ` *Fix*: ${escapeExplainProse(warnDiag.hint)}` : '';
+		body.push(`- **⚠️ \`${warnDiag.code}\`**: ${escapeExplainProse(warnDiag.issue)}${fixPart}`);
+	}
 
 	if (isNewNoteMode && renderResult.ok) {
 		const tpDisplay = formatInlineCode(renderResult.targetPath ?? '');

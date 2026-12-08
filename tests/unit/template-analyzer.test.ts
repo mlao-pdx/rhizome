@@ -33,7 +33,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 			'  {% # Inner query comment %}',
 			'  #work and (#urgent or .score >= 10) and .due == @today and file.basename matches /^sprint/i and aliases == "quoted" and links { target == [[Target]] } and .score != 5',
 			'{%- endquery -%}',
-			'{% for item in @query.tasks %}',
+			'{% for item in query.tasks %}',
 			'  - {{ item.file.basename | upper | truncate: 20, ellipsis: "..." }}',
 			'{% endfor %}',
 		].join('\n');
@@ -232,10 +232,10 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		expect(blocks[1]?.source.trim()).toBe('{{ a.size }}');
 	});
 
-	it('highlights graph arrows, subquery braces, scopes inside { ... }, and @query.* tokens, and lints unknown/circular @query.* blocks', () => {
+	it('highlights graph arrows, subquery braces, scopes inside { ... }, and query.* tokens, and lints unknown/circular query.* blocks', () => {
 		const standalone = [
 			'{% query tasks %}',
-			'.up ->* { tasks.status == "todo" } and links <- @query.missing',
+			'.up ->* { tasks.status == "todo" } and links <- query.missing',
 			'{% endquery %}',
 		].join('\n');
 
@@ -251,21 +251,21 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		expect(tokenTextByKind('query-paren')).toContain('}');
 		expect(tokenTextByKind('query-scope')).toContain('tasks.status');
 		expect(tokenTextByKind('query-scope')).toContain('links');
-		expect(tokenTextByKind('query-date')).toContain('@query.missing');
+		expect(tokenTextByKind('query-date')).toContain('query.missing');
 
 		expect(analysis.diagnostics.map((d) => d.code)).toContain('ERROR_UNKNOWN_QUERY_REF');
 
-		// When external {% render %} is present, unknown @query.* may come from a partial, so suppress ERROR_UNKNOWN_QUERY_REF
+		// When external {% render %} is present, unknown query.* may come from a partial, so suppress ERROR_UNKNOWN_QUERY_REF
 		const withPartial = `${standalone}\n{% render "shared-queries" %}`;
 		const partialAnalysis = analyzeRhizomeCodeBlock(withPartial, config, PINNED_REF_MS);
 		expect(partialAnalysis.diagnostics.map((d) => d.code)).not.toContain(
 			'ERROR_UNKNOWN_QUERY_REF',
 		);
 
-		// Circular @query.* references are always caught in-block with exact cycle chain
+		// Circular query.* references are always caught in-block with exact cycle chain
 		const cyclic = [
-			'{% query alpha %}links -> @query.beta{% endquery %}',
-			'{% query beta %}.up <- @query.alpha{% endquery %}',
+			'{% query alpha %}links -> query.beta{% endquery %}',
+			'{% query beta %}.up <- query.alpha{% endquery %}',
 		].join('\n');
 		const cyclicAnalysis = analyzeRhizomeCodeBlock(cyclic, config, PINNED_REF_MS);
 		const cycDiags = cyclicAnalysis.diagnostics.filter(
@@ -372,7 +372,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 			'    #task',
 			'  endquery',
 			'  # post-query comment',
-			'  assign picked = @query.tasks | map: file.basename',
+			'  assign picked = query.tasks | map: file.basename',
 			'  echo picked',
 			'%}',
 		].join('\n');
@@ -385,7 +385,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		expect(scriptSliceTexts('liquid-keyword')).toEqual(
 			expect.arrayContaining(['rhizome', 'query', 'endquery', 'assign', 'echo']),
 		);
-		expect(scriptSliceTexts('liquid-variable')).toContain('@query.tasks');
+		expect(scriptSliceTexts('liquid-variable')).toContain('query.tasks');
 		expect(scriptSliceTexts('comment')).toContain('# post-query comment');
 		expect(scriptSliceTexts('liquid-delimiter')).toEqual(['{%', '%}']);
 

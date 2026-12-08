@@ -162,9 +162,9 @@ describe('Cross-Engine Query / Oracle / Template 4VL Expression Parity Propertie
 
 				const tpl = [
 					'{%- query all -%}{%- endquery -%}',
-					`W={{ @query.all | where: (${pred}) | map: file.basename | join: "," }}`,
-					`WN={{ @query.all | where: (not (${pred})) | map: file.basename | join: "," }}`,
-					`R={{ @query.all | reject: (${pred}) | map: file.basename | join: "," }}`,
+					`W={{ query.all | where: (${pred}) | map: file.basename | join: "," }}`,
+					`WN={{ query.all | where: (not (${pred})) | map: file.basename | join: "," }}`,
+					`R={{ query.all | reject: (${pred}) | map: file.basename | join: "," }}`,
 				].join('\n');
 
 				const rendered = await renderRhizomeTemplate(tpl, {

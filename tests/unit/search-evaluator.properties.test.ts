@@ -238,7 +238,7 @@ describe('Phase 6 evaluator invariants', () => {
 		);
 	});
 
-	it('Graph Differential Invariant: multi-source reverse BFS + residual simple-path evaluator matches forward-DFS oracle across arbitrary cyclic/self-linked vaults and @query.* waves', async () => {
+	it('Graph Differential Invariant: multi-source reverse BFS + residual simple-path evaluator matches forward-DFS oracle across arbitrary cyclic/self-linked vaults and query.* waves', async () => {
 		const nodePaths = ['n0.md', 'n1.md', 'n2.md', 'n3.md', 'n4.md', 'n5.md'] as const;
 		const edgeSpecArb = fc.record({
 			from: fc.integer({ min: 0, max: nodePaths.length - 1 }),
@@ -272,8 +272,8 @@ describe('Phase 6 evaluator invariants', () => {
 			'{ #project }',
 			'{ #task }',
 			'{}',
-			'@this',
-			'@query.wave0',
+			'this',
+			'query.wave0',
 			'{ links -> { #goal } }',
 		);
 		const graphFilterArb = fc.oneof(
@@ -284,8 +284,8 @@ describe('Phase 6 evaluator invariants', () => {
 				.tuple(fc.constantFrom('up', 'related'), arrowArb, targetArb)
 				.map(([k, a, t]) => `.${k} ${a} ${t}`),
 			fc.constantFrom(
-				'tags == @query.wave0.tags',
-				'file.basename == @query.wave0.file.basename',
+				'tags == query.wave0.tags',
+				'file.basename == query.wave0.file.basename',
 			),
 		);
 		const compoundGraphQueryArb = fc.oneof(

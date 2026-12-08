@@ -160,8 +160,8 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 				diagnostics.push({
 					code: 'SYNTAX_ERROR',
 					severity: 'error',
-					issue: `Graph target "${queryTok.image}" must reference "@query.${decoded.queryName}" without a field path.`,
-					hint: `Use "@query.${decoded.queryName}" to traverse links to matched notes.`,
+					issue: `Graph target "${queryTok.image}" must reference "query.${decoded.queryName}" without a field path.`,
+					hint: `Use "query.${decoded.queryName}" to traverse links to matched notes.`,
 					span,
 				});
 			}
@@ -177,12 +177,12 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 		}
 		const thisTok = asCstTokens(gtNode.children.ThisReference)[0]!;
 		const span = tokenToSpan(thisTok);
-		if (thisTok.image !== '@this') {
+		if (thisTok.image !== 'this') {
 			diagnostics.push({
 				code: 'SYNTAX_ERROR',
 				severity: 'error',
-				issue: `Graph target "${thisTok.image}" must be bare "@this" without a field path.`,
-				hint: 'Use "@this" to traverse links to the hosting note.',
+				issue: `Graph target "${thisTok.image}" must be bare "this" without a field path.`,
+				hint: 'Use "this" to traverse links to the hosting note.',
 				span,
 			});
 		}

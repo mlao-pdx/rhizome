@@ -297,7 +297,7 @@ describe('Chunk 1.5 — Property Type Assessment fast-check Invariants', () => {
 						const matches = docs.map((d) => projectVaultQueryMatch(d));
 						const tpl = [
 							'{%- query all -%}{%- endquery -%}',
-							`W:{{ @query.all | where: (${queryExpr}) | map: file.path | join: "|" }};R:{{ @query.all | reject: (${queryExpr}) | map: file.path | join: "|" }}`,
+							`W:{{ query.all | where: (${queryExpr}) | map: file.path | join: "|" }};R:{{ query.all | reject: (${queryExpr}) | map: file.path | join: "|" }}`,
 						].join('\n');
 						const rendered = await renderRhizomeTemplate(tpl, {
 							runQueries: async () => ({ all: matches }),

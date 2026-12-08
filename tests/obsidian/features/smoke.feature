@@ -21,7 +21,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
         {%- query active -%}
           .bddSuite == "smoke" and .status == "active"
         {%- endquery -%}
-        {%- assign ordered = @query.active | sort: file.basename -%}
+        {%- assign ordered = query.active | sort: file.basename -%}
         {% for item in ordered %}- {{ item.file.basename }} ({{ item.properties.priority }})
         {% endfor %}
         ```
@@ -59,7 +59,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
         {%- query items -%}
           .bddSuite == "smoke" and file.parent == "Test/projects"
         {%- endquery -%}
-        {%- assign ordered = @query.items | sort: file.basename -%}
+        {%- assign ordered = query.items | sort: file.basename -%}
         {% for item in ordered %}- {% render 'project-row', note: item %}
         {% endfor %}
         ```
@@ -82,9 +82,9 @@ Feature: Baseline live-Obsidian rendering and reactive updates
 
         # Inline Host
 
-        Current phase: `◊ @this.properties.phase | upper`
+        Current phase: `◊ this.properties.phase | upper`
 
-        Lead: `◊ @this.properties.owner`
+        Lead: `◊ this.properties.owner`
         """
       When I open "Test/inline-host.md" in "<mode>" mode
       Then no raw inline expression syntax should leak in the view
@@ -114,7 +114,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
 
         # Rung 1 Inline
 
-        Status: `◊ @this.properties.phase | upper`
+        Status: `◊ this.properties.phase | upper`
 
         Draft line: 
         """
@@ -123,7 +123,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
       And the rendered inline expression should show "LIVE"
       When I place the cursor at line 6 column 12
       Then Live Preview should mount 0 inline expression widgets
-      And Live Preview should reveal raw inline expression "◊ @this.properties.phase | upper"
+      And Live Preview should reveal raw inline expression "◊ this.properties.phase | upper"
       When I place the cursor at line 8 column 12
       Then Live Preview should mount 1 inline expression widget
       When I type "`lo" in the active editor
@@ -140,7 +140,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
         {%- query items -%}
           .bddSuite == "smoke" and file.parent == "Test/projects"
         {%- endquery -%}
-        {% for item in @query.items %}- {{ item.file.basename }}
+        {% for item in query.items %}- {{ item.file.basename }}
         {% endfor %}
         ```
 

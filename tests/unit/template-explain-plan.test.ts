@@ -38,10 +38,10 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 			'{% query items %}#item{% endquery %}',
 			'{% heading 2 %}',
 			'{{ "Section" | heading }}',
-			'{% for row in @query.items %}',
+			'{% for row in query.items %}',
 			'  {% render "card", item: row %}',
 			'{% endfor %}',
-			'{% render "card", item: @query.items[0] %}',
+			'{% render "card", item: query.items[0] %}',
 			'{% render "complex", flag: true %}',
 			'{% render "complex", flag: false %}',
 			'{% endheading %}',
@@ -94,8 +94,8 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(plan.calloutMarkdown).toContain('> [!warning]- Template Explain Plan');
 		expect(plan.calloutMarkdown).toContain('1 query exceeds production cutoff');
 		// Loop appears ONCE statically with scaled [~...] badge
-		expect(plan.calloutMarkdown.match(/Loops each `row` in `@query\.items`/g)).toHaveLength(1);
-		expect(plan.calloutMarkdown).toMatch(/Loops each `row` in `@query\.items`.*\[~\d/);
+		expect(plan.calloutMarkdown.match(/Loops each `row` in `query\.items`/g)).toHaveLength(1);
+		expect(plan.calloutMarkdown).toMatch(/Loops each `row` in `query\.items`.*\[~\d/);
 		// Nested scope box on 1st Simple partial call; flags `outer_secret` (exists in caller) and NOT `non_existent_global`, plus shadowing on `shadow_var`
 		expect(plan.calloutMarkdown).toContain(
 			'>     > [!abstract] **Partial `{% render %}` → [[◊Rhizome/partials/card.md]]**',
@@ -237,5 +237,35 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(errPlan.calloutMarkdown).toContain(
 			'expanded: runtime error occurred inside this call site',
 		);
+
+		// 4. Missing pinned `fromPath` and `LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING` surface in Template Explain Plan
+		const interactiveFiles = new Map<string, string>([
+			[
+				'◊Rhizome/layouts/prompted.md',
+				'{% prompt text: "" as name %}{% block b %}{% endblock %}',
+			],
+		]);
+		const warnSrc =
+			"{% layout 'prompted' %}\n{% assign x = @input.name %}\n{% block b %}{{ this.file.basename }}{% endblock %}";
+		const parsedWarn = await parseRhizomeTemplatePass1Async(
+			warnSrc,
+			undefined,
+			async (p) => interactiveFiles.get(p) ?? null,
+		);
+		const warnRender = await renderParsedRhizomeTemplate(warnSrc, parsedWarn, {});
+		const warnPlan = buildTemplateExplainPlanCallout({
+			source: warnSrc,
+			parsed: parsedWarn,
+			renderResult: warnRender,
+			metricsByName: new Map(),
+			waveByQueryName: new Map(),
+			lazyQueryNames: new Set(),
+			pinnedFromPath: 'Projects/Missing.md',
+			pinnedFromMissing: true,
+		});
+		expect(warnPlan.hasWarnings).toBe(true);
+		expect(warnPlan.calloutMarkdown).toContain('Missing Pinned Host');
+		expect(warnPlan.calloutMarkdown).toContain('Projects/Missing.md');
+		expect(warnPlan.calloutMarkdown).toContain('LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING');
 	});
 });

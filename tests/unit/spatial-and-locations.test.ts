@@ -193,7 +193,7 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 		const { match } = buildSpatialFixtureNote();
 
 		const directProto = await renderRhizomeTemplate(
-			'{{ constructor }}|{{ __proto__ }}|{{ @this.file.constructor }}|{{ @this.tags.constructor }}|{{ "x".constructor }}',
+			'{{ constructor }}|{{ __proto__ }}|{{ this.file.constructor }}|{{ this.tags.constructor }}|{{ "x".constructor }}',
 			{
 				runQueries: async () => ({ [HOST_QUERY_KEY]: [match] }),
 			},
@@ -204,11 +204,11 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 		const source = [
 			'{% query notes %}{% endquery %}',
 			'{% assign kc = "constructor" %}{% assign kp = "__proto__" %}{% assign kt = "toString" %}{% assign s = "x" %}',
-			'c1={{ @this.file[kc] }}|c2={{ @this[kp] }}|c3={{ @this.tags[kc] }}|c4={{ s[kc] }}|c5={{ @this.file[kt] }}',
-			'ok_drop={{ @today }}:{{ @today.grain }}|ok_size={{ @this.tags.size }}|ok_loc={{ @this.locations.tags | size }}',
-			'where_loc={{ @query.notes | where: (locations.tags | size), 5 | basename | join: "," }}',
-			'pipe_loc={{ @this | locations: "tags" | map: tag | join: "," }}',
-			'{% assign agg_locs = @query.notes | locations %}agg_loc={{ agg_locs.aliases | map: alias | join: "," }}',
+			'c1={{ this.file[kc] }}|c2={{ this[kp] }}|c3={{ this.tags[kc] }}|c4={{ s[kc] }}|c5={{ this.file[kt] }}',
+			'ok_drop={{ @today }}:{{ @today.grain }}|ok_size={{ this.tags.size }}|ok_loc={{ this.locations.tags | size }}',
+			'where_loc={{ query.notes | where: (locations.tags | size), 5 | basename | join: "," }}',
+			'pipe_loc={{ this | locations: "tags" | map: tag | join: "," }}',
+			'{% assign agg_locs = query.notes | locations %}agg_loc={{ agg_locs.aliases | map: alias | join: "," }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -227,28 +227,28 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 		expect(res.markdown).toContain('agg_loc=Design Doc');
 
 		// Inline ◊ expression sandbox & Stage-2 parity
-		const inlineStaticProto = evaluateInlineRhizomeExpression('@this.file.constructor', match);
+		const inlineStaticProto = evaluateInlineRhizomeExpression('this.file.constructor', match);
 		expect(inlineStaticProto.ok).toBe(true);
 		if (inlineStaticProto.ok) {
 			expect(inlineStaticProto.markdown).toBe('');
 		}
 
-		// Detached `@this` (no host file) falls back to EMPTY_FROZEN_LOCATIONS in both direct access and `readDeepPath` (`pick`)
+		// Detached `this` (no host file) falls back to EMPTY_FROZEN_LOCATIONS in both direct access and `readDeepPath` (`pick`)
 		const detachedLocRes = await renderRhizomeTemplate(
-			'{{ @this.locations.tags | size }}|{{ [@this] | pick: locations.tags | json }}',
+			'{{ this.locations.tags | size }}|{{ [this] | pick: locations.tags | json }}',
 			{ runQueries: async () => ({}) },
 		);
 		expect(detachedLocRes.ok).toBe(true);
 		expect(detachedLocRes.markdown).toBe('0|[{"tags":[]}]');
 
-		const inlineDynProto = evaluateInlineRhizomeExpression('@this.file["toString"]', match);
+		const inlineDynProto = evaluateInlineRhizomeExpression('this.file["toString"]', match);
 		expect(inlineDynProto.ok).toBe(true);
 		if (inlineDynProto.ok) {
 			expect(inlineDynProto.markdown).toBe('');
 		}
 
 		const inlineLoc = evaluateInlineRhizomeExpression(
-			'@this.locations.tags | map: tag | join: "|"',
+			'this.locations.tags | map: tag | join: "|"',
 			match,
 		);
 		expect(inlineLoc.ok).toBe(true);
@@ -263,7 +263,7 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign n = @query.notes[0] %}',
+			'{% assign n = query.notes[0] %}',
 			// 1. Bind nearest heading section onto each task (`as section`)
 			'{% assign tasks_with_sec = n.tasks | inside: n.headings as section %}',
 			'task_sections={% for t in tasks_with_sec %}{{ t.text }}->{{ t.section.text }};{% endfor %}',
@@ -282,7 +282,7 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 			// 5. Frontmatter properties have no body span -> never inside any heading
 			'fm_inside={{ (n | locations: "properties") | inside: n.headings | map: property | join: "," }}',
 			// 6. Cross-note isolation: items from Design.md are never inside headings of Other.md
-			'cross_note={{ n.tasks | inside: @query.notes[1].headings | size }}',
+			'cross_note={{ n.tasks | inside: query.notes[1].headings | size }}',
 			// 7. Pipeline chaining: `encloses ... as ... | inside ... as ...` preserves SpanRef across clones!
 			'{% assign chained = n.tasks | encloses: (n | locations: "tags") as enclosedTags | inside: n.headings as sec %}',
 			'chained={{ chained[0].sec.text }}:{{ chained[0].enclosedTags | map: tag | join: "+" }}',
@@ -419,17 +419,17 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 
 		// 3. Pass-1 static analyzer flags ignore comments & string literals and detect real usages
 		const plainSrc =
-			'{% comment %}{{ @this.locations }} {{ a | inside: b }}{% endcomment %}{{ "locations | encloses" }}';
+			'{% # this.locations and inside %}{% raw %}{{ this.locations }} {{ a | inside: b }}{% endraw %}{{ "locations | encloses" }}';
 		const plainParsed = parseRhizomeTemplatePass1(plainSrc);
 		expect(parsedTemplateReferencesLocations(plainSrc, plainParsed)).toBe(false);
 		expect(parsedTemplateReferencesSpatialTopology(plainSrc, plainParsed)).toBe(false);
 
-		const locSrc = '{{ @this.locations.tags | size }}';
+		const locSrc = '{{ this.locations.tags | size }}';
 		expect(parsedTemplateReferencesLocations(locSrc, parseRhizomeTemplatePass1(locSrc))).toBe(
 			true,
 		);
 
-		const topoSrc = '{{ @this.tasks | inside: @this.headings }}';
+		const topoSrc = '{{ this.tasks | inside: this.headings }}';
 		expect(
 			parsedTemplateReferencesSpatialTopology(topoSrc, parseRhizomeTemplatePass1(topoSrc)),
 		).toBe(true);
@@ -532,7 +532,7 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 
 					const tpl = [
 						'{% query notes %}{% endquery %}',
-						'{% assign n = @query.notes[0] %}',
+						'{% assign n = query.notes[0] %}',
 						'{% assign by_inside = (n | locations: "tags") | inside: n.headings as parent %}',
 						'{% assign by_encloses = n.headings | encloses: (n | locations: "tags") as children, direct: true %}',
 						'{{ by_inside | json }}|||{{ by_encloses | json }}',

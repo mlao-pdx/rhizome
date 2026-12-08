@@ -281,7 +281,7 @@ function formatVirtualThisSnapshotLines(doc: NormalizedDocument): string[] {
 	const out: string[] = [];
 	const parentDisplay = doc.file.parent.length > 0 ? formatInlineCode(doc.file.parent) : '`""`';
 	out.push(
-		`- **Virtual \`@this\` Snapshot**: \`this.file.path\` = ${formatInlineCode(doc.file.path)} (\`basename\`: ${formatInlineCode(doc.file.basename)}, \`parent\`: ${parentDisplay})`,
+		`- **Virtual \`this\` Snapshot**: \`this.file.path\` = ${formatInlineCode(doc.file.path)} (\`basename\`: ${formatInlineCode(doc.file.basename)}, \`parent\`: ${parentDisplay})`,
 	);
 	const props = getOrBuildFrozenProperties(doc);
 	const propKeys = Object.keys(props).sort();
@@ -458,12 +458,12 @@ function renderSingleQueryCallout(
 
 	const depsSuffix =
 		analysis.queryDependencies.length > 0
-			? ` · depends on ${analysis.queryDependencies.map((d) => formatInlineCode(`@query.${d}`)).join(', ')}`
+			? ` · depends on ${analysis.queryDependencies.map((d) => formatInlineCode(`query.${d}`)).join(', ')}`
 			: '';
 	if (!analysis.executable || entry.blockedByCycleOrError) {
 		body.push(`- **Stage**: Blocked (compile or dependency error)${depsSuffix}`);
 	} else if (entry.isLazy) {
-		body.push(`- **Stage**: Pass 2 Lazy — depends on virtual \`@this\`${depsSuffix}`);
+		body.push(`- **Stage**: Pass 2 Lazy — depends on virtual \`this\`${depsSuffix}`);
 	} else {
 		body.push(`- **Stage**: Pass 1.5 · Wave ${entry.waveNumber ?? 1}${depsSuffix}`);
 	}
@@ -694,7 +694,7 @@ export function buildQueryExplainCallouts(
 				extraDiags.push({
 					code: isCycle ? 'ERROR_CIRCULAR_QUERY_REF' : 'ERROR_UNKNOWN_QUERY_REF',
 					severity: 'error',
-					issue: `Blocked because upstream dependency '@query.${upstreamName}' failed compilation or is part of a dependency cycle.`,
+					issue: `Blocked because upstream dependency 'query.${upstreamName}' failed compilation or is part of a dependency cycle.`,
 					hint: `Resolve the error reported on Query '${upstreamName}' above.`,
 					span: null,
 				});

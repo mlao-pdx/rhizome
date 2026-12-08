@@ -87,6 +87,22 @@ Given(
 );
 
 Given(
+	'a layout {string} in {string} with content:',
+	async (_world, layoutName: string, rootFolder: string, doc: PickleDocString) => {
+		const cleanRoot = rootFolder.replace(/\/+$/g, '');
+		await invokeBddVault({
+			action: 'seedNotes',
+			notes: [
+				{
+					path: `${cleanRoot}/layouts/${ensureMdSuffix(layoutName)}`,
+					content: doc.content,
+				},
+			],
+		});
+	},
+);
+
+Given(
 	'a template {string} in {string} with content:',
 	async (_world, templateName: string, rootFolder: string, doc: PickleDocString) => {
 		const cleanRoot = rootFolder.replace(/\/+$/g, '');
@@ -131,6 +147,16 @@ When(
 			action: 'updateFrontmatter',
 			path: notePath,
 			unset: [key],
+		});
+	},
+);
+
+When(
+	'a note {string} is created in the background with content:',
+	async (_world, notePath: string, doc: PickleDocString) => {
+		await invokeBddVault({
+			action: 'seedNotes',
+			notes: [{ path: notePath, content: doc.content }],
 		});
 	},
 );

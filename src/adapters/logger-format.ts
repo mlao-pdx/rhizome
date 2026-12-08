@@ -30,6 +30,7 @@ import {
 	parseQuery,
 	Percent,
 	Plus,
+	QueryReference,
 	QuotedString,
 	RBrace,
 	RegexLiteral,
@@ -39,6 +40,7 @@ import {
 	Slash,
 	Star,
 	TagLiteral,
+	ThisReference,
 	WikiLinkValue,
 } from '@core/search';
 import type { LogEntryMeta, LogLevel } from '@ports/logger-port';
@@ -232,6 +234,33 @@ function redactRegexTokenImage(image: string): string {
 	return `/${redactedPattern}/${flags}`;
 }
 
+function redactDocumentFieldTail(tail: string): string {
+	const lower = tail.toLowerCase();
+	if (isVirtualFileKey(lower) || isStringCollectionName(lower) || isObjectCollectionName(lower)) {
+		return tail;
+	}
+	if (lower === 'locations') {
+		return tail;
+	}
+	if (lower.startsWith('locations.')) {
+		const locSub = lower.slice(10);
+		if (locSub === 'tags' || locSub === 'aliases' || locSub === 'properties') {
+			return tail;
+		}
+	}
+	if (lower.startsWith('properties.')) {
+		return `${tail.slice(0, 11)}${redactSensitiveText(tail.slice(11))}`;
+	}
+	const dotIdx = tail.indexOf('.');
+	if (dotIdx !== -1) {
+		const head = tail.slice(0, dotIdx).toLowerCase();
+		if (isObjectCollectionName(head)) {
+			return tail;
+		}
+	}
+	return redactSensitiveText(tail);
+}
+
 /**
  * Redacts a search query expression.
  *
@@ -319,6 +348,30 @@ export function redactQuerySyntax(query: string): string {
 				} else {
 					out += redactSensitiveText(tok.image);
 				}
+			}
+		} else if (type === ThisReference) {
+			if (tok.image === 'this') {
+				out += 'this';
+			} else if (tok.image.startsWith('this.')) {
+				out += `this.${redactDocumentFieldTail(tok.image.slice(5))}`;
+			} else {
+				out += redactSensitiveText(tok.image);
+			}
+		} else if (type === QueryReference) {
+			if (tok.image === 'query') {
+				out += 'query';
+			} else if (tok.image.startsWith('query.')) {
+				const rest = tok.image.slice(6);
+				const dotIdx = rest.indexOf('.');
+				if (dotIdx === -1) {
+					out += `query.${redactSensitiveText(rest)}`;
+				} else {
+					const qName = rest.slice(0, dotIdx);
+					const tail = rest.slice(dotIdx + 1);
+					out += `query.${redactSensitiveText(qName)}.${redactDocumentFieldTail(tail)}`;
+				}
+			} else {
+				out += redactSensitiveText(tok.image);
 			}
 		} else if (type === QuotedString) {
 			out += redactQuotedTokenImage(tok.image);

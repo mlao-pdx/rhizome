@@ -23,6 +23,7 @@ export interface RenderedWorkbenchSnapshot {
 	readonly headerSummary: string | null;
 	readonly targetPathPill: string | null;
 	readonly tabModePill: string | null;
+	readonly fromPathPill: string | null;
 	readonly previewEmptyNotice: string | null;
 	readonly previewBodyText: string;
 	readonly previewItems: readonly string[];
@@ -93,10 +94,13 @@ export function extractWorkbenchSnapshot(el: HTMLElement): RenderedWorkbenchSnap
 	const badgeEl = el.querySelector<HTMLElement>('.rhizome-sample-badge');
 	const summaryEl = el.querySelector<HTMLElement>('.rhizome-sample-summary');
 	const targetPillEl = el.querySelector<HTMLElement>(
-		'.rhizome-sample-target-bar .rhizome-sample-pill:not(.rhizome-sample-pill-muted)',
+		'.rhizome-sample-target-bar .rhizome-sample-pill:not(.rhizome-sample-pill-muted):not(.rhizome-sample-from-pill)',
 	);
 	const tabModePillEl = el.querySelector<HTMLElement>(
 		'.rhizome-sample-target-bar .rhizome-sample-pill.rhizome-sample-pill-muted',
+	);
+	const fromPillEl = el.querySelector<HTMLElement>(
+		'.rhizome-sample-target-bar .rhizome-sample-from-pill',
 	);
 	const emptyEl = el.querySelector<HTMLElement>('.rhizome-sample-empty');
 	const previewBodyEl = el.querySelector<HTMLElement>('.rhizome-sample-preview-body');
@@ -136,6 +140,7 @@ export function extractWorkbenchSnapshot(el: HTMLElement): RenderedWorkbenchSnap
 		headerSummary: summaryEl ? normalizeText(summaryEl.textContent) : null,
 		targetPathPill: targetPillEl ? normalizeText(targetPillEl.textContent) : null,
 		tabModePill: tabModePillEl ? normalizeText(tabModePillEl.textContent) : null,
+		fromPathPill: fromPillEl ? normalizeText(fromPillEl.textContent) : null,
 		previewEmptyNotice: emptyEl ? normalizeText(emptyEl.textContent) : null,
 		previewBodyText: previewBodyEl ? normalizeText(previewBodyEl.textContent) : '',
 		previewItems: previewBodyEl
@@ -163,11 +168,13 @@ function computeSentinelDigest(
 	source: string,
 	fileSources: ReadonlyMap<string, string>,
 	flavor: RhizomeCodeBlockFlavor,
+	fromPath: string | null = null,
 ): string {
 	const acc = new XxHash64Accumulator();
-	acc.updateTag(0x53, 2);
+	acc.updateTag(0x53, 3);
 	acc.updateString(flavor);
 	acc.updateString(sourcePath);
+	acc.updateString(fromPath ?? '');
 	acc.updateString(source);
 	const entries = [...fileSources.entries()].sort((a, b) =>
 		a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
@@ -201,7 +208,7 @@ export async function seedQuarantinedCodeBlockSentinel(
 		);
 	}
 	const text = await app.vault.read(file);
-	const blocks = extractTopLevelRhizomeBlocks(text);
+	const blocks = extractTopLevelRhizomeBlocks(text, { configDir: app.vault.configDir });
 	const idx = options.blockIndex ?? 0;
 	const targetBlock = blocks[idx];
 	if (!targetBlock) {
@@ -229,6 +236,7 @@ export async function seedQuarantinedCodeBlockSentinel(
 		targetBlock.source,
 		fileSources,
 		targetBlock.flavor,
+		targetBlock.fromPath,
 	);
 
 	const internalStore = plugin.renderSentinelStore as unknown as InternalSentinelStore;

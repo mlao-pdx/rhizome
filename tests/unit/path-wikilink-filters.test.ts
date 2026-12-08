@@ -98,7 +98,7 @@ describe('Path decomposition filters & | wikilink', () => {
 
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign n = @query.notes[0] %}',
+			'{% assign n = query.notes[0] %}',
 			'note_path={{ n | path }}|note_sub={{ n | subpath }}|note_parent={{ n | parent }}|note_base={{ n | basename }}|note_ext={{ n | extension }}|note_segs={{ n | segments | json }}',
 			'str_all={{ "a/b.v1/c.md#Heading" | path }}|{{ "a/b.v1/c.md#Heading" | subpath }}|{{ "a/b.v1/c.md#Heading" | parent }}|{{ "a/b.v1/c.md#Heading" | basename }}|{{ "a/b.v1/c.md#Heading" | extension }}|{{ "a/b.v1/c.md#Heading" | segments | json }}',
 			'root_str={{ "Root.md" | parent }}|{{ "a/b" | extension }}|{{ "" | segments | json }}',
@@ -131,7 +131,7 @@ describe('Path decomposition filters & | wikilink', () => {
 		const match = buildSampleMatch();
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign n = @query.notes[0] %}',
+			'{% assign n = query.notes[0] %}',
 			'w_str={{ "Folder/Note.md#H" | wikilink }}',
 			'w_simple={{ "Simple.md" | wikilink }}',
 			'w_bare={{ "MissingNote" | wikilink }}',
@@ -141,7 +141,7 @@ describe('Path decomposition filters & | wikilink', () => {
 			'w_links={{ n.links | wikilink | join: " ; " }}',
 			'w_origin={{ n.headings[0].origin | wikilink }}',
 			'w_backlink={{ n.backlinks[0] | wikilink }}',
-			'{{ @query.notes | table: (@item | wikilink) as Note }}',
+			'{{ query.notes | table: (@item | wikilink) as Note }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -165,7 +165,7 @@ describe('Path decomposition filters & | wikilink', () => {
 		expect(res.markdown).toContain('| [[Archive/2026/Q4 Report.md\\|Q4 Report]] |');
 
 		// Also works in inline ◊ expressions
-		const inlineRes = evaluateInlineRhizomeExpression('@this | wikilink', match);
+		const inlineRes = evaluateInlineRhizomeExpression('this | wikilink', match);
 		expect(inlineRes.ok).toBe(true);
 		if (inlineRes.ok) {
 			expect(inlineRes.markdown).toBe('[[Archive/2026/Q4 Report.md|Q4 Report]]');

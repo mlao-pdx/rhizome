@@ -513,7 +513,12 @@ export function resolveStaticTargetSegments(
 		const only = props[0]!;
 		if (isIdentifierSubToken(only)) {
 			const name = only.content;
-			if (name.startsWith('@') || UNSAFE_PROTOTYPE_KEYS.has(name)) {
+			if (
+				name.startsWith('@') ||
+				name === 'this' ||
+				name === 'query' ||
+				UNSAFE_PROTOTYPE_KEYS.has(name)
+			) {
 				return null;
 			}
 			return Object.freeze([name]);

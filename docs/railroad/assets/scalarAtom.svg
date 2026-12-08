@@ -217,30 +217,30 @@
 <path d="M276 301a10 10 0 0 0 10 -10v-250a10 10 0 0 1 10 -10"></path>
 <path d="M40 31a10 10 0 0 1 10 10v280a10 10 0 0 0 10 10"></path>
 <g>
-<path d="M60 331h28"></path>
-<path d="M248 331h28"></path>
-<path d="M88 331h10"></path>
+<path d="M60 331h32"></path>
+<path d="M244 331h32"></path>
+<path d="M92 331h10"></path>
 <g class="terminal">
-<path d="M98 331h0"></path>
-<path d="M238 331h0"></path>
-<rect x="98" y="320" width="140" height="22" rx="10" ry="10"></rect>
-<text x="168" y="335" topRuleName="scalarAtom" dslRuleName="consume" tokenName="ThisReference" label="@this reference">@this reference</text>
+<path d="M102 331h0"></path>
+<path d="M234 331h0"></path>
+<rect x="102" y="320" width="132" height="22" rx="10" ry="10"></rect>
+<text x="168" y="335" topRuleName="scalarAtom" dslRuleName="consume" tokenName="ThisReference" label="this reference">this reference</text>
 </g>
-<path d="M238 331h10"></path>
+<path d="M234 331h10"></path>
 </g>
 <path d="M276 331a10 10 0 0 0 10 -10v-280a10 10 0 0 1 10 -10"></path>
 <path d="M40 31a10 10 0 0 1 10 10v310a10 10 0 0 0 10 10"></path>
 <g>
-<path d="M60 361h24"></path>
-<path d="M252 361h24"></path>
-<path d="M84 361h10"></path>
+<path d="M60 361h28"></path>
+<path d="M248 361h28"></path>
+<path d="M88 361h10"></path>
 <g class="terminal">
-<path d="M94 361h0"></path>
-<path d="M242 361h0"></path>
-<rect x="94" y="350" width="148" height="22" rx="10" ry="10"></rect>
-<text x="168" y="365" topRuleName="scalarAtom" dslRuleName="consume" tokenName="QueryReference" label="@query reference">@query reference</text>
+<path d="M98 361h0"></path>
+<path d="M238 361h0"></path>
+<rect x="98" y="350" width="140" height="22" rx="10" ry="10"></rect>
+<text x="168" y="365" topRuleName="scalarAtom" dslRuleName="consume" tokenName="QueryReference" label="query reference">query reference</text>
 </g>
-<path d="M242 361h10"></path>
+<path d="M238 361h10"></path>
 </g>
 <path d="M276 361a10 10 0 0 0 10 -10v-310a10 10 0 0 1 10 -10"></path>
 </g>

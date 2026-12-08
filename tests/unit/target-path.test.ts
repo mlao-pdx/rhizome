@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	normalizeAndValidateTargetPath,
+	parseOpeningFenceLine,
 	renderRhizomeTemplate,
 	resolveInitialNewNoteTargetPath,
 	TargetPathClaimRegistry,
+	validateAndNormalizePinnedFromPath,
 } from '../../src/core/templates';
 
 describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
@@ -94,13 +96,13 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		expect(registry.claim(1, 'Projects/Kickoff.md')).toBe('Projects/Kickoff 3.md');
 	});
 
-	it('parses {% target %} expressions + fence tabMode and updates @target and virtual @this in newNote mode', async () => {
+	it('parses {% target %} expressions + fence tabMode and updates @target and virtual this in newNote mode', async () => {
 		const registry = new TargetPathClaimRegistry(['Projects/Sprint 1.md']);
 		const source = [
-			'Initial: {{ @target }} | {{ @this.file.path }}',
+			'Initial: {{ @target }} | {{ this.file.path }}',
 			'{% assign n = 1 %}',
 			'{% target ("Projects/Sprint " | append: n), mode: "create" %}',
-			'After: {{ @target }} | {{ @this.file.path }} | {{ @this.file.basename }} | {{ @this.file.parent }} | {{ @this | extension }}',
+			'After: {{ @target }} | {{ this.file.path }} | {{ this.file.basename }} | {{ this.file.parent }} | {{ this | extension }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -190,5 +192,61 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		// both external 'Projects/Alpha 1.md' AND Block 1's held 'Projects/Alpha 2.md' -> 'Projects/Alpha 3.md'!
 		expect(registry.reverifyClaim(0, 'Projects/Alpha 1.md')).toBe('Projects/Alpha 3.md');
 		expect(registry.reverifyClaim(1, 'Projects/Alpha 2.md')).toBe('Projects/Alpha 2.md');
+	});
+
+	it('parses opening-fence from "<path>" options, normalizes .md, rejects traversal/configDir, and rejects combining from with {% target %}', async () => {
+		expect(validateAndNormalizePinnedFromPath('Projects/Alpha')).toEqual({
+			ok: true,
+			path: 'Projects/Alpha.md',
+		});
+		expect(validateAndNormalizePinnedFromPath('Projects/Alpha.MD')).toEqual({
+			ok: true,
+			path: 'Projects/Alpha.md',
+		});
+		expect(validateAndNormalizePinnedFromPath('../escape').ok).toBe(false);
+		expect(validateAndNormalizePinnedFromPath('./same').ok).toBe(false);
+		expect(validateAndNormalizePinnedFromPath('.obsidian/app.md').ok).toBe(false);
+		expect(
+			validateAndNormalizePinnedFromPath('.obsidian-dev/app.md', {
+				configDir: '.obsidian-dev',
+			}).ok,
+		).toBe(false);
+
+		expect(parseOpeningFenceLine('```rhizome from "Projects/Alpha"')).toMatchObject({
+			flavor: 'rhizome',
+			tabMode: 'background',
+			fromPath: 'Projects/Alpha.md',
+			fenceInfoError: null,
+		});
+		expect(
+			parseOpeningFenceLine("```rhizome-sample active from 'Areas/Health.md'"),
+		).toMatchObject({
+			flavor: 'rhizome-sample',
+			tabMode: 'active',
+			fromPath: 'Areas/Health.md',
+			fenceInfoError: null,
+		});
+		expect(parseOpeningFenceLine('```rhizome from unquoted')?.fenceInfoError).not.toBeNull();
+		expect(parseOpeningFenceLine('```rhizome from ""')?.fenceInfoError).not.toBeNull();
+		expect(parseOpeningFenceLine('```rhizome from "../escape"')?.fenceInfoError).not.toBeNull();
+
+		// Pass-1 mutual exclusion between `from` and `{% target %}` (both root and partial)
+		const rootCombo = await renderRhizomeTemplate('{% target "Out/Note" %}', {
+			fromPath: 'Projects/Alpha.md',
+			runQueries: async () => ({}),
+		});
+		expect(rootCombo.ok).toBe(false);
+		expect(rootCombo.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect(rootCombo.diagnostics[0]?.issue).toContain('from "Projects/Alpha.md"');
+
+		const partialCombo = await renderRhizomeTemplate('{% render "set_target" %}', {
+			fromPath: 'Projects/Alpha.md',
+			readTemplateFile: async (p) =>
+				p === '◊Rhizome/partials/set_target.md' ? '{% target "Out/Note" %}' : null,
+			runQueries: async () => ({}),
+		});
+		expect(partialCombo.ok).toBe(false);
+		expect(partialCombo.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect(partialCombo.diagnostics[0]?.file).toBe('◊Rhizome/partials/set_target.md');
 	});
 });

@@ -116,7 +116,7 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 		});
 
 		const env = T.createQueryTagEnvironment();
-		const src = '{{ @this.properties.title | asyncTest | upper }}';
+		const src = '{{ this.properties.title | asyncTest | upper }}';
 		const liquid = T.createRhizomeLiquidInstance(env, src);
 		liquid.registerFilter('asyncTest', asyncFilter);
 		const templates = liquid.parse(T.maskQueryBlockBodies(src));
@@ -134,9 +134,9 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 
 		const { liquid: syncLiq, ctx } = createTestLiquid();
 		syncLiq.registerFilter('asyncTest', asyncFilter);
-		const terminalTok = new L.Tokenizer('(@this.properties.title | asyncTest)').readValue()!;
+		const terminalTok = new L.Tokenizer('(this.properties.title | asyncTest)').readValue()!;
 		const midPipeTok = new L.Tokenizer(
-			'(@this.properties.title | asyncTest | upper)',
+			'(this.properties.title | asyncTest | upper)',
 		).readValue()!;
 
 		expect(() => T.evalExprWithItemSync(terminalTok, ctx, { title: 'x' })).toThrow(
@@ -154,9 +154,9 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 
 		T.withInlineFilterForTesting('asyncTest', asyncFilter, () => {
 			for (const expr of [
-				'@this.title | asyncTest',
-				'@this.title | asyncTest | upper',
-				'(@this.title | asyncTest | upper)',
+				'this.title | asyncTest',
+				'this.title | asyncTest | upper',
+				'(this.title | asyncTest | upper)',
 			]) {
 				const res = T.evaluateInlineRhizomeExpression(expr, { title: 'hello' });
 				expect(res.ok).toBe(false);
@@ -168,15 +168,14 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 		});
 	});
 
-	it('maintains nested comment parity across outer templates, queries, {% rhizome %}, detectors, and analyzer', async () => {
+	it('maintains inline comment parity across outer templates, queries, {% rhizome %}, detectors, and analyzer while rejecting retired {% comment %}', async () => {
 		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
 		if (!cfgRes.ok) throw new Error('Expected config');
 
-		const nestedQuery =
-			'#secret {% comment %} outer { {{ {% comment %} {% endquery %} {% endcomment %} tail {% endcomment %} .status == "open"';
-		expect(parseQuery(nestedQuery).diagnostics).toEqual([]);
-		expect(compileQuery(nestedQuery, cfgRes.config, REF_MS).executable).toBe(true);
-		const redacted = redactQuerySyntax(nestedQuery);
+		const inlineCommentQuery = '#secret {% # inline { {{ comment %} .status == "open"';
+		expect(parseQuery(inlineCommentQuery).diagnostics).toEqual([]);
+		expect(compileQuery(inlineCommentQuery, cfgRes.config, REF_MS).executable).toBe(true);
+		const redacted = redactQuerySyntax(inlineCommentQuery);
 		expect(redacted.startsWith('#xxxxxx ')).toBe(true);
 		expect(redacted.endsWith('.xxxxxx == "xxxx"')).toBe(true);
 
@@ -184,21 +183,14 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 			outerLive: [{ file: { basename: 'Note0' } }],
 			live: [{ file: { basename: 'Note1' } }],
 		}));
-		const tpl = `{% comment %} outer {% comment %} {% query skipped %}#bad{% endquery %} {% endcomment %} still commented {% endcomment %}
-{%- query outerLive -%}#work {% comment %} a {% comment-%} {% endquery %} {%-endcomment%} b {% endcomment %}{%- endquery -%}
+		const tpl = `{% # outer inline comment %}
+{%- query outerLive -%}#work {% # inner inline comment %}{%- endquery -%}
 {%- rhizome
-  comment
-    don't parse this (unbalanced paren
-    comment
-      query alsoSkipped
-        #ignored
-      endquery
-    endcomment
-  endcomment
+  # script inline comment (unbalanced paren
   query live
     #work
   endquery
-  echo @query.outerLive.size + @query.live.size
+  echo query.outerLive.size + query.live.size
 -%}`;
 
 		const rendered = await T.renderRhizomeTemplate(tpl, { runQueries });
@@ -206,18 +198,12 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 		expect(rendered.queries.map((q) => q.name)).toEqual(['outerLive', 'live']);
 		expect(rendered.markdown).toBe('2');
 
-		const inertSource = `{% raw-%}{{ @this.locations | inside: x }}{% for i in y %}{% endfor %}{%-endraw-%}
-{% raw %}stray {% if unclosed {{ @this.locations | inside: x }} {% query skippedRaw %}#x{% endquery %}{% endraw-%}
-{% comment-%} outer {% comment %} inner {% endcomment %} {{ @this.locations | inside: x }} {% for i in y %}{% endfor %} {%-endcomment-%}
+		const inertSource = `{% raw-%}{{ this.locations | inside: x }}{% for i in y %}{% endfor %}{%-endraw-%}
+{% raw %}stray {% if unclosed {{ this.locations | inside: x }} {% query skippedRaw %}#x{% endquery %}{% endraw-%}
+{% raw %}{% endraw unclosed {{ this.locations | inside: x }} {% query skippedUnclosedEndraw %}#x{% endquery %}{% endraw %}
+{% # inline comment: {{ this.locations | inside: x }} for i in y %}
 {% rhizome
-  # for i in @this.locations | inside: x
-  comment
-    comment
-      nested
-    endcomment
-    for i in @this.locations
-    echo (@this.locations | inside: x)
-  endcomment
+  # for i in this.locations | inside: x
   echo "clean"
 %}`;
 		const inertParsed = T.parseRhizomeTemplatePass1(inertSource);
@@ -227,42 +213,28 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 		expect(T.parsedTemplateReferencesLocations(inertSource, inertParsed)).toBe(false);
 		expect(T.parsedTemplateReferencesSpatialTopology(inertSource, inertParsed)).toBe(false);
 
-		const manyUnclosed = '{% comment %} '.repeat(2000);
-		const t0 = performance.now();
-		expect(
-			T.analyzeRhizomeCodeBlock(manyUnclosed, cfgRes.config, REF_MS).tokens.some(
-				(t) => t.kind === 'comment',
-			),
-		).toBe(false);
-		expect(performance.now() - t0).toBeLessThan(200);
-
 		const analyzed = T.analyzeRhizomeCodeBlock(inertSource, cfgRes.config, REF_MS);
 		expect(analyzed.diagnostics).toEqual([]);
 		const commentSlices = analyzed.tokens
 			.filter((t) => t.kind === 'comment')
 			.map((t) => inertSource.slice(t.startOffset, t.endOffset));
-		expect(
-			commentSlices.some(
-				(s) => s.startsWith('{% comment-%}') && s.endsWith('{%-endcomment-%}'),
-			),
-		).toBe(true);
-		expect(commentSlices.some((s) => s.startsWith('comment') && s.endsWith('endcomment'))).toBe(
-			true,
-		);
+		expect(commentSlices.some((s) => s.startsWith('{% #'))).toBe(true);
+		expect(commentSlices.some((s) => s.startsWith('# for i'))).toBe(true);
 
-		const unclosedOuter = await T.renderRhizomeTemplate(
-			'{% comment %} {% comment %} closed inner {% endcomment %} missing outer\n{% query q %}#ok{% endquery %}',
+		const retiredOuter = await T.renderRhizomeTemplate(
+			'{% comment %} retired {% endcomment %}\n{% query q %}#ok{% endquery %}',
 			{ runQueries },
 		);
-		expect(unclosedOuter.ok).toBe(false);
-		expect(unclosedOuter.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect(retiredOuter.ok).toBe(false);
+		expect(retiredOuter.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect(retiredOuter.diagnostics[0]?.hint).toContain('{% # ... %}');
 
-		const unclosedScript = await T.renderRhizomeTemplate(
-			'{% rhizome\n  comment\n    (unclosed prose\n%}',
+		const retiredScript = await T.renderRhizomeTemplate(
+			'{% rhizome\n  comment\n  endcomment\n%}',
 			{ runQueries },
 		);
-		expect(unclosedScript.ok).toBe(false);
-		expect(unclosedScript.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect(retiredScript.ok).toBe(false);
+		expect(retiredScript.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
 	});
 
 	it('supports tight tag delimiters and 10.31.0 | size (plain objects vs .size records) and | split (astral & whitespace)', async () => {
@@ -277,10 +249,10 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 		const tpl = [
 			'{% raw-%}{{ untouched }}{%-endraw-%}',
 			'|{% raw %}{{ a }}{%- endraw %}',
-			'|{% query q-%}#work{% endquery-%}{{ @query.q | size }}',
-			'|{% assign grouped = (@query.q | group: .cat) %}{{ grouped[0] | size }}',
-			'|{% assign roots = (@query.q | tree: .parent, id: .id) %}{{ roots[0] | size }}',
-			'|{{ @this.properties.plainObj | size }}',
+			'|{% query q-%}#work{% endquery-%}{{ query.q | size }}',
+			'|{% assign grouped = (query.q | group: .cat) %}{{ grouped[0] | size }}',
+			'|{% assign roots = (query.q | tree: .parent, id: .id) %}{{ roots[0] | size }}',
+			'|{{ this.properties.plainObj | size }}',
 			'|{{ "😀🎉🚀" | split: "" | join: "-" }}',
 			'|{{ "  alpha\t\n beta   gamma \r\n " | split: " " | join: "/" }}',
 		].join('');

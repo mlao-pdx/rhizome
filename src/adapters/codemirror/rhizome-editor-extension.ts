@@ -134,7 +134,12 @@ export function createRhizomeEditorExtension(
 				const winFrom = visible.length > 0 ? visible[0]!.from : 0;
 				const winTo =
 					visible.length > 0 ? visible[visible.length - 1]!.to : view.state.doc.length;
-				const blocks = findRhizomeCodeBlocks(view.state.doc, winFrom, winTo);
+				const blocks = findRhizomeCodeBlocks(
+					view.state.doc,
+					winFrom,
+					winTo,
+					app.vault.configDir,
+				);
 				const inlineSpans = findRhizomeInlineSpans(view.state.doc, winFrom, winTo);
 				if (blocks.length === 0 && inlineSpans.length === 0) {
 					return Decoration.none;
@@ -143,7 +148,11 @@ export function createRhizomeEditorExtension(
 				const ranges: Array<Range<Decoration>> = [];
 
 				for (const block of blocks) {
-					const analysis = analysisCache.getCachedAnalysis(block.source, view);
+					const analysis = analysisCache.getCachedAnalysis(
+						block.source,
+						view,
+						block.fromPath,
+					);
 
 					for (const tok of analysis.tokens) {
 						const from = block.bodyFrom + tok.startOffset;
@@ -203,8 +212,9 @@ export function createRhizomeEditorExtension(
 	extensions.push(
 		highlighterPlugin,
 		createRhizomeLintExtension(
-			(source, view) => analysisCache.getCachedAnalysis(source, view),
+			(source, view, fromPath) => analysisCache.getCachedAnalysis(source, view, fromPath),
 			configRefreshEffect,
+			app.vault.configDir,
 		),
 	);
 	return extensions;

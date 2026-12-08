@@ -89,9 +89,9 @@ function isStaticScalarOrArrayToken(tok: ValueToken): boolean {
 		// Bare `@today`, `@now`, `@vault`, `@tz`, `@language`, `@trigger` are scalars/temporals, not note records
 		if (
 			onlyText.startsWith('@') &&
-			onlyText !== '@this' &&
 			onlyText !== '@template' &&
 			onlyText !== '@frontmatter' &&
+			onlyText !== '@input' &&
 			onlyText !== '@item'
 		) {
 			return true;

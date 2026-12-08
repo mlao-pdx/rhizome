@@ -11,9 +11,9 @@ Feature: Baseline inline expression UX, insertion command, and suggest popup
 
         # Inline Lifecycle
 
-        Phase: `◊ @this.properties.phase | upper`
+        Phase: `◊ this.properties.phase | upper`
 
-        Empty: `◊ @this.properties.blank`
+        Empty: `◊ this.properties.blank`
         """
       When I open "Test/inline-ux/lifecycle.md" in "Live Preview" mode
       Then Live Preview should mount 2 inline expression widgets
@@ -21,7 +21,7 @@ Feature: Baseline inline expression UX, insertion command, and suggest popup
       And an empty inline expression badge should be shown
       When I place the cursor at line 7 column 12
       Then Live Preview should mount 1 inline expression widget
-      And Live Preview should reveal raw inline expression "◊ @this.properties.phase | upper"
+      And Live Preview should reveal raw inline expression "◊ this.properties.phase | upper"
       When I place the cursor at line 5 column 0
       Then Live Preview should mount 2 inline expression widgets
       When I switch the active note to "Reading" mode
@@ -51,7 +51,7 @@ Feature: Baseline inline expression UX, insertion command, and suggest popup
 
         # Inline Error Recovery
 
-        Fixed: `◊ @this.properties.owner | upper`
+        Fixed: `◊ this.properties.owner | upper`
         """
       Then the editor should have no Rhizome lint diagnostics
       And no raw inline expression syntax should leak in the view
@@ -69,16 +69,16 @@ Feature: Baseline inline expression UX, insertion command, and suggest popup
 
         paired: ``
 
-        wrap: @this.properties.team | upper
+        wrap: this.properties.team | upper
         """
       When I open "Test/inline-ux/command.md" in "Live Preview" mode
       And I place the cursor at line 6 column 9
       And I run command "rhizome:insert-inline-expression"
       Then the active editor text should contain "paired: `◊ `"
       And the active editor text should not contain "paired: ``◊ ``"
-      When I select from line 8 column 6 to line 8 column 35
+      When I select from line 8 column 6 to line 8 column 34
       And I run command "rhizome:insert-inline-expression"
-      Then the active editor text should contain "wrap: `◊ @this.properties.team | upper`"
+      Then the active editor text should contain "wrap: `◊ this.properties.team | upper`"
       When I place the cursor at line 4 column 0
       Then the rendered inline expression should show "CORE"
 
@@ -149,9 +149,9 @@ Feature: Baseline inline expression UX, insertion command, and suggest popup
 
         # Reactive Inline Host
 
-        Stage: `◊ @this.properties.stage | upper`
+        Stage: `◊ this.properties.stage | upper`
 
-        Channel: `◊ (@this.properties.bddChannel | default: "none") | append: ":" | append: (@this.backlinks | size)`
+        Channel: `◊ (this.properties.bddChannel | default: "none") | append: ":" | append: (this.backlinks | size)`
 
         %%.bddChannel:: canary%%
 
@@ -198,9 +198,9 @@ Feature: Baseline inline expression UX, insertion command, and suggest popup
 
         # Reactive Inline Host
 
-        Stage: `◊ @this.properties.stage | upper`
+        Stage: `◊ this.properties.stage | upper`
 
-        Channel: `◊ (@this.properties.bddChannel | default: "none") | append: ":" | append: (@this.backlinks | size)`
+        Channel: `◊ (this.properties.bddChannel | default: "none") | append: ":" | append: (this.backlinks | size)`
 
         %%.bddChannel:: stable%%
 

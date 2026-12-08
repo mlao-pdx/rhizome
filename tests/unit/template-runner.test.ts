@@ -220,19 +220,19 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 				'```rhizome active',
 				'{%- target (@template.folders.default | append: "/Alpha") -%}',
 				'{%- frontmatter @template.tags as tags, "p1" as tier -%}',
-				'First={{ @this.file.basename }}.{{ @this | extension }}|trigger={{ @trigger }}',
+				'First={{ this.file.basename }}.{{ this | extension }}|trigger={{ @trigger }}',
 				'```',
 				'',
 				'```rhizome closed',
 				'{%- target "Projects/Current/Sub/Beta" -%}',
-				'Closed={{ @this.file.path }}',
+				'Closed={{ this.file.path }}',
 				'```',
 				'',
 				'```rhizome active',
 				'{%- target "Projects/Current/Gamma" -%}',
 				'{%- frontmatter "seed" as tags -%}',
-				'{%- query related -%}tags == @this.tags{%- endquery -%}',
-				'Related={{ @query.related[0].file.basename }}',
+				'{%- query related -%}tags == this.tags{%- endquery -%}',
+				'Related={{ query.related[0].file.basename }}',
 				'```',
 			].join('\n'),
 			{
@@ -321,17 +321,20 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			frontmatter: { status: 'draft' },
 			headings: [{ heading: 'Section', level: 2, position: { start: { line: 0 } } }],
 		});
+		h.putNote('Projects/Pinned.md', 'body', {
+			frontmatter: { status: 'pinned-live' },
+		});
 		const tpl = h.putNote(
 			'◊Rhizome/templates/Snippet.md',
 			[
 				'```rhizome',
 				'{%- target "Ignored/InAtCursor" -%}',
 				'{%- frontmatter "mutated" as status -%}',
-				'{%- heading "demote" -%}{{ "Part 1 for " | append: @this.file.basename | append: " (" | append: @this.properties.status | append: ")" | heading }}{%- endheading -%}',
+				'{%- heading "demote" -%}{{ "Part 1 for " | append: this.file.basename | append: " (" | append: this.properties.status | append: ")" | heading }}{%- endheading -%}',
 				'```',
 				'',
-				'```rhizome',
-				'Part 2 ({{ @trigger }} from {{ @template.file.basename }})',
+				'```rhizome from "Projects/Pinned"',
+				'Part 2 ({{ @trigger }} from {{ @template.file.basename }} pinned={{ this.file.basename }}:{{ this.properties.status }})',
 				'```',
 			].join('\n'),
 		);
@@ -347,7 +350,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const res = await executeInsertFromTemplate(h.plugin, fakeEditor, hostFile, tpl);
 		expect(res.ok).toBe(true);
 		expect(replacedText).toBe(
-			'\n### Part 1 for Host (draft)\n\n\nPart 2 (atCursor from Snippet)',
+			'\n### Part 1 for Host (draft)\n\n\nPart 2 (atCursor from Snippet pinned=Pinned:pinned-live)',
 		);
 		expect(h.frontmatters.get('Notes/Host.md')).toEqual({ status: 'draft' });
 	});
@@ -378,8 +381,8 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const blockSource = [
 			'{% target "SimFolder/PreviewNote" %}',
 			'{% frontmatter "simtag" as tags %}',
-			'{% query q %}tags == @this.tags{% endquery %}',
-			'{{ @trigger }}|{{ @this.file.path }}|{{ @query.q[0].file.basename }}',
+			'{% query q %}tags == this.tags{% endquery %}',
+			'{{ @trigger }}|{{ this.file.path }}|{{ query.q[0].file.basename }}',
 		].join('\n');
 		h.putNote('◊Rhizome/templates/LiveSim.md', `\`\`\`rhizome\n${blockSource}\n\`\`\``);
 
@@ -538,7 +541,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 				'```rhizome-sample',
 				'{% target "Created/NeverWritten" %}',
 				'{% query q %}[unclosed_filter{% endquery %}',
-				'Body {{ @query.q.size }}',
+				'Body {{ query.q.size }}',
 				'```',
 			].join('\n'),
 		);

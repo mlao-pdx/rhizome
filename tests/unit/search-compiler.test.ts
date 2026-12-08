@@ -67,7 +67,7 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 		expect(compileQuery('.(score | due)', config, REF_MS).executable).toBe(true);
 	});
 
-	it('validates @this.(Classifier) and @query.<name> references and emits linter warnings/hints', () => {
+	it('validates this.(Classifier) and query.<name> references and emits linter warnings/hints', () => {
 		const hostDoc = normalizeObsidianMetadata(
 			{
 				path: 'Host.md',
@@ -83,12 +83,12 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 			config,
 		);
 
-		const okThis = compileQuery('.score >= @this.(score > target)', config, REF_MS, hostDoc);
+		const okThis = compileQuery('.score >= this.(score > target)', config, REF_MS, hostDoc);
 		expect(okThis.executable).toBe(true);
 		expect(okThis.diagnostics).toEqual([]);
 
 		const warnMissing = compileQuery(
-			'.score == @this.(score > missing)',
+			'.score == this.(score > missing)',
 			config,
 			REF_MS,
 			hostDoc,
@@ -97,7 +97,7 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 		expect(warnMissing.diagnostics.map((d) => d.code)).toContain('WARN_MISSING_THIS_VALUE');
 
 		const warnMismatch = compileQuery(
-			'.score == @this.(status > work)',
+			'.score == this.(status > work)',
 			config,
 			REF_MS,
 			hostDoc,
@@ -106,7 +106,7 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 		expect(warnMismatch.diagnostics.map((d) => d.code)).toContain('WARN_THIS_TYPE_MISMATCH');
 
 		const unkQuery = compileQuery(
-			'links -> @query.missing',
+			'links -> query.missing',
 			config,
 			REF_MS,
 			null,

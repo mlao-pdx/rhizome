@@ -301,11 +301,11 @@ function normalizeGraphTarget(target: GraphTargetAST): GraphTargetAST {
 	if (target.kind === 'query_ref') {
 		return {
 			kind: 'query_ref',
-			raw: `@query.${target.queryName}`,
+			raw: `query.${target.queryName}`,
 			queryName: target.queryName,
 		};
 	}
-	return { kind: 'this_ref', raw: '@this' };
+	return { kind: 'this_ref', raw: 'this' };
 }
 
 /**

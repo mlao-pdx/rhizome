@@ -204,12 +204,12 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 		if (!cfgRes.ok) throw new Error('Expected config');
 
 		const docText = [
-			'Valid `◊ @this.file.basename`.',
-			'Warn `◊ @query.tasks.size | default: 0`.',
+			'Valid `◊ this.file.basename`.',
+			'Warn `◊ query.tasks.size | default: 0`.',
 			'',
 			'| Col |',
 			'| --- |',
-			'| `◊ @this.tags \\|` |',
+			'| `◊ this.tags \\|` |',
 		].join('\n');
 		const doc = Text.of(docText.split('\n'));
 
@@ -219,7 +219,7 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 
 		expect(diags).toHaveLength(2);
 		expect(diags[0]?.severity).toBe('warning');
-		expect(doc.sliceString(diags[0]!.from, diags[0]!.to)).toBe('@query.tasks.size');
+		expect(doc.sliceString(diags[0]!.from, diags[0]!.to)).toBe('query.tasks.size');
 
 		expect(diags[1]?.severity).toBe('error');
 		expect(doc.sliceString(diags[1]!.from, diags[1]!.to)).toBe('\\|');
@@ -237,7 +237,7 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 		const resolver = new InlineHostResolver(app, undefined, backlinkIndex, documentCache);
 
 		const content =
-			'Lead `◊ @this.properties.status` mid `◊ @this.properties.empty` tail `◊ @this.bad |` block `◊ @this.properties.items | list`.';
+			'Lead `◊ this.properties.status` mid `◊ this.properties.empty` tail `◊ this.bad |` block `◊ this.properties.items | list`.';
 		const ext = createRhizomeEditorExtension(
 			app,
 			undefined,
@@ -315,7 +315,7 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 		const emptyDom = frozenWidgets[1]!.widget.toDOM(fakeView) as unknown as MockElement;
 		expect(emptyDom.classList.contains('rhizome-inline-empty')).toBe(true);
 		expect(emptyDom.textContent).toBe('◊');
-		expect(emptyDom.getAttribute('data-tooltip')).toBe('`◊ @this.properties.empty`');
+		expect(emptyDom.getAttribute('data-tooltip')).toBe('`◊ this.properties.empty`');
 
 		// 2. Error pill (`◊ Error`) + tooltip
 		const errDom = frozenWidgets[2]!.widget.toDOM(fakeView) as unknown as MockElement;
@@ -465,7 +465,7 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 		});
 
 		const state = EditorState.create({
-			doc: '# Host\n\nPhase: `◊ @this.properties.phase | upper`\n',
+			doc: '# Host\n\nPhase: `◊ this.properties.phase | upper`\n',
 			selection: { anchor: 0 },
 			extensions: [
 				editorInfoField.init(() => ({ file: hostFile })),

@@ -36,11 +36,12 @@ function renderDiagnosticItemDom(diag: CodeBlockDiagnosticSpan): HTMLElement {
  */
 export function buildRhizomeLintDiagnostics(
 	doc: Text,
-	getAnalysis: (source: string) => CodeBlockAnalysis,
+	getAnalysis: (source: string, fromPath?: string | null) => CodeBlockAnalysis,
+	configDir?: string | null,
 ): Diagnostic[] {
 	const diagnostics: Diagnostic[] = [];
 
-	for (const block of findRhizomeCodeBlocks(doc)) {
+	for (const block of findRhizomeCodeBlocks(doc, 0, doc.length, configDir)) {
 		if (block.fenceInfoError !== null) {
 			const fenceErr = block.fenceInfoError;
 			const from = Math.max(0, Math.min(doc.length, fenceErr.from));
@@ -51,8 +52,8 @@ export function buildRhizomeLintDiagnostics(
 					endOffset: to,
 					code: 'TEMPLATE_SYNTAX_ERROR',
 					severity: 'error',
-					issue: `Unrecognized fence option '${fenceErr.rawExtra}' on opening '\`\`\`${block.flavor}' fence.`,
-					hint: `Supported opening fence tab modes are 'active' and 'closed' (or omit for 'background'), e.g., '\`\`\`${block.flavor} active'.`,
+					issue: fenceErr.issue,
+					hint: fenceErr.hint,
 					span: {
 						startOffset: from,
 						endOffset: to,
@@ -70,7 +71,7 @@ export function buildRhizomeLintDiagnostics(
 				});
 			}
 		}
-		const analysis = getAnalysis(block.source);
+		const analysis = getAnalysis(block.source, block.fromPath);
 		for (const diag of analysis.diagnostics) {
 			const from = block.bodyFrom + diag.startOffset;
 			const to = Math.min(doc.length, Math.max(from + 1, block.bodyFrom + diag.endOffset));
@@ -122,12 +123,17 @@ export function buildRhizomeLintDiagnostics(
  * loading after startup; lint already re-runs on every document change.
  */
 export function createRhizomeLintExtension(
-	getAnalysis: (source: string, view: EditorView) => CodeBlockAnalysis,
+	getAnalysis: (source: string, view: EditorView, fromPath?: string | null) => CodeBlockAnalysis,
 	configRefreshEffect: StateEffectType<void>,
+	configDir?: string | null,
 ): Extension {
 	return linter(
 		(view) =>
-			buildRhizomeLintDiagnostics(view.state.doc, (source) => getAnalysis(source, view)),
+			buildRhizomeLintDiagnostics(
+				view.state.doc,
+				(source, fromPath) => getAnalysis(source, view, fromPath),
+				configDir,
+			),
 		{
 			needsRefresh: (update) =>
 				update.transactions.some((tr) =>

@@ -257,12 +257,12 @@ const RULE_METADATA = {
 	scalarAtom: {
 		ebnf: 'ScalarAtom ::= Parenthesized | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
 		description:
-			'Atomic scalar or parenthesized expression: `(...)`, `Subject`, `null`, boolean, 9-unit `DurationLiteral`, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`, `..` range), string, contextual `/regex/imsu`, `[[wikilink]]`, `@this.<path>`, or `@query.<name>.<path>`.',
+			'Atomic scalar or parenthesized expression: `(...)`, `Subject`, `null`, boolean, 9-unit `DurationLiteral`, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`, `..` range), string, contextual `/regex/imsu`, `[[wikilink]]`, `this.<path>`, or `query.<name>.<path>`.',
 	},
 	graphTarget: {
 		ebnf: 'GraphTarget ::= Subquery | QueryReference | ThisReference',
 		description:
-			'Target node set for a graph traversal arrow: an inline `{ ... }` subquery, a sibling `@query.<name>` result set, or the hosting note `@this`.',
+			'Target node set for a graph traversal arrow: an inline `{ ... }` subquery, a sibling `query.<name>` result set, or the hosting note `this`.',
 	},
 	subquery: {
 		ebnf: 'Subquery ::= "{" OrExpression? "}"',
@@ -292,7 +292,7 @@ const SECTIONS = [
 	},
 	{
 		title: '3. 6-Level Scalar/Temporal Expressions, Comparisons & Epistemic Checks',
-		intro: 'Subjects, literals, `@this.*`, and `@query.<name>.*` compose through left-associative `* / %` and `+ -` arithmetic/duration-shift expressions into non-chaining 4VL comparisons or 2-valued `is [not] ...` epistemic tests.',
+		intro: 'Subjects, literals, `this.*`, and `query.<name>.*` compose through left-associative `* / %` and `+ -` arithmetic/duration-shift expressions into non-chaining 4VL comparisons or 2-valued `is [not] ...` epistemic tests.',
 		rules: [
 			'clauseExpression',
 			'subject',

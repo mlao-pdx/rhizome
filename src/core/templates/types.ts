@@ -38,7 +38,7 @@ export const NULL_MATCH_PROTO: object = Object.freeze(
 );
 
 /**
- * Stage-1 matched note metadata exposed in `VaultQueryResult`, `@query.<name>`, and `@this`.
+ * Stage-1 matched note metadata exposed in `VaultQueryResult`, `query.<name>`, and `this`.
  * Contains 11 enumerable own properties plus the non-enumerable Stage-2 `locations` getter.
  */
 export interface VaultQueryMatch {
@@ -204,7 +204,8 @@ export type TemplateDiagnosticCode =
 	| 'DUPLICATE_QUERY_NAME'
 	| 'QUERY_IN_LOOP_ERROR'
 	| 'TEMPLATE_RENDER_ERROR'
-	| 'INLINE_QUERY_SCOPE_UNAVAILABLE';
+	| 'INLINE_QUERY_SCOPE_UNAVAILABLE'
+	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING';
 
 /**
  * Pure POJO diagnostic describing a template-level or query-level syntax, argument, duplicate-name,
@@ -267,6 +268,7 @@ export interface TemplateRuntimeContext {
 	readonly resolvedConfig?: ResolvedEngineConfig | undefined;
 	readonly configDir?: string | null | undefined;
 	readonly rhizomeFolder?: string | null | undefined;
+	readonly hostPinned?: boolean | undefined;
 }
 
 /**
@@ -282,6 +284,7 @@ export interface TemplateExecutionCallbacks {
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>;
 	folders?: TemplateFolderConfig;
 	runtimeContext?: TemplateRuntimeContext;
+	fromPath?: string | null | undefined;
 }
 
 /**

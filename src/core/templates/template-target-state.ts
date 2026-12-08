@@ -163,6 +163,7 @@ export interface TemplateTargetState {
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly claimRegistry: TargetPathClaimPort | undefined;
 	readonly rootRecord: Record<string, unknown>;
+	readonly hostPinned: boolean;
 	targetPath: string;
 	tabMode: TemplateTargetTabMode;
 	frontmatterRaw: Record<string, unknown>;
@@ -210,10 +211,11 @@ export function attachTemplateTargetState(
 			typeof runtimeContext?.sourcePath === 'string' ? runtimeContext.sourcePath : '';
 	}
 
+	const hostPinned = runtimeContext?.hostPinned === true;
 	const frontmatterRaw: Record<string, unknown> = {};
 	const frontmatterSnapshot = Object.freeze({});
 	const virtualDoc =
-		trigger === 'newNote'
+		trigger === 'newNote' && !hostPinned
 			? buildVirtualNormalizedDocument(
 					initialPath,
 					frontmatterRaw,
@@ -233,6 +235,7 @@ export function attachTemplateTargetState(
 		resolvedConfig,
 		claimRegistry,
 		rootRecord,
+		hostPinned,
 		targetPath: initialPath,
 		tabMode: initialTabMode,
 		frontmatterRaw,
@@ -245,8 +248,11 @@ export function attachTemplateTargetState(
 	rootRecord['@template'] = runtimeContext?.template ?? null;
 	rootRecord['@target'] = initialPath;
 	rootRecord['@frontmatter'] = frontmatterSnapshot;
+	if (!('@input' in rootRecord)) {
+		rootRecord['@input'] = Object.freeze(Object.create(null) as Record<string, unknown>);
+	}
 	if (virtualDoc !== null) {
-		rootRecord['@this'] = projectHostObjectFromDocument(virtualDoc);
+		rootRecord['this'] = projectHostObjectFromDocument(virtualDoc);
 	}
 
 	Object.defineProperty(rootRecord, TEMPLATE_TARGET_STATE_SYMBOL, {
@@ -317,7 +323,7 @@ export function applyTargetPathMutation(
 	}
 	state.rootRecord['@target'] = resolvedPath;
 
-	if (state.trigger === 'newNote') {
+	if (state.trigger === 'newNote' && !state.hostPinned) {
 		const nextDoc = buildVirtualNormalizedDocument(
 			resolvedPath,
 			state.frontmatterRaw,
@@ -325,7 +331,7 @@ export function applyTargetPathMutation(
 			state.resolvedConfig,
 		);
 		state.virtualDoc = nextDoc;
-		state.rootRecord['@this'] = projectHostObjectFromDocument(nextDoc);
+		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
 	}
 
 	return resolvedPath;
@@ -333,7 +339,7 @@ export function applyTargetPathMutation(
 
 /**
  * Applies a `{% frontmatter %}` mutation to `state`: replaces `frontmatterRaw` and frozen
- * `frontmatterSnapshot` (`@frontmatter`), and in `"newNote"` mode re-normalizes virtual `@this`.
+ * `frontmatterSnapshot` (`@frontmatter`), and in `"newNote"` mode re-normalizes virtual `this`.
  */
 export function applyFrontmatterMutation(
 	state: TemplateTargetState,
@@ -345,7 +351,7 @@ export function applyFrontmatterMutation(
 	state.hasFrontmatterMutations = true;
 	state.rootRecord['@frontmatter'] = snapshot;
 
-	if (state.trigger === 'newNote') {
+	if (state.trigger === 'newNote' && !state.hostPinned) {
 		const nextDoc = buildVirtualNormalizedDocument(
 			state.targetPath,
 			snapshot,
@@ -353,6 +359,6 @@ export function applyFrontmatterMutation(
 			state.resolvedConfig,
 		);
 		state.virtualDoc = nextDoc;
-		state.rootRecord['@this'] = projectHostObjectFromDocument(nextDoc);
+		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
 	}
 }

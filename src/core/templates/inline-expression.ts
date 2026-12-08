@@ -321,7 +321,7 @@ function precheckInlineExpressionSyntax(expr: string): ParseInlineExpressionResu
 				i,
 				i + 2,
 				`Liquid delimiter '${two}' is not allowed inside an inline '◊' expression.`,
-				"Write a single filtered expression without '{{ ... }}' or '{% ... %}' wrappers (for example, '`◊ @this.file.basename`').",
+				"Write a single filtered expression without '{{ ... }}' or '{% ... %}' wrappers (for example, '`◊ this.file.basename`').",
 			);
 		}
 		if (!/[\s\u00A0]/.test(ch)) {
@@ -365,7 +365,7 @@ export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressio
 			0,
 			Math.max(1, (expr ?? '').length),
 			"Empty inline '◊' expression.",
-			"Provide a variable or literal after '◊ ' (for example, '`◊ @this.file.basename`').",
+			"Provide a variable or literal after '◊ ' (for example, '`◊ this.file.basename`').",
 		);
 	}
 

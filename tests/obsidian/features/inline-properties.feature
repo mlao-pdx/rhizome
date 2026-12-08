@@ -107,7 +107,7 @@ Feature: Stage 1 inline property carriers, §8 tag excision, and Reading-mode P2
         {%- query cast -%}
           .bddSuite == "inline-props" and .bddStage == "active"
         {%- endquery -%}
-        {%- assign ordered = @query.cast | sort: file.basename -%}
+        {%- assign ordered = query.cast | sort: file.basename -%}
         {% for item in ordered %}- {{ item.file.basename }}: role={{ item.properties.bddRole }} color={{ item.properties.bddColor }} tagged={{ item | locations: "properties" | where: (tags contains "character") | map: property | join: "+" }}
         {% endfor %}
         ```

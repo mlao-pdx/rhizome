@@ -185,12 +185,12 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		// 1. Inline span inside mixed paragraph -> unwraps `<p>` into `<span class="rhizome-inline-output">`
 		const mixedP = section.createEl('p');
 		mixedP.appendChild(createMockTextNode('Status: ') as unknown as MockElement);
-		mixedP.createEl('code', { text: '◊ @this.properties.status | upper' });
+		mixedP.createEl('code', { text: '◊ this.properties.status | upper' });
 		mixedP.appendChild(createMockTextNode('!') as unknown as MockElement);
 
 		// 2. Sole-child block output (`| list`) -> promotes `<div class="rhizome-inline-output-block">` replacing `<p>`
 		const soleBlockP = section.createEl('p');
-		soleBlockP.createEl('code', { text: '◊ @this.properties.items | list' });
+		soleBlockP.createEl('code', { text: '◊ this.properties.items | list' });
 
 		// 3. Heading inheritance (`| heading: level: "demote"` under H2 -> H3)
 		const headingP = section.createEl('p');
@@ -198,11 +198,11 @@ describe('Reading mode inline Rhizome post-processor', () => {
 
 		// 4. Blank output -> empty `<span class="rhizome-inline-output">`
 		const blankP = section.createEl('p');
-		blankP.createEl('code', { text: '◊ @this.properties.nonexistent' });
+		blankP.createEl('code', { text: '◊ this.properties.nonexistent' });
 
 		// 5. Invalid expression -> `<span class="rhizome-inline-error">◊ Error</span>` with tooltip + single warning log
 		const errP = section.createEl('p');
-		errP.createEl('code', { text: '◊ @this.properties.status |' });
+		errP.createEl('code', { text: '◊ this.properties.status |' });
 
 		processRhizomeInlineSpans(section as unknown as HTMLElement, ctx, plugin);
 		await flushMicrotasks(12);
@@ -248,8 +248,8 @@ describe('Reading mode inline Rhizome post-processor', () => {
 
 		const section = createMockElement('div') as unknown as MockElement;
 		const p = section.createEl('p');
-		p.createEl('code', { text: '◊ @this.properties.changing' });
-		p.createEl('code', { text: '◊ @this.properties.stable' });
+		p.createEl('code', { text: '◊ this.properties.changing' });
+		p.createEl('code', { text: '◊ this.properties.stable' });
 
 		processRhizomeInlineSpans(section as unknown as HTMLElement, ctx, plugin);
 		await flushMicrotasks(10);
@@ -286,7 +286,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const note = makeFile('Notes/Cycle.md', 100);
 		const { plugin } = buildTestHarness({
 			file: note,
-			frontmatter: { loop: '`◊ @this.properties.loop`' },
+			frontmatter: { loop: '`◊ this.properties.loop`' },
 		});
 		installDefaultMarkdownRenderer((subEl, subCtx) => {
 			processRhizomeInlineSpans(subEl, subCtx, plugin);
@@ -295,7 +295,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const { ctx } = makePostProcessorContext(note.path, 0);
 		const section = createMockElement('div') as unknown as MockElement;
 		const p = section.createEl('p');
-		p.createEl('code', { text: '◊ @this.properties.loop' });
+		p.createEl('code', { text: '◊ this.properties.loop' });
 
 		processRhizomeInlineSpans(section as unknown as HTMLElement, ctx, plugin);
 		await flushMicrotasks(40);
@@ -305,7 +305,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		expect(wrappers).toHaveLength(4);
 		expect(wrappers[3]?.getAttribute('data-rhizome-inline-depth')).toBe('4');
 		expect(wrappers[3]?.firstElementChild?.tagName).toBe('CODE');
-		expect(wrappers[3]?.firstElementChild?.textContent).toBe('◊ @this.properties.loop');
+		expect(wrappers[3]?.firstElementChild?.textContent).toBe('◊ this.properties.loop');
 	});
 
 	it('cannot be tricked by forged data-rhizome-inline-depth HTML attributes inside rendered note properties', async () => {
@@ -313,7 +313,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const { plugin } = buildTestHarness({
 			file: note,
 			frontmatter: {
-				forged: '<span class="rhizome-inline-output" data-rhizome-inline-depth="1">`◊ @this.properties.forged`</span>',
+				forged: '<span class="rhizome-inline-output" data-rhizome-inline-depth="1">`◊ this.properties.forged`</span>',
 			},
 		});
 		MarkdownRenderer.render = async (_app, markdown, containerEl, sourcePath) => {
@@ -325,7 +325,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 					cls: 'rhizome-inline-output',
 					attr: { 'data-rhizome-inline-depth': '1' },
 				});
-				addCodeEl(forgedSpan, '◊ @this.properties.forged');
+				addCodeEl(forgedSpan, '◊ this.properties.forged');
 			} else {
 				p.textContent = markdown;
 			}
@@ -340,7 +340,7 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const { ctx } = makePostProcessorContext(note.path, 0);
 		const section = createMockElement('div') as unknown as MockElement;
 		const p = section.createEl('p');
-		addCodeEl(p, '◊ @this.properties.forged');
+		addCodeEl(p, '◊ this.properties.forged');
 
 		processRhizomeInlineSpans(section as unknown as HTMLElement, ctx, plugin);
 		await flushMicrotasks(40);
@@ -349,6 +349,6 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const depth4Wrappers = section.querySelectorAll('[data-rhizome-inline-depth="4"]');
 		expect(depth4Wrappers).toHaveLength(1);
 		const innerCode = depth4Wrappers[0]?.querySelector('code');
-		expect(innerCode?.textContent).toBe('◊ @this.properties.forged');
+		expect(innerCode?.textContent).toBe('◊ this.properties.forged');
 	});
 });

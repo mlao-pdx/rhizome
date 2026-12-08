@@ -46,10 +46,10 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
           .bddSuite == "cb-dag" and .kind == "goal"
         {%- endquery -%}
         {%- query matched -%}
-          .bddSuite == "cb-dag" and .kind == "task" and links -> @query.goals and search("beacon")
+          .bddSuite == "cb-dag" and .kind == "task" and links -> query.goals and search("beacon")
         {%- endquery -%}
-        {%- assign goal = @query.goals[0] -%}
-        {%- assign ordered = @query.matched | sort: file.basename -%}
+        {%- assign goal = query.goals[0] -%}
+        {%- assign ordered = query.matched | sort: file.basename -%}
         {% for item in ordered %}- {{ item.file.basename }} (goal_backlinks={{ goal.backlinks | size }})
         {% endfor %}
         ```
@@ -114,7 +114,7 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
         {%- query docs -%}
           .bddSuite == "cb-spatial"
         {%- endquery -%}
-        {%- assign doc = @query.docs[0] -%}
+        {%- assign doc = query.docs[0] -%}
         {%- assign by_sec = doc.headings | encloses: doc.tasks as directTasks, direct: true -%}
         {%- assign prop_sec = (doc | locations: "properties") | inside: doc.headings | inside: doc.headings as sec -%}
         {% for h in by_sec %}- {{ h.text }}: direct={{ h.directTasks | size }}
@@ -197,10 +197,10 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
           .bddSuite == "cb-files" and .role == "target"
         {%- endquery -%}
         {%- query members -%}
-          .bddSuite == "cb-files" and .role == "member" and links -> @query.targets
+          .bddSuite == "cb-files" and .role == "member" and links -> query.targets
         {%- endquery -%}
-        {%- assign t = @query.targets[0] -%}
-        {%- assign ordered = @query.members | sort: file.basename -%}
+        {%- assign t = query.targets[0] -%}
+        {%- assign ordered = query.members | sort: file.basename -%}
         {% for m in ordered %}- {{ m.file.basename }} -> {{ t.file.basename }}
         {% endfor %}
         ```

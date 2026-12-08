@@ -3,7 +3,7 @@ import { compileClassifierSelector } from '../scanner/classifier-selector';
 const DISALLOWED_REGEX_FLAGS = new Set(['g', 'y', 'v', 'd']);
 const ALLOWED_REGEX_FLAGS = new Set(['i', 'm', 's', 'u']);
 
-/** Internal prefix tagging a `.(<Classifier>)` segment inside `@this` / `@query` path arrays. */
+/** Internal prefix tagging a `.(<Classifier>)` segment inside `this` / `query` path arrays. */
 export const CLASSIFIER_SEGMENT_PREFIX = '\0cls:';
 
 export function isClassifierSegment(segment: string): boolean {
@@ -251,46 +251,46 @@ export function parseDotSegments(
 }
 
 /**
- * Decodes a `ThisReference` token (`@this.<seg1>.<seg2>`, `@this."Quoted Key"`, `@this.(Classifier)`)
+ * Decodes a `ThisReference` token (`this.<seg1>.<seg2>`, `this."Quoted Key"`, `this.(Classifier)`)
  * into validated path segments.
  */
 export function decodeThisReference(raw: string): DecodedThisReference {
-	if (!raw.startsWith('@this')) {
+	if (!raw.startsWith('this')) {
 		return {
 			ok: false,
 			issue: `Invalid host-note reference "${raw}".`,
-			hint: 'Use "@this.file.basename" or "@this.properties.<key>" to reference the hosting note.',
+			hint: 'Use "this.file.basename" or "this.properties.<key>" to reference the hosting note.',
 		};
 	}
 
-	return parseDotSegments(raw.slice(5), raw, {
+	return parseDotSegments(raw.slice(4), raw, {
 		requireNonEmpty: true,
 		bareErrorIssue:
-			'Bare "@this" requires a field path (e.g. "@this.file.basename") in value comparisons.',
+			'Bare "this" requires a field path (e.g. "this.file.basename") in value comparisons.',
 		bareErrorHint:
-			'Specify a field on the hosting note, such as "@this.file.basename" or "@this.properties.project", or use "links -> @this" for graph traversal.',
-		trailingDotHint: 'Specify a field name after "." (e.g. "@this.file.basename").',
+			'Specify a field on the hosting note, such as "this.file.basename" or "this.properties.project", or use "links -> this" for graph traversal.',
+		trailingDotHint: 'Specify a field name after "." (e.g. "this.file.basename").',
 	});
 }
 
 /**
- * Decodes a `QueryReference` token (`@query.<name>` or `@query.<name>.<seg1>.<seg2>`).
+ * Decodes a `QueryReference` token (`query.<name>` or `query.<name>.<seg1>.<seg2>`).
  */
 export function decodeQueryReference(raw: string): DecodedQueryReference {
-	if (!raw.startsWith('@query')) {
+	if (!raw.startsWith('query')) {
 		return {
 			ok: false,
 			issue: `Invalid query reference "${raw}".`,
-			hint: 'Use "@query.<name>" for graph targets or "@query.<name>.<field>" for scalar projections.',
+			hint: 'Use "query.<name>" for graph targets or "query.<name>.<field>" for scalar projections.',
 		};
 	}
 
-	const afterPrefix = raw.slice(6);
+	const afterPrefix = raw.slice(5);
 	if (afterPrefix.length === 0 || !afterPrefix.startsWith('.')) {
 		return {
 			ok: false,
-			issue: 'Bare "@query" requires a query name (e.g. "@query.sources").',
-			hint: 'Specify the name of a "{% query <name> %}" block, such as "@query.sources".',
+			issue: 'Bare "query" requires a query name (e.g. "query.sources").',
+			hint: 'Specify the name of a "{% query <name> %}" block, such as "query.sources".',
 		};
 	}
 
@@ -299,7 +299,7 @@ export function decodeQueryReference(raw: string): DecodedQueryReference {
 		return {
 			ok: false,
 			issue: `Query reference "${raw}" cannot end with a trailing ".".`,
-			hint: 'Specify a query name after "@query." (e.g. "@query.sources").',
+			hint: 'Specify a query name after "query." (e.g. "query.sources").',
 		};
 	}
 
@@ -309,7 +309,7 @@ export function decodeQueryReference(raw: string): DecodedQueryReference {
 		return {
 			ok: false,
 			issue: `Query reference "${raw}" contains an empty path segment ("..").`,
-			hint: 'Remove the extra "." after "@query".',
+			hint: 'Remove the extra "." after "query".',
 		};
 	}
 
@@ -317,7 +317,7 @@ export function decodeQueryReference(raw: string): DecodedQueryReference {
 		return {
 			ok: false,
 			issue: `Invalid query name "${queryName}" in "${raw}". Query names must match [a-zA-Z_][a-zA-Z0-9_-]*.`,
-			hint: 'Use an unquoted query identifier such as "@query.sources".',
+			hint: 'Use an unquoted query identifier such as "query.sources".',
 		};
 	}
 
@@ -329,8 +329,8 @@ export function decodeQueryReference(raw: string): DecodedQueryReference {
 	const parsedSegments = parseDotSegments(rest, raw, {
 		requireNonEmpty: false,
 		bareErrorIssue: '',
-		bareErrorHint: `Use "@query.${queryName}" or "@query.${queryName}.file.basename".`,
-		trailingDotHint: `Specify a field name after "." (e.g. "@query.${queryName}.file.basename").`,
+		bareErrorHint: `Use "query.${queryName}" or "query.${queryName}.file.basename".`,
+		trailingDotHint: `Specify a field name after "." (e.g. "query.${queryName}.file.basename").`,
 	});
 	if (!parsedSegments.ok) {
 		return parsedSegments;

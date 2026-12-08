@@ -13,7 +13,7 @@ Rhizome's `classify(input)` algebra lets a single inline property header or YAML
 
 1. **Inline property headers:** Everything before the leftmost unescaped `::` in `.` / `!` (`single`), `~` (`pair`), and `- key:: value` (`bare`) properties is parsed with `classify()`. If `classify()` fails, a sigiled inline property reports `invalid-classifier` (while a `bare` candidate falls back silently to ordinary list prose).
 2. **YAML frontmatter keys:** Frontmatter normalizes keys through `classify()` (for example, `"rating > (clarity | depth)": 4.8` in [[Examples/Book - Thinking in Systems|Thinking in Systems]]). If `classify()` fails on a frontmatter key, Rhizome falls back gracefully to treating the raw key string as a single property key with `contexts: []`.
-3. **Query & Liquid selectors:** `.(<Classifier>)`, `properties.(<Classifier>)`, `note.(<Classifier>)`, `@this.(<Classifier>)`, and `@query.<name>.(<Classifier>)` select occurrences by key and ordered context subsequence.
+3. **Query & Liquid selectors:** `.(<Classifier>)`, `properties.(<Classifier>)`, `note.(<Classifier>)`, `this.(<Classifier>)`, and `query.<name>.(<Classifier>)` select occurrences by key and ordered context subsequence.
 
 ---
 

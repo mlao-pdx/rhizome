@@ -342,14 +342,14 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect(q1.executable).toBe(true);
 		expect(evaluateDoc(doc, q1.prepared!)).toBe(true);
 
-		// @this.tasks resolution
-		const q2 = compileQuery('tasks.text == @this.tasks.0.text', config, 1700000000000, doc);
+		// this.tasks resolution
+		const q2 = compileQuery('tasks.text == this.tasks.0.text', config, 1700000000000, doc);
 		expect(q2.executable).toBe(true);
 		expect(evaluateDoc(doc, q2.prepared!)).toBe(true);
 
-		// Liquid template context exposes `@this.tasks` on `◊host`
+		// Liquid template context exposes `this.tasks` on `◊host`
 		const tplCtx = buildRhizomeTemplateContext({ [HOST_QUERY_KEY]: [doc] });
-		expect((tplCtx['@this'] as { tasks: unknown[] }).tasks).toEqual(doc.tasks);
+		expect((tplCtx['this'] as { tasks: unknown[] }).tasks).toEqual(doc.tasks);
 
 		// Explain plan for tasks.text
 		const explained = analyzeQueryExplain(

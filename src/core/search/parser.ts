@@ -10,6 +10,8 @@ import { LEGACY_SCOPE_MIGRATION_HINTS } from './collection-schema';
 import {
 	ALL_TOKENS,
 	And,
+	AtQuery,
+	AtThis,
 	BooleanLiteral,
 	Colon,
 	Comma,
@@ -308,6 +310,19 @@ function formatLexError(input: string, err: ILexingError): SearchDiagnostic {
 	const ch = input[err.offset] ?? '';
 	const span = offsetToSpan(input, err.offset, Math.max(1, err.length));
 
+	const commentMatch = /\{%-?\s*(?:comment|endcomment)(?![a-zA-Z0-9_-])/.exec(input);
+	if (commentMatch && commentMatch.index <= err.offset) {
+		const closePct = input.indexOf('%}', commentMatch.index + 2);
+		const tagLen = closePct !== -1 ? closePct + 2 - commentMatch.index : commentMatch[0].length;
+		return {
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: "Block '{% comment %}...{% endcomment %}' comments are retired in queries.",
+			hint: "Use inline '{% # ... %}' comments instead.",
+			span: offsetToSpan(input, commentMatch.index, tagLen),
+		};
+	}
+
 	if (ch === '[' || ch === ']') {
 		return {
 			code: 'SYNTAX_ERROR',
@@ -408,8 +423,67 @@ function detectTokenStreamMigrationErrors(
 			continue;
 		}
 
+		if (tok.tokenType === AtThis) {
+			const rest = tok.image.slice(5);
+			diagnostics.push({
+				code: 'SYNTAX_ERROR',
+				severity: 'error',
+				issue: `Retired '${tok.image}' syntax; host-note references now use bare 'this'.`,
+				hint:
+					rest.length > 0
+						? `Use 'this' instead of '@this' (e.g. 'this${rest}').`
+						: "Use 'this' instead of '@this'.",
+				span: tokenToSpan(tok, undefined, input),
+			});
+			continue;
+		}
+
+		if (tok.tokenType === AtQuery) {
+			const rest = tok.image.slice(6);
+			diagnostics.push({
+				code: 'SYNTAX_ERROR',
+				severity: 'error',
+				issue: `Retired '${tok.image}' syntax; prior-query references now use bare 'query'.`,
+				hint:
+					rest.startsWith('.') && rest.length > 1
+						? `Use 'query.<name>' instead of '@query.<name>' (e.g. 'query${rest}').`
+						: "Use 'query.<name>' instead of '@query.<name>'.",
+				span: tokenToSpan(tok, undefined, input),
+			});
+			continue;
+		}
+
 		if (
-			(tok.tokenType === Identifier || tok.tokenType === DottedPath) &&
+			tok.tokenType === LBrace &&
+			tokens[i + 1]?.tokenType === Percent &&
+			(tok.endOffset ?? tok.startOffset) + 1 === tokens[i + 1]!.startOffset
+		) {
+			const pctTok = tokens[i + 1]!;
+			const tailAfterPct = input.slice((pctTok.endOffset ?? pctTok.startOffset) + 1);
+			if (/^-?\s*(?:comment|endcomment)(?![a-zA-Z0-9_-])/.test(tailAfterPct)) {
+				const closePct = input.indexOf('%}', tok.startOffset + 2);
+				const tagLen = closePct !== -1 ? closePct + 2 - tok.startOffset : 2;
+				diagnostics.push({
+					code: 'SYNTAX_ERROR',
+					severity: 'error',
+					issue: "Block '{% comment %}...{% endcomment %}' comments are retired in queries.",
+					hint: "Use inline '{% # ... %}' comments instead.",
+					span: offsetToSpan(input, tok.startOffset, tagLen),
+				});
+				if (closePct !== -1) {
+					while (i + 1 < tokens.length && tokens[i + 1]!.startOffset < closePct + 2) {
+						i++;
+					}
+				}
+				continue;
+			}
+		}
+
+		if (
+			(tok.tokenType === Identifier ||
+				tok.tokenType === DottedPath ||
+				tok.tokenType === ThisReference ||
+				tok.tokenType === QueryReference) &&
 			tokens[i + 1]?.tokenType === Colon
 		) {
 			const colonTok = tokens[i + 1]!;

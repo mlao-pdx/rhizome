@@ -6,7 +6,9 @@ import {
 	analyzeInlineRhizomeSpan,
 	evaluateInlineRhizomeExpression,
 	extractInlineRhizomeExpression,
+	parseOpeningFenceLine,
 	renderRhizomeTemplate,
+	validateAndNormalizePinnedFromPath,
 } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
@@ -43,21 +45,21 @@ describe('Inline Rhizome Expression Property Invariants', () => {
 		});
 
 		const baseExprArb = fc.constantFrom(
-			'@this.file.basename',
-			'@this.file.folder',
-			'@this.tags',
-			'@this.tags.size',
-			'@this.aliases',
-			'@this.properties.status',
-			'@this.properties.score',
-			'@this.properties.featured',
+			'this.file.basename',
+			'this.file.folder',
+			'this.tags',
+			'this.tags.size',
+			'this.aliases',
+			'this.properties.status',
+			'this.properties.score',
+			'this.properties.featured',
 			'@today',
 			'@vault',
 			'@language',
 			'"hello world"',
 			'42',
 			'(1..4)',
-			'(@this.properties.score | default: 0)',
+			'(this.properties.score | default: 0)',
 			'["x", "y"]',
 		);
 
@@ -136,6 +138,8 @@ describe('Inline Rhizome Expression Property Invariants', () => {
 		const fragmentArb = fc.constantFrom(
 			'\u25CA ',
 			' \u25CA ',
+			'this.file.basename',
+			'query.tasks.size',
 			'@this.file.basename',
 			'@query.tasks.size',
 			'\\| default: "x"',
@@ -239,6 +243,70 @@ describe('Inline Rhizome Expression Property Invariants', () => {
 				const doc = Text.of(markdown.split('\n'));
 				expect(findRhizomeInlineSpans(doc)).toHaveLength(0);
 			}),
+		);
+	});
+
+	it('5. Fence from "<path>" Normalization & Security Invariants: valid paths auto-normalize .md idempotently while traversal and configDir paths always fail', async () => {
+		const cleanSegArb = fc
+			.stringMatching(/^[A-Za-z0-9 _-]{1,12}$/)
+			.filter((s) => s.trim().length > 0 && s.trim() !== '.' && s.trim() !== '..');
+		const extChoiceArb = fc.constantFrom('', '.md', '.MD', '.Md');
+		const quoteArb = fc.constantFrom('"', "'");
+		const tabModeArb = fc.constantFrom('', 'active', 'closed');
+		const flavorArb = fc.constantFrom('rhizome' as const, 'rhizome-sample' as const);
+
+		await assertProperty(
+			'templates/fence-from__normalization-and-security-invariants',
+			fc.property(
+				fc.array(cleanSegArb, { minLength: 0, maxLength: 3 }),
+				cleanSegArb,
+				extChoiceArb,
+				quoteArb,
+				tabModeArb,
+				flavorArb,
+				fc.boolean(),
+				(folders, stemRaw, ext, q, tabMode, flavor, tabFirst) => {
+					const cleanFolders = folders.map((f) => f.trim());
+					const cleanStem = stemRaw.trim();
+					const rawPath =
+						cleanFolders.length > 0
+							? `${cleanFolders.join('/')}/${cleanStem}${ext}`
+							: `${cleanStem}${ext}`;
+					const expectedNormalized =
+						cleanFolders.length > 0
+							? `${cleanFolders.join('/')}/${cleanStem}.md`
+							: `${cleanStem}.md`;
+
+					const val1 = validateAndNormalizePinnedFromPath(rawPath);
+					expect(val1).toEqual({ ok: true, path: expectedNormalized });
+					// Idempotent on already-normalized output
+					expect(validateAndNormalizePinnedFromPath(expectedNormalized)).toEqual({
+						ok: true,
+						path: expectedNormalized,
+					});
+
+					const fromClause = `from ${q}${rawPath}${q}`;
+					const tail =
+						tabMode.length === 0
+							? fromClause
+							: tabFirst
+								? `${tabMode} ${fromClause}`
+								: `${fromClause} ${tabMode}`;
+					const parsed = parseOpeningFenceLine(`\`\`\`${flavor} ${tail}`);
+					expect(parsed).toMatchObject({
+						flavor,
+						tabMode: tabMode.length === 0 ? 'background' : tabMode,
+						fromPath: expectedNormalized,
+						fenceInfoError: null,
+					});
+
+					// Path traversal and configDir paths always fail
+					expect(validateAndNormalizePinnedFromPath(`../${rawPath}`).ok).toBe(false);
+					expect(validateAndNormalizePinnedFromPath(`.obsidian/${rawPath}`).ok).toBe(
+						false,
+					);
+				},
+			),
 		);
 	});
 });

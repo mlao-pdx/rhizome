@@ -487,8 +487,8 @@ describe('runVaultQuery', () => {
 			byPath: 'backlinks.path contains "sources/Origin"',
 			byBase: 'backlinks.path matches /ORIGIN/i',
 			byCount: 'backlinks.path == "2"',
-			viaThis: 'backlinks.path == @this.backlinks.path',
-			viaCount: 'backlinks.count == @this.backlinks.count',
+			viaThis: 'backlinks.path == this.backlinks.path',
+			viaCount: 'backlinks.count == this.backlinks.count',
 		};
 		const shared = {
 			timeZone: 'UTC',
@@ -882,7 +882,7 @@ describe('runVaultQuery', () => {
 			expect(bulletsJoined).not.toContain('[^');
 		});
 
-		it('resolves options.sourcePath in O(1) prior to query compilation, populates results["◊host"], and evaluates @this.* queries against hostDoc', async () => {
+		it('resolves options.sourcePath and options.pinnedFromPath in O(1) prior to query compilation, populates results["◊host"], and evaluates this.* queries against hostDoc', async () => {
 			let markdownFilesScanCount = 0;
 			const app = makeMockApp({
 				typesJson: JSON.stringify({ types: { priority: 'number' } }),
@@ -923,12 +923,12 @@ describe('runVaultQuery', () => {
 				},
 			});
 
-			// 1. With @this.* queries: resolves host note and scans vault once
+			// 1. With this.* queries: resolves host note and scans vault once
 			const res = await runVaultQuery(
 				app,
 				{
 					matching:
-						'tags contains @this.tags and .status == @this.properties."Review Status" and .priority > @this.properties.priority',
+						'tags contains this.tags and .status == this.properties."Review Status" and .priority > this.properties.priority',
 				},
 				{
 					timeZone: 'UTC',
@@ -940,6 +940,32 @@ describe('runVaultQuery', () => {
 			expect(res['◊host']?.[0]?.file.basename).toBe('Apollo');
 			expect(res.matching?.map((m) => m.file.path)).toEqual(['Notes/Task1.md']);
 			expect(markdownFilesScanCount).toBe(2);
+
+			// 1b. pinnedFromPath overrides sourcePath for `this` resolution and gracefully yields empty ◊host when missing
+			const pinnedRes = await runVaultQuery(
+				app,
+				{
+					matching: 'tags contains this.tags and .priority > this.properties.priority',
+				},
+				{
+					timeZone: 'UTC',
+					sourcePath: 'Notes/Task2.md',
+					pinnedFromPath: 'Projects/Apollo.md',
+				},
+			);
+			expect(pinnedRes['◊host']?.[0]?.file.basename).toBe('Apollo');
+			expect(pinnedRes.matching?.map((m) => m.file.path)).toEqual(['Notes/Task1.md']);
+
+			const missingFromRes = await runVaultQuery(
+				app,
+				{},
+				{
+					timeZone: 'UTC',
+					sourcePath: 'Notes/Task2.md',
+					pinnedFromPath: 'Projects/DoesNotExist.md',
+				},
+			);
+			expect(missingFromRes['◊host']).toEqual([]);
 
 			// 2. With zero queries (e.g. a codeblock only rendering {{ this.file.basename }}): populates ◊host without scanning vault
 			markdownFilesScanCount = 0;
@@ -987,7 +1013,7 @@ describe('runVaultQuery', () => {
 					byPath: 'backlinks.path contains "sources/Origin"',
 					byBase: 'backlinks.path matches /ORIGIN/i',
 					byCount: 'backlinks.path == "2"',
-					viaThis: 'backlinks.path == @this.backlinks.path',
+					viaThis: 'backlinks.path == this.backlinks.path',
 				},
 				{ timeZone: 'UTC', sourcePath: 'notes/target.md', backlinks: snapshot },
 			);
@@ -1026,7 +1052,7 @@ describe('runVaultQuery', () => {
 			expect(Object.isFrozen(hostDoc.backlinks?.[0])).toBe(true);
 		});
 
-		it('executes multi-query @query.<name> DAG waves in topological order over a single vault normalization pass and omits cyclic/unknown queries', async () => {
+		it('executes multi-query query.<name> DAG waves in topological order over a single vault normalization pass and omits cyclic/unknown queries', async () => {
 			let fileCacheReads = 0;
 			const app = makeMockApp({
 				typesJson: JSON.stringify({ types: { priority: 'number' } }),
@@ -1077,12 +1103,12 @@ describe('runVaultQuery', () => {
 				app,
 				{
 					goal_tasks:
-						'#task and .up -> @query.goal_projects and .priority > @query.goal_projects.properties.priority',
-					goal_projects: '#project and .up -> @query.goals',
+						'#task and .up -> query.goal_projects and .priority > query.goal_projects.properties.priority',
+					goal_projects: '#project and .up -> query.goals',
 					goals: '#goal',
-					cyc_a: 'links -> @query.cyc_b',
-					cyc_b: 'links -> @query.cyc_a',
-					bad_ref: 'links -> @query.nonexistent',
+					cyc_a: 'links -> query.cyc_b',
+					cyc_b: 'links -> query.cyc_a',
+					bad_ref: 'links -> query.nonexistent',
 				},
 				{ timeZone: 'UTC' },
 				logger,

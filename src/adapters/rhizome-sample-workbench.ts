@@ -23,6 +23,7 @@ import {
 	checkFilterOutputSize,
 	type CoercionInspectableDocument,
 	formatTemplateDiagnosticsMarkdown,
+	hasFatalTemplateDiagnostics,
 	isPathInTemplatesFolder,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesHost,
@@ -56,6 +57,7 @@ import {
 	buildNewNotePreviewRuntimeContext,
 	inspectMountedCodeBlockFence,
 	lookupHostHeadingLevel,
+	lookupVaultMarkdownFile,
 	readVaultTemplateNote,
 } from './codeblock-lifecycle';
 import {
@@ -75,6 +77,7 @@ interface SampleWorkbenchRenderBundle {
 	readonly headerSummary: string;
 	readonly targetPathPill: string | null;
 	readonly tabModePill: string | null;
+	readonly fromPathPill: string | null;
 	readonly previewMarkdown: string;
 	readonly previewEmptyNotice: string | null;
 	readonly explainMarkdown: string;
@@ -379,6 +382,8 @@ function assembleExplainStackMarkdown(params: {
 	readonly coercionDocs: Iterable<CoercionInspectableDocument>;
 	readonly telemetry: RenderTelemetryCollector;
 	readonly stagedYamlChars: number;
+	readonly pinnedFromPath?: string | null | undefined;
+	readonly pinnedFromMissing?: boolean | undefined;
 }): {
 	readonly explainMarkdown: string;
 	readonly queriedKeysUnion: ReadonlySet<string>;
@@ -399,6 +404,8 @@ function assembleExplainStackMarkdown(params: {
 		coercionDocs,
 		telemetry,
 		stagedYamlChars,
+		pinnedFromPath = null,
+		pinnedFromMissing = false,
 	} = params;
 
 	const resolvedConfig = runtimeCtx.resolvedConfig!;
@@ -426,6 +433,8 @@ function assembleExplainStackMarkdown(params: {
 		lazyQueryNames: queryExplainRes.lazyQueryNames,
 		telemetry,
 		stagedYamlChars,
+		pinnedFromPath,
+		pinnedFromMissing,
 	});
 
 	const mergedConcepts = new Set<ExplainConceptKey>([
@@ -569,17 +578,25 @@ export async function processRhizomeSampleCodeBlock(
 		headerEl.createSpan({ cls: 'rhizome-sample-summary', text: bundle.headerSummary });
 
 		const previewRegionEl = rootEl.createDiv({ cls: 'rhizome-sample-preview' });
-		if (bundle.targetPathPill !== null) {
+		if (bundle.targetPathPill !== null || bundle.fromPathPill !== null) {
 			const pillBar = previewRegionEl.createDiv({ cls: 'rhizome-sample-target-bar' });
-			pillBar.createSpan({
-				cls: 'rhizome-sample-pill',
-				text: `Target: ${bundle.targetPathPill}`,
-			});
-			if (bundle.tabModePill !== null) {
+			if (bundle.fromPathPill !== null) {
 				pillBar.createSpan({
-					cls: 'rhizome-sample-pill rhizome-sample-pill-muted',
-					text: `Tab: ${bundle.tabModePill}`,
+					cls: 'rhizome-sample-pill rhizome-sample-from-pill',
+					text: `From: ${bundle.fromPathPill}`,
 				});
+			}
+			if (bundle.targetPathPill !== null) {
+				pillBar.createSpan({
+					cls: 'rhizome-sample-pill',
+					text: `Target: ${bundle.targetPathPill}`,
+				});
+				if (bundle.tabModePill !== null) {
+					pillBar.createSpan({
+						cls: 'rhizome-sample-pill rhizome-sample-pill-muted',
+						text: `Tab: ${bundle.tabModePill}`,
+					});
+				}
 			}
 		}
 
@@ -741,11 +758,19 @@ export async function processRhizomeSampleCodeBlock(
 		const renderCache = plugin.codeBlockRenderCache;
 		const templateRevision = plugin.activeQueryRoster?.templateRevision ?? 0;
 
+		const { fromPath, fenceDiagnostic } = inspectMountedCodeBlockFence(
+			ctx,
+			el,
+			'rhizome-sample',
+			plugin.app.vault.configDir,
+		);
+
 		const cachedPass1 = renderCache?.getPass1(
 			currentSourcePath,
 			source,
 			folderConfig,
 			templateRevision,
+			fromPath,
 		);
 		let parsed: Awaited<ReturnType<typeof parseRhizomeTemplatePass1Async>>;
 		let referencesHost: boolean;
@@ -768,12 +793,13 @@ export async function processRhizomeSampleCodeBlock(
 					source,
 					folderConfig,
 					(vaultRelativePath) => readVaultTemplateNote(plugin, vaultRelativePath),
+					fromPath !== null ? { fromPath } : undefined,
 				);
 				const refHost = parsedTemplateReferencesHost(source, p);
 				const loopTag = parsedTemplateHasLoopTag(source, p);
 				const refLocs = parsedTemplateReferencesLocations(source, p);
 				const refTopo = parsedTemplateReferencesSpatialTopology(source, p);
-				if (p.env.diagnostics.length === 0 && p.templates !== null) {
+				if (!hasFatalTemplateDiagnostics(p.env.diagnostics) && p.templates !== null) {
 					renderCache?.setPass1(
 						currentSourcePath,
 						source,
@@ -784,6 +810,7 @@ export async function processRhizomeSampleCodeBlock(
 						loopTag,
 						refLocs,
 						refTopo,
+						fromPath,
 					);
 				}
 				return {
@@ -801,6 +828,7 @@ export async function processRhizomeSampleCodeBlock(
 						folderConfig,
 						templateRevision,
 						runPass1,
+						fromPath,
 					)
 				: await runPass1();
 			parseDurationMs = Math.max(0, Date.now() - parseStartedAt);
@@ -814,7 +842,6 @@ export async function processRhizomeSampleCodeBlock(
 			return;
 		}
 
-		const { fenceDiagnostic } = inspectMountedCodeBlockFence(ctx, el, 'rhizome-sample');
 		if (fenceDiagnostic !== null) {
 			parsed = {
 				...parsed,
@@ -828,12 +855,14 @@ export async function processRhizomeSampleCodeBlock(
 
 		const isTemplatePreview =
 			currentSourcePath.length > 0 &&
+			fromPath === null &&
 			isPathInTemplatesFolder(currentSourcePath, folderConfig);
 
+		const effectiveHostSourcePath = fromPath ?? currentSourcePath;
 		const resolveCurrentHostDoc = (
 			resolvedConfig: ResolvedEngineConfig,
 		): NormalizedDocument | null => {
-			if (isTemplatePreview || currentSourcePath.length === 0) {
+			if (isTemplatePreview || effectiveHostSourcePath.length === 0) {
 				return null;
 			}
 			if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) {
@@ -842,7 +871,7 @@ export async function processRhizomeSampleCodeBlock(
 			return (
 				resolveHostDocument(
 					plugin.app,
-					currentSourcePath,
+					effectiveHostSourcePath,
 					resolvedConfig,
 					undefined,
 					plugin.loggerAdapter,
@@ -852,8 +881,10 @@ export async function processRhizomeSampleCodeBlock(
 				) ?? null
 			);
 		};
+		const isPinnedFromMissing = (): boolean =>
+			fromPath !== null && lookupVaultMarkdownFile(plugin, fromPath) === undefined;
 
-		if (parsed.env.diagnostics.length > 0 || parsed.templates === null) {
+		if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {
 			const generation = ++renderGeneration;
 			await plugin.query(Object.freeze({}), {
 				referenceTimeMs,
@@ -917,12 +948,15 @@ export async function processRhizomeSampleCodeBlock(
 					coercionDocs,
 					telemetry,
 					stagedYamlChars: 0,
+					pinnedFromPath: fromPath,
+					pinnedFromMissing: isPinnedFromMissing(),
 				});
 			await renderWorkbenchDom(
 				{
 					headerSummary: `${parsed.env.queries.length} ${parsed.env.queries.length === 1 ? 'query' : 'queries'} · template syntax error`,
 					targetPathPill: null,
 					tabModePill: null,
+					fromPathPill: fromPath,
 					previewMarkdown: '',
 					previewEmptyNotice:
 						'Preview skipped due to a template syntax error — see Template Explain Plan below.',
@@ -946,6 +980,7 @@ export async function processRhizomeSampleCodeBlock(
 			source,
 			parsed.env.fileSources,
 			'rhizome-sample',
+			fromPath,
 		);
 		if (plugin.renderSentinelStore) {
 			await plugin.renderSentinelStore.ensureHydrated();
@@ -1150,6 +1185,8 @@ export async function processRhizomeSampleCodeBlock(
 					coercionDocs,
 					telemetry,
 					stagedYamlChars,
+					pinnedFromPath: fromPath,
+					pinnedFromMissing: isPinnedFromMissing(),
 				});
 
 			const bundle: SampleWorkbenchRenderBundle = {
@@ -1166,6 +1203,7 @@ export async function processRhizomeSampleCodeBlock(
 					isTemplatePreview && effectiveResult.ok
 						? (effectiveResult.tabMode ?? 'background')
 						: null,
+				fromPathPill: fromPath,
 				previewMarkdown,
 				previewEmptyNotice,
 				explainMarkdown,
@@ -1226,6 +1264,7 @@ export async function processRhizomeSampleCodeBlock(
 					built.result,
 					'rhizome-sample',
 					built.bundle,
+					fromPath,
 				);
 			}
 
@@ -1264,6 +1303,7 @@ export async function processRhizomeSampleCodeBlock(
 					unchangedPayloadHash,
 					stateRev,
 					'rhizome-sample',
+					fromPath,
 				);
 			}
 			if (
@@ -1333,6 +1373,8 @@ export async function processRhizomeSampleCodeBlock(
 					coercionDocs: coerceDocs,
 					telemetry: snapshotBundle.telemetry,
 					stagedYamlChars: snapshotBundle.stagedYamlChars,
+					pinnedFromPath: fromPath,
+					pinnedFromMissing: isPinnedFromMissing(),
 				});
 				if (
 					outerAbortController.signal.aborted ||
@@ -1388,8 +1430,12 @@ export async function processRhizomeSampleCodeBlock(
 			...(!isTemplatePreview && currentSourcePath.length > 0
 				? { sourcePath: currentSourcePath }
 				: {}),
+			...(fromPath !== null ? { pinnedFromPath: fromPath } : {}),
 		};
-		const mountOnUpdate = hasAnyQueries || currentSourcePath.length > 0 ? onUpdate : undefined;
+		const mountOnUpdate =
+			hasAnyQueries || currentSourcePath.length > 0 || fromPath !== null
+				? onUpdate
+				: undefined;
 
 		const currentTemplateRevAtMount = plugin.activeQueryRoster?.templateRevision ?? 0;
 		const stateRevisionBeforeQuery = plugin.activeQueryRoster?.stateRevision ?? 0;
@@ -1402,6 +1448,7 @@ export async function processRhizomeSampleCodeBlock(
 					currentTemplateRevAtMount,
 					stateRevisionBeforeQuery,
 					'rhizome-sample',
+					fromPath,
 				)
 			: undefined;
 		const remountBundle = remountHit?.extra as SampleWorkbenchRenderBundle | undefined;
@@ -1490,6 +1537,7 @@ export async function processRhizomeSampleCodeBlock(
 					built.result,
 					'rhizome-sample',
 					built.bundle,
+					fromPath,
 				);
 			}
 
@@ -1513,6 +1561,7 @@ export async function processRhizomeSampleCodeBlock(
 							templateRevision: currentTemplateRevAtMount,
 							stateRevision: stateRevisionBeforeQuery,
 							flavor: 'rhizome-sample',
+							fromPath,
 						},
 						cycleSignal,
 						executeInitialSample,

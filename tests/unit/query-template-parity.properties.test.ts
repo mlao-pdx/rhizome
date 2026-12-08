@@ -148,8 +148,8 @@ describe('Task 8.2: Query <-> Template where / reject Differential Parity', () =
 					const whereArg = pred === '.done' ? pred : `(${pred})`;
 					const tpl = [
 						'{%- query all -%}{%- endquery -%}',
-						`W={% for n in (@query.all | where: ${whereArg}) %}{{ n.file.path }},{% endfor %}`,
-						`R={% for n in (@query.all | reject: ${whereArg}) %}{{ n.file.path }},{% endfor %}`,
+						`W={% for n in (query.all | where: ${whereArg}) %}{{ n.file.path }},{% endfor %}`,
+						`R={% for n in (query.all | reject: ${whereArg}) %}{{ n.file.path }},{% endfor %}`,
 					].join('\n');
 
 					const rendered = await renderRhizomeTemplate(tpl, {

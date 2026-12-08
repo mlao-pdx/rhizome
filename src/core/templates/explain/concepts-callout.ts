@@ -40,7 +40,7 @@ function renderConceptCardLines(
 			];
 		case 'cross-query-waves':
 			return [
-				'- **Cross-Query `@query.<name>` Dependency Waves**: Static queries referencing `@query.<name>` execute in topological Pass-1.5 waves. In `rhizome-sample`, downstream `@query.<name>` filters receive the full unsampled upstream match set so graph reachability stays exact even when `@query.<name>` is sampled for template rendering.',
+				'- **Cross-Query `query.<name>` Dependency Waves**: Static queries referencing `query.<name>` execute in topological Pass-1.5 waves. In `rhizome-sample`, downstream `query.<name>` filters receive the full unsampled upstream match set so graph reachability stays exact even when `query.<name>` is sampled for template rendering.',
 			];
 		case 'property-coercion':
 			return [
@@ -56,11 +56,11 @@ function renderConceptCardLines(
 			];
 		case 'partials-and-layouts':
 			return [
-				'- **Partials (`{% render %}`) vs. Layouts (`{% layout %}`)**: `{% render %}` executes partials in an **isolated variable scope** (outer `assign`/`capture` variables are invisible unless passed explicitly, while read-only `@*` runtime globals `@query`, `@this`, `@now`, `@today`, `@frontmatter`, `@target`, and heading state remain shared). `{% layout %}` shares the outer variable scope and renders named `{% block %}` overrides into the layout frame.',
+				'- **Partials (`{% render %}`) vs. Layouts (`{% layout %}`)**: `{% render %}` executes partials in an **isolated variable scope** (outer `assign`/`capture` variables are invisible unless passed explicitly, while read-only globals `query`, `this`, `@now`, `@today`, `@frontmatter`, `@target`, `@input`, and heading state remain shared). `{% layout %}` shares the outer variable scope and renders named `{% block %}` overrides into the layout frame.',
 			];
 		case 'template-modes-virtual-this':
 			return [
-				'- **Template Execution Modes & Virtual `@this`**: Notes inside `templatesFolder` preview in simulated `"newNote"` mode (`@trigger == "newNote"`), staging `{% target %}` and `{% frontmatter %}` in memory without writing files and re-normalizing virtual `@this` before Pass-2 lazy `@this` queries execute. Notes inside `templatesFolder`, `partialsFolder`, and `layoutsFolder` are excluded from vault search results.',
+				'- **Template Execution Modes & Virtual `this`**: Notes inside `templatesFolder` (without a pinned `from "<path>"` fence) preview in simulated `"newNote"` mode (`@trigger == "newNote"`), staging `{% target %}` and `{% frontmatter %}` in memory without writing files and re-normalizing virtual `this` before Pass-2 lazy `this` queries execute. Notes inside `templatesFolder`, `partialsFolder`, and `layoutsFolder` are excluded from vault search results.',
 			];
 	}
 }

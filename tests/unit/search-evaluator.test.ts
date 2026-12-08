@@ -283,7 +283,7 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		expect(evaluateDoc(corruptedDoc, prepare('.day == 2026-10-22', config))).toBe(false);
 	});
 
-	it('evaluates @this.* across quoted keys, collections, deep indexing, and unresolved 4VL VACUOUS fallbacks', () => {
+	it('evaluates this.* across quoted keys, collections, deep indexing, and unresolved 4VL VACUOUS fallbacks', () => {
 		const config = makeConfig();
 		const hostDoc = makeDoc(config, 'Projects/Host.md', {
 			frontmatter: {
@@ -328,17 +328,17 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 			).toEqual(expected);
 		};
 
-		assertHostQuery('.label == @this.properties."Review Status"', ['Notes/Match.md']);
-		assertHostQuery('.num > @this.properties.num', ['Notes/Match.md']);
-		assertHostQuery('.day == @this.properties.day and .flag == @this.properties.flag', [
+		assertHostQuery('.label == this.properties."Review Status"', ['Notes/Match.md']);
+		assertHostQuery('.num > this.properties.num', ['Notes/Match.md']);
+		assertHostQuery('.day == this.properties.day and .flag == this.properties.flag', [
 			'Notes/Match.md',
 		]);
-		assertHostQuery('tags == @this.tags', ['Notes/Match.md']);
-		assertHostQuery('tags != @this.tags', ['Notes/Other.md']);
+		assertHostQuery('tags == this.tags', ['Notes/Match.md']);
+		assertHostQuery('tags != this.tags', ['Notes/Other.md']);
 
 		const linkCandidate = makeDoc(config, 'Notes/TargetA.md', {});
 		const linkCompiled = compileQuery(
-			'file.basename == @this.links.0.target and file.extension == @this.file.extension',
+			'file.basename == this.links.0.target and file.extension == this.file.extension',
 			config,
 			REF_MS,
 			hostDoc,
@@ -346,11 +346,11 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		expect(evaluateDoc(linkCandidate, linkCompiled.prepared!)).toBe(true);
 		expect(oracleEvaluateDoc(linkCandidate, linkCompiled.prepared!)).toBe(true);
 
-		// Missing / uncoercible `@this.*` evaluates to 4VL VACUOUS (preserved under `not`)
-		assertHostQuery('.label == @this.properties.missing', []);
-		assertHostQuery('not (.label == @this.properties.missing)', []);
-		assertHostQuery('.num > @this.properties.bad_num', []);
-		assertHostQuery('not (.num > @this.properties.bad_num)', []);
+		// Missing / uncoercible `this.*` evaluates to 4VL VACUOUS (preserved under `not`)
+		assertHostQuery('.label == this.properties.missing', []);
+		assertHostQuery('not (.label == this.properties.missing)', []);
+		assertHostQuery('.num > this.properties.bad_num', []);
+		assertHostQuery('not (.num > this.properties.bad_num)', []);
 	});
 
 	it('evaluates Tier-1/2/3 arithmetic & duration shifts, /0 & %0 vacuity, directional temporal ==, tasks correlation, and mistyped INVALID diagnostics', () => {
@@ -444,15 +444,15 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 			}
 		};
 
-		// Tier-3 ratio + Tier-1 `@this` fold; `/ 0` is VACUOUS so `not (...)` ALSO excludes `ZeroDiv.md`!
-		checkBoth('(.done / .total) * 100 >= @this.properties.cap', ['Pass.md', 'Mistyped.md']);
-		checkBoth('not ((.done / .total) * 100 >= @this.properties.cap)', []);
+		// Tier-3 ratio + Tier-1 `this` fold; `/ 0` is VACUOUS so `not (...)` ALSO excludes `ZeroDiv.md`!
+		checkBoth('(.done / .total) * 100 >= this.properties.cap', ['Pass.md', 'Mistyped.md']);
+		checkBoth('not ((.done / .total) * 100 >= this.properties.cap)', []);
 		checkBoth('.done % .total == 0', []);
 		checkBoth('not (.done % .total == 0)', ['Pass.md', 'Mistyped.md']);
 
-		// Tier-3 candidate property + duration (`start + 3w`) and Tier-2 `@query` + duration (`@query.sprint.end + 1w`)
+		// Tier-3 candidate property + duration (`start + 3w`) and Tier-2 `query` + duration (`query.sprint.end + 1w`)
 		checkBoth('.due <= .start + 3w', ['Pass.md']);
-		checkBoth('.due <= @query.sprint.properties.end + 1w', ['Pass.md']);
+		checkBoth('.due <= query.sprint.properties.end + 1w', ['Pass.md']);
 
 		// Directional `@today == .window`: 2026-10-22 ⊆ 2026-10 AND 2026-10-22 ⊆ 2026-10-22, while `.window == @today` only matches exact day!
 		checkBoth('@today == .window', ['Pass.md', 'ZeroDiv.md']);

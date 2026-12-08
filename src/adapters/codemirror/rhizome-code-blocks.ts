@@ -14,6 +14,7 @@ import type { TemplateTargetTabMode } from '@core/templates';
 export interface FencedRhizomeBlock {
 	readonly flavor: RhizomeCodeBlockFlavor;
 	readonly tabMode: TemplateTargetTabMode;
+	readonly fromPath: string | null;
 	readonly fenceInfoError: FenceInfoError | null;
 	readonly bodyFrom: number;
 	readonly bodyTo: number;
@@ -27,6 +28,7 @@ export function findRhizomeCodeBlocks(
 	doc: Text,
 	windowFrom: number = 0,
 	windowTo: number = doc.length,
+	configDir?: string | null,
 ): FencedRhizomeBlock[] {
 	const blocks: FencedRhizomeBlock[] = [];
 	const totalLines = doc.lines;
@@ -40,6 +42,7 @@ export function findRhizomeCodeBlocks(
 	);
 	const startLineNo = yamlEndLineZeroBased + 2;
 	const state = createFenceScanState();
+	const parseOpts = configDir !== undefined ? { configDir } : undefined;
 
 	for (let lineNo = startLineNo; lineNo <= totalLines; lineNo++) {
 		const line = doc.line(lineNo);
@@ -52,6 +55,7 @@ export function findRhizomeCodeBlocks(
 			lineNo,
 			line.from,
 			Math.min(doc.length, line.to + 1),
+			parseOpts,
 		);
 		if (closed !== null) {
 			const effectiveStart = closed.fenceInfoError
@@ -61,6 +65,7 @@ export function findRhizomeCodeBlocks(
 				blocks.push({
 					flavor: closed.flavor,
 					tabMode: closed.tabMode,
+					fromPath: closed.fromPath,
 					fenceInfoError: closed.fenceInfoError,
 					bodyFrom: closed.bodyFrom,
 					bodyTo: closed.bodyTo,
@@ -80,6 +85,7 @@ export function findRhizomeCodeBlocks(
 			blocks.push({
 				flavor: state.flavor,
 				tabMode: state.tabMode,
+				fromPath: state.fromPath,
 				fenceInfoError: state.fenceInfoError,
 				bodyFrom,
 				bodyTo,

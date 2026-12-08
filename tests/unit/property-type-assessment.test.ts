@@ -260,7 +260,7 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 				const matches = docs.map((d) => projectVaultQueryMatch(d));
 				const tpl = [
 					'{%- query all -%}{%- endquery -%}',
-					`W:{{ @query.all | where: (${queryExpr}) | map: file.basename | join: "," }}|R:{{ @query.all | reject: (${queryExpr}) | map: file.basename | join: "," }}`,
+					`W:{{ query.all | where: (${queryExpr}) | map: file.basename | join: "," }}|R:{{ query.all | reject: (${queryExpr}) | map: file.basename | join: "," }}`,
 				].join('\n');
 				const rendered = await renderRhizomeTemplate(tpl, {
 					runQueries: async () => ({ all: matches }),
@@ -310,7 +310,7 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 		// Inline/if scalar 4VL check: `"TBD" != 4.3` is INVALID -> falsey in `{% if %}`
 		const outlierMatch = projectVaultQueryMatch(docs[4]!);
 		const ifRes = await renderRhizomeTemplate(
-			'{% if @this.properties.rating != 4.3 %}YES{% else %}NO{% endif %}',
+			'{% if this.properties.rating != 4.3 %}YES{% else %}NO{% endif %}',
 			{
 				runQueries: async () => ({}),
 				resolveHost: () => outlierMatch,
@@ -387,10 +387,10 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 			),
 		).toEqual(['InlineVer']);
 
-		// Multi-target @this coercion diagnostic attributes expectedType to the failing target operand
+		// Multi-target this coercion diagnostic attributes expectedType to the failing target operand
 		const hostMixed = mkDoc('HostMixed', { thresholds: ['', 4.3] });
 		const dynCompiled = compileQuery(
-			'.rating == @this.properties.thresholds',
+			'.rating == this.properties.thresholds',
 			strictCfg,
 			REF_MS,
 			hostMixed,

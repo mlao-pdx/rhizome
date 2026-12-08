@@ -2,9 +2,10 @@ import { formatInlineCode } from '@core/search';
 import { analyzeSync, Tag, TypeGuards, type Template, type ValueToken } from 'liquidjs';
 import type { ParsedArgList, ParsedNamedArg } from '../rhizome-arg-parser';
 import { RHIZOME_PARSED_ARGS_SYMBOL } from '../rhizome-arg-parser';
-import type { RenderForLoopSpec } from '../rhizome-core-tags';
 
 const BUILTIN_LITERAL_ROOTS: ReadonlySet<string> = new Set([
+	'this',
+	'query',
 	'block',
 	'empty',
 	'blank',
@@ -46,7 +47,7 @@ const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
 export interface CallSiteBindingInfo {
 	readonly name: string;
 	readonly sourceExpr: string;
-	readonly kind: 'named' | 'for';
+	readonly kind: 'named';
 }
 
 /**
@@ -74,7 +75,6 @@ export interface PartialScopeSummary {
 interface InspectableRenderTag {
 	readonly file?: unknown;
 	readonly namedParams?: readonly ParsedNamedArg[];
-	readonly forLoopSpec?: RenderForLoopSpec | null;
 	readonly hash?: { readonly hash?: Record<string, { getText?: () => string } | undefined> };
 }
 
@@ -86,13 +86,6 @@ interface InspectableLayoutTag {
 
 function getValText(tok: { getText?: () => string } | undefined): string {
 	return tok && typeof tok.getText === 'function' ? tok.getText().trim() : '';
-}
-
-function derivePartialDefaultVarName(partialPath: string): string {
-	const clean = partialPath.replace(/\\/g, '/').split('/').pop() ?? 'item';
-	const withoutExt = clean.replace(/\.md$/i, '');
-	const sanitized = withoutExt.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^[^a-zA-Z_]+/, '');
-	return sanitized.length > 0 ? sanitized : 'item';
 }
 
 function collectRootIdentifiersInValueToken(tok: ValueToken, out: Set<string>): void {
@@ -260,13 +253,7 @@ export function isComplexPartialAst(templates: readonly Template[]): boolean {
 	for (const tpl of templates) {
 		if (!(tpl instanceof Tag)) continue;
 		const name = (tpl as { readonly name?: string }).name ?? '';
-		if (
-			name === 'if' ||
-			name === 'unless' ||
-			name === 'case' ||
-			name === 'for' ||
-			name === 'render'
-		) {
+		if (name === 'if' || name === 'case' || name === 'for' || name === 'render') {
 			return true;
 		}
 		const withChildren = tpl as unknown as {
@@ -337,20 +324,8 @@ export function analyzeRenderPartialScope(
 	callerContext?: PartialCallerScopeContext,
 ): PartialScopeSummary {
 	const inspect = renderTag as unknown as InspectableRenderTag;
-	const rawFile = typeof inspect.file === 'string' ? inspect.file.trim() : null;
 	const bindings: CallSiteBindingInfo[] = [];
 	const passedNames = new Set<string>();
-
-	if (inspect.forLoopSpec) {
-		const alias = inspect.forLoopSpec.alias ?? derivePartialDefaultVarName(rawFile ?? 'item');
-		bindings.push({
-			name: alias,
-			sourceExpr: inspect.forLoopSpec.collectionExpr.getText().trim(),
-			kind: 'for',
-		});
-		passedNames.add(alias);
-		passedNames.add('@loop');
-	}
 
 	if (Array.isArray(inspect.namedParams)) {
 		const namedList: readonly ParsedNamedArg[] = inspect.namedParams;
@@ -474,11 +449,6 @@ export function formatCallSiteBindingsInline(bindings: readonly CallSiteBindingI
 		return 'no explicit arguments';
 	}
 	return bindings
-		.map((b) => {
-			if (b.kind === 'for') {
-				return `each ${formatInlineCode(b.name)} in ${formatInlineCode(b.sourceExpr)}`;
-			}
-			return `${formatInlineCode(b.name)} ← ${formatInlineCode(b.sourceExpr)}`;
-		})
+		.map((b) => `${formatInlineCode(b.name)} ← ${formatInlineCode(b.sourceExpr)}`)
 		.join(', ');
 }

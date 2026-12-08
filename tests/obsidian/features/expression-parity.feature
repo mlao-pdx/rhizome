@@ -61,8 +61,8 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {%- query via_query -%}
           .bddSuite == "ep-parity" and (.done / .total) * 100 >= 80 and .due <= .start + 3w
         {%- endquery -%}
-        {%- assign via_where = @query.all_suite | where: ((.done / .total) * 100 >= 80 and .due <= .start + 3w) | sort: file.basename -%}
-        {%- assign q_sorted = @query.via_query | sort: file.basename -%}
+        {%- assign via_where = query.all_suite | where: ((.done / .total) * 100 >= 80 and .due <= .start + 3w) | sort: file.basename -%}
+        {%- assign q_sorted = query.via_query | sort: file.basename -%}
         - query={{ q_sorted | map: file.basename | join: "," }}
         - where={{ via_where | map: file.basename | join: "," }}
         ```
@@ -121,8 +121,8 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {%- query win_in_day -%}
           .bddSuite == "ep-temporal" and .window == 2026-10-22
         {%- endquery -%}
-        {%- assign a = @query.day_in_win | sort: file.basename -%}
-        {%- assign b = @query.win_in_day | sort: file.basename -%}
+        {%- assign a = query.day_in_win | sort: file.basename -%}
+        {%- assign b = query.win_in_day | sort: file.basename -%}
         - fine_in_coarse={{ a | map: file.basename | join: "," }}
         - coarse_in_fine={{ b | map: file.basename | join: "," }}
         - next_q={{ 2026-Q4 + 1q }}
@@ -183,7 +183,7 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {% query fixed %}
           .score - 5 > 0 and file.modified > file.created + 7d
         {% endquery %}
-        - Validated count={{ @query.fixed | size }}
+        - Validated count={{ query.fixed | size }}
         ```
         """
       Then the editor should have no Rhizome lint diagnostics
@@ -206,7 +206,7 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {%- query over_budget -%}
           .bddSuite == "ep-wb" and .bddActual > .bddBudget * 1.1
         {%- endquery -%}
-        {% for n in @query.over_budget %}- {{ n.file.basename }}
+        {% for n in query.over_budget %}- {{ n.file.basename }}
         {% endfor %}
         ```
         """

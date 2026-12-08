@@ -9,13 +9,18 @@ import {
 } from '../../src/core/search';
 
 describe('Liquid-Harmonized Query Parser', () => {
-	it('parses empty and whitespace/comment-only queries to MATCH_ALL', () => {
+	it('parses empty and whitespace/comment-only queries to MATCH_ALL and rejects retired {% comment %} blocks', () => {
 		expect(parseQuery('')).toEqual({ ast: { type: 'MATCH_ALL' }, diagnostics: [] });
 		expect(parseQuery('   \n\t  ')).toEqual({ ast: { type: 'MATCH_ALL' }, diagnostics: [] });
-		expect(parseQuery('{% # inline comment %} {% comment %}block{% endcomment %}')).toEqual({
+		expect(parseQuery('{% # inline comment %} {%- # second inline comment -%}')).toEqual({
 			ast: { type: 'MATCH_ALL' },
 			diagnostics: [],
 		});
+
+		const retiredBlock = parseQuery('{% comment %}block{% endcomment %} #work');
+		expect(retiredBlock.ast).toBeNull();
+		expect(retiredBlock.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
+		expect(retiredBlock.diagnostics[0]?.hint).toContain('{% # ... %}');
 	});
 
 	it('parses lowercase and/or/not, implicit whitespace and, and parentheses with exact precedence', () => {
@@ -131,12 +136,28 @@ describe('Liquid-Harmonized Query Parser', () => {
 		}
 	});
 
-	it('parses graph arrows on links, embeds, backlinks, .prop, and .(Classifier)', () => {
+	it('parses graph arrows on links, embeds, backlinks, .prop, and .(Classifier) and supports .this/.query property keys', () => {
 		const res = parseQuery(
-			'links ->1..3 { #goal } and .up ->* @query.goals and .(up > primary) <- @this',
+			'links ->1..3 { #goal } and .up ->* query.goals and .(up > primary) <- this',
 		);
 		expect(res.diagnostics).toEqual([]);
 		expect(res.ast?.type).toBe('LOGICAL');
+
+		// User frontmatter properties literally named `this` or `query` remain accessible via `.this`/`.query` and `properties.this`/`properties.query`
+		const dotProp = parseQuery('.this == "custom" and .query == "saved"');
+		const explicitProp = parseQuery(
+			'properties.this == "custom" and properties.query == "saved"',
+		);
+		expect(dotProp.diagnostics).toEqual([]);
+		expect(explicitProp.diagnostics).toEqual([]);
+		expect(normalizeAST(dotProp.ast!)).toEqual(normalizeAST(explicitProp.ast!));
+
+		// Relative `@this*` temporal literals stay intact
+		for (const anchor of ['@thisday', '@thisweek', '@thismonth', '@thisquarter', '@thisyear']) {
+			const temporal = parseQuery(`.due == ${anchor}`);
+			expect(temporal.diagnostics, anchor).toEqual([]);
+			expect(temporal.ast).not.toBeNull();
+		}
 	});
 
 	it('emits actionable migration diagnostics for retired legacy syntax and enforces length/depth caps', () => {
@@ -154,6 +175,13 @@ describe('Liquid-Harmonized Query Parser', () => {
 			['file.ext == "md"', 'file.extension'],
 			['file.ctime >= @today', 'file.created'],
 			['file.mtime >= @today', 'file.modified'],
+			['links -> @this', "Use 'this' instead of '@this'"],
+			['.tags == @this.tags', "Use 'this' instead of '@this'"],
+			['links -> @query.goals', "Use 'query.<name>' instead of '@query.<name>'"],
+			[
+				'.priority == @query.goals.properties.priority',
+				"Use 'query.<name>' instead of '@query.<name>'",
+			],
 		];
 
 		for (const [legacyQuery, expectedHintSubstring] of legacyCases) {
