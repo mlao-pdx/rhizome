@@ -14,10 +14,10 @@ flowchart TD
   S0["Stage 0: Live-Obsidian Test & Vault Foundation (0.1 -> 0.2 -> 0.3 -> 0.4)"]
   S1["Stage 1: Unified Scanner, Inline Property Indexing, Baseline UX BDD, & Auto-Type Coercion (1.2 -> 1.3 -> 1.4 -> 1.5)"]
   S20["Chunk 2.0: User-Docs Sync Pipeline & Baseline Reference Docs"]
-  S2["Stage 2: Codeblock Guards, LiquidJS 10.31 Upgrade, Expression & Duration Parity, Shaping Primitives, Render Budgets, | icon, | content, & Explain Walkthrough (2.2 -> 2.2a -> 2.2b -> 2.2c -> 2.2d -> 2.2e -> 2.2f -> 2.3 -> 2.3a -> 2.4 -> 2.5)"]
+  S2["Stage 2: Codeblock Guards, LiquidJS 10.31 Upgrade, Expression & Duration Parity, End-User Docs Overhaul, Shaping Primitives, Render Budgets, | icon, | content, & Explain Walkthrough (2.2 -> 2.2a -> 2.2b -> 2.2c -> 2.0b -> 2.2d -> 2.2e -> 2.2f -> 2.3 -> 2.3a -> 2.4 -> 2.5)"]
   S3["Stage 3: Non-Interactive One-Time Tags & PositionMarkers (3.1 -> 3.2 -> 3.3)"]
   S4["Stage 4: Interactive Modals & Template Triggers (4.1 -> 4.2 -> 4.3 -> 4.4 -> 4.5)"]
-  S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after 1.4; 5.4 docs use 2.0)"]
+  S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after 1.4; 5.4 docs use 2.0b)"]
   S6["Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass (6.1 -> 6.2)"]
   Post["Post-Core Track: | visualize & VizLockStore (P.1)"]
 
@@ -57,7 +57,8 @@ flowchart TD
 | `[x]`  | **Chunk 2.2a** | Stage 2   | Exact `liquidjs@10.31.0` upgrade, zero-generator sync kernel/token fast path, & depth-balanced nested `{% comment %}` / `{%- endraw-%}` scanner alignment                                                   | `2.2`                               |
 | `[x]`  | **Chunk 2.2b** | Stage 2   | Bidirectional Query/Template boolean, scalar-arithmetic (`* / % + -`), & temporal parity (`YYYY-Q`/`YYYY-W`, 9-unit shifts, same-note field comparisons, directional `==`, unquoted template ISO datetimes) | `1.5`, `2.0`, `2.2a`                |
 | `[x]`  | **Chunk 2.2c** | Stage 2   | Bare `this`/`query` keywords, fence `from "<path>"` host pinning, & tag cleanup (`unless`, block `comment`, `render` `for:`)                                                                                | `2.1`, `2.2b`                       |
-| `[ ]`  | **Chunk 2.2d** | Stage 2   | Filter surface cleanup (retire 16 filters, 1-arg predicates), `\| flatten`, `\| group` rollups, & `\| cumulative`                                                                                           | `2.2c`                              |
+| `[x]`  | **Chunk 2.0b** | Stage 2   | End-user documentation overhaul: `user-documentation` skill, Principles #9/#18, sentence-case `docs/user/` + `Glossary.md` rewrite (no railroad SVGs), user-facing `README.md`, `docs/dev/`, & Issue forms  | `2.0`, `2.2c`                       |
+| `[ ]`  | **Chunk 2.2d** | Stage 2   | Filter surface cleanup (retire 16 filters, 1-arg predicates), `\| flatten`, `\| group` rollups, & `\| cumulative`                                                                                           | `2.0b`, `2.2c`                      |
 | `[ ]`  | **Chunk 2.2e** | Stage 2   | Grain-resolving `Date - Date`, dimensional duration algebra (`Duration / Duration -> number`), timespan reducers, & `\| duration`                                                                           | `2.2c`, `2.2d`                      |
 | `[ ]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                              |
 | `[ ]`  | **Chunk 2.3**  | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                                                      | `2.1`, `2.2a`                       |
@@ -75,7 +76,7 @@ flowchart TD
 | `[ ]`  | **Chunk 5.1**  | Stage 5   | CM6 `inputHandler` typing aids (`%%.`, `%%!`, `%%~` + `Tab`) & `@codemirror/lint` inline-property/marker diagnostics                                                                                        | `1.4`                               |
 | `[ ]`  | **Chunk 5.2**  | Stage 5   | CM6 `StateField` Live Preview decorations (`~`, `.`, `bare`, `.` `PositionMarkers`, & opt-in plain-comment collapse toggle)                                                                                 | `5.1`                               |
 | `[ ]`  | **Chunk 5.3**  | Stage 5   | Collapsed `!` (`single` & `!` `PositionMarkers`) `atomicRanges`, single-caret-stop / bare-Backspace filters, & IME freeze                                                                                   | `5.2`                               |
-| `[ ]`  | **Chunk 5.4**  | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                                                            | `5.3`, `2.0`                        |
+| `[ ]`  | **Chunk 5.4**  | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                                                            | `5.3`, `2.0b`                       |
 | `[ ]`  | **Chunk 6.1**  | Stage 6   | Weighted Stateful Soak engine, Quarantine-and-Branch (`.soak-findings/`), & Five Oracles burn-in                                                                                                            | `4.5`, `5.4`                        |
 | `[ ]`  | **Chunk 6.2**  | Stage 6   | Diátaxis `tutorials/` & `how-to/` guides, automated clipped `dev:screenshot` PNGs, Gifox captures, & Publish readiness                                                                                      | `6.1`                               |
 | `[ ]`  | **Chunk P.1**  | Post-Core | Visualization filter (`\| visualize`) & `VizLockStore`                                                                                                                                                      | `6.2`                               |
@@ -273,9 +274,21 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Migrate existing unit, property, and live-Obsidian `.feature` suites (`smoke.feature`, `codeblocks-and-queries.feature`, `inline-expressions.feature`, `sample-workbench.feature`, `property-type-coercion.feature`) and `docs/user/` pages from `@this`/`@query` to `this`/`query`, regenerate `docs/railroad/`, and add live BDD coverage for `rhizome from "<path>"` (including missing-note tolerance and `{% target %}` mutual exclusion).
 - **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run docs:railroad`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass.
 
+### `[x]` Chunk 2.0b — End-User Documentation Standard, Sentence-Case `docs/user/` Rewrite, & User-Facing `README.md`
+
+- **Depends on:** `2.0`, `2.2c`
+- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5), `.kilo/skill/user-documentation/SKILL.md`, `docs/principles.md`, `docs/language-principles.md`
+- **Target Modules:** `.kilo/skill/user-documentation/SKILL.md`, `AGENTS.md`, `docs/principles.md`, `docs/language-principles.md`, `docs/spec/User Documentation Pipeline Specification.md`, `scripts/sync-user-docs.mjs`, `scripts/sync-user-docs.d.mts`, `tests/obsidian/probes/user-docs-sync*.ts`, `tests/unit/sync-user-docs.test.ts`, `docs/dev/architecture-and-testing.md`, `README.md`, `.github/ISSUE_TEMPLATE/`, `docs/user/`
+- **Scope:**
+  - Author `.kilo/skill/user-documentation/SKILL.md` as the single source of truth for Diátaxis boundaries, plain-language anti-jargon rules, sentence-case naming, Markdown dialect split (`docs/user/**` vs. `README.md`), and migration/screenshot conventions; wire `AGENTS.md`, add Principle #9 (_Language over configuration_) to `docs/principles.md`, and refresh `docs/language-principles.md` (including Principle #18 and the Six-Question Test).
+  - Update `scripts/sync-user-docs.mjs` and `user-docs-sync` vault probes/tests to map `docs/user/how-to/` -> `Documentation/How-to/` (handling case-only folder and file renames safely on case-insensitive filesystems) and drop `docs/railroad/assets/*.svg` from `Documentation/assets/` (`docs/railroad/` remains dev/spec-only).
+  - Relocate developer architecture, Vitest/`fast-check`, and ESLint docs out of `README.md` into `docs/dev/architecture-and-testing.md` (no root `CONTRIBUTING.md`), author a user-facing `README.md` (preserving `<!-- release-summary:* -->`, 60-second quickstart, Publish placeholder links, local/offline & vault-safety disclosures, and explicit no-PR / opinionated feature-request guidance), and add `.github/ISSUE_TEMPLATE/` (`config.yml`, `bug_report.yml`, `feature_request.yml`).
+  - Rename and rewrite existing `docs/user/` prose pages into sentence case and end-user voice (`index.md`, `reference/Glossary.md`, `reference/Filter syntax.md`, `reference/Template syntax.md`, `reference/Property types and coercion.md`, `reference/Classifier syntax.md`, `reference/Inline properties.md`, `explanation/How missing and invalid properties behave.md`, `explanation/Why inline properties use comments.md`), removing internal TypeScript/AST identifiers and railroad SVGs.
+- **Done Gate:** `npm run format:check`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build && npm run audit:bundle`, and (when Obsidian is open with `obsidian-narradin`) `npm run docs:sync && npm run docs:check` pass cleanly.
+
 ### `[ ]` Chunk 2.2d — Filter Surface Cleanup, `| flatten`, `| group` Rollups, & `| cumulative`
 
-- **Depends on:** `2.2c`
+- **Depends on:** `2.0b`, `2.2c`
 - **Authoritative Specs:** `docs/spec/Template Syntax.md` (§6, §7), `docs/spec/Visualize.md` (§1, §2), `docs/language-principles.md` (§11)
 - **Target Modules:** `src/core/templates/index.ts`, `src/core/templates/rhizome-kernel-patches.ts`, `src/core/templates/payload-filters.ts`, `src/core/templates/collection-filters.ts`, `src/core/templates/spatial-filters.ts`, `src/core/templates/group-filter.ts`, `src/core/templates/cumulative-filter.ts` (replacing `aggregate-filter.ts`), `src/core/templates/math-filters.ts`, `src/core/templates/path-wikilink-filters.ts`, `src/core/templates/text-uri-filters.ts`, `src/core/templates/table-filter.ts`, `src/core/templates/heading-filter.ts`, `src/core/templates/list-filter.ts`, `src/core/templates/rhizome-context-scope.ts`, `docs/user/reference/`, `tests/unit/`, `tests/obsidian/features/`
 - **Scope:**
@@ -496,7 +509,7 @@ Chunks 5.1–5.3 are independent of Stages 2–4 once Chunk `1.4` is complete—
 
 ### `[ ]` Chunk 5.4 — Read-Only Inline Properties Sidebar View & Stage 5 Reference Docs
 
-- **Depends on:** `5.3`, `2.0`
+- **Depends on:** `5.3`, `2.0b`
 - **Authoritative Specs:** `docs/spec/Rendering, Editor, and Sidebar Specification.md` (§3)
 - **Target Modules:** `src/ui/`, `src/main.ts`, `styles.css`, `tests/obsidian/features/`, `docs/user/reference/`
 - **Scope:**
@@ -524,12 +537,11 @@ Validates all shipped Stages 0–5 subsystems together under long-horizon advers
 ### `[ ]` Chunk 6.2 — Diátaxis Tutorials, How-To Guides, Clipped Screenshots, & Gifox Captures
 
 - **Depends on:** `6.1`
-- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5)
-- **Target Modules:** `docs/user/tutorials/`, `docs/user/how-to/`, `docs/user/assets/`, `scripts/sync-user-docs.mjs`
+- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5), `.kilo/skill/user-documentation/SKILL.md`
+- **Target Modules:** `docs/user/tutorials/`, `docs/user/how-to/`, `docs/user/assets/`, `README.md`, `scripts/sync-user-docs.mjs`
 - **Scope:**
-  - Complete `docs/user/tutorials/` and `docs/user/how-to/` walkthroughs against `Documentation/Examples/`.
-  - Finalize screenshot-pairing markers, capture deterministic element-clipped PNGs via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/modal Gifox `.gif` screencasts, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, zero broken links or leaked internal syntax).
-  - Split contributor architecture and testing sections out of root `README.md` into `CONTRIBUTING.md`, and author a concise user-facing root `README.md` (with relative links, screenshots, and the preserved `<!-- release-summary:start -->` / `<!-- release-summary:end -->` release-summary slot) for `community.obsidian.md` Catalogue submission readiness.
+  - Author the progressive `docs/user/tutorials/` series (`Tutorials 1–5`) and `docs/user/how-to/` guides (native task recipes plus the _Coming from other plugins_ Dataview, Templater, and QuickAdd migration guides) against `Documentation/Examples/`.
+  - Finalize `%% ◊doc-screenshot: <asset-name> %%` capture automation, capture deterministic element-clipped PNGs (including the side-by-side two-pane `README.md` hero screenshot) via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/modal Gifox `.gif` screencasts, replace the `https://publish.obsidian.md/rhizome` placeholder URL in `README.md` once the Publish site is live, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish & `community.obsidian.md` Catalogue submission readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, intact `<!-- release-summary:start -->` / `<!-- release-summary:end -->` slot, zero broken links or leaked internal syntax).
 - **Done Gate:** `node scripts/sync-user-docs.mjs --check`, `npm run preversion`, and `npm run test:obsidian` all pass cleanly.
 
 ---

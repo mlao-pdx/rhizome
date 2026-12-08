@@ -3,41 +3,46 @@
   "001": "Do not index or query."
 ---
 
-# Rhizome Documentation
+# Rhizome documentation
 
-Rhizome is an index and template engine for Obsidian. It indexes YAML frontmatter, Reading-mode zero-leak `%%...%%` inline properties, bare list properties, links, tasks, headings, and prose blocks into an incremental cache, then exposes a unified four-valued query and Liquid template model across live codeblocks, inline expressions, and one-time note generation.
+Rhizome indexes note properties, tags, tasks, headings, links, and prose blocks in your Obsidian vault, then lets you query, format, and generate Markdown using one consistent language.
 
-## Documentation Map
+## Documentation map
 
-Rhizome's documentation follows the four Diátaxis quadrants alongside a live sample dataset:
+Rhizome's documentation is organized into four sections based on what you want to accomplish, backed by a live sample dataset you can query directly:
+
+### Tutorials
+
+Step-by-step lessons (`Tutorials/`) that build from inline `◊` values up to multi-note templates are scheduled alongside final interactive visual captures.
+
+### How-to guides
+
+Goal-focused recipes (`How-to/`)—including migration guides for Dataview, Templater, and QuickAdd—are scheduled alongside final interactive visual captures.
 
 ### Reference
 
-Complete syntax, grammar, type coercion, and normalization specifications:
+Complete factual guides for syntax, properties, commands, and settings:
 
-- [[Reference/Filter Syntax|Filter Syntax]] — Document data model (`VaultQueryMatch`), formal grammar with generated railroad diagrams, boolean/comparison/epistemic operators, graph traversal arrows, correlated subqueries, and positional `search(...)`.
-- [[Reference/Template Syntax|Template Syntax]] — LiquidJS `10.31.0` execution model, bare `this` and `query` namespaces, read-only `@*` runtime globals, opening-fence `from "<path>"` host pinning, inline `◊` expressions, partials/layouts, and supported vs. retired tags.
-- [[Reference/Property Types and Coercion|Property Types and Coercion]] — Three-rung property type precedence (explicit `.obsidian/types.json`, one-way frontmatter-to-inline propagation, and per-occurrence assessment), symmetric scalar projection, and harmonized runtime target coercion.
-- [[Reference/Classifier Algebra|Classifier Algebra]] — Structured `classify()` headers (`(...)`, adjacency concatenation, context `>`, alternate `|`), escaping rules, outcome limits, classified frontmatter keys, and wildcard `.(...)` selectors.
-- [[Reference/Inline Properties|Inline Properties]] — Delimited `.` / `!` / `~` comment carriers, `bare` list properties, standalone `◊prepend` / `◊append` PositionMarkers, Unified Scanner excluded ranges, tag attribution, and legacy Dataview fallback.
+- [[Reference/Glossary|Glossary]] — Plain-language definitions of Rhizome terms.
+- [[Reference/Filter syntax|Filter syntax]] — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
+- [[Reference/Template syntax|Template syntax]] — Codeblock options (`rhizome`, `rhizome-sample`, `from`), inline `◊` expressions, `this` and `query`, `@` system values, tags, commands, and settings.
+- [[Reference/Inline properties|Inline properties]] — Comment-wrapped `.`, `!`, and `~` properties, `- key:: value` list properties, `◊prepend` and `◊append` position markers, and legacy Dataview fields.
+- [[Reference/Classifier syntax|Classifier syntax]] — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and wildcards (`.(...)`).
+- [[Reference/Property types and coercion|Property types and coercion]] — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.
 
 ### Explanation
 
-Architectural rationale and mental models behind Rhizome's design:
+Background on how Rhizome handles real-world vaults:
 
-- [[Explanation/Four-Valued Logic|Four-Valued Logic]] — Why Open-World user properties evaluate across four epistemic states (`TRUE`, `FALSE`, `VACUOUS`, `INVALID`) while Closed-World collections stay two-valued (`TRUE`, `FALSE`).
-- [[Explanation/Reading-Mode Zero-Leak Carriers|Reading-Mode Zero-Leak Carriers]] — How Obsidian `%%...%%` comment pairing preserves clean prose in Reading mode, PDF exports, and static publishing without plugin JavaScript.
+- [[Explanation/How missing and invalid properties behave|How missing and invalid properties behave]] — Why missing or mistyped properties stay out of `!=` and `not` results instead of flooding your queries with unrelated notes.
+- [[Explanation/Why inline properties use comments|Why inline properties use comments]] — How wrapping inline metadata in `%%...%%` comments keeps Reading view, PDF exports, and Obsidian Publish clean.
 
-### Tutorials & How-To Guides
+### Live sample dataset (`Examples/`)
 
-Guided walkthroughs (`Tutorials/`) and task-focused recipes (`How-To/`) for interactive modals, template triggers, and editor workflows are scheduled alongside final visual captures in Stage 6.
+Self-contained notes indexed by Rhizome for testing queries and templates:
 
-### Live Sample Dataset (`Examples/`)
-
-Self-contained notes indexed by Rhizome for experimenting with queries and expressions:
-
-- [[Examples/Project Atlas|Project Atlas]] — Active project demonstrating YAML frontmatter scalars, `.` / `!` / `~` / `bare` inline properties, inline tag attribution, tasks, and PositionMarkers.
-- [[Examples/Project Borealis|Project Borealis]] — Research project illustrating missing properties (`VACUOUS`), frontmatter-propagated inline coercion outliers (`INVALID`), and `\#` tag-escape handling.
-- [[Examples/Book - Thinking in Systems|Book - Thinking in Systems]] — Reading note showcasing classified frontmatter keys (`rating > (clarity | depth)`) and `~` prose highlights.
-- [[Examples/Book - Designing Data-Intensive Applications|Book - Designing Data-Intensive Applications]] — Reading note demonstrating Rung-3 standalone inline numbers, booleans, ISO dates, leading-zero text identifiers, and multi-hop links.
-- [[Examples/Field Notes - Synaptic Plasticity|Field Notes - Synaptic Plasticity]] — Research log exercising block-aligned `search(...)` phrases, `"stem*"` prefix matching, `near:` proximity windows, and co-located `#tags`.
+- [[Examples/Project Atlas|Project Atlas]] — Active project note with frontmatter properties, `.` / `!` / `~` / list inline properties, tasks, and an `◊append` position marker.
+- [[Examples/Project Borealis|Project Borealis]] — Research project showing how missing properties and non-numeric placeholders (`priority:: TBD`) behave in queries, plus `\#` tag escaping.
+- [[Examples/Book - Thinking in Systems|Thinking in Systems]] — Reading note using contextual frontmatter keys (`rating > (clarity | depth)`) and `~` sentence highlights.
+- [[Examples/Book - Designing Data-Intensive Applications|Designing Data-Intensive Applications]] — Reading note demonstrating inline numbers, checkboxes, ISO dates, leading-zero codes (`0042`), and outgoing links.
+- [[Examples/Field Notes - Synaptic Plasticity|Field Notes - Synaptic Plasticity]] — Research log exercising `search(...)` phrases, `"stem*"` prefix matching, `near:` word proximity, and inline `#tags`.

@@ -2,23 +2,38 @@
 
 ## Terminology
 
-Obsidian terms such as note, frontmatter, wiki-link, Obsidian Publish, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms from `docs/spec/One-time Templates.md` and `docs/spec/Live Obsidian Testing and Soak Specification.md` (such as RhizomeCodeBlock, TemplateDirectory, PositionMarkers, `excludedFolders`, and Idiomatic Mutation Ladder) carry the same meanings here.
+Obsidian terms such as note, frontmatter, wiki-link, Obsidian Publish, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms from `docs/spec/One-time Templates.md` and `docs/spec/Live Obsidian Testing and Soak Specification.md` (such as RhizomeCodeBlock, TemplateDirectory, PositionMarkers, `excludedFolders`, and Idiomatic Mutation Ladder) carry the same meanings inside this specification—while end-user prose in `docs/user/` and `README.md` strictly follows the plain-language, anti-jargon, and sentence-case rules in `.kilo/skill/user-documentation/SKILL.md`.
 
 ---
 
-## 1. Repository Source of Truth & Diátaxis Structure
+## 1. Repository Source of Truth, Diátaxis Structure, & `README.md` Front Porch
 
-All user-facing documentation is authored and version-controlled exclusively in `docs/user/` inside the repository, organized along the four Diátaxis quadrants plus shared sample fixtures and static assets:
+### 1.1 `docs/user/` Diátaxis Tree
 
-| Repository Path          | Diátaxis Role          | Rhizome Content Coverage                                                                                                                                                                                                                                               |
-| :----------------------- | :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs/user/index.md`     | Landing hub            | Overview of Rhizome's index + template model, quick navigation across Tutorials, How-To Guides, Reference, and Explanation.                                                                                                                                            |
-| `docs/user/tutorials/`   | Learning-oriented      | Guided end-to-end lessons (e.g., querying notes with `query.<name>`, adding inline properties without Reading-mode clutter, creating multi-note templates with `{% target %}` and `{% prompt %}`).                                                                     |
-| `docs/user/how-to/`      | Task-oriented          | Focused recipes for concrete goals (e.g., maintaining running logs with `◊prepend`/`◊append` PositionMarkers, cloning/compiling notes with `{% frontmatter %}` + `\| content`, mapping folders with `TemplateMapping`, troubleshooting queries with `rhizome-sample`). |
-| `docs/user/reference/`   | Information-oriented   | Complete syntax and behavior catalogs: Filter Syntax (embedding generated `docs/railroad/assets/*.svg` diagrams), Template Tags & Filters, Inline Property & Classifier Algebra (`~`, `.`, `!`, `bare`, `>` / `\|`), Commands, and Settings.                           |
-| `docs/user/explanation/` | Understanding-oriented | Conceptual background: Kleene/Belnap Four-Valued Logic (4VL) in messy vaults, Reading-mode zero-leak comment carriers (**P2**), reactive vs. one-time execution passes, and render-budget safety.                                                                      |
-| `docs/user/examples/`    | Live sample dataset    | Small, self-contained domain notes (projects, books, characters, logs) queried by live examples across the documentation pages.                                                                                                                                        |
-| `docs/user/assets/`      | Media & diagrams       | Clipped `dev:screenshot` PNGs of rendered outputs and Gifox `.gif` screencasts of interactive editor/modal workflows (plus synced railroad SVGs from `docs/railroad/assets/`).                                                                                         |
+All Obsidian Publish user documentation is authored and version-controlled exclusively in `docs/user/` inside the repository, organized along the four Diátaxis quadrants plus shared sample fixtures and static visual assets. Prose filenames and `Documentation/` subfolder names use **sentence case** (preserving proper nouns):
+
+| Repository Path          | Diátaxis Role          | Rhizome Content Coverage                                                                                                                                                                                                                                           |
+| :----------------------- | :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/user/index.md`     | Landing hub            | Plain-language overview of Rhizome's index and template model, quick navigation across Tutorials, How-to guides, Reference, Explanation, and the live sample dataset.                                                                                              |
+| `docs/user/tutorials/`   | Learning-oriented      | Guided progressive lessons (`Tutorials 1–5`, runnable standalone via `Documentation/Examples/` or short starter snippets; see §4.3).                                                                                                                               |
+| `docs/user/how-to/`      | Task-oriented          | Goal-focused recipes for concrete vault tasks plus a dedicated _Coming from other plugins_ subsection covering Dataview, Templater, and QuickAdd migrations (see §4.4).                                                                                            |
+| `docs/user/reference/`   | Information-oriented   | Complete user-facing catalogs without internal TypeScript/AST symbols or railroad grammar SVGs: `Glossary.md`, `Filter syntax.md`, `Template syntax.md`, `Property types and coercion.md`, `Classifier syntax.md`, `Inline properties.md`, Commands, and Settings. |
+| `docs/user/explanation/` | Understanding-oriented | User-question-titled conceptual pages: `How missing and invalid properties behave.md`, `Why inline properties use comments.md`, live queries vs. one-time templates, and Rhizome's language-over-configuration philosophy.                                         |
+| `docs/user/examples/`    | Live sample dataset    | Self-contained domain notes (projects, books, research logs; proper-noun titles preserved) queried by live examples across the documentation pages.                                                                                                                |
+| `docs/user/assets/`      | Media & screenshots    | Clipped `dev:screenshot` PNGs of rendered outputs and Gifox `.gif` screencasts of interactive editor/modal workflows (`docs/railroad/assets/*.svg` stays developer/spec-only and is never synced into `docs/user/` or `Documentation/`).                           |
+
+### 1.2 Root `README.md`, Developer Docs, & Issue Guardrails
+
+- **Root `README.md` (GitHub & Obsidian Community Plugin Browser):** Acts as the end-user front porch rather than developer documentation:
+  1. Plain-language pitch + `<!-- release-summary:start -->` ... `<!-- release-summary:end -->` release summary slot (maintained by `scripts/release-notes.mjs`).
+  2. Two-pane hero screenshot (`<!-- ◊doc-screenshot: readme-two-pane-hero -->` placeholder until Stage 6 capture) + **60-second quickstart** showing `` `◊ @today` ``, `` `◊ this.file.modified | date: "YYYY-MM-DD"` ``, and a minimal ` ```rhizome ` query block with expected output.
+  3. Diátaxis signpost links pointing to the Obsidian Publish site (`https://publish.obsidian.md/rhizome` placeholder base URL until Stage 6 Publish launch; standard CommonMark links only, never `[[WikiLinks]]`).
+  4. Installation and compatibility (`Obsidian 1.15.1+`, desktop and mobile).
+  5. Local/offline privacy and vault-safety disclosures (100% offline, zero telemetry, read-only indexing/rendering, explicit opt-in template writes, comment-carried inline properties).
+  6. Feedback policy: bug reports welcome; **pull requests are not accepted**; feature requests are evaluated strictly against `docs/principles.md` (including **Principle 9: Language over configuration**) and `docs/language-principles.md`; single contributor/developer link to `docs/dev/architecture-and-testing.md`.
+  7. `MIT` license (`LICENSE`, `THIRD-PARTY-NOTICES.md`) and credits.
+- **No root `CONTRIBUTING.md`:** Architecture, Vitest unit vs. local `fast-check` property tiers, `.fast-check-findings` promotion, and ESLint boundary rules live in `docs/dev/architecture-and-testing.md` so GitHub does not display pull-request contribution prompts.
+- **Structured GitHub Issue Forms (`.github/ISSUE_TEMPLATE/`):** `bug_report.yml`, `feature_request.yml` (requiring requesters to confirm alignment with `docs/principles.md` and `docs/language-principles.md` and warning that PRs are not accepted), and `config.yml`.
 
 ---
 
@@ -26,13 +41,13 @@ All user-facing documentation is authored and version-controlled exclusively in 
 
 ### 2.1 Target Vault Tree (`Documentation/`)
 
-`scripts/sync-user-docs.mjs` projects `docs/user/` into the `Documentation/` subtree of the `obsidian-narradin` vault:
+`scripts/sync-user-docs.mjs` projects `docs/user/` into the `Documentation/` subtree of the `obsidian-narradin` vault using sentence-case folder names:
 
 ```text
 Documentation/
   Index.md
   Tutorials/
-  How-To/
+  How-to/
   Reference/
   Explanation/
   Examples/
@@ -45,8 +60,8 @@ When rendering documentation inside `obsidian-narradin` (for authoring review, s
 
 1. **Test sandbox exclusion:** `RhizomeSettings.excludedFolders` is set to `["Test"]` (plus any quarantined `"Test/branch-k"` paths) so test fixtures never appear in documentation queries. (Conversely, during `npm run test:obsidian` and `npm run test:soak`, `excludedFolders` includes `"Documentation"` per `docs/spec/Live Obsidian Testing and Soak Specification.md` §2.3.)
 2. **Preventing documentation prose from polluting `Documentation/Examples/` queries:**
-   - Pure prose documentation pages under `Index.md`, `Tutorials/`, `How-To/`, `Reference/`, and `Explanation/` carry `◊Rhizome: {"001": "Do not index or query."}` in YAML frontmatter so their explanatory tags, example properties, and links never pollute `query` results targeting `Documentation/Examples/`.
-   - **Host-note inline-expression exception:** Because `InlineHostResolver` skips notes flagged with `◊Rhizome` code `"001"`, any documentation page that specifically demonstrates live host-note `` `◊ ...` `` inline expressions omits `"001"` on that note and scopes example vault queries explicitly (e.g., `file.folder = "Documentation/Examples"` or dedicated example tags) so query counts remain deterministic.
+   - Pure prose documentation pages under `Index.md`, `Tutorials/`, `How-to/`, `Reference/`, and `Explanation/` carry `◊Rhizome: {"001": "Do not index or query."}` in YAML frontmatter so their explanatory tags, example properties, and links never pollute `query` results targeting `Documentation/Examples/`.
+   - **Host-note inline-expression exception:** Because `InlineHostResolver` skips notes flagged with `◊Rhizome` code `"001"`, any documentation page that specifically demonstrates live host-note `` `◊ ...` `` inline expressions omits `"001"` on that note and scopes example vault queries explicitly (e.g., `file.parent == "Documentation/Examples"` or dedicated example tags) so query counts remain deterministic.
 
 ### 2.3 Structural Obsidian Publish Boundary
 
@@ -64,20 +79,20 @@ Obsidian Publish selection is restricted structurally to the `Documentation/` fo
 
 ### 3.2 Per-File Idiomatic Sync Mechanics
 
-For each source file in `docs/user/` (and generated railroad SVG in `docs/railroad/assets/*.svg`):
+For each source file in `docs/user/`:
 
 1. **Frontmatter / body split:** Markdown files are split into YAML frontmatter and Markdown body in Node before transmission.
-2. **Body write without backslash mangling:** New notes are initialized as empty `.md` files and populated via `MarkdownView.editor` / `app.vault.process()` inside a typed `obsidian-ctl.mjs` probe—never via `obsidian create content=...`, whose CLI `\n` / `\t` escape parser mangles literal Rhizome sequences such as `\#`, `\::`, and `\|`.
+2. **Body write without backslash mangling:** New notes are initialized as empty `.md` files and populated via `app.vault.process()` inside a typed `obsidian-ctl.mjs` probe—never via `obsidian create content=...`, whose CLI `\n` / `\t` escape parser mangles literal Rhizome sequences such as `\#`, `\::`, and `\|`.
 3. **Idiomatic frontmatter application:** YAML frontmatter keys (including `◊Rhizome` flags and example properties in `Documentation/Examples/`) are applied via `app.fileManager.processFrontMatter()`, preserving Obsidian's formatting and `.obsidian/types.json` type registrations.
 4. **Provenance stamp & `--check` drift detection:**
    - Every synced Markdown body carries a hidden provenance comment stamp (`%% GENERATED FROM docs/user/<relative-path> — edit in repository %%`).
-   - Running `node scripts/sync-user-docs.mjs --check` performs a canonicalized comparison between vault `Documentation/` notes and `docs/user/`—comparing parsed YAML frontmatter data semantically (accounting for `FileManager.processFrontMatter()` formatting normalization) and comparing normalized Markdown bodies after stripping the `%% GENERATED FROM ... %%` provenance stamp—exiting non-zero if out-of-band edits were made directly inside the vault without false positives immediately after sync.
-5. **Renames and deletions:** Path moves map to `app.fileManager.renameFile()` and removals map to `app.fileManager.trashFile()`.
-6. **Binary assets (`.svg`, `.png`, `.gif`):** Railroad SVGs from `docs/railroad/assets/*.svg`, clipped PNG screenshots, and Gifox `.gif` recordings sync to `Documentation/assets/` via `app.vault.createBinary()` / `app.vault.modifyBinary()` (Rung 3 binary exception).
+   - Running `node scripts/sync-user-docs.mjs --check` performs a canonicalized comparison between vault `Documentation/` notes/folders and `docs/user/`—checking exact case-sensitive vault paths, comparing parsed YAML frontmatter data semantically (accounting for `FileManager.processFrontMatter()` formatting normalization), and comparing normalized Markdown bodies after stripping the `%% GENERATED FROM ... %%` provenance stamp—exiting non-zero if out-of-band edits, orphan files, or folder-casing mismatches exist inside `Documentation/`.
+5. **Renames, case-only transitions, and deletions:** Path moves map to `app.fileManager.renameFile()` (using a two-step temporary intermediate name inside `Documentation/` whenever a folder or file rename differs only in letter case, so case-insensitive filesystems such as macOS APFS never collide) and removals map to `app.fileManager.trashFile()`.
+6. **Binary assets (`.png`, `.gif`, `.webp`, `.svg` inside `docs/user/assets/`):** Visual assets under `docs/user/assets/` sync to `Documentation/assets/` via `app.vault.createBinary()` / `app.vault.modifyBinary()` (Rung 3 binary exception).
 
 ---
 
-## 4. Visual Assets & Phased Authoring Cadence
+## 4. Visual Assets, Phased Cadence, & Stage 6 Syllabi
 
 ### 4.1 Static Visual Pairing for Obsidian Publish
 
@@ -86,17 +101,43 @@ Because Obsidian Publish serves static HTML/Markdown and does not execute commun
 - Live `rhizome`, `rhizome-sample`, and Live Preview inline-property examples in `docs/user/` pair the authored source fence/syntax with its rendered appearance:
   - **Rendered block & Live Preview states:** Captured deterministically as element-clipped PNGs via `obsidian dev:screenshot` after `await plugin.devFlushAndSettle()` confirms all queries and post-processors have settled.
   - **Interactive editor & modal workflows:** Recorded as compact `.gif` screencasts using **Gifox** (covering typing aids such as `%%~` + `Tab`, `!` atomic caret stepping, `PromptModal` / `SuggestModal` flows, and `InsertTemplateAtSelections`).
+  - **Two-pane `README.md` hero screenshot:** Side-by-side split pane (~12–15 lines at comfortable UI zoom for legibility inside Obsidian's **Community plugins → Browse** pane) showing **Source mode** on the left (inline `` `◊` `` expression, `%%` inline property, and `rhizome` block) and rendered output on the right.
 
 ### 4.2 Sustainable Phased Authoring Split
 
 To avoid re-shooting screenshots while UI chrome is still evolving:
 
-- **Stages 2–5 (Incremental `reference/` & `explanation/`):** As each language or template capability lands and freezes, update the prose and syntax tables in `docs/user/reference/` and `docs/user/explanation/` alongside the code chunk (including generated railroad SVGs).
-- **Stage 6 (Final Visual Pass for `tutorials/`, `how-to/`, Screenshots, & Gifox):** Hold UI-coupled `docs/user/tutorials/`, `docs/user/how-to/` walkthroughs, automated clipped PNG captures, and Gifox recordings until Stage 6 (Chunk 6.2), once Stage 4 modals/triggers and Stage 5 CM6 Live Preview decorations, linter tooltips, and the Inline Properties Sidebar are complete.
+- **Stages 2–5 (Incremental `reference/` & `explanation/`):** Maintain `README.md`, `docs/user/index.md`, `docs/user/reference/`, and `docs/user/explanation/` in end-user voice alongside each code chunk as language and UI capabilities land and freeze, using `%% ◊doc-screenshot: <asset-name> %%` (and `<!-- ◊doc-screenshot: ... -->` in `README.md`) placeholders for uncaptured visuals.
+- **Stage 6 (`Chunk 6.2` — Final Pass for `tutorials/`, `how-to/`, Screenshots, & Gifox):** Author `docs/user/tutorials/` and `docs/user/how-to/`, capture clipped PNG screenshots and Gifox `.gif` screencasts, replace visual placeholders and the Obsidian Publish base URL in `README.md`, and verify Obsidian Publish readiness once Stage 4 modals/triggers and Stage 5 CM6 Live Preview decorations, linter tooltips, and the Inline Properties Sidebar are complete.
+
+### 4.3 Stage 6 Progressive Tutorial Syllabus (`docs/user/tutorials/`)
+
+Tutorials build conceptually in a five-step ramp—changing one container or capability per lesson while reusing the same expression grammar—yet remain independently runnable (against `Documentation/Examples/` or a short copyable starter note) if a reader enters mid-series:
+
+1. **Instant inline values (`◊`):** Evaluate `` `◊ @today` `` and `` `◊ this.file.modified | date: "YYYY-MM-DD"` `` directly inside prose to learn `@` temporal anchors, `this`, and `|` filter pipelines with zero block boilerplate.
+2. **Query and shape vault notes (`rhizome`):** Move from `this` to `{% query %}` inside a ` ```rhizome ` block, sorting and formatting matched notes into a clean Markdown list or table.
+3. **Inspect queries with the sample workbench (`rhizome-sample`):** Append `-sample` to the opening fence in a side-by-side view to inspect sample previews, plain-language walkthroughs, and missing/invalid property diagnostics.
+4. **Annotate prose without cluttering Reading view:** Add quiet (`.`), badge (`!`), and highlighted-prose (`~`) comment properties plus `- key:: value` list properties, verifying clean Reading view output and querying them with `.(...)`.
+5. **Create and update notes from templates:** Build a reusable template combining `{% prompt %}` / `{% suggest %}`, `{% frontmatter %}`, `{% target %}`, and `◊prepend` / `◊append` position markers.
+
+### 4.4 Stage 6 How-To Guide Syllabus (`docs/user/how-to/`)
+
+1. **Native task-oriented guides** (pure Rhizome, zero third-party plugin syntax):
+   - Append or prepend quick captures to a running log with `◊append` / `◊prepend` markers.
+   - Roll up open tasks due this week across project notes.
+   - Automatically apply a template to new notes in a folder (`TemplateMapping`).
+   - Group notes with rollups and running totals (`| group` and `| cumulative`).
+   - Compile chapter or scene notes into a single clean manuscript (`| content`).
+   - Troubleshoot unexpected query results with `rhizome-sample`.
+2. **Coming from other plugins** (dedicated migration subsection):
+   - _Migrate from Dataview_ (`TABLE` / `LIST` / `FROM` / `WHERE` / `SORT` / `GROUP BY` $\rightarrow$ `{% query %}` + shaping pipelines; reading existing `[key:: value]` fields while adopting zero-leak `%%` properties; why `!=` skips unrelated notes).
+   - _Migrate from Templater_ (`tp.date`, `tp.file`, `tp.system.prompt`, `tp.system.suggester`, `tp.file.cursor`, and folder templates $\rightarrow$ `@today`, `this.file.*`, `{% prompt %}`, `{% suggest %}`, `{% cursor %}`, `{% target %}`, and `TemplateMapping` without arbitrary JS).
+   - _Migrate from QuickAdd_ (Capture and Macro workflows $\rightarrow$ single-pass Rhizome templates with `{% prompt %}`, `{% target ..., mode: "append", marker: "..." %}`, and position markers).
 
 ---
 
-## 5. Open Parameters (To Finalize in Stages 2 & 6)
+## 5. Open Parameters (To Finalize in Stage 6)
 
-- **Markdown pairing directive for auto-captured screenshots:** Exact comment/callout convention in `docs/user/*.md` (e.g., an Obsidian `%% ◊doc-screenshot: <asset-name> %%` marker or paired callout block) used by the capture script to locate live blocks, clip their rendered DOM bounding boxes, and embed `![[assets/<name>.png]]` for Obsidian Publish.
-- **Keystroke HUD overlay during Gifox captures:** Whether Stage 6 Gifox recordings of keyboard-driven flows (`Tab` jump, Left/Right atomic caret traversal, `Escape` modal cancel) use a tiny vault-local dev helper plugin or OS overlay to display pressed keys inside the viewport.
+- **Exact Obsidian Publish domain:** Replace the `https://publish.obsidian.md/rhizome` placeholder base URL in `README.md` once the live Obsidian Publish site slug is finalized in Chunk `6.2`.
+- **Auto-capture script mechanics for `%% ◊doc-screenshot: <asset-name> %%`:** Bounding-box clipping padding and light/dark theme pairing for `obsidian dev:screenshot` embeds (`![[assets/<name>.png]]`).
+- **Keystroke HUD overlay during Gifox captures:** Whether Stage 6 Gifox recordings of keyboard-driven flows (`Tab` jump, Left/Right atomic caret traversal, `Escape` modal cancel) use a tiny vault-local dev helper or OS overlay to display pressed keys inside the viewport.

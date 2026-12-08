@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Rhizome design principles
+    url: https://github.com/mlao-pdx/rhizome/blob/main/docs/principles.md
+    about: Read the core plugin principles (including Language over configuration) before proposing a feature.
+  - name: Rhizome language principles
+    url: https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md
+    about: Read how Rhizome separates Query selection from Template shaping.

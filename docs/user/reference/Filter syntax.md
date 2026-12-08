@@ -3,322 +3,181 @@
   "001": "Do not index or query."
 ---
 
-# Filter Syntax
+# Filter syntax
 
-Rhizome's `{% query <name> %} ... {% endquery %}` filter language is **Liquid-harmonized**: property selectors, file metadata paths, comparison operators, epistemic checks, and four-valued truth tables behave identically across `{% query %}`, Liquid collection filters (`| where:`, `| reject:`, `| find:`, `| has:`), `{% if %}` blocks, and `◊` inline expressions.
+Rhizome uses the same filter expressions inside `{% query <name> %} ... {% endquery %}`, collection filters (`| where:`, `| reject:`), conditionals (`{% if %}`), and `◊` inline expressions.
 
-See [[Explanation/Four-Valued Logic|Four-Valued Logic]] for the conceptual reasoning behind Open-World vs. Closed-World evaluation, and [[Reference/Property Types and Coercion|Property Types and Coercion]] for type assessment rules.
-
----
-
-## 1. Document Data Model (`VaultQueryMatch`)
-
-Queries evaluate against the 11-field `VaultQueryMatch` document record with zero hidden scope aliases:
-
-### `file.*` Scalar Metadata (Closed-World `2VL`)
-
-| Field            | Type       | Description                                                                  |
-| :--------------- | :--------- | :--------------------------------------------------------------------------- |
-| `file.path`      | `text`     | Vault-relative path (`"Documentation/Examples/Project Atlas.md"`).           |
-| `file.parent`    | `text`     | Parent folder path (`""` at vault root).                                     |
-| `file.name`      | `text`     | Filename with extension (`"Project Atlas.md"`).                              |
-| `file.basename`  | `text`     | Filename without extension (`"Project Atlas"`).                              |
-| `file.extension` | `text`     | Lowercase dot-stripped extension (`"md"`, or `""` when dotless).             |
-| `file.created`   | `datetime` | Minute-grain ISO-8601 timestamp (`"YYYY-MM-DDTHH:mm"`) in active `timeZone`. |
-| `file.modified`  | `datetime` | Minute-grain ISO-8601 timestamp (`"YYYY-MM-DDTHH:mm"`) in active `timeZone`. |
-| `file.size`      | `number`   | File size in bytes (`number >= 0`).                                          |
-
-### Closed-World String & Object Collections (`2VL`)
-
-- **String collections:**
-  - `tags` — Lowercased, `#`-stripped tags from frontmatter and body. The `#tag/sub` shorthand performs case-insensitive prefix-hierarchical matching (`#project` matches both `project` and `project/active`).
-  - `aliases` — Frontmatter note aliases.
-  - `cssclasses` — Frontmatter CSS classes.
-- **Object-array collections:**
-  - `headings` — `{ text, level, origin }`
-  - `tasks` — `{ text, status, symbol, done, priority, due, scheduled, start, created, completed, cancelled, repeat, id, dependsOn, tags, origin }`
-  - `links` — `{ target, path, subpath, label, source, property, origin }`
-  - `embeds` — `{ target, path, subpath, label, source, property, origin }`
-  - `blocks` — `{ id, origin }`
-  - `backlinks` — `{ path, count, origin }`
-
-### Open-World User Properties (`4VL`)
-
-- **Direct selectors:** `.prop`, `."Space Key"`, `.'Space Key'`, `properties.prop`, `properties."Space Key"`
-- **Classifier selectors:** `.(<Classifier>)` and `properties.(<Classifier>)` (see [[Reference/Classifier Algebra|Classifier Algebra]])
+See [[Explanation/How missing and invalid properties behave|How missing and invalid properties behave]] for why missing and mistyped properties stay out of `!=` and `not` results, and [[Reference/Property types and coercion|Property types and coercion]] for how property types are determined.
 
 ---
 
-## 2. Grammar & Railroad Diagrams
-
-- **Syntactic limits:** Maximum query length is **`4096` UTF-16 code units**; maximum syntactic nesting depth across unary `not`, parenthesized groups `(...)`, and `{ ... }` subqueries is **`16` levels**.
-- **Visual legend:** Blue rounded pills represent lexical terminals; purple boxes reference non-terminal grammar rules.
-- **Null literal:** Only `null` is recognized (`nil` is retired).
-
-### Top-Level Query & Boolean Precedence
-
-Unified 6-level operator precedence from loosest to tightest (matching Liquid template expressions):
-
-1. `or` (4VL disjunction)
-2. `and` and implicit whitespace conjunction (4VL conjunction)
-3. `not` (unary 4VL negation)
-4. Non-chaining comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`) and `is [not] ...`
-5. `+`, `-` (left-associative numeric addition/subtraction and 9-unit temporal duration shifting; binary `-` requires surrounding spaces)
-6. `*`, `/`, `%` (left-associative numeric multiplication, division, and modulo; `/ 0` and `% 0` evaluate to `VACUOUS`)
-
-#### `query`
-
-An empty or whitespace-only query matches every indexed note (`MATCH_ALL`).
-
-```ebnf
-Query ::= OrExpression? EOF
-```
-
-![[assets/query.svg]]
-
-#### `orExpression`
-
-Four-valued disjunction where `TRUE` dominates and `INVALID` takes priority over `VACUOUS`.
-
-```ebnf
-OrExpression ::= AndExpression ( "or" AndExpression )*
-```
-
-![[assets/orExpression.svg]]
-
-#### `andExpression`
-
-Four-valued conjunction where `FALSE` dominates and `INVALID` takes priority over `VACUOUS`. Adjacent expressions without an explicit `and` keyword are conjoined automatically.
-
-```ebnf
-AndExpression ::= NotExpression ( "and"? NotExpression )*
-```
-
-![[assets/andExpression.svg]]
-
-#### `notExpression`
-
-Unary four-valued negation (`not` swaps `TRUE` ↔ `FALSE` while leaving `VACUOUS` and `INVALID` unchanged).
-
-```ebnf
-NotExpression ::= "not" NotExpression | Primary
-```
-
-![[assets/notExpression.svg]]
-
-#### `primary`
-
-Atomic filter unit: `#tag` shorthand, positional `search(...)` prose clause, or a 6-level expression/subject/collection/graph clause.
-
-```ebnf
-Primary ::= TagShorthand | SearchClause | ClauseExpression
-```
-
-![[assets/primary.svg]]
-
-#### `parenthesized`
-
-Groups a boolean filter or scalar arithmetic subexpression inside `(...)`.
-
-```ebnf
-Parenthesized ::= "(" OrExpression ")"
-```
-
-![[assets/parenthesized.svg]]
-
-#### `tagShorthand`
-
-```ebnf
-TagShorthand ::= TagLiteral
-```
-
-![[assets/tagShorthand.svg]]
-
-### Positional Prose & Co-Located Tag Search (`search(...)`)
-
-#### `searchClause`
-
-```ebnf
-SearchClause ::= "search" "(" ( SearchArg ( "," SearchArg )* )? ")"
-```
-
-![[assets/searchClause.svg]]
-
-#### `searchArg`
-
-```ebnf
-SearchArg ::= Identifier ":" ( "-"? NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral
-```
-
-![[assets/searchArg.svg]]
-
-### 6-Level Scalar/Temporal Expressions, Comparisons, & Epistemic Checks
-
-#### `clauseExpression`
-
-```ebnf
-ClauseExpression ::= AdditiveExpr ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?
-```
-
-![[assets/clauseExpression.svg]]
-
-#### `subject`
-
-```ebnf
-Subject ::= DotSelector | DottedPath | Identifier
-```
-
-![[assets/subject.svg]]
-
-#### `epistemicTail`
-
-```ebnf
-EpistemicTail ::= "is" "not"? ( "null" | Identifier )
-```
-
-![[assets/epistemicTail.svg]]
-
-#### `comparisonTail`
-
-```ebnf
-ComparisonTail ::= ( CompOp | "contains" | "matches" ) AdditiveExpr
-```
-
-![[assets/comparisonTail.svg]]
-
-#### `additiveExpr`
-
-```ebnf
-AdditiveExpr ::= MultiplicativeExpr ( ( "+" | "-" ) MultiplicativeExpr )*
-```
-
-![[assets/additiveExpr.svg]]
-
-#### `multiplicativeExpr`
-
-```ebnf
-MultiplicativeExpr ::= UnaryScalarExpr ( ( "*" | "/" | "%" ) UnaryScalarExpr )*
-```
-
-![[assets/multiplicativeExpr.svg]]
-
-#### `unaryScalarExpr`
-
-```ebnf
-UnaryScalarExpr ::= ( "-" | "+" ) UnaryScalarExpr | ScalarAtom
-```
-
-![[assets/unaryScalarExpr.svg]]
-
-#### `scalarAtom`
-
-```ebnf
-ScalarAtom ::= Parenthesized | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference
-```
-
-![[assets/scalarAtom.svg]]
-
-### Correlated Collection Blocks & Graph Traversal
-
-#### `graphTarget`
-
-```ebnf
-GraphTarget ::= Subquery | QueryReference | ThisReference
-```
-
-![[assets/graphTarget.svg]]
-
-#### `subquery`
-
-```ebnf
-Subquery ::= "{" OrExpression? "}"
-```
-
-![[assets/subquery.svg]]
+## Note fields and selectors
+
+### File metadata (`file.*`)
+
+Every indexed note provides these built-in `file.*` fields:
+
+| Field            | Type       | Description and example                                                               |
+| :--------------- | :--------- | :------------------------------------------------------------------------------------ |
+| `file.path`      | `text`     | Vault-relative path (`"Documentation/Examples/Project Atlas.md"`).                    |
+| `file.parent`    | `text`     | Parent folder path (`"Documentation/Examples"`, or `""` at the vault root).           |
+| `file.name`      | `text`     | Filename with extension (`"Project Atlas.md"`).                                       |
+| `file.basename`  | `text`     | Filename without extension (`"Project Atlas"`).                                       |
+| `file.extension` | `text`     | Lowercase extension without the leading dot (`"md"`).                                 |
+| `file.created`   | `datetime` | Creation timestamp to the minute (`"2026-12-08T09:30"`) in your active timezone.      |
+| `file.modified`  | `datetime` | Last-modified timestamp to the minute (`"2026-12-08T14:15"`) in your active timezone. |
+| `file.size`      | `number`   | File size in bytes (`0` or greater).                                                  |
+
+### Built-in note collections
+
+| Collection      | Item fields or matching behavior                                                                                                                                    |
+| :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tags` (`#tag`) | Lowercased tags without `#` from frontmatter and note prose. Writing `#project` matches `#project` and any nested tag such as `#project/active` (case-insensitive). |
+| `aliases`       | Frontmatter note aliases.                                                                                                                                           |
+| `cssclasses`    | Frontmatter CSS classes.                                                                                                                                            |
+| `headings`      | `{ text, level, origin }`                                                                                                                                           |
+| `tasks`         | `{ text, status, symbol, done, priority, due, scheduled, start, created, completed, cancelled, repeat, id, dependsOn, tags, origin }`                               |
+| `links`         | Outgoing links: `{ target, path, subpath, label, source, property, origin }`                                                                                        |
+| `embeds`        | Embedded files and notes: `{ target, path, subpath, label, source, property, origin }`                                                                              |
+| `blocks`        | Block IDs (`^id`): `{ id, origin }`                                                                                                                                 |
+| `backlinks`     | Incoming links from other indexed notes: `{ path, count, origin }`                                                                                                  |
+
+### User properties
+
+Select frontmatter and inline properties with a leading dot or `properties.`:
+
+- **Standard names:** `.status`, `properties.status`
+- **Names with spaces or punctuation:** `."due date"`, `.'due date'`, `properties."due date"`
+- **Contextual or alternate classifiers:** `.(rating > clarity)`, `.(rating > (clarity | depth))`, `.(* > Chapter 1)` (see [[Reference/Classifier syntax|Classifier syntax]])
 
 ---
 
-## 3. Operators & Epistemic Checks
+## Combining conditions and operator precedence
 
-### Value Comparisons, Arithmetic, & Temporal Shifts
+An empty `{% query %}` body matches every indexed note in the vault. Non-empty queries evaluate operators from loosest to tightest:
 
-| Operator             | Supported Operands                                              | Behavior                                                                                                                 |
-| :------------------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `==`, `!=`           | `null`, `boolean`, `number`, temporal, `string`, `[[wikilink]]` | Typed equality, directional temporal containment (`LHS ⊆ RHS`), and 4VL negation (`a != b` is strictly `not (a == b)`).  |
-| `<`, `<=`, `>`, `>=` | `number`, ISO/relative `date` & `datetime`, `string`            | Numeric, half-open temporal interval, or Unicode code-point ordering. Disallowed on `null` and `boolean`.                |
-| `contains`           | `string` or `[[wikilink]]`                                      | Case-sensitive substring match on scalars or element match across multi-value collections.                               |
-| `matches`            | `/pattern/imsu`                                                 | Regular expression test (`i`, `m`, `s`, `u` flags supported; lexed contextually immediately after comparison operators). |
-| `*`, `/`, `%`        | `number` (including `this.*` and `query.*` projections)         | Left-associative floating-point arithmetic; `/ 0`, `% 0`, and missing operands propagate `4VL VACUOUS`.                  |
-| `+`, `-`             | `number ± number`, `temporal ± duration`, `duration + temporal` | Numeric addition/subtraction or 9-unit temporal shifting (`y`, `q`, `mo`, `w`, `d`, `h`, `min`/`m`, `s`, `ms`).          |
+1. `or` — matches when either side matches.
+2. `and` (or whitespace between adjacent clauses) — matches when both sides match (`#project .status == "active"` is equivalent to `#project and .status == "active"`).
+3. `not` — flips `true` and `false` while keeping missing and invalid user properties unselected.
+4. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`) and `is [not] ...` state checks.
+5. `+`, `-` — numeric addition/subtraction and date/time duration shifts (put spaces around `-`, such as `.score - 5 > 0`).
+6. `*`, `/`, `%` — numeric multiplication, division, and remainder (division or remainder by `0` evaluates to vacuous rather than crashing).
 
-- **Same-note & general LHS/RHS expressions:** Any scalar or temporal expression can appear on either side of a comparison — for example, `(.done / .total) * 100 >= 80`, `.due <= .start + 3w`, `tasks { completed > due }`, or `@today == .window`.
-- **Directional temporal `==`:** `A == B` tests whether interval `A` falls entirely within `B` (`A.start >= B.start && A.end <= B.end`), so `@today == 2026-Q4` is `TRUE` while `2026-Q4 == @today` is `FALSE`.
-- **Temporal literals & 9-unit offsets:** Support ISO years (`2026`), months (`2026-12`), ISO quarters (`2026-Q1..2026-Q4`), ISO weeks (`2026-W01..2026-W53`, validated for 52- vs. 53-week ISO years), dates (`2026-12-15`), datetimes (`2026-11-28T09:30:45.125Z`), all 19 `@` relative anchors (`@now`, `@today`, `@thisweek`, `@thisquarter`, `@thisyear`, …), compact or spaced offsets across all 9 units (`@today-3w`, `@now + 30min`, `2026-12-06-14d`), and inclusive `..` ranges (`2026-Q1..2026-Q3`).
-- **Syntax guards:** Binary `-` requires surrounding whitespace (`.score - 5 > 0`), standalone literals or arithmetic without a comparison fail Pass 1 with `SYNTAX_ERROR`, and subtracting two dates (`.due - .start`) fails Pass 1 with `ERROR_INVALID_OPERATOR_FOR_TYPE` and a hint to shift one side by a duration instead (`.due > .start + 3w`).
-
-### Crisp Two-Valued Epistemic Operators (`is [not] ...`)
-
-Every `is [not] <state>` check resolves strictly to `TRUE` or `FALSE`:
-
-| Check        | Open-World Property (`.prop` / `.(Classifier)`)                           | Closed-World Collection (`tags`, `tasks`, …) |
-| :----------- | :------------------------------------------------------------------------ | :------------------------------------------- |
-| `is missing` | Key is absent from the note (`0` occurrences).                            | `length === 0`                               |
-| `is present` | Key is written on the note (even if empty/null or invalid).               | `length > 0`                                 |
-| `is null`    | Key is absent **or** every occurrence is vacuous (`null`, `""`, `[]`).    | `length === 0`                               |
-| `is valid`   | At least one non-null occurrence coerced cleanly during normalization.    | `length > 0`                                 |
-| `is invalid` | At least one occurrence failed normalization coercion (Rung 1 or Rung 2). | Always `FALSE`                               |
-
-- `x == null` and `x != null` lower automatically to `x is null` and `x is not null`.
-- `x == ""` and `x != ""` lower to `x is null` and `x is not null` on unassigned and `text` / `multitext` properties, while reporting Pass-1 `ERROR_TYPE_MISMATCH` on explicit Rung-1 `number`, `date`, `datetime`, and `checkbox` properties.
-
----
-
-## 4. Correlated Collection Blocks & Graph Arrows
-
-### Correlated `{ ... }` Subqueries
-
-Attach `{ ... }` directly to an object collection (`tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`) to test whether **at least one** item satisfies all predicates inside the block simultaneously:
+Wrap sub-expressions in `(...)` to override precedence:
 
 ```liquid
-{% query open_project_tasks %}
+{% query active_or_urgent %}
+  file.parent == "Documentation/Examples"
+  and (#project/active or (.due <= 2027-01-01 and .status != "archived"))
+{% endquery %}
+```
+
+Against `Documentation/Examples/`, `query.active_or_urgent` matches [[Examples/Project Atlas|Project Atlas]].
+
+---
+
+## Comparisons, arithmetic, and dates
+
+| Operator                | Supported values                                                 | Behavior                                                                                                                 |
+| :---------------------- | :--------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `==`, `!=`              | `null`, `boolean`, `number`, dates/times, `text`, `[[wikilink]]` | Typed equality, date interval containment (`left` falls within `right`), and negation (`a != b` means `not (a == b)`).   |
+| `<`, `<=`, `>`, `>=`    | `number`, dates/times, `text`                                    | Numeric, chronological, or alphabetical ordering (not allowed on `null` or checkboxes).                                  |
+| `contains`              | `text` or `[[wikilink]]`                                         | Case-sensitive substring match on text, or item match on multi-value lists.                                              |
+| `matches`               | `/pattern/imsu`                                                  | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                          |
+| `+`, `-`, `*`, `/`, `%` | `number`, or `date ± duration`                                   | Compare computed values across fields on the same note, such as `(.done / .total) * 100 >= 80` or `.due <= .start + 3w`. |
+
+### Dates, periods, and relative `@` anchors
+
+Write dates and periods directly without quotes:
+
+- **Calendar literals:** years (`2026`), months (`2026-12`), quarters (`2026-Q4`), ISO weeks (`2026-W49`), dates (`2026-12-15`), and timestamps (`2026-11-28T09:30`).
+- **Relative `@` anchors:** `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@lastweek`, `@nextweek`, `@thismonth`, `@lastmonth`, `@nextmonth`, `@thisquarter`, `@thisyear`, and weekday anchors.
+- **Duration offsets:** Shift any `@` anchor or `YYYY-MM-DD` date with `y` (years), `q` (quarters), `mo` (months), `w` (weeks), `d` (days), `h` (hours), `min` or `m` (minutes), `s` (seconds), or `ms` (milliseconds)—either compact (`@today+7d`, `2026-12-06-14d`) or spaced (`@now - 30min`).
+
+> [!note] Directional date equality (`==`)
+> `A == B` checks whether `A` falls completely inside `B`. For example, `2026-12-15 == 2026-Q4` is `true` (December 15 is inside Q4 2026), whereas `2026-Q4 == 2026-12-15` is `false` (an entire quarter does not fit inside one day).
+
+---
+
+## Checking missing, empty, or invalid properties
+
+Every `is` and `is not` check produces a definite `true` or `false`:
+
+| Check        | User property (`.prop` / `.(...)`)                                                                    | Built-in list (`tags`, `tasks`, …) |
+| :----------- | :---------------------------------------------------------------------------------------------------- | :--------------------------------- |
+| `is missing` | Property key does not appear on the note.                                                             | List is empty (`0` items).         |
+| `is present` | Property key is written on the note (even if blank or invalid).                                       | List has at least `1` item.        |
+| `is null`    | Property is missing or all occurrences are blank (`null`, `""`, `[]`).                                | List is empty (`0` items).         |
+| `is valid`   | At least one non-blank value converted cleanly to its expected type.                                  | List has at least `1` item.        |
+| `is invalid` | At least one occurrence failed type conversion (such as `priority:: TBD` when `priority` is numeric). | Always `false`.                    |
+
+> [!tip] Null shorthand
+> Writing `.prop == null` is equivalent to `.prop is null`, and `.prop != null` is equivalent to `.prop is not null`.
+
+---
+
+## Filtering tasks, headings, and linked notes
+
+### Collection `{ ... }` blocks
+
+Attach `{ ... }` to `tasks`, `headings`, `links`, `embeds`, `blocks`, or `backlinks` to match notes where **a single item** satisfies every condition inside the braces at the same time:
+
+```liquid
+{% query open_backlink_tasks %}
   file.parent == "Documentation/Examples"
   and tasks { not done and text contains "backlink" }
 {% endquery %}
 ```
 
-### Graph Traversal (`->` and `<-`)
+Result: matches [[Examples/Project Atlas|Project Atlas]], which has `- [ ] Audit multi-hop backlink bounds before release`.
 
-Traverse outgoing (`links ->`, `embeds ->`) or incoming (`backlinks <-` / `links <-`) note edges across 1 hop or bounded multi-hop ranges (`*`, `..3`, `2..4`):
+### Link traversal (`->` and `<-`)
+
+Follow outgoing links (`links ->`, `embeds ->`) or incoming links (`backlinks <-`, `links <-`) across a single hop or a hop range (`*` for 1 or more hops, `..3` for up to 3 hops, `2..4` for 2 to 4 hops):
 
 ```liquid
-{% query connected_to_atlas %}
+{% query linked_to_atlas %}
   file.parent == "Documentation/Examples"
   and links ->1..2 { file.basename == "Project Atlas" }
 {% endquery %}
 ```
 
-Graph targets can be an inline `{ ... }` subquery, a prior `query.<name>` result set, or the hosting note `this`.
+Result: matches sample notes that link directly to [[Examples/Project Atlas|Project Atlas]] (1 hop) or link to a note that links to it (2 hops), such as [[Examples/Project Borealis|Project Borealis]]. You can also point an arrow at `this` (`links -> this`) or at an earlier query (`links -> query.projects`).
 
 ---
 
-## 5. Positional Prose Search (`search(...)`)
+## Searching note prose (`search(...)`)
+
+Use `search(...)` to match words, phrases, prefix stems, and co-located `#tags` within the **same paragraph, heading, or list item**:
 
 ```liquid
-{% query ltp_notes %}
-  search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 12, fuzzy: 1)
+{% query plasticity_notes %}
+  file.parent == "Documentation/Examples"
+  and search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 15, fuzzy: 1)
 {% endquery %}
 ```
 
-1. **Block co-locality:** Every quoted phrase and inline `#tag` inside a single `search(...)` call must co-occur within the **same logical prose block** (paragraph, heading, or list item). Use separate `search(...) and search(...)` clauses to match across different blocks in the same note.
-2. **Pre-masking:** YAML frontmatter, fenced and indented code blocks, inline code, `$$...$$` / `$...$` math, `%%...%%` and `<!--...-->` comments, `data:` URIs, and Markdown link URLs are masked before tokenization while keeping `[label]` link text searchable.
-3. **Stopwords & exact phrase spacing:** Closed-class stopwords are skipped in the inverted index while preserving raw word offsets, so `"state of the art"` requires exact `+3` word spacing.
-4. **Prefix wildcards, proximity, & fuzzy matching:**
-   - `"stem*"` (`>= 2` word characters plus trailing `*`) performs an exact-stem prefix lookup. Leading `"*foo"`, interior `"con*solidat"`, and `< 2`-char stems (`"*"`, `"a*"`) fail Pass 1 with `SYNTAX_ERROR`.
-   - `near: N` requires `maxEndOffset - minStartOffset <= N` across matched items in the candidate block.
-   - `fuzzy: 0 | 1 | 2` allows bounded Levenshtein edit distance on unstarred whole words.
+Result: matches [[Examples/Field Notes - Synaptic Plasticity|Field Notes - Synaptic Plasticity]].
+
+### `search(...)` options and rules
+
+- **Same-block matching:** All terms and `#tags` inside one `search(...)` call must appear in the same prose block. Combine two calls (`search("alpha") and search("beta")`) when terms may appear in separate paragraphs.
+- **Prefix wildcards (`"stem*"`):** Add `*` to the end of a stem of at least 2 characters (`"consolidat*"`). Leading wildcards (`"*tion"`) and mid-word wildcards are not supported.
+- **Proximity (`near: N`):** Requires all matched terms in the block to span at most `N` words from first to last.
+- **Typo tolerance (`fuzzy: 0 | 1 | 2`):** Allows up to `1` or `2` character edits on unstarred whole words.
+- **Ignored regions:** Frontmatter, code blocks, inline code, math blocks, `%%...%%` comments, and raw link URLs are excluded from prose search (visible link display text remains searchable).
 
 ---
 
-## 6. Retired Legacy Constructs
+## Common syntax mistakes and fixes
 
-Uppercase boolean keywords (`AND`, `OR`, `NOT`), prefix `!` / `-` negation, single `=` equality, unquoted RHS strings, colon scopes (`tag:work`), legacy `@this` / `@query` sigils (`Use 'this' instead of '@this'`; `Use 'query.<name>' instead of '@query.<name>'`), block `{% comment %}...{% endcomment %}` comments (`Use inline '{% # ... %}' comments instead`), and legacy Dataview field aliases (`file.ext`, `file.ctime`, `file.mtime`) are rejected in Pass 1 with targeted fix-it hints.
+Rhizome highlights syntax mistakes in the editor with specific fix hints:
+
+| Mistake                                   | Use instead                                       |
+| :---------------------------------------- | :------------------------------------------------ |
+| `AND`, `OR`, `NOT`, or `!` / `-` negation | Lowercase `and`, `or`, `not`                      |
+| `.status = "active"`                      | Double equals: `.status == "active"`              |
+| `.status == active` (unquoted text)       | Quoted text: `.status == "active"`                |
+| `tag:project`                             | `#project`                                        |
+| `@this` or `@query.tasks`                 | Bare `this` and `query.tasks`                     |
+| `file.ext`, `file.ctime`, `file.mtime`    | `file.extension`, `file.created`, `file.modified` |

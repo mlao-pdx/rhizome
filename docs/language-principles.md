@@ -6,14 +6,17 @@ absolute, but any deviation should be well-reasoned.
 
 The two baseline guidelines are:
 
-- **Query:** full parity with the Obsidian core Search plugin, with a minimal
-  learning curve and one purposeful omission: body text filters. (Task support
-  is on the roadmap, but not yet implemented.)
-- **Template:** close parity with LiquidJS, but with cross-the-board support
-  for deep `.path` references and filter expressions wherever variables are
-  allowed, support for temporal data types, shaping of metadata structures to
-  fit reporting needs, and additional tools that make it a natural extension
-  for shaping a JSON structure into a Markdown rendering.
+- **Query:** a Liquid-harmonized, four-valued filter language over indexed note
+  metadata (`.property`, `.(Classifier)`, `file.*`, `#tags`, tasks, headings,
+  links/backlinks, graph hops `->` / `<-`, and block-scoped `search(...)`),
+  separating Closed-World structural collections from Open-World user
+  properties so missing or mistyped values never produce false positives under
+  `not` or `!=`.
+- **Template:** close parity with LiquidJS, unified under a single expression
+  and `<ArgList>` grammar across tags, filters, conditionals, and `` `◊ ...` ``
+  inline expressions—with first-class temporal values and durations, declarative
+  pipeline shaping (`where`, `sort`, `group`, `cumulative`, `pivot`, `pick`,
+  `table`, `list`, `heading`), and safe one-time note creation/editing.
 
 The guidelines below are organized into four layers: the boundary between the
 two languages, Query, Template, and cross-cutting user experience.
@@ -57,44 +60,48 @@ query language into a clunky SQL/aggregates engine or forcing users to write
 
 ## Query Language
 
-### 4. Zero-Surprise Transfer
+### 4. Harmonized Expression Grammar
 
-- **Zero-surprise transfer from Obsidian core Search:**
-  - Any metadata filter a user already knows from Obsidian Search (`path:`,
-    `file:`, `tag:` / `#tag`, `[property]:value`, boolean `AND`/`OR`/`-`,
-    parentheses, `/regex/`) must work with the exact same mental model and
-    precedence.
+- **One expression grammar across Query and Template:**
+  - Property selectors (`.prop`, `."Space Key"`, `.(Classifier)`), boolean
+    keywords (`and`, `or`, `not`), comparison operators (`==`, `!=`, `<`, `<=`,
+    `>`, `>=`, `contains`, `matches`), `is [not] ...` state checks, arithmetic
+    (`+`, `-`, `*`, `/`, `%`), and `#tag` hierarchical prefix shorthands work
+    with the exact same syntax and 6-level operator precedence in `{% query %}`,
+    `| where:`, `{% if %}`, and `` `◊ ...` `` inline expressions.
 
 ### 5. Explicit Targets Only
 
 - **Explicit targets only (no accidental full-text fallbacks):**
-  - Because body-text search is intentionally omitted, unscoped bare words
-    must fail fast at compile time with an actionable hint (e.g., suggesting
-    `file:`, `path:`, `#tag`, or `[property]`) rather than silently matching
-    nothing or guessing a field.
+  - Bare words or standalone arithmetic without a predicate fail fast at compile
+    time with an actionable hint (suggesting `.property`, `#tag`, `file.*`, or
+    `search("...")`) rather than silently matching nothing or guessing a field.
 
 ### 6. Vault Types Rule
 
-- **Vault-schema awareness via Obsidian's Property Type Registry:**
-  - Comparisons (`<`, `<=`, `>`, `>=`, ranges `..`) should honor the vault's
-    configured property types (`number`, `date`, `datetime`, `checkbox`,
-    `text`, `multitext`) rather than treating frontmatter as raw
-    strings, while Obsidian's reserved system metadata (`tags`, `aliases`,
-    `cssclasses`—along with Rhizome's forgiving normalization of legacy
-    singular keys `tag`, `alias`, `cssclass` and scalar values) is promoted
-    directly to first-class scopes and fields.
+- **Three-tier property typing honoring Obsidian's Property Type Registry:**
+  - Comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`) honor `.obsidian/types.json`
+    (`number`, `date`, `datetime`, `checkbox`, `text`, `multitext`) first,
+    propagate consistent YAML frontmatter types one-way to unassigned inline
+    occurrences second, and assess standalone numbers, booleans, and ISO dates
+    per occurrence third—without ever mutating `.obsidian/types.json`.
+  - Obsidian's system metadata (`tags`, `aliases`, `cssclasses`, including
+    forgiving normalization of legacy singular `tag`, `alias`, `cssclass`) is
+    promoted directly to first-class Closed-World collections.
 
 ### 7. Judge the Query, Not the Vault
 
 - **Forgiving on vault chaos, strict on query syntax ("Judge, don't
   sentence"):**
-  - _Query syntax errors_ (typos in operators, reversed ranges, unknown
-    scopes) are caught at compile time with source spans and fix-it hints.
-  - _Vault data errors_ (a note where `due_date: "next tuesday"` fails date
-    coercion) must **never** crash the query or abort the report. Instead, the
-    note's property normalizes to an `invalid` diagnostic attached to the
-    query report so the user can surface malformed notes right inside their
-    template if they choose to.
+  - _Query syntax errors_ (typos in operators, incompatible explicit property
+    types, legacy `@this` / `AND` / single `=` constructs) are caught in Pass 1
+    with source spans and fix-it hints.
+  - _Vault data errors_ (a note where `priority: TBD` fails numeric coercion)
+    must **never** crash the query or abort rendering. Instead, Open-World user
+    properties evaluate across four states (`TRUE`, `FALSE`, `VACUOUS`,
+    `INVALID`) so missing and malformed values neither match nor flip to `TRUE`
+    under `not` / `!=`, while remaining inspectable via `is missing` /
+    `is invalid` and `rhizome-sample` diagnostics.
 
 ### 8. Pin the Clock
 
@@ -108,14 +115,15 @@ query language into a clunky SQL/aggregates engine or forcing users to write
     only in response to vault/metadata/template changes or an explicit
     user-initiated refresh.
 
-### 9. Structure, Not Prose
+### 9. Structural Items and Block-Scoped Prose
 
-- **Sub-note granularity only for structured, indexable items (roadmap
-  boundary):**
-  - Rejecting body-text search keeps the index fast and structural. As Task
-    support (and potentially headings/list-items) lands, the rule of thumb
-    should be: _Query only indexes discrete, addressable structural items with
-    metadata (status, dates, tags, properties), never arbitrary prose._
+- **Discrete structural items plus explicit block-aligned `search(...)`:**
+  - Queries operate over indexed structural collections (`tasks`, `headings`,
+    `links`, `embeds`, `blocks`, `backlinks`) via correlated `{ ... }`
+    subqueries and graph arrows (`->`, `<-`), while prose phrase, stem-prefix
+    (`"consolidat*"`), proximity (`near:`), and co-located `#tag` matching is
+    isolated inside explicit `search(...)` clauses backed by an incremental
+    cache—never scanning raw files from disk during query evaluation.
 
 ---
 
@@ -200,24 +208,37 @@ query language into a clunky SQL/aggregates engine or forcing users to write
 ### 17. Cache-Sized
 
 - **Mobile-safe, bounded resource footprint:**
-  - Because Obsidian runs on mobile devices (`isDesktopOnly: false`), both
-    languages must operate purely against in-memory metadata caches
-    without reading raw note bodies from disk during query evaluation.
+  - Because Obsidian runs on mobile devices (`isDesktopOnly: false`), queries
+    and synchronous expressions operate strictly against in-memory caches
+    without reading raw note bodies from disk (reserving on-demand disk reads
+    for explicit asynchronous Pass 2 `| content` pipelines under bounded render
+    limits).
+
+### 18. Language Over Settings
+
+- **Express behavior in the language, never in global plugin toggles:**
+  - Whenever users need control over formatting, sorting, grouping, empty/null
+    fallbacks, target paths, tab focus (`active` / `closed`), or host pinning
+    (`from "..."`), design a composable clause, tag option, or filter argument
+    rather than adding a setting to `RhizomeSettingTab`.
 
 ---
 
-## The Five-Question Test
+## The Six-Question Test
 
 Whenever a new operator, tag, or filter is proposed, evaluate it against these
-five questions:
+six questions:
 
 1. **Select or Shape?** Does this belong in Query (candidate selection) or
    Template (shaping and rendering)?
-2. **Would they guess it?** Would an Obsidian Search or LiquidJS user guess
-   this syntax on their first try?
+2. **Would they guess it?** Would a user familiar with Obsidian properties and
+   Liquid guess this syntax on their first try?
 3. **Is it orthogonal?** Does it work orthogonally to the rest of the language
-   (deep paths, temporal intervals, filter chains)?
+   (deep paths, temporal intervals, filter chains, and `` `◊ ...` `` inline
+   expressions)?
 4. **What breaks?** What happens when it encounters a note with missing,
    mistyped, or chaotic frontmatter?
 5. **Does it save boilerplate?** Does it save the user from writing imperative
    `{% assign %}` / `{% for %}` boilerplate to produce Obsidian Markdown?
+6. **Language, not toggle?** Does it keep behavior explicit in the vault rather
+   than introducing a global plugin setting?

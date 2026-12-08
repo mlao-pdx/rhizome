@@ -1,0 +1,44 @@
+name: Bug report
+description: Report incorrect query/template output, editor behavior, or an error in Obsidian.
+title: 'bug: '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Note that Rhizome does **not** accept pull requests, so a minimal, self-contained reproduction snippet is the fastest way to get an issue fixed.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - iOS / iPadOS
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Obsidian and Rhizome versions
+      description: Check **Settings → About** and **Settings → Community plugins**.
+      placeholder: 'Obsidian 1.15.1, Rhizome 0.2.0'
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Paste the minimal note frontmatter, inline properties, or `rhizome` codeblock needed to reproduce the issue.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual result
+      description: What did you expect Rhizome to render or write, and what happened instead?
+    validations:
+      required: true

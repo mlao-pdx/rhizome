@@ -7,7 +7,7 @@ tags:
 
 # Project Borealis
 
-Exploratory follow-up project with unscheduled priority (`priority` is intentionally set to a non-numeric placeholder inline so numeric comparisons evaluate to `INVALID` via frontmatter-to-inline type propagation from [[Examples/Project Atlas|Project Atlas]]).
+Exploratory follow-up project with unscheduled priority (`priority` is intentionally set to a non-numeric placeholder inline so numeric comparisons treat it as invalid based on the numeric `priority` defined in [[Examples/Project Atlas|Project Atlas]]).
 
 %%.priority:: TBD%%
 %%.ticket:: Issue \#42%%

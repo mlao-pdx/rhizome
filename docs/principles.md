@@ -60,6 +60,18 @@ input or event exists) and downstream (what invariant the consumer actually
 needs) to find the simplest coherent design instead of stacking patches upon
 patches.
 
+### 9. Language over configuration
+
+Keep plugin settings minimal—reserved strictly for vault-wide boundaries and
+Obsidian workspace integration (such as the Rhizome folder, excluded folders,
+default new-note location priority, folder-to-template mappings, and diagnostic
+logging). Sorting, filtering, date/number formatting, missing-value handling,
+target note paths, tab focus, and Markdown layout belong in the Rhizome query
+and template languages, not in global settings toggles. Behavior written in a
+note or template is explicit, per-workflow, shareable, and lives in the vault
+(_Vault is truth_); behavior hidden in `.obsidian/plugins/rhizome/data.json` is
+invisible and global.
+
 ---
 
 These principles map onto the rationale behind Obsidian's plugin review

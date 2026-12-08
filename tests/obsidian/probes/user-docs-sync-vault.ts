@@ -1,4 +1,4 @@
-import type { App, TFile, TFolder } from 'obsidian';
+import type { App, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { isVaultFile, isVaultFolder } from './bdd-probe-helpers';
 import { assertDocumentationMutationPath, type ProbeYamlBridge } from './probe-harness';
 import {
@@ -42,6 +42,41 @@ function bytesFingerprint(bytes: Uint8Array): string {
 	return hex;
 }
 
+/**
+ * Renames a file or folder under `Documentation/` via `FileManager.renameFile`, routing
+ * case-only renames through a temporary intermediate name so case-insensitive filesystems
+ * (macOS APFS, Windows NTFS) never fail with target-exists collisions.
+ */
+export async function renameDocumentationEntryCaseSafe(
+	app: App,
+	entry: TAbstractFile,
+	targetPath: string,
+): Promise<void> {
+	const configDir = app.vault.configDir;
+	assertDocumentationMutationPath(entry.path, configDir);
+	const safeTarget = assertDocumentationMutationPath(targetPath, configDir);
+	if (entry.path === safeTarget) {
+		return;
+	}
+	if (entry.path.toLowerCase() === safeTarget.toLowerCase()) {
+		const existingEntries = collectDocumentationEntries(app, configDir);
+		const occupiedLower = new Set<string>(['documentation']);
+		for (const f of existingEntries.files) occupiedLower.add(f.path.toLowerCase());
+		for (const d of existingEntries.foldersPostOrder) occupiedLower.add(d.path.toLowerCase());
+		let suffix = 0;
+		let tempPath = `${safeTarget}.__rhizome_case_tmp__`;
+		while (occupiedLower.has(tempPath.toLowerCase())) {
+			suffix++;
+			tempPath = `${safeTarget}.__rhizome_case_tmp_${suffix}__`;
+		}
+		assertDocumentationMutationPath(tempPath, configDir);
+		await app.fileManager.renameFile(entry, tempPath);
+		await app.fileManager.renameFile(entry, safeTarget);
+		return;
+	}
+	await app.fileManager.renameFile(entry, safeTarget);
+}
+
 /** Enumerates all files and post-order child folders under `Documentation/`. */
 export function collectDocumentationEntries(
 	app: App,
@@ -71,7 +106,7 @@ export function collectDocumentationEntries(
 	return { files, foldersPostOrder };
 }
 
-/** Ensures `Documentation` and every nested parent folder of `safeFilePath` exist as folders. */
+/** Ensures `Documentation` and every nested parent folder of `safeFilePath` exist with exact casing. */
 export async function ensureDocumentationParentFolders(
 	app: App,
 	safeFilePath: string,
@@ -84,19 +119,37 @@ export async function ensureDocumentationParentFolders(
 			assertDocumentationMutationPath(folderPath, configDir);
 		}
 		const existing = app.vault.getAbstractFileByPath(folderPath);
-		if (existing === null) {
-			await app.vault.createFolder(folderPath);
-		} else if (!isVaultFolder(existing)) {
-			assertDocumentationMutationPath(existing.path, configDir);
-			await app.fileManager.trashFile(existing);
-			await app.vault.createFolder(folderPath);
+		if (existing !== null) {
+			if (!isVaultFolder(existing)) {
+				assertDocumentationMutationPath(existing.path, configDir);
+				await app.fileManager.trashFile(existing);
+				await app.vault.createFolder(folderPath);
+			}
+			continue;
 		}
+		if (i >= 2) {
+			const parentPath = segments.slice(0, i - 1).join('/');
+			const parentFolder = app.vault.getAbstractFileByPath(parentPath);
+			const wantedNameLower = segments[i - 1]!.toLowerCase();
+			if (isVaultFolder(parentFolder)) {
+				const caseSibling = parentFolder.children.find(
+					(child): child is TFolder =>
+						isVaultFolder(child) && child.name.toLowerCase() === wantedNameLower,
+				);
+				if (caseSibling !== undefined) {
+					await renameDocumentationEntryCaseSafe(app, caseSibling, folderPath);
+					continue;
+				}
+			}
+		}
+		await app.vault.createFolder(folderPath);
 	}
 }
 
 /**
- * Matches orphan vault files under `Documentation/` 1:1 against newly added target paths by
- * canonical unstamped body + semantic frontmatter (`.md`) or exact byte equality (binary),
+ * Matches orphan vault files under `Documentation/` 1:1 against target paths—first by
+ * case-insensitive path identity (for case-only renames even when body prose also changed) and
+ * then by canonical unstamped body + semantic frontmatter (`.md`) or byte equality (binary)—
  * executing `FileManager.renameFile` so internal wiki-links update natively.
  */
 export async function applyDocumentationRenames(
@@ -107,10 +160,45 @@ export async function applyDocumentationRenames(
 	binEntries: readonly UserDocsBinaryEntry[],
 ): Promise<Array<{ readonly fromPath: string; readonly toPath: string }>> {
 	const configDir = app.vault.configDir;
-	const initialFiles = collectDocumentationEntries(app, configDir).files;
-	const orphanByFp = new Map<string, TFile[]>();
+	const renamedPaths: Array<{ readonly fromPath: string; readonly toPath: string }> = [];
 
+	// Pass 1: 1:1 case-only path renames (handles simultaneous filename recasing + body edits).
+	const expectedByLower = new Map<string, string>();
+	for (const targetPath of expectedPaths) {
+		expectedByLower.set(targetPath.toLowerCase(), targetPath);
+	}
+	const initialFiles = collectDocumentationEntries(app, configDir).files;
+	const exactVaultPaths = new Set(initialFiles.map((f) => f.path));
+	const orphansByLower = new Map<string, TFile[]>();
 	for (const file of initialFiles) {
+		if (expectedPaths.has(file.path)) continue;
+		const lower = file.path.toLowerCase();
+		const list = orphansByLower.get(lower) ?? [];
+		list.push(file);
+		orphansByLower.set(lower, list);
+	}
+	for (const [lower, orphans] of orphansByLower.entries()) {
+		const caseTarget = expectedByLower.get(lower);
+		if (orphans.length === 1 && caseTarget !== undefined && !exactVaultPaths.has(caseTarget)) {
+			const orphan = orphans[0]!;
+			const fromPath = assertDocumentationMutationPath(orphan.path, configDir);
+			await ensureDocumentationParentFolders(app, caseTarget);
+			const liveFile =
+				collectDocumentationEntries(app, configDir).files.find(
+					(f) => f.path.toLowerCase() === lower,
+				) ?? orphan;
+			if (liveFile.path !== caseTarget) {
+				await renameDocumentationEntryCaseSafe(app, liveFile, caseTarget);
+			}
+			exactVaultPaths.add(caseTarget);
+			renamedPaths.push({ fromPath, toPath: caseTarget });
+		}
+	}
+
+	// Pass 2: 1:1 content-fingerprint renames across moved/retitled notes and assets.
+	const remainingFiles = collectDocumentationEntries(app, configDir).files;
+	const orphanByFp = new Map<string, TFile[]>();
+	for (const file of remainingFiles) {
 		if (expectedPaths.has(file.path)) continue;
 		let key: string;
 		if (file.extension.toLowerCase() === 'md') {
@@ -142,7 +230,6 @@ export async function applyDocumentationRenames(
 		targetByFp.set(key, list);
 	}
 
-	const renamedPaths: Array<{ readonly fromPath: string; readonly toPath: string }> = [];
 	for (const [key, orphans] of orphanByFp.entries()) {
 		const targets = targetByFp.get(key);
 		if (orphans.length === 1 && targets !== undefined && targets.length === 1) {
@@ -150,7 +237,7 @@ export async function applyDocumentationRenames(
 			const targetPath = targets[0]!;
 			const fromPath = assertDocumentationMutationPath(orphan.path, configDir);
 			await ensureDocumentationParentFolders(app, targetPath);
-			await app.fileManager.renameFile(orphan, targetPath);
+			await renameDocumentationEntryCaseSafe(app, orphan, targetPath);
 			renamedPaths.push({ fromPath, toPath: targetPath });
 		}
 	}

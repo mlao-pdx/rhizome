@@ -12,7 +12,8 @@ See `docs/principles.md` for the full text. In short: be idiomatic to Obsidian; 
 sentence (inform, don't block, unless validation is the feature); vault is truth; embrace chaos
 outside your narrow schema; opt-in before touching; read forgivingly/write critically; never leave
 the vault worse than a manual edit would; diagnose root causes to the architectural level before
-solutioning rather than stacking edge-case gates or patches. Deviations must be well-reasoned.
+solutioning rather than stacking edge-case gates or patches; express behavior in the Rhizome
+language rather than proliferating settings toggles. Deviations must be well-reasoned.
 
 ## Coding conventions
 
@@ -160,6 +161,11 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   `docs/language-principles.md`.
 - Example file structure, common task code snippets, UI copy/UX
   guidelines: `obsidian-plugin-patterns` skill.
+- Authoring, editing, or reviewing end-user documentation (`README.md`,
+  `docs/user/**`, Diátaxis structure, anti-jargon rules, and release notes):
+  load the `user-documentation` skill.
+- Architecture boundaries, Vitest + `fast-check` testing tiers, and linting:
+  `docs/dev/architecture-and-testing.md`.
 - Diagnostic logging contract for routines (`LoggerPort`, mandatory vs
   optional table columns, `meta.source` naming, `‼️...‼️` sensitivity
   markers, and `◊Rhizome` frontmatter flags):

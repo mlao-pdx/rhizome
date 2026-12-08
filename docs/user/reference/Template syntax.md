@@ -3,108 +3,159 @@
   "001": "Do not index or query."
 ---
 
-# Template Syntax
+# Template syntax
 
-Rhizome templates combine **LiquidJS `10.31.0`** control flow and filters with Rhizome's four-valued data model (`this`, `query.<name>`, `.prop`, `.(<Classifier>)`), 9-unit temporal durations, isolated partials (`{% render %}`), and shared-scope layouts (`{% layout %}` / `{% block %}`).
+Rhizome uses one template language across live `rhizome` codeblocks, interactive `rhizome-sample` workbenches, `◊` inline expressions, and one-time templates that create or update notes.
 
-See [[Reference/Filter Syntax|Filter Syntax]] for `{% query %}` filter grammar and [[Explanation/Four-Valued Logic|Four-Valued Logic]] for Open-World vs. Closed-World truth tables.
-
----
-
-## 1. Execution Context & Namespaces
-
-### Reserved Root Keywords (`this` and `query`)
-
-- **`this`:** Read-only `VaultQueryMatch` snapshot of the hosting note (`this.file.basename`, `this.tags`, `this.properties.status`, `this.(rating > clarity)`). When no host note exists (or a pinned `from "<path>"` note is missing on disk), `this` resolves to an empty `NULL_MATCH_PROTO` snapshot (`this.file == null`, empty collections, and `{}` properties).
-- **`query`:** Frozen map of `{% query <name> %}` result arrays (`query.tasks`, `query.projects | size`).
-- **Unshadowable keywords:** `this` and `query` are reserved keywords and cannot be overwritten by `{% assign %}`, `{% capture %}`, `{% for %}`, `{% render %}` arguments, `{% query %}` names, or unquoted `as` aliases, nor shadowed by item keys inside collection pipes (`| where:`, `| map:`, `| pick:`, `| sort:`).
-- **Frontmatter keys named `this` or `query`:** User frontmatter properties literally named `this` or `query` remain accessible via `.this` / `.query` or `properties.this` / `properties.query` (and can be projected with quoted `as "this"` / `as "query"`).
-
-### Read-Only `@*` Runtime Globals
-
-All `@`-prefixed identifiers are read-only system values:
-
-| Global                                                                                                 | Description                                                                                                        |
-| :----------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, … | Relative temporal `TemporalDrop` anchors evaluated at the render's pinned reference timestamp.                     |
-| `@vault`, `@tz`, `@language`, `@platform.*`                                                            | Active vault name, IANA timezone, UI locale, and platform booleans (`isDesktop`, `isMobile`, …).                   |
-| `@trigger`, `@template`, `@target`, `@frontmatter`                                                     | Active execution mode (`"dynamicCodeblock"`, `"newNote"`, `"atCursor"`), template file, and staged note state.     |
-| `@loop`                                                                                                | Loop iteration metadata inside `{% for %}` (`index`, `index0`, `rindex`, `first`, `last`, `length`, `parentloop`). |
-| `@item`                                                                                                | Current element inside collection filter expressions (`\| where:`, `\| map:`, `\| pick:`, `\| agg:`).              |
-| `@input`                                                                                               | Collected user values from interactive `{% prompt %}` / `{% suggest %}` tags (`{}` in reactive previews).          |
-
-> [!NOTE] Retired `@this` and `@query` Sigils
-> Legacy `@this` and `@query` are rejected in Pass 1 with fix-it hints (`Use 'this' instead of '@this'`; `Use 'query.<name>' instead of '@query.<name>'`). Relative temporal anchors such as `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, and `@thisday` keep their `@` prefix.
+See [[Reference/Filter syntax|Filter syntax]] for query expressions and [[Reference/Glossary|Glossary]] for definitions of Rhizome terms.
 
 ---
 
-## 2. Codeblock Fences & `from "<path>"` Host Pinning
+## Built-in keywords and `@` system values
 
-Rhizome handles two fenced codeblock flavors — `rhizome` (live rendered output) and `rhizome-sample` (two-region authoring workbench with `Sample preview` and `Explain Plan` callouts):
+### `this` and `query`
+
+- **`this`:** Read-only snapshot of the host note (`this.file.basename`, `this.tags`, `this.properties.status`, `this.(rating > clarity)`). If no host note exists—or if a `from "<path>"` note does not exist on disk yet—`this.file` is `null` and collections/properties are empty.
+- **`query`:** Read-only map of results from `{% query <name> %}` blocks in the current template (`query.projects`, `query.projects | size`).
+- Both `this` and `query` are reserved keywords and cannot be overwritten by `{% assign %}`, `{% for %}`, or `as` aliases. If your note has a YAML frontmatter key literally named `this` or `query`, read it via `.this` / `.query` or `properties.this` / `properties.query`.
+
+### Read-only `@` values
+
+Every `@`-prefixed name is read-only and provided by Rhizome (user variables cannot start with `@`):
+
+| Name                                                                                                   | Value                                                                                                     |
+| :----------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------- |
+| `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, … | Relative dates and times pinned to a single timestamp for the entire render pass.                         |
+| `@vault`, `@tz`, `@language`, `@platform.isDesktop`, `@platform.isMobile`                              | Current vault name, timezone (`America/Los_Angeles`, etc.), interface language, and device flags.         |
+| `@trigger`, `@template`, `@target`, `@frontmatter`                                                     | Active execution mode, template path, staged output note path, and staged YAML frontmatter.               |
+| `@loop`                                                                                                | Loop counters inside `{% for %}` (`index`, `index0`, `rindex`, `first`, `last`, `length`, `parentloop`).  |
+| `@item`                                                                                                | The current element inside collection filters such as `\| where:`, `\| map:`, `\| pick:`, and `\| list:`. |
+| `@input`                                                                                               | User answers collected by interactive template prompts (`{}` during live codeblock previews).             |
+
+---
+
+## Codeblocks and opening fence options
 
 ````markdown
 ```rhizome
-{%- query open_tasks -%}
-  #task and links -> this and not tasks.done
+{%- query projects -%}
+  file.parent == "Documentation/Examples" and #project
 {%- endquery -%}
-{{ query.open_tasks | list: (@item | wikilink) }}
+{{ query.projects | sort: .due asc | list: (@item | wikilink) }}
 ```
 ````
 
-### Opening Fence Options
-
-````ebnf
-OpeningFence ::= ("```" | "~~~") ("rhizome" | "rhizome-sample") (TabMode | FromClause)*
-TabMode      ::= "active" | "closed"
-FromClause   ::= "from" ('"' VaultRelativePath '"' | "'" VaultRelativePath "'")
-````
-
-- **`from "<vault-relative-path>"`:** Pins `this` (both in `{% query %}` and in Liquid expressions) to the specified vault note instead of the note physically containing the codeblock.
-  - `.md` is appended automatically if omitted (`from "Projects/Alpha"` normalizes to `"Projects/Alpha.md"`).
-  - Empty paths, `.` / `..` traversal segments, and vault configuration paths (`.obsidian/...`) fail Pass 1 (`TEMPLATE_SYNTAX_ERROR`).
-  - Combining `from "<path>"` on a fence with `{% target %}` inside the block (or its partials/layouts) fails Pass 1 (`TEMPLATE_SYNTAX_ERROR`).
-  - Inside `templatesFolder`, `from "<path>"` disables simulated `"newNote"` preview mode, displays a `From: <path>` pill in `rhizome-sample`, and warns in `Template Explain Plan` when `<path>` does not yet exist on disk.
-  - Renaming a note on disk never mutates a static `from "<path>"` fence: renaming the target away transitions `this` to the empty snapshot (`this.file == null`), and creating or renaming a note to `<path>` hydrates `this` live.
-- **`active` / `closed`:** Controls post-creation tab focus for one-time `newNote` template blocks (defaulting to background tab creation when omitted).
-
----
-
-## 3. Inline `◊` Expressions
-
-Inline code spans beginning with `◊ ` evaluate a single filtered Liquid expression against the hosting note's `this` context in both Reading mode and Live Preview:
+Rendered output against `Documentation/Examples/`:
 
 ```markdown
-Current status: `◊ this.properties.status | upper`
-Backlinks: `◊ this.backlinks | size`
+- [[Documentation/Examples/Project Atlas|Project Atlas]]
+- [[Documentation/Examples/Project Borealis|Project Borealis]]
 ```
 
-- Inline expressions have full access to `this.*`, `@*` globals, and pure formatting/shaping filters, while `query` is always `{}` (referencing `query.*` in an inline span emits `INLINE_QUERY_SCOPE_UNAVAILABLE`).
+### Fence options
+
+````text
+```rhizome [from "<vault-relative-path>"] [active | closed]
+```rhizome-sample [from "<vault-relative-path>"] [active | closed]
+````
+
+- **`rhizome` vs. `rhizome-sample`:** `rhizome` renders clean live output (with a hover **Copy Markdown** button). `rhizome-sample` opens the authoring workbench inside your note, showing a sample preview alongside query walkthroughs and property diagnostics.
+- **`from "<vault-relative-path>"`:** Pins `this` across the entire block to another note in your vault (for example, `from "Documentation/Examples/Project Atlas"`—`.md` is added automatically if omitted).
+  - Cannot be combined with `{% target %}` in the same codeblock.
+  - If the referenced file does not exist yet, the block renders cleanly with `this.file == null` instead of failing, and `rhizome-sample` notes the missing target.
+- **`active` or `closed`:** Controls tab focus when a one-time template creates a note (`active` focuses the new note; `closed` writes the file without opening a tab; omitting both opens the note in a background tab).
 
 ---
 
-## 4. Supported Tags, Scripts, & Comments
+## Inline ◊ expressions
 
-| Construct                                                                   | Purpose                                                                                                                                                                       |
-| :-------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{% query <name> [, cutoff: <Expr>] %}...{% endquery %}`                    | Declares a named vault query bound to `query.<name>` (default cutoff `5,000`; `cutoff: 0` disables truncation).                                                               |
-| `{% if %} / {% elsif %} / {% else %} / {% endif %}`                         | Four-valued conditional branching (`not (...)` replaces retired `{% unless %}`).                                                                                              |
-| `{% case %} / {% when %} / {% endcase %}`                                   | Multi-way equality dispatch.                                                                                                                                                  |
-| `{% for <var> in <Expr> %}...{% endfor %}`                                  | Iteration with `@loop` metadata, `{% break %}`, and `{% continue %}`.                                                                                                         |
-| `{% assign <var> = <Expr> %}` / `{% capture <var> %}...{% endcapture %}`    | Binds local variables in the current scope.                                                                                                                                   |
-| `{% echo <Expr> %}`                                                         | Outputs a filtered expression (especially inside `{% rhizome ... %}` script tags).                                                                                            |
-| `{% render "partial", key: <Expr> %}`                                       | Renders `partials/<name>.md` in an isolated variable scope (`this`, `query`, and `@*` globals stay shared).                                                                   |
-| `{% layout "frame", key: <Expr> %}` / `{% block <name> %}...{% endblock %}` | Wraps output in `layouts/<name>.md` sharing outer variables. Reading `@input.*` outside `{% block %}` under an interactive layout emits `LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING`. |
-| `{% heading <level\|"demote"\|"promote"> %}...{% endheading %}`             | Shifts nested `\| heading` output relative to the hosting section's Markdown heading depth.                                                                                   |
-| `{% target <Expr> [, mode: <Expr>] %}` / `{% frontmatter <ArgList> %}`      | Stages output note path (`@target`) and YAML frontmatter (`@frontmatter`), updating virtual `this` in `"newNote"` mode.                                                       |
-| `{% raw %}...{% endraw %}`                                                  | Emits template delimiters verbatim without evaluation.                                                                                                                        |
-| `{% # ... %}`                                                               | Inline comment across templates and `{% query %}` blocks (`# ...` lines inside `{% rhizome ... %}`).                                                                          |
-| `{% rhizome ... %}`                                                         | Multi-line tagless script block supporting `assign`, `echo`, `if`/`for`/`case`, `render`, `target`, `frontmatter`, `query ... endquery`, and `#` line comments.               |
+Write an inline code span starting with `◊` followed by a space to render a live value inline in both Live Preview and Reading view:
 
-### Retired Liquid Constructs
+```markdown
+Status: `◊ this.properties.status | upper`
+Incoming links: `◊ this.backlinks | size`
+Last updated: `◊ this.file.modified | date: "YYYY-MM-DD"`
+```
 
-Rhizome rejects legacy Liquid constructs in Pass 1 with targeted fix-it hints:
+- Inline `◊` expressions can read `this.*`, `@*` values, and formatting/collection filters.
+- Vault-wide `{% query %}` blocks are codeblock-only; `query` is empty (`{}`) inside inline spans.
 
-- `{% unless %}` → use `{% if not (...) %}`.
-- `{% comment %}...{% endcomment %}` (and `comment ... endcomment` inside `{% rhizome %}` or `{% query %}`) → use `{% # ... %}` (or `# ...` lines inside `{% rhizome %}`).
-- `{% render "card", for: items as item %}` and `as` on `{% render %}` → wrap `{% render "card", item: item %}` inside `{% for item in items %}...{% endfor %}`.
-- `{% include %}` → use `{% render %}`; `{% liquid %}` → use `{% rhizome %}`; `{% cycle %}`, `{% tablerow %}`, `{% increment %}`, and `{% decrement %}` → use `{% for %}` with `@loop` and `{% assign %}` arithmetic.
+---
+
+## Template tags and script blocks
+
+| Tag or construct                                                            | Purpose                                                                                                                  |
+| :-------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `{% query <name> [, cutoff: <N>] %}...{% endquery %}`                       | Runs a vault query and stores matched notes in `query.<name>` (default cutoff `5000`; `cutoff: 0` disables the limit).   |
+| `{% if <cond> %} / {% elsif <cond> %} / {% else %} / {% endif %}`           | Conditional branching (use `{% if not (...) %}` for negated conditions).                                                 |
+| `{% case <expr> %} / {% when <val> %} / {% endcase %}`                      | Multi-branch value matching.                                                                                             |
+| `{% for <item> in <list> %}...{% endfor %}`                                 | Loops over an array with `@loop` counters, `{% break %}`, and `{% continue %}`.                                          |
+| `{% assign <var> = <expr> %}` / `{% capture <var> %}...{% endcapture %}`    | Stores a value or rendered block in a local variable.                                                                    |
+| `{% echo <expr> %}`                                                         | Outputs an expression (useful inside `{% rhizome %}` script blocks).                                                     |
+| `{% render "partial", key: <expr> %}`                                       | Renders `<Rhizome folder>/partials/<name>.md` in an isolated variable scope (`this`, `query`, and `@*` stay accessible). |
+| `{% layout "frame", key: <expr> %}` / `{% block <name> %}...{% endblock %}` | Wraps template output in `<Rhizome folder>/layouts/<name>.md`.                                                           |
+| `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`         | Adjusts heading levels produced by `\| heading` relative to the surrounding section.                                     |
+| `{% target <path> [, mode: <expr>] %}`                                      | Sets the output `.md` path when running a one-time template.                                                             |
+| `{% frontmatter <expr> [as <key>], ... %}`                                  | Stages YAML frontmatter keys to be written atomically when a one-time template runs.                                     |
+| `{% raw %}...{% endraw %}`                                                  | Outputs `{{` and `{%` characters literally without evaluating them.                                                      |
+| `{% # comment text %}`                                                      | Inline template or query comment that produces zero output.                                                              |
+| `{% rhizome ... %}`                                                         | Multi-line script tag allowing tagless lines (`assign`, `echo`, `if`, `for`, `query ... endquery`, and `#` comments).    |
+
+> [!note] Retired Liquid tags
+> Standard Liquid's `{% unless %}`, `{% comment %}...{% endcomment %}`, `{% include %}`, `{% liquid %}`, `{% cycle %}`, `{% tablerow %}`, `{% increment %}`, and `{% decrement %}` are retired in favor of `{% if not (...) %}`, `{% # ... %}`, `{% render %}`, `{% rhizome %}`, and `{% for %}` with `@loop`.
+
+---
+
+## Formatting and collection filters
+
+Inside comma-separated filter arguments, wrap sub-expressions containing operators or inner `|` pipes in parentheses `(...)`:
+
+```liquid
+{{ query.projects
+   | where: (.due >= @today)
+   | pick: (@item | wikilink) as Project, .status as Status, .due as Due
+   | table }}
+```
+
+Commonly used Rhizome filters:
+
+| Filter                   | Example                                           | Result                                                                                                                                                     |
+| :----------------------- | :------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| date`                | `this.file.modified \| date: "YYYY-MM-DD"`        | Formats dates/timestamps using Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`), with optional `tz:`. |
+| `\| wikilink`            | `note \| wikilink`                                | Formats a note or path as `[[Path\|Basename]]`.                                                                                                            |
+| `\| where` / `\| reject` | `notes \| where: (.priority == 1)`                | Keeps matching items (`where`) or non-matching, missing, and invalid items (`reject`).                                                                     |
+| `\| sort`                | `notes \| sort: .priority asc, file.basename asc` | Sorts items ascending (`asc`) or descending (`desc`).                                                                                                      |
+| `\| slice`               | `notes \| slice: 0, 5`                            | Takes a sub-range (`start, length`) of an array or string.                                                                                                 |
+| `\| pick`                | `notes \| pick: file.basename as Name, .status`   | Projects selected fields into clean records (omitting `as` uses the final field name, such as `status`).                                                   |
+| `\| table`               | `rows \| table`                                   | Renders an array of records as an escaped Markdown pipe table.                                                                                             |
+| `\| list`                | `notes \| list: (@item \| wikilink)`              | Renders an array as a Markdown bullet list.                                                                                                                |
+| `\| heading`             | `groups \| heading`                               | Renders grouped data under contextual Markdown headings.                                                                                                   |
+| `\| json`                | `this.properties \| json`                         | Outputs formatted JSON for inspecting exact data shapes while authoring.                                                                                   |
+
+---
+
+## Commands
+
+Open the Obsidian Command Palette (`Ctrl+P` / `Cmd+P`) and search for **Rhizome**:
+
+| Command                           | When available         | Behavior                                                                                               |
+| :-------------------------------- | :--------------------- | :----------------------------------------------------------------------------------------------------- |
+| **Create new note from template** | Always                 | Prompts you to choose a template from `<Rhizome folder>/templates/` and creates the resulting note(s). |
+| **Insert from template**          | Active Markdown editor | Prompts you to choose an eligible template and inserts its output at the current cursor or selection.  |
+| **Insert inline expression**      | Active Markdown editor | Inserts an inline `◊` expression wrapper at the cursor with autocomplete.                              |
+
+---
+
+## Settings
+
+Configure Rhizome under **Settings → Rhizome**:
+
+| Setting                                          | Default                          | Description                                                                                                                                                                                                                |
+| :----------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Rhizome folder**                               | `Rhizome`                        | Vault-relative root folder holding `templates/`, `partials/`, `layouts/`, and `logs/`. Notes inside this folder are excluded from vault queries.                                                                           |
+| **Default new-note folder**                      | **Notebook Navigator selection** | Highest-priority location used when creating new notes from templates (**Notebook Navigator selection**, **Obsidian Files setting**, **Active note folder**, or **Vault root**, falling back down the list automatically). |
+| **Excluded folders**                             | _(empty)_                        | Vault folders excluded from indexing and queries.                                                                                                                                                                          |
+| **Rebuild index**                                | _(button)_                       | Clears the cached metadata index and re-scans all notes in the vault.                                                                                                                                                      |
+| **Diagnostics → Write diagnostic logs to vault** | Off                              | Writes local troubleshooting logs to `<Rhizome folder>/logs/` (reminding you on startup if left enabled).                                                                                                                  |
+| **Diagnostics → Reveal log folder**              | _(button)_                       | Reveals the logs folder in Notebook Navigator or Obsidian's file explorer.                                                                                                                                                 |
+| **Diagnostics → Clear logs**                     | _(button)_                       | Deletes all diagnostic log files and removes the empty `logs/` folder.                                                                                                                                                     |

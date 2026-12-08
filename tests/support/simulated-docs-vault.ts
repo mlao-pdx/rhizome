@@ -382,19 +382,68 @@ export function createSimulatedDocsVault(initialExcluded: readonly string[] = []
 						? `---\n${yamlText}\n---\n\n${cleanBody}`
 						: cleanBody;
 			},
-			renameFile: async (file: TAbstractFile, newPath: string): Promise<void> => {
+			renameFile: async (entry: TAbstractFile, newPath: string): Promise<void> => {
 				counts.renameFile++;
-				const node = files.get(file.path)!;
-				files.delete(file.path);
-				const slash = newPath.lastIndexOf('/');
-				if (slash !== -1) ensureFolderChain(newPath.slice(0, slash));
-				const updated = makeFileNode(newPath, node.textContent, node.binaryContent);
-				node.path = updated.path;
-				node.name = updated.name;
-				node.basename = updated.basename;
-				node.extension = updated.extension;
-				files.set(newPath, node);
-				refreshChildren();
+				if (entry.path !== newPath && entry.path.toLowerCase() === newPath.toLowerCase()) {
+					throw new Error(
+						`Simulated case-insensitive FS rejects direct case-only rename "${entry.path}" -> "${newPath}" without intermediate temp path.`,
+					);
+				}
+				const fileNode = files.get(entry.path);
+				if (fileNode) {
+					files.delete(entry.path);
+					const slash = newPath.lastIndexOf('/');
+					if (slash !== -1) ensureFolderChain(newPath.slice(0, slash));
+					const updated = makeFileNode(
+						newPath,
+						fileNode.textContent,
+						fileNode.binaryContent,
+					);
+					fileNode.path = updated.path;
+					fileNode.name = updated.name;
+					fileNode.basename = updated.basename;
+					fileNode.extension = updated.extension;
+					files.set(newPath, fileNode);
+					refreshChildren();
+					return;
+				}
+				const folderNode = folders.get(entry.path);
+				if (folderNode) {
+					const oldPrefix = entry.path;
+					const slash = newPath.lastIndexOf('/');
+					if (slash !== -1) ensureFolderChain(newPath.slice(0, slash));
+					folders.delete(oldPrefix);
+					folderNode.path = newPath;
+					folderNode.name = slash === -1 ? newPath : newPath.slice(slash + 1);
+					folders.set(newPath, folderNode);
+					for (const [dp, childFolder] of [...folders.entries()]) {
+						if (dp.startsWith(`${oldPrefix}/`)) {
+							folders.delete(dp);
+							const nextDp = `${newPath}${dp.slice(oldPrefix.length)}`;
+							childFolder.path = nextDp;
+							folders.set(nextDp, childFolder);
+						}
+					}
+					for (const [fp, childFile] of [...files.entries()]) {
+						if (fp.startsWith(`${oldPrefix}/`)) {
+							files.delete(fp);
+							const nextFp = `${newPath}${fp.slice(oldPrefix.length)}`;
+							const updated = makeFileNode(
+								nextFp,
+								childFile.textContent,
+								childFile.binaryContent,
+							);
+							childFile.path = updated.path;
+							childFile.name = updated.name;
+							childFile.basename = updated.basename;
+							childFile.extension = updated.extension;
+							files.set(nextFp, childFile);
+						}
+					}
+					refreshChildren();
+					return;
+				}
+				throw new Error(`Cannot rename missing simulated entry "${entry.path}"`);
 			},
 			trashFile: async (entry: TAbstractFile): Promise<void> => {
 				counts.trashFile++;

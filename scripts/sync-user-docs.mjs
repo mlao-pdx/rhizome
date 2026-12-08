@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Idiomatic user-documentation sync & drift-check pipeline (`docs/user/` + `docs/railroad/assets/*.svg`
+// Idiomatic user-documentation sync & drift-check pipeline (`docs/user/`
 // -> `obsidian-narradin/Documentation/`), routing all vault reads and writes strictly through
 // `scripts/obsidian-ctl.mjs` and the typed `user-docs-sync` probe.
 
@@ -21,7 +21,7 @@ const MAX_BINARY_SLICE_BASE64_CHARS = 36_000;
 
 const TOP_LEVEL_DIR_MAP = new Map([
 	['tutorials', { vaultFolder: 'Documentation/Tutorials', role: 'prose' }],
-	['how-to', { vaultFolder: 'Documentation/How-To', role: 'prose' }],
+	['how-to', { vaultFolder: 'Documentation/How-to', role: 'prose' }],
 	['reference', { vaultFolder: 'Documentation/Reference', role: 'prose' }],
 	['explanation', { vaultFolder: 'Documentation/Explanation', role: 'prose' }],
 	['examples', { vaultFolder: 'Documentation/Examples', role: 'example' }],
@@ -356,7 +356,7 @@ function walkNonDotFiles(absDir) {
 }
 
 /**
- * Scans `docs/user/` and `docs/railroad/assets/*.svg`, validates Diátaxis layout, asset collisions,
+ * Scans `docs/user/`, validates Diátaxis layout, case-insensitive path collisions,
  * and `◊Rhizome` `"001"` index isolation rules, and builds the typed probe input manifest.
  *
  * @param {string} [repoRoot]
@@ -380,15 +380,23 @@ export function buildUserDocsManifest(repoRoot = defaultRepoRoot()) {
 	/** @type {import('../tests/obsidian/probes/user-docs-sync').UserDocsBinaryEntry[]} */
 	const binaryEntries = [];
 	/** @type {Map<string, string>} */
-	const binarySourceByVaultPath = new Map();
+	const sourceByLowerVaultPath = new Map();
 
 	for (const absFile of walkNonDotFiles(docsUserDir)) {
 		const relInsideDocsUser = path.relative(docsUserDir, absFile).split(path.sep).join('/');
 		const sourceRelPath = `docs/user/${relInsideDocsUser}`;
 		const { vaultPath, role } = mapDocsUserRelativePath(relInsideDocsUser);
+		const lowerVaultPath = vaultPath.toLowerCase();
+		const collidingSource = sourceByLowerVaultPath.get(lowerVaultPath);
+		if (collidingSource !== undefined) {
+			throw new SyncUserDocsError(
+				'ASSET_PATH_COLLISION',
+				`Case-insensitive vault path collision on "${vaultPath}" between "${collidingSource}" and "${sourceRelPath}".`,
+			);
+		}
+		sourceByLowerVaultPath.set(lowerVaultPath, sourceRelPath);
 
 		if (role === 'asset') {
-			binarySourceByVaultPath.set(vaultPath, sourceRelPath);
 			binaryEntries.push({
 				sourceRelPath,
 				vaultPath,
@@ -412,7 +420,7 @@ export function buildUserDocsManifest(repoRoot = defaultRepoRoot()) {
 			if (hasLiveInlineExpr && hasFlag001) {
 				throw new SyncUserDocsError(
 					'CONFLICTING_ISOLATION_FLAG',
-					`Documentation page "${sourceRelPath}" contains live host-note \`◊ ...\` inline expressions and must omit ◊Rhizome code "001" so InlineHostResolver evaluates @this.`,
+					`Documentation page "${sourceRelPath}" contains live host-note \`◊ ...\` inline expressions and must omit ◊Rhizome code "001" so InlineHostResolver evaluates this.`,
 				);
 			}
 		} else if (role === 'example' && hasFlag001) {
@@ -428,29 +436,6 @@ export function buildUserDocsManifest(repoRoot = defaultRepoRoot()) {
 			rawYaml,
 			body,
 			stampLine: formatSourceProvenanceStamp(sourceRelPath),
-		});
-	}
-
-	const railroadAssetsDir = path.join(absRoot, 'docs/railroad/assets');
-	for (const absSvg of walkNonDotFiles(railroadAssetsDir)) {
-		if (!absSvg.toLowerCase().endsWith('.svg')) {
-			continue;
-		}
-		const fileName = path.basename(absSvg);
-		const sourceRelPath = `docs/railroad/assets/${fileName}`;
-		const vaultPath = `Documentation/assets/${fileName}`;
-		const existingSource = binarySourceByVaultPath.get(vaultPath);
-		if (existingSource !== undefined) {
-			throw new SyncUserDocsError(
-				'ASSET_PATH_COLLISION',
-				`Asset path collision on "${vaultPath}" between "${existingSource}" and "${sourceRelPath}".`,
-			);
-		}
-		binarySourceByVaultPath.set(vaultPath, sourceRelPath);
-		binaryEntries.push({
-			sourceRelPath,
-			vaultPath,
-			bytesBase64: fs.readFileSync(absSvg).toString('base64'),
 		});
 	}
 
@@ -504,7 +489,7 @@ export function formatSyncDocsUsageText() {
 		`Idiomatic user-documentation sync pipeline targeting vault=${DEFAULT_VAULT}/Documentation/.`,
 		``,
 		`Options:`,
-		`  (default)        Sync docs/user/ and docs/railroad/assets/*.svg into Documentation/.`,
+		`  (default)        Sync docs/user/ into Documentation/.`,
 		`  --check          Read-only drift & isolation check (exits 1 if vault differs from repo).`,
 		`  --timeout <ms>   Override probe timeout in milliseconds (default: ${DEFAULT_SYNC_TIMEOUT_MS}).`,
 		`  -h, --help       Show this help text.`,

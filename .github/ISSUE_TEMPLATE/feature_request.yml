@@ -1,0 +1,41 @@
+name: Feature request
+description: Propose a capability that fits Rhizome's opinionated design and language principles.
+title: 'feat: '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before opening a feature request, please note:**
+        - **Highly opinionated scope:** Every proposal is evaluated strictly against Rhizome's [Design principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/principles.md) and [Language principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md).
+        - **Language over configuration:** Rhizome intentionally keeps plugin settings to a bare minimum. Requests for global settings toggles when behavior belongs in the query or template language will be declined.
+        - **No pull requests:** Rhizome does not accept external pull requests.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What Obsidian workflow or problem are you trying to solve?
+      description: Describe the concrete outcome you want in your vault rather than only a technical implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How would this work in Rhizome?
+      description: Show an example of what you would expect to write or run in a note or template.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: principles_fit
+    attributes:
+      label: How does this fit Rhizome's principles?
+      description: Briefly explain how this aligns with our Design principles (especially *Vault is truth*, *Embrace chaos*, and *Language over configuration*) and the *Select vs. Shape* split.
+    validations:
+      required: true
+  - type: checkboxes
+    id: acknowledgements
+    attributes:
+      label: Scope check
+      options:
+        - label: I have read `docs/principles.md` and `docs/language-principles.md` and understand that proposals outside those principles (or requests for settings toggles in place of language syntax) are unlikely to be accepted.
+          required: true

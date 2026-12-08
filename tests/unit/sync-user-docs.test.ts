@@ -82,15 +82,17 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 				role: 'prose',
 			});
 			expect(mapDocsUserRelativePath('how-to/Logs.md')).toEqual({
-				vaultPath: 'Documentation/How-To/Logs.md',
+				vaultPath: 'Documentation/How-to/Logs.md',
 				role: 'prose',
 			});
-			expect(mapDocsUserRelativePath('reference/Filter Syntax.md')).toEqual({
-				vaultPath: 'Documentation/Reference/Filter Syntax.md',
+			expect(mapDocsUserRelativePath('reference/Filter syntax.md')).toEqual({
+				vaultPath: 'Documentation/Reference/Filter syntax.md',
 				role: 'prose',
 			});
-			expect(mapDocsUserRelativePath('explanation/Four-Valued Logic.md')).toEqual({
-				vaultPath: 'Documentation/Explanation/Four-Valued Logic.md',
+			expect(
+				mapDocsUserRelativePath('explanation/How missing and invalid properties behave.md'),
+			).toEqual({
+				vaultPath: 'Documentation/Explanation/How missing and invalid properties behave.md',
 				role: 'prose',
 			});
 			expect(mapDocsUserRelativePath('examples/Project Atlas.md')).toEqual({
@@ -179,18 +181,13 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 				expect(() => buildUserDocsManifest(tmpRoot)).toThrow(/must NOT declare ◊Rhizome/);
 				fs.unlinkSync(path.join(tmpRoot, 'docs/user/examples/Bad.md'));
 
-				// Asset path collision between docs/user/assets and docs/railroad/assets fails
-				fs.writeFileSync(
-					path.join(tmpRoot, 'docs/user/assets/query.svg'),
-					'<svg/>',
-					'utf8',
-				);
+				// Railroad SVGs under docs/railroad/assets are developer/spec-only and never synced
 				fs.writeFileSync(
 					path.join(tmpRoot, 'docs/railroad/assets/query.svg'),
 					'<svg/>',
 					'utf8',
 				);
-				expect(() => buildUserDocsManifest(tmpRoot)).toThrow(/Asset path collision/);
+				expect(buildUserDocsManifest(tmpRoot).binaryEntries).toEqual([]);
 			} finally {
 				fs.rmSync(tmpRoot, { recursive: true, force: true });
 			}
@@ -198,11 +195,11 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 
 		it('validates the repository docs/user/ tree and confirms zero Unified Scanner failures with provenance stamps', () => {
 			const manifest = buildUserDocsManifest(REPO_ROOT);
-			expect(manifest.markdownEntries).toHaveLength(13);
-			expect(manifest.binaryEntries).toHaveLength(19);
-			expect(manifest.markdownEntries.map((e) => e.vaultPath)).toContain(
-				'Documentation/Reference/Template Syntax.md',
-			);
+			expect(manifest.markdownEntries).toHaveLength(14);
+			expect(manifest.binaryEntries).toHaveLength(0);
+			const vaultPaths = manifest.markdownEntries.map((e) => e.vaultPath);
+			expect(vaultPaths).toContain('Documentation/Reference/Template syntax.md');
+			expect(vaultPaths).toContain('Documentation/Reference/Glossary.md');
 
 			for (const entry of manifest.markdownEntries) {
 				const stamped = formatStampedBody(entry.stampLine, entry.body);
@@ -226,10 +223,10 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 			});
 			expect(syncExit).toBe(0);
 			const firstEvalStats = sim.getEvalStats();
-			expect(firstEvalStats.evalCalls).toBeGreaterThan(1);
+			expect(firstEvalStats.evalCalls).toBeGreaterThan(0);
 			expect(firstEvalStats.maxCodeArgBytes).toBeLessThan(128 * 1024);
 			const firstRes = JSON.parse(syncOut.join('')) as { ok: true; data: UserDocsSyncOutput };
-			expect(firstRes.data.createdPaths).toHaveLength(32);
+			expect(firstRes.data.createdPaths).toHaveLength(14);
 			expect(firstRes.data.settingsUpdated).toBe(true);
 			expect(sim.settings.excludedFolders).toEqual(['Test/branch-0', 'Test']);
 			expect(firstRes.data.indexedDocPaths).toEqual([
@@ -246,7 +243,7 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 			)!.textContent;
 			expect(borealisText).toContain('%%.ticket:: Issue \\#42%%');
 			const classifierRef = sim.files.get(
-				'Documentation/Reference/Classifier Algebra.md',
+				'Documentation/Reference/Classifier syntax.md',
 			)!.textContent;
 			expect(classifierRef).toContain('\\::');
 			expect(classifierRef).toContain('\\|');
@@ -289,7 +286,7 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 				ok: true;
 				data: UserDocsSyncOutput;
 			};
-			expect(secondRes.data.unchangedPaths).toHaveLength(32);
+			expect(secondRes.data.unchangedPaths).toHaveLength(14);
 			expect(secondRes.data.updatedPaths).toEqual([]);
 			expect(sim.files.has('Documentation/.DS_Store')).toBe(true);
 			expect(sim.counts.vaultProcess).toBe(0);
@@ -352,6 +349,41 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 			]);
 			expect(repairRes.data.trashedPaths).toContain('Documentation/Orphan.md');
 			expect(sim.counts.renameFile).toBe(1);
+
+			// Case-only file & folder renames step safely through temporary names on case-insensitive FS
+			const filterNode = sim.files.get('Documentation/Reference/Filter syntax.md')!;
+			sim.files.delete('Documentation/Reference/Filter syntax.md');
+			sim.seedRawTextFile('Documentation/Reference/Filter Syntax.md', '# Legacy Body\n');
+			sim.seedRawTextFile(
+				'Documentation/Reference/Filter syntax.md.__RHIZOME_CASE_TMP__',
+				'collision',
+			);
+			sim.seedRawTextFile('Documentation/How-To/Legacy.md', '# Old How-To\n');
+			sim.resetCounts();
+			const caseOut: string[] = [];
+			expect(
+				await runSyncUserDocsCli([], {
+					repoRoot: REPO_ROOT,
+					execFileImpl: sim.execFileImpl,
+					stdout: (t) => caseOut.push(t),
+					stderr: () => {},
+				}),
+			).toBe(0);
+			const caseRes = JSON.parse(caseOut.join('')) as {
+				ok: true;
+				data: UserDocsSyncOutput;
+			};
+			expect(caseRes.data.renamedPaths).toEqual([
+				{
+					fromPath: 'Documentation/Reference/Filter Syntax.md',
+					toPath: 'Documentation/Reference/Filter syntax.md',
+				},
+			]);
+			expect(caseRes.data.trashedPaths).toContain('Documentation/How-To/Legacy.md');
+			expect(sim.files.get('Documentation/Reference/Filter syntax.md')?.textContent).toBe(
+				filterNode.textContent,
+			);
+			expect(sim.counts.renameFile).toBe(2);
 
 			// Non-empty dev:errors fails the pipeline with exit code 1
 			sim.setDevErrorsOutput('TypeError: simulated runtime failure');

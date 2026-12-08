@@ -1,14 +1,6 @@
 # Rhizome
 
-An index and template engine for Obsidian.
-
-Built on a hexagon architecture: `src/core` (pure domain logic) and
-`src/ports` (technology-agnostic interfaces) never import `obsidian` at
-runtime; `src/adapters` implements those ports against the real Obsidian API
-and browser IndexedDB. Rhizome retains Vitest (unit + property/fast-check
-tiers), Prettier, ESLint (including the boundary rule enforcing the
-hexagon), esbuild, `__DEV__`-gated dev-only code, Husky git hooks, license
-auditing, and the TSDoc `@remarks` convention.
+Index frontmatter and inline properties, query notes across messy vaults, and generate or update Markdown from templates in Obsidian.
 
 <!-- release-summary:start -->
 
@@ -16,83 +8,70 @@ auditing, and the TSDoc `@remarks` convention.
 
 <!-- release-summary:end -->
 
-See [Design principles](docs/principles.md) for the 7 guiding choices this project ships with.
+<!-- ◊doc-screenshot: readme-two-pane-hero -->
 
-## Support policy
+## Get started in 60 seconds
 
-- Supports both desktop and mobile (`isDesktopOnly: false`, Obsidian `1.15.1+`).
+Prerequisites: Obsidian `1.15.1` or newer with **Rhizome** enabled under **Settings → Community plugins**.
 
-## Testing
+1. Open any scratch note and paste these two inline expressions:
 
-Unit tests run on [Vitest](https://vitest.dev/); exploratory property tests
-run on [fast-check](https://fast-check.dev/).
+   ```markdown
+   Today is `◊ @today` (last edited `◊ this.file.modified | date: "YYYY-MM-DD"`).
+   ```
 
-```sh
-npm test               # run unit tests once
-npm run test:watch     # run unit tests in watch mode
-npm run test:coverage  # unit tests with a local coverage report (./coverage/)
-```
+   Move your cursor off the line (or switch to **Reading view**) to see the live dates rendered inline:
 
-There are two tiers of test files:
+   > Today is 2026-12-08 (last edited 2026-12-08).
 
-- `*.test.ts` — fast, deterministic unit/regression tests. CI-enforced (runs
-  in `lint.yml`) and required by the `pre-push` git hook.
-- `*.properties.test.ts` — [fast-check](https://fast-check.dev/) property
-  tests. **Local-only**: never run in CI or by any git hook. This is a
-  solo, low-budget project, so CI is kept fast and deterministic; property
-  tests are exploratory and can be slow or (rarely) flaky by nature.
+2. Below that line, paste a `rhizome` codeblock to list your five most recently edited notes as wiki-links:
 
-Run property tests locally with:
+   ````markdown
+   ```rhizome
+   {%- query recent -%}
+   {%- endquery -%}
+   {{ query.recent | sort: file.modified desc | slice: 0, 5 | list: (@item | wikilink) }}
+   ```
+   ````
 
-```sh
-npm run test:properties
-npm run test:properties:watch
-```
+   Rhizome renders a live Markdown bullet list that updates automatically as notes change.
 
-### Promoting a fast-check finding to a permanent regression
+3. Change the opening fence from ` ```rhizome ` to ` ```rhizome-sample ` to open the built-in authoring workbench right inside your note—showing a bounded sample preview alongside a plain-language query walkthrough and property diagnostics.
 
-When a property test fails, it writes a JSON "finding" describing the
-failing counterexample to `.fast-check-findings/<id>.json` (git-ignored,
-local debugging artifact only) instead of only printing to the console.
+## What you can do with Rhizome
 
-1. Run `npm run test:properties` locally.
-2. A failing property writes `.fast-check-findings/<id>.json`.
-3. Run `npm run test:promote`, and pick the finding from the list. This
-   automatically appends an entry for it to `docs/dev/fast-check-log.md`
-   (tracked, append-only) — recording the finding is not lost even if the
-   scratch JSON file is deleted or dismissed.
-4. Copy the printed regression template into the matching `*.test.ts` file,
-   fill in the assertion, and confirm it fails against the current code.
-5. Fix the implementation until the new regression test (and the original
-   property test) pass.
-6. Delete the finding via the promote script's prompt (or manually).
+- **Keep Reading view clean with comment-based inline properties:** Record mid-paragraph metadata (`%%.owner:: Ada%%`, `%%!milestone:: Beta%%`) or annotate full sentences (`%%~highlight::%%Key finding%%%%`) inside standard Obsidian `%%...%%` comments so Reading view, PDF exports, and Obsidian Publish stay free of bracket clutter.
+- **Query organic vaults without false positives:** Filter by properties, `#tags`, tasks, links, multi-hop backlinks, and block-scoped phrases (`search(...)`). Notes with missing or mistyped properties stay out of `!=` and `not` results until you explicitly ask for `is missing` or `is invalid`.
+- **Shape reports and generate notes with one language:** Use the same expressions and filters across inline `` `◊ ...` `` values, live ` ```rhizome ` blocks, and reusable templates that create or update notes.
 
-Conventions:
+## Documentation
 
-- `assertProperty(id, property)`'s `id` is a stable, unique slug:
-  `<module-path>__<short-description>`, e.g.
-  `smoke/clamp__result-within-bounds`.
-- Once real `src/core` modules exist, colocate their shared fast-check
-  arbitraries in a `<module>.arbitraries.ts` file next to the module,
-  imported from both its `.test.ts` and `.properties.test.ts`.
+Full end-user documentation is organized along the four Diátaxis quadrants on the [Rhizome documentation site](https://publish.obsidian.md/rhizome):
 
-## Linting
+- **[Tutorials](https://publish.obsidian.md/rhizome/Documentation/Tutorials)** — Step-by-step lessons starting from `` `◊ @today` `` up to multi-note templates.
+- **[How-to guides](https://publish.obsidian.md/rhizome/Documentation/How-to)** — Focused recipes for daily logs, task rollups, and migrating from Dataview, Templater, or QuickAdd.
+- **[Reference](https://publish.obsidian.md/rhizome/Documentation/Reference)** — Complete syntax tables for filters, templates, inline properties, classifiers, commands, settings, and the glossary.
+- **[Explanation](https://publish.obsidian.md/rhizome/Documentation/Explanation)** — Why missing and invalid properties behave safely in queries, and why inline properties use Obsidian comments.
 
-Lint runs on [ESLint](https://eslint.org/); config lives in
-`eslint.config.mts`.
+## Installation and compatibility
 
-- `eslint-plugin-obsidianmd`'s recommended config is the base ruleset
-  (Obsidian API usage best-practices).
-- `eslint-config-prettier` disables stylistic rules that Prettier owns —
-  don't fight Prettier formatting via ESLint; run `npm run format` instead.
-- `src/core/**` and `src/ports/**` have a project-specific
-  `no-restricted-imports` rule banning `obsidian` imports (see
-  `src/core/README.md` for the architectural rationale). This is the one
-  rule an LLM contributor must never suppress with `eslint-disable` —
-  fix the import boundary instead.
-- TypeScript strictness flags (`noUnusedLocals`, `noUnusedParameters`,
-  `verbatimModuleSyntax`) already do lint-adjacent work — `tsc` (run via
-  `npm run typecheck` or `npm run build`) catches things ESLint won't.
+- Requires **Obsidian `1.15.1+`** on desktop (macOS, Windows, Linux) and mobile (iOS, iPadOS, Android).
+- In Obsidian, open **Settings → Community plugins**, select **Browse**, search for **Rhizome**, select **Install**, and select **Enable**.
+
+## Privacy, network, and vault safety
+
+- **100% local and offline:** Rhizome makes zero network requests, connects to zero external services, and collects zero telemetry or analytics.
+- **Read-only indexing and live views:** Indexing stores derived metadata locally in browser IndexedDB. Live `` `◊ ...` `` expressions and ` ```rhizome ` codeblocks never modify files on disk.
+- **Opt-in file edits only:** Rhizome creates or edits vault notes only when you explicitly run a template command (such as **Create new note from template** or **Insert from template**). All frontmatter updates use Obsidian's atomic frontmatter API, and deleting or disabling Rhizome leaves your notes as standard Markdown.
+- **Local diagnostic logs (off by default):** Optional troubleshooting logs under **Settings → Rhizome → Diagnostics** stay inside `<Rhizome folder>/logs/` in your vault and redact vault text unless you review the marked column before sharing a bug report.
+
+## Issues, feature requests, and project scope
+
+Report bugs or propose features on [GitHub Issues](https://github.com/mlao-pdx/rhizome/issues).
+
+- **Pull requests are not accepted.** Rhizome is maintained solo to keep its language semantics and architecture cohesive. Bug reports with minimal vault reproductions are very welcome.
+- **Opinionated feature bar:** Feature requests are welcome, with the forewarning that Rhizome is deliberately opinionated. Proposals must fit our [Design principles](docs/principles.md) and [Language principles](docs/language-principles.md) cleanly—in particular _Language over configuration_: Rhizome avoids adding settings toggles when behavior can be expressed directly in the query or template language.
+- For local build, testing, and architectural details, see [Architecture and testing](docs/dev/architecture-and-testing.md).
 
 ## License
 
@@ -100,4 +79,4 @@ MIT — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.
 
 ## Credits
 
-Scaffolded from [obsidian-sample-plugin](https://github.com/obsidianmd/obsidian-sample-plugin) (0BSD).
+Originally scaffolded from [obsidian-sample-plugin](https://github.com/obsidianmd/obsidian-sample-plugin) (0BSD).
