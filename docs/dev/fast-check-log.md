@@ -18,3 +18,10 @@ regression test or dismissed. Entries are written automatically by
 - counterexample: [[{"name":"a","cutoffOpt":0,"compactColon":false,"explainFirst":false,"explain":true,"matchCount":0},{"name":"aa","cutoffOpt":1,"compactColon":false,"explainFirst":false,"explain":false,"matchCount":2}],""]
 - resolution: dismissed
 - regression test: n/a (test-only false positive in new property assertion; fixed via `BODY_START` delimiter in `tests/unit/template-engine.properties.test.ts`)
+
+## templates/inline__analyzer-span-monotonicity-and-bounds — 2026-12-09T00:55:36.189Z
+
+- seed: 291078253, path: "56:4:3:3"
+- counterexample: ["◊ ◊ and",false]
+- resolution: promoted
+- regression test: `tests/unit/inline-expression.test.ts`

@@ -1,10 +1,5 @@
-import {
-	compareDateIntervals,
-	matchesRejectBoundary,
-	matchesWhereBoundary,
-	type DateInterval,
-} from '@core/search';
-import type { Context } from 'liquidjs';
+import { matchesRejectBoundary, matchesWhereBoundary } from '@core/search';
+import { TypeGuards } from 'liquidjs';
 import { coerceResultToTruth4VL } from './liquid-4vl-predicates';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
@@ -21,171 +16,39 @@ import {
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
-import {
-	evalExprOuterSync,
-	evalExprWithItem4VLSync,
-	evalExprWithItemSync,
-} from './rhizome-context-scope';
-import {
-	canonicalRhizomeValueKey,
-	coerceToTemporalGroupDrop,
-	isVacuousSortOrGroupValue,
-} from './sort-group-filters';
-import {
-	coerceOperandToDateInterval,
-	parseFiniteRangeNumber,
-	readContextTemporalMeta,
-	TemporalDrop,
-	unwrapLiquidValue,
-} from './temporal-drop';
+import { evalExprWithItem4VLSync, evalExprWithItemSync } from './rhizome-context-scope';
+import { canonicalRhizomeValueKey, isVacuousSortOrGroupValue } from './sort-group-filters';
+import { readContextTemporalMeta, unwrapLiquidValue } from './temporal-drop';
 
-function coerceStringOrDropToDateInterval(
-	val: unknown,
-	allowEpochNumber: boolean,
-	timeZone: string,
-	referenceTimeMs: number,
-	allowBareYearString = true,
-): DateInterval | null {
-	const u = unwrapLiquidValue(val);
-	if (u instanceof TemporalDrop) {
-		return u.toDateInterval();
+function validateSingleArgPredicate(
+	args: ParsedArgList,
+	filterName: string,
+	createError: (message: string) => Error,
+): void {
+	const syntax = `| ${filterName}`;
+	assertNoDirectionModifiers(args, `'${syntax}'`, createError);
+	assertNoAsClauses(args, `'${syntax}'`, createError);
+	assertAllowedNamedKeys(args, new Set(), `'${syntax}'`, createError);
+	if (args.positional.length === 2) {
+		const lhs = args.positional[0]!.rawExpr;
+		const rhs = args.positional[1]!.rawExpr;
+		const err = createError(
+			`'${syntax}' takes 1 predicate expression; 2-argument '${syntax}: ${lhs}, ${rhs}' is retired (use '${syntax}: (${lhs} == ${rhs})').`,
+		) as Error & { hint?: string };
+		err.hint = `Use '==' inside parentheses instead: '${syntax}: (${lhs} == ${rhs})'.`;
+		throw err;
 	}
-	if (allowEpochNumber && typeof u === 'number') {
-		return coerceOperandToDateInterval(u, timeZone, referenceTimeMs);
-	}
-	const drop = coerceToTemporalGroupDrop(u, timeZone, referenceTimeMs, allowBareYearString);
-	return drop ? drop.toDateInterval() : null;
-}
-
-interface PreparedWhereTarget {
-	readonly hasExpectedArg: boolean;
-	readonly uExpected: unknown;
-	readonly isVacuous: boolean;
-	readonly isArray: boolean;
-	readonly interval: DateInterval | null;
-	readonly canonicalKey: string;
-	readonly timeZone: string;
-	readonly referenceTimeMs: number;
-}
-
-function prepareWhereTarget(
-	expectedVal: unknown,
-	hasExpectedArg: boolean,
-	timeZone: string,
-	referenceTimeMs: number,
-): PreparedWhereTarget {
-	if (!hasExpectedArg) {
-		return {
-			hasExpectedArg: false,
-			uExpected: undefined,
-			isVacuous: true,
-			isArray: false,
-			interval: null,
-			canonicalKey: '',
-			timeZone,
-			referenceTimeMs,
-		};
-	}
-
-	const uExpected = unwrapLiquidValue(expectedVal);
-	const isVacuous = isVacuousSortOrGroupValue(uExpected);
-	const isArray = Array.isArray(uExpected);
-	const interval = isVacuous
-		? null
-		: coerceStringOrDropToDateInterval(
-				uExpected,
-				uExpected instanceof TemporalDrop,
-				timeZone,
-				referenceTimeMs,
-				true,
-			);
-	const canonicalKey = isVacuous
-		? 'v:null'
-		: canonicalRhizomeValueKey(uExpected, timeZone, referenceTimeMs);
-
-	return {
-		hasExpectedArg: true,
-		uExpected,
-		isVacuous,
-		isArray,
-		interval,
-		canonicalKey,
-		timeZone,
-		referenceTimeMs,
-	};
-}
-
-function matchesPreparedWhereTarget(actualVal: unknown, target: PreparedWhereTarget): boolean {
-	const uActual = unwrapLiquidValue(actualVal);
-
-	if (!target.hasExpectedArg) {
-		return uActual !== false && !isVacuousSortOrGroupValue(uActual);
-	}
-
-	if (target.isVacuous) {
-		return isVacuousSortOrGroupValue(uActual);
-	}
-	if (isVacuousSortOrGroupValue(uActual)) {
-		return false;
-	}
-
-	if (Array.isArray(uActual) && !target.isArray) {
-		return (uActual as readonly unknown[]).some((el) => matchesPreparedWhereTarget(el, target));
-	}
-
-	const intExpected =
-		target.interval ??
-		(uActual instanceof TemporalDrop
-			? coerceStringOrDropToDateInterval(
-					target.uExpected,
-					true,
-					target.timeZone,
-					target.referenceTimeMs,
-					true,
-				)
-			: null);
-	if (intExpected !== null) {
-		const intActual = coerceStringOrDropToDateInterval(
-			uActual,
-			typeof target.uExpected !== 'number',
-			target.timeZone,
-			target.referenceTimeMs,
-			true,
+	if (args.positional.length !== 1) {
+		throw createError(
+			`'${syntax}' expects 1 predicate expression (e.g. '${syntax}: (.status == "open")').`,
 		);
-		if (intActual) {
-			return compareDateIntervals(intActual, '==', intExpected);
-		}
 	}
-
-	if (intExpected === null && typeof uActual === 'string') {
-		return `s:${JSON.stringify(uActual)}` === target.canonicalKey;
-	}
-
-	return (
-		canonicalRhizomeValueKey(uActual, target.timeZone, target.referenceTimeMs) ===
-		target.canonicalKey
-	);
+	assertNotQuotedPropertyKey(args.positional[0]!.expr, syntax, createError);
 }
 
-function makePredicateValidator(allowedNamed: ReadonlySet<string>) {
-	return (args: ParsedArgList, filterName: string, err: (message: string) => Error): void => {
-		const syntax = `| ${filterName}`;
-		assertNoDirectionModifiers(args, `'${syntax}'`, err);
-		assertNoAsClauses(args, `'${syntax}'`, err);
-		assertAllowedNamedKeys(args, allowedNamed, `'${syntax}'`, err);
-		if (args.positional.length < 1 || args.positional.length > 2) {
-			throw err(
-				`'${syntax}' expects 1 predicate expression or 2 arguments '<ItemExpr>, <TargetExpr>'.`,
-			);
-		}
-		assertNotQuotedPropertyKey(args.positional[0]!.expr, syntax, err);
-	};
-}
-
-registerFilterPass1Validator('where', makePredicateValidator(new Set()));
-registerFilterPass1Validator('reject', makePredicateValidator(new Set()));
-registerFilterPass1Validator('find', makePredicateValidator(new Set(['index'])));
-registerFilterPass1Validator('has', makePredicateValidator(new Set()));
+registerFilterPass1Validator('where', validateSingleArgPredicate);
+registerFilterPass1Validator('reject', validateSingleArgPredicate);
+registerFilterPass1Validator('has', validateSingleArgPredicate);
 
 registerFilterPass1Validator('map', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| map'", err);
@@ -197,20 +60,17 @@ registerFilterPass1Validator('map', (args, _name, err) => {
 	assertNotQuotedPropertyKey(args.positional[0]!.expr, '| map', err);
 });
 
-for (const zeroOrOneName of ['unique', 'compact', 'sum'] as const) {
-	registerFilterPass1Validator(zeroOrOneName, (args, _name, err) => {
-		const syntax = `| ${zeroOrOneName}`;
-		assertNoDirectionModifiers(args, `'${syntax}'`, err);
-		assertNoAsClauses(args, `'${syntax}'`, err);
-		assertAllowedNamedKeys(args, new Set(), `'${syntax}'`, err);
-		if (args.positional.length > 1) {
-			throw err(`'${syntax}' accepts at most 1 expression.`);
-		}
-		if (args.positional.length === 1) {
-			assertNotQuotedPropertyKey(args.positional[0]!.expr, syntax, err);
-		}
-	});
-}
+registerFilterPass1Validator('unique', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| unique'", err);
+	assertNoAsClauses(args, "'| unique'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| unique'", err);
+	if (args.positional.length > 1) {
+		throw err("'| unique' accepts at most 1 expression.");
+	}
+	if (args.positional.length === 1) {
+		assertNotQuotedPropertyKey(args.positional[0]!.expr, '| unique', err);
+	}
+});
 
 registerFilterPass1Validator('default', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| default'", err);
@@ -220,6 +80,34 @@ registerFilterPass1Validator('default', (args, _name, err) => {
 		throw err(
 			"'| default' expects 1 fallback value expression (e.g. '| default: \"Untitled\"').",
 		);
+	}
+});
+
+registerFilterPass1Validator('flatten', (args, _name, err) => {
+	assertNoDirectionModifiers(args, "'| flatten'", err);
+	assertNoAsClauses(args, "'| flatten'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| flatten'", err);
+	if (args.positional.length > 1) {
+		throw err(
+			"'| flatten' accepts at most 1 depth argument (e.g. '| flatten' or '| flatten: 2').",
+		);
+	}
+	if (args.positional.length === 1) {
+		const tok = args.positional[0]!.expr;
+		const raw = args.positional[0]!.rawExpr;
+		if (
+			TypeGuards.isQuotedToken(tok) ||
+			TypeGuards.isLiteralToken(tok) ||
+			TypeGuards.isRangeToken(tok)
+		) {
+			throw err(`'| flatten' depth must be a positive integer (>= 1), got '${raw}'.`);
+		}
+		if (TypeGuards.isNumberToken(tok) || /^[+-]?\d+(?:\.\d+)?$/.test(raw)) {
+			const n = Number(raw);
+			if (!Number.isInteger(n) || n < 1) {
+				throw err(`'| flatten' depth must be a positive integer (>= 1), got '${raw}'.`);
+			}
+		}
 	}
 });
 
@@ -233,28 +121,7 @@ function filterCollectionByWhere(
 	if (!Array.isArray(unwrapped) || args.positional.length === 0) return [];
 	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(filterThis);
-	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
-
 	const itemExpr = args.positional[0]!.expr;
-	const hasExpected = args.positional.length >= 2;
-	if (!hasExpected) {
-		const out: unknown[] = [];
-		for (let i = 0; i < items.length; i++) {
-			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
-				checkFilterRenderLimit(filterThis);
-			}
-			const item = items[i];
-			const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, item));
-			const keep = includeMatch ? matchesWhereBoundary(truth) : matchesRejectBoundary(truth);
-			if (keep) {
-				out.push(item);
-			}
-		}
-		return out;
-	}
-
-	const expectedVal = evalExprOuterSync(args.positional[1]!.expr, ctx);
-	const preparedTarget = prepareWhereTarget(expectedVal, true, timeZone, referenceTimeMs);
 
 	const out: unknown[] = [];
 	for (let i = 0; i < items.length; i++) {
@@ -262,59 +129,17 @@ function filterCollectionByWhere(
 			checkFilterRenderLimit(filterThis);
 		}
 		const item = items[i];
-		const actualVal = evalExprWithItemSync(itemExpr, ctx, item);
-		if (matchesPreparedWhereTarget(actualVal, preparedTarget) === includeMatch) {
+		const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, item));
+		const keep = includeMatch ? matchesWhereBoundary(truth) : matchesRejectBoundary(truth);
+		if (keep) {
 			out.push(item);
 		}
 	}
 	return out;
 }
 
-function searchFirstInCollection(
-	filterThis: LiquidFilterThis | void,
-	ctx: Context,
-	input: unknown,
-	args: ParsedArgList,
-): [number, unknown] | null {
-	const unwrapped = unwrapLiquidValue(input);
-	if (!Array.isArray(unwrapped) || args.positional.length === 0) return null;
-	const items: readonly unknown[] = unwrapped;
-	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
-
-	const itemExpr = args.positional[0]!.expr;
-	const hasExpected = args.positional.length >= 2;
-	if (!hasExpected) {
-		for (let i = 0; i < items.length; i++) {
-			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
-				checkFilterRenderLimit(filterThis);
-			}
-			const item = items[i];
-			const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, item));
-			if (matchesWhereBoundary(truth)) {
-				return [i, item];
-			}
-		}
-		return null;
-	}
-
-	const expectedVal = evalExprOuterSync(args.positional[1]!.expr, ctx);
-	const preparedTarget = prepareWhereTarget(expectedVal, true, timeZone, referenceTimeMs);
-
-	for (let i = 0; i < items.length; i++) {
-		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
-			checkFilterRenderLimit(filterThis);
-		}
-		const item = items[i];
-		const actualVal = evalExprWithItemSync(itemExpr, ctx, item);
-		if (matchesPreparedWhereTarget(actualVal, preparedTarget)) {
-			return [i, item];
-		}
-	}
-	return null;
-}
-
 /**
- * Liquid `where` filter supporting 1-arg predicate `<Expr>` and 2-arg `<ItemExpr>, <TargetExpr>`.
+ * Liquid `where` filter: `items | where: <PredicateExpr>` (keeps items evaluating to 4VL `TRUE`).
  */
 export const whereFilter = markLazyFilter(function whereFilterImpl(
 	this: LiquidFilterThis | void,
@@ -325,7 +150,7 @@ export const whereFilter = markLazyFilter(function whereFilterImpl(
 });
 
 /**
- * Liquid `reject` filter supporting 1-arg predicate `<Expr>` and 2-arg `<ItemExpr>, <TargetExpr>`.
+ * Liquid `reject` filter: `items | reject: <PredicateExpr>` (retains 4VL `FALSE`, `VACUOUS`, and `INVALID`).
  */
 export const rejectFilter = markLazyFilter(function rejectFilterImpl(
 	this: LiquidFilterThis | void,
@@ -336,32 +161,29 @@ export const rejectFilter = markLazyFilter(function rejectFilterImpl(
 });
 
 /**
- * Liquid `find` filter supporting 1-arg `<Expr>`, 2-arg `<ItemExpr>, <TargetExpr>`, and
- * optional `index: true` to return the 0-based matching index instead of the item.
- */
-export const findFilter = markLazyFilter(function findFilterImpl(
-	this: LiquidFilterThis | void,
-	input: unknown,
-	args: ParsedArgList,
-): unknown {
-	const ctx = getFilterContext(this);
-	const indexOpt = args.named.find((n) => n.key === 'index');
-	const returnIndex = indexOpt ? evalExprOuterSync(indexOpt.expr, ctx) === true : false;
-	const found = searchFirstInCollection(this, ctx, input, args);
-	if (!found) return null;
-	return returnIndex ? found[0] : found[1];
-});
-
-/**
- * Liquid `has` filter supporting 1-arg `<Expr>` and 2-arg `<ItemExpr>, <TargetExpr>`.
+ * Liquid `has` filter: `items | has: <PredicateExpr>` (returns `true` if any item evaluates to 4VL `TRUE`).
  */
 export const hasFilter = markLazyFilter(function hasFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList,
 ): boolean {
+	const unwrapped = unwrapLiquidValue(input);
+	if (!Array.isArray(unwrapped) || args.positional.length === 0) return false;
+	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(this);
-	return searchFirstInCollection(this, ctx, input, args) !== null;
+	const itemExpr = args.positional[0]!.expr;
+
+	for (let i = 0; i < items.length; i++) {
+		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
+			checkFilterRenderLimit(this);
+		}
+		const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, items[i]));
+		if (matchesWhereBoundary(truth)) {
+			return true;
+		}
+	}
+	return false;
 });
 
 /**
@@ -422,71 +244,56 @@ export const uniqueFilter = markLazyFilter(function uniqueFilterImpl(
 });
 
 /**
- * Liquid `compact` filter: `items | compact [: <Expr>]`.
- * Removes `null` / `undefined` elements (or items whose `<Expr>` evaluates to `null` / `undefined`).
+ * Liquid `flatten` filter: `items | flatten [: <DepthExpr>]`.
+ * Flattens nested arrays by `1` level by default (preserving inner multi-value arrays)
+ * or by an explicit positive integer `<DepthExpr>`, skipping `null` and `undefined` entries.
  */
-export const compactFilter = markLazyFilter(function compactFilterImpl(
+export const flattenFilter = markStructuredEagerFilter(function flattenFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
-	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
+	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
 ): unknown[] {
 	const unwrapped = unwrapLiquidValue(input);
 	if (!Array.isArray(unwrapped)) return [];
-	const items: readonly unknown[] = unwrapped;
-	const ctx = getFilterContext(this);
-	const keyExpr = args.positional[0]?.expr ?? null;
+
+	let depth = 1;
+	if (args.positional.length > 0) {
+		const rawDepth = unwrapLiquidValue(args.positional[0]);
+		if (typeof rawDepth !== 'number' || !Number.isInteger(rawDepth) || rawDepth < 1) {
+			throw new Error(
+				`'| flatten' depth must evaluate to a positive integer (>= 1), got '${String(rawDepth)}'.`,
+			);
+		}
+		depth = rawDepth;
+	}
+
 	const out: unknown[] = [];
-	for (let i = 0; i < items.length; i++) {
-		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
+	const stack: { arr: readonly unknown[]; idx: number; remaining: number }[] = [
+		{ arr: unwrapped, idx: 0, remaining: depth },
+	];
+	let steps = 0;
+
+	while (stack.length > 0) {
+		const frame = stack[stack.length - 1]!;
+		if (frame.idx >= frame.arr.length) {
+			stack.pop();
+			continue;
+		}
+		if ((++steps & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
-		const item = items[i];
-		const checkVal = keyExpr
-			? evalExprWithItemSync(keyExpr, ctx, item)
-			: unwrapLiquidValue(item);
-		if (checkVal !== null && checkVal !== undefined) {
-			out.push(item);
+		const el = unwrapLiquidValue(frame.arr[frame.idx++]);
+		if (el === null || el === undefined) {
+			continue;
+		}
+		if (frame.remaining > 0 && Array.isArray(el)) {
+			stack.push({ arr: el, idx: 0, remaining: frame.remaining - 1 });
+		} else {
+			out.push(el);
 		}
 	}
+
 	return out;
-});
-
-/**
- * Liquid `sum` filter: `items | sum [: <Expr>]`.
- */
-export const sumFilter = markLazyFilter(function sumFilterImpl(
-	this: LiquidFilterThis | void,
-	input: unknown,
-	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number {
-	const unwrapped = unwrapLiquidValue(input);
-	if (!Array.isArray(unwrapped)) return 0;
-	const items: readonly unknown[] = unwrapped;
-	const ctx = getFilterContext(this);
-	const keyExpr = args.positional[0]?.expr ?? null;
-	let total = 0;
-
-	const addValue = (candidate: unknown): void => {
-		const u = unwrapLiquidValue(candidate);
-		if (Array.isArray(u)) {
-			for (const el of u as readonly unknown[]) addValue(el);
-			return;
-		}
-		const num = parseFiniteRangeNumber(u);
-		if (num !== null) {
-			total += num;
-		}
-	};
-
-	for (let i = 0; i < items.length; i++) {
-		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
-			checkFilterRenderLimit(this);
-		}
-		const item = items[i];
-		const val = keyExpr ? evalExprWithItemSync(keyExpr, ctx, item) : item;
-		addValue(val);
-	}
-	return total === 0 ? 0 : total;
 });
 
 /**

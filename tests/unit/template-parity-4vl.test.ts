@@ -102,7 +102,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 			'where_cls={% for n in (query.notes | where: .(Frodo | Sam > Climax)) %}{{ n.file.basename }};{% endfor %}',
 			'where_quoted={% for n in (query.notes | where: (."Review Status" == "Approved")) %}{{ n.file.basename }};{% endfor %}',
 			'pick_ok={{ (query.notes | pick: ."Review Status", .(Frodo > Climax) as climax)[0].climax }}',
-			'agg_ok={{ (query.nums | agg: .(score > q1) as q1).totalSum }}',
+			'agg_ok={{ query.nums | sum: .(score > q1) }}',
 		].join('\n');
 
 		const numNote1 = makeMatch('Notes/N1.md', { 'score > q1': 12 });
@@ -133,11 +133,12 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 			].join('\n'),
 		);
 
-		// Rejects .( > X) leading empty key and missing `as` on `pick`, `agg`, and `frontmatter`
+		// Rejects .( > X) leading empty key and missing `as` on `pick`, `cumulative`, `group` rollups, and `frontmatter`
 		for (const bad of [
 			'{{ this.( > Climax) }}',
 			'{{ query.notes | pick: .(Frodo > Climax) }}',
-			'{{ query.notes | agg: .(score > q1) }}',
+			'{{ query.notes | cumulative: sum: .(score > q1) }}',
+			'{{ query.notes | group: file.parent, sum: .(score > q1) }}',
 			'{% frontmatter this.(Frodo > Climax) %}',
 		]) {
 			const r = await renderRhizomeTemplate(bad, {

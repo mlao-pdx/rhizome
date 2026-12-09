@@ -116,7 +116,7 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
         {%- endquery -%}
         {%- assign doc = query.docs[0] -%}
         {%- assign by_sec = doc.headings | encloses: doc.tasks as directTasks, direct: true -%}
-        {%- assign prop_sec = (doc | locations: "properties") | inside: doc.headings | inside: doc.headings as sec -%}
+        {%- assign prop_sec = doc.locations.properties | inside: doc.headings | inside: doc.headings as sec -%}
         {% for h in by_sec %}- {{ h.text }}: direct={{ h.directTasks | size }}
         {% endfor %}
         {% for p in prop_sec %}- prop {{ p.property }}={{ p.value }} in {{ p.sec.text }}
@@ -274,3 +274,78 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
       And the rendered Rhizome block should list:
         | item             |
         | Safe after retry |
+
+  Rule: Codeblocks render group rollups, cumulative metrics, flatten, scalar reducers, and retirement diagnostics
+    Scenario: Group rollups omit items/groups in tables, cumulative preserves note .locations, and retired filters surface hints
+      Given a note "Test/cb/rollup-a.md" with content:
+        """markdown
+        ---
+        bddSuite: cb-rollups
+        team: Core
+        hours: 4
+        done: true
+        ---
+
+        Body #sprint #alpha
+        """
+      And a note "Test/cb/rollup-b.md" with content:
+        """markdown
+        ---
+        bddSuite: cb-rollups
+        team: Core
+        hours: 6
+        done: false
+        ---
+
+        Body #sprint #beta
+        """
+      And a note "Test/cb/rollup-c.md" with content:
+        """markdown
+        ---
+        bddSuite: cb-rollups
+        team: Docs
+        hours: 2
+        done: true
+        ---
+
+        Body #docs
+        """
+      And a note "Test/cb/rollup-dashboard.md" with content:
+        """markdown
+        # Rollup Dashboard
+
+        ```rhizome
+        {%- query items -%}
+          .bddSuite == "cb-rollups"
+        {%- endquery -%}
+        {%- assign ordered = query.items | sort: file.basename -%}
+        {%- assign by_team = ordered | group: .team, sum: .hours, count: .done as completed -%}
+        {{ by_team | table }}
+        {%- assign stepped = ordered | cumulative: sum: .hours as runHours -%}
+        - stats: sum={{ ordered | sum: .hours }} avg={{ ordered | avg: .hours }} min={{ ordered | min: .hours }} max={{ ordered | max: .hours }}
+        - tags: {{ ordered.locations.tags | flatten | map: tag | unique | join: "+" }}
+        - step3: {{ stepped[2].file.basename }} run={{ stepped[2].runHours }} locs={{ stepped[2].locations.tags | size }}
+        ```
+        """
+      When I open "Test/cb/rollup-dashboard.md" in "Reading" mode
+      Then the rendered Rhizome block should have no error callouts
+      And the rendered Rhizome block should contain "Core"
+      And the rendered Rhizome block should contain "10"
+      And the rendered Rhizome block should not contain "items"
+      And the rendered Rhizome block should list:
+        | item                                    |
+        | stats: sum=12 avg=4 min=2 max=6         |
+        | tags: sprint+alpha+beta+docs            |
+        | step3: rollup-c run=12 locs=1           |
+      When I open "Test/cb/rollup-dashboard.md" in "Live Preview" mode
+      And I replace the editor content of the active note with:
+        """markdown
+        # Rollup Dashboard
+
+        ```rhizome
+        {{ [] | agg: .hours }}
+        ```
+        """
+      Then the editor should report a Rhizome lint error with code "TEMPLATE_SYNTAX_ERROR"
+      And the rendered Rhizome block should show an error callout
+      And the rendered Rhizome block should contain "cumulative"

@@ -181,3 +181,6 @@ Rhizome highlights syntax mistakes in the editor with specific fix hints:
 | `tag:project`                             | `#project`                                        |
 | `@this` or `@query.tasks`                 | Bare `this` and `query.tasks`                     |
 | `file.ext`, `file.ctime`, `file.mtime`    | `file.extension`, `file.created`, `file.modified` |
+| `\| where: .status, "open"`               | `\| where: (.status == "open")`                   |
+| `\| find: (.status == "open")`            | `\| where: (.status == "open") \| first`          |
+| `\| compact`                              | `\| where: (@item is not null)`                   |

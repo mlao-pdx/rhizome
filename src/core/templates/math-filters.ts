@@ -1,13 +1,31 @@
-import type { Liquid } from 'liquidjs';
+import type { Context, Liquid } from 'liquidjs';
+import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
+import {
+	createReducerAccumulator,
+	feedValueIntoReducerAccumulator,
+	finalizeReducerAccumulator,
+	type ReducerKind,
+} from './reducer-utils';
+import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
+	EMPTY_PARSED_ARG_LIST,
 	type EvaluatedArgList,
+	markLazyFilter,
 	markStructuredEagerFilter,
+	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
-import { parseFiniteRangeNumber, unwrapLiquidValue } from './temporal-drop';
+import { evalExprWithItemSync } from './rhizome-context-scope';
+import {
+	parseFiniteRangeNumber,
+	readContextTemporalMeta,
+	type TemporalDrop,
+	unwrapLiquidValue,
+} from './temporal-drop';
 
 function normalizeMathZero(n: number): number | null {
 	if (!Number.isFinite(n)) return null;
@@ -23,7 +41,7 @@ registerFilterPass1Validator('round', (args, _name, err) => {
 	}
 });
 
-for (const unaryMath of ['floor', 'ceil', 'abs', 'int'] as const) {
+for (const unaryMath of ['floor', 'ceil', 'abs'] as const) {
 	registerFilterPass1Validator(unaryMath, (args, _name, err) => {
 		const syntax = `| ${unaryMath}`;
 		assertNoDirectionModifiers(args, `'${syntax}'`, err);
@@ -50,6 +68,21 @@ registerFilterPass1Validator('clamp', (args, _name, err) => {
 		);
 	}
 });
+
+for (const reducerName of ['sum', 'avg', 'min', 'max'] as const) {
+	registerFilterPass1Validator(reducerName, (args, _name, err) => {
+		const syntax = `| ${reducerName}`;
+		assertNoDirectionModifiers(args, `'${syntax}'`, err);
+		assertNoAsClauses(args, `'${syntax}'`, err);
+		assertAllowedNamedKeys(args, new Set(), `'${syntax}'`, err);
+		if (args.positional.length > 1) {
+			throw err(`'${syntax}' accepts at most 1 expression.`);
+		}
+		if (args.positional.length === 1) {
+			assertNotQuotedPropertyKey(args.positional[0]!.expr, syntax, err);
+		}
+	});
+}
 
 /**
  * `round [: <PrecisionExpr>]` filter with `null` propagation on non-numeric inputs.
@@ -133,28 +166,99 @@ export const clampFilter = markStructuredEagerFilter(function clampFilterImpl(
 	return normalizeMathZero(num);
 });
 
+function runScalarReducerFilter(
+	filterThis: LiquidFilterThis | void,
+	input: unknown,
+	args: ParsedArgList,
+	kind: Exclude<ReducerKind, 'count'>,
+): number | TemporalDrop | null {
+	const unwrapped = unwrapLiquidValue(input);
+	const acc = createReducerAccumulator();
+	if (!Array.isArray(unwrapped)) {
+		return finalizeReducerAccumulator(acc, kind);
+	}
+	const items: readonly unknown[] = unwrapped;
+	const ctx = getFilterContext(filterThis);
+	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+	const keyExpr = args.positional[0]?.expr ?? null;
+
+	for (let i = 0; i < items.length; i++) {
+		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
+			checkFilterRenderLimit(filterThis);
+		}
+		const item = items[i];
+		const val = keyExpr ? evalExprWithItemSync(keyExpr, ctx, item) : item;
+		feedValueIntoReducerAccumulator(acc, val, timeZone, referenceTimeMs);
+	}
+	return finalizeReducerAccumulator(acc, kind);
+}
+
 /**
- * `int` filter (replaces `to_integer`): truncates finite numbers or numeric strings toward zero,
- * returning `null` for `null` / non-numeric values.
+ * Liquid `sum` filter: `items | sum [: <Expr>]` (`0` when empty; `null` on domain conflict or temporal input).
  */
-export const intFilter = markStructuredEagerFilter(function intFilterImpl(
-	value: unknown,
-): number | null {
-	const u = unwrapLiquidValue(value);
-	if (typeof u === 'boolean') return u ? 1 : 0;
-	const num = parseFiniteRangeNumber(u);
-	if (num === null) return null;
-	return normalizeMathZero(Math.trunc(num));
+export const sumFilter = markLazyFilter(function sumFilterImpl(
+	this: LiquidFilterThis | void,
+	input: unknown,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
+): number | TemporalDrop | null {
+	return runScalarReducerFilter(this, input, args, 'sum');
 });
 
 /**
- * Registers Rhizome's math filters on `liquid`.
+ * Liquid `avg` filter: `items | avg [: <Expr>]` (arithmetic mean; `null` when empty, temporal, or conflicted).
+ */
+export const avgFilter = markLazyFilter(function avgFilterImpl(
+	this: LiquidFilterThis | void,
+	input: unknown,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
+): number | TemporalDrop | null {
+	return runScalarReducerFilter(this, input, args, 'avg');
+});
+
+/**
+ * Liquid `min` filter: `items | min [: <Expr>]` (minimum finite number or earliest `TemporalDrop`; `null` when empty or conflicted).
+ */
+export const minFilter = markLazyFilter(function minFilterImpl(
+	this: LiquidFilterThis | void,
+	input: unknown,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
+): number | TemporalDrop | null {
+	return runScalarReducerFilter(this, input, args, 'min');
+});
+
+/**
+ * Liquid `max` filter: `items | max [: <Expr>]` (maximum finite number or latest `TemporalDrop`; `null` when empty or conflicted).
+ */
+export const maxFilter = markLazyFilter(function maxFilterImpl(
+	this: LiquidFilterThis | void,
+	input: unknown,
+	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
+): number | TemporalDrop | null {
+	return runScalarReducerFilter(this, input, args, 'max');
+});
+
+/**
+ * Registers Rhizome's math and scalar reducer filters on `liquid`.
  */
 export function registerMathFilters(liquid: Liquid): void {
+	const bindLazy = (
+		fn: (this: LiquidFilterThis, input: unknown, args: ParsedArgList) => unknown,
+	) =>
+		markLazyFilter(function (
+			this: { context: Context; liquid: Liquid },
+			input: unknown,
+			args: ParsedArgList,
+		) {
+			return fn.call(this, input, args);
+		});
+
 	liquid.registerFilter('round', roundFilter);
 	liquid.registerFilter('floor', floorFilter);
 	liquid.registerFilter('ceil', ceilFilter);
 	liquid.registerFilter('abs', absFilter);
 	liquid.registerFilter('clamp', clampFilter);
-	liquid.registerFilter('int', intFilter);
+	liquid.registerFilter('sum', bindLazy(sumFilter));
+	liquid.registerFilter('avg', bindLazy(avgFilter));
+	liquid.registerFilter('min', bindLazy(minFilter));
+	liquid.registerFilter('max', bindLazy(maxFilter));
 }

@@ -214,8 +214,12 @@ export function analyzeInlineRhizomeSpan(
 		const d = parsed.diagnostic;
 		const exprStart = d.span ? d.span.startOffset : 0;
 		const exprEnd = d.span ? Math.max(exprStart + 1, d.span.endOffset) : expr.length;
-		const rawStart = mapExprOffsetToRaw(exprOffsets, exprStart);
-		const rawEnd = Math.max(rawStart + 1, mapExprOffsetToRaw(exprOffsets, exprEnd));
+		const mappedStart = mapExprOffsetToRaw(exprOffsets, exprStart);
+		const rawStart = Math.max(0, Math.min(rawInterior.length - 1, mappedStart));
+		const rawEnd = Math.min(
+			rawInterior.length,
+			Math.max(rawStart + 1, mapExprOffsetToRaw(exprOffsets, exprEnd)),
+		);
 		const clampedSpan = offsetRangeToSourceSpan(rawInterior, rawStart, rawEnd);
 		rawDiags.push(
 			Object.freeze({

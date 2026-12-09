@@ -330,17 +330,40 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 	truncatewords: "Use '| truncate: N, by: \"words\"' instead of retired '| truncatewords'.",
 	slugify: "Use '| slug' instead of retired '| slugify'.",
 	url_encode: "Use '| uri' instead of retired '| url_encode'.",
-	url_decode: "Use '| uri: mode: \"decode\"' instead of retired '| url_decode'.",
+	url_decode:
+		"'| url_decode' is retired in Rhizome; '| uri' supports encoding modes '\"component\"' and '\"full\"' only.",
 	uri_escape: "Use '| uri: mode: \"full\"' instead of retired '| uri_escape'.",
 	cgi_escape: "Use '| uri' instead of retired '| cgi_escape'.",
 	group_by: "Use '| group: ...' instead of retired '| group_by'.",
 	sort_natural:
 		"Use '| sort: ...' (natural collation is now the default) instead of '| sort_natural'.",
 	uniq: "Use '| unique' instead of retired '| uniq'.",
-	find_index: "Use '| find: ..., index: true' instead of retired '| find_index'.",
+	find: "Use '| where: (...) | first' instead of retired '| find'.",
+	find_index:
+		"Use '| where: (...)' or '{% for %}' with '@loop.index0' instead of retired '| find_index'.",
+	compact: "Use '| where: (@item is not null)' instead of retired '| compact'.",
 	link_paths: "Use '| targets' instead of retired '| link_paths'.",
-	aggregate: "Use '| agg: ...' instead of retired '| aggregate'.",
-	percentage: "Use '| percent: total' instead of retired '| percentage'.",
+	agg: "Use '| sum', '| avg', '| min', '| max', '| group' rollups (e.g. '| group: .status, sum: .hours'), or '| cumulative' instead of retired '| agg'.",
+	aggregate:
+		"Use '| sum', '| avg', '| min', '| max', '| group' rollups, or '| cumulative' instead of retired '| aggregate'.",
+	merge: "Use '| pick', '| table', '| lookup ... as ...', '| inside ... as ...', '| encloses ... as ...', or '| cumulative' instead of retired '| merge'.",
+	prune: "Use '| pick' to project the fields you want to keep instead of retired '| prune'.",
+	locations:
+		"Read '.locations.tags', '.locations.aliases', or '.locations.properties' directly (plus '| flatten' across note arrays) instead of retired '| locations'.",
+	percent:
+		"Use infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percent'.",
+	percentage:
+		"Use infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percentage'.",
+	int: "Use '| round', '| floor', or '| ceil' instead of retired '| int'.",
+	to_integer: "Use '| round', '| floor', or '| ceil' instead of retired '| to_integer'.",
+	subpath: "Read '.subpath' on link records instead of retired '| subpath'.",
+	extension: "Read 'file.extension' on note records instead of retired '| extension'.",
+	segments: "Use '| path | split: \"/\"' instead of retired '| segments'.",
+	push: "Use '| concat: [item]' instead of retired '| push'.",
+	pop: "Use '| slice: 0, -1' instead of retired '| pop'.",
+	shift: "Use '| slice: 1, (arr | size)' instead of retired '| shift'.",
+	unshift: "Use '[item] | concat: arr' instead of retired '| unshift'.",
+	sample: "'| sample' is retired in Rhizome because template rendering is deterministic.",
 	array_to_sentence_string: "Use '| sentence' instead of retired '| array_to_sentence_string'.",
 	jsonify: "Use '| json' instead of retired '| jsonify'.",
 	inspect: "Use '| json' instead of retired '| inspect'.",
@@ -351,7 +374,6 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 	modulo: "Use infix '%' arithmetic (e.g. '{{ a % b }}') instead of retired '| modulo'.",
 	at_least: "Use '| clamp: min: N' instead of retired '| at_least'.",
 	at_most: "Use '| clamp: max: N' instead of retired '| at_most'.",
-	to_integer: "Use '| int' instead of retired '| to_integer'.",
 	date_to_xmlschema: "Use '| date: \"iso\"' instead of retired '| date_to_xmlschema'.",
 	date_to_rfc822:
 		"Use '| date: \"ddd, DD MMM YYYY HH:mm:ss ZZ\"' instead of retired '| date_to_rfc822'.",
@@ -564,7 +586,7 @@ function liquidSourceReferencesSpatialTopology(rawSource: string): boolean {
 
 /**
  * Checks whether a parsed template, any of its partials/layouts, or any extracted `{% query %}`
- * block accesses Stage-2 provenance (`.locations` or `| locations`).
+ * block accesses Stage-2 provenance (`.locations`).
  */
 export function parsedTemplateReferencesLocations(
 	source: string,

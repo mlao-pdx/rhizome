@@ -114,7 +114,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 	it.each([
 		['list', '{{ query.q | list }}'],
 		['table', '{{ query.q | table }}'],
-		['heading', '{{ query.q | heading }}'],
+		['heading', '{{ query.q | heading: body }}'],
 		['sentence', '{{ query.q | map: body | sentence }}'],
 	])(
 		'enforces the 3.25 MiB output cap inside custom %s filter before allocating oversized Markdown',
@@ -156,16 +156,21 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 	it.each([
 		['sort', '{{ query.q | sort: n | size }}'],
 		['sort exact', '{{ query.q | sort: s, exact: true | size }}'],
-		['group', '{{ query.q | group: s | size }}'],
-		['where', '{{ query.q | where: s, "match" | size }}'],
-		['reject', '{{ query.q | reject: s, "match" | size }}'],
+		['group', '{{ query.q | group: s, sum: n | size }}'],
+		['where', '{{ query.q | where: (s == "match") | size }}'],
+		['reject', '{{ query.q | reject: (s == "match") | size }}'],
 		['map', '{{ query.q | map: s | size }}'],
+		['flatten', '{{ query.q | map: [s] | flatten | size }}'],
 		['unique', '{{ query.q | unique: s | size }}'],
 		['pick', '{{ query.q | pick: s | size }}'],
-		['agg', '{{ query.q | agg: n | size }}'],
+		['sum', '{{ query.q | sum: n }}'],
+		['avg', '{{ query.q | avg: n }}'],
+		['min', '{{ query.q | min: n }}'],
+		['max', '{{ query.q | max: n }}'],
+		['cumulative', '{{ query.q | cumulative: sum: n | size }}'],
 		['list', '{{ query.q | list }}'],
 		['table', '{{ query.q | table }}'],
-		['heading', '{{ query.q | heading }}'],
+		['heading', '{{ query.q | heading: s }}'],
 	])(
 		'enforces the 5,000 ms renderLimit inside custom %s filter every 1,024 items',
 		async (_name, expr) => {

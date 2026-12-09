@@ -102,7 +102,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 			'Initial: {{ @target }} | {{ this.file.path }}',
 			'{% assign n = 1 %}',
 			'{% target ("Projects/Sprint " | append: n), mode: "create" %}',
-			'After: {{ @target }} | {{ this.file.path }} | {{ this.file.basename }} | {{ this.file.parent }} | {{ this | extension }}',
+			'After: {{ @target }} | {{ this.file.path }} | {{ this.file.basename }} | {{ this.file.parent }} | {{ this.file.extension }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {

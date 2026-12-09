@@ -4,7 +4,6 @@ import {
 	Tokenizer,
 	TypeGuards,
 	type Context,
-	type PropertyAccessToken,
 	type Token,
 	type ValueToken,
 } from 'liquidjs';
@@ -13,11 +12,7 @@ import {
 	evalExprOuterSync,
 	UNSAFE_PROTOTYPE_KEYS,
 } from './rhizome-context-scope';
-import {
-	hasClassifierSegmentSubToken,
-	LEADING_DOT_PROPS_SENTINEL,
-	SentinelPropertySubToken,
-} from './liquid-4vl-tokens';
+import { hasClassifierSegmentSubToken, SentinelPropertySubToken } from './liquid-4vl-tokens';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
@@ -600,46 +595,6 @@ export function resolveDynamicLeafTargetSegmentsSync(
 		return null;
 	}
 	return Object.freeze([key]);
-}
-
-/**
- * Extracts static property path segments from a `PropertyAccessToken` (for `prune: properties.secret, .secret`),
- * returning `null` if `token` is not a static property path or contains unsafe keys.
- */
-export function extractStaticPropertyPath(token: ValueToken): readonly string[] | null {
-	if (
-		!TypeGuards.isPropertyAccessToken(token) ||
-		token.variable !== undefined ||
-		hasClassifierSegmentSubToken(token)
-	) {
-		return null;
-	}
-	const propToken: PropertyAccessToken = token;
-	if (propToken.props.length === 0) return null;
-	const out: string[] = [];
-	for (let i = 0; i < propToken.props.length; i++) {
-		const p = propToken.props[i]!;
-		if (p instanceof SentinelPropertySubToken) {
-			if (i === 0 && p.sentinelKey === LEADING_DOT_PROPS_SENTINEL) {
-				out.push('properties');
-				continue;
-			}
-			return null;
-		}
-		if (isIdentifierSubToken(p)) {
-			if ((i === 0 && p.content.startsWith('@')) || UNSAFE_PROTOTYPE_KEYS.has(p.content)) {
-				return null;
-			}
-			out.push(p.content);
-		} else if (TypeGuards.isQuotedToken(p)) {
-			const val = evalQuotedToken(p);
-			if (val.length === 0 || UNSAFE_PROTOTYPE_KEYS.has(val)) return null;
-			out.push(val);
-		} else {
-			return null;
-		}
-	}
-	return Object.freeze(out);
 }
 
 /**

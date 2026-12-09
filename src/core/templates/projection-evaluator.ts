@@ -18,7 +18,7 @@ import {
 import { evalExprWithItemSync } from './rhizome-context-scope';
 import { ensureRhizomeContextReady, installRhizomeKernelPatches } from './rhizome-kernel-patches';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
-import { NULL_MATCH_PROTO } from './types';
+import { GROUP_BY_BUCKET_SYMBOL, isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 
 installRhizomeKernelPatches();
 
@@ -62,40 +62,92 @@ export function isPlainRecord(val: unknown): val is Record<string, unknown> {
 	);
 }
 
+function resolveRecordLocations(obj: Record<string, unknown>): unknown {
+	if (Object.prototype.hasOwnProperty.call(obj, 'locations')) {
+		return unwrapLiquidValue(obj.locations);
+	}
+	const doc = getMatchDocument(obj);
+	if (doc !== undefined) {
+		return getOrBuildFrozenLocations(doc);
+	}
+	if (isRawNormalizedDocument(obj)) {
+		return getOrBuildFrozenLocations(obj);
+	}
+	if (Object.getPrototypeOf(obj) === NULL_MATCH_PROTO) {
+		return EMPTY_FROZEN_LOCATIONS;
+	}
+	return undefined;
+}
+
 /**
  * Walks `segments` case-sensitively on `root` (supporting non-negative integer indices
- * on arrays as well as plain record keys), returning `null` if any intermediate step
- * is missing, out-of-bounds, non-record, or in `FORBIDDEN_KEYS`, and normalizing `undefined` to `null`.
+ * on arrays, `.locations` mapping across note/record arrays, and plain record keys),
+ * returning `null` if any intermediate step is missing, out-of-bounds, non-record,
+ * or in `FORBIDDEN_KEYS`, and normalizing `undefined` to `null`.
  */
 export function readDeepPath(root: unknown, segments: readonly string[]): unknown {
 	let current: unknown = unwrapLiquidValue(root);
+	let mappedLocationsArray = false;
 	for (const seg of segments) {
 		if (FORBIDDEN_KEYS.has(seg)) {
 			return null;
 		}
 		if (Array.isArray(current)) {
-			if (!NON_NEGATIVE_INT_SEGMENT_RE.test(seg)) {
-				return null;
+			if (NON_NEGATIVE_INT_SEGMENT_RE.test(seg)) {
+				const idx = Number(seg);
+				if (idx < 0 || idx >= current.length) {
+					return null;
+				}
+				current = unwrapLiquidValue(current[idx]);
+				mappedLocationsArray = false;
+				continue;
 			}
-			const idx = Number(seg);
-			if (idx < 0 || idx >= current.length) {
-				return null;
+			if (seg === 'locations') {
+				const mapped: unknown[] = [];
+				for (const rawItem of current) {
+					if (isPlainRecord(rawItem)) {
+						const v = resolveRecordLocations(rawItem);
+						if (v !== undefined && v !== null && v !== '') {
+							if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
+							else mapped.push(v);
+						}
+					}
+				}
+				current = mapped;
+				mappedLocationsArray = true;
+				continue;
 			}
-			current = unwrapLiquidValue(current[idx]);
-			continue;
+			if (
+				mappedLocationsArray &&
+				(seg === 'tags' || seg === 'aliases' || seg === 'properties')
+			) {
+				const mapped: unknown[] = [];
+				for (const rawItem of current) {
+					if (
+						isPlainRecord(rawItem) &&
+						Object.prototype.hasOwnProperty.call(rawItem, seg)
+					) {
+						const v = unwrapLiquidValue(rawItem[seg]);
+						if (v !== undefined && v !== null && v !== '') {
+							if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
+							else mapped.push(v);
+						}
+					}
+				}
+				current = mapped;
+				mappedLocationsArray = false;
+				continue;
+			}
+			return null;
 		}
 		if (!isPlainRecord(current)) {
 			return null;
 		}
 		if (!Object.prototype.hasOwnProperty.call(current, seg)) {
 			if (seg === 'locations') {
-				const doc = getMatchDocument(current);
-				if (doc !== undefined) {
-					current = getOrBuildFrozenLocations(doc);
-					continue;
-				}
-				if (Object.getPrototypeOf(current) === NULL_MATCH_PROTO) {
-					current = EMPTY_FROZEN_LOCATIONS;
+				const locs = resolveRecordLocations(current);
+				if (locs !== undefined) {
+					current = locs;
 					continue;
 				}
 			}
@@ -124,6 +176,14 @@ export function shallowClonePlainRecord(obj: Record<string, unknown>): Record<st
 	}
 	forwardMatchDocument(obj, clone);
 	forwardSpanRef(obj, clone);
+	if ((obj as Record<PropertyKey, unknown>)[GROUP_BY_BUCKET_SYMBOL] === true) {
+		Object.defineProperty(clone, GROUP_BY_BUCKET_SYMBOL, {
+			value: true,
+			enumerable: false,
+			configurable: false,
+			writable: false,
+		});
+	}
 	return clone;
 }
 
@@ -251,7 +311,7 @@ export function overwriteDeepTargetValue(
 
 /**
  * Pass-1 validation for positional `<Expr> [as <TargetPath>]` projection arguments
- * (`pick`, `table`, `list`, `heading`). Rejects bare quoted strings (`"file.basename"`)
+ * (`pick`, `table`, `list`, `inside`, `encloses`). Rejects bare quoted strings (`"file.basename"`)
  * and computed/literal expressions missing an `as <TargetPath>` clause.
  */
 export function validateProjectionPositionalArgs(
@@ -295,17 +355,27 @@ export function projectRecordFromPositionalArgs(
 	item: unknown,
 	positional: readonly ParsedPositionalArg[],
 	ctx: Context,
+	options?: { readonly allowUnnamedSingleHeadline?: boolean },
 ): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	const u = unwrapLiquidValue(item);
-	if (!isPlainRecord(u) && positional.every((p) => p.targetPath === null)) {
+	const allowUnnamedHeadline =
+		options?.allowUnnamedSingleHeadline === true && positional.length === 1;
+	if (
+		!isPlainRecord(u) &&
+		!allowUnnamedHeadline &&
+		positional.every((p) => p.targetPath === null)
+	) {
 		return out;
 	}
 	const promotedByContainer = new Map<Record<string, unknown>, Set<string>>();
 	const clonedContainers = new Set<Record<string, unknown>>([out]);
 
 	for (const pos of positional) {
-		const targetSegs = resolveDynamicLeafTargetSegmentsSync(pos, ctx);
+		let targetSegs = resolveDynamicLeafTargetSegmentsSync(pos, ctx);
+		if (targetSegs === null && allowUnnamedHeadline && pos.targetPath === null) {
+			targetSegs = ['value'];
+		}
 		if (!targetSegs || targetSegs.length === 0) continue;
 		const leafKey = targetSegs[targetSegs.length - 1]!;
 		if (FORBIDDEN_KEYS.has(leafKey)) continue;

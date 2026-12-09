@@ -19,6 +19,13 @@ import {
 } from '@core/search';
 
 /**
+ * Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
+ * across `shallowClonePlainRecord` in `| cumulative`) so downstream renderers (`| table`,
+ * `| list`, `| heading`) reliably recognize buckets even when rollup keys are attached.
+ */
+export const GROUP_BY_BUCKET_SYMBOL = Symbol.for('rhizome.groupByBucket');
+
+/**
  * Shared frozen null-prototype base for `VaultQueryMatch` and `TemplateMetadataObject`,
  * providing a single non-enumerable Stage-2 `locations` getter while keeping `Object.keys()`
  * restricted to the 11 Stage-1 note fields (and blocking `Object.prototype` access).

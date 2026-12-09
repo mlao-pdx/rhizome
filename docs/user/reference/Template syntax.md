@@ -119,18 +119,33 @@ Inside comma-separated filter arguments, wrap sub-expressions containing operato
 
 Commonly used Rhizome filters:
 
-| Filter                   | Example                                           | Result                                                                                                                                                     |
-| :----------------------- | :------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `\| date`                | `this.file.modified \| date: "YYYY-MM-DD"`        | Formats dates/timestamps using Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`), with optional `tz:`. |
-| `\| wikilink`            | `note \| wikilink`                                | Formats a note or path as `[[Path\|Basename]]`.                                                                                                            |
-| `\| where` / `\| reject` | `notes \| where: (.priority == 1)`                | Keeps matching items (`where`) or non-matching, missing, and invalid items (`reject`).                                                                     |
-| `\| sort`                | `notes \| sort: .priority asc, file.basename asc` | Sorts items ascending (`asc`) or descending (`desc`).                                                                                                      |
-| `\| slice`               | `notes \| slice: 0, 5`                            | Takes a sub-range (`start, length`) of an array or string.                                                                                                 |
-| `\| pick`                | `notes \| pick: file.basename as Name, .status`   | Projects selected fields into clean records (omitting `as` uses the final field name, such as `status`).                                                   |
-| `\| table`               | `rows \| table`                                   | Renders an array of records as an escaped Markdown pipe table.                                                                                             |
-| `\| list`                | `notes \| list: (@item \| wikilink)`              | Renders an array as a Markdown bullet list.                                                                                                                |
-| `\| heading`             | `groups \| heading`                               | Renders grouped data under contextual Markdown headings.                                                                                                   |
-| `\| json`                | `this.properties \| json`                         | Outputs formatted JSON for inspecting exact data shapes while authoring.                                                                                   |
+| Filter                                    | Example                                              | Result                                                                                                                                                                 |
+| :---------------------------------------- | :--------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| date`                                 | `this.file.modified \| date: "YYYY-MM-DD"`           | Formats dates/timestamps using Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`), with optional `tz:`.             |
+| `\| wikilink`                             | `note \| wikilink`                                   | Formats a note or path as `[[Path\|Basename]]` (`embed: true` for `![[...]]`, `subpath:` for `#...`).                                                                  |
+| `\| path` / `\| parent` / `\| basename`   | `note \| basename`                                   | Extracts the vault path (`path`), parent folder (`parent`), or filename without extension (`basename`).                                                                |
+| `\| slug` / `\| uri`                      | `"My Note (Draft)" \| uri`                           | Formats a lowercase hyphenated slug (`slug`) or Markdown-safe URI encoding (`uri`, or `uri: mode: "full"` for full URLs).                                              |
+| `\| where` / `\| reject` / `\| has`       | `notes \| where: (.priority == 1)`                   | Takes one condition: keeps matching items (`where`), keeps non-matching, missing, and invalid items (`reject`), or returns `true` if any item matches (`has`).         |
+| `\| map` / `\| flatten` / `\| unique`     | `notes \| map: tags \| flatten \| unique`            | Evaluates an expression per item (`map`), flattens nested arrays by `1` level or `N` levels (`flatten: 2`) while skipping `null`, and deduplicates items (`unique`).   |
+| `\| sort`                                 | `notes \| sort: .priority asc, file.basename asc`    | Sorts items ascending (`asc`) or descending (`desc`), placing missing/empty values last (`exact: true` for strict code-point order).                                   |
+| `\| group`                                | `notes \| group: .status, sum: .hours, count: .done` | Groups items into `{ name, items, size }` buckets (with nested `groups` for multiple keys) and attaches optional `sum:`, `count:`, `avg:`, `min:`, and `max:` rollups. |
+| `\| sum` / `\| avg` / `\| min` / `\| max` | `notes \| avg: .score`                               | Reduces an array to a total (`sum`), arithmetic mean (`avg`), minimum (`min`), or maximum (`max`); `min` and `max` also work on dates.                                 |
+| `\| cumulative`                           | `rows \| cumulative: sum: .words as runningWords`    | Returns a copy of each record with running step metrics (`sum:`, `count:`, `avg:`, `min:`, `max:`) attached across the list.                                           |
+| `\| pick`                                 | `notes \| pick: file.basename as Name, .status`      | Projects selected fields into clean records (omitting `as` uses the final field name, such as `status`).                                                               |
+| `\| slice`                                | `notes \| slice: 0, 5`                               | Takes a sub-range (`start, length`) of an array or string.                                                                                                             |
+| `\| table`                                | `groups \| table`                                    | Renders records as an escaped Markdown pipe table (omitting `items` and `groups` automatically when given `\| group` buckets).                                         |
+| `\| list`                                 | `notes \| list: (@item \| wikilink)`                 | Renders an array or `\| group` tree as a Markdown list (accepts a single headline expression without `as`, or named fields with `as`, plus `markers:`).                |
+| `\| heading`                              | `groups \| heading: file.basename, level: 2`         | Renders `\| group` buckets or scalar values as contextual Markdown headings (`level: 1..6 \| "demote" \| "promote"`, falling back to lists past `H6`).                 |
+| `\| json`                                 | `this.properties \| json`                            | Outputs JSON for inspecting exact data shapes while authoring.                                                                                                         |
+
+> [!note] Retired filters and forms
+> Standard Liquid and earlier pre-release filters `agg`, `merge`, `prune`, `locations`, `find`, `compact`, `percent`, `int`, `subpath`, `extension`, `segments`, `push`, `pop`, `shift`, `unshift`, `sample`, `url_decode`, `uri: mode: "decode"`, `slug` options, `heading` `as` aliases, and two-argument `where: k, v` / `reject: k, v` / `has: k, v` are retired:
+>
+> - For totals, bucket summaries, and running totals, use `| sum`, `| avg`, `| min`, `| max`, `| group` rollups (`sum:`, `count:`, `avg:`, `min:`, `max:`), or `| cumulative`.
+> - For percentages and integer rounding, use infix arithmetic (`val / total * 100 | round: 1`) and `| round`, `| floor`, or `| ceil`.
+> - For note provenance across an array of notes, read `.locations` directly and flatten (`query.notes.locations.tags | flatten`).
+> - For link subpaths, file extensions, and path segments, read `.subpath`, `file.extension`, and `| path | split: "/"`.
+> - For single-match lookup and null removal, use `| where: (...) | first` and `| where: (@item is not null)`.
 
 ---
 

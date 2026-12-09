@@ -384,11 +384,15 @@ describe('Liquid list and sentence filters', () => {
 			);
 		});
 
-		it('integrates end-to-end with group and @language in renderRhizomeTemplate', async () => {
+		it('integrates end-to-end with group, unnamed single-arg headline projection, and @language in renderRhizomeTemplate', async () => {
 			const rendered = await renderRhizomeTemplate(
 				[
 					'{%- query tasks -%}#task{%- endquery -%}',
 					'{{ query.tasks | group: properties.status | list: file.basename, markers: "1." }}',
+					'---',
+					'{{ query.tasks | list: (@item.file.basename | append: " (" | append: @item.properties.owner | append: ")") }}',
+					'---',
+					'{{ ["alpha", "beta"] | list: (@item | upper) }}',
 				].join('\n'),
 				{
 					runQueries: async () => ({ tasks }),
@@ -398,7 +402,19 @@ describe('Liquid list and sentence filters', () => {
 
 			expect(rendered.ok).toBe(true);
 			expect(rendered.markdown).toBe(
-				['1. open (2+)', '  - Task A und Task B', '2. (1+)', '  - Task C'].join('\n'),
+				[
+					'1. open (2+)',
+					'  - Task A und Task B',
+					'2. (1+)',
+					'  - Task C',
+					'---',
+					'- Task A (Alice)',
+					'- Task B (Bob)',
+					'- Task C (Carol)',
+					'---',
+					'- ALPHA',
+					'- BETA',
+				].join('\n'),
 			);
 		});
 	});

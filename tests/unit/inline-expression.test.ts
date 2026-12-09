@@ -270,4 +270,19 @@ describe('Inline Rhizome expressions (core parser, evaluator & static analyzer)'
 		expect(analyzeInlineRhizomeSpan('◊ "query.tasks"').diagnostics).toHaveLength(0);
 		expect(analyzeInlineRhizomeSpan('◊ query_count').diagnostics).toHaveLength(0);
 	});
+
+	// Promoted from fast-check finding: templates/inline__analyzer-span-monotonicity-and-bounds
+	// seed=291078253 path="56:4:3:3"
+	it('regression: templates/inline__analyzer-span-monotonicity-and-bounds counterexample', () => {
+		const [rawInterior, unescapePipes] = ['◊  ◊  and', false] as const;
+		const analysis = analyzeInlineRhizomeSpan(rawInterior, {
+			unescapeTablePipes: unescapePipes,
+		});
+		expect(analysis.diagnostics.length).toBeGreaterThan(0);
+		for (const diag of analysis.diagnostics) {
+			expect(diag.startOffset).toBeGreaterThanOrEqual(0);
+			expect(diag.endOffset).toBeGreaterThan(diag.startOffset);
+			expect(diag.endOffset).toBeLessThanOrEqual(rawInterior.length);
+		}
+	});
 });

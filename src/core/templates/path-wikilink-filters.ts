@@ -1,10 +1,4 @@
-import {
-	extractBasenameFromPath,
-	extractExtensionFromPath,
-	extractParentFromPath,
-	extractTargetSubpath,
-	stripTargetSubpath,
-} from '@core/search';
+import { extractBasenameFromPath, extractParentFromPath, stripTargetSubpath } from '@core/search';
 import type { Context, Liquid } from 'liquidjs';
 import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import {
@@ -25,14 +19,7 @@ import {
 import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 
-for (const zeroArgPathFilter of [
-	'path',
-	'subpath',
-	'parent',
-	'basename',
-	'extension',
-	'segments',
-] as const) {
+for (const zeroArgPathFilter of ['path', 'parent', 'basename'] as const) {
 	registerFilterPass1Validator(zeroArgPathFilter, (args, _name, err) => {
 		const syntax = `| ${zeroArgPathFilter}`;
 		assertNoDirectionModifiers(args, `'${syntax}'`, err);
@@ -139,34 +126,6 @@ export const pathFilter = markStructuredEagerFilter(function pathFilterImpl(
 });
 
 /**
- * `subpath`: extracts `#...` / `^...` subpath (`NormalizedLink -> subpath`, `string -> "#Heading" | "#^id" | ""`).
- */
-export const subpathFilter = markStructuredEagerFilter(function subpathFilterImpl(
-	this: LiquidFilterThis | void,
-	value: unknown,
-): unknown {
-	return mapScalarOrArray(this, value, (rawEl) => {
-		const el = unwrapLiquidValue(rawEl);
-		if (isPlainRecord(el)) {
-			if (isLinkRecordLike(el)) {
-				return typeof el.subpath === 'string' ? el.subpath : '';
-			}
-			if (extractNotePathOrNull(el) !== null) {
-				return '';
-			}
-			if (typeof el.origin === 'string') {
-				return extractTargetSubpath(el.origin);
-			}
-			return '';
-		}
-		if (typeof el === 'string') {
-			return el.startsWith('^') ? el : extractTargetSubpath(el);
-		}
-		return '';
-	});
-});
-
-/**
  * `parent`: strips `#...` if present and returns parent folder path (`""` at vault root).
  */
 export const parentFilter = markStructuredEagerFilter(function parentFilterImpl(
@@ -189,35 +148,6 @@ export const basenameFilter = markStructuredEagerFilter(function basenameFilterI
 	return mapScalarOrArray(this, value, (rawEl) => {
 		const target = extractTargetCandidateString(rawEl);
 		return target === null ? '' : extractBasenameFromPath(target);
-	});
-});
-
-/**
- * `extension`: strips `#...` if present and returns file extension without leading dot (`""` when none).
- */
-export const extensionFilter = markStructuredEagerFilter(function extensionFilterImpl(
-	this: LiquidFilterThis | void,
-	value: unknown,
-): unknown {
-	return mapScalarOrArray(this, value, (rawEl) => {
-		const target = extractTargetCandidateString(rawEl);
-		return target === null ? '' : extractExtensionFromPath(target);
-	});
-});
-
-/**
- * `segments`: strips `#...` if present and splits non-empty `/` path segments.
- */
-export const segmentsFilter = markStructuredEagerFilter(function segmentsFilterImpl(
-	this: LiquidFilterThis | void,
-	value: unknown,
-): unknown {
-	return mapScalarOrArray(this, value, (rawEl) => {
-		const target = extractTargetCandidateString(rawEl);
-		if (target === null) return [];
-		const clean = stripTargetSubpath(target);
-		if (clean.length === 0) return [];
-		return clean.split('/').filter((seg) => seg.length > 0);
 	});
 });
 
@@ -357,15 +287,12 @@ export function wikilinkFilter(
 }
 
 /**
- * Registers Rhizome's 6 path decomposition filters and `| wikilink` on `liquid`.
+ * Registers Rhizome's path decomposition filters (`path`, `parent`, `basename`) and `| wikilink` on `liquid`.
  */
 export function registerPathAndWikilinkFilters(liquid: Liquid): void {
 	liquid.registerFilter('path', pathFilter);
-	liquid.registerFilter('subpath', subpathFilter);
 	liquid.registerFilter('parent', parentFilter);
 	liquid.registerFilter('basename', basenameFilter);
-	liquid.registerFilter('extension', extensionFilter);
-	liquid.registerFilter('segments', segmentsFilter);
 	liquid.registerFilter(
 		'wikilink',
 		markLazyFilter(function (

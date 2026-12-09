@@ -86,14 +86,7 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 			expect(headingFilter([])).toBe('');
 			expect(headingFilter([null, undefined, '', [], {}])).toBe('');
 			expect(headingFilter({})).toBe('');
-
-			const polluted = JSON.parse('{"__proto__": {"bad": 1}, "Title": "Clean"}') as Record<
-				string,
-				unknown
-			>;
-			expect(headingFilter(polluted, parseArgListFromString('level: 2'))).toBe(
-				'\n## Title\nClean\n',
-			);
+			expect(headingFilter({ Title: 'IgnoredPlainRecord' })).toBe('');
 		});
 
 		it('formats scalars, TemporalDrop values, and normalizes internal newlines onto a single heading line', () => {
@@ -249,7 +242,7 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 		});
 	});
 
-	describe('headingFilter on plain objects, object arrays, nested arrays, and pick sub-pipelines', () => {
+	describe('headingFilter on scalar projections, retired plain-record decomposition, and pick sub-pipelines', () => {
 		const books = [
 			{
 				file: { basename: 'Dune' },
@@ -261,7 +254,7 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 			},
 		];
 
-		it('renders 1-key and multi-key projected object arrays and nested arrays', () => {
+		it('renders 1-expr projected object arrays as headings, ignores plain records without GroupByBucket shape, and rejects retired as aliases on | heading', async () => {
 			expect(headingFilter(books, parseArgListFromString('file.basename, level: 2'))).toBe(
 				['', '## Dune', '## Neuromancer', ''].join('\n'),
 			);
@@ -270,120 +263,16 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 				headingFilter(
 					books,
 					parseArgListFromString(
-						'file.basename, properties.author as Author, properties.rating as Rating, level: 3',
+						'(file.basename | append: " — " | append: properties.author), level: 3',
 					),
 				),
 			).toBe(
-				[
-					'',
-					'### Dune',
-					'#### Author',
-					'Frank Herbert',
-					'#### Rating',
-					'5',
-					'### Neuromancer',
-					'#### Author',
-					'William Gibson',
-					'#### Rating',
-					'4.5',
-					'',
-				].join('\n'),
+				['', '### Dune — Frank Herbert', '### Neuromancer — William Gibson', ''].join('\n'),
 			);
 
-			expect(
-				headingFilter(
-					[
-						['Group One', 'Item 1', 'Item 2'],
-						['Group Two', 'Item 3'],
-					],
-					parseArgListFromString('level: 2'),
-				),
-			).toBe(
-				['', '## Group One', '- Item 1', '- Item 2', '## Group Two', '- Item 3', ''].join(
-					'\n',
-				),
-			);
-		});
-
-		it('renders nested objects as headings all the way down with leaf scalars as paragraphs, falling back to list only when nesting exceeds H6', () => {
-			const deepPicked = {
-				foo: {
-					bar: {
-						gek: {
-							naampje: 'TEST PICK',
-						},
-					},
-				},
-				extension: 'md',
-				size: 2175,
-			};
-
-			expect(headingFilter(deepPicked, parseArgListFromString('level: 1'))).toBe(
-				[
-					'',
-					'# foo',
-					'## bar',
-					'### gek',
-					'#### naampje',
-					'TEST PICK',
-					'# extension',
-					'md',
-					'# size',
-					'2175',
-					'',
-				].join('\n'),
-			);
-
-			expect(headingFilter([deepPicked], parseArgListFromString('level: 1'))).toBe(
-				[
-					'',
-					'# foo',
-					'## bar',
-					'### gek',
-					'#### naampje',
-					'TEST PICK',
-					'# extension',
-					'md',
-					'# size',
-					'2175',
-					'',
-				].join('\n'),
-			);
-
-			expect(headingFilter(deepPicked, parseArgListFromString('level: 4'))).toBe(
-				[
-					'',
-					'#### foo',
-					'##### bar',
-					'###### gek',
-					'- naampje: TEST PICK',
-					'#### extension',
-					'md',
-					'#### size',
-					'2175',
-					'',
-				].join('\n'),
-			);
-
-			const record = {
-				Author: 'Frank Herbert',
-				Tags: ['scifi', 'classic'],
-				Meta: { Year: 1965 },
-			};
-			expect(headingFilter(record, parseArgListFromString('level: 2'))).toBe(
-				[
-					'',
-					'## Author',
-					'Frank Herbert',
-					'## Tags',
-					'- scifi',
-					'- classic',
-					'## Meta',
-					'### Year',
-					'1965',
-					'',
-				].join('\n'),
-			);
+			// Plain records and nested arrays without GroupByBucket shape are ignored by | heading
+			expect(headingFilter({ Author: 'Frank Herbert', Meta: { Year: 1965 } })).toBe('');
+			expect(headingFilter([['Group One', 'Item 1']])).toBe('');
 
 			const picked = pickFilter(
 				{ title: 'Chapter 1' },
@@ -392,20 +281,37 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 				title?: string;
 			};
 			expect(picked.title).toBe('\n## Chapter 1\n');
+
+			// Unquoted property identifiers named `promote` or `demote` are valid leaf projections
+			const propNamedItems = [{ promote: 'Alpha Section' }, { promote: 'Beta Section' }];
+			const propNamedRes = await renderRhizomeTemplate(
+				'{%- query items -%}#item{%- endquery -%}{{ query.items | heading: promote, level: 2 }}',
+				{ runQueries: async () => ({ items: propNamedItems }) },
+			);
+			expect(propNamedRes.ok).toBe(true);
+			expect(propNamedRes.markdown).toBe('\n## Alpha Section\n## Beta Section\n');
+
+			const rejectedAs = await renderRhizomeTemplate(
+				'{{ query.books | heading: file.basename as Title }}',
+				{ runQueries: async () => ({ books }) },
+			);
+			expect(rejectedAs.ok).toBe(false);
+			expect(rejectedAs.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
 		});
 	});
 
 	describe('{% heading <Expr> %} ... {% endheading %} block tag', () => {
-		it('scopes heading level changes, supports nested "promote"/"demote" and dynamic (base + 1), and restores unclamped level on exit', async () => {
+		it('scopes heading level changes, supports nested "promote"/"demote" with post-H6 list fallback, and restores unclamped level on exit', async () => {
 			const template = [
 				'{%- assign base = 1 -%}',
 				'{{- "RootAt6" | heading -}}',
 				'{%- heading "demote" -%}',
-				'{{- "DemotedTo7Clamped6" | heading -}}',
+				'{{- "DemotedTo7List" | heading -}}',
+				'{{- ["OrderedA", "OrderedB"] | heading: markers: "1." -}}',
 				'{%- heading "demote" -%}',
-				'{{- "DemotedTo8Clamped6" | heading -}}',
+				'{{- "DemotedTo8List" | heading -}}',
 				'{%- heading "promote" -%}',
-				'{{- "PromotedBackTo7Clamped6" | heading -}}',
+				'{{- "PromotedBackTo7List" | heading -}}',
 				'{%- endheading -%}',
 				'{%- endheading -%}',
 				'{%- endheading -%}',
@@ -428,9 +334,10 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 			expect(result.markdown).toBe(
 				[
 					'\n###### RootAt6\n',
-					'\n###### DemotedTo7Clamped6\n',
-					'\n###### DemotedTo8Clamped6\n',
-					'\n###### PromotedBackTo7Clamped6\n',
+					'\n- DemotedTo7List\n',
+					'\n1. OrderedA\n2. OrderedB\n',
+					'\n- DemotedTo8List\n',
+					'\n- PromotedBackTo7List\n',
 					'\n##### PromotedFrom6To5\n',
 					'\n## PinnedTo2\n',
 					'\n##### RestoredTo5\n',

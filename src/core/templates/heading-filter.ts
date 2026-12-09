@@ -1,35 +1,31 @@
+import { type Context, evalQuotedToken, TypeGuards } from 'liquidjs';
 import type { GroupByBucket } from './group-filter';
+import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	DEFAULT_LIST_STYLES,
 	formatHorizonAtom,
-	getNonVacuousKeys,
 	isGroupByBucket,
 	type ListRenderEnv,
 	recordListRenderLine,
 	recordListRenderStep,
 	renderArrayAtDepth,
 	renderGroupBucketAtDepth,
-	renderKeyValueEntriesAtDepth,
 	resolveListMarkers,
 } from './list-filter';
-import {
-	getFilterContext,
-	isPlainRecord,
-	type LiquidFilterThis,
-	projectRecordFromPositionalArgs,
-	validateProjectionPositionalArgs,
-} from './projection-evaluator';
+import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterOutputSize } from './render-limits';
 import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
 	EMPTY_PARSED_ARG_LIST,
 	markLazyFilter,
 	type ParsedArgList,
 	registerFilterPass1Validator,
+	resolveStaticTargetSegments,
 } from './rhizome-arg-parser';
-import { evalExprOuterSync } from './rhizome-context-scope';
+import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
 import { formatTableScalar } from './table-filter';
 import {
@@ -196,90 +192,125 @@ function renderGroupBucketAsHeading(
 	return lines;
 }
 
-function renderRecordEntriesAsHeading(
-	obj: Record<string, unknown>,
-	keys: readonly string[],
+function formatHeadingOrFallbackLine(
 	level: number,
+	rawText: string,
 	env: ListRenderEnv,
-): string[] {
+	itemIndex: number,
+): string | null {
+	const normalized = rawText.replace(/\r\n|\r|\n/g, ' ').trim();
+	if (normalized.length === 0) return null;
 	if (level > 6) {
-		return renderKeyValueEntriesAtDepth(obj, keys, 1, env).lines;
+		const marker = env.styles[0] === '1.' ? `${String(itemIndex + 1)}. ` : '- ';
+		return `${marker}${normalized}`;
 	}
-
-	const lines: string[] = [];
-	for (const k of keys) {
-		recordListRenderStep(env);
-		const rawVal = obj[k];
-		if (isVacuousSortOrGroupValue(rawVal)) continue;
-		const v = unwrapLiquidValue(rawVal);
-		const scalar = formatTableScalar(v);
-
-		if (scalar !== null) {
-			const headerLine = formatHeadingEntry(level, k);
-			if (headerLine !== null) {
-				const scalarLine = scalar.replace(/\r\n|\r/g, '\n');
-				recordListRenderLine(env, headerLine);
-				recordListRenderLine(env, scalarLine);
-				lines.push(headerLine, scalarLine);
-			}
-			continue;
-		}
-
-		if (isGroupByBucket(v)) {
-			const headerLine = formatHeadingEntry(level, k);
-			if (headerLine !== null) {
-				recordListRenderLine(env, headerLine);
-				lines.push(headerLine);
-			}
-			lines.push(...renderGroupBucketAsHeading(v, level + 1, env, 0));
-			continue;
-		}
-
-		if (isPlainRecord(v)) {
-			const childKeys = getNonVacuousKeys(v);
-			if (childKeys.length === 0) continue;
-			const childLines = renderRecordEntriesAsHeading(v, childKeys, level + 1, env);
-			if (childLines.length === 0) continue;
-			const headerLine = formatHeadingEntry(level, k);
-			if (headerLine !== null) {
-				recordListRenderLine(env, headerLine);
-				lines.push(headerLine);
-			}
-			lines.push(...childLines);
-			continue;
-		}
-
-		if (Array.isArray(v)) {
-			const childRes = renderArrayAtDepth(v, 1, env, false);
-			if (childRes.lines.length === 0) continue;
-			const headerLine = formatHeadingEntry(level, k);
-			if (headerLine !== null) {
-				recordListRenderLine(env, headerLine);
-				lines.push(headerLine);
-			}
-			lines.push(...childRes.lines);
-		}
-	}
-	return lines;
+	const clamped = clampHeadingLevel(level);
+	return `${'#'.repeat(clamped)} ${normalized}`;
 }
 
 registerFilterPass1Validator('heading', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| heading'", err);
 	assertAllowedNamedKeys(args, new Set(['level', 'markers']), "'| heading'", err);
-	assertNoAsClauses(args, "'| heading'", err, { allowPositional: true, allowNamed: false });
+	assertNoAsClauses(args, "'| heading'", err);
 	for (const pos of args.positional) {
-		if (pos.targetPath === null && parseHeadingLevelSpec(pos.rawExpr) !== null) {
+		const isStaticLevelLiteral =
+			(TypeGuards.isNumberToken(pos.expr) && parseHeadingLevelSpec(pos.rawExpr) !== null) ||
+			(TypeGuards.isQuotedToken(pos.expr) &&
+				parseHeadingLevelSpec(evalQuotedToken(pos.expr)) !== null);
+		if (isStaticLevelLiteral) {
 			throw err(
-				`Pass heading level via named 'level:' option in '| heading' (e.g. '| heading: level: ${pos.rawExpr}'). Positional arguments project record fields.`,
+				`Pass heading level via named 'level:' option in '| heading' (e.g. '| heading: level: ${pos.rawExpr}'). Positional arguments project leaf items.`,
 			);
 		}
 	}
-	validateProjectionPositionalArgs(args.positional, '| heading', err);
+	if (args.positional.length === 1) {
+		assertNotQuotedPropertyKey(args.positional[0]!.expr, '| heading', err);
+	} else if (args.positional.length >= 2) {
+		for (const pos of args.positional) {
+			assertNotQuotedPropertyKey(pos.expr, '| heading', err);
+			const staticSegs = resolveStaticTargetSegments(pos);
+			const isDynamicBracketPath =
+				staticSegs === null &&
+				TypeGuards.isPropertyAccessToken(pos.expr) &&
+				pos.expr.variable === undefined &&
+				pos.expr.props.length >= 2 &&
+				!hasClassifierSegmentSubToken(pos.expr);
+			if (staticSegs === null && !isDynamicBracketPath) {
+				throw err(
+					`Expression '${pos.rawExpr}' in '| heading' must be a property path when multiple leaf projections are passed (note: 'as <TargetPath>' aliases are not supported on '| heading').`,
+				);
+			}
+		}
+	}
 });
+
+function renderProjectedScalarOrBucketAsHeading(
+	el: unknown,
+	projections: ParsedArgList['positional'],
+	ctx: Context,
+	startBucketLevel: number,
+	env: ListRenderEnv,
+	itemIdxRef: { value: number },
+): string[] {
+	if (projections.length === 1) {
+		const projected = unwrapLiquidValue(evalExprWithItemSync(projections[0]!.expr, ctx, el));
+		if (isVacuousSortOrGroupValue(projected)) {
+			return [];
+		}
+		if (isGroupByBucket(projected)) {
+			const res = renderGroupBucketAsHeading(
+				projected,
+				startBucketLevel,
+				env,
+				itemIdxRef.value,
+			);
+			itemIdxRef.value++;
+			return res;
+		}
+		const scalar = formatTableScalar(projected);
+		if (scalar !== null) {
+			const hLine = formatHeadingOrFallbackLine(
+				startBucketLevel,
+				scalar,
+				env,
+				itemIdxRef.value,
+			);
+			if (hLine !== null) {
+				itemIdxRef.value++;
+				recordListRenderLine(env, hLine);
+				return [hLine];
+			}
+		}
+		return [];
+	}
+
+	if (projections.length === 0 && !isPlainRecord(el) && !Array.isArray(el)) {
+		const scalar = formatTableScalar(el);
+		if (scalar !== null) {
+			const hLine = formatHeadingOrFallbackLine(
+				startBucketLevel,
+				scalar,
+				env,
+				itemIdxRef.value,
+			);
+			if (hLine !== null) {
+				itemIdxRef.value++;
+				recordListRenderLine(env, hLine);
+				return [hLine];
+			}
+		}
+	}
+
+	return [];
+}
 
 /**
  * Liquid `heading` filter:
- * `items | heading [: <Expr> [as <TargetPath>], ...] [, level: <Expr>, markers: <Expr>]`.
+ * `items | heading [: <LeafProjection>, ...] [, level: <Expr>, markers: <Expr>]`.
+ *
+ * Renders scalar values and recursive `GroupByBucket` hierarchies as Markdown ATX headings
+ * (`H1..H6`), falling back automatically to `list` past `H6`. Plain-record decomposition
+ * and `as <TargetPath>` aliases on `heading` are retired.
  */
 export const headingFilter = markLazyFilter(function headingFilterImpl(
 	this: LiquidFilterThis | void,
@@ -313,7 +344,6 @@ export const headingFilter = markLazyFilter(function headingFilterImpl(
 	const language = readContextLanguage(ctx);
 	const ambientLevel = readContextHeadingLevel(ctx);
 	const resolvedLevel = resolveHeadingLevel(ambientLevel, levelSpec);
-	const clampedLevel = clampHeadingLevel(resolvedLevel);
 	const startBucketLevel = Math.max(1, Math.trunc(resolvedLevel));
 
 	const env: ListRenderEnv = {
@@ -330,113 +360,40 @@ export const headingFilter = markLazyFilter(function headingFilterImpl(
 	if (isGroupByBucket(unwrapped)) {
 		lines = renderGroupBucketAsHeading(unwrapped, startBucketLevel, env, 0);
 	} else if (Array.isArray(unwrapped)) {
-		let bucketIdx = 0;
+		const itemIdxRef = { value: 0 };
 		for (const rawEl of unwrapped) {
 			recordListRenderStep(env);
 			if (isVacuousSortOrGroupValue(rawEl)) continue;
 			const el = unwrapLiquidValue(rawEl);
 
 			if (isGroupByBucket(el)) {
-				lines.push(...renderGroupBucketAsHeading(el, startBucketLevel, env, bucketIdx));
-				bucketIdx++;
+				lines.push(
+					...renderGroupBucketAsHeading(el, startBucketLevel, env, itemIdxRef.value),
+				);
+				itemIdxRef.value++;
 				continue;
 			}
 
-			if (isPlainRecord(el)) {
-				const obj =
-					projections.length > 0
-						? projectRecordFromPositionalArgs(el, projections, ctx)
-						: el;
-				const keys = getNonVacuousKeys(obj);
-				if (keys.length === 0) continue;
-				const firstKey = keys[0]!;
-				const firstVal = unwrapLiquidValue(obj[firstKey]);
-
-				if (keys.length === 1) {
-					const scalar = formatTableScalar(firstVal);
-					if (scalar !== null) {
-						const hLine = formatHeadingEntry(clampedLevel, scalar);
-						if (hLine !== null) {
-							recordListRenderLine(env, hLine);
-							lines.push(hLine);
-						}
-					} else if (isGroupByBucket(firstVal)) {
-						lines.push(
-							...renderGroupBucketAsHeading(
-								firstVal,
-								startBucketLevel,
-								env,
-								bucketIdx,
-							),
-						);
-						bucketIdx++;
-					} else {
-						lines.push(...renderRecordEntriesAsHeading(obj, keys, clampedLevel, env));
-					}
-					continue;
-				}
-
-				const firstScalar = formatTableScalar(firstVal);
-				if (firstScalar !== null) {
-					const hLine = formatHeadingEntry(clampedLevel, firstScalar);
-					if (hLine !== null) {
-						recordListRenderLine(env, hLine);
-						lines.push(hLine);
-					}
-					lines.push(
-						...renderRecordEntriesAsHeading(obj, keys.slice(1), clampedLevel + 1, env),
-					);
-				} else {
-					lines.push(...renderRecordEntriesAsHeading(obj, keys, clampedLevel, env));
-				}
-				continue;
-			}
-
-			if (projections.length > 0) continue;
-
-			const scalar = formatTableScalar(el);
-			if (scalar !== null) {
-				const hLine = formatHeadingEntry(clampedLevel, scalar);
-				if (hLine !== null) {
-					recordListRenderLine(env, hLine);
-					lines.push(hLine);
-				}
-				continue;
-			}
-
-			if (Array.isArray(el)) {
-				const nonVacuous = el.filter((sub) => !isVacuousSortOrGroupValue(sub));
-				if (nonVacuous.length === 0) continue;
-				const headAtom = formatHorizonAtom(nonVacuous[0]);
-				if (headAtom === null) continue;
-				const hLine = formatHeadingEntry(clampedLevel, headAtom);
-				if (hLine !== null) {
-					recordListRenderLine(env, hLine);
-					lines.push(hLine);
-				}
-				if (nonVacuous.length > 1) {
-					lines.push(...renderArrayAtDepth(nonVacuous.slice(1), 1, env, false).lines);
-				}
-			}
+			lines.push(
+				...renderProjectedScalarOrBucketAsHeading(
+					el,
+					projections,
+					ctx,
+					startBucketLevel,
+					env,
+					itemIdxRef,
+				),
+			);
 		}
-	} else if (isPlainRecord(unwrapped)) {
-		const obj =
-			projections.length > 0
-				? projectRecordFromPositionalArgs(unwrapped, projections, ctx)
-				: unwrapped;
-		const keys = getNonVacuousKeys(obj);
-		if (keys.length === 0) return '';
-		lines = renderRecordEntriesAsHeading(obj, keys, clampedLevel, env);
 	} else {
-		if (projections.length > 0) return '';
-		const scalar = formatTableScalar(unwrapped);
-		if (scalar !== null) {
-			const hLine = formatHeadingEntry(clampedLevel, scalar);
-			if (hLine !== null) {
-				recordListRenderLine(env, hLine);
-				lines = [hLine];
-			}
-		}
+		lines = renderProjectedScalarOrBucketAsHeading(
+			unwrapped,
+			projections,
+			ctx,
+			startBucketLevel,
+			env,
+			{ value: 0 },
+		);
 	}
 
 	if (lines.length === 0) {

@@ -326,7 +326,8 @@ export function installContextAtScopePatch(): void {
 			if (
 				unwrappedKey === 'locations' &&
 				unwrappedObj !== null &&
-				typeof unwrappedObj === 'object'
+				typeof unwrappedObj === 'object' &&
+				!Array.isArray(unwrappedObj)
 			) {
 				const targetObj =
 					unwrappedObj instanceof Drop
@@ -335,14 +336,12 @@ export function installContextAtScopePatch(): void {
 				if (
 					targetObj !== null &&
 					typeof targetObj === 'object' &&
+					!Array.isArray(targetObj) &&
 					!Object.prototype.hasOwnProperty.call(targetObj, 'locations')
 				) {
-					const doc = getMatchDocument(targetObj);
-					if (doc !== undefined) {
-						return getOrBuildFrozenLocations(doc);
-					}
-					if (Object.getPrototypeOf(targetObj) === NULL_MATCH_PROTO) {
-						return EMPTY_FROZEN_LOCATIONS;
+					const locs = resolveNonOwnLocations(targetObj);
+					if (locs !== undefined) {
+						return locs;
 					}
 				}
 			}
@@ -381,14 +380,19 @@ export function installContextAtScopePatch(): void {
 					!/^(?:0|[1-9]\d*)$/.test(unwrappedKey)
 				) {
 					const mapped: unknown[] = [];
-					for (const item of unwrappedObj) {
+					for (const rawItem of unwrappedObj as readonly unknown[]) {
+						const item: unknown =
+							rawItem instanceof Drop ? (toValue(rawItem) as unknown) : rawItem;
 						if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+							let v: unknown;
 							if (Object.prototype.hasOwnProperty.call(item, unwrappedKey)) {
-								const v = (item as Record<string, unknown>)[unwrappedKey];
-								if (v !== undefined && v !== null && v !== '') {
-									if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
-									else mapped.push(v);
-								}
+								v = (item as Record<string, unknown>)[unwrappedKey];
+							} else if (unwrappedKey === 'locations') {
+								v = resolveNonOwnLocations(item);
+							}
+							if (v !== undefined && v !== null && v !== '') {
+								if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
+								else mapped.push(v);
 							}
 						}
 					}
@@ -429,6 +433,20 @@ export function installContextAtScopePatch(): void {
 	});
 }
 
+function resolveNonOwnLocations(targetObj: object): unknown {
+	const doc = getMatchDocument(targetObj);
+	if (doc !== undefined) {
+		return getOrBuildFrozenLocations(doc);
+	}
+	if (isRawNormalizedDocument(targetObj)) {
+		return getOrBuildFrozenLocations(targetObj);
+	}
+	if (Object.getPrototypeOf(targetObj) === NULL_MATCH_PROTO) {
+		return EMPTY_FROZEN_LOCATIONS;
+	}
+	return undefined;
+}
+
 function isPlainItemRecord(val: unknown): val is Record<string, unknown> {
 	return typeof val === 'object' && val !== null && !Array.isArray(val) && !(val instanceof Drop);
 }
@@ -463,6 +481,13 @@ export function createItemScopeRecord(item: unknown): Record<string, unknown> {
 					enumerable: false,
 					configurable: true,
 					get: () => getOrBuildFrozenLocations(doc),
+				});
+			} else if (isRawNormalizedDocument(item)) {
+				registerMatchDocument(scope, item);
+				Object.defineProperty(scope, 'locations', {
+					enumerable: false,
+					configurable: true,
+					get: () => getOrBuildFrozenLocations(item),
 				});
 			} else if (Object.getPrototypeOf(item) === NULL_MATCH_PROTO) {
 				Object.defineProperty(scope, 'locations', {

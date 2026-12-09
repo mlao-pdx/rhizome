@@ -1412,8 +1412,8 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			'trigger={{ @trigger }}',
 			'tpl={% if @template %}{{ @template.file.basename }}:{{ @template.folders.default }}{% else %}NONE{% endif %}',
 			'{% query notes %}#work{% endquery %}',
-			'ext={{ query.notes[0] | extension }}|created={{ query.notes[0].file.created }}|modified={{ query.notes[0].file.modified }}',
-			'picked={{ query.notes | pick: (@item | extension) as ext, file.created, file.modified | json }}',
+			'ext={{ query.notes[0].file.extension }}|created={{ query.notes[0].file.created }}|modified={{ query.notes[0].file.modified }}',
+			'picked={{ query.notes | pick: file.extension as ext, file.created, file.modified | json }}',
 			'json={{ query.notes[0].file | json }}',
 		].join('\n');
 
@@ -1675,7 +1675,6 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			'reject_ratio={{ query.all | reject: (.done / .total >= 0.8) | map: file.basename | join: "," }}',
 			'dir_fine_in_coarse={{ query.all | where: (@today == .window) | map: file.basename | join: "," }}',
 			'dir_coarse_in_fine={{ query.all | where: (.window == @today) | map: file.basename | join: "," }}',
-			'two_arg_dir={{ query.all | where: .window, @today | map: file.basename | join: "," }}',
 			'now_min={{ @now }}|now_sec={{ @now + 5s }}|now_ms={{ @now + 250ms }}',
 		].join('\n');
 
@@ -1705,7 +1704,6 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 				'dir_fine_in_coarse=HighRatio,LowRatio',
 				// 2026-10 is NOT ⊆ 2026-10-22, so only LowRatio matches!
 				'dir_coarse_in_fine=LowRatio',
-				'two_arg_dir=LowRatio',
 				'now_min=2026-10-22T12:00|now_sec=2026-10-22T12:00:05|now_ms=2026-10-22T12:00:00.250',
 			].join('\n'),
 		);

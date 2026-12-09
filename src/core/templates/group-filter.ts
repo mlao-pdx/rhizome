@@ -7,10 +7,25 @@ import {
 	parseTemporalExpr,
 } from '@core/search';
 import type { Context } from 'liquidjs';
-import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
+import {
+	getFilterContext,
+	isPlainRecord,
+	type LiquidFilterThis,
+	overwriteDeepTargetValue,
+} from './projection-evaluator';
+import {
+	createReducerSlotStates,
+	finalizeReducerSlotState,
+	GROUP_BUCKET_RESERVED_ROOT_KEYS,
+	mergeReducerSlotStates,
+	preevaluateItemReducerStates,
+	type ReducerSlotState,
+	type ResolvedReducerSpec,
+	resolveRuntimeReducerSpecs,
+	validateRepeatableReducerNamedArgs,
+} from './reducer-utils';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
-	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
 	assertNotQuotedPropertyKey,
@@ -29,15 +44,62 @@ import {
 	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
+import { GROUP_BY_BUCKET_SYMBOL } from './types';
+
+export { GROUP_BY_BUCKET_SYMBOL } from './types';
 
 /**
- * Output bucket entry returned by the `group` filter.
+ * Output bucket entry returned by the `group` filter (including optional attached rollup fields).
  */
 export interface GroupByBucket {
 	readonly name: unknown;
 	readonly items: unknown[];
 	readonly size: number;
 	readonly groups?: GroupByBucket[];
+	readonly [rollupKey: string]: unknown;
+}
+
+const GROUP_BY_BUCKET_CORE_KEYS: ReadonlySet<string> = new Set(['name', 'items', 'size', 'groups']);
+
+/**
+ * Recognizes `GroupByBucket` objects produced by `group` (branded with `GROUP_BY_BUCKET_SYMBOL`,
+ * including arbitrary rollup keys) as well as 3–4-key plain structural test fixtures.
+ */
+export function isGroupByBucket(val: unknown): val is GroupByBucket {
+	const u = unwrapLiquidValue(val);
+	if (!isPlainRecord(u)) return false;
+
+	if (
+		!Object.prototype.hasOwnProperty.call(u, 'name') ||
+		!Object.prototype.hasOwnProperty.call(u, 'items') ||
+		!Object.prototype.hasOwnProperty.call(u, 'size')
+	) {
+		return false;
+	}
+	const items = unwrapLiquidValue(u.items);
+	const size = unwrapLiquidValue(u.size);
+	const groups = Object.prototype.hasOwnProperty.call(u, 'groups')
+		? unwrapLiquidValue(u.groups)
+		: undefined;
+	const hasValidCoreFields =
+		Array.isArray(items) &&
+		typeof size === 'number' &&
+		Number.isFinite(size) &&
+		(groups === undefined || Array.isArray(groups));
+	if (!hasValidCoreFields) {
+		return false;
+	}
+
+	if ((u as Record<PropertyKey, unknown>)[GROUP_BY_BUCKET_SYMBOL] === true) {
+		return true;
+	}
+
+	const ownKeys = Object.keys(u).filter((k) => !FORBIDDEN_KEYS.has(k));
+	if (ownKeys.length < 3 || ownKeys.length > 4) return false;
+	for (const k of ownKeys) {
+		if (!GROUP_BY_BUCKET_CORE_KEYS.has(k)) return false;
+	}
+	return true;
 }
 
 const TEMPORAL_START_CHAR_RE = /^[0-9@tTyYlLnN+-]/;
@@ -183,6 +245,7 @@ export function canonicalRhizomeValueKey(
 interface IndexedEntry {
 	readonly item: unknown;
 	readonly index: number;
+	readonly rootIndex: number;
 }
 
 interface ActiveGroupBucket {
@@ -201,16 +264,49 @@ function resolveActiveBucket(bucket: ActiveGroupBucket): ActiveGroupBucket {
 	return curr;
 }
 
-function groupItemsAtLevel(
-	items: readonly unknown[],
+function brandGroupByBucket(bucketObj: Record<string, unknown>): GroupByBucket {
+	Object.defineProperty(bucketObj, GROUP_BY_BUCKET_SYMBOL, {
+		value: true,
+		enumerable: false,
+		configurable: false,
+		writable: false,
+	});
+	return bucketObj as unknown as GroupByBucket;
+}
+
+function writeBucketRollups(
+	bucketObj: Record<string, unknown>,
+	specs: readonly ResolvedReducerSpec[],
+	slotStates: readonly ReducerSlotState[],
+): void {
+	const clonedContainers = new Set<Record<string, unknown>>([bucketObj]);
+	for (let s = 0; s < specs.length; s++) {
+		overwriteDeepTargetValue(
+			bucketObj,
+			clonedContainers,
+			specs[s]!.targetSegments,
+			finalizeReducerSlotState(slotStates[s]!),
+		);
+	}
+}
+
+interface GroupedLevelResult {
+	readonly buckets: GroupByBucket[];
+	readonly bucketStates: ReducerSlotState[][];
+}
+
+function groupEntriesAtLevel(
+	inputEntries: readonly IndexedEntry[],
 	selectors: readonly ParsedPositionalArg[],
 	selectorIndex: number,
+	rollupSpecs: readonly ResolvedReducerSpec[],
+	perItemRollups: readonly ReducerSlotState[][] | null,
 	filterThis: LiquidFilterThis | void,
 	ctx: Context,
 	timeZone: string,
 	referenceTimeMs: number,
 	stepCounter: { steps: number },
-): GroupByBucket[] {
+): GroupedLevelResult {
 	const selector = selectors[selectorIndex]!;
 	const bucketsInOrder: ActiveGroupBucket[] = [];
 	const temporalByGrain = new Map<DisplayGrain, ActiveGroupBucket[]>();
@@ -218,15 +314,15 @@ function groupItemsAtLevel(
 	const valueBucketsByKey = new Map<string, ActiveGroupBucket>();
 	let nullBucketEntries: IndexedEntry[] | null = null;
 
-	const evaluatedValues: unknown[] = new Array(items.length);
+	const evaluatedValues: unknown[] = new Array(inputEntries.length);
 	let hasUnambiguousTemporal = false;
 	let hasNonYearNumeric = false;
 
-	for (let i = 0; i < items.length; i++) {
+	for (let i = 0; i < inputEntries.length; i++) {
 		if ((++stepCounter.steps & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(filterThis);
 		}
-		const item = items[i];
+		const item = inputEntries[i]!.item;
 		const rawVal = evalExprWithItemSync(selector.expr, ctx, item);
 		evaluatedValues[i] = rawVal;
 		const u = unwrapLiquidValue(rawVal);
@@ -250,13 +346,17 @@ function groupItemsAtLevel(
 
 	const allowBareYearString = hasUnambiguousTemporal || !hasNonYearNumeric;
 
-	for (let i = 0; i < items.length; i++) {
+	for (let i = 0; i < inputEntries.length; i++) {
 		if ((++stepCounter.steps & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(filterThis);
 		}
-		const item = items[i];
+		const srcEntry = inputEntries[i]!;
 		const rawVal = evaluatedValues[i];
-		const entry: IndexedEntry = { item, index: i };
+		const entry: IndexedEntry = {
+			item: srcEntry.item,
+			index: i,
+			rootIndex: srcEntry.rootIndex,
+		};
 
 		if (isVacuousSortOrGroupValue(rawVal)) {
 			if (!nullBucketEntries) {
@@ -361,67 +461,64 @@ function groupItemsAtLevel(
 
 	const hasNextLevel = selectorIndex + 1 < selectors.length;
 	const outputGroups: GroupByBucket[] = [];
+	const outputStates: ReducerSlotState[][] = [];
+
+	const finalizeBucket = (bucketName: unknown, entries: readonly IndexedEntry[]): void => {
+		const bucketItems = entries.map((e) => e.item);
+		const bucketObj: Record<string, unknown> = {
+			name: bucketName,
+			items: bucketItems,
+			size: bucketItems.length,
+		};
+
+		if (hasNextLevel) {
+			const childRes = groupEntriesAtLevel(
+				entries,
+				selectors,
+				selectorIndex + 1,
+				rollupSpecs,
+				perItemRollups,
+				filterThis,
+				ctx,
+				timeZone,
+				referenceTimeMs,
+				stepCounter,
+			);
+			bucketObj.groups = childRes.buckets;
+			if (perItemRollups !== null) {
+				const parentState = createReducerSlotStates(rollupSpecs);
+				for (const childState of childRes.bucketStates) {
+					mergeReducerSlotStates(parentState, childState);
+				}
+				writeBucketRollups(bucketObj, rollupSpecs, parentState);
+				outputStates.push(parentState);
+			}
+		} else if (perItemRollups !== null) {
+			const leafState = createReducerSlotStates(rollupSpecs);
+			for (const entry of entries) {
+				mergeReducerSlotStates(leafState, perItemRollups[entry.rootIndex]!);
+			}
+			writeBucketRollups(bucketObj, rollupSpecs, leafState);
+			outputStates.push(leafState);
+		}
+
+		outputGroups.push(brandGroupByBucket(bucketObj));
+	};
 
 	for (const bucket of bucketsInOrder) {
 		if (!bucket.active) continue;
-		const bucketItems = bucket.entries.map((e) => e.item);
-		if (hasNextLevel) {
-			outputGroups.push({
-				name: bucket.name,
-				items: bucketItems,
-				size: bucketItems.length,
-				groups: groupItemsAtLevel(
-					bucketItems,
-					selectors,
-					selectorIndex + 1,
-					filterThis,
-					ctx,
-					timeZone,
-					referenceTimeMs,
-					stepCounter,
-				),
-			});
-		} else {
-			outputGroups.push({
-				name: bucket.name,
-				items: bucketItems,
-				size: bucketItems.length,
-			});
-		}
+		finalizeBucket(bucket.name, bucket.entries);
 	}
 
 	if (nullBucketEntries && nullBucketEntries.length > 0) {
-		const nullItems = nullBucketEntries.map((e) => e.item);
-		if (hasNextLevel) {
-			outputGroups.push({
-				name: null,
-				items: nullItems,
-				size: nullItems.length,
-				groups: groupItemsAtLevel(
-					nullItems,
-					selectors,
-					selectorIndex + 1,
-					filterThis,
-					ctx,
-					timeZone,
-					referenceTimeMs,
-					stepCounter,
-				),
-			});
-		} else {
-			outputGroups.push({
-				name: null,
-				items: nullItems,
-				size: nullItems.length,
-			});
-		}
+		finalizeBucket(null, nullBucketEntries);
 	}
 
-	return outputGroups;
+	return { buckets: outputGroups, bucketStates: outputStates };
 }
 
 /**
- * Pass-1 validator for `group: <Expr>, ...`.
+ * Pass-1 validator for `group: <KeyExpr>, ... [, <Reducer>: <Expr> [as <TargetPath>], ...]`.
  */
 export function validateGroupFilterArgs(
 	args: ParsedArgList,
@@ -429,8 +526,7 @@ export function validateGroupFilterArgs(
 	err: (message: string) => Error,
 ): void {
 	assertNoDirectionModifiers(args, "'| group'", err);
-	assertNoAsClauses(args, "'| group'", err);
-	assertAllowedNamedKeys(args, new Set(), "'| group'", err);
+	assertNoAsClauses(args, "'| group'", err, { allowPositional: false, allowNamed: true });
 	if (args.positional.length === 0) {
 		throw err(
 			"'| group' requires at least one key expression (e.g. '| group: properties.status').",
@@ -439,15 +535,18 @@ export function validateGroupFilterArgs(
 	for (const pos of args.positional) {
 		assertNotQuotedPropertyKey(pos.expr, '| group', err);
 	}
+	validateRepeatableReducerNamedArgs(args.named, '| group', GROUP_BUCKET_RESERVED_ROOT_KEYS, err);
 }
 
 registerFilterPass1Validator('group', validateGroupFilterArgs);
 
 /**
- * Liquid `group` filter: `items | group: <Expr>, ...`.
+ * Liquid `group` filter:
+ * `items | group: <KeyExpr>, ... [, <Reducer>: <Expr> [as <TargetPath>], ...]`.
+ *
  * Groups an array in first-seen order (`name: null` bucket last), supporting hierarchical
- * nested `groups`, grain-partitioned bidirectional `=` temporal interval bucketing, and
- * structural value bucketing.
+ * nested `groups`, grain-partitioned bidirectional `=` temporal interval bucketing,
+ * structural value bucketing, and bottom-up `sum:` / `count:` / `avg:` / `min:` / `max:` rollups.
  */
 export const groupFilter = markLazyFilter(function groupFilterImpl(
 	this: LiquidFilterThis | void,
@@ -460,8 +559,44 @@ export const groupFilter = markLazyFilter(function groupFilterImpl(
 	}
 	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+	const stepCounter = { steps: 0 };
 
-	return groupItemsAtLevel(unwrapped, args.positional, 0, this, ctx, timeZone, referenceTimeMs, {
-		steps: 0,
-	});
+	const rollupSpecs = resolveRuntimeReducerSpecs(
+		args.named,
+		ctx,
+		'| group',
+		GROUP_BUCKET_RESERVED_ROOT_KEYS,
+	);
+	const items: readonly unknown[] = unwrapped;
+	const perItemRollups =
+		rollupSpecs.length > 0
+			? preevaluateItemReducerStates(
+					items,
+					rollupSpecs,
+					this,
+					ctx,
+					timeZone,
+					referenceTimeMs,
+					stepCounter,
+				)
+			: null;
+
+	const rootEntries: IndexedEntry[] = items.map((item, idx) => ({
+		item,
+		index: idx,
+		rootIndex: idx,
+	}));
+
+	return groupEntriesAtLevel(
+		rootEntries,
+		args.positional,
+		0,
+		rollupSpecs,
+		perItemRollups,
+		this,
+		ctx,
+		timeZone,
+		referenceTimeMs,
+		stepCounter,
+	).buckets;
 });

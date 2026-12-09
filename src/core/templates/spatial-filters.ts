@@ -1,16 +1,4 @@
-import {
-	EMPTY_FROZEN_ARRAY,
-	EMPTY_FROZEN_LOCATIONS,
-	getMatchDocument,
-	getOrBuildFrozenLocations,
-	getSpanRef,
-	spanEncloses,
-	type NormalizedAliasLocation,
-	type NormalizedLocations,
-	type NormalizedPropertyLocation,
-	type NormalizedTagLocation,
-	type SpanRef,
-} from '@core/search';
+import { getSpanRef, spanEncloses, type SpanRef } from '@core/search';
 import type { Context, Liquid } from 'liquidjs';
 import {
 	getFilterContext,
@@ -23,29 +11,14 @@ import {
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
 	assertAllowedNamedKeys,
-	assertNoAsClauses,
 	assertNoDirectionModifiers,
 	EMPTY_PARSED_ARG_LIST,
-	type EvaluatedArgList,
 	markLazyFilter,
-	markStructuredEagerFilter,
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
 import { evalExprOuterSync } from './rhizome-context-scope';
 import { unwrapLiquidValue } from './temporal-drop';
-import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
-
-registerFilterPass1Validator('locations', (args, _name, err) => {
-	assertNoDirectionModifiers(args, "'| locations'", err);
-	assertNoAsClauses(args, "'| locations'", err);
-	assertAllowedNamedKeys(args, new Set(), "'| locations'", err);
-	if (args.positional.length > 1) {
-		throw err(
-			"'| locations' accepts at most 1 optional kind argument ('\"tags\"', '\"aliases\"', or '\"properties\"').",
-		);
-	}
-});
 
 for (const spatialFilterName of ['inside', 'encloses'] as const) {
 	registerFilterPass1Validator(spatialFilterName, (args, _name, err) => {
@@ -71,119 +44,6 @@ for (const spatialFilterName of ['inside', 'encloses'] as const) {
 		}
 	});
 }
-
-type LocationsKind = 'tags' | 'aliases' | 'properties';
-
-function parseLocationsKind(rawKindVal: unknown): LocationsKind | null {
-	const u = unwrapLiquidValue(rawKindVal);
-	if (u === undefined || u === null) {
-		return null;
-	}
-	if (typeof u !== 'string') {
-		throw new Error(
-			`Invalid kind in '| locations': expected '"tags"', '"aliases"', or '"properties"'.`,
-		);
-	}
-	const norm = u.trim().toLowerCase();
-	if (norm === 'tags' || norm === 'aliases' || norm === 'properties') {
-		return norm;
-	}
-	throw new Error(
-		`Invalid kind '${u}' in '| locations': expected '"tags"', '"aliases"', or '"properties"'.`,
-	);
-}
-
-function extractSingleNoteLocations(rawEl: unknown): NormalizedLocations | null {
-	const u = unwrapLiquidValue(rawEl);
-	if (u === null || u === undefined || typeof u !== 'object') {
-		return null;
-	}
-	const doc = getMatchDocument(u);
-	if (doc !== undefined) {
-		return getOrBuildFrozenLocations(doc);
-	}
-	if (isRawNormalizedDocument(u)) {
-		return getOrBuildFrozenLocations(u);
-	}
-	if (Object.getPrototypeOf(u) === NULL_MATCH_PROTO) {
-		return EMPTY_FROZEN_LOCATIONS;
-	}
-	if (
-		isPlainRecord(u) &&
-		Object.prototype.hasOwnProperty.call(u, 'locations') &&
-		isPlainRecord(u.locations)
-	) {
-		const locObj = u.locations;
-		return {
-			aliases: Array.isArray(locObj.aliases)
-				? (locObj.aliases as readonly NormalizedAliasLocation[])
-				: EMPTY_FROZEN_ARRAY,
-			tags: Array.isArray(locObj.tags)
-				? (locObj.tags as readonly NormalizedTagLocation[])
-				: EMPTY_FROZEN_ARRAY,
-			properties: Array.isArray(locObj.properties)
-				? (locObj.properties as readonly NormalizedPropertyLocation[])
-				: EMPTY_FROZEN_ARRAY,
-		};
-	}
-	return null;
-}
-
-/**
- * `locations [: "tags" | "aliases" | "properties"]` Stage-2 provenance filter.
- */
-export const locationsFilter = markStructuredEagerFilter(function locationsFilterImpl(
-	this: LiquidFilterThis | void,
-	value: unknown,
-	args: EvaluatedArgList,
-): unknown {
-	checkFilterRenderLimit(this);
-	const kind = args.positional.length > 0 ? parseLocationsKind(args.positional[0]) : null;
-	const u = unwrapLiquidValue(value);
-
-	if (Array.isArray(u)) {
-		if (kind !== null) {
-			const out: unknown[] = [];
-			for (let i = 0; i < u.length; i++) {
-				if (i % FILTER_LIMIT_CHECK_STRIDE === 0) {
-					checkFilterRenderLimit(this);
-				}
-				const locs = extractSingleNoteLocations(u[i]);
-				if (locs === null) continue;
-				const slice = locs[kind];
-				for (let j = 0; j < slice.length; j++) {
-					out.push(slice[j]);
-				}
-			}
-			return out;
-		}
-
-		const aliases: NormalizedAliasLocation[] = [];
-		const tags: NormalizedTagLocation[] = [];
-		const properties: NormalizedPropertyLocation[] = [];
-		for (let i = 0; i < u.length; i++) {
-			if (i % FILTER_LIMIT_CHECK_STRIDE === 0) {
-				checkFilterRenderLimit(this);
-			}
-			const locs = extractSingleNoteLocations(u[i]);
-			if (locs === null) continue;
-			for (let j = 0; j < locs.aliases.length; j++) aliases.push(locs.aliases[j]!);
-			for (let j = 0; j < locs.tags.length; j++) tags.push(locs.tags[j]!);
-			for (let j = 0; j < locs.properties.length; j++) properties.push(locs.properties[j]!);
-		}
-		if (aliases.length === 0 && tags.length === 0 && properties.length === 0) {
-			return EMPTY_FROZEN_LOCATIONS;
-		}
-		return Object.freeze({
-			aliases: aliases.length === 0 ? EMPTY_FROZEN_ARRAY : Object.freeze(aliases),
-			tags: tags.length === 0 ? EMPTY_FROZEN_ARRAY : Object.freeze(tags),
-			properties: properties.length === 0 ? EMPTY_FROZEN_ARRAY : Object.freeze(properties),
-		});
-	}
-
-	const locs = extractSingleNoteLocations(u) ?? EMPTY_FROZEN_LOCATIONS;
-	return kind !== null ? locs[kind] : locs;
-});
 
 interface IndexedSpatialEntry {
 	readonly obj: object;
@@ -552,7 +412,7 @@ export function enclosesFilter(
 }
 
 /**
- * Registers Stage-2 `| locations` and spatial containment filters (`| inside`, `| encloses`) on `liquid`.
+ * Registers spatial containment filters (`| inside`, `| encloses`) on `liquid`.
  */
 export function registerSpatialLiquidFilters(liquid: Liquid): void {
 	const bindLazy = (
@@ -566,7 +426,6 @@ export function registerSpatialLiquidFilters(liquid: Liquid): void {
 			return fn.call(this, input, args);
 		});
 
-	liquid.registerFilter('locations', locationsFilter);
 	liquid.registerFilter('inside', bindLazy(insideFilter));
 	liquid.registerFilter('encloses', bindLazy(enclosesFilter));
 }

@@ -1,6 +1,8 @@
 import { FORBIDDEN_KEYS } from '@core/search';
 import type { Context } from 'liquidjs';
-import type { GroupByBucket } from './group-filter';
+import { type GroupByBucket, isGroupByBucket } from './group-filter';
+
+export { isGroupByBucket } from './group-filter';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -17,6 +19,7 @@ import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
+	assertNotQuotedPropertyKey,
 	EMPTY_EVALUATED_ARG_LIST,
 	EMPTY_PARSED_ARG_LIST,
 	type EvaluatedArgList,
@@ -25,8 +28,9 @@ import {
 	type ParsedArgList,
 	type ParsedPositionalArg,
 	registerFilterPass1Validator,
+	resolveDynamicLeafTargetSegmentsSync,
 } from './rhizome-arg-parser';
-import { evalExprOuterSync } from './rhizome-context-scope';
+import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
 import {
 	formatEllipsizedObject,
@@ -49,8 +53,6 @@ export const DEFAULT_LIST_STYLES: readonly ListStyleMarker[] = Object.freeze([
 	'-',
 	'-',
 ]);
-
-const GROUP_BY_BUCKET_KEYS: ReadonlySet<string> = new Set(['name', 'items', 'size', 'groups']);
 
 /**
  * Resolves the `markers:` option value (`string` or `string[]` of `'-'`, `'1.'`, `'...'`)
@@ -102,39 +104,6 @@ export function resolveListMarkers(rawMarkers: unknown): readonly ListStyleMarke
 		return Object.freeze(explicitStyles);
 	}
 	return Object.freeze(explicitStyles);
-}
-
-/**
- * Structural type guard for `GroupByBucket` objects produced by `group`.
- */
-export function isGroupByBucket(val: unknown): val is GroupByBucket {
-	const u = unwrapLiquidValue(val);
-	if (!isPlainRecord(u)) return false;
-
-	const ownKeys = Object.keys(u).filter((k) => !FORBIDDEN_KEYS.has(k));
-	if (ownKeys.length < 3 || ownKeys.length > 4) return false;
-	for (const k of ownKeys) {
-		if (!GROUP_BY_BUCKET_KEYS.has(k)) return false;
-	}
-	if (
-		!Object.prototype.hasOwnProperty.call(u, 'name') ||
-		!Object.prototype.hasOwnProperty.call(u, 'items') ||
-		!Object.prototype.hasOwnProperty.call(u, 'size')
-	) {
-		return false;
-	}
-	const items = unwrapLiquidValue(u.items);
-	const size = unwrapLiquidValue(u.size);
-	const groups = Object.prototype.hasOwnProperty.call(u, 'groups')
-		? unwrapLiquidValue(u.groups)
-		: undefined;
-
-	return (
-		Array.isArray(items) &&
-		typeof size === 'number' &&
-		Number.isFinite(size) &&
-		(groups === undefined || Array.isArray(groups))
-	);
 }
 
 registerFilterPass1Validator('sentence', (args, _name, err) => {
@@ -336,7 +305,9 @@ function formatLeafItemAtHorizon(rawItem: unknown, env: ListRenderEnv): string |
 	if (isPlainRecord(u)) {
 		const obj =
 			env.projections.length > 0
-				? projectRecordFromPositionalArgs(u, env.projections, env.ctx)
+				? projectRecordFromPositionalArgs(u, env.projections, env.ctx, {
+						allowUnnamedSingleHeadline: true,
+					})
 				: u;
 		const keys = getNonVacuousKeys(obj);
 		if (keys.length === 0) return null;
@@ -346,6 +317,13 @@ function formatLeafItemAtHorizon(rawItem: unknown, env: ListRenderEnv): string |
 		return formatEllipsizedObject(obj);
 	}
 	if (env.projections.length > 0) {
+		if (
+			env.projections.length === 1 &&
+			env.projections[0]!.targetPath === null &&
+			resolveDynamicLeafTargetSegmentsSync(env.projections[0]!, env.ctx) === null
+		) {
+			return formatHorizonAtom(evalExprWithItemSync(env.projections[0]!.expr, env.ctx, u));
+		}
 		return null;
 	}
 	return formatHorizonAtom(u);
@@ -457,7 +435,9 @@ function renderObjectItemInArray(
 ): RenderListResult {
 	const obj =
 		applyLeafSelectors && env.projections.length > 0
-			? projectRecordFromPositionalArgs(rawObj, env.projections, env.ctx)
+			? projectRecordFromPositionalArgs(rawObj, env.projections, env.ctx, {
+					allowUnnamedSingleHeadline: true,
+				})
 			: rawObj;
 	const keys = getNonVacuousKeys(obj);
 	if (keys.length === 0) {
@@ -693,6 +673,22 @@ export function renderArrayAtDepth(
 		}
 
 		if (applyLeafSelectors && env.projections.length > 0) {
+			if (
+				env.projections.length === 1 &&
+				env.projections[0]!.targetPath === null &&
+				resolveDynamicLeafTargetSegmentsSync(env.projections[0]!, env.ctx) === null
+			) {
+				const projectedScalar = formatTableScalar(
+					evalExprWithItemSync(env.projections[0]!.expr, env.ctx, el),
+				);
+				if (projectedScalar !== null && projectedScalar.length > 0) {
+					const marker = formatMarker(env.styles, depth, itemIdx);
+					const line = formatBulletLine(depth, marker, projectedScalar);
+					recordListRenderLine(env, line);
+					lines.push(line);
+					itemIdx++;
+				}
+			}
 			continue;
 		}
 
@@ -737,7 +733,11 @@ registerFilterPass1Validator('list', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| list'", err);
 	assertAllowedNamedKeys(args, new Set(['markers']), "'| list'", err);
 	assertNoAsClauses(args, "'| list'", err, { allowPositional: true, allowNamed: false });
-	validateProjectionPositionalArgs(args.positional, '| list', err);
+	if (args.positional.length === 1 && args.positional[0]!.targetPath === null) {
+		assertNotQuotedPropertyKey(args.positional[0]!.expr, '| list', err);
+	} else {
+		validateProjectionPositionalArgs(args.positional, '| list', err);
+	}
 });
 
 /**

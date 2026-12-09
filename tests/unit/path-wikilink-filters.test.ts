@@ -4,13 +4,10 @@ import { initEngineConfig, normalizeObsidianMetadata } from '../../src/core/sear
 import {
 	basenameFilter,
 	evaluateInlineRhizomeExpression,
-	extensionFilter,
 	parentFilter,
 	pathFilter,
 	projectVaultQueryMatch,
 	renderRhizomeTemplate,
-	segmentsFilter,
-	subpathFilter,
 } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
@@ -99,13 +96,13 @@ describe('Path decomposition filters & | wikilink', () => {
 		const source = [
 			'{% query notes %}{% endquery %}',
 			'{% assign n = query.notes[0] %}',
-			'note_path={{ n | path }}|note_sub={{ n | subpath }}|note_parent={{ n | parent }}|note_base={{ n | basename }}|note_ext={{ n | extension }}|note_segs={{ n | segments | json }}',
-			'str_all={{ "a/b.v1/c.md#Heading" | path }}|{{ "a/b.v1/c.md#Heading" | subpath }}|{{ "a/b.v1/c.md#Heading" | parent }}|{{ "a/b.v1/c.md#Heading" | basename }}|{{ "a/b.v1/c.md#Heading" | extension }}|{{ "a/b.v1/c.md#Heading" | segments | json }}',
-			'root_str={{ "Root.md" | parent }}|{{ "a/b" | extension }}|{{ "" | segments | json }}',
+			'note_path={{ n | path }}|note_parent={{ n | parent }}|note_base={{ n | basename }}|note_ext={{ n.file.extension }}|note_segs={{ n | path | split: "/" | json }}',
+			'str_all={{ "a/b.v1/c.md#Heading" | path }}|{{ "a/b.v1/c.md#Heading" | parent }}|{{ "a/b.v1/c.md#Heading" | basename }}|{{ "a/b.v1/c.md#Heading" | path | split: "/" | json }}',
+			'root_str={{ "Root.md" | parent }}|{{ "Root.md" | basename }}',
 			'links_paths={{ n.links | path | json }}',
-			'links_subs={{ n.links | subpath | json }}',
-			'self_blk={{ n.links[3] | extension }}|{{ n.links[3] | basename }}|{{ n.links[3] | segments | json }}',
-			'origin_parts={{ n.headings[0] | path }}|{{ n.headings[0] | subpath }}|{{ n.headings[0] | basename }}',
+			'links_subs={{ n.links | map: subpath | json }}',
+			'self_blk={{ n.links[3] | basename }}|{{ n.links[3] | path | split: "/" | json }}',
+			'origin_parts={{ n.headings[0] | path }}|{{ n.headings[0] | basename }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -113,18 +110,16 @@ describe('Path decomposition filters & | wikilink', () => {
 		});
 		expect(res.ok).toBe(true);
 		expect(res.markdown).toContain(
-			'note_path=Archive/2026/Q4 Report.md|note_sub=|note_parent=Archive/2026|note_base=Q4 Report|note_ext=md|note_segs=["Archive","2026","Q4 Report.md"]',
+			'note_path=Archive/2026/Q4 Report.md|note_parent=Archive/2026|note_base=Q4 Report|note_ext=md|note_segs=["Archive","2026","Q4 Report.md"]',
 		);
-		expect(res.markdown).toContain(
-			'str_all=a/b.v1/c.md|#Heading|a/b.v1|c|md|["a","b.v1","c.md"]',
-		);
-		expect(res.markdown).toContain('root_str=||[]');
+		expect(res.markdown).toContain('str_all=a/b.v1/c.md|a/b.v1|c|["a","b.v1","c.md"]');
+		expect(res.markdown).toContain('root_str=|Root');
 		expect(res.markdown).toContain(
 			'links_paths=["People/Alice.md","People/Bob.md",null,"Archive/2026/Q4 Report.md"]',
 		);
 		expect(res.markdown).toContain('links_subs=["#Bio","#Role","#Intro","^summary-block"]');
-		expect(res.markdown).toContain('self_blk=md|Q4 Report|["Archive","2026","Q4 Report.md"]');
-		expect(res.markdown).toContain('origin_parts=Archive/2026/Q4 Report.md|#Summary|Q4 Report');
+		expect(res.markdown).toContain('self_blk=Q4 Report|["Archive","2026","Q4 Report.md"]');
+		expect(res.markdown).toContain('origin_parts=Archive/2026/Q4 Report.md|Q4 Report');
 	});
 
 	it('constructs wikilinks and embeds across strings, notes, links, origins, custom labels, subpaths, and Markdown tables', async () => {
@@ -185,7 +180,7 @@ describe('Path decomposition filters & | wikilink', () => {
 		}
 	});
 
-	it('property: path/subpath and parent/basename/extension round-trip invariants hold across arbitrary vault paths', async () => {
+	it('property: path/parent/basename round-trip invariants hold across arbitrary vault paths', async () => {
 		const segArb = fc
 			.stringMatching(/^[A-Za-z0-9 _-]{1,12}$/)
 			.filter((s) => s.trim().length > 0);
@@ -210,11 +205,8 @@ describe('Path decomposition filters & | wikilink', () => {
 					const fullTarget = `${fullPath}${sub}`;
 
 					expect(pathFilter(fullTarget)).toBe(fullPath);
-					expect(subpathFilter(fullTarget)).toBe(sub);
 					expect(parentFilter(fullTarget)).toBe(folderSegs.join('/'));
 					expect(basenameFilter(fullTarget)).toBe(base);
-					expect(extensionFilter(fullTarget)).toBe(ext);
-					expect(segmentsFilter(fullTarget)).toEqual([...folderSegs, leaf]);
 				},
 			),
 		);

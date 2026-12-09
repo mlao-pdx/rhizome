@@ -135,7 +135,7 @@ function buildSpatialFixtureNote(path = 'Projects/Design.md') {
 	return { doc, match: projectVaultQueryMatch(doc) };
 }
 
-describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | encloses', () => {
+describe('Stage-1/2 lean payload, sandbox hardening, .locations, | inside, & | encloses', () => {
 	it('enforces the 11-key VaultQueryMatch hidden class, shared empty singletons, NullMatchProto, and lazy Stage-2 .locations', () => {
 		const emptyDoc = normalizeObsidianMetadata(
 			{
@@ -206,9 +206,9 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 			'{% assign kc = "constructor" %}{% assign kp = "__proto__" %}{% assign kt = "toString" %}{% assign s = "x" %}',
 			'c1={{ this.file[kc] }}|c2={{ this[kp] }}|c3={{ this.tags[kc] }}|c4={{ s[kc] }}|c5={{ this.file[kt] }}',
 			'ok_drop={{ @today }}:{{ @today.grain }}|ok_size={{ this.tags.size }}|ok_loc={{ this.locations.tags | size }}',
-			'where_loc={{ query.notes | where: (locations.tags | size), 5 | basename | join: "," }}',
-			'pipe_loc={{ this | locations: "tags" | map: tag | join: "," }}',
-			'{% assign agg_locs = query.notes | locations %}agg_loc={{ agg_locs.aliases | map: alias | join: "," }}',
+			'where_loc={{ query.notes | where: ((locations.tags | size) == 5) | basename | join: "," }}',
+			'pipe_loc={{ this.locations.tags | map: tag | join: "," }}',
+			'{% assign agg_locs = query.notes.locations.aliases | flatten %}agg_loc={{ agg_locs | map: alias | join: "," }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -274,17 +274,17 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 			'{% assign task_tree = n.tasks | encloses: n.tasks as subtasks, direct: true %}',
 			'subtasks={% for t in task_tree %}{{ t.symbol }}:{{ t.subtasks | size }};{% endfor %}',
 			// 4. Inline properties inside tasks (on task line + indented child line, direct vs transitive)
-			'{% assign task_props_all = n.tasks | encloses: (n | locations: "properties") as props %}',
-			'{% assign task_props_direct = n.tasks | encloses: (n | locations: "properties") as props, direct: true %}',
+			'{% assign task_props_all = n.tasks | encloses: n.locations.properties as props %}',
+			'{% assign task_props_direct = n.tasks | encloses: n.locations.properties as props, direct: true %}',
 			't0_all={{ task_props_all[0].props | map: property | join: "+" }}',
 			't0_direct={{ task_props_direct[0].props | map: property | join: "+" }}',
 			't1_direct={{ task_props_direct[1].props | map: value | join: "+" }}',
 			// 5. Frontmatter properties have no body span -> never inside any heading
-			'fm_inside={{ (n | locations: "properties") | inside: n.headings | map: property | join: "," }}',
+			'fm_inside={{ n.locations.properties | inside: n.headings | map: property | join: "," }}',
 			// 6. Cross-note isolation: items from Design.md are never inside headings of Other.md
 			'cross_note={{ n.tasks | inside: query.notes[1].headings | size }}',
 			// 7. Pipeline chaining: `encloses ... as ... | inside ... as ...` preserves SpanRef across clones!
-			'{% assign chained = n.tasks | encloses: (n | locations: "tags") as enclosedTags | inside: n.headings as sec %}',
+			'{% assign chained = n.tasks | encloses: n.locations.tags as enclosedTags | inside: n.headings as sec %}',
 			'chained={{ chained[0].sec.text }}:{{ chained[0].enclosedTags | map: tag | join: "+" }}',
 			// 8. Filter mode without `as` + scalar boolean mode + scalar vs 1-element array consistency on `encloses ... direct: true`
 			'{% assign scalar_sec = n.headings[1] | encloses: n.tasks as directTasks, direct: true %}',
@@ -533,8 +533,8 @@ describe('Stage-1/2 lean payload, sandbox hardening, | locations, | inside, & | 
 					const tpl = [
 						'{% query notes %}{% endquery %}',
 						'{% assign n = query.notes[0] %}',
-						'{% assign by_inside = (n | locations: "tags") | inside: n.headings as parent %}',
-						'{% assign by_encloses = n.headings | encloses: (n | locations: "tags") as children, direct: true %}',
+						'{% assign by_inside = n.locations.tags | inside: n.headings as parent %}',
+						'{% assign by_encloses = n.headings | encloses: n.locations.tags as children, direct: true %}',
 						'{{ by_inside | json }}|||{{ by_encloses | json }}',
 					].join('');
 

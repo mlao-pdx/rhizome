@@ -1,18 +1,21 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-	aggFilter,
+	avgFilter,
 	compareRhizomeValues,
+	cumulativeFilter,
+	flattenFilter,
 	groupFilter,
+	isGroupByBucket,
 	isVacuousSortOrGroupValue,
 	listFilter,
-	mergeValues,
+	maxFilter,
+	minFilter,
 	parseArgListFromString,
-	percentFilter,
 	pickFilter,
-	pruneFilter,
 	sentenceFilter,
 	sortFilter,
+	sumFilter,
 	tableFilter,
 	uriFilter,
 } from '../../src/core/templates';
@@ -35,6 +38,22 @@ const RESERVED_WORDS = new Set([
 	'and',
 	'or',
 	'contains',
+	'name',
+	'items',
+	'size',
+	'groups',
+	'file',
+	'properties',
+	'tags',
+	'aliases',
+	'cssclasses',
+	'headings',
+	'links',
+	'embeds',
+	'blocks',
+	'tasks',
+	'backlinks',
+	'locations',
 ]);
 
 const safeKeyArb = fc
@@ -57,7 +76,7 @@ const cellValueArb = fc.oneof(
 const recordArb = fc.dictionary(safeKeyArb, cellValueArb, { maxKeys: 6 });
 
 describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
-	it('Pure Immutability Invariant: pick, prune, merge, agg, and percent never mutate input objects or arrays', async () => {
+	it('Pure Immutability Invariant: pick, group rollups, cumulative, flatten, and scalar reducers never mutate input objects or arrays', async () => {
 		await assertProperty(
 			'templates/payload-filters__immutability-invariant',
 			fc.property(
@@ -65,17 +84,18 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				fc.array(safeKeyArb, { minLength: 1, maxLength: 4 }),
 				(rows, keys) => {
 					const snapshotBefore = JSON.stringify(rows);
-					const parsedKeys = parseArgListFromString(keys.join(', '));
+					const uniqueKeys = [...new Set(keys)];
+					const parsedKeys = parseArgListFromString(uniqueKeys.join(', '));
 
 					pickFilter(rows, parsedKeys);
-					pruneFilter(rows, parsedKeys);
-					mergeValues(rows);
-					if (rows.length > 0) {
-						mergeValues(rows[0], rows);
-						mergeValues(rows, rows[0]);
-						mergeValues(rows, rows);
-					}
-					aggFilter(rows, parsedKeys);
+					flattenFilter(rows);
+					const k0 = uniqueKeys[0]!;
+					sumFilter(rows, parseArgListFromString(k0));
+					avgFilter(rows, parseArgListFromString(k0));
+					minFilter(rows, parseArgListFromString(k0));
+					maxFilter(rows, parseArgListFromString(k0));
+					groupFilter(rows, parseArgListFromString(`${k0}, sum: ${k0} as total_${k0}`));
+					cumulativeFilter(rows, parseArgListFromString(`sum: ${k0} as run_${k0}`));
 
 					expect(JSON.stringify(rows)).toBe(snapshotBefore);
 				},
@@ -83,182 +103,181 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 		);
 	});
 
-	it('Merge Algebraic & Vacuous Collision Invariant: (arr | merge) === ({} | merge: arr) and leading vacuous scalars never produce [null, ...]', async () => {
-		await assertProperty(
-			'templates/payload-filters__merge-fold-and-vacuous-collision',
-			fc.property(fc.array(recordArb, { minLength: 0, maxLength: 10 }), (rows) => {
-				const foldShorthand = mergeValues(rows);
-				const foldExplicit = mergeValues({}, rows);
-				expect(foldShorthand).toEqual(foldExplicit);
-
-				const scalarOnlyRows = rows.map((r) => {
-					const copy: Record<string, unknown> = {};
-					for (const [k, v] of Object.entries(r)) {
-						if (!Array.isArray(v)) {
-							copy[k] = v;
-						}
-					}
-					return copy;
-				});
-				const mergedScalars = mergeValues(scalarOnlyRows) as Record<string, unknown>;
-				for (const val of Object.values(mergedScalars)) {
-					if (Array.isArray(val)) {
-						for (const item of val) {
-							expect(item).not.toBeNull();
-							expect(item).not.toBe('');
-						}
-					}
-				}
-			}),
-		);
-	});
-
-	it('Aggregate Mathematical Invariant: valueCount, sum, average, min <= average <= max, and interval === [min, max] hold across arbitrary numeric/null/array rows', async () => {
-		const numericOrNullOrArrayArb = fc.oneof(
+	it('Cumulative & Scalar Reducer Equivalence Invariant: last row of cumulative matches whole-array sum/avg/min/max and min <= avg <= max across numeric/null/chaotic/array rows', async () => {
+		const numericOrChaoticOrArrayArb = fc.oneof(
 			fc.constant(null),
 			fc.constant(undefined),
 			fc.constant(''),
+			fc.constant('TBD'),
+			fc.constant('N/A'),
 			fc.double({ min: -1e6, max: 1e6, noNaN: true, noDefaultInfinity: true }),
 			fc.array(
 				fc.oneof(
 					fc.constant(null),
 					fc.constant(''),
+					fc.constant('outlier'),
 					fc.double({ min: -1e6, max: 1e6, noNaN: true, noDefaultInfinity: true }),
 				),
 				{ minLength: 0, maxLength: 5 },
 			),
 		);
-		const valArgs = parseArgListFromString('val');
+		const valArg = parseArgListFromString('val');
+		const cumArgs = parseArgListFromString(
+			'sum: val as s, avg: val as a, min: val as mn, max: val as mx, count: (val is present) as c',
+		);
 
 		await assertProperty(
-			'templates/payload-filters__aggregate-numeric-invariants',
+			'templates/payload-filters__cumulative-and-reducer-numeric-invariants',
 			fc.property(
-				fc.array(numericOrNullOrArrayArb, { minLength: 0, maxLength: 15 }),
+				fc.array(numericOrChaoticOrArrayArb, { minLength: 0, maxLength: 15 }),
 				(rawValues) => {
 					const rows = rawValues.map((v) => ({ val: v }));
-					const agg = aggFilter(rows, valArgs);
+					const cum = cumulativeFilter(rows, cumArgs) as Array<Record<string, unknown>>;
+					expect(cum).toHaveLength(rows.length);
 
-					expect(agg).toHaveLength(rows.length);
-					expect(agg.totalIndexCount).toBe(rows.length);
+					const wholeSum = sumFilter(rows, valArg);
+					const wholeAvg = avgFilter(rows, valArg);
+					const wholeMin = minFilter(rows, valArg);
+					const wholeMax = maxFilter(rows, valArg);
 
-					const expectedValidNumbers: number[] = [];
+					const seenNums: number[] = [];
 					for (let i = 0; i < rows.length; i++) {
 						const v = rawValues[i];
 						const items = Array.isArray(v) ? v : [v];
 						for (const item of items) {
 							if (typeof item === 'number' && Number.isFinite(item)) {
-								expectedValidNumbers.push(item === 0 ? 0 : item);
+								seenNums.push(item === 0 ? 0 : item);
 							}
 						}
-
-						const step = agg[i] as Record<string, unknown>;
-						expect(step.indexCount).toBe(i + 1);
-						expect(step.valueCount).toBe(expectedValidNumbers.length);
-
-						if (expectedValidNumbers.length === 0) {
-							expect(step.sum).toBeNull();
-							expect(step.average).toBeNull();
-							expect(step.min).toBeNull();
-							expect(step.max).toBeNull();
-							expect(step.interval).toBeNull();
+						const step = cum[i]!;
+						if (seenNums.length === 0) {
+							expect(step.s).toBe(0);
+							expect(step.a).toBeNull();
+							expect(step.mn).toBeNull();
+							expect(step.mx).toBeNull();
 						} else {
-							const minVal = step.min as number;
-							const maxVal = step.max as number;
-							const avgVal = step.average as number;
+							const minVal = step.mn as number;
+							const maxVal = step.mx as number;
+							const avgVal = step.a as number;
 							expect(minVal).toBeLessThanOrEqual(maxVal);
 							expect(avgVal).toBeGreaterThanOrEqual(minVal - 1e-7);
 							expect(avgVal).toBeLessThanOrEqual(maxVal + 1e-7);
-							expect(step.interval).toEqual([minVal, maxVal]);
 						}
 					}
 
 					if (rows.length > 0) {
-						const lastStep = agg[rows.length - 1] as Record<string, unknown>;
-						expect(agg.totalValueCount).toBe(lastStep.valueCount);
-						expect(agg.totalSum).toBe(lastStep.sum);
-						expect(agg.totalAverage).toBe(lastStep.average);
-						expect(agg.totalMin).toBe(lastStep.min);
-						expect(agg.totalMax).toBe(lastStep.max);
-						expect(agg.totalInterval).toEqual(lastStep.interval);
+						const last = cum[rows.length - 1]!;
+						expect(last.s).toBe(wholeSum);
+						expect(last.a).toBe(wholeAvg);
+						expect(last.mn).toBe(wholeMin);
+						expect(last.mx).toBe(wholeMax);
 					} else {
-						expect(agg.totalValueCount).toBe(0);
-						expect(agg.totalSum).toBeNull();
-						expect(agg.totalAverage).toBeNull();
-						expect(agg.totalMin).toBeNull();
-						expect(agg.totalMax).toBeNull();
-						expect(agg.totalInterval).toBeNull();
+						expect(wholeSum).toBe(0);
+						expect(wholeAvg).toBeNull();
+						expect(wholeMin).toBeNull();
+						expect(wholeMax).toBeNull();
 					}
 				},
 			),
 		);
 	});
 
-	it('Multi-Selector Same-outputKey Equivalence Invariant: agg("a as v, b as v") matches agg("v") on [{ v: [a, b] }]', async () => {
-		const scalarNumOrNullArb = fc.oneof(
-			fc.constant(null),
-			fc.constant(''),
-			fc.integer({ min: -5000, max: 5000 }),
+	it('Hierarchical Group Rollup Conservation Invariant: parent bucket sum/count/min/max equal the associative fold of child buckets and match scalar reducers on bucket.items', async () => {
+		const rowItemArb = fc.record({
+			k1: fc.option(fc.constantFrom('Alpha', 'Beta'), { nil: null }),
+			k2: fc.option(fc.constantFrom('Sub1', 'Sub2'), { nil: null }),
+			n: fc.oneof(
+				fc.constant(null),
+				fc.constant(''),
+				fc.constant('TBD'),
+				fc.integer({ min: -500, max: 500 }),
+				fc.array(fc.integer({ min: -100, max: 100 }), { minLength: 0, maxLength: 3 }),
+			),
+			flag: fc.boolean(),
+		});
+
+		const groupArgs = parseArgListFromString(
+			'k1, k2, sum: n as sumN, avg: n as avgN, min: n as minN, max: n as maxN, count: flag as flagCount',
 		);
-		const splitArgs = parseArgListFromString('a as v, b as v');
-		const combArgs = parseArgListFromString('v');
+		const nArg = parseArgListFromString('n');
 
 		await assertProperty(
-			'templates/payload-filters__aggregate-same-outputkey-equivalence',
-			fc.property(
-				fc.array(fc.tuple(scalarNumOrNullArb, scalarNumOrNullArb), {
-					minLength: 0,
-					maxLength: 12,
-				}),
-				(pairs) => {
-					const splitRows = pairs.map(([a, b]) => ({ a, b }));
-					const combinedRows = pairs.map(([a, b]) => ({ v: [a, b] }));
+			'templates/payload-filters__group-hierarchical-rollup-conservation',
+			fc.property(fc.array(rowItemArb, { minLength: 0, maxLength: 16 }), (rows) => {
+				const buckets = groupFilter(rows, groupArgs);
+				let totalSumAcrossRoots = 0;
+				let totalFlagsAcrossRoots = 0;
 
-					const aggSplit = aggFilter(splitRows, splitArgs);
-					const aggCombined = aggFilter(combinedRows, combArgs);
+				for (const b of buckets) {
+					expect(isGroupByBucket(b)).toBe(true);
+					expect(b.sumN).toBe(sumFilter(b.items, nArg));
+					expect(b.avgN).toBe(avgFilter(b.items, nArg));
+					expect(b.minN).toBe(minFilter(b.items, nArg));
+					expect(b.maxN).toBe(maxFilter(b.items, nArg));
 
-					expect(aggSplit).toEqual(aggCombined);
-					expect(aggSplit.v).toEqual(aggCombined.v);
-					expect(aggSplit.totalValueCount).toBe(aggCombined.totalValueCount);
-					expect(aggSplit.totalSum).toBe(aggCombined.totalSum);
-					expect(aggSplit.totalAverage).toBe(aggCombined.totalAverage);
-					expect(aggSplit.totalMin).toBe(aggCombined.totalMin);
-					expect(aggSplit.totalMax).toBe(aggCombined.totalMax);
-					expect(aggSplit.totalInterval).toEqual(aggCombined.totalInterval);
-				},
-			),
+					const childGroups = b.groups ?? [];
+					const sumChildren = childGroups.reduce(
+						(acc, g) => acc + ((g.sumN as number) ?? 0),
+						0,
+					);
+					const countChildren = childGroups.reduce(
+						(acc, g) => acc + ((g.flagCount as number) ?? 0),
+						0,
+					);
+					expect(b.sumN).toBe(sumChildren === 0 ? 0 : sumChildren);
+					expect(b.flagCount).toBe(countChildren);
+
+					totalSumAcrossRoots += b.sumN as number;
+					totalFlagsAcrossRoots += b.flagCount as number;
+				}
+
+				expect(totalSumAcrossRoots === 0 ? 0 : totalSumAcrossRoots).toBe(
+					sumFilter(rows, nArg),
+				);
+				expect(totalFlagsAcrossRoots).toBe(rows.filter((r) => r.flag).length);
+			}),
 		);
 	});
 
-	it('Percent Safety Invariant: percent returns null iff either input is non-numeric or total is 0, and finite number otherwise', async () => {
-		const numOrBadArb = fc.oneof(
-			fc.double({ min: -1e5, max: 1e5, noNaN: true, noDefaultInfinity: true }),
-			fc.constant(0),
-			fc.constant(null),
-			fc.constant(''),
-			fc.constant('not-a-number'),
-		);
+	it('Flatten Depth & Null-Skipping Monotonicity Invariant: flatten(1) preserves depth-2 arrays, flatten(d+1) === flatten(1)(flatten(d)), and null/undefined are stripped', async () => {
+		const nestedArb: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
+			leaf: fc.oneof(
+				fc.constant(null),
+				fc.constant(undefined),
+				fc.integer({ min: -50, max: 50 }),
+				fc.string({ minLength: 0, maxLength: 6 }),
+				fc.boolean(),
+			),
+			node: fc.oneof(
+				{ maxDepth: 3 },
+				tie('leaf'),
+				fc.array(tie('node'), { minLength: 0, maxLength: 4 }),
+			),
+		})).node;
+
+		const mkDepth = (d: number) => ({
+			positional: [d],
+			named: new Map<string, unknown>(),
+			duplicateNamedKeys: [],
+		});
 
 		await assertProperty(
-			'templates/payload-filters__percentage-safety',
-			fc.property(numOrBadArb, numOrBadArb, (val, total) => {
-				const res = percentFilter(val, {
-					positional: [total],
-					named: new Map(),
-					duplicateNamedKeys: [],
-				});
-				const validVal = typeof val === 'number' && Number.isFinite(val);
-				const validTotal =
-					typeof total === 'number' && Number.isFinite(total) && total !== 0;
-				const finiteQuotient =
-					validVal && validTotal && Number.isFinite((val / total) * 100);
+			'templates/payload-filters__flatten-depth-composition-invariant',
+			fc.property(
+				fc.array(nestedArb, { minLength: 0, maxLength: 8 }),
+				fc.integer({ min: 1, max: 3 }),
+				(arr, d) => {
+					const flatD = flattenFilter(arr, mkDepth(d));
+					const flatStep = flattenFilter(flatD, mkDepth(1));
+					const flatDPlus1 = flattenFilter(arr, mkDepth(d + 1));
 
-				if (!finiteQuotient) {
-					expect(res).toBeNull();
-				} else {
-					expect(typeof res).toBe('number');
-					expect(Number.isFinite(res)).toBe(true);
-				}
-			}),
+					expect(flatStep).toEqual(flatDPlus1);
+					for (const el of flatD) {
+						expect(el).not.toBeNull();
+						expect(el).not.toBeUndefined();
+					}
+				},
+			),
 		);
 	});
 
@@ -525,10 +544,10 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 		);
 	});
 
-	it('URI Filter RFC 3986 & Markdown Link Safety Invariant: uri escapes spaces as %20, escapes ( and ) as %28/%29, and round-trips through mode: "decode"', async () => {
-		const decodeArgs = {
+	it('URI Filter RFC 3986 & Markdown Link Safety Invariant: uri escapes spaces as %20, escapes ( and ) as %28/%29 in both component and full modes, and round-trips through decodeURIComponent', async () => {
+		const fullArgs = {
 			positional: [],
-			named: new Map<string, unknown>([['mode', 'decode']]),
+			named: new Map<string, unknown>([['mode', 'full']]),
 			duplicateNamedKeys: [],
 		};
 		const emptyArgs = {
@@ -540,12 +559,25 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 		await assertProperty(
 			'templates/payload-filters__uri-rfc3986-markdown-roundtrip',
 			fc.property(fc.string({ minLength: 0, maxLength: 40 }), (text) => {
+				// Filter out lone UTF-16 surrogates where JS encodeURIComponent throws URIError
+				let wellFormed = true;
+				try {
+					encodeURIComponent(text);
+				} catch {
+					wellFormed = false;
+				}
+				if (!wellFormed) return;
+
 				const encoded = uriFilter(text, emptyArgs);
 				expect(encoded.includes(' ')).toBe(false);
 				expect(encoded.includes('(')).toBe(false);
 				expect(encoded.includes(')')).toBe(false);
-				const decoded = uriFilter(encoded, decodeArgs);
-				expect(decoded).toBe(text);
+				expect(decodeURIComponent(encoded)).toBe(text);
+
+				const fullEncoded = uriFilter(text, fullArgs);
+				expect(fullEncoded.includes(' ')).toBe(false);
+				expect(fullEncoded.includes('(')).toBe(false);
+				expect(fullEncoded.includes(')')).toBe(false);
 			}),
 		);
 	});

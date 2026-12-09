@@ -97,23 +97,13 @@ export function describeLiquidFilterStep(
 	switch (name) {
 		case 'pick':
 			return argsCode ? `projects fields (${argsCode})` : 'projects selected fields (`pick`)';
-		case 'prune':
-			return argsCode ? `removes paths (${argsCode})` : 'removes paths (`prune`)';
-		case 'merge':
-			return argsCode ? `merges keys with ${argsCode}` : 'merges array of objects (`merge`)';
-		case 'percent':
-			return argsCode
-				? `computes percentage of ${argsCode} (\`0..100\` or \`null\`)`
-				: 'computes percentage (`percent`)';
-		case 'agg':
-			return argsCode ? `aggregates records (${argsCode})` : 'aggregates records (`agg`)';
 		case 'sort':
 			return argsCode
 				? `sorts records by ${argsCode} (natural locale- and type-aware)`
 				: 'sorts items (`sort`)';
 		case 'group':
 			return argsCode
-				? `groups records by ${argsCode} into \`{ name, items, size }\` buckets`
+				? `groups records (${argsCode}) into \`{ name, items, size }\` buckets`
 				: 'groups records (`group`)';
 		case 'where':
 			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
@@ -127,12 +117,6 @@ export function describeLiquidFilterStep(
 			return argsCode
 				? `excludes items matching ${argsCode} (retains 4VL \`FALSE\`, \`VACUOUS\`, and \`INVALID\`)`
 				: 'excludes truthy items (`reject`)';
-		case 'find':
-			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
-			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
-			return argsCode
-				? `finds first item (or index) matching ${argsCode}`
-				: 'finds first matching item (`find`)';
 		case 'has':
 			if (rawArgs.length === 1) concepts.add('epistemic-4vl');
 			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
@@ -142,14 +126,24 @@ export function describeLiquidFilterStep(
 		case 'map':
 			if (rawArgs.some((a) => a.includes('.('))) concepts.add('classifier-selectors');
 			return argsCode ? `evaluates ${argsCode} for each item` : 'maps expression (`map`)';
+		case 'flatten':
+			return argsCode
+				? `flattens nested arrays (${argsCode} level(s))`
+				: 'flattens nested arrays by 1 level (`flatten`)';
 		case 'unique':
 			return argsCode ? `deduplicates items by ${argsCode}` : 'deduplicates items (`unique`)';
-		case 'compact':
-			return argsCode
-				? `removes items where ${argsCode} is null/empty`
-				: 'removes null/empty elements (`compact`)';
 		case 'sum':
-			return argsCode ? `sums numeric ${argsCode} values` : 'sums numeric values (`sum`)';
+			return argsCode ? `sums ${argsCode} values` : 'sums values (`sum`)';
+		case 'avg':
+			return argsCode ? `averages ${argsCode} values` : 'computes arithmetic mean (`avg`)';
+		case 'min':
+			return argsCode ? `finds minimum ${argsCode} value` : 'finds minimum value (`min`)';
+		case 'max':
+			return argsCode ? `finds maximum ${argsCode} value` : 'finds maximum value (`max`)';
+		case 'cumulative':
+			return argsCode
+				? `attaches running step metrics (${argsCode})`
+				: 'attaches running step metrics (`cumulative`)';
 		case 'table':
 			return argsCode
 				? `renders a Markdown table (${argsCode})`
@@ -226,31 +220,21 @@ export function describeLiquidFilterStep(
 		case 'truncate':
 			return argsCode ? `truncates text (${argsCode})` : 'truncates text (`truncate`)';
 		case 'slug':
-			return argsCode ? `formats URL/file slug (${argsCode})` : 'formats slug (`slug`)';
+			return 'formats Unicode lowercase slug (`slug`)';
 		case 'uri':
 			return argsCode
-				? `applies RFC 3986 / Markdown-safe URI transform (${argsCode})`
+				? `applies RFC 3986 / Markdown-safe URI encoding (${argsCode})`
 				: 'URI-encodes string (`uri`)';
 		case 'path':
 			return 'extracts file path (`path`)';
-		case 'subpath':
-			return 'extracts `#...` subpath (`subpath`)';
 		case 'parent':
 			return 'extracts parent folder path (`parent`)';
 		case 'basename':
 			return 'extracts leaf filename without extension (`basename`)';
-		case 'extension':
-			return 'extracts file extension (`extension`)';
-		case 'segments':
-			return 'splits path into `/` segments (`segments`)';
 		case 'wikilink':
 			return argsCode
 				? `constructs Obsidian wikilink (${argsCode})`
 				: 'constructs Obsidian wikilink (`wikilink`)';
-		case 'locations':
-			return argsCode
-				? `extracts Stage-2 occurrence provenance (${argsCode})`
-				: 'extracts Stage-2 occurrence provenance (`locations`)';
 		case 'inside':
 			return argsCode
 				? `filters or binds items spatially inside ${argsCode}`
@@ -271,8 +255,6 @@ export function describeLiquidFilterStep(
 			return 'computes absolute value (`abs`)';
 		case 'clamp':
 			return argsCode ? `clamps number (${argsCode})` : 'clamps number (`clamp`)';
-		case 'int':
-			return 'truncates to integer (`int`)';
 		case 'json':
 			return 'serializes to JSON (`json`)';
 		default:

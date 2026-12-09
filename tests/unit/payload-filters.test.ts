@@ -1,33 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-	aggFilter,
+	avgFilter,
 	createQueryTagEnvironment,
 	createRhizomeLiquidInstance,
-	findFilter,
+	cumulativeFilter,
+	flattenFilter,
 	groupFilter,
 	hasFilter,
+	isGroupByBucket,
 	mapFilter,
-	mergeValues,
+	maxFilter,
+	minFilter,
 	parseArgListFromString,
-	percentFilter,
 	pickFilter,
-	pruneFilter,
 	rejectFilter,
 	renderRhizomeTemplate,
 	sortFilter,
 	sumFilter,
+	tableFilter,
 	TemporalDrop,
 	uniqueFilter,
 	whereFilter,
 } from '../../src/core/templates';
-
-function evalPos(...vals: unknown[]) {
-	return {
-		positional: vals,
-		named: new Map<string, unknown>(),
-		duplicateNamedKeys: [],
-	};
-}
 
 describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 	describe('pick filter', () => {
@@ -131,321 +125,195 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 		});
 	});
 
-	describe('prune filter', () => {
-		it('non-destructively removes root and deep-dotted paths from objects and arrays while preserving siblings and case-sensitivity', () => {
-			const origProps = {
-				Owner: 'Alice',
-				owner: 'Bob',
-				secret: 'xyz',
-			};
-			const origFile = {
-				path: 'Notes/A.md',
-				basename: 'A',
-				size: 512,
-			};
-			const doc = {
-				file: origFile,
-				tags: ['a'],
-				tagLocations: [{ tag: 'a', line: 1 }],
-				properties: origProps,
-			};
+	describe('scalar reducers (sum, avg, min, max) & flatten', () => {
+		it('computes sum, avg, min, and max over numbers, numeric strings, nested arrays, chaotic text outliers, temporal intervals, and domain conflicts', () => {
+			expect(sumFilter([])).toBe(0);
+			expect(avgFilter([])).toBeNull();
+			expect(minFilter([])).toBeNull();
+			expect(maxFilter([])).toBeNull();
 
-			const pruned = pruneFilter(
-				doc,
+			expect(sumFilter([null, '', 'TBD', 'N/A'])).toBe(0);
+			expect(avgFilter([null, '', 'TBD', 'N/A'])).toBeNull();
+			expect(minFilter([null, '', 'TBD', 'N/A'])).toBeNull();
+			expect(maxFilter([null, '', 'TBD', 'N/A'])).toBeNull();
+
+			const mixedNums = [{ scores: [10, '20', null, '', 'TBD'] }, { scores: 30 }];
+			expect(sumFilter(mixedNums, parseArgListFromString('scores'))).toBe(60);
+			expect(avgFilter(mixedNums, parseArgListFromString('scores'))).toBe(20);
+			expect(minFilter(mixedNums, parseArgListFromString('scores'))).toBe(10);
+			expect(maxFilter(mixedNums, parseArgListFromString('scores'))).toBe(30);
+
+			const temporalRows = [
+				{ due: '2026-03-10' },
+				{ due: '2026-03-01..2026-03-05' },
+				{ due: null },
+				{ due: 'TBD' },
+			];
+			expect(sumFilter(temporalRows, parseArgListFromString('due'))).toBeNull();
+			expect(avgFilter(temporalRows, parseArgListFromString('due'))).toBeNull();
+			const minDue = minFilter(temporalRows, parseArgListFromString('due'));
+			const maxDue = maxFilter(temporalRows, parseArgListFromString('due'));
+			expect(minDue).toBeInstanceOf(TemporalDrop);
+			expect(String(minDue)).toBe('2026-03-01..2026-03-05');
+			expect(String(maxDue)).toBe('2026-03-10');
+
+			// True domain conflict: number + temporal -> null
+			const conflicted = [{ v: 42 }, { v: '2026-03-10' }];
+			expect(sumFilter(conflicted, parseArgListFromString('v'))).toBeNull();
+			expect(avgFilter(conflicted, parseArgListFromString('v'))).toBeNull();
+			expect(minFilter(conflicted, parseArgListFromString('v'))).toBeNull();
+			expect(maxFilter(conflicted, parseArgListFromString('v'))).toBeNull();
+		});
+
+		it('flattens nested arrays by 1 level by default or by explicit positive integer depth while skipping null/undefined', () => {
+			expect(flattenFilter([['a', ['inner1', 'inner2']], null, undefined, ['b']])).toEqual([
+				'a',
+				['inner1', 'inner2'],
+				'b',
+			]);
+
+			expect(
+				flattenFilter([['a', ['inner1', null, 'inner2']], ['b']], {
+					positional: [2],
+					named: new Map(),
+					duplicateNamedKeys: [],
+				}),
+			).toEqual(['a', 'inner1', 'inner2', 'b']);
+
+			expect(flattenFilter('not-an-array')).toEqual([]);
+		});
+	});
+
+	describe('group rollups, GROUP_BY_BUCKET_SYMBOL branding, table omission, and cumulative', () => {
+		it('attaches repeatable sum/count/avg/min/max rollups onto 1-level and multi-level group buckets bottom-up and omits items/groups in | table', () => {
+			const tasks = [
+				{ team: 'Core', stage: 'open', hours: 4, done: true, due: '2026-04-02' },
+				{ team: 'Core', stage: 'open', hours: null, done: false, due: '2026-04-05' },
+				{ team: 'Core', stage: 'closed', hours: 6, done: true, due: '2026-04-01' },
+				{ team: null, stage: 'open', hours: 2, done: false, due: null },
+			];
+
+			const buckets = groupFilter(
+				tasks,
 				parseArgListFromString(
-					'tagLocations, file.size, properties.Owner, properties.nonexistent.deep',
+					'team, stage, sum: hours, avg: hours as meanHours, count: done as completed, min: due as firstDue, max: due as lastDue',
 				),
-			) as Record<string, unknown>;
-
-			expect(pruned).toEqual({
-				file: { path: 'Notes/A.md', basename: 'A' },
-				tags: ['a'],
-				properties: { owner: 'Bob', secret: 'xyz' },
-			});
-			expect(origFile.size).toBe(512);
-			expect(origProps.Owner).toBe('Alice');
-			expect(doc.tagLocations).toHaveLength(1);
-
-			const arrPruned = pruneFilter(
-				[doc],
-				parseArgListFromString('tagLocations, properties.secret'),
 			);
-			expect(arrPruned).toEqual([
-				{
-					file: { path: 'Notes/A.md', basename: 'A', size: 512 },
-					tags: ['a'],
-					properties: { Owner: 'Alice', owner: 'Bob' },
-				},
-			]);
+
+			expect(buckets).toHaveLength(2);
+			const core = buckets[0]!;
+			expect(isGroupByBucket(core)).toBe(true);
+			expect(core.name).toBe('Core');
+			expect(core.size).toBe(3);
+			expect(core.hours).toBe(10);
+			expect(core.meanHours).toBe(5);
+			expect(core.completed).toBe(2);
+			expect(String(core.firstDue)).toBe('2026-04-01');
+			expect(String(core.lastDue)).toBe('2026-04-05');
+
+			expect(core.groups).toHaveLength(2);
+			expect(core.groups?.[0]?.hours).toBe(4);
+			expect(core.groups?.[0]?.meanHours).toBe(4);
+			expect(core.groups?.[0]?.completed).toBe(1);
+			expect(core.groups?.[1]?.hours).toBe(6);
+
+			const unfiled = buckets[1]!;
+			expect(unfiled.name).toBeNull();
+			expect(unfiled.hours).toBe(2);
+			expect(unfiled.completed).toBe(0);
+			expect(unfiled.firstDue).toBeNull();
+
+			// Default `| table` on GroupByBucket[] omits `items` and `groups` while keeping `name`, `size`, and rollups
+			const flatGrouped = groupFilter(
+				tasks,
+				parseArgListFromString('team, sum: hours, count: done as completed'),
+			);
+			const mdTable = tableFilter(flatGrouped);
+			expect(mdTable).toBe(
+				[
+					'',
+					'| name | size | hours | completed |',
+					'| :--- | :--- | :--- | :--- |',
+					'| Core | 3 | 10 | 2 |',
+					'|  | 1 | 2 | 0 |',
+					'',
+				].join('\n'),
+			);
 		});
-	});
 
-	describe('merge filter', () => {
-		it('handles all 5 shape combinations with lhs dictating the output shape and vacuous-aware collision resolution', () => {
-			expect(
-				mergeValues(
-					{ a: null, b: 'first', c: [null, 'x'] },
-					{ a: 'filled', b: 'second', c: '', d: 42 },
-				),
-			).toEqual({
-				a: 'filled',
-				b: ['first', 'second'],
-				c: [null, 'x'],
-				d: 42,
-			});
-
-			expect(mergeValues({}, [{ k1: 'v1' }, { k1: 'v2', k2: 'v2' }])).toEqual({
-				k1: ['v1', 'v2'],
-				k2: 'v2',
-			});
-
-			expect(
-				mergeValues([
-					{ k1: '', k2: 'init' },
-					{ k1: 'v1', k2: null },
-					{ k1: 'v2', k2: 'final' },
-				]),
-			).toEqual({
-				k1: ['v1', 'v2'],
-				k2: ['init', 'final'],
-			});
-
-			expect(
-				mergeValues([{ id: 1 }, { id: 2, source: 'local' }], { source: 'vault' }),
-			).toEqual([
-				{ id: 1, source: 'vault' },
-				{ id: 2, source: ['local', 'vault'] },
-			]);
-
-			expect(
-				mergeValues(
-					[{ id: 1, tag: 'a' }, { id: 2, tag: 'b' }, { id: 3 }],
-					[{ score: 10, tag: 'x' }, { score: 20 }],
-				),
-			).toEqual([
-				{ id: 1, tag: ['a', 'x'], score: 10 },
-				{ id: 2, tag: 'b', score: 20 },
-				{ id: 3 },
-			]);
-		});
-	});
-
-	describe('agg filter (camelCase metrics)', () => {
-		it('computes single-pass cumulative and total* camelCase metrics with SQL NULL semantics and single-attribute shorthand', () => {
+		it('computes single-pass running metrics in | cumulative while preserving record prototypes and bucket branding', () => {
 			const rows = [
-				{ properties: { amount: 10 } },
-				{ properties: { amount: null } },
-				{ properties: { amount: '' } },
-				{ properties: { amount: 20 } },
+				{ title: 'Chapter 1', words: 1000, edited: true },
+				{ title: 'Chapter 2', words: null, edited: false },
+				{ title: 'Chapter 3', words: 2000, edited: true },
 			];
 
-			const agg = aggFilter(rows, parseArgListFromString('properties.amount'));
-			expect(agg).toHaveLength(4);
-
-			expect(agg.totalIndexCount).toBe(4);
-			expect(agg.totalValueCount).toBe(2);
-			expect(agg.totalSum).toBe(30);
-			expect(agg.totalAverage).toBe(15);
-			expect(agg.totalMin).toBe(10);
-			expect(agg.totalMax).toBe(20);
-			expect(agg.totalInterval).toEqual([10, 20]);
-			expect(agg.amount).toEqual({
-				totalIndexCount: 4,
-				totalValueCount: 2,
-				totalSum: 30,
-				totalAverage: 15,
-				totalMin: 10,
-				totalMax: 20,
-				totalInterval: [10, 20],
-			});
-
-			const step0 = agg[0] as Record<string, unknown>;
-			expect(step0.indexCount).toBe(1);
-			expect(step0.valueCount).toBe(1);
-			expect(step0.sum).toBe(10);
-			expect(step0.average).toBe(10);
-			expect(step0.interval).toEqual([10, 10]);
-			expect(step0.totalSum).toBe(30);
-
-			const step1 = agg[1] as Record<string, unknown>;
-			expect(step1.indexCount).toBe(2);
-			expect(step1.valueCount).toBe(1);
-			expect(step1.sum).toBe(10);
-			expect(step1.average).toBe(10);
-
-			const step3 = agg[3] as Record<string, unknown>;
-			expect(step3.indexCount).toBe(4);
-			expect(step3.valueCount).toBe(2);
-			expect(step3.sum).toBe(30);
-			expect(step3.average).toBe(15);
-			expect(step3.interval).toEqual([10, 20]);
-		});
-
-		it('unrolls array values within a single row so valueCount and average remain mathematically sound', () => {
-			const rows = [{ scores: [10, 20, null, ''] }, { scores: 30 }];
-
-			const agg = aggFilter(rows, parseArgListFromString('scores'));
-			const step0 = agg[0] as Record<string, unknown>;
-			expect(step0.indexCount).toBe(1);
-			expect(step0.valueCount).toBe(2);
-			expect(step0.sum).toBe(30);
-			expect(step0.average).toBe(15);
-			expect(step0.min).toBe(10);
-			expect(step0.max).toBe(20);
-			expect(step0.interval).toEqual([10, 20]);
-
-			expect(agg.totalIndexCount).toBe(2);
-			expect(agg.totalValueCount).toBe(3);
-			expect(agg.totalSum).toBe(60);
-			expect(agg.totalAverage).toBe(20);
-			expect(agg.totalMin).toBe(10);
-			expect(agg.totalMax).toBe(30);
-			expect(agg.totalInterval).toEqual([10, 30]);
-		});
-
-		it('aggregates multiple attributes in a single pass, including temporal intervals and all-null attributes', () => {
-			const rows = [
-				{
-					properties: {
-						amount: 50,
-						due: '2026-03-10',
-						emptyAttr: null,
-					},
-				},
-				{
-					properties: {
-						amount: 150,
-						due: '2026-03-01..2026-03-05',
-						emptyAttr: '',
-					},
-				},
-			];
-
-			const agg = aggFilter(
+			const cum = cumulativeFilter(
 				rows,
 				parseArgListFromString(
-					'properties.amount, properties.due as dueDate, properties.emptyAttr as missing',
+					'sum: words as runningWords, avg: words as avgWords, count: edited as editedSoFar, min: words as minWords, max: words as maxWords',
 				),
-			);
+			) as Array<Record<string, unknown>>;
 
-			const amountTotals = agg.amount as Record<string, unknown>;
-			expect(amountTotals.totalSum).toBe(200);
-			expect(amountTotals.totalAverage).toBe(100);
-			expect(amountTotals.totalInterval).toEqual([50, 150]);
-
-			const dueTotals = agg.dueDate as Record<string, unknown>;
-			expect(dueTotals.totalValueCount).toBe(2);
-			expect(dueTotals.totalSum).toBeNull();
-			expect(dueTotals.totalAverage).toBeNull();
-			expect(dueTotals.totalMin).toBeInstanceOf(TemporalDrop);
-			expect(String(dueTotals.totalMin)).toBe('2026-03-01..2026-03-05');
-			expect(String(dueTotals.totalMax)).toBe('2026-03-10');
-			expect(dueTotals.totalInterval).toBeInstanceOf(TemporalDrop);
-			expect(String(dueTotals.totalInterval)).toBe('2026-03-01..2026-03-10');
-
-			const missingTotals = agg.missing as Record<string, unknown>;
-			expect(missingTotals).toEqual({
-				totalIndexCount: 2,
-				totalValueCount: 0,
-				totalSum: null,
-				totalAverage: null,
-				totalMin: null,
-				totalMax: null,
-				totalInterval: null,
+			expect(cum).toHaveLength(3);
+			expect(cum[0]).toMatchObject({
+				title: 'Chapter 1',
+				runningWords: 1000,
+				avgWords: 1000,
+				editedSoFar: 1,
+				minWords: 1000,
+				maxWords: 1000,
 			});
-		});
-
-		it('folds multiple selectors targeting the same outputKey into a single accumulator and caches unchanged intervals', () => {
-			const rows = [
-				{ a: { amount: 10 }, b: { amount: [20, null] } },
-				{ a: { amount: null }, b: { amount: 30 } },
-			];
-
-			const agg = aggFilter(rows, parseArgListFromString('a.amount, b.amount'));
-			expect(agg).toHaveLength(2);
-			expect(agg.totalIndexCount).toBe(2);
-			expect(agg.totalValueCount).toBe(3);
-			expect(agg.totalSum).toBe(60);
-			expect(agg.totalAverage).toBe(20);
-			expect(agg.totalInterval).toEqual([10, 30]);
-
-			const cacheRows = [
-				{ amount: 10, due: '2026-03-01..2026-03-10' },
-				{ amount: 50, due: '2026-03-20' },
-				{ amount: 25, due: '2026-03-05' },
-				{ amount: null, due: null },
-			];
-			const aggCache = aggFilter(cacheRows, parseArgListFromString('amount, due'));
-			const step1 = aggCache[1] as {
-				amount: { interval: unknown };
-				due: { interval: unknown };
-			};
-			const step2 = aggCache[2] as {
-				amount: { interval: unknown };
-				due: { interval: unknown };
-			};
-			const step3 = aggCache[3] as {
-				amount: { interval: unknown };
-				due: { interval: unknown };
-			};
-			expect(step1.amount.interval).toBe(step2.amount.interval);
-			expect(step2.amount.interval).toBe(step3.amount.interval);
-			expect(step1.due.interval).toBe(step2.due.interval);
-			expect(step2.due.interval).toBe(step3.due.interval);
-		});
-	});
-
-	describe('percent filter', () => {
-		it('computes (value / total) * 100 and returns null on zero total or vacuous/non-numeric inputs', () => {
-			expect(percentFilter(25, evalPos(200))).toBe(12.5);
-			expect(percentFilter('50', evalPos('200'))).toBe(25);
-			expect(percentFilter(0, evalPos(100))).toBe(0);
-			expect(percentFilter(-0, evalPos(100))).toBe(0);
-			expect(percentFilter(10, evalPos(0))).toBeNull();
-			expect(percentFilter(null, evalPos(100))).toBeNull();
-			expect(percentFilter(10, evalPos(null))).toBeNull();
-			expect(percentFilter('', evalPos(100))).toBeNull();
-			expect(percentFilter('abc', evalPos(100))).toBeNull();
+			expect(cum[1]).toMatchObject({
+				title: 'Chapter 2',
+				runningWords: 1000,
+				avgWords: 1000,
+				editedSoFar: 1,
+			});
+			expect(cum[2]).toMatchObject({
+				title: 'Chapter 3',
+				runningWords: 3000,
+				avgWords: 1500,
+				editedSoFar: 2,
+				minWords: 1000,
+				maxWords: 2000,
+			});
+			expect('runningWords' in rows[0]!).toBe(false);
 		});
 	});
 
 	describe('End-to-end Liquid pipeline integration & single-word filter library', () => {
-		it('chains pick, prune, merge, agg, percent, and round in a Rhizome template', async () => {
+		it('chains pick, cumulative, sum, min, max, infix arithmetic, and round in a Rhizome template', async () => {
 			const runQueries = vi.fn(async () => ({
 				orders: [
 					{
 						file: { basename: 'Order 1', size: 100 },
-						tagLocations: [{ tag: 'order', line: 1 }],
 						properties: { amount: 25, due: '2026-04-02' },
 					},
 					{
 						file: { basename: 'Order 2', size: 200 },
-						tagLocations: [{ tag: 'order', line: 1 }],
 						properties: { amount: null, due: '2026-04-05' },
 					},
 					{
 						file: { basename: 'Order 3', size: 300 },
-						tagLocations: [{ tag: 'order', line: 1 }],
 						properties: { amount: 75, due: '2026-04-01' },
 					},
 				],
 			}));
 			const template = [
 				'{%- query orders -%}#order{%- endquery -%}',
-				'{%- assign shaped = query.orders | prune: tagLocations | pick: file.basename as title, properties.amount, properties.due -%}',
-				'{%- assign stats = shaped | agg: amount as amountAgg, due as dueAgg -%}',
-				'{%- assign enriched = shaped | merge: stats -%}',
-				'{%- assign directStats = query.orders | agg: properties.amount -%}',
-				'{%- assign directEnriched = query.orders | merge: directStats -%}',
-				'TotalSum={{ stats.amountAgg.totalSum }}',
-				'TotalAvg={{ stats.amountAgg.totalAverage }}',
-				'TotalValCount={{ stats.amountAgg.totalValueCount }}/{{ stats.totalIndexCount }}',
-				'Span={{ stats.dueAgg.totalInterval }}',
-				'DirectLastCum={{ directEnriched[2].amount.sum }}',
+				'{%- assign total = query.orders | sum: .amount -%}',
+				'{%- assign mean = query.orders | avg: .amount -%}',
+				'{%- assign first_due = query.orders | min: .due -%}',
+				'{%- assign last_due = query.orders | max: .due -%}',
+				'{%- assign enriched = query.orders | pick: file.basename as title, .amount | cumulative: sum: amount as cumSum, count: (amount is present) as valCount, count: true as rowNum -%}',
+				'TotalSum={{ total }}',
+				'TotalAvg={{ mean }}',
+				'Span={{ first_due }}..{{ last_due }}',
 				'{%- for row in enriched %}',
-				'Row {{ row.indexCount }} ({{ row.title }}): cum={{ row.amountAgg.sum | default: "N/A" }} share={{ row.amountAgg.sum | percent: row.amountAgg.totalSum | round: 1 | default: "N/A" }}%',
+				'Row {{ row.rowNum }} ({{ row.title }}): cum={{ row.cumSum }} share={{ row.cumSum / total * 100 | round: 1 }}%',
 				'{%- endfor %}',
-				'RoundTen={{ 34 | percent: 100 | round: -1 }}',
+				'RoundTen={{ 34 / 100 * 100 | round: -1 }}',
 			].join('\n');
 
 			const res = await renderRhizomeTemplate(template, {
@@ -460,16 +328,14 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			expect(res.diagnostics).toEqual([]);
 			expect(res.markdown).toContain('TotalSum=100');
 			expect(res.markdown).toContain('TotalAvg=50');
-			expect(res.markdown).toContain('TotalValCount=2/3');
 			expect(res.markdown).toContain('Span=2026-04-01..2026-04-05');
-			expect(res.markdown).toContain('DirectLastCum=100');
 			expect(res.markdown).toContain('Row 1 (Order 1): cum=25 share=25%');
 			expect(res.markdown).toContain('Row 2 (Order 2): cum=25 share=25%');
 			expect(res.markdown).toContain('Row 3 (Order 3): cum=100 share=100%');
 			expect(res.markdown).toContain('RoundTen=30');
 		});
 
-		it('supports pick & agg with parenthesized filter/arithmetic pipelines and deep target paths without mutating frozen inputs', () => {
+		it('supports pick & cumulative with parenthesized filter/arithmetic pipelines and deep target paths without mutating frozen inputs', () => {
 			const frozenDoc = Object.freeze({
 				file: Object.freeze({
 					path: 'Projects/Alpha.md',
@@ -500,12 +366,9 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			});
 			expect('statusUpper' in frozenDoc.file).toBe(false);
 
-			const agg = aggFilter(
-				[{ file: { stat: { size: 1024 } } }, { file: { stat: { size: 3072 } } }],
-				parseArgListFromString('(file.stat.size / 1024) as kb'),
-			);
-			expect(agg.totalSum).toBe(4);
-			expect(agg.totalAverage).toBe(2);
+			const rows = [{ file: { stat: { size: 1024 } } }, { file: { stat: { size: 3072 } } }];
+			expect(sumFilter(rows, parseArgListFromString('(file.stat.size / 1024)'))).toBe(4);
+			expect(avgFilter(rows, parseArgListFromString('(file.stat.size / 1024)'))).toBe(2);
 		});
 
 		it('sorts via sort (natural default + exact: true) with deep paths, compound keys, bracket keys, NULLS LAST, and Intl.Collator folding', async () => {
@@ -645,7 +508,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			);
 		});
 
-		it('evaluates where, reject, find (with index: true), has, map, unique, sum, and @item self-references', () => {
+		it('evaluates 1-arg where, reject, has, map, unique, sum, and @item self-references', () => {
 			const notes = [
 				{
 					file: { basename: 'Alpha', size: 100 },
@@ -667,7 +530,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			expect(
 				whereFilter(
 					notes,
-					parseArgListFromString('(properties.status | lower), "open"'),
+					parseArgListFromString('((properties.status | lower) == "open")'),
 				).map((n: unknown) => (n as { file: { basename: string } }).file.basename),
 			).toEqual(['Alpha', 'Gamma']);
 
@@ -677,34 +540,33 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 				),
 			).toEqual(['Beta', 'Gamma']);
 
-			expect(whereFilter(notes, parseArgListFromString('tags, "active"'))).toHaveLength(1);
-			expect(whereFilter(notes, parseArgListFromString('tags'))).toHaveLength(2);
-			expect(whereFilter(notes, parseArgListFromString('properties.due, null'))).toHaveLength(
+			expect(whereFilter(notes, parseArgListFromString('(tags == "active")'))).toHaveLength(
 				1,
 			);
+			expect(whereFilter(notes, parseArgListFromString('tags'))).toHaveLength(2);
+			expect(
+				whereFilter(notes, parseArgListFromString('(properties.due == null)')),
+			).toHaveLength(1);
 
 			expect(
 				rejectFilter(
 					notes,
-					parseArgListFromString('(properties.status | lower), "open"'),
+					parseArgListFromString('((properties.status | lower) == "open")'),
 				).map((n: unknown) => (n as { file: { basename: string } }).file.basename),
 			).toEqual(['Beta']);
 
 			expect(
 				(
-					findFilter(notes, parseArgListFromString('(file.size / 100), 3')) as {
+					whereFilter(notes, parseArgListFromString('((file.size / 100) == 3)'))[0] as {
 						file: { basename: string };
 					}
 				)?.file.basename,
 			).toBe('Beta');
 			expect(
-				findFilter(notes, parseArgListFromString('(file.size / 100), 3, index: true')),
-			).toBe(1);
-			expect(
-				hasFilter(notes, parseArgListFromString('(file.basename | lower), "gamma"')),
+				hasFilter(notes, parseArgListFromString('((file.basename | lower) == "gamma")')),
 			).toBe(true);
 			expect(
-				hasFilter(notes, parseArgListFromString('(file.basename | lower), "delta"')),
+				hasFilter(notes, parseArgListFromString('((file.basename | lower) == "delta")')),
 			).toBe(false);
 
 			expect(mapFilter(notes, parseArgListFromString('(file.basename | upper)'))).toEqual([
@@ -729,7 +591,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			).toEqual(['b_item', 'a_item']);
 		});
 
-		it('evaluates consolidated text, URI, and math filters and purges all retired filters', async () => {
+		it('evaluates consolidated text, URI, and math filters, purges all retired filters, and surfaces Pass-1 retirement hints', async () => {
 			const res = await renderRhizomeTemplate(
 				[
 					'case={{ "HeLLo" | lower }}/{{ "HeLLo" | upper }}',
@@ -738,9 +600,9 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 					'replace={{ "a-b-a" | replace: "a", "X" }}|{{ "a-b-a" | replace: "a", "X", at: "first" }}|{{ "a-b-a" | replace: "a", "X", at: "last" }}',
 					'remove={{ "a-b-a" | remove: "a", at: "first" }}',
 					'trunc={{ "one two three four" | truncate: 2, by: "words", ellipsis: "…" }}|{{ "abcdefghij" | truncate: 6, ellipsis: ".." }}',
-					'slug={{ "Café & Crème (2026)!" | slug }}|{{ "Hello World" | slug: cased: true }}',
-					'uri={{ "My Note (Draft)!" | uri }}|{{ "https://example.com/Foo (Bar)" | uri: mode: "full" }}|{{ "My%20Note%20%28Draft%29" | uri: mode: "decode" }}',
-					'math={{ 3.7 | floor }}|{{ 3.2 | ceil }}|{{ -42 | abs }}|{{ 150 | clamp: min: 0, max: 100 }}|{{ "42.9" | int }}',
+					'slug={{ "Café & Crème (2026)!" | slug }}|{{ "Hello World" | slug }}',
+					'uri={{ "My Note (Draft)!" | uri }}|{{ "https://example.com/Foo (Bar)" | uri: mode: "full" }}',
+					'math={{ 3.7 | floor }}|{{ 3.2 | ceil }}|{{ -42 | abs }}|{{ 150 | clamp: min: 0, max: 100 }}|{{ 42.9 | floor }}',
 					'defaultFalse={{ false | default: "fallback" }}|{{ false | default: "fallback", allowFalse: true }}',
 				].join('\n'),
 				{ runQueries: async () => ({}) },
@@ -755,8 +617,8 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 					'replace=X-b-X|X-b-a|a-b-X',
 					'remove=-b-a',
 					'trunc=one two…|abcd..',
-					'slug=cafe-creme-2026|Hello-World',
-					'uri=My%20Note%20%28Draft%29%21|https://example.com/Foo%20%28Bar%29|My Note (Draft)',
+					'slug=cafe-creme-2026|hello-world',
+					'uri=My%20Note%20%28Draft%29%21|https://example.com/Foo%20%28Bar%29',
 					'math=3|4|42|100|42',
 					'defaultFalse=fallback|false',
 				].join('\n'),
@@ -820,33 +682,83 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 				'find_index',
 				'uniq',
 				'link_paths',
+				// Chunk 2.2d retired 16 filters:
+				'agg',
+				'merge',
+				'prune',
+				'locations',
+				'find',
+				'compact',
+				'percent',
+				'int',
+				'subpath',
+				'extension',
+				'segments',
+				'push',
+				'pop',
+				'shift',
+				'unshift',
+				'sample',
 			]) {
 				expect(
 					liquid.filters[retired],
 					`Expected '${retired}' to be purged`,
 				).toBeUndefined();
 			}
+
+			// Verify Pass-1 retirement diagnostics & hints for all 16 newly retired filters + retired options/forms
+			const retirementCases: ReadonlyArray<readonly [string, string]> = [
+				['{{ [] | agg: .x }}', 'cumulative'],
+				['{{ this | merge: this }}', 'pick'],
+				['{{ this | prune: .x }}', 'pick'],
+				['{{ this | locations }}', '.locations'],
+				['{{ [] | find: (.x == 1) }}', 'first'],
+				['{{ [] | compact }}', 'where'],
+				['{{ 5 | percent: 10 }}', '* 100'],
+				['{{ 4.2 | int }}', 'floor'],
+				['{{ "a#b" | subpath }}', '.subpath'],
+				['{{ "a.md" | extension }}', 'file.extension'],
+				['{{ "a/b.md" | segments }}', 'split'],
+				['{{ [] | push: 1 }}', 'concat'],
+				['{{ [] | pop }}', 'slice'],
+				['{{ [] | shift }}', 'slice'],
+				['{{ [] | unshift: 1 }}', 'concat'],
+				['{{ [1, 2] | sample }}', 'deterministic'],
+				['{{ [] | where: .status, "open" }}', '=='],
+				['{{ [] | reject: .status, "open" }}', '=='],
+				['{{ [] | has: .status, "open" }}', '=='],
+				['{{ "a%20b" | uri: mode: "decode" }}', 'component'],
+				['{{ "A B" | slug: cased: true }}', 'slug'],
+				['{{ [] | cumulative: .words }}', 'sum:'],
+				['{{ [] | group: .team, sum: .hours as name }}', 'reserved'],
+				['{{ [] | cumulative: sum: .hours as file }}', 'reserved'],
+			];
+			for (const [src, expectedHintFrag] of retirementCases) {
+				const diagRes = await renderRhizomeTemplate(src, { runQueries: async () => ({}) });
+				expect(diagRes.ok, `Expected '${src}' to fail Pass 1`).toBe(false);
+				const combined = `${diagRes.diagnostics[0]?.issue ?? ''} ${diagRes.diagnostics[0]?.hint ?? ''}`;
+				expect(combined.toLowerCase()).toContain(expectedHintFrag.toLowerCase());
+			}
 		});
 
-		it('preserves multi-segment as <TargetPath> in agg, prevents structural key collisions on comma/colon strings, and guards replace pre-allocation', async () => {
-			// Fix #4: multi-segment `as` paths on `agg` stay distinct and nested
-			const deepAgg = aggFilter(
+		it('preserves multi-segment as <TargetPath> in cumulative, prevents structural key collisions on comma/colon strings, and guards replace pre-allocation', async () => {
+			const deepCum = cumulativeFilter(
 				[
 					{ workH: 4, homeH: 2 },
 					{ workH: 6, homeH: 3 },
 				],
-				parseArgListFromString('workH as work.hours, homeH as home.hours'),
-			);
-			expect((deepAgg.work as { hours: { totalSum: number } }).hours.totalSum).toBe(10);
-			expect((deepAgg.home as { hours: { totalSum: number } }).hours.totalSum).toBe(5);
-			expect((deepAgg[0] as { work: { hours: { sum: number } } }).work.hours.sum).toBe(4);
+				parseArgListFromString('sum: workH as work.hours, sum: homeH as home.hours'),
+			) as Array<{ work: { hours: number }; home: { hours: number } }>;
+			expect(deepCum[0]?.work.hours).toBe(4);
+			expect(deepCum[1]?.work.hours).toBe(10);
+			expect(deepCum[1]?.home.hours).toBe(5);
 
-			// Fix #5: ["x,s:y"] and ["x", "y"] never collide in `unique` or `group`
+			// ["x,s:y"] and ["x", "y"] never collide in `unique` or `group`
 			const trickyArrays = [{ v: ['x,s:y'] }, { v: ['x', 'y'] }];
 			expect(uniqueFilter(trickyArrays, parseArgListFromString('v'))).toHaveLength(2);
 			expect(groupFilter(trickyArrays, parseArgListFromString('v'))).toHaveLength(2);
 
-			// Fix #1: `replace` rejects > 3.25 MiB expansion before allocating joined strings
+			// `replace` rejects > 3.25 MiB expansion before allocating joined strings
 			const bigPad = 'z'.repeat(10_000);
 			const baseStr = 'a'.repeat(500);
 			const overflowEmptySearch = await renderRhizomeTemplate(

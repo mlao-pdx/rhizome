@@ -1,4 +1,4 @@
-import type { Liquid } from 'liquidjs';
+import { evalQuotedToken, type Liquid, TypeGuards } from 'liquidjs';
 import type { LiquidFilterThis } from './projection-evaluator';
 import { checkFilterOutputSize, checkFilterRenderLimit } from './render-limits';
 import {
@@ -79,11 +79,9 @@ registerFilterPass1Validator('truncate', (args, _name, err) => {
 registerFilterPass1Validator('slug', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| slug'", err);
 	assertNoAsClauses(args, "'| slug'", err);
-	assertAllowedNamedKeys(args, new Set(['mode', 'cased']), "'| slug'", err);
+	assertAllowedNamedKeys(args, new Set(), "'| slug'", err);
 	if (args.positional.length > 0) {
-		throw err(
-			'\'| slug\' takes named options only: \'mode: "default" | "pretty" | "raw" | "ascii" | "latin" | "none", cased: true\'.',
-		);
+		throw err("'| slug' takes no arguments.");
 	}
 });
 
@@ -92,7 +90,23 @@ registerFilterPass1Validator('uri', (args, _name, err) => {
 	assertNoAsClauses(args, "'| uri'", err);
 	assertAllowedNamedKeys(args, new Set(['mode']), "'| uri'", err);
 	if (args.positional.length > 0) {
-		throw err('\'| uri\' takes named options only: \'mode: "component" | "full" | "decode"\'.');
+		throw err('\'| uri\' takes named options only: \'mode: "component" | "full"\'.');
+	}
+	const modeArg = args.named.find((n) => n.key === 'mode');
+	if (modeArg && TypeGuards.isQuotedToken(modeArg.expr)) {
+		const staticMode = evalQuotedToken(modeArg.expr).trim().toLowerCase();
+		if (staticMode !== 'component' && staticMode !== 'full') {
+			const modeErr = err(
+				staticMode === 'decode'
+					? `Mode '"decode"' is retired in '| uri'; supported modes are '"component"' and '"full"'.`
+					: `Invalid 'mode:' value '${staticMode}' in '| uri': expected '"component"' or '"full"'.`,
+			) as Error & { hint?: string };
+			if (staticMode === 'decode') {
+				modeErr.hint =
+					"'| uri' supports encoding modes '\"component\"' and '\"full\"' only.";
+			}
+			throw modeErr;
+		}
 	}
 });
 
@@ -294,52 +308,17 @@ function transliterateLatin(str: string): string {
 }
 
 /**
- * `slug [: mode: "default" | "pretty" | "raw" | "ascii" | "latin" | "none", cased: true]` filter.
+ * `slug` filter (zero options): generates a Unicode lowercase hyphen-slug.
  */
 export const slugFilter = markStructuredEagerFilter(function slugFilterImpl(
 	value: unknown,
-	args: EvaluatedArgList,
 ): string {
 	const rawStr = coerceTextString(value);
 	if (rawStr.length === 0) return '';
-	const rawMode = args.named.get('mode');
-	const mode =
-		rawMode === undefined || rawMode === null
-			? 'default'
-			: coerceTextString(rawMode).trim().toLowerCase();
-	const cased = args.named.get('cased') === true;
-
-	let result: string;
-	switch (mode) {
-		case 'none':
-			result = rawStr;
-			break;
-		case 'raw':
-			result = rawStr.trim().replace(/\s+/g, '-');
-			break;
-		case 'pretty':
-			result = rawStr.replace(/[^\p{L}\p{N}._~!$&'()+,;=@-]+/gu, '-').replace(/^-+|-+$/g, '');
-			break;
-		case 'ascii':
-			result = rawStr.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-			break;
-		case 'latin':
-			result = transliterateLatin(rawStr)
-				.replace(/[^a-zA-Z0-9]+/g, '-')
-				.replace(/^-+|-+$/g, '');
-			break;
-		case 'default':
-			result = transliterateLatin(rawStr)
-				.replace(/[^\p{L}\p{N}]+/gu, '-')
-				.replace(/^-+|-+$/g, '');
-			break;
-		default:
-			throw new Error(
-				`Invalid 'mode:' value '${mode}' in '| slug': expected 'default', 'pretty', 'raw', 'ascii', 'latin', or 'none'.`,
-			);
-	}
-
-	return cased ? result : result.toLowerCase();
+	return transliterateLatin(rawStr)
+		.replace(/[^\p{L}\p{N}]+/gu, '-')
+		.replace(/^-+|-+$/g, '')
+		.toLowerCase();
 });
 
 const RFC3986_SUBDELIMS_RE = /[!'()*]/g;
@@ -352,7 +331,7 @@ function escapeRfc3986Subdelims(encoded: string): string {
 }
 
 /**
- * `uri [: mode: "component" | "full" | "decode"]` filter:
+ * `uri [: mode: "component" | "full"]` filter:
  * RFC 3986 `%20` + Markdown-safe `%28` / `%29` parenthesis escaping so `[label](url)` links
  * never break on parentheses or spaces.
  */
@@ -375,15 +354,9 @@ export const uriFilter = markStructuredEagerFilter(function uriFilterImpl(
 		out = escapeRfc3986Subdelims(encodeURIComponent(str));
 	} else if (mode === 'full') {
 		out = encodeURI(str).replace(/\(/g, '%28').replace(/\)/g, '%29');
-	} else if (mode === 'decode') {
-		try {
-			out = decodeURIComponent(str);
-		} catch {
-			out = str;
-		}
 	} else {
 		throw new Error(
-			`Invalid 'mode:' value '${mode}' in '| uri': expected '"component"', '"full"', or '"decode"'.`,
+			`Invalid 'mode:' value '${mode}' in '| uri': expected '"component"' or '"full"'.`,
 		);
 	}
 	checkFilterOutputSize(out.length);

@@ -9,10 +9,6 @@ import {
 } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
-const safeKeyArb = fc
-	.stringMatching(/^[a-zA-Z_][a-zA-Z0-9_]{0,8}$/)
-	.filter((k) => k !== '__proto__' && k !== 'prototype' && k !== 'constructor');
-
 const headingLevelSpecArb: fc.Arbitrary<HeadingLevelSpec> = fc.constantFrom<HeadingLevelSpec[]>(
 	1,
 	2,
@@ -39,28 +35,23 @@ const trickyHeadingScalarArb = fc.oneof(
 
 describe('Heading Filter & Tag Property Invariants', () => {
 	it('ATX Clamping, Newline Boundary, and Single-Line Heading Invariant: every emitted heading starts after a newline, has 1..6 # characters, and contains no internal line breaks', async () => {
-		const rowArb = fc.dictionary(safeKeyArb, trickyHeadingScalarArb, {
-			minKeys: 1,
-			maxKeys: 4,
-		});
-
 		await assertProperty(
 			'templates/heading-filter__atx-clamping-and-newline-invariant',
 			fc.property(
-				fc.array(rowArb, { minLength: 0, maxLength: 6 }),
+				fc.array(trickyHeadingScalarArb, { minLength: 0, maxLength: 6 }),
 				fc.option(headingLevelSpecArb, { nil: undefined }),
-				(rows, levelSpec) => {
-					const snapshotBefore = JSON.stringify(rows);
+				(scalars, levelSpec) => {
+					const snapshotBefore = JSON.stringify(scalars);
 					const out =
 						levelSpec !== undefined
 							? headingFilter(
-									rows,
+									scalars,
 									parseArgListFromString(
 										`level: ${formatHeadingSpecExpr(levelSpec)}`,
 									),
 								)
-							: headingFilter(rows);
-					expect(JSON.stringify(rows)).toBe(snapshotBefore);
+							: headingFilter(scalars);
+					expect(JSON.stringify(scalars)).toBe(snapshotBefore);
 
 					if (out.length === 0) {
 						return;
@@ -158,7 +149,7 @@ describe('Heading Filter & Tag Property Invariants', () => {
 					expect(headingLines).toHaveLength(3);
 					expect(headingLines[0]).toBe(`${expectedBaseHashes} Before`);
 					expect(headingLines[2]).toBe(`${expectedBaseHashes} After`);
-					expect(/^#{1,6} Inner$/.test(headingLines[1] ?? '')).toBe(true);
+					expect(/^(?:#{1,6}|-) Inner$/.test(headingLines[1] ?? '')).toBe(true);
 				},
 			),
 		);

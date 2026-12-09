@@ -1,4 +1,5 @@
 import { FORBIDDEN_KEYS } from '@core/search';
+import { isGroupByBucket } from './group-filter';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -254,8 +255,10 @@ export const tableFilter = markLazyFilter(function tableFilterImpl(
 			checkFilterRenderLimit(this);
 		}
 		const row = rows[i]!;
+		const omitBucketArrays = !hasProjections && isGroupByBucket(row);
 		for (const key of Object.keys(row)) {
 			if (FORBIDDEN_KEYS.has(key) || seenColumns.has(key)) continue;
+			if (omitBucketArrays && (key === 'items' || key === 'groups')) continue;
 			seenColumns.add(key);
 			columns.push(key);
 		}

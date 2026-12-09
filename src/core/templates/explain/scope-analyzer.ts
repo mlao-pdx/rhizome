@@ -21,18 +21,18 @@ const BUILTIN_LITERAL_ROOTS: ReadonlySet<string> = new Set([
  */
 const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
 	'pick',
-	'prune',
-	'agg',
 	'sort',
 	'group',
 	'where',
 	'reject',
-	'find',
 	'has',
 	'map',
 	'unique',
-	'compact',
 	'sum',
+	'avg',
+	'min',
+	'max',
+	'cumulative',
 	'lookup',
 	'tree',
 	'table',
@@ -140,15 +140,12 @@ function collectOuterFilterArgRoots(
 	// Only outer-evaluated argument slots can reference caller variables:
 	if (name === 'lookup' && parsed.positional.length >= 1) {
 		collectRootIdentifiersInValueToken(parsed.positional[0]!.expr, out);
-	} else if (
-		(name === 'where' || name === 'reject' || name === 'find' || name === 'has') &&
-		parsed.positional.length >= 2
-	) {
-		collectRootIdentifiersInValueToken(parsed.positional[1]!.expr, out);
 	}
 
 	for (const n of parsed.named) {
 		if (
+			name === 'group' ||
+			name === 'cumulative' ||
 			(name === 'lookup' && n.key === 'by') ||
 			(name === 'tree' && n.key === 'id') ||
 			(name === 'wikilink' && n.key === 'subpath')

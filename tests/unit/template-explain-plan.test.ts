@@ -268,4 +268,52 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(warnPlan.calloutMarkdown).toContain('Projects/Missing.md');
 		expect(warnPlan.calloutMarkdown).toContain('LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING');
 	});
+
+	it('explains flatten, avg, min, max, group rollups, and cumulative without flagging item-scoped reducer expressions as outer caller leaks', async () => {
+		const files = new Map<string, string>([
+			[
+				'◊Rhizome/partials/summary.md',
+				[
+					'{{ rows | group: status, sum: hours, avg: hours as mean | table }}',
+					'{{ rows | cumulative: sum: hours as running | size }}',
+					'{{ rows | map: tags | flatten | size }}|{{ rows | avg: hours }}|{{ rows | min: hours }}|{{ rows | max: hours }}',
+				].join('\n'),
+			],
+		]);
+		// Caller defines `hours` and `status` in outer scope; item-scoped `sum: hours` inside partial must NOT be flagged as an outer caller leak!
+		const source = [
+			'{% assign hours = 999 %}',
+			'{% assign status = "outer" %}',
+			'{% query tasks %}#task{% endquery %}',
+			'{% render "summary", rows: query.tasks %}',
+		].join('\n');
+
+		const parsed = await parseRhizomeTemplatePass1Async(
+			source,
+			undefined,
+			async (p) => files.get(p) ?? null,
+		);
+		const renderRes = await renderParsedRhizomeTemplate(source, parsed, {
+			tasks: [{ status: 'open', hours: 5, tags: ['a', 'b'] }],
+		});
+		expect(renderRes.ok).toBe(true);
+
+		const plan = buildTemplateExplainPlanCallout({
+			source,
+			parsed,
+			renderResult: renderRes,
+			metricsByName: new Map(),
+			waveByQueryName: new Map([['tasks', 1]]),
+			lazyQueryNames: new Set(),
+		});
+
+		expect(plan.hasWarnings).toBe(false);
+		expect(plan.calloutMarkdown).not.toContain('References outer caller variable');
+		expect(plan.calloutMarkdown).toContain('groups records');
+		expect(plan.calloutMarkdown).toContain('attaches running step metrics');
+		expect(plan.calloutMarkdown).toContain('flattens nested arrays');
+		expect(plan.calloutMarkdown).toContain('averages');
+		expect(plan.calloutMarkdown).toContain('finds minimum');
+		expect(plan.calloutMarkdown).toContain('finds maximum');
+	});
 });
