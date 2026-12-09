@@ -1,5 +1,6 @@
 import { extractBasenameFromPath, extractParentFromPath, stripTargetSubpath } from '@core/search';
 import type { Context, Liquid } from 'liquidjs';
+import { isDurationDropInstance } from './duration-drop';
 import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import {
 	checkFilterOutputSize,
@@ -167,7 +168,7 @@ function coerceLabelScalar(val: unknown): string | null {
 	const u = unwrapLiquidValue(val);
 	if (u === null || u === undefined || u === false) return null;
 	if (typeof u === 'string') return u;
-	if (u instanceof TemporalDrop) return u.toString();
+	if (u instanceof TemporalDrop || isDurationDropInstance(u)) return u.toString();
 	if (typeof u === 'number' || typeof u === 'boolean') return String(u);
 	return null;
 }

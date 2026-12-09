@@ -1,4 +1,5 @@
 import { FORBIDDEN_KEYS } from '@core/search';
+import { isDurationDropInstance } from './duration-drop';
 import { isGroupByBucket } from './group-filter';
 import {
 	getFilterContext,
@@ -112,7 +113,7 @@ export function formatTableScalar(val: unknown): string | null {
 	if (typeof u === 'boolean') {
 		return u ? 'true' : 'false';
 	}
-	if (u instanceof TemporalDrop) {
+	if (u instanceof TemporalDrop || isDurationDropInstance(u)) {
 		const rendered = u.toString();
 		return rendered.length > 0 ? rendered : null;
 	}

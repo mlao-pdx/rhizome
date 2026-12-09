@@ -181,6 +181,11 @@ export function describeLiquidFilterStep(
 			return argsCode
 				? `formats temporal value (${argsCode})`
 				: 'formats temporal value (`date`)';
+		case 'duration':
+			concepts.add('temporal-intervals');
+			return argsCode
+				? `formats duration span (${argsCode})`
+				: 'formats duration span (`duration`)';
 		case 'size':
 			return 'counts length (`size`)';
 		case 'first':

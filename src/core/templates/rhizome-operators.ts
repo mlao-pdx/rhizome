@@ -1,14 +1,18 @@
 import {
+	addOrSubtractDurationSpans,
+	divideDurationByNumber,
+	divideDurationSpans,
 	isClockDurationUnit,
 	normalizeDurationUnit as normalizeSharedDurationUnit,
 	parseSingleTemporalAtom,
+	scaleDurationSpan,
 	shiftDateInterval,
+	subtractDateIntervals,
 	type DurationStep,
 	type DurationUnit,
 } from '@core/search';
 import {
 	createTrie,
-	Drop,
 	Expression,
 	Token,
 	TokenKind,
@@ -18,6 +22,12 @@ import {
 	type Context,
 	type Operators,
 } from 'liquidjs';
+import {
+	coerceToDurationSpan,
+	DurationDrop,
+	DurationOffsetDrop,
+	isDurationDropInstance,
+} from './duration-drop';
 import { evalLiquid4VLArithmetic } from './liquid-4vl-arithmetic';
 import { is4VLPredicateMode } from './liquid-4vl-tokens';
 import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
@@ -87,33 +97,7 @@ export const UNARY_OP_TRIE = createTrie({
 	not: true,
 });
 
-/**
- * Drop representing a relative duration offset token (`7d`, `2w`, `3mo`, `1q`, `30min`, `500ms`)
- * or combined duration (`1w + 2d`).
- */
-export class DurationOffsetDrop extends Drop {
-	readonly amount: number;
-	readonly unit: DurationOffsetUnit;
-	readonly raw: string;
-	readonly steps: readonly DurationStep[];
-
-	constructor(
-		amount: number,
-		unit: DurationOffsetUnit,
-		raw: string,
-		steps?: readonly DurationStep[],
-	) {
-		super();
-		this.amount = amount;
-		this.unit = unit;
-		this.raw = raw;
-		this.steps = steps ?? Object.freeze([{ amount, unit }]);
-	}
-
-	override toString(): string {
-		return this.raw;
-	}
-}
+export { DurationDrop, DurationOffsetDrop };
 
 class ConstantDropExpression<T> extends Expression {
 	readonly constantValue: T;
@@ -347,42 +331,36 @@ function shiftSingleStepDrop(
 	});
 }
 
-/**
- * Shifts a {@link TemporalDrop} by `sign * duration` using shared `shiftDateInterval`,
- * returning `null` if the resulting interval overflows safe epoch bounds or lands on a skipped date.
- */
-export function shiftTemporalDropByDuration(
+export function shiftTemporalDropBySteps(
 	drop: TemporalDrop,
-	duration: DurationOffsetDrop,
+	steps: readonly DurationStep[],
 	sign: 1 | -1,
 ): TemporalDrop | null {
 	let current: TemporalDrop | null = drop;
-	for (let i = 0; i < duration.steps.length; i++) {
-		const step = duration.steps[i]!;
+	for (let i = 0; i < steps.length; i++) {
+		const step = steps[i]!;
 		current = shiftSingleStepDrop(current, sign * step.amount, step.unit);
 		if (!current) return null;
 	}
 	return current;
 }
 
-function combineDurationDrops(
-	lhs: DurationOffsetDrop,
-	rhs: DurationOffsetDrop,
+/**
+ * Shifts a {@link TemporalDrop} by `sign * duration` using shared `shiftDateInterval`,
+ * returning `null` if the resulting interval overflows safe epoch bounds or lands on a skipped date.
+ */
+export function shiftTemporalDropByDuration(
+	drop: TemporalDrop,
+	duration: DurationOffsetDrop | DurationDrop,
 	sign: 1 | -1,
-): DurationOffsetDrop | null {
-	const nextSteps: DurationStep[] = [...lhs.steps];
-	for (const s of rhs.steps) {
-		const signed = sign * s.amount;
-		if (!Number.isSafeInteger(signed)) return null;
-		nextSteps.push({ amount: signed, unit: s.unit });
-	}
-	const op = sign === 1 ? '+' : '-';
-	return new DurationOffsetDrop(
-		nextSteps[0]!.amount,
-		nextSteps[0]!.unit,
-		`${lhs.raw}${op}${rhs.raw}`,
-		Object.freeze(nextSteps),
-	);
+): TemporalDrop | null {
+	const steps = duration instanceof DurationDrop ? duration.toShiftSteps() : duration.steps;
+	return steps ? shiftTemporalDropBySteps(drop, steps, sign) : null;
+}
+
+function readCtxLanguage(ctx: Context): string {
+	const meta = readContextTemporalMeta(ctx);
+	return meta.language && meta.language.trim().length > 0 ? meta.language.trim() : 'en';
 }
 
 function toArithmeticNumber(val: unknown): number | null {
@@ -403,181 +381,161 @@ function normalizeZero(n: number): number | null {
 	return n === 0 ? 0 : n;
 }
 
-function resolveOperandToValueSyncOrPending(operand: unknown): unknown {
-	if (isPromiseLike(operand) || isIteratorLike(operand)) {
-		return resumeOperandToValue(operand);
+type ResolvedArithResult = number | TemporalDrop | DurationDrop | DurationOffsetDrop | null;
+
+function evalBinaryArithSync(
+	op: '*' | '/' | '%' | '+' | '-',
+	lVal: unknown,
+	rVal: unknown,
+	ctx: Context,
+): ResolvedArithResult {
+	const lDur = isDurationDropInstance(lVal);
+	const rDur = isDurationDropInstance(rVal);
+
+	if (op === '%') {
+		if (lDur || rDur) return null;
+		const l = toArithmeticNumber(lVal);
+		const r = toArithmeticNumber(rVal);
+		return l !== null && r !== null && r !== 0 ? normalizeZero(l % r) : null;
 	}
-	return toValue(operand);
-}
 
-function* resumeOperandToValue(operand: unknown): Generator<unknown, unknown, unknown> {
-	const resolved: unknown = yield operand;
-	return yield toValue(resolved);
-}
+	if (op === '*') {
+		if (lDur && rDur) return null;
+		if (lDur || rDur) {
+			const span = coerceToDurationSpan(lDur ? lVal : rVal);
+			const num = toArithmeticNumber(lDur ? rVal : lVal);
+			if (!span || num === null) return null;
+			const scaled = scaleDurationSpan(span, num);
+			return scaled ? new DurationDrop(scaled, readCtxLanguage(ctx)) : null;
+		}
+		const l = toArithmeticNumber(lVal);
+		const r = toArithmeticNumber(rVal);
+		return l !== null && r !== null ? normalizeZero(l * r) : null;
+	}
 
-function* resumeNumericBinaryOp(
-	lPendingOrVal: unknown,
-	rhs: unknown,
-	compute: (l: number, r: number) => number | null,
-): Generator<unknown, number | null, unknown> {
-	const lVal: unknown =
-		isPromiseLike(lPendingOrVal) || isIteratorLike(lPendingOrVal)
-			? yield lPendingOrVal
-			: lPendingOrVal;
-	const rCandidate: unknown = resolveOperandToValueSyncOrPending(rhs);
-	const rVal: unknown =
-		isPromiseLike(rCandidate) || isIteratorLike(rCandidate) ? yield rCandidate : rCandidate;
+	if (op === '/') {
+		if (lDur && rDur) {
+			const lSpan = coerceToDurationSpan(lVal);
+			const rSpan = coerceToDurationSpan(rVal);
+			if (!lSpan || !rSpan) return null;
+			return divideDurationSpans(lSpan, rSpan);
+		}
+		if (lDur) {
+			const span = coerceToDurationSpan(lVal);
+			const num = toArithmeticNumber(rVal);
+			if (!span || num === null || num === 0) return null;
+			const scaled = divideDurationByNumber(span, num);
+			return scaled ? new DurationDrop(scaled, readCtxLanguage(ctx)) : null;
+		}
+		if (rDur) return null;
+		const l = toArithmeticNumber(lVal);
+		const r = toArithmeticNumber(rVal);
+		return l !== null && r !== null && r !== 0 ? normalizeZero(l / r) : null;
+	}
+
+	if (op === '+') {
+		if (lDur && rDur) {
+			const lSpan = coerceToDurationSpan(lVal);
+			const rSpan = coerceToDurationSpan(rVal);
+			if (!lSpan || !rSpan) return null;
+			const combined = addOrSubtractDurationSpans(lSpan, rSpan, 1);
+			return combined ? new DurationDrop(combined, readCtxLanguage(ctx)) : null;
+		}
+		if (rDur) {
+			const tDrop = coerceTemporalForDurationOp(lVal, ctx);
+			return tDrop ? shiftTemporalDropByDuration(tDrop, rVal, 1) : null;
+		}
+		if (lDur) {
+			const tDrop = coerceTemporalForDurationOp(rVal, ctx);
+			return tDrop ? shiftTemporalDropByDuration(tDrop, lVal, 1) : null;
+		}
+		const l = toArithmeticNumber(lVal);
+		const r = toArithmeticNumber(rVal);
+		return l !== null && r !== null ? normalizeZero(l + r) : null;
+	}
+
+	// op === '-'
+	if (lDur && rDur) {
+		const lSpan = coerceToDurationSpan(lVal);
+		const rSpan = coerceToDurationSpan(rVal);
+		if (!lSpan || !rSpan) return null;
+		const combined = addOrSubtractDurationSpans(lSpan, rSpan, -1);
+		return combined ? new DurationDrop(combined, readCtxLanguage(ctx)) : null;
+	}
+	if (rDur) {
+		const tDrop = coerceTemporalForDurationOp(lVal, ctx);
+		return tDrop ? shiftTemporalDropByDuration(tDrop, rVal, -1) : null;
+	}
+	if (lDur) return null;
+
 	const l = toArithmeticNumber(lVal);
 	const r = toArithmeticNumber(rVal);
-	if (l === null || r === null) return null;
-	return compute(l, r);
+	if (l !== null && r !== null) {
+		return normalizeZero(l - r);
+	}
+
+	const lTemp = coerceTemporalForDurationOp(lVal, ctx);
+	const rTemp = coerceTemporalForDurationOp(rVal, ctx);
+	if (lTemp && rTemp) {
+		const { timeZone, language } = readContextTemporalMeta(ctx);
+		const span = subtractDateIntervals(
+			lTemp.toDateInterval(),
+			rTemp.toDateInterval(),
+			timeZone,
+		);
+		const lang = language && language.trim().length > 0 ? language.trim() : 'en';
+		return span ? new DurationDrop(span, lang) : null;
+	}
+	return null;
 }
 
-function evalNumericBinaryOp(
-	lhs: unknown,
-	rhs: unknown,
-	compute: (l: number, r: number) => number | null,
-): number | null | Generator<unknown, number | null, unknown> {
-	const lVal: unknown = resolveOperandToValueSyncOrPending(lhs);
-	if (isPromiseLike(lVal) || isIteratorLike(lVal)) {
-		return resumeNumericBinaryOp(lVal, rhs, compute);
-	}
-	const rVal: unknown = resolveOperandToValueSyncOrPending(rhs);
-	if (isPromiseLike(rVal) || isIteratorLike(rVal)) {
-		return resumeNumericBinaryOp(lVal, rVal, compute);
-	}
-	const l = toArithmeticNumber(lVal);
-	const r = toArithmeticNumber(rVal);
-	if (l === null || r === null) return null;
-	return compute(l, r);
-}
-
-function evalAddResolved(
-	lhs: unknown,
-	rhs: unknown,
-	ctx: Context,
-): number | TemporalDrop | DurationOffsetDrop | null | Generator<unknown, number | null, unknown> {
-	if (lhs instanceof DurationOffsetDrop && rhs instanceof DurationOffsetDrop) {
-		return combineDurationDrops(lhs, rhs, 1);
-	}
-	if (rhs instanceof DurationOffsetDrop) {
-		const tDrop = coerceTemporalForDurationOp(lhs, ctx);
-		return tDrop ? shiftTemporalDropByDuration(tDrop, rhs, 1) : null;
-	}
-	if (lhs instanceof DurationOffsetDrop) {
-		const tDrop = coerceTemporalForDurationOp(rhs, ctx);
-		return tDrop ? shiftTemporalDropByDuration(tDrop, lhs, 1) : null;
-	}
-	return evalNumericBinaryOp(lhs, rhs, (l, r) => normalizeZero(l + r));
-}
-
-function* resumeAddOp(
-	lhs: unknown,
-	rhs: unknown,
-	ctx: Context,
-): Generator<unknown, number | TemporalDrop | DurationOffsetDrop | null, unknown> {
-	const lResolved: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
-	const rResolved: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
-	if (is4VLPredicateMode(ctx)) {
-		return evalLiquid4VLArithmetic('+', lResolved, rResolved, ctx) as unknown as null;
-	}
-	const out = evalAddResolved(lResolved, rResolved, ctx);
-	return isIteratorLike(out) ? yield* out : out;
-}
-
-function evalSubtractResolved(
-	lhs: unknown,
-	rhs: unknown,
-	ctx: Context,
-): number | TemporalDrop | DurationOffsetDrop | null | Generator<unknown, number | null, unknown> {
-	if (lhs instanceof DurationOffsetDrop && rhs instanceof DurationOffsetDrop) {
-		return combineDurationDrops(lhs, rhs, -1);
-	}
-	if (rhs instanceof DurationOffsetDrop) {
-		const tDrop = coerceTemporalForDurationOp(lhs, ctx);
-		return tDrop ? shiftTemporalDropByDuration(tDrop, rhs, -1) : null;
-	}
-	if (lhs instanceof DurationOffsetDrop) {
-		return null;
-	}
-	return evalNumericBinaryOp(lhs, rhs, (l, r) => normalizeZero(l - r));
-}
-
-function* resumeSubtractOp(
-	lhs: unknown,
-	rhs: unknown,
-	ctx: Context,
-): Generator<unknown, number | TemporalDrop | DurationOffsetDrop | null, unknown> {
-	const lResolved: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
-	const rResolved: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
-	if (is4VLPredicateMode(ctx)) {
-		return evalLiquid4VLArithmetic('-', lResolved, rResolved, ctx) as unknown as null;
-	}
-	const out = evalSubtractResolved(lResolved, rResolved, ctx);
-	return isIteratorLike(out) ? yield* out : out;
-}
-
-function* resume4VLMulOp(
-	op: '*' | '/' | '%',
+function* resumeArithOp(
+	op: '*' | '/' | '%' | '+' | '-',
 	lhs: unknown,
 	rhs: unknown,
 	ctx: Context,
 ): Generator<unknown, unknown, unknown> {
-	const lResolved: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
-	const rResolved: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
-	return evalLiquid4VLArithmetic(op, lResolved, rResolved, ctx);
+	const lStep: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
+	const rStep: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
+	if (is4VLPredicateMode(ctx)) {
+		return evalLiquid4VLArithmetic(op, lStep, rStep, ctx);
+	}
+	const lVal: unknown = yield toValue(lStep);
+	const rVal: unknown = yield toValue(rStep);
+	return evalBinaryArithSync(op, lVal, rVal, ctx);
 }
 
 export function buildRhizomeOperators(baseOperators: Operators): Operators {
-	const makeMulHandler =
-		(op: '*' | '/' | '%', compute: (l: number, r: number) => number | null) =>
-		(lhs: unknown, rhs: unknown, ctx: Context) => {
+	const makeArithHandler =
+		(op: '*' | '/' | '%' | '+' | '-') => (lhs: unknown, rhs: unknown, ctx: Context) => {
+			if (
+				isPromiseLike(lhs) ||
+				isIteratorLike(lhs) ||
+				isPromiseLike(rhs) ||
+				isIteratorLike(rhs)
+			) {
+				return resumeArithOp(op, lhs, rhs, ctx);
+			}
 			if (is4VLPredicateMode(ctx)) {
-				if (
-					isPromiseLike(lhs) ||
-					isIteratorLike(lhs) ||
-					isPromiseLike(rhs) ||
-					isIteratorLike(rhs)
-				) {
-					return resume4VLMulOp(op, lhs, rhs, ctx);
-				}
 				return evalLiquid4VLArithmetic(op, lhs, rhs, ctx);
 			}
-			return evalNumericBinaryOp(lhs, rhs, compute);
+			const lVal: unknown = toValue(lhs);
+			if (isPromiseLike(lVal) || isIteratorLike(lVal)) {
+				return resumeArithOp(op, lVal, rhs, ctx);
+			}
+			const rVal: unknown = toValue(rhs);
+			if (isPromiseLike(rVal) || isIteratorLike(rVal)) {
+				return resumeArithOp(op, lVal, rVal, ctx);
+			}
+			return evalBinaryArithSync(op, lVal, rVal, ctx);
 		};
 
 	return {
 		...baseOperators,
-		'*': makeMulHandler('*', (l, r) => normalizeZero(l * r)),
-		'/': makeMulHandler('/', (l, r) => (r === 0 ? null : normalizeZero(l / r))),
-		'%': makeMulHandler('%', (l, r) => (r === 0 ? null : normalizeZero(l % r))),
-		'+': (lhs: unknown, rhs: unknown, ctx: Context) => {
-			if (
-				isPromiseLike(lhs) ||
-				isIteratorLike(lhs) ||
-				isPromiseLike(rhs) ||
-				isIteratorLike(rhs)
-			) {
-				return resumeAddOp(lhs, rhs, ctx);
-			}
-			if (is4VLPredicateMode(ctx)) {
-				return evalLiquid4VLArithmetic('+', lhs, rhs, ctx);
-			}
-			return evalAddResolved(lhs, rhs, ctx);
-		},
-		'-': (lhs: unknown, rhs: unknown, ctx: Context) => {
-			if (
-				isPromiseLike(lhs) ||
-				isIteratorLike(lhs) ||
-				isPromiseLike(rhs) ||
-				isIteratorLike(rhs)
-			) {
-				return resumeSubtractOp(lhs, rhs, ctx);
-			}
-			if (is4VLPredicateMode(ctx)) {
-				return evalLiquid4VLArithmetic('-', lhs, rhs, ctx);
-			}
-			return evalSubtractResolved(lhs, rhs, ctx);
-		},
+		'*': makeArithHandler('*'),
+		'/': makeArithHandler('/'),
+		'%': makeArithHandler('%'),
+		'+': makeArithHandler('+'),
+		'-': makeArithHandler('-'),
 	} as unknown as Operators;
 }

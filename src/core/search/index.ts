@@ -14,6 +14,7 @@ export * from './scopes';
 export * from './config';
 export * from './temporal-shift';
 export * from './temporal';
+export * from './duration-algebra';
 export * from './property-coercion';
 export * from './property-assessment';
 export * from './target-coercion';

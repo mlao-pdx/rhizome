@@ -3,12 +3,12 @@ import {
 	combineScalarOutcomes,
 	entryToRuntimeOperand,
 	parseTemporalExpr,
-	type DurationStep,
 	type QueryArithmeticOperator,
 	type RuntimeCoercibleOperand,
 	type ScalarOutcome,
 } from '@core/search';
 import type { Context } from 'liquidjs';
+import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
 import {
 	ClosedWorldValueCarrier,
 	Computed4VLCarrier,
@@ -16,20 +16,6 @@ import {
 } from './liquid-4vl-tokens';
 import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
-
-interface DurationCarrierLike {
-	readonly steps: readonly DurationStep[];
-	readonly raw: string;
-}
-
-function isDurationCarrierLike(val: unknown): val is DurationCarrierLike {
-	return (
-		typeof val === 'object' &&
-		val !== null &&
-		Array.isArray((val as { steps?: unknown }).steps) &&
-		typeof (val as { raw?: unknown }).raw === 'string'
-	);
-}
 
 export function plainScalarTo4VLRuntimeOperand(
 	val: unknown,
@@ -106,11 +92,12 @@ export function liquidOperandTo4VLOutcomes(
 		}
 		return { outcomes: out, closedWorld: true };
 	}
-	if (isDurationCarrierLike(val)) {
+	if (isDurationDropInstance(val)) {
+		const span = coerceToDurationSpan(val);
 		return {
-			outcomes: [
-				{ state: 'value', value: { kind: 'duration', steps: val.steps, raw: val.raw } },
-			],
+			outcomes: span
+				? [{ state: 'value', value: { kind: 'duration', span, raw: val.toString() } }]
+				: [{ state: 'vacuous' }],
 			closedWorld: false,
 		};
 	}
@@ -126,9 +113,12 @@ export function liquidOperandTo4VLOutcomes(
 			closedWorld: false,
 		};
 	}
-	if (isDurationCarrierLike(u)) {
+	if (isDurationDropInstance(u)) {
+		const span = coerceToDurationSpan(u);
 		return {
-			outcomes: [{ state: 'value', value: { kind: 'duration', steps: u.steps, raw: u.raw } }],
+			outcomes: span
+				? [{ state: 'value', value: { kind: 'duration', span, raw: u.toString() } }]
+				: [{ state: 'vacuous' }],
 			closedWorld: false,
 		};
 	}

@@ -7,6 +7,7 @@ import {
 	parseTemporalExpr,
 } from '@core/search';
 import type { Context } from 'liquidjs';
+import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -212,6 +213,12 @@ export function canonicalRhizomeValueKey(
 	if (isVacuousSortOrGroupValue(u)) return 'v:null';
 	if (typeof u === 'boolean') return `b:${String(u)}`;
 	if (typeof u === 'number') return `n:${String(u === 0 ? 0 : u)}`;
+	if (isDurationDropInstance(u)) {
+		const span = coerceToDurationSpan(u);
+		if (span) {
+			return `d:${String(span.months)}:${String(span.days)}:${String(span.ms)}:${span.grain}`;
+		}
+	}
 	if (u instanceof TemporalDrop) {
 		return `t:${u.grain}:${String(u.start)}:${String(u.end)}`;
 	}

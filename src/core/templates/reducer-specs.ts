@@ -20,6 +20,7 @@ import {
 	resolveStaticTargetSegments,
 } from './rhizome-arg-parser';
 import { evalExprWithItem4VLSync, evalExprWithItemSync } from './rhizome-context-scope';
+import { readContextTemporalMeta } from './temporal-drop';
 
 function pathsCollideOrPrefixOverlap(a: readonly string[], b: readonly string[]): boolean {
 	const minLen = Math.min(a.length, b.length);
@@ -167,6 +168,8 @@ export function feedItemIntoReducerSlotStates(
 	timeZone: string,
 	referenceTimeMs: number,
 ): void {
+	const meta = readContextTemporalMeta(ctx);
+	const lang = meta.language && meta.language.trim().length > 0 ? meta.language.trim() : 'en';
 	for (let s = 0; s < specs.length; s++) {
 		const spec = specs[s]!;
 		const state = states[s]!;
@@ -177,7 +180,7 @@ export function feedItemIntoReducerSlotStates(
 			}
 		} else {
 			const val = evalExprWithItemSync(spec.expr, ctx, item);
-			feedValueIntoReducerAccumulator(state.acc, val, timeZone, referenceTimeMs);
+			feedValueIntoReducerAccumulator(state.acc, val, timeZone, referenceTimeMs, lang);
 		}
 	}
 }

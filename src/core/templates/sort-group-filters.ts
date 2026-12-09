@@ -1,5 +1,6 @@
-import { FORBIDDEN_KEYS } from '@core/search';
+import { compareDurationSpans, type DurationSpanValue, FORBIDDEN_KEYS } from '@core/search';
 import type { Context } from 'liquidjs';
+import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
 import {
 	canonicalRhizomeValueKey,
 	coerceToTemporalGroupDrop,
@@ -136,6 +137,7 @@ type ClassifiedValue =
 			readonly end: number;
 			readonly grainRank: number;
 	  }
+	| { readonly rank: 3.5; readonly span: DurationSpanValue }
 	| { readonly rank: 4; readonly str: string }
 	| { readonly rank: 5; readonly items: readonly ClassifiedValue[] }
 	| { readonly rank: 6; readonly entries: readonly [string, ClassifiedValue | null][] };
@@ -154,6 +156,10 @@ function classifySortKeyValue(
 	}
 	if (typeof u === 'number') {
 		return { rank: 2, num: Number.isFinite(u) ? (u === 0 ? 0 : u) : 0, rawStr: null };
+	}
+	if (isDurationDropInstance(u)) {
+		const span = coerceToDurationSpan(u);
+		if (span) return { rank: 3.5, span };
 	}
 	if (u instanceof TemporalDrop) {
 		return {
@@ -232,6 +238,11 @@ function comparePreclassifiedValues(
 		if (ca.start !== cb.start) return ca.start < cb.start ? -1 : 1;
 		if (ca.end !== cb.end) return ca.end < cb.end ? -1 : 1;
 		if (ca.grainRank !== cb.grainRank) return ca.grainRank - cb.grainRank;
+		return 0;
+	}
+	if (ca.rank === 3.5 && cb.rank === 3.5) {
+		if (compareDurationSpans(ca.span, '<', cb.span) === true) return -1;
+		if (compareDurationSpans(ca.span, '>', cb.span) === true) return 1;
 		return 0;
 	}
 	if (ca.rank === 4 && cb.rank === 4) {

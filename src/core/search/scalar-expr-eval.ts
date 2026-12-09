@@ -1,4 +1,5 @@
 import { getObjectCollectionItems } from './collection-schema';
+import { compareDurationSpans } from './duration-algebra';
 import {
 	filterOccurrencesByKey,
 	filterOccurrencesBySelector,
@@ -20,6 +21,15 @@ import {
 	type CompiledSubjectPlan,
 	type ScalarOutcome,
 } from './scalar-expr-plan';
+import {
+	compareFastDurRegs,
+	divideFastDurRegs,
+	DUR_POOL_L,
+	DUR_POOL_R,
+	DUR_REG_L,
+	DUR_REG_R,
+	evalFastDurationInto,
+} from './scalar-expr-fast-duration';
 import {
 	compareNumbers,
 	compareRuntimeOperands4VL,
@@ -75,6 +85,8 @@ function evalFastNumericInto(
 	expr: CompiledScalarExpr,
 	doc: NormalizedDocument,
 	out: NumReg,
+	timeZone = 'UTC',
+	memo?: CalendarShiftMemo,
 	depth = 0,
 ): void {
 	if (expr.tier === 1) {
@@ -133,7 +145,7 @@ function evalFastNumericInto(
 		if (subj.unassigned && single.kind === 'text') {
 			const n = parseFiniteJsonNumber(single.value);
 			if (n === null) {
-				out.tag = 'invalid';
+				out.tag = 'multi';
 			} else {
 				out.tag = 'num';
 				out.num = n;
@@ -144,14 +156,74 @@ function evalFastNumericInto(
 		return;
 	}
 
+	if (
+		expr.operator === '/' &&
+		depth < DUR_POOL_L.length &&
+		isFastDurationCandidate(expr.lhs) &&
+		isFastDurationCandidate(expr.rhs)
+	) {
+		const dL = DUR_POOL_L[depth]!;
+		evalFastDurationInto(
+			expr.lhs,
+			doc,
+			timeZone,
+			memo,
+			evalFastTemporalInto,
+			evalFastNumericInto,
+			isFastDurationCandidate,
+			dL,
+			depth,
+		);
+		if (dL.tag === 'multi') {
+			out.tag = 'multi';
+			return;
+		}
+		const dR = DUR_POOL_R[depth]!;
+		evalFastDurationInto(
+			expr.rhs,
+			doc,
+			timeZone,
+			memo,
+			evalFastTemporalInto,
+			evalFastNumericInto,
+			isFastDurationCandidate,
+			dR,
+			depth,
+		);
+		if (dR.tag === 'multi') {
+			out.tag = 'multi';
+			return;
+		}
+		if (dL.tag === 'host_vacuous' || dR.tag === 'host_vacuous') {
+			out.tag = 'host_vacuous';
+			return;
+		}
+		if (dL.tag === 'invalid' || dR.tag === 'invalid') {
+			out.tag = 'invalid';
+			return;
+		}
+		if (dL.tag === 'vacuous' || dR.tag === 'vacuous') {
+			out.tag = 'vacuous';
+			return;
+		}
+		const ratio = divideFastDurRegs(dL, dR, memo);
+		if (ratio === null) {
+			out.tag = 'vacuous';
+			return;
+		}
+		out.tag = 'num';
+		out.num = ratio;
+		return;
+	}
+
 	const lReg = NUM_REG_POOL_L[depth]!;
-	evalFastNumericInto(expr.lhs, doc, lReg, depth + 1);
+	evalFastNumericInto(expr.lhs, doc, lReg, timeZone, memo, depth + 1);
 	if (lReg.tag === 'multi') {
 		out.tag = 'multi';
 		return;
 	}
 	const rReg = NUM_REG_POOL_R[depth]!;
-	evalFastNumericInto(expr.rhs, doc, rReg, depth + 1);
+	evalFastNumericInto(expr.rhs, doc, rReg, timeZone, memo, depth + 1);
 	if (rReg.tag === 'multi') {
 		out.tag = 'multi';
 		return;
@@ -209,6 +281,7 @@ function evalFastTemporalInto(
 	memo: CalendarShiftMemo | undefined,
 	out: TempReg,
 	depth = 0,
+	strictNormalizedOnly = false,
 ): void {
 	if (expr.tier === 1) {
 		if (expr.singleInterval !== null) {
@@ -275,6 +348,11 @@ function evalFastTemporalInto(
 			return;
 		}
 		if (subj.unassigned) {
+			if (strictNormalizedOnly) {
+				out.tag = 'multi';
+				out.interval = null;
+				return;
+			}
 			if (single.kind === 'text') {
 				const p = parseTemporalExpr(single.value, {
 					allowYearOnly: true,
@@ -320,7 +398,7 @@ function evalFastTemporalInto(
 	const sign: 1 | -1 = rDur && expr.operator === '-' ? -1 : 1;
 
 	const subReg = TEMP_REG_POOL[depth]!;
-	evalFastTemporalInto(baseExpr, doc, timeZone, memo, subReg, depth + 1);
+	evalFastTemporalInto(baseExpr, doc, timeZone, memo, subReg, depth + 1, strictNormalizedOnly);
 	if (subReg.tag !== 'int' || !subReg.interval) {
 		out.tag = subReg.tag;
 		out.interval = null;
@@ -336,6 +414,23 @@ function evalFastTemporalInto(
 	out.interval = shifted;
 }
 
+export function hasKnownDurationDomain(expr: CompiledScalarExpr): boolean {
+	if (expr.tier === 1) return expr.singleDurationSpan !== null;
+	if (expr.tier === 2 || expr.kind === 'subject') return false;
+	const op = expr.operator;
+	if (op === '%') return false;
+	if (op === '*') return hasKnownDurationDomain(expr.lhs) || hasKnownDurationDomain(expr.rhs);
+	if (op === '/') return hasKnownDurationDomain(expr.lhs) && hasKnownNumericDomain(expr.rhs);
+	if (op === '+') return hasKnownDurationDomain(expr.lhs) && hasKnownDurationDomain(expr.rhs);
+	// op === '-'
+	return (
+		(hasKnownDurationDomain(expr.lhs) && hasKnownDurationDomain(expr.rhs)) ||
+		((hasKnownTemporalDomain(expr.lhs) || hasKnownTemporalDomain(expr.rhs)) &&
+			!hasKnownDurationDomain(expr.lhs) &&
+			!hasKnownDurationDomain(expr.rhs))
+	);
+}
+
 export function hasKnownNumericDomain(expr: CompiledScalarExpr): boolean {
 	if (expr.tier === 1) return expr.singleNumber !== null;
 	if (expr.tier === 2) return false;
@@ -347,13 +442,11 @@ export function hasKnownNumericDomain(expr: CompiledScalarExpr): boolean {
 			(expr.subject.kind === 'file_field' && expr.subject.field === 'size')
 		);
 	}
-	return (
-		expr.operator === '*' ||
-		expr.operator === '/' ||
-		expr.operator === '%' ||
-		((expr.lhs.tier === 1 ? expr.lhs.singleDurationSteps === null : true) &&
-			(expr.rhs.tier === 1 ? expr.rhs.singleDurationSteps === null : true))
-	);
+	if (expr.operator === '%') return true;
+	if (expr.operator === '/') {
+		if (hasKnownDurationDomain(expr.lhs) && hasKnownDurationDomain(expr.rhs)) return true;
+	}
+	return hasKnownNumericDomain(expr.lhs) && hasKnownNumericDomain(expr.rhs);
 }
 
 export function hasKnownTemporalDomain(expr: CompiledScalarExpr): boolean {
@@ -368,10 +461,52 @@ export function hasKnownTemporalDomain(expr: CompiledScalarExpr): boolean {
 				(expr.subject.field === 'created' || expr.subject.field === 'modified'))
 		);
 	}
+	if (expr.operator !== '+' && expr.operator !== '-') return false;
+	if (hasKnownDurationDomain(expr.rhs) && !hasKnownDurationDomain(expr.lhs)) return true;
+	if (
+		expr.operator === '+' &&
+		hasKnownDurationDomain(expr.lhs) &&
+		!hasKnownDurationDomain(expr.rhs)
+	) {
+		return true;
+	}
+	return false;
+}
+
+export function isFastDurationCandidate(expr: CompiledScalarExpr): boolean {
+	if (expr.tier === 1) {
+		if (expr.singleDurationSpan !== null) return true;
+		return (
+			expr.outcomes.length === 1 &&
+			(expr.outcomes[0]!.state === 'vacuous' ||
+				expr.outcomes[0]!.state === 'invalid' ||
+				expr.outcomes[0]!.state === 'host_vacuous')
+		);
+	}
+	if (expr.tier === 2 || expr.kind === 'subject') return false;
+	const op = expr.operator;
+	if (op === '%') return false;
+	if (op === '+') {
+		return isFastDurationCandidate(expr.lhs) && isFastDurationCandidate(expr.rhs);
+	}
+	if (op === '*') {
+		return (
+			(isFastDurationCandidate(expr.lhs) && isFastNumericCandidate(expr.rhs)) ||
+			(isFastNumericCandidate(expr.lhs) && isFastDurationCandidate(expr.rhs))
+		);
+	}
+	if (op === '/') {
+		return (
+			isFastDurationCandidate(expr.lhs) &&
+			hasKnownNumericDomain(expr.rhs) &&
+			isFastNumericCandidate(expr.rhs)
+		);
+	}
 	return (
-		(expr.operator === '+' || expr.operator === '-') &&
-		((expr.rhs.tier === 1 && expr.rhs.singleDurationSteps !== null) ||
-			(expr.operator === '+' && expr.lhs.tier === 1 && expr.lhs.singleDurationSteps !== null))
+		(isFastDurationCandidate(expr.lhs) && isFastDurationCandidate(expr.rhs)) ||
+		((hasKnownTemporalDomain(expr.lhs) || hasKnownTemporalDomain(expr.rhs)) &&
+			isFastTemporalCandidate(expr.lhs) &&
+			isFastTemporalCandidate(expr.rhs))
 	);
 }
 
@@ -393,12 +528,18 @@ export function isFastNumericCandidate(expr: CompiledScalarExpr): boolean {
 			(expr.subject.kind === 'file_field' && expr.subject.field === 'size')
 		);
 	}
+	if (
+		expr.operator === '/' &&
+		isFastDurationCandidate(expr.lhs) &&
+		isFastDurationCandidate(expr.rhs)
+	) {
+		return true;
+	}
 	return (
-		(expr.operator === '*' ||
-			expr.operator === '/' ||
-			expr.operator === '%' ||
-			((expr.lhs.tier === 1 ? expr.lhs.singleDurationSteps === null : true) &&
-				(expr.rhs.tier === 1 ? expr.rhs.singleDurationSteps === null : true))) &&
+		!hasKnownDurationDomain(expr.lhs) &&
+		!hasKnownDurationDomain(expr.rhs) &&
+		!hasKnownTemporalDomain(expr.lhs) &&
+		!hasKnownTemporalDomain(expr.rhs) &&
 		isFastNumericCandidate(expr.lhs) &&
 		isFastNumericCandidate(expr.rhs)
 	);
@@ -806,7 +947,7 @@ export function evalGeneralCompare4VL(
 	operator: QueryComparisonOperator,
 	rhsExpr: CompiledScalarExpr,
 	compiledRegex: RegExp | null,
-	fastKind: 'numeric' | 'temporal' | 'none',
+	fastKind: 'numeric' | 'temporal' | 'duration' | 'none',
 	doc: NormalizedDocument,
 	ctx: DocumentEvaluationContext | undefined,
 	activeItem: Record<string, unknown> | null,
@@ -816,9 +957,9 @@ export function evalGeneralCompare4VL(
 	const baseOp: Exclude<QueryComparisonOperator, '!='> = operator === '!=' ? '==' : operator;
 
 	if (fastKind === 'numeric' && baseOp !== 'contains' && baseOp !== 'matches') {
-		evalFastNumericInto(lhsExpr, doc, NUM_REG_L);
+		evalFastNumericInto(lhsExpr, doc, NUM_REG_L, temporalCtx.timeZone, memo);
 		if (NUM_REG_L.tag !== 'multi') {
-			evalFastNumericInto(rhsExpr, doc, NUM_REG_R);
+			evalFastNumericInto(rhsExpr, doc, NUM_REG_R, temporalCtx.timeZone, memo);
 			if (NUM_REG_R.tag !== 'multi') {
 				if (NUM_REG_L.tag === 'host_vacuous' || NUM_REG_R.tag === 'host_vacuous') {
 					return 'VACUOUS';
@@ -842,6 +983,40 @@ export function evalGeneralCompare4VL(
 				const res = fromBoolean2VL(
 					compareDateIntervals(TEMP_REG_L.interval!, baseOp, TEMP_REG_R.interval!),
 				);
+				return operator === '!=' ? not4VL(res) : res;
+			}
+		}
+	} else if (fastKind === 'duration' && baseOp !== 'contains' && baseOp !== 'matches') {
+		evalFastDurationInto(
+			lhsExpr,
+			doc,
+			temporalCtx.timeZone,
+			memo,
+			evalFastTemporalInto,
+			evalFastNumericInto,
+			isFastDurationCandidate,
+			DUR_REG_L,
+		);
+		if (DUR_REG_L.tag !== 'multi') {
+			evalFastDurationInto(
+				rhsExpr,
+				doc,
+				temporalCtx.timeZone,
+				memo,
+				evalFastTemporalInto,
+				evalFastNumericInto,
+				isFastDurationCandidate,
+				DUR_REG_R,
+			);
+			if (DUR_REG_R.tag !== 'multi') {
+				if (DUR_REG_L.tag === 'host_vacuous' || DUR_REG_R.tag === 'host_vacuous') {
+					return 'VACUOUS';
+				}
+				if (DUR_REG_L.tag === 'invalid' || DUR_REG_R.tag === 'invalid') return 'INVALID';
+				if (DUR_REG_L.tag === 'vacuous' || DUR_REG_R.tag === 'vacuous') return 'VACUOUS';
+				const cmp = compareFastDurRegs(DUR_REG_L, baseOp, DUR_REG_R, memo);
+				if (cmp === null) return 'VACUOUS';
+				const res = fromBoolean2VL(cmp);
 				return operator === '!=' ? not4VL(res) : res;
 			}
 		}
@@ -916,13 +1091,25 @@ export function evalGeneralCompare4VL(
 				pairTruths.push('INVALID');
 			} else if (lo.state === 'vacuous' || ro.state === 'vacuous') {
 				pairTruths.push('VACUOUS');
-			} else if (
-				lo.state !== 'value' ||
-				ro.state !== 'value' ||
-				lo.value.kind === 'duration' ||
-				ro.value.kind === 'duration'
-			) {
+			} else if (lo.state !== 'value' || ro.state !== 'value') {
 				pairTruths.push('INVALID');
+			} else if (lo.value.kind === 'duration' || ro.value.kind === 'duration') {
+				if (
+					baseOp === 'contains' ||
+					lo.value.kind !== 'duration' ||
+					ro.value.kind !== 'duration'
+				) {
+					pairTruths.push('INVALID');
+				} else {
+					const cmp = compareDurationSpans(lo.value.span, baseOp, ro.value.span, memo);
+					if (cmp === null) {
+						pairTruths.push('VACUOUS');
+					} else if (cmp) {
+						return operator === '!=' ? 'FALSE' : 'TRUE';
+					} else {
+						pairTruths.push('FALSE');
+					}
+				}
 			} else {
 				const t = compareRuntimeOperands4VL(baseOp, lo.value, ro.value, temporalCtx);
 				if (t === 'TRUE') {

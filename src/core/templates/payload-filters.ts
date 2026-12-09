@@ -9,6 +9,7 @@ import {
 	whereFilter,
 } from './collection-filters';
 import { cumulativeFilter } from './cumulative-filter';
+import { registerDurationLiquidFilter } from './duration-filter';
 import { lookupFilter, targetsFilter } from './graph-filters';
 import { headingFilter } from './heading-filter';
 import { listFilter, sentenceFilter } from './list-filter';
@@ -166,6 +167,7 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 
 	registerTextAndUriFilters(liquid);
 	registerMathFilters(liquid);
+	registerDurationLiquidFilter(liquid);
 	registerPathAndWikilinkFilters(liquid);
 	registerSpatialLiquidFilters(liquid);
 }

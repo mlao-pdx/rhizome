@@ -1,4 +1,11 @@
-import { isVacuousOccurrence } from '@core/search';
+import {
+	addOrSubtractDurationSpans,
+	compareDurationSpans,
+	divideDurationByNumber,
+	type DurationSpanValue,
+	isVacuousOccurrence,
+} from '@core/search';
+import { coerceToDurationSpan, DurationDrop, isDurationDropInstance } from './duration-drop';
 import { coerceToTemporalGroupDrop } from './group-filter';
 import {
 	type DisplayGrain,
@@ -79,13 +86,17 @@ export function compareTemporalDropsForReducer(a: TemporalDrop, b: TemporalDrop)
  * Designed so Chunk 2.2e `DurationDrop` plugs in cleanly as an additional `'duration'` domain.
  */
 export interface ReducerAccumulator {
-	domain: 'unknown' | 'number' | 'temporal' | 'conflict';
+	domain: 'unknown' | 'number' | 'temporal' | 'duration' | 'conflict';
 	valueCount: number;
 	numSum: number;
 	numMin: number;
 	numMax: number;
 	tempMin: TemporalDrop | null;
 	tempMax: TemporalDrop | null;
+	durSum: DurationSpanValue | null;
+	durMin: DurationDrop | null;
+	durMax: DurationDrop | null;
+	durLanguage: string;
 }
 
 /**
@@ -100,12 +111,16 @@ export function createReducerAccumulator(): ReducerAccumulator {
 		numMax: -Infinity,
 		tempMin: null,
 		tempMax: null,
+		durSum: null,
+		durMin: null,
+		durMax: null,
+		durLanguage: 'en',
 	};
 }
 
 function foldNumberIntoAccumulator(acc: ReducerAccumulator, num: number): void {
 	if (acc.domain === 'conflict') return;
-	if (acc.domain === 'temporal') {
+	if (acc.domain === 'temporal' || acc.domain === 'duration') {
 		acc.domain = 'conflict';
 		return;
 	}
@@ -119,7 +134,7 @@ function foldNumberIntoAccumulator(acc: ReducerAccumulator, num: number): void {
 
 function foldTemporalIntoAccumulator(acc: ReducerAccumulator, drop: TemporalDrop): void {
 	if (acc.domain === 'conflict') return;
-	if (acc.domain === 'number') {
+	if (acc.domain === 'number' || acc.domain === 'duration') {
 		acc.domain = 'conflict';
 		return;
 	}
@@ -133,27 +148,70 @@ function foldTemporalIntoAccumulator(acc: ReducerAccumulator, drop: TemporalDrop
 	}
 }
 
+function foldDurationIntoAccumulator(
+	acc: ReducerAccumulator,
+	span: DurationSpanValue,
+	asDrop: DurationDrop,
+): void {
+	if (acc.domain === 'conflict') return;
+	if (acc.domain === 'number' || acc.domain === 'temporal') {
+		acc.domain = 'conflict';
+		return;
+	}
+	if (acc.domain === 'unknown') {
+		acc.durLanguage = asDrop.language;
+	}
+	acc.domain = 'duration';
+	acc.valueCount += 1;
+	const unanchored: DurationSpanValue =
+		span.anchor === null ? span : Object.freeze({ ...span, anchor: null });
+	if (acc.durSum === null) {
+		acc.durSum = unanchored;
+	} else {
+		const next = addOrSubtractDurationSpans(acc.durSum, unanchored, 1);
+		if (next === null) {
+			acc.domain = 'conflict';
+			return;
+		}
+		acc.durSum = next;
+	}
+	if (acc.durMin === null || compareDurationSpans(span, '<', acc.durMin.span) === true) {
+		acc.durMin = asDrop;
+	}
+	if (acc.durMax === null || compareDurationSpans(span, '>', acc.durMax.span) === true) {
+		acc.durMax = asDrop;
+	}
+}
+
 /**
  * Feeds a candidate value (recursively flattening nested arrays) into `acc`, skipping vacuous
- * values and chaotic non-numeric/non-temporal text outliers while flagging `number` + `temporal`
- * domain conflicts.
+ * values and chaotic non-numeric/non-temporal text outliers while flagging cross-domain conflicts.
  */
 export function feedValueIntoReducerAccumulator(
 	acc: ReducerAccumulator,
 	candidate: unknown,
 	timeZone: string,
 	referenceTimeMs: number,
+	language = 'en',
 ): void {
 	if (acc.domain === 'conflict') return;
 	const u = unwrapLiquidValue(candidate);
 	if (Array.isArray(u)) {
 		for (let i = 0; i < u.length; i++) {
-			feedValueIntoReducerAccumulator(acc, u[i], timeZone, referenceTimeMs);
+			feedValueIntoReducerAccumulator(acc, u[i], timeZone, referenceTimeMs, language);
 			if ((acc.domain as ReducerAccumulator['domain']) === 'conflict') return;
 		}
 		return;
 	}
 	if (isVacuousOccurrence(u)) {
+		return;
+	}
+	if (isDurationDropInstance(u)) {
+		const span = coerceToDurationSpan(u);
+		if (span) {
+			const drop = u instanceof DurationDrop ? u : new DurationDrop(span, language);
+			foldDurationIntoAccumulator(acc, span, drop);
+		}
 		return;
 	}
 	if (u instanceof TemporalDrop) {
@@ -199,6 +257,10 @@ export function mergeReducerAccumulators(
 		target.numMax = source.numMax;
 		target.tempMin = source.tempMin;
 		target.tempMax = source.tempMax;
+		target.durSum = source.durSum;
+		target.durMin = source.durMin;
+		target.durMax = source.durMax;
+		target.durLanguage = source.durLanguage;
 		return;
 	}
 	if (target.domain !== source.domain) {
@@ -211,7 +273,7 @@ export function mergeReducerAccumulators(
 		target.numSum = nextSum === 0 ? 0 : nextSum;
 		if (source.numMin < target.numMin) target.numMin = source.numMin;
 		if (source.numMax > target.numMax) target.numMax = source.numMax;
-	} else {
+	} else if (target.domain === 'temporal') {
 		if (
 			source.tempMin !== null &&
 			(target.tempMin === null ||
@@ -226,6 +288,33 @@ export function mergeReducerAccumulators(
 		) {
 			target.tempMax = source.tempMax;
 		}
+	} else {
+		if (source.durSum !== null) {
+			if (target.durSum === null) {
+				target.durSum = source.durSum;
+			} else {
+				const next = addOrSubtractDurationSpans(target.durSum, source.durSum, 1);
+				if (next === null) {
+					target.domain = 'conflict';
+					return;
+				}
+				target.durSum = next;
+			}
+		}
+		if (
+			source.durMin !== null &&
+			(target.durMin === null ||
+				compareDurationSpans(source.durMin.span, '<', target.durMin.span) === true)
+		) {
+			target.durMin = source.durMin;
+		}
+		if (
+			source.durMax !== null &&
+			(target.durMax === null ||
+				compareDurationSpans(source.durMax.span, '>', target.durMax.span) === true)
+		) {
+			target.durMax = source.durMax;
+		}
 	}
 }
 
@@ -235,7 +324,7 @@ export function mergeReducerAccumulators(
 export function finalizeReducerAccumulator(
 	acc: Readonly<ReducerAccumulator>,
 	kind: Exclude<ReducerKind, 'count'>,
-): number | TemporalDrop | null {
+): number | TemporalDrop | DurationDrop | null {
 	if (acc.domain === 'conflict') {
 		return null;
 	}
@@ -254,6 +343,21 @@ export function finalizeReducerAccumulator(
 				return acc.numMin === 0 ? 0 : acc.numMin;
 			case 'max':
 				return acc.numMax === 0 ? 0 : acc.numMax;
+		}
+	}
+	if (acc.domain === 'duration') {
+		switch (kind) {
+			case 'sum':
+				return acc.durSum ? new DurationDrop(acc.durSum, acc.durLanguage) : null;
+			case 'avg': {
+				if (!acc.durSum) return null;
+				const mean = divideDurationByNumber(acc.durSum, acc.valueCount);
+				return mean ? new DurationDrop(mean, acc.durLanguage) : null;
+			}
+			case 'min':
+				return acc.durMin;
+			case 'max':
+				return acc.durMax;
 		}
 	}
 	if (kind === 'min') return acc.tempMin;

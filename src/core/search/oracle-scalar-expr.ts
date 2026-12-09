@@ -6,6 +6,17 @@ import {
 	type ObjectCollectionName,
 } from './collection-schema';
 import {
+	addOrSubtractDurationSpans,
+	compareDurationSpans,
+	divideDurationByNumber,
+	divideDurationSpans,
+	durationSpanFromStep,
+	durationSpanToShiftSteps,
+	type DurationSpanValue,
+	scaleDurationSpan,
+	subtractDateIntervals,
+} from './duration-algebra';
+import {
 	classifyEmptyComparisonLowering,
 	evalClosedWorldCollectionEpistemic,
 	evalOpenWorldEpistemic,
@@ -30,6 +41,12 @@ import { isExplicitlyTypedQueryProperty, parseFiniteJsonNumber } from './propert
 import { resolveQueryPropertyType } from './property-coercion';
 import { selectorHasUnassignedKey } from './query-coercion-diagnostics';
 import {
+	classifyStaticScalarExprDomain,
+	domainHintToPropType,
+	resolveBinaryChildDomainHints,
+	type StaticExprDomainHint,
+} from './scalar-expr-plan';
+import {
 	compareRuntimeOperands4VL,
 	entryToRuntimeOperand,
 	hostTargetToRuntimeOperand,
@@ -37,7 +54,7 @@ import {
 	type RuntimeCoercibleOperand,
 } from './target-coercion';
 import { parseTemporalExpr } from './temporal';
-import { shiftDateIntervalBySteps, type DurationStep } from './temporal-shift';
+import { shiftDateIntervalBySteps } from './temporal-shift';
 import type {
 	DateInterval,
 	NormalizedDocument,
@@ -51,7 +68,7 @@ import type {
 
 type OracleValue =
 	| RuntimeCoercibleOperand
-	| { readonly kind: 'duration'; readonly steps: readonly DurationStep[]; readonly raw: string };
+	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string };
 
 type OracleOutcome =
 	| { readonly state: 'value'; readonly value: OracleValue }
@@ -94,65 +111,6 @@ function toOracleTypedEntries(
 	return typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean'
 		? [{ kind: 'text', value: String(raw) }]
 		: [{ kind: 'null' }];
-}
-
-function isDurationAst(expr: QueryScalarExpr): boolean {
-	return (
-		expr.kind === 'duration' ||
-		(expr.kind === 'binary' && isDurationAst(expr.lhs) && isDurationAst(expr.rhs))
-	);
-}
-
-function oracleStaticTypeHint(
-	expr: QueryScalarExpr,
-	resolvedConfig: ResolvedEngineConfig,
-	collectionCtx: ObjectCollectionName | null,
-): ObsidianPropertyType | null {
-	switch (expr.kind) {
-		case 'boolean':
-			return 'checkbox';
-		case 'number':
-			return 'number';
-		case 'string':
-		case 'wikilink':
-			return 'text';
-		case 'temporal':
-			return 'datetime';
-		case 'subject': {
-			const s = expr.subject;
-			if (s.kind === 'property') {
-				return isExplicitlyTypedQueryProperty(s.key, resolvedConfig.propertyTypes)
-					? resolveQueryPropertyType(s.key, resolvedConfig.propertyTypes)
-					: null;
-			}
-			if (s.kind === 'classifier') {
-				const sel = compileClassifierSelector(s.rawClassifier);
-				if (!sel.ok) return null;
-				const explicit = sel.selector.literalKeys.filter((lk) =>
-					isExplicitlyTypedQueryProperty(lk.lowerKey, resolvedConfig.propertyTypes),
-				);
-				return explicit.length > 0 &&
-					!selectorHasUnassignedKey(sel.selector, resolvedConfig.propertyTypes)
-					? resolveQueryPropertyType(explicit[0]!.lowerKey, resolvedConfig.propertyTypes)
-					: null;
-			}
-			if (s.kind === 'file_field') return FILE_SCALAR_FIELD_TYPES[s.field];
-			if (s.kind === 'string_collection') return 'multitext';
-			if (s.kind === 'collection_field')
-				return OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.propertyType ?? null;
-			if (s.kind === 'item_field' && collectionCtx !== null)
-				return OBJECT_COLLECTION_SCHEMAS[collectionCtx][s.field]?.propertyType ?? null;
-			return null;
-		}
-		case 'binary':
-			if (expr.operator === '*' || expr.operator === '/' || expr.operator === '%')
-				return 'number';
-			if (isDurationAst(expr.lhs) || isDurationAst(expr.rhs))
-				return isDurationAst(expr) ? null : 'datetime';
-			return 'number';
-		default:
-			return null;
-	}
 }
 
 function resolveOracleSubjectEntries(
@@ -320,7 +278,16 @@ function oracleEvalScalarExpr(
 	priorQueryDocs: ReadonlyMap<string, readonly NormalizedDocument[]> | undefined,
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
+	expectedDomainOverride?: StaticExprDomainHint,
 ): { readonly outcomes: readonly OracleOutcome[]; readonly closedWorld: boolean } {
+	const activeDom: StaticExprDomainHint =
+		expectedDomainOverride !== undefined
+			? expectedDomainOverride
+			: expectedType === 'date' || expectedType === 'datetime'
+				? 'temporal'
+				: expectedType === 'multitext'
+					? 'text'
+					: expectedType;
 	switch (expr.kind) {
 		case 'null':
 			return { outcomes: [{ state: 'vacuous' }], closedWorld: false };
@@ -366,20 +333,23 @@ function oracleEvalScalarExpr(
 				outcomes: [{ state: 'value', value: { kind: 'text', value: expr.target } }],
 				closedWorld: false,
 			};
-		case 'duration':
+		case 'duration': {
+			const span = durationSpanFromStep(expr.amount, expr.unit);
+			if (!span) return { outcomes: [{ state: 'vacuous' }], closedWorld: false };
 			return {
 				outcomes: [
 					{
 						state: 'value',
 						value: {
 							kind: 'duration',
-							steps: [{ amount: expr.amount, unit: expr.unit }],
+							span,
 							raw: expr.raw,
 						},
 					},
 				],
 				closedWorld: false,
 			};
+		}
 		case 'temporal': {
 			const p = parseTemporalExpr(expr.raw, {
 				allowYearOnly: true,
@@ -481,24 +451,16 @@ function oracleEvalScalarExpr(
 		}
 		case 'binary': {
 			const op = expr.operator;
-			const lDur = isDurationAst(expr.lhs);
-			const rDur = isDurationAst(expr.rhs);
-			const lHint: ObsidianPropertyType | null =
-				op === '*' || op === '/' || op === '%'
-					? 'number'
-					: rDur && !lDur
-						? 'datetime'
-						: !lDur && !rDur
-							? 'number'
-							: null;
-			const rHint: ObsidianPropertyType | null =
-				op === '*' || op === '/' || op === '%'
-					? 'number'
-					: op === '+' && lDur && !rDur
-						? 'datetime'
-						: !lDur && !rDur
-							? 'number'
-							: null;
+			const { lDom, rDom } = resolveBinaryChildDomainHints(
+				op,
+				expr.lhs,
+				expr.rhs,
+				activeDom,
+				resolvedConfig,
+				collectionCtx,
+			);
+			const lHint = domainHintToPropType(lDom);
+			const rHint = domainHintToPropType(rDom);
 			const L = oracleEvalScalarExpr(
 				expr.lhs,
 				lHint,
@@ -509,6 +471,7 @@ function oracleEvalScalarExpr(
 				priorQueryDocs,
 				collectionCtx,
 				activeItem,
+				lDom,
 			);
 			const R = oracleEvalScalarExpr(
 				expr.rhs,
@@ -520,6 +483,7 @@ function oracleEvalScalarExpr(
 				priorQueryDocs,
 				collectionCtx,
 				activeItem,
+				rDom,
 			);
 			if (L.outcomes.length === 0 || R.outcomes.length === 0) {
 				return { outcomes: [], closedWorld: L.closedWorld || R.closedWorld };
@@ -577,29 +541,91 @@ function oracleCombinePair(
 	if (l.state === 'invalid' || r.state === 'invalid') return { state: 'invalid' };
 	if (l.state === 'vacuous' || r.state === 'vacuous') return { state: 'vacuous' };
 
-	if (op === '+' || op === '-') {
+	const toNum = (v: OracleValue): number | null =>
+		v.kind === 'number' ? v.value : v.kind === 'text' ? parseFiniteJsonNumber(v.value) : null;
+
+	if (op === '%') {
+		if (l.value.kind === 'duration' || r.value.kind === 'duration') return { state: 'invalid' };
+	} else if (op === '*') {
+		if (l.value.kind === 'duration' && r.value.kind === 'duration') return { state: 'invalid' };
+		if (l.value.kind === 'duration') {
+			const rn = toNum(r.value);
+			if (rn === null) return { state: 'invalid' };
+			const scaled = scaleDurationSpan(l.value.span, rn);
+			return scaled
+				? {
+						state: 'value',
+						value: {
+							kind: 'duration',
+							span: scaled,
+							raw: `${l.value.raw}*${String(rn)}`,
+						},
+					}
+				: { state: 'vacuous' };
+		}
+		if (r.value.kind === 'duration') {
+			const ln = toNum(l.value);
+			if (ln === null) return { state: 'invalid' };
+			const scaled = scaleDurationSpan(r.value.span, ln);
+			return scaled
+				? {
+						state: 'value',
+						value: {
+							kind: 'duration',
+							span: scaled,
+							raw: `${String(ln)}*${r.value.raw}`,
+						},
+					}
+				: { state: 'vacuous' };
+		}
+	} else if (op === '/') {
 		if (l.value.kind === 'duration' && r.value.kind === 'duration') {
-			const sign = op === '-' ? -1 : 1;
-			const steps: DurationStep[] = [...l.value.steps];
-			for (const s of r.value.steps) {
-				const signed = sign * s.amount;
-				if (!Number.isSafeInteger(signed)) return { state: 'vacuous' };
-				steps.push({ amount: signed, unit: s.unit });
-			}
-			return {
-				state: 'value',
-				value: { kind: 'duration', steps, raw: `${l.value.raw}${op}${r.value.raw}` },
-			};
+			const ratio = divideDurationSpans(l.value.span, r.value.span);
+			return ratio !== null
+				? { state: 'value', value: { kind: 'number', value: ratio } }
+				: { state: 'vacuous' };
+		}
+		if (l.value.kind === 'duration') {
+			const rn = toNum(r.value);
+			if (rn === null) return { state: 'invalid' };
+			if (rn === 0) return { state: 'vacuous' };
+			const scaled = divideDurationByNumber(l.value.span, rn);
+			return scaled
+				? {
+						state: 'value',
+						value: {
+							kind: 'duration',
+							span: scaled,
+							raw: `${l.value.raw}/${String(rn)}`,
+						},
+					}
+				: { state: 'vacuous' };
+		}
+		if (r.value.kind === 'duration') return { state: 'invalid' };
+	} else {
+		if (l.value.kind === 'duration' && r.value.kind === 'duration') {
+			const combined = addOrSubtractDurationSpans(
+				l.value.span,
+				r.value.span,
+				op === '-' ? -1 : 1,
+			);
+			return combined
+				? {
+						state: 'value',
+						value: {
+							kind: 'duration',
+							span: combined,
+							raw: `${l.value.raw}${op}${r.value.raw}`,
+						},
+					}
+				: { state: 'vacuous' };
 		}
 		if (r.value.kind === 'duration') {
 			const base = oracleToInterval(l.value, timeZone);
 			if (!base) return { state: 'invalid' };
-			const shifted = shiftDateIntervalBySteps(
-				base,
-				r.value.steps,
-				op === '-' ? -1 : 1,
-				timeZone,
-			);
+			const steps = durationSpanToShiftSteps(r.value.span);
+			if (!steps) return { state: 'vacuous' };
+			const shifted = shiftDateIntervalBySteps(base, steps, op === '-' ? -1 : 1, timeZone);
 			return shifted
 				? {
 						state: 'value',
@@ -610,7 +636,9 @@ function oracleCombinePair(
 		if (op === '+' && l.value.kind === 'duration') {
 			const base = oracleToInterval(r.value, timeZone);
 			if (!base) return { state: 'invalid' };
-			const shifted = shiftDateIntervalBySteps(base, l.value.steps, 1, timeZone);
+			const steps = durationSpanToShiftSteps(l.value.span);
+			if (!steps) return { state: 'vacuous' };
+			const shifted = shiftDateIntervalBySteps(base, steps, 1, timeZone);
 			return shifted
 				? {
 						state: 'value',
@@ -619,31 +647,28 @@ function oracleCombinePair(
 				: { state: 'vacuous' };
 		}
 		if (op === '-' && l.value.kind === 'duration') {
-			return { state: 'vacuous' };
-		}
-		if (
-			op === '-' &&
-			(l.value.kind === 'temporal' || r.value.kind === 'temporal') &&
-			oracleToInterval(l.value, timeZone) !== null &&
-			oracleToInterval(r.value, timeZone) !== null
-		) {
-			return { state: 'vacuous' };
+			return { state: 'invalid' };
 		}
 	}
 
-	const ln =
-		l.value.kind === 'number'
-			? l.value.value
-			: l.value.kind === 'text'
-				? parseFiniteJsonNumber(l.value.value)
-				: null;
-	const rn =
-		r.value.kind === 'number'
-			? r.value.value
-			: r.value.kind === 'text'
-				? parseFiniteJsonNumber(r.value.value)
-				: null;
-	if (ln === null || rn === null) return { state: 'invalid' };
+	const ln = toNum(l.value);
+	const rn = toNum(r.value);
+	if (ln === null || rn === null) {
+		if (op === '-') {
+			const lInt = oracleToInterval(l.value, timeZone);
+			const rInt = oracleToInterval(r.value, timeZone);
+			if (lInt !== null && rInt !== null) {
+				const span = subtractDateIntervals(lInt, rInt, timeZone);
+				return span
+					? {
+							state: 'value',
+							value: { kind: 'duration', span, raw: `${lInt.raw}-${rInt.raw}` },
+						}
+					: { state: 'vacuous' };
+			}
+		}
+		return { state: 'invalid' };
+	}
 	if ((op === '/' || op === '%') && rn === 0) return { state: 'vacuous' };
 	const res =
 		op === '*'
@@ -825,8 +850,10 @@ export function oracleEvalPredicateNode4VL(
 		}
 	}
 
-	const lhsHint = oracleStaticTypeHint(rhs, resolvedConfig, collectionCtx);
-	const rhsHint = oracleStaticTypeHint(lhs, resolvedConfig, collectionCtx);
+	const lhsDom = classifyStaticScalarExprDomain(rhs, resolvedConfig, collectionCtx);
+	const rhsDom = classifyStaticScalarExprDomain(lhs, resolvedConfig, collectionCtx);
+	const lhsHint = domainHintToPropType(lhsDom);
+	const rhsHint = domainHintToPropType(rhsDom);
 	const L = oracleEvalScalarExpr(
 		lhs,
 		lhsHint,
@@ -837,6 +864,7 @@ export function oracleEvalPredicateNode4VL(
 		priorQueryDocs,
 		collectionCtx,
 		activeItem,
+		lhsDom,
 	);
 
 	if (operator === 'matches') {
@@ -871,6 +899,7 @@ export function oracleEvalPredicateNode4VL(
 		priorQueryDocs,
 		collectionCtx,
 		activeItem,
+		rhsDom,
 	);
 
 	if (
@@ -905,13 +934,21 @@ export function oracleEvalPredicateNode4VL(
 		for (const ro of R.outcomes) {
 			if (lo.state === 'invalid' || ro.state === 'invalid') pairTruths.push('INVALID');
 			else if (lo.state === 'vacuous' || ro.state === 'vacuous') pairTruths.push('VACUOUS');
-			else if (
-				lo.state !== 'value' ||
-				ro.state !== 'value' ||
-				lo.value.kind === 'duration' ||
-				ro.value.kind === 'duration'
-			) {
+			else if (lo.state !== 'value' || ro.state !== 'value') {
 				pairTruths.push('INVALID');
+			} else if (lo.value.kind === 'duration' || ro.value.kind === 'duration') {
+				if (
+					baseOp === 'contains' ||
+					lo.value.kind !== 'duration' ||
+					ro.value.kind !== 'duration'
+				) {
+					pairTruths.push('INVALID');
+				} else {
+					const cmp = compareDurationSpans(lo.value.span, baseOp, ro.value.span);
+					if (cmp === null) pairTruths.push('VACUOUS');
+					else if (cmp) return operator === '!=' ? 'FALSE' : 'TRUE';
+					else pairTruths.push('FALSE');
+				}
 			} else {
 				const t = compareRuntimeOperands4VL(baseOp, lo.value, ro.value, temporalCtx);
 				if (t === 'TRUE') return operator === '!=' ? 'FALSE' : 'TRUE';

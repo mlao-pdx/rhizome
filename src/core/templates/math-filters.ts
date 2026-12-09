@@ -1,4 +1,5 @@
 import type { Context, Liquid } from 'liquidjs';
+import type { DurationDrop } from './duration-drop';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import {
 	createReducerAccumulator,
@@ -171,7 +172,7 @@ function runScalarReducerFilter(
 	input: unknown,
 	args: ParsedArgList,
 	kind: Exclude<ReducerKind, 'count'>,
-): number | TemporalDrop | null {
+): number | TemporalDrop | DurationDrop | null {
 	const unwrapped = unwrapLiquidValue(input);
 	const acc = createReducerAccumulator();
 	if (!Array.isArray(unwrapped)) {
@@ -179,7 +180,8 @@ function runScalarReducerFilter(
 	}
 	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(filterThis);
-	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
+	const { timeZone, referenceTimeMs, language } = readContextTemporalMeta(ctx);
+	const lang = language && language.trim().length > 0 ? language.trim() : 'en';
 	const keyExpr = args.positional[0]?.expr ?? null;
 
 	for (let i = 0; i < items.length; i++) {
@@ -188,7 +190,7 @@ function runScalarReducerFilter(
 		}
 		const item = items[i];
 		const val = keyExpr ? evalExprWithItemSync(keyExpr, ctx, item) : item;
-		feedValueIntoReducerAccumulator(acc, val, timeZone, referenceTimeMs);
+		feedValueIntoReducerAccumulator(acc, val, timeZone, referenceTimeMs, lang);
 	}
 	return finalizeReducerAccumulator(acc, kind);
 }
@@ -200,7 +202,7 @@ export const sumFilter = markLazyFilter(function sumFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | null {
+): number | TemporalDrop | DurationDrop | null {
 	return runScalarReducerFilter(this, input, args, 'sum');
 });
 
@@ -211,29 +213,29 @@ export const avgFilter = markLazyFilter(function avgFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | null {
+): number | TemporalDrop | DurationDrop | null {
 	return runScalarReducerFilter(this, input, args, 'avg');
 });
 
 /**
- * Liquid `min` filter: `items | min [: <Expr>]` (minimum finite number or earliest `TemporalDrop`; `null` when empty or conflicted).
+ * Liquid `min` filter: `items | min [: <Expr>]` (minimum finite number, earliest `TemporalDrop`, or shortest `DurationDrop`; `null` when empty or conflicted).
  */
 export const minFilter = markLazyFilter(function minFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | null {
+): number | TemporalDrop | DurationDrop | null {
 	return runScalarReducerFilter(this, input, args, 'min');
 });
 
 /**
- * Liquid `max` filter: `items | max [: <Expr>]` (maximum finite number or latest `TemporalDrop`; `null` when empty or conflicted).
+ * Liquid `max` filter: `items | max [: <Expr>]` (maximum finite number, latest `TemporalDrop`, or longest `DurationDrop`; `null` when empty or conflicted).
  */
 export const maxFilter = markLazyFilter(function maxFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | null {
+): number | TemporalDrop | DurationDrop | null {
 	return runScalarReducerFilter(this, input, args, 'max');
 });
 

@@ -31,6 +31,7 @@ export interface InferredExprInfo {
 	readonly propType: ObsidianPropertyType | null;
 	readonly isFourDigitYear: boolean;
 	readonly isEmptyString: boolean;
+	readonly canBeDuration: boolean;
 	readonly label: string;
 	readonly span: SourceSpan | null;
 	readonly hostExpr: Extract<QueryScalarExpr, { kind: 'this' }> | null;
@@ -238,6 +239,7 @@ function inferScalarExprInfo(
 		propType,
 		isFourDigitYear: false,
 		isEmptyString: false,
+		canBeDuration: domain === 'duration',
 		label,
 		span,
 		hostExpr: null,
@@ -327,20 +329,100 @@ function inferScalarExprInfo(
 			if (L.domain === 'error' || R.domain === 'error') return make('error');
 			const op = expr.operator;
 
-			if (op === '*' || op === '/' || op === '%') {
-				const lOk = L.domain === 'number' || L.domain === 'open';
-				const rOk = R.domain === 'number' || R.domain === 'open';
-				if (!lOk || !rOk) {
-					const bad = !lOk ? L : R;
+			if (op === '%') {
+				const lOk = L.domain === 'number' || (L.domain === 'open' && !L.canBeDuration);
+				const rOk = R.domain === 'number' || (R.domain === 'open' && !R.canBeDuration);
+				if (L.domain === 'duration' || R.domain === 'duration' || !lOk || !rOk) {
+					const bad = L.domain === 'duration' || !lOk ? L : R;
 					env.diagnostics.push({
 						code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
 						severity: 'error',
-						issue: `Arithmetic operator "${op}" requires numeric operands (cannot apply to "${bad.label}").`,
+						issue: `Arithmetic operator "%" requires numeric operands (cannot apply to "${bad.label}").`,
 						hint: null,
 						span: bad.span ?? span,
 					});
 					env.invalidPredicateNodes.add(node);
 					return make('error');
+				}
+				if (L.hostExpr) checkHostCoercionWarning(L.hostExpr, 'number', label, env);
+				if (R.hostExpr) checkHostCoercionWarning(R.hostExpr, 'number', label, env);
+				return make('number', 'number');
+			}
+
+			if (op === '*' || op === '/') {
+				for (const side of [L, R]) {
+					if (
+						side.domain === 'null' ||
+						side.domain === 'checkbox' ||
+						side.domain === 'temporal' ||
+						side.domain === 'text' ||
+						side.domain === 'regex'
+					) {
+						env.diagnostics.push({
+							code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+							severity: 'error',
+							issue: `Arithmetic operator "${op}" cannot be applied to ${side.domain} operand "${side.label}".`,
+							hint: null,
+							span: side.span ?? span,
+						});
+						env.invalidPredicateNodes.add(node);
+						return make('error');
+					}
+				}
+
+				if (op === '*') {
+					if (L.domain === 'duration' && R.domain === 'duration') {
+						env.diagnostics.push({
+							code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+							severity: 'error',
+							issue: `Cannot multiply two duration expressions ("${L.label} * ${R.label}").`,
+							hint: `Divide two durations ("${L.label} / ${R.label}") to cancel units into a number, or scale a duration by a number.`,
+							span,
+						});
+						env.invalidPredicateNodes.add(node);
+						return make('error');
+					}
+					if (L.domain === 'duration' || R.domain === 'duration') {
+						const numPeer = L.domain === 'duration' ? R : L;
+						if (numPeer.hostExpr) {
+							checkHostCoercionWarning(numPeer.hostExpr, 'number', label, env);
+						}
+						return make('duration', null, { canBeDuration: true });
+					}
+					if (L.canBeDuration || R.canBeDuration) {
+						return make('open', null, { canBeDuration: true });
+					}
+					if (L.hostExpr) checkHostCoercionWarning(L.hostExpr, 'number', label, env);
+					if (R.hostExpr) checkHostCoercionWarning(R.hostExpr, 'number', label, env);
+					return make('number', 'number');
+				}
+
+				// op === '/'
+				if (R.domain === 'duration') {
+					if (L.domain === 'number') {
+						env.diagnostics.push({
+							code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+							severity: 'error',
+							issue: `Cannot divide numeric expression "${L.label}" by duration "${R.label}".`,
+							hint: null,
+							span,
+						});
+						env.invalidPredicateNodes.add(node);
+						return make('error');
+					}
+					return make('number', 'number');
+				}
+				if (L.domain === 'duration') {
+					if (R.domain === 'number') {
+						return make('duration', null, { canBeDuration: true });
+					}
+					if (R.hostExpr) {
+						checkHostCoercionWarning(R.hostExpr, 'number', label, env);
+					}
+					return make('open', null, { canBeDuration: true });
+				}
+				if (L.canBeDuration || R.canBeDuration) {
+					return make('open', null, { canBeDuration: true });
 				}
 				if (L.hostExpr) checkHostCoercionWarning(L.hostExpr, 'number', label, env);
 				if (R.hostExpr) checkHostCoercionWarning(R.hostExpr, 'number', label, env);
@@ -370,27 +452,13 @@ function inferScalarExprInfo(
 			}
 
 			if (
-				op === '-' &&
-				((L.domain === 'temporal' &&
-					(R.domain === 'temporal' || R.domain === 'open' || R.isFourDigitYear)) ||
-					(R.domain === 'temporal' && (L.domain === 'open' || L.isFourDigitYear)))
-			) {
-				env.diagnostics.push({
-					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-					severity: 'error',
-					issue: `Subtracting two temporal expressions ("${L.label} - ${R.label}") is not supported.`,
-					hint: `Shift one side by a duration instead (e.g. "${L.label} > ${R.label} + 3w" or "${L.label} - 3w > ${R.label}").`,
-					span,
-				});
-				env.invalidPredicateNodes.add(node);
-				return make('error');
-			}
-
-			if (
 				op === '+' &&
 				((L.domain === 'temporal' &&
-					(R.domain === 'temporal' || R.domain === 'open' || R.isFourDigitYear)) ||
-					(R.domain === 'temporal' && (L.domain === 'open' || L.isFourDigitYear)))
+					(R.domain === 'temporal' ||
+						(R.domain === 'open' && !R.canBeDuration) ||
+						R.isFourDigitYear)) ||
+					(R.domain === 'temporal' &&
+						((L.domain === 'open' && !L.canBeDuration) || L.isFourDigitYear)))
 			) {
 				env.diagnostics.push({
 					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
@@ -403,9 +471,14 @@ function inferScalarExprInfo(
 				return make('error');
 			}
 
-			if (L.domain === 'duration' && R.domain === 'duration') {
-				return make('duration');
+			if (
+				(L.domain === 'duration' && R.domain === 'duration') ||
+				(L.domain === 'duration' && R.canBeDuration) ||
+				(R.domain === 'duration' && L.canBeDuration)
+			) {
+				return make('duration', null, { canBeDuration: true });
 			}
+
 			if (
 				(L.domain === 'temporal' || L.domain === 'open' || L.isFourDigitYear) &&
 				R.domain === 'duration'
@@ -421,21 +494,52 @@ function inferScalarExprInfo(
 				if (R.hostExpr) checkHostCoercionWarning(R.hostExpr, 'datetime', label, env);
 				return make('temporal', R.propType ?? 'date');
 			}
+
 			if (op === '-' && L.domain === 'duration') {
 				env.diagnostics.push({
 					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
 					severity: 'error',
 					issue: `Cannot subtract "${R.label}" from duration "${L.label}".`,
-					hint: `Put the date/datetime expression on the left (e.g. "${R.label} - ${L.label}").`,
+					hint:
+						R.domain === 'temporal' || R.domain === 'open' || R.isFourDigitYear
+							? `Put the date/datetime expression on the left (e.g. "${R.label} - ${L.label}").`
+							: null,
 					span,
 				});
 				env.invalidPredicateNodes.add(node);
 				return make('error');
 			}
+
+			if (
+				L.domain === 'temporal' &&
+				R.domain === 'open' &&
+				R.canBeDuration &&
+				(op === '+' || op === '-')
+			) {
+				return make('temporal', L.propType ?? 'date');
+			}
+			if (op === '+' && L.domain === 'open' && L.canBeDuration && R.domain === 'temporal') {
+				return make('temporal', R.propType ?? 'date');
+			}
+
+			if (
+				op === '-' &&
+				((L.domain === 'temporal' &&
+					(R.domain === 'temporal' ||
+						(R.domain === 'open' && !R.canBeDuration) ||
+						R.isFourDigitYear)) ||
+					(R.domain === 'temporal' &&
+						((L.domain === 'open' && !L.canBeDuration) || L.isFourDigitYear)))
+			) {
+				if (L.hostExpr) checkHostCoercionWarning(L.hostExpr, 'datetime', label, env);
+				if (R.hostExpr) checkHostCoercionWarning(R.hostExpr, 'datetime', label, env);
+				return make('duration', null, { canBeDuration: true });
+			}
+
 			if (L.domain === 'temporal' || R.domain === 'temporal') {
 				const numSide = L.domain === 'temporal' ? R : L;
 				env.diagnostics.push({
-					code: 'ERROR_TYPE_MISMATCH',
+					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
 					severity: 'error',
 					issue: `Cannot shift temporal expression by unitless number "${numSide.label}".`,
 					hint: `Specify a duration unit (e.g. "${numSide.label}d", "${numSide.label}w", or "${numSide.label}h").`,
@@ -447,7 +551,7 @@ function inferScalarExprInfo(
 			if (L.domain === 'duration' || R.domain === 'duration') {
 				const durSide = L.domain === 'duration' ? L : R;
 				env.diagnostics.push({
-					code: 'ERROR_TYPE_MISMATCH',
+					code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
 					severity: 'error',
 					issue: `Cannot combine numeric expression with duration "${durSide.label}".`,
 					hint: null,
@@ -455,6 +559,17 @@ function inferScalarExprInfo(
 				});
 				env.invalidPredicateNodes.add(node);
 				return make('error');
+			}
+
+			if (
+				op === '-' &&
+				((L.domain === 'open' && (R.domain === 'open' || R.isFourDigitYear)) ||
+					(R.domain === 'open' && L.isFourDigitYear))
+			) {
+				return make('open', null, { canBeDuration: true });
+			}
+			if (L.canBeDuration || R.canBeDuration) {
+				return make('open', null, { canBeDuration: true });
 			}
 
 			if (L.hostExpr) checkHostCoercionWarning(L.hostExpr, 'number', label, env);
@@ -522,19 +637,6 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 		return;
 	}
 
-	if (L.domain === 'duration' || R.domain === 'duration') {
-		const dur = L.domain === 'duration' ? L : R;
-		env.diagnostics.push({
-			code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-			severity: 'error',
-			issue: `Duration "${dur.label}" cannot be compared directly with "${operator}".`,
-			hint: `Add or subtract "${dur.label}" from a date/datetime expression instead (e.g. "@today + ${dur.label}").`,
-			span: dur.span ?? node.span ?? null,
-		});
-		env.invalidPredicateNodes.add(node);
-		return;
-	}
-
 	if (operator === 'contains') {
 		if (L.domain !== 'text' && L.domain !== 'open') {
 			env.diagnostics.push({
@@ -543,6 +645,17 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 				issue: `Operator "contains" is not valid for ${L.propType ?? L.domain} expression "${L.label}".`,
 				hint: 'Use "==" for existential equality.',
 				span: node.span ?? L.span,
+			});
+			env.invalidPredicateNodes.add(node);
+			return;
+		}
+		if (R.domain === 'duration') {
+			env.diagnostics.push({
+				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+				severity: 'error',
+				issue: `Duration "${R.label}" cannot be used with "contains" on "${L.label}".`,
+				hint: `Wrap "${R.label}" in quotes to search for literal text.`,
+				span: R.span ?? node.span ?? null,
 			});
 			env.invalidPredicateNodes.add(node);
 			return;
@@ -575,6 +688,30 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 			});
 			env.invalidPredicateNodes.add(node);
 		}
+		return;
+	}
+
+	if (L.domain === 'duration' || R.domain === 'duration') {
+		if (
+			(L.domain === 'duration' && R.domain === 'duration') ||
+			L.domain === 'open' ||
+			R.domain === 'open'
+		) {
+			return;
+		}
+		const dur = L.domain === 'duration' ? L : R;
+		const peer = L.domain === 'duration' ? R : L;
+		env.diagnostics.push({
+			code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+			severity: 'error',
+			issue: `Duration "${dur.label}" cannot be compared against ${peer.propType ?? peer.domain} expression "${peer.label}" with "${operator}".`,
+			hint:
+				peer.domain === 'temporal'
+					? `Shift a date/datetime expression instead (e.g. "${peer.label} + ${dur.label}") or compare against a date subtraction ("a - b ${operator} ${dur.label}").`
+					: `Compare duration "${dur.label}" against another duration or date subtraction ("a - b ${operator} ${dur.label}").`,
+			span: dur.span ?? node.span ?? null,
+		});
+		env.invalidPredicateNodes.add(node);
 		return;
 	}
 

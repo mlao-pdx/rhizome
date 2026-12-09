@@ -148,15 +148,15 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         | quarters=2026-Q1;2026-Q2;2026-Q3;2026-Q4; |
         | week53=2026-W53                        |
 
-  Rule: CodeMirror 6 lint diagnostics flag Date - Date subtraction and unspaced binary minus and clear on recovery
-    Scenario: Editor reports ERROR_INVALID_OPERATOR_FOR_TYPE on Date - Date and SYNTAX_ERROR on unspaced minus then recovers
+  Rule: CodeMirror 6 lint diagnostics flag invalid dimensional mixes and unspaced binary minus and clear on recovery
+    Scenario: Editor reports ERROR_INVALID_OPERATOR_FOR_TYPE on Duration * Duration and SYNTAX_ERROR on unspaced minus then recovers with Date - Date
       Given a note "Test/ep/lint-guards.md" with content:
         """markdown
         # Lint Guards
 
         ```rhizome
-        {% query bad_dates %}
-          file.modified - file.created > 7d
+        {% query bad_dim %}
+          3w * 2d == 6w
         {% endquery %}
         ```
         """
@@ -181,7 +181,7 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
 
         ```rhizome
         {% query fixed %}
-          .score - 5 > 0 and file.modified > file.created + 7d
+          .score - 5 > 0 and file.modified - file.created >= 0ms
         {% endquery %}
         - Validated count={{ query.fixed | size }}
         ```
@@ -191,6 +191,54 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
       And the rendered Rhizome block should list:
         | item              |
         | Validated count=0 |
+
+  Rule: Date - Date subtraction, Duration / Duration unit cancellation, and | duration formatting match across Query, Liquid, and inline expressions
+    Scenario: Story-age unit cancellation, timespan reducers, and | duration styles render and update reactively
+      Given the following notes exist:
+        | path                   | bddSuite | born       | started    | completed  | body   |
+        | Test/ep/char-ada.md    | ep-dur   | 2000-03-01 | 2026-10-01 | 2026-10-11 | Ada    |
+        | Test/ep/char-grace.md  | ep-dur   | 2005-06-15 | 2026-10-01 | 2026-10-21 | Grace  |
+      And a note "Test/ep/dur-host.md" with content:
+        """markdown
+        ---
+        storyDate: 2025-10-15
+        ---
+        # Duration Host
+
+        Span inline: `◊ (this.properties.storyDate - 2000-03-01) | duration: "y/mo"`
+
+        ```rhizome
+        {%- query all_chars -%}
+          .bddSuite == "ep-dur"
+        {%- endquery -%}
+        {%- query adults_q -%}
+          .bddSuite == "ep-dur" and (this.properties.storyDate - .born) / 1y >= 25
+        {%- endquery -%}
+        {%- assign adults_w = query.all_chars | where: ((this.properties.storyDate - .born) / 1y >= 25) | sort: file.basename -%}
+        - By query: {{ query.adults_q | sort: file.basename | map: file.basename | join: ", " }}
+        - By where: {{ adults_w | map: file.basename | join: ", " }}
+        - Ada age: {{ (this.properties.storyDate - adults_w[0].properties.born) | duration: "y, mo", style: "long" }}
+        - Total span: {{ query.all_chars | sum: (.completed - .started) }}
+        - Avg span: {{ query.all_chars | avg: (.completed - .started) }}
+        ```
+        """
+      When I open "Test/ep/dur-host.md" in "Reading" mode
+      Then the rendered inline expression should show "25y 7mo"
+      And the rendered Rhizome block should list:
+        | item                            |
+        | By query: char-ada              |
+        | By where: char-ada              |
+        | Ada age: 25 years, 7 months     |
+        | Total span: 30d                 |
+        | Avg span: 15d                   |
+      When I set frontmatter "born" to "1998-06-15" on "Test/ep/char-grace.md"
+      Then the rendered Rhizome block should list:
+        | item                                   |
+        | By query: char-ada, char-grace         |
+        | By where: char-ada, char-grace         |
+        | Ada age: 25 years, 7 months            |
+        | Total span: 30d                        |
+        | Avg span: 15d                          |
 
   Rule: Sample workbench Explain Plan surfaces coercion warnings for mistyped arithmetic operands and clears live
     Scenario: Unassigned mistyped numeric operand inside arithmetic surfaces Vault Property Coercion warning in Explain Plan

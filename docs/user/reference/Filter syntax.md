@@ -60,8 +60,8 @@ An empty `{% query %}` body matches every indexed note in the vault. Non-empty q
 2. `and` (or whitespace between adjacent clauses) — matches when both sides match (`#project .status == "active"` is equivalent to `#project and .status == "active"`).
 3. `not` — flips `true` and `false` while keeping missing and invalid user properties unselected.
 4. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`) and `is [not] ...` state checks.
-5. `+`, `-` — numeric addition/subtraction and date/time duration shifts (put spaces around `-`, such as `.score - 5 > 0`).
-6. `*`, `/`, `%` — numeric multiplication, division, and remainder (division or remainder by `0` evaluates to vacuous rather than crashing).
+5. `+`, `-` — numeric addition/subtraction, date/time duration shifts, and subtracting two dates to measure an elapsed duration (put spaces around `-`, such as `.score - 5 > 0` or `.due - .start >= 2w`).
+6. `*`, `/`, `%` — numeric multiplication, division, and remainder, scaling durations by numbers (`3w * 2`), and dividing two durations to cancel units into a number (`(this.properties.storyDate - .born) / 1y >= 25`). Division or remainder by `0` (or `0d`) leaves the condition unselected rather than failing.
 
 Wrap sub-expressions in `(...)` to override precedence:
 
@@ -78,13 +78,13 @@ Against `Documentation/Examples/`, `query.active_or_urgent` matches [[Examples/P
 
 ## Comparisons, arithmetic, and dates
 
-| Operator                | Supported values                                                 | Behavior                                                                                                                 |
-| :---------------------- | :--------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `==`, `!=`              | `null`, `boolean`, `number`, dates/times, `text`, `[[wikilink]]` | Typed equality, date interval containment (`left` falls within `right`), and negation (`a != b` means `not (a == b)`).   |
-| `<`, `<=`, `>`, `>=`    | `number`, dates/times, `text`                                    | Numeric, chronological, or alphabetical ordering (not allowed on `null` or checkboxes).                                  |
-| `contains`              | `text` or `[[wikilink]]`                                         | Case-sensitive substring match on text, or item match on multi-value lists.                                              |
-| `matches`               | `/pattern/imsu`                                                  | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                          |
-| `+`, `-`, `*`, `/`, `%` | `number`, or `date ± duration`                                   | Compare computed values across fields on the same note, such as `(.done / .total) * 100 >= 80` or `.due <= .start + 3w`. |
+| Operator                | Supported values                                                            | Behavior                                                                                                                                                   |
+| :---------------------- | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `==`, `!=`              | `null`, `boolean`, `number`, dates/times, durations, `text`, `[[wikilink]]` | Typed equality, date interval containment (`left` falls within `right`), duration equality, and negation (`a != b` means `not (a == b)`).                  |
+| `<`, `<=`, `>`, `>=`    | `number`, dates/times, durations, `text`                                    | Numeric, chronological, duration, or alphabetical ordering (not allowed on `null` or checkboxes).                                                          |
+| `contains`              | `text` or `[[wikilink]]`                                                    | Case-sensitive substring match on text, or item match on multi-value lists.                                                                                |
+| `matches`               | `/pattern/imsu`                                                             | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                                                            |
+| `+`, `-`, `*`, `/`, `%` | `number`, `date ± duration`, `date - date`, or duration scaling/ratios      | Compare computed values across fields, such as `(.done / .total) * 100 >= 80`, `.due - .start >= 2w`, or `(this.properties.storyDate - .born) / 1y >= 25`. |
 
 ### Dates, periods, and relative `@` anchors
 
@@ -93,6 +93,7 @@ Write dates and periods directly without quotes:
 - **Calendar literals:** years (`2026`), months (`2026-12`), quarters (`2026-Q4`), ISO weeks (`2026-W49`), dates (`2026-12-15`), and timestamps (`2026-11-28T09:30`).
 - **Relative `@` anchors:** `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@lastweek`, `@nextweek`, `@thismonth`, `@lastmonth`, `@nextmonth`, `@thisquarter`, `@thisyear`, and weekday anchors.
 - **Duration offsets:** Shift any `@` anchor or `YYYY-MM-DD` date with `y` (years), `q` (quarters), `mo` (months), `w` (weeks), `d` (days), `h` (hours), `min` or `m` (minutes), `s` (seconds), or `ms` (milliseconds)—either compact (`@today+7d`, `2026-12-06-14d`) or spaced (`@now - 30min`).
+- **Elapsed durations (`date - date`) and unit ratios:** Subtract two dates or timestamps (`@today - .created > 30d`, `.due - .start >= 1mo`) to produce a duration, scale durations by numbers (`(.due - .start) * 2`), or divide by a duration unit (`(this.properties.storyDate - .born) / 1y >= 25`) to convert an elapsed span into a plain number. Calendar-only dates measure whole calendar days without daylight-saving distortion, and comparing `(.due - .start) >= 1mo` honors exact calendar month and leap-year lengths.
 
 > [!note] Directional date equality (`==`)
 > `A == B` checks whether `A` falls completely inside `B`. For example, `2026-12-15 == 2026-Q4` is `true` (December 15 is inside Q4 2026), whereas `2026-Q4 == 2026-12-15` is `false` (an entire quarter does not fit inside one day).

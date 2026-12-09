@@ -59,7 +59,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.2c** | Stage 2   | Bare `this`/`query` keywords, fence `from "<path>"` host pinning, & tag cleanup (`unless`, block `comment`, `render` `for:`)                                                                                | `2.1`, `2.2b`                       |
 | `[x]`  | **Chunk 2.0b** | Stage 2   | End-user documentation overhaul: `user-documentation` skill, Principles #9/#18, sentence-case `docs/user/` + `Glossary.md` rewrite (no railroad SVGs), user-facing `README.md`, `docs/dev/`, & Issue forms  | `2.0`, `2.2c`                       |
 | `[x]`  | **Chunk 2.2d** | Stage 2   | Filter surface cleanup (retire 16 filters, 1-arg predicates), `\| flatten`, `\| group` rollups, & `\| cumulative`                                                                                           | `2.0b`, `2.2c`                      |
-| `[ ]`  | **Chunk 2.2e** | Stage 2   | Grain-resolving `Date - Date`, dimensional duration algebra (`Duration / Duration -> number`), timespan reducers, & `\| duration`                                                                           | `2.2c`, `2.2d`                      |
+| `[x]`  | **Chunk 2.2e** | Stage 2   | Grain-resolving `Date - Date`, dimensional duration algebra (`Duration / Duration -> number`), timespan reducers, & `\| duration`                                                                           | `2.2c`, `2.2d`                      |
 | `[ ]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                              |
 | `[ ]`  | **Chunk 2.3**  | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                                                      | `2.1`, `2.2a`                       |
 | `[ ]`  | **Chunk 2.3a** | Stage 2   | Theme-aware `\| icon` filter (`IconPort`, `0.5cap` geometry, one-time `◊` emission) & Lucide/color `EditorSuggest`                                                                                          | `2.2f`, `2.3`                       |
@@ -298,7 +298,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Add unit, `fast-check` property, and live-Obsidian BDD tests covering `flatten`, scalar `avg`/`min`/`max`, multi-level `group` rollups into `table` and `heading` (`> H6`), and `cumulative` running totals; sync `docs/user/reference/`.
 - **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass.
 
-### `[ ]` Chunk 2.2e — Grain-Resolving `Date - Date`, Dimensional Duration Algebra, & `| duration`
+### `[x]` Chunk 2.2e — Grain-Resolving `Date - Date`, Dimensional Duration Algebra, & `| duration`
 
 - **Depends on:** `2.2c`, `2.2d`
 - **Authoritative Specs:** `docs/spec/Filter Syntax.md` (§2, §3.4, §3.5, §6 `I001`), `docs/spec/Template Syntax.md` (§3, §6, §7 `I002`)

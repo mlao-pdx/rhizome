@@ -9,13 +9,14 @@ import {
 	markStructuredEagerFilter,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
+import { isDurationDropInstance } from './duration-drop';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 
 function coerceTextString(val: unknown): string {
 	const u = unwrapLiquidValue(val);
 	if (u === null || u === undefined) return '';
 	if (typeof u === 'string') return u;
-	if (u instanceof TemporalDrop) return u.toString();
+	if (u instanceof TemporalDrop || isDurationDropInstance(u)) return u.toString();
 	if (typeof u === 'number' || typeof u === 'boolean') return String(u);
 	return JSON.stringify(u);
 }

@@ -135,39 +135,59 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 		expect(neqHint.diagnostics.map((d) => d.code)).toContain('HINT_PROP_NEQ_EXISTENCE');
 	});
 
-	it('type-checks arithmetic & 9-unit duration shifts in Pass 1 and rejects Date - Date with a duration-shift hint', () => {
-		for (const valid of [
+	it('type-checks Date - Date, duration algebra, and 9-unit shifts in Pass 1 while rejecting invalid dimensional mixes', () => {
+		for (const q of [
+			'.score * 2 > 10',
 			'(.score / .rating) * 100 >= 80',
 			'.due <= @today + 3w',
-			'1w + .due >= 2026-Q4',
-			'@today == .due',
-			'10 < .score + 2',
-			'.due >= @thisquarter - 1q',
-			'.meeting <= @now + 30min',
-		]) {
-			const res = compileQuery(valid, config, REF_MS);
-			expect(res.executable, `${valid}: ${JSON.stringify(res.diagnostics)}`).toBe(true);
-		}
-
-		// Subtracting two temporal expressions fails Pass 1 with fix-it hint
-		for (const dateMinusDate of [
+			'.due == @today - 2d + 1w',
+			'.meeting >= @now - 30m',
+			'.meeting <= @now + 500ms',
+			'.due == 2026 - 1y',
 			'.due - .meeting > 7d',
 			'@today - .due > 7d',
 			'.unassigned_due - @today > 7d',
+			'.unassigned_due - .unassigned_start >= 1mo',
 			'file.modified - file.created > 7d',
+			'(.due - .meeting) / 1d >= 7',
+			'(this.properties.storyDate - .born) / 1y >= 25',
+			'3w * 2 == 6w',
+			'2 * 3w == 6w',
+			'6w / 2 == 3w',
 		]) {
-			const res = compileQuery(dateMinusDate, config, REF_MS);
-			expect(res.executable, dateMinusDate).toBe(false);
-			expect(res.diagnostics.map((d) => d.code)).toContain('ERROR_INVALID_OPERATOR_FOR_TYPE');
-			expect(res.diagnostics.some((d) => (d.hint ?? '').includes('+'))).toBe(true);
+			const res = compileQuery(q, config, REF_MS);
+			expect(res.executable, `${q}: ${JSON.stringify(res.diagnostics)}`).toBe(true);
 		}
 
-		// Unitless number shifted onto temporal fails Pass 1 with unit hint
+		// Invalid dimensional mixes fail Pass 1 with ERROR_INVALID_OPERATOR_FOR_TYPE
+		for (const badDim of [
+			'3w * 2d == 6w',
+			'10 / 2d == 5',
+			'7d % 2 == 1d',
+			'10 % 2d == 0',
+			'7d - @today == .due',
+			'7d + 3 == 10d',
+			'@today == 3w',
+			'.status == 3w',
+			'.done == 3w',
+			'.status contains 3w',
+			'3w matches /3/',
+		]) {
+			const res = compileQuery(badDim, config, REF_MS);
+			expect(res.executable, badDim).toBe(false);
+			expect(
+				res.diagnostics.map((d) => d.code),
+				badDim,
+			).toContain('ERROR_INVALID_OPERATOR_FOR_TYPE');
+		}
+
+		// Unitless shift on temporal expression fails Pass 1 with unit hint
 		const unitlessShift = compileQuery('@today + 7 == .due', config, REF_MS);
 		expect(unitlessShift.executable).toBe(false);
+		expect(unitlessShift.diagnostics[0]?.code).toBe('ERROR_INVALID_OPERATOR_FOR_TYPE');
 		expect(unitlessShift.diagnostics[0]?.hint).toContain('7d');
 
-		// Standalone duration comparison fails Pass 1
+		// Standalone duration comparison against static number fails Pass 1
 		const rawDurCmp = compileQuery('.score == 3w', config, REF_MS);
 		expect(rawDurCmp.executable).toBe(false);
 		expect(rawDurCmp.diagnostics[0]?.code).toBe('ERROR_INVALID_OPERATOR_FOR_TYPE');

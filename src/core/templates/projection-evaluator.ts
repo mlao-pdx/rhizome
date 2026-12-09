@@ -8,7 +8,7 @@ import {
 	isVacuousOccurrence,
 	mergeKeyValue,
 } from '@core/search';
-import { Context, evalQuotedToken, TypeGuards, type Liquid } from 'liquidjs';
+import { Context, Drop, evalQuotedToken, TypeGuards, type Liquid } from 'liquidjs';
 import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	type ParsedPositionalArg,
@@ -56,6 +56,7 @@ export function isPlainRecord(val: unknown): val is Record<string, unknown> {
 		u !== null &&
 		typeof u === 'object' &&
 		!Array.isArray(u) &&
+		!(u instanceof Drop) &&
 		!(u instanceof TemporalDrop) &&
 		!(u instanceof Date) &&
 		!(u instanceof RegExp)

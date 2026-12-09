@@ -14,15 +14,18 @@ import {
 	type UnassignedTargetExpectation,
 } from './query-coercion-diagnostics';
 import {
+	hasKnownDurationDomain,
 	hasKnownNumericDomain,
 	hasKnownTemporalDomain,
+	isFastDurationCandidate,
 	isFastNumericCandidate,
 	isFastTemporalCandidate,
 } from './scalar-expr-eval';
 import {
+	classifyStaticScalarExprDomain,
 	compileScalarExpr,
 	compileSubjectPlan,
-	inferStaticPropTypeHint,
+	domainHintToPropType,
 	type CompiledScalarExpr,
 	type CompiledSubjectPlan,
 } from './scalar-expr-plan';
@@ -79,7 +82,7 @@ export type CompiledSearchNode =
 			readonly operator: QueryComparisonOperator;
 			readonly rhs: CompiledScalarExpr;
 			readonly compiledRegex: RegExp | null;
-			readonly fastKind: 'numeric' | 'temporal' | 'none';
+			readonly fastKind: 'numeric' | 'temporal' | 'duration' | 'none';
 	  }
 	| {
 			readonly type: 'COLLECTION_BLOCK';
@@ -308,8 +311,10 @@ function compileSearchNode(
 				}
 			}
 
-			const lhsHint = inferStaticPropTypeHint(rhs, resolvedConfig, collectionCtx);
-			const rhsHint = inferStaticPropTypeHint(lhs, resolvedConfig, collectionCtx);
+			const lhsDom = classifyStaticScalarExprDomain(rhs, resolvedConfig, collectionCtx);
+			const rhsDom = classifyStaticScalarExprDomain(lhs, resolvedConfig, collectionCtx);
+			const lhsHint = domainHintToPropType(lhsDom);
+			const rhsHint = domainHintToPropType(rhsDom);
 			const compiledLhs = compileScalarExpr(
 				lhs,
 				lhsHint,
@@ -317,6 +322,7 @@ function compileSearchNode(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
+				lhsDom,
 			);
 
 			if (operator === 'matches') {
@@ -345,9 +351,10 @@ function compileSearchNode(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
+				rhsDom,
 			);
 
-			let fastKind: 'numeric' | 'temporal' | 'none' = 'none';
+			let fastKind: 'numeric' | 'temporal' | 'duration' | 'none' = 'none';
 			if (collectionCtx === null && operator !== 'contains') {
 				if (
 					(hasKnownNumericDomain(compiledLhs) || hasKnownNumericDomain(compiledRhs)) &&
@@ -361,6 +368,12 @@ function compileSearchNode(
 					isFastTemporalCandidate(compiledRhs)
 				) {
 					fastKind = 'temporal';
+				} else if (
+					(hasKnownDurationDomain(compiledLhs) || hasKnownDurationDomain(compiledRhs)) &&
+					isFastDurationCandidate(compiledLhs) &&
+					isFastDurationCandidate(compiledRhs)
+				) {
+					fastKind = 'duration';
 				}
 			}
 

@@ -2,6 +2,7 @@ import {
 	compileClassifierSelector,
 	type CompiledClassifierSelector,
 } from '../scanner/classifier-selector';
+import { FILE_SCALAR_FIELD_TYPES, OBJECT_COLLECTION_SCHEMAS } from './collection-schema';
 import { classifyEmptyComparisonLowering, reduceElementTruths4VL } from './epistemic-4vl';
 import {
 	coerceQueryScalarsForProperty,
@@ -20,6 +21,7 @@ import {
 	coercePropertyValue,
 	FORBIDDEN_KEYS,
 	OMITTED_PROPERTY_VIEW_KEYS,
+	resolveQueryPropertyType,
 } from './property-coercion';
 import {
 	compareRuntimeOperands4VL,
@@ -101,21 +103,118 @@ export function selectorHasUnassignedKey(
 	);
 }
 
-function isDurationScalarExpr(expr: QueryScalarExpr): boolean {
-	return (
-		expr.kind === 'duration' ||
-		(expr.kind === 'binary' && isDurationScalarExpr(expr.lhs) && isDurationScalarExpr(expr.rhs))
-	);
+type DiagDomain = 'number' | 'temporal' | 'duration' | 'checkbox' | 'text' | null;
+
+function diagExprCanProduceDuration(expr: QueryScalarExpr): boolean {
+	if (expr.kind === 'duration') return true;
+	if (expr.kind !== 'binary') return false;
+	if (expr.operator === '%') return false;
+	if (expr.operator === '-') return true;
+	if (expr.operator === '/') return diagExprCanProduceDuration(expr.lhs);
+	return diagExprCanProduceDuration(expr.lhs) || diagExprCanProduceDuration(expr.rhs);
 }
 
-function isTemporalScalarExpr(expr: QueryScalarExpr): boolean {
-	if (expr.kind === 'temporal') return true;
-	if (expr.kind !== 'binary') return false;
-	if (expr.operator !== '+' && expr.operator !== '-') return false;
-	return (
-		(isDurationScalarExpr(expr.lhs) || isDurationScalarExpr(expr.rhs)) &&
-		!isDurationScalarExpr(expr)
-	);
+function classifyDiagExprDomain(
+	expr: QueryScalarExpr,
+	resolvedConfig: ResolvedEngineConfig,
+	hostDoc?: NormalizedDocument | null,
+): DiagDomain {
+	switch (expr.kind) {
+		case 'boolean':
+			return 'checkbox';
+		case 'number':
+			return 'number';
+		case 'string':
+		case 'wikilink':
+			return 'text';
+		case 'temporal':
+			return 'temporal';
+		case 'duration':
+			return 'duration';
+		case 'this': {
+			if (!hostDoc) return null;
+			const res = resolveThisReference(hostDoc, expr.segments);
+			if (!res.resolved || res.values.length === 0) return null;
+			const kinds = new Set(
+				res.values.map(
+					(v) =>
+						hostTargetToRuntimeOperand(
+							coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
+						).kind,
+				),
+			);
+			if (kinds.size !== 1) return null;
+			const only = [...kinds][0]!;
+			return only === 'temporal'
+				? 'temporal'
+				: only === 'number'
+					? 'number'
+					: only === 'checkbox'
+						? 'checkbox'
+						: 'text';
+		}
+		case 'subject': {
+			const s = expr.subject;
+			let pt: ObsidianPropertyType | null = null;
+			if (s.kind === 'property') {
+				pt = isExplicitlyTypedQueryProperty(s.key, resolvedConfig.propertyTypes)
+					? resolveQueryPropertyType(s.key, resolvedConfig.propertyTypes)
+					: null;
+			} else if (s.kind === 'classifier') {
+				const sel = compileClassifierSelector(s.rawClassifier);
+				if (
+					sel.ok &&
+					!selectorHasUnassignedKey(sel.selector, resolvedConfig.propertyTypes) &&
+					sel.selector.literalKeys.length > 0
+				) {
+					pt = resolveQueryPropertyType(
+						sel.selector.literalKeys[0]!.lowerKey,
+						resolvedConfig.propertyTypes,
+					);
+				}
+			} else if (s.kind === 'file_field') pt = FILE_SCALAR_FIELD_TYPES[s.field];
+			else if (s.kind === 'string_collection') pt = 'multitext';
+			else if (s.kind === 'collection_field')
+				pt = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.propertyType ?? null;
+			if (pt === null) return null;
+			if (pt === 'date' || pt === 'datetime') return 'temporal';
+			if (pt === 'text' || pt === 'multitext') return 'text';
+			return pt;
+		}
+		case 'binary': {
+			const op = expr.operator;
+			if (op === '%') return 'number';
+			const L = classifyDiagExprDomain(expr.lhs, resolvedConfig, hostDoc);
+			const R = classifyDiagExprDomain(expr.rhs, resolvedConfig, hostDoc);
+			const lCanDur = diagExprCanProduceDuration(expr.lhs);
+			const rCanDur = diagExprCanProduceDuration(expr.rhs);
+			if (op === '*') {
+				if (L === 'duration' || R === 'duration') return 'duration';
+				return !lCanDur && !rCanDur ? 'number' : null;
+			}
+			if (op === '/') {
+				if (R === 'duration') return 'number';
+				if (L === 'duration' && R === 'number') return 'duration';
+				return !lCanDur && !rCanDur ? 'number' : null;
+			}
+			if (op === '+') {
+				if (L === 'duration' && R === 'duration') return 'duration';
+				if (L === 'duration' || R === 'duration') return 'temporal';
+				return !lCanDur && !rCanDur ? 'number' : null;
+			}
+			if (L === 'duration' && R === 'duration') return 'duration';
+			if (R === 'duration') return 'temporal';
+			if (
+				(L === 'temporal' && !rCanDur) ||
+				(R === 'temporal' && !lCanDur && L !== 'duration')
+			) {
+				return 'duration';
+			}
+			return L === 'number' && R === 'number' ? 'number' : null;
+		}
+		default:
+			return null;
+	}
 }
 
 function flipBaseOp(op: '==' | '<' | '<=' | '>' | '>='): '==' | '<' | '<=' | '>' | '>=' {
@@ -184,41 +283,115 @@ export function extractUnassignedTargetExpectations(
 		});
 	};
 
-	const visitBinaryExpr = (expr: QueryScalarExpr): void => {
+	const applySubjDomain = (child: QueryScalarExpr, dom: DiagDomain): void => {
+		if (child.kind !== 'subject') return;
+		const s = resolveUnassignedSubj(child.subject);
+		if (!s) return;
+		if (dom === 'number') pushNumberExpectation(s);
+		else if (dom === 'temporal') pushTemporalExpectation(s);
+	};
+
+	const visitBinaryExpr = (expr: QueryScalarExpr, expectedDom: DiagDomain): void => {
 		if (expr.kind !== 'binary') return;
-		visitBinaryExpr(expr.lhs);
-		visitBinaryExpr(expr.rhs);
+		const op = expr.operator;
+		const L = classifyDiagExprDomain(expr.lhs, resolvedConfig, hostDoc);
+		const R = classifyDiagExprDomain(expr.rhs, resolvedConfig, hostDoc);
+		const lCanDur = diagExprCanProduceDuration(expr.lhs);
+		const rCanDur = diagExprCanProduceDuration(expr.rhs);
 
-		if (expr.operator === '*' || expr.operator === '/' || expr.operator === '%') {
-			if (expr.lhs.kind === 'subject') {
-				const s = resolveUnassignedSubj(expr.lhs.subject);
-				if (s) pushNumberExpectation(s);
+		let lDom: DiagDomain = null;
+		let rDom: DiagDomain = null;
+		if (op === '%') {
+			lDom = 'number';
+			rDom = 'number';
+		} else if (op === '*') {
+			if (L === 'duration') {
+				lDom = 'duration';
+				rDom = 'number';
+			} else if (R === 'duration') {
+				lDom = 'number';
+				rDom = 'duration';
+			} else if (expectedDom === 'duration') {
+				if (lCanDur && !rCanDur) {
+					lDom = 'duration';
+					rDom = 'number';
+				} else if (rCanDur && !lCanDur) {
+					lDom = 'number';
+					rDom = 'duration';
+				}
+			} else if (expectedDom === 'number' || (!lCanDur && !rCanDur)) {
+				lDom = 'number';
+				rDom = 'number';
 			}
-			if (expr.rhs.kind === 'subject') {
-				const s = resolveUnassignedSubj(expr.rhs.subject);
-				if (s) pushNumberExpectation(s);
+		} else if (op === '/') {
+			if (R === 'duration') {
+				lDom = 'duration';
+				rDom = 'duration';
+			} else if (L === 'duration') {
+				lDom = 'duration';
+				rDom =
+					expectedDom === 'duration' || !rCanDur
+						? 'number'
+						: expectedDom === 'number'
+							? 'duration'
+							: null;
+			} else if (expectedDom === 'duration') {
+				lDom = 'duration';
+				rDom = 'number';
+			} else if (!lCanDur && !rCanDur) {
+				lDom = 'number';
+				rDom = 'number';
 			}
-			return;
+		} else if (op === '+') {
+			if (L === 'duration' && R === 'duration') {
+				lDom = 'duration';
+				rDom = 'duration';
+			} else if (R === 'duration' || (expectedDom === 'temporal' && rCanDur && !lCanDur)) {
+				lDom = expectedDom === 'duration' ? 'duration' : 'temporal';
+				rDom = 'duration';
+			} else if (L === 'duration' || (expectedDom === 'temporal' && lCanDur && !rCanDur)) {
+				lDom = 'duration';
+				rDom = expectedDom === 'duration' ? 'duration' : 'temporal';
+			} else if (expectedDom === 'duration') {
+				lDom = 'duration';
+				rDom = 'duration';
+			} else if (!lCanDur && !rCanDur) {
+				lDom = 'number';
+				rDom = 'number';
+			}
+		} else {
+			// op === '-'
+			if (L === 'duration' && R === 'duration') {
+				lDom = 'duration';
+				rDom = 'duration';
+			} else if (R === 'duration' || (expectedDom === 'temporal' && rCanDur && !lCanDur)) {
+				lDom = expectedDom === 'duration' ? 'duration' : 'temporal';
+				rDom = 'duration';
+			} else if (
+				(L === 'temporal' && !rCanDur) ||
+				(R === 'temporal' && !lCanDur && L !== 'duration') ||
+				(expectedDom === 'duration' && !lCanDur && !rCanDur)
+			) {
+				lDom = 'temporal';
+				rDom = 'temporal';
+			} else if (
+				expectedDom === 'number' ||
+				(L === 'number' &&
+					!rCanDur &&
+					!(expr.lhs.kind === 'number' && /^\d{4}$/.test(expr.lhs.raw))) ||
+				(R === 'number' &&
+					!lCanDur &&
+					!(expr.rhs.kind === 'number' && /^\d{4}$/.test(expr.rhs.raw)))
+			) {
+				lDom = 'number';
+				rDom = 'number';
+			}
 		}
 
-		const lDur = isDurationScalarExpr(expr.lhs);
-		const rDur = isDurationScalarExpr(expr.rhs);
-		if (rDur && !lDur && expr.lhs.kind === 'subject') {
-			const s = resolveUnassignedSubj(expr.lhs.subject);
-			if (s) pushTemporalExpectation(s);
-		} else if (expr.operator === '+' && lDur && !rDur && expr.rhs.kind === 'subject') {
-			const s = resolveUnassignedSubj(expr.rhs.subject);
-			if (s) pushTemporalExpectation(s);
-		} else if (!lDur && !rDur) {
-			if (expr.lhs.kind === 'subject') {
-				const s = resolveUnassignedSubj(expr.lhs.subject);
-				if (s) pushNumberExpectation(s);
-			}
-			if (expr.rhs.kind === 'subject') {
-				const s = resolveUnassignedSubj(expr.rhs.subject);
-				if (s) pushNumberExpectation(s);
-			}
-		}
+		visitBinaryExpr(expr.lhs, lDom);
+		visitBinaryExpr(expr.rhs, rDom);
+		applySubjDomain(expr.lhs, lDom);
+		applySubjDomain(expr.rhs, rDom);
 	};
 
 	const recordComparePair = (
@@ -316,13 +489,15 @@ export function extractUnassignedTargetExpectations(
 					},
 				});
 				return;
-			case 'binary':
-				if (isTemporalScalarExpr(peerExpr)) {
+			case 'binary': {
+				const dom = classifyDiagExprDomain(peerExpr, resolvedConfig, hostDoc);
+				if (dom === 'temporal') {
 					pushTemporalExpectation(subject);
-				} else if (!isDurationScalarExpr(peerExpr)) {
+				} else if (dom === 'number') {
 					pushNumberExpectation(subject);
 				}
 				return;
+			}
 			case 'null':
 			case 'duration':
 			case 'regex':
@@ -355,8 +530,16 @@ export function extractUnassignedTargetExpectations(
 			case 'PREDICATE': {
 				if (inCollection || node.predicate.kind !== 'compare') return;
 				const { lhs, operator, rhs } = node.predicate;
-				visitBinaryExpr(lhs);
-				visitBinaryExpr(rhs);
+				const lhsExpected =
+					operator === 'matches' || operator === 'contains'
+						? 'text'
+						: classifyDiagExprDomain(rhs, resolvedConfig, hostDoc);
+				const rhsExpected =
+					operator === 'matches' || operator === 'contains'
+						? 'text'
+						: classifyDiagExprDomain(lhs, resolvedConfig, hostDoc);
+				visitBinaryExpr(lhs, lhsExpected);
+				visitBinaryExpr(rhs, rhsExpected);
 				if (operator === 'matches' || operator === 'contains') return;
 				if (operator === '==' || operator === '!=') {
 					for (const side of [rhs, lhs]) {

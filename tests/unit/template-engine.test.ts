@@ -1661,7 +1661,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 				window: '2026-10-22',
 			}),
 			makeNote('ZeroDiv', { done: 5, total: 0 }),
-			makeNote('Mistyped', { done: 5, total: 'TBD' }),
+			makeNote('Mistyped', { done: 5, total: 'TBD', start: 'TBD', due: '2026-10-22' }),
 		];
 
 		const tpl = [
@@ -1670,6 +1670,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			'where_not_ratio={{ query.all | where: (not (.done / .total >= 0.8)) | map: file.basename | join: "," }}',
 			'where_div_null={{ query.all | where: ((.done / .total) is null) | map: file.basename | join: "," }}',
 			'where_div_inv={{ query.all | where: ((.done / .total) is invalid) | map: file.basename | join: "," }}',
+			'where_date_sub_gt30={{ query.all | where: ((.due - .start) > 30d) | map: file.basename | join: "," }}',
 			'where_date_sub_null={{ query.all | where: ((.due - .start) is null) | map: file.basename | join: "," }}',
 			'where_date_sub_inv={{ query.all | where: ((.due - .start) is invalid) | map: file.basename | join: "," }}',
 			'reject_ratio={{ query.all | reject: (.done / .total >= 0.8) | map: file.basename | join: "," }}',
@@ -1691,18 +1692,14 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(res.markdown).toBe(
 			[
 				'where_ratio=HighRatio',
-				// In 4VL `not (...)`, ZeroDiv (VACUOUS) and Mistyped (INVALID) stay non-TRUE and are excluded!
 				'where_not_ratio=LowRatio',
 				'where_div_null=ZeroDiv',
 				'where_div_inv=Mistyped',
-				// Dynamic `Date - Date` evaluates to 4VL VACUOUS (`is null`), never `INVALID`!
-				'where_date_sub_null=HighRatio,LowRatio,ZeroDiv,Mistyped',
-				'where_date_sub_inv=',
-				// `reject:` retains {FALSE, VACUOUS, INVALID} to partition `where:`
+				'where_date_sub_gt30=LowRatio',
+				'where_date_sub_null=ZeroDiv',
+				'where_date_sub_inv=Mistyped',
 				'reject_ratio=LowRatio,ZeroDiv,Mistyped',
-				// 2026-10-22 ⊆ 2026-10 (HighRatio) AND 2026-10-22 ⊆ 2026-10-22 (LowRatio)
 				'dir_fine_in_coarse=HighRatio,LowRatio',
-				// 2026-10 is NOT ⊆ 2026-10-22, so only LowRatio matches!
 				'dir_coarse_in_fine=LowRatio',
 				'now_min=2026-10-22T12:00|now_sec=2026-10-22T12:00:05|now_ms=2026-10-22T12:00:00.250',
 			].join('\n'),

@@ -9,6 +9,7 @@ import {
 	type ResolvedEngineConfig,
 } from '@core/search';
 import type { Context } from 'liquidjs';
+import { isDurationDropInstance } from './duration-drop';
 import { isPlainRecord } from './projection-evaluator';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
@@ -56,7 +57,7 @@ export function serializeFrontmatterValue(val: unknown): unknown {
 	if (u === null || u === undefined) {
 		return null;
 	}
-	if (u instanceof TemporalDrop) {
+	if (u instanceof TemporalDrop || isDurationDropInstance(u)) {
 		return u.toString();
 	}
 	if (u instanceof Date) {

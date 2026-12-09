@@ -1,5 +1,6 @@
 import {
 	and4VL,
+	compareDurationSpans,
 	compareRuntimeOperands4VL,
 	evalClosedWorldCollectionEpistemic,
 	evalOpenWorldEpistemic,
@@ -16,6 +17,7 @@ import {
 	type Truth4VL,
 } from '@core/search';
 import { Drop, type Context } from 'liquidjs';
+import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
 import {
 	liquidOperandTo4VLOutcomes,
 	plainScalarTo4VLRuntimeOperand,
@@ -100,6 +102,21 @@ function compareScalarValues4VL(
 		rhsScalar === ''
 	) {
 		return 'VACUOUS';
+	}
+
+	if (isDurationDropInstance(lhsScalar) || isDurationDropInstance(rhsScalar)) {
+		if (
+			op === 'contains' ||
+			!isDurationDropInstance(lhsScalar) ||
+			!isDurationDropInstance(rhsScalar)
+		) {
+			return 'INVALID';
+		}
+		const lSpan = coerceToDurationSpan(lhsScalar);
+		const rSpan = coerceToDurationSpan(rhsScalar);
+		if (!lSpan || !rSpan) return 'VACUOUS';
+		const cmp = compareDurationSpans(lSpan, op, rSpan);
+		return cmp === null ? 'VACUOUS' : fromBoolean2VL(cmp);
 	}
 
 	const lhsOpnd = plainScalarTo4VLRuntimeOperand(lhsScalar, ctx);
@@ -200,13 +217,21 @@ function compareOutcomeCarriers4VL(
 				pairTruths.push('INVALID');
 			} else if (lo.state === 'vacuous' || ro.state === 'vacuous') {
 				pairTruths.push('VACUOUS');
-			} else if (
-				lo.state !== 'value' ||
-				ro.state !== 'value' ||
-				lo.value.kind === 'duration' ||
-				ro.value.kind === 'duration'
-			) {
+			} else if (lo.state !== 'value' || ro.state !== 'value') {
 				pairTruths.push('INVALID');
+			} else if (lo.value.kind === 'duration' || ro.value.kind === 'duration') {
+				if (
+					baseOp === 'contains' ||
+					lo.value.kind !== 'duration' ||
+					ro.value.kind !== 'duration'
+				) {
+					pairTruths.push('INVALID');
+				} else {
+					const cmp = compareDurationSpans(lo.value.span, baseOp, ro.value.span);
+					if (cmp === null) pairTruths.push('VACUOUS');
+					else if (cmp) return 'TRUE';
+					else pairTruths.push('FALSE');
+				}
 			} else {
 				const t = compareRuntimeOperands4VL(baseOp, lo.value, ro.value, temporalMeta, {
 					arrayMembershipContains,
@@ -317,6 +342,7 @@ export function evalLiquidBinaryOperator(
 				typeof uLhs === 'number' ||
 				typeof uLhs === 'boolean' ||
 				uLhs instanceof TemporalDrop ||
+				isDurationDropInstance(uLhs) ||
 				isVacuous4VLValue(uLhs)
 			) {
 				return wrapTruthResult(evalEpistemicCheck4VL(lhs, 'null', neg), ctx);
@@ -328,6 +354,7 @@ export function evalLiquidBinaryOperator(
 		if (
 			rhs instanceof Drop &&
 			!(rhs instanceof TemporalDrop) &&
+			!isDurationDropInstance(rhs) &&
 			!has4VLCarrier(rhs) &&
 			!(rhs instanceof Truth4VLDrop) &&
 			typeof (rhs as { equals?: unknown }).equals === 'function'

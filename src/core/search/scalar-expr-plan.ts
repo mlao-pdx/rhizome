@@ -10,11 +10,21 @@ import {
 	type StringCollectionName,
 } from './collection-schema';
 import {
+	addOrSubtractDurationSpans,
+	divideDurationByNumber,
+	divideDurationSpans,
+	durationSpanFromStep,
+	durationSpanToShiftSteps,
+	type DurationSpanValue,
+	scaleDurationSpan,
+	subtractDateIntervals,
+} from './duration-algebra';
+import {
 	coerceHostScalarForProperty,
 	coerceHostScalarForUnassignedProperty,
 	resolveThisReference,
 } from './host-reference';
-import { parseFiniteJsonNumber, isExplicitlyTypedQueryProperty } from './property-assessment';
+import { isExplicitlyTypedQueryProperty, parseFiniteJsonNumber } from './property-assessment';
 import { resolveQueryPropertyType } from './property-coercion';
 import { selectorHasUnassignedKey } from './query-coercion-diagnostics';
 import { hostTargetToRuntimeOperand, type RuntimeCoercibleOperand } from './target-coercion';
@@ -32,7 +42,7 @@ import type {
 
 export type ScalarExprValue =
 	| RuntimeCoercibleOperand
-	| { readonly kind: 'duration'; readonly steps: readonly DurationStep[]; readonly raw: string };
+	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string };
 
 export type ScalarOutcome =
 	| { readonly state: 'value'; readonly value: ScalarExprValue }
@@ -90,6 +100,7 @@ export type CompiledScalarExpr =
 			readonly outcomes: readonly ScalarOutcome[];
 			readonly singleNumber: number | null;
 			readonly singleInterval: DateInterval | null;
+			readonly singleDurationSpan: DurationSpanValue | null;
 			readonly singleDurationSteps: readonly DurationStep[] | null;
 			readonly closedWorldSubject: false;
 	  }
@@ -185,27 +196,77 @@ function evalBinaryScalarPair(
 	const lv = l.value;
 	const rv = r.value;
 
-	if (op === '+' || op === '-') {
+	if (op === '%') {
+		if (lv.kind === 'duration' || rv.kind === 'duration') {
+			return { state: 'invalid' };
+		}
+	} else if (op === '*') {
 		if (lv.kind === 'duration' && rv.kind === 'duration') {
-			const sign = op === '-' ? -1 : 1;
-			const nextSteps: DurationStep[] = [...lv.steps];
-			for (let i = 0; i < rv.steps.length; i++) {
-				const s = rv.steps[i]!;
-				const signed = sign * s.amount;
-				if (!Number.isSafeInteger(signed)) return { state: 'vacuous' };
-				nextSteps.push({ amount: signed, unit: s.unit });
-			}
-			return {
-				state: 'value',
-				value: { kind: 'duration', steps: nextSteps, raw: `${lv.raw}${op}${rv.raw}` },
-			};
+			return { state: 'invalid' };
+		}
+		if (lv.kind === 'duration') {
+			const rn = coerceOutcomeValueToNumber(rv);
+			if (rn === null) return { state: 'invalid' };
+			const scaled = scaleDurationSpan(lv.span, rn);
+			return scaled
+				? {
+						state: 'value',
+						value: { kind: 'duration', span: scaled, raw: `${lv.raw}*${String(rn)}` },
+					}
+				: { state: 'vacuous' };
+		}
+		if (rv.kind === 'duration') {
+			const ln = coerceOutcomeValueToNumber(lv);
+			if (ln === null) return { state: 'invalid' };
+			const scaled = scaleDurationSpan(rv.span, ln);
+			return scaled
+				? {
+						state: 'value',
+						value: { kind: 'duration', span: scaled, raw: `${String(ln)}*${rv.raw}` },
+					}
+				: { state: 'vacuous' };
+		}
+	} else if (op === '/') {
+		if (lv.kind === 'duration' && rv.kind === 'duration') {
+			const ratio = divideDurationSpans(lv.span, rv.span);
+			return ratio !== null
+				? { state: 'value', value: { kind: 'number', value: ratio } }
+				: { state: 'vacuous' };
+		}
+		if (lv.kind === 'duration') {
+			const rn = coerceOutcomeValueToNumber(rv);
+			if (rn === null) return { state: 'invalid' };
+			if (rn === 0) return { state: 'vacuous' };
+			const scaled = divideDurationByNumber(lv.span, rn);
+			return scaled
+				? {
+						state: 'value',
+						value: { kind: 'duration', span: scaled, raw: `${lv.raw}/${String(rn)}` },
+					}
+				: { state: 'vacuous' };
+		}
+		if (rv.kind === 'duration') {
+			return { state: 'invalid' };
+		}
+	} else {
+		// op === '+' || op === '-'
+		if (lv.kind === 'duration' && rv.kind === 'duration') {
+			const combined = addOrSubtractDurationSpans(lv.span, rv.span, op === '-' ? -1 : 1);
+			return combined
+				? {
+						state: 'value',
+						value: { kind: 'duration', span: combined, raw: `${lv.raw}${op}${rv.raw}` },
+					}
+				: { state: 'vacuous' };
 		}
 		if (rv.kind === 'duration') {
 			const baseInt = coerceOutcomeValueToInterval(lv, timeZone);
 			if (!baseInt) return { state: 'invalid' };
+			const steps = durationSpanToShiftSteps(rv.span);
+			if (!steps) return { state: 'vacuous' };
 			const shifted = shiftDateIntervalBySteps(
 				baseInt,
-				rv.steps,
+				steps,
 				op === '-' ? -1 : 1,
 				timeZone,
 				memo,
@@ -220,7 +281,9 @@ function evalBinaryScalarPair(
 		if (op === '+' && lv.kind === 'duration') {
 			const baseInt = coerceOutcomeValueToInterval(rv, timeZone);
 			if (!baseInt) return { state: 'invalid' };
-			const shifted = shiftDateIntervalBySteps(baseInt, lv.steps, 1, timeZone, memo);
+			const steps = durationSpanToShiftSteps(lv.span);
+			if (!steps) return { state: 'vacuous' };
+			const shifted = shiftDateIntervalBySteps(baseInt, steps, 1, timeZone, memo);
 			return shifted
 				? {
 						state: 'value',
@@ -229,21 +292,30 @@ function evalBinaryScalarPair(
 				: { state: 'vacuous' };
 		}
 		if (op === '-' && lv.kind === 'duration') {
-			return { state: 'vacuous' };
-		}
-		if (
-			op === '-' &&
-			(lv.kind === 'temporal' || rv.kind === 'temporal') &&
-			coerceOutcomeValueToInterval(lv, timeZone) !== null &&
-			coerceOutcomeValueToInterval(rv, timeZone) !== null
-		) {
-			return { state: 'vacuous' };
+			return { state: 'invalid' };
 		}
 	}
 
 	const ln = coerceOutcomeValueToNumber(lv);
 	const rn = coerceOutcomeValueToNumber(rv);
 	if (ln === null || rn === null) {
+		if (op === '-') {
+			const lInt = coerceOutcomeValueToInterval(lv, timeZone);
+			const rInt = coerceOutcomeValueToInterval(rv, timeZone);
+			if (lInt !== null && rInt !== null) {
+				const span = subtractDateIntervals(lInt, rInt, timeZone, memo);
+				return span
+					? {
+							state: 'value',
+							value: {
+								kind: 'duration',
+								span,
+								raw: `${lInt.raw}-${rInt.raw}`,
+							},
+						}
+					: { state: 'vacuous' };
+			}
+		}
 		return { state: 'invalid' };
 	}
 	if ((op === '/' || op === '%') && rn === 0) {
@@ -286,12 +358,16 @@ export function combineScalarOutcomes(
 function makeTier1Constant(outcomes: readonly ScalarOutcome[]): CompiledScalarExpr {
 	let singleNumber: number | null = null;
 	let singleInterval: DateInterval | null = null;
+	let singleDurationSpan: DurationSpanValue | null = null;
 	let singleDurationSteps: readonly DurationStep[] | null = null;
 	if (outcomes.length === 1 && outcomes[0]!.state === 'value') {
 		const v = outcomes[0]!.value;
 		if (v.kind === 'number') singleNumber = v.value;
 		else if (v.kind === 'temporal') singleInterval = v.interval;
-		else if (v.kind === 'duration') singleDurationSteps = v.steps;
+		else if (v.kind === 'duration') {
+			singleDurationSpan = v.span;
+			singleDurationSteps = durationSpanToShiftSteps(v.span);
+		}
 	}
 	return {
 		tier: 1,
@@ -299,6 +375,7 @@ function makeTier1Constant(outcomes: readonly ScalarOutcome[]): CompiledScalarEx
 		outcomes,
 		singleNumber,
 		singleInterval,
+		singleDurationSpan,
 		singleDurationSteps,
 		closedWorldSubject: false,
 	};
@@ -414,18 +491,22 @@ export function compileSubjectPlan(
 	}
 }
 
-function isDurationExprAst(expr: QueryScalarExpr): boolean {
-	return (
-		expr.kind === 'duration' ||
-		(expr.kind === 'binary' && isDurationExprAst(expr.lhs) && isDurationExprAst(expr.rhs))
-	);
+export type StaticExprDomainHint = 'number' | 'temporal' | 'duration' | 'checkbox' | 'text' | null;
+
+export function exprCanProduceDuration(expr: QueryScalarExpr): boolean {
+	if (expr.kind === 'duration') return true;
+	if (expr.kind !== 'binary') return false;
+	if (expr.operator === '%') return false;
+	if (expr.operator === '-') return true;
+	if (expr.operator === '/') return exprCanProduceDuration(expr.lhs);
+	return exprCanProduceDuration(expr.lhs) || exprCanProduceDuration(expr.rhs);
 }
 
-export function inferStaticPropTypeHint(
+export function classifyStaticScalarExprDomain(
 	expr: QueryScalarExpr,
 	resolvedConfig: ResolvedEngineConfig,
 	collectionCtx: ObjectCollectionName | null,
-): ObsidianPropertyType | null {
+): StaticExprDomainHint {
 	switch (expr.kind) {
 		case 'boolean':
 			return 'checkbox';
@@ -435,44 +516,180 @@ export function inferStaticPropTypeHint(
 		case 'wikilink':
 			return 'text';
 		case 'temporal':
-			return 'datetime';
+			return 'temporal';
+		case 'duration':
+			return 'duration';
 		case 'subject': {
 			const s = expr.subject;
+			let pt: ObsidianPropertyType | null = null;
 			if (s.kind === 'property') {
-				return isExplicitlyTypedQueryProperty(s.key, resolvedConfig.propertyTypes)
+				pt = isExplicitlyTypedQueryProperty(s.key, resolvedConfig.propertyTypes)
 					? resolveQueryPropertyType(s.key, resolvedConfig.propertyTypes)
 					: null;
-			}
-			if (s.kind === 'classifier') {
+			} else if (s.kind === 'classifier') {
 				const sel = compileClassifierSelector(s.rawClassifier);
-				if (!sel.ok) return null;
-				const explicit = sel.selector.literalKeys.filter((lk) =>
-					isExplicitlyTypedQueryProperty(lk.lowerKey, resolvedConfig.propertyTypes),
-				);
-				return explicit.length > 0 &&
-					!selectorHasUnassignedKey(sel.selector, resolvedConfig.propertyTypes)
-					? resolveQueryPropertyType(explicit[0]!.lowerKey, resolvedConfig.propertyTypes)
-					: null;
+				if (sel.ok) {
+					const explicit = sel.selector.literalKeys.filter((lk) =>
+						isExplicitlyTypedQueryProperty(lk.lowerKey, resolvedConfig.propertyTypes),
+					);
+					if (
+						explicit.length > 0 &&
+						!selectorHasUnassignedKey(sel.selector, resolvedConfig.propertyTypes)
+					) {
+						pt = resolveQueryPropertyType(
+							explicit[0]!.lowerKey,
+							resolvedConfig.propertyTypes,
+						);
+					}
+				}
+			} else if (s.kind === 'file_field') pt = FILE_SCALAR_FIELD_TYPES[s.field];
+			else if (s.kind === 'string_collection') pt = 'multitext';
+			else if (s.kind === 'collection_field')
+				pt = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.propertyType ?? null;
+			else if (s.kind === 'item_field' && collectionCtx !== null)
+				pt = OBJECT_COLLECTION_SCHEMAS[collectionCtx][s.field]?.propertyType ?? null;
+			if (pt === null) return null;
+			if (pt === 'date' || pt === 'datetime') return 'temporal';
+			if (pt === 'text' || pt === 'multitext') return 'text';
+			return pt;
+		}
+		case 'binary': {
+			const op = expr.operator;
+			if (op === '%') return 'number';
+			const L = classifyStaticScalarExprDomain(expr.lhs, resolvedConfig, collectionCtx);
+			const R = classifyStaticScalarExprDomain(expr.rhs, resolvedConfig, collectionCtx);
+			const lCanDur = exprCanProduceDuration(expr.lhs);
+			const rCanDur = exprCanProduceDuration(expr.rhs);
+			if (op === '*') {
+				if (L === 'duration' || R === 'duration') return 'duration';
+				if (!lCanDur && !rCanDur) return 'number';
+				return null;
 			}
-			if (s.kind === 'file_field') return FILE_SCALAR_FIELD_TYPES[s.field];
-			if (s.kind === 'string_collection') return 'multitext';
-			if (s.kind === 'collection_field')
-				return OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.propertyType ?? null;
-			if (s.kind === 'item_field' && collectionCtx !== null)
-				return OBJECT_COLLECTION_SCHEMAS[collectionCtx][s.field]?.propertyType ?? null;
+			if (op === '/') {
+				if (R === 'duration') return 'number';
+				if (L === 'duration' && R === 'number') return 'duration';
+				if (!lCanDur && !rCanDur) return 'number';
+				return null;
+			}
+			if (op === '+') {
+				if (L === 'duration' && R === 'duration') return 'duration';
+				if (L === 'duration' || R === 'duration') return 'temporal';
+				if (!lCanDur && !rCanDur) return 'number';
+				return null;
+			}
+			// op === '-'
+			if (L === 'duration' && R === 'duration') return 'duration';
+			if (R === 'duration') return 'temporal';
+			if (
+				(L === 'temporal' && !rCanDur) ||
+				(R === 'temporal' && !lCanDur && L !== 'duration')
+			) {
+				return 'duration';
+			}
+			if (L === 'number' && R === 'number') return 'number';
 			return null;
 		}
-		case 'binary':
-			if (expr.operator === '*' || expr.operator === '/' || expr.operator === '%') {
-				return 'number';
-			}
-			if (isDurationExprAst(expr.lhs) || isDurationExprAst(expr.rhs)) {
-				return isDurationExprAst(expr) ? null : 'datetime';
-			}
-			return 'number';
 		default:
 			return null;
 	}
+}
+
+export function domainHintToPropType(dom: StaticExprDomainHint): ObsidianPropertyType | null {
+	if (dom === 'number') return 'number';
+	if (dom === 'temporal') return 'datetime';
+	if (dom === 'checkbox') return 'checkbox';
+	if (dom === 'text') return 'text';
+	return null;
+}
+
+export function resolveBinaryChildDomainHints(
+	op: QueryArithmeticOperator,
+	lhs: QueryScalarExpr,
+	rhs: QueryScalarExpr,
+	expectedDomain: StaticExprDomainHint,
+	resolvedConfig: ResolvedEngineConfig,
+	collectionCtx: ObjectCollectionName | null,
+): { readonly lDom: StaticExprDomainHint; readonly rDom: StaticExprDomainHint } {
+	if (op === '%') return { lDom: 'number', rDom: 'number' };
+	const L = classifyStaticScalarExprDomain(lhs, resolvedConfig, collectionCtx);
+	const R = classifyStaticScalarExprDomain(rhs, resolvedConfig, collectionCtx);
+	const lCanDur = exprCanProduceDuration(lhs);
+	const rCanDur = exprCanProduceDuration(rhs);
+
+	if (op === '*') {
+		if (L === 'duration') return { lDom: 'duration', rDom: 'number' };
+		if (R === 'duration') return { lDom: 'number', rDom: 'duration' };
+		if (expectedDomain === 'duration') {
+			if (lCanDur && !rCanDur) return { lDom: 'duration', rDom: 'number' };
+			if (rCanDur && !lCanDur) return { lDom: 'number', rDom: 'duration' };
+			return { lDom: null, rDom: null };
+		}
+		if (expectedDomain === 'number' || (!lCanDur && !rCanDur)) {
+			return { lDom: 'number', rDom: 'number' };
+		}
+		return { lDom: null, rDom: null };
+	}
+
+	if (op === '/') {
+		if (R === 'duration') return { lDom: 'duration', rDom: 'duration' };
+		if (L === 'duration') {
+			const rDom: StaticExprDomainHint =
+				expectedDomain === 'duration' || !rCanDur
+					? 'number'
+					: expectedDomain === 'number'
+						? 'duration'
+						: null;
+			return { lDom: 'duration', rDom };
+		}
+		if (expectedDomain === 'duration') return { lDom: 'duration', rDom: 'number' };
+		if (!lCanDur && !rCanDur) return { lDom: 'number', rDom: 'number' };
+		return { lDom: null, rDom: null };
+	}
+
+	if (op === '+') {
+		if (L === 'duration' && R === 'duration') return { lDom: 'duration', rDom: 'duration' };
+		if (R === 'duration' || (expectedDomain === 'temporal' && rCanDur && !lCanDur)) {
+			return {
+				lDom: expectedDomain === 'duration' ? 'duration' : 'temporal',
+				rDom: 'duration',
+			};
+		}
+		if (L === 'duration' || (expectedDomain === 'temporal' && lCanDur && !rCanDur)) {
+			return {
+				lDom: 'duration',
+				rDom: expectedDomain === 'duration' ? 'duration' : 'temporal',
+			};
+		}
+		if (expectedDomain === 'duration') return { lDom: 'duration', rDom: 'duration' };
+		if (!lCanDur && !rCanDur) return { lDom: 'number', rDom: 'number' };
+		return { lDom: null, rDom: null };
+	}
+
+	// op === '-'
+	if (L === 'duration' && R === 'duration') return { lDom: 'duration', rDom: 'duration' };
+	if (R === 'duration' || (expectedDomain === 'temporal' && rCanDur && !lCanDur)) {
+		return { lDom: expectedDomain === 'duration' ? 'duration' : 'temporal', rDom: 'duration' };
+	}
+	if ((L === 'temporal' && !rCanDur) || (R === 'temporal' && !lCanDur && L !== 'duration')) {
+		return { lDom: 'temporal', rDom: 'temporal' };
+	}
+	if (expectedDomain === 'duration' && !lCanDur && !rCanDur) {
+		return { lDom: 'temporal', rDom: 'temporal' };
+	}
+	if (expectedDomain === 'number' || (L === 'number' && R === 'number')) {
+		return { lDom: 'number', rDom: 'number' };
+	}
+	return { lDom: null, rDom: null };
+}
+
+export function inferStaticPropTypeHint(
+	expr: QueryScalarExpr,
+	resolvedConfig: ResolvedEngineConfig,
+	collectionCtx: ObjectCollectionName | null,
+): ObsidianPropertyType | null {
+	return domainHintToPropType(
+		classifyStaticScalarExprDomain(expr, resolvedConfig, collectionCtx),
+	);
 }
 
 export function compileScalarExpr(
@@ -482,7 +699,16 @@ export function compileScalarExpr(
 	referenceTimeMs: number,
 	hostDoc: NormalizedDocument | null | undefined,
 	collectionCtx: ObjectCollectionName | null,
+	expectedDomainOverride?: StaticExprDomainHint,
 ): CompiledScalarExpr {
+	const activeDomain: StaticExprDomainHint =
+		expectedDomainOverride !== undefined
+			? expectedDomainOverride
+			: expectedPropType === 'date' || expectedPropType === 'datetime'
+				? 'temporal'
+				: expectedPropType === 'multitext'
+					? 'text'
+					: expectedPropType;
 	switch (expr.kind) {
 		case 'null':
 			return makeTier1Constant([{ state: 'vacuous' }]);
@@ -522,17 +748,20 @@ export function compileScalarExpr(
 			return makeTier1Constant([
 				{ state: 'value', value: { kind: 'text', value: expr.target } },
 			]);
-		case 'duration':
+		case 'duration': {
+			const span = durationSpanFromStep(expr.amount, expr.unit);
+			if (!span) return makeTier1Constant([{ state: 'vacuous' }]);
 			return makeTier1Constant([
 				{
 					state: 'value',
 					value: {
 						kind: 'duration',
-						steps: [{ amount: expr.amount, unit: expr.unit }],
+						span,
 						raw: expr.raw,
 					},
 				},
 			]);
+		}
 		case 'temporal': {
 			const parsed = parseTemporalExpr(expr.raw, {
 				allowYearOnly: true,
@@ -615,21 +844,16 @@ export function compileScalarExpr(
 		}
 		case 'binary': {
 			const op = expr.operator;
-			let lhsHint: ObsidianPropertyType | null = null;
-			let rhsHint: ObsidianPropertyType | null = null;
-			if (op === '*' || op === '/' || op === '%') {
-				lhsHint = 'number';
-				rhsHint = 'number';
-			} else {
-				const lDur = isDurationExprAst(expr.lhs);
-				const rDur = isDurationExprAst(expr.rhs);
-				if (rDur && !lDur) lhsHint = 'datetime';
-				else if (op === '+' && lDur && !rDur) rhsHint = 'datetime';
-				else if (!lDur && !rDur) {
-					lhsHint = 'number';
-					rhsHint = 'number';
-				}
-			}
+			const { lDom, rDom } = resolveBinaryChildDomainHints(
+				op,
+				expr.lhs,
+				expr.rhs,
+				activeDomain,
+				resolvedConfig,
+				collectionCtx,
+			);
+			const lhsHint = domainHintToPropType(lDom);
+			const rhsHint = domainHintToPropType(rDom);
 
 			const compiledL = compileScalarExpr(
 				expr.lhs,
@@ -638,6 +862,7 @@ export function compileScalarExpr(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
+				lDom,
 			);
 			const compiledR = compileScalarExpr(
 				expr.rhs,
@@ -646,6 +871,7 @@ export function compileScalarExpr(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
+				rDom,
 			);
 
 			if (compiledL.tier === 1 && compiledR.tier === 1) {

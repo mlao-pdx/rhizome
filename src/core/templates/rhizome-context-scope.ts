@@ -25,8 +25,8 @@ import {
 	with4VLPredicateModeSync,
 } from './liquid-4vl-tokens';
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
+import { DurationDrop, DurationOffsetDrop } from './duration-drop';
 import { isBareRelativeTemporalAtom, TemporalDrop } from './temporal-drop';
-import { DurationOffsetDrop } from './rhizome-operators';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
@@ -503,7 +503,11 @@ export function createItemScopeRecord(item: unknown): Record<string, unknown> {
 }
 
 function unwrapNonTemporalDrop(val: unknown): unknown {
-	if (val instanceof TemporalDrop || val instanceof DurationOffsetDrop) {
+	if (
+		val instanceof TemporalDrop ||
+		val instanceof DurationOffsetDrop ||
+		val instanceof DurationDrop
+	) {
 		return val;
 	}
 	if (val instanceof Drop) {
