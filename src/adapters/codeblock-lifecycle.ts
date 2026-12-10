@@ -23,6 +23,7 @@ import {
 	type TemplateTargetTabMode,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { createObsidianContentPort } from './obsidian-content-adapter';
 import {
 	buildTemplateMetadataSnapshot,
 	createVaultDirectoryChildrenLookup,
@@ -172,6 +173,7 @@ export function buildBaseRuntimeContext(
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+		contentPort: createObsidianContentPort(plugin, resolvedConfig),
 	};
 }
 

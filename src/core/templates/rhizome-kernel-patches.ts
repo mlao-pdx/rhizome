@@ -62,6 +62,51 @@ import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 import { createRangeEvaluationToken, getRangeEvaluationCarrier } from './temporal-range-tokenizer';
 
 const KERNEL_PATCHES_INSTALLED = Symbol.for('rhizome.kernelPatchesInstalled');
+const INLINE_SYNC_TOKENIZER_SYMBOL = Symbol.for('rhizome.inlineSyncTokenizer');
+const ACTIVE_SYNC_FILTER_STACK_SYMBOL = Symbol.for('rhizome.activeSyncFilterStack');
+
+type SyncTrackedTokenizer = Tokenizer & {
+	[INLINE_SYNC_TOKENIZER_SYMBOL]?: boolean;
+	[ACTIVE_SYNC_FILTER_STACK_SYMBOL]?: string[];
+};
+
+const SYNC_ARG_FILTER_NAMES: ReadonlySet<string> = new Set([
+	'where',
+	'reject',
+	'has',
+	'map',
+	'unique',
+	'pick',
+	'sort',
+	'group',
+	'window',
+	'table',
+	'list',
+	'heading',
+	'cumulative',
+	'pivot',
+	'sum',
+	'avg',
+	'min',
+	'max',
+	'wikilink',
+	'embed',
+	'lookup',
+	'targets',
+	'tree',
+	'inside',
+	'encloses',
+	'content',
+]);
+
+/**
+ * Marks `tokenizer` as compiling a synchronous inline `◊ ...` expression so Pass 1 immediately
+ * rejects asynchronous filters (`| content`) with an exact source-span diagnostic.
+ */
+export function markInlineSyncTokenizer(tokenizer: Tokenizer): void {
+	(tokenizer as SyncTrackedTokenizer)[INLINE_SYNC_TOKENIZER_SYMBOL] = true;
+}
+
 const EMPTY_PARSED_ARGS: ParsedArgList = Object.freeze({
 	positional: Object.freeze([]),
 	named: Object.freeze([]),
@@ -593,9 +638,12 @@ export function installRhizomeKernelPatches(): void {
 		}
 	};
 
-	// 6. `readValue` supporting `[...]`, durations, ISO dates, `(...)`, subscripts, and bare `..` ranges
+	// 6. `readValue` supporting `/regex/imsu`, `[...]`, durations, ISO dates, `(...)`, subscripts, and bare `..` ranges
 	tokenizerProto.readValue = function patchedReadValue(this: Tokenizer): ValueToken | undefined {
 		this.skipBlank();
+		if (this.peek() === '/') {
+			return readRegexLiteralValueToken(this);
+		}
 		const begin = this.p;
 
 		let variable: ValueToken | undefined = this.readLiteral() || this.readQuoted();
@@ -663,15 +711,54 @@ export function installRhizomeKernelPatches(): void {
 			return null;
 		}
 		const filterName = nameToken.getText();
+		const syncTracked = this as SyncTrackedTokenizer;
+		if (filterName === 'content') {
+			if (syncTracked[INLINE_SYNC_TOKENIZER_SYMBOL] === true) {
+				const inlineErr = this.error(
+					"Filter '| content' is asynchronous and cannot be used inside an inline '◊' expression.",
+					nameToken.begin,
+				) as Error & { hint?: string };
+				inlineErr.hint =
+					"Move '| content' into a fenced 'rhizome' codeblock (e.g. '{{ this | content }}').";
+				throw inlineErr;
+			}
+			const syncStack = syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL];
+			if (syncStack && syncStack.length > 0) {
+				const enclosingFilter = syncStack[syncStack.length - 1]!;
+				const syncErr = this.error(
+					`Filter '| content' is asynchronous and cannot be evaluated inside synchronous '| ${enclosingFilter}' arguments.`,
+					nameToken.begin,
+				) as Error & { hint?: string };
+				syncErr.hint = `Enrich items with '| content: "*" as prose' before '| ${enclosingFilter}' (e.g. '{{ notes | content: "*" as prose | ${enclosingFilter}: ... }}').`;
+				throw syncErr;
+			}
+		}
 		this.skipBlank();
 
 		let parsedArgs: ParsedArgList;
 		if (this.peek() === ':') {
 			this.advance(1); // consume ':'
-			parsedArgs = parseArgListFromTokenizer(this, {
-				stopAtFilterDelimiters: true,
-				requireNonEmpty: true,
-			});
+			if (SYNC_ARG_FILTER_NAMES.has(filterName)) {
+				let stack = syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL];
+				if (!stack) {
+					stack = [];
+					syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL] = stack;
+				}
+				stack.push(filterName);
+				try {
+					parsedArgs = parseArgListFromTokenizer(this, {
+						stopAtFilterDelimiters: true,
+						requireNonEmpty: true,
+					});
+				} finally {
+					stack.pop();
+				}
+			} else {
+				parsedArgs = parseArgListFromTokenizer(this, {
+					stopAtFilterDelimiters: true,
+					requireNonEmpty: true,
+				});
+			}
 		} else if (this.peek() === '|' || this.peek() === ')' || this.end()) {
 			parsedArgs = Object.freeze({
 				positional: Object.freeze([]),

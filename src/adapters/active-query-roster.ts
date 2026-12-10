@@ -222,6 +222,20 @@ function resolveHeadingLevelOption(
 		: undefined;
 }
 
+function resolveExtraHashOption(
+	extraHash: string | (() => string | undefined) | undefined,
+): string | undefined {
+	if (typeof extraHash === 'function') {
+		try {
+			const val = extraHash();
+			return typeof val === 'string' && val.length > 0 ? val : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+	return typeof extraHash === 'string' && extraHash.length > 0 ? extraHash : undefined;
+}
+
 interface ActiveSubscription {
 	readonly id: number;
 	readonly groupKey: string;
@@ -240,6 +254,8 @@ interface ActiveSubscription {
 	readonly includeTopologyInHash: boolean;
 	readonly headingLevel: number | (() => number) | undefined;
 	lastHeadingLevel: number | undefined;
+	readonly extraHash: string | (() => string | undefined) | undefined;
+	lastExtraHash: string | undefined;
 	sourcePath: string | undefined;
 	readonly pinnedFromPath: string | null;
 	lastPayloadHash: string | null;
@@ -391,8 +407,9 @@ export class ActiveQueryRoster {
 				? options.pinnedFromPath
 				: null;
 		const effectiveHostPath = pinnedFromPath ?? sourcePath;
+		const hasExtraHash = options?.extraHash !== undefined;
 		const hasUpdateTarget =
-			(entries.length > 0 || effectiveHostPath !== undefined) &&
+			(entries.length > 0 || effectiveHostPath !== undefined || hasExtraHash) &&
 			typeof onUpdate === 'function';
 		if ((!hasUpdateTarget && typeof onReset !== 'function') || signal?.aborted === true) {
 			return () => {};
@@ -433,6 +450,8 @@ export class ActiveQueryRoster {
 		const includeTopologyInHash = options?.includeTopologyInHash === true;
 		const headingLevel = options?.headingLevel;
 		const resolvedHeadingLevel = resolveHeadingLevelOption(headingLevel);
+		const extraHash = options?.extraHash;
+		const resolvedExtraHash = resolveExtraHashOption(extraHash);
 		const sub: ActiveSubscription = {
 			id,
 			groupKey,
@@ -451,6 +470,8 @@ export class ActiveQueryRoster {
 			includeTopologyInHash,
 			headingLevel,
 			lastHeadingLevel: resolvedHeadingLevel,
+			extraHash,
+			lastExtraHash: resolvedExtraHash,
 			sourcePath,
 			pinnedFromPath,
 			lastPayloadHash: hashVaultQueryResult(initialResult, {
@@ -477,6 +498,31 @@ export class ActiveQueryRoster {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Returns `true` when at least one active subscriber tracks an external `extraHash`
+	 * resolver (such as `| content` note reads).
+	 */
+	hasExtraHashSubscriber(): boolean {
+		for (const sub of this.subscriptions.values()) {
+			if (!sub.signal?.aborted && sub.extraHash !== undefined) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Refreshes `lastExtraHash` for any active subscriber bound to `signal` after Pass 2
+	 * finishes recording `contentReadPaths`.
+	 */
+	syncSubscriberExtraHash(signal: AbortSignal): void {
+		for (const sub of this.subscriptions.values()) {
+			if (!sub.signal?.aborted && sub.signal === signal) {
+				sub.lastExtraHash = resolveExtraHashOption(sub.extraHash);
+			}
+		}
 	}
 
 	/**
@@ -813,12 +859,29 @@ export class ActiveQueryRoster {
 			const proseUnchangedForGroup =
 				!group.usesProseSearch ||
 				(prevObserved !== undefined && evaluatedProseRev === prevObserved.proseBodyRev);
+			const memoizedExtraHashes = new Map<number, string | undefined>();
+			const getSubExtraHash = (s: ActiveSubscription): string | undefined => {
+				if (memoizedExtraHashes.has(s.id)) {
+					return memoizedExtraHashes.get(s.id);
+				}
+				const val = resolveExtraHashOption(s.extraHash);
+				memoizedExtraHashes.set(s.id, val);
+				return val;
+			};
+
 			const headingLevelsUnchangedForQuerySubs = group.subs.every(
 				(s) =>
 					s.signal?.aborted === true ||
 					!this.subscriptions.has(s.id) ||
 					s.entries.length === 0 ||
 					resolveHeadingLevelOption(s.headingLevel) === s.lastHeadingLevel,
+			);
+			const extraHashesUnchangedForQuerySubs = group.subs.every(
+				(s) =>
+					s.signal?.aborted === true ||
+					!this.subscriptions.has(s.id) ||
+					s.entries.length === 0 ||
+					getSubExtraHash(s) === s.lastExtraHash,
 			);
 
 			if (
@@ -827,7 +890,8 @@ export class ActiveQueryRoster {
 				backlinksUnchangedForGroup &&
 				renamesUnchangedForGroup &&
 				proseUnchangedForGroup &&
-				headingLevelsUnchangedForQuerySubs
+				headingLevelsUnchangedForQuerySubs &&
+				extraHashesUnchangedForQuerySubs
 			) {
 				for (const sub of group.subs) {
 					if (sub.signal?.aborted || !this.subscriptions.has(sub.id)) {
@@ -859,6 +923,7 @@ export class ActiveQueryRoster {
 							: [];
 					}
 					const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
+					const resolvedSubExtraHash = getSubExtraHash(sub);
 					const nextHash = hashVaultQueryResult(subscriberResult, {
 						includeHost: sub.includeHostInHash,
 						includeLocations: sub.includeLocationsInHash,
@@ -866,7 +931,9 @@ export class ActiveQueryRoster {
 						headingLevel: resolvedSubHeadingLevel,
 					});
 					sub.lastHeadingLevel = resolvedSubHeadingLevel;
-					if (nextHash !== sub.lastPayloadHash) {
+					const extraChanged = resolvedSubExtraHash !== sub.lastExtraHash;
+					sub.lastExtraHash = resolvedSubExtraHash;
+					if (nextHash !== sub.lastPayloadHash || extraChanged) {
 						sub.lastPayloadHash = nextHash;
 						if (effectiveHostPath !== undefined && !sub.includeHostInHash) {
 							const hostDoc =
@@ -1145,6 +1212,7 @@ export class ActiveQueryRoster {
 				}
 
 				const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
+				const resolvedSubExtraHash = getSubExtraHash(sub);
 				const nextHash = hashVaultQueryResult(subscriberResult, {
 					includeHost: sub.includeHostInHash,
 					includeLocations: sub.includeLocationsInHash,
@@ -1152,7 +1220,9 @@ export class ActiveQueryRoster {
 					headingLevel: resolvedSubHeadingLevel,
 				});
 				sub.lastHeadingLevel = resolvedSubHeadingLevel;
-				if (nextHash !== sub.lastPayloadHash) {
+				const extraChanged = resolvedSubExtraHash !== sub.lastExtraHash;
+				sub.lastExtraHash = resolvedSubExtraHash;
+				if (nextHash !== sub.lastPayloadHash || extraChanged) {
 					sub.lastPayloadHash = nextHash;
 					if (effectiveHostPath !== undefined && !sub.includeHostInHash) {
 						let hostDoc = hostDocsByPath.get(effectiveHostPath);

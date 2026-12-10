@@ -19,6 +19,7 @@ import {
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
+	type ContentPort,
 	type IconPort,
 	projectVaultQueryMatch,
 	type RenderBudget,
@@ -171,8 +172,11 @@ export interface TemplateTargetState {
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly claimRegistry: TargetPathClaimPort | undefined;
 	readonly iconPort: IconPort | undefined;
+	readonly contentPort: ContentPort | undefined;
+	readonly contentReadPaths: Set<string>;
 	readonly runtimeDiagnostics: TemplateDiagnostic[];
 	readonly rootRecord: Record<string, unknown>;
+	readonly sourcePath: string;
 	readonly hostPinned: boolean;
 	targetPath: string;
 	tabMode: TemplateTargetTabMode;
@@ -251,8 +255,11 @@ export function attachTemplateTargetState(
 		resolvedConfig,
 		claimRegistry,
 		iconPort: runtimeContext?.iconPort,
+		contentPort: runtimeContext?.contentPort,
+		contentReadPaths: new Set<string>(),
 		runtimeDiagnostics: [],
 		rootRecord,
+		sourcePath: typeof runtimeContext?.sourcePath === 'string' ? runtimeContext.sourcePath : '',
 		hostPinned,
 		targetPath: initialPath,
 		tabMode: initialTabMode,
@@ -366,6 +373,20 @@ export function recordTemplateRuntimeDiagnostic(
 	}
 	seen.add(dedupeKey);
 	state.runtimeDiagnostics.push(Object.freeze({ ...diagnostic }));
+}
+
+/**
+ * Records a vault-relative `.md` path read or probed by `| content` during Pass 2 so reactive
+ * caches and `ActiveQueryRoster` can observe edits to referenced or transcluded notes.
+ */
+export function recordContentReadPath(
+	state: TemplateTargetState | null | undefined,
+	vaultPath: string,
+): void {
+	if (!state || typeof vaultPath !== 'string' || vaultPath.length === 0) {
+		return;
+	}
+	state.contentReadPaths.add(vaultPath);
 }
 
 /**

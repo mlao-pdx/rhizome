@@ -207,7 +207,7 @@ export class EpistemicSpecToken extends Token {
 	}
 }
 
-/** AST token for `/pattern/imsu` regex literals after `matches` in Liquid expressions. */
+/** AST token for `/pattern/imsu` regex literals in expression-start positions. */
 export class RegexLiteralValueToken extends Token {
 	readonly initial: Expression;
 	readonly filters: LiquidFilterToken[] = [];
@@ -254,6 +254,84 @@ export function hasClassifierSegmentSubToken(expr: ValueToken): boolean {
 const REGEX_LITERAL_HEAD_RE = /^\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*/;
 const IS_POSTFIX_HEAD_RE = /^is(?![a-zA-Z0-9_-])/;
 const WORD_HEAD_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*/;
+
+const REGEX_PRECEDING_KEYWORDS: ReadonlySet<string> = new Set([
+	'matches',
+	'contains',
+	'and',
+	'or',
+	'not',
+	'echo',
+	'if',
+	'elsif',
+	'case',
+	'when',
+	'return',
+]);
+
+/**
+ * Returns `true` when `'/'` at `slashIndex` inside `source` sits in an expression-start
+ * position (start of slice, after `(`, `[`, `,`, `:`, or an infix/unary operator or keyword
+ * such as `matches`), distinguishing `/pattern/imsu` regex literals from `a / b` division.
+ */
+export function isExpressionStartSlash(source: string, slashIndex: number): boolean {
+	if (source[slashIndex] !== '/') return false;
+	let k = slashIndex - 1;
+	while (
+		k >= 0 &&
+		(source[k] === ' ' || source[k] === '\t' || source[k] === '\r' || source[k] === '\n')
+	) {
+		k--;
+	}
+	if (k < 0) return true;
+	const prev = source[k]!;
+	if (
+		prev === '(' ||
+		prev === '[' ||
+		prev === ',' ||
+		prev === ':' ||
+		prev === '=' ||
+		prev === '!' ||
+		prev === '<' ||
+		prev === '>' ||
+		prev === '+' ||
+		prev === '*' ||
+		prev === '/' ||
+		prev === '%'
+	) {
+		return true;
+	}
+	if (prev === '-') {
+		return (
+			k === 0 ||
+			source[k - 1] === ' ' ||
+			source[k - 1] === '\t' ||
+			source[k - 1] === '\r' ||
+			source[k - 1] === '\n'
+		);
+	}
+	if (/[a-zA-Z0-9_]/.test(prev)) {
+		let wStart = k;
+		while (wStart > 0 && /[a-zA-Z0-9_.-]/.test(source[wStart - 1]!)) {
+			wStart--;
+		}
+		const word = source.slice(wStart, k + 1).toLowerCase();
+		return REGEX_PRECEDING_KEYWORDS.has(word);
+	}
+	return false;
+}
+
+/**
+ * Returns the character length of an expression-start `/pattern/flags` literal beginning at
+ * `slashIndex` in `source`, or `0` when `slashIndex` is not an expression-start regex literal.
+ */
+export function matchExpressionStartRegexLength(source: string, slashIndex: number): number {
+	if (!isExpressionStartSlash(source, slashIndex)) {
+		return 0;
+	}
+	const rxMatch = REGEX_LITERAL_HEAD_RE.exec(source.slice(slashIndex));
+	return rxMatch ? rxMatch[0].length : 0;
+}
 
 export function readRegexLiteralValueToken(
 	tokenizer: Tokenizer,

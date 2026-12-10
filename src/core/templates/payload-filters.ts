@@ -8,6 +8,7 @@ import {
 	uniqueFilter,
 	whereFilter,
 } from './collection-filters';
+import { registerContentLiquidFilter } from './content-filter';
 import { cumulativeFilter } from './cumulative-filter';
 import { registerDurationLiquidFilter } from './duration-filter';
 import { lookupFilter, targetsFilter } from './graph-filters';
@@ -59,6 +60,7 @@ const RETIRED_RHIZOME_FILTER_HINTS: Readonly<Record<string, string>> = Object.fr
 	percent:
 		"Use '| number: style: \"percent\"' (for 0..1 ratios) or infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percent'.",
 	int: "Use '| round', '| floor', or '| ceil' instead of retired '| int'.",
+	body: "Use '| content' instead of retired '| body'.",
 });
 
 for (const [retiredName, hint] of Object.entries(RETIRED_RHIZOME_FILTER_HINTS)) {
@@ -178,6 +180,7 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	registerPathAndWikilinkFilters(liquid);
 	registerSpatialLiquidFilters(liquid);
 	registerIconLiquidFilter(liquid);
+	registerContentLiquidFilter(liquid);
 }
 
 setFallbackFilterInitializer((liquid) => {

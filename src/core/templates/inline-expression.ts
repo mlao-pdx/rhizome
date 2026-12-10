@@ -8,6 +8,7 @@ import {
 	toValue,
 	Value,
 } from 'liquidjs';
+import { matchExpressionStartRegexLength } from './liquid-4vl-tokens';
 import { registerPayloadLiquidFilters } from './payload-filters';
 import { offsetRangeToSourceSpan } from './query-tag';
 import {
@@ -17,6 +18,7 @@ import {
 	TEMPLATE_MEMORY_LIMIT,
 	TEMPLATE_RENDER_LIMIT_MS,
 } from './render-limits';
+import { markInlineSyncTokenizer } from './rhizome-kernel-patches';
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
 import { buildRhizomeTemplateContext, HOST_QUERY_KEY } from './template-context';
 import { extractLiquidErrorDiagnostic } from './template-engine';
@@ -320,6 +322,15 @@ function precheckInlineExpressionSyntax(expr: string): ParseInlineExpressionResu
 			lastNonBlankOffset = i;
 			continue;
 		}
+		if (ch === '/') {
+			const rxLen = matchExpressionStartRegexLength(expr, i);
+			if (rxLen > 0) {
+				lastNonBlankChar = expr[i + rxLen - 1] ?? '/';
+				lastNonBlankOffset = i + rxLen - 1;
+				i += rxLen - 1;
+				continue;
+			}
+		}
 		const two = expr.slice(i, i + 2);
 		if (two === '{%' || two === '%}' || two === '{{' || two === '}}') {
 			return makeInlineSyntaxError(
@@ -396,6 +407,7 @@ export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressio
 			undefined,
 			liquid.options.groupedExpressions,
 		);
+		markInlineSyncTokenizer(tokenizer);
 		const filteredToken = tokenizer.readFilteredValue();
 		tokenizer.skipBlank();
 		if (!tokenizer.end()) {

@@ -28,6 +28,7 @@ import {
 	type TopLevelRhizomeBlock,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { createObsidianContentPort } from './obsidian-content-adapter';
 import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
@@ -322,6 +323,7 @@ async function executeCreateNoteFromTemplateImpl(
 				rhizomeFolder: plugin.settings.rhizomeFolder,
 				hostPinned: block.fromPath !== null,
 				...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+				contentPort: createObsidianContentPort(plugin, session.resolvedConfig),
 			},
 		});
 
@@ -554,6 +556,7 @@ async function executeInsertFromTemplateImpl(
 				rhizomeFolder: plugin.settings.rhizomeFolder,
 				hostPinned: block.fromPath !== null,
 				...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+				contentPort: createObsidianContentPort(plugin, session.resolvedConfig),
 			},
 		});
 

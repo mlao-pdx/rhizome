@@ -1,3 +1,4 @@
+import type { ContentPort } from '@ports/content-port';
 import type { IconPort } from '@ports/icon-port';
 import {
 	EMPTY_FROZEN_ARRAY,
@@ -19,7 +20,7 @@ import {
 	type SourceSpan,
 } from '@core/search';
 
-export type { IconPort };
+export type { ContentPort, IconPort };
 
 /**
  * Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
@@ -246,7 +247,9 @@ export type TemplateDiagnosticCode =
 	| 'TEMPLATE_RENDER_ERROR'
 	| 'INLINE_QUERY_SCOPE_UNAVAILABLE'
 	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING'
-	| 'ICON_FALLBACK_WARNING';
+	| 'ICON_FALLBACK_WARNING'
+	| 'CONTENT_TRANSCLUSION_WARNING'
+	| 'CONTENT_INLINE_WARNING';
 
 /**
  * Pure POJO diagnostic describing a template-level or query-level syntax, argument, duplicate-name,
@@ -313,6 +316,7 @@ export interface TemplateRuntimeContext {
 	readonly rhizomeFolder?: string | null | undefined;
 	readonly hostPinned?: boolean | undefined;
 	readonly iconPort?: IconPort | undefined;
+	readonly contentPort?: ContentPort | undefined;
 }
 
 /**
@@ -343,4 +347,5 @@ export interface TemplateRenderResult {
 	readonly tabMode?: TemplateTargetTabMode | undefined;
 	readonly frontmatter?: Readonly<Record<string, unknown>> | undefined;
 	readonly hasFrontmatterMutations?: boolean | undefined;
+	readonly contentReadPaths?: readonly string[] | undefined;
 }

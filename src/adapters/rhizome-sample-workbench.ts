@@ -26,6 +26,7 @@ import {
 	hasFatalTemplateDiagnostics,
 	isPathInTemplatesFolder,
 	parsedTemplateHasLoopTag,
+	parsedTemplateReferencesContent,
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
 	parsedTemplateReferencesSpatialTopology,
@@ -68,6 +69,7 @@ import {
 	measureMarkdownOutput,
 } from './codeblock-render-cache';
 import { markSensitive } from './logger-format';
+import { computeContentReadPathsHash } from './obsidian-content-adapter';
 import { computeCodeBlockSentinelHash } from './render-sentinel-store';
 import { resolveHostDocument, type VaultQueryResult } from './vault-query-runner';
 
@@ -778,6 +780,7 @@ export async function processRhizomeSampleCodeBlock(
 		let referencesHost: boolean;
 		let referencesLocations: boolean;
 		let referencesTopology: boolean;
+		let referencesContent: boolean;
 		let parseDurationMs = 0;
 
 		if (cachedPass1 !== undefined) {
@@ -789,6 +792,8 @@ export async function processRhizomeSampleCodeBlock(
 			referencesTopology =
 				cachedPass1.referencesTopology ??
 				parsedTemplateReferencesSpatialTopology(source, parsed);
+			referencesContent =
+				cachedPass1.referencesContent ?? parsedTemplateReferencesContent(source, parsed);
 		} else {
 			const runPass1 = async () => {
 				const p = await parseRhizomeTemplatePass1Async(
@@ -801,6 +806,7 @@ export async function processRhizomeSampleCodeBlock(
 				const loopTag = parsedTemplateHasLoopTag(source, p);
 				const refLocs = parsedTemplateReferencesLocations(source, p);
 				const refTopo = parsedTemplateReferencesSpatialTopology(source, p);
+				const refContent = parsedTemplateReferencesContent(source, p);
 				if (!hasFatalTemplateDiagnostics(p.env.diagnostics) && p.templates !== null) {
 					renderCache?.setPass1(
 						currentSourcePath,
@@ -813,6 +819,7 @@ export async function processRhizomeSampleCodeBlock(
 						refLocs,
 						refTopo,
 						fromPath,
+						refContent,
 					);
 				}
 				return {
@@ -821,6 +828,7 @@ export async function processRhizomeSampleCodeBlock(
 					hasLoopTag: loopTag,
 					referencesLocations: refLocs,
 					referencesTopology: refTopo,
+					referencesContent: refContent,
 				};
 			};
 			const pass1Res = renderCache
@@ -838,6 +846,7 @@ export async function processRhizomeSampleCodeBlock(
 			referencesHost = pass1Res.referencesHost;
 			referencesLocations = pass1Res.referencesLocations;
 			referencesTopology = pass1Res.referencesTopology;
+			referencesContent = pass1Res.referencesContent;
 		}
 
 		if (outerAbortController.signal.aborted || cycleSignal.aborted) {
@@ -1066,7 +1075,7 @@ export async function processRhizomeSampleCodeBlock(
 		const effectiveReferencesHost = isTemplatePreview ? false : referencesHost;
 
 		if (
-			(hasAnyQueries || effectiveReferencesHost || isTemplatePreview) &&
+			(hasAnyQueries || effectiveReferencesHost || referencesContent || isTemplatePreview) &&
 			typeof plugin.waitForVaultReady === 'function'
 		) {
 			await plugin.waitForVaultReady(cycleSignal);
@@ -1223,6 +1232,9 @@ export async function processRhizomeSampleCodeBlock(
 
 		const resolveCurrentHeadingLevel = (): number =>
 			lookupHostHeadingLevel(plugin, currentSourcePath, ctx, el);
+		let trackedContentReadPaths: readonly string[] | undefined;
+		const resolveContentHash = (paths: readonly string[] | undefined): string | undefined =>
+			computeContentReadPathsHash(plugin.app, paths);
 
 		const runOnUpdate = async (newPayload: VaultQueryResult): Promise<void> => {
 			if (outerAbortController.signal.aborted || cycleSignal.aborted) {
@@ -1248,6 +1260,8 @@ export async function processRhizomeSampleCodeBlock(
 				includeTopology: referencesTopology,
 				headingLevel: currentHeadingLevel,
 			});
+			trackedContentReadPaths = built.result.contentReadPaths;
+			plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
 			const canCache =
 				!isTemplatePreview &&
 				(built.result.ok || isRuntimeRenderErrorResult(built.result)) &&
@@ -1267,6 +1281,7 @@ export async function processRhizomeSampleCodeBlock(
 					'rhizome-sample',
 					built.bundle,
 					fromPath,
+					resolveContentHash(built.result.contentReadPaths),
 				);
 			}
 
@@ -1429,13 +1444,16 @@ export async function processRhizomeSampleCodeBlock(
 			includeLocationsInHash: referencesLocations,
 			includeTopologyInHash: referencesTopology,
 			headingLevel: resolveCurrentHeadingLevel,
+			...(referencesContent
+				? { extraHash: () => resolveContentHash(trackedContentReadPaths) }
+				: {}),
 			...(!isTemplatePreview && currentSourcePath.length > 0
 				? { sourcePath: currentSourcePath }
 				: {}),
 			...(fromPath !== null ? { pinnedFromPath: fromPath } : {}),
 		};
 		const mountOnUpdate =
-			hasAnyQueries || currentSourcePath.length > 0 || fromPath !== null
+			hasAnyQueries || referencesContent || currentSourcePath.length > 0 || fromPath !== null
 				? onUpdate
 				: undefined;
 
@@ -1451,11 +1469,13 @@ export async function processRhizomeSampleCodeBlock(
 					stateRevisionBeforeQuery,
 					'rhizome-sample',
 					fromPath,
+					resolveContentHash,
 				)
 			: undefined;
 		const remountBundle = remountHit?.extra as SampleWorkbenchRenderBundle | undefined;
 
 		if (remountHit !== undefined && remountBundle !== undefined) {
+			trackedContentReadPaths = remountHit.result.contentReadPaths;
 			lastCheckedCoercionStateRev = stateRevisionBeforeQuery;
 			plugin.activeQueryRoster?.register(
 				frozenQueryMap,
@@ -1512,6 +1532,8 @@ export async function processRhizomeSampleCodeBlock(
 			const totalRecords = countExtractedQueryRecords(parsed, initialPayload);
 			const built = await buildFullSampleWorkbench(initialPayload, referenceTimeMs);
 
+			trackedContentReadPaths = built.result.contentReadPaths;
+			plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
 			const currentHeadingLevel = built.runtimeCtx.headingLevel ?? 0;
 			const templateRevAfterPass2 = plugin.activeQueryRoster?.templateRevision ?? 0;
 			const allExecutable =
@@ -1540,6 +1562,7 @@ export async function processRhizomeSampleCodeBlock(
 					'rhizome-sample',
 					built.bundle,
 					fromPath,
+					resolveContentHash(built.result.contentReadPaths),
 				);
 			}
 
@@ -1585,6 +1608,7 @@ export async function processRhizomeSampleCodeBlock(
 			return;
 		}
 
+		trackedContentReadPaths = shared.result.contentReadPaths;
 		if (!flight.isLeader) {
 			if ((plugin.activeQueryRoster?.stateRevision ?? 0) !== stateRevisionBeforeQuery) {
 				await runCycle();
@@ -1596,6 +1620,8 @@ export async function processRhizomeSampleCodeBlock(
 				shared.payload,
 				mountOnUpdate,
 			);
+		} else {
+			plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
 		}
 
 		activeResult = shared.result;

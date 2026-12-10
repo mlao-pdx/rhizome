@@ -63,7 +63,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                              |
 | `[x]`  | **Chunk 2.3**  | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                                                      | `2.1`, `2.2a`                       |
 | `[x]`  | **Chunk 2.3a** | Stage 2   | Theme-aware `\| icon` filter (`IconPort`, `0.5cap` geometry, one-time `◊` emission) & Lucide/color `EditorSuggest`                                                                                          | `2.2f`, `2.3`                       |
-| `[ ]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| content` filter (`<SectionExpr> [as <TargetPath>]`, depth-5 `.md` transclusions, unified `exclude:` + `/regex/`, one-time `from` fence pinning, & inline `◊` evaluation)                   | `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a` |
+| `[x]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| content` filter (`<SectionExpr> [as <TargetPath>]`, depth-5 `.md` transclusions, unified `exclude:` + `/regex/`, one-time `from` fence pinning, & inline `◊` evaluation)                   | `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a` |
 | `[ ]`  | **Chunk 2.5**  | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts)                             | `1.5`, `2.2f`, `2.3a`, `2.4`        |
 | `[ ]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
 | `[ ]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
@@ -346,7 +346,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Add unit tests, `fast-check` property tests (single-line / pipe-free HTML invariant, one-time $\to$ reactive evaluation round-trip idempotence, float-clean `size` serialization, Pass-1 vs. Pass-2 diagnostic parity), live-Obsidian Rung 1 CDP `.feature` scenarios (rendering in prose, headings, callouts, and `| table`, one-time template `` `◊ ... | icon` `` insertion, and `EditorSuggest` icon + color completion), and synced `docs/user/reference/` updates.
 - **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass cleanly.
 
-### `[ ]` Chunk 2.4 — Async Pass 2 `| content` Filter & Recursive `.md` Transclusions
+### `[x]` Chunk 2.4 — Async Pass 2 `| content` Filter & Recursive `.md` Transclusions
 
 - **Depends on:** `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`| content`, `| icon`, `HostPin`), `docs/spec/Template Syntax.md` (§1.4, §2, §6, §7 `I003`, `I004`), `docs/spec/Icon.md` (§3.3)

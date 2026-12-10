@@ -3,6 +3,7 @@ import {
 	type ExtractInlineExpressionOptions,
 	parseInlineRhizomeExpression,
 } from './inline-expression';
+import { isExpressionStartSlash, matchExpressionStartRegexLength } from './liquid-4vl-tokens';
 import { offsetRangeToSourceSpan } from './query-tag';
 import type {
 	CodeBlockDiagnosticSpan,
@@ -41,7 +42,7 @@ const INLINE_LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 ]);
 
 const INLINE_TOKEN_RE =
-	/((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\bmatches\s+\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
+	/((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-\d{2}(?:-\d{2})?(?![a-zA-Z0-9_:-])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+d?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/g;
 
 function mapExprOffsetToRaw(exprOffsets: readonly number[], offset: number): number {
 	const maxIdx = exprOffsets.length - 1;
@@ -71,6 +72,13 @@ function scanUnquotedQueryReferences(
 		if (ch === '"' || ch === "'") {
 			quote = ch;
 			continue;
+		}
+		if (ch === '/') {
+			const rxLen = matchExpressionStartRegexLength(expr, i);
+			if (rxLen > 0) {
+				i += rxLen - 1;
+				continue;
+			}
 		}
 		if (ch !== 'q' || expr.slice(i, i + 5) !== 'query') {
 			continue;
@@ -164,15 +172,11 @@ export function analyzeInlineRhizomeSpan(
 			continue;
 		}
 		if (match[2] !== undefined) {
-			const slashIdx = match[2].indexOf('/');
-			const kwEnd = mapExprOffsetToRaw(exprOffsets, exprStart + 7);
-			const rxStart = mapExprOffsetToRaw(exprOffsets, exprStart + slashIdx);
-			if (kwEnd > rawStart) {
-				rawTokens.push({ startOffset: rawStart, endOffset: kwEnd, kind: 'liquid-keyword' });
+			if (!isExpressionStartSlash(expr, exprStart)) {
+				INLINE_TOKEN_RE.lastIndex = exprStart + 1;
+				continue;
 			}
-			if (rawEnd > rxStart) {
-				rawTokens.push({ startOffset: rxStart, endOffset: rawEnd, kind: 'liquid-string' });
-			}
+			rawTokens.push({ startOffset: rawStart, endOffset: rawEnd, kind: 'liquid-string' });
 			continue;
 		}
 		let kind: CodeBlockTokenKind;

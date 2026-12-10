@@ -95,7 +95,7 @@ Last updated: `◊ this.file.modified | date: "YYYY-MM-DD"`
 | `{% echo <expr> %}`                                                                  | Outputs an expression (useful inside `{% rhizome %}` script blocks).                                                                                     |
 | `{% render "partial", key: <expr> %}`                                                | Renders `<Rhizome folder>/partials/<name>.md` in an isolated variable scope (`this`, `query`, and `@*` stay accessible).                                 |
 | `{% layout "frame", key: <expr> %}` / `{% block <name> %}...{% endblock %}`          | Wraps template output in `<Rhizome folder>/layouts/<name>.md`.                                                                                           |
-| `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`                  | Adjusts heading levels produced by `\| heading` relative to the surrounding section.                                                                     |
+| `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`                  | Adjusts heading levels produced by `\| heading` and `\| content` relative to the surrounding section.                                                    |
 | `{% callout [<type> [, <title>]] [, fold: "open" \| "closed"] %}...{% endcallout %}` | Wraps rendered content in an Obsidian `> [!type]` callout (defaulting to `note`, with `+` for `"open"`, `-` for `"closed"`, and nested callout support). |
 | `{% target <path> [, mode: <expr>] %}`                                               | Sets the output `.md` path when running a one-time template.                                                                                             |
 | `{% frontmatter <expr> [as <key>], ... %}`                                           | Stages YAML frontmatter keys to be written atomically when a one-time template runs.                                                                     |
@@ -121,31 +121,32 @@ Inside comma-separated filter arguments, wrap sub-expressions containing operato
 
 Commonly used Rhizome filters:
 
-| Filter                                        | Example                                                  | Result                                                                                                                                                                                             |
-| :-------------------------------------------- | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `\| date`                                     | `this.file.modified \| date: "YYYY-MM-DD"`               | Formats dates/timestamps using Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`), with optional `tz:`.                                         |
-| `\| duration`                                 | `(due - start) \| duration: "y/mo", style: "long"`       | Formats elapsed durations (`date - date` or duration literals) across `{y, q, mo, w, d, h, min, s, ms}` units with `style: "compact" \| "short" \| "long" \| "digital"`, localized to `@language`. |
-| `\| number`                                   | `0.724 \| number: 1, style: "percent"`                   | Formats numbers via `@language` grouping/decimals with optional fixed decimals (`0..20`), `style: "decimal" \| "percent" \| "compact"`, `currency: "<ISO-4217>"`, and `sign: "always"`.            |
-| `\| wikilink`                                 | `note \| wikilink`                                       | Formats a note, link, or path as `[[Path\|Basename]]` (with optional custom label and `subpath:` for `#...`).                                                                                      |
-| `\| embed`                                    | `"Doc.pdf" \| embed: page: 3, size: 400`                 | Formats clean Obsidian embeds (`![[Path]]`, `![[Img\|400]]`, `![[Doc.pdf#page=3&height=400]]`, or `![Alt\|400](https://...)`) without adding filename aliases.                                     |
-| `\| icon`                                     | `"alert-triangle" \| icon: size: 1.25, color: "warning"` | Renders a theme-aware Lucide icon (with optional `size:` in `0..10` `em` and `color:` theme token; emits a standalone `` `◊ "<name>" \| icon...` `` span when a one-time template creates a note). |
-| `\| path` / `\| parent` / `\| basename`       | `note \| basename`                                       | Extracts the vault path (`path`), parent folder (`parent`), or filename without extension (`basename`).                                                                                            |
-| `\| slug` / `\| uri`                          | `"My Note (Draft)" \| uri`                               | Formats a lowercase hyphenated slug (`slug`) or Markdown-safe URI encoding (`uri`, or `uri: mode: "full"` for full URLs).                                                                          |
-| `\| paragraphs` / `\| sentences` / `\| words` | `text \| words \| size`                                  | Splits text on blank-line paragraph breaks (`paragraphs`) or `@language`-aware sentence and word boundaries (`sentences`, `words`).                                                                |
-| `\| where` / `\| reject` / `\| has`           | `notes \| where: (.priority == 1)`                       | Takes one condition: keeps matching items (`where`), keeps non-matching, missing, and invalid items (`reject`), or returns `true` if any item matches (`has`).                                     |
-| `\| map` / `\| flatten` / `\| unique`         | `notes \| map: tags \| flatten \| unique`                | Evaluates an expression per item (`map`), flattens nested arrays by `1` level or `N` levels (`flatten: 2`) while skipping `null`, and deduplicates items (`unique`).                               |
-| `\| sort`                                     | `notes \| sort: .priority asc, file.basename asc`        | Sorts items ascending (`asc`) or descending (`desc`), placing missing/empty values last (`exact: true` for strict code-point order).                                                               |
-| `\| group`                                    | `notes \| group: .status, sum: .hours, count: .done`     | Groups items into `{ name, items, size }` buckets (with nested `groups` for multiple keys) and attaches optional `sum:`, `count:`, `avg:`, `min:`, and `max:` rollups.                             |
-| `\| pivot`                                    | `notes \| pivot: .status, .priority, empty: 0`           | Cross-tabulates rows by columns into plain records ready for `\| table` (defaulting to item counts, with optional `sum:`, `count:`, `avg:`, `min:`, `max:`, or `value:` and array fan-out).        |
-| `\| window`                                   | `rows \| window \| where: (.val > @prev.properties.val)` | Pins `@prev` and `@next` sequence neighbors for downstream item filters without adding extra fields to records.                                                                                    |
-| `\| sum` / `\| avg` / `\| min` / `\| max`     | `notes \| avg: (.completed - .started)`                  | Reduces an array of numbers or durations to a total (`sum`), mean (`avg`), minimum (`min`), or maximum (`max`); `min` and `max` also work on dates.                                                |
-| `\| cumulative`                               | `rows \| cumulative: sum: .words as runningWords`        | Returns a copy of each record with running step metrics (`sum:`, `count:`, `avg:`, `min:`, `max:`) attached across the list.                                                                       |
-| `\| pick`                                     | `notes \| pick: file.basename as Name, .status`          | Projects selected fields into clean records (omitting `as` uses the final field name, such as `status`).                                                                                           |
-| `\| slice`                                    | `notes \| slice: 0, 5`                                   | Takes a sub-range (`start, length`) of an array or string.                                                                                                                                         |
-| `\| table`                                    | `groups \| table`                                        | Renders records as an escaped Markdown pipe table (omitting `items` and `groups` automatically when given `\| group` buckets).                                                                     |
-| `\| list`                                     | `this.tasks \| list`                                     | Renders an array, `\| group` tree, or `tasks` list as a Markdown list (formatting tasks as `- [<symbol>] <text>` and accepting `"-"`, `"1."`, `"- [ ]"`, `"- [x]"`, and `"..."` in `markers:`).    |
-| `\| heading`                                  | `groups \| heading: file.basename, level: 2`             | Renders `\| group` buckets or scalar values as contextual Markdown headings (`level: 1..6 \| "demote" \| "promote"`, falling back to lists past `H6`).                                             |
-| `\| json`                                     | `this.properties \| json`                                | Outputs JSON for inspecting exact data shapes while authoring.                                                                                                                                     |
+| Filter                                        | Example                                                    | Result                                                                                                                                                                                             |
+| :-------------------------------------------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| date`                                     | `this.file.modified \| date: "YYYY-MM-DD"`                 | Formats dates/timestamps using Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`), with optional `tz:`.                                         |
+| `\| duration`                                 | `(due - start) \| duration: "y/mo", style: "long"`         | Formats elapsed durations (`date - date` or duration literals) across `{y, q, mo, w, d, h, min, s, ms}` units with `style: "compact" \| "short" \| "long" \| "digital"`, localized to `@language`. |
+| `\| number`                                   | `0.724 \| number: 1, style: "percent"`                     | Formats numbers via `@language` grouping/decimals with optional fixed decimals (`0..20`), `style: "decimal" \| "percent" \| "compact"`, `currency: "<ISO-4217>"`, and `sign: "always"`.            |
+| `\| wikilink`                                 | `note \| wikilink`                                         | Formats a note, link, or path as `[[Path\|Basename]]` (with optional custom label and `subpath:` for `#...`).                                                                                      |
+| `\| embed`                                    | `"Doc.pdf" \| embed: page: 3, size: 400`                   | Formats clean Obsidian embeds (`![[Path]]`, `![[Img\|400]]`, `![[Doc.pdf#page=3&height=400]]`, or `![Alt\|400](https://...)`) without adding filename aliases.                                     |
+| `\| icon`                                     | `"alert-triangle" \| icon: size: 1.25, color: "warning"`   | Renders a theme-aware Lucide icon (with optional `size:` in `0..10` `em` and `color:` theme token; emits a standalone `` `◊ "<name>" \| icon...` `` span when a one-time template creates a note). |
+| `\| content`                                  | `note \| content: "Scene", exclude: ["title", "comments"]` | Reads Markdown note prose on demand (stripping YAML frontmatter, expanding `.md` note embeds, and optionally attaching cleaned sections via `as <field>` across note arrays).                      |
+| `\| path` / `\| parent` / `\| basename`       | `note \| basename`                                         | Extracts the vault path (`path`), parent folder (`parent`), or filename without extension (`basename`).                                                                                            |
+| `\| slug` / `\| uri`                          | `"My Note (Draft)" \| uri`                                 | Formats a lowercase hyphenated slug (`slug`) or Markdown-safe URI encoding (`uri`, or `uri: mode: "full"` for full URLs).                                                                          |
+| `\| paragraphs` / `\| sentences` / `\| words` | `text \| words \| size`                                    | Splits text on blank-line paragraph breaks (`paragraphs`) or `@language`-aware sentence and word boundaries (`sentences`, `words`).                                                                |
+| `\| where` / `\| reject` / `\| has`           | `notes \| where: (.priority == 1)`                         | Takes one condition: keeps matching items (`where`), keeps non-matching, missing, and invalid items (`reject`), or returns `true` if any item matches (`has`).                                     |
+| `\| map` / `\| flatten` / `\| unique`         | `notes \| map: tags \| flatten \| unique`                  | Evaluates an expression per item (`map`), flattens nested arrays by `1` level or `N` levels (`flatten: 2`) while skipping `null`, and deduplicates items (`unique`).                               |
+| `\| sort`                                     | `notes \| sort: .priority asc, file.basename asc`          | Sorts items ascending (`asc`) or descending (`desc`), placing missing/empty values last (`exact: true` for strict code-point order).                                                               |
+| `\| group`                                    | `notes \| group: .status, sum: .hours, count: .done`       | Groups items into `{ name, items, size }` buckets (with nested `groups` for multiple keys) and attaches optional `sum:`, `count:`, `avg:`, `min:`, and `max:` rollups.                             |
+| `\| pivot`                                    | `notes \| pivot: .status, .priority, empty: 0`             | Cross-tabulates rows by columns into plain records ready for `\| table` (defaulting to item counts, with optional `sum:`, `count:`, `avg:`, `min:`, `max:`, or `value:` and array fan-out).        |
+| `\| window`                                   | `rows \| window \| where: (.val > @prev.properties.val)`   | Pins `@prev` and `@next` sequence neighbors for downstream item filters without adding extra fields to records.                                                                                    |
+| `\| sum` / `\| avg` / `\| min` / `\| max`     | `notes \| avg: (.completed - .started)`                    | Reduces an array of numbers or durations to a total (`sum`), mean (`avg`), minimum (`min`), or maximum (`max`); `min` and `max` also work on dates.                                                |
+| `\| cumulative`                               | `rows \| cumulative: sum: .words as runningWords`          | Returns a copy of each record with running step metrics (`sum:`, `count:`, `avg:`, `min:`, `max:`) attached across the list.                                                                       |
+| `\| pick`                                     | `notes \| pick: file.basename as Name, .status`            | Projects selected fields into clean records (omitting `as` uses the final field name, such as `status`).                                                                                           |
+| `\| slice`                                    | `notes \| slice: 0, 5`                                     | Takes a sub-range (`start, length`) of an array or string.                                                                                                                                         |
+| `\| table`                                    | `groups \| table`                                          | Renders records as an escaped Markdown pipe table (omitting `items` and `groups` automatically when given `\| group` buckets).                                                                     |
+| `\| list`                                     | `this.tasks \| list`                                       | Renders an array, `\| group` tree, or `tasks` list as a Markdown list (formatting tasks as `- [<symbol>] <text>` and accepting `"-"`, `"1."`, `"- [ ]"`, `"- [x]"`, and `"..."` in `markers:`).    |
+| `\| heading`                                  | `groups \| heading: file.basename, level: 2`               | Renders `\| group` buckets or scalar values as contextual Markdown headings (`level: 1..6 \| "demote" \| "promote"`, falling back to lists past `H6`).                                             |
+| `\| json`                                     | `this.properties \| json`                                  | Outputs JSON for inspecting exact data shapes while authoring.                                                                                                                                     |
 
 ### Icons and theme colors (`| icon`)
 
@@ -174,9 +175,71 @@ Commonly used Rhizome filters:
 
 Result: renders a two-column table with an accent-colored folder icon next to each project link.
 
+### Note content and manuscript cleanup (`| content`)
+
+**Purpose:** Read cleaned Markdown prose from one note or an array of notes inside `rhizome` and `rhizome-sample` codeblocks—either returning text directly or attaching extracted sections as fields on each note record for word counts, summaries, and compiled manuscripts.
+
+**Syntax:**
+
+```liquid
+{{ note | content }}
+{{ note | content: "Section", "^block-id", exclude: ["title", "comments", /\[TODO[^\]]*\]/i], transclude: false }}
+{% assign scenes = query.scenes | content: "Prose" as prose, "Notes" as notes, exclude: ["comments", "properties"] %}
+```
+
+**Options and parameters:**
+
+- **Section and block selectors** _(optional positional arguments; omit or pass `"*"` for the full body):_
+  - `"Heading"`, `"#Heading"`, or `"#Parent#Child"` extracts that heading and everything nested beneath it across `H1`–`H6` (matching heading text regardless of `#` count; multiple leading hashes such as `"##Heading"` are rejected).
+  - `"^block-id"` or `"#^block-id"` extracts the paragraph, list item, table, callout, or codeblock carrying that Obsidian block ID and removes the matched `^block-id` token.
+  - Passing multiple selectors without `as` joins non-empty sections with a blank line (`\n\n`).
+  - Adding `as <field>` to every selector attaches the cleaned text onto a copy of each note record (reading each note from disk once per filter call).
+- **`transclude:`** _(optional, default `true` unless `"embeds"` is excluded):_ Inlines embedded Markdown notes (`![[Note]]`, `![[Note#Heading]]`, `![[Note#^block-id]]`) up to `5` levels deep while skipping circular embeds with a warning in `rhizome-sample`. Unresolved note embeds and non-Markdown embeds (`.png`, `.pdf`, `.canvas`) remain intact. Pass `transclude: false` to keep raw `![[...]]` embeds untouched.
+- **`exclude:`** _(optional rule or `[...]` array of rules):_ Strips elements after selecting sections and expanding transclusions:
+
+| Rule in `exclude:`             | What it removes or unwraps                                                                                                                               |
+| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"title"`                      | Only an opening heading at the very top of the extracted content (after leading blank lines and stripped metadata), keeping all later headings intact.   |
+| `"#Heading"` / `"#Parent#Sub"` | Matching `H1`–`H6` heading sections and their nested subheadings.                                                                                        |
+| `"^block-id"`                  | The specific block carrying `^block-id`.                                                                                                                 |
+| `"blockids"`                   | All `^block-id` anchor tokens while keeping the blocks themselves.                                                                                       |
+| `"comments"`                   | Obsidian `%%...%%` and HTML `<!--...-->` comments (unwrapping `~` inline-property markers while keeping the prose inside them).                          |
+| `"properties"`                 | Inline `.`, `!`, and standalone `- key:: value` properties plus `[key:: value]` and `(key:: value)` fields (unwrapping `~` markers while keeping prose). |
+| `"codeblocks"` / `"```lang"`   | All fenced and indented code blocks (`"codeblocks"`), or fenced code blocks for one language such as `"```dataview"`.                                    |
+| `"callouts"` / `"[!type]"`     | All Obsidian `> [!type]` callouts (`"callouts"`) or one callout type such as `"[!warning]"` (keeping plain `> ` blockquotes).                            |
+| `"embeds"`                     | All `![[...]]` and `![...](...)` embeds.                                                                                                                 |
+| `"links"`                      | Unwraps `[Label](url)` and `[[Path\|Alias]]` links to their Reading view display text (`Label`, `Alias`, `Note`, or `Note > Section`).                   |
+| `"tags"`                       | Inline `#tags` along with a preceding space or tab.                                                                                                      |
+| `"tasks"`                      | Markdown `- [ ]` / `- [x]` task items (keeping regular bulleted and numbered list items).                                                                |
+| `"footnotes"`                  | Inline `[^id]` and `^[...]` footnote references as well as `[^id]:` footnote definitions.                                                                |
+| `"tables"`                     | Markdown pipe tables.                                                                                                                                    |
+| `/pattern/imsu`                | Regular expression patterns run last in order across remaining prose outside fenced, indented, and inline code spans.                                    |
+
+**Default behavior and constraints:**
+
+- YAML frontmatter is always removed, runs of `3` or more blank lines collapse to a single blank line, and surviving headings shift automatically inside `{% heading %}` blocks.
+- Inline `` `◊ ...` `` expressions inside source and transcluded notes evaluate against their own source note's `this` context.
+- Live `rhizome` codeblocks strip embedded `rhizome` and `rhizome-sample` fences so live views do not nest; one-time templates preserve unexcluded fences and add `from "<source-note-path>"` automatically when `from` is absent so `this` stays bound to the original note.
+- `| content` runs inside `rhizome` and `rhizome-sample` codeblocks only—not inside inline `` `◊ ...` `` spans or inside filter arguments such as `| where: (@item | content ...)`. Enrich records first with `| content: "*" as prose` and then filter, map, or tabulate `prose`.
+
+**Example:**
+
+```liquid
+{%- query chapters -%}
+  file.parent == "Documentation/Examples"
+{%- endquery -%}
+{%- assign withProse = query.chapters | content: "*" as prose, exclude: ["title", "comments", "properties"] -%}
+{{ withProse | pick: (@item | wikilink) as Note, (prose | words | size) as Words | table }}
+```
+
+Result: renders a two-column table listing each note link alongside its cleaned prose word count.
+
+**Related:** [[Reference/Filter syntax|Filter syntax]], [[Reference/Glossary|Glossary]].
+
 > [!note] Retired filters and forms
-> Standard Liquid and earlier pre-release filters `agg`, `merge`, `prune`, `locations`, `find`, `compact`, `percent`, `int`, `subpath`, `extension`, `segments`, `push`, `pop`, `shift`, `unshift`, `sample`, `url_decode`, `uri: mode: "decode"`, `wikilink` `embed: true`, `slug` options, `heading` `as` aliases, and two-argument `where: k, v` / `reject: k, v` / `has: k, v` are retired:
+> Standard Liquid and earlier pre-release filters `agg`, `merge`, `prune`, `body`, `locations`, `find`, `compact`, `percent`, `int`, `subpath`, `extension`, `segments`, `push`, `pop`, `shift`, `unshift`, `sample`, `url_decode`, `uri: mode: "decode"`, `wikilink` `embed: true`, `content` `heading:` / `language:`, `slug` options, `heading` `as` aliases, and two-argument `where: k, v` / `reject: k, v` / `has: k, v` are retired:
 >
+> - For note body extraction, section slicing, and record enrichment, use `| content` (passing section names positionally and language-specific code exclusions via `exclude: ["```<lang>"]`).
 > - For totals, bucket summaries, cross-tabulations, and running totals, use `| sum`, `| avg`, `| min`, `| max`, `| group` rollups (`sum:`, `count:`, `avg:`, `min:`, `max:`), `| pivot`, or `| cumulative`.
 > - For percentages, localized numbers, and integer rounding, use `| number: style: "percent"` (or infix `val / total * 100 | round: 1`), `| number`, and `| round`, `| floor`, or `| ceil`.
 > - For note, image, PDF, or Canvas embeds, use `| embed` instead of `wikilink` with `embed: true`.

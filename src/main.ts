@@ -314,7 +314,8 @@ export default class RhizomePlugin extends Plugin {
 					ignored &&
 					this.documentCache.get(file.path) === undefined &&
 					!this.backlinkIndex.hasSource(file.path) &&
-					!this.inlineHostResolver.hasActivePath(file.path)
+					!this.inlineHostResolver.hasActivePath(file.path) &&
+					!this.activeQueryRoster.hasExtraHashSubscriber()
 				) {
 					return;
 				}
@@ -346,7 +347,8 @@ export default class RhizomePlugin extends Plugin {
 						this.isPathIgnoredForIndexing(file.path)) &&
 					this.documentCache.get(file.path) === undefined &&
 					!this.backlinkIndex.hasSource(file.path) &&
-					!this.inlineHostResolver.hasActivePath(file.path)
+					!this.inlineHostResolver.hasActivePath(file.path) &&
+					!this.activeQueryRoster.hasExtraHashSubscriber()
 				) {
 					return;
 				}

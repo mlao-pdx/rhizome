@@ -362,6 +362,7 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 		"Use '| number: style: \"percent\"' (for 0..1 ratios) or infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percentage'.",
 	int: "Use '| round', '| floor', or '| ceil' instead of retired '| int'.",
 	to_integer: "Use '| round', '| floor', or '| ceil' instead of retired '| to_integer'.",
+	body: "Use '| content' instead of retired '| body'.",
 	subpath: "Read '.subpath' on link records instead of retired '| subpath'.",
 	extension: "Read 'file.extension' on note records instead of retired '| extension'.",
 	segments: "Use '| path | split: \"/\"' instead of retired '| segments'.",
@@ -627,6 +628,42 @@ export function parsedTemplateReferencesSpatialTopology(
 	}
 	for (const fileSource of parsed.env.fileSources.values()) {
 		if (liquidSourceReferencesSpatialTopology(fileSource)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+const CONTENT_FILTER_REF_RE = /\|\s*content(?![a-zA-Z0-9_-])/;
+
+function liquidSourceReferencesContent(rawSource: string): boolean {
+	if (!rawSource.includes('content')) {
+		return false;
+	}
+	const cleaned = stripLiquidRawAndComments(rawSource);
+	LIQUID_TAG_OR_OUTPUT_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	while ((match = LIQUID_TAG_OR_OUTPUT_RE.exec(cleaned)) !== null) {
+		const inner = (match[1] ?? match[2] ?? '').replace(LIQUID_QUOTED_STRING_RE, ' ');
+		if (CONTENT_FILTER_REF_RE.test(inner)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Checks whether a parsed template or any of its partials/layouts invokes the `| content` filter.
+ */
+export function parsedTemplateReferencesContent(
+	source: string,
+	parsed: ParsedRhizomeTemplate,
+): boolean {
+	if (liquidSourceReferencesContent(source)) {
+		return true;
+	}
+	for (const fileSource of parsed.env.fileSources.values()) {
+		if (liquidSourceReferencesContent(fileSource)) {
 			return true;
 		}
 	}
@@ -1594,12 +1631,17 @@ export async function renderParsedRhizomeTemplate(
 			const runtimeDiags = targetState?.runtimeDiagnostics ?? [];
 			const mergedNonFatal =
 				runtimeDiags.length > 0 ? [...pass1NonFatal, ...runtimeDiags] : pass1NonFatal;
+			const contentReadPathsField =
+				targetState && targetState.contentReadPaths.size > 0
+					? { contentReadPaths: Object.freeze([...targetState.contentReadPaths]) }
+					: {};
 			return Object.freeze({
 				ok: true,
 				markdown: finalMarkdown,
 				queries,
 				diagnostics: Object.freeze(mergedNonFatal),
 				...newNoteFields,
+				...contentReadPathsField,
 			});
 		} catch (err: unknown) {
 			const unwrappedMulti =

@@ -311,6 +311,14 @@ Then('the note {string} should contain {string}', async (_w, path: string, expec
 	expect((await invokeBddVault({ action: 'readNote', path })).content ?? '').toContain(expected);
 });
 Then(
+	'the note {string} should not contain {string}',
+	async (_w, path: string, forbidden: string) => {
+		expect((await invokeBddVault({ action: 'readNote', path })).content ?? '').not.toContain(
+			forbidden,
+		);
+	},
+);
+Then(
 	'the note {string} should have frontmatter {string} equal to {string}',
 	async (_w, path: string, key: string, expected: string) => {
 		const res = await invokeBddVault({ action: 'readNote', path });

@@ -248,6 +248,10 @@ export function describeLiquidFilterStep(
 			return argsCode
 				? `renders theme-aware Lucide icon (${argsCode})`
 				: 'renders theme-aware Lucide icon (`icon`)';
+		case 'content':
+			return argsCode
+				? `extracts or enriches Markdown note content (${argsCode})`
+				: 'extracts Markdown note content (`content`)';
 		case 'pivot':
 			return argsCode
 				? `cross-tabulates rows × columns (${argsCode})`

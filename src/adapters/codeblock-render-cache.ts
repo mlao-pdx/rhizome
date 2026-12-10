@@ -114,12 +114,14 @@ interface CachedPass1Entry {
 	readonly hasLoopTag?: boolean | undefined;
 	readonly referencesLocations?: boolean | undefined;
 	readonly referencesTopology?: boolean | undefined;
+	readonly referencesContent?: boolean | undefined;
 }
 
 interface CachedRenderEntry {
 	readonly templateRevision: number;
 	readonly folderKey: string;
 	readonly payloadHash: string;
+	readonly contentHash?: string | undefined;
 	readonly stateRevision: number;
 	readonly payload: VaultQueryResult;
 	readonly result: TemplateRenderResult;
@@ -207,6 +209,7 @@ export class CodeBlockRenderCache {
 				readonly hasLoopTag?: boolean | undefined;
 				readonly referencesLocations?: boolean | undefined;
 				readonly referencesTopology?: boolean | undefined;
+				readonly referencesContent?: boolean | undefined;
 		  }
 		| undefined {
 		const folderKey = buildFolderKey(folders);
@@ -223,6 +226,7 @@ export class CodeBlockRenderCache {
 				hasLoopTag: hit.hasLoopTag,
 				referencesLocations: hit.referencesLocations,
 				referencesTopology: hit.referencesTopology,
+				referencesContent: hit.referencesContent,
 			};
 		}
 		return undefined;
@@ -239,6 +243,7 @@ export class CodeBlockRenderCache {
 		referencesLocations?: boolean,
 		referencesTopology?: boolean,
 		fromPath: string | null = null,
+		referencesContent?: boolean,
 	): void {
 		const key = `${sourcePath}\0${fromPath ?? ''}\0${source}`;
 		setBounded(this.pass1Cache, key, {
@@ -249,6 +254,7 @@ export class CodeBlockRenderCache {
 			hasLoopTag,
 			referencesLocations,
 			referencesTopology,
+			referencesContent,
 		});
 	}
 
@@ -289,6 +295,7 @@ export class CodeBlockRenderCache {
 		stateRevision: number,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		fromPath: string | null = null,
+		resolveContentHash?: (paths: readonly string[] | undefined) => string | undefined,
 	):
 		| {
 				readonly payload: VaultQueryResult;
@@ -302,7 +309,9 @@ export class CodeBlockRenderCache {
 			hit !== undefined &&
 			hit.templateRevision === templateRevision &&
 			hit.stateRevision === stateRevision &&
-			hit.folderKey === buildFolderKey(folders)
+			hit.folderKey === buildFolderKey(folders) &&
+			(resolveContentHash === undefined ||
+				resolveContentHash(hit.result.contentReadPaths) === hit.contentHash)
 		) {
 			return { payload: hit.payload, result: hit.result, extra: hit.extra };
 		}
@@ -323,6 +332,7 @@ export class CodeBlockRenderCache {
 		payloadHash: string,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		fromPath: string | null = null,
+		resolveContentHash?: (paths: readonly string[] | undefined) => string | undefined,
 	): TemplateRenderResult | undefined {
 		return this.getRenderEntryByPayloadHash(
 			sourcePath,
@@ -333,6 +343,7 @@ export class CodeBlockRenderCache {
 			payloadHash,
 			flavor,
 			fromPath,
+			resolveContentHash,
 		)?.result;
 	}
 
@@ -348,6 +359,7 @@ export class CodeBlockRenderCache {
 		payloadHash: string,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		fromPath: string | null = null,
+		resolveContentHash?: (paths: readonly string[] | undefined) => string | undefined,
 	): { readonly result: TemplateRenderResult; readonly extra?: unknown } | undefined {
 		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		const hit = this.renderCache.get(key);
@@ -355,7 +367,9 @@ export class CodeBlockRenderCache {
 			hit !== undefined &&
 			hit.templateRevision === templateRevision &&
 			hit.payloadHash === payloadHash &&
-			hit.folderKey === buildFolderKey(folders)
+			hit.folderKey === buildFolderKey(folders) &&
+			(resolveContentHash === undefined ||
+				resolveContentHash(hit.result.contentReadPaths) === hit.contentHash)
 		) {
 			return { result: hit.result, extra: hit.extra };
 		}
@@ -375,12 +389,14 @@ export class CodeBlockRenderCache {
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		extra?: unknown,
 		fromPath: string | null = null,
+		contentHash?: string,
 	): void {
 		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		setBounded(this.renderCache, key, {
 			templateRevision,
 			folderKey: buildFolderKey(folders),
 			payloadHash,
+			...(contentHash !== undefined ? { contentHash } : {}),
 			stateRevision,
 			payload,
 			result,

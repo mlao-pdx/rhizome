@@ -46,6 +46,7 @@ import {
 	WikiLinkValue,
 } from '@core/search';
 import { Tag, type Template } from 'liquidjs';
+import { isExpressionStartSlash, matchExpressionStartRegexLength } from './liquid-4vl-tokens';
 import { DEFAULT_QUERY_CUTOFF } from './query-cutoff';
 import {
 	maskQueryBlockBodies,
@@ -272,7 +273,7 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 	}
 
 	const tokenRe =
-		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\bmatches\s+\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+(?:ms|min|mo|y|q|w|d|h|m|s)?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
+		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+(?:ms|min|mo|y|q|w|d|h|m|s)?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
 	let match: RegExpExecArray | null;
 	while ((match = tokenRe.exec(inner)) !== null) {
 		if (match[1] !== undefined) {
@@ -289,10 +290,12 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 		if (match[2] !== undefined) {
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
 		} else if (match[3] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokStart + 7, kind: 'liquid-keyword' });
-			const slashIdx = match[3].indexOf('/');
+			if (!isExpressionStartSlash(inner, match.index)) {
+				tokenRe.lastIndex = match.index + 1;
+				continue;
+			}
 			out.push({
-				startOffset: tokStart + slashIdx,
+				startOffset: tokStart,
 				endOffset: tokEnd,
 				kind: 'liquid-string',
 			});
@@ -343,6 +346,13 @@ function scanTagDelimiters(region: string, from: number, isTag: boolean): TagDel
 		if (respectQuoted && (ch === '"' || ch === "'")) {
 			quote = ch;
 			continue;
+		}
+		if (respectQuoted && ch === '/') {
+			const rxLen = matchExpressionStartRegexLength(region, i);
+			if (rxLen > 0) {
+				i += rxLen - 1;
+				continue;
+			}
 		}
 		if (isTag) {
 			if (ch === '%' && region[i + 1] === '}') {

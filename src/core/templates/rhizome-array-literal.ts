@@ -7,6 +7,7 @@ import {
 	type Context,
 	type ValueToken,
 } from 'liquidjs';
+import { RegexLiteralValueToken } from './liquid-4vl-tokens';
 import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
@@ -75,7 +76,11 @@ export class ArrayLiteralExpression extends Expression {
 		const resolved: unknown[] = [];
 		for (let i = 0; i < this.elements.length; i++) {
 			ctx.memoryLimit.use(1);
-			const val: unknown = evalToken(this.elements[i], ctx, lenient);
+			const elem = this.elements[i]!;
+			const val: unknown =
+				elem instanceof RegexLiteralValueToken
+					? elem.content
+					: evalToken(elem, ctx, lenient);
 			if (isPromiseLike(val) || isIteratorLike(val)) {
 				return this.resumeArrayElements(val, resolved, i + 1, ctx, lenient);
 			}
@@ -94,7 +99,12 @@ export class ArrayLiteralExpression extends Expression {
 		resolved.push(yield pending);
 		for (let i = startIdx; i < this.elements.length; i++) {
 			ctx.memoryLimit.use(1);
-			resolved.push(yield evalToken(this.elements[i], ctx, lenient));
+			const elem = this.elements[i]!;
+			resolved.push(
+				elem instanceof RegexLiteralValueToken
+					? elem.content
+					: yield evalToken(elem, ctx, lenient),
+			);
 		}
 		return resolved;
 	}

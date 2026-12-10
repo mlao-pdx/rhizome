@@ -127,6 +127,12 @@ export interface VaultQueryOptions {
 	 */
 	readonly headingLevel?: number | (() => number) | undefined;
 	/**
+	 * Optional external dependency digest (or live resolver, e.g. `contentReadPaths` stat hash)
+	 * folded into `ActiveQueryRoster`'s reactive payload hash so edits to directly read or
+	 * transcluded notes trigger `onUpdate`.
+	 */
+	readonly extraHash?: string | (() => string | undefined) | undefined;
+	/**
 	 * Optional pre-resolved engine configuration to avoid redundant `.obsidian/types.json` reads
 	 * when `ActiveQueryRoster` has already resolved the group's configuration.
 	 */
