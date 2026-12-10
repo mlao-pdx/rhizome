@@ -221,6 +221,8 @@ export function buildRhizomeTemplateContext(
 		'@language': language,
 		'@platform': platform,
 		'@input': EMPTY_FROZEN_INPUT,
+		'@prev': null,
+		'@next': null,
 	};
 
 	const initialHeadingLevel = normalizeInitialHeadingLevel(runtimeContext?.headingLevel);

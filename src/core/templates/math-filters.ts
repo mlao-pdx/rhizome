@@ -22,11 +22,19 @@ import {
 } from './rhizome-arg-parser';
 import { evalExprWithItemSync } from './rhizome-context-scope';
 import {
+	numberFilter,
+	type NumberFormatSignOption,
+	type NumberFormatStyleOption,
+} from './number-filter';
+import {
 	parseFiniteRangeNumber,
 	readContextTemporalMeta,
 	type TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
+import { getWindowNeighborsFromCollection } from './window-filter';
+
+export { numberFilter, type NumberFormatSignOption, type NumberFormatStyleOption };
 
 function normalizeMathZero(n: number): number | null {
 	if (!Number.isFinite(n)) return null;
@@ -189,7 +197,8 @@ function runScalarReducerFilter(
 			checkFilterRenderLimit(filterThis);
 		}
 		const item = items[i];
-		const val = keyExpr ? evalExprWithItemSync(keyExpr, ctx, item) : item;
+		const neighbors = getWindowNeighborsFromCollection(items, i);
+		const val = keyExpr ? evalExprWithItemSync(keyExpr, ctx, item, neighbors) : item;
 		feedValueIntoReducerAccumulator(acc, val, timeZone, referenceTimeMs, lang);
 	}
 	return finalizeReducerAccumulator(acc, kind);
@@ -259,6 +268,7 @@ export function registerMathFilters(liquid: Liquid): void {
 	liquid.registerFilter('ceil', ceilFilter);
 	liquid.registerFilter('abs', absFilter);
 	liquid.registerFilter('clamp', clampFilter);
+	liquid.registerFilter('number', numberFilter);
 	liquid.registerFilter('sum', bindLazy(sumFilter));
 	liquid.registerFilter('avg', bindLazy(avgFilter));
 	liquid.registerFilter('min', bindLazy(minFilter));

@@ -28,6 +28,7 @@ import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
 import { DurationDrop, DurationOffsetDrop } from './duration-drop';
 import { isBareRelativeTemporalAtom, TemporalDrop } from './temporal-drop';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
+import { getWindowNeighbors, type WindowNeighbors } from './window-neighbors';
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
 
@@ -224,7 +225,7 @@ export function installContextAtScopePatch(): void {
 			return this.globals;
 		}
 		if (typeof key === 'string' && key.startsWith('@')) {
-			if (key === '@item' || key === '@loop') {
+			if (key === '@item' || key === '@loop' || key === '@prev' || key === '@next') {
 				for (let i = this.scopes.length - 1; i >= 0; i--) {
 					const candidate = this.scopes[i]!;
 					if (key in candidate) {
@@ -458,7 +459,10 @@ function isPlainItemRecord(val: unknown): val is Record<string, unknown> {
  *   so bare `file.basename`, `properties.status`, `name`, `size`, etc. resolve against `item` first,
  *   falling through to outer `assign` / `for` variables and `@*` globals when absent on `item`.
  */
-export function createItemScopeRecord(item: unknown): Record<string, unknown> {
+export function createItemScopeRecord(
+	item: unknown,
+	neighbors?: WindowNeighbors,
+): Record<string, unknown> {
 	const scope = Object.create(null) as Record<string, unknown>;
 	if (isPlainItemRecord(item)) {
 		const keys = Object.keys(item);
@@ -498,7 +502,10 @@ export function createItemScopeRecord(item: unknown): Record<string, unknown> {
 			}
 		}
 	}
+	const resolvedNeighbors = neighbors ?? getWindowNeighbors(item);
 	scope['@item'] = item;
+	scope['@prev'] = resolvedNeighbors.prev;
+	scope['@next'] = resolvedNeighbors.next;
 	return scope;
 }
 
@@ -529,8 +536,9 @@ export function evalExprWithItem4VLSync(
 	exprToken: ValueToken,
 	ctx: Context,
 	item: unknown,
+	neighbors?: WindowNeighbors,
 ): unknown {
-	const scopeFrame = createItemScopeRecord(item);
+	const scopeFrame = createItemScopeRecord(item, neighbors);
 	ctx.push(scopeFrame);
 	try {
 		return with4VLPredicateModeSync(ctx, () => {
@@ -560,8 +568,13 @@ export function evalExprWithItem4VLSync(
  * Synchronous evaluation of `exprToken` with `item` pushed onto `ctx` (preserving {@link TemporalDrop}s
  * while unwrapping Liquid sentinel drops like `NilDrop` to `null`).
  */
-export function evalExprWithItemSync(exprToken: ValueToken, ctx: Context, item: unknown): unknown {
-	const scopeFrame = createItemScopeRecord(item);
+export function evalExprWithItemSync(
+	exprToken: ValueToken,
+	ctx: Context,
+	item: unknown,
+	neighbors?: WindowNeighbors,
+): unknown {
+	const scopeFrame = createItemScopeRecord(item, neighbors);
 	ctx.push(scopeFrame);
 	try {
 		const raw: unknown = resolveSyncValueNoPromise(
@@ -581,8 +594,9 @@ export function* evalExprWithItemGenerator(
 	exprToken: ValueToken,
 	ctx: Context,
 	item: unknown,
+	neighbors?: WindowNeighbors,
 ): Generator<unknown, unknown, unknown> {
-	const scopeFrame = createItemScopeRecord(item);
+	const scopeFrame = createItemScopeRecord(item, neighbors);
 	ctx.push(scopeFrame);
 	try {
 		const raw: unknown = yield evalToken(exprToken, ctx, true);

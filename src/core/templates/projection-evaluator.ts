@@ -19,6 +19,7 @@ import { evalExprWithItemSync } from './rhizome-context-scope';
 import { ensureRhizomeContextReady, installRhizomeKernelPatches } from './rhizome-kernel-patches';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { GROUP_BY_BUCKET_SYMBOL, isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
+import { forwardWindowNeighbors } from './window-neighbors';
 
 installRhizomeKernelPatches();
 
@@ -177,6 +178,7 @@ export function shallowClonePlainRecord(obj: Record<string, unknown>): Record<st
 	}
 	forwardMatchDocument(obj, clone);
 	forwardSpanRef(obj, clone);
+	forwardWindowNeighbors(obj, clone);
 	if ((obj as Record<PropertyKey, unknown>)[GROUP_BY_BUCKET_SYMBOL] === true) {
 		Object.defineProperty(clone, GROUP_BY_BUCKET_SYMBOL, {
 			value: true,

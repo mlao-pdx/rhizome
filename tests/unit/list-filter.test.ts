@@ -417,5 +417,104 @@ describe('Liquid list and sentence filters', () => {
 				].join('\n'),
 			);
 		});
+
+		it('renders NormalizedTask checkboxes natively and supports "- [ ]" / "- [x]" markers across | list and | heading', async () => {
+			const normalizedTasks = [
+				{
+					text: 'Draft encounter table',
+					status: 'todo' as const,
+					symbol: ' ',
+					done: false,
+					priority: 'high' as const,
+					due: '2026-12-15',
+					scheduled: null,
+					start: null,
+					created: null,
+					completed: null,
+					cancelled: null,
+					repeat: null,
+					id: null,
+					dependsOn: [],
+					tags: [],
+					origin: 'Session 1.md#L10',
+				},
+				{
+					text: 'Paint miniatures',
+					status: 'in_progress' as const,
+					symbol: '/',
+					done: false,
+					priority: 'medium' as const,
+					due: null,
+					scheduled: null,
+					start: null,
+					created: null,
+					completed: null,
+					cancelled: null,
+					repeat: null,
+					id: null,
+					dependsOn: [],
+					tags: [],
+					origin: 'Session 1.md#L11',
+				},
+				{
+					text: 'Book room',
+					status: 'done' as const,
+					symbol: 'x',
+					done: true,
+					priority: 'normal' as const,
+					due: null,
+					scheduled: null,
+					start: null,
+					created: null,
+					completed: '2026-12-08',
+					cancelled: null,
+					repeat: null,
+					id: null,
+					dependsOn: [],
+					tags: [],
+					origin: 'Session 1.md#L12',
+				},
+			];
+
+			expect(listFilter(normalizedTasks)).toBe(
+				['- [ ] Draft encounter table', '- [/] Paint miniatures', '- [x] Book room'].join(
+					'\n',
+				),
+			);
+			expect(listFilter(normalizedTasks[2])).toBe('- [x] Book room');
+			expect(listFilter(normalizedTasks, parseArgListFromString('markers: "1."'))).toBe(
+				[
+					'1. [ ] Draft encounter table',
+					'2. [/] Paint miniatures',
+					'3. [x] Book room',
+				].join('\n'),
+			);
+			expect(listFilter(normalizedTasks, parseArgListFromString('markers: "- [ ]"'))).toBe(
+				['- [ ] Draft encounter table', '- [ ] Paint miniatures', '- [ ] Book room'].join(
+					'\n',
+				),
+			);
+			expect(
+				listFilter(
+					['Buy snacks', 'Print maps'],
+					parseArgListFromString('markers: "- [x]"'),
+				),
+			).toBe(['- [x] Buy snacks', '- [x] Print maps'].join('\n'));
+			expect(listFilter(normalizedTasks, parseArgListFromString('text, due'))).toBe(
+				[
+					'- [ ] Draft encounter table',
+					'  - due: 2026-12-15',
+					'- [/] Paint miniatures',
+					'- [x] Book room',
+				].join('\n'),
+			);
+
+			const headingRes = await renderRhizomeTemplate(
+				'{%- heading 6 -%}{{ ["Step A", "Step B"] | heading: level: "demote", markers: "- [ ]" }}{%- endheading -%}',
+				{ runQueries: async () => ({}) },
+			);
+			expect(headingRes.ok).toBe(true);
+			expect(headingRes.markdown.trim()).toBe(['- [ ] Step A', '- [ ] Step B'].join('\n'));
+		});
 	});
 });

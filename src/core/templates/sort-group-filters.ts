@@ -31,6 +31,10 @@ import {
 	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
+import {
+	forwardFilteredArrayWindowNeighbors,
+	getWindowNeighborsFromCollection,
+} from './window-filter';
 
 export {
 	canonicalRhizomeValueKey,
@@ -365,7 +369,13 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 	}
 	const items: readonly unknown[] = unwrapped;
 	if (items.length <= 1) {
-		return [...items];
+		const copy = [...items];
+		forwardFilteredArrayWindowNeighbors(
+			items,
+			items.map((_, idx) => idx),
+			copy,
+		);
+		return copy;
 	}
 
 	const ctx = getFilterContext(this);
@@ -384,11 +394,12 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 		if ((index & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
+		const neighbors = getWindowNeighborsFromCollection(items, index);
 		const classifiedKeys =
 			keySpecs.length === 0
 				? [classifySortKeyValue(unwrapLiquidValue(item), timeZone, referenceTimeMs)]
 				: keySpecs.map((spec) => {
-						const rawKey = evalExprWithItemSync(spec.expr, ctx, item);
+						const rawKey = evalExprWithItemSync(spec.expr, ctx, item, neighbors);
 						return classifySortKeyValue(rawKey, timeZone, referenceTimeMs);
 					});
 		return { item, index, classifiedKeys };
@@ -431,5 +442,11 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 		return a.index - b.index;
 	});
 
-	return decorated.map((d) => d.item);
+	const sorted = decorated.map((d) => d.item);
+	forwardFilteredArrayWindowNeighbors(
+		items,
+		decorated.map((d) => d.index),
+		sorted,
+	);
+	return sorted;
 });

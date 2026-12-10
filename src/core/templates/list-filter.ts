@@ -37,74 +37,27 @@ import {
 	formatTableScalar,
 	getConjunctionListFormatter,
 } from './table-filter';
+import {
+	DEFAULT_LIST_STYLES,
+	formatListMarker,
+	formatTaskHorizonAtom,
+	formatTaskListMarker,
+	isNormalizedTaskRecord,
+	type ListStyleMarker,
+	resolveListMarkers,
+} from './list-task-utils';
 import { unwrapLiquidValue } from './temporal-drop';
 import { isTreeNode, type TreeNode } from './tree-filter';
 
-/**
- * Supported per-level Markdown list marker tokens (`'-'` for unordered bullets, `'1.'` for ordered items).
- */
-export type ListStyleMarker = '-' | '1.';
-
-export const DEFAULT_LIST_STYLES: readonly ListStyleMarker[] = Object.freeze([
-	'-',
-	'-',
-	'-',
-	'-',
-	'-',
-	'-',
-]);
-
-/**
- * Resolves the `markers:` option value (`string` or `string[]` of `'-'`, `'1.'`, `'...'`)
- * into per-level {@link ListStyleMarker}s.
- */
-export function resolveListMarkers(rawMarkers: unknown): readonly ListStyleMarker[] {
-	if (rawMarkers === undefined || rawMarkers === null) {
-		return DEFAULT_LIST_STYLES;
-	}
-	const u = unwrapLiquidValue(rawMarkers);
-	const items: readonly unknown[] = Array.isArray(u) ? u : [u];
-	const explicitStyles: ListStyleMarker[] = [];
-	let hasEllipsis = false;
-
-	for (const rawItem of items) {
-		const el = unwrapLiquidValue(rawItem);
-		if (typeof el !== 'string') {
-			throw new Error(
-				"Option 'markers:' must be a marker string ('-', '1.', '...') or an array of marker strings.",
-			);
-		}
-		const trimmed = el.trim();
-		if (trimmed.length === 0) continue;
-		if (trimmed === '-' || trimmed === '1.') {
-			if (!hasEllipsis) {
-				explicitStyles.push(trimmed);
-			}
-			continue;
-		}
-		if (trimmed === '...') {
-			hasEllipsis = true;
-			continue;
-		}
-		throw new Error(
-			`Invalid list marker '${trimmed}' in 'markers:': supported markers are '-', '1.', and '...'.`,
-		);
-	}
-
-	if (explicitStyles.length === 0 && !hasEllipsis) {
-		return DEFAULT_LIST_STYLES;
-	}
-	if (hasEllipsis) {
-		const fillMarker: ListStyleMarker =
-			explicitStyles.length > 0 ? explicitStyles[explicitStyles.length - 1]! : '-';
-		const targetLen = Math.max(6, explicitStyles.length);
-		while (explicitStyles.length < targetLen) {
-			explicitStyles.push(fillMarker);
-		}
-		return Object.freeze(explicitStyles);
-	}
-	return Object.freeze(explicitStyles);
-}
+export {
+	DEFAULT_LIST_STYLES,
+	formatListMarker,
+	formatTaskHorizonAtom,
+	formatTaskListMarker,
+	isNormalizedTaskRecord,
+	type ListStyleMarker,
+	resolveListMarkers,
+};
 
 registerFilterPass1Validator('sentence', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| sentence'", err);
@@ -250,14 +203,6 @@ export function getNonVacuousKeys(obj: Record<string, unknown>): string[] {
 	return keys;
 }
 
-function formatMarker(
-	styles: readonly ListStyleMarker[],
-	depth: number,
-	itemIndex: number,
-): string {
-	return styles[depth - 1] === '1.' ? `${String(itemIndex + 1)}. ` : '- ';
-}
-
 function formatBulletLine(depth: number, marker: string, text: string): string {
 	const indent = '  '.repeat(depth - 1);
 	const contIndent = '  '.repeat(depth);
@@ -284,6 +229,9 @@ export function formatHorizonAtom(val: unknown): string | null {
 		const itemAtom = formatHorizonAtom(u.item) ?? '{...}';
 		return u.size > 0 ? `${itemAtom} (${String(u.size)}+)` : itemAtom;
 	}
+	if (isNormalizedTaskRecord(u)) {
+		return formatTaskHorizonAtom(u);
+	}
 	const scalar = formatTableScalar(u);
 	if (scalar !== null) return scalar;
 	if (isPlainRecord(u)) return formatEllipsizedObject(u);
@@ -301,6 +249,9 @@ function formatLeafItemAtHorizon(rawItem: unknown, env: ListRenderEnv): string |
 		const baseAtom = formatLeafItemAtHorizon(u.item, env);
 		if (baseAtom === null) return null;
 		return u.size > 0 ? `${baseAtom} (${String(u.size)}+)` : baseAtom;
+	}
+	if (isNormalizedTaskRecord(u) && env.projections.length === 0) {
+		return formatTaskHorizonAtom(u);
 	}
 	if (isPlainRecord(u)) {
 		const obj =
@@ -378,7 +329,7 @@ export function renderKeyValueEntriesAtDepth(
 		const rawVal = obj[k];
 		if (isVacuousSortOrGroupValue(rawVal)) continue;
 		const v = unwrapLiquidValue(rawVal);
-		const marker = formatMarker(env.styles, depth, itemIdx);
+		const marker = formatListMarker(env.styles, depth, itemIdx);
 		const scalar = formatTableScalar(v);
 
 		if (scalar !== null) {
@@ -433,6 +384,14 @@ function renderObjectItemInArray(
 	env: ListRenderEnv,
 	applyLeafSelectors: boolean,
 ): RenderListResult {
+	const isTask = isNormalizedTaskRecord(rawObj);
+	if (isTask && (!applyLeafSelectors || env.projections.length === 0)) {
+		const marker = formatTaskListMarker(env.styles, depth, itemIndex, rawObj.symbol);
+		const line = formatBulletLine(depth, marker, rawObj.text);
+		recordListRenderLine(env, line);
+		return { lines: [line], hitHorizon: false };
+	}
+
 	const obj =
 		applyLeafSelectors && env.projections.length > 0
 			? projectRecordFromPositionalArgs(rawObj, env.projections, env.ctx, {
@@ -444,7 +403,9 @@ function renderObjectItemInArray(
 		return { lines: [], hitHorizon: false };
 	}
 
-	const marker = formatMarker(env.styles, depth, itemIndex);
+	const marker = isTask
+		? formatTaskListMarker(env.styles, depth, itemIndex, rawObj.symbol)
+		: formatListMarker(env.styles, depth, itemIndex);
 	const firstKey = keys[0]!;
 	const firstVal = unwrapLiquidValue(obj[firstKey]);
 
@@ -543,7 +504,7 @@ export function renderGroupBucketAtDepth(
 		}
 	}
 
-	const marker = formatMarker(env.styles, depth, itemIndex);
+	const marker = formatListMarker(env.styles, depth, itemIndex);
 	const headLine = formatBulletLine(depth, marker, headline);
 	recordListRenderLine(env, headLine);
 	return {
@@ -576,7 +537,7 @@ export function renderTreeNodeAtDepth(
 		} else if (env.projections.length === 0) {
 			const scalar = formatTableScalar(uItem) ?? formatHorizonAtom(uItem);
 			if (scalar !== null) {
-				const marker = formatMarker(env.styles, depth, itemIndex);
+				const marker = formatListMarker(env.styles, depth, itemIndex);
 				const line = formatBulletLine(depth, marker, scalar);
 				recordListRenderLine(env, line);
 				headRes = { lines: [line], hitHorizon: false };
@@ -594,7 +555,7 @@ export function renderTreeNodeAtDepth(
 		if (childRes.lines.length === 0) {
 			return { lines: [], hitHorizon: false };
 		}
-		const marker = formatMarker(env.styles, depth, itemIndex);
+		const marker = formatListMarker(env.styles, depth, itemIndex);
 		const fallbackHead = formatBulletLine(depth, marker, '{...}');
 		recordListRenderLine(env, fallbackHead);
 		return {
@@ -682,7 +643,7 @@ export function renderArrayAtDepth(
 					evalExprWithItemSync(env.projections[0]!.expr, env.ctx, el),
 				);
 				if (projectedScalar !== null && projectedScalar.length > 0) {
-					const marker = formatMarker(env.styles, depth, itemIdx);
+					const marker = formatListMarker(env.styles, depth, itemIdx);
 					const line = formatBulletLine(depth, marker, projectedScalar);
 					recordListRenderLine(env, line);
 					lines.push(line);
@@ -694,7 +655,7 @@ export function renderArrayAtDepth(
 
 		const scalar = formatTableScalar(el);
 		if (scalar !== null) {
-			const marker = formatMarker(env.styles, depth, itemIdx);
+			const marker = formatListMarker(env.styles, depth, itemIdx);
 			const line = formatBulletLine(depth, marker, scalar);
 			recordListRenderLine(env, line);
 			lines.push(line);
@@ -705,7 +666,7 @@ export function renderArrayAtDepth(
 		if (Array.isArray(el)) {
 			const nonVacuous = el.filter((sub) => !isVacuousSortOrGroupValue(sub));
 			if (nonVacuous.length === 0) continue;
-			const marker = formatMarker(env.styles, depth, itemIdx);
+			const marker = formatListMarker(env.styles, depth, itemIdx);
 			const headAtom = formatHorizonAtom(nonVacuous[0]);
 			if (headAtom === null) continue;
 			if (
@@ -790,6 +751,11 @@ export const listFilter = markLazyFilter(function listFilterImpl(
 	}
 
 	if (isPlainRecord(unwrapped)) {
+		if (isNormalizedTaskRecord(unwrapped)) {
+			const rendered = renderObjectItemInArray(unwrapped, 1, 0, env, true).lines.join('\n');
+			checkFilterOutputSize(rendered.length);
+			return rendered;
+		}
 		const obj =
 			projections.length > 0
 				? projectRecordFromPositionalArgs(unwrapped, projections, ctx)
@@ -807,7 +773,7 @@ export const listFilter = markLazyFilter(function listFilterImpl(
 
 	const scalar = formatTableScalar(unwrapped);
 	if (scalar !== null) {
-		const marker = formatMarker(styles, 1, 0);
+		const marker = formatListMarker(styles, 1, 0);
 		const rendered = formatBulletLine(1, marker, scalar);
 		checkFilterOutputSize(rendered.length);
 		return rendered;

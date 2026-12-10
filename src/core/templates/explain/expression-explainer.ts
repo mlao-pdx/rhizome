@@ -240,6 +240,26 @@ export function describeLiquidFilterStep(
 			return argsCode
 				? `constructs Obsidian wikilink (${argsCode})`
 				: 'constructs Obsidian wikilink (`wikilink`)';
+		case 'embed':
+			return argsCode
+				? `constructs Obsidian embed (${argsCode})`
+				: 'constructs Obsidian embed (`embed`)';
+		case 'pivot':
+			return argsCode
+				? `cross-tabulates rows × columns (${argsCode})`
+				: 'cross-tabulates collection (`pivot`)';
+		case 'window':
+			return 'pins `@prev` and `@next` sequence neighbors (`window`)';
+		case 'number':
+			return argsCode
+				? `formats localized number (${argsCode})`
+				: 'formats `@language`-localized number (`number`)';
+		case 'paragraphs':
+			return 'splits text into paragraphs (`paragraphs`)';
+		case 'sentences':
+			return 'segments text into `@language`-aware sentences (`sentences`)';
+		case 'words':
+			return 'segments text into `@language`-aware word tokens (`words`)';
 		case 'inside':
 			return argsCode
 				? `filters or binds items spatially inside ${argsCode}`

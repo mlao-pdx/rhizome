@@ -19,6 +19,10 @@ import {
 import { evalExprWithItem4VLSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { canonicalRhizomeValueKey, isVacuousSortOrGroupValue } from './sort-group-filters';
 import { readContextTemporalMeta, unwrapLiquidValue } from './temporal-drop';
+import {
+	forwardFilteredArrayWindowNeighbors,
+	getWindowNeighborsFromCollection,
+} from './window-filter';
 
 function validateSingleArgPredicate(
 	args: ParsedArgList,
@@ -124,17 +128,23 @@ function filterCollectionByWhere(
 	const itemExpr = args.positional[0]!.expr;
 
 	const out: unknown[] = [];
+	const keptIndices: number[] = [];
 	for (let i = 0; i < items.length; i++) {
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(filterThis);
 		}
 		const item = items[i];
-		const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, item));
+		const neighbors = getWindowNeighborsFromCollection(items, i);
+		const truth = coerceResultToTruth4VL(
+			evalExprWithItem4VLSync(itemExpr, ctx, item, neighbors),
+		);
 		const keep = includeMatch ? matchesWhereBoundary(truth) : matchesRejectBoundary(truth);
 		if (keep) {
 			out.push(item);
+			keptIndices.push(i);
 		}
 	}
+	forwardFilteredArrayWindowNeighbors(items, keptIndices, out);
 	return out;
 }
 
@@ -178,7 +188,10 @@ export const hasFilter = markLazyFilter(function hasFilterImpl(
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
-		const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(itemExpr, ctx, items[i]));
+		const neighbors = getWindowNeighborsFromCollection(items, i);
+		const truth = coerceResultToTruth4VL(
+			evalExprWithItem4VLSync(itemExpr, ctx, items[i], neighbors),
+		);
 		if (matchesWhereBoundary(truth)) {
 			return true;
 		}
@@ -196,14 +209,16 @@ export const mapFilter = markLazyFilter(function mapFilterImpl(
 ): unknown[] {
 	const unwrapped = unwrapLiquidValue(input);
 	if (!Array.isArray(unwrapped) || args.positional.length === 0) return [];
+	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(this);
 	const expr = args.positional[0]!.expr;
 
-	return unwrapped.map((item, i) => {
+	return items.map((item, i) => {
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
-		const val = evalExprWithItemSync(expr, ctx, item);
+		const neighbors = getWindowNeighborsFromCollection(items, i);
+		const val = evalExprWithItemSync(expr, ctx, item, neighbors);
 		return val === undefined ? null : val;
 	});
 });
@@ -226,20 +241,24 @@ export const uniqueFilter = markLazyFilter(function uniqueFilterImpl(
 
 	const seen = new Set<string>();
 	const out: unknown[] = [];
+	const keptIndices: number[] = [];
 	for (let i = 0; i < items.length; i++) {
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(this);
 		}
 		const item = items[i];
+		const neighbors = getWindowNeighborsFromCollection(items, i);
 		const targetVal = keyExpr
-			? evalExprWithItemSync(keyExpr, ctx, item)
+			? evalExprWithItemSync(keyExpr, ctx, item, neighbors)
 			: unwrapLiquidValue(item);
 		const key = canonicalRhizomeValueKey(targetVal, timeZone, referenceTimeMs);
 		if (!seen.has(key)) {
 			seen.add(key);
 			out.push(item);
+			keptIndices.push(i);
 		}
 	}
+	forwardFilteredArrayWindowNeighbors(items, keptIndices, out);
 	return out;
 });
 

@@ -23,6 +23,7 @@ import { assertWritableUserIdentifier } from './rhizome-context-scope';
  */
 export class RhizomeLoopDrop extends Drop {
 	private idx = 0;
+	readonly #items: readonly unknown[];
 	public readonly length: number;
 	public readonly name: string;
 	public readonly parentloop: RhizomeLoopDrop | undefined;
@@ -32,15 +33,33 @@ export class RhizomeLoopDrop extends Drop {
 		collectionName: string,
 		variableName: string,
 		parentloop?: RhizomeLoopDrop,
+		items: readonly unknown[] = [],
 	) {
 		super();
 		this.length = length;
 		this.name = `${variableName}-${collectionName}`;
 		this.parentloop = parentloop;
+		this.#items = items;
 	}
 
-	public next(): void {
+	public advanceLoopIndex(): void {
 		this.idx++;
+	}
+
+	public prev(): unknown {
+		if (this.idx <= 0 || this.idx - 1 >= this.#items.length) {
+			return null;
+		}
+		const val = this.#items[this.idx - 1];
+		return val === undefined ? null : val;
+	}
+
+	public next(): unknown {
+		if (this.idx + 1 >= this.#items.length) {
+			return null;
+		}
+		const val = this.#items[this.idx + 1];
+		return val === undefined ? null : val;
 	}
 
 	public index0(): number {
@@ -217,6 +236,7 @@ class RhizomeForTag extends Tag {
 			this.collection.getText(),
 			this.variable,
 			parentLoop,
+			items,
 		);
 		const scope = Object.create(null) as Record<string, unknown>;
 		scope['@loop'] = loopDrop;
@@ -232,7 +252,7 @@ class RhizomeForTag extends Tag {
 				if (loopCtx.breakCalled) {
 					break;
 				}
-				loopDrop.next();
+				loopDrop.advanceLoopIndex();
 			}
 		} finally {
 			loopCtx.continueCalled = false;

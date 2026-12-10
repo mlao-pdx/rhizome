@@ -23,6 +23,7 @@ const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
 	'pick',
 	'sort',
 	'group',
+	'pivot',
 	'where',
 	'reject',
 	'has',
@@ -39,6 +40,7 @@ const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
 	'list',
 	'heading',
 	'wikilink',
+	'embed',
 ]);
 
 /**
@@ -146,6 +148,8 @@ function collectOuterFilterArgRoots(
 		if (
 			name === 'group' ||
 			name === 'cumulative' ||
+			(name === 'pivot' && n.key !== 'empty') ||
+			name === 'embed' ||
 			(name === 'lookup' && n.key === 'by') ||
 			(name === 'tree' && n.key === 'id') ||
 			(name === 'wikilink' && n.key === 'subpath')

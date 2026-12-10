@@ -15,6 +15,7 @@ import { headingFilter } from './heading-filter';
 import { listFilter, sentenceFilter } from './list-filter';
 import { registerMathFilters } from './math-filters';
 import { registerPathAndWikilinkFilters } from './path-wikilink-filters';
+import { pivotFilter } from './pivot-filter';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -33,6 +34,7 @@ import {
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
 import { setFallbackFilterInitializer } from './rhizome-kernel-patches';
+import { registerSegmenterFilters } from './segmenter-filters';
 import { groupFilter, sortFilter } from './sort-group-filters';
 import { registerSpatialLiquidFilters } from './spatial-filters';
 import { tableFilter } from './table-filter';
@@ -43,6 +45,7 @@ import {
 } from './temporal-drop';
 import { registerTextAndUriFilters } from './text-uri-filters';
 import { treeFilter } from './tree-filter';
+import { windowFilter } from './window-filter';
 
 const RETIRED_RHIZOME_FILTER_HINTS: Readonly<Record<string, string>> = Object.freeze({
 	agg: "Use '| sum', '| avg', '| min', '| max', '| group' rollups (e.g. '| group: .status, sum: .hours'), or '| cumulative' instead of retired '| agg'.",
@@ -53,7 +56,7 @@ const RETIRED_RHIZOME_FILTER_HINTS: Readonly<Record<string, string>> = Object.fr
 	find: "Use '| where: (...) | first' instead of retired '| find'.",
 	compact: "Use '| where: (@item is not null)' instead of retired '| compact'.",
 	percent:
-		"Use infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percent'.",
+		"Use '| number: style: \"percent\"' (for 0..1 ratios) or infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percent'.",
 	int: "Use '| round', '| floor', or '| ceil' instead of retired '| int'.",
 });
 
@@ -149,6 +152,8 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	liquid.registerFilter('pick', bindLazy(pickFilter));
 	liquid.registerFilter('sort', bindLazy(sortFilter));
 	liquid.registerFilter('group', bindLazy(groupFilter));
+	liquid.registerFilter('pivot', bindLazy(pivotFilter));
+	liquid.registerFilter('window', bindLazy(windowFilter));
 	liquid.registerFilter('where', bindLazy(whereFilter));
 	liquid.registerFilter('reject', bindLazy(rejectFilter));
 	liquid.registerFilter('has', bindLazy(hasFilter));
@@ -166,6 +171,7 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	liquid.registerFilter('tree', bindLazy(treeFilter));
 
 	registerTextAndUriFilters(liquid);
+	registerSegmenterFilters(liquid);
 	registerMathFilters(liquid);
 	registerDurationLiquidFilter(liquid);
 	registerPathAndWikilinkFilters(liquid);

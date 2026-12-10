@@ -86,7 +86,7 @@ export function createTemplateOutputLimitError(): Error & { readonly hint: strin
 	return err;
 }
 
-function stringifyChunkWithBudget(raw: unknown, maxChars: number): string {
+export function stringifyChunkWithBudget(raw: unknown, maxChars: number): string {
 	const value: unknown = toValue(raw);
 	if (typeof value === 'string') {
 		if (value.length > maxChars) {

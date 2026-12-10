@@ -1,5 +1,6 @@
 import { formatSourceCaretSnippet, type SourceSpan } from '@core/search';
 import { Context, Liquid, LiquidError, Tag, type Template, toPromise } from 'liquidjs';
+import { registerCalloutTag } from './callout-tag';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
 import {
@@ -278,6 +279,7 @@ function buildRhizomeLiquidInstance(
 	registerRhizomeScriptTag(liquid);
 	registerQueryTag(liquid, getBinding);
 	registerHeadingTag(liquid, getBinding);
+	registerCalloutTag(liquid, getBinding);
 	registerTargetTag(liquid, getBinding);
 	registerFrontmatterTag(liquid, getBinding);
 	registerInteractiveStubTags(liquid, getBinding);
@@ -351,9 +353,9 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 	locations:
 		"Read '.locations.tags', '.locations.aliases', or '.locations.properties' directly (plus '| flatten' across note arrays) instead of retired '| locations'.",
 	percent:
-		"Use infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percent'.",
+		"Use '| number: style: \"percent\"' (for 0..1 ratios) or infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percent'.",
 	percentage:
-		"Use infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percentage'.",
+		"Use '| number: style: \"percent\"' (for 0..1 ratios) or infix '* 100' arithmetic (e.g. '{{ val / total * 100 | round: 1 }}') instead of retired '| percentage'.",
 	int: "Use '| round', '| floor', or '| ceil' instead of retired '| int'.",
 	to_integer: "Use '| round', '| floor', or '| ceil' instead of retired '| to_integer'.",
 	subpath: "Read '.subpath' on link records instead of retired '| subpath'.",

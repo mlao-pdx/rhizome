@@ -4,6 +4,7 @@ import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	DEFAULT_LIST_STYLES,
 	formatHorizonAtom,
+	formatListMarker,
 	isGroupByBucket,
 	type ListRenderEnv,
 	recordListRenderLine,
@@ -201,7 +202,7 @@ function formatHeadingOrFallbackLine(
 	const normalized = rawText.replace(/\r\n|\r|\n/g, ' ').trim();
 	if (normalized.length === 0) return null;
 	if (level > 6) {
-		const marker = env.styles[0] === '1.' ? `${String(itemIndex + 1)}. ` : '- ';
+		const marker = formatListMarker(env.styles, 1, itemIndex);
 		return `${marker}${normalized}`;
 	}
 	const clamped = clampHeadingLevel(level);

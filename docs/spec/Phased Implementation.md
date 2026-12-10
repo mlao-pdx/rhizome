@@ -60,7 +60,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.0b** | Stage 2   | End-user documentation overhaul: `user-documentation` skill, Principles #9/#18, sentence-case `docs/user/` + `Glossary.md` rewrite (no railroad SVGs), user-facing `README.md`, `docs/dev/`, & Issue forms  | `2.0`, `2.2c`                       |
 | `[x]`  | **Chunk 2.2d** | Stage 2   | Filter surface cleanup (retire 16 filters, 1-arg predicates), `\| flatten`, `\| group` rollups, & `\| cumulative`                                                                                           | `2.0b`, `2.2c`                      |
 | `[x]`  | **Chunk 2.2e** | Stage 2   | Grain-resolving `Date - Date`, dimensional duration algebra (`Duration / Duration -> number`), timespan reducers, & `\| duration`                                                                           | `2.2c`, `2.2d`                      |
-| `[ ]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                              |
+| `[x]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                              |
 | `[ ]`  | **Chunk 2.3**  | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                                                      | `2.1`, `2.2a`                       |
 | `[ ]`  | **Chunk 2.3a** | Stage 2   | Theme-aware `\| icon` filter (`IconPort`, `0.5cap` geometry, one-time `◊` emission) & Lucide/color `EditorSuggest`                                                                                          | `2.2f`, `2.3`                       |
 | `[ ]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| content` filter (`<SectionExpr> [as <TargetPath>]`, depth-5 `.md` transclusions, unified `exclude:` + `/regex/`, one-time `from` fence pinning, & inline `◊` evaluation)                   | `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a` |
@@ -310,7 +310,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Add unit tests, `fast-check` differential Query-vs-Oracle-vs-Liquid parity tests (including DST spring-forward/fall-back boundaries, leap-year birthdays, variable-month `(due - start) >= 1mo` equivalence, and `Duration / Duration` ratios), live-Obsidian BDD `.feature` scenarios, and synced `docs/user/reference/` updates.
 - **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass.
 
-### `[ ]` Chunk 2.2f — Report & Authoring Primitives (`| pivot`, `| window`, `| number`, `| embed`, `| list` Tasks, `{% callout %}`, & `Intl.Segmenter`)
+### `[x]` Chunk 2.2f — Report & Authoring Primitives (`| pivot`, `| window`, `| number`, `| embed`, `| list` Tasks, `{% callout %}`, & `Intl.Segmenter`)
 
 - **Depends on:** `2.2e`
 - **Authoritative Specs:** `docs/spec/Template Syntax.md` (§1, §4.2, §5, §6, §7 `I002`, `I005`), `docs/spec/One-time Templates.md` (`{% callout %}`), `docs/spec/Visualize.md` (§2)

@@ -382,6 +382,25 @@ function walkTemplatesStaticOutline(
 				break;
 			}
 
+			case 'callout': {
+				const cTag = tpl as unknown as { readonly templates?: Template[] };
+				const headerDesc = tagArgs
+					? formatInlineCode(`{% callout ${tagArgs} %}`)
+					: formatInlineCode('{% callout %}');
+				out.push(`${indent}- Emits Obsidian callout block ${headerDesc}${defaultBadge}:`);
+				out.push(
+					...walkTemplatesStaticOutline(
+						cTag.templates ?? [],
+						`${indent}  `,
+						headingLevel,
+						ctx,
+						scopeState,
+						childBlockOverrides,
+					),
+				);
+				break;
+			}
+
 			case 'assign': {
 				const aTag = tpl as unknown as { readonly key?: string; readonly value?: unknown };
 				const varKey = aTag.key ?? 'var';

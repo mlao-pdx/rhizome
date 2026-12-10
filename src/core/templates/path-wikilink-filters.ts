@@ -1,6 +1,7 @@
 import { extractBasenameFromPath, extractParentFromPath, stripTargetSubpath } from '@core/search';
 import type { Context, Liquid } from 'liquidjs';
 import { isDurationDropInstance } from './duration-drop';
+import { embedFilter } from './embed-filter';
 import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import {
 	checkFilterOutputSize,
@@ -17,8 +18,11 @@ import {
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
-import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
+import { evalExprWithItemSync } from './rhizome-context-scope';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
+import { getWindowNeighborsFromCollection, type WindowNeighbors } from './window-filter';
+
+export { embedFilter };
 
 for (const zeroArgPathFilter of ['path', 'parent', 'basename'] as const) {
 	registerFilterPass1Validator(zeroArgPathFilter, (args, _name, err) => {
@@ -35,10 +39,18 @@ for (const zeroArgPathFilter of ['path', 'parent', 'basename'] as const) {
 registerFilterPass1Validator('wikilink', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| wikilink'", err);
 	assertNoAsClauses(args, "'| wikilink'", err);
-	assertAllowedNamedKeys(args, new Set(['subpath', 'embed']), "'| wikilink'", err);
+	const embedArg = args.named.find((n) => n.key === 'embed');
+	if (embedArg !== undefined) {
+		const embedErr = err(
+			"Option 'embed:' on '| wikilink' is retired; use '| embed' instead.",
+		) as Error & { hint?: string };
+		embedErr.hint = "Use '| embed' instead of retired 'embed:' on '| wikilink'.";
+		throw embedErr;
+	}
+	assertAllowedNamedKeys(args, new Set(['subpath']), "'| wikilink'", err);
 	if (args.positional.length > 1) {
 		throw err(
-			"'| wikilink' accepts at most 1 positional label argument (plus optional 'subpath:' and 'embed: true').",
+			"'| wikilink' accepts at most 1 positional label argument (plus optional 'subpath:').",
 		);
 	}
 });
@@ -152,11 +164,11 @@ export const basenameFilter = markStructuredEagerFilter(function basenameFilterI
 	});
 });
 
-function sanitizeWikilinkTargetPart(raw: string): string {
+export function sanitizeWikilinkTargetPart(raw: string): string {
 	return raw.replace(/[\r\n[\]|]+/g, ' ').trim();
 }
 
-function sanitizeWikilinkLabelPart(raw: string): string {
+export function sanitizeWikilinkLabelPart(raw: string): string {
 	return raw
 		.replace(/\r?\n/g, ' ')
 		.replace(/[[\]]+/g, '')
@@ -164,7 +176,7 @@ function sanitizeWikilinkLabelPart(raw: string): string {
 		.trim();
 }
 
-function coerceLabelScalar(val: unknown): string | null {
+export function coerceLabelScalar(val: unknown): string | null {
 	const u = unwrapLiquidValue(val);
 	if (u === null || u === undefined || u === false) return null;
 	if (typeof u === 'string') return u;
@@ -177,7 +189,7 @@ function formatSingleWikilink(
 	rawEl: unknown,
 	args: ParsedArgList,
 	ctx: Context,
-	isEmbed: boolean,
+	neighbors?: WindowNeighbors,
 ): string {
 	const el = unwrapLiquidValue(rawEl);
 	if (el === null || el === undefined) return '';
@@ -208,7 +220,9 @@ function formatSingleWikilink(
 	let effectiveTarget = baseTarget;
 	const subpathNamed = args.named.find((n) => n.key === 'subpath');
 	if (subpathNamed !== undefined) {
-		const rawSubVal = coerceLabelScalar(evalExprWithItemSync(subpathNamed.expr, ctx, el));
+		const rawSubVal = coerceLabelScalar(
+			evalExprWithItemSync(subpathNamed.expr, ctx, el, neighbors),
+		);
 		const baseWithoutSub = stripTargetSubpath(baseTarget);
 		if (rawSubVal === null || rawSubVal.trim().length === 0) {
 			effectiveTarget = baseWithoutSub;
@@ -224,35 +238,36 @@ function formatSingleWikilink(
 		return '';
 	}
 
-	const prefix = isEmbed ? '!' : '';
 	const labelPos = args.positional[0];
 	if (labelPos !== undefined) {
-		const evaluatedLabel = coerceLabelScalar(evalExprWithItemSync(labelPos.expr, ctx, el));
+		const evaluatedLabel = coerceLabelScalar(
+			evalExprWithItemSync(labelPos.expr, ctx, el, neighbors),
+		);
 		if (evaluatedLabel !== null) {
 			const cleanLabel = sanitizeWikilinkLabelPart(evaluatedLabel);
 			if (cleanLabel.length === 0) {
-				return `${prefix}[[${cleanTarget}]]`;
+				return `[[${cleanTarget}]]`;
 			}
-			return `${prefix}[[${cleanTarget}|${cleanLabel}]]`;
+			return `[[${cleanTarget}|${cleanLabel}]]`;
 		}
 	}
 
 	if (intrinsicLabel !== null) {
 		const cleanIntrinsic = sanitizeWikilinkLabelPart(intrinsicLabel);
 		if (cleanIntrinsic.length > 0) {
-			return `${prefix}[[${cleanTarget}|${cleanIntrinsic}]]`;
+			return `[[${cleanTarget}|${cleanIntrinsic}]]`;
 		}
 	}
 
 	const defaultLabel = sanitizeWikilinkLabelPart(extractBasenameFromPath(cleanTarget));
 	if (defaultLabel.length === 0 || defaultLabel === cleanTarget) {
-		return `${prefix}[[${cleanTarget}]]`;
+		return `[[${cleanTarget}]]`;
 	}
-	return `${prefix}[[${cleanTarget}|${defaultLabel}]]`;
+	return `[[${cleanTarget}|${defaultLabel}]]`;
 }
 
 /**
- * `wikilink [: <LabelExpr>, subpath: <SubpathExpr>, embed: true]` filter.
+ * `wikilink [: <LabelExpr>, subpath: <SubpathExpr>]` filter.
  */
 export function wikilinkFilter(
 	this: LiquidFilterThis | void,
@@ -260,20 +275,17 @@ export function wikilinkFilter(
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): string | string[] {
 	const ctx = getFilterContext(this);
-	const embedNamed = args.named.find((n) => n.key === 'embed');
-	const isEmbed =
-		embedNamed !== undefined &&
-		unwrapLiquidValue(evalExprOuterSync(embedNamed.expr, ctx)) === true;
-
 	const u = unwrapLiquidValue(input);
 	if (Array.isArray(u)) {
+		const items: readonly unknown[] = u;
 		let totalChars = 0;
 		const out: string[] = [];
-		for (let i = 0; i < u.length; i++) {
+		for (let i = 0; i < items.length; i++) {
 			if (i % FILTER_LIMIT_CHECK_STRIDE === 0) {
 				checkFilterRenderLimit(this);
 			}
-			const formatted = formatSingleWikilink(u[i], args, ctx, isEmbed);
+			const neighbors = getWindowNeighborsFromCollection(items, i);
+			const formatted = formatSingleWikilink(items[i], args, ctx, neighbors);
 			totalChars += formatted.length;
 			checkFilterOutputSize(totalChars);
 			out.push(formatted);
@@ -282,13 +294,13 @@ export function wikilinkFilter(
 	}
 
 	checkFilterRenderLimit(this);
-	const formatted = formatSingleWikilink(u, args, ctx, isEmbed);
+	const formatted = formatSingleWikilink(u, args, ctx);
 	checkFilterOutputSize(formatted.length);
 	return formatted;
 }
 
 /**
- * Registers Rhizome's path decomposition filters (`path`, `parent`, `basename`) and `| wikilink` on `liquid`.
+ * Registers Rhizome's path decomposition filters (`path`, `parent`, `basename`), `| wikilink`, and `| embed` on `liquid`.
  */
 export function registerPathAndWikilinkFilters(liquid: Liquid): void {
 	liquid.registerFilter('path', pathFilter);
@@ -302,6 +314,16 @@ export function registerPathAndWikilinkFilters(liquid: Liquid): void {
 			args: ParsedArgList,
 		) {
 			return wikilinkFilter.call(this, input, args);
+		}),
+	);
+	liquid.registerFilter(
+		'embed',
+		markLazyFilter(function (
+			this: { context: Context; liquid: Liquid },
+			input: unknown,
+			args: ParsedArgList,
+		) {
+			return embedFilter.call(this, input, args);
 		}),
 	);
 }

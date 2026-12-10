@@ -132,7 +132,17 @@ describe('Path decomposition filters & | wikilink', () => {
 			'w_bare={{ "MissingNote" | wikilink }}',
 			'w_note={{ n | wikilink }}',
 			'w_note_custom={{ n | wikilink: properties.title, subpath: "Overview" }}',
-			'w_embed={{ "Assets/Arch.png" | wikilink: "400", embed: true }}',
+			'w_embed={{ "Assets/Arch.png" | embed: size: 400 }}',
+			'e_note={{ n | embed }}',
+			'e_note_sub={{ n | embed: subpath: "Summary", alt: "Exec Summary" }}',
+			'e_link={{ n.links[0] | embed }}',
+			'e_dim={{ "Assets/Map.png" | embed: size: "640x480", alt: "World Map" }}',
+			'e_canvas={{ "Boards/Plot.canvas" | embed }}',
+			'e_pdf={{ "Docs/Rules.pdf" | embed: page: 3, size: 500, alt: "Combat Rules" }}',
+			'e_pdf_plain={{ "Docs/Rules.pdf" | embed }}',
+			'e_ext={{ "https://example.com/diagram.png" | embed: alt: "Diagram", size: 320 }}',
+			'e_ext_bare={{ "https://example.com/diagram.png" | embed }}',
+			'e_ext_sub={{ "https://example.com/diagram.png" | embed: subpath: "sec\n\n![inj](https://evil.test)" }}',
 			'w_links={{ n.links | wikilink | join: " ; " }}',
 			'w_origin={{ n.headings[0].origin | wikilink }}',
 			'w_backlink={{ n.backlinks[0] | wikilink }}',
@@ -151,6 +161,20 @@ describe('Path decomposition filters & | wikilink', () => {
 			'w_note_custom=[[Archive/2026/Q4 Report.md#Overview|Quarterly Review]]',
 		);
 		expect(res.markdown).toContain('w_embed=![[Assets/Arch.png|400]]');
+		expect(res.markdown).toContain('e_note=![[Archive/2026/Q4 Report.md]]');
+		expect(res.markdown).toContain(
+			'e_note_sub=![[Archive/2026/Q4 Report.md#Summary|Exec Summary]]',
+		);
+		expect(res.markdown).toContain('e_link=![[People/Alice.md#Bio]]');
+		expect(res.markdown).toContain('e_dim=![[Assets/Map.png|World Map|640x480]]');
+		expect(res.markdown).toContain('e_canvas=![[Boards/Plot.canvas]]');
+		expect(res.markdown).toContain('e_pdf=![[Docs/Rules.pdf#page=3&height=500|Combat Rules]]');
+		expect(res.markdown).toContain('e_pdf_plain=![[Docs/Rules.pdf]]');
+		expect(res.markdown).toContain('e_ext=![Diagram|320](https://example.com/diagram.png)');
+		expect(res.markdown).toContain('e_ext_bare=![](https://example.com/diagram.png)');
+		expect(res.markdown).toContain(
+			'e_ext_sub=![](https://example.com/diagram.png#sec%20![inj]%28https://evil.test%29)',
+		);
 		expect(res.markdown).toContain(
 			'w_links=[[People/Alice.md#Bio|Alice Lead]] ; [[People/Bob.md#Role|Bob]] ; [[MissingDoc#Intro|MissingDoc]] ; [[Archive/2026/Q4 Report.md#^summary-block|Q4 Report]]',
 		);
@@ -167,13 +191,26 @@ describe('Path decomposition filters & | wikilink', () => {
 		}
 	});
 
-	it('rejects invalid Pass-1 arguments on zero-arg path filters and | wikilink', async () => {
+	it('rejects invalid Pass-1 arguments on zero-arg path filters, | wikilink, and | embed', async () => {
+		const retiredEmbedOpt = await renderRhizomeTemplate(
+			'{{ "Assets/Arch.png" | wikilink: embed: true }}',
+			{ runQueries: async () => ({}) },
+		);
+		expect(retiredEmbedOpt.ok).toBe(false);
+		expect(
+			`${retiredEmbedOpt.diagnostics[0]?.issue ?? ''} ${retiredEmbedOpt.diagnostics[0]?.hint ?? ''}`,
+		).toContain('| embed');
+
 		for (const bad of [
 			'{{ "a/b.md" | basename: "extra" }}',
 			'{{ "a/b.md" | path: foo: 1 }}',
 			'{{ "a/b.md" | wikilink: "A", "B" }}',
 			'{{ "a/b.md" | wikilink: unknown: true }}',
 			'{{ "a/b.md" | wikilink: "A" as alias }}',
+			'{{ "a/b.png" | embed: 400 }}',
+			'{{ "a/b.pdf" | embed: page: 0 }}',
+			'{{ "a/b.png" | embed: size: "wide" }}',
+			'{{ "a/b.png" | embed: unknown: 1 }}',
 		]) {
 			const res = await renderRhizomeTemplate(bad, { runQueries: async () => ({}) });
 			expect(res.ok, `Expected '${bad}' to fail Pass-1 validation`).toBe(false);
