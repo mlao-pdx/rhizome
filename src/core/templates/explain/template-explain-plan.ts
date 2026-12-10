@@ -1022,9 +1022,16 @@ export function buildTemplateExplainPlanCallout(
 				)
 			: [];
 
-	const pass1Warnings = parsed.env.diagnostics.filter((d) => d.severity === 'warning');
-	for (const warnDiag of pass1Warnings) {
-		addWarningUnique(walkCtx, warnDiag.issue);
+	const templateWarnings: TemplateDiagnostic[] = [];
+	const seenWarningKeys = new Set<string>();
+	for (const warnDiag of [...parsed.env.diagnostics, ...renderResult.diagnostics]) {
+		if (warnDiag.severity !== 'warning') continue;
+		const dedupeKey = `${warnDiag.code}\u0000${warnDiag.file ?? ''}\u0000${String(warnDiag.span?.startOffset ?? '')}\u0000${String(warnDiag.span?.endOffset ?? '')}\u0000${warnDiag.issue}`;
+		if (!seenWarningKeys.has(dedupeKey)) {
+			seenWarningKeys.add(dedupeKey);
+			templateWarnings.push(warnDiag);
+			addWarningUnique(walkCtx, warnDiag.issue);
+		}
 	}
 	if (typeof pinnedFromPath === 'string' && pinnedFromPath.length > 0 && pinnedFromMissing) {
 		addWarningUnique(
@@ -1108,7 +1115,7 @@ export function buildTemplateExplainPlanCallout(
 		}
 	}
 
-	for (const warnDiag of pass1Warnings) {
+	for (const warnDiag of templateWarnings) {
 		const fixPart = warnDiag.hint ? ` *Fix*: ${escapeExplainProse(warnDiag.hint)}` : '';
 		body.push(`- **⚠️ \`${warnDiag.code}\`**: ${escapeExplainProse(warnDiag.issue)}${fixPart}`);
 	}

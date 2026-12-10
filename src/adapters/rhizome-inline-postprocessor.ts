@@ -63,6 +63,21 @@ function isInsidePreElement(el: HTMLElement): boolean {
 	return false;
 }
 
+function isInsideTableCell(el: HTMLElement): boolean {
+	if (typeof el.closest === 'function') {
+		return el.closest('td, th') !== null;
+	}
+	let cur: HTMLElement | null = el.parentElement;
+	while (cur !== null) {
+		const tag = cur.tagName?.toUpperCase();
+		if (tag === 'TD' || tag === 'TH') {
+			return true;
+		}
+		cur = cur.parentElement;
+	}
+	return false;
+}
+
 function mountSlotElement(slot: InlineSlotState, nextEl: HTMLElement, isBlock: boolean): void {
 	const cur = slot.currentEl;
 	if (slot.soleInParagraph) {
@@ -150,6 +165,7 @@ export function processRhizomeInlineSpans(
 		}
 		const extracted = extractInlineRhizomeExpression(codeEl.textContent ?? '', {
 			normalizeCommonMark: false,
+			unescapeTablePipes: isInsideTableCell(codeEl),
 		});
 		if (extracted === null) {
 			continue;
@@ -227,6 +243,16 @@ export function processRhizomeInlineSpans(
 					result.diagnostic,
 				);
 				continue;
+			}
+
+			if (result.diagnostics !== undefined) {
+				for (let d = 0; d < result.diagnostics.length; d++) {
+					plugin.inlineHostResolver.logInlineWarningOnce(
+						currentSourcePath,
+						slot.expr,
+						result.diagnostics[d]!,
+					);
+				}
 			}
 
 			if (result.markdown.trim().length === 0) {

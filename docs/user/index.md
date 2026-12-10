@@ -25,7 +25,7 @@ Complete factual guides for syntax, properties, commands, and settings:
 
 - [[Reference/Glossary|Glossary]] — Plain-language definitions of Rhizome terms.
 - [[Reference/Filter syntax|Filter syntax]] — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
-- [[Reference/Template syntax|Template syntax]] — Codeblock options (`rhizome`, `rhizome-sample`, `from`), inline `◊` expressions, `this` and `query`, `@` system values, tags, commands, and settings.
+- [[Reference/Template syntax|Template syntax]] — Codeblock options (`rhizome`, `rhizome-sample`, `from`), inline `◊` expressions, `this` and `query`, `@` system values, tags, filters (`| icon`, `| embed`, `| table`, and more), editor autocomplete, commands, and settings.
 - [[Reference/Inline properties|Inline properties]] — Comment-wrapped `.`, `!`, and `~` properties, `- key:: value` list properties, `◊prepend` and `◊append` position markers, and legacy Dataview fields.
 - [[Reference/Classifier syntax|Classifier syntax]] — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and wildcards (`.(...)`).
 - [[Reference/Property types and coercion|Property types and coercion]] — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.

@@ -123,24 +123,26 @@ export function isSoleContentOfParagraph(codeEl: HTMLElement): boolean {
 /**
  * Determines whether a `MarkdownRenderer.render` staging container holds block-level Markdown
  * (`<table>`, `<ul>`, `<ol>`, `<h1>`–`<h6>`, `<blockquote>`, `<pre>`, `.callout`, or multiple blocks)
- * rather than a single inline `<p>`.
+ * rather than inline `<p>` or `<span>` content.
  */
 export function isBlockOutputStaging(stagingEl: HTMLElement): boolean {
 	const children = stagingEl.children;
 	if (children.length === 0) {
 		return false;
 	}
-	if (children.length > 1) {
-		return true;
+	if (children.length === 1 && children[0]!.tagName.toUpperCase() === 'P') {
+		const only = children[0]!;
+		const nodes = stagingEl.childNodes;
+		for (let i = 0; i < nodes.length; i++) {
+			const n = nodes[i]!;
+			if (n !== only && n.nodeType === 3 && (n.textContent ?? '').trim().length > 0) {
+				return true;
+			}
+		}
+		return false;
 	}
-	const only = children[0]!;
-	if (only.tagName.toUpperCase() !== 'P') {
-		return true;
-	}
-	const nodes = stagingEl.childNodes;
-	for (let i = 0; i < nodes.length; i++) {
-		const n = nodes[i]!;
-		if (n !== only && n.nodeType === 3 && (n.textContent ?? '').trim().length > 0) {
+	for (let i = 0; i < children.length; i++) {
+		if (children[i]!.tagName.toUpperCase() !== 'SPAN') {
 			return true;
 		}
 	}

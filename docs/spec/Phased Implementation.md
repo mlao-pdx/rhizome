@@ -62,7 +62,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.2e** | Stage 2   | Grain-resolving `Date - Date`, dimensional duration algebra (`Duration / Duration -> number`), timespan reducers, & `\| duration`                                                                           | `2.2c`, `2.2d`                      |
 | `[x]`  | **Chunk 2.2f** | Stage 2   | Authoring & report primitives: `\| pivot`, `\| window` (`@prev`/`@next`), `\| number`, `\| embed`, `\| list` tasks, `{% callout %}`, & `\| paragraphs`/`\| sentences`/`\| words`                            | `2.2e`                              |
 | `[x]`  | **Chunk 2.3**  | Stage 2   | `InteractiveRenderBudget` vs. `LongFormRenderBudget` split, unshadowable `isReactive` on `TemplateTargetState`, & live render-budget callout/modal BDD                                                      | `2.1`, `2.2a`                       |
-| `[ ]`  | **Chunk 2.3a** | Stage 2   | Theme-aware `\| icon` filter (`IconPort`, `0.5cap` geometry, one-time `◊` emission) & Lucide/color `EditorSuggest`                                                                                          | `2.2f`, `2.3`                       |
+| `[x]`  | **Chunk 2.3a** | Stage 2   | Theme-aware `\| icon` filter (`IconPort`, `0.5cap` geometry, one-time `◊` emission) & Lucide/color `EditorSuggest`                                                                                          | `2.2f`, `2.3`                       |
 | `[ ]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| content` filter (`<SectionExpr> [as <TargetPath>]`, depth-5 `.md` transclusions, unified `exclude:` + `/regex/`, one-time `from` fence pinning, & inline `◊` evaluation)                   | `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a` |
 | `[ ]`  | **Chunk 2.5**  | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts)                             | `1.5`, `2.2f`, `2.3a`, `2.4`        |
 | `[ ]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
@@ -334,7 +334,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
   - Add live BDD `.feature` scenarios verifying that: (a) a `ReactiveInsertBlock` tripping `InteractiveRenderBudget` renders an inline `[!danger]` budget callout cleanly without hanging the view, and (b) a `NewNoteFromTemplate` template tripping `LongFormRenderBudget` aborts with zero vault writes and opens `TemplateErrorModal` (including desktop vs. `obsidian dev:mobile` scaling).
 - **Done Gate:** `npm test` (unit tests verifying budget selection across trigger kinds, desktop vs. mobile `LongFormRenderBudget` scaling, and unshadowable `isReactive` propagation) and `npm run test:obsidian` pass cleanly.
 
-### `[ ]` Chunk 2.3a — Theme-Aware `| icon` Filter, `IconPort`, & `EditorSuggest` Autocomplete
+### `[x]` Chunk 2.3a — Theme-Aware `| icon` Filter, `IconPort`, & `EditorSuggest` Autocomplete
 
 - **Depends on:** `2.2f`, `2.3`
 - **Authoritative Specs:** `docs/spec/Icon.md`, `docs/spec/Template Syntax.md` (§6, §7 `I006`), `docs/spec/One-time Templates.md`

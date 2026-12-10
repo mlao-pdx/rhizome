@@ -30,11 +30,13 @@ import {
 } from './adapters/dev-quiescence';
 import { InlineHostResolver } from './adapters/inline-host-resolver';
 import { NormalizedDocumentCache } from './adapters/normalized-document-cache';
+import { ObsidianIconAdapter } from './adapters/obsidian-icon-adapter';
 import { ObsidianLoggerAdapter } from './adapters/obsidian-logger-adapter';
 import { PluginDataStore } from './adapters/plugin-data-store';
 import { RenderSentinelStore } from './adapters/render-sentinel-store';
 import { processRhizomeCodeBlock } from './adapters/rhizome-codeblock';
 import { processRhizomeInlineSpans } from './adapters/rhizome-inline-postprocessor';
+import { RhizomeIconSuggest } from './adapters/rhizome-icon-suggest';
 import {
 	insertInlineExpressionAtSelection,
 	RhizomeInlineSuggest,
@@ -90,6 +92,7 @@ export default class RhizomePlugin extends Plugin {
 	declare devParseYaml?: (yaml: string) => unknown;
 	settingTab!: RhizomeSettingTab;
 	loggerAdapter!: ObsidianLoggerAdapter;
+	iconAdapter!: ObsidianIconAdapter;
 	dataStore!: PluginDataStore;
 	activeQueryRoster!: ActiveQueryRoster;
 	inlineHostResolver!: InlineHostResolver;
@@ -114,6 +117,7 @@ export default class RhizomePlugin extends Plugin {
 			() => this.settings,
 			this.manifest.name,
 		);
+		this.iconAdapter = new ObsidianIconAdapter();
 
 		this.dataStore = new PluginDataStore(
 			() => this.loadData(),
@@ -170,7 +174,9 @@ export default class RhizomePlugin extends Plugin {
 			this.backlinkIndex,
 			this.documentCache,
 			(file) => this.isIgnoredNote(file),
+			this.iconAdapter,
 		);
+		this.register(() => this.iconAdapter.clear());
 		this.register(() => this.activeQueryRoster.clear());
 		this.register(() => this.inlineHostResolver.dispose());
 		this.register(() => this.backlinkIndex.dispose());
@@ -512,6 +518,7 @@ export default class RhizomePlugin extends Plugin {
 		);
 		this.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, this));
 		this.registerEditorSuggest(new RhizomeInlineSuggest(this.app));
+		this.registerEditorSuggest(new RhizomeIconSuggest(this.app));
 		this.addCommand({
 			id: 'create-note-from-template',
 			name: 'Create new note from template',

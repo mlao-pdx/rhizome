@@ -20,6 +20,7 @@ import {
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
 import { buildRhizomeTemplateContext, HOST_QUERY_KEY } from './template-context';
 import { extractLiquidErrorDiagnostic } from './template-engine';
+import { readTemplateTargetState } from './template-target-state';
 import {
 	createRhizomeLiquidOperators,
 	installTemporalTokenizerExtensions,
@@ -88,7 +89,11 @@ export type ParseInlineExpressionResult =
  * Result of synchronously evaluating an inline Rhizome expression.
  */
 export type InlineEvaluationResult =
-	| { readonly ok: true; readonly markdown: string }
+	| {
+			readonly ok: true;
+			readonly markdown: string;
+			readonly diagnostics?: readonly TemplateDiagnostic[] | undefined;
+	  }
 	| { readonly ok: false; readonly diagnostic: TemplateDiagnostic };
 
 const INLINE_ASYNC_FILTER_ERROR_MSG =
@@ -458,6 +463,14 @@ export function evaluateInlineRhizomeExpression(
 		});
 		const markdown = typeof renderedRaw === 'string' ? renderedRaw : '';
 		checkFilterOutputSize(markdown.length, activeBudget.maxOutputChars);
+		const runtimeDiags = readTemplateTargetState(rootScope)?.runtimeDiagnostics;
+		if (runtimeDiags && runtimeDiags.length > 0) {
+			return Object.freeze({
+				ok: true,
+				markdown,
+				diagnostics: Object.freeze([...runtimeDiags]),
+			});
+		}
 		return Object.freeze({ ok: true, markdown });
 	} catch (err: unknown) {
 		const diag = extractLiquidErrorDiagnostic(

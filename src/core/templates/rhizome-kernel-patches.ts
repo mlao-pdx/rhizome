@@ -678,6 +678,20 @@ export function installRhizomeKernelPatches(): void {
 				named: Object.freeze([]),
 			});
 		} else {
+			if (filterName === 'icon') {
+				const bareModMatch = /^(as|asc|desc)(?![a-zA-Z0-9_-])/i.exec(this.remaining());
+				if (bareModMatch) {
+					const kw = bareModMatch[1]!.toLowerCase();
+					const msg =
+						kw === 'as'
+							? "Unexpected 'as' clause on '| icon': wrap the icon pipeline in parentheses to name a projected field."
+							: `Sort direction '${kw}' is not supported in '| icon' (only '| sort' accepts 'asc' / 'desc').`;
+					const tokErr = this.error(msg, nameToken.begin) as Error & { hint?: string };
+					tokErr.hint =
+						'Wrap the icon pipeline in parentheses to name a projected field, e.g. \'("star" | icon) as Status\'.';
+					throw tokErr;
+				}
+			}
 			throw this.error(`expected ":" after filter '${filterName}', got ${this.snapshot()}`);
 		}
 

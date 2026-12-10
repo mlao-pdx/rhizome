@@ -19,10 +19,12 @@ import {
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
+	type IconPort,
 	projectVaultQueryMatch,
 	type RenderBudget,
 	type TargetPathClaimPort,
 	TEMPLATE_TARGET_STATE_SYMBOL,
+	type TemplateDiagnostic,
 	type TemplateRuntimeContext,
 	type TemplateTargetTabMode,
 	type TemplateTrigger,
@@ -168,6 +170,8 @@ export interface TemplateTargetState {
 	readonly rhizomeFolder: string | null;
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly claimRegistry: TargetPathClaimPort | undefined;
+	readonly iconPort: IconPort | undefined;
+	readonly runtimeDiagnostics: TemplateDiagnostic[];
 	readonly rootRecord: Record<string, unknown>;
 	readonly hostPinned: boolean;
 	targetPath: string;
@@ -177,6 +181,8 @@ export interface TemplateTargetState {
 	hasFrontmatterMutations: boolean;
 	virtualDoc: NormalizedDocument | null;
 }
+
+const runtimeDiagnosticKeysByState = new WeakMap<TemplateTargetState, Set<string>>();
 
 /**
  * Initializes `TemplateTargetState` for a Pass 2 template render and binds it onto `rootRecord`
@@ -244,6 +250,8 @@ export function attachTemplateTargetState(
 		rhizomeFolder,
 		resolvedConfig,
 		claimRegistry,
+		iconPort: runtimeContext?.iconPort,
+		runtimeDiagnostics: [],
 		rootRecord,
 		hostPinned,
 		targetPath: initialPath,
@@ -331,6 +339,33 @@ export function readActiveRenderBudget(
 	ctxOrRoot: Context | Record<PropertyKey, unknown> | undefined,
 ): RenderBudget {
 	return readTemplateTargetState(ctxOrRoot)?.renderBudget ?? INTERACTIVE_RENDER_BUDGET;
+}
+
+/**
+ * Records a non-blocking Pass 2 runtime `TemplateDiagnostic` on `state`, deduplicating
+ * identical `(code, file, startOffset, endOffset, issue)` entries across loop iterations.
+ */
+export function recordTemplateRuntimeDiagnostic(
+	state: TemplateTargetState | null | undefined,
+	diagnostic: TemplateDiagnostic,
+): void {
+	if (!state) {
+		return;
+	}
+	let seen = runtimeDiagnosticKeysByState.get(state);
+	if (!seen) {
+		seen = new Set<string>();
+		runtimeDiagnosticKeysByState.set(state, seen);
+	}
+	const filePart = diagnostic.file ?? '';
+	const beginPart = diagnostic.span ? String(diagnostic.span.startOffset) : '';
+	const endPart = diagnostic.span ? String(diagnostic.span.endOffset) : '';
+	const dedupeKey = `${diagnostic.code}\u0000${filePart}\u0000${beginPart}\u0000${endPart}\u0000${diagnostic.issue}`;
+	if (seen.has(dedupeKey)) {
+		return;
+	}
+	seen.add(dedupeKey);
+	state.runtimeDiagnostics.push(Object.freeze({ ...diagnostic }));
 }
 
 /**

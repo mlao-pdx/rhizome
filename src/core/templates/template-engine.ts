@@ -1591,11 +1591,14 @@ export async function renderParsedRhizomeTemplate(
 					: {};
 
 			const pass1NonFatal = parsed.env.diagnostics.filter((d) => d.severity !== 'error');
+			const runtimeDiags = targetState?.runtimeDiagnostics ?? [];
+			const mergedNonFatal =
+				runtimeDiags.length > 0 ? [...pass1NonFatal, ...runtimeDiags] : pass1NonFatal;
 			return Object.freeze({
 				ok: true,
 				markdown: finalMarkdown,
 				queries,
-				diagnostics: Object.freeze(pass1NonFatal),
+				diagnostics: Object.freeze(mergedNonFatal),
 				...newNoteFields,
 			});
 		} catch (err: unknown) {

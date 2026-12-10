@@ -114,6 +114,32 @@ Then('the inline suggestion popup should be open', async () => {
 Then('the inline suggestion popup should be closed', async () => {
 	expect((await inspectScenarioOverlays()).suggest.isOpen).toBe(false);
 });
+Then('the active suggestion popup should list {string}', async (_w, expected: string) => {
+	const o = await inspectScenarioOverlays();
+	expect(
+		o.suggest.isOpen && o.suggest.items.some((item) => item.includes(expected)),
+		JSON.stringify(o.suggest),
+	).toBe(true);
+});
+Then('the view should render {int} Rhizome icon(s) with SVG', async (w, count: number) => {
+	const snap = await dom(w);
+	const svgIcons = snap.renderedIcons.filter((i) => i.hasSvg);
+	expect(svgIcons.length, JSON.stringify(snap.renderedIcons)).toBe(count);
+});
+Then('a rendered Rhizome icon should have class {string}', async (w, cls: string) => {
+	const snap = await dom(w);
+	expect(
+		snap.renderedIcons.some((i) => i.hasSvg && i.className.split(/\s+/).includes(cls)),
+		JSON.stringify(snap.renderedIcons),
+	).toBe(true);
+});
+Then('a rendered Rhizome icon should have style containing {string}', async (w, substr: string) => {
+	const snap = await dom(w);
+	expect(
+		snap.renderedIcons.some((i) => i.hasSvg && i.style.includes(substr)),
+		JSON.stringify(snap.renderedIcons),
+	).toBe(true);
+});
 Then('Live Preview should mount {int} inline expression widget(s)', async (w, count: number) => {
 	expect((await editor(w)).cm6.replacedInlineWidgets.length).toBe(count);
 });

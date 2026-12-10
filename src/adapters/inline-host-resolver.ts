@@ -7,6 +7,7 @@ import {
 	type ResolvedEngineConfig,
 } from '@core/search';
 import type { TemplateDiagnostic, TemplateRuntimeContext } from '@core/templates';
+import type { IconPort } from '@ports/icon-port';
 import type { LoggerPort } from '@ports/logger-port';
 import { hashVaultQueryMatch } from './active-query-roster';
 import { copyWithBacklinks, type BacklinkIndex } from './backlink-index';
@@ -94,6 +95,7 @@ export class InlineHostResolver {
 	private readonly backlinkIndex: BacklinkIndex | undefined;
 	private readonly documentCache: NormalizedDocumentCache | undefined;
 	private readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
+	private readonly iconPort: IconPort | undefined;
 	private config: ResolvedEngineConfig = buildFallbackConfig({});
 	private configLoadPending = false;
 	private configLoaded = false;
@@ -110,12 +112,14 @@ export class InlineHostResolver {
 		backlinkIndex?: BacklinkIndex,
 		documentCache?: NormalizedDocumentCache,
 		isIgnoredFile?: (file: TFile) => boolean,
+		iconPort?: IconPort,
 	) {
 		this.app = app;
 		this.logger = logger;
 		this.backlinkIndex = backlinkIndex;
 		this.documentCache = documentCache;
 		this.isIgnoredFile = isIgnoredFile;
+		this.iconPort = iconPort;
 	}
 
 	/** Number of distinct normalized `sourcePath` buckets with active inline subscribers. */
@@ -175,6 +179,7 @@ export class InlineHostResolver {
 			platform: resolveObsidianPlatformFlags(this.app),
 			headingLevel,
 			isReactive: true,
+			...(this.iconPort !== undefined ? { iconPort: this.iconPort } : {}),
 		};
 	}
 

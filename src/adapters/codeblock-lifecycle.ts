@@ -171,6 +171,7 @@ export function buildBaseRuntimeContext(
 		...(resolvedConfig !== undefined ? { resolvedConfig } : {}),
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
+		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
 	};
 }
 

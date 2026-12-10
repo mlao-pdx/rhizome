@@ -321,6 +321,7 @@ async function executeCreateNoteFromTemplateImpl(
 				configDir: plugin.app.vault.configDir,
 				rhizomeFolder: plugin.settings.rhizomeFolder,
 				hostPinned: block.fromPath !== null,
+				...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
 			},
 		});
 
@@ -552,6 +553,7 @@ async function executeInsertFromTemplateImpl(
 				configDir: plugin.app.vault.configDir,
 				rhizomeFolder: plugin.settings.rhizomeFolder,
 				hostPinned: block.fromPath !== null,
+				...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
 			},
 		});
 

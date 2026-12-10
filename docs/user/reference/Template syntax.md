@@ -128,6 +128,7 @@ Commonly used Rhizome filters:
 | `\| number`                                   | `0.724 \| number: 1, style: "percent"`                   | Formats numbers via `@language` grouping/decimals with optional fixed decimals (`0..20`), `style: "decimal" \| "percent" \| "compact"`, `currency: "<ISO-4217>"`, and `sign: "always"`.            |
 | `\| wikilink`                                 | `note \| wikilink`                                       | Formats a note, link, or path as `[[Path\|Basename]]` (with optional custom label and `subpath:` for `#...`).                                                                                      |
 | `\| embed`                                    | `"Doc.pdf" \| embed: page: 3, size: 400`                 | Formats clean Obsidian embeds (`![[Path]]`, `![[Img\|400]]`, `![[Doc.pdf#page=3&height=400]]`, or `![Alt\|400](https://...)`) without adding filename aliases.                                     |
+| `\| icon`                                     | `"alert-triangle" \| icon: size: 1.25, color: "warning"` | Renders a theme-aware Lucide icon (with optional `size:` in `0..10` `em` and `color:` theme token; emits a standalone `` `◊ "<name>" \| icon...` `` span when a one-time template creates a note). |
 | `\| path` / `\| parent` / `\| basename`       | `note \| basename`                                       | Extracts the vault path (`path`), parent folder (`parent`), or filename without extension (`basename`).                                                                                            |
 | `\| slug` / `\| uri`                          | `"My Note (Draft)" \| uri`                               | Formats a lowercase hyphenated slug (`slug`) or Markdown-safe URI encoding (`uri`, or `uri: mode: "full"` for full URLs).                                                                          |
 | `\| paragraphs` / `\| sentences` / `\| words` | `text \| words \| size`                                  | Splits text on blank-line paragraph breaks (`paragraphs`) or `@language`-aware sentence and word boundaries (`sentences`, `words`).                                                                |
@@ -146,6 +147,33 @@ Commonly used Rhizome filters:
 | `\| heading`                                  | `groups \| heading: file.basename, level: 2`             | Renders `\| group` buckets or scalar values as contextual Markdown headings (`level: 1..6 \| "demote" \| "promote"`, falling back to lists past `H6`).                                             |
 | `\| json`                                     | `this.properties \| json`                                | Outputs JSON for inspecting exact data shapes while authoring.                                                                                                                                     |
 
+### Icons and theme colors (`| icon`)
+
+**Purpose:** Render any Lucide icon bundled with Obsidian inline in prose, headings, callouts, lists, or Markdown tables while matching your active light or dark theme.
+
+**Syntax:**
+
+```liquid
+{{ <iconName> | icon }}
+{{ <iconName> | icon: size: <number>, color: "<token>" }}
+```
+
+- **Icon names:** Pass a Lucide icon name such as `"star"`, `"book-open"`, or `"alert-triangle"` (whitespace and a leading `"lucide-"` prefix are trimmed automatically, and arrays of icon names are formatted item by item). Missing or blank values (`null` or `""`) produce empty output (`""`). Unrecognized non-blank names render a `"circle-help"` fallback icon and add a warning in `rhizome-sample`.
+- **`size:`** _(optional, default `1`):_ A number greater than `0` and up to `10` (in `em` units relative to the surrounding text, centered on the capital-letter height).
+- **`color:`** _(optional, default inherits surrounding text color):_ One of `15` theme-aware color tokens:
+  - **Theme text (`7` tokens):** `"normal"`, `"muted"` (also accepts `"dimmed"`), `"faint"`, `"accent"`, `"error"`, `"warning"`, `"success"`.
+  - **Theme color (`8` tokens):** `"red"`, `"orange"`, `"yellow"`, `"green"`, `"cyan"`, `"blue"`, `"purple"`, `"pink"`.
+- **Live views vs. one-time templates:** Inside live `rhizome` codeblocks and `◊` inline expressions, `| icon` renders inline SVG graphics directly (without adding words to `| words` counts or breaking `| table` columns). When you run **Create new note from template** or **Insert from template**, `| icon` writes a self-contained `` `◊ "<name>" | icon` `` inline expression instead of raw SVG markup so your Markdown stays readable on disk.
+- **Naming a column in `| pick`:** Wrap the icon pipeline in parentheses before `as`, such as `(.statusIcon | icon) as Status`.
+
+```liquid
+{{ query.projects
+   | pick: ("folder" | icon: color: "accent") as Type, (@item | wikilink) as Project
+   | table }}
+```
+
+Result: renders a two-column table with an accent-colored folder icon next to each project link.
+
 > [!note] Retired filters and forms
 > Standard Liquid and earlier pre-release filters `agg`, `merge`, `prune`, `locations`, `find`, `compact`, `percent`, `int`, `subpath`, `extension`, `segments`, `push`, `pop`, `shift`, `unshift`, `sample`, `url_decode`, `uri: mode: "decode"`, `wikilink` `embed: true`, `slug` options, `heading` `as` aliases, and two-argument `where: k, v` / `reject: k, v` / `has: k, v` are retired:
 >
@@ -155,6 +183,20 @@ Commonly used Rhizome filters:
 > - For note provenance across an array of notes, read `.locations` directly and flatten (`query.notes.locations.tags | flatten`).
 > - For link subpaths, file extensions, and path segments, read `.subpath`, `file.extension`, and `| path | split: "/"`.
 > - For single-match lookup and null removal, use `| where: (...) | first` and `| where: (@item is not null)`.
+
+---
+
+## Editor autocomplete
+
+While editing Markdown notes in Live Preview or Source mode, Rhizome provides inline autocomplete popups for expressions, Lucide icons, and theme colors:
+
+| What you type                                      | Where it triggers                                                   | What selecting an item inserts                                                                        |
+| :------------------------------------------------- | :------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------- |
+| `` `lo `` or `` `loz ``                            | Note prose, headings, lists, callouts, and Markdown table cells     | `` `◊ ` `` with the cursor placed inside the inline expression.                                       |
+| `` `ic ``, `` `ico ``, or `` `icon <search> ``     | Note prose, headings, lists, callouts, and Markdown table cells     | `` `◊ "<icon>" \| icon` `` (automatically escaping the pipe as `\|` inside Markdown table cells).     |
+| `icon` or `icon <search>`                          | Start of an expression inside `` `◊ ...` `` or `rhizome` codeblocks | `"<icon>" \| icon` (or `"<icon>" \\                                                                   | icon` inside a Markdown table inline expression). |
+| `"<search>" \| icon`                               | Inside the quotes before `\| icon`                                  | Replaces the quoted name with the selected Lucide icon name.                                          |
+| `color: ` or `color: "<search>"` inside `\| icon:` | After `color:` in an `\| icon:` filter                              | Inserts `"<token>"` with live theme-text and theme-color swatches (matching `"dimmed"` to `"muted"`). |
 
 ---
 

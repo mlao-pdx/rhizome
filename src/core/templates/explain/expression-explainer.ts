@@ -244,6 +244,10 @@ export function describeLiquidFilterStep(
 			return argsCode
 				? `constructs Obsidian embed (${argsCode})`
 				: 'constructs Obsidian embed (`embed`)';
+		case 'icon':
+			return argsCode
+				? `renders theme-aware Lucide icon (${argsCode})`
+				: 'renders theme-aware Lucide icon (`icon`)';
 		case 'pivot':
 			return argsCode
 				? `cross-tabulates rows × columns (${argsCode})`

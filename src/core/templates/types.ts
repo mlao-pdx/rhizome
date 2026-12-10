@@ -1,3 +1,4 @@
+import type { IconPort } from '@ports/icon-port';
 import {
 	EMPTY_FROZEN_ARRAY,
 	EMPTY_FROZEN_LOCATIONS,
@@ -17,6 +18,8 @@ import {
 	type ResolvedEngineConfig,
 	type SourceSpan,
 } from '@core/search';
+
+export type { IconPort };
 
 /**
  * Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
@@ -242,7 +245,8 @@ export type TemplateDiagnosticCode =
 	| 'QUERY_IN_LOOP_ERROR'
 	| 'TEMPLATE_RENDER_ERROR'
 	| 'INLINE_QUERY_SCOPE_UNAVAILABLE'
-	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING';
+	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING'
+	| 'ICON_FALLBACK_WARNING';
 
 /**
  * Pure POJO diagnostic describing a template-level or query-level syntax, argument, duplicate-name,
@@ -308,6 +312,7 @@ export interface TemplateRuntimeContext {
 	readonly configDir?: string | null | undefined;
 	readonly rhizomeFolder?: string | null | undefined;
 	readonly hostPinned?: boolean | undefined;
+	readonly iconPort?: IconPort | undefined;
 }
 
 /**

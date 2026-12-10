@@ -21,11 +21,13 @@ implements that interface against the real Obsidian API or browser IndexedDB.
 | ------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `LoggerPort`        | vault-file writes for developer diagnostics | Opt-in, silent by default — see below.                                                    |
 | `DocumentCachePort` | keyed in-memory normalized-document storage | Generic over document/key shapes, so it stays free of `obsidian` and search-domain types. |
+| `IconPort`          | synchronous Lucide `<svg>` resolution       | Resolves canonical icon names via Obsidian's `getIcon()` with `0` bundled catalog bytes.  |
 
 ## Current adapters
 
 `src/adapters/` holds implementations, living outside `src/core`/`src/ports`
-per the rule below: `ObsidianLoggerAdapter` implements `LoggerPort`.
+per the rule below: `ObsidianLoggerAdapter` implements `LoggerPort`, and
+`ObsidianIconAdapter` implements `IconPort`.
 
 ## `LoggerPort` design rationale
 

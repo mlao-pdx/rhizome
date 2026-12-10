@@ -384,3 +384,91 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	font-family: var(--font-monospace);
 	font-size: var(--font-smaller, 12px);
 }
+
+/* Theme-aware Lucide icons (`| icon`) and `RhizomeIconSuggest` color swatches */
+.rhizome-icon {
+	align-items: center;
+	display: inline-flex;
+	height: 1em;
+	justify-content: center;
+	line-height: 1;
+	vertical-align: middle;
+	vertical-align: calc(0.5cap - 0.5em);
+	width: 1em;
+}
+
+.rhizome-icon > svg {
+	display: block;
+	flex-shrink: 0;
+	height: 100%;
+	width: 100%;
+}
+
+.rhizome-icon-color-swatch {
+	background-color: currentColor;
+	border-radius: 9999px;
+	display: inline-block;
+	flex-shrink: 0;
+	height: 0.75em;
+	width: 0.75em;
+}
+
+.rhizome-icon-normal {
+	color: var(--text-normal);
+}
+
+.rhizome-icon-muted {
+	color: var(--text-muted);
+}
+
+.rhizome-icon-faint {
+	color: var(--text-faint);
+}
+
+.rhizome-icon-accent {
+	color: var(--text-accent);
+}
+
+.rhizome-icon-error {
+	color: var(--text-error);
+}
+
+.rhizome-icon-warning {
+	color: var(--text-warning);
+}
+
+.rhizome-icon-success {
+	color: var(--text-success);
+}
+
+.rhizome-icon-red {
+	color: var(--color-red);
+}
+
+.rhizome-icon-orange {
+	color: var(--color-orange);
+}
+
+.rhizome-icon-yellow {
+	color: var(--color-yellow);
+}
+
+.rhizome-icon-green {
+	color: var(--color-green);
+}
+
+.rhizome-icon-cyan {
+	color: var(--color-cyan);
+}
+
+.rhizome-icon-blue {
+	color: var(--color-blue);
+}
+
+.rhizome-icon-purple {
+	color: var(--color-purple);
+}
+
+.rhizome-icon-pink {
+	color: var(--color-pink);
+}

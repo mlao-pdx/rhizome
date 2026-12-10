@@ -12,6 +12,7 @@ import { cumulativeFilter } from './cumulative-filter';
 import { registerDurationLiquidFilter } from './duration-filter';
 import { lookupFilter, targetsFilter } from './graph-filters';
 import { headingFilter } from './heading-filter';
+import { registerIconLiquidFilter } from './icon-filter';
 import { listFilter, sentenceFilter } from './list-filter';
 import { registerMathFilters } from './math-filters';
 import { registerPathAndWikilinkFilters } from './path-wikilink-filters';
@@ -176,6 +177,7 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	registerDurationLiquidFilter(liquid);
 	registerPathAndWikilinkFilters(liquid);
 	registerSpatialLiquidFilters(liquid);
+	registerIconLiquidFilter(liquid);
 }
 
 setFallbackFilterInitializer((liquid) => {

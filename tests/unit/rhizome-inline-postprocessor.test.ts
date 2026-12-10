@@ -351,4 +351,42 @@ describe('Reading mode inline Rhizome post-processor', () => {
 		const innerCode = depth4Wrappers[0]?.querySelector('code');
 		expect(innerCode?.textContent).toBe('◊ this.properties.forged');
 	});
+
+	it('forwards non-blocking Pass-2 ICON_FALLBACK_WARNING diagnostics to logInlineWarningOnce', async () => {
+		installDefaultMarkdownRenderer();
+		const note = makeFile('Notes/IconWarn.md');
+		const { app, logEntries, documentCache } = buildTestHarness({ file: note });
+		const resolverWithIconPort = new InlineHostResolver(
+			app,
+			{
+				log(level, message, meta) {
+					logEntries.push({ level, message, meta });
+				},
+			},
+			new BacklinkIndex(app, () => false),
+			documentCache,
+			undefined,
+			{ resolveIconSvg: (name) => (name === 'circle-help' ? '<svg/>' : null) },
+		);
+		const plugin = {
+			app,
+			inlineHostResolver: resolverWithIconPort,
+			waitForVaultReady: () => Promise.resolve(),
+		} as unknown as RhizomePlugin;
+
+		const { ctx } = makePostProcessorContext(note.path, 0);
+		const section = createMockElement('div');
+		const p = section.createEl('p');
+		p.createEl('code', { text: '◊ "missing-lucide-glyph" | icon' });
+
+		processRhizomeInlineSpans(section, ctx, plugin);
+		await flushMicrotasks(10);
+
+		expect(
+			logEntries.some(
+				(entry) =>
+					entry.meta?.['code'] === 'ICON_FALLBACK_WARNING' && entry.level === 'warn',
+			),
+		).toBe(true);
+	});
 });

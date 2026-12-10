@@ -43,6 +43,13 @@ export type BddAssertionsInput =
 			readonly query: string;
 	  };
 
+/** Snapshot of a rendered `.rhizome-icon` element inside the active note view. */
+export interface BddRenderedIconSnapshot {
+	readonly className: string;
+	readonly hasSvg: boolean;
+	readonly style: string;
+}
+
 /** Output returned by `bdd-assertions` when inspecting a rendered note view. */
 export interface BddNoteDomSnapshot {
 	readonly action: 'inspectNoteDom';
@@ -59,6 +66,7 @@ export interface BddNoteDomSnapshot {
 	readonly inlineOutputs: readonly string[];
 	readonly inlineErrors: readonly string[];
 	readonly inlineEmptyBadges: readonly string[];
+	readonly renderedIcons: readonly BddRenderedIconSnapshot[];
 	readonly leakedRawInlineExpressions: readonly string[];
 	readonly leakedReadingCommentSyntax: readonly string[];
 	readonly cm6: BddCm6Snapshot | null;
@@ -188,6 +196,14 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			modeRoot.querySelectorAll<HTMLElement>('.rhizome-inline-empty'),
 		).map((el) => normalizeText(el.textContent));
 
+		const renderedIcons: BddRenderedIconSnapshot[] = Array.from(
+			modeRoot.querySelectorAll<HTMLElement>('.rhizome-icon'),
+		).map((el) => ({
+			className: el.className,
+			hasSvg: el.querySelector('svg') !== null,
+			style: el.getAttribute('style') ?? '',
+		}));
+
 		const leakedRawInlineExpressions = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('code, .cm-inline-code'),
 		)
@@ -248,6 +264,7 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineOutputs,
 			inlineErrors,
 			inlineEmptyBadges,
+			renderedIcons,
 			leakedRawInlineExpressions,
 			leakedReadingCommentSyntax,
 			cm6,

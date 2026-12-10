@@ -124,6 +124,14 @@ function computeLivePreviewDecorations(
 		);
 		if (!evalResult.ok) {
 			inlineHostResolver.logInlineWarningOnce(sourcePath, span.expr, evalResult.diagnostic);
+		} else if (evalResult.diagnostics !== undefined) {
+			for (let d = 0; d < evalResult.diagnostics.length; d++) {
+				inlineHostResolver.logInlineWarningOnce(
+					sourcePath,
+					span.expr,
+					evalResult.diagnostics[d]!,
+				);
+			}
 		}
 		const widget = new InlineRhizomeWidget({
 			app,

@@ -480,6 +480,117 @@ export function setIcon(el: HTMLElement, iconId: string): void {
 	}
 }
 
+const DEFAULT_MOCK_LUCIDE_ICONS: readonly string[] = Object.freeze([
+	'lucide-alert-triangle',
+	'lucide-book-open',
+	'lucide-check',
+	'lucide-circle-help',
+	'lucide-flame',
+	'lucide-heart',
+	'lucide-sparkles',
+	'lucide-star',
+]);
+
+let mockRegisteredIcons: ReadonlyMap<string, string> = new Map(
+	DEFAULT_MOCK_LUCIDE_ICONS.map((id) => [
+		id,
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="svg-icon ${id}"><path d="M0 0h24v24H0z"/></svg>`,
+	]),
+);
+
+export function setMockRegisteredIcons(entries: ReadonlyMap<string, string> | null): void {
+	if (entries === null) {
+		mockRegisteredIcons = new Map(
+			DEFAULT_MOCK_LUCIDE_ICONS.map((id) => [
+				id,
+				`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="svg-icon ${id}"><path d="M0 0h24v24H0z"/></svg>`,
+			]),
+		);
+	} else {
+		mockRegisteredIcons = entries;
+	}
+}
+
+export function getIcon(iconId: string): SVGSVGElement | null {
+	const markup = mockRegisteredIcons.get(iconId);
+	if (markup === undefined) {
+		return null;
+	}
+	return { outerHTML: markup } as unknown as SVGSVGElement;
+}
+
+export function getIconIds(): string[] {
+	return [...mockRegisteredIcons.keys()];
+}
+
+export function prepareFuzzySearch(
+	query: string,
+): (text: string) => { score: number; matches: Array<[number, number]> } | null {
+	const needle = query.trim().toLowerCase();
+	return (text: string) => {
+		if (needle.length === 0) {
+			return { score: 0, matches: [] };
+		}
+		const hay = text.toLowerCase();
+		const exactIdx = hay.indexOf(needle);
+		if (exactIdx !== -1) {
+			const bonus = exactIdx === 0 ? 10 : 0;
+			return {
+				score: bonus - (hay.length - needle.length) * 0.01,
+				matches: [[exactIdx, exactIdx + needle.length]],
+			};
+		}
+		const matches: Array<[number, number]> = [];
+		let hPos = 0;
+		let gaps = 0;
+		for (let i = 0; i < needle.length; i++) {
+			const found = hay.indexOf(needle[i]!, hPos);
+			if (found === -1) {
+				return null;
+			}
+			if (found > hPos) {
+				gaps += found - hPos;
+			}
+			const prev = matches[matches.length - 1];
+			if (prev && prev[1] === found) {
+				prev[1] = found + 1;
+			} else {
+				matches.push([found, found + 1]);
+			}
+			hPos = found + 1;
+		}
+		return { score: -1 - gaps * 0.1, matches };
+	};
+}
+
+export function renderResults(
+	el: HTMLElement,
+	text: string,
+	result: { matches?: ReadonlyArray<readonly [number, number]> } | null,
+): void {
+	const ranges = result?.matches ?? [];
+	if (ranges.length === 0) {
+		el.textContent = text;
+		return;
+	}
+	let cursor = 0;
+	for (const [start, end] of ranges) {
+		if (start > cursor && typeof el.appendText === 'function') {
+			el.appendText(text.slice(cursor, start));
+		}
+		if (typeof el.createSpan === 'function') {
+			el.createSpan({ cls: 'suggestion-highlight', text: text.slice(start, end) });
+		}
+		cursor = end;
+	}
+	if (cursor < text.length && typeof el.appendText === 'function') {
+		el.appendText(text.slice(cursor));
+	}
+	if (typeof el.createSpan !== 'function') {
+		el.textContent = text;
+	}
+}
+
 export function setTooltip(el: HTMLElement, tooltip: string): void {
 	if (el && typeof el.setAttribute === 'function') {
 		el.setAttribute('data-tooltip', tooltip);
@@ -760,6 +871,7 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		},
 		metadataCache,
 		workspace: {
+			layoutReady: true,
 			onLayoutReady: (cb: () => unknown) => {
 				cb();
 			},
