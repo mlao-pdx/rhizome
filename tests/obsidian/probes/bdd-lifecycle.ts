@@ -185,6 +185,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	}
 
 	if (input.action === 'afterEach') {
+		installBddClipboardShim();
 		resetBddCodeblockTestState(plugin);
 		const { closedSuggests, closedSettings, closedModals } = dismissAllOpenOverlays(app);
 		const detachedLeaves = await detachScenarioLeaves(app, input.quarantinedPrefixes);

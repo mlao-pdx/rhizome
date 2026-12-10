@@ -13,6 +13,7 @@ import { offsetRangeToSourceSpan } from './query-tag';
 import {
 	checkFilterOutputSize,
 	installBoundedTemplateRenderer,
+	resolveTemplateRenderBudget,
 	TEMPLATE_MEMORY_LIMIT,
 	TEMPLATE_RENDER_LIMIT_MS,
 } from './render-limits';
@@ -429,8 +430,8 @@ export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressio
 
 /**
  * Synchronously evaluates an inline Rhizome expression against `hostMatch` and `runtimeContext`
- * with bounded render time (`TEMPLATE_RENDER_LIMIT_MS`), memory (`TEMPLATE_MEMORY_LIMIT`), and
- * output size (`MAX_TEMPLATE_OUTPUT_CHARS`). Never throws.
+ * bounded by the active `RenderBudget` (`resolveTemplateRenderBudget(runtimeContext)`, defaulting
+ * to `INTERACTIVE_RENDER_BUDGET`). Never throws.
  */
 export function evaluateInlineRhizomeExpression(
 	expr: string,
@@ -443,6 +444,7 @@ export function evaluateInlineRhizomeExpression(
 	}
 
 	const liquid = getInlineLiquidInstance();
+	const activeBudget = resolveTemplateRenderBudget(runtimeContext);
 	try {
 		const rawPayload =
 			hostMatch !== null && hostMatch !== undefined && typeof hostMatch === 'object'
@@ -451,11 +453,11 @@ export function evaluateInlineRhizomeExpression(
 		const rootScope = buildRhizomeTemplateContext(rawPayload, runtimeContext);
 		const renderedRaw: unknown = liquid.renderSync([...parsed.compiled.templates], rootScope, {
 			globals: rootScope,
-			renderLimit: TEMPLATE_RENDER_LIMIT_MS,
-			memoryLimit: TEMPLATE_MEMORY_LIMIT,
+			renderLimit: activeBudget.renderLimitMs,
+			memoryLimit: activeBudget.memoryLimit,
 		});
 		const markdown = typeof renderedRaw === 'string' ? renderedRaw : '';
-		checkFilterOutputSize(markdown.length);
+		checkFilterOutputSize(markdown.length, activeBudget.maxOutputChars);
 		return Object.freeze({ ok: true, markdown });
 	} catch (err: unknown) {
 		const diag = extractLiquidErrorDiagnostic(
@@ -463,6 +465,9 @@ export function evaluateInlineRhizomeExpression(
 			err,
 			'TEMPLATE_RENDER_ERROR',
 			'Verify the inline expression and filter arguments.',
+			undefined,
+			null,
+			activeBudget,
 		);
 		return Object.freeze({ ok: false, diagnostic: diag });
 	}

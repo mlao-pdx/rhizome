@@ -401,6 +401,6 @@ export const headingFilter = markLazyFilter(function headingFilterImpl(
 		return '';
 	}
 	const rendered = `\n${lines.join('\n')}\n`;
-	checkFilterOutputSize(rendered.length);
+	checkFilterOutputSize(rendered.length, this);
 	return rendered;
 });

@@ -17,10 +17,7 @@ import {
 	type ValueToken,
 } from 'liquidjs';
 import { offsetRangeToSourceSpan, type QueryTagBinding } from './query-tag';
-import {
-	MAX_TEMPLATE_OUTPUT_CHARS,
-	measureSerializedFrontmatterCharsBounded,
-} from './render-limits';
+import { measureSerializedFrontmatterCharsBounded } from './render-limits';
 import { isArrayLiteralToken } from './rhizome-array-literal';
 import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
@@ -385,7 +382,7 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 			try {
 				measureSerializedFrontmatterCharsBounded(
 					nextFrontmatter,
-					MAX_TEMPLATE_OUTPUT_CHARS,
+					state.renderBudget.maxOutputChars,
 				);
 			} catch (err: unknown) {
 				const msg = err instanceof Error ? err.message : String(err);

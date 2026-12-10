@@ -19,6 +19,7 @@ import type {
 	BddLifecycleSetupOutput,
 	BddLifecycleTeardownOutput,
 } from './probes/bdd-lifecycle';
+import type { PluginStatusOutput } from './probes/plugin-status';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -204,6 +205,15 @@ describe('Chunk 0.4 — Live Rung 1 CDP focus invariance & afterEach overlay hyg
 		const preflight = await ensureVaultReady();
 		expect(preflight.closedSettings).toBe(true);
 		expect(preflight.dismissedModals).toEqual(['Settings (about)', "What's new in v1.15.1"]);
+		const statusProbe = await runProbe<PluginStatusOutput>(
+			'plugin-status',
+			{ settle: false },
+			{ repoRoot: REPO_ROOT },
+		);
+		expect(statusProbe.ok).toBe(true);
+		if (statusProbe.ok) {
+			expect(statusProbe.data.isMobile).toBe(setupState!.wasMobile);
+		}
 		const afterBenign = await inspectScenarioOverlays();
 		expect(afterBenign.settings.isOpen).toBe(false);
 		expect(afterBenign.modal).toBeNull();

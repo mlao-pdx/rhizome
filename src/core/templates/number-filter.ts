@@ -256,6 +256,6 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 		signDisplay,
 		decimals,
 	).format(normalizedNum);
-	checkFilterOutputSize(formatted.length);
+	checkFilterOutputSize(formatted.length, this);
 	return formatted;
 });

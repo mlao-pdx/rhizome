@@ -103,7 +103,7 @@ export const sentenceFilter = markStructuredEagerFilter(function sentenceFilterI
 		}
 		if (pushed !== null) {
 			approxChars += pushed.length + (renderedItems.length > 0 ? 2 : 0);
-			checkFilterOutputSize(approxChars);
+			checkFilterOutputSize(approxChars, this);
 			renderedItems.push(pushed);
 		}
 	}
@@ -119,23 +119,23 @@ export const sentenceFilter = markStructuredEagerFilter(function sentenceFilterI
 			typeof uConnector === 'string' ? uConnector : (formatTableScalar(uConnector) ?? '');
 		if (renderedItems.length === 1) {
 			const single = renderedItems[0]!;
-			checkFilterOutputSize(single.length);
+			checkFilterOutputSize(single.length, this);
 			return single;
 		}
 		if (renderedItems.length === 2) {
 			const pair = `${renderedItems[0]!} ${connStr} ${renderedItems[1]!}`;
-			checkFilterOutputSize(pair.length);
+			checkFilterOutputSize(pair.length, this);
 			return pair;
 		}
 		const multi = `${renderedItems.slice(0, -1).join(', ')}, ${connStr} ${renderedItems[renderedItems.length - 1]!}`;
-		checkFilterOutputSize(multi.length);
+		checkFilterOutputSize(multi.length, this);
 		return multi;
 	}
 
 	const ctx = getFilterContext(this);
 	const language = readContextLanguage(ctx);
 	const formatted = getConjunctionListFormatter(language).format(renderedItems);
-	checkFilterOutputSize(formatted.length);
+	checkFilterOutputSize(formatted.length, this);
 	return formatted;
 });
 
@@ -177,16 +177,16 @@ export function recordListRenderStep(env: ListRenderEnv): void {
 
 /**
  * Adds emitted line characters (plus newline separator) to `env.limitTracker` and enforces
- * `MAX_TEMPLATE_OUTPUT_CHARS` before final string concatenation.
+ * the active `RenderBudget.maxOutputChars` ceiling (via `env.filterThis`) before concatenation.
  */
 export function recordListRenderLine(env: ListRenderEnv, line: string): void {
 	const tracker = env.limitTracker;
 	if (!tracker) {
-		checkFilterOutputSize(line.length);
+		checkFilterOutputSize(line.length, env.filterThis);
 		return;
 	}
 	tracker.chars += line.length + 1;
-	checkFilterOutputSize(tracker.chars);
+	checkFilterOutputSize(tracker.chars, env.filterThis);
 }
 
 /**
@@ -734,26 +734,26 @@ export const listFilter = markLazyFilter(function listFilterImpl(
 
 	if (isGroupByBucket(unwrapped)) {
 		const rendered = renderGroupBucketAtDepth(unwrapped, 1, 0, env).lines.join('\n');
-		checkFilterOutputSize(rendered.length);
+		checkFilterOutputSize(rendered.length, this);
 		return rendered;
 	}
 
 	if (isTreeNode(unwrapped)) {
 		const rendered = renderTreeNodeAtDepth(unwrapped, 1, 0, env).lines.join('\n');
-		checkFilterOutputSize(rendered.length);
+		checkFilterOutputSize(rendered.length, this);
 		return rendered;
 	}
 
 	if (Array.isArray(unwrapped)) {
 		const rendered = renderArrayAtDepth(unwrapped, 1, env, true).lines.join('\n');
-		checkFilterOutputSize(rendered.length);
+		checkFilterOutputSize(rendered.length, this);
 		return rendered;
 	}
 
 	if (isPlainRecord(unwrapped)) {
 		if (isNormalizedTaskRecord(unwrapped)) {
 			const rendered = renderObjectItemInArray(unwrapped, 1, 0, env, true).lines.join('\n');
-			checkFilterOutputSize(rendered.length);
+			checkFilterOutputSize(rendered.length, this);
 			return rendered;
 		}
 		const obj =
@@ -763,7 +763,7 @@ export const listFilter = markLazyFilter(function listFilterImpl(
 		const keys = getNonVacuousKeys(obj);
 		if (keys.length === 0) return '';
 		const rendered = renderKeyValueEntriesAtDepth(obj, keys, 1, env).lines.join('\n');
-		checkFilterOutputSize(rendered.length);
+		checkFilterOutputSize(rendered.length, this);
 		return rendered;
 	}
 
@@ -775,7 +775,7 @@ export const listFilter = markLazyFilter(function listFilterImpl(
 	if (scalar !== null) {
 		const marker = formatListMarker(styles, 1, 0);
 		const rendered = formatBulletLine(1, marker, scalar);
-		checkFilterOutputSize(rendered.length);
+		checkFilterOutputSize(rendered.length, this);
 		return rendered;
 	}
 

@@ -1,30 +1,87 @@
-import { type Context, type Emitter, type Liquid, Tag, type Template, toValue } from 'liquidjs';
+import { type Context, type Emitter, type Liquid, type Template, toValue } from 'liquidjs';
 import type { LiquidFilterThis } from './projection-evaluator';
+import {
+	attachRenderTelemetryCollector,
+	type EmitterBucketKind,
+	formatAstNodeKey,
+	type InstrumentedBucketEmitter,
+	RENDER_TELEMETRY_SYMBOL,
+	RenderTelemetryCollector,
+	readRenderTelemetryCollector,
+	renderTemplatesInstrumented,
+} from './render-telemetry';
+import {
+	type RenderBudget,
+	type RenderBudgetKind,
+	type RenderBudgetTier,
+	TEMPLATE_TARGET_STATE_SYMBOL,
+	type TemplatePlatformFlags,
+	type TemplateRuntimeContext,
+} from './types';
+
+export {
+	attachRenderTelemetryCollector,
+	formatAstNodeKey,
+	RENDER_TELEMETRY_SYMBOL,
+	RenderTelemetryCollector,
+};
+export type { RenderBudget, RenderBudgetKind, RenderBudgetTier };
 
 /**
- * Unshadowable `Symbol` key storing an opt-in `RenderTelemetryCollector` on `rootScope`
- * (`ctx.globals`), preserved across `ctx.spawn()` during `rhizome-sample` Pass 2 renders.
- */
-export const RENDER_TELEMETRY_SYMBOL = Symbol.for('rhizome.renderTelemetryCollector');
-
-/**
- * Maximum wall-clock execution time (`5,000 ms`) permitted for a single LiquidJS Pass 2
- * template render across all tags, partials, layouts, and Rhizome collection filters.
+ * Maximum wall-clock execution time (`5,000 ms`) permitted for an `InteractiveRenderBudget`
+ * LiquidJS Pass 2 template render across all tags, partials, layouts, and Rhizome filters.
  */
 export const TEMPLATE_RENDER_LIMIT_MS = 5_000;
 
 /**
  * Maximum internal allocation budget (`32,000,000` units) passed to LiquidJS's built-in
- * filter memory limiter (`ctx.memoryLimit`).
+ * filter memory limiter (`ctx.memoryLimit`) under `InteractiveRenderBudget`.
  */
 export const TEMPLATE_MEMORY_LIMIT = 32_000_000;
 
 /**
- * Maximum character count (`3.25 MiB` / `3,407,872` UTF-16 code units) that a single Pass 2
- * root output, `{% layout %}` body store pass, `{% capture %}` variable budget, or custom
- * formatting filter may emit before aborting.
+ * Maximum character count (`3.25 MiB` / `3,407,872` UTF-16 code units) that an
+ * `InteractiveRenderBudget` Pass 2 root output, `{% layout %}` body store pass,
+ * `{% capture %}` variable budget, or custom formatting filter may emit before aborting.
  */
 export const MAX_TEMPLATE_OUTPUT_CHARS = 3_407_872;
+
+/**
+ * Frozen `InteractiveRenderBudget` (`5,000 ms` / `32 MB` / `3.25 MiB`) applied to reactive
+ * codeblocks, inline `◊` spans, `atCursor` insertions, `CollectTemplateInputs`, and
+ * `NewNoteFromUnresolvedLink`.
+ */
+export const INTERACTIVE_RENDER_BUDGET: RenderBudget = Object.freeze({
+	kind: 'interactive',
+	tier: 'interactive',
+	renderLimitMs: TEMPLATE_RENDER_LIMIT_MS,
+	memoryLimit: TEMPLATE_MEMORY_LIMIT,
+	maxOutputChars: MAX_TEMPLATE_OUTPUT_CHARS,
+});
+
+/**
+ * Frozen mobile `LongFormRenderBudget` (`15,000 ms` / `64 MB` / `8.00 MiB`) applied to
+ * one-time `NewNoteFromTemplate` execution on mobile platforms (and desktop mobile emulation).
+ */
+export const LONG_FORM_MOBILE_RENDER_BUDGET: RenderBudget = Object.freeze({
+	kind: 'longForm',
+	tier: 'mobile',
+	renderLimitMs: 15_000,
+	memoryLimit: 64_000_000,
+	maxOutputChars: 8_388_608,
+});
+
+/**
+ * Frozen desktop `LongFormRenderBudget` (`30,000 ms` / `128 MB` / `16.00 MiB`) applied to
+ * one-time `NewNoteFromTemplate` execution on desktop platforms.
+ */
+export const LONG_FORM_DESKTOP_RENDER_BUDGET: RenderBudget = Object.freeze({
+	kind: 'longForm',
+	tier: 'desktop',
+	renderLimitMs: 30_000,
+	memoryLimit: 128_000_000,
+	maxOutputChars: 16_777_216,
+});
 
 /**
  * Iteration stride (`1,024`, power of two for bitmask checks) between `ctx.renderLimit`
@@ -44,9 +101,8 @@ export const TEMPLATE_MEMORY_LIMIT_HINT =
 const LIMIT_NUMBER_FORMATTER = new Intl.NumberFormat('en-US');
 const BLOCK_MODE_STORE = 1;
 
-type EmitterBucketKind = 'root' | 'layout' | 'capture';
-
 interface RenderOutputBudget {
+	readonly maxOutputChars: number;
 	hasRootEmitter: boolean;
 	inLayoutStore: boolean;
 	rootChars: number;
@@ -56,6 +112,64 @@ interface RenderOutputBudget {
 
 const renderOutputBudgets = new WeakMap<object, RenderOutputBudget>();
 const installedRenderers = new WeakSet<object>();
+
+/**
+ * Returns `true` when `platform` represents a mobile runtime (`isMobile` or `isMobileApp`).
+ */
+export function isMobilePlatformFlags(platform?: Partial<TemplatePlatformFlags> | null): boolean {
+	return Boolean(platform?.isMobile || platform?.isMobileApp);
+}
+
+/**
+ * Resolves the unshadowable `isReactive` execution flag for `runtimeContext`: honors an explicit
+ * boolean `runtimeContext.isReactive` override, and otherwise defaults to `true` when `trigger`
+ * is `'dynamicCodeblock'` (or omitted) and `false` for one-time triggers (`'newNote'`, `'atCursor'`).
+ */
+export function resolveIsReactive(runtimeContext?: TemplateRuntimeContext): boolean {
+	if (typeof runtimeContext?.isReactive === 'boolean') {
+		return runtimeContext.isReactive;
+	}
+	return (runtimeContext?.trigger ?? 'dynamicCodeblock') === 'dynamicCodeblock';
+}
+
+/**
+ * Resolves the active Pass 2 `RenderBudget` for `runtimeContext`: honors an explicit
+ * `runtimeContext.renderBudget` override, selects `LongFormRenderBudget` (desktop vs. mobile)
+ * for non-reactive `'newNote'` execution, and selects `INTERACTIVE_RENDER_BUDGET` otherwise.
+ */
+export function resolveTemplateRenderBudget(runtimeContext?: TemplateRuntimeContext): RenderBudget {
+	const kind: RenderBudgetKind =
+		runtimeContext?.renderBudget ??
+		(!resolveIsReactive(runtimeContext) && runtimeContext?.trigger === 'newNote'
+			? 'longForm'
+			: 'interactive');
+	if (kind === 'longForm') {
+		return isMobilePlatformFlags(runtimeContext?.platform)
+			? LONG_FORM_MOBILE_RENDER_BUDGET
+			: LONG_FORM_DESKTOP_RENDER_BUDGET;
+	}
+	return INTERACTIVE_RENDER_BUDGET;
+}
+
+/**
+ * Formats the diagnostic issue message when a render exceeds `renderLimitMs`.
+ */
+export function formatRenderTimeLimitMessage(
+	renderLimitMs: number = TEMPLATE_RENDER_LIMIT_MS,
+): string {
+	return `Template render exceeded the ${LIMIT_NUMBER_FORMATTER.format(renderLimitMs)} ms time limit`;
+}
+
+/**
+ * Formats the diagnostic issue message when a render exceeds `memoryLimit`.
+ */
+export function formatMemoryLimitMessage(memoryLimit: number = TEMPLATE_MEMORY_LIMIT): string {
+	const mb = memoryLimit / 1_000_000;
+	const formattedMb = Number.isInteger(mb)
+		? LIMIT_NUMBER_FORMATTER.format(mb)
+		: mb.toFixed(2).replace(/\.?0+$/, '');
+	return `Template render exceeded the ${formattedMb} MB memory allocation limit`;
+}
 
 /**
  * Reads a monotonic millisecond timestamp matching LiquidJS's internal `getPerformance().now()`
@@ -74,11 +188,13 @@ export function readMonotonicNowMs(): number {
 
 /**
  * Constructs an `Error` with an actionable `.hint` property when a template or filter
- * exceeds `MAX_TEMPLATE_OUTPUT_CHARS`.
+ * exceeds `maxChars`.
  */
-export function createTemplateOutputLimitError(): Error & { readonly hint: string } {
-	const mib = (MAX_TEMPLATE_OUTPUT_CHARS / (1024 * 1024)).toFixed(2);
-	const formattedChars = LIMIT_NUMBER_FORMATTER.format(MAX_TEMPLATE_OUTPUT_CHARS);
+export function createTemplateOutputLimitError(
+	maxChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
+): Error & { readonly hint: string } {
+	const mib = (maxChars / (1024 * 1024)).toFixed(2);
+	const formattedChars = LIMIT_NUMBER_FORMATTER.format(maxChars);
 	const err = new Error(
 		`Template output exceeded the ${mib} MiB (${formattedChars} character) size limit`,
 	) as Error & { hint: string };
@@ -86,11 +202,15 @@ export function createTemplateOutputLimitError(): Error & { readonly hint: strin
 	return err;
 }
 
-export function stringifyChunkWithBudget(raw: unknown, maxChars: number): string {
+export function stringifyChunkWithBudget(
+	raw: unknown,
+	maxAllowed: number,
+	budgetCapChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
+): string {
 	const value: unknown = toValue(raw);
 	if (typeof value === 'string') {
-		if (value.length > maxChars) {
-			throw createTemplateOutputLimitError();
+		if (value.length > maxAllowed) {
+			throw createTemplateOutputLimitError(budgetCapChars);
 		}
 		return value;
 	}
@@ -101,11 +221,11 @@ export function stringifyChunkWithBudget(raw: unknown, maxChars: number): string
 		const parts: string[] = [];
 		let used = 0;
 		for (let i = 0; i < value.length; i++) {
-			const part = stringifyChunkWithBudget(value[i], maxChars - used);
+			const part = stringifyChunkWithBudget(value[i], maxAllowed - used, budgetCapChars);
 			if (part.length > 0) {
 				used += part.length;
-				if (used > maxChars) {
-					throw createTemplateOutputLimitError();
+				if (used > maxAllowed) {
+					throw createTemplateOutputLimitError(budgetCapChars);
 				}
 				parts.push(part);
 			}
@@ -121,13 +241,13 @@ export function stringifyChunkWithBudget(raw: unknown, maxChars: number): string
 		const toStr = (value as { toString?: unknown }).toString;
 		scalar = typeof toStr === 'function' ? String(toStr.call(value)) : '[object Object]';
 	}
-	if (scalar.length > maxChars) {
-		throw createTemplateOutputLimitError();
+	if (scalar.length > maxAllowed) {
+		throw createTemplateOutputLimitError(budgetCapChars);
 	}
 	return scalar;
 }
 
-class BoundedEmitter implements Emitter {
+class BoundedEmitter implements InstrumentedBucketEmitter {
 	public buffer = '';
 	public readonly kind: EmitterBucketKind;
 	private readonly budget: RenderOutputBudget;
@@ -138,20 +258,21 @@ class BoundedEmitter implements Emitter {
 	}
 
 	write(html: unknown): void {
+		const capChars = this.budget.maxOutputChars;
 		const bucketUsed =
 			this.kind === 'root'
 				? this.budget.rootChars
 				: this.kind === 'layout'
 					? this.budget.layoutChars
 					: this.budget.captureChars;
-		const remainingInBucket = MAX_TEMPLATE_OUTPUT_CHARS - bucketUsed;
-		const remainingInBuffer = MAX_TEMPLATE_OUTPUT_CHARS - this.buffer.length;
+		const remainingInBucket = capChars - bucketUsed;
+		const remainingInBuffer = capChars - this.buffer.length;
 		const maxAllowed = Math.min(remainingInBucket, remainingInBuffer);
 		if (maxAllowed < 0) {
-			throw createTemplateOutputLimitError();
+			throw createTemplateOutputLimitError(capChars);
 		}
 
-		const chunk = stringifyChunkWithBudget(html, maxAllowed);
+		const chunk = stringifyChunkWithBudget(html, maxAllowed, capChars);
 		const len = chunk.length;
 		if (len === 0) {
 			return;
@@ -167,83 +288,36 @@ class BoundedEmitter implements Emitter {
 	}
 }
 
-/**
- * Formats a canonical AST node identity key `file:begin:end` for a LiquidJS `Template` node.
- */
-export function formatAstNodeKey(tpl: Template): string | null {
-	const tok = (tpl as { readonly token?: { begin?: unknown; end?: unknown; file?: unknown } })
-		.token;
-	if (!tok || typeof tok.begin !== 'number' || typeof tok.end !== 'number') {
-		return null;
+function readContextMaxOutputChars(ctxOrRoot: object | undefined): number {
+	if (!ctxOrRoot || typeof ctxOrRoot !== 'object') {
+		return MAX_TEMPLATE_OUTPUT_CHARS;
 	}
-	const file = typeof tok.file === 'string' ? tok.file.trim() : '';
-	return `${file}:${tok.begin}:${tok.end}`;
-}
-
-function isRenderTagTemplate(tpl: Template): boolean {
-	return tpl instanceof Tag && (tpl as { readonly name?: unknown }).name === 'render';
-}
-
-/**
- * Opt-in Pass-2 profiler attached only during `rhizome-sample` renders to record cumulative
- * character deltas emitted per AST node onto `'root'` and `'layout'` `BoundedEmitter`s and
- * capture the active `{% render %}` call-site chain if a runtime error is thrown inside a partial.
- */
-export class RenderTelemetryCollector {
-	public readonly rootNodeChars = new Map<string, number>();
-	public readonly layoutStoreNodeChars = new Map<string, number>();
-	public readonly activeRenderCallStack: string[] = [];
-	public failedRenderCallStack: readonly string[] | null = null;
-
-	public recordChars(kind: 'root' | 'layout', nodeKey: string, delta: number): void {
-		if (delta <= 0) {
-			return;
+	const extractCap = (candidate: unknown): number | null => {
+		if (!candidate || typeof candidate !== 'object') {
+			return null;
 		}
-		const map = kind === 'root' ? this.rootNodeChars : this.layoutStoreNodeChars;
-		map.set(nodeKey, (map.get(nodeKey) ?? 0) + delta);
+		const rb = (candidate as { renderBudget?: { maxOutputChars?: unknown } }).renderBudget;
+		return typeof rb?.maxOutputChars === 'number' ? rb.maxOutputChars : null;
+	};
+	if (TEMPLATE_TARGET_STATE_SYMBOL in ctxOrRoot) {
+		const direct = extractCap(Reflect.get(ctxOrRoot, TEMPLATE_TARGET_STATE_SYMBOL));
+		if (direct !== null) {
+			return direct;
+		}
 	}
-
-	public getNodeChars(nodeKey: string): number {
-		return this.rootNodeChars.get(nodeKey) ?? this.layoutStoreNodeChars.get(nodeKey) ?? 0;
+	const ctxInternal = ctxOrRoot as unknown as {
+		globals?: Record<PropertyKey, unknown>;
+		environments?: Record<PropertyKey, unknown>;
+	};
+	const fromGlobals = extractCap(ctxInternal.globals?.[TEMPLATE_TARGET_STATE_SYMBOL]);
+	if (fromGlobals !== null) {
+		return fromGlobals;
 	}
-
-	public getTemplateChars(tpl: Template): number {
-		const key = formatAstNodeKey(tpl);
-		return key !== null ? this.getNodeChars(key) : 0;
+	const fromEnvs = extractCap(ctxInternal.environments?.[TEMPLATE_TARGET_STATE_SYMBOL]);
+	if (fromEnvs !== null) {
+		return fromEnvs;
 	}
-
-	public isOnFailedRenderCallStack(nodeKey: string | null): boolean {
-		return (
-			nodeKey !== null &&
-			this.failedRenderCallStack !== null &&
-			this.failedRenderCallStack.includes(nodeKey)
-		);
-	}
-}
-
-/**
- * Attaches `collector` onto `rootScope` behind `RENDER_TELEMETRY_SYMBOL` so `renderTemplates`
- * observes it across root, `{% layout %}`, and `ctx.spawn()` (`{% render %}`) contexts.
- */
-export function attachRenderTelemetryCollector(
-	rootScope: Record<PropertyKey, unknown>,
-	collector: RenderTelemetryCollector,
-): void {
-	Object.defineProperty(rootScope, RENDER_TELEMETRY_SYMBOL, {
-		value: collector,
-		enumerable: false,
-		configurable: false,
-		writable: false,
-	});
-}
-
-function readRenderTelemetryCollector(ctx: Context): RenderTelemetryCollector | null {
-	if (!ctx || typeof ctx !== 'object') {
-		return null;
-	}
-	const globals = (ctx as unknown as { globals?: Record<PropertyKey, unknown> }).globals;
-	const candidate = globals?.[RENDER_TELEMETRY_SYMBOL];
-	return candidate instanceof RenderTelemetryCollector ? candidate : null;
+	return MAX_TEMPLATE_OUTPUT_CHARS;
 }
 
 function getOrCreateOutputBudget(ctx: Context): RenderOutputBudget {
@@ -254,6 +328,7 @@ function getOrCreateOutputBudget(ctx: Context): RenderOutputBudget {
 	let budget = renderOutputBudgets.get(keyObj);
 	if (!budget) {
 		budget = {
+			maxOutputChars: readContextMaxOutputChars(ctx),
 			hasRootEmitter: false,
 			inLayoutStore: false,
 			rootChars: 0,
@@ -273,73 +348,12 @@ function isLayoutStorePass(ctx: Context): boolean {
 	return getReg.call(ctx, 'blockMode') === BLOCK_MODE_STORE;
 }
 
-function* renderTemplatesInstrumented(
-	originalRenderTemplates: (
-		templates: Template[],
-		ctx: Context,
-		emitter?: Emitter,
-	) => Generator<unknown, unknown, unknown>,
-	templates: Template[],
-	ctx: Context,
-	activeEmitter: BoundedEmitter,
-	collector: RenderTelemetryCollector,
-): Generator<unknown, unknown, unknown> {
-	const kind = activeEmitter.kind === 'root' ? 'root' : 'layout';
-	for (const tpl of templates) {
-		const before = activeEmitter.buffer.length;
-		const isRender = isRenderTagTemplate(tpl);
-		const nodeKey = formatAstNodeKey(tpl);
-		if (isRender && nodeKey !== null) {
-			collector.activeRenderCallStack.push(nodeKey);
-		}
-		try {
-			yield* originalRenderTemplates([tpl], ctx, activeEmitter);
-		} catch (err) {
-			if (
-				collector.failedRenderCallStack === null &&
-				collector.activeRenderCallStack.length > 0
-			) {
-				collector.failedRenderCallStack = Object.freeze([
-					...collector.activeRenderCallStack,
-				]);
-			}
-			throw err;
-		} finally {
-			if (isRender && nodeKey !== null) {
-				collector.activeRenderCallStack.pop();
-			}
-		}
-		const delta = activeEmitter.buffer.length - before;
-		if (delta > 0 && nodeKey !== null) {
-			collector.recordChars(kind, nodeKey, delta);
-		}
-		const ctxControl = ctx as unknown as {
-			breakCalled?: boolean;
-			continueCalled?: boolean;
-		};
-		if (ctxControl.breakCalled || ctxControl.continueCalled) {
-			break;
-		}
-	}
-	return activeEmitter.buffer;
-}
-
 /**
  * Wraps `liquid.renderer.renderTemplates` idempotently so every render invocation without an
  * explicit emitter writes through a bucketed `BoundedEmitter` keyed on `ctx.renderLimit`,
- * tracking `root`, `{% layout %}`, and `{% capture %}` character budgets separately so each
- * enforces the true `3.25 MiB` (`MAX_TEMPLATE_OUTPUT_CHARS`) limit without double-charging
- * layout or captured strings when they are later emitted to root.
- *
- * @remarks
- * (spec-change, 2026-11-24) Extended per `docs/spec/Extended Explain Plan.md` §7.4 to record
- * opt-in per-AST-node character deltas and `{% render %}` call-site error stacks when a
- * `RenderTelemetryCollector` is attached on `ctx.globals`, with zero overhead in production renders.
- *
- * SUPERSEDED (design, 2026-11-20): LiquidJS `10.31.0`'s built-in `SimpleEmitter` concatenates output into
- * `this.buffer` without charging `ctx.memoryLimit`. Separating `rootChars`, `layoutChars`, and
- * `captureChars` per `ctx.renderLimit` ensures final output is measured at its true size while
- * still capping unrendered `{% capture %}` loops and oversized `{% layout %}` bodies.
+ * tracking `root`, `{% layout %}`, and `{% capture %}` character buckets separately so each
+ * enforces the active `RenderBudget.maxOutputChars` ceiling independently without layout or
+ * capture passes depleting `rootChars` ahead of final root emission.
  */
 export function installBoundedTemplateRenderer(liquid: Liquid): void {
 	const renderer = liquid.renderer as unknown as {
@@ -432,7 +446,7 @@ export function installBoundedTemplateRenderer(liquid: Liquid): void {
 /**
  * Checks the active LiquidJS `ctx.renderLimit` deadline against `readMonotonicNowMs()`,
  * throwing LiquidJS's native `"template render limit exceeded"` error if the render has
- * exceeded `TEMPLATE_RENDER_LIMIT_MS`. No-op when invoked outside a LiquidJS `Context`.
+ * exceeded the active `renderLimitMs`. No-op when invoked outside a LiquidJS `Context`.
  */
 export function checkFilterRenderLimit(filterThis: LiquidFilterThis | void): void {
 	if (!filterThis || typeof filterThis !== 'object') {
@@ -447,18 +461,45 @@ export function checkFilterRenderLimit(filterThis: LiquidFilterThis | void): voi
 }
 
 /**
- * Throws an actionable `3.25 MiB` template output size error when `chars` exceeds
- * `MAX_TEMPLATE_OUTPUT_CHARS`.
+ * Resolves the active `maxOutputChars` cap from an explicit character limit, a `LiquidFilterThis`
+ * filter binding, or a LiquidJS `Context`, falling back to `MAX_TEMPLATE_OUTPUT_CHARS`.
  */
-export function checkFilterOutputSize(chars: number): void {
-	if (chars > MAX_TEMPLATE_OUTPUT_CHARS) {
-		throw createTemplateOutputLimitError();
+function resolveFilterMaxOutputChars(
+	limitOrContext?: number | LiquidFilterThis | Context | void,
+): number {
+	if (typeof limitOrContext === 'number') {
+		return limitOrContext;
+	}
+	if (!limitOrContext || typeof limitOrContext !== 'object') {
+		return MAX_TEMPLATE_OUTPUT_CHARS;
+	}
+	if (
+		'context' in limitOrContext &&
+		limitOrContext.context &&
+		typeof limitOrContext.context === 'object'
+	) {
+		return readContextMaxOutputChars(limitOrContext.context);
+	}
+	return readContextMaxOutputChars(limitOrContext);
+}
+
+/**
+ * Throws an actionable template output size error when `chars` exceeds the active budget's
+ * `maxOutputChars` (or `MAX_TEMPLATE_OUTPUT_CHARS` when invoked without context).
+ */
+export function checkFilterOutputSize(
+	chars: number,
+	limitOrContext?: number | LiquidFilterThis | Context | void,
+): void {
+	const maxChars = resolveFilterMaxOutputChars(limitOrContext);
+	if (chars > maxChars) {
+		throw createTemplateOutputLimitError(maxChars);
 	}
 }
 
 /**
  * Estimates serialized YAML frontmatter character length for a plain staged `frontmatter` object
- * (including `---\n...\n---\n` delimiters when non-empty), throwing `createTemplateOutputLimitError()`
+ * (including `---\n...\n---\n` delimiters when non-empty), throwing `createTemplateOutputLimitError(maxChars)`
  * immediately if accumulated characters exceed `maxChars`.
  */
 export function measureSerializedFrontmatterCharsBounded(
@@ -470,7 +511,7 @@ export function measureSerializedFrontmatterCharsBounded(
 	const addChars = (delta: number): void => {
 		total += delta;
 		if (total > maxChars) {
-			throw createTemplateOutputLimitError();
+			throw createTemplateOutputLimitError(maxChars);
 		}
 	};
 

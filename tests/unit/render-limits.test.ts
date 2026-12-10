@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	buildRhizomeTemplateContext,
+	buildTemplateExplainPlanCallout,
+	evaluateInlineRhizomeExpression,
+	INTERACTIVE_RENDER_BUDGET,
+	isReactiveTemplateContext,
+	LONG_FORM_DESKTOP_RENDER_BUDGET,
+	LONG_FORM_MOBILE_RENDER_BUDGET,
 	MAX_TEMPLATE_OUTPUT_CHARS,
 	parsedTemplateHasLoopTag,
 	parseRhizomeTemplatePass1,
 	parseRhizomeTemplatePass1Async,
+	readActiveRenderBudget,
 	renderParsedRhizomeTemplate,
 	renderRhizomeTemplate,
 	RenderTelemetryCollector,
+	resolveIsReactive,
+	resolveTemplateRenderBudget,
+	TEMPLATE_MEMORY_LIMIT,
 	TEMPLATE_RENDER_LIMIT_MS,
+	withInlineFilterForTesting,
 } from '../../src/core/templates';
 
 describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
@@ -229,17 +241,71 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		expect(parsedTemplateHasLoopTag(partialSource, parsedWithPartial)).toBe(true);
 	});
 
-	it('enforces the 3.25 MiB cap across staged frontmatter + Markdown and records AST telemetry & failing partial call stacks', async () => {
+	it('enforces active render budgets across staged frontmatter + Markdown and records AST telemetry & failing partial call stacks', async () => {
 		const bigText = 'm'.repeat(2_000_000);
 		const fmOverflowSource =
 			'{% query q %}#x{% endquery %}{% assign big = query.q[0] %}{% frontmatter big as body_copy %}{{ big }}';
-		const fmOverflowRes = await renderRhizomeTemplate(fmOverflowSource, {
+
+		// Reactive template preview (`trigger: 'newNote', isReactive: true`) enforces 3.25 MiB
+		const reactivePreviewRes = await renderRhizomeTemplate(fmOverflowSource, {
 			runQueries: async () => ({ q: [bigText] }),
-			runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
+			runtimeContext: { trigger: 'newNote', isReactive: true, timeZone: 'UTC' },
 		});
-		expect(fmOverflowRes.ok).toBe(false);
-		expect(fmOverflowRes.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
-		expect(fmOverflowRes.diagnostics[0]?.issue).toContain('3.25 MiB');
+		expect(reactivePreviewRes.ok).toBe(false);
+		expect(reactivePreviewRes.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+		expect(reactivePreviewRes.diagnostics[0]?.issue).toContain('3.25 MiB');
+
+		// One-time newNote (`isReactive: false`) succeeds on 2M + 2M (~3.81 MiB)
+		const oneTimeOkRes = await renderRhizomeTemplate(fmOverflowSource, {
+			runQueries: async () => ({ q: [bigText] }),
+			runtimeContext: { trigger: 'newNote', isReactive: false, timeZone: 'UTC' },
+		});
+		expect(oneTimeOkRes.ok).toBe(true);
+		expect(oneTimeOkRes.markdown.length).toBe(2_000_000);
+		expect(oneTimeOkRes.hasFrontmatterMutations).toBe(true);
+
+		// Mobile LongFormRenderBudget fails at 8.00 MiB (5M + 5M > 8,388,608)
+		const text5M = 'm'.repeat(5_000_000);
+		const mobileOverflowRes = await renderRhizomeTemplate(fmOverflowSource, {
+			runQueries: async () => ({ q: [text5M] }),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: true, isDesktop: false },
+				timeZone: 'UTC',
+			},
+		});
+		expect(mobileOverflowRes.ok).toBe(false);
+		expect(mobileOverflowRes.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+		expect(mobileOverflowRes.diagnostics[0]?.issue).toContain('8.00 MiB (8,388,608 character)');
+
+		// Desktop LongFormRenderBudget succeeds on 5M + 5M (~9.54 MiB) and fails at 16.00 MiB (9M + 9M)
+		const desktop5MRes = await renderRhizomeTemplate(fmOverflowSource, {
+			runQueries: async () => ({ q: [text5M] }),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: false, isDesktop: true },
+				timeZone: 'UTC',
+			},
+		});
+		expect(desktop5MRes.ok).toBe(true);
+
+		const text9M = 'm'.repeat(9_000_000);
+		const desktopOverflowRes = await renderRhizomeTemplate(fmOverflowSource, {
+			runQueries: async () => ({ q: [text9M] }),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: false, isDesktop: true },
+				timeZone: 'UTC',
+			},
+		});
+		expect(desktopOverflowRes.ok).toBe(false);
+		expect(desktopOverflowRes.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+		expect(desktopOverflowRes.diagnostics[0]?.issue).toContain(
+			'16.00 MiB (16,777,216 character)',
+		);
 
 		const files = new Map<string, string>([
 			[
@@ -293,5 +359,310 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		expect(errRes.ok).toBe(false);
 		expect(collector2.failedRenderCallStack).not.toBeNull();
 		expect(collector2.failedRenderCallStack).toHaveLength(1);
+	});
+
+	it('resolves InteractiveRenderBudget vs. LongFormRenderBudget across all trigger, reactivity, and platform combinations', () => {
+		expect(INTERACTIVE_RENDER_BUDGET).toEqual({
+			kind: 'interactive',
+			tier: 'interactive',
+			renderLimitMs: 5_000,
+			memoryLimit: 32_000_000,
+			maxOutputChars: 3_407_872,
+		});
+		expect(TEMPLATE_MEMORY_LIMIT).toBe(32_000_000);
+		expect(LONG_FORM_MOBILE_RENDER_BUDGET).toEqual({
+			kind: 'longForm',
+			tier: 'mobile',
+			renderLimitMs: 15_000,
+			memoryLimit: 64_000_000,
+			maxOutputChars: 8_388_608,
+		});
+		expect(LONG_FORM_DESKTOP_RENDER_BUDGET).toEqual({
+			kind: 'longForm',
+			tier: 'desktop',
+			renderLimitMs: 30_000,
+			memoryLimit: 128_000_000,
+			maxOutputChars: 16_777_216,
+		});
+
+		// Default omitted context -> reactive + interactive
+		expect(resolveIsReactive()).toBe(true);
+		expect(resolveTemplateRenderBudget()).toBe(INTERACTIVE_RENDER_BUDGET);
+
+		// Explicit dynamicCodeblock -> reactive + interactive
+		expect(resolveIsReactive({ trigger: 'dynamicCodeblock' })).toBe(true);
+		expect(resolveTemplateRenderBudget({ trigger: 'dynamicCodeblock' })).toBe(
+			INTERACTIVE_RENDER_BUDGET,
+		);
+
+		// Reactive preview of a template in TemplateDirectory (`trigger: 'newNote', isReactive: true`) -> interactive
+		expect(resolveIsReactive({ trigger: 'newNote', isReactive: true })).toBe(true);
+		expect(resolveTemplateRenderBudget({ trigger: 'newNote', isReactive: true })).toBe(
+			INTERACTIVE_RENDER_BUDGET,
+		);
+
+		// One-time newNote on desktop vs mobile (`isMobile` and `isMobileApp`)
+		expect(resolveIsReactive({ trigger: 'newNote' })).toBe(false);
+		expect(resolveTemplateRenderBudget({ trigger: 'newNote' })).toBe(
+			LONG_FORM_DESKTOP_RENDER_BUDGET,
+		);
+		expect(
+			resolveTemplateRenderBudget({
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: true, isDesktop: false },
+			}),
+		).toBe(LONG_FORM_MOBILE_RENDER_BUDGET);
+		expect(
+			resolveTemplateRenderBudget({
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: false, isMobileApp: true },
+			}),
+		).toBe(LONG_FORM_MOBILE_RENDER_BUDGET);
+
+		// atCursor is non-reactive (`isReactive: false`) yet keeps InteractiveRenderBudget
+		expect(resolveIsReactive({ trigger: 'atCursor' })).toBe(false);
+		expect(resolveTemplateRenderBudget({ trigger: 'atCursor', isReactive: false })).toBe(
+			INTERACTIVE_RENDER_BUDGET,
+		);
+
+		// Explicit renderBudget: 'interactive' override (e.g. CollectTemplateInputs / NewNoteFromUnresolvedLink)
+		expect(
+			resolveTemplateRenderBudget({
+				trigger: 'newNote',
+				isReactive: false,
+				renderBudget: 'interactive',
+			}),
+		).toBe(INTERACTIVE_RENDER_BUDGET);
+	});
+
+	it('propagates unshadowable isReactive and renderBudget across root, assign shadowing, {% render %} partials, {% layout %} chains, and inline expressions', async () => {
+		const rootPreview = buildRhizomeTemplateContext(
+			{},
+			{ trigger: 'newNote', isReactive: true },
+		);
+		expect(isReactiveTemplateContext(rootPreview)).toBe(true);
+		expect(readActiveRenderBudget(rootPreview)).toBe(INTERACTIVE_RENDER_BUDGET);
+		expect('@isReactive' in rootPreview).toBe(false);
+
+		const files = new Map<string, string>([
+			[
+				'◊Rhizome/partials/probe.md',
+				'{% assign isReactive = "shadowed-partial" %}{{ "p" | probe_reactive }}',
+			],
+			[
+				'◊Rhizome/layouts/shell.md',
+				'{% assign isReactive = "shadowed-layout" %}{{ "l" | probe_reactive }}:{% block %}{% endblock %}',
+			],
+		]);
+		const source =
+			"{% layout 'shell' %}{% assign isReactive = true %}{% capture isReactive %}cap{% endcapture %}{{ 'r' | probe_reactive }}:{% render 'probe' %}";
+
+		for (const expectedReactive of [true, false]) {
+			const parsed = parseRhizomeTemplatePass1(
+				'placeholder',
+				undefined,
+				async (p) => files.get(p) ?? null,
+			);
+			parsed.liquid.registerFilter(
+				'probe_reactive',
+				function (this: { context: Parameters<typeof isReactiveTemplateContext>[0] }, v) {
+					return `${String(v)}=${String(isReactiveTemplateContext(this.context))}/${readActiveRenderBudget(this.context).tier}`;
+				},
+			);
+			const reparsed: typeof parsed = {
+				...parsed,
+				templates: parsed.liquid.parse(source),
+			};
+			const res = await renderParsedRhizomeTemplate(
+				source,
+				reparsed,
+				{},
+				{
+					trigger: 'newNote',
+					isReactive: expectedReactive,
+					platform: { isMobile: true, isDesktop: false },
+				},
+			);
+			expect(res.ok).toBe(true);
+			const expectedTier = expectedReactive ? 'interactive' : 'mobile';
+			expect(res.markdown).toBe(
+				`l=${String(expectedReactive)}/${expectedTier}:r=${String(expectedReactive)}/${expectedTier}:p=${String(expectedReactive)}/${expectedTier}`,
+			);
+		}
+
+		// Inline expressions default to isReactive: true and honor explicit runtimeContext.isReactive: false
+		withInlineFilterForTesting(
+			'inline_probe_reactive',
+			function (this: { context: Parameters<typeof isReactiveTemplateContext>[0] }, v) {
+				return `${String(v)}:${String(isReactiveTemplateContext(this.context))}`;
+			},
+			() => {
+				const defInline = evaluateInlineRhizomeExpression(
+					'"ok" | inline_probe_reactive',
+					null,
+				);
+				expect(defInline).toEqual({ ok: true, markdown: 'ok:true' });
+
+				const nonReactiveInline = evaluateInlineRhizomeExpression(
+					'"ok" | inline_probe_reactive',
+					null,
+					{ trigger: 'atCursor', isReactive: false },
+				);
+				expect(nonReactiveInline).toEqual({ ok: true, markdown: 'ok:false' });
+			},
+		);
+	});
+
+	it('lifts formatting filter / {% callout %} output caps and reports dynamic time & memory limits under LongFormRenderBudget', async () => {
+		const chunk100k = 'k'.repeat(100_000);
+		const rows4Mb = Array.from({ length: 40 }, () => ({ body: chunk100k }));
+
+		for (const expr of [
+			'{{ query.q | map: body | list }}',
+			'{{ query.q | table }}',
+			'{% callout "note", "Big" %}{% for r in query.q %}{{ r.body }}\n{% endfor %}{% endcallout %}',
+		]) {
+			const src = `{% query q %}#x{% endquery %}${expr}`;
+			const reactiveRes = await renderRhizomeTemplate(src, {
+				runQueries: async () => ({ q: rows4Mb }),
+				runtimeContext: { trigger: 'newNote', isReactive: true },
+			});
+			expect(reactiveRes.ok).toBe(false);
+			expect(reactiveRes.diagnostics[0]?.issue).toContain('3.25 MiB');
+
+			const longFormRes = await renderRhizomeTemplate(src, {
+				runQueries: async () => ({ q: rows4Mb }),
+				runtimeContext: { trigger: 'newNote', isReactive: false },
+			});
+			expect(longFormRes.ok).toBe(true);
+			expect(longFormRes.markdown.length).toBeGreaterThan(MAX_TEMPLATE_OUTPUT_CHARS);
+		}
+
+		// Dynamic time limit diagnostics: 15,000 ms on mobile vs 30,000 ms on desktop
+		// Simulate 20,000 ms elapsed after render start: exceeds mobile (15,000 ms) but passes desktop (30,000 ms)
+		const loopSrc = '{% query q %}#x{% endquery %}{% for x in query.q %}{{ x }}{% endfor %}';
+		let nowCalls = 0;
+		let simulatedElapsedMs = 20_000;
+		vi.spyOn(performance, 'now').mockImplementation(() => {
+			nowCalls += 1;
+			return nowCalls === 1 ? 1_000 : 1_000 + simulatedElapsedMs;
+		});
+		const mobileTimeout = await renderRhizomeTemplate(loopSrc, {
+			runQueries: async () => ({ q: ['a', 'b'] }),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: true, isDesktop: false },
+			},
+		});
+		expect(mobileTimeout.ok).toBe(false);
+		expect(mobileTimeout.diagnostics[0]?.issue).toContain('15,000 ms');
+
+		nowCalls = 0;
+		const desktopUnder30s = await renderRhizomeTemplate(loopSrc, {
+			runQueries: async () => ({ q: ['a', 'b'] }),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: false, isDesktop: true },
+			},
+		});
+		expect(desktopUnder30s.ok).toBe(true);
+		expect(desktopUnder30s.markdown).toBe('ab');
+
+		nowCalls = 0;
+		simulatedElapsedMs = 35_000;
+		const desktopTimeout = await renderRhizomeTemplate(loopSrc, {
+			runQueries: async () => ({ q: ['a', 'b'] }),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: false, isDesktop: true },
+			},
+		});
+		expect(desktopTimeout.ok).toBe(false);
+		expect(desktopTimeout.diagnostics[0]?.issue).toContain('30,000 ms');
+		vi.restoreAllMocks();
+
+		// Dynamic memory allocation limit diagnostics: 32 MB vs 64 MB vs 128 MB
+		// LiquidJS built-in `split` charges `ctx.memoryLimit` per allocated array element/string
+		const memSrc =
+			'{% assign s = "a,b" %}{% for i in (1..26) %}{% assign s = s | append: "," | append: s %}{% endfor %}{{ s | split: "," | size }}';
+		const interactiveMem = await renderRhizomeTemplate(memSrc, {
+			runQueries: async () => ({}),
+			runtimeContext: { trigger: 'dynamicCodeblock', isReactive: true },
+		});
+		expect(interactiveMem.ok).toBe(false);
+		expect(interactiveMem.diagnostics[0]?.issue).toContain('32 MB memory allocation limit');
+
+		const mobileMem = await renderRhizomeTemplate(memSrc, {
+			runQueries: async () => ({}),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: true, isDesktop: false },
+			},
+		});
+		expect(mobileMem.ok).toBe(false);
+		expect(mobileMem.diagnostics[0]?.issue).toContain('64 MB memory allocation limit');
+
+		const desktopMem = await renderRhizomeTemplate(memSrc, {
+			runQueries: async () => ({}),
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: false,
+				platform: { isMobile: false, isDesktop: true },
+			},
+		});
+		expect(desktopMem.ok).toBe(false);
+		expect(desktopMem.diagnostics[0]?.issue).toContain('128 MB memory allocation limit');
+
+		// Explain plan Output Size reflects 16 MB production cap for simulated newNote vs 3.3 MB for dynamicCodeblock
+		const explainSrc = 'Hello world';
+		const explainParsed = parseRhizomeTemplatePass1(explainSrc);
+		const explainRender = await renderParsedRhizomeTemplate(explainSrc, explainParsed, {});
+		const dynExplain = buildTemplateExplainPlanCallout({
+			source: explainSrc,
+			parsed: explainParsed,
+			renderResult: explainRender,
+			runtimeContext: { trigger: 'dynamicCodeblock', isReactive: true },
+			metricsByName: new Map(),
+			waveByQueryName: new Map(),
+			lazyQueryNames: new Set(),
+		});
+		expect(dynExplain.calloutMarkdown).toContain('(cap: `3.3 MB`)');
+
+		const newNoteDesktopExplain = buildTemplateExplainPlanCallout({
+			source: explainSrc,
+			parsed: explainParsed,
+			renderResult: explainRender,
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: true,
+				renderBudget: 'interactive',
+				platform: { isMobile: false, isDesktop: true },
+			},
+			metricsByName: new Map(),
+			waveByQueryName: new Map(),
+			lazyQueryNames: new Set(),
+		});
+		expect(newNoteDesktopExplain.calloutMarkdown).toContain('(cap: `16 MB`)');
+
+		const newNoteMobileExplain = buildTemplateExplainPlanCallout({
+			source: explainSrc,
+			parsed: explainParsed,
+			renderResult: explainRender,
+			runtimeContext: {
+				trigger: 'newNote',
+				isReactive: true,
+				platform: { isMobile: true, isDesktop: false },
+			},
+			metricsByName: new Map(),
+			waveByQueryName: new Map(),
+			lazyQueryNames: new Set(),
+		});
+		expect(newNoteMobileExplain.calloutMarkdown).toContain('(cap: `8 MB`)');
 	});
 });

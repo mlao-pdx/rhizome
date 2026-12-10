@@ -404,10 +404,23 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 			expect(statusEnv.ok).toBe(true);
 			if (statusEnv.ok) {
 				expect(statusEnv.data.vaultName).toBe('obsidian-narradin');
+				expect(statusEnv.data.isMobile).toBe(false);
 				expect(statusEnv.data.settled).toBe(true);
 				expect(statusEnv.data.hasDevFlushAndSettle).toBe(true);
 			}
 			expect(settledCount).toBe(1);
+
+			(simulatedApp as { isMobile?: boolean }).isMobile = true;
+			const mobileStatusEnv = await runProbe<PluginStatusOutput>(
+				'plugin-status',
+				{ settle: false },
+				{ repoRoot: REPO_ROOT, execFileImpl: evalExecFile },
+			);
+			expect(mobileStatusEnv.ok).toBe(true);
+			if (mobileStatusEnv.ok) {
+				expect(mobileStatusEnv.data.isMobile).toBe(true);
+			}
+			(simulatedApp as { isMobile?: boolean }).isMobile = false;
 
 			const roundtripEnv = await runProbe<TestSandboxRoundtripOutput>(
 				'test-sandbox-roundtrip',

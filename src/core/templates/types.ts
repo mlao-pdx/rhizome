@@ -109,6 +109,35 @@ export function isRawNormalizedDocument(val: unknown): val is NormalizedDocument
 export type TemplateTrigger = 'newNote' | 'atCursor' | 'dynamicCodeblock';
 
 /**
+ * Pass 2 render budget class: `'interactive'` for live/reactive DOM views and interactive
+ * editor triggers, or `'longForm'` for one-time `NewNoteFromTemplate` note generation.
+ */
+export type RenderBudgetKind = 'interactive' | 'longForm';
+
+/**
+ * Resolved Pass 2 render budget tier after platform scaling (`'interactive'`, `'mobile'`, or `'desktop'`).
+ */
+export type RenderBudgetTier = 'interactive' | 'mobile' | 'desktop';
+
+/**
+ * Frozen Pass 2 execution ceilings governing wall-clock render time, LiquidJS filter
+ * memory allocation units, and UTF-16 output character count.
+ */
+export interface RenderBudget {
+	readonly kind: RenderBudgetKind;
+	readonly tier: RenderBudgetTier;
+	readonly renderLimitMs: number;
+	readonly memoryLimit: number;
+	readonly maxOutputChars: number;
+}
+
+/**
+ * Unshadowable `Symbol` key storing `TemplateTargetState` on `rootScope` (`ctx.globals`),
+ * shared between `template-target-state.ts` and `render-limits.ts`.
+ */
+export const TEMPLATE_TARGET_STATE_SYMBOL = Symbol.for('rhizome.templateTargetState');
+
+/**
  * Post-creation tab behavior for a `"newNote"` template block, controlled on the opening
  * codeblock fence (`rhizome [active|closed]`).
  */
@@ -268,6 +297,8 @@ export interface TemplateRuntimeContext {
 	readonly platform?: Partial<TemplatePlatformFlags> | undefined;
 	readonly headingLevel?: number | undefined;
 	readonly trigger?: TemplateTrigger | undefined;
+	readonly isReactive?: boolean | undefined;
+	readonly renderBudget?: RenderBudgetKind | undefined;
 	readonly tabMode?: TemplateTargetTabMode | undefined;
 	readonly template?: TemplateMetadataObject | null | undefined;
 	readonly initialTargetPath?: string | undefined;

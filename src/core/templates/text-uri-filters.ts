@@ -157,7 +157,7 @@ export const squishFilter = markStructuredEagerFilter(function squishFilterImpl(
 ): string {
 	checkFilterRenderLimit(this);
 	const out = coerceTextString(value).replace(/\s+/g, ' ').trim();
-	checkFilterOutputSize(out.length);
+	checkFilterOutputSize(out.length, this);
 	return out;
 });
 
@@ -166,11 +166,12 @@ function replaceWithPosition(
 	search: string,
 	replacement: string,
 	atMode: string | null,
+	filterThis?: LiquidFilterThis | void,
 ): string {
 	if (atMode === null) {
 		if (search.length === 0) {
 			const predicted = input.length + (input.length + 1) * replacement.length;
-			checkFilterOutputSize(predicted);
+			checkFilterOutputSize(predicted, filterThis);
 			return replacement + input.split('').join(replacement) + replacement;
 		}
 		if (replacement.length > search.length) {
@@ -181,7 +182,7 @@ function replaceWithPosition(
 				const foundIdx = input.indexOf(search, scanPos);
 				if (foundIdx === -1) break;
 				predicted += delta;
-				checkFilterOutputSize(predicted);
+				checkFilterOutputSize(predicted, filterThis);
 				scanPos = foundIdx + search.length;
 			}
 			if (predicted === input.length) {
@@ -193,17 +194,17 @@ function replaceWithPosition(
 	if (atMode === 'first') {
 		const idx = input.indexOf(search);
 		if (idx === -1) return input;
-		checkFilterOutputSize(input.length - search.length + replacement.length);
+		checkFilterOutputSize(input.length - search.length + replacement.length, filterThis);
 		return input.slice(0, idx) + replacement + input.slice(idx + search.length);
 	}
 	if (atMode === 'last') {
 		if (search.length === 0) {
-			checkFilterOutputSize(input.length + replacement.length);
+			checkFilterOutputSize(input.length + replacement.length, filterThis);
 			return input + replacement;
 		}
 		const idx = input.lastIndexOf(search);
 		if (idx === -1) return input;
-		checkFilterOutputSize(input.length - search.length + replacement.length);
+		checkFilterOutputSize(input.length - search.length + replacement.length, filterThis);
 		return input.slice(0, idx) + replacement + input.slice(idx + search.length);
 	}
 	throw new Error(`Invalid 'at:' value '${atMode}': expected '"first"' or '"last"'.`);
@@ -224,8 +225,8 @@ export const replaceFilter = markStructuredEagerFilter(function replaceFilterImp
 	const rawAt = args.named.get('at');
 	const atMode =
 		rawAt === undefined || rawAt === null ? null : coerceTextString(rawAt).trim().toLowerCase();
-	const out = replaceWithPosition(str, search, replacement, atMode);
-	checkFilterOutputSize(out.length);
+	const out = replaceWithPosition(str, search, replacement, atMode, this);
+	checkFilterOutputSize(out.length, this);
 	return out;
 });
 
@@ -243,8 +244,8 @@ export const removeFilter = markStructuredEagerFilter(function removeFilterImpl(
 	const rawAt = args.named.get('at');
 	const atMode =
 		rawAt === undefined || rawAt === null ? null : coerceTextString(rawAt).trim().toLowerCase();
-	const out = replaceWithPosition(str, sub, '', atMode);
-	checkFilterOutputSize(out.length);
+	const out = replaceWithPosition(str, sub, '', atMode, this);
+	checkFilterOutputSize(out.length, this);
 	return out;
 });
 
@@ -360,7 +361,7 @@ export const uriFilter = markStructuredEagerFilter(function uriFilterImpl(
 			`Invalid 'mode:' value '${mode}' in '| uri': expected '"component"' or '"full"'.`,
 		);
 	}
-	checkFilterOutputSize(out.length);
+	checkFilterOutputSize(out.length, this);
 	return out;
 });
 

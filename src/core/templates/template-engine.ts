@@ -25,10 +25,12 @@ import {
 import {
 	attachRenderTelemetryCollector,
 	checkFilterOutputSize,
+	formatMemoryLimitMessage,
+	formatRenderTimeLimitMessage,
 	installBoundedTemplateRenderer,
-	MAX_TEMPLATE_OUTPUT_CHARS,
 	measureSerializedFrontmatterCharsBounded,
 	type RenderTelemetryCollector,
+	resolveTemplateRenderBudget,
 	TEMPLATE_MEMORY_LIMIT,
 	TEMPLATE_MEMORY_LIMIT_HINT,
 	TEMPLATE_RENDER_LIMIT_MS,
@@ -59,6 +61,7 @@ import {
 } from './temporal-drop';
 import type {
 	ExtractedQueryBlock,
+	RenderBudget,
 	TemplateDiagnostic,
 	TemplateDiagnosticCode,
 	TemplateExecutionCallbacks,
@@ -85,6 +88,7 @@ export function extractLiquidErrorDiagnostic(
 	defaultHint: string | null,
 	fileSources?: ReadonlyMap<string, string>,
 	fallbackFile: string | null = null,
+	activeBudget?: RenderBudget,
 ): TemplateDiagnostic {
 	if (err instanceof TaggedTemplateDiagnosticError) {
 		return err.templateDiagnostic;
@@ -139,10 +143,10 @@ export function extractLiquidErrorDiagnostic(
 
 	const lowerMsg = rawMessage.toLowerCase();
 	if (lowerMsg.includes('template render limit exceeded')) {
-		rawMessage = 'Template render exceeded the 5,000 ms time limit';
+		rawMessage = formatRenderTimeLimitMessage(activeBudget?.renderLimitMs);
 		resolvedHint = TEMPLATE_RENDER_TIME_LIMIT_HINT;
 	} else if (lowerMsg.includes('memory alloc limit exceeded')) {
-		rawMessage = 'Template render exceeded the 32 MB memory allocation limit';
+		rawMessage = formatMemoryLimitMessage(activeBudget?.memoryLimit);
 		resolvedHint = TEMPLATE_MEMORY_LIMIT_HINT;
 	} else {
 		const retiredTagMatch = /tag "([^"]+)" not found/i.exec(rawMessage);
@@ -1300,6 +1304,7 @@ export async function renderParsedRhizomeTemplate(
 	const allowFailedQueries = options?.allowFailedQueries === true;
 
 	const executePass2 = async (): Promise<TemplateRenderResult> => {
+		const activeBudget = resolveTemplateRenderBudget(runtimeContext);
 		parsed.env.uncutQueryPaths.clear();
 		parsed.env.lazyCutoffCallouts.length = 0;
 		parsed.env.lazyQueryNames = null;
@@ -1549,8 +1554,8 @@ export async function renderParsedRhizomeTemplate(
 			}
 			const renderedRaw: unknown = await parsed.liquid.render(templates, rootScope, {
 				globals: rootScope,
-				renderLimit: TEMPLATE_RENDER_LIMIT_MS,
-				memoryLimit: TEMPLATE_MEMORY_LIMIT,
+				renderLimit: activeBudget.renderLimitMs,
+				memoryLimit: activeBudget.memoryLimit,
 			});
 			const renderedMarkdown = typeof renderedRaw === 'string' ? renderedRaw : '';
 			const allCallouts = [calloutsMarkdown, ...parsed.env.lazyCutoffCallouts]
@@ -1562,15 +1567,18 @@ export async function renderParsedRhizomeTemplate(
 					: renderedMarkdown.trim().length === 0
 						? allCallouts
 						: `${allCallouts}\n\n${renderedMarkdown}`;
-			checkFilterOutputSize(finalMarkdown.length);
+			checkFilterOutputSize(finalMarkdown.length, activeBudget.maxOutputChars);
 
 			const targetState = readTemplateTargetState(rootScope);
 			if (targetState?.hasFrontmatterMutations) {
 				const stagedFmChars = measureSerializedFrontmatterCharsBounded(
 					targetState.frontmatterSnapshot,
-					MAX_TEMPLATE_OUTPUT_CHARS,
+					activeBudget.maxOutputChars,
 				);
-				checkFilterOutputSize(finalMarkdown.length + stagedFmChars);
+				checkFilterOutputSize(
+					finalMarkdown.length + stagedFmChars,
+					activeBudget.maxOutputChars,
+				);
 			}
 			const newNoteFields =
 				targetState?.trigger === 'newNote'
@@ -1617,6 +1625,8 @@ export async function renderParsedRhizomeTemplate(
 				'TEMPLATE_RENDER_ERROR',
 				'Verify the template expressions and filter arguments inside this codeblock.',
 				parsed.env.fileSources,
+				null,
+				activeBudget,
 			);
 			const frozenDiags = Object.freeze([renderDiag]);
 			return Object.freeze({
@@ -1776,6 +1786,8 @@ export async function renderRhizomeTemplate(
 			'TEMPLATE_RENDER_ERROR',
 			'Verify the template expressions and filter arguments inside this codeblock.',
 			parsed.env.fileSources,
+			null,
+			resolveTemplateRenderBudget(callbacks.runtimeContext),
 		);
 		const frozenDiags = Object.freeze([renderDiag]);
 		return Object.freeze({

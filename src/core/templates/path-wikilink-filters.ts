@@ -287,7 +287,7 @@ export function wikilinkFilter(
 			const neighbors = getWindowNeighborsFromCollection(items, i);
 			const formatted = formatSingleWikilink(items[i], args, ctx, neighbors);
 			totalChars += formatted.length;
-			checkFilterOutputSize(totalChars);
+			checkFilterOutputSize(totalChars, this);
 			out.push(formatted);
 		}
 		return out;
@@ -295,7 +295,7 @@ export function wikilinkFilter(
 
 	checkFilterRenderLimit(this);
 	const formatted = formatSingleWikilink(u, args, ctx);
-	checkFilterOutputSize(formatted.length);
+	checkFilterOutputSize(formatted.length, this);
 	return formatted;
 }
 

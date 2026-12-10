@@ -288,7 +288,7 @@ export const tableFilter = markLazyFilter(function tableFilterImpl(
 	const dividerLine = `| ${dividerCells.join(' | ')} |`;
 	const lines: string[] = [headerLine, dividerLine];
 	let totalChars = 1 + headerLine.length + 1 + dividerLine.length + 1;
-	checkFilterOutputSize(totalChars);
+	checkFilterOutputSize(totalChars, this);
 
 	for (let i = 0; i < rows.length; i++) {
 		if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
@@ -304,11 +304,11 @@ export const tableFilter = markLazyFilter(function tableFilterImpl(
 		});
 		const rowLine = `| ${rowCells.join(' | ')} |`;
 		totalChars += rowLine.length + 1;
-		checkFilterOutputSize(totalChars);
+		checkFilterOutputSize(totalChars, this);
 		lines.push(rowLine);
 	}
 
 	const rendered = `\n${lines.join('\n')}\n`;
-	checkFilterOutputSize(rendered.length);
+	checkFilterOutputSize(rendered.length, this);
 	return rendered;
 });

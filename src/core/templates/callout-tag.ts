@@ -28,6 +28,7 @@ import {
 	parseArgListFromString,
 } from './rhizome-arg-parser';
 import { TaggedTemplateDiagnosticError } from './target-tag';
+import { readActiveRenderBudget } from './template-target-state';
 import {
 	installTemporalTokenizerExtensions,
 	TemporalDrop,
@@ -176,12 +177,18 @@ function coerceHeaderScalar(raw: unknown): string {
 
 class CalloutLocalEmitter implements Emitter {
 	public buffer = '';
+	private readonly maxOutputChars: number;
+
+	public constructor(maxOutputChars: number = MAX_TEMPLATE_OUTPUT_CHARS) {
+		this.maxOutputChars = maxOutputChars;
+	}
+
 	public write(html: unknown): void {
-		const maxAllowed = MAX_TEMPLATE_OUTPUT_CHARS - this.buffer.length;
+		const maxAllowed = this.maxOutputChars - this.buffer.length;
 		if (maxAllowed < 0) {
-			throw createTemplateOutputLimitError();
+			throw createTemplateOutputLimitError(this.maxOutputChars);
 		}
-		const chunk = stringifyChunkWithBudget(html, maxAllowed);
+		const chunk = stringifyChunkWithBudget(html, maxAllowed, this.maxOutputChars);
 		if (chunk.length > 0) this.buffer += chunk;
 	}
 }
@@ -194,6 +201,7 @@ export function formatCalloutBlockMarkdown(
 	rawTitle: string,
 	fold: CalloutFoldMode | null,
 	innerBody: string,
+	maxOutputChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
 ): string {
 	const cleanType = rawType
 		.replace(/\r\n|\r|\n/g, ' ')
@@ -217,7 +225,7 @@ export function formatCalloutBlockMarkdown(
 		const ln = rawLines[i]!;
 		const prefixed = ln.length > 0 ? `> ${ln}` : '>';
 		totalChars += 1 + prefixed.length;
-		checkFilterOutputSize(totalChars);
+		checkFilterOutputSize(totalChars, maxOutputChars);
 		outLines[i + 1] = prefixed;
 	}
 	return outLines.join('\n');
@@ -358,10 +366,17 @@ export function registerCalloutTag(liquid: Liquid, getBinding: () => QueryTagBin
 				}
 			}
 
-			const localEmitter = new CalloutLocalEmitter();
+			const maxOutputChars = readActiveRenderBudget(ctx).maxOutputChars;
+			const localEmitter = new CalloutLocalEmitter(maxOutputChars);
 			yield this.liquid.renderer.renderTemplates(this.templates, ctx, localEmitter);
 			emitter.write(
-				formatCalloutBlockMarkdown(rawType, rawTitle, resolvedFold, localEmitter.buffer),
+				formatCalloutBlockMarkdown(
+					rawType,
+					rawTitle,
+					resolvedFold,
+					localEmitter.buffer,
+					maxOutputChars,
+				),
 			);
 		}
 

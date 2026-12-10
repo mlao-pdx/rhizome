@@ -1,4 +1,10 @@
-import { getLanguage, type MarkdownPostProcessorContext, normalizePath, Platform } from 'obsidian';
+import {
+	type App,
+	getLanguage,
+	type MarkdownPostProcessorContext,
+	normalizePath,
+	Platform,
+} from 'obsidian';
 import {
 	hasInternalRhizomeFlag,
 	initEngineConfig,
@@ -12,6 +18,7 @@ import {
 	TargetPathClaimRegistry,
 	type TemplateDiagnostic,
 	type TemplateFolderConfig,
+	type TemplatePlatformFlags,
 	type TemplateRuntimeContext,
 	type TemplateTargetTabMode,
 } from '@core/templates';
@@ -33,6 +40,33 @@ interface CachedEngineConfigEntry {
 }
 
 const engineConfigMemo = new WeakMap<RhizomePlugin, CachedEngineConfigEntry>();
+
+/**
+ * Resolves `TemplatePlatformFlags` from Obsidian's `Platform` object while reconciling
+ * `app.isMobile` when boolean so both real Capacitor mobile builds and `obsidian dev:mobile on`
+ * desktop emulation switch `isMobile` / `isDesktop` and `LongFormRenderBudget` deterministically.
+ */
+export function resolveObsidianPlatformFlags(app?: App | null): TemplatePlatformFlags {
+	const rawAppMobile =
+		app && typeof app === 'object' ? (app as { isMobile?: unknown }).isMobile : undefined;
+	const appIsMobile = typeof rawAppMobile === 'boolean' ? rawAppMobile : false;
+	const isMobile = appIsMobile || Boolean(Platform.isMobile);
+	const isDesktop = !isMobile;
+	return Object.freeze({
+		isDesktop,
+		isMobile,
+		isDesktopApp: Boolean(Platform.isDesktopApp),
+		isMobileApp: Boolean(Platform.isMobileApp),
+		isIosApp: Boolean(Platform.isIosApp),
+		isAndroidApp: Boolean(Platform.isAndroidApp),
+		isPhone: Boolean(Platform.isPhone),
+		isTablet: Boolean(Platform.isTablet),
+		isMacOS: Boolean(Platform.isMacOS),
+		isWin: Boolean(Platform.isWin),
+		isLinux: Boolean(Platform.isLinux),
+		isSafari: Boolean(Platform.isSafari),
+	});
+}
 
 export function lookupVaultMarkdownFile(
 	plugin: RhizomePlugin,
@@ -129,9 +163,10 @@ export function buildBaseRuntimeContext(
 		timeZone: timeZoneOverride ?? resolveDefaultTimeZone(),
 		vault: vaultName,
 		language,
-		platform: Platform,
+		platform: resolveObsidianPlatformFlags(plugin.app),
 		headingLevel: lookupHostHeadingLevel(plugin, sourcePath, ctx, el),
 		trigger: 'dynamicCodeblock',
+		isReactive: true,
 		template: null,
 		...(resolvedConfig !== undefined ? { resolvedConfig } : {}),
 		configDir: plugin.app.vault.configDir,
@@ -259,6 +294,7 @@ export async function buildNewNotePreviewRuntimeContext(
 	return {
 		...base,
 		trigger: 'newNote',
+		isReactive: true,
 		tabMode: inspectMountedCodeBlockFence(ctx, el, 'rhizome').tabMode,
 		template: templateMeta,
 		claimRegistry,

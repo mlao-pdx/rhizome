@@ -169,6 +169,14 @@ Then('the template error modal should show code {string}', async (_w, code: stri
 	expect(o.modal?.kind).toBe('templateError');
 	expect(o.modal?.diagnosticCodes).toContain(code);
 });
+Then('the template error modal issue should contain {string}', async (_w, expected: string) => {
+	const o = await inspectScenarioOverlays();
+	expect(o.modal?.kind).toBe('templateError');
+	expect(
+		o.modal?.issues.some((issue) => issue.includes(expected)),
+		JSON.stringify(o.modal?.issues),
+	).toBe(true);
+});
 
 Then('the sample workbench summary should contain {string}', async (w, expected: string) => {
 	const wb = await firstWorkbench(w);

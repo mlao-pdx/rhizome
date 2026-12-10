@@ -203,7 +203,7 @@ export const paragraphsFilter = markStructuredEagerFilter(function paragraphsFil
 			const trimmed = parts[i]!.trim();
 			if (trimmed.length > 0) {
 				totalChars += trimmed.length;
-				checkFilterOutputSize(totalChars);
+				checkFilterOutputSize(totalChars, this);
 				out.push(trimmed);
 			}
 		}
@@ -237,7 +237,7 @@ export const sentencesFilter = markStructuredEagerFilter(function sentencesFilte
 			const trimmed = seg.segment.trim();
 			if (trimmed.length > 0) {
 				totalChars += trimmed.length;
-				checkFilterOutputSize(totalChars);
+				checkFilterOutputSize(totalChars, this);
 				out.push(trimmed);
 			}
 		}
@@ -275,7 +275,7 @@ export const wordsFilter = markStructuredEagerFilter(function wordsFilterImpl(
 			}
 			if (seg.isWordLike === true) {
 				totalChars += seg.segment.length;
-				checkFilterOutputSize(totalChars);
+				checkFilterOutputSize(totalChars, this);
 				out.push(seg.segment);
 			}
 		}

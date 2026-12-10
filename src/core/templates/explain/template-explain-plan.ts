@@ -7,6 +7,7 @@ import {
 	formatAstNodeKey,
 	MAX_TEMPLATE_OUTPUT_CHARS,
 	type RenderTelemetryCollector,
+	resolveTemplateRenderBudget,
 } from '../render-limits';
 import { normalizeLookupCacheKey, type ParsedRhizomeTemplate } from '../template-engine';
 import { normalizeInitialHeadingLevel } from '../temporal-drop';
@@ -1032,10 +1033,20 @@ export function buildTemplateExplainPlanCallout(
 		);
 	}
 
+	const productionMaxOutputChars = isNewNoteMode
+		? resolveTemplateRenderBudget({
+				...runtimeContext,
+				trigger: 'newNote',
+				isReactive: false,
+				renderBudget: undefined,
+			}).maxOutputChars
+		: MAX_TEMPLATE_OUTPUT_CHARS;
+
 	const sizeEstimate = estimateFullScaleOutput(
 		totalSampleChars,
 		walkCtx.attributedSampleCharsByQuery,
 		metricsByName,
+		productionMaxOutputChars,
 	);
 
 	const cutoffExceededNames: string[] = [];
@@ -1123,7 +1134,8 @@ export function buildTemplateExplainPlanCallout(
 	}
 
 	if (renderResult.ok) {
-		const capLabel = formatHumanCharSize(MAX_TEMPLATE_OUTPUT_CHARS);
+		const capLabel = formatHumanCharSize(productionMaxOutputChars);
+		const capMibLabel = `${(productionMaxOutputChars / (1024 * 1024)).toFixed(2)} MiB`;
 		const sampleLabel = formatHumanCharSize(totalSampleChars);
 		if (sizeEstimate.hasDownsampledQueries || sizeEstimate.estimatedUncappedChars !== null) {
 			const estLabel = formatHumanCharSize(sizeEstimate.estimatedFullChars);
@@ -1133,9 +1145,9 @@ export function buildTemplateExplainPlanCallout(
 					? ` (\`~${formatHumanCharSize(sizeEstimate.estimatedUncappedChars)}\` uncapped)`
 					: '';
 			const capWarn = sizeEstimate.exceedsHardCap
-				? ` — ⚠️ **Likely exceeds the ${capLabel} (\`3.25 MiB\`) hard cap in production!** Narrow queries or slice rendered collections.`
+				? ` — ⚠️ **Likely exceeds the ${capLabel} (\`${capMibLabel}\`) hard cap in production!** Narrow queries or slice rendered collections.`
 				: sizeEstimate.exceedsWarningThreshold
-					? ` — ⚠️ **Approaches the ${capLabel} (\`3.25 MiB\`) hard cap!**`
+					? ` — ⚠️ **Approaches the ${capLabel} (\`${capMibLabel}\`) hard cap!**`
 					: '';
 			body.push(
 				`- **Output Size**: Sample emitted \`${sampleLabel}\` · Extrapolated post-cutoff output: \`~${estLabel}\`${uncappedNote} (cap: \`${capLabel}\`)${capWarn}`,

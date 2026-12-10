@@ -297,13 +297,13 @@ export const embedFilter = markLazyFilter(function embedFilterImpl(
 			const neighbors = getWindowNeighborsFromCollection(items, i);
 			const formatted = formatSingleEmbed(items[i], args, ctx, neighbors);
 			totalChars += formatted.length;
-			checkFilterOutputSize(totalChars);
+			checkFilterOutputSize(totalChars, this);
 			out[i] = formatted;
 		}
 		return out;
 	}
 	checkFilterRenderLimit(this);
 	const formatted = formatSingleEmbed(u, args, ctx);
-	checkFilterOutputSize(formatted.length);
+	checkFilterOutputSize(formatted.length, this);
 	return formatted;
 });

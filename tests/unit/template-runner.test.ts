@@ -588,4 +588,128 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(replacedSelection).toContain('Healthy Block 1');
 		expect(replacedSelection).toContain('> [!danger] Query Error: `SYNTAX_ERROR`');
 	});
+
+	it('applies InteractiveRenderBudget (3.25 MiB) to reactive previews & atCursor, and scales LongFormRenderBudget (8.00 MiB mobile vs 16.00 MiB desktop) with zero-write abort in newNote', async () => {
+		const h = await createRunnerHarness('Notes/Host.md');
+		const hostFile = h.putNote('Notes/Host.md', 'Host body\n');
+
+		// Build a fast 65,536-char chunk in Liquid (`16 * 2^12`) and emit `N` copies in a bounded loop
+		const buildSizedBlock = (targetPath: string, copies64k: number) =>
+			[
+				`{%- target "${targetPath}" -%}`,
+				'{%- assign chunk = "0123456789abcdef" -%}',
+				'{%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}',
+				`mobile={{ @platform.isMobile }}|{%- for i in (1..${copies64k}) -%}{{ chunk }}{%- endfor -%}`,
+			].join('\n');
+
+		// 1. ~4.0 MiB (`64 * 65,536 = 4,194,304` chars):
+		//    - Reactive preview inside templatesFolder fails at 3.25 MiB
+		//    - atCursor insertion fails at 3.25 MiB (inline [!danger] callout, no modal)
+		//    - One-time newNote succeeds under LongFormRenderBudget
+		const block4M = buildSizedBlock('Created/FourMiB', 64);
+		const tpl4M = h.putNote(
+			'◊Rhizome/templates/FourMiB.md',
+			`\`\`\`rhizome closed\n${block4M}\n\`\`\``,
+		);
+
+		let previewMarkdown = '';
+		const renderSpy = vi
+			.spyOn(MarkdownRenderer, 'render')
+			.mockImplementation(async (_app, md) => {
+				previewMarkdown = md;
+			});
+		try {
+			const container = new MockElement('div') as unknown as HTMLElement;
+			const postCtx = {
+				sourcePath: '◊Rhizome/templates/FourMiB.md',
+				addChild: () => {},
+				getSectionInfo: () => null,
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(block4M, container, postCtx, h.plugin);
+			expect(previewMarkdown).toContain('TEMPLATE_RENDER_ERROR');
+			expect(previewMarkdown).toContain('3.25 MiB');
+			expect(h.contents.has('Created/FourMiB.md')).toBe(false);
+		} finally {
+			renderSpy.mockRestore();
+		}
+
+		let inserted4M = '';
+		const fakeEditor = {
+			getCursor: () => ({ line: 0, ch: 0 }),
+			replaceSelection: (txt: string) => {
+				inserted4M = txt;
+			},
+		} as unknown as Editor;
+		const atCursorRes = await executeInsertFromTemplate(h.plugin, fakeEditor, hostFile, tpl4M);
+		expect(atCursorRes.ok).toBe(false);
+		expect(openedModals).toHaveLength(0);
+		expect(inserted4M).toContain('3.25 MiB');
+
+		const create4M = await executeCreateNoteFromTemplate(h.plugin, tpl4M);
+		expect(create4M.ok).toBe(true);
+		expect(h.contents.get('Created/FourMiB.md')?.startsWith('mobile=false|')).toBe(true);
+		expect(h.contents.get('Created/FourMiB.md')?.length).toBeGreaterThan(4_194_304);
+
+		// 2. Mobile emulation (`app.isMobile = true`): ~9.0 MiB (`144 * 65,536`) aborts preflight
+		//    with zero vault writes across multi-block templates and cites `8.00 MiB`
+		(h.app as unknown as { isMobile: boolean }).isMobile = true;
+		const tpl9M = h.putNote(
+			'◊Rhizome/templates/NineMiB.md',
+			[
+				'```rhizome closed',
+				'{% target "Created/MobileSiblingNeverWritten" %}',
+				'Healthy sibling',
+				'```',
+				'',
+				'```rhizome closed',
+				buildSizedBlock('Created/MobileOverflow', 144),
+				'```',
+			].join('\n'),
+		);
+
+		const mobileFail = await executeCreateNoteFromTemplate(h.plugin, tpl9M);
+		expect(mobileFail.ok).toBe(false);
+		expect(mobileFail.createdFiles).toHaveLength(0);
+		expect(h.contents.has('Created/MobileSiblingNeverWritten.md')).toBe(false);
+		expect(h.contents.has('Created/MobileOverflow.md')).toBe(false);
+		expect(openedModals).toHaveLength(1);
+		expect(openedModals[0]?.title).toBe('Cannot create note from template');
+		expect(mobileFail.errorGroups[0]?.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+		expect(mobileFail.errorGroups[0]?.diagnostics[0]?.issue).toContain(
+			'8.00 MiB (8,388,608 character)',
+		);
+		openedModals.length = 0;
+
+		// 3. Desktop (`app.isMobile = false`): ~9.0 MiB succeeds, while ~17.0 MiB (`272 * 65,536`)
+		//    aborts preflight with zero vault writes and cites `16.00 MiB`
+		(h.app as unknown as { isMobile: boolean }).isMobile = false;
+		const desktop9MOk = await executeCreateNoteFromTemplate(h.plugin, tpl9M);
+		expect(desktop9MOk.ok).toBe(true);
+		expect(desktop9MOk.createdFiles).toHaveLength(2);
+		expect(h.contents.has('Created/MobileSiblingNeverWritten.md')).toBe(true);
+		expect(h.contents.get('Created/MobileOverflow.md')?.startsWith('mobile=false|')).toBe(true);
+
+		const tpl17M = h.putNote(
+			'◊Rhizome/templates/SeventeenMiB.md',
+			[
+				'```rhizome closed',
+				'{% target "Created/DesktopSiblingNeverWritten" %}',
+				'Healthy sibling',
+				'```',
+				'',
+				'```rhizome closed',
+				buildSizedBlock('Created/DesktopOverflow', 272),
+				'```',
+			].join('\n'),
+		);
+		const desktopFail = await executeCreateNoteFromTemplate(h.plugin, tpl17M);
+		expect(desktopFail.ok).toBe(false);
+		expect(desktopFail.createdFiles).toHaveLength(0);
+		expect(h.contents.has('Created/DesktopSiblingNeverWritten.md')).toBe(false);
+		expect(h.contents.has('Created/DesktopOverflow.md')).toBe(false);
+		expect(openedModals).toHaveLength(1);
+		expect(desktopFail.errorGroups[0]?.diagnostics[0]?.issue).toContain(
+			'16.00 MiB (16,777,216 character)',
+		);
+	});
 });

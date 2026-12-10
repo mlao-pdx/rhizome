@@ -325,6 +325,8 @@ function synthesizeSimulatedFrontmatterMarkdown(
 	const yamlRaw = stringifyYaml(renderResult.frontmatter).trimEnd();
 	const rawYamlBlock = `---\n${yamlRaw}\n---\n`;
 	try {
+		// Intentionally enforces InteractiveRenderBudget (3.25 MiB) for the live DOM preview pane
+		// even when `isTemplatePreview` is true; Template Walkthrough reports the LongForm production cap.
 		checkFilterOutputSize(rawYamlBlock.length + renderResult.markdown.length);
 	} catch (err: unknown) {
 		const msg = err instanceof Error ? err.message : String(err);

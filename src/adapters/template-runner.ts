@@ -4,7 +4,6 @@ import {
 	getLanguage,
 	normalizePath,
 	Notice,
-	Platform,
 	type TFile,
 	type WorkspaceLeaf,
 } from 'obsidian';
@@ -31,6 +30,7 @@ import {
 import type RhizomePlugin from '../main';
 import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
+import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import {
@@ -309,9 +309,10 @@ async function executeCreateNoteFromTemplateImpl(
 				timeZone: session.timeZone,
 				vault: session.vaultName,
 				language: session.language,
-				platform: Platform,
+				platform: resolveObsidianPlatformFlags(plugin.app),
 				headingLevel: 0,
 				trigger: 'newNote',
+				isReactive: false,
 				tabMode: block.tabMode,
 				template: session.templateMeta,
 				blockIndex: i,
@@ -540,9 +541,10 @@ async function executeInsertFromTemplateImpl(
 				timeZone: session.timeZone,
 				vault: session.vaultName,
 				language: session.language,
-				platform: Platform,
+				platform: resolveObsidianPlatformFlags(plugin.app),
 				headingLevel: cursorHeadingLevel,
 				trigger: 'atCursor',
+				isReactive: false,
 				tabMode: block.tabMode,
 				template: session.templateMeta,
 				blockIndex: i,

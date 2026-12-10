@@ -15,6 +15,7 @@ export interface PluginStatusOutput {
 	readonly vaultName: string;
 	readonly pluginId: string;
 	readonly pluginVersion: string;
+	readonly isMobile: boolean;
 	readonly hasDevFlushAndSettle: boolean;
 	readonly hasCdpBridge: boolean;
 	readonly hasCmBridge: boolean;
@@ -80,6 +81,7 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 			vaultName: app.vault.getName(),
 			pluginId: plugin.manifest.id,
 			pluginVersion: plugin.manifest.version,
+			isMobile: Boolean((app as { isMobile?: unknown }).isMobile),
 			hasDevFlushAndSettle,
 			hasCdpBridge: cdp !== undefined,
 			hasCmBridge: cm !== undefined,

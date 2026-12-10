@@ -115,6 +115,7 @@ export function estimateFullScaleOutput(
 	sampleTotalChars: number,
 	attributedSampleCharsByQuery: ReadonlyMap<string, number>,
 	metricsByName: ReadonlyMap<string, QuerySampleMetrics>,
+	maxOutputChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
 ): FullScaleSizeEstimate {
 	let hasDownsampled = false;
 	let anyExceedsCutoff = false;
@@ -154,12 +155,18 @@ export function estimateFullScaleOutput(
 	const estimatedUncappedChars = anyExceedsCutoff
 		? Math.round(unattributedChars + scaledUncappedSum)
 		: null;
+	const warnChars =
+		maxOutputChars === MAX_TEMPLATE_OUTPUT_CHARS
+			? EXTRAPOLATED_SIZE_WARN_CHARS
+			: Math.round(
+					maxOutputChars * (EXTRAPOLATED_SIZE_WARN_CHARS / MAX_TEMPLATE_OUTPUT_CHARS),
+				);
 
 	return Object.freeze({
 		hasDownsampledQueries: hasDownsampled,
 		estimatedFullChars,
 		estimatedUncappedChars,
-		exceedsWarningThreshold: estimatedFullChars >= EXTRAPOLATED_SIZE_WARN_CHARS,
-		exceedsHardCap: estimatedFullChars > MAX_TEMPLATE_OUTPUT_CHARS,
+		exceedsWarningThreshold: estimatedFullChars >= warnChars,
+		exceedsHardCap: estimatedFullChars > maxOutputChars,
 	});
 }

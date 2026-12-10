@@ -11,22 +11,25 @@ import {
 import type { Context } from 'liquidjs';
 import { isDurationDropInstance } from './duration-drop';
 import { isPlainRecord } from './projection-evaluator';
+import {
+	INTERACTIVE_RENDER_BUDGET,
+	resolveIsReactive,
+	resolveTemplateRenderBudget,
+} from './render-limits';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
 	projectVaultQueryMatch,
+	type RenderBudget,
 	type TargetPathClaimPort,
+	TEMPLATE_TARGET_STATE_SYMBOL,
 	type TemplateRuntimeContext,
 	type TemplateTargetTabMode,
 	type TemplateTrigger,
 	type VaultQueryMatch,
 } from './types';
 
-/**
- * Unshadowable `Symbol` key storing the mutable per-block `TemplateTargetState` on `root`
- * (`ctx.globals`), preserved by reference across `{% render %}` (`ctx.spawn()`) and `{% layout %}`.
- */
-export const TEMPLATE_TARGET_STATE_SYMBOL = Symbol.for('rhizome.templateTargetState');
+export { TEMPLATE_TARGET_STATE_SYMBOL };
 
 const fallbackConfigByZone = new Map<string, ResolvedEngineConfig>();
 
@@ -156,6 +159,8 @@ export function projectHostObjectFromDocument(doc: NormalizedDocument): VaultQue
  */
 export interface TemplateTargetState {
 	readonly trigger: TemplateTrigger;
+	readonly isReactive: boolean;
+	readonly renderBudget: RenderBudget;
 	readonly blockIndex: number;
 	readonly referenceTimeMs: number;
 	readonly timeZone: string;
@@ -184,6 +189,8 @@ export function attachTemplateTargetState(
 	runtimeContext?: TemplateRuntimeContext,
 ): TemplateTargetState {
 	const trigger: TemplateTrigger = runtimeContext?.trigger ?? 'dynamicCodeblock';
+	const isReactive = resolveIsReactive(runtimeContext);
+	const renderBudget = resolveTemplateRenderBudget(runtimeContext);
 	const blockIndex = runtimeContext?.blockIndex ?? 0;
 	const configDir = runtimeContext?.configDir ?? null;
 	const rhizomeFolder = runtimeContext?.rhizomeFolder ?? null;
@@ -228,6 +235,8 @@ export function attachTemplateTargetState(
 	const initialTabMode: TemplateTargetTabMode = runtimeContext?.tabMode ?? 'background';
 	const state: TemplateTargetState = {
 		trigger,
+		isReactive,
+		renderBudget,
 		blockIndex,
 		referenceTimeMs,
 		timeZone,
@@ -302,6 +311,26 @@ export function readTemplateTargetState(
 		return fromEnvs;
 	}
 	return null;
+}
+
+/**
+ * Reads the unshadowable `isReactive` flag from a LiquidJS `Context` or root scope object,
+ * defaulting to `true` when invoked outside a Pass 2 template render.
+ */
+export function isReactiveTemplateContext(
+	ctxOrRoot: Context | Record<PropertyKey, unknown> | undefined,
+): boolean {
+	return readTemplateTargetState(ctxOrRoot)?.isReactive ?? true;
+}
+
+/**
+ * Reads the active `RenderBudget` from a LiquidJS `Context` or root scope object,
+ * defaulting to `INTERACTIVE_RENDER_BUDGET` when invoked outside a Pass 2 template render.
+ */
+export function readActiveRenderBudget(
+	ctxOrRoot: Context | Record<PropertyKey, unknown> | undefined,
+): RenderBudget {
+	return readTemplateTargetState(ctxOrRoot)?.renderBudget ?? INTERACTIVE_RENDER_BUDGET;
 }
 
 /**

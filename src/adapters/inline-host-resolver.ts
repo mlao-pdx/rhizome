@@ -1,4 +1,4 @@
-import { type App, getLanguage, normalizePath, Platform, type TFile } from 'obsidian';
+import { type App, getLanguage, normalizePath, type TFile } from 'obsidian';
 import {
 	hasInternalRhizomeFlag,
 	INTERNAL_RHIZOME_CODES,
@@ -10,6 +10,7 @@ import type { TemplateDiagnostic, TemplateRuntimeContext } from '@core/templates
 import type { LoggerPort } from '@ports/logger-port';
 import { hashVaultQueryMatch } from './active-query-roster';
 import { copyWithBacklinks, type BacklinkIndex } from './backlink-index';
+import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { buildFallbackConfig } from './codemirror/rhizome-analysis-cache';
 import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
@@ -171,8 +172,9 @@ export class InlineHostResolver {
 			timeZone: this.cachedTimeZone,
 			vault: vaultName,
 			language,
-			platform: Platform,
+			platform: resolveObsidianPlatformFlags(this.app),
 			headingLevel,
+			isReactive: true,
 		};
 	}
 

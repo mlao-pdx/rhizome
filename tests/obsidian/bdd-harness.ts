@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import {
+	ensureVaultReady,
 	execObsidianCli,
 	isCleanDevErrorsOutput,
 	reloadPluginInObsidian,
@@ -153,11 +154,58 @@ export async function ensureDevPluginReloaded(repoRoot: string): Promise<void> {
 	await devBuildReloadPromise;
 }
 
-/** Toggles mobile emulation in `obsidian-narradin` via `obsidian dev:mobile` and settles. */
+/** Toggles mobile emulation in `obsidian-narradin` via `obsidian dev:mobile` and awaits full reload + settle. */
 export async function setObsidianMobileEmulation(enabled: boolean): Promise<void> {
+	try {
+		const pre = await runProbe<PluginStatusOutput>(
+			'plugin-status',
+			{ settle: false },
+			{ throwOnError: false },
+		);
+		if (pre.ok && pre.data.isMobile === enabled) {
+			return;
+		}
+	} catch {
+		// Proceed with explicit toggle when pre-check cannot reach eval yet.
+	}
+
 	mobileEmulationDirty = true;
 	await execObsidianCli(['dev:mobile', enabled ? 'on' : 'off']);
-	await runProbe('plugin-status', { settle: true });
+	// `obsidian dev:mobile` triggers an asynchronous full Electron window reload ("Reloading...");
+	// wait briefly for unload to begin, then poll vault readiness and `plugin-status` until settled.
+	await new Promise<void>((resolve) => setTimeout(resolve, 500));
+	await ensureVaultReady({
+		retries: 30,
+		retryDelayMs: 300,
+		failOnBlockingModal: false,
+	});
+
+	let lastErr: unknown = null;
+	for (let attempt = 1; attempt <= 30; attempt++) {
+		try {
+			const post = await runProbe<PluginStatusOutput>(
+				'plugin-status',
+				{ settle: true },
+				{ throwOnError: false },
+			);
+			if (post.ok && post.data.isMobile === enabled) {
+				return;
+			}
+			lastErr = post.ok
+				? new Error(
+						`Expected app.isMobile=${String(enabled)}, saw ${String(post.data.isMobile)}`,
+					)
+				: new Error(`${post.error.code}: ${post.error.message}`);
+		} catch (err) {
+			lastErr = err;
+		}
+		await new Promise<void>((resolve) => setTimeout(resolve, 300));
+	}
+	throw new Error(
+		`Timed out waiting for Obsidian mobile emulation (${String(enabled)}) reload to settle: ${
+			lastErr instanceof Error ? lastErr.message : String(lastErr)
+		}`,
+	);
 }
 
 /** Asserts that `obsidian dev:errors` contains zero uncaught exceptions or console errors. */
