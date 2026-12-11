@@ -1,5 +1,4 @@
 import {
-	inspectScenarioNoteDom,
 	invokeBddCdpInput,
 	invokeBddEditorSettings,
 	invokeBddUiOverlays,
@@ -22,22 +21,6 @@ function requireActiveNotePath(world: BddScenarioWorld): string {
 		throw new Error('No scenario note is currently open in the workspace.');
 	}
 	return world.activeNotePath;
-}
-
-async function findExplainCalloutIndex(notePath: string, titleQuery: string): Promise<number> {
-	const snap = await inspectScenarioNoteDom(notePath);
-	const wb = snap.workbenches[0];
-	if (!wb) {
-		throw new Error(`No rendered rhizome-sample workbench found on "${notePath}".`);
-	}
-	const idx = wb.explainCallouts.findIndex((c) => c.title.includes(titleQuery));
-	if (idx === -1) {
-		const titles = wb.explainCallouts.map((c) => c.title).join(', ');
-		throw new Error(
-			`Explain callout matching "${titleQuery}" not found (available: [${titles}]).`,
-		);
-	}
-	return idx;
 }
 
 Given('I open {string} in {string} mode', async (world, notePath: string, rawMode: string) => {
@@ -153,38 +136,6 @@ When('I click the {string} button in the active modal', async (_world, buttonTex
 When('I select {string} in the active modal dropdown', async (_world, value: string) => {
 	await invokeBddUiOverlays({ action: 'setModalDropdown', value });
 });
-
-When(
-	'I hover explain callout {string} in the sample workbench',
-	async (world, titleQuery: string) => {
-		const path = requireActiveNotePath(world);
-		const idx = await findExplainCalloutIndex(path, titleQuery);
-		const res = await invokeBddCdpInput({
-			action: 'hover',
-			path,
-			scope: 'leaf',
-			selector: `.rhizome-sample-explain-stack > .callout:nth-child(${idx + 1}) > .callout-title > .callout-fold`,
-			index: 0,
-		});
-		world.scratch.lastCdpOutput = res;
-	},
-);
-
-When(
-	'I click explain callout {string} in the sample workbench',
-	async (world, titleQuery: string) => {
-		const path = requireActiveNotePath(world);
-		const idx = await findExplainCalloutIndex(path, titleQuery);
-		const res = await invokeBddCdpInput({
-			action: 'click',
-			path,
-			scope: 'leaf',
-			selector: `.rhizome-sample-explain-stack > .callout:nth-child(${idx + 1}) > .callout-title > .callout-fold`,
-			index: 0,
-		});
-		world.scratch.lastCdpOutput = res;
-	},
-);
 
 Given('standby rendering is held for inspection', async () => {
 	await invokeBddEditorSettings({ action: 'holdStandby' });

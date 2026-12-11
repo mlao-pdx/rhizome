@@ -115,7 +115,7 @@ Feature: Chunk 2.2c opening-fence from host pinning across codeblocks, sample wo
         | item           |
         | file=NULL_FILE |
         | stage=EMPTY    |
-      And the sample workbench explain callout "Template Explain Plan" should contain "Missing Pinned Host"
+      And the sample workbench explain callout "Template Walkthrough" should contain "Missing Pinned Host"
       When a note "Test/from/seed-note.md" is created in the background with content:
         """markdown
         ---
@@ -128,7 +128,7 @@ Feature: Chunk 2.2c opening-fence from host pinning across codeblocks, sample wo
         | item                           |
         | file=Test/from/seed-note.md    |
         | stage=hydrated                 |
-      And the sample workbench explain callout "Template Explain Plan" should not contain "Missing Pinned Host"
+      And the sample workbench explain callout "Template Walkthrough" should not contain "Missing Pinned Host"
 
   Rule: Insert-from-template honors per-block from "<path>" while invalid fence paths and from + {% target %} fail Pass 1
     Scenario: Insert from template pins individual block host while keeping sibling block on active note, and lint rejects invalid from or target combos

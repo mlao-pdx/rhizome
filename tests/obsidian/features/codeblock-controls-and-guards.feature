@@ -196,7 +196,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
       Then the rendered Rhizome block should have heading level 3 "Section Heading"
       And the rendered Rhizome block should have heading level 4 "Sub Heading"
       And the sample workbench preview should have heading level 3 "Sample Heading"
-      And the sample workbench explain callout "Template" should contain "Initial heading level: H2 (inherited from enclosing note heading)"
+      And the sample workbench explain callout "Template Walkthrough" should contain "starting under an H2 heading"
       When I switch the active note to "Live Preview" mode
       Then the rendered Rhizome block should have heading level 3 "Section Heading"
       And the sample workbench preview should have heading level 3 "Sample Heading"
@@ -224,7 +224,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
       Then the rendered Rhizome block should have heading level 4 "Section Heading"
       And the rendered Rhizome block should have heading level 5 "Sub Heading"
       And the sample workbench preview should have heading level 4 "Sample Heading"
-      And the sample workbench explain callout "Template" should contain "Initial heading level: H3 (inherited from enclosing note heading)"
+      And the sample workbench explain callout "Template Walkthrough" should contain "starting under an H3 heading"
       When I run command "rhizome:create-note-from-template"
       And I choose template "Heading Shift Note" in the template picker
       Then the note "Test/cb22/created-standalone.md" should exist on disk

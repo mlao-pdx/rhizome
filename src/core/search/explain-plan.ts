@@ -1,50 +1,31 @@
 import { Temporal } from '@js-temporal/polyfill';
-import { classify } from '../scanner/classifier';
-import { compileClassifierSelector } from '../scanner/classifier-selector';
-import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
-import { collectReferencedPropertyKeys, walkScalarExpr } from './ast-utils';
-import {
-	FILE_SCALAR_FIELD_TYPES,
-	OBJECT_COLLECTION_SCHEMAS,
-	type ObjectCollectionName,
-} from './collection-schema';
+import { type ExplainListItem, formatExplainList } from '../templates/explain/list-formatter';
+import { collectReferencedPropertyKeys } from './ast-utils';
 import { initEngineConfig } from './config';
-import { type ExplainConceptKey, formatPropertyTypeInlineBadge } from './explain-concepts';
-import {
-	buildRegex101Url,
-	describeHopBounds,
-	extractAstSlice,
-	formatDateIntervalWindow,
-	formatInlineCode,
-	formatRhsOperandDisplay,
-	resolvePropertyTypeWithOrigin,
-} from './explain-helpers';
+import { buildQueryAstExplainItems } from './explain-ast-tree';
+import type { ExplainConceptKey } from './explain-concepts';
+import { formatDateIntervalWindow, formatLocalTimestampReference } from './explain-helpers';
 import { astUsesHostReference, collectQueryReferences } from './graph-dag';
-import { resolveThisReference } from './host-reference';
 import { lintQueryAST } from './linter';
 import { parseAndLowerQuery } from './parser';
 import { FORBIDDEN_KEYS } from './property-coercion';
-import { compileScalarExpr } from './scalar-expr-plan';
 import { isValidReferenceTimeMs, parseTemporalExpr } from './temporal';
 import {
 	type EngineConfig,
 	isValidPropertyType,
 	type NormalizedDocument,
-	type ObsidianPropertyType,
 	type PropertyTypeRegistry,
-	type QueryScalarExpr,
-	type QuerySubjectAST,
 	type ResolvedEngineConfig,
 	type SearchAST,
 	type SearchDiagnostic,
-	type SourceSpan,
 } from './types';
-import { formatSubjectDisplay, validateQueryAST } from './validator';
+import { validateQueryAST } from './validator';
 
 export interface AnalyzeQueryExplainOptions {
 	readonly knownQueryNames?: ReadonlySet<string> | undefined;
 	readonly extraDiagnostics?: readonly SearchDiagnostic[] | undefined;
 	readonly hostDoc?: NormalizedDocument | null | undefined;
+	readonly frontmatterTypes?: Readonly<PropertyTypeRegistry> | undefined;
 }
 
 export interface QueryExplainAnalysis {
@@ -58,6 +39,8 @@ export interface QueryExplainAnalysis {
 	readonly validReferenceTime: boolean;
 	readonly nowLocalIso: string | null;
 	readonly todayLocalWindow: string;
+	readonly dateTimeReference: string;
+	readonly astItems: readonly ExplainListItem[];
 	readonly astBullets: readonly string[];
 	readonly diagnostics: readonly SearchDiagnostic[];
 	readonly errorCount: number;
@@ -100,108 +83,9 @@ function buildFallbackResolvedConfig(raw: EngineConfig): ResolvedEngineConfig {
 	return minimal.config;
 }
 
-function tryResolveStaticTemporalInterval(
-	expr: QueryScalarExpr,
-	propType: ObsidianPropertyType,
-	resolvedConfig: ResolvedEngineConfig,
-	referenceTimeMs: number,
-	hostDoc?: NormalizedDocument | null,
-) {
-	if (
-		expr.kind === 'temporal' ||
-		((propType === 'date' || propType === 'datetime') &&
-			expr.kind === 'number' &&
-			/^\d{4}$/.test(expr.raw))
-	) {
-		const parsed = parseTemporalExpr(expr.raw, {
-			allowYearOnly: true,
-			allowRelative: true,
-			timeZone: resolvedConfig.timeZone,
-			referenceTimeMs,
-		});
-		return parsed.ok ? parsed.interval : null;
-	}
-	if (expr.kind === 'binary') {
-		try {
-			const compiled = compileScalarExpr(
-				expr,
-				null,
-				resolvedConfig,
-				referenceTimeMs,
-				hostDoc,
-				null,
-			);
-			if (compiled.tier === 1 && compiled.singleInterval !== null) {
-				return compiled.singleInterval;
-			}
-		} catch {
-			return null;
-		}
-	}
-	return null;
-}
-
-function describeRhsForExplain(
-	rhs: QueryScalarExpr,
-	operator: string,
-	propType: ObsidianPropertyType,
-	resolvedConfig: ResolvedEngineConfig,
-	referenceTimeMs: number,
-	validRefTime: boolean,
-	concepts: Set<ExplainConceptKey>,
-	hostDoc?: NormalizedDocument | null,
-): string {
-	const timeZone = resolvedConfig.timeZone;
-	if (rhs.kind === 'regex') {
-		const url = buildRegex101Url(rhs.pattern, rhs.flags);
-		return `matches [${formatInlineCode(rhs.raw)}](${url})`;
-	}
-	if (rhs.kind === 'this') {
-		const rawCode = formatInlineCode(rhs.raw);
-		if (hostDoc === undefined) return `${operator} host value ${rawCode}`;
-		const res = resolveThisReference(hostDoc, rhs.segments);
-		if (!res.resolved) {
-			return `⚠️ ${rawCode} is missing/empty on host note (evaluates to \`VACUOUS\`)`;
-		}
-		return `${operator} ${res.values.map((v) => formatInlineCode(String(v))).join(' | ')} (from ${rawCode})`;
-	}
-	if (rhs.kind === 'query') {
-		concepts.add('cross-query-waves');
-		return `${operator} projected scalar(s) from ${formatInlineCode(rhs.raw)}`;
-	}
-	if (validRefTime) {
-		const staticInterval = tryResolveStaticTemporalInterval(
-			rhs,
-			propType,
-			resolvedConfig,
-			referenceTimeMs,
-			hostDoc,
-		);
-		if (
-			staticInterval &&
-			(operator === '==' ||
-				operator === '!=' ||
-				operator === '<' ||
-				operator === '<=' ||
-				operator === '>' ||
-				operator === '>=')
-		) {
-			concepts.add('temporal-intervals');
-			return formatDateIntervalWindow(staticInterval, operator, timeZone).plainEnglish;
-		}
-	}
-	const valCode = formatInlineCode(
-		rhs.kind === 'string' ? rhs.value : formatRhsOperandDisplay(rhs),
-	);
-	if (operator === 'contains') return `contains ${valCode} (case-sensitive)`;
-	if (operator === '==') return `equals ${valCode}`;
-	if (operator === '!=') return `does not equal ${valCode}`;
-	return `${operator} ${valCode}`;
-}
-
 /**
- * Analyzes `input` into a structured `QueryExplainAnalysis` describing 4VL semantics,
- * classifier expansions/DAGs, correlated collection blocks, graph traversals, and `search(...)` plans.
+ * Analyzes `input` into a structured {@link QueryExplainAnalysis} with plain-language
+ * `How Notes Match` steps (`astItems` and `astBullets`), diagnostics, and triggered concepts.
  */
 export function analyzeQueryExplain(
 	input: string,
@@ -273,6 +157,10 @@ export function analyzeQueryExplain(
 		}
 	}
 
+	const dateTimeReference = validRefTime
+		? formatLocalTimestampReference(effectiveRefTimeMs, effectiveConfig.timeZone)
+		: 'Invalid timestamp';
+
 	const parsed = parseAndLowerQuery(input);
 	allDiagnostics.push(...parsed.diagnostics);
 
@@ -317,263 +205,20 @@ export function analyzeQueryExplain(
 		}
 	}
 
-	const bulletLines: string[] = [];
-	const formatDiagBadges = (span: SourceSpan | undefined): string => {
-		if (!span) return '';
-		const hits = allDiagnostics.filter(
-			(d) =>
-				d.span !== null &&
-				d.span.startOffset === span.startOffset &&
-				d.span.endOffset === span.endOffset,
-		);
-		if (hits.length === 0) return '';
-		return (
-			' ' +
-			hits
-				.map(
-					(d) =>
-						`${d.severity === 'error' ? '❌' : d.severity === 'warning' ? '⚠️' : 'ℹ️'} \`${d.code}\``,
-				)
-				.join(' ')
-		);
-	};
-
-	const renderNode = (
-		node: SearchAST,
-		indent: string,
-		collectionCtx: ObjectCollectionName | null,
-	): void => {
-		const sliceCode = formatInlineCode(extractAstSlice(input, node));
-		const badges = formatDiagBadges(
-			'span' in node ? (node as { span?: SourceSpan }).span : undefined,
-		);
-
-		switch (node.type) {
-			case 'MATCH_ALL':
-				bulletLines.push(`${indent}- **Match all notes** *(empty query → \`TRUE\`)*`);
-				return;
-			case 'NOT':
-				bulletLines.push(
-					`${indent}- **4VL \`not\`** *(swaps \`TRUE\` ↔ \`FALSE\`; preserves \`VACUOUS\` & \`INVALID\`)*:${badges}`,
-				);
-				renderNode(node.child, `${indent}  `, collectionCtx);
-				return;
-			case 'LOGICAL':
-				bulletLines.push(
-					node.operator === 'AND'
-						? `${indent}- **All of (\`and\`)** *(\`FALSE\` dominates; \`INVALID\` beats \`VACUOUS\`)*:${badges}`
-						: `${indent}- **Any of (\`or\`)** *(\`TRUE\` dominates; \`INVALID\` beats \`VACUOUS\`)*:${badges}`,
-				);
-				for (const c of node.children) renderNode(c, `${indent}  `, collectionCtx);
-				return;
-			case 'TAG_FILTER':
-				bulletLines.push(`${indent}- ${sliceCode}`);
-				bulletLines.push(
-					`${indent}  Closed-World \`2VL\`: matches tag ${formatInlineCode(`#${node.tag}`)} or any nested subtag ${formatInlineCode(`#${node.tag}/...`)} (case-insensitive).${badges}`,
-				);
-				return;
-			case 'SEARCH_PROSE': {
-				concepts.add('prose-search');
-				const parts: string[] = [];
-				for (const it of node.items) {
-					if (it.kind === 'phrase') {
-						const parsedP = parseSearchQueryPhrase(it.value);
-						const tokDesc = parsedP.tokens
-							.map((t) =>
-								t.prefix
-									? `prefix ${formatInlineCode(`${t.term}*`)} (@+${t.relOffset})`
-									: `word ${formatInlineCode(t.term)} (@+${t.relOffset})`,
-							)
-							.join(', ');
-						parts.push(
-							`phrase ${formatInlineCode(it.value)} (${tokDesc || 'stopwords only'})`,
-						);
-					} else {
-						parts.push(`inline tag ${formatInlineCode(it.raw)}`);
-					}
-				}
-				const opts: string[] = ['same logical prose block'];
-				if (node.near !== null) opts.push(`near window ≤ ${node.near} tokens`);
-				if (node.fuzzy > 0)
-					opts.push(`Levenshtein fuzzy ≤ ${node.fuzzy} on unstarred words`);
-				bulletLines.push(`${indent}- ${sliceCode}`);
-				bulletLines.push(
-					`${indent}  Closed-World \`2VL\` prose search (${opts.join('; ')}): ${parts.join(' + ')}.${badges}`,
-				);
-				return;
-			}
-			case 'COLLECTION_BLOCK':
-				bulletLines.push(`${indent}- ${sliceCode}`);
-				bulletLines.push(
-					`${indent}  Closed-World \`2VL\` existential block over ${formatInlineCode(node.collection)} items (matches iff ≥ 1 item evaluates to \`TRUE\`):${badges}`,
-				);
-				renderNode(node.filter, `${indent}  `, node.collection);
-				return;
-			case 'SCOPE_GRAPH_FILTER': {
-				concepts.add('graph-traversal');
-				if (node.target.kind === 'query_ref') concepts.add('cross-query-waves');
-				bulletLines.push(`${indent}- ${sliceCode}`);
-				bulletLines.push(
-					`${indent}  Closed-World \`2VL\` graph traversal on ${formatInlineCode(node.scope)} (${node.direction}) ${describeHopBounds(node.hops)}.${badges}`,
-				);
-				if (node.target.kind === 'subquery') {
-					renderNode(node.target.ast, `${indent}  `, null);
-				}
-				return;
-			}
-			case 'PROPERTY_GRAPH_FILTER': {
-				concepts.add('graph-traversal');
-				if (node.selector.kind === 'classifier') concepts.add('classifier-selectors');
-				if (node.target.kind === 'query_ref') concepts.add('cross-query-waves');
-				bulletLines.push(`${indent}- ${sliceCode}`);
-				const selDesc =
-					node.selector.kind === 'key'
-						? `property ${formatInlineCode(`.${node.selector.rawKey}`)}`
-						: `classifier selector ${formatInlineCode(`.(${node.selector.rawClassifier})`)}`;
-				bulletLines.push(
-					`${indent}  Graph traversal via ${selDesc} (${node.direction}) ${describeHopBounds(node.hops)}.${badges}`,
-				);
-				if (node.target.kind === 'subquery') {
-					renderNode(node.target.ast, `${indent}  `, null);
-				}
-				return;
-			}
-			case 'PREDICATE': {
-				const { predicate } = node;
-				const resolveSubjExplain = (
-					subject: QuerySubjectAST,
-				): {
-					subjLabel: string;
-					typeBadge: string;
-					propType: ObsidianPropertyType;
-					isOpenWorld: boolean;
-				} => {
-					const subjLabel = formatInlineCode(formatSubjectDisplay(subject));
-					const isOpenWorld =
-						subject.kind === 'property' || subject.kind === 'classifier';
-					if (isOpenWorld) {
-						concepts.add('epistemic-4vl');
-						concepts.add('property-coercion');
-					}
-					if (subject.kind === 'classifier') concepts.add('classifier-selectors');
-					let typeBadge = '';
-					let propType: ObsidianPropertyType = 'text';
-					if (subject.kind === 'property') {
-						const ti = resolvePropertyTypeWithOrigin(
-							subject.key,
-							effectiveConfig.propertyTypes,
-						);
-						propType = ti.type;
-						typeBadge = ` ${formatPropertyTypeInlineBadge(ti)}`;
-					} else if (subject.kind === 'classifier') {
-						const std = classify(subject.rawClassifier);
-						const sel = compileClassifierSelector(subject.rawClassifier);
-						if (sel.ok && sel.selector.literalKeys.length > 0) {
-							const ti = resolvePropertyTypeWithOrigin(
-								sel.selector.literalKeys[0]!.lowerKey,
-								effectiveConfig.propertyTypes,
-							);
-							propType = ti.type;
-							const modeNote = std.ok
-								? `${std.entries.length} outcome(s)`
-								: 'DAG selector (>32 outcomes / wildcard)';
-							typeBadge = ` *(${modeNote}, \`${propType}\`)*`;
-						} else {
-							typeBadge = ' *(DAG wildcard selector)*';
-						}
-					} else if (subject.kind === 'file_field') {
-						propType = FILE_SCALAR_FIELD_TYPES[subject.field];
-						typeBadge = ` *(Closed-World \`${propType}\`)*`;
-					} else if (subject.kind === 'collection_field') {
-						propType =
-							OBJECT_COLLECTION_SCHEMAS[subject.collection][subject.field]
-								?.propertyType ?? 'text';
-						typeBadge = ` *(Closed-World \`${propType}\`)*`;
-					} else if (subject.kind === 'item_field' && collectionCtx !== null) {
-						propType =
-							OBJECT_COLLECTION_SCHEMAS[collectionCtx][subject.field]?.propertyType ??
-							'text';
-					}
-					return { subjLabel, typeBadge, propType, isOpenWorld };
-				};
-
-				bulletLines.push(`${indent}- ${sliceCode}`);
-
-				if (predicate.kind === 'bare') {
-					const info = resolveSubjExplain(predicate.subject);
-					const worldTag = info.isOpenWorld ? 'Open-World `4VL`' : 'Closed-World `2VL`';
-					bulletLines.push(
-						`${indent}  ${worldTag}: ${info.subjLabel}${info.typeBadge} is truthy (non-empty and not \`false\`).${badges}`,
-					);
-					return;
-				}
-				if (predicate.kind === 'epistemic') {
-					const info = resolveSubjExplain(predicate.subject);
-					bulletLines.push(
-						`${indent}  Crisp \`2VL\` epistemic check: ${info.subjLabel}${info.typeBadge} \`is ${predicate.negated ? 'not ' : ''}${predicate.state}\`.${badges}`,
-					);
-					return;
-				}
-
-				for (const [fSide, sSide] of [
-					[predicate.lhs, predicate.rhs] as const,
-					[predicate.rhs, predicate.lhs] as const,
-				]) {
-					if (
-						fSide.kind === 'subject' &&
-						fSide.subject.kind === 'file_field' &&
-						(fSide.subject.field === 'path' || fSide.subject.field === 'parent') &&
-						sSide.kind === 'string' &&
-						sSide.value.length > 0
-					) {
-						pathFilterLiterals.push(sSide.value);
-					}
-				}
-
-				let hasOpenWorld = false;
-				const scanExpr = (exprNode: QueryScalarExpr): void => {
-					if (exprNode.kind === 'subject') {
-						const info = resolveSubjExplain(exprNode.subject);
-						if (info.isOpenWorld) hasOpenWorld = true;
-					} else if (exprNode.kind === 'temporal' || exprNode.kind === 'duration') {
-						concepts.add('temporal-intervals');
-					} else if (exprNode.kind === 'query') {
-						concepts.add('cross-query-waves');
-					}
-				};
-				walkScalarExpr(predicate.lhs, scanExpr);
-				walkScalarExpr(predicate.rhs, scanExpr);
-
-				let lhsLabel: string;
-				let lhsPropType: ObsidianPropertyType = 'text';
-				if (predicate.lhs.kind === 'subject') {
-					const info = resolveSubjExplain(predicate.lhs.subject);
-					lhsLabel = `${info.subjLabel}${info.typeBadge}`;
-					lhsPropType = info.propType;
-				} else {
-					lhsLabel = formatInlineCode(formatRhsOperandDisplay(predicate.lhs));
-				}
-
-				const worldTag = hasOpenWorld ? 'Open-World `4VL`' : 'Closed-World `2VL`';
-				const rhsDesc = describeRhsForExplain(
-					predicate.rhs,
-					predicate.operator,
-					lhsPropType,
-					effectiveConfig,
-					effectiveRefTimeMs,
-					validRefTime,
-					concepts,
-					hostDoc,
-				);
-				bulletLines.push(`${indent}  ${worldTag}: ${lhsLabel} ${rhsDesc}.${badges}`);
-				return;
-			}
-		}
-	};
-
-	if (resolvedAst) {
-		renderNode(resolvedAst, '', null);
-	}
+	const astItems: ExplainListItem[] = resolvedAst
+		? buildQueryAstExplainItems(resolvedAst, {
+				input,
+				effectiveConfig,
+				frontmatterTypes: options?.frontmatterTypes,
+				referenceTimeMs: effectiveRefTimeMs,
+				validRefTime,
+				hostDoc,
+				diagnostics: allDiagnostics,
+				concepts,
+				pathFilterLiterals,
+			})
+		: [];
+	const astBullets = formatExplainList(astItems, true, '');
 
 	return Object.freeze({
 		input,
@@ -586,7 +231,9 @@ export function analyzeQueryExplain(
 		validReferenceTime: validRefTime,
 		nowLocalIso,
 		todayLocalWindow,
-		astBullets: Object.freeze(bulletLines),
+		dateTimeReference,
+		astItems: Object.freeze(astItems),
+		astBullets: Object.freeze(astBullets),
 		diagnostics: Object.freeze(allDiagnostics),
 		errorCount,
 		warningCount,

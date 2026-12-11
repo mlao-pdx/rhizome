@@ -23,12 +23,6 @@ async function firstCodeblock(world: BddScenarioWorld) {
 	return snap.codeblocks[0]!;
 }
 
-async function firstWorkbench(world: BddScenarioWorld) {
-	const snap = await dom(world);
-	expect(snap.workbenches.length, `viewText=${snap.viewText}`).toBeGreaterThan(0);
-	return snap.workbenches[0]!;
-}
-
 function colValues(table: PickleTable): string[] {
 	if (table.rows.length === 0) return [];
 	const head = table.rows[0]!.cells[0]?.value.trim().toLowerCase() ?? '';
@@ -203,60 +197,6 @@ Then('the template error modal issue should contain {string}', async (_w, expect
 		JSON.stringify(o.modal?.issues),
 	).toBe(true);
 });
-
-Then('the sample workbench summary should contain {string}', async (w, expected: string) => {
-	const wb = await firstWorkbench(w);
-	expect(wb.badge).toBe('Sample preview');
-	expect(wb.headerSummary).toContain(expected);
-});
-Then('the sample workbench preview should list:', async (w, table: PickleTable) => {
-	expect((await firstWorkbench(w)).previewItems).toEqual(colValues(table));
-});
-Then('the sample workbench empty notice should contain {string}', async (w, expected: string) => {
-	expect((await firstWorkbench(w)).previewEmptyNotice).toContain(expected);
-});
-Then('the sample workbench target pill should be {string}', async (w, expected: string) => {
-	expect((await firstWorkbench(w)).targetPathPill).toBe(expected);
-});
-Then('the sample workbench tab pill should be {string}', async (w, expected: string) => {
-	expect((await firstWorkbench(w)).tabModePill).toBe(expected);
-});
-Then('the sample workbench from pill should be {string}', async (w, expected: string) => {
-	expect((await firstWorkbench(w)).fromPathPill).toBe(expected);
-});
-Then('the sample workbench should have no target pill', async (w) => {
-	expect((await firstWorkbench(w)).targetPathPill).toBeNull();
-});
-Then('Live Preview should keep the sample workbench mounted', async (w) => {
-	const s = await dom(w);
-	expect(s.activeMode).toBe('Live Preview');
-	expect(s.workbenches.length).toBeGreaterThan(0);
-});
-async function requireExplainCallout(w: BddScenarioWorld, titleQuery: string) {
-	const wb = await firstWorkbench(w);
-	const hit = wb.explainCallouts.find((c) => c.title.includes(titleQuery));
-	expect(hit, JSON.stringify(wb.explainCallouts)).toBeDefined();
-	return hit!;
-}
-Then(
-	'the sample workbench explain callout {string} should be {word}',
-	async (w, titleQuery: string, rawState: string) => {
-		const mode = expectWord(rawState, ['collapsed', 'expanded'] as const);
-		expect((await requireExplainCallout(w, titleQuery)).collapsed).toBe(mode === 'collapsed');
-	},
-);
-Then(
-	'the sample workbench explain callout {string} should contain {string}',
-	async (w, titleQuery: string, expected: string) => {
-		expect((await requireExplainCallout(w, titleQuery)).text).toContain(expected);
-	},
-);
-Then(
-	'the sample workbench explain callout {string} should not contain {string}',
-	async (w, titleQuery: string, forbidden: string) => {
-		expect((await requireExplainCallout(w, titleQuery)).text).not.toContain(forbidden);
-	},
-);
 
 function expectWord<T extends string>(raw: string, allowed: readonly T[]): T {
 	if (!allowed.includes(raw as T)) {

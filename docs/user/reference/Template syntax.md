@@ -60,7 +60,7 @@ Rendered output against `Documentation/Examples/`:
 ```rhizome-sample [from "<vault-relative-path>"] [active | closed]
 ````
 
-- **`rhizome` vs. `rhizome-sample`:** `rhizome` renders clean live output (with a hover **Copy Markdown** button). `rhizome-sample` opens the authoring workbench inside your note, showing a sample preview alongside query walkthroughs and property diagnostics.
+- **`rhizome` vs. `rhizome-sample`:** `rhizome` renders clean live output (with a hover **Copy Markdown** button). `rhizome-sample` opens the authoring workbench inside your note, showing a bounded `Sample preview` (highlighting empty, blank, or failed output) above `Template Walkthrough`, per-query `Query` walkthroughs, and nested `Concepts Reference` cards (see [[Explanation/Reading sample walkthroughs|Reading sample walkthroughs]]).
 - **`from "<vault-relative-path>"`:** Pins `this` across the entire block to another note in your vault (for example, `from "Documentation/Examples/Project Atlas"`—`.md` is added automatically if omitted).
   - Cannot be combined with `{% target %}` in the same codeblock.
   - If the referenced file does not exist yet, the block renders cleanly with `this.file == null` instead of failing, and `rhizome-sample` notes the missing target.

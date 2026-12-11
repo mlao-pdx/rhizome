@@ -64,7 +64,7 @@ describe('{% callout %} ... {% endcallout %} block tag', () => {
 			lazyQueryNames: new Set(),
 		});
 		expect(plan.calloutMarkdown).toContain(
-			'Emits Obsidian callout block `{% callout "tip", "Summary" %}`',
+			'**Emit callout block**: Opens `{% callout "tip", "Summary" %}`',
 		);
 		expect(plan.calloutMarkdown).toContain('Outputs `{{ "Hello" }}`');
 

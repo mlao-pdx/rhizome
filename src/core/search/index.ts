@@ -44,4 +44,6 @@ export * from './execution-plan';
 export * from './evaluator';
 export * from './explain-helpers';
 export * from './explain-concepts';
+export * from './explain-prose-search';
+export * from './explain-ast-tree';
 export * from './explain-plan';

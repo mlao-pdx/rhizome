@@ -876,9 +876,15 @@ describe('runVaultQuery', () => {
 			expect(fileCacheCalled).toBe(false);
 			expect(analysis.executable).toBe(true);
 			const bulletsJoined = analysis.astBullets.join('\n');
-			expect(bulletsJoined).toContain('`.priority` *(`number` in `types.json`)*');
-			expect(bulletsJoined).toContain('`.due` *(`date` in `types.json`)*');
-			expect(bulletsJoined).toContain('`.custom_override` *(`checkbox` in `types.json`)*');
+			expect(bulletsJoined).toContain(
+				'the `.priority` property (configured as `number` in Obsidian)',
+			);
+			expect(bulletsJoined).toContain(
+				'the `.due` property (configured as `date` in Obsidian)',
+			);
+			expect(bulletsJoined).toContain(
+				'the `.custom_override` property (configured as `checkbox` in Obsidian)',
+			);
 			expect(bulletsJoined).not.toContain('[^');
 		});
 

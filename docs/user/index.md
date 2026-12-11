@@ -35,6 +35,7 @@ Complete factual guides for syntax, properties, commands, and settings:
 Background on how Rhizome handles real-world vaults:
 
 - [[Explanation/How missing and invalid properties behave|How missing and invalid properties behave]] — Why missing or mistyped properties stay out of `!=` and `not` results instead of flooding your queries with unrelated notes.
+- [[Explanation/Reading sample walkthroughs|Reading sample walkthroughs]] — How to inspect `Sample preview`, `Template Walkthrough`, `Query` walkthroughs, `Things to Check`, and `Concepts Reference` inside a `rhizome-sample` block.
 - [[Explanation/Why inline properties use comments|Why inline properties use comments]] — How wrapping inline metadata in `%%...%%` comments keeps Reading view, PDF exports, and Obsidian Publish clean.
 
 ### Live sample dataset (`Examples/`)

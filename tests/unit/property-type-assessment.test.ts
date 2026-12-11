@@ -367,7 +367,8 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 			]),
 			coercionDocuments: docs,
 		});
-		expect(explain.callouts[0]).toContain('1 property coercion warning');
+		expect(explain.callouts[0]).toContain('1 unusable property value');
+		expect(explain.callouts[0]).toContain('**Unusable Property Values**');
 		expect(explain.callouts[0]).toContain('TBD');
 
 		// Standalone eval overlay preserves original pre-projection text ('4.80') when frontmatter widens to text

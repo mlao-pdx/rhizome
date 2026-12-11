@@ -8,7 +8,7 @@ import {
 	RenderTelemetryCollector,
 } from '../../src/core/templates';
 
-describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
+describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 	it('formats B/KB/MB units with >= 500 step-up and scales [~...] badges by driving query ratio', () => {
 		expect(formatHumanCharSize(499)).toBe('499 B');
 		expect(formatHumanCharSize(500)).toBe('0.5 KB');
@@ -16,12 +16,11 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(formatHumanCharSize(511_900)).toBe('499.9 KB');
 		expect(formatHumanCharSize(512_000)).toBe('0.5 MB');
 
-		// Unscaled 100 chars < 500 B noise floor -> empty; scaled 10x (1,000 B) -> ` [~1 KB]`
 		expect(formatNodeSizeBadge(100, 1_000, 1)).toBe('');
 		expect(formatNodeSizeBadge(100, 1_000, 10)).toBe(' [~1 KB]');
 	});
 
-	it('summarizes loops once without unrolling, expands Simple partials on 1st call & collapses 2nd+, expands Complex partials on 2nd+ calls in nested callout boxes, and checks caller scope, shadowing, & null @template.*', async () => {
+	it('renders Summary + 1.-numbered Steps + Things to Check, summarizes loops once, expands Simple partials on 1st call & collapses 2nd+, expands Complex partials on 2nd+ calls, and checks caller scope, shadowing, & null @template.*', async () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/partials/card.md',
@@ -91,45 +90,48 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		});
 
 		expect(plan.hasWarnings).toBe(true);
-		expect(plan.calloutMarkdown).toContain('> [!warning]- Template Explain Plan');
+		expect(plan.calloutMarkdown).toContain('> [!warning]- Template Walkthrough');
 		expect(plan.calloutMarkdown).toContain('1 query exceeds production cutoff');
+		expect(plan.calloutMarkdown).toContain('> **Summary**');
+		expect(plan.calloutMarkdown).toContain('> **Steps**');
+		expect(plan.calloutMarkdown).toContain('> **Things to Check**');
 		// Loop appears ONCE statically with scaled [~...] badge
-		expect(plan.calloutMarkdown.match(/Loops each `row` in `query\.items`/g)).toHaveLength(1);
-		expect(plan.calloutMarkdown).toMatch(/Loops each `row` in `query\.items`.*\[~\d/);
-		// Nested scope box on 1st Simple partial call; flags `outer_secret` (exists in caller) and NOT `non_existent_global`, plus shadowing on `shadow_var`
+		expect(
+			plan.calloutMarkdown.match(/\*\*Loop `\{% for row in query\.items %\}`\*\*/g),
+		).toHaveLength(1);
+		expect(plan.calloutMarkdown).toMatch(
+			/\*\*Loop `\{% for row in query\.items %\}`\*\* \[~\d/,
+		);
+		// Nested isolated scope callout indented at childIndent under 1. Render partial
 		expect(plan.calloutMarkdown).toContain(
-			'>     > [!abstract] **Partial `{% render %}` → [[◊Rhizome/partials/card.md]]**',
+			'[!abstract]- Partial [[◊Rhizome/partials/card.md]] (isolated scope)',
 		);
 		expect(plan.calloutMarkdown).toContain(
-			'References outer caller variable(s) `outer_secret`',
+			'References caller variable(s) `outer_secret` without passing them via `{% render %}`; they evaluate to `null` inside this partial.',
 		);
+		expect(plan.calloutMarkdown).not.toContain('nil');
 		expect(plan.calloutMarkdown).not.toContain('unbound outer: `non_existent_global`');
-		expect(plan.calloutMarkdown).toContain('***`shadow_var`***');
+		expect(plan.calloutMarkdown).toContain('`shadow_var` shadow an outer variable');
 		// 2nd Simple partial call collapses to 1-line summary
 		expect(plan.calloutMarkdown).toContain('repeat call #2');
-		// Complex partial expands on BOTH 1st and 2nd static occurrences and flags null `@template.*` in dynamicCodeblock
+		// Complex partial expands on BOTH 1st and 2nd static occurrences and flags null `@template.*`
 		expect(
 			plan.calloutMarkdown.match(
-				/\[!abstract\] \*\*Partial `\{% render %\}` → \[\[◊Rhizome\/partials\/complex\.md\]\]\*\*/g,
+				/\[!abstract\]- Partial \[\[◊Rhizome\/partials\/complex\.md\]\] \(isolated scope\)/g,
 			),
 		).toHaveLength(2);
-		expect(plan.calloutMarkdown).toContain('Null `@template` warning');
+		expect(plan.calloutMarkdown).toContain('**Null `@template` Read**');
 	});
 
-	it('inverts {% layout %} frames, supports anonymous {% block %} child content & non-orphan {% capture %}, flags orphaned named-only layout content, and force-expands failing 2nd+ {% render %} call sites', async () => {
+	it('inverts {% layout %} frames, supports anonymous {% block %} child content & non-orphan {% capture %}, flags orphaned named-only layout content, floats Things to Check first on failure, and force-expands failing 2nd+ {% render %} call sites', async () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/layouts/named-only.md',
 				'# Frame\n{% block header %}Default Header{% endblock %}\n{% block body %}{% endblock %}',
 			],
 			['◊Rhizome/layouts/anon-slot.md', '# Wrapper\n{% block %}{% endblock %}'],
-			[
-				'◊Rhizome/partials/boom.md',
-				'{% if fail %}{{ @today..@yesterday }}{% else %}ok{% endif %}',
-			],
 		]);
 
-		// 1. Named-only layout with {% capture %} + orphaned text: {% capture %} is setup, orphaned text triggers warning
 		const layoutSource = [
 			"{% layout 'named-only' %}",
 			'Orphaned text outside any named block!',
@@ -157,15 +159,14 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 			lazyQueryNames: new Set(),
 		});
 		expect(layoutPlan.hasWarnings).toBe(true);
-		expect(layoutPlan.calloutMarkdown).toContain('Orphaned child content');
+		expect(layoutPlan.calloutMarkdown).toContain('**Orphaned child content**');
 		expect(layoutPlan.calloutMarkdown).toContain(
-			'Layout slot `{% block %}` `header` *(renders layout default)*',
+			'**Layout slot `{% block %}` `header`** (renders layout default):',
 		);
 		expect(layoutPlan.calloutMarkdown).toContain(
-			'Layout slot `{% block %}` `body` *(overridden by child template)*',
+			'**Layout slot `{% block %}` `body`** (overridden by child template):',
 		);
 
-		// 2. Anonymous {% block %}{% endblock %} layout with {% capture %} + child body: NOT orphaned, child body inlined into anonymous slot!
 		const anonSource = [
 			"{% layout 'anon-slot' %}",
 			'{% capture title_var %}Hello{% endcapture %}',
@@ -186,7 +187,7 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		);
 		const anonPlan = buildTemplateExplainPlanCallout({
 			source: anonSource,
-			parsed: parsedAnon,
+			parsed: anonSource ? parsedAnon : parsedAnon,
 			renderResult: anonRender,
 			metricsByName: new Map(),
 			waveByQueryName: new Map(),
@@ -195,11 +196,11 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		expect(anonPlan.hasWarnings).toBe(false);
 		expect(anonPlan.calloutMarkdown).not.toContain('Orphaned child content');
 		expect(anonPlan.calloutMarkdown).toContain(
-			'Layout slot `{% block %}` *(anonymous)* *(overridden by child template)*',
+			'**Layout slot `{% block %}` *(anonymous)*** (overridden by child template):',
 		);
 		expect(anonPlan.calloutMarkdown).toContain('Outputs `{{ title_var }}`');
 
-		// 3. Force-expand 2nd Simple {% render %} call site when runtime error occurs inside it
+		// Force-expand 2nd Simple {% render %} call site when runtime error occurs inside it, with Things to Check floated first
 		const simpleBoomFiles = new Map<string, string>([
 			['◊Rhizome/partials/simple-boom.md', '{{ start_d..end_d }}'],
 		]);
@@ -230,15 +231,19 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 			waveByQueryName: new Map(),
 			lazyQueryNames: new Set(),
 			telemetry,
+			fileSources: parsedFail2.env.fileSources,
 		});
 		expect(errPlan.calloutMarkdown).toContain(
-			'> [!danger]+ Template Explain Plan — `TEMPLATE_RENDER_ERROR` (Failed)',
+			'> [!danger]+ Template Walkthrough — `TEMPLATE_RENDER_ERROR` (Failed)',
+		);
+		expect(errPlan.calloutMarkdown.indexOf('**Things to Check**')).toBeLessThan(
+			errPlan.calloutMarkdown.indexOf('**Summary**'),
 		);
 		expect(errPlan.calloutMarkdown).toContain(
 			'expanded: runtime error occurred inside this call site',
 		);
 
-		// 4. Missing pinned `fromPath` and `LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING` surface in Template Explain Plan
+		// Missing pinned `fromPath`, static query inside `{% if %}`, and `LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING`
 		const interactiveFiles = new Map<string, string>([
 			[
 				'◊Rhizome/layouts/prompted.md',
@@ -246,45 +251,49 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 			],
 		]);
 		const warnSrc =
-			"{% layout 'prompted' %}\n{% assign x = @input.name %}\n{% block b %}{{ this.file.basename }}{% endblock %}";
+			"{% layout 'prompted' %}\n{% assign x = @input.name %}\n{% block b %}{% if true %}{% query inner %}#tag{% endquery %}{% endif %}{{ this.file.basename }}{% endblock %}";
 		const parsedWarn = await parseRhizomeTemplatePass1Async(
 			warnSrc,
 			undefined,
 			async (p) => interactiveFiles.get(p) ?? null,
 		);
-		const warnRender = await renderParsedRhizomeTemplate(warnSrc, parsedWarn, {});
+		const warnRender = await renderParsedRhizomeTemplate(warnSrc, parsedWarn, { inner: [] });
 		const warnPlan = buildTemplateExplainPlanCallout({
 			source: warnSrc,
 			parsed: parsedWarn,
 			renderResult: warnRender,
 			metricsByName: new Map(),
-			waveByQueryName: new Map(),
+			waveByQueryName: new Map([['inner', 1]]),
 			lazyQueryNames: new Set(),
 			pinnedFromPath: 'Projects/Missing.md',
 			pinnedFromMissing: true,
 		});
 		expect(warnPlan.hasWarnings).toBe(true);
-		expect(warnPlan.calloutMarkdown).toContain('Missing Pinned Host');
+		expect(warnPlan.calloutMarkdown).toContain('**Missing Pinned Host**');
 		expect(warnPlan.calloutMarkdown).toContain('Projects/Missing.md');
 		expect(warnPlan.calloutMarkdown).toContain('LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING');
+		expect(warnPlan.calloutMarkdown).toContain('**Unconditional Query Placement**');
 	});
 
-	it('explains flatten, avg, min, max, group rollups, and cumulative without flagging item-scoped reducer expressions as outer caller leaks', async () => {
+	it('explains flatten, avg, min, max, group, cumulative, window, and content without flagging item-scoped expressions as outer caller leaks', async () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/partials/summary.md',
 				[
 					'{{ rows | group: status, sum: hours, avg: hours as mean | table }}',
-					'{{ rows | cumulative: sum: hours as running | size }}',
+					'{{ rows | cumulative: sum: hours as running | window | size }}',
+					'{{ rows | content: selector_field | size }}',
 					'{{ rows | map: tags | flatten | size }}|{{ rows | avg: hours }}|{{ rows | min: hours }}|{{ rows | max: hours }}',
 				].join('\n'),
 			],
 		]);
-		// Caller defines `hours` and `status` in outer scope; item-scoped `sum: hours` inside partial must NOT be flagged as an outer caller leak!
 		const source = [
 			'{% assign hours = 999 %}',
 			'{% assign status = "outer" %}',
+			'{% assign selector_field = "## Intro" %}',
 			'{% query tasks %}#task{% endquery %}',
+			'{{ query.tasks | sort: .(Frodo > (Setup | Climax)) desc | size }}',
+			'{{ this.(Frodo > (Setup | Climax)) }}',
 			'{% render "summary", rows: query.tasks %}',
 		].join('\n');
 
@@ -308,10 +317,20 @@ describe('Template Explain Plan & Spec §§7.2-7.4 Rules', () => {
 		});
 
 		expect(plan.hasWarnings).toBe(false);
-		expect(plan.calloutMarkdown).not.toContain('References outer caller variable');
-		expect(plan.calloutMarkdown).toContain('groups records');
-		expect(plan.calloutMarkdown).toContain('attaches running step metrics');
-		expect(plan.calloutMarkdown).toContain('flattens nested arrays');
+		expect(plan.calloutMarkdown).not.toContain('Isolated Partial Scope');
+		expect(plan.calloutMarkdown).toContain(
+			'the `.Frodo` property under contexts `Setup` or `Climax` desc',
+		);
+		expect(plan.calloutMarkdown).toContain(
+			'(the `.Frodo` property under contexts `Setup` or `Climax` on `this`)',
+		);
+		expect(plan.calloutMarkdown).toContain('Groups items');
+		expect(plan.calloutMarkdown).toContain('Enriches each item with running step metrics');
+		expect(plan.calloutMarkdown).toContain('Pins `@prev` and `@next` neighbor references');
+		expect(plan.calloutMarkdown).toContain(
+			'Reads Markdown note content without YAML frontmatter',
+		);
+		expect(plan.calloutMarkdown).toContain('Unwraps nested arrays');
 		expect(plan.calloutMarkdown).toContain('averages');
 		expect(plan.calloutMarkdown).toContain('finds minimum');
 		expect(plan.calloutMarkdown).toContain('finds maximum');

@@ -149,7 +149,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
       When I open "Test/rung1-workbench.md" in "Live Preview" mode
       Then the editor should report a Rhizome lint error with code "TEMPLATE_SYNTAX_ERROR"
       And the sample workbench summary should contain "1 query"
-      And the sample workbench explain callout "Template Explain Plan" should be collapsed
-      When I hover explain callout "Template Explain Plan" in the sample workbench
-      And I click explain callout "Template Explain Plan" in the sample workbench
-      Then the sample workbench explain callout "Template Explain Plan" should be expanded
+      And the sample workbench explain callout "Template Walkthrough" should be collapsed
+      When I hover explain callout "Template Walkthrough" in the sample workbench
+      And I click explain callout "Template Walkthrough" in the sample workbench
+      Then the sample workbench explain callout "Template Walkthrough" should be expanded

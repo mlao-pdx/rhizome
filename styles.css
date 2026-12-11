@@ -343,13 +343,6 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--text-muted);
 }
 
-.rhizome-sample-empty {
-	color: var(--text-faint);
-	font-size: var(--font-smaller, 12px);
-	font-style: italic;
-	padding: var(--size-4-1, 4px) 0;
-}
-
 .rhizome-sample-divider {
 	border-top: 1px dashed var(--background-modifier-border);
 	margin: var(--size-4-1, 4px) 0;

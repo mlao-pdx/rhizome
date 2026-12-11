@@ -177,8 +177,8 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         """
       When I open "Test/coerce-wb/workbench.md" in "Reading" mode
       Then the sample workbench explain callout "Query strictErr" should contain "ERROR_TYPE_MISMATCH"
-      And the sample workbench explain callout "Query highScores" should contain "1 property coercion warning"
-      And the sample workbench explain callout "Query highScores" should contain "Vault Property Coercion"
+      And the sample workbench explain callout "Query highScores" should contain "1 unusable property value"
+      And the sample workbench explain callout "Query highScores" should contain "Unusable Property Values:"
       And the sample workbench preview should list:
         | item                 |
         | fm-source (4.8)      |
@@ -198,4 +198,4 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         | fm-source (4.8)      |
         | fmQuoted="4.8"       |
         | peerNum=7            |
-      And the sample workbench explain callout "Query highScores" should not contain "Vault Property Coercion"
+      And the sample workbench explain callout "Query highScores" should not contain "Unusable Property Values:"

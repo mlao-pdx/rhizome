@@ -312,7 +312,7 @@ describe('| icon filter & ObsidianIconAdapter', () => {
 			lazyQueryNames: new Set(),
 		});
 		expect(callout.hasWarnings).toBe(true);
-		expect(callout.calloutMarkdown).toContain('renders theme-aware Lucide icon');
+		expect(callout.calloutMarkdown).toContain('Renders a theme-aware Lucide icon');
 		expect(callout.calloutMarkdown).toContain('ICON_FALLBACK_WARNING');
 
 		// Inline expression exposes runtime diagnostics when fallback fires

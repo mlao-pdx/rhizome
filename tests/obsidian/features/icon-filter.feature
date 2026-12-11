@@ -113,5 +113,5 @@ Feature: Theme-aware Lucide icon filter, one-time emission, and EditorSuggest au
         """
       When I open "Test/icons/fallback-workbench.md" in "Reading" mode
       Then the view should render 1 Rhizome icon with SVG
-      And the sample workbench explain callout "Template Explain Plan" should contain "ICON_FALLBACK_WARNING"
-      And the sample workbench explain callout "Template Explain Plan" should contain "renders theme-aware Lucide icon"
+      And the sample workbench explain callout "Template Walkthrough" should contain "ICON_FALLBACK_WARNING"
+      And the sample workbench explain callout "Template Walkthrough" should contain "renders theme-aware Lucide icon"

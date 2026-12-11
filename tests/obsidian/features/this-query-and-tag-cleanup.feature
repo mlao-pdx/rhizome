@@ -176,7 +176,7 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
         | item                       |
         | layoutTitle=UnsetInPreview |
         | bodyTitle=SafeInsideBlock  |
-      And the sample workbench explain callout "Template Explain Plan" should contain "LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING"
+      And the sample workbench explain callout "Template Walkthrough" should contain "LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING"
       When I replace the editor content of the active note with:
         """markdown
         # Interactive Layout Check
@@ -189,4 +189,4 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
         ```
         """
       Then the editor should have no Rhizome lint diagnostics
-      And the sample workbench explain callout "Template Explain Plan" should not contain "LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING"
+      And the sample workbench explain callout "Template Walkthrough" should not contain "LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING"

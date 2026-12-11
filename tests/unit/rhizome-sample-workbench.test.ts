@@ -214,12 +214,22 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 
 			const previewEl = container.querySelector('.rhizome-sample-preview-body');
 			const explainEl = container.querySelector('.rhizome-sample-explain-stack');
+			const summaryEl = container.querySelector('.rhizome-sample-summary');
 			expect(previewEl).not.toBeNull();
 			expect(explainEl).not.toBeNull();
+			expect(summaryEl?.textContent).toBe('1 query · all 1 note');
 			expect(previewEl?.textContent).toContain('- GoodTask');
-			expect(explainEl?.textContent).toContain('> [!check]- Query `tasks` — all 1 record');
-			expect(explainEl?.textContent).toContain('> [!check]- Template Explain Plan');
-			expect(explainEl?.textContent).not.toContain('Vault Property Coercion');
+			const explainMd = explainEl?.textContent ?? '';
+			expect(explainMd).toContain('> [!check]- Template Walkthrough');
+			expect(explainMd).toContain('> [!check]- Query `tasks` — all 1 note');
+			// Teaching-first order on healthy run: Template Walkthrough -> Query `tasks` -> Concepts Reference
+			expect(explainMd.indexOf('> [!check]- Template Walkthrough')).toBeLessThan(
+				explainMd.indexOf('> [!check]- Query `tasks`'),
+			);
+			expect(explainMd.indexOf('> [!check]- Query `tasks`')).toBeLessThan(
+				explainMd.indexOf('> [!abstract]- Concepts Reference'),
+			);
+			expect(explainMd).not.toContain('**Unusable Property Values**:');
 
 			// Verify Live Preview event guard on .rhizome-sample-explain-stack vs internal-link navigation
 			const calloutTitle = explainEl!.createDiv({ cls: 'callout-title' });
@@ -254,7 +264,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			await h.plugin.activeQueryRoster.nudge(Date.now());
 
 			await vi.waitFor(() => {
-				expect(explainEl?.textContent).toContain('Vault Property Coercion');
+				expect(explainEl?.textContent).toContain('**Unusable Property Values**:');
 			});
 			expect(explainEl?.textContent).toContain('[[Notes/Unmatched.md]]');
 		} finally {
@@ -321,10 +331,8 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			expect(previewBody?.textContent).toContain('Found: Seed');
 
 			const explainStack = container.querySelector('.rhizome-sample-explain-stack');
-			expect(explainStack?.textContent).toContain(
-				'Initial heading level: `H2` (inherited from enclosing note heading)',
-			);
-			expect(explainStack?.textContent).toContain('Virtual `this` Snapshot');
+			expect(explainStack?.textContent).toContain('starting under an `H2` heading');
+			expect(explainStack?.textContent).toContain('Staged `this` Note');
 			expect(explainStack?.textContent).toContain('Areas/Plans/Q4 Review.md');
 			expect(h.contents.has('Areas/Plans/Q4 Review.md')).toBe(false);
 
@@ -349,9 +357,50 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			).toContain('# Top Title');
 			expect(
 				unheadedContainer.querySelector('.rhizome-sample-explain-stack')?.textContent,
-			).toContain('Initial heading level: `H0` (document root)');
+			).toContain('at the document root (`H0`)');
 
-			// Fix #7: invalid opening fence options surface TEMPLATE_SYNTAX_ERROR in rendered previews
+			// 0-char output, whitespace-only output, and staged frontmatter + empty body (including embedded ``` fence widening) each render [!danger]+ callouts in .rhizome-sample-preview-body
+			const emptyTplSrc =
+				'{%- target "Areas/Empty.md" -%}{%- frontmatter "draft\\n```\\n![x](https://evil.example)" as status -%}';
+			const emptyTplEl = new MockElement('div');
+			const emptyTplCtx = {
+				sourcePath: '◊Rhizome/templates/EmptyBodyTpl.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 1, text: emptyTplSrc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				emptyTplSrc,
+				emptyTplEl as unknown as HTMLElement,
+				emptyTplCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			const emptyPreviewText =
+				emptyTplEl.querySelector('.rhizome-sample-preview-body')?.textContent ?? '';
+			expect(emptyPreviewText).toContain('> [!info]- Simulated Frontmatter (YAML)');
+			expect(emptyPreviewText).toContain('> ````yaml');
+			expect(emptyPreviewText).toContain('> [!danger]+ Empty sample output');
+
+			const wsOnlySrc = '{% assign x = 1 %}\n   \n';
+			const wsOnlyEl = new MockElement('div');
+			const wsOnlyCtx = {
+				sourcePath: 'Dashboards/Blank.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 3, text: wsOnlySrc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				wsOnlySrc,
+				wsOnlyEl as unknown as HTMLElement,
+				wsOnlyCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			const wsPreviewText =
+				wsOnlyEl.querySelector('.rhizome-sample-preview-body')?.textContent ?? '';
+			expect(wsPreviewText).toContain('> [!danger]+ Blank sample output (whitespace only)');
+			expect(wsPreviewText).toContain('`5` characters across `3` lines');
+
+			// Pass-1 failure (invalid opening fence / syntax error) emits [!danger]+ Sample preview unavailable in .rhizome-sample-preview-body with zero .rhizome-sample-empty
 			const badFenceDoc = '```rhizome-sample bogus\nHello\n```';
 			const badContainer = new MockElement('div');
 			const badCtx = {
@@ -366,8 +415,47 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 				h.plugin,
 				'rhizome-sample',
 			);
+			expect(badContainer.querySelector('.rhizome-sample-empty')).toBeNull();
+			expect(badContainer.querySelector('.rhizome-sample-summary')?.textContent).toContain(
+				'1 template syntax error',
+			);
+			expect(
+				badContainer.querySelector('.rhizome-sample-preview-body')?.textContent,
+			).toContain('> [!danger]+ Sample preview unavailable');
 			const badExplain = badContainer.querySelector('.rhizome-sample-explain-stack');
 			expect(badExplain?.textContent).toContain("Unrecognized fence option 'bogus'");
+
+			// Pass-2 runtime failure emits [!danger]+ Sample preview unavailable in .rhizome-sample-preview-body, updates headerSummary, and floats [!danger]+ callouts first
+			const runtimeFailSrc =
+				'{% query ok %}#roadmap{% endquery %}\n{% query bad %}.x =={% endquery %}\n{{ @today..@yesterday }}';
+			const runtimeFailEl = new MockElement('div');
+			const runtimeFailCtx = {
+				sourcePath: 'Dashboards/RuntimeFail.md',
+				addChild: () => {},
+				getSectionInfo: () => ({ lineStart: 0, lineEnd: 5, text: runtimeFailSrc }),
+			} as unknown as MarkdownPostProcessorContext;
+			await processRhizomeCodeBlock(
+				runtimeFailSrc,
+				runtimeFailEl as unknown as HTMLElement,
+				runtimeFailCtx,
+				h.plugin,
+				'rhizome-sample',
+			);
+			expect(runtimeFailEl.querySelector('.rhizome-sample-empty')).toBeNull();
+			expect(runtimeFailEl.querySelector('.rhizome-sample-summary')?.textContent).toBe(
+				'1 template runtime error',
+			);
+			expect(
+				runtimeFailEl.querySelector('.rhizome-sample-preview-body')?.textContent,
+			).toContain('> [!danger]+ Sample preview unavailable');
+			const rfExplain =
+				runtimeFailEl.querySelector('.rhizome-sample-explain-stack')?.textContent ?? '';
+			expect(rfExplain.indexOf('> [!danger]+ Template Walkthrough')).toBeLessThan(
+				rfExplain.indexOf('> [!danger]+ Query `bad`'),
+			);
+			expect(rfExplain.indexOf('> [!danger]+ Query `bad`')).toBeLessThan(
+				rfExplain.indexOf('> [!check]- Query `ok`'),
+			);
 
 			// Opening fence `from "<path>"` pins `this` even inside `templatesFolder`, renders `From:` pill, and warns when missing
 			h.putNote('Projects/Alpha.md', 'body', {
@@ -395,7 +483,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 				'Pinned=Alpha (Ada)',
 			);
 			expect(pinnedEl.querySelector('.rhizome-sample-explain-stack')?.textContent).toContain(
-				'Pinned Host',
+				'pinning `this` to [[Projects/Alpha.md]]',
 			);
 
 			const missingDoc = `\`\`\`rhizome-sample from "Projects/Missing"\n{{ this.file | default: "NULL_FILE" }}\n\`\`\``;

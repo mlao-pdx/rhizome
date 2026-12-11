@@ -1,9 +1,4 @@
-import {
-	type MarkdownPostProcessorContext,
-	MarkdownRenderChild,
-	MarkdownRenderer,
-	stringifyYaml,
-} from 'obsidian';
+import { type MarkdownPostProcessorContext, MarkdownRenderChild, MarkdownRenderer } from 'obsidian';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
 	collectQueryTargetCoercionDiagnostics,
@@ -20,11 +15,10 @@ import {
 	buildConceptsReferenceCallout,
 	buildQueryExplainCallouts,
 	buildTemplateExplainPlanCallout,
-	checkFilterOutputSize,
 	type CoercionInspectableDocument,
-	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
 	isPathInTemplatesFolder,
+	isQueryDiagnosticCode,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesContent,
 	parsedTemplateReferencesHost,
@@ -33,13 +27,11 @@ import {
 	type ParsedRhizomeTemplate,
 	parseRhizomeTemplatePass1Async,
 	partitionNewNoteQueries,
-	prefixCalloutBodyLines,
 	type QuerySampleMetrics,
 	renderParsedRhizomeTemplate,
 	RenderTelemetryCollector,
 	sampleSingleLazyQuery,
 	sampleStaticQueryBatch,
-	type TemplateDiagnostic,
 	type TemplateFolderConfig,
 	type TemplateRenderResult,
 	type TemplateRuntimeContext,
@@ -71,9 +63,13 @@ import {
 import { markSensitive } from './logger-format';
 import { computeContentReadPathsHash } from './obsidian-content-adapter';
 import { computeCodeBlockSentinelHash } from './render-sentinel-store';
+import {
+	buildSamplePreviewFailureCallout,
+	composeSamplePreviewMarkdown,
+	formatSampleHeaderSummary,
+	synthesizeSimulatedFrontmatterMarkdown,
+} from './sample-preview-callouts';
 import { resolveHostDocument, type VaultQueryResult } from './vault-query-runner';
-
-const SAMPLE_NUM_FMT = new Intl.NumberFormat('en-US');
 
 interface SampleWorkbenchRenderBundle {
 	readonly headerSummary: string;
@@ -81,7 +77,6 @@ interface SampleWorkbenchRenderBundle {
 	readonly tabModePill: string | null;
 	readonly fromPathPill: string | null;
 	readonly previewMarkdown: string;
-	readonly previewEmptyNotice: string | null;
 	readonly explainMarkdown: string;
 	readonly queriedKeysUnion: ReadonlySet<string>;
 	readonly unassignedExpectations: readonly UnassignedTargetExpectation[];
@@ -265,113 +260,6 @@ function attachExplainStackEventGuard(explainStackEl: HTMLElement): void {
 	});
 }
 
-function formatHeaderSummaryText(
-	totalQueries: number,
-	metricsByName: ReadonlyMap<string, QuerySampleMetrics>,
-	isTemplatePreview: boolean,
-): string {
-	const parts: string[] = [];
-	if (isTemplatePreview) {
-		parts.push('simulated new note');
-	}
-	if (totalQueries === 0) {
-		parts.push('0 queries');
-		return parts.join(' · ');
-	}
-	parts.push(`${totalQueries} ${totalQueries === 1 ? 'query' : 'queries'}`);
-	let totalMatched = 0;
-	let totalSampled = 0;
-	let anyDownsampled = false;
-	for (const m of metricsByName.values()) {
-		totalMatched += m.matchedCount;
-		totalSampled += m.sampledCount;
-		if (m.downsampled || m.cutoffBound) {
-			anyDownsampled = true;
-		}
-	}
-	if (anyDownsampled) {
-		parts.push(
-			`sampled ${SAMPLE_NUM_FMT.format(totalSampled)} of ${SAMPLE_NUM_FMT.format(totalMatched)} records`,
-		);
-	} else {
-		parts.push(
-			`all ${SAMPLE_NUM_FMT.format(totalMatched)} ${totalMatched === 1 ? 'record' : 'records'}`,
-		);
-	}
-	return parts.join(' · ');
-}
-
-function synthesizeSimulatedFrontmatterMarkdown(
-	source: string,
-	parsed: ParsedRhizomeTemplate,
-	renderResult: TemplateRenderResult,
-	isTemplatePreview: boolean,
-): {
-	readonly effectiveResult: TemplateRenderResult;
-	readonly frontmatterCalloutMarkdown: string;
-	readonly stagedYamlChars: number;
-} {
-	if (
-		!isTemplatePreview ||
-		!renderResult.ok ||
-		!renderResult.hasFrontmatterMutations ||
-		!renderResult.frontmatter
-	) {
-		return {
-			effectiveResult: renderResult,
-			frontmatterCalloutMarkdown: '',
-			stagedYamlChars: 0,
-		};
-	}
-
-	const yamlRaw = stringifyYaml(renderResult.frontmatter).trimEnd();
-	const rawYamlBlock = `---\n${yamlRaw}\n---\n`;
-	try {
-		// Intentionally enforces InteractiveRenderBudget (3.25 MiB) for the live DOM preview pane
-		// even when `isTemplatePreview` is true; Template Walkthrough reports the LongForm production cap.
-		checkFilterOutputSize(rawYamlBlock.length + renderResult.markdown.length);
-	} catch (err: unknown) {
-		const msg = err instanceof Error ? err.message : String(err);
-		const hint =
-			typeof (err as { hint?: unknown }).hint === 'string'
-				? String((err as { hint: string }).hint)
-				: null;
-		const diag: TemplateDiagnostic = Object.freeze({
-			code: 'TEMPLATE_RENDER_ERROR',
-			severity: 'error',
-			issue: msg,
-			hint,
-			span: null,
-			file: null,
-		});
-		const failedDiags = Object.freeze([diag]);
-		return {
-			effectiveResult: Object.freeze({
-				ok: false,
-				markdown: formatTemplateDiagnosticsMarkdown(
-					source,
-					failedDiags,
-					parsed.env.fileSources,
-				),
-				queries: renderResult.queries,
-				diagnostics: failedDiags,
-			}),
-			frontmatterCalloutMarkdown: '',
-			stagedYamlChars: rawYamlBlock.length,
-		};
-	}
-
-	const calloutLines = [
-		'> [!info]- Simulated Frontmatter (YAML)',
-		...prefixCalloutBodyLines(['```yaml', ...yamlRaw.split('\n'), '```']),
-	];
-	return {
-		effectiveResult: renderResult,
-		frontmatterCalloutMarkdown: calloutLines.join('\n'),
-		stagedYamlChars: rawYamlBlock.length,
-	};
-}
-
 function assembleExplainStackMarkdown(params: {
 	readonly plugin: RhizomePlugin;
 	readonly source: string;
@@ -393,6 +281,7 @@ function assembleExplainStackMarkdown(params: {
 	readonly queriedKeysUnion: ReadonlySet<string>;
 	readonly unassignedExpectations: readonly UnassignedTargetExpectation[];
 	readonly coercionDigest: string;
+	readonly failedQueryCount: number;
 } {
 	const {
 		plugin,
@@ -414,6 +303,7 @@ function assembleExplainStackMarkdown(params: {
 
 	const resolvedConfig = runtimeCtx.resolvedConfig!;
 	const referenceTimeMs = runtimeCtx.referenceTimeMs ?? Date.now();
+	const frontmatterTypes = plugin.documentCache?.getFrontmatterTypes();
 
 	const queryExplainRes = buildQueryExplainCallouts({
 		queries: parsed.env.queries,
@@ -425,6 +315,7 @@ function assembleExplainStackMarkdown(params: {
 		metricsByName,
 		lazyHostDocsByName,
 		coercionDocuments: parsed.env.queries.length > 0 ? coercionDocs : undefined,
+		frontmatterTypes,
 	});
 
 	const templateExplainRes = buildTemplateExplainPlanCallout({
@@ -437,6 +328,7 @@ function assembleExplainStackMarkdown(params: {
 		lazyQueryNames: queryExplainRes.lazyQueryNames,
 		telemetry,
 		stagedYamlChars,
+		fileSources: parsed.env.fileSources,
 		pinnedFromPath,
 		pinnedFromMissing,
 	});
@@ -451,9 +343,14 @@ function assembleExplainStackMarkdown(params: {
 		resolvedConfig.timeZone,
 	);
 
+	// Spec §5.1: Float [!danger]+ callouts first (Template Walkthrough when !renderResult.ok, then failed
+	// Query <name> callouts in declaration order), followed by collapsed (-) callouts in teaching-first order
+	// (Template Walkthrough -> Query <name> -> Concepts Reference).
 	const explainMarkdown = [
-		...queryExplainRes.callouts,
-		templateExplainRes.calloutMarkdown,
+		...(!renderResult.ok ? [templateExplainRes.calloutMarkdown] : []),
+		...queryExplainRes.failedCallouts,
+		...(renderResult.ok ? [templateExplainRes.calloutMarkdown] : []),
+		...queryExplainRes.nonFailedCallouts,
 		conceptsMarkdown,
 	]
 		.filter((s) => s.length > 0)
@@ -473,6 +370,7 @@ function assembleExplainStackMarkdown(params: {
 		queriedKeysUnion: queryExplainRes.queriedKeysUnion,
 		unassignedExpectations: queryExplainRes.unassignedExpectations,
 		coercionDigest,
+		failedQueryCount: queryExplainRes.failedCallouts.length,
 	};
 }
 
@@ -604,12 +502,7 @@ export async function processRhizomeSampleCodeBlock(
 			}
 		}
 
-		if (bundle.previewEmptyNotice !== null) {
-			previewRegionEl.createDiv({
-				cls: 'rhizome-sample-empty',
-				text: bundle.previewEmptyNotice,
-			});
-		} else if (bundle.previewMarkdown.length > 0) {
+		if (bundle.previewMarkdown.length > 0) {
 			const bodyHostEl = previewRegionEl.createDiv({ cls: 'rhizome-sample-preview-body' });
 			const previewChild = new MarkdownRenderChild(bodyHostEl);
 			activePreviewChild = previewChild;
@@ -944,33 +837,47 @@ export async function processRhizomeSampleCodeBlock(
 					? createVaultCoercionIterable(plugin, resolvedCfg)
 					: [];
 			const telemetry = new RenderTelemetryCollector();
-			const { explainMarkdown, queriedKeysUnion, unassignedExpectations, coercionDigest } =
-				assembleExplainStackMarkdown({
-					plugin,
-					source,
-					parsed,
-					renderResult: errorResult,
-					runtimeCtx,
-					folderConfig,
-					isNewNoteMode: isTemplatePreview,
-					hostDoc: resolveCurrentHostDoc(resolvedCfg),
-					metricsByName: new Map(),
-					lazyHostDocsByName: new Map(),
-					coercionDocs,
-					telemetry,
-					stagedYamlChars: 0,
-					pinnedFromPath: fromPath,
-					pinnedFromMissing: isPinnedFromMissing(),
-				});
+			const {
+				explainMarkdown,
+				queriedKeysUnion,
+				unassignedExpectations,
+				coercionDigest,
+				failedQueryCount,
+			} = assembleExplainStackMarkdown({
+				plugin,
+				source,
+				parsed,
+				renderResult: errorResult,
+				runtimeCtx,
+				folderConfig,
+				isNewNoteMode: isTemplatePreview,
+				hostDoc: resolveCurrentHostDoc(resolvedCfg),
+				metricsByName: new Map(),
+				lazyHostDocsByName: new Map(),
+				coercionDocs,
+				telemetry,
+				stagedYamlChars: 0,
+				pinnedFromPath: fromPath,
+				pinnedFromMissing: isPinnedFromMissing(),
+			});
+			const pass1TplErrCount = errorResult.diagnostics.filter(
+				(d) => !isQueryDiagnosticCode(d.code) && d.severity === 'error',
+			).length;
 			await renderWorkbenchDom(
 				{
-					headerSummary: `${parsed.env.queries.length} ${parsed.env.queries.length === 1 ? 'query' : 'queries'} · template syntax error`,
+					headerSummary: formatSampleHeaderSummary({
+						pass1Failed: true,
+						pass2Failed: false,
+						templateErrorCount: pass1TplErrCount,
+						totalQueries: parsed.env.queries.length,
+						isTemplatePreview,
+						metricsByName: new Map(),
+						failedQueryCount,
+					}),
 					targetPathPill: null,
 					tabModePill: null,
 					fromPathPill: fromPath,
-					previewMarkdown: '',
-					previewEmptyNotice:
-						'Preview skipped due to a template syntax error — see Template Explain Plan below.',
+					previewMarkdown: buildSamplePreviewFailureCallout(errorResult.diagnostics),
 					explainMarkdown,
 					queriedKeysUnion,
 					unassignedExpectations,
@@ -1164,16 +1071,10 @@ export async function processRhizomeSampleCodeBlock(
 			const { effectiveResult, frontmatterCalloutMarkdown, stagedYamlChars } =
 				synthesizeSimulatedFrontmatterMarkdown(source, parsed, pass2Res, isTemplatePreview);
 
-			const previewParts = [
+			const previewMarkdown = composeSamplePreviewMarkdown(
+				effectiveResult,
 				frontmatterCalloutMarkdown,
-				effectiveResult.ok ? effectiveResult.markdown : '',
-			].filter((s) => s.length > 0);
-			const previewMarkdown = previewParts.join('\n\n');
-			const previewEmptyNotice = !effectiveResult.ok
-				? 'Preview unavailable due to a template runtime error — see Template Explain Plan below.'
-				: previewMarkdown.trim().length === 0
-					? 'Template rendered empty output (0 characters).'
-					: null;
+			);
 
 			const resolvedCfg = runtimeCtx.resolvedConfig!;
 			const coercionDocs =
@@ -1181,31 +1082,45 @@ export async function processRhizomeSampleCodeBlock(
 					? createVaultCoercionIterable(plugin, resolvedCfg)
 					: [];
 			const hostDoc = resolveCurrentHostDoc(resolvedCfg);
-			const { explainMarkdown, queriedKeysUnion, unassignedExpectations, coercionDigest } =
-				assembleExplainStackMarkdown({
-					plugin,
-					source,
-					parsed,
-					renderResult: effectiveResult,
-					runtimeCtx,
-					folderConfig,
-					isNewNoteMode: isTemplatePreview,
-					hostDoc,
-					metricsByName: combinedMetrics,
-					lazyHostDocsByName: lazyHostDocs,
-					coercionDocs,
-					telemetry,
-					stagedYamlChars,
-					pinnedFromPath: fromPath,
-					pinnedFromMissing: isPinnedFromMissing(),
-				});
+			const {
+				explainMarkdown,
+				queriedKeysUnion,
+				unassignedExpectations,
+				coercionDigest,
+				failedQueryCount,
+			} = assembleExplainStackMarkdown({
+				plugin,
+				source,
+				parsed,
+				renderResult: effectiveResult,
+				runtimeCtx,
+				folderConfig,
+				isNewNoteMode: isTemplatePreview,
+				hostDoc,
+				metricsByName: combinedMetrics,
+				lazyHostDocsByName: lazyHostDocs,
+				coercionDocs,
+				telemetry,
+				stagedYamlChars,
+				pinnedFromPath: fromPath,
+				pinnedFromMissing: isPinnedFromMissing(),
+			});
 
+			const pass2TplErrCount = !effectiveResult.ok
+				? effectiveResult.diagnostics.filter(
+						(d) => !isQueryDiagnosticCode(d.code) && d.severity === 'error',
+					).length
+				: 0;
 			const bundle: SampleWorkbenchRenderBundle = {
-				headerSummary: formatHeaderSummaryText(
-					parsed.env.queries.length,
-					combinedMetrics,
+				headerSummary: formatSampleHeaderSummary({
+					pass1Failed: false,
+					pass2Failed: !effectiveResult.ok,
+					templateErrorCount: pass2TplErrCount,
+					totalQueries: parsed.env.queries.length,
 					isTemplatePreview,
-				),
+					metricsByName: combinedMetrics,
+					failedQueryCount,
+				}),
 				targetPathPill:
 					isTemplatePreview && effectiveResult.ok
 						? (effectiveResult.targetPath ?? null)
@@ -1216,7 +1131,6 @@ export async function processRhizomeSampleCodeBlock(
 						: null,
 				fromPathPill: fromPath,
 				previewMarkdown,
-				previewEmptyNotice,
 				explainMarkdown,
 				queriedKeysUnion,
 				unassignedExpectations,

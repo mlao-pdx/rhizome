@@ -1,0 +1,240 @@
+import { formatInlineCode } from '@core/search';
+import type { Tag, Template } from 'liquidjs';
+import { clampHeadingLevel, type HeadingLevelSpec, resolveHeadingLevel } from '../heading-filter';
+import { explainLiquidPipelineStages } from './expression-explainer';
+import type { ExplainListItem } from './list-formatter';
+import { formatNodeSizeBadge, resolveQueryScaleFactor } from './size-badge';
+import type { WalkTemplatesFn } from './template-composition-steps';
+import {
+	extractDrivingQueryName,
+	formatQueryNotesHint,
+	recordAttributedQueryChars,
+} from './template-control-flow-steps';
+import {
+	addCheckNoticeUnique,
+	type OutlineWalkContext,
+	type ScopedWalkState,
+} from './template-steps-walker';
+
+function formatHeadingTransitionPhrase(
+	currentLevel: number,
+	spec: HeadingLevelSpec | null,
+): { readonly nextLevel: number; readonly label: string } {
+	const nextLevel = resolveHeadingLevel(currentLevel, spec);
+	if (nextLevel > 6) {
+		return {
+			nextLevel,
+			label: `level \`${nextLevel}\` (past \`H6\`, so \`| heading\` falls back to indented list items)`,
+		};
+	}
+	const clamped = clampHeadingLevel(nextLevel <= 0 ? 1 : nextLevel);
+	return { nextLevel, label: `\`H${clamped}\` (\`${'#'.repeat(clamped)}\`)` };
+}
+
+export type HandledStateOrBindingTag =
+	'query' | 'target' | 'frontmatter' | 'heading' | 'callout' | 'assign' | 'capture' | 'echo';
+
+/**
+ * Builds plain-language {@link ExplainListItem} steps for Rhizome state, container, and binding tags.
+ */
+export function buildRhizomeStateTagStep(
+	tpl: Tag,
+	tagName: HandledStateOrBindingTag,
+	tagArgs: string,
+	headerCode: string,
+	nodeChars: number,
+	defaultBadge: string,
+	headingLevel: number,
+	ctx: OutlineWalkContext,
+	scopeState: ScopedWalkState,
+	walkTemplates: WalkTemplatesFn,
+	childBlockOverrides?: ReadonlyMap<string, readonly Template[]>,
+): ExplainListItem | null {
+	switch (tagName) {
+		case 'query': {
+			const qName = (tpl as unknown as { readonly queryName?: string | null }).queryName;
+			if (!qName) return null;
+			const qCode = formatInlineCode(qName);
+			if (ctx.lazyQueryNames.has(qName)) {
+				return {
+					lead: `**Run inline query ${qCode}**: Runs at this step against the staged \`this\` target and frontmatter, storing matching notes in ${formatInlineCode(`query.${qName}`)} (stays \`[]\` if this branch is skipped) — see **Query ${qCode}** below.`,
+				};
+			}
+			if (scopeState.insideConditionalOrPartial) {
+				addCheckNoticeUnique(ctx, {
+					key: `static-query-placement:${qName}`,
+					lead: `**Unconditional Query Placement**: Static query ${qCode} is written inside a conditional branch or partial, but static queries without \`this\` run once unconditionally before template rendering.`,
+					fix: `Move \`{% query ${qName} %}\` to the top of the codeblock so its execution timing is obvious.`,
+				});
+			}
+			return {
+				lead: `**Run query ${qCode}**: Runs before the template renders and stores matching notes in ${formatInlineCode(`query.${qName}`)} — see **Query ${qCode}** below.`,
+			};
+		}
+		case 'target': {
+			ctx.concepts.add('template-modes-virtual-this');
+			const pipe = explainLiquidPipelineStages(
+				(tpl as unknown as { readonly pathExpr?: unknown }).pathExpr,
+				tagArgs,
+				ctx.concepts,
+			);
+			if (!ctx.isNewNoteMode) {
+				addCheckNoticeUnique(ctx, {
+					key: 'mode-mismatch:target',
+					lead: '**Mode Mismatch (`{% target %}`)**: `{% target %}` updates in-memory `{{ @target }}` only outside `"newNote"` mode — no file is created or renamed.',
+					fix: 'Move this template inside `templatesFolder` to create notes, or remove `{% target %}` in live codeblocks.',
+				});
+			}
+			const modeDetail = ctx.isNewNoteMode
+				? 'updates `@target` and staged `this.file.*`'
+				: 'updates in-memory `@target` only outside `"newNote"` mode';
+			return {
+				lead: `**Stage target note path**: ${headerCode} (${pipe.summary}; ${modeDetail}).`,
+			};
+		}
+		case 'frontmatter': {
+			ctx.concepts.add('template-modes-virtual-this');
+			if (!ctx.isNewNoteMode) {
+				addCheckNoticeUnique(ctx, {
+					key: 'mode-mismatch:frontmatter',
+					lead: '**Mode Mismatch (`{% frontmatter %}`)**: `{% frontmatter %}` updates in-memory `{{ @frontmatter }}` only outside `"newNote"` mode — host note YAML is never modified.',
+					fix: 'Move this template inside `templatesFolder` to stage new-note YAML, or remove `{% frontmatter %}` in live codeblocks.',
+				});
+			}
+			const modeDetail = ctx.isNewNoteMode
+				? 'stages YAML `@frontmatter` and updates staged `this`'
+				: 'stages `@frontmatter` in memory only outside `"newNote"` mode';
+			return { lead: `**Stage frontmatter**: ${headerCode} (${modeDetail}).` };
+		}
+		case 'heading': {
+			ctx.concepts.add('relative-headings');
+			const hTag = tpl as unknown as {
+				readonly staticSpec?: HeadingLevelSpec | null;
+				readonly templates?: Template[];
+			};
+			const trans =
+				hTag.staticSpec !== undefined && hTag.staticSpec !== null
+					? formatHeadingTransitionPhrase(headingLevel, hTag.staticSpec)
+					: { nextLevel: headingLevel, label: 'the evaluated level' };
+			const inner = walkTemplates(
+				hTag.templates ?? [],
+				trans.nextLevel,
+				ctx,
+				scopeState,
+				childBlockOverrides,
+			);
+			return {
+				lead: `**Shift heading depth**: Opens ${headerCode}, moving the active heading level from \`H${headingLevel}\` to ${trans.label} for steps inside this block${defaultBadge}:`,
+				...(inner.length > 0 ? { blocks: [{ kind: 'ordered-list', items: inner }] } : {}),
+			};
+		}
+		case 'callout': {
+			const inner = walkTemplates(
+				(tpl as unknown as { readonly templates?: Template[] }).templates ?? [],
+				headingLevel,
+				ctx,
+				scopeState,
+				childBlockOverrides,
+			);
+			return {
+				lead: `**Emit callout block**: Opens ${headerCode} and wraps inner steps in an Obsidian callout${defaultBadge}:`,
+				...(inner.length > 0 ? { blocks: [{ kind: 'ordered-list', items: inner }] } : {}),
+			};
+		}
+		case 'assign': {
+			const aTag = tpl as unknown as { readonly key?: string; readonly value?: unknown };
+			const varKey = aTag.key ?? 'var';
+			const rhsRaw = tagArgs.includes('=')
+				? tagArgs.slice(tagArgs.indexOf('=') + 1).trim()
+				: tagArgs;
+			if (
+				ctx.isDynamicNullTemplate &&
+				ctx.activeFileChain.size === 0 &&
+				/@template\s*\./.test(rhsRaw)
+			) {
+				addCheckNoticeUnique(ctx, {
+					key: 'root-null-template',
+					lead: '**Null `@template` Read**: Reads `@template.*` in a live codeblock outside `templatesFolder`, where `@template` is `null`.',
+					fix: 'Guard `@template.*` reads with `{% if @template %}` or render inside `templatesFolder`.',
+				});
+			}
+			scopeState.callerLocals.add(varKey);
+			const derivedQuery = extractDrivingQueryName(rhsRaw, scopeState.localQueryVarMap);
+			if (derivedQuery !== null) scopeState.localQueryVarMap.set(varKey, derivedQuery);
+			else scopeState.localQueryVarMap.delete(varKey);
+			const pipe = explainLiquidPipelineStages(aTag.value, rhsRaw, ctx.concepts);
+			if (pipe.shouldEmitCodeChunk('assign')) {
+				return {
+					lead: `**Save into ${formatInlineCode(varKey)}**:`,
+					blocks: [
+						{ kind: 'code', snippet: `{% assign ${tagArgs} %}`, language: 'liquid' },
+						{
+							kind: 'ordered-list',
+							items: pipe.buildStageItems(
+								true,
+								formatQueryNotesHint(derivedQuery, ctx.metricsByName),
+							),
+						},
+					],
+				};
+			}
+			return {
+				lead: `**Save into ${formatInlineCode(varKey)}**: Sets ${formatInlineCode(varKey)} (${pipe.summary}).`,
+			};
+		}
+		case 'capture': {
+			const cTag = tpl as unknown as {
+				readonly variable?: string;
+				readonly templates?: Template[];
+			};
+			const capVar = cTag.variable ?? tagArgs;
+			if (capVar.length > 0) scopeState.callerLocals.add(capVar);
+			const inner = walkTemplates(
+				cTag.templates ?? [],
+				headingLevel,
+				ctx,
+				scopeState,
+				childBlockOverrides,
+			);
+			return {
+				lead: `**Capture into ${formatInlineCode(capVar)}**: Renders ${headerCode} into string variable ${formatInlineCode(capVar)}:`,
+				...(inner.length > 0 ? { blocks: [{ kind: 'ordered-list', items: inner }] } : {}),
+			};
+		}
+		case 'echo': {
+			const drivingQuery = extractDrivingQueryName(tagArgs, scopeState.localQueryVarMap);
+			const exprScale =
+				drivingQuery !== null
+					? resolveQueryScaleFactor(drivingQuery, ctx.metricsByName)
+					: scopeState.activeLoopScaleFactor;
+			recordAttributedQueryChars(
+				ctx,
+				drivingQuery,
+				nodeChars,
+				scopeState.insideAttributedLoop,
+			);
+			const echoBadge = formatNodeSizeBadge(nodeChars, ctx.totalSampleChars, exprScale);
+			const pipe = explainLiquidPipelineStages(
+				(tpl as unknown as { readonly value?: unknown }).value,
+				tagArgs,
+				ctx.concepts,
+			);
+			if (pipe.shouldEmitCodeChunk('output')) {
+				return {
+					lead: `**Echo output pipeline**${echoBadge}:`,
+					blocks: [
+						{ kind: 'code', snippet: `{% echo ${tagArgs} %}`, language: 'liquid' },
+						{
+							kind: 'ordered-list',
+							items: pipe.buildStageItems(
+								pipe.filters.length >= 2,
+								formatQueryNotesHint(drivingQuery, ctx.metricsByName),
+							),
+						},
+					],
+				};
+			}
+			return { lead: `**Echo value**: Outputs ${headerCode} (${pipe.summary})${echoBadge}.` };
+		}
+	}
+}

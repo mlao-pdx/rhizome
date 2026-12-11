@@ -132,8 +132,8 @@ Feature: Asynchronous note content extraction, enrichment, transclusion, and man
         ```
         """
       When I open "Test/content/workbench-check.md" in "Reading" mode
-      Then the sample workbench explain callout "Template Explain Plan" should contain "CONTENT_TRANSCLUSION_WARNING"
-      And the sample workbench explain callout "Template Explain Plan" should contain "CONTENT_INLINE_WARNING"
+      Then the sample workbench explain callout "Template Walkthrough" should contain "CONTENT_TRANSCLUSION_WARNING"
+      And the sample workbench explain callout "Template Walkthrough" should contain "CONTENT_INLINE_WARNING"
       Given a note "Test/content/sync-lint.md" with content:
         """markdown
         Inline sync error: `◊ this | content`

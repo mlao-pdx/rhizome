@@ -1,94 +1,179 @@
 import {
 	EXPLAIN_CONCEPT_ORDER,
 	type ExplainConceptKey,
-	formatInlineCode,
 	renderIntervalComparisonDiagram,
 } from '@core/search';
-import { MAX_REFERENTIAL_TOP_UP, MAX_SAMPLE_SIZE } from '../query-sampler';
-import { prefixCalloutBodyLines } from './query-explain-callout';
+import { prefixNestedCalloutLines } from './list-formatter';
 
-function renderConceptCardLines(
+interface ConceptTopicCard {
+	readonly title: string;
+	readonly bodyLines: readonly string[];
+}
+
+function buildConceptTopicCard(
 	key: ExplainConceptKey,
 	referenceTimeMs: number,
 	timeZone: string,
-): string[] {
+): ConceptTopicCard {
 	switch (key) {
 		case 'epistemic-4vl':
-			return [
-				'- **Epistemic 4-Valued Logic (`TRUE` / `FALSE` / `VACUOUS` / `INVALID`)**: Open-World user properties (`.prop`, `properties.prop`, `.(Classifier)`) evaluate to `VACUOUS` when missing/empty and `INVALID` when `types.json` coercion fails; `not` and `!=` preserve `VACUOUS` and `INVALID` (`{% query %}` and `| where:` retain only `TRUE`, while `| reject:` retains `FALSE`, `VACUOUS`, and `INVALID`). Closed-World document fields (`file.*`, `tags`, `tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`, `search(...)`) evaluate in crisp 2-valued logic (`TRUE` / `FALSE`). Use 2-valued `is [not] null | present | missing | valid | invalid` to test epistemic states explicitly.',
-			];
+			return {
+				title: 'Missing, Empty & Unusable Property Values',
+				bodyLines: [
+					'',
+					'User properties are optional across your vault, so Rhizome distinguishes missing or unusable values from ordinary non-matches:',
+					'',
+					'- **Missing or empty values**: Notes without a property (or with empty values like `null`, `""`, or `[]`) are skipped by comparisons — and stay skipped under `not (...)` unless you check `is missing` or `is null`.',
+					'- **Unusable values**: Values that cannot be read as the expected type (for example `"TBD"` where a `number` is expected) are skipped during matching; check `is invalid` to find notes that need cleanup.',
+					'- **Explicit state checks**: `is missing`, `is present`, `is null`, `is valid`, and `is invalid` always return a plain yes-or-no answer.',
+					'- **Template `where` vs `reject`**: `| where` keeps matching items (skipping missing or unusable values); `| reject` keeps items that do not match, including missing or unusable ones.',
+				],
+			};
 		case 'classifier-selectors':
-			return [
-				'- **Classifier Selectors (`.(<Classifier>)`)**: Matches frontmatter and inline property occurrences by `(key, case-insensitive ordered context subsequence)`, supporting alternates (`|`), context chains (`>`), standalone `*` wildcards (`.(* > Inciting Incident)`), and DAG evaluation without an outcome cap.',
-			];
+			return {
+				title: 'Contextual Properties (`.(Key > Context)`)',
+				bodyLines: [
+					'',
+					'Contextual property selectors match frontmatter and inline properties by property key first, followed by ordered `>` context qualifiers:',
+					'',
+					'- **Key first, contexts after `>`**: In `[Frodo > Climax:: 5]` and `.(Frodo > Climax)`, `Frodo` is the property key and `Climax` is its context.',
+					'- **Ordered context matching**: `.(Frodo > Climax)` matches `[Frodo > Act 3 > Climax:: 5]` because `Climax` appears in order under `.Frodo`, without matching plain `[Frodo:: 5]`.',
+					'- **Alternatives & wildcards**: Parentheses with `|` match alternative keys or contexts (such as `.(Frodo > (Setup | Climax))`), and `*` matches any single key or context slot (such as `.(* > Climax)`).',
+				],
+			};
 		case 'prose-search':
-			return [
-				'- **Positional Block-Aligned Prose Search (`search(...)`)**: Tokenizes unmasked note prose with stopword-gap preservation. All items inside a single `search(...)` call must co-occur within the **same logical block** (`near: N` bounds the token span `maxEnd - minStart <= N`; `"stem*"` matches exact prefixes; `fuzzy: 1 | 2` applies bounded Levenshtein matching to unstarred words; `#tag` items require an inline tag in that same block).',
-			];
+			return {
+				title: 'Whole-Word Block Search (`search(...)`)',
+				bodyLines: [
+					'',
+					'`search(...)` matches whole words and inline `#tags` inside a single note block without scanning raw Markdown syntax:',
+					'',
+					'- **Same-block scope**: Every term in `search(...)` must appear inside the same paragraph or list item (never bridging across separate paragraphs or headings).',
+					'- **Exact whole words & `*` prefixes**: Unstarred words match exact whole words only (so `"deal"` does not match `"deals"`); add a trailing `*` (such as `"deal*"`) to match prefix variations, or `fuzzy: 1..2` for typo tolerance on unstarred words.',
+					'- **Ignored filler-word slots**: Common English filler words (such as `"the"` or `"of"`), single-character words, and pure numbers are not indexed as search terms, but each still reserves `1` word-position slot when checking phrase order and `near: N` word spans.',
+				],
+			};
 		case 'temporal-intervals':
-			return [
-				'- **Half-Open Temporal Intervals & Timezone Resolution (`[start, end)`)**: Every date (`YYYY-MM-DD`), month/year/week grain, relative anchor (`@today`, `@thisweek`, `@now`), and range expands into a half-open interval `[start, end)` anchored to local midnight in the active IANA timezone (' +
-					formatInlineCode(timeZone) +
-					') before converting to UTC epoch milliseconds (`==` checks containment `D ⊆ Q`).',
-				...renderIntervalComparisonDiagram(referenceTimeMs, timeZone)
-					.split('\n')
-					.map((l) => `  ${l}`),
-			];
+			return {
+				title: 'Date & Time Windows',
+				bodyLines: [
+					'',
+					'Dates, timestamps, weeks (`YYYY-Www`), quarters (`YYYY-Qq`), and relative anchors (`@today`, `@thisweek`, `@thisquarter`) represent `[start, end)` calendar windows in your active timezone:',
+					'',
+					"- **Containment (`==` and `!=`)**: `==` matches when a note's date/time window fits completely inside the target window (for example, a timestamp inside `@today`, or a day inside `2026-Q4`); `!=` matches when it extends outside.",
+					"- **Before & after (`<`, `<=`, `>=`, `>`)**: `<` and `<=` check where the note's window ends; `>=` and `>` check where it starts.",
+					'- **Calendar shifts & spans**: `+ 3w` or `- 30min` shifts a window along the calendar, and subtracting two dates (`.end - .start`) measures the duration span between them.',
+					'',
+					...renderIntervalComparisonDiagram(referenceTimeMs, timeZone).split('\n'),
+				],
+			};
 		case 'graph-traversal':
-			return [
-				'- **Graph Traversal & Hop Bounds (`-->`, `<--`, `{m,n}`)**: Graph filters follow resolved note links (`links`, `embeds`, `backlinks`, or frontmatter/inline property links) along cycle-free simple paths within the specified hop bounds (`0` hops includes reflexive self-matches).',
-			];
+			return {
+				title: 'Following Note & Property Links (`->` and `<-`)',
+				bodyLines: [
+					'',
+					'Link filters walk outgoing (`->`) or incoming (`<-`) connections across your vault:',
+					'',
+					'- **Note links vs property links**: `links -> ...`, `embeds -> ...`, and `backlinks <- ...` follow note-wide links, while `.author -> ...` or `.(Lead > Scene) -> ...` follow wikilinks stored inside a specific property.',
+					'- **Step bounds**: `->` follows `1` step, `->1..3` follows `1` to `3` steps, and `->0..` includes the starting note itself (`0` steps) before walking cycle-free links.',
+				],
+			};
 		case 'cross-query-waves':
-			return [
-				'- **Cross-Query `query.<name>` Dependency Waves**: Static queries referencing `query.<name>` execute in topological Pass-1.5 waves. In `rhizome-sample`, downstream `query.<name>` filters receive the full unsampled upstream match set so graph reachability stays exact even when `query.<name>` is sampled for template rendering.',
-			];
+			return {
+				title: 'Chaining Queries (`query.<name>`)',
+				bodyLines: [
+					'',
+					'Queries can build on earlier `{% query %}` blocks in the same template without repeating filters:',
+					'',
+					'- **Automatic ordering**: When Query B references `query.A` (for example `links -> query.A` or `.owner == query.A.file.basename`), Rhizome runs Query A first and feeds its matched notes into Query B.',
+					'- **Error & cycle safety**: Circular references between queries are blocked with a clear diagnostic so templates never hang.',
+				],
+			};
 		case 'property-coercion':
-			return [
-				'- **Property Type Resolution & Coercion (`types.json`)**: Property keys resolve against the vault `types.json` registry (`text`, `multitext`, `number`, `checkbox`, `date`, `datetime`), built-in virtual `file.*` types, or default `text`. Note values that cannot coerce to the configured type are skipped during matching and surfaced above as coercion warnings.',
-			];
+			return {
+				title: 'Property Types & Value Assessment',
+				bodyLines: [
+					'',
+					'Rhizome reads each property using a 3-step type priority without modifying your vault files:',
+					'',
+					'- **1. Obsidian property type**: Uses the type configured for that property name in Obsidian (`types.json`) when present.',
+					'- **2. Shared frontmatter type**: Otherwise reuses a consistent type established in frontmatter across your vault.',
+					'- **3. Per-value assessment**: Unassigned inline or contextual properties are assessed value-by-value against the comparison target (values that cannot be read as that type are skipped and listed under **Things to Check**).',
+				],
+			};
 		case 'template-graph-joins':
-			return [
-				`- **Template Graph Joins (\`targets\`, \`lookup\`, \`tree\`)**: \`targets\` extracts deduplicated resolved target paths from a note or array; \`lookup\` joins keys against a query collection while preserving order; \`tree\` assembles cycle-safe parent/child hierarchies. \`rhizome-sample\` augments each query sample with up to \`${String(MAX_REFERENTIAL_TOP_UP)}\` referentially linked records (\`<= ${String(MAX_SAMPLE_SIZE)}\` total) so cross-query joins stay connected.`,
-			];
+			return {
+				title: 'Joining Linked Notes in Templates (`targets`, `lookup`, `tree`)',
+				bodyLines: [
+					'',
+					'Template filters turn link fields on matched notes into rich connected records or hierarchies:',
+					'',
+					'- **`| targets`**: Extracts deduplicated resolved note paths from `links`, `backlinks`, or wikilink properties.',
+					'- **`| lookup`**: Joins link paths or keys against another `query.<name>` collection while preserving order.',
+					'- **`| tree`**: Builds a cycle-safe `{ item, children, depth }` hierarchy from parent or child link fields.',
+				],
+			};
 		case 'relative-headings':
-			return [
-				'- **Relative Headings (`{% heading %}` & `| heading`)**: The active heading level initializes from the enclosing Markdown heading above the codeblock (`H0` at document root), adjusts across `{% heading <Expr> %}` blocks (`1..6`, `"promote"`, `"demote"`), clamps Markdown headings to `H1..H6`, and falls back to indented list items past `H6`.',
-			];
+			return {
+				title: 'Relative Headings (`{% heading %}` and `| heading`)',
+				bodyLines: [
+					'',
+					'Relative headings let one template or partial adapt cleanly to whatever heading depth surrounds it:',
+					'',
+					'- **Heading container (`{% heading %}`)**: `{% heading +1 %}` or `{% heading 2 %}` shifts the active heading depth for everything rendered inside the block and restores it at `{% endheading %}`.',
+					'- **Heading filter (`| heading`)**: Renders text at the active `H1`–`H6` depth, automatically falling back to indented list items past `H6` so Markdown headings never overflow.',
+				],
+			};
 		case 'partials-and-layouts':
-			return [
-				'- **Partials (`{% render %}`) vs. Layouts (`{% layout %}`)**: `{% render %}` executes partials in an **isolated variable scope** (outer `assign`/`capture` variables are invisible unless passed explicitly, while read-only globals `query`, `this`, `@now`, `@today`, `@frontmatter`, `@target`, `@input`, and heading state remain shared). `{% layout %}` shares the outer variable scope and renders named `{% block %}` overrides into the layout frame.',
-			];
+			return {
+				title: 'Reusable Partials & Layouts (`{% render %}` and `{% layout %}`)',
+				bodyLines: [
+					'',
+					'Partials and layouts split templates into reusable building blocks under `partials/` and `layouts/`:',
+					'',
+					'- **Isolated partials (`{% render "card", item: row %}`)**: Run in an isolated variable scope — pass local variables explicitly as named arguments (`this`, `query`, and `@*` globals stay readable).',
+					'- **Shared-scope layouts (`{% layout "frame" %}`)**: Wrap child `{% block name %}...{% endblock %}` overrides inside an outer frame while sharing variables; content outside named `{% block %}` tags is discarded unless the layout defines an anonymous `{% block %}{% endblock %}` slot.',
+				],
+			};
 		case 'template-modes-virtual-this':
-			return [
-				'- **Template Execution Modes & Virtual `this`**: Notes inside `templatesFolder` (without a pinned `from "<path>"` fence) preview in simulated `"newNote"` mode (`@trigger == "newNote"`), staging `{% target %}` and `{% frontmatter %}` in memory without writing files and re-normalizing virtual `this` before Pass-2 lazy `this` queries execute. Notes inside `templatesFolder`, `partialsFolder`, and `layoutsFolder` are excluded from vault search results.',
-			];
+			return {
+				title: 'Preview Modes, `from` Pinning & Staged `this`',
+				bodyLines: [
+					'',
+					'`rhizome-sample` previews both live codeblocks and new-note templates safely in memory without touching disk:',
+					'',
+					'- **Live codeblock mode**: Outside `templates/`, `this` reads the current note (or the note pinned via ```` ```rhizome-sample from "Folder/Note" ````).',
+					'- **Simulated new-note mode**: Inside `templates/` (when no `from` note is pinned), `{% target %}` and `{% frontmatter %}` update a staged in-memory `this` note, and queries that read `this.*` wait until that step before running.',
+				],
+			};
 	}
 }
 
 /**
- * Renders the single deduplicated, collapsed `> [!abstract]- Concepts Reference (<N> topics)`
- * callout at the bottom of the `rhizome-sample` Explain Stack, or `""` when `0` concepts fired.
+ * Renders the outer collapsed `[!abstract]- Concepts Reference (N topics)` callout containing
+ * individually collapsible `> > [!info]-` topic callouts separated by single outer `>` lines.
+ * Returns `""` when `triggeredConcepts` is empty.
  */
 export function buildConceptsReferenceCallout(
 	triggeredConcepts: ReadonlySet<ExplainConceptKey>,
 	referenceTimeMs: number,
 	timeZone: string,
 ): string {
-	const ordered = EXPLAIN_CONCEPT_ORDER.filter((key) => triggeredConcepts.has(key));
+	const ordered = EXPLAIN_CONCEPT_ORDER.filter((k) => triggeredConcepts.has(k));
 	if (ordered.length === 0) {
 		return '';
 	}
 
-	const noun = ordered.length === 1 ? 'topic' : 'topics';
-	const header = `> [!abstract]- Concepts Reference (${String(ordered.length)} ${noun})`;
-	const bodyLines: string[] = [];
+	const header = `> [!abstract]- Concepts Reference (${ordered.length} ${ordered.length === 1 ? 'topic' : 'topics'})`;
+	const out: string[] = [header, '>'];
 
 	ordered.forEach((key, idx) => {
 		if (idx > 0) {
-			bodyLines.push('');
+			out.push('>');
 		}
-		bodyLines.push(...renderConceptCardLines(key, referenceTimeMs, timeZone));
+		const card = buildConceptTopicCard(key, referenceTimeMs, timeZone);
+		out.push(...prefixNestedCalloutLines(`[!info]- ${card.title}`, card.bodyLines));
 	});
 
-	return [header, ...prefixCalloutBodyLines(bodyLines)].join('\n');
+	return out.join('\n');
 }

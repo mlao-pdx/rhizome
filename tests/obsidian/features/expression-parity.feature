@@ -262,11 +262,11 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
       Then the sample workbench preview should list:
         | item    |
         | wb-over |
-      And the sample workbench explain callout "Query over_budget" should contain "1 property coercion warning"
-      And the sample workbench explain callout "Query over_budget" should contain "Vault Property Coercion"
+      And the sample workbench explain callout "Query over_budget" should contain "1 unusable property value"
+      And the sample workbench explain callout "Query over_budget" should contain "Unusable Property Values:"
       When I set numeric frontmatter "bddBudget" to 150 on "Test/ep/wb-invalid.md"
       Then the sample workbench preview should list:
         | item       |
         | wb-invalid |
         | wb-over    |
-      And the sample workbench explain callout "Query over_budget" should not contain "Vault Property Coercion"
+      And the sample workbench explain callout "Query over_budget" should not contain "Unusable Property Values:"

@@ -632,7 +632,9 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			waveByQueryName: new Map(),
 			lazyQueryNames: new Set(),
 		});
-		expect(dynExplain.calloutMarkdown).toContain('(cap: `3.3 MB`)');
+		expect(dynExplain.calloutMarkdown).toContain(
+			'interactive render budget (`3.3 MB` / `3.25 MiB`)',
+		);
 
 		const newNoteDesktopExplain = buildTemplateExplainPlanCallout({
 			source: explainSrc,
@@ -648,7 +650,9 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			waveByQueryName: new Map(),
 			lazyQueryNames: new Set(),
 		});
-		expect(newNoteDesktopExplain.calloutMarkdown).toContain('(cap: `16 MB`)');
+		expect(newNoteDesktopExplain.calloutMarkdown).toContain(
+			'desktop new-note render budget (`16 MB` / `16.00 MiB`)',
+		);
 
 		const newNoteMobileExplain = buildTemplateExplainPlanCallout({
 			source: explainSrc,
@@ -663,6 +667,8 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			waveByQueryName: new Map(),
 			lazyQueryNames: new Set(),
 		});
-		expect(newNoteMobileExplain.calloutMarkdown).toContain('(cap: `8 MB`)');
+		expect(newNoteMobileExplain.calloutMarkdown).toContain(
+			'mobile new-note render budget (`8 MB` / `8.00 MiB`)',
+		);
 	});
 });

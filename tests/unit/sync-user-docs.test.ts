@@ -195,11 +195,14 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 
 		it('validates the repository docs/user/ tree and confirms zero Unified Scanner failures with provenance stamps', () => {
 			const manifest = buildUserDocsManifest(REPO_ROOT);
-			expect(manifest.markdownEntries).toHaveLength(14);
+			expect(manifest.markdownEntries).toHaveLength(15);
 			expect(manifest.binaryEntries).toHaveLength(0);
 			const vaultPaths = manifest.markdownEntries.map((e) => e.vaultPath);
 			expect(vaultPaths).toContain('Documentation/Reference/Template syntax.md');
 			expect(vaultPaths).toContain('Documentation/Reference/Glossary.md');
+			expect(vaultPaths).toContain(
+				'Documentation/Explanation/Reading sample walkthroughs.md',
+			);
 
 			for (const entry of manifest.markdownEntries) {
 				const stamped = formatStampedBody(entry.stampLine, entry.body);
@@ -226,7 +229,7 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 			expect(firstEvalStats.evalCalls).toBeGreaterThan(0);
 			expect(firstEvalStats.maxCodeArgBytes).toBeLessThan(128 * 1024);
 			const firstRes = JSON.parse(syncOut.join('')) as { ok: true; data: UserDocsSyncOutput };
-			expect(firstRes.data.createdPaths).toHaveLength(14);
+			expect(firstRes.data.createdPaths).toHaveLength(15);
 			expect(firstRes.data.settingsUpdated).toBe(true);
 			expect(sim.settings.excludedFolders).toEqual(['Test/branch-0', 'Test']);
 			expect(firstRes.data.indexedDocPaths).toEqual([
@@ -286,7 +289,7 @@ describe('Chunk 2.0 — scripts/sync-user-docs.mjs & user-docs-sync probe', () =
 				ok: true;
 				data: UserDocsSyncOutput;
 			};
-			expect(secondRes.data.unchangedPaths).toHaveLength(14);
+			expect(secondRes.data.unchangedPaths).toHaveLength(15);
 			expect(secondRes.data.updatedPaths).toEqual([]);
 			expect(sim.files.has('Documentation/.DS_Store')).toBe(true);
 			expect(sim.counts.vaultProcess).toBe(0);

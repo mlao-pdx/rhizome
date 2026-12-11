@@ -1,12 +1,19 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { analyzeQueryExplain, initEngineConfig } from '../../src/core/search';
-import { buildConceptsReferenceCallout, buildQueryExplainCallouts } from '../../src/core/templates';
+import {
+	buildConceptsReferenceCallout,
+	buildQueryExplainCallouts,
+	type ExplainListItem,
+	formatExplainList,
+} from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 import { printableExecutableAstArb } from '../support/search-arbitraries';
 import { printAST } from '../support/search-printer';
 
 const PINNED_REF_MS = Date.parse('2026-10-22T15:30:00.000Z');
+const FORBIDDEN_JARGON_RE =
+	/4VL|2VL|Open-World|Closed-World|\bVACUOUS\b|\bINVALID\b|FALSE dominates|TRUE dominates|\(@\+\d+\)|\[\^\d+\]/;
 
 function createTestConfig() {
 	const res = initEngineConfig({
@@ -31,7 +38,7 @@ const DUMMY_SPAN = Object.freeze({ startOffset: 0, endOffset: 1, startLine: 1, s
 describe('analyzeQueryExplain & Query Explain Callout property invariants', () => {
 	const config = createTestConfig();
 
-	it('produces footnote-free bullets, balanced code fences, and at most one Mermaid diagram per codeblock for any printable executable AST', () =>
+	it('produces plain-language jargon-free steps, balanced code fences, single-> concept card separators, and at most one Mermaid diagram for any printable executable AST', () =>
 		assertProperty(
 			'core/search/explain-plan__printable-executable-ast-footnote-free-and-fences',
 			fc.property(printableExecutableAstArb(config, PINNED_REF_MS), (ast) => {
@@ -81,17 +88,47 @@ describe('analyzeQueryExplain & Query Explain Callout property invariants', () =
 				);
 				const fullMd = [...calloutsRes.callouts, conceptsMd].filter(Boolean).join('\n\n');
 
-				// Zero footnote syntax anywhere in the rendered callouts
-				expect(fullMd).not.toMatch(/\[\^\d+\]/);
+				// Zero forbidden jargon or footnote syntax anywhere in the rendered callouts
+				expect(fullMd).not.toMatch(FORBIDDEN_JARGON_RE);
+
+				// Sibling nested concept cards must never be joined by `> >`
+				expect(conceptsMd).not.toContain('> >\n> > [!info]-');
 
 				// Mermaid Gantt appears at most once across the entire stack
 				const mermaidMatches = fullMd.match(/```mermaid/g) ?? [];
 				expect(mermaidMatches.length).toBeLessThanOrEqual(1);
 
-				// Balanced code fences inside callout lines
-				const fenceCount = (fullMd.match(/^>\s*```/gm) ?? []).length;
+				// Balanced code fences inside callout lines (both > ``` and > > ```)
+				const fenceCount = (fullMd.match(/^>(?:\s*>)??\s*```/gm) ?? []).length;
 				expect(fenceCount % 2).toBe(0);
 			}),
+		));
+
+	it('maintains CommonMark marker-width child indentation across 1-digit and 2-digit ordered list items', () =>
+		assertProperty(
+			'core/templates/explain/list-formatter__commonmark-child-indentation',
+			fc.property(
+				fc.integer({ min: 1, max: 16 }),
+				fc.stringMatching(/^[a-zA-Z0-9 _=-]{1,24}$/),
+				(count, snippet) => {
+					const items: ExplainListItem[] = Array.from({ length: count }, (_, idx) => ({
+						lead: `Item_${idx + 1}`,
+						blocks: [
+							{ kind: 'code', snippet, language: 'liquid' },
+							{ kind: 'paragraph', text: `Note_${idx + 1}` },
+						],
+					}));
+					const lines = formatExplainList(items, true, '');
+					for (let idx = 0; idx < count; idx++) {
+						const marker = `${idx + 1}. `;
+						const expectedPad = ' '.repeat(marker.length);
+						const itemLineIdx = lines.indexOf(`${marker}Item_${idx + 1}`);
+						expect(itemLineIdx).toBeGreaterThanOrEqual(0);
+						expect(lines[itemLineIdx + 1]).toBe(`${expectedPad}\`\`\`liquid`);
+						expect(lines[itemLineIdx + 4]).toBe(`${expectedPad}Note_${idx + 1}`);
+					}
+				},
+			),
 		));
 
 	it('never throws on arbitrary raw query strings, timezones, or referenceTimeMs values', () =>

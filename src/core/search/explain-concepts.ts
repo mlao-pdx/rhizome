@@ -1,5 +1,11 @@
 import { Temporal } from '@js-temporal/polyfill';
-import type { ResolvedPropertyTypeInfo } from './explain-helpers';
+import { classify, parseClassifierAst, type ClassifierExpr } from '../scanner/classifier';
+import {
+	compileClassifierSelector,
+	normalizeQueryWhitespace,
+} from '../scanner/classifier-selector';
+import { formatInlineCode, type ResolvedPropertyTypeInfo } from './explain-helpers';
+import type { ObsidianPropertyType } from './types';
 
 /**
  * Canonical identifiers for context-filtered Concept Reference cards in `rhizome-sample`.
@@ -35,16 +41,116 @@ export const EXPLAIN_CONCEPT_ORDER: readonly ExplainConceptKey[] = Object.freeze
 ]);
 
 /**
- * Formats a concise inline property-type and origin badge for footnote-free AST bullets.
+ * Formats a plain-language property-type origin phrase for `How Notes Match` steps.
  */
-export function formatPropertyTypeInlineBadge(typeInfo: ResolvedPropertyTypeInfo): string {
-	if (typeInfo.origin === 'virtual') {
-		return `*(virtual \`${typeInfo.type}\`)*`;
+export function formatPropertyTypeOriginPhrase(
+	typeInfo: ResolvedPropertyTypeInfo,
+	inferredComparisonType?: ObsidianPropertyType,
+): string {
+	switch (typeInfo.origin) {
+		case 'virtual':
+			return `built-in \`${typeInfo.type}\` field`;
+		case 'configured':
+			return `configured as \`${typeInfo.type}\` in Obsidian`;
+		case 'frontmatter':
+			return `type \`${typeInfo.type}\` from frontmatter`;
+		case 'default':
+			if (inferredComparisonType !== undefined && inferredComparisonType !== 'text') {
+				return `assessed automatically per value as \`${inferredComparisonType}\``;
+			}
+			return 'assessed automatically per value';
 	}
-	if (typeInfo.origin === 'configured') {
-		return `*(\`${typeInfo.type}\` in \`types.json\`)*`;
+}
+
+function flattenSimpleSegmentWords(expr: ClassifierExpr): string | null {
+	if (expr.type === 'word') return expr.text;
+	if (expr.type === 'concat') {
+		const parts: string[] = [];
+		for (const p of expr.parts) {
+			const w = flattenSimpleSegmentWords(p);
+			if (w === null) return null;
+			parts.push(w);
+		}
+		return parts.join(' ');
 	}
-	return '*(untyped → `text`)*';
+	return null;
+}
+
+/**
+ * Formats a contextual property selector `.(<Classifier>)` in plain language per `Classifier Algebra.md` §5:
+ * the first segment before `>` is the property key, and subsequent `>` segments narrow its ordered contexts.
+ */
+export function describeClassifierPhrase(rawClassifier: string): string {
+	const norm = normalizeQueryWhitespace(rawClassifier).trim();
+	const std = classify(norm);
+	if (std.ok && std.entries.length === 1 && !norm.includes('*')) {
+		const only = std.entries[0]!;
+		const keyCode = formatInlineCode(`.${only.key}`);
+		if (only.contexts.length === 0) return `the ${keyCode} property`;
+		if (only.contexts.length === 1) {
+			return `the ${keyCode} property under context ${formatInlineCode(only.contexts[0]!)}`;
+		}
+		const chain = only.contexts.map((c) => formatInlineCode(c)).join(' → ');
+		return `the ${keyCode} property under contexts ${chain} (in order)`;
+	}
+
+	const parsedAst = parseClassifierAst(norm, { allowWildcard: true });
+	if (parsedAst.ok) {
+		const singleSeg = flattenSimpleSegmentWords(parsedAst.ast);
+		if (singleSeg !== null) {
+			return singleSeg === '*'
+				? 'any property (`.*`)'
+				: `the ${formatInlineCode(`.${singleSeg}`)} property`;
+		}
+		if (parsedAst.ast.type === 'context') {
+			const segs = parsedAst.ast.parts.map(flattenSimpleSegmentWords);
+			if (segs.every((s): s is string => s !== null) && segs.length >= 2) {
+				const keySeg = segs[0]!;
+				const ctxSegs = segs.slice(1);
+				const keyPhrase =
+					keySeg === '*'
+						? 'any property'
+						: `the ${formatInlineCode(`.${keySeg}`)} property`;
+				if (ctxSegs.length === 1) {
+					const c0 = ctxSegs[0]!;
+					if (c0 === '*') return `${keyPhrase} recorded under any context (\`*\`)`;
+					return keySeg === '*'
+						? `any property recorded under context ${formatInlineCode(c0)}`
+						: `${keyPhrase} under context ${formatInlineCode(c0)}`;
+				}
+				const ctxChain = ctxSegs
+					.map((c) => (c === '*' ? '`*` (any single context)' : formatInlineCode(c)))
+					.join(' → ');
+				return keySeg === '*'
+					? `any property recorded under contexts ${ctxChain} (in order)`
+					: `${keyPhrase} under contexts ${ctxChain} (in order)`;
+			}
+		}
+	}
+
+	if (std.ok && std.entries.length > 1) {
+		const firstKey = std.entries[0]!.key;
+		const sameKey = std.entries.every((e) => e.key.toLowerCase() === firstKey.toLowerCase());
+		if (sameKey) {
+			const paths = std.entries
+				.slice(0, 3)
+				.map((e) =>
+					e.contexts.length === 0
+						? '(unqualified)'
+						: e.contexts.map((c) => formatInlineCode(c)).join(' → '),
+				)
+				.join(' or ');
+			const more = std.entries.length > 3 ? ` (+ ${std.entries.length - 3} more)` : '';
+			return `the ${formatInlineCode(`.${firstKey}`)} property under contexts ${paths}${more}`;
+		}
+		return `contextual property selector ${formatInlineCode(`.(${norm})`)} (\`${std.entries.length}\` key/context combinations, reading the key before \`>\` contexts)`;
+	}
+
+	const sel = compileClassifierSelector(norm);
+	if (sel.ok && sel.selector.hasWildcardKey) {
+		return `any property matching contextual selector ${formatInlineCode(`.(${norm})`)} (key before ordered \`>\` contexts)`;
+	}
+	return `contextual property selector ${formatInlineCode(`.(${norm})`)} (key before ordered \`>\` contexts)`;
 }
 
 /**
