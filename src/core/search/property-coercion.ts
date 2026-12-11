@@ -1,10 +1,13 @@
 import { parseTemporalExpr } from './temporal';
 import {
 	type DateParseResult,
+	type DocumentDiagnostic,
+	type DocumentDiagnosticCode,
 	INTERNAL_RHIZOME_PROPERTY_KEY,
 	isVirtualFileKey,
 	type ObsidianPropertyType,
 	type PropertyOccurrence,
+	type PropertySource,
 	type PropertyTypeRegistry,
 	type SanitizedScalar,
 	type TypedPropertyValue,
@@ -112,6 +115,53 @@ function invalidValue(
 		| 'RELATIVE_IN_STORED_PROPERTY' = 'INVALID_VALUE',
 ): TypedPropertyValue {
 	return { kind: 'invalid', raw, expectedType, reason, hint };
+}
+
+/**
+ * Builds a `DocumentDiagnostic` from an `'invalid'` `TypedPropertyValue`, returning `null`
+ * when `tv.kind !== 'invalid'`.
+ */
+export function buildInvalidPropertyDiagnostic(
+	tv: TypedPropertyValue,
+	params: {
+		readonly filePath: string;
+		readonly fileBasename: string;
+		readonly propertyKey: string;
+		readonly rawKey: string;
+		readonly source: PropertySource;
+		readonly line: number | null;
+		readonly occurrenceIndex: number;
+		readonly valueIndex: number;
+		readonly timeZone: string;
+	},
+): DocumentDiagnostic | null {
+	if (tv.kind !== 'invalid') return null;
+	const code: DocumentDiagnosticCode =
+		tv.reason === 'REVERSED_DATE_RANGE'
+			? 'DOC_REVERSED_DATE_RANGE'
+			: tv.reason === 'SKIPPED_DATE'
+				? 'DOC_SKIPPED_DATE'
+				: 'DOC_INVALID_PROPERTY_VALUE';
+	return {
+		code,
+		filePath: params.filePath,
+		fileBasename: params.fileBasename,
+		propertyKey: params.propertyKey,
+		rawKey: params.rawKey,
+		rawValue: tv.raw,
+		expectedType: tv.expectedType,
+		source: params.source,
+		line: params.line,
+		occurrenceIndex: params.occurrenceIndex,
+		valueIndex: params.valueIndex,
+		issue:
+			code === 'DOC_REVERSED_DATE_RANGE'
+				? `The left endpoint starts on or after the exclusive end contributed by the right endpoint in "${tv.raw}".`
+				: code === 'DOC_SKIPPED_DATE'
+					? `Date "${tv.raw}" does not exist in timezone "${params.timeZone}".`
+					: `Value "${tv.raw}" is not a valid ${tv.expectedType}.`,
+		hint: tv.hint,
+	};
 }
 
 /**

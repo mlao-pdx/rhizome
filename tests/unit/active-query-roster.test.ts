@@ -47,6 +47,7 @@ import {
 	type MarkdownRenderChild,
 	MarkdownRenderer,
 } from '../support/mock-obsidian-app';
+import { BULK_20K_TEST_TIMEOUT_MS, perfBudgetMs } from '../support/perf-budget';
 
 interface MutableNote {
 	path: string;
@@ -2503,154 +2504,158 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		roster.clear();
 	});
 
-	it('reconciles a bulk move of 7,600 notes in a 20,000-note vault with zero disk reads and sub-second latency', async () => {
-		const total = 20_000;
-		const movedCount = 7_600;
-		const now = 1_700_000_000_000;
+	it(
+		'reconciles a bulk move of 7,600 notes in a 20,000-note vault with zero disk reads and sub-second latency',
+		async () => {
+			const total = 20_000;
+			const movedCount = 7_600;
+			const now = 1_700_000_000_000;
 
-		interface BulkNote {
-			file: {
-				path: string;
-				name: string;
-				basename: string;
-				extension: string;
-				parent: { path: string };
-				stat: { ctime: number; mtime: number; size: number };
-			};
-			cache: CachedMetadata;
-		}
-
-		const notes: BulkNote[] = [];
-		const byPath = new Map<string, BulkNote>();
-		const byBasename = new Map<string, BulkNote>();
-		const resolvedLinks: Record<string, Record<string, number>> = {};
-
-		for (let i = 0; i < total; i++) {
-			const basename = `note-${i}`;
-			const name = `${basename}.md`;
-			const folder = i < movedCount ? 'Inbox' : 'Library';
-			const path = `${folder}/${name}`;
-			const targetBasename = `note-${(i + 1) % total}`;
-			const entry: BulkNote = {
+			interface BulkNote {
 				file: {
-					path,
-					name,
-					basename,
-					extension: 'md',
-					parent: { path: folder },
-					stat: {
-						ctime: now - (i % 120) * 60_000,
-						mtime: now - (i % 60) * 60_000,
-						size: 128,
-					},
-				},
-				cache: {
-					frontmatter: {
-						status: i % 10 === 0 ? 'milestone' : 'routine',
-						due: '2026-11-20',
-					},
-					links: [
-						{
-							link: targetBasename,
-							original: `[[${targetBasename}]]`,
-							position: {} as never,
+					path: string;
+					name: string;
+					basename: string;
+					extension: string;
+					parent: { path: string };
+					stat: { ctime: number; mtime: number; size: number };
+				};
+				cache: CachedMetadata;
+			}
+
+			const notes: BulkNote[] = [];
+			const byPath = new Map<string, BulkNote>();
+			const byBasename = new Map<string, BulkNote>();
+			const resolvedLinks: Record<string, Record<string, number>> = {};
+
+			for (let i = 0; i < total; i++) {
+				const basename = `note-${i}`;
+				const name = `${basename}.md`;
+				const folder = i < movedCount ? 'Inbox' : 'Library';
+				const path = `${folder}/${name}`;
+				const targetBasename = `note-${(i + 1) % total}`;
+				const entry: BulkNote = {
+					file: {
+						path,
+						name,
+						basename,
+						extension: 'md',
+						parent: { path: folder },
+						stat: {
+							ctime: now - (i % 120) * 60_000,
+							mtime: now - (i % 60) * 60_000,
+							size: 128,
 						},
-					],
+					},
+					cache: {
+						frontmatter: {
+							status: i % 10 === 0 ? 'milestone' : 'routine',
+							due: '2026-11-20',
+						},
+						links: [
+							{
+								link: targetBasename,
+								original: `[[${targetBasename}]]`,
+								position: {} as never,
+							},
+						],
+					},
+				};
+				notes.push(entry);
+				byPath.set(path, entry);
+				byBasename.set(basename, entry);
+			}
+			for (let i = 0; i < total; i++) {
+				const srcPath = notes[i]!.file.path;
+				const dstPath = notes[(i + 1) % total]!.file.path;
+				resolvedLinks[srcPath] = { [dstPath]: 1 };
+			}
+
+			let cachedReadCalls = 0;
+			const app = {
+				vault: {
+					configDir: 'mock-config',
+					adapter: { read: async () => '{"types":{"due":"date"}}' },
+					getFiles: () => notes.map((n) => n.file),
+					getMarkdownFiles: () => notes.map((n) => n.file),
+					getFileByPath: (p: string) => byPath.get(p)?.file ?? null,
+					cachedRead: async () => {
+						cachedReadCalls++;
+						return '';
+					},
 				},
-			};
-			notes.push(entry);
-			byPath.set(path, entry);
-			byBasename.set(basename, entry);
-		}
-		for (let i = 0; i < total; i++) {
-			const srcPath = notes[i]!.file.path;
-			const dstPath = notes[(i + 1) % total]!.file.path;
-			resolvedLinks[srcPath] = { [dstPath]: 1 };
-		}
-
-		let cachedReadCalls = 0;
-		const app = {
-			vault: {
-				configDir: 'mock-config',
-				adapter: { read: async () => '{"types":{"due":"date"}}' },
-				getFiles: () => notes.map((n) => n.file),
-				getMarkdownFiles: () => notes.map((n) => n.file),
-				getFileByPath: (p: string) => byPath.get(p)?.file ?? null,
-				cachedRead: async () => {
-					cachedReadCalls++;
-					return '';
+				metadataCache: {
+					resolvedLinks,
+					unresolvedLinks: {},
+					getFileCache: (f: { path: string }) => byPath.get(f.path)?.cache ?? null,
+					getFirstLinkpathDest: (raw: string) => byBasename.get(raw)?.file ?? null,
 				},
-			},
-			metadataCache: {
-				resolvedLinks,
-				unresolvedLinks: {},
-				getFileCache: (f: { path: string }) => byPath.get(f.path)?.cache ?? null,
-				getFirstLinkpathDest: (raw: string) => byBasename.get(raw)?.file ?? null,
-			},
-		} as unknown as App;
+			} as unknown as App;
 
-		const bodyCache = new BodyScanCache(
-			app,
-			undefined,
-			new BodyScanIdbStore('bulk-move-perf', null),
-			() => now,
-		);
-		for (let i = 0; i < 500; i++) {
-			bodyCache.ingestFromText(notes[i]!.file, `[owner:: team-${i % 5}]`);
-		}
+			const bodyCache = new BodyScanCache(
+				app,
+				undefined,
+				new BodyScanIdbStore('bulk-move-perf', null),
+				() => now,
+			);
+			for (let i = 0; i < 500; i++) {
+				bodyCache.ingestFromText(notes[i]!.file, `[owner:: team-${i % 5}]`);
+			}
 
-		const backlinkIndex = new BacklinkIndex(app, () => false);
-		const docCache = new NormalizedDocumentCache(app, undefined, bodyCache);
-		const roster = new ActiveQueryRoster(app, undefined, backlinkIndex, docCache);
+			const backlinkIndex = new BacklinkIndex(app, () => false);
+			const docCache = new NormalizedDocumentCache(app, undefined, bodyCache);
+			const roster = new ActiveQueryRoster(app, undefined, backlinkIndex, docCache);
 
-		const initial = await runVaultQuery(
-			app,
-			{ movedMilestones: 'file.path contains "Archive" and .status == "milestone"' },
-			{ timeZone: 'UTC', referenceTimeMs: now, cache: docCache, backlinkIndex },
-		);
-		expect(initial['movedMilestones']).toEqual([]);
+			const initial = await runVaultQuery(
+				app,
+				{ movedMilestones: 'file.path contains "Archive" and .status == "milestone"' },
+				{ timeZone: 'UTC', referenceTimeMs: now, cache: docCache, backlinkIndex },
+			);
+			expect(initial['movedMilestones']).toEqual([]);
 
-		const updates: VaultQueryResult[] = [];
-		roster.register(
-			{ movedMilestones: 'file.path contains "Archive" and .status == "milestone"' },
-			{ timeZone: 'UTC' },
-			initial,
-			(res) => {
-				updates.push(res);
-			},
-		);
+			const updates: VaultQueryResult[] = [];
+			roster.register(
+				{ movedMilestones: 'file.path contains "Archive" and .status == "milestone"' },
+				{ timeZone: 'UTC' },
+				initial,
+				(res) => {
+					updates.push(res);
+				},
+			);
 
-		// Move 7,600 notes from Inbox/* to Archive/* in-place!
-		const nextResolved: Record<string, Record<string, number>> = {};
-		for (let i = 0; i < movedCount; i++) {
-			const n = notes[i]!;
-			const oldPath = n.file.path;
-			const newPath = `Archive/${n.file.name}`;
-			byPath.delete(oldPath);
-			n.file.path = newPath;
-			n.file.parent = { path: 'Archive' };
-			byPath.set(newPath, n);
-			bodyCache.rename(oldPath, newPath);
-			roster.handleFileRename(oldPath, newPath);
-		}
-		for (let i = 0; i < total; i++) {
-			nextResolved[notes[i]!.file.path] = { [notes[(i + 1) % total]!.file.path]: 1 };
-		}
-		(
-			app.metadataCache as { resolvedLinks: Record<string, Record<string, number>> }
-		).resolvedLinks = nextResolved;
+			// Move 7,600 notes from Inbox/* to Archive/* in-place!
+			const nextResolved: Record<string, Record<string, number>> = {};
+			for (let i = 0; i < movedCount; i++) {
+				const n = notes[i]!;
+				const oldPath = n.file.path;
+				const newPath = `Archive/${n.file.name}`;
+				byPath.delete(oldPath);
+				n.file.path = newPath;
+				n.file.parent = { path: 'Archive' };
+				byPath.set(newPath, n);
+				bodyCache.rename(oldPath, newPath);
+				roster.handleFileRename(oldPath, newPath);
+			}
+			for (let i = 0; i < total; i++) {
+				nextResolved[notes[i]!.file.path] = { [notes[(i + 1) % total]!.file.path]: 1 };
+			}
+			(
+				app.metadataCache as { resolvedLinks: Record<string, Record<string, number>> }
+			).resolvedLinks = nextResolved;
 
-		const moveReconcileStart = performance.now();
-		await roster.nudge(now, { onlyIfChanged: true });
-		const moveReconcileElapsedMs = performance.now() - moveReconcileStart;
+			const moveReconcileStart = performance.now();
+			await roster.nudge(now, { onlyIfChanged: true });
+			const moveReconcileElapsedMs = performance.now() - moveReconcileStart;
 
-		expect(cachedReadCalls).toBe(0);
-		expect(updates).toHaveLength(1);
-		expect(updates[0]?.['movedMilestones']).toHaveLength(760);
-		expect(bodyCache.getInlineProperties('Archive/note-0.md')[0]?.value).toBe('team-0');
-		expect(moveReconcileElapsedMs).toBeLessThan(1_500);
-		roster.clear();
-	});
+			expect(cachedReadCalls).toBe(0);
+			expect(updates).toHaveLength(1);
+			expect(updates[0]?.['movedMilestones']).toHaveLength(760);
+			expect(bodyCache.getInlineProperties('Archive/note-0.md')[0]?.value).toBe('team-0');
+			expect(moveReconcileElapsedMs).toBeLessThan(perfBudgetMs(1_500));
+			roster.clear();
+		},
+		BULK_20K_TEST_TIMEOUT_MS,
+	);
 
 	it('continues evaluating remaining config groups when an earlier group aborts mid-pass', async () => {
 		const noteFile = {

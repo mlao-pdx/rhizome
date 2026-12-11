@@ -2,6 +2,7 @@ import { type App, normalizePath, type TFile } from 'obsidian';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
 	analyzeQueryDependencyDag,
+	CalendarShiftMemo,
 	collectQueryTargetCoercionDiagnostics,
 	compileQuery,
 	createGraphEvaluationContext,
@@ -843,6 +844,7 @@ export async function runVaultQuery(
 	let uncachedNotes = prepared.stats?.uncached ?? 0;
 	const scanStartedAt = Date.now();
 	let projectMs = 0;
+	const shiftMemo = new CalendarShiftMemo(resolvedConfig.timeZone);
 
 	if (!anyUsesGraph && executionWaves.length <= 1) {
 		if (cache !== undefined && vaultFiles !== undefined) {
@@ -890,7 +892,7 @@ export async function runVaultQuery(
 
 				let sharedMatch: VaultQueryMatch | undefined;
 				for (const entry of executableQueries) {
-					if (evaluateDoc(doc, entry.prepared, ctx)) {
+					if (evaluateDoc(doc, entry.prepared, ctx, shiftMemo)) {
 						if (sharedMatch === undefined) {
 							const projectStartedAt = Date.now();
 							cachedProjection ??= getOrUpdateCachedProjection(
@@ -965,7 +967,7 @@ export async function runVaultQuery(
 
 				let sharedMatch: VaultQueryMatch | undefined;
 				for (const entry of executableQueries) {
-					if (evaluateDoc(doc, entry.prepared, ctx)) {
+					if (evaluateDoc(doc, entry.prepared, ctx, shiftMemo)) {
 						if (sharedMatch === undefined) {
 							const projectStartedAt = Date.now();
 							sharedMatch = toVaultQueryMatch(doc, ctx?.backlinks());
@@ -1157,7 +1159,7 @@ export async function runVaultQuery(
 				}
 				for (let j = 0; j < wave.length; j++) {
 					const entry = wave[j]!;
-					if (evaluateDoc(item.doc, entry.prepared, docCtx)) {
+					if (evaluateDoc(item.doc, entry.prepared, docCtx, shiftMemo)) {
 						if (item.sharedMatch === undefined) {
 							const projectStartedAt = Date.now();
 							item.sharedMatch = item.projectMatch();

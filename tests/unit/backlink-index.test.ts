@@ -18,6 +18,7 @@ import {
 } from '../../src/core/search';
 import type { LoggerPort } from '../../src/ports/logger-port';
 import { createMockApp, TFile } from '../support/mock-obsidian-app';
+import { BULK_20K_TEST_TIMEOUT_MS, perfBudgetMs } from '../support/perf-budget';
 
 type MockTFile = ObsidianTFile & { deleted?: boolean };
 
@@ -459,58 +460,62 @@ describe('BacklinkIndex', () => {
 			expect(index.rebuild()).toBe(false);
 		});
 
-		it('handles a 5,000-note bulk rename in a 20,000-note vault without rebuilding snapshot while advancing projectionRevision', () => {
-			const total = 20_000;
-			const moved = 5_000;
-			const files: MockTFile[] = [];
-			const resolvedLinks: Record<string, Record<string, number>> = {};
+		it(
+			'handles a 5,000-note bulk rename in a 20,000-note vault without rebuilding snapshot while advancing projectionRevision',
+			() => {
+				const total = 20_000;
+				const moved = 5_000;
+				const files: MockTFile[] = [];
+				const resolvedLinks: Record<string, Record<string, number>> = {};
 
-			for (let i = 0; i < total; i++) {
-				files.push(makeFile(`inbox/n${i}.md`));
-			}
-			for (let i = 0; i < total; i++) {
-				const targetIdx = (i + 1) % total;
-				resolvedLinks[`inbox/n${i}.md`] = { [`inbox/n${targetIdx}.md`]: 1 };
-			}
+				for (let i = 0; i < total; i++) {
+					files.push(makeFile(`inbox/n${i}.md`));
+				}
+				for (let i = 0; i < total; i++) {
+					const targetIdx = (i + 1) % total;
+					resolvedLinks[`inbox/n${i}.md`] = { [`inbox/n${targetIdx}.md`]: 1 };
+				}
 
-			const app = createMockApp({ files, resolvedLinks }) as App;
-			const index = new BacklinkIndex(app, noIgnore);
-			const initialSnapshot = index.snapshot();
-			expect(index.revision).toBe(1);
-			expect(index.projectionRevision).toBe(1);
+				const app = createMockApp({ files, resolvedLinks }) as App;
+				const index = new BacklinkIndex(app, noIgnore);
+				const initialSnapshot = index.snapshot();
+				expect(index.revision).toBe(1);
+				expect(index.projectionRevision).toBe(1);
 
-			// Move first 5,000 notes in-place and update resolvedLinks keys/targets
-			for (let i = 0; i < moved; i++) {
-				files[i]!.path = `archive/n${i}.md`;
-			}
-			const updatedLinks: Record<string, Record<string, number>> = {};
-			for (let i = 0; i < total; i++) {
-				const srcPath = files[i]!.path;
-				const dstPath = files[(i + 1) % total]!.path;
-				updatedLinks[srcPath] = { [dstPath]: 1 };
-			}
-			(
-				app.metadataCache as { resolvedLinks: Record<string, Record<string, number>> }
-			).resolvedLinks = updatedLinks;
+				// Move first 5,000 notes in-place and update resolvedLinks keys/targets
+				for (let i = 0; i < moved; i++) {
+					files[i]!.path = `archive/n${i}.md`;
+				}
+				const updatedLinks: Record<string, Record<string, number>> = {};
+				for (let i = 0; i < total; i++) {
+					const srcPath = files[i]!.path;
+					const dstPath = files[(i + 1) % total]!.path;
+					updatedLinks[srcPath] = { [dstPath]: 1 };
+				}
+				(
+					app.metadataCache as { resolvedLinks: Record<string, Record<string, number>> }
+				).resolvedLinks = updatedLinks;
 
-			const t0 = performance.now();
-			const structuralChanged = index.reconcile();
-			const elapsedMs = performance.now() - t0;
+				const t0 = performance.now();
+				const structuralChanged = index.reconcile();
+				const elapsedMs = performance.now() - t0;
 
-			expect(structuralChanged).toBe(false);
-			expect(index.snapshot()).toBe(initialSnapshot);
-			expect(index.revision).toBe(1);
-			expect(index.projectionRevision).toBe(2);
-			expect(elapsedMs).toBeLessThan(250);
+				expect(structuralChanged).toBe(false);
+				expect(index.snapshot()).toBe(initialSnapshot);
+				expect(index.revision).toBe(1);
+				expect(index.projectionRevision).toBe(2);
+				expect(elapsedMs).toBeLessThan(perfBudgetMs(250));
 
-			expect(projectBacklinks(index.snapshot(), files[1]!, noIgnore)).toEqual([
-				{ path: 'archive/n0.md', count: 1, origin: 'archive/n0.md' },
-			]);
+				expect(projectBacklinks(index.snapshot(), files[1]!, noIgnore)).toEqual([
+					{ path: 'archive/n0.md', count: 1, origin: 'archive/n0.md' },
+				]);
 
-			// Subsequent no-op reconcile keeps both revision and projectionRevision stable
-			expect(index.reconcile()).toBe(false);
-			expect(index.projectionRevision).toBe(2);
-		});
+				// Subsequent no-op reconcile keeps both revision and projectionRevision stable
+				expect(index.reconcile()).toBe(false);
+				expect(index.projectionRevision).toBe(2);
+			},
+			BULK_20K_TEST_TIMEOUT_MS,
+		);
 
 		it('invalidates createRhizomeAnalysisCache host resolution when projectionRevision advances on source rename', () => {
 			const host = makeFile('notes/host.md');

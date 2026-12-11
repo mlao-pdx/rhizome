@@ -13,6 +13,7 @@ import {
 	evaluateInlineRhizomeExpression,
 	renderRhizomeTemplate,
 } from '../../src/core/templates';
+import { BULK_20K_TEST_TIMEOUT_MS, perfBudgetMs } from '../support/perf-budget';
 
 const REF_MS = Date.parse('2026-10-22T15:30:00.000Z'); // 11:30 EDT in America/New_York
 
@@ -128,45 +129,49 @@ describe('Chunk 2.2e: Date - Date, Duration Algebra, Reducers & | duration Filte
 		}
 	});
 
-	it('meets the < 50 ms 20,000-note latency gate for Date - Date and Duration / Duration queries', () => {
-		const host = makeDoc(cfg, 'Host', { storyDate: '2026-10-22' });
-		const starts = ['2026-01-15', '2026-03-08', '2026-06-01', '2026-10-01'];
-		const dues = ['2026-01-25', '2026-04-15', '2026-06-10', '2026-11-15'];
-		const borns = ['1990-05-10', '2000-02-29', '2005-11-01', '2015-08-20'];
+	it(
+		'meets the < 50 ms 20,000-note latency gate for Date - Date and Duration / Duration queries',
+		() => {
+			const host = makeDoc(cfg, 'Host', { storyDate: '2026-10-22' });
+			const starts = ['2026-01-15', '2026-03-08', '2026-06-01', '2026-10-01'];
+			const dues = ['2026-01-25', '2026-04-15', '2026-06-10', '2026-11-15'];
+			const borns = ['1990-05-10', '2000-02-29', '2005-11-01', '2015-08-20'];
 
-		const vault20k = Array.from({ length: 20_000 }, (_, i) =>
-			makeDoc(cfg, `N${String(i)}`, {
-				start: starts[i % 4]!,
-				due: dues[i % 4]!,
-				born: borns[i % 4]!,
-			}),
-		);
+			const vault20k = Array.from({ length: 20_000 }, (_, i) =>
+				makeDoc(cfg, `N${String(i)}`, {
+					start: starts[i % 4]!,
+					due: dues[i % 4]!,
+					born: borns[i % 4]!,
+				}),
+			);
 
-		const spanPrep = compileQuery('(.due - .start) >= 1mo', cfg, REF_MS, host).prepared!;
-		const agePrep = compileQuery(
-			'(this.properties.storyDate - .born) / 1y >= 25',
-			cfg,
-			REF_MS,
-			host,
-		).prepared!;
+			const spanPrep = compileQuery('(.due - .start) >= 1mo', cfg, REF_MS, host).prepared!;
+			const agePrep = compileQuery(
+				'(this.properties.storyDate - .born) / 1y >= 25',
+				cfg,
+				REF_MS,
+				host,
+			).prepared!;
 
-		evaluateVault(vault20k.slice(0, 200), spanPrep);
-		evaluateVault(vault20k.slice(0, 200), agePrep);
+			evaluateVault(vault20k.slice(0, 200), spanPrep);
+			evaluateVault(vault20k.slice(0, 200), agePrep);
 
-		let spanMs = Infinity;
-		let ageMs = Infinity;
-		for (let pass = 0; pass < 3; pass++) {
-			const t0 = performance.now();
-			evaluateVault(vault20k, spanPrep);
-			spanMs = Math.min(spanMs, performance.now() - t0);
+			let spanMs = Infinity;
+			let ageMs = Infinity;
+			for (let pass = 0; pass < 3; pass++) {
+				const t0 = performance.now();
+				evaluateVault(vault20k, spanPrep);
+				spanMs = Math.min(spanMs, performance.now() - t0);
 
-			const t1 = performance.now();
-			evaluateVault(vault20k, agePrep);
-			ageMs = Math.min(ageMs, performance.now() - t1);
-		}
-		expect(spanMs).toBeLessThan(50);
-		expect(ageMs).toBeLessThan(50);
-	});
+				const t1 = performance.now();
+				evaluateVault(vault20k, agePrep);
+				ageMs = Math.min(ageMs, performance.now() - t1);
+			}
+			expect(spanMs).toBeLessThan(perfBudgetMs(50));
+			expect(ageMs).toBeLessThan(perfBudgetMs(50));
+		},
+		BULK_20K_TEST_TIMEOUT_MS,
+	);
 
 	it('renders DurationDrop, timespan reducers (sum/avg/min/max/sort/group), inline `◊`, and @language-localized | duration styles', async () => {
 		const items = [

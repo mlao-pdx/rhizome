@@ -23,6 +23,7 @@ import {
 	projectCoercedScalar,
 } from './property-assessment';
 import {
+	buildInvalidPropertyDiagnostic,
 	coercePropertyValue,
 	FORBIDDEN_KEYS,
 	OMITTED_PROPERTY_VIEW_KEYS,
@@ -43,7 +44,6 @@ import {
 	EMPTY_FROZEN_ARRAY,
 	getSystemScopeForPropertyKey,
 	type DocumentDiagnostic,
-	type DocumentDiagnosticCode,
 	type NormalizedBlock,
 	type NormalizedDocument,
 	type NormalizedFileInfo,
@@ -459,34 +459,20 @@ export function normalizeObsidianMetadata(
 		occurrenceIndex: number,
 		valueIndex: number,
 	): void => {
-		if (tv.kind !== 'invalid') return;
-		const code: DocumentDiagnosticCode =
-			tv.reason === 'REVERSED_DATE_RANGE'
-				? 'DOC_REVERSED_DATE_RANGE'
-				: tv.reason === 'SKIPPED_DATE'
-					? 'DOC_SKIPPED_DATE'
-					: 'DOC_INVALID_PROPERTY_VALUE';
-
-		diagnosticsBuf.push({
-			code,
+		const diag = buildInvalidPropertyDiagnostic(tv, {
 			filePath: tfile.path,
 			fileBasename: tfile.basename,
 			propertyKey: key,
 			rawKey,
-			rawValue: tv.raw,
-			expectedType: tv.expectedType,
 			source,
 			line,
 			occurrenceIndex,
 			valueIndex,
-			issue:
-				code === 'DOC_REVERSED_DATE_RANGE'
-					? `The left endpoint starts on or after the exclusive end contributed by the right endpoint in "${tv.raw}".`
-					: code === 'DOC_SKIPPED_DATE'
-						? `Date "${tv.raw}" does not exist in timezone "${timeZone}".`
-						: `Value "${tv.raw}" is not a valid ${tv.expectedType}.`,
-			hint: tv.hint,
+			timeZone,
 		});
+		if (diag !== null) {
+			diagnosticsBuf.push(diag);
+		}
 	};
 
 	const aliasSet = new Set<string>();

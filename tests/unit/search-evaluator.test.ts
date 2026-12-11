@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+	CalendarShiftMemo,
 	compileQuery,
 	evaluateDoc,
 	evaluateVault,
@@ -13,6 +14,12 @@ import {
 	type PreparedQuery,
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
+import {
+	BULK_20K_TEST_TIMEOUT_MS,
+	isRelaxedPerfEnv,
+	perfBudgetMs,
+	RELAXED_PERF_BUDGET_MULTIPLIER,
+} from '../support/perf-budget';
 
 const REF_MS = Date.UTC(2026, 9, 22, 15, 0, 0);
 
@@ -466,80 +473,144 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		checkBoth('tasks { completed > due }', ['Pass.md']);
 	});
 
-	it('meets the < 50 ms 20,000-note latency gate for numeric ratio and calendar duration-shift queries', () => {
+	it(
+		'meets the < 50 ms 20,000-note latency gate for numeric ratio and calendar duration-shift queries',
+		() => {
+			const cfgRes = initEngineConfig({
+				timeZone: 'America/New_York',
+				propertyTypes: {
+					done: 'number',
+					total: 'number',
+					due: 'date',
+					start: 'date',
+				},
+			});
+			if (!cfgRes.ok) throw new Error('Config failed');
+			const cfg = cfgRes.config;
+			const ref = Date.parse('2026-10-22T15:30:00Z');
+
+			const startDates = [
+				'2026-01-15',
+				'2026-03-07',
+				'2026-03-08',
+				'2026-06-01',
+				'2026-10-01',
+				'2026-10-31',
+				'2026-11-01',
+				'2026-12-10',
+			];
+			const dueDates = [
+				'2026-01-25',
+				'2026-04-10',
+				'2026-03-20',
+				'2026-07-01',
+				'2026-10-20',
+				'2026-11-15',
+				'2026-12-01',
+				'2026-12-25',
+			];
+
+			const vault20k = Array.from({ length: 20_000 }, (_, i) =>
+				makeDoc(cfg, `Bench/note-${String(i)}.md`, {
+					frontmatter: {
+						done: i % 10,
+						total: i % 25 === 0 ? 0 : 10,
+						start: startDates[i % startDates.length]!,
+						due: dueDates[i % dueDates.length]!,
+					},
+				}),
+			);
+
+			const ratioPrepared = compileQuery('.done / .total >= 0.8', cfg, ref).prepared!;
+			const shiftPrepared = compileQuery('.due <= .start + 3w', cfg, ref).prepared!;
+
+			// Warm up JIT, then take best of 3 passes to isolate evaluation cost from fixture GC pauses
+			evaluateVault(vault20k.slice(0, 200), ratioPrepared);
+			evaluateVault(vault20k.slice(0, 200), shiftPrepared);
+
+			let ratioMs = Infinity;
+			let ratioCount = 0;
+			for (let pass = 0; pass < 3; pass++) {
+				const t0 = performance.now();
+				const ratioRes = evaluateVault(vault20k, ratioPrepared);
+				ratioMs = Math.min(ratioMs, performance.now() - t0);
+				ratioCount = ratioRes.matches.length;
+			}
+
+			let shiftMs = Infinity;
+			let shiftCount = 0;
+			for (let pass = 0; pass < 3; pass++) {
+				const t1 = performance.now();
+				const shiftRes = evaluateVault(vault20k, shiftPrepared);
+				shiftMs = Math.min(shiftMs, performance.now() - t1);
+				shiftCount = shiftRes.matches.length;
+			}
+
+			expect(ratioCount).toBeGreaterThan(0);
+			expect(shiftCount).toBeGreaterThan(0);
+			expect(ratioMs).toBeLessThan(perfBudgetMs(50));
+			expect(shiftMs).toBeLessThan(perfBudgetMs(50));
+		},
+		BULK_20K_TEST_TIMEOUT_MS,
+	);
+
+	it('scales perfBudgetMs only when CI or V8 coverage env flags are active', () => {
+		expect(isRelaxedPerfEnv({})).toBe(false);
+		expect(perfBudgetMs(50, {})).toBe(50);
+		expect(isRelaxedPerfEnv({ RHIZOME_VITEST_COVERAGE: '0' })).toBe(false);
+		expect(isRelaxedPerfEnv({ CI: 'false', RHIZOME_VITEST_COVERAGE: '0' })).toBe(false);
+		expect(isRelaxedPerfEnv({ CI: '0' })).toBe(false);
+		expect(isRelaxedPerfEnv({ CI: '   ' })).toBe(false);
+		expect(perfBudgetMs(50, { CI: 'false' })).toBe(50);
+		expect(perfBudgetMs(50, { CI: '0' })).toBe(50);
+
+		expect(isRelaxedPerfEnv({ CI: 'true' })).toBe(true);
+		expect(perfBudgetMs(50, { CI: 'true' })).toBe(50 * RELAXED_PERF_BUDGET_MULTIPLIER);
+		expect(isRelaxedPerfEnv({ CI: '1' })).toBe(true);
+		expect(isRelaxedPerfEnv({ RHIZOME_VITEST_COVERAGE: '1' })).toBe(true);
+		expect(perfBudgetMs(50, { RHIZOME_VITEST_COVERAGE: '1' })).toBe(
+			50 * RELAXED_PERF_BUDGET_MULTIPLIER,
+		);
+		expect(isRelaxedPerfEnv({ NODE_V8_COVERAGE: '/tmp/v8-coverage' })).toBe(true);
+		expect(perfBudgetMs(250, { NODE_V8_COVERAGE: '/tmp/v8-coverage' })).toBe(
+			250 * RELAXED_PERF_BUDGET_MULTIPLIER,
+		);
+	});
+
+	it('reuses a shared CalendarShiftMemo in evaluateDoc when timeZone matches and isolates mismatched timeZone memos', () => {
 		const cfgRes = initEngineConfig({
 			timeZone: 'America/New_York',
 			propertyTypes: {
-				done: 'number',
-				total: 'number',
-				due: 'date',
 				start: 'date',
+				due: 'date',
 			},
 		});
 		if (!cfgRes.ok) throw new Error('Config failed');
 		const cfg = cfgRes.config;
-		const ref = Date.parse('2026-10-22T15:30:00Z');
 
-		const startDates = [
-			'2026-01-15',
-			'2026-03-07',
-			'2026-03-08',
-			'2026-06-01',
-			'2026-10-01',
-			'2026-10-31',
-			'2026-11-01',
-			'2026-12-10',
-		];
-		const dueDates = [
-			'2026-01-25',
-			'2026-04-10',
-			'2026-03-20',
-			'2026-07-01',
-			'2026-10-20',
-			'2026-11-15',
-			'2026-12-01',
-			'2026-12-25',
-		];
+		const docMatch = makeDoc(cfg, 'Notes/A.md', {
+			frontmatter: { start: '2026-03-07', due: '2026-03-20' },
+		});
+		const docMiss = makeDoc(cfg, 'Notes/B.md', {
+			frontmatter: { start: '2026-03-07', due: '2026-04-10' },
+		});
+		const prepared = compileQuery('.due <= .start + 3w', cfg, REF_MS).prepared!;
 
-		const vault20k = Array.from({ length: 20_000 }, (_, i) =>
-			makeDoc(cfg, `Bench/note-${String(i)}.md`, {
-				frontmatter: {
-					done: i % 10,
-					total: i % 25 === 0 ? 0 : 10,
-					start: startDates[i % startDates.length]!,
-					due: dueDates[i % dueDates.length]!,
-				},
-			}),
-		);
+		const sharedMemo = new CalendarShiftMemo('America/New_York');
+		const getSpy = vi.spyOn(sharedMemo, 'get');
+		const setSpy = vi.spyOn(sharedMemo, 'set');
 
-		const ratioPrepared = compileQuery('.done / .total >= 0.8', cfg, ref).prepared!;
-		const shiftPrepared = compileQuery('.due <= .start + 3w', cfg, ref).prepared!;
+		expect(evaluateDoc(docMatch, prepared, undefined, sharedMemo)).toBe(true);
+		expect(sharedMemo.size).toBe(1);
+		expect(setSpy).toHaveBeenCalledTimes(1);
 
-		// Warm up JIT, then take best of 3 passes to isolate evaluation cost from fixture GC pauses
-		evaluateVault(vault20k.slice(0, 200), ratioPrepared);
-		evaluateVault(vault20k.slice(0, 200), shiftPrepared);
+		expect(evaluateDoc(docMiss, prepared, undefined, sharedMemo)).toBe(false);
+		expect(sharedMemo.size).toBe(1);
+		expect(setSpy).toHaveBeenCalledTimes(1);
+		expect(getSpy).toHaveBeenCalledTimes(2);
 
-		let ratioMs = Infinity;
-		let ratioCount = 0;
-		for (let pass = 0; pass < 3; pass++) {
-			const t0 = performance.now();
-			const ratioRes = evaluateVault(vault20k, ratioPrepared);
-			ratioMs = Math.min(ratioMs, performance.now() - t0);
-			ratioCount = ratioRes.matches.length;
-		}
-
-		let shiftMs = Infinity;
-		let shiftCount = 0;
-		for (let pass = 0; pass < 3; pass++) {
-			const t1 = performance.now();
-			const shiftRes = evaluateVault(vault20k, shiftPrepared);
-			shiftMs = Math.min(shiftMs, performance.now() - t1);
-			shiftCount = shiftRes.matches.length;
-		}
-
-		expect(ratioCount).toBeGreaterThan(0);
-		expect(shiftCount).toBeGreaterThan(0);
-		expect(ratioMs).toBeLessThan(50);
-		expect(shiftMs).toBeLessThan(50);
+		const mismatchedMemo = new CalendarShiftMemo('UTC');
+		expect(evaluateDoc(docMatch, prepared, undefined, mismatchedMemo)).toBe(true);
+		expect(mismatchedMemo.size).toBe(0);
 	});
 });

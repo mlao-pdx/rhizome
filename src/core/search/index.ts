@@ -24,6 +24,7 @@ export {
 	type ScalarOutcome,
 } from './scalar-expr-plan';
 export * from './query-coercion-diagnostics';
+export { buildVaultFrontmatterEvalOverlay } from './vault-frontmatter-overlay';
 export * from './host-reference';
 export * from './inline-tag-excision';
 export * from './metadata-normalizer';

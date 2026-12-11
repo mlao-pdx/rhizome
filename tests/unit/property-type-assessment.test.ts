@@ -8,8 +8,10 @@ import { BodyScanIdbStore } from '../../src/adapters/body-scan-idb';
 import { InlineHostResolver } from '../../src/adapters/inline-host-resolver';
 import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
 import {
+	accumulateFrontmatterKeyTypesFromOccurrences,
 	assessFrontmatterValueType,
 	assessInlineStringType,
+	buildVaultFrontmatterEvalOverlay,
 	compileQuery,
 	evaluateVault,
 	getOrBuildFrozenLocations,
@@ -397,5 +399,200 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 		);
 		const dynRep = evaluateVault([docs[4]!], dynCompiled.prepared!);
 		expect(dynRep.propertyDiagnostics[0]?.expectedType).toBe('number');
+	});
+
+	it('short-circuits buildVaultFrontmatterEvalOverlay with null when no inline re-coercion is needed and re-coerces mixed vaults', () => {
+		const strictCfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: { strict_num: 'number' },
+		});
+		if (!strictCfgRes.ok) throw new Error('Expected valid config');
+		const strictCfg = strictCfgRes.config;
+
+		const fmDocA = normalizeObsidianMetadata(
+			makeFile('Notes/FmA.md'),
+			{ frontmatter: { score: 10, due: '2026-05-12', strict_num: 5 } },
+			strictCfg,
+		);
+		const fmDocB = normalizeObsidianMetadata(
+			makeFile('Notes/FmB.md'),
+			{ frontmatter: { score: 20, nullOnly: null } },
+			strictCfg,
+		);
+
+		// 1. Pure-frontmatter docs -> null
+		expect(buildVaultFrontmatterEvalOverlay([fmDocA, fmDocB], strictCfg)).toBeNull();
+
+		// 2. Only Rung-1 explicitly typed inline occurrences -> null
+		const rung1InlineDoc = normalizeObsidianMetadata(
+			makeFile('Notes/Rung1Inline.md'),
+			{ frontmatter: {} },
+			strictCfg,
+			[
+				{
+					key: 'strict_num',
+					value: '42',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+			],
+		);
+		expect(buildVaultFrontmatterEvalOverlay([fmDocA, rung1InlineDoc], strictCfg)).toBeNull();
+
+		// 3. Disjoint / all-null frontmatter keys -> null (and accumulate returns false)
+		const disjointInlineDoc = normalizeObsidianMetadata(
+			makeFile('Notes/DisjointInline.md'),
+			{ frontmatter: {} },
+			strictCfg,
+			[
+				{
+					key: 'owner',
+					value: 'team-1',
+					contexts: [],
+					tags: [],
+					source: 'dataview',
+					position: null,
+				},
+				{
+					key: 'nullOnly',
+					value: 'still-text',
+					contexts: [],
+					tags: [],
+					source: 'dataview',
+					position: null,
+				},
+			],
+		);
+		expect(
+			buildVaultFrontmatterEvalOverlay([fmDocA, fmDocB, disjointInlineDoc], strictCfg),
+		).toBeNull();
+
+		const targetMap = Object.create(null) as Record<string, string>;
+		expect(
+			accumulateFrontmatterKeyTypesFromOccurrences(
+				fmDocA.propertyOccurrences,
+				targetMap as never,
+				strictCfg.propertyTypes,
+				new Set(['owner']),
+			),
+		).toBe(false);
+		expect(
+			accumulateFrontmatterKeyTypesFromOccurrences(
+				fmDocA.propertyOccurrences,
+				targetMap as never,
+				strictCfg.propertyTypes,
+				new Set(['score']),
+			),
+		).toBe(true);
+		expect(targetMap['score']).toBe('number');
+
+		// 4. Already-propagated inline docs (as produced by NormalizedDocumentCache) -> null
+		const propagatedInlineDoc = normalizeObsidianMetadata(
+			makeFile('Notes/Propagated.md'),
+			{ frontmatter: {} },
+			strictCfg,
+			[
+				{
+					key: 'score',
+					value: '007',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+			],
+			undefined,
+			undefined,
+			{ score: 'number', due: 'date' },
+		);
+		expect(
+			buildVaultFrontmatterEvalOverlay([fmDocA, propagatedInlineDoc], strictCfg),
+		).toBeNull();
+
+		// 5. Standalone mixed vault re-coerces scalar + array inline occurrences and preserves/updates diagnostics
+		const standaloneMixedInlineDoc = normalizeObsidianMetadata(
+			makeFile('Notes/StandaloneMixed.md'),
+			{ frontmatter: {} },
+			strictCfg,
+			[
+				{
+					key: 'score',
+					value: ['007', 'TBD'],
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+				{
+					key: 'due',
+					value: '2026-05-20..2026-05-10',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+				{
+					key: 'strict_num',
+					value: 'bad-rung1',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+			],
+		);
+		const overlay = buildVaultFrontmatterEvalOverlay(
+			[fmDocA, standaloneMixedInlineDoc],
+			strictCfg,
+		);
+		expect(overlay).not.toBeNull();
+		expect(overlay!.size).toBe(1);
+		expect(overlay!.has(fmDocA)).toBe(false);
+
+		const recoerced = overlay!.get(standaloneMixedInlineDoc)!;
+		expect(recoerced.propertyOccurrences[0]?.propertyType).toBe('number');
+		expect(recoerced.propertyOccurrences[0]?.rawValue).toEqual([7, 'TBD']);
+		expect(recoerced.diagnostics.map((d) => [d.propertyKey, d.code, d.valueIndex])).toEqual([
+			['score', 'DOC_INVALID_PROPERTY_VALUE', 1],
+			['due', 'DOC_REVERSED_DATE_RANGE', 0],
+			['strict_num', 'DOC_INVALID_PROPERTY_VALUE', 0],
+		]);
+		const directlyNormalized = normalizeObsidianMetadata(
+			makeFile('Notes/StandaloneMixed.md'),
+			{ frontmatter: {} },
+			strictCfg,
+			[
+				{
+					key: 'score',
+					value: ['007', 'TBD'],
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+				{
+					key: 'due',
+					value: '2026-05-20..2026-05-10',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+				{
+					key: 'strict_num',
+					value: 'bad-rung1',
+					contexts: [],
+					tags: [],
+					source: 'rhizome',
+					position: null,
+				},
+			],
+			undefined,
+			undefined,
+			{ score: 'number', due: 'date' },
+		);
+		expect(recoerced.diagnostics).toEqual(directlyNormalized.diagnostics);
 	});
 });

@@ -329,6 +329,43 @@ export function extractFrontmatterKeyTypesFromRecord(
 }
 
 /**
+ * Accumulates Rung-2 frontmatter types from already-normalized `PropertyOccurrence` streams
+ * directly into `target`, optionally restricting to `candidateKeys`.
+ * Returns `true` iff at least one entry was written into `target`.
+ */
+export function accumulateFrontmatterKeyTypesFromOccurrences(
+	occurrences: readonly PropertyOccurrence[],
+	target: PropertyTypeRegistry,
+	propertyTypes?: Readonly<PropertyTypeRegistry>,
+	candidateKeys?: ReadonlySet<string>,
+): boolean {
+	let wrote = false;
+	for (let i = 0; i < occurrences.length; i++) {
+		const occ = occurrences[i]!;
+		if (occ.source !== 'frontmatter') continue;
+		if (candidateKeys !== undefined && !candidateKeys.has(occ.key)) continue;
+		const trimmed = occ.rawKey.trim();
+		if (!isEligibleInferredKey(occ.key, trimmed, occ.rawKey, propertyTypes)) {
+			continue;
+		}
+		let isAllNull = true;
+		for (let j = 0; j < occ.typedValues.length; j++) {
+			if (occ.typedValues[j]!.kind !== 'null') {
+				isAllNull = false;
+				break;
+			}
+		}
+		if (isAllNull) continue;
+		const joined = joinInferredPropertyTypes(target[occ.key], occ.propertyType);
+		if (joined !== undefined) {
+			target[occ.key] = joined;
+			wrote = true;
+		}
+	}
+	return wrote;
+}
+
+/**
  * Extracts Rung-2 frontmatter types from already-normalized `PropertyOccurrence` streams.
  */
 export function extractFrontmatterKeyTypesFromOccurrences(
@@ -336,20 +373,7 @@ export function extractFrontmatterKeyTypesFromOccurrences(
 	propertyTypes?: Readonly<PropertyTypeRegistry>,
 ): PropertyTypeRegistry {
 	const out = Object.create(null) as PropertyTypeRegistry;
-	for (let i = 0; i < occurrences.length; i++) {
-		const occ = occurrences[i]!;
-		if (occ.source !== 'frontmatter') continue;
-		const trimmed = occ.rawKey.trim();
-		if (!isEligibleInferredKey(occ.key, trimmed, occ.rawKey, propertyTypes)) {
-			continue;
-		}
-		const isAllNull = occ.typedValues.every((tv) => tv.kind === 'null');
-		if (isAllNull) continue;
-		const joined = joinInferredPropertyTypes(out[occ.key], occ.propertyType);
-		if (joined !== undefined) {
-			out[occ.key] = joined;
-		}
-	}
+	accumulateFrontmatterKeyTypesFromOccurrences(occurrences, out, propertyTypes);
 	return out;
 }
 

@@ -11,14 +11,10 @@ import {
 } from './graph-evaluator';
 import { coerceHostScalarForUnassignedProperty, resolveThisReference } from './host-reference';
 import {
-	extractFrontmatterKeyTypesFromOccurrences,
 	isExplicitlyTypedQueryProperty,
 	isExplicitlyTypedUserProperty,
-	joinInferredPropertyTypes,
-	projectCoercedScalar,
 } from './property-assessment';
 import {
-	coercePropertyValue,
 	FORBIDDEN_KEYS,
 	OMITTED_PROPERTY_VIEW_KEYS,
 	resolveQueryPropertyType,
@@ -33,7 +29,6 @@ import {
 import { parseTemporalExpr } from './temporal';
 import type {
 	DocumentDiagnostic,
-	DocumentDiagnosticCode,
 	DocumentEvaluationContext,
 	NormalizedDocument,
 	ObsidianPropertyType,
@@ -42,10 +37,9 @@ import type {
 	QueryScalarExpr,
 	QuerySubjectAST,
 	ResolvedEngineConfig,
-	SanitizedScalar,
 	SearchAST,
-	TypedPropertyValue,
 } from './types';
+export { buildVaultFrontmatterEvalOverlay } from './vault-frontmatter-overlay';
 
 export type UnassignedExpectationSubject =
 	| { readonly kind: 'key'; readonly key: string }
@@ -691,150 +685,4 @@ export function collectQueryTargetCoercionDiagnostics(
 	}
 
 	return out;
-}
-
-/**
- * Computes vault-wide Rung-2 frontmatter types across `docs` and returns an evaluation-time
- * overlay map only for standalone documents whose inline occurrences were normalized without
- * vault-wide `inferredFrontmatterTypes` (zero allocation when `docs` came from `NormalizedDocumentCache`).
- */
-export function buildVaultFrontmatterEvalOverlay(
-	docs: readonly NormalizedDocument[],
-	resolvedConfig: ResolvedEngineConfig,
-): ReadonlyMap<NormalizedDocument, NormalizedDocument> | null {
-	const vaultFmTypes = Object.create(null) as PropertyTypeRegistry;
-	let hasAnyFmType = false;
-	for (let i = 0; i < docs.length; i++) {
-		const local = extractFrontmatterKeyTypesFromOccurrences(
-			docs[i]!.propertyOccurrences,
-			resolvedConfig.propertyTypes,
-		);
-		for (const k of Object.keys(local)) {
-			const joined = joinInferredPropertyTypes(vaultFmTypes[k], local[k]);
-			if (joined !== undefined) {
-				vaultFmTypes[k] = joined;
-				hasAnyFmType = true;
-			}
-		}
-	}
-	if (!hasAnyFmType) return null;
-
-	let overlay: Map<NormalizedDocument, NormalizedDocument> | null = null;
-	for (let dIdx = 0; dIdx < docs.length; dIdx++) {
-		const doc = docs[dIdx]!;
-		let needsReCoerce = false;
-		for (let i = 0; i < doc.propertyOccurrences.length; i++) {
-			const occ = doc.propertyOccurrences[i]!;
-			if (occ.source === 'frontmatter') continue;
-			const propType = vaultFmTypes[occ.key];
-			if (propType !== undefined && occ.propertyType !== propType) {
-				needsReCoerce = true;
-				break;
-			}
-		}
-		if (!needsReCoerce) continue;
-
-		let diagsByOccIdx: Map<number, DocumentDiagnostic[]> | null = null;
-		if (doc.diagnostics.length > 0) {
-			diagsByOccIdx = new Map<number, DocumentDiagnostic[]>();
-			for (let j = 0; j < doc.diagnostics.length; j++) {
-				const d = doc.diagnostics[j]!;
-				let list = diagsByOccIdx.get(d.occurrenceIndex);
-				if (!list) {
-					list = [];
-					diagsByOccIdx.set(d.occurrenceIndex, list);
-				}
-				list.push(d);
-			}
-		}
-
-		const recoverOriginalScalar = (
-			tv: TypedPropertyValue | undefined,
-			fallback: SanitizedScalar,
-			inArray: boolean,
-		): SanitizedScalar => {
-			if (!tv) return fallback;
-			if (tv.kind === 'text') return tv.value;
-			if (tv.kind === 'null') return inArray && fallback === '' ? '' : null;
-			return tv.raw;
-		};
-
-		const nextOccs: PropertyOccurrence[] = [];
-		const nextDiags: DocumentDiagnostic[] = [];
-		for (let occIdx = 0; occIdx < doc.propertyOccurrences.length; occIdx++) {
-			const occ = doc.propertyOccurrences[occIdx]!;
-			const propagated = occ.source !== 'frontmatter' ? vaultFmTypes[occ.key] : undefined;
-			if (propagated === undefined || occ.propertyType === propagated) {
-				nextOccs.push(occ);
-				const retained = diagsByOccIdx?.get(occIdx);
-				if (retained) {
-					nextDiags.push(...retained);
-				}
-				continue;
-			}
-			const pushInvalidDiag = (tv: TypedPropertyValue, valIdx: number): void => {
-				if (tv.kind !== 'invalid') return;
-				const code: DocumentDiagnosticCode =
-					tv.reason === 'REVERSED_DATE_RANGE'
-						? 'DOC_REVERSED_DATE_RANGE'
-						: tv.reason === 'SKIPPED_DATE'
-							? 'DOC_SKIPPED_DATE'
-							: 'DOC_INVALID_PROPERTY_VALUE';
-				nextDiags.push({
-					code,
-					filePath: doc.file.path,
-					fileBasename: doc.file.basename,
-					propertyKey: occ.key,
-					rawKey: occ.rawKey,
-					rawValue: tv.raw,
-					expectedType: tv.expectedType,
-					source: occ.source,
-					line: occ.line,
-					occurrenceIndex: occIdx,
-					valueIndex: valIdx,
-					issue: `Value "${tv.raw}" is not a valid ${tv.expectedType}.`,
-					hint: tv.hint,
-				});
-			};
-			if (Array.isArray(occ.rawValue)) {
-				const rawList: SanitizedScalar[] = [];
-				const tvs: TypedPropertyValue[] = [];
-				for (let vIdx = 0; vIdx < occ.rawValue.length; vIdx++) {
-					const rawItem = recoverOriginalScalar(
-						occ.typedValues[vIdx],
-						occ.rawValue[vIdx]!,
-						true,
-					);
-					const tv = coercePropertyValue(rawItem, propagated, resolvedConfig.timeZone);
-					rawList.push(projectCoercedScalar(tv, rawItem, true));
-					tvs.push(tv);
-					pushInvalidDiag(tv, vIdx);
-				}
-				nextOccs.push({
-					...occ,
-					propertyType: propagated,
-					rawValue: rawList,
-					typedValues: tvs,
-				});
-			} else {
-				const rawItem = recoverOriginalScalar(occ.typedValues[0], occ.rawValue, false);
-				const tv = coercePropertyValue(rawItem, propagated, resolvedConfig.timeZone);
-				pushInvalidDiag(tv, 0);
-				nextOccs.push({
-					...occ,
-					propertyType: propagated,
-					rawValue: projectCoercedScalar(tv, rawItem, false),
-					typedValues: [tv],
-				});
-			}
-		}
-
-		overlay ??= new Map<NormalizedDocument, NormalizedDocument>();
-		overlay.set(doc, {
-			...doc,
-			propertyOccurrences: nextOccs,
-			diagnostics: nextDiags,
-		});
-	}
-	return overlay;
 }

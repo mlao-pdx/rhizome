@@ -210,6 +210,15 @@ function computeCalendarShift(
 	}
 }
 
+function formatShiftedIntervalRaw(
+	interval: DateInterval,
+	amount: number,
+	unit: DurationUnit,
+	rawOverride?: string,
+): string {
+	return rawOverride ?? `${interval.raw}${amount >= 0 ? '+' : ''}${String(amount)}${unit}`;
+}
+
 export function shiftDateIntervalDetailed(
 	interval: DateInterval,
 	amount: number,
@@ -219,8 +228,6 @@ export function shiftDateIntervalDetailed(
 	rawOverride?: string,
 ): ShiftDateResult {
 	if (!Number.isSafeInteger(amount)) return { ok: false, reason: 'OUT_OF_RANGE' };
-	const defaultRaw =
-		rawOverride ?? `${interval.raw}${amount >= 0 ? '+' : ''}${String(amount)}${unit}`;
 
 	if (isClockDurationUnit(unit)) {
 		const deltaMs = amount * CLOCK_UNIT_MS[unit];
@@ -246,7 +253,12 @@ export function shiftDateIntervalDetailed(
 		}
 		return {
 			ok: true,
-			interval: Object.freeze({ start, end, grain: outGrain, raw: defaultRaw }),
+			interval: Object.freeze({
+				start,
+				end,
+				grain: outGrain,
+				raw: formatShiftedIntervalRaw(interval, amount, unit, rawOverride),
+			}),
 		};
 	}
 
@@ -262,7 +274,13 @@ export function shiftDateIntervalDetailed(
 			return { ok: true, interval: Object.freeze({ ...hit.interval, raw: rawOverride }) };
 		}
 	}
-	const computed = computeCalendarShift(interval, amount, unit, timeZone, defaultRaw);
+	const computed = computeCalendarShift(
+		interval,
+		amount,
+		unit,
+		timeZone,
+		formatShiftedIntervalRaw(interval, amount, unit, rawOverride),
+	);
 	if (canUseMemo) memo.set(memoKey, computed);
 	return computed;
 }

@@ -353,12 +353,16 @@ export function evaluateDoc(
 	doc: NormalizedDocument,
 	prepared: PreparedQuery,
 	ctx?: DocumentEvaluationContext,
+	memo?: CalendarShiftMemo,
 ): boolean {
 	const plan = getExecutionPlan(prepared);
 	if (doc.normalizationFingerprint !== plan.expectedFingerprint) {
 		throw new Error(`Document "${doc.file.path}" normalizationFingerprint mismatch.`);
 	}
-	const memo = new CalendarShiftMemo(plan.resolvedConfig.timeZone);
+	const activeMemo =
+		memo !== undefined && memo.timeZone === plan.resolvedConfig.timeZone
+			? memo
+			: new CalendarShiftMemo(plan.resolvedConfig.timeZone);
 	if (plan.usesGraph && ctx?.graphContext === undefined) {
 		const docs =
 			prepared.hostDoc && prepared.hostDoc.file.path !== doc.file.path
@@ -370,9 +374,9 @@ export function evaluateDoc(
 			graphContext: graphCtx,
 			...(ctx?.proseIndex !== undefined ? { proseIndex: ctx.proseIndex } : {}),
 		};
-		return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, mergedCtx, null, memo));
+		return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, mergedCtx, null, activeMemo));
 	}
-	return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, ctx, null, memo));
+	return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, ctx, null, activeMemo));
 }
 
 /**
