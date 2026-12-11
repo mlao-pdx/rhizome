@@ -265,6 +265,20 @@ Then(
 		expect(String(res.frontmatter?.[key])).toBe(expected);
 	},
 );
+Then(
+	'the note {string} should not have frontmatter {string}',
+	async (_w, path: string, key: string) => {
+		const res = await invokeBddVault({ action: 'readNote', path });
+		expect(Object.prototype.hasOwnProperty.call(res.frontmatter ?? {}, key)).toBe(false);
+	},
+);
+Then(
+	'the note {string} should have frontmatter {string} json equal to {string}',
+	async (_w, path: string, key: string, expectedJson: string) => {
+		const res = await invokeBddVault({ action: 'readNote', path });
+		expect(res.frontmatter?.[key]).toEqual(JSON.parse(expectedJson) as unknown);
+	},
+);
 Then('the active workspace note should be {string}', async (_w, expectedPath: string) => {
 	expect((await inspectPluginStatus()).activeFilePath).toBe(expectedPath);
 });

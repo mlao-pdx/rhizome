@@ -1,25 +1,26 @@
-import {
-	buildPropertiesViews,
-	FORBIDDEN_KEYS,
-	getMatchDocument,
-	type NormalizedDocument,
-	type SourceSpan,
-} from '@core/search';
+import { getMatchDocument, type SourceSpan } from '@core/search';
 import {
 	evalToken,
 	type Context,
 	type Liquid,
 	Tag,
 	type TagToken,
+	TokenKind,
 	type TopLevelToken,
 	toPromise,
 	TypeGuards,
 	type ValueToken,
 } from 'liquidjs';
+import {
+	isStructuralNoteObject,
+	mergeFrontmatterOnlyFromDocument,
+	mergeFrontmatterOnlyFromStructuralNote,
+	mergeRecordIntoFrontmatter,
+} from './frontmatter-cloner';
 import { offsetRangeToSourceSpan, type QueryTagBinding } from './query-tag';
 import { measureSerializedFrontmatterCharsBounded } from './render-limits';
 import { isArrayLiteralToken } from './rhizome-array-literal';
-import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
+import { hasClassifierSegmentSubToken, SentinelPropertySubToken } from './liquid-4vl-tokens';
 import {
 	assertNoDirectionModifiers,
 	parseArgListFromString,
@@ -27,6 +28,7 @@ import {
 	resolveDynamicLeafTargetSegmentsSync,
 	resolveStaticTargetSegments,
 } from './rhizome-arg-parser';
+import { evalExprOuterSync } from './rhizome-context-scope';
 import { DurationLiteralToken, IsoDateLiteralToken } from './rhizome-operators';
 import {
 	isPlainRecord,
@@ -44,7 +46,7 @@ import {
 	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
-import type { TemplateDiagnostic } from './types';
+import { isRawNormalizedDocument, type TemplateDiagnostic } from './types';
 
 function failFrontmatterArgs(
 	issue: string,
@@ -173,67 +175,22 @@ export function parseFrontmatterTagArgs(
 	}
 }
 
-function mergeFrontmatterOnlyFromDocument(
-	nextFrontmatter: Record<string, unknown>,
-	clonedContainers: Set<Record<string, unknown>>,
-	doc: NormalizedDocument,
-): void {
-	const fmAliases: string[] = [];
-	const seenAliases = new Set<string>();
-	for (let i = 0; i + 2 < doc.aliasLocationTuples.length; i += 3) {
-		if (doc.aliasLocationTuples[i + 1] === 'frontmatter') {
-			const alias = doc.aliasLocationTuples[i]!;
-			if (!seenAliases.has(alias)) {
-				seenAliases.add(alias);
-				fmAliases.push(alias);
-			}
-		}
+function hasNumericSubscriptLeaf(expr: ValueToken, ctx: Context): boolean {
+	if (!TypeGuards.isPropertyAccessToken(expr) || expr.props.length === 0) {
+		return false;
 	}
-	if (fmAliases.length > 0) {
-		overwriteDeepTargetValue(nextFrontmatter, clonedContainers, ['aliases'], fmAliases);
+	const last = expr.props[expr.props.length - 1]!;
+	if (TypeGuards.isNumberToken(last)) {
+		return true;
 	}
-
-	const fmTags: string[] = [];
-	const seenTags = new Set<string>();
-	for (let i = 0; i + 2 < doc.tagLocationTuples.length; i += 3) {
-		if (doc.tagLocationTuples[i + 1] === 'frontmatter') {
-			const tag = doc.tagLocationTuples[i]!;
-			if (!seenTags.has(tag)) {
-				seenTags.add(tag);
-				fmTags.push(tag);
-			}
-		}
+	if (
+		last.kind === TokenKind.Word ||
+		TypeGuards.isQuotedToken(last) ||
+		last instanceof SentinelPropertySubToken
+	) {
+		return false;
 	}
-	if (fmTags.length > 0) {
-		overwriteDeepTargetValue(nextFrontmatter, clonedContainers, ['tags'], fmTags);
-	}
-
-	if (doc.cssclasses.length > 0) {
-		overwriteDeepTargetValue(
-			nextFrontmatter,
-			clonedContainers,
-			['cssclasses'],
-			[...doc.cssclasses],
-		);
-	}
-
-	const fmOccs = doc.propertyOccurrences.filter((occ) => occ.source === 'frontmatter');
-	if (fmOccs.length > 0) {
-		const { properties } = buildPropertiesViews(fmOccs);
-		mergeRecordIntoFrontmatter(nextFrontmatter, clonedContainers, properties);
-	}
-}
-
-function mergeRecordIntoFrontmatter(
-	nextFrontmatter: Record<string, unknown>,
-	clonedContainers: Set<Record<string, unknown>>,
-	recordSource: Readonly<Record<string, unknown>>,
-): void {
-	for (const key of Object.keys(recordSource)) {
-		if (FORBIDDEN_KEYS.has(key) || key.startsWith('@')) continue;
-		const serialized = serializeFrontmatterValue(recordSource[key]);
-		overwriteDeepTargetValue(nextFrontmatter, clonedContainers, [key], serialized);
-	}
+	return expr.props.length >= 2 && typeof evalExprOuterSync(last, ctx, true) === 'number';
 }
 
 /**
@@ -324,31 +281,29 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 				const unwrapped = unwrapLiquidValue(rawVal);
 				const implicitLeaf =
 					resolveStaticTargetSegments(pos) ??
-					resolveDynamicLeafTargetSegmentsSync(pos, ctx);
+					(hasNumericSubscriptLeaf(pos.expr, ctx)
+						? null
+						: resolveDynamicLeafTargetSegmentsSync(pos, ctx));
 
 				if (
 					isPlainRecord(unwrapped) &&
 					!(unwrapped instanceof TemporalDrop) &&
 					!(unwrapped instanceof Date)
 				) {
-					const matchedDoc = getMatchDocument(unwrapped);
+					const matchedDoc =
+						getMatchDocument(unwrapped) ??
+						(isRawNormalizedDocument(unwrapped) ? unwrapped : undefined);
 					if (matchedDoc !== undefined) {
 						mergeFrontmatterOnlyFromDocument(
 							nextFrontmatter,
 							clonedContainers,
 							matchedDoc,
 						);
-					} else if (
-						'file' in unwrapped &&
-						'properties' in unwrapped &&
-						isPlainRecord(unwrapped.properties) &&
-						'tags' in unwrapped &&
-						Array.isArray(unwrapped.tags)
-					) {
-						mergeRecordIntoFrontmatter(
+					} else if (isStructuralNoteObject(unwrapped)) {
+						mergeFrontmatterOnlyFromStructuralNote(
 							nextFrontmatter,
 							clonedContainers,
-							unwrapped.properties,
+							unwrapped,
 						);
 					} else {
 						mergeRecordIntoFrontmatter(nextFrontmatter, clonedContainers, unwrapped);

@@ -54,6 +54,7 @@ export * from './rhizome-core-tags';
 export * from './liquid-raw-scanner';
 export * from './rhizome-tag';
 export * from './target-tag';
+export * from './frontmatter-cloner';
 export * from './frontmatter-tag';
 export * from './interactive-stub-tags';
 export * from './template-target-state';

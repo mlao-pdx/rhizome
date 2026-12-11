@@ -67,7 +67,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.3a** | Stage 2   | Theme-aware `\| icon` filter (`IconPort`, `0.5cap` geometry, one-time `◊` emission) & Lucide/color `EditorSuggest`                                                                                          | `2.2f`, `2.3`                       |
 | `[x]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| content` filter (`<SectionExpr> [as <TargetPath>]`, depth-5 `.md` transclusions, unified `exclude:` + `/regex/`, one-time `from` fence pinning, & inline `◊` evaluation)                   | `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a` |
 | `[x]`  | **Chunk 2.5**  | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts)                             | `1.5`, `2.2f`, `2.3a`, `2.4`        |
-| `[ ]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
+| `[x]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
 | `[ ]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
 | `[ ]`  | **Chunk 3.3**  | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                  | `3.2`                               |
 | `[ ]`  | **Chunk 4.1**  | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                               | `3.3`                               |
@@ -385,7 +385,7 @@ Establishes the idiomatic `docs/user/` -> `Documentation/` sync pipeline once qu
 
 Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically in both headless unit tests and live `template-runner.ts` BDD scenarios as each tag lands before introducing interactive modals.
 
-### `[ ]` Chunk 3.1 — `{% frontmatter %}` on `VaultQueryMatch` (Frontmatter-Only Cloning)
+### `[x]` Chunk 3.1 — `{% frontmatter %}` on `VaultQueryMatch` (Frontmatter-Only Cloning)
 
 - **Depends on:** `1.5`, `2.5`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{% frontmatter <ArgList> %}`), `docs/spec/Inline Property, Scanner, and Index Specification.md` (§1)
