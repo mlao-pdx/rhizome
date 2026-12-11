@@ -7,6 +7,10 @@
 - **P3 (Leftmost non-nesting):** Bare attempt runs first on eligible non-task unordered list lines; otherwise inline comments scan left-to-right; recognized properties never nest.
 - **P4 (Classifier laws):** Associativity of `|`, `>`, and concatenation; idempotence `E(A|A) ≡ E(A)`; identity of empty operands `E(A|) ≡ E(A>) ≡ E(A()) ≡ E(A)`; right-distributivity `E((B|C)>A) ≡ E((B>A)|(C>A))`; `E(A\|B) ≡ E(A|B)`; max 32 raw outcomes.
 - **P5 (Tag excision & `\#` unescape):** Index value equals `content` with contained `MetadataCache` tags (and preceding whitespace) excised, odd-backslash `\#` unescaped to `#`, trimmed, and null-normalized (`""`, `null`, `Null`, `NULL` -> `null`).
+- **P6 (Stage `5.5a` Scanner vs. `@core/uncertain` boundary & `◊` tilde error spans):**
+  1. **Call-graph isolation:** `scanUnifiedMarkdown`, `parseInlineDocument`, and `scanNoteBody` (`src/core/scanner/body-scanner.ts`) never import or invoke `@core/uncertain`—verified by static module-dependency / spy assertions in Vitest.
+  2. **Coexistence of `pair` `~` carriers and inline `` `◊ ~...~` `` spans (`P1` & `P3`):** Adjacent `%%~k::%%~10,20,30~%%%%` and `` `◊ ~10,20,30~` `` on the same line preserve lossless segmentation (`P1`) and leftmost non-nesting (`P3`), keeping `pair` `~`'s value as plain prose string `'~10,20,30~'` while `InlineCode` isolates `` `◊ ~10,20,30~` `` for expression evaluation (whereas `single` `%%.k:: ~10,20,30~%%` normalizes downstream in §8 to `UncertainSpec`).
+  3. **Exact Pass-1 tilde error spans:** Malformed `` `◊ ~~10,20~` `` fails Pass 1 anchored at the opening consecutive `~~` (`[tildeOffset, tildeOffset + 2)`), and unclosed `` `◊ ~10,20` `` fails Pass 1 anchored at the opening `~` (`[tildeOffset, exprEnd)`).
 
 ## Representative YAML Test Cases
 
@@ -89,4 +93,10 @@
 - {id: T03, input: '%%.color:: #ff0000%%', cache_tags: ['#ff0000'], expect: [{prop: [['color', [], null]], tags: ['#ff0000']}]}
 - {id: T04, input: '%%.color:: \#ff0000%%', cache_tags: [], expect: [{prop: [['color', [], '#ff0000']], tags: []}]}
 - {id: T05, input: '- color:: \#ff0000', cache_tags: [], expect: [{text: '- '}, {prop: [['color', [], '#ff0000']], tags: []}]}
+
+# ---------- U. Stage 5.5a uncertain literal & scanner boundary ----------
+- {id: U01, input: '%%~k::%%~10,20,30~%%%% `◊ ~10,20,30~`', expect: [{prop: [['k', [], '~10,20,30~']], sigil: '~', content: '~10,20,30~'}, {text: ' `◊ ~10,20,30~`'}]}
+- {id: U02, input: '%%.k:: ~10,20,30~%%', expect: [{prop: [['k', [], '~10,20,30~']], sigil: '.'}]}   # parser keeps string; §8 normalizes '.' / '!' to 48-byte UncertainSpec
+- {id: U03, inline_expr: '◊ ~~10,20~', expect_pass1_error_span: [2, 4]}                              # anchored at opening '~~'
+- {id: U04, inline_expr: '◊ ~10,20', expect_pass1_error_span: [2, 8]}                                # anchored at unclosed opening '~'
 ```

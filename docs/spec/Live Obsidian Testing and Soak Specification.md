@@ -40,11 +40,11 @@ The development and verification vault (`obsidian-narradin`) partitions its top-
 - **Path normalization & validation:** Each entry is normalized as a vault-relative folder prefix reusing the `rhizomeFolder` path-normalization rules (`validateRhizomeFolderPath` conventions: trimming leading/trailing slashes, collapsing duplicate slashes, and rejecting empty strings, `.`, `..` traversal segments, and paths inside `app.vault.configDir`).
 - **Strict index-exclusion-only boundary:** `excludedFolders` feeds a shared folder-prefix matcher wired into **both** `RhizomePlugin.isIgnoredNote(file)` (`src/main.ts`) and `BodyScanCache`'s `isIgnoredPath(path)` predicate (`src/adapters/body-scan-cache.ts`) so any Markdown note under a matching folder prefix (`path.startsWith(`${prefix}/`)`) is excluded from:
   - `NormalizedDocumentCache` (`documentCache`),
-  - `BodyScanCache` and `ProseIndex` (`search()`),
+  - `BodyScanCache`, `ProseIndex` (`search()`), and `ExportGraph` / `ExportValueCache` (`{% export %}` producer registration),
   - `BacklinkIndex`, and
   - `InlineHostResolver`.
     `excludedFolders` does **not** alter `FolderLadder` resolution (`docs/spec/One-time Templates.md`) and does **not** alter Explain Plan folder-exclusion hints (`docs/spec/Extended Explain Plan.md`).
-- **Live eviction and reconciliation:** Mutating `excludedFolders` through `RhizomeSettingTab.setControlValue('excludedFolders', next)` immediately evicts newly excluded cached paths from `documentCache`, disposes/refreshes `backlinkIndex`, clears `codeBlockRenderCache`, triggers `bodyScanCache.reconcileVaultBodies(...)` to purge excluded body entries and index newly un-excluded notes, notifies `inlineHostResolver`, and resets `activeQueryRoster`—without requiring a manual **Rebuild index** click.
+- **Live eviction and reconciliation:** Mutating `excludedFolders` through `RhizomeSettingTab.setControlValue('excludedFolders', next)` immediately evicts newly excluded cached paths from `documentCache` and `exportGraph` / `exportValueCache`, disposes/refreshes `backlinkIndex`, clears `codeBlockRenderCache`, triggers `bodyScanCache.reconcileVaultBodies(...)` to purge excluded body entries and index newly un-excluded notes, notifies `inlineHostResolver`, and resets `activeQueryRoster`—without requiring a manual **Rebuild index** click.
 
 ### 2.3 Suite Isolation Invariants
 
@@ -130,8 +130,8 @@ Rather than adopting `@cucumber/cucumber`'s standalone CLI runner, a ~80-line br
 `npm run test:soak -- --duration <span|ms> [--seed <int>]` runs a seeded pseudo-random Markov state machine inside an isolated branch folder `Test/branch-k/`:
 
 - **Action distribution:**
-  - **~95% normal authoring & query workflows:** Creating/editing notes in Live Preview and Source mode, typing inline properties (`~`, `.`, `!`, `bare`) and PositionMarkers, switching between Live Preview and Reading mode, navigating workspace tabs, invoking `NewNoteFromTemplate` / `InsertTemplateAtSelections` / `CollectTemplateInputs` through modals (including intentional `Escape` cancellations), `FileManager.processFrontMatter` edits, and `FileManager.renameFile` moves.
-  - **~5% adversarial & timing-stress transitions:** Editing active templates/partials/layouts under `Test/_rhizome` while reactive blocks are mounted, and firing rapid un-settled bursts inside `REACTIVE_QUERY_DEBOUNCE_MS` without calling `devFlushAndSettle()` between intermediate edits.
+  - **~95% normal authoring & query workflows:** Creating/editing notes in Live Preview and Source mode, typing inline properties (`~`, `.`, `!`, `bare`, including static `~...~` uncertain occurrences on `.` / `!` and YAML frontmatter), typing `{% export %}`, `{% import %}`, and `@import.<path>` across multi-note dashboards, switching between Live Preview and Reading mode, navigating workspace tabs, invoking `NewNoteFromTemplate` / `InsertTemplateAtSelections` / `CollectTemplateInputs` through modals (including intentional `Escape` cancellations), `FileManager.processFrontMatter` edits, and `FileManager.renameFile` moves (including renaming exporting producer notes and moving them across folders).
+  - **~5% adversarial & timing-stress transitions:** Editing active templates/partials/layouts under `Test/_rhizome` while reactive blocks are mounted, injecting and resolving deliberate transient `{% export %}` ownership clashes and cross-note import cycles, and firing rapid un-settled bursts inside `REACTIVE_QUERY_DEBOUNCE_MS` without calling `devFlushAndSettle()` between intermediate edits.
 - **Window-scoped input:** All simulated keystrokes, clicks, and scroll gestures dispatch via Electron-scoped CDP to the `obsidian-narradin` `webContents` so the developer's host OS cursor and active applications are never hijacked during background soak runs.
 
 ### 5.2 Quarantine-and-Branch Protocol
@@ -155,8 +155,8 @@ After settled steps (and at branch checkpoints after un-settled burst sequences)
 
 1. **Runtime health oracle:** `obsidian dev:errors` is empty, zero unhandled promise rejections occurred, and zero unexpected crash-sentinel quarantine callouts rendered in `Test/branch-k/`.
 2. **Reading-mode P2 zero-leak oracle:** Switching open notes containing `.` properties, `!` properties, `~` property wrappers, or PositionMarkers into Obsidian 1.14 Reading mode leaks zero raw sigil/comment delimiters (`%%.`, `%%!`, `%%~`, `%%%%`, `◊prepend`, `◊append`) into visible rendered text.
-3. **Differential index-rebuild oracle:** Periodically records `plugin.documentCache.digest()` (and prose/backlink summary counts), invokes `await plugin.rebuildIndex()` followed by `await plugin.devFlushAndSettle()`, and asserts that the post-rebuild digest matches the incremental event-driven digest identically.
-4. **Active query roster leak oracle:** `plugin.activeQueryRoster.size` equals the exact count of currently mounted reactive `RhizomeCodeBlock` / `rhizome-sample` lifecycle instances across open workspace leaves.
+3. **Differential index-rebuild oracle:** Periodically records `plugin.documentCache.digest()` and `plugin.exportGraph.digest()` (plus prose/backlink summary counts), invokes `await plugin.rebuildIndex()` followed by `await plugin.devFlushAndSettle()`, and asserts that both post-rebuild digests match the incremental event-driven digests identically.
+4. **Active query roster & export-graph leak oracle:** `plugin.activeQueryRoster.size` equals the exact count of currently mounted reactive `RhizomeCodeBlock` / `rhizome-sample` lifecycle instances across open workspace leaves, and `plugin.exportGraph` consumer subscription counts match the indexed non-excluded vault notes (`0` retained subscriptions from closed/trashed/quarantined notes).
 5. **Modal hygiene oracle:** Outside an actively executing modal step, `document.querySelectorAll('.modal-container').length === 0`.
 
 ---

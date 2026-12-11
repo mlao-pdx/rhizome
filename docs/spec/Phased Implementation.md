@@ -1,6 +1,6 @@
 # Phased Implementation
 
-Rhizome's remaining implementation follows the **data, parser, and verification dependency graph**: standing up live-Obsidian verification first (Stage 0), building shared `@core` scanner and index primitives once up front (Stage 1), syncing incremental user reference docs alongside template/codeblock upgrades (Stages 2–4), isolating CodeMirror 6 Live Preview atomic-caret math and unresolved-link UI hooks into focused adapters (Stages 4.5 & 5), and finishing with unattended stateful soak testing plus visual Diátaxis documentation (Stage 6).
+Rhizome's remaining implementation follows the **data, parser, and verification dependency graph**: standing up live-Obsidian verification first (Stage 0), building shared `@core` scanner and index primitives once up front (Stage 1), syncing incremental user reference docs alongside template/codeblock upgrades (Stages 2–4), isolating CodeMirror 6 Live Preview atomic-caret math and unresolved-link UI hooks into focused adapters (Stages 4.5 & 5), layering calibrated Hubbard uncertainty, visualizations, and cross-codeblock exports/imports cleanly atop the settled runtime (Stage 5.5), and finishing with unattended stateful soak testing plus visual Diátaxis documentation (Stage 6).
 
 > [!TIP] How to Pick Up the Next Work Chunk
 >
@@ -18,6 +18,7 @@ flowchart TD
   S3["Stage 3: Non-Interactive One-Time Tags & PositionMarkers (3.1 -> 3.2 -> 3.3)"]
   S4["Stage 4: Interactive Modals & Template Triggers (4.1 -> 4.2 -> 4.3 -> 4.4 -> 4.5)"]
   S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after 1.4; 5.4 docs use 2.0b)"]
+  S55["Stage 5.5: Hubbard Uncertainty Engine, Visualizations, & Cross-Codeblock Exports (5.5a -> 5.5b -> 5.5c)"]
   S6["Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass (6.1 -> 6.2)"]
   Post["Post-Core Track: | visualize & VizLockStore (P.1)"]
 
@@ -30,8 +31,9 @@ flowchart TD
   S3 --> S4
   S1 --> S5
   S20 -.-> S5
-  S4 --> S6
-  S5 --> S6
+  S4 --> S55
+  S5 --> S55
+  S55 --> S6
   S6 -.-> Post
 ```
 
@@ -77,7 +79,10 @@ flowchart TD
 | `[ ]`  | **Chunk 5.2**  | Stage 5   | CM6 `StateField` Live Preview decorations (`~`, `.`, `bare`, `.` `PositionMarkers`, & opt-in plain-comment collapse toggle)                                                                                 | `5.1`                               |
 | `[ ]`  | **Chunk 5.3**  | Stage 5   | Collapsed `!` (`single` & `!` `PositionMarkers`) `atomicRanges`, single-caret-stop / bare-Backspace filters, & IME freeze                                                                                   | `5.2`                               |
 | `[ ]`  | **Chunk 5.4**  | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                                                            | `5.3`, `2.0b`                       |
-| `[ ]`  | **Chunk 6.1**  | Stage 6   | Weighted Stateful Soak engine, Quarantine-and-Branch (`.soak-findings/`), & Five Oracles burn-in                                                                                                            | `4.5`, `5.4`                        |
+| `[ ]`  | **Chunk 5.5a** | Stage 5.5 | Hubbard `~...~` uncertainty core (`pert90`, `N = 2,000` QMC), `48`-byte `UncertainSpec`, `NumericIntervalDrop`, postfix `%`, lifted reducers, `\| estimate`, `\| choose:`, & `>= 50%` 4VL collapse          | `4.5`, `5.4`                        |
+| `[ ]`  | **Chunk 5.5b** | Stage 5.5 | Theme-only sparklines & micro-bars, `\| plot` density/CDF chart, `\| drivers` Spearman Tornado/Decision-Flip card, `\| dist`/`\| cmp` Base64 hydration, & scenario-muxed `RhizomeIfTag` (`[!uncertain]`)    | `5.5a`                              |
+| `[ ]`  | **Chunk 5.5c** | Stage 5.5 | Cross-codeblock `{% export %}` / `{% import %}` / `@import`, IndexedDB `ExportGraph` (clash/cycle CM6 linting & $O(1)$ renames), headless `ExportValueCache`, & Stage 5.5 Reference/README docs             | `5.5b`                              |
+| `[ ]`  | **Chunk 6.1**  | Stage 6   | Weighted Stateful Soak engine, Quarantine-and-Branch (`.soak-findings/`), & Five Oracles burn-in                                                                                                            | `4.5`, `5.4`, `5.5c`                |
 | `[ ]`  | **Chunk 6.2**  | Stage 6   | Diátaxis `tutorials/` & `how-to/` guides, automated clipped `dev:screenshot` PNGs, Gifox captures, & Publish readiness                                                                                      | `6.1`                               |
 | `[ ]`  | **Chunk P.1**  | Post-Core | Visualization filter (`\| visualize`) & `VizLockStore`                                                                                                                                                      | `6.2`                               |
 
@@ -519,36 +524,75 @@ Chunks 5.1–5.3 are independent of Stages 2–4 once Chunk `1.4` is complete—
 
 ---
 
+## Stage 5.5: Hubbard Uncertainty Engine, Visualizations, & Cross-Codeblock Exports
+
+Layers calibrated Hubbard `~...~` estimation, `N = 2,000` stratified Quasi-Monte Carlo distributions, monotone theme-only visualizations (`| plot`, `| drivers`), and cross-codeblock `{% export %}` / `{% import %}` / `@import` value sharing cleanly atop the settled Stage 3–4 one-time template and Stage 5 CM6/linter architecture—immediately before Stage 6 soak burn-in and Diátaxis visual captures.
+
+### `[ ]` Chunk 5.5a — Hubbard Uncertainty Core, `48`-Byte `UncertainSpec`, Lifted Expressions, & 4VL Collapse
+
+- **Depends on:** `4.5`, `5.4`
+- **Authoritative Specs:** `docs/spec/Uncertainty.md` (§1–§4.4), `docs/spec/Filter Syntax.md` (§2, §3.4, §3.5), `docs/spec/Template Syntax.md` (§2, §3, §5, §6), `docs/spec/Inline Property, Scanner, and Index Specification.md` (§7, §8), `docs/spec/Conformance Test Suite & Key Invariants.md` (`P6`, `U01–U04`)
+- **Target Modules:** `src/core/uncertain/`, `src/core/search/`, `src/core/templates/`, `src/adapters/codemirror/`, `docs/railroad/`, `tests/`, `tests/obsidian/features/`
+- **Scope:**
+  - Implement `@core/uncertain`: `pert90` 40-step bisection, Vose cancellation-free Beta `(v, w)` parameters, Lentz modified continued-fraction Incomplete Beta $I_x(v, w)$ + Newton–bisection inverse, `N = 2,000` stratified QMC midpoint quantiles ($p_k = (k + 0.5)/2000$), rename- and whitespace-invariant `xxhash64` + SplitMix64 Fisher–Yates permutations (`("local"|"inline", ownerName, exprOrdinal, hitCount)` with `"assign:" + targetVarPath` scoping and per-occurrence `("prop", docPath, lowerPropertyKey, occurrenceIndex)`, deferring `"export"` seed keys and `@import.*` expression paths to Chunk `5.5c`), precomputed unit quantile tables (`UNIT_UNIFORM_QUANTILES`, `UNIT_SYMMETRIC_PERT_QUANTILES`), and the two-stage conservative-or-abstain `Uncertain × Uncertain` `WHERE` pre-filter (`[effLow, effHigh]` interval check $\to$ one-sided Cantelli bound short-circuiting **only** when the bound alone clears $\tau$ $\to$ `8`-slot `128 KB` stack-disciplined `Float64Array(2000)` scratch arena).
+  - Assess static `~...~` occurrences (`~p%~`, `~[min|]low, high[|max]~`, `~[min|]low, likely, high[|max]~`, `allowRelative: false`) into compact `48`-byte `UncertainSpec`s strictly on unassigned/`text`/compatible-Rung-1 YAML frontmatter and `single` (`.` / `!`) inline occurrences (contributing underlying scalar families to `FrontmatterTypeTracker` so crisp + uncertain stays `'number'`, keeping `pair` `~` and `bare` prose carriers untouched, and enforcing zero `@core/uncertain` imports in `src/core/scanner/body-scanner.ts`).
+  - Add Query & Template `~...~` lexing/parsing (unescaping `\|` in GFM table `` `◊` `` spans; exact Pass-1 error spans on `` `◊ ~~10,20~` ``, unclosed `` `◊ ~10,20` ``, and bare 1-item non-percent `~42~`), unspaced postfix `<NumberLiteral>%` proportions (`a % b` modulo unchanged), `NumericIntervalDrop` (`1..10` with integer `[Symbol.iterator]()`), Pass-1 & Pass-2 `{% for %}` uncertain rejection, total-function `lhs..rhs` triangle conditioning & `A / B` zero-slot resampling, Uncertain Drops (`.mean`, `.p5`, `.p50`, `.p80`, `.p95`, `.min`, `.max`, `.start`, `.end`, `.duration`, `.true`/`.match`/`.false`/`.early`/`.late`/`.both`), `32 KB` streaming reducers (`sum`, `avg`, `group`, `cumulative`, `pivot`, deterministic `sort` on `.p50`/`.mean`/`.p95`/`.p5`), `| estimate` (`n < 3 -> null`), `| choose:`, symmetric `>= 50%` bare 4VL collapse + `40%–60%` borderline `rhizome-sample` notice, and `npm run docs:railroad` regeneration.
+- **Done Gate:** `npm test` (including `P6` `body-scanner.ts` call-graph isolation, `U01–U04` conformance cases, `pert90` calibration accuracy, and conservative Cantelli bounds), `npm run test:properties`, `npm run docs:railroad`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run audit:bundle`, and `npm run test:obsidian` pass.
+
+### `[ ]` Chunk 5.5b — Uncertainty Visualizations (`| plot`, `| drivers`, Sparklines), `RhizomeIfTag`, & Hydration
+
+- **Depends on:** `5.5a`
+- **Authoritative Specs:** `docs/spec/Uncertainty.md` (§4.5, §5, §6), `docs/spec/One-time Templates.md`, `docs/spec/Extended Explain Plan.md` (§5–§8)
+- **Target Modules:** `src/core/uncertain/`, `src/core/templates/`, `src/adapters/`, `styles.css`, `tests/`, `tests/obsidian/features/`, `docs/user/reference/`, `docs/user/explanation/`
+- **Scope:**
+  - Implement monotone theme-only inline rendering (`--text-success`, `--text-warning`, `--color-green-rgb`, `--color-orange-rgb`, zero emojis, zero `#hex`): `.rhizome-dist` (`[p5 .. p95]` + `70×14px` boundary-safe KDE sparkline with `>= 1%` wall lollipop spikes and `[P1, P99]` heavy-tail axis guard) and `.rhizome-cmp` (`<P>%` + monotone check/`×` `<svg stroke="currentColor">` + `50×12px` 4-bucket micro-bar), plus `0`-word stripping in `| words` and idempotent `| dist` / `| cmp` `44`-char Base64 sketch hydration in one-time templates and `| content`.
+  - Implement `| plot` (reactive block SVG density curve + `P5`/`P50`/`P95` guides + child `MarkdownRenderChild` hover CDF crosshair vs. one-time 3-line frozen ` ```rhizome ` snapshot codeblock) and `| drivers` (single-pass Spearman `rho^2` share + conditional `when low`/`when high` & `when false`/`when true` swing, loop `hitCount` AST-site grouping as `"<name> (N independent items)"`, `Drivers for <subject>` header, clickable `[[Note Path|displayName]]` WikiLinks on every driver, input-polarity bar coloring on a low-to-high outcome axis, composable `DriverRow[]`, reactive Tornado / Decision-Flip card, and one-time GFM Markdown table).
+  - Implement scenario-muxed `RhizomeIfTag` (`2,000`-bit mask partitioning, `0%`/`100%` short-circuiting, copy-on-write variable overlays muxed with flat union provenance, foldable `> [!uncertain|true]+` / `> [!uncertain|false]-` callouts with `--callout-icon: lucide-scale` and `{% cursor %}` UTF-16 offset shifting, and mid-line/table split pills), `rhizome-sample` collapsed sampling-skew `[!warning]-` callout & concept cards (`uncertain-ranges`, `uncertain-thresholds`, `uncertain-estimate`, `uncertain-drivers`), and incremental `docs/user/reference/` + `docs/user/explanation/How uncertain ranges and forecasts behave.md`.
+- **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:obsidian` (live light/dark theme SVG rendering, hover CDF crosshair, `[!uncertain]` callout fold & `{% cursor %}` offset parity, one-time hydration, and `rhizome-sample` sampling-skew warning `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass.
+
+### `[ ]` Chunk 5.5c — Cross-Codeblock `{% export %}` / `{% import %}` / `@import`, `ExportGraph`, & Stage 5.5 Docs
+
+- **Depends on:** `5.5b`
+- **Authoritative Specs:** `docs/spec/Exports and Imports.md` (§1–§5), `docs/spec/Uncertainty.md` (§3.3, §5.4), `docs/spec/Extended Explain Plan.md` (§7, §8), `docs/spec/User Documentation Pipeline Specification.md` (§1.1, §1.2, §4.2)
+- **Target Modules:** `src/adapters/body-scan-idb.ts`, `src/adapters/body-scan-cache.ts`, `src/core/templates/`, `src/adapters/`, `src/adapters/codemirror/`, `src/main.ts`, `tests/`, `tests/obsidian/features/`, `docs/user/`, `README.md`
+- **Scope:**
+  - Implement top-level `{% export <Expr> [as <ExportPath>], ... %}` (Pass-1 pure-producer & top-level guards), `{% import <ExportPath> [as <VarPath>], ... %}` (leaf & frozen namespace subtree bindings), and read-only `@import.<ExportPath>` across codeblocks and inline `` `◊ ...` `` spans (keeping `TargetPath` in `rhizome-arg-parser.ts` unchanged while using `<VarPath>` and `<ExportPath>` in prose/docs).
+  - Bump `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5`) in `src/adapters/body-scan-idb.ts` and build bidirectional `ExportGraph` (`TemplateDirectory` / `excludedFolders` / `◊Rhizome` `"001"` exclusion, $O(1)$ `rename(oldPath, newPath)` re-keying, symmetric exact-leaf & scalar/namespace prefix clash detection with live CM6 buffer self-exclusion and clickable `[[Note]] (line N)` links, SCC cycle detection across direct and parent-prefix imports, and runtime `'INVALID'` conflict sentinel).
+  - Implement demand-driven headless `ExportValueCache` (`SilentEmitter`, bit-for-bit parity with visual rendering via path-independent export seeds, `2,000`-scenario diamond correlation preservation, cross-note `[[Note Path|exportPath]]` `| drivers` WikiLinks, and transitive invalidation fan-out to `ActiveQueryRoster` and `InlineHostResolver`), `rhizome-sample` walkthrough + `cross-codeblock-exports` concept card, and Stage 5.5 `docs/user/reference/`, `docs/user/explanation/`, and `README.md` updates (universal top-half positioning + mandatory disclosure that `export`/`import` never modify vault files while `ExportGraph` uses local IndexedDB and `import` evaluates upstream notes read-only in memory).
+- **Done Gate:** `npm test`, `npm run test:properties` (`fast-check` `ExportGraph` rename/clash/cycle/rebuild equivalence), `npm run typecheck`, `npm run lint`, `npm run build`, `npm run audit:bundle`, `npm run test:obsidian` (live cross-note `export`/`import`, CM6 live-buffer clash/cycle linting, rename stability, diamond correlation, and `| drivers` cross-note WikiLink navigation `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass.
+
+---
+
 ## Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass
 
-Validates all shipped Stages 0–5 subsystems together under long-horizon adversarial load and completes UI-coupled tutorials, how-to guides, screenshots, and screencasts once UI chrome is final.
+Validates all shipped Stages 0–5.5 subsystems together under long-horizon adversarial load and completes UI-coupled tutorials, how-to guides, screenshots, and screencasts once UI chrome is final.
 
 ### `[ ]` Chunk 6.1 — Weighted Soak State Machine, Quarantine-and-Branch, & 5 Oracles
 
-- **Depends on:** `4.5`, `5.4`
+- **Depends on:** `4.5`, `5.4`, `5.5c`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§5, §6)
 - **Target Modules:** `tests/obsidian/soak/`, `tests/obsidian/features/`, `scripts/`, `package.json`, `.gitignore`
 - **Scope:**
-  - Implement `npm run test:soak -- --duration <span|ms> [--seed <int>]` driving the weighted Markov user simulation (~95% authoring, navigation, inline properties, modal template flows, renames/frontmatter; ~5% template edits and un-settled `REACTIVE_QUERY_DEBOUNCE_MS` race bursts) inside `Test/branch-k/`, reusing Chunk `0.4`'s window-scoped Rung 1 CDP input probe and Chunks `1.3`/`1.4`'s DOM, Reading-mode **P2**, and leak-oracle helpers.
-  - Implement **Quarantine-and-Branch** (`.gitignore` verification, `.soak-findings/<timestamp>-branch-k/` artifact capture with seed, JSON step log, last-`N`-steps Gherkin `.feature` draft, `dev:screenshot`, `dev:errors`, `‼️...‼️`-redacted diagnostic log tail, automatic `"Test/branch-k"` addition to `excludedFolders`, modal/leaf sweep, continuation on `Test/branch-(k+1)/`, and a **20 GB free-disk hard stop** protecting host system sanity) plus the **Five Oracles** (runtime health, Reading-mode **P2** zero-leak, periodic `documentCache.digest()` differential `rebuildIndex()` check, `activeQueryRoster.size` leak check, and `.modal-container` hygiene).
+  - Implement `npm run test:soak -- --duration <span|ms> [--seed <int>]` driving the weighted Markov user simulation (~95% authoring, navigation, inline properties including `~...~` uncertain specs, cross-note `{% export %}` / `{% import %}` / `@import` edits, modal template flows, renames/frontmatter including producer-note renames; ~5% template edits, deliberate transient clash/cycle injection & recovery, and un-settled `REACTIVE_QUERY_DEBOUNCE_MS` race bursts) inside `Test/branch-k/`, reusing Chunk `0.4`'s window-scoped Rung 1 CDP input probe and Chunks `1.3`/`1.4`'s DOM, Reading-mode **P2**, and leak-oracle helpers.
+  - Implement **Quarantine-and-Branch** (`.gitignore` verification, `.soak-findings/<timestamp>-branch-k/` artifact capture with seed, JSON step log, last-`N`-steps Gherkin `.feature` draft, `dev:screenshot`, `dev:errors`, `‼️...‼️`-redacted diagnostic log tail, automatic `"Test/branch-k"` addition to `excludedFolders`, modal/leaf sweep, continuation on `Test/branch-(k+1)/`, and a **20 GB free-disk hard stop** protecting host system sanity) plus the **Five Oracles** (runtime health, Reading-mode **P2** zero-leak, periodic `documentCache.digest()` + `exportGraph.digest()` differential `rebuildIndex()` check, `activeQueryRoster.size` + `exportGraph` consumer subscription leak check, and `.modal-container` hygiene).
   - Execute burn-in soak runs, promote any discovered regressions into `tests/obsidian/features/`, and fix underlying root causes.
 - **Done Gate:** Unattended soak burn-in completes across multiple branches with zero unfixed oracle failures, `npm run test:obsidian` passes, and post-run vault state is cleanly restored.
 
 ### `[ ]` Chunk 6.2 — Diátaxis Tutorials, How-To Guides, Clipped Screenshots, & Gifox Captures
 
 - **Depends on:** `6.1`
-- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5), `.kilo/skill/user-documentation/SKILL.md`
+- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5), `docs/spec/Uncertainty.md` (§6), `.kilo/skill/user-documentation/SKILL.md`
 - **Target Modules:** `docs/user/tutorials/`, `docs/user/how-to/`, `docs/user/assets/`, `README.md`, `scripts/sync-user-docs.mjs`
 - **Scope:**
-  - Author the progressive `docs/user/tutorials/` series (`Tutorials 1–5`) and `docs/user/how-to/` guides (native task recipes plus the _Coming from other plugins_ Dataview, Templater, and QuickAdd migration guides) against `Documentation/Examples/`.
-  - Finalize `%% ◊doc-screenshot: <asset-name> %%` capture automation, capture deterministic element-clipped PNGs (including the side-by-side two-pane `README.md` hero screenshot) via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/modal Gifox `.gif` screencasts, replace the `https://publish.obsidian.md/rhizome` placeholder URL in `README.md` once the Publish site is live, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish & `community.obsidian.md` Catalogue submission readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, intact `<!-- release-summary:start -->` / `<!-- release-summary:end -->` slot, zero broken links or leaked internal syntax).
+  - Author the progressive `docs/user/tutorials/` series (`Tutorials 1–5`) and `docs/user/how-to/` guides (native task recipes—including forecasting deadlines with uncertain ranges by teaching the 4-step positive `| estimate` routine _before_ the 3 troubleshooting gotchas via the writing-pace-to-deadline walkthrough, Hubbard 90% calibration, the Domino Check, the 5 `| drivers` patterns, and sharing assumptions across notes with `{% export %}` / `@import`—plus the _Coming from other plugins_ Dataview, Templater, and QuickAdd migration guides) against `Documentation/Examples/`.
+  - Finalize `%% ◊doc-screenshot: <asset-name> %%` capture automation, capture deterministic element-clipped PNGs (including the side-by-side two-pane `README.md` hero screenshot plus light/dark sparklines, `| plot` density curves, and `| drivers` Tornado / Decision-Flip cards) via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/modal Gifox `.gif` screencasts, replace the `https://publish.obsidian.md/rhizome` placeholder URL in `README.md` once the Publish site is live, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish & `community.obsidian.md` Catalogue submission readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, universal `README.md` top half + `export`/`import` local-IDB/in-memory disclosure, intact `<!-- release-summary:start -->` / `<!-- release-summary:end -->` slot, zero broken links or leaked internal syntax).
 - **Done Gate:** `node scripts/sync-user-docs.mjs --check`, `npm run preversion`, and `npm run test:obsidian` all pass cleanly.
 
 ---
 
 ## Post-Core Track: Visualization (`| visualize`)
 
-Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spec/Visualize.md` requires zero version-dependent runtime checks—Obsidian's built-in Pele Mermaid 12.1 renderer, live `--mermaid-*` CSS variable theming, responsive pan/zoom, and native `internal-link` diagram class resolution are guaranteed across every supported desktop and mobile installation. Scheduled after Stage 6 (`6.2`) so core indexing, one-time templates, CM6 inline properties, and soak verification land first (`@core` Pass 2 work requires `2.4`; end-to-end one-time trigger BDD coverage requires `4.5`).
+Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spec/Visualize.md` requires zero version-dependent runtime checks—Obsidian's built-in Pele Mermaid 12.1 renderer, live `--mermaid-*` CSS variable theming, responsive pan/zoom, and native `internal-link` diagram class resolution are guaranteed across every supported desktop and mobile installation. Scheduled after Stage 6 (`6.2`) so core indexing, one-time templates, CM6 inline properties, Stage 5.5 uncertainty/exports, and soak verification land first (`@core` Pass 2 work requires `2.4` and `5.5a`; end-to-end one-time trigger BDD coverage requires `4.5`).
 
 ### `[ ]` Chunk P.1 — Visualization Filter (`| visualize`) & `VizLockStore`
 
@@ -556,6 +600,6 @@ Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spe
 - **Authoritative Specs:** `docs/spec/Visualize.md`
 - **Target Modules:** `src/core/templates/`, `src/adapters/`, `src/settings.ts`, `tests/obsidian/features/`, `docs/user/`
 - **Scope:**
-  - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), deterministic `types.json`-backed `VizFlavor` scoring (including `GroupByBucket` rollup weights attached via `| group: ..., sum: .words` or `| content: "..." as prose` + `(prose | words | size)`), Pele source/edge limit guards (`<= 50,000` chars, `<= 2,500` / `5,000` edges), isolated `VizSlot` child `MarkdownRenderChild` containers, and `VizLockStore` (`data.json` bounded LRU flavor locks).
+  - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), deterministic `types.json`-backed `VizFlavor` scoring (including `GroupByBucket` rollup weights attached via `| group: ..., sum: .words` or `| content: "..." as prose` + `(prose | words | size)`, and unwrapping Stage 5.5 `UncertainNumber` / `UncertainDuration` weights via `.mean` plus `[.p5, .p95]` bounds in `gantt`), Pele source/edge limit guards (`<= 50,000` chars, `<= 2,500` / `5,000` edges), isolated `VizSlot` child `MarkdownRenderChild` containers, and `VizLockStore` (`data.json` bounded LRU flavor locks).
   - Add unit tests, `fast-check` differential property tests against `pele.parse()` / `pele.render()` (`pele` in `devDependencies` only, `0` runtime bytes in `main.js`), live-Obsidian `1.15.1+` BDD `.feature` scenarios covering rendered Mermaid SVGs inside `VizSlot`, native `internal-link` navigation, `VizLockStore` flavor persistence, and Pele size/edge guard callouts, plus `docs/user/reference/` and `how-to/` visualization guides.
 - **Done Gate:** `npm test`, `pele`-backed `npm run test:properties`, `npm run test:obsidian` (`1.15.1+` visualization `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass with zero hardcoded hex color overrides or `PeleError`s in emitted Mermaid blocks.
