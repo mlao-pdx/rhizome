@@ -122,6 +122,7 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'endheading',
 	'callout',
 	'endcallout',
+	'cursor',
 	'target',
 	'frontmatter',
 	'prompt',

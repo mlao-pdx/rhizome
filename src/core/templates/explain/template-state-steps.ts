@@ -12,6 +12,7 @@ import {
 } from './template-control-flow-steps';
 import {
 	addCheckNoticeUnique,
+	checkLiveCodeblockOneTimeGlobalReads,
 	type OutlineWalkContext,
 	type ScopedWalkState,
 } from './template-steps-walker';
@@ -32,7 +33,15 @@ function formatHeadingTransitionPhrase(
 }
 
 export type HandledStateOrBindingTag =
-	'query' | 'target' | 'frontmatter' | 'heading' | 'callout' | 'assign' | 'capture' | 'echo';
+	| 'query'
+	| 'target'
+	| 'frontmatter'
+	| 'heading'
+	| 'callout'
+	| 'cursor'
+	| 'assign'
+	| 'capture'
+	| 'echo';
 
 /**
  * Builds plain-language {@link ExplainListItem} steps for Rhizome state, container, and binding tags.
@@ -130,6 +139,7 @@ export function buildRhizomeStateTagStep(
 			};
 		}
 		case 'callout': {
+			checkLiveCodeblockOneTimeGlobalReads(tagArgs, ctx);
 			const inner = walkTemplates(
 				(tpl as unknown as { readonly templates?: Template[] }).templates ?? [],
 				headingLevel,
@@ -142,23 +152,54 @@ export function buildRhizomeStateTagStep(
 				...(inner.length > 0 ? { blocks: [{ kind: 'ordered-list', items: inner }] } : {}),
 			};
 		}
+		case 'cursor': {
+			ctx.concepts.add('template-modes-virtual-this');
+			if (!ctx.isNewNoteMode) {
+				addCheckNoticeUnique(ctx, {
+					key: 'mode-mismatch:cursor',
+					lead: '**Mode Mismatch (`{% cursor %}`)**: `{% cursor %}` never moves the editor cursor in live codeblocks outside `templatesFolder` (any `<Expr>` text still renders in place).',
+					fix: 'Move this template inside `templatesFolder` to place editor cursors or selections during one-time runs, or remove `{% cursor %}` in live codeblocks.',
+				});
+			}
+			const cTag = tpl as unknown as {
+				readonly valueExpr?: unknown;
+				readonly rawExpr?: string;
+			};
+			const rawExpr = (cTag.rawExpr ?? tagArgs).trim();
+			if (!cTag.valueExpr && rawExpr.length === 0) {
+				const modeDetail = ctx.isNewNoteMode
+					? 'places a collapsed editor cursor here during one-time template runs'
+					: 'cursor placement is skipped in live codeblocks';
+				return { lead: `**Place editor cursor**: ${headerCode} (${modeDetail}).` };
+			}
+			checkLiveCodeblockOneTimeGlobalReads(rawExpr, ctx);
+			const drivingQuery = extractDrivingQueryName(rawExpr, scopeState.localQueryVarMap);
+			const exprScale =
+				drivingQuery !== null
+					? resolveQueryScaleFactor(drivingQuery, ctx.metricsByName)
+					: scopeState.activeLoopScaleFactor;
+			recordAttributedQueryChars(
+				ctx,
+				drivingQuery,
+				nodeChars,
+				scopeState.insideAttributedLoop,
+			);
+			const cursorBadge = formatNodeSizeBadge(nodeChars, ctx.totalSampleChars, exprScale);
+			const pipe = explainLiquidPipelineStages(cTag.valueExpr, rawExpr, ctx.concepts);
+			const modeDetail = ctx.isNewNoteMode
+				? 'selects the emitted text in the editor during one-time template runs'
+				: 'emits text in place; selection placement runs only in one-time template runs';
+			return {
+				lead: `**Select output in editor**: ${headerCode} (${pipe.summary}; ${modeDetail})${cursorBadge}.`,
+			};
+		}
 		case 'assign': {
 			const aTag = tpl as unknown as { readonly key?: string; readonly value?: unknown };
 			const varKey = aTag.key ?? 'var';
 			const rhsRaw = tagArgs.includes('=')
 				? tagArgs.slice(tagArgs.indexOf('=') + 1).trim()
 				: tagArgs;
-			if (
-				ctx.isDynamicNullTemplate &&
-				ctx.activeFileChain.size === 0 &&
-				/@template\s*\./.test(rhsRaw)
-			) {
-				addCheckNoticeUnique(ctx, {
-					key: 'root-null-template',
-					lead: '**Null `@template` Read**: Reads `@template.*` in a live codeblock outside `templatesFolder`, where `@template` is `null`.',
-					fix: 'Guard `@template.*` reads with `{% if @template %}` or render inside `templatesFolder`.',
-				});
-			}
+			checkLiveCodeblockOneTimeGlobalReads(rhsRaw, ctx);
 			scopeState.callerLocals.add(varKey);
 			const derivedQuery = extractDrivingQueryName(rhsRaw, scopeState.localQueryVarMap);
 			if (derivedQuery !== null) scopeState.localQueryVarMap.set(varKey, derivedQuery);
@@ -203,6 +244,7 @@ export function buildRhizomeStateTagStep(
 			};
 		}
 		case 'echo': {
+			checkLiveCodeblockOneTimeGlobalReads(tagArgs, ctx);
 			const drivingQuery = extractDrivingQueryName(tagArgs, scopeState.localQueryVarMap);
 			const exprScale =
 				drivingQuery !== null

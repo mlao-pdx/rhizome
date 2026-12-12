@@ -143,10 +143,30 @@ export interface RenderBudget {
 export const TEMPLATE_TARGET_STATE_SYMBOL = Symbol.for('rhizome.templateTargetState');
 
 /**
+ * Symbol branding output-participating emitters (`BoundedEmitter` for `'root'`/`'layout'` and
+ * `CalloutLocalEmitter`) that record `{% cursor %}` UTF-16 selection ranges.
+ */
+export const CURSOR_TRACKING_EMITTER_SYMBOL = Symbol.for('rhizome.cursorTrackingEmitter');
+
+/**
+ * Symbol branding anonymous `{% layout %}` store chunks that carry deferred `{% cursor %}` ranges.
+ */
+export const CURSOR_ANNOTATED_CHUNK_SYMBOL = Symbol.for('rhizome.cursorAnnotatedChunk');
+
+/**
  * Post-creation tab behavior for a `"newNote"` template block, controlled on the opening
  * codeblock fence (`rhizome [active|closed]`).
  */
 export type TemplateTargetTabMode = 'background' | 'active' | 'closed';
+
+/**
+ * Body-relative or emitter-relative UTF-16 code-unit selection range `[anchor, head]`
+ * recorded by `{% cursor [<Expr>] %}` in non-reactive template runs.
+ */
+export interface CursorSelectionRange {
+	readonly anchor: number;
+	readonly head: number;
+}
 
 /**
  * Configurable starting rung on the graceful-degradation folder ladder for `template.folders.default`.
@@ -258,6 +278,7 @@ export type TemplateDiagnosticCode =
 	| 'INVALID_QUERY_TAG_ARGS'
 	| 'INVALID_HEADING_TAG_ARGS'
 	| 'INVALID_CALLOUT_TAG_ARGS'
+	| 'INVALID_CURSOR_TAG_ARGS'
 	| 'INVALID_TARGET_PATH_ARGS'
 	| 'INVALID_TARGET_PATH'
 	| 'INVALID_FRONTMATTER_TAG_ARGS'
@@ -327,6 +348,8 @@ export interface TemplateRuntimeContext {
 	readonly renderBudget?: RenderBudgetKind | undefined;
 	readonly tabMode?: TemplateTargetTabMode | undefined;
 	readonly template?: TemplateMetadataObject | null | undefined;
+	readonly activeNote?: VaultQueryMatch | NormalizedDocument | null | undefined;
+	readonly createdNotes?: readonly (VaultQueryMatch | NormalizedDocument)[] | undefined;
 	readonly initialTargetPath?: string | undefined;
 	readonly blockIndex?: number | undefined;
 	readonly claimRegistry?: TargetPathClaimPort | undefined;
@@ -374,4 +397,5 @@ export interface TemplateRenderResult {
 	readonly frontmatter?: Readonly<Record<string, unknown>> | undefined;
 	readonly hasFrontmatterMutations?: boolean | undefined;
 	readonly contentReadPaths?: readonly string[] | undefined;
+	readonly cursorSelections?: readonly CursorSelectionRange[] | undefined;
 }

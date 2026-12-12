@@ -22,7 +22,9 @@ import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
 	type ContentPort,
+	type CursorSelectionRange,
 	type IconPort,
+	isRawNormalizedDocument,
 	projectVaultQueryMatch,
 	type RenderBudget,
 	type TargetPathClaimPort,
@@ -194,9 +196,36 @@ export interface TemplateTargetState {
 	frontmatterSnapshot: Readonly<Record<string, unknown>>;
 	hasFrontmatterMutations: boolean;
 	virtualDoc: NormalizedDocument | null;
+	cursorSelections: readonly CursorSelectionRange[];
 }
 
 const runtimeDiagnosticKeysByState = new WeakMap<TemplateTargetState, Set<string>>();
+
+function normalizeActiveNoteMatch(
+	raw: VaultQueryMatch | NormalizedDocument | null | undefined,
+): VaultQueryMatch | null {
+	if (!raw || typeof raw !== 'object') {
+		return null;
+	}
+	if (isRawNormalizedDocument(raw)) {
+		return projectVaultQueryMatch(raw, raw.backlinks ?? EMPTY_FROZEN_ARRAY);
+	}
+	return raw;
+}
+
+function normalizeCreatedNotesList(
+	raw: readonly (VaultQueryMatch | NormalizedDocument)[] | undefined,
+): readonly VaultQueryMatch[] {
+	if (raw === undefined || raw.length === 0) {
+		return EMPTY_FROZEN_ARRAY;
+	}
+	const projected: VaultQueryMatch[] = raw.map((el) =>
+		isRawNormalizedDocument(el)
+			? projectVaultQueryMatch(el, el.backlinks ?? EMPTY_FROZEN_ARRAY)
+			: el,
+	);
+	return Object.freeze(projected);
+}
 
 /**
  * Initializes `TemplateTargetState` for a Pass 2 template render and binds it onto `rootRecord`
@@ -283,10 +312,17 @@ export function attachTemplateTargetState(
 		frontmatterSnapshot,
 		hasFrontmatterMutations: false,
 		virtualDoc,
+		cursorSelections: EMPTY_FROZEN_ARRAY,
 	};
 
 	rootRecord['@trigger'] = trigger;
 	rootRecord['@template'] = runtimeContext?.template ?? null;
+	rootRecord['@active'] = isReactive
+		? null
+		: normalizeActiveNoteMatch(runtimeContext?.activeNote);
+	rootRecord['@created'] = isReactive
+		? EMPTY_FROZEN_ARRAY
+		: normalizeCreatedNotesList(runtimeContext?.createdNotes);
 	rootRecord['@target'] = initialPath;
 	rootRecord['@frontmatter'] = frontmatterSnapshot;
 	if (!('@input' in rootRecord)) {

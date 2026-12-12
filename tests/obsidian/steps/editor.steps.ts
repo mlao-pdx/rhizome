@@ -23,6 +23,11 @@ function requireActiveNotePath(world: BddScenarioWorld): string {
 	return world.activeNotePath;
 }
 
+Given('an empty workspace tab is active', async (world) => {
+	await invokeBddEditorSettings({ action: 'openEmptyTab' });
+	world.activeNotePath = null;
+});
+
 Given('I open {string} in {string} mode', async (world, notePath: string, rawMode: string) => {
 	const mode = parseViewMode(rawMode);
 	const res = await invokeBddEditorSettings({

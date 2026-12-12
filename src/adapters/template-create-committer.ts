@@ -1,9 +1,14 @@
 import { type App, normalizePath, Notice, type TFile, type WorkspaceLeaf } from 'obsidian';
 import type { NormalizedDocument } from '@core/search';
-import type { TargetPathClaimRegistry, TemplateTargetTabMode } from '@core/templates';
+import type {
+	CursorSelectionRange,
+	TargetPathClaimRegistry,
+	TemplateTargetTabMode,
+} from '@core/templates';
 import type RhizomePlugin from '../main';
 import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
 import { markSensitive } from './logger-format';
+import { applyCommittedLeafCursorSelections } from './template-cursor-selections';
 import {
 	commitEditsToExistingTargetFile,
 	findOpenMarkdownLeafForPath,
@@ -31,6 +36,8 @@ export interface StagedTargetNote {
 	hasFrontmatterMutations: boolean;
 	tabMode: TemplateTargetTabMode;
 	lastActiveOrder: number;
+	bodyCursorSelections: readonly CursorSelectionRange[];
+	defaultCaretBodyOffset: number;
 	normalizedDoc: NormalizedDocument;
 }
 
@@ -88,6 +95,11 @@ export async function commitStagedTargetNotes(
 			? workspaceWithTabs.getMostRecentLeaf()
 			: null;
 	let targetActiveLeaf: WorkspaceLeaf | null = null;
+	let targetActiveStaged: {
+		readonly leaf: WorkspaceLeaf;
+		readonly file: TFile;
+		readonly staged: StagedTargetNote;
+	} | null = null;
 	let openedBackgroundTab = false;
 
 	for (const staged of stagedOrder) {
@@ -112,7 +124,15 @@ export async function commitStagedTargetNotes(
 					continue;
 				}
 				if (racedFile !== null && staged.initialModeKind === 'edit') {
-					await commitEditsToExistingTargetFile(plugin.app, racedFile, staged.editSteps);
+					const applied = await commitEditsToExistingTargetFile(
+						plugin.app,
+						racedFile,
+						staged.editSteps,
+					);
+					if (applied !== null) {
+						staged.bodyCursorSelections = applied.bodyCursorSelections;
+						staged.defaultCaretBodyOffset = applied.defaultCaretBodyOffset;
+					}
 					committedFile = racedFile;
 					updatedCount++;
 				} else {
@@ -125,7 +145,15 @@ export async function commitStagedTargetNotes(
 			}
 		} else {
 			committedFile = staged.existingFile!;
-			await commitEditsToExistingTargetFile(plugin.app, committedFile, staged.editSteps);
+			const applied = await commitEditsToExistingTargetFile(
+				plugin.app,
+				committedFile,
+				staged.editSteps,
+			);
+			if (applied !== null) {
+				staged.bodyCursorSelections = applied.bodyCursorSelections;
+				staged.defaultCaretBodyOffset = applied.defaultCaretBodyOffset;
+			}
 			updatedCount++;
 		}
 
@@ -152,12 +180,14 @@ export async function commitStagedTargetNotes(
 						workspaceWithTabs.setActiveLeaf(existingLeaf, { focus: true });
 					}
 					targetActiveLeaf = existingLeaf;
+					targetActiveStaged = { leaf: existingLeaf, file: committedFile, staged };
 				}
 			} else if (typeof workspaceWithTabs.getLeaf === 'function') {
 				const leaf = workspaceWithTabs.getLeaf('tab');
 				await leaf.openFile(committedFile, { active: shouldActivate });
 				if (shouldActivate) {
 					targetActiveLeaf = leaf;
+					targetActiveStaged = { leaf, file: committedFile, staged };
 				} else {
 					openedBackgroundTab = true;
 				}
@@ -172,6 +202,16 @@ export async function commitStagedTargetNotes(
 		typeof workspaceWithTabs.setActiveLeaf === 'function'
 	) {
 		workspaceWithTabs.setActiveLeaf(desiredLeaf, { focus: targetActiveLeaf !== null });
+	}
+	if (targetActiveStaged !== null) {
+		await applyCommittedLeafCursorSelections(
+			plugin.app,
+			targetActiveStaged.leaf,
+			targetActiveStaged.file,
+			targetActiveStaged.staged.bodyCursorSelections,
+			targetActiveStaged.staged.defaultCaretBodyOffset,
+			targetActiveStaged.staged.hasFrontmatterMutations,
+		);
 	}
 
 	plugin.loggerAdapter?.log(

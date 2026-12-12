@@ -25,6 +25,7 @@ interface DiscoveredTemplateShapes {
 	readonly emitsIcons: boolean;
 	readonly emitsContent: boolean;
 	readonly stagesMetadata: boolean;
+	readonly placesCursor: boolean;
 }
 
 function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateShapes {
@@ -38,6 +39,7 @@ function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateSh
 	let emitsIcons = false;
 	let emitsContent = false;
 	let stagesMetadata = false;
+	let placesCursor = false;
 	const visitedAstFiles = new Set<string>();
 
 	const inspectFilters = (valLike: unknown): void => {
@@ -71,6 +73,7 @@ function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateSh
 			const name = (tpl as { readonly name?: string }).name ?? '';
 			if (name === 'heading') shiftsHeadings = true;
 			else if (name === 'callout') emitsCallouts = true;
+			else if (name === 'cursor') placesCursor = true;
 			else if (name === 'target' || name === 'frontmatter') stagesMetadata = true;
 			else if (name === 'layout' || name === 'render') {
 				const rawFile = (tpl as unknown as { readonly file?: unknown }).file;
@@ -115,6 +118,7 @@ function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateSh
 		emitsIcons,
 		emitsContent,
 		stagesMetadata,
+		placesCursor,
 	};
 }
 
@@ -251,6 +255,7 @@ export function buildTemplateSummaryParagraph(params: BuildTemplateSummaryParams
 	if (shapes.emitsEmbeds) actions.push('embeds linked vault items');
 	if (shapes.emitsIcons) actions.push('renders theme-aware icons via `| icon`');
 	if (shapes.emitsContent) actions.push('extracts note content via `| content`');
+	if (shapes.placesCursor) actions.push('marks editor cursor/selection via `{% cursor %}`');
 	if (shapes.partialFiles.length > 0) {
 		actions.push(
 			shapes.partialFiles.length === 1

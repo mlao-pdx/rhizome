@@ -186,7 +186,7 @@ const EMPTY_FROZEN_INPUT: Readonly<Record<string, unknown>> = Object.freeze(
  * Constructs the root LiquidJS scope object for Pass 2 rendering:
  * - Binds the hosting note's 11 Stage-1 fields under `root['this']`.
  * - Exposes user query results under `query.<name>` (excluding `'◊'`-prefixed internal keys).
- * - Exposes `@vault`, `@tz`, `@language`, `@platform.*`, and `@input` at the root.
+ * - Exposes `@vault`, `@tz`, `@language`, `@platform.*`, `@input`, `@active`, and `@created` at the root.
  * - Exposes all built-in relative `@*` temporal literals (`@now`, `@today`, `@today-7d`, `@today+7d`,
  *   `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, etc.) as `TemporalDrop` instances.
  */

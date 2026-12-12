@@ -5,7 +5,11 @@ import { explainLiquidPipelineStages } from './expression-explainer';
 import type { ExplainListItem } from './list-formatter';
 import { formatNodeSizeBadge, resolveQueryScaleFactor } from './size-badge';
 import type { WalkTemplatesFn } from './template-composition-steps';
-import type { OutlineWalkContext, ScopedWalkState } from './template-steps-walker';
+import {
+	checkLiveCodeblockOneTimeGlobalReads,
+	type OutlineWalkContext,
+	type ScopedWalkState,
+} from './template-steps-walker';
 
 const QUERY_COLLECTION_REF_RE = /(?:^|[^a-zA-Z0-9_@.-])query\.([a-zA-Z_][a-zA-Z0-9_-]*)\b/;
 const STEP_NUM_FMT = new Intl.NumberFormat('en-US');
@@ -81,6 +85,7 @@ export function buildControlFlowStepItem(
 				bIdx === 0 ? tagArgs : '',
 				ctx.concepts,
 			);
+			checkLiveCodeblockOneTimeGlobalReads(pipe.fullExpr, ctx);
 			const inner = walkTemplates(
 				b.templates ?? [],
 				headingLevel,
@@ -123,6 +128,7 @@ export function buildControlFlowStepItem(
 	}
 
 	if (tagName === 'case') {
+		checkLiveCodeblockOneTimeGlobalReads(tagArgs, ctx);
 		const caseTag = tpl as unknown as {
 			readonly value?: unknown;
 			readonly branches?: readonly {
@@ -181,6 +187,7 @@ export function buildControlFlowStepItem(
 	};
 	const itemVar = loopTag.variable ?? 'item';
 	const colText = loopTag.collection?.getText?.() ?? tagArgs;
+	checkLiveCodeblockOneTimeGlobalReads(colText, ctx);
 	explainLiquidPipelineStages(loopTag.collection, colText, ctx.concepts);
 	const drivingQuery = extractDrivingQueryName(colText, scopeState.localQueryVarMap);
 	const loopScale =

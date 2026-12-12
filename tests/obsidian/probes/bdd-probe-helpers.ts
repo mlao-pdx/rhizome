@@ -48,8 +48,9 @@ export function isScenarioLeaf(leaf: WorkspaceLeaf): boolean {
 /** Finds an open scenario leaf currently displaying `filePath`, if any. */
 export function findScenarioLeafForPath(app: App, filePath: string): WorkspaceLeaf | null {
 	let matched: WorkspaceLeaf | null = null;
+	const allowPluginOpenedTestTab = filePath.startsWith('Test/');
 	app.workspace.iterateAllLeaves((leaf) => {
-		if (matched !== null || !isScenarioLeaf(leaf)) return;
+		if (matched !== null || (!isScenarioLeaf(leaf) && !allowPluginOpenedTestTab)) return;
 		const viewFile = (leaf.view as { file?: { path?: string } | null }).file;
 		if (viewFile?.path === filePath) {
 			matched = leaf;

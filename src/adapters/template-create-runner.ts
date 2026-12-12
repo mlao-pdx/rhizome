@@ -1,5 +1,6 @@
 import { normalizePath, type TFile } from 'obsidian';
 import {
+	EMPTY_FROZEN_ARRAY,
 	type NormalizedDocument,
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
@@ -8,8 +9,10 @@ import {
 	applyPositionMarkerEditsToExistingNote,
 	buildStagedNormalizedDocument,
 	DEFAULT_TARGET_MODE,
-	finalizeCreatedNoteWithPositionMarkers,
+	finalizeCreatedNoteWithPositionMarkersDetailed,
+	mergeEditStepBodyCursors,
 	mergeFrontmatterOnlyFromDocument,
+	normalizeCreatedNoteBodyCursors,
 	parsedTemplateHasTargetTag,
 	parseRhizomeTemplatePass1Async,
 	renderPreparsedRhizomeTemplate,
@@ -20,6 +23,7 @@ import {
 	type TemplateFolderConfig,
 	type TemplateMetadataObject,
 	type TopLevelRhizomeBlock,
+	type VaultQueryMatch,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
@@ -49,6 +53,7 @@ export interface CreateRunnerSessionInput {
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly blocks: readonly TopLevelRhizomeBlock[];
 	readonly templateMeta: TemplateMetadataObject;
+	readonly activeNote: VaultQueryMatch | null;
 	readPartialOrLayoutFile(relPath: string): Promise<string | null>;
 	buildFenceInfoDiagnostic(block: TopLevelRhizomeBlock): TemplateDiagnostic | null;
 }
@@ -131,6 +136,8 @@ export async function runCreateNoteFromTemplateSession(
 	const hasAnyCreateBlock = parsedEntries.some((e) => e.isCreateBlock);
 	const stagedByLower = new Map<string, StagedTargetNote>();
 	const stagedOrder: StagedTargetNote[] = [];
+	const createdNotesByLower = new Map<string, VaultQueryMatch>();
+	const createdLowerKeys: string[] = [];
 	const diskCache = new Map<string, LoadedDiskTargetNote | null>();
 	const resolveLinkPath: ResolveLinkPathFn = (rawTarget, linkSourcePath) =>
 		plugin.app.metadataCache.getFirstLinkpathDest?.(rawTarget, linkSourcePath)?.path ?? null;
@@ -182,6 +189,10 @@ export async function runCreateNoteFromTemplateSession(
 			continue;
 		}
 		const { blockIndex: i, block, parsed } = entry;
+		const createdSnapshot: readonly VaultQueryMatch[] =
+			createdLowerKeys.length === 0
+				? EMPTY_FROZEN_ARRAY
+				: Object.freeze(createdLowerKeys.map((k) => createdNotesByLower.get(k)!));
 		const res = await renderPreparsedRhizomeTemplate(block.source, parsed, {
 			folders: session.folderConfig,
 			fromPath: block.fromPath,
@@ -209,6 +220,8 @@ export async function runCreateNoteFromTemplateSession(
 				isReactive: false,
 				tabMode: block.tabMode,
 				template: session.templateMeta,
+				activeNote: session.activeNote,
+				createdNotes: createdSnapshot,
 				blockIndex: i,
 				claimRegistry,
 				resolvedConfig: session.resolvedConfig,
@@ -250,17 +263,34 @@ export async function runCreateNoteFromTemplateSession(
 		const tabMode = res.tabMode ?? 'background';
 		const blockFm = res.frontmatter ?? Object.freeze({});
 		const blockHasFm = res.hasFrontmatterMutations === true;
+		const blockCursors = res.cursorSelections ?? EMPTY_FROZEN_ARRAY;
 		const activeOrd = tabMode === 'active' ? ++activeStepCounter : -1;
 
 		const prior = stagedByLower.get(lowerPath);
 		if (prior !== undefined) {
-			prior.markdown = applyPositionMarkerEditsToExistingNote(
-				prior.markdown,
+			const preEditMarkdown = prior.markdown;
+			const editRes = applyPositionMarkerEditsToExistingNote(
+				preEditMarkdown,
 				res.markdown,
 				mode,
 				markers,
-			).markdown;
-			prior.editSteps.push({ rendered: res.markdown, mode, markers });
+			);
+			const nextCursorState = mergeEditStepBodyCursors(
+				preEditMarkdown,
+				prior.bodyCursorSelections,
+				prior.defaultCaretBodyOffset,
+				editRes,
+				blockCursors,
+			);
+			prior.markdown = editRes.markdown;
+			prior.bodyCursorSelections = nextCursorState.bodyCursorSelections;
+			prior.defaultCaretBodyOffset = nextCursorState.defaultCaretBodyOffset;
+			prior.editSteps.push({
+				rendered: res.markdown,
+				mode,
+				markers,
+				rawCursors: blockCursors,
+			});
 			if (blockHasFm) {
 				for (const [k, v] of Object.entries(blockFm)) prior.frontmatter[k] = v;
 				prior.hasFrontmatterMutations = true;
@@ -276,6 +306,7 @@ export async function runCreateNoteFromTemplateSession(
 				existingDoc: prior.existingDiskDoc,
 				resolveLinkPath,
 			});
+			createdNotesByLower.set(lowerPath, toVaultQueryMatch(prior.normalizedDoc));
 			continue;
 		}
 
@@ -283,10 +314,39 @@ export async function runCreateNoteFromTemplateSession(
 		const stagedFm: Record<string, unknown> = blockHasFm ? { ...blockFm } : {};
 		const existedOnDisk = diskNote !== null;
 		const effectivePath = diskNote ? diskNote.file.path : targetPath;
-		const nextMarkdown = diskNote
-			? applyPositionMarkerEditsToExistingNote(diskNote.text, res.markdown, mode, markers)
-					.markdown
-			: finalizeCreatedNoteWithPositionMarkers(res.markdown, mode, markers);
+		let nextMarkdown: string;
+		let initialCursors: {
+			readonly bodyCursorSelections: typeof blockCursors;
+			readonly defaultCaretBodyOffset: number;
+		};
+		if (diskNote !== null) {
+			const editRes = applyPositionMarkerEditsToExistingNote(
+				diskNote.text,
+				res.markdown,
+				mode,
+				markers,
+			);
+			nextMarkdown = editRes.markdown;
+			initialCursors = mergeEditStepBodyCursors(
+				diskNote.text,
+				EMPTY_FROZEN_ARRAY,
+				null,
+				editRes,
+				blockCursors,
+			);
+		} else {
+			const finalized = finalizeCreatedNoteWithPositionMarkersDetailed(
+				res.markdown,
+				mode,
+				markers,
+			);
+			nextMarkdown = finalized.markdown;
+			initialCursors = normalizeCreatedNoteBodyCursors(
+				finalized.markdown,
+				finalized.prefixLength,
+				blockCursors,
+			);
+		}
 
 		const staged: StagedTargetNote = {
 			targetPath: effectivePath,
@@ -298,12 +358,14 @@ export async function runCreateNoteFromTemplateSession(
 			markdown: nextMarkdown,
 			editSteps:
 				existedOnDisk || mode.kind === 'edit'
-					? [{ rendered: res.markdown, mode, markers }]
+					? [{ rendered: res.markdown, mode, markers, rawCursors: blockCursors }]
 					: [],
 			frontmatter: stagedFm,
 			hasFrontmatterMutations: blockHasFm,
 			tabMode,
 			lastActiveOrder: activeOrd,
+			bodyCursorSelections: initialCursors.bodyCursorSelections,
+			defaultCaretBodyOffset: initialCursors.defaultCaretBodyOffset,
 			normalizedDoc: buildStagedNormalizedDocument({
 				targetPath: effectivePath,
 				markdown: nextMarkdown,
@@ -316,6 +378,8 @@ export async function runCreateNoteFromTemplateSession(
 		};
 		stagedByLower.set(lowerPath, staged);
 		stagedOrder.push(staged);
+		createdNotesByLower.set(lowerPath, toVaultQueryMatch(staged.normalizedDoc));
+		createdLowerKeys.push(lowerPath);
 	}
 
 	if (errorGroups.length > 0) {

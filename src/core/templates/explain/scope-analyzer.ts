@@ -31,9 +31,12 @@ export interface PartialScopeSummary {
 	readonly unboundVariables: readonly string[];
 	readonly shadowedNames: readonly string[];
 	readonly readsNullTemplate: boolean;
+	readonly readsNullActive: boolean;
+	readonly readsEmptyCreated: boolean;
 	readonly mutatesFrontmatter: boolean;
 	readonly mutatesTargetPath: boolean;
 	readonly mutatesHeadingLevel: boolean;
+	readonly placesCursor: boolean;
 }
 
 interface InspectableRenderTag {
@@ -71,10 +74,12 @@ function scanCustomGlobalEffects(templates: readonly Template[]): {
 	mutatesFrontmatter: boolean;
 	mutatesTargetPath: boolean;
 	mutatesHeadingLevel: boolean;
+	placesCursor: boolean;
 } {
 	let mutatesFrontmatter = false;
 	let mutatesTargetPath = false;
 	let mutatesHeadingLevel = false;
+	let placesCursor = false;
 	const walk = (nodes: readonly Template[]): void => {
 		for (const tpl of nodes) {
 			if (!(tpl instanceof Tag)) continue;
@@ -82,6 +87,7 @@ function scanCustomGlobalEffects(templates: readonly Template[]): {
 			if (tagName === 'frontmatter') mutatesFrontmatter = true;
 			else if (tagName === 'target') mutatesTargetPath = true;
 			else if (tagName === 'heading') mutatesHeadingLevel = true;
+			else if (tagName === 'cursor') placesCursor = true;
 			const anyTag = tpl as unknown as {
 				readonly templates?: readonly Template[];
 				readonly elseTemplates?: readonly Template[];
@@ -97,7 +103,7 @@ function scanCustomGlobalEffects(templates: readonly Template[]): {
 		}
 	};
 	walk(templates);
-	return { mutatesFrontmatter, mutatesTargetPath, mutatesHeadingLevel };
+	return { mutatesFrontmatter, mutatesTargetPath, mutatesHeadingLevel, placesCursor };
 }
 
 /**
@@ -138,9 +144,12 @@ export function analyzeRenderPartialScope(
 
 	const unboundVariables: string[] = [];
 	let readsNullTemplate = false;
+	let readsNullActive = false;
+	let readsEmptyCreated = false;
 	let mutatesFrontmatter = false;
 	let mutatesTargetPath = false;
 	let mutatesHeadingLevel = false;
+	let placesCursor = false;
 
 	if (partialTemplates && partialTemplates.length > 0) {
 		try {
@@ -150,11 +159,16 @@ export function analyzeRenderPartialScope(
 				...passedNames,
 			]);
 			for (const localName of Object.keys(staticRes.locals)) checkShadow(localName);
-			if (
-				callerContext?.isDynamicNullTemplate &&
-				Object.prototype.hasOwnProperty.call(staticRes.variables, '@template')
-			) {
-				readsNullTemplate = true;
+			if (callerContext?.isDynamicNullTemplate) {
+				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@template')) {
+					readsNullTemplate = true;
+				}
+				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@active')) {
+					readsNullActive = true;
+				}
+				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@created')) {
+					readsEmptyCreated = true;
+				}
 			}
 			const nonItemOuterRefs = collectNonItemGlobalsFromTemplates(
 				partialTemplates,
@@ -179,6 +193,7 @@ export function analyzeRenderPartialScope(
 		mutatesFrontmatter = effects.mutatesFrontmatter;
 		mutatesTargetPath = effects.mutatesTargetPath;
 		mutatesHeadingLevel = effects.mutatesHeadingLevel;
+		placesCursor = effects.placesCursor;
 	}
 
 	unboundVariables.sort();
@@ -187,9 +202,12 @@ export function analyzeRenderPartialScope(
 		unboundVariables: Object.freeze(unboundVariables),
 		shadowedNames: Object.freeze([...shadowedSet].sort()),
 		readsNullTemplate,
+		readsNullActive,
+		readsEmptyCreated,
 		mutatesFrontmatter,
 		mutatesTargetPath,
 		mutatesHeadingLevel,
+		placesCursor,
 	});
 }
 

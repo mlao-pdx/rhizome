@@ -37,6 +37,7 @@ export type BddEditorSettingsInput =
 			readonly path: string;
 			readonly mode?: BddViewMode | undefined;
 	  }
+	| { readonly action: 'openEmptyTab' }
 	| {
 			readonly action: 'switchMode';
 			readonly path: string;
@@ -154,6 +155,15 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 		const plugin = requireDevRhizomePlugin(app);
 		const configDir = app.vault.configDir;
 		await cdp?.suspendFocusEmulation?.();
+
+		if (input.action === 'openEmptyTab') {
+			const leaf = app.workspace.getLeaf('tab');
+			markScenarioLeaf(leaf);
+			await leaf.setViewState({ type: 'empty', active: true, state: {} });
+			app.workspace.setActiveLeaf(leaf, { focus: true });
+			await plugin.devFlushAndSettle();
+			return { action: 'openEmptyTab' };
+		}
 
 		if (input.action === 'openNote') {
 			const safePath = assertTestMutationPath(input.path, configDir);

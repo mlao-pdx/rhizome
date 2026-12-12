@@ -2,6 +2,7 @@ import { type App, type Editor, normalizePath, TFile, TFolder, type WorkspaceLea
 import { deepFreeze } from '@core/cache/deep-freeze';
 import { scanNoteBody } from '@core/scanner';
 import {
+	EMPTY_FROZEN_ARRAY,
 	hasInternalRhizomeFlag,
 	INTERNAL_RHIZOME_CODES,
 	normalizeObsidianMetadata,
@@ -11,6 +12,8 @@ import {
 } from '@core/search';
 import {
 	applyPositionMarkerEditsToExistingNote,
+	type CursorSelectionRange,
+	mergeEditStepBodyCursors,
 	TaggedTemplateDiagnosticError,
 	type NormalizedTargetMode,
 	type TemplateTargetTabMode,
@@ -30,6 +33,12 @@ export interface StagedEditStep {
 	readonly rendered: string;
 	readonly mode: NormalizedTargetMode;
 	readonly markers: readonly string[] | null;
+	readonly rawCursors?: readonly CursorSelectionRange[] | undefined;
+}
+
+export interface AppliedTargetEditsCursorState {
+	readonly bodyCursorSelections: readonly CursorSelectionRange[];
+	readonly defaultCaretBodyOffset: number;
 }
 
 function isFolderObject(entry: unknown): boolean {
@@ -211,35 +220,66 @@ export async function loadExistingDiskTargetNote(
 }
 
 /**
- * Commits staged `PositionMarker` edits onto an existing `TFile` via the active `Editor` API
- * (+ `view.save()`) when `file` is focused in the active Markdown editor, or atomically via
- * `app.vault.process(file, ...)` otherwise. Never calls `Vault.modify()`.
+ * Commits staged `PositionMarker` edits onto an existing `TFile` via the open Markdown `Editor`
+ * (+ `view.save()`) when `file` is open in a workspace leaf, or atomically via
+ * `app.vault.process(file, ...)` otherwise, returning body-relative cursor state derived from
+ * the exact live text that received the edits. Never calls `Vault.modify()`.
  */
 export async function commitEditsToExistingTargetFile(
 	app: App,
 	file: TFile,
 	editSteps: readonly StagedEditStep[],
-): Promise<void> {
+): Promise<AppliedTargetEditsCursorState | null> {
 	if (editSteps.length === 0) {
-		return;
+		return null;
 	}
 
-	const activeEditorOwner = (
-		app.workspace as {
-			activeEditor?: {
-				readonly file?: TFile | null;
-				readonly editor?: Editor | null;
-				save?: () => Promise<void> | void;
-			} | null;
-		}
-	).activeEditor;
+	type OpenEditorOwner = {
+		readonly file?: TFile | null;
+		readonly editor?: Editor | null;
+		save?: () => Promise<void> | void;
+	};
+	const activeEditorOwner = (app.workspace as { activeEditor?: OpenEditorOwner | null })
+		.activeEditor;
+	const openLeafOwner =
+		activeEditorOwner?.file?.path === file.path && activeEditorOwner.editor
+			? activeEditorOwner
+			: ((findOpenMarkdownLeafForPath(app, file.path)?.view as OpenEditorOwner | undefined) ??
+				null);
 
-	if (activeEditorOwner?.file?.path === file.path && activeEditorOwner.editor) {
-		const editor = activeEditorOwner.editor;
+	let bodyCursorSelections: readonly CursorSelectionRange[] = EMPTY_FROZEN_ARRAY;
+	let defaultCaretBodyOffset: number | null = null;
+
+	const recordStepCursors = (
+		preText: string,
+		res: ReturnType<typeof applyPositionMarkerEditsToExistingNote>,
+		step: StagedEditStep,
+	): void => {
+		const next = mergeEditStepBodyCursors(
+			preText,
+			bodyCursorSelections,
+			defaultCaretBodyOffset,
+			res,
+			step.rawCursors ?? EMPTY_FROZEN_ARRAY,
+		);
+		bodyCursorSelections = next.bodyCursorSelections;
+		defaultCaretBodyOffset = next.defaultCaretBodyOffset;
+	};
+
+	if (openLeafOwner?.editor) {
+		const editor = openLeafOwner.editor;
 		const canReplaceRanges =
 			typeof editor.getValue === 'function' &&
 			typeof editor.replaceRange === 'function' &&
 			typeof editor.offsetToPos === 'function';
+		const rawCm = (
+			editor as unknown as {
+				readonly cm?: {
+					readonly state?: { readonly doc?: { toString(): string } };
+					dispatch?: (spec: Record<string, unknown>) => void;
+				};
+			}
+		).cm;
 
 		if (canReplaceRanges) {
 			for (const step of editSteps) {
@@ -250,6 +290,7 @@ export async function commitEditsToExistingTargetFile(
 					step.mode,
 					step.markers,
 				);
+				recordStepCursors(liveText, res, step);
 				for (let idx = res.edits.length - 1; idx >= 0; idx--) {
 					const e = res.edits[idx]!;
 					editor.replaceRange(
@@ -259,36 +300,79 @@ export async function commitEditsToExistingTargetFile(
 					);
 				}
 			}
-		} else if (typeof editor.getValue === 'function' && typeof editor.setValue === 'function') {
+			if (typeof openLeafOwner.save === 'function') {
+				await openLeafOwner.save();
+			}
+			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
+		}
+
+		if (typeof editor.getValue === 'function' && typeof editor.setValue === 'function') {
 			let cur = editor.getValue();
 			for (const step of editSteps) {
-				cur = applyPositionMarkerEditsToExistingNote(
+				const res = applyPositionMarkerEditsToExistingNote(
 					cur,
 					step.rendered,
 					step.mode,
 					step.markers,
-				).markdown;
+				);
+				recordStepCursors(cur, res, step);
+				cur = res.markdown;
 			}
 			editor.setValue(cur);
+			if (typeof openLeafOwner.save === 'function') {
+				await openLeafOwner.save();
+			}
+			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
 		}
-		if (typeof activeEditorOwner.save === 'function') {
-			await activeEditorOwner.save();
+
+		if (rawCm?.state?.doc && typeof rawCm.dispatch === 'function') {
+			for (const step of editSteps) {
+				const liveText = rawCm.state.doc.toString();
+				const res = applyPositionMarkerEditsToExistingNote(
+					liveText,
+					step.rendered,
+					step.mode,
+					step.markers,
+				);
+				recordStepCursors(liveText, res, step);
+				if (res.edits.length > 0) {
+					rawCm.dispatch({
+						changes: res.edits.map((e) => ({
+							from: e.from,
+							to: e.to,
+							insert: e.insert,
+						})),
+					});
+				}
+			}
+			if (typeof openLeafOwner.save === 'function') {
+				await openLeafOwner.save();
+			} else {
+				const synced = rawCm.state.doc.toString();
+				await app.vault.process(file, () => synced);
+			}
+			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
 		}
-		return;
 	}
 
 	await app.vault.process(file, (liveData) => {
+		bodyCursorSelections = EMPTY_FROZEN_ARRAY;
+		defaultCaretBodyOffset = null;
 		let cur = liveData;
 		for (const step of editSteps) {
-			cur = applyPositionMarkerEditsToExistingNote(
+			const res = applyPositionMarkerEditsToExistingNote(
 				cur,
 				step.rendered,
 				step.mode,
 				step.markers,
-			).markdown;
+			);
+			recordStepCursors(cur, res, step);
+			cur = res.markdown;
 		}
 		return cur;
 	});
+
+	return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
 }
 
 /**

@@ -23,15 +23,17 @@ See [[Reference/Filter syntax|Filter syntax]] for query expressions and [[Refere
 
 Every `@`-prefixed name is read-only and provided by Rhizome (user variables cannot start with `@`):
 
-| Name                                                                                                   | Value                                                                                                                                  |
-| :----------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, … | Relative dates and times pinned to a single timestamp for the entire render pass.                                                      |
-| `@vault`, `@tz`, `@language`, `@platform.isDesktop`, `@platform.isMobile`                              | Current vault name, timezone (`America/Los_Angeles`, etc.), interface language, and device flags.                                      |
-| `@trigger`, `@template`, `@target`, `@frontmatter`                                                     | Active execution mode, template path, staged output note path, and staged YAML frontmatter.                                            |
-| `@loop`                                                                                                | Loop counters and neighbors inside `{% for %}` (`index`, `index0`, `rindex`, `first`, `last`, `length`, `prev`, `next`, `parentloop`). |
-| `@item`                                                                                                | The current element inside collection filters such as `\| where:`, `\| map:`, `\| pick:`, and `\| list:`.                              |
-| `@prev`, `@next`                                                                                       | The previous and next sequence elements inside collection filters after `\| window` (`null` at sequence boundaries or when unpinned).  |
-| `@input`                                                                                               | User answers collected by interactive template prompts (`{}` during live codeblock previews).                                          |
+| Name                                                                                                   | Value                                                                                                                                                                              |
+| :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, … | Relative dates and times pinned to a single timestamp for the entire render pass.                                                                                                  |
+| `@vault`, `@tz`, `@language`, `@platform.isDesktop`, `@platform.isMobile`                              | Current vault name, timezone (`America/Los_Angeles`, etc.), interface language, and device flags.                                                                                  |
+| `@trigger`, `@template`, `@target`, `@frontmatter`                                                     | Active execution mode, template path, staged output note path, and staged YAML frontmatter.                                                                                        |
+| `@active`                                                                                              | Snapshot of the note focused in your workspace when you ran a one-time template command (`null` when no Markdown note was focused, on `001`-excluded notes, or inside live views). |
+| `@created`                                                                                             | Ordered list of notes already created or updated by earlier `{% target %}` blocks during **Create new note from template** (`[]` in **Insert from template** and live views).      |
+| `@loop`                                                                                                | Loop counters and neighbors inside `{% for %}` (`index`, `index0`, `rindex`, `first`, `last`, `length`, `prev`, `next`, `parentloop`).                                             |
+| `@item`                                                                                                | The current element inside collection filters such as `\| where:`, `\| map:`, `\| pick:`, and `\| list:`.                                                                          |
+| `@prev`, `@next`                                                                                       | The previous and next sequence elements inside collection filters after `\| window` (`null` at sequence boundaries or when unpinned).                                              |
+| `@input`                                                                                               | User answers collected by interactive template prompts (`{}` during live codeblock previews).                                                                                      |
 
 ---
 
@@ -85,26 +87,49 @@ Last updated: `◊ this.file.modified | date: "YYYY-MM-DD"`
 
 ## Template tags and script blocks
 
-| Tag or construct                                                                     | Purpose                                                                                                                                                  |
-| :----------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{% query <name> [, cutoff: <N>] %}...{% endquery %}`                                | Runs a vault query and stores matched notes in `query.<name>` (default cutoff `5000`; `cutoff: 0` disables the limit).                                   |
-| `{% if <cond> %} / {% elsif <cond> %} / {% else %} / {% endif %}`                    | Conditional branching (use `{% if not (...) %}` for negated conditions).                                                                                 |
-| `{% case <expr> %} / {% when <val> %} / {% endcase %}`                               | Multi-branch value matching.                                                                                                                             |
-| `{% for <item> in <list> %}...{% endfor %}`                                          | Loops over an array with `@loop` counters, `{% break %}`, and `{% continue %}`.                                                                          |
-| `{% assign <var> = <expr> %}` / `{% capture <var> %}...{% endcapture %}`             | Stores a value or rendered block in a local variable.                                                                                                    |
-| `{% echo <expr> %}`                                                                  | Outputs an expression (useful inside `{% rhizome %}` script blocks).                                                                                     |
-| `{% render "partial", key: <expr> %}`                                                | Renders `<Rhizome folder>/partials/<name>.md` in an isolated variable scope (`this`, `query`, and `@*` stay accessible).                                 |
-| `{% layout "frame", key: <expr> %}` / `{% block <name> %}...{% endblock %}`          | Wraps template output in `<Rhizome folder>/layouts/<name>.md`.                                                                                           |
-| `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`                  | Adjusts heading levels produced by `\| heading` and `\| content` relative to the surrounding section.                                                    |
-| `{% callout [<type> [, <title>]] [, fold: "open" \| "closed"] %}...{% endcallout %}` | Wraps rendered content in an Obsidian `> [!type]` callout (defaulting to `note`, with `+` for `"open"`, `-` for `"closed"`, and nested callout support). |
-| `{% target <path> [, mode: <expr>] %}`                                               | Sets the output `.md` path when running a one-time template.                                                                                             |
-| `{% frontmatter <expr> [as <key>], ... %}`                                           | Stages YAML frontmatter keys to be written atomically when a one-time template runs.                                                                     |
-| `{% raw %}...{% endraw %}`                                                           | Outputs `{{` and `{%` characters literally without evaluating them.                                                                                      |
-| `{% # comment text %}`                                                               | Inline template or query comment that produces zero output.                                                                                              |
-| `{% rhizome ... %}`                                                                  | Multi-line script tag allowing tagless lines (`assign`, `echo`, `if`, `for`, `query ... endquery`, and `#` comments).                                    |
+| Tag or construct                                                                     | Purpose                                                                                                                                                                                   |
+| :----------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{% query <name> [, cutoff: <N>] %}...{% endquery %}`                                | Runs a vault query and stores matched notes in `query.<name>` (default cutoff `5000`; `cutoff: 0` disables the limit).                                                                    |
+| `{% if <cond> %} / {% elsif <cond> %} / {% else %} / {% endif %}`                    | Conditional branching (use `{% if not (...) %}` for negated conditions).                                                                                                                  |
+| `{% case <expr> %} / {% when <val> %} / {% endcase %}`                               | Multi-branch value matching.                                                                                                                                                              |
+| `{% for <item> in <list> %}...{% endfor %}`                                          | Loops over an array with `@loop` counters, `{% break %}`, and `{% continue %}`.                                                                                                           |
+| `{% assign <var> = <expr> %}` / `{% capture <var> %}...{% endcapture %}`             | Stores a value or rendered block in a local variable.                                                                                                                                     |
+| `{% echo <expr> %}`                                                                  | Outputs an expression (useful inside `{% rhizome %}` script blocks).                                                                                                                      |
+| `{% render "partial", key: <expr> %}`                                                | Renders `<Rhizome folder>/partials/<name>.md` in an isolated variable scope (`this`, `query`, and `@*` stay accessible).                                                                  |
+| `{% layout "frame", key: <expr> %}` / `{% block <name> %}...{% endblock %}`          | Wraps template output in `<Rhizome folder>/layouts/<name>.md`.                                                                                                                            |
+| `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`                  | Adjusts heading levels produced by `\| heading` and `\| content` relative to the surrounding section.                                                                                     |
+| `{% callout [<type> [, <title>]] [, fold: "open" \| "closed"] %}...{% endcallout %}` | Wraps rendered content in an Obsidian `> [!type]` callout (defaulting to `note`, with `+` for `"open"`, `-` for `"closed"`, and nested callout support).                                  |
+| `{% cursor [<expr>] %}`                                                              | Places a cursor (or selects the rendered `<expr>` text) in the editor when a one-time template runs; live codeblocks render `<expr>` in place without moving your cursor.                 |
+| `{% target <path> [, mode: <expr>, marker: <expr>] %}`                               | Sets the output `.md` path when running a one-time template, with optional `mode:` (`"create"`, `"if_missing"`, `"prepend"`, `"append"`, or `["prepend", "append"]`) and `marker:` label. |
+| `{% frontmatter <expr> [as <key>], ... %}`                                           | Stages YAML frontmatter keys to be written atomically when a one-time template runs.                                                                                                      |
+| `{% raw %}...{% endraw %}`                                                           | Outputs `{{` and `{%` characters literally without evaluating them.                                                                                                                       |
+| `{% # comment text %}`                                                               | Inline template or query comment that produces zero output.                                                                                                                               |
+| `{% rhizome ... %}`                                                                  | Multi-line script tag allowing tagless lines (`assign`, `echo`, `if`, `for`, `query ... endquery`, and `#` comments).                                                                     |
 
 > [!note] Retired Liquid tags
 > Standard Liquid's `{% unless %}`, `{% comment %}...{% endcomment %}`, `{% include %}`, `{% liquid %}`, `{% cycle %}`, `{% tablerow %}`, `{% increment %}`, and `{% decrement %}` are retired in favor of `{% if not (...) %}`, `{% # ... %}`, `{% render %}`, `{% rhizome %}`, and `{% for %}` with `@loop`.
+
+### Cursor placement and one-time context (`{% cursor %}`, `@active`, `@created`)
+
+When you run **Create new note from template** or **Insert from template**, Rhizome provides cursor placement and workspace context that stay inert inside live views:
+
+- **`{% cursor %}` and `{% cursor <expr> %}`:**
+  - `{% cursor %}` places a collapsed cursor at that exact spot in the rendered output.
+  - `{% cursor <expr> %}` outputs `<expr>` and selects it so you can type over the default immediately (for example, `# {% cursor "Untitled Scene" %}`).
+  - Multiple `{% cursor %}` tags—including inside `{% for %}` loops, `{% render %}` partials, `{% layout %}` blocks, and nested `{% callout %}` blocks—create multiple editor selections in document order.
+  - During **Insert from template**, inserted text and selections are applied in one undo step (`Cmd+Z` / `Ctrl+Z`). During **Create new note from template**, selections are placed in whichever target note opens in the active tab (`active` on the codeblock fence).
+- **`@active` vs. `this`:** Inside **Create new note from template**, `this` refers to the destination note being created or updated by the current codeblock, while `@active` preserves a read-only snapshot of the note that was focused when you ran the command (`@active.file.basename`, `@active.properties.project`, `@active.(Role > Lead)`).
+- **`@created` across multi-note templates:** Each non-skipped `{% target %}` block adds its staged note (including any collision-renamed path such as `Scene 1.md` and merged frontmatter/inline properties) to `@created`, letting a final hub or index block link everything created earlier in the same run:
+
+````markdown
+```rhizome active
+{%- target "Projects/Sprint Hub", mode: "append", marker: "runs" -%}
+Spawned from {{ @active | wikilink }}:
+{{ @created | list: (@item | wikilink) }}
+
+Next action: {% cursor "Assign owners" %}
+```
+````
 
 ---
 

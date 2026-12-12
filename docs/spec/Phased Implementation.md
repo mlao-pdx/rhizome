@@ -69,7 +69,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.5**  | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts)                             | `1.5`, `2.2f`, `2.3a`, `2.4`        |
 | `[x]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
 | `[x]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
-| `[ ]`  | **Chunk 3.3**  | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                  | `3.2`                               |
+| `[x]`  | **Chunk 3.3**  | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                  | `3.2`                               |
 | `[ ]`  | **Chunk 4.1**  | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                               | `3.3`                               |
 | `[ ]`  | **Chunk 4.2**  | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), & `CollectTemplateInputs` authoring command                                                                                           | `4.1`                               |
 | `[ ]`  | **Chunk 4.3**  | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`) & `TemplateMapping` settings                                                                                         | `4.2`                               |
@@ -407,7 +407,7 @@ Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically in bot
   - Add immediate live BDD `.feature` verification exercising `if_missing` (no-op skip without fallback), `prepend`, `append`, and `["prepend", "append"]` (both unscoped and `marker:`-scoped across multi-slot notes such as `%%! ◊append scenes %%` vs. `%%! ◊append log %%`) via `template-runner.ts`, standalone-line `PositionMarker` preservation (`0..3` spaces, `.`/`!` sigils, explanation text, fence/block-comment exclusion, explicit-marker deduplication on creation, and Reading-mode **P2** hiding), and existing-note `this` binding during `{% frontmatter %}` updates.
 - **Done Gate:** `npm test` and `npm run test:obsidian` pass across all collision/edit-mode, `marker:` slot isolation, `PositionMarker` exclusion/deduplication/Reading-mode **P2**, and existing-note `this` scenarios.
 
-### `[ ]` Chunk 3.3 — `{% cursor %}`, `@active`, `@created`, & Stage 3 BDD + Reference Docs
+### `[x]` Chunk 3.3 — `{% cursor %}`, `@active`, `@created`, & Stage 3 BDD + Reference Docs
 
 - **Depends on:** `3.2`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`ActiveNote`, `{{ @created }}`, `{% cursor %}`, `{% callout %}`), `docs/spec/Extended Explain Plan.md` (§7)

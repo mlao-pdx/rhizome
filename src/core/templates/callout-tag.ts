@@ -14,10 +14,15 @@ import {
 	type ValueToken,
 } from 'liquidjs';
 import { isDurationDropInstance } from './duration-drop';
+import { shiftCursorRangesThroughCallout } from './cursor-tag';
 import { offsetRangeToSourceSpan, type QueryTagBinding } from './query-tag';
 import {
 	checkFilterOutputSize,
 	createTemplateOutputLimitError,
+	CURSOR_TRACKING_EMITTER_SYMBOL,
+	type CursorTrackingEmitter,
+	forwardChunkCursorsToEmitter,
+	isCursorTrackingEmitter,
 	MAX_TEMPLATE_OUTPUT_CHARS,
 	stringifyChunkWithBudget,
 } from './render-limits';
@@ -34,7 +39,7 @@ import {
 	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
-import type { TemplateDiagnostic } from './types';
+import type { CursorSelectionRange, TemplateDiagnostic } from './types';
 
 export type CalloutFoldMode = 'open' | 'closed';
 
@@ -175,7 +180,9 @@ function coerceHeaderScalar(raw: unknown): string {
 	return '';
 }
 
-class CalloutLocalEmitter implements Emitter {
+class CalloutLocalEmitter implements CursorTrackingEmitter {
+	public readonly [CURSOR_TRACKING_EMITTER_SYMBOL] = true as const;
+	public readonly cursorRanges: CursorSelectionRange[] = [];
 	public buffer = '';
 	private readonly maxOutputChars: number;
 
@@ -189,8 +196,29 @@ class CalloutLocalEmitter implements Emitter {
 			throw createTemplateOutputLimitError(this.maxOutputChars);
 		}
 		const chunk = stringifyChunkWithBudget(html, maxAllowed, this.maxOutputChars);
+		forwardChunkCursorsToEmitter(this, html);
 		if (chunk.length > 0) this.buffer += chunk;
 	}
+}
+
+/**
+ * Formats the opening `> [!type]± Title` line of an Obsidian callout block.
+ */
+export function formatCalloutHeaderLine(
+	rawType: string,
+	rawTitle: string,
+	fold: CalloutFoldMode | null,
+): string {
+	const cleanType = rawType
+		.replace(/\r\n|\r|\n/g, ' ')
+		.replace(/[[\]]+/g, '')
+		.trim();
+	const effectiveType = cleanType.length > 0 ? cleanType : 'note';
+	const foldSuffix = fold === 'open' ? '+' : fold === 'closed' ? '-' : '';
+	const cleanTitle = rawTitle.replace(/\r\n|\r|\n/g, ' ').trim();
+	return cleanTitle.length > 0
+		? `> [!${effectiveType}]${foldSuffix} ${cleanTitle}`
+		: `> [!${effectiveType}]${foldSuffix}`;
 }
 
 /**
@@ -203,18 +231,7 @@ export function formatCalloutBlockMarkdown(
 	innerBody: string,
 	maxOutputChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
 ): string {
-	const cleanType = rawType
-		.replace(/\r\n|\r|\n/g, ' ')
-		.replace(/[[\]]+/g, '')
-		.trim();
-	const effectiveType = cleanType.length > 0 ? cleanType : 'note';
-	const foldSuffix = fold === 'open' ? '+' : fold === 'closed' ? '-' : '';
-	const cleanTitle = rawTitle.replace(/\r\n|\r|\n/g, ' ').trim();
-	const headerLine =
-		cleanTitle.length > 0
-			? `> [!${effectiveType}]${foldSuffix} ${cleanTitle}`
-			: `> [!${effectiveType}]${foldSuffix}`;
-
+	const headerLine = formatCalloutHeaderLine(rawType, rawTitle, fold);
 	if (innerBody.length === 0) return headerLine;
 
 	const rawLines = innerBody.split(/\r\n|\r|\n/);
@@ -369,15 +386,31 @@ export function registerCalloutTag(liquid: Liquid, getBinding: () => QueryTagBin
 			const maxOutputChars = readActiveRenderBudget(ctx).maxOutputChars;
 			const localEmitter = new CalloutLocalEmitter(maxOutputChars);
 			yield this.liquid.renderer.renderTemplates(this.templates, ctx, localEmitter);
-			emitter.write(
-				formatCalloutBlockMarkdown(
-					rawType,
-					rawTitle,
-					resolvedFold,
-					localEmitter.buffer,
-					maxOutputChars,
-				),
+			const formatted = formatCalloutBlockMarkdown(
+				rawType,
+				rawTitle,
+				resolvedFold,
+				localEmitter.buffer,
+				maxOutputChars,
 			);
+			if (localEmitter.cursorRanges.length > 0 && isCursorTrackingEmitter(emitter)) {
+				const headerLine = formatCalloutHeaderLine(rawType, rawTitle, resolvedFold);
+				const shifted = shiftCursorRangesThroughCallout(
+					headerLine,
+					localEmitter.buffer,
+					localEmitter.cursorRanges,
+				);
+				const baseOffset = emitter.buffer.length;
+				for (const r of shifted) {
+					emitter.cursorRanges.push(
+						Object.freeze({
+							anchor: baseOffset + r.anchor,
+							head: baseOffset + r.head,
+						}),
+					);
+				}
+			}
+			emitter.write(formatted);
 		}
 
 		public *arguments(): IterableIterator<ValueToken> {

@@ -1,6 +1,7 @@
 import { formatSourceCaretSnippet, type SourceSpan } from '@core/search';
 import { Context, Liquid, LiquidError, Tag, type Template, toPromise } from 'liquidjs';
 import { registerCalloutTag } from './callout-tag';
+import { registerCursorTag } from './cursor-tag';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
 import {
@@ -60,6 +61,7 @@ import {
 	registerTemporalLiquidExtensions,
 } from './temporal-drop';
 import type {
+	CursorSelectionRange,
 	ExtractedQueryBlock,
 	RenderBudget,
 	TemplateDiagnostic,
@@ -284,6 +286,7 @@ function buildRhizomeLiquidInstance(
 	registerQueryTag(liquid, getBinding);
 	registerHeadingTag(liquid, getBinding);
 	registerCalloutTag(liquid, getBinding);
+	registerCursorTag(liquid, getBinding);
 	registerTargetTag(liquid, getBinding);
 	registerFrontmatterTag(liquid, getBinding);
 	registerInteractiveStubTags(liquid, getBinding);
@@ -1624,6 +1627,30 @@ export async function renderParsedRhizomeTemplate(
 			checkFilterOutputSize(finalMarkdown.length, activeBudget.maxOutputChars);
 
 			const targetState = readTemplateTargetState(rootScope);
+			let finalCursorSelections: readonly CursorSelectionRange[] | undefined;
+			if (targetState && !targetState.isReactive) {
+				const rawRanges = targetState.cursorSelections;
+				if (allCallouts.length === 0 || rawRanges.length === 0) {
+					finalCursorSelections = rawRanges;
+				} else if (renderedMarkdown.trim().length === 0) {
+					const clamped = Object.freeze({
+						anchor: allCallouts.length,
+						head: allCallouts.length,
+					});
+					finalCursorSelections = Object.freeze(rawRanges.map(() => clamped));
+				} else {
+					const prefixDelta = allCallouts.length + 2;
+					finalCursorSelections = Object.freeze(
+						rawRanges.map((r) =>
+							Object.freeze({
+								anchor: r.anchor + prefixDelta,
+								head: r.head + prefixDelta,
+							}),
+						),
+					);
+				}
+				targetState.cursorSelections = finalCursorSelections;
+			}
 			if (targetState?.hasFrontmatterMutations) {
 				const stagedFmChars = measureSerializedFrontmatterCharsBounded(
 					targetState.frontmatterSnapshot,
@@ -1656,6 +1683,10 @@ export async function renderParsedRhizomeTemplate(
 				targetState && targetState.contentReadPaths.size > 0
 					? { contentReadPaths: Object.freeze([...targetState.contentReadPaths]) }
 					: {};
+			const cursorSelectionsField =
+				finalCursorSelections !== undefined
+					? { cursorSelections: finalCursorSelections }
+					: {};
 			return Object.freeze({
 				ok: true,
 				markdown: finalMarkdown,
@@ -1663,6 +1694,7 @@ export async function renderParsedRhizomeTemplate(
 				diagnostics: Object.freeze(mergedNonFatal),
 				...newNoteFields,
 				...contentReadPathsField,
+				...cursorSelectionsField,
 			});
 		} catch (err: unknown) {
 			const unwrappedMulti =

@@ -11,6 +11,9 @@ import {
 	renderTemplatesInstrumented,
 } from './render-telemetry';
 import {
+	CURSOR_ANNOTATED_CHUNK_SYMBOL,
+	CURSOR_TRACKING_EMITTER_SYMBOL,
+	type CursorSelectionRange,
 	type RenderBudget,
 	type RenderBudgetKind,
 	type RenderBudgetTier,
@@ -21,6 +24,8 @@ import {
 
 export {
 	attachRenderTelemetryCollector,
+	CURSOR_ANNOTATED_CHUNK_SYMBOL,
+	CURSOR_TRACKING_EMITTER_SYMBOL,
 	formatAstNodeKey,
 	RENDER_TELEMETRY_SYMBOL,
 	RenderTelemetryCollector,
@@ -202,11 +207,77 @@ export function createTemplateOutputLimitError(
 	return err;
 }
 
+export interface CursorTrackingEmitter extends Emitter {
+	buffer: string;
+	readonly cursorRanges: CursorSelectionRange[];
+	readonly [CURSOR_TRACKING_EMITTER_SYMBOL]: true;
+}
+
+export function isCursorTrackingEmitter(emitter: unknown): emitter is CursorTrackingEmitter {
+	return Boolean(
+		emitter &&
+		typeof emitter === 'object' &&
+		(emitter as Record<PropertyKey, unknown>)[CURSOR_TRACKING_EMITTER_SYMBOL] === true &&
+		Array.isArray((emitter as { cursorRanges?: unknown }).cursorRanges),
+	);
+}
+
+export class CursorAnnotatedChunk {
+	public readonly [CURSOR_ANNOTATED_CHUNK_SYMBOL] = true as const;
+	public readonly text: string;
+	public readonly cursorRanges: readonly CursorSelectionRange[];
+
+	public constructor(text: string, cursorRanges: readonly CursorSelectionRange[]) {
+		this.text = text;
+		this.cursorRanges = cursorRanges;
+	}
+
+	public toString(): string {
+		return this.text;
+	}
+
+	public valueOf(): string {
+		return this.text;
+	}
+}
+
+export function isCursorAnnotatedChunk(val: unknown): val is CursorAnnotatedChunk {
+	return Boolean(
+		val &&
+		typeof val === 'object' &&
+		(val as Record<PropertyKey, unknown>)[CURSOR_ANNOTATED_CHUNK_SYMBOL] === true,
+	);
+}
+
+export function forwardChunkCursorsToEmitter(
+	emitter: CursorTrackingEmitter,
+	rawChunk: unknown,
+): void {
+	if (!isCursorAnnotatedChunk(rawChunk) || rawChunk.cursorRanges.length === 0) {
+		return;
+	}
+	const baseOffset = emitter.buffer.length;
+	for (const r of rawChunk.cursorRanges) {
+		emitter.cursorRanges.push(
+			Object.freeze({
+				anchor: baseOffset + r.anchor,
+				head: baseOffset + r.head,
+			}),
+		);
+	}
+}
+
 export function stringifyChunkWithBudget(
 	raw: unknown,
 	maxAllowed: number,
 	budgetCapChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
 ): string {
+	if (isCursorAnnotatedChunk(raw)) {
+		if (raw.text.length > maxAllowed) {
+			throw createTemplateOutputLimitError(budgetCapChars);
+		}
+		return raw.text;
+	}
 	const value: unknown = toValue(raw);
 	if (typeof value === 'string') {
 		if (value.length > maxAllowed) {
@@ -250,11 +321,20 @@ export function stringifyChunkWithBudget(
 class BoundedEmitter implements InstrumentedBucketEmitter {
 	public buffer = '';
 	public readonly kind: EmitterBucketKind;
+	public readonly cursorRanges: CursorSelectionRange[] = [];
 	private readonly budget: RenderOutputBudget;
 
 	constructor(budget: RenderOutputBudget, kind: EmitterBucketKind) {
 		this.budget = budget;
 		this.kind = kind;
+		if (kind === 'root' || kind === 'layout') {
+			Object.defineProperty(this, CURSOR_TRACKING_EMITTER_SYMBOL, {
+				value: true,
+				enumerable: false,
+				configurable: false,
+				writable: false,
+			});
+		}
 	}
 
 	write(html: unknown): void {
@@ -273,6 +353,9 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 		}
 
 		const chunk = stringifyChunkWithBudget(html, maxAllowed, capChars);
+		if (isCursorTrackingEmitter(this)) {
+			forwardChunkCursorsToEmitter(this, html);
+		}
 		const len = chunk.length;
 		if (len === 0) {
 			return;
@@ -348,6 +431,25 @@ function isLayoutStorePass(ctx: Context): boolean {
 	return getReg.call(ctx, 'blockMode') === BLOCK_MODE_STORE;
 }
 
+function recordRootEmitterCursors(ctx: Context, ranges: readonly CursorSelectionRange[]): void {
+	const ctxInternal = ctx as unknown as {
+		globals?: Record<PropertyKey, unknown>;
+		environments?: Record<PropertyKey, unknown>;
+	};
+	const rawState =
+		ctxInternal.globals?.[TEMPLATE_TARGET_STATE_SYMBOL] ??
+		ctxInternal.environments?.[TEMPLATE_TARGET_STATE_SYMBOL];
+	if (rawState && typeof rawState === 'object') {
+		const state = rawState as {
+			isReactive?: unknown;
+			cursorSelections?: readonly CursorSelectionRange[];
+		};
+		if (state.isReactive === false) {
+			state.cursorSelections = Object.freeze([...ranges]);
+		}
+	}
+}
+
 /**
  * Wraps `liquid.renderer.renderTemplates` idempotently so every render invocation without an
  * explicit emitter writes through a bucketed `BoundedEmitter` keyed on `ctx.renderLimit`,
@@ -403,16 +505,18 @@ export function installBoundedTemplateRenderer(liquid: Liquid): void {
 		if (!budget.hasRootEmitter) {
 			budget.hasRootEmitter = true;
 			const rootEmitter = new BoundedEmitter(budget, 'root');
-			if (collector !== null) {
-				return yield* renderTemplatesInstrumented(
-					originalRenderTemplates,
-					templates,
-					ctx,
-					rootEmitter,
-					collector,
-				);
-			}
-			return yield* originalRenderTemplates(templates, ctx, rootEmitter);
+			const out =
+				collector !== null
+					? yield* renderTemplatesInstrumented(
+							originalRenderTemplates,
+							templates,
+							ctx,
+							rootEmitter,
+							collector,
+						)
+					: yield* originalRenderTemplates(templates, ctx, rootEmitter);
+			recordRootEmitterCursors(ctx, rootEmitter.cursorRanges);
+			return out;
 		}
 
 		if (!budget.inLayoutStore && isLayoutStorePass(ctx)) {
@@ -423,16 +527,23 @@ export function installBoundedTemplateRenderer(liquid: Liquid): void {
 			budget.layoutChars = 0;
 			const layoutEmitter = new BoundedEmitter(budget, 'layout');
 			try {
-				if (collector !== null) {
-					return yield* renderTemplatesInstrumented(
-						originalRenderTemplates,
-						templates,
-						ctx,
-						layoutEmitter,
-						collector,
+				const out =
+					collector !== null
+						? yield* renderTemplatesInstrumented(
+								originalRenderTemplates,
+								templates,
+								ctx,
+								layoutEmitter,
+								collector,
+							)
+						: yield* originalRenderTemplates(templates, ctx, layoutEmitter);
+				if (layoutEmitter.cursorRanges.length > 0 && typeof out === 'string') {
+					return new CursorAnnotatedChunk(
+						out,
+						Object.freeze([...layoutEmitter.cursorRanges]),
 					);
 				}
-				return yield* originalRenderTemplates(templates, ctx, layoutEmitter);
+				return out;
 			} finally {
 				budget.inLayoutStore = false;
 			}

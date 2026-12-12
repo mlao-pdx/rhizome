@@ -38,6 +38,7 @@ export * from './list-task-utils';
 export * from './list-filter';
 export * from './heading-filter';
 export * from './callout-tag';
+export * from './cursor-tag';
 export * from './graph-filters';
 export * from './tree-filter';
 export * from './text-uri-filters';

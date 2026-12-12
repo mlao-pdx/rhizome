@@ -279,8 +279,9 @@ Then(
 		expect(res.frontmatter?.[key]).toEqual(JSON.parse(expectedJson) as unknown);
 	},
 );
-Then('the active workspace note should be {string}', async (_w, expectedPath: string) => {
+Then('the active workspace note should be {string}', async (w, expectedPath: string) => {
 	expect((await inspectPluginStatus()).activeFilePath).toBe(expectedPath);
+	w.activeNotePath = expectedPath;
 });
 Then('a workspace tab should be open for {string}', async (_w, expectedPath: string) => {
 	expect((await inspectPluginStatus()).openTestLeafPaths).toContain(expectedPath);
@@ -288,3 +289,30 @@ Then('a workspace tab should be open for {string}', async (_w, expectedPath: str
 Then('no workspace tab should be open for {string}', async (_w, forbiddenPath: string) => {
 	expect((await inspectPluginStatus()).openTestLeafPaths).not.toContain(forbiddenPath);
 });
+Then('the active editor should have selected texts:', async (w, table: PickleTable) => {
+	const snap = (await editor(w)).cm6;
+	expect(
+		snap.selections.map((r) => r.selectedText),
+		`selections=${JSON.stringify(snap.selections)} value=${JSON.stringify(snap.value)}`,
+	).toEqual(colValues(table));
+});
+Then(
+	'the editor for {string} should have selected texts:',
+	async (_w, path: string, table: PickleTable) => {
+		const snap = (await inspectScenarioEditor(path)).cm6;
+		expect(
+			snap.selections.map((r) => r.selectedText),
+			`selections=${JSON.stringify(snap.selections)} value=${JSON.stringify(snap.value)}`,
+		).toEqual(colValues(table));
+	},
+);
+Then(
+	'the active editor should have cursor at line {int} column {int}',
+	async (w, line: number, ch: number) => {
+		const snap = (await editor(w)).cm6;
+		expect({ line: snap.cursor.line, ch: snap.cursor.ch }, JSON.stringify(snap)).toEqual({
+			line,
+			ch,
+		});
+	},
+);

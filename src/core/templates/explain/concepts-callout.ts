@@ -142,8 +142,8 @@ function buildConceptTopicCard(
 					'',
 					'`rhizome-sample` previews both live codeblocks and new-note templates safely in memory without touching disk:',
 					'',
-					'- **Live codeblock mode**: Outside `templates/`, `this` reads the current note (or the note pinned via ```` ```rhizome-sample from "Folder/Note" ````).',
-					'- **Simulated new-note mode**: Inside `templates/` (when no `from` note is pinned), `{% target %}` and `{% frontmatter %}` update a staged in-memory `this` note, and queries that read `this.*` wait until that step before running.',
+					'- **Live codeblock mode**: Outside `templates/`, `this` reads the current note (or the note pinned via ```` ```rhizome-sample from "Folder/Note" ````); one-time context (`@active`, `@created`, and `{% cursor %}` placement) stays inactive so live views remain deterministic.',
+					'- **Simulated new-note mode**: Inside `templates/` (when no `from` note is pinned), `{% target %}` and `{% frontmatter %}` update a staged in-memory `this` note, queries that read `this.*` wait until that step before running, and `{% cursor %}` previews emitted text without moving your editor caret.',
 				],
 			};
 	}

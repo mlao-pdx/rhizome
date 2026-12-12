@@ -95,11 +95,26 @@ export function buildRenderStepItem(
 			fix: 'Guard `@template.*` reads with `{% if @template %}` or render inside `templatesFolder`.',
 		});
 	}
+	if (scopeInfo.readsNullActive) {
+		addCheckNoticeUnique(ctx, {
+			key: `partial-null-active:${partialId}`,
+			lead: `**Null \`@active\` Read**: Partial ${resolvedLabel} reads \`@active\`, which is \`null\` in a live codeblock outside \`templatesFolder\`.`,
+			fix: 'Use `this` to read the hosting note in live codeblocks, or render inside `templatesFolder` for one-time runs.',
+		});
+	}
+	if (scopeInfo.readsEmptyCreated) {
+		addCheckNoticeUnique(ctx, {
+			key: `partial-empty-created:${partialId}`,
+			lead: `**Empty \`@created\` Read**: Partial ${resolvedLabel} reads \`@created\`, which is \`[]\` in a live codeblock outside \`templatesFolder\`.`,
+			fix: 'Render inside `templatesFolder` to link notes staged by earlier `{% target %}` blocks during one-time runs.',
+		});
+	}
 
 	const sharedEffects: string[] = [];
 	if (scopeInfo.mutatesTargetPath) sharedEffects.push('`@target`');
 	if (scopeInfo.mutatesFrontmatter) sharedEffects.push('`@frontmatter`');
 	if (scopeInfo.mutatesHeadingLevel) sharedEffects.push('heading depth');
+	if (scopeInfo.placesCursor) sharedEffects.push('editor cursor');
 
 	if (shouldExpand && visited) {
 		const fold = forceExpandOnError ? '+' : '-';

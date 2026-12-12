@@ -186,14 +186,24 @@ export function execObsidianCli(args, options = {}) {
 			},
 		);
 
-		if (args[0] === 'eval' && child && child.stdout && typeof child.stdout.on === 'function') {
+		const isFlushableSubcommand =
+			args[0] === 'eval' || args[0] === 'command' || args[0] === 'dev:errors';
+		if (
+			isFlushableSubcommand &&
+			child &&
+			child.stdout &&
+			typeof child.stdout.on === 'function'
+		) {
 			child.stdout.on('data', (chunk) => {
 				streamedOut += String(chunk);
-				if (
-					postEvalExitTimer === null &&
+				const hasCompletePayload =
 					streamedOut.endsWith('\n') &&
-					/(?:^|\n)=>\s*\S/.test(streamedOut)
-				) {
+					(args[0] === 'eval'
+						? /(?:^|\n)=>\s*\S/.test(streamedOut)
+						: args[0] === 'command'
+							? /(?:^|\n)Executed:\s*\S/.test(streamedOut)
+							: streamedOut.trim().length > 0);
+				if (postEvalExitTimer === null && hasCompletePayload) {
 					postEvalExitTimer = setTimeout(() => {
 						settledAfterEvalFlush = true;
 						try {

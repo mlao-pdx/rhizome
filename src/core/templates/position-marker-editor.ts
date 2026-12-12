@@ -9,15 +9,34 @@ export interface PositionMarkerTextEdit {
 	readonly from: number;
 	readonly to: number;
 	readonly insert: string;
+	readonly assoc?: 'before' | 'after' | undefined;
 }
 
 /**
- * Updated Markdown string and ordered non-overlapping UTF-16 edits produced by
- * {@link applyPositionMarkerEditsToExistingNote}.
+ * UTF-16 half-open span `[from, to)` in the post-edit Markdown where an inserted copy of
+ * `rendered` landed.
+ */
+export interface InsertedBodySpan {
+	readonly from: number;
+	readonly to: number;
+}
+
+/**
+ * Updated Markdown string, ordered non-overlapping UTF-16 edits, and post-edit `rendered` spans
+ * produced by {@link applyPositionMarkerEditsToExistingNote}.
  */
 export interface PositionMarkerEditResult {
 	readonly markdown: string;
 	readonly edits: readonly PositionMarkerTextEdit[];
+	readonly insertedBodySpans: readonly InsertedBodySpan[];
+}
+
+/**
+ * Finalized Markdown and seeded leading `◊prepend` prefix UTF-16 length for a brand-new `TargetNote`.
+ */
+export interface FinalizedCreatedNoteResult {
+	readonly markdown: string;
+	readonly prefixLength: number;
 }
 
 /**
@@ -46,6 +65,54 @@ export function formatDefaultPositionMarker(
 		: `%% ◊${kind} %%`;
 }
 
+const FRONTMATTER_OPEN_RE = /^---[ \t]*$/;
+const FRONTMATTER_CLOSE_RE = /^(?:---|\.\.\.)[ \t]*$/;
+
+/**
+ * Returns the UTF-16 character offset where the Markdown body starts (immediately after any
+ * leading YAML frontmatter block, or `0` when no leading frontmatter exists) without scanning
+ * inline properties, tasks, or markers across the note body.
+ */
+export function computeDocumentBodyStartOffset(markdown: string): number {
+	if (!markdown.startsWith('---')) {
+		return 0;
+	}
+	let pos = 0;
+	let lineIdx = 0;
+	const len = markdown.length;
+	while (pos < len) {
+		let lineEnd = pos;
+		while (lineEnd < len) {
+			const c = markdown.charCodeAt(lineEnd);
+			if (c === 0x0a || c === 0x0d) break;
+			lineEnd++;
+		}
+		let lineBreakEnd = lineEnd;
+		if (lineBreakEnd < len) {
+			if (
+				markdown.charCodeAt(lineBreakEnd) === 0x0d &&
+				lineBreakEnd + 1 < len &&
+				markdown.charCodeAt(lineBreakEnd + 1) === 0x0a
+			) {
+				lineBreakEnd += 2;
+			} else {
+				lineBreakEnd += 1;
+			}
+		}
+		const lineText = markdown.slice(pos, lineEnd);
+		if (lineIdx === 0) {
+			if (!FRONTMATTER_OPEN_RE.test(lineText)) {
+				return 0;
+			}
+		} else if (FRONTMATTER_CLOSE_RE.test(lineText)) {
+			return lineBreakEnd;
+		}
+		pos = lineBreakEnd;
+		lineIdx++;
+	}
+	return 0;
+}
+
 function buildLabelFilter(markers: readonly string[] | null | undefined): {
 	readonly allowedLowerLabels: ReadonlySet<string> | null;
 	readonly primaryLabel: string | null;
@@ -61,19 +128,16 @@ function buildLabelFilter(markers: readonly string[] | null | undefined): {
 }
 
 /**
- * Finalizes rendered Markdown when creating a brand-new `TargetNote`:
- * - `create` / `if_missing`: returns `rendered` unchanged.
- * - `edit` (`prepend` / `append`): preserves explicit matching `PositionMarkers` inside `rendered`
- *   without duplication, and seeds a default plain edge marker (`%% ◊prepend [<primaryLabel>] %%` /
- *   `%% ◊append [<primaryLabel>] %%`) only for active directions lacking an explicit match.
+ * Finalizes rendered Markdown when creating a brand-new `TargetNote`, returning both the
+ * finalized Markdown and the UTF-16 length of any seeded leading `%% ◊prepend [<label>] %%\n` line.
  */
-export function finalizeCreatedNoteWithPositionMarkers(
+export function finalizeCreatedNoteWithPositionMarkersDetailed(
 	rendered: string,
 	mode: NormalizedTargetMode,
 	markers?: readonly string[] | null,
-): string {
+): FinalizedCreatedNoteResult {
 	if (mode.kind !== 'edit' || (!mode.prepend && !mode.append)) {
-		return rendered;
+		return { markdown: rendered, prefixLength: 0 };
 	}
 	const { allowedLowerLabels, primaryLabel } = buildLabelFilter(markers);
 	const parsed = parseInlineDocument(rendered);
@@ -94,7 +158,25 @@ export function finalizeCreatedNoteWithPositionMarkers(
 			? `\n${formatDefaultPositionMarker('append', primaryLabel)}`
 			: '';
 
-	return `${prefix}${rendered}${suffix}`;
+	return {
+		markdown: `${prefix}${rendered}${suffix}`,
+		prefixLength: prefix.length,
+	};
+}
+
+/**
+ * Finalizes rendered Markdown when creating a brand-new `TargetNote`:
+ * - `create` / `if_missing`: returns `rendered` unchanged.
+ * - `edit` (`prepend` / `append`): preserves explicit matching `PositionMarkers` inside `rendered`
+ *   without duplication, and seeds a default plain edge marker (`%% ◊prepend [<primaryLabel>] %%` /
+ *   `%% ◊append [<primaryLabel>] %%`) only for active directions lacking an explicit match.
+ */
+export function finalizeCreatedNoteWithPositionMarkers(
+	rendered: string,
+	mode: NormalizedTargetMode,
+	markers?: readonly string[] | null,
+): string {
+	return finalizeCreatedNoteWithPositionMarkersDetailed(rendered, mode, markers).markdown;
 }
 
 /**
@@ -114,7 +196,11 @@ export function applyPositionMarkerEditsToExistingNote(
 	markers?: readonly string[] | null,
 ): PositionMarkerEditResult {
 	if (mode.kind !== 'edit' || (!mode.prepend && !mode.append)) {
-		return { markdown: existingMarkdown, edits: EMPTY_FROZEN_ARRAY };
+		return {
+			markdown: existingMarkdown,
+			edits: EMPTY_FROZEN_ARRAY,
+			insertedBodySpans: EMPTY_FROZEN_ARRAY,
+		};
 	}
 
 	const { allowedLowerLabels, primaryLabel } = buildLabelFilter(markers);
@@ -128,24 +214,34 @@ export function applyPositionMarkerEditsToExistingNote(
 
 	let prependMatchedCount = 0;
 	let appendMatchedCount = 0;
-	const edits: PositionMarkerTextEdit[] = [];
+	const internalEdits: Array<{
+		readonly edit: PositionMarkerTextEdit;
+		readonly renderedOffsetInInsert: number;
+	}> = [];
 
 	for (const marker of parsed.positionMarkers) {
 		if (mode.prepend && matchesMarkerFilter(marker, 'prepend', allowedLowerLabels)) {
 			prependMatchedCount++;
 			const markerLine = existingMarkdown.slice(marker.lineRange.from, marker.lineRange.to);
-			edits.push({
-				from: marker.lineRange.from,
-				to: marker.lineRange.to,
-				insert: `${markerLine}${eol}${rendered}`,
+			const prefix = `${markerLine}${eol}`;
+			internalEdits.push({
+				edit: {
+					from: marker.lineRange.from,
+					to: marker.lineRange.to,
+					insert: `${prefix}${rendered}`,
+				},
+				renderedOffsetInInsert: prefix.length,
 			});
 		} else if (mode.append && matchesMarkerFilter(marker, 'append', allowedLowerLabels)) {
 			appendMatchedCount++;
 			const markerLine = existingMarkdown.slice(marker.lineRange.from, marker.lineRange.to);
-			edits.push({
-				from: marker.lineRange.from,
-				to: marker.lineRange.to,
-				insert: `${rendered}${eol}${markerLine}`,
+			internalEdits.push({
+				edit: {
+					from: marker.lineRange.from,
+					to: marker.lineRange.to,
+					insert: `${rendered}${eol}${markerLine}`,
+				},
+				renderedOffsetInInsert: 0,
 			});
 		}
 	}
@@ -155,14 +251,11 @@ export function applyPositionMarkerEditsToExistingNote(
 
 	if (needPrependFallback || needAppendFallback) {
 		const renderedParsed = primaryLabel !== null ? parseInlineDocument(rendered) : null;
-		const firstExcl = parsed.scan.excludedRanges[0];
-		const fmEndLine =
-			firstExcl?.kind === 'frontmatter'
-				? parsed.scan.lines[firstExcl.endLineIndex]
-				: undefined;
-		const bodyStartOffset = fmEndLine !== undefined ? fmEndLine.lineBreakEnd : 0;
+		const bodyStartOffset = computeDocumentBodyStartOffset(existingMarkdown);
 		const closingFmWithoutNewline =
-			fmEndLine !== undefined && fmEndLine.to === fmEndLine.lineBreakEnd;
+			bodyStartOffset > 0 &&
+			existingMarkdown.charCodeAt(bodyStartOffset - 1) !== 0x0a &&
+			existingMarkdown.charCodeAt(bodyStartOffset - 1) !== 0x0d;
 		const existingBody = existingMarkdown.slice(bodyStartOffset);
 
 		if (needPrependFallback) {
@@ -171,16 +264,20 @@ export function applyPositionMarkerEditsToExistingNote(
 				renderedParsed.positionMarkers.some((m) =>
 					matchesMarkerFilter(m, 'prepend', allowedLowerLabels),
 				);
-			const prependChunk =
+			const seededPrefix =
 				primaryLabel !== null && !hasExplicitPrepend
-					? `${formatDefaultPositionMarker('prepend', primaryLabel)}${eol}${rendered}`
-					: rendered;
+					? `${formatDefaultPositionMarker('prepend', primaryLabel)}${eol}`
+					: '';
 			const leadingSep = closingFmWithoutNewline ? eol : '';
 			const trailingSep = existingBody.length > 0 ? eol : '';
-			edits.unshift({
-				from: bodyStartOffset,
-				to: bodyStartOffset,
-				insert: `${leadingSep}${prependChunk}${trailingSep}`,
+			internalEdits.unshift({
+				edit: {
+					from: bodyStartOffset,
+					to: bodyStartOffset,
+					insert: `${leadingSep}${seededPrefix}${rendered}${trailingSep}`,
+					assoc: 'before',
+				},
+				renderedOffsetInInsert: leadingSep.length + seededPrefix.length,
 			});
 		}
 
@@ -190,22 +287,28 @@ export function applyPositionMarkerEditsToExistingNote(
 				renderedParsed.positionMarkers.some((m) =>
 					matchesMarkerFilter(m, 'append', allowedLowerLabels),
 				);
-			const appendChunk =
+			const seededSuffix =
 				primaryLabel !== null && !hasExplicitAppend
-					? `${rendered}${eol}${formatDefaultPositionMarker('append', primaryLabel)}`
-					: rendered;
+					? `${eol}${formatDefaultPositionMarker('append', primaryLabel)}`
+					: '';
 			const prependInsertedIntoEmptyBody = existingBody.length === 0 && needPrependFallback;
 			const bodyEndsWithLineBreak =
 				existingBody.endsWith('\n') || existingBody.endsWith('\r');
 			const needsLeadingNewline = prependInsertedIntoEmptyBody
-				? !edits[0]!.insert.endsWith('\n') && !edits[0]!.insert.endsWith('\r')
+				? !internalEdits[0]!.edit.insert.endsWith('\n') &&
+					!internalEdits[0]!.edit.insert.endsWith('\r')
 				: existingBody.length > 0
 					? !bodyEndsWithLineBreak
 					: closingFmWithoutNewline;
-			edits.push({
-				from: existingMarkdown.length,
-				to: existingMarkdown.length,
-				insert: `${needsLeadingNewline ? eol : ''}${appendChunk}`,
+			const leadingNewlineStr = needsLeadingNewline ? eol : '';
+			internalEdits.push({
+				edit: {
+					from: existingMarkdown.length,
+					to: existingMarkdown.length,
+					insert: `${leadingNewlineStr}${rendered}${seededSuffix}`,
+					assoc: 'after',
+				},
+				renderedOffsetInInsert: leadingNewlineStr.length,
 			});
 		}
 	}
@@ -213,12 +316,50 @@ export function applyPositionMarkerEditsToExistingNote(
 	let out = '';
 	let cursor = 0;
 	const frozenEdits: PositionMarkerTextEdit[] = [];
-	for (const edit of edits) {
-		out += existingMarkdown.slice(cursor, edit.from) + edit.insert;
+	const insertedBodySpans: InsertedBodySpan[] = [];
+	for (const { edit, renderedOffsetInInsert } of internalEdits) {
+		const prefixSlice = existingMarkdown.slice(cursor, edit.from);
+		const renderedFrom = out.length + prefixSlice.length + renderedOffsetInInsert;
+		insertedBodySpans.push(
+			Object.freeze({
+				from: renderedFrom,
+				to: renderedFrom + rendered.length,
+			}),
+		);
+		out += prefixSlice + edit.insert;
 		cursor = edit.to;
 		frozenEdits.push(Object.freeze(edit));
 	}
 	out += existingMarkdown.slice(cursor);
 
-	return { markdown: out, edits: Object.freeze(frozenEdits) };
+	return {
+		markdown: out,
+		edits: Object.freeze(frozenEdits),
+		insertedBodySpans: Object.freeze(insertedBodySpans),
+	};
+}
+
+/**
+ * Shifts a pre-edit UTF-16 document offset across ordered non-overlapping `PositionMarker` edits.
+ */
+export function shiftOffsetAcrossPositionMarkerEdits(
+	offset: number,
+	edits: readonly PositionMarkerTextEdit[],
+): number {
+	let delta = 0;
+	for (const edit of edits) {
+		const editDelta = edit.insert.length - (edit.to - edit.from);
+		if (edit.from < edit.to) {
+			if (offset >= edit.to) {
+				delta += editDelta;
+			}
+		} else if (edit.assoc === 'before') {
+			if (offset >= edit.from) {
+				delta += editDelta;
+			}
+		} else if (offset > edit.from) {
+			delta += editDelta;
+		}
+	}
+	return Math.max(0, offset + delta);
 }

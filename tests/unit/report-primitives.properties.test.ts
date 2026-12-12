@@ -2,11 +2,13 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
 	formatCalloutBlockMarkdown,
+	formatCalloutHeaderLine,
 	getWindowNeighbors,
 	numberFilter,
 	paragraphsFilter,
 	parseArgListFromString,
 	pivotFilter,
+	shiftCursorRangesThroughCallout,
 	whereFilter,
 	windowFilter,
 	wordsFilter,
@@ -153,6 +155,149 @@ describe('Chunk 2.2f report-authoring primitives — fast-check properties', () 
 						duplicateNamedKeys: [],
 					});
 					expect(typeof formatted).toBe('string');
+				},
+			),
+		);
+	});
+
+	it('cursor + callout: 1- and 2-level nested callout shifts preserve exact UTF-16 substring slices across LF/CRLF and blank lines', async () => {
+		await assertProperty(
+			'templates/cursor-tag__nested-callout-utf16-slice-conservation',
+			fc.property(
+				fc.constantFrom('note', 'warning', 'tip', ''),
+				fc.stringMatching(/^[A-Za-z0-9 _-]{0,12}$/),
+				fc.constantFrom(null, 'open' as const, 'closed' as const),
+				fc.constantFrom('info', 'abstract', 'quote'),
+				fc.stringMatching(/^[A-Za-z0-9 _-]{0,12}$/),
+				fc.constantFrom(null, 'open' as const, 'closed' as const),
+				fc.constantFrom('\n', '\r\n'),
+				fc.array(
+					fc.record({
+						prefix: fc.stringMatching(/^[A-Za-z0-9 _-]{0,8}$/),
+						selected: fc.oneof(
+							fc.constant(''),
+							fc.stringMatching(/^[A-Za-z0-9_-]{1,10}$/),
+							fc
+								.tuple(
+									fc.stringMatching(/^[A-Za-z]{1,6}$/),
+									fc.stringMatching(/^[A-Za-z]{0,6}$/),
+								)
+								.map(([a, b]) => `${a}\n${b}`),
+						),
+						suffix: fc.stringMatching(/^[A-Za-z0-9 _-]{0,8}$/),
+						hasCursor: fc.boolean(),
+					}),
+					{ minLength: 0, maxLength: 6 },
+				),
+				(
+					outerType,
+					outerTitle,
+					outerFold,
+					innerType,
+					innerTitle,
+					innerFold,
+					eol,
+					lineSpecs,
+				) => {
+					const rawLines: string[] = [];
+					const innerCursors: Array<{
+						anchor: number;
+						head: number;
+						selected: string;
+						suffixLen: number;
+					}> = [];
+					let pos = 0;
+
+					for (let i = 0; i < lineSpecs.length; i++) {
+						if (i > 0) pos += eol.length;
+						const spec = lineSpecs[i]!;
+						if (!spec.hasCursor) {
+							const ln = `${spec.prefix}${spec.suffix}`;
+							rawLines.push(ln);
+							pos += ln.length;
+							continue;
+						}
+						const anchor = pos + spec.prefix.length;
+						const head = anchor + spec.selected.length;
+						innerCursors.push({
+							anchor,
+							head,
+							selected: spec.selected,
+							suffixLen: spec.suffix.length,
+						});
+						const ln = `${spec.prefix}${spec.selected}${spec.suffix}`;
+						rawLines.push(ln);
+						pos += ln.length;
+					}
+
+					const innerBody = rawLines.join(eol);
+					const innerHeader = formatCalloutHeaderLine(innerType, innerTitle, innerFold);
+					const formatted1 = formatCalloutBlockMarkdown(
+						innerType,
+						innerTitle,
+						innerFold,
+						innerBody,
+					);
+					const shifted1 = shiftCursorRangesThroughCallout(
+						innerHeader,
+						innerBody,
+						innerCursors,
+					);
+
+					expect(shifted1).toHaveLength(innerCursors.length);
+					for (let k = 0; k < shifted1.length; k++) {
+						const r = shifted1[k]!;
+						const meta = innerCursors[k]!;
+						const parts = meta.selected.split('\n');
+						expect(r.anchor).toBeGreaterThanOrEqual(0);
+						expect(r.head).toBeGreaterThanOrEqual(r.anchor);
+						expect(r.head).toBeLessThanOrEqual(formatted1.length);
+						const expected1 = parts
+							.map((seg, idx) => {
+								if (idx === 0) return seg;
+								const tailLen = idx === parts.length - 1 ? meta.suffixLen : 0;
+								return seg.length + tailLen > 0 ? `> ${seg}` : '>';
+							})
+							.join('\n');
+						expect(formatted1.slice(r.anchor, r.head)).toBe(expected1);
+					}
+
+					const outerMidBody = `Lead line${eol}${formatted1}${eol}${eol}Tail line`;
+					const leadShift = 'Lead line'.length + eol.length;
+					const midCursors = shifted1.map((r) => ({
+						anchor: leadShift + r.anchor,
+						head: leadShift + r.head,
+					}));
+					const outerHeader = formatCalloutHeaderLine(outerType, outerTitle, outerFold);
+					const formatted2 = formatCalloutBlockMarkdown(
+						outerType,
+						outerTitle,
+						outerFold,
+						outerMidBody,
+					);
+					const shifted2 = shiftCursorRangesThroughCallout(
+						outerHeader,
+						outerMidBody,
+						midCursors,
+					);
+
+					expect(shifted2).toHaveLength(innerCursors.length);
+					for (let k = 0; k < shifted2.length; k++) {
+						const r = shifted2[k]!;
+						const meta = innerCursors[k]!;
+						const parts = meta.selected.split('\n');
+						expect(r.anchor).toBeGreaterThanOrEqual(0);
+						expect(r.head).toBeGreaterThanOrEqual(r.anchor);
+						expect(r.head).toBeLessThanOrEqual(formatted2.length);
+						const expected2 = parts
+							.map((seg, idx) => {
+								if (idx === 0) return seg;
+								const tailLen = idx === parts.length - 1 ? meta.suffixLen : 0;
+								return seg.length + tailLen > 0 ? `> > ${seg}` : '> >';
+							})
+							.join('\n');
+						expect(formatted2.slice(r.anchor, r.head)).toBe(expected2);
+					}
 				},
 			),
 		);

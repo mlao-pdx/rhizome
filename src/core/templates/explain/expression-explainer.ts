@@ -107,7 +107,7 @@ export function scanExpressionConcepts(rawText: string, concepts: Set<ExplainCon
 	) {
 		concepts.add('temporal-intervals');
 	}
-	if (/@(?:trigger|target|frontmatter|template)\b/.test(trimmed)) {
+	if (/@(?:trigger|target|frontmatter|template|active|created)\b/.test(trimmed)) {
 		concepts.add('template-modes-virtual-this');
 	}
 	if (trimmed.includes('.(')) concepts.add('classifier-selectors');

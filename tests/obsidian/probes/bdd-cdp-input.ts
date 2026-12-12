@@ -279,7 +279,7 @@ export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, 
 		);
 	}
 
-	const settleDelayMs = input.action === 'click' ? 180 : 32;
+	const settleDelayMs = input.action === 'click' ? 180 : input.action === 'typeText' ? 80 : 32;
 	if (typeof window !== 'undefined')
 		await new Promise<void>((r) => window.setTimeout(r, settleDelayMs));
 	if (input.settle !== false) await plugin.devFlushAndSettle();
