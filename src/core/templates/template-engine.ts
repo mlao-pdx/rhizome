@@ -922,6 +922,23 @@ function findFirstTargetTagNode(templates: readonly Template[]): InspectableTag 
 	return null;
 }
 
+/**
+ * Returns `true` when `parsed` is a `CreateBlock` — i.e., its compiled root template tree
+ * or any transitively referenced `{% layout %}` / `{% render %}` file contains at least one
+ * `{% target %}` tag.
+ */
+export function parsedTemplateHasTargetTag(parsed: ParsedRhizomeTemplate): boolean {
+	if (parsed.templates !== null && findFirstTargetTagNode(parsed.templates) !== null) {
+		return true;
+	}
+	for (const entry of parsed.env.visitedFiles.values()) {
+		if (findFirstTargetTagNode(entry.templates) !== null) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function validateNoTargetTagWithPinnedFrom(
 	rootSource: string,
 	env: QueryTagEnvironment,
@@ -1622,6 +1639,10 @@ export async function renderParsedRhizomeTemplate(
 					? {
 							targetPath: targetState.targetPath,
 							tabMode: targetState.tabMode,
+							targetReached: targetState.targetReached,
+							targetMode: targetState.targetMode,
+							targetMarkers: targetState.targetMarkers,
+							targetSkipped: targetState.targetSkipped,
 							frontmatter: targetState.frontmatterSnapshot,
 							hasFrontmatterMutations: targetState.hasFrontmatterMutations,
 						}
@@ -1707,16 +1728,15 @@ export async function renderParsedRhizomeTemplate(
  *    and DAG dependencies, executes static queries in Pass 1.5 (and in `"newNote"` mode defers
  *    `@this.*` queries and their `@query.*` dependents to Pass 2), then renders the Liquid template.
  */
-export async function renderRhizomeTemplate(
+/**
+ * Executes Pass 1.5 (static queries) and Pass 2 (rendering) on an already Pass-1-parsed
+ * {@link ParsedRhizomeTemplate}.
+ */
+export async function renderPreparsedRhizomeTemplate(
 	source: string,
+	parsed: ParsedRhizomeTemplate,
 	callbacks: TemplateExecutionCallbacks,
 ): Promise<TemplateRenderResult> {
-	const parsed = await parseRhizomeTemplatePass1Async(
-		source,
-		callbacks.folders,
-		callbacks.readTemplateFile,
-		callbacks.fromPath !== undefined ? { fromPath: callbacks.fromPath } : undefined,
-	);
 	const queries: readonly ExtractedQueryBlock[] = Object.freeze([...parsed.env.queries]);
 
 	if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {
@@ -1846,4 +1866,17 @@ export async function renderRhizomeTemplate(
 			diagnostics: frozenDiags,
 		});
 	}
+}
+
+export async function renderRhizomeTemplate(
+	source: string,
+	callbacks: TemplateExecutionCallbacks,
+): Promise<TemplateRenderResult> {
+	const parsed = await parseRhizomeTemplatePass1Async(
+		source,
+		callbacks.folders,
+		callbacks.readTemplateFile,
+		callbacks.fromPath !== undefined ? { fromPath: callbacks.fromPath } : undefined,
+	);
+	return renderPreparsedRhizomeTemplate(source, parsed, callbacks);
 }

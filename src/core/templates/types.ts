@@ -1,5 +1,6 @@
 import type { ContentPort } from '@ports/content-port';
 import type { IconPort } from '@ports/icon-port';
+import type { NormalizedTargetMode } from './target-mode-options';
 import {
 	EMPTY_FROZEN_ARRAY,
 	EMPTY_FROZEN_LOCATIONS,
@@ -199,10 +200,28 @@ export interface TemplateMetadataObject {
 }
 
 /**
- * Port interface for stateful per-invocation `{% targetPath %}` collision resolution across blocks.
+ * Outcome of `claimIfMissing` on {@link TargetPathClaimPort}.
+ */
+export type ClaimIfMissingResult =
+	| { readonly claimed: true; readonly path: string }
+	| { readonly claimed: false; readonly existingPath: string };
+
+/**
+ * Outcome of `occupyExact` on {@link TargetPathClaimPort}.
+ */
+export interface OccupyExactResult {
+	readonly path: string;
+	readonly existedPriorToBlock: boolean;
+}
+
+/**
+ * Port interface for stateful per-invocation `{% target %}` collision and occupation resolution across blocks.
  */
 export interface TargetPathClaimPort {
 	claim(blockIndex: number, normalizedPath: string): string;
+	release?(blockIndex: number): void;
+	claimIfMissing?(blockIndex: number, normalizedPath: string): ClaimIfMissingResult;
+	occupyExact?(blockIndex: number, normalizedPath: string): OccupyExactResult;
 }
 
 /**
@@ -317,6 +336,9 @@ export interface TemplateRuntimeContext {
 	readonly hostPinned?: boolean | undefined;
 	readonly iconPort?: IconPort | undefined;
 	readonly contentPort?: ContentPort | undefined;
+	readonly resolveTargetDocument?:
+		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
+		| undefined;
 }
 
 /**
@@ -345,6 +367,10 @@ export interface TemplateRenderResult {
 	readonly diagnostics: readonly TemplateDiagnostic[];
 	readonly targetPath?: string | undefined;
 	readonly tabMode?: TemplateTargetTabMode | undefined;
+	readonly targetReached?: boolean | undefined;
+	readonly targetMode?: NormalizedTargetMode | undefined;
+	readonly targetMarkers?: readonly string[] | null | undefined;
+	readonly targetSkipped?: boolean | undefined;
 	readonly frontmatter?: Readonly<Record<string, unknown>> | undefined;
 	readonly hasFrontmatterMutations?: boolean | undefined;
 	readonly contentReadPaths?: readonly string[] | undefined;

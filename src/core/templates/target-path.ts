@@ -1,5 +1,10 @@
 import type { SourceSpan } from '@core/search';
-import type { TargetPathClaimPort, TemplateDiagnostic } from './types';
+import type {
+	ClaimIfMissingResult,
+	OccupyExactResult,
+	TargetPathClaimPort,
+	TemplateDiagnostic,
+} from './types';
 import { resolveTemplateFolders } from './vault-liquid-fs';
 
 const ILLEGAL_PATH_CHAR_RE = /[\\:*?"<>|]/;
@@ -199,14 +204,13 @@ export {
 	type ValidatePinnedFromPathOptions,
 } from './pinned-from-path';
 
-function normalizeExistingPathLower(rawPath: string): string {
+function normalizeExistingPathCanonical(rawPath: string): string {
 	return rawPath
 		.replace(NBSP_CHAR_RE, ' ')
 		.trim()
 		.replace(/\\/g, '/')
 		.replace(/\/+/g, '/')
-		.replace(/^\/+|\/+$/g, '')
-		.toLowerCase();
+		.replace(/^\/+|\/+$/g, '');
 }
 
 function extractParentDirLower(normalizedPath: string): {
@@ -231,7 +235,7 @@ export type ReadDirectoryChildrenFn = (parentDir: string) => Iterable<string>;
  * against existing vault entries and earlier blocks.
  */
 export class TargetPathClaimRegistry implements TargetPathClaimPort {
-	private readonly existingLowerPaths = new Set<string>();
+	private readonly existingPathByLower = new Map<string, string>();
 	private readonly loadedParentDirs = new Set<string>();
 	private readonly readDirectoryChildren: ReadDirectoryChildrenFn | undefined;
 	private readonly claimsByBlock = new Map<
@@ -273,12 +277,14 @@ export class TargetPathClaimRegistry implements TargetPathClaimPort {
 	}
 
 	/**
-	 * Records an existing vault file or folder path (case-insensitively) as occupied.
+	 * Records an existing vault file or folder path (case-insensitively) as occupied,
+	 * preserving first-seen canonical casing.
 	 */
 	public addExistingPath(path: string): void {
-		const lower = normalizeExistingPathLower(path);
-		if (lower.length > 0) {
-			this.existingLowerPaths.add(lower);
+		const canonical = normalizeExistingPathCanonical(path);
+		const lower = canonical.toLowerCase();
+		if (lower.length > 0 && !this.existingPathByLower.has(lower)) {
+			this.existingPathByLower.set(lower, canonical);
 		}
 	}
 
@@ -289,16 +295,80 @@ export class TargetPathClaimRegistry implements TargetPathClaimPort {
 		return this.claimsByBlock.get(blockIndex)?.path;
 	}
 
-	private isTakenForBlock(blockIndex: number, candidateLower: string): boolean {
-		if (this.existingLowerPaths.has(candidateLower)) {
-			return true;
+	/**
+	 * Drops any tentative or active claim held by `blockIndex` (e.g., when a `CreateBlock`
+	 * is bypassed or skipped via `mode: "if_missing"`).
+	 */
+	public release(blockIndex: number): void {
+		this.claimsByBlock.delete(blockIndex);
+	}
+
+	/**
+	 * Returns the canonical on-disk path matching `normalizedPath` case-insensitively, or `null`.
+	 */
+	public findExistingOnDisk(normalizedPath: string): string | null {
+		this.ensureParentLoaded(normalizedPath);
+		return this.existingPathByLower.get(normalizedPath.toLowerCase()) ?? null;
+	}
+
+	private findExistingOrOtherClaimPath(
+		blockIndex: number,
+		candidateLower: string,
+	): string | null {
+		const onDisk = this.existingPathByLower.get(candidateLower);
+		if (onDisk !== undefined) {
+			return onDisk;
 		}
 		for (const [otherBlockIdx, entry] of this.claimsByBlock) {
 			if (otherBlockIdx !== blockIndex && entry.lowerPath === candidateLower) {
-				return true;
+				return entry.path;
 			}
 		}
-		return false;
+		return null;
+	}
+
+	private isTakenForBlock(blockIndex: number, candidateLower: string): boolean {
+		return this.findExistingOrOtherClaimPath(blockIndex, candidateLower) !== null;
+	}
+
+	/**
+	 * Claims `normalizedPath` for `blockIndex` only when no on-disk entry or earlier block
+	 * occupies that path case-insensitively; otherwise releases `blockIndex` and returns `{ claimed: false }`.
+	 */
+	public claimIfMissing(blockIndex: number, normalizedPath: string): ClaimIfMissingResult {
+		this.ensureParentLoaded(normalizedPath);
+		const lower = normalizedPath.toLowerCase();
+		const existing = this.findExistingOrOtherClaimPath(blockIndex, lower);
+		if (existing !== null) {
+			this.claimsByBlock.delete(blockIndex);
+			return { claimed: false, existingPath: existing };
+		}
+		this.claimsByBlock.set(blockIndex, {
+			path: normalizedPath,
+			lowerPath: lower,
+			basePath: normalizedPath,
+		});
+		return { claimed: true, path: normalizedPath };
+	}
+
+	/**
+	 * Occupies the exact `normalizedPath` (resolving canonical casing from disk or earlier
+	 * blocks when already present) without appending `" 1"` collision suffixes.
+	 */
+	public occupyExact(blockIndex: number, normalizedPath: string): OccupyExactResult {
+		this.ensureParentLoaded(normalizedPath);
+		const lower = normalizedPath.toLowerCase();
+		const existing = this.findExistingOrOtherClaimPath(blockIndex, lower);
+		const resolvedPath = existing ?? normalizedPath;
+		this.claimsByBlock.set(blockIndex, {
+			path: resolvedPath,
+			lowerPath: lower,
+			basePath: resolvedPath,
+		});
+		return {
+			path: resolvedPath,
+			existedPriorToBlock: existing !== null,
+		};
 	}
 
 	/**

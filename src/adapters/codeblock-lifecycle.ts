@@ -28,6 +28,7 @@ import {
 	buildTemplateMetadataSnapshot,
 	createVaultDirectoryChildrenLookup,
 } from './template-folder-ladder';
+import { loadExistingDiskTargetNote } from './template-target-resolver';
 import { loadVaultPropertyTypes } from './vault-query-logging';
 import { resolveDefaultTimeZone } from './vault-query-runner';
 
@@ -304,6 +305,12 @@ export async function buildNewNotePreviewRuntimeContext(
 		resolvedConfig,
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
+		resolveTargetDocument: async (targetPath) => {
+			const loaded = await loadExistingDiskTargetNote(plugin, resolvedConfig, targetPath, {
+				cachedReadOnly: true,
+			});
+			return loaded?.doc ?? null;
+		},
 	};
 }
 

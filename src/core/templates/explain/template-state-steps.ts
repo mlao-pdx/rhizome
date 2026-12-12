@@ -73,11 +73,12 @@ export function buildRhizomeStateTagStep(
 		}
 		case 'target': {
 			ctx.concepts.add('template-modes-virtual-this');
-			const pipe = explainLiquidPipelineStages(
-				(tpl as unknown as { readonly pathExpr?: unknown }).pathExpr,
-				tagArgs,
-				ctx.concepts,
-			);
+			const rawPathToken = (
+				tpl as unknown as { readonly pathExpr?: { getText?: () => string } }
+			).pathExpr;
+			const pathRaw =
+				typeof rawPathToken?.getText === 'function' ? rawPathToken.getText() : tagArgs;
+			const pipe = explainLiquidPipelineStages(rawPathToken, pathRaw, ctx.concepts);
 			if (!ctx.isNewNoteMode) {
 				addCheckNoticeUnique(ctx, {
 					key: 'mode-mismatch:target',
@@ -86,7 +87,7 @@ export function buildRhizomeStateTagStep(
 				});
 			}
 			const modeDetail = ctx.isNewNoteMode
-				? 'updates `@target` and staged `this.file.*`'
+				? 'updates `@target` and staged `this`'
 				: 'updates in-memory `@target` only outside `"newNote"` mode';
 			return {
 				lead: `**Stage target note path**: ${headerCode} (${pipe.summary}; ${modeDetail}).`,

@@ -16,6 +16,8 @@ import {
 	resolveIsReactive,
 	resolveTemplateRenderBudget,
 } from './render-limits';
+import { overlayFrontmatterOnExistingDocument } from './target-existing-doc';
+import { DEFAULT_TARGET_MODE, type NormalizedTargetMode } from './target-mode-options';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
@@ -173,6 +175,9 @@ export interface TemplateTargetState {
 	readonly claimRegistry: TargetPathClaimPort | undefined;
 	readonly iconPort: IconPort | undefined;
 	readonly contentPort: ContentPort | undefined;
+	readonly resolveTargetDocument:
+		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
+		| undefined;
 	readonly contentReadPaths: Set<string>;
 	readonly runtimeDiagnostics: TemplateDiagnostic[];
 	readonly rootRecord: Record<string, unknown>;
@@ -180,6 +185,11 @@ export interface TemplateTargetState {
 	readonly hostPinned: boolean;
 	targetPath: string;
 	tabMode: TemplateTargetTabMode;
+	targetReached: boolean;
+	targetMode: NormalizedTargetMode;
+	targetMarkers: readonly string[] | null;
+	targetSkipped: boolean;
+	existingBaseDoc: NormalizedDocument | null;
 	frontmatterRaw: Record<string, unknown>;
 	frontmatterSnapshot: Readonly<Record<string, unknown>>;
 	hasFrontmatterMutations: boolean;
@@ -256,6 +266,7 @@ export function attachTemplateTargetState(
 		claimRegistry,
 		iconPort: runtimeContext?.iconPort,
 		contentPort: runtimeContext?.contentPort,
+		resolveTargetDocument: runtimeContext?.resolveTargetDocument,
 		contentReadPaths: new Set<string>(),
 		runtimeDiagnostics: [],
 		rootRecord,
@@ -263,6 +274,11 @@ export function attachTemplateTargetState(
 		hostPinned,
 		targetPath: initialPath,
 		tabMode: initialTabMode,
+		targetReached: false,
+		targetMode: DEFAULT_TARGET_MODE,
+		targetMarkers: null,
+		targetSkipped: false,
+		existingBaseDoc: null,
 		frontmatterRaw,
 		frontmatterSnapshot,
 		hasFrontmatterMutations: false,
@@ -390,32 +406,85 @@ export function recordContentReadPath(
 }
 
 /**
- * Applies a validated `{% target %}` update to `state`: updates `targetPath` and `@target`,
- * and in `"newNote"` mode claims the collision-resolved path and rebuilds virtual `@this`.
+ * Applies a validated `{% target %}` update to `state`: updates `targetPath`, `@target`,
+ * `targetMode`, and `targetMarkers`, and in `"newNote"` mode claims/occupies the path and
+ * binds virtual or existing `this`.
  */
-export function applyTargetPathMutation(
+export async function applyTargetPathMutation(
 	state: TemplateTargetState,
 	validatedPath: string,
 	tabMode?: TemplateTargetTabMode,
-): string {
-	const resolvedPath =
-		state.trigger === 'newNote' && state.claimRegistry
-			? state.claimRegistry.claim(state.blockIndex, validatedPath)
-			: validatedPath;
-
-	state.targetPath = resolvedPath;
+	mode: NormalizedTargetMode = DEFAULT_TARGET_MODE,
+	markers: readonly string[] | null = null,
+): Promise<string> {
+	state.targetReached = true;
+	state.targetMode = mode;
+	state.targetMarkers = markers;
 	if (tabMode !== undefined) {
 		state.tabMode = tabMode;
 	}
+
+	if (state.trigger !== 'newNote') {
+		state.targetPath = validatedPath;
+		state.targetSkipped = false;
+		state.existingBaseDoc = null;
+		state.rootRecord['@target'] = validatedPath;
+		return validatedPath;
+	}
+
+	let resolvedPath = validatedPath;
+	let existingDoc: NormalizedDocument | null = null;
+	let skipped = false;
+
+	if (mode.kind === 'create') {
+		resolvedPath = state.claimRegistry
+			? state.claimRegistry.claim(state.blockIndex, validatedPath)
+			: validatedPath;
+	} else if (mode.kind === 'if_missing') {
+		if (state.claimRegistry?.claimIfMissing) {
+			const res = state.claimRegistry.claimIfMissing(state.blockIndex, validatedPath);
+			resolvedPath = res.claimed ? res.path : res.existingPath;
+			skipped = !res.claimed;
+		} else {
+			const existing = state.resolveTargetDocument
+				? await state.resolveTargetDocument(validatedPath)
+				: null;
+			if (existing !== null) {
+				state.claimRegistry?.release?.(state.blockIndex);
+				resolvedPath = existing.file.path;
+				skipped = true;
+			}
+		}
+	} else {
+		const occ = state.claimRegistry?.occupyExact
+			? state.claimRegistry.occupyExact(state.blockIndex, validatedPath)
+			: { path: validatedPath, existedPriorToBlock: false };
+		existingDoc = state.resolveTargetDocument
+			? await state.resolveTargetDocument(occ.path)
+			: null;
+		resolvedPath = existingDoc?.file.path ?? occ.path;
+	}
+
+	state.targetPath = resolvedPath;
+	state.targetSkipped = skipped;
+	state.existingBaseDoc = existingDoc;
 	state.rootRecord['@target'] = resolvedPath;
 
-	if (state.trigger === 'newNote' && !state.hostPinned) {
-		const nextDoc = buildVirtualNormalizedDocument(
-			resolvedPath,
-			state.frontmatterRaw,
-			state.referenceTimeMs,
-			state.resolvedConfig,
-		);
+	if (!state.hostPinned) {
+		const nextDoc =
+			existingDoc !== null
+				? overlayFrontmatterOnExistingDocument(
+						existingDoc,
+						state.frontmatterSnapshot,
+						state.hasFrontmatterMutations,
+						state.resolvedConfig,
+					)
+				: buildVirtualNormalizedDocument(
+						resolvedPath,
+						state.frontmatterSnapshot,
+						state.referenceTimeMs,
+						state.resolvedConfig,
+					);
 		state.virtualDoc = nextDoc;
 		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
 	}
@@ -425,7 +494,7 @@ export function applyTargetPathMutation(
 
 /**
  * Applies a `{% frontmatter %}` mutation to `state`: replaces `frontmatterRaw` and frozen
- * `frontmatterSnapshot` (`@frontmatter`), and in `"newNote"` mode re-normalizes virtual `this`.
+ * `frontmatterSnapshot` (`@frontmatter`), and in `"newNote"` mode re-normalizes `this`.
  */
 export function applyFrontmatterMutation(
 	state: TemplateTargetState,
@@ -438,12 +507,20 @@ export function applyFrontmatterMutation(
 	state.rootRecord['@frontmatter'] = snapshot;
 
 	if (state.trigger === 'newNote' && !state.hostPinned) {
-		const nextDoc = buildVirtualNormalizedDocument(
-			state.targetPath,
-			snapshot,
-			state.referenceTimeMs,
-			state.resolvedConfig,
-		);
+		const nextDoc =
+			state.existingBaseDoc !== null
+				? overlayFrontmatterOnExistingDocument(
+						state.existingBaseDoc,
+						snapshot,
+						true,
+						state.resolvedConfig,
+					)
+				: buildVirtualNormalizedDocument(
+						state.targetPath,
+						snapshot,
+						state.referenceTimeMs,
+						state.resolvedConfig,
+					);
 		state.virtualDoc = nextDoc;
 		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
 	}

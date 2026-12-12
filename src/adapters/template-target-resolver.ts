@@ -1,0 +1,323 @@
+import { type App, type Editor, normalizePath, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
+import { deepFreeze } from '@core/cache/deep-freeze';
+import { scanNoteBody } from '@core/scanner';
+import {
+	hasInternalRhizomeFlag,
+	INTERNAL_RHIZOME_CODES,
+	normalizeObsidianMetadata,
+	type NormalizedDocument,
+	type ResolvedEngineConfig,
+	type ResolveLinkPathFn,
+} from '@core/search';
+import {
+	applyPositionMarkerEditsToExistingNote,
+	TaggedTemplateDiagnosticError,
+	type NormalizedTargetMode,
+	type TemplateTargetTabMode,
+} from '@core/templates';
+import type RhizomePlugin from '../main';
+import { copyWithBacklinks } from './backlink-index';
+import { createVaultDirectoryChildrenLookup } from './template-folder-ladder';
+import { resolveHostDocument } from './vault-query-runner';
+
+export interface LoadedDiskTargetNote {
+	readonly file: TFile;
+	readonly text: string;
+	readonly doc: NormalizedDocument;
+}
+
+export interface StagedEditStep {
+	readonly rendered: string;
+	readonly mode: NormalizedTargetMode;
+	readonly markers: readonly string[] | null;
+}
+
+function isFolderObject(entry: unknown): boolean {
+	if (!entry || typeof entry !== 'object') {
+		return false;
+	}
+	return entry instanceof TFolder || Array.isArray((entry as { children?: unknown }).children);
+}
+
+/**
+ * Looks up a vault `.md` file at `targetPath` (exact first, then case-insensitive),
+ * optionally throwing a `TaggedTemplateDiagnosticError` (`INVALID_TARGET_PATH`) if a
+ * vault folder obstructs `targetPath`.
+ */
+export function lookupTargetMarkdownFile(
+	app: App,
+	targetPath: string,
+	options?: { readonly throwOnObstructingFolder?: boolean | undefined },
+): TFile | null {
+	const norm = normalizePath(targetPath);
+	const lower = norm.toLowerCase();
+
+	const exactAbstract = app.vault.getAbstractFileByPath(norm);
+	if (exactAbstract && isFolderObject(exactAbstract)) {
+		if (options?.throwOnObstructingFolder) {
+			throw new TaggedTemplateDiagnosticError(
+				Object.freeze({
+					code: 'INVALID_TARGET_PATH',
+					severity: 'error',
+					issue: `Target path '${targetPath}' is obstructed by an existing vault folder ('${norm}').`,
+					hint: 'Choose a note filename that does not collide with an existing folder.',
+					span: null,
+					file: null,
+				}),
+			);
+		}
+		return null;
+	}
+
+	const vaultWithGetFile = app.vault as { getFileByPath?: (p: string) => TFile | null };
+	const exactFile =
+		typeof vaultWithGetFile.getFileByPath === 'function'
+			? vaultWithGetFile.getFileByPath(norm)
+			: null;
+	if (exactFile) {
+		return exactFile;
+	}
+	if (exactAbstract instanceof TFile) {
+		return exactAbstract;
+	}
+
+	const slashIdx = norm.lastIndexOf('/');
+	const parentDir = slashIdx === -1 ? '' : norm.slice(0, slashIdx);
+	for (const childPath of createVaultDirectoryChildrenLookup(app)(parentDir)) {
+		if (childPath.toLowerCase() !== lower) {
+			continue;
+		}
+		const found = app.vault.getAbstractFileByPath(childPath);
+		if (found && isFolderObject(found)) {
+			if (options?.throwOnObstructingFolder) {
+				throw new TaggedTemplateDiagnosticError(
+					Object.freeze({
+						code: 'INVALID_TARGET_PATH',
+						severity: 'error',
+						issue: `Target path '${targetPath}' is obstructed by an existing vault folder ('${childPath}').`,
+						hint: 'Choose a note filename that does not collide with an existing folder.',
+						span: null,
+						file: null,
+					}),
+				);
+			}
+			return null;
+		}
+		if (found instanceof TFile) {
+			return found;
+		}
+	}
+
+	return null;
+}
+
+export function isDoNotIndexOrQueryFile(app: App, file: TFile): boolean {
+	const cache = app.metadataCache.getFileCache(file);
+	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+}
+
+export async function readVaultNoteText(app: App, file: TFile): Promise<string> {
+	if (typeof app.vault.read === 'function') {
+		return app.vault.read(file);
+	}
+	return app.vault.cachedRead(file);
+}
+
+/**
+ * Loads and normalizes an existing vault `TargetNote` for `prepend`/`append` `ThisNote` binding,
+ * using `resolveHostDocument` when indexed and falling back to ephemeral `scanNoteBody` +
+ * `normalizeObsidianMetadata` (without polluting `NormalizedDocumentCache`) when the note
+ * resides in `excludedFolders` or has unscanned inline properties.
+ */
+export async function loadExistingDiskTargetNote(
+	plugin: RhizomePlugin,
+	resolvedConfig: ResolvedEngineConfig,
+	targetPath: string,
+	options?: {
+		readonly throwOnObstructingFolder?: boolean | undefined;
+		readonly cachedReadOnly?: boolean | undefined;
+	},
+): Promise<LoadedDiskTargetNote | null> {
+	const file = lookupTargetMarkdownFile(plugin.app, targetPath, options);
+	if (!file || (file as { deleted?: boolean }).deleted) {
+		return null;
+	}
+
+	if (isDoNotIndexOrQueryFile(plugin.app, file)) {
+		if (options?.throwOnObstructingFolder) {
+			throw new TaggedTemplateDiagnosticError(
+				Object.freeze({
+					code: 'INVALID_TARGET_PATH',
+					severity: 'error',
+					issue: `Target note '${file.path}' is excluded via '◊Rhizome.${INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY}' and cannot be modified by '{% target %}'.`,
+					hint: `Choose a different target path or remove '${INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY}' from '${file.path}'.`,
+					span: null,
+					file: null,
+				}),
+			);
+		}
+		return null;
+	}
+	const cache = plugin.app.metadataCache.getFileCache(file);
+
+	const text = options?.cachedReadOnly
+		? await plugin.app.vault.cachedRead(file)
+		: await readVaultNoteText(plugin.app, file);
+
+	if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) {
+		plugin.backlinkIndex.reconcile();
+	}
+	const backlinks = plugin.backlinkIndex?.snapshot();
+	const isIgnored = (f: TFile): boolean => plugin.isIgnoredNote(f);
+	const scanned = scanNoteBody(text, cache);
+
+	const canUseIndexedHost =
+		!isIgnored(file) &&
+		(scanned.inlineProperties.length === 0 ||
+			(plugin.bodyScanCache?.getInlineProperties(file.path).length ?? 0) > 0) &&
+		(scanned.tasks.length === 0 || (plugin.bodyScanCache?.getTasks(file.path).length ?? 0) > 0);
+
+	if (canUseIndexedHost) {
+		const indexedDoc = resolveHostDocument(
+			plugin.app,
+			file.path,
+			resolvedConfig,
+			undefined,
+			plugin.loggerAdapter,
+			backlinks,
+			isIgnored,
+			plugin.documentCache,
+		);
+		if (indexedDoc) {
+			return { file, text, doc: indexedDoc };
+		}
+	}
+
+	const resolveLinkPath: ResolveLinkPathFn = (rawTarget, linkSourcePath) =>
+		plugin.app.metadataCache.getFirstLinkpathDest?.(rawTarget, linkSourcePath)?.path ?? null;
+	const baseDoc = normalizeObsidianMetadata(
+		file,
+		cache,
+		resolvedConfig,
+		scanned.inlineProperties,
+		resolveLinkPath,
+		scanned.tasks,
+	);
+	const withBacklinks =
+		backlinks !== undefined
+			? copyWithBacklinks(baseDoc, backlinks, file, isIgnored)
+			: deepFreeze(baseDoc);
+	return { file, text, doc: withBacklinks };
+}
+
+/**
+ * Commits staged `PositionMarker` edits onto an existing `TFile` via the active `Editor` API
+ * (+ `view.save()`) when `file` is focused in the active Markdown editor, or atomically via
+ * `app.vault.process(file, ...)` otherwise. Never calls `Vault.modify()`.
+ */
+export async function commitEditsToExistingTargetFile(
+	app: App,
+	file: TFile,
+	editSteps: readonly StagedEditStep[],
+): Promise<void> {
+	if (editSteps.length === 0) {
+		return;
+	}
+
+	const activeEditorOwner = (
+		app.workspace as {
+			activeEditor?: {
+				readonly file?: TFile | null;
+				readonly editor?: Editor | null;
+				save?: () => Promise<void> | void;
+			} | null;
+		}
+	).activeEditor;
+
+	if (activeEditorOwner?.file?.path === file.path && activeEditorOwner.editor) {
+		const editor = activeEditorOwner.editor;
+		const canReplaceRanges =
+			typeof editor.getValue === 'function' &&
+			typeof editor.replaceRange === 'function' &&
+			typeof editor.offsetToPos === 'function';
+
+		if (canReplaceRanges) {
+			for (const step of editSteps) {
+				const liveText = editor.getValue();
+				const res = applyPositionMarkerEditsToExistingNote(
+					liveText,
+					step.rendered,
+					step.mode,
+					step.markers,
+				);
+				for (let idx = res.edits.length - 1; idx >= 0; idx--) {
+					const e = res.edits[idx]!;
+					editor.replaceRange(
+						e.insert,
+						editor.offsetToPos(e.from),
+						editor.offsetToPos(e.to),
+					);
+				}
+			}
+		} else if (typeof editor.getValue === 'function' && typeof editor.setValue === 'function') {
+			let cur = editor.getValue();
+			for (const step of editSteps) {
+				cur = applyPositionMarkerEditsToExistingNote(
+					cur,
+					step.rendered,
+					step.mode,
+					step.markers,
+				).markdown;
+			}
+			editor.setValue(cur);
+		}
+		if (typeof activeEditorOwner.save === 'function') {
+			await activeEditorOwner.save();
+		}
+		return;
+	}
+
+	await app.vault.process(file, (liveData) => {
+		let cur = liveData;
+		for (const step of editSteps) {
+			cur = applyPositionMarkerEditsToExistingNote(
+				cur,
+				step.rendered,
+				step.mode,
+				step.markers,
+			).markdown;
+		}
+		return cur;
+	});
+}
+
+/**
+ * Finds an already-open Markdown `WorkspaceLeaf` displaying `filePath`, if any.
+ */
+export function findOpenMarkdownLeafForPath(app: App, filePath: string): WorkspaceLeaf | null {
+	const ws = app.workspace as { getLeavesOfType?: (type: string) => WorkspaceLeaf[] };
+	if (typeof ws.getLeavesOfType !== 'function') {
+		return null;
+	}
+	for (const leaf of ws.getLeavesOfType('markdown')) {
+		const viewFile = (leaf.view as { file?: { path?: string } | null } | undefined)?.file;
+		const mockPath = (leaf as unknown as { path?: string | null }).path;
+		if (viewFile?.path === filePath || mockPath === filePath) {
+			return leaf;
+		}
+	}
+	return null;
+}
+
+/**
+ * Merges two `TemplateTargetTabMode` values across sibling blocks targeting the same note
+ * (`active` wins if any block requests `active`; `background` wins over `closed`).
+ */
+export function mergeTargetTabModes(
+	prev: TemplateTargetTabMode,
+	next: TemplateTargetTabMode,
+): TemplateTargetTabMode {
+	if (prev === 'active' || next === 'active') return 'active';
+	if (prev === 'background' || next === 'background') return 'background';
+	return 'closed';
+}

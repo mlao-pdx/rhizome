@@ -5,6 +5,7 @@ import './steps/vault.steps';
 import './steps/editor.steps';
 import './steps/settings.steps';
 import './steps/assertions.steps';
+import './steps/note-order.steps';
 import './steps/workbench.steps';
 import './steps/codeblock-controls.steps';
 

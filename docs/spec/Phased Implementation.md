@@ -68,7 +68,7 @@ flowchart TD
 | `[x]`  | **Chunk 2.4**  | Stage 2   | Async Pass 2 `\| content` filter (`<SectionExpr> [as <TargetPath>]`, depth-5 `.md` transclusions, unified `exclude:` + `/regex/`, one-time `from` fence pinning, & inline `◊` evaluation)                   | `1.3`, `2.0`, `2.2f`, `2.3`, `2.3a` |
 | `[x]`  | **Chunk 2.5**  | Stage 2   | Plain-language `rhizome-sample` Explain Walkthrough redesign (`Template Walkthrough`, `Query <name>`, nested `Concepts Reference`, & `[!danger]+` empty/blank preview callouts)                             | `1.5`, `2.2f`, `2.3a`, `2.4`        |
 | `[x]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
-| `[ ]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
+| `[x]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
 | `[ ]`  | **Chunk 3.3**  | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                  | `3.2`                               |
 | `[ ]`  | **Chunk 4.1**  | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                               | `3.3`                               |
 | `[ ]`  | **Chunk 4.2**  | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), & `CollectTemplateInputs` authoring command                                                                                           | `4.1`                               |
@@ -395,7 +395,7 @@ Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically in bot
   - Add live BDD `.feature` verification running `Create new note from template` on `{% frontmatter sourceNote %}` + `{{ sourceNote | content: transclude: false }}` (and `{{ sourceNote | content }}`) to confirm only `source === 'frontmatter'` YAML metadata (excluding `◊Rhizome`) is written to the created note's frontmatter while inline `%%.k:: v%%` / `[k:: v]` properties and prose `#tags` are not duplicated into YAML (contrasted with `{% frontmatter sourceNote.properties %}`).
 - **Done Gate:** `npm test` and `npm run test:obsidian` verify frontmatter-only vs. merged-property cloning end-to-end without inline property or prose `#tag` duplication.
 
-### `[ ]` Chunk 3.2 — `{% target %}` Edit Modes (`if_missing`, `prepend`, `append`), `marker:` Scoping, & `PositionMarker` Replacement
+### `[x]` Chunk 3.2 — `{% target %}` Edit Modes (`if_missing`, `prepend`, `append`), `marker:` Scoping, & `PositionMarker` Replacement
 
 - **Depends on:** `2.1`, `3.1`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`PositionMarkers`, `{% target %}`, `ThisNote`, `CreateBlock`)

@@ -16,6 +16,10 @@ import {
 	assertNoDirectionModifiers,
 	parseArgListFromString,
 } from './rhizome-arg-parser';
+import {
+	validatePass1TargetModeAndMarker,
+	validatePass2TargetModeAndMarker,
+} from './target-mode-options';
 import { normalizeAndValidateTargetPath } from './target-path';
 import { applyTargetPathMutation, readTemplateTargetState } from './template-target-state';
 import {
@@ -39,14 +43,7 @@ export class TaggedTemplateDiagnosticError extends Error {
 	}
 }
 
-const ALLOWED_TARGET_NAMED_KEYS: ReadonlySet<string> = new Set(['mode']);
-const RESERVED_PHASE4_MODES: ReadonlySet<string> = new Set([
-	'if_missing',
-	'overwrite',
-	'append',
-	'prepend',
-	'merge_frontmatter',
-]);
+const ALLOWED_TARGET_NAMED_KEYS: ReadonlySet<string> = new Set(['mode', 'marker']);
 const RETIRED_TRAILING_TAB_MODE_RE = /\s+(active|closed)\s*$/;
 
 function failTargetArgs(
@@ -69,7 +66,7 @@ function failTargetArgs(
 }
 
 /**
- * Parses and validates `<Expr> [, mode: <Expr>]` arguments for `{% target %}`.
+ * Parses and validates `<Expr> [, mode: <Expr>, marker: <StrOrArrExpr>]` arguments for `{% target %}`.
  */
 export function parseTargetTagArgs(
 	rawArgs: string,
@@ -80,6 +77,7 @@ export function parseTargetTagArgs(
 			readonly ok: true;
 			readonly pathExpr: ValueToken;
 			readonly modeExpr: ValueToken | null;
+			readonly markerExpr: ValueToken | null;
 	  }
 	| { readonly ok: false; readonly diagnostic: TemplateDiagnostic } {
 	const trimmed = rawArgs.trim();
@@ -115,17 +113,45 @@ export function parseTargetTagArgs(
 		if (parsed.positional.length > 1) {
 			return failTargetArgs(
 				`Too many positional arguments (${String(parsed.positional.length)}) in '{% target ${trimmed} %}' tag.`,
-				'Pass a single path expression (optionally followed by \', mode: "create"\'), e.g., \'{% target "Projects/Kickoff" %}\'.',
+				"Pass a single path expression (optionally followed by ', mode: ...' and ', marker: ...'), e.g., '{% target \"Projects/Kickoff\" %}'.",
 				headerSpan,
 				file,
 			);
 		}
 
+		const seenNamedKeys = new Set<string>();
+		for (const nam of parsed.named) {
+			if (seenNamedKeys.has(nam.key)) {
+				return failTargetArgs(
+					`Duplicate '${nam.key}:' option in '{% target %}' tag.`,
+					`Specify '${nam.key}:' at most once (use an array literal such as '["prepend", "append"]' when combining values).`,
+					headerSpan,
+					file,
+				);
+			}
+			seenNamedKeys.add(nam.key);
+		}
+
 		const modeArg = parsed.named.find((n) => n.key === 'mode');
+		const markerArg = parsed.named.find((n) => n.key === 'marker');
+		const modeExpr = modeArg ? modeArg.expr : null;
+		const markerExpr = markerArg ? markerArg.expr : null;
+
+		const staticValidation = validatePass1TargetModeAndMarker(
+			modeExpr,
+			markerExpr,
+			headerSpan,
+			file,
+		);
+		if (!staticValidation.ok) {
+			return staticValidation;
+		}
+
 		return {
 			ok: true,
 			pathExpr: parsed.positional[0]!.expr,
-			modeExpr: modeArg ? modeArg.expr : null,
+			modeExpr,
+			markerExpr,
 		};
 	} catch (err: unknown) {
 		const trailingTabMatch = RETIRED_TRAILING_TAB_MODE_RE.exec(trimmed);
@@ -141,7 +167,7 @@ export function parseTargetTagArgs(
 		const msg = err instanceof Error ? err.message : String(err);
 		return failTargetArgs(
 			msg.endsWith('.') ? msg : `${msg}.`,
-			"Pass a valid path expression (wrapping filter pipelines in '(...)') and optional ', mode: \"create\"'.",
+			'Pass a valid path expression (wrapping filter pipelines in \'(...)\') and optional \', mode: "create" | "if_missing" | "prepend" | "append"\' / \', marker: "..."\'.',
 			headerSpan,
 			file,
 		);
@@ -149,12 +175,13 @@ export function parseTargetTagArgs(
 }
 
 /**
- * Registers the `{% target <Expr> [, mode: <Expr>] %}` tag on `liquid`.
+ * Registers the `{% target <Expr> [, mode: <Expr>, marker: <StrOrArrExpr>] %}` tag on `liquid`.
  */
 export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBinding): void {
 	class TargetTag extends Tag {
 		public readonly pathExpr: ValueToken | null;
 		public readonly modeExpr: ValueToken | null;
+		public readonly markerExpr: ValueToken | null;
 		private readonly headerSpan: SourceSpan;
 		private readonly externalFile: string | null;
 
@@ -182,9 +209,11 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 			if (parsed.ok) {
 				this.pathExpr = parsed.pathExpr;
 				this.modeExpr = parsed.modeExpr;
+				this.markerExpr = parsed.markerExpr;
 			} else {
 				this.pathExpr = null;
 				this.modeExpr = null;
+				this.markerExpr = null;
 				env.diagnostics.push(parsed.diagnostic);
 			}
 		}
@@ -203,52 +232,24 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 							? String(evaluated)
 							: evaluated;
 
-			if (this.modeExpr !== null) {
-				const rawMode = unwrapLiquidValue(await toPromise(evalToken(this.modeExpr, ctx)));
-				if (rawMode !== null && rawMode !== undefined) {
-					const modeStr =
-						typeof rawMode === 'string'
-							? rawMode.trim()
-							: typeof rawMode === 'number' || typeof rawMode === 'boolean'
-								? String(rawMode)
-								: JSON.stringify(rawMode);
-					if (modeStr === 'active' || modeStr === 'closed') {
-						throw new TaggedTemplateDiagnosticError(
-							Object.freeze({
-								code: 'INVALID_TARGET_PATH_ARGS',
-								severity: 'error',
-								issue: `Tab mode '${modeStr}' is not a valid 'mode:' option on '{% target %}'.`,
-								hint: `Place '${modeStr}' on the opening codeblock fence ('\`\`\`rhizome ${modeStr}') instead.`,
-								span: this.headerSpan,
-								file: this.externalFile,
-							}),
-						);
-					}
-					if (RESERVED_PHASE4_MODES.has(modeStr)) {
-						throw new TaggedTemplateDiagnosticError(
-							Object.freeze({
-								code: 'INVALID_TARGET_PATH_ARGS',
-								severity: 'error',
-								issue: `Target conflict mode '${modeStr}' is reserved for Phase-4 note mutation workflows.`,
-								hint: "Omit 'mode:' or pass 'mode: \"create\"' in run-once note creation templates.",
-								span: this.headerSpan,
-								file: this.externalFile,
-							}),
-						);
-					}
-					if (modeStr !== 'create') {
-						throw new TaggedTemplateDiagnosticError(
-							Object.freeze({
-								code: 'INVALID_TARGET_PATH_ARGS',
-								severity: 'error',
-								issue: `Unrecognized 'mode:' value '${modeStr}' in '{% target %}'.`,
-								hint: "Pass 'mode: \"create\"' (or omit 'mode:' for the default creation mode).",
-								span: this.headerSpan,
-								file: this.externalFile,
-							}),
-						);
-					}
-				}
+			const rawMode =
+				this.modeExpr !== null
+					? unwrapLiquidValue(await toPromise(evalToken(this.modeExpr, ctx)))
+					: undefined;
+			const rawMarker =
+				this.markerExpr !== null
+					? unwrapLiquidValue(await toPromise(evalToken(this.markerExpr, ctx)))
+					: undefined;
+
+			const modeAndMarker = validatePass2TargetModeAndMarker(
+				rawMode,
+				this.markerExpr !== null,
+				rawMarker,
+				this.headerSpan,
+				this.externalFile,
+			);
+			if (!modeAndMarker.ok) {
+				throw new TaggedTemplateDiagnosticError(modeAndMarker.diagnostic);
 			}
 
 			const state = readTemplateTargetState(ctx);
@@ -263,7 +264,13 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 			}
 
 			if (state !== null) {
-				applyTargetPathMutation(state, validated.path);
+				await applyTargetPathMutation(
+					state,
+					validated.path,
+					undefined,
+					modeAndMarker.mode,
+					modeAndMarker.markers,
+				);
 			}
 		}
 
@@ -273,6 +280,9 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 			}
 			if (this.modeExpr !== null) {
 				yield this.modeExpr;
+			}
+			if (this.markerExpr !== null) {
+				yield this.markerExpr;
 			}
 		}
 	}
