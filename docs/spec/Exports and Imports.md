@@ -21,7 +21,7 @@ Obsidian terms such as note, frontmatter, callout, and vault are assumed to be u
 ```
 
 1. **Unified `<ArgList>` grammar:** Accepts `1+` positional `<Expr> [as <ExportPath>]` arguments and `0` named options (`asc`/`desc` direction modifiers are rejected in Pass 1).
-2. **Universal `as` Omission Rule:** When `as <ExportPath>` is omitted on a simple identifier or property path (`{% export finishDate %}`, `{% export .velocity %}`), `<ExportPath>` defaults to the path's leaf segment (`finishDate`, `velocity`). Literals, binary expressions, and parenthesized filter pipelines (`{% export (query.chapters | sum: .estimate) as manuscript.remaining %}`) require an explicit `as <ExportPath>`. Reserved root names (`this`, `query`, and `@*`-prefixed segments) and prototype-pollution segment keys (`__proto__`, `constructor`, `prototype` at any segment depth) are rejected in Pass 1 (`TEMPLATE_SYNTAX_ERROR`).
+2. **Universal `as` Omission Rule:** When `as <ExportPath>` is omitted on a simple identifier or property path (`{% export finishDate %}`, `{% export .velocity %}`), `<ExportPath>` defaults to the path's leaf segment (`finishDate`, `velocity`). Literals, binary expressions, and parenthesized filter pipelines (`{% export (query.chapters | sum: .estimate) as manuscript.remaining %}`) require an explicit `as <ExportPath>`. Reserved root names (`this`, `query`, and `@*`-prefixed segments) and prototype-pollution segment keys (`__proto__`, `constructor`, `prototype` at any segment depth) are rejected in Pass 1 (`TEMPLATE_SYNTAX_ERROR`); the `rhizome.*` root namespace is reserved for Rhizome subsystem configuration and validated statically per §1.3.
 3. **Strict top-level & pure-producer guards (Pass-1 `TEMPLATE_SYNTAX_ERROR`):**
    - **Top-level codeblock placement only:** `{% export %}` is permitted only at the root template depth of a fenced `rhizome` or `rhizome-sample` codeblock (including top-level lines of a root `{% rhizome %}` script block). Placing `{% export %}` inside `{% if %}`, `{% elsif %}`, `{% else %}`, `{% for %}`, `{% case %}`, `{% capture %}`, `{% block %}`, `{% callout %}`, `{% heading %}`, or inside a `{% layout %}` or `{% render %}` file fails Pass 1 (`'`{% export %}` must appear at the top level of a codeblock so vault exports remain statically discoverable.'`).
    - **Mutual exclusion with one-time & interactive tags:** Combining `{% export %}` in the same codeblock (including its transitive `{% layout %}` / `{% render %}` tree) with `{% target %}`, `{% frontmatter %}`, `{% prompt %}`, `{% suggest %}`, or `{% cursor %}` fails Pass 1 (`'Exporting codeblocks must be pure and non-interactive; move one-time template tags (`{% target %}`, `{% frontmatter %}`, `{% prompt %}`, `{% suggest %}`) into a separate codeblock.'`).
@@ -49,6 +49,20 @@ Rhizome provides two complementary read-only consumption forms backed by the sam
    `` `◊ @import.project.finish <= 2027-03-15` ``
    - Available as a read-only `@`-prefixed root namespace across fenced `rhizome` / `rhizome-sample` codeblocks (including `{% query %}` Tier-1/Tier-2 constant-style folding when referenced in query comparisons, `{% layout %}`, and `{% render %}` partials) **and** standalone inline `` `◊ ...` `` expressions.
    - Supports arbitrary depth access (`@import.project.finish`, `@import.metrics["q1 pace"]`) and namespace prefix inspection (`@import.project | json`), returning `null` (`VACUOUS` in 4VL predicates) when absent and `'INVALID'` (`null` in value output) when blocked by an ownership clash or dependency cycle (§3).
+
+### 1.3 Reserved `rhizome.*` System Export Namespace (`B.2 ▷ B.1` Implicit Consumption)
+
+1. **Reserved system root (`rhizome.*`):**
+   - The `rhizome.*` root namespace (`rhizome.calendar.*`, `rhizome.tasks.*`, and future `rhizome.<domain>.*` subtrees) is reserved exclusively for Rhizome subsystem configuration so user domain exports (`calendar.*`, `tasks.*`, `project.*`, `metrics.*`) remain permanently collision-free.
+2. **Static Pass-1 & CM6 `@codemirror/lint` schema validation:**
+   - Pass 1 and `@codemirror/lint` statically validate any `{% export ... as rhizome.<rest> %}`, `{% import rhizome.<rest> %}`, or `@import.rhizome.<rest>` path against Rhizome's system schema:
+     - Exporting a scalar directly to `as rhizome`, `as rhizome.calendar`, or `as rhizome.tasks`, referencing an unknown `rhizome.<domain>` root, or mistyping a reserved configuration key (`rhizome.calender.workdays`, `rhizome.calendar.hemispere`) fails Pass 1 (`TEMPLATE_SYNTAX_ERROR` / `SYNTAX_ERROR`) with a 1-click `Diagnostic.actions` fix-it on single-edit-distance typos (`docs/spec/Editor Ergonomics and Autocomplete.md` §4.2).
+     - Beneath `rhizome.calendar`, reserved configuration leaves (`workdays`, `hemisphere`, `seasons`, `observedHolidays`) and non-working `holidays.<name>` coexist with open-ended user date/interval anchor categories `rhizome.calendar.<category>.<name>` (`birthdays`, `anniversaries`, `memorials`, `workshops`, `conferences`, `sprints`, etc.; see `docs/spec/Task Management.md` §4.4).
+3. **Declaration-vs.-evaluation contract & sole implicit-import exception:**
+   - Across all user exports, `{% export %}` is purely an upfront vault-wide name declaration indexed in local IndexedDB (`ExportGraph`), and evaluation occurs only when a consumer explicitly writes `{% import %}` or `@import.*`.
+   - **Sole documented exception:** Reserved `rhizome.*` exports (`rhizome.calendar.*`, `rhizome.tasks.*`) are implicitly read on demand by Rhizome's corresponding subsystem routines via `ExportGraph` and `ExportValueCache` (`B.2`), recording `'rhizome.<domain>'` in `ExportGraph` reverse subscriptions so editing `Calendar.md` reactively refreshes dependent views. Local codeblock variables or `{% import ... as calendar %}` bindings (`B.3`) have **zero** implicit effect on Rhizome subsystem routines.
+4. **Per-key `B.1` fallback ("Judge, don't sentence"):**
+   - Each reserved `rhizome.*` configuration key is validated independently at read time; if an individual key has an invalid value type or evaluates to the `'INVALID'` clash/cycle sentinel, Rhizome logs a diagnostic warning via `LoggerPort` and falls back to the hardcoded built-in default (`B.1`) for that key alone while keeping sibling valid keys active.
 
 ---
 
@@ -90,8 +104,9 @@ When `vault.on('rename', (file, oldPath))` fires for a Markdown note:
 1. **Two collision classes (symmetric, order-independent):**
    - **Exact leaf clash:** Two or more producer sites declare the exact same canonical `<ExportPath>` (e.g., `Note A.md` and `Note B.md` both export `project.finish`, two codeblocks in `Note A.md` both export `project.finish`, or a single `{% export %}` lists duplicate `as project.finish` targets).
    - **Scalar/namespace prefix clash:** One producer site exports `<P>` (`{% export 42 as project %}`) while another producer site exports `<P>.<rest>` (`{% export @today as project.finish %}`), colliding a leaf value with an object namespace.
-2. **Live CodeMirror 6 buffer self-exclusion:**
+2. **Live CodeMirror 6 buffer self-exclusion & index-ignored note clash suppression:**
    - While editing `activeNotePath` in Source mode or Live Preview before `BodyScanCache` flushes to disk/IndexedDB, `@codemirror/lint` calls `exportGraph.validateNoteDeclarations(activeNotePath, liveBufferDeclarations)`, which masks `activeNotePath`'s persisted index entries and checks `liveBufferDeclarations` against (a) itself (intra-note duplicate/prefix clashes) and (b) all other notes in `ExportGraph`. Typing inside the legitimate owner note **never** triggers a false clash against its own saved state.
+   - **Index-ignored note suppression:** When `activeNotePath` is an index-excluded note (`TemplateDirectory`—`templatesFolder`, `partialsFolder`, `layoutsFolder`—`RhizomeSettings.excludedFolders`, or a note carrying frontmatter `◊Rhizome: {"001": ...}`), `@codemirror/lint` runs intra-note duplicate/prefix validation, Pass-1 purity checks, and §1.3 `rhizome.*` schema typo lints on `liveBufferDeclarations`, while **suppressing cross-note `ExportGraph` clash errors** against active vault notes so dormant starter templates (such as a `Calendar.md` setup template in `templatesFolder`) and documentation examples never trigger false clash diagnostics.
 3. **Clickable peer links & runtime `'INVALID'` conflict sentinel:**
    - Every clash diagnostic in `@codemirror/lint` hover tooltips and in `rhizome-sample` (`Template Walkthrough -> Things to Check` on both the producer and any consumer) formats conflicting definitions as clickable internal links with 1-based line numbers:
      `Export 'project.finish' clashes with [[Roadmap/Q1 Plan]] (line 14). Rename one export path so each export has a single owner.`
@@ -145,7 +160,7 @@ User-facing documentation (`README.md`, `docs/user/reference/`, `docs/user/expla
 
 1. `{% export %}`, `{% import %}`, and `@import` **never create, edit, or modify vault files**.
 2. `ExportGraph` indexes static export and import declarations in local IndexedDB (`BodyScanCache`) alongside Rhizome's offline note index.
-3. Importing a value evaluates the upstream note's exporting codeblock **read-only in memory** on demand (subject to `excludedFolders` and `TemplateDirectory` boundaries).
+3. Importing a value evaluates the upstream note's exporting codeblock **read-only in memory** on demand (subject to `excludedFolders` and `TemplateDirectory` boundaries; reserved `rhizome.*` system exports are the sole implicitly consumed namespace per §1.3).
 
 ---
 

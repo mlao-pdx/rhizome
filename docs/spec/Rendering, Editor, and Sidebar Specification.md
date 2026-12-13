@@ -35,26 +35,31 @@
 - Selections overlapping hidden `!` syntax (including `!` PositionMarkers) reveal it first (_what you can't see, you can't accidentally delete_, except explicit whole-line commands like Delete Line).
 - Visibility freezes during active IME composition (`compositionstart` .. `compositionend`).
 
-### 2.3 Typing Aid (`EditorView.inputHandler`)
+### 2.3 Typing Aid (`EditorView.inputHandler`) & Prose Inline Commands
 
-Active in Source mode and Live Preview outside excluded ranges:
+Active in Source mode and Live Preview outside excluded ranges (freezing during active IME composition; see [`Editor Ergonomics and Autocomplete.md`](./Editor%20Ergonomics%20and%20Autocomplete.md) §1, §3.2, & §4.1 for full zone, `EditorSuggest`, and command rules):
 
-- Typing `.` or `!` immediately after `%%` completes the closing comment pair around the caret: `%%.^%%` or `%%!^%%` (serving both `single` inline properties and `.` / `!` PositionMarkers).
-- Typing `~` immediately after `%%` inserts the paired skeleton `%%~^::%%%%%%`; pressing `Tab` while inside the `~` classifier jumps the caret past `::%%` into the content slot (`%%~k::%%^%%%%`).
+- **Paired sigiled openers:** Typing `.` or `!` immediately after `%%` completes the closing comment pair around the caret: `%%.^%%` or `%%!^%%` (serving both `single` inline properties and `.` / `!` PositionMarkers).
+- **`~` pair skeleton & `::` / `Tab` slot jump:** Typing `~` immediately after `%%` inserts the paired skeleton `%%~^::%%%%%%`. Pressing `Tab` (when no `EditorSuggest` popup is open) or typing `::` while inside the `~` classifier steps over `::%%` directly into the content slot (`%%~k::%%^%%%%`).
+- **Eat-on-close overtype, empty-`Backspace` cleanup, & stateless `Tab` exit:** Typing `%` immediately before a closing `%%` or `%%%%` steps over the closer instead of duplicating `%`; pressing `Backspace` inside an empty newly paired `%%.^%%`, `%%!^%%`, or `%%~^::%%%%%%` removes both sides cleanly; and pressing `Tab` (when no `EditorSuggest` popup is open) immediately before closing `%%`, `%%%%`, or the closing backtick run of an `` `◊ ...` `` span hops the caret past the closing delimiter.
+- **Percentage closer-run guard (`50% %%`):** Typing `%` immediately before closing `%%` inside a `.` or `!` inline property (`%%.pct:: 50^%%` + `%`) inserts `"% "` (`%%.pct:: 50% ^%%`) so percentage values never fuse with `%%` into a malformed `%%%` closer run.
+- **Prose authoring commands (zero default hotkeys):**
+  - **Wrap selection as inline property** (`id: 'wrap-selection-inline-property'`): Wraps a non-empty prose selection `<sel>` as `%%~^::%%<sel>%%%%` with the caret placed in the key/classifier slot (or inserts `%%.^%%` at an empty cursor).
+  - **Cycle inline visibility mode** (`id: 'cycle-inline-visibility-mode'`): Cycles `.` $\to$ `!` $\to$ `~` $\to$ `.` losslessly on Rhizome inline properties (preserving key, classifier contexts, tags, and value) and `plain` $\to$ `.` $\to$ `!` $\to$ `plain` on standalone PositionMarkers.
 
-### 2.4 Linter Diagnostics (`@codemirror/lint`, No Gutter)
+### 2.4 Linter Diagnostics & Quick-Fixes (`@codemirror/lint`, No Gutter)
 
-Runs in Source mode and Live Preview, suppressing diagnostics on whichever attempt the caret currently touches:
+Runs in Source mode and Live Preview, suppressing diagnostics on whichever attempt the caret currently touches, and attaching 1-click CodeMirror 6 `Diagnostic.actions` buttons wherever a single deterministic rewrite resolves the hazard ([`Editor Ergonomics and Autocomplete.md`](./Editor%20Ergonomics%20and%20Autocomplete.md) §4.2):
 
 - **Unclosed plain-line `%%` (`warning` severity):** Reports how many lines (up to line `X` or EOF) are hidden by the unclosed block comment, plus warnings when closed inside a table or across mismatched blocks.
 - **Unclosed container-line `%%` (`info` severity):** Notes bounded hiding up to the next blank line.
 - **Failed sigiled property attempts (`info` severity):**
-  - `no-assignment` with `hasSingleColon`: _"no `::` found"_.
-  - `text-after-header` on `~`: _"Move value after closing `%%`: `%%~key::%%value%%%%`"_.
+  - `no-assignment` with `hasSingleColon`: _"no `::` found"_ (`Diagnostic.actions`: **Change `:` to `::`**).
+  - `text-after-header` on `~`: _"Move value after closing `%%`: `%%~key::%%value%%%%`"_ (`Diagnostic.actions`: **Move value into `~` content**).
   - `no-closer` / `bad-closer` on `~`, `invalid-classifier`, `control-character`.
-  - Percent-run / closer-escape hazard (`%%%` or `\%%` at closer): suggests adding a space before closing `%%` (`50% %%`).
+  - Percent-run / closer-escape hazard (`%%%` or `\%%` at closer): suggests adding a space before closing `%%` (`50% %%`; `Diagnostic.actions`: **Insert space before `%%`**).
 - **Failed PositionMarker attempts (`info` severity):**
-  - `invalid-position-marker` (unknown leading `◊<word>` directive such as `%% ◊preprend %%` or sigiled `%%! ◊apend %%`): suggests `◊prepend` or `◊append` (rather than `"no :: found"`).
+  - `invalid-position-marker` (unknown leading `◊<word>` directive such as `%% ◊preprend %%` or sigiled `%%! ◊apend %%`): suggests `◊prepend` or `◊append` (rather than `"no :: found"`, with `Diagnostic.actions`: **Change to `◊prepend`** / **`◊append`**).
   - `mid-line-position-marker` (valid `◊prepend` / `◊append` comment sharing a line with other text/comments or indented by `>= 4` columns / `\t`, such as `## Log %% ◊append %%`): notes that a PositionMarker must sit alone on a non-indented (`0..3`-space) line to act as an insertion anchor.
 
 ## 3. Read-Only Inline Properties Sidebar & Settings

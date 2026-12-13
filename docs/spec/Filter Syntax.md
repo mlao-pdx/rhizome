@@ -25,7 +25,11 @@ Queries operate directly on the exact 11-field `VaultQueryMatch` model with **ze
 - **Closed-World string collections:** `tags` (lowercased, `#`-stripped; `#tag/sub` shorthand performs prefix-hierarchical matching), `aliases`, `cssclasses`.
 - **Closed-World object-array collections:**
   - `headings` (`text`, `level`, `origin`)
-  - `tasks` (`text`, `status`, `symbol`, `done`, `priority`, `due`, `scheduled`, `start`, `created`, `completed`, `cancelled`, `repeat`, `id`, `dependsOn`, `tags`, `origin`)
+  - `tasks` (`text`, `status`, `symbol`, `done`, `priority`, `planned`, `started`, `due`, `ended`, `completed`, `cancelled`, `duration`, `effort`, `recurrence`, `created`, `modified`, `id`, `dependsOn`, `blocked`, `tags`, `origin`; see [`Task Management.md`](./Task%20Management.md) §2.3):
+    - `status` $\in$ `{"todo", "in_progress", "done", "cancelled", "non_task"}`; `done` is strictly `status == "done"` (`false` on `"cancelled"` and `"non_task"`); `priority` ranks `highest > high > medium > normal > low > lowest` (legacy `[!]` and `critical` normalize to `"highest"`).
+    - `planned` / `started` and `due` / `ended` represent half-open `PlainDate` intervals (`completed` projects `ended` when `status == "done"`, `cancelled` projects `ended` when `status == "cancelled"`, and `duration` computes half-open `effectiveEnd.end - effectiveStart.start` as a positive integer-day `Duration` where `effectiveStart = started ?? planned` and `effectiveEnd = ended ?? due`, else `null` / `VACUOUS`).
+    - `effort` parses `(Effort:...)` as a crisp `Duration` / `number` or `48`-byte `UncertainSpec` and is strictly `null` (`VACUOUS`) when omitted—never defaulting to `duration`; `blocked` is an $O(1)$ date-free 1-hop open-predecessor check via `TaskBlockIndex` (`false` when `done`, `cancelled`, or unresolved).
+    - Legacy `obsidian-tasks` emojis and Dataview task signifiers map forgivingly on read (`🛫` and `⏳`/`⌛` $\to$ `planned`; `🔁` and `[repeat::]` $\to$ `recurrence`; `✅`/`❌` $\to$ `ended` + `completed`/`cancelled`; `🆔` unified with trailing `^block-id` as `id`; `⛔` $\to$ `dependsOn`).
   - `links` (`target`, `path`, `subpath`, `label`, `source`, `property`, `origin`)
   - `embeds` (`target`, `path`, `subpath`, `label`, `source`, `property`, `origin`)
   - `blocks` (`id`, `origin`)

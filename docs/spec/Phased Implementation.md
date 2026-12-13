@@ -1,6 +1,6 @@
 # Phased Implementation
 
-Rhizome's remaining implementation follows the **data, parser, and verification dependency graph**: standing up live-Obsidian verification first (Stage 0), building shared `@core` scanner and index primitives once up front (Stage 1), syncing incremental user reference docs alongside template/codeblock upgrades (Stages 2–4), isolating CodeMirror 6 Live Preview atomic-caret math and unresolved-link UI hooks into focused adapters (Stages 4.5 & 5), layering calibrated Hubbard uncertainty, visualizations, and cross-codeblock exports/imports cleanly atop the settled runtime (Stage 5.5), and finishing with unattended stateful soak testing plus visual Diátaxis documentation (Stage 6).
+Rhizome's remaining implementation follows the **data, parser, and verification dependency graph**: standing up live-Obsidian verification first (Stage 0), building shared `@core` scanner and index primitives once up front (Stage 1), syncing incremental user reference docs alongside template/codeblock upgrades (Stages 2–4), isolating CodeMirror 6 Live Preview atomic-caret math and unresolved-link UI hooks into focused adapters (Stages 4.5 & 5), layering calibrated Hubbard uncertainty, visualizations, cross-codeblock exports/imports, and clean-break `NormalizedTask` schema alignment cleanly atop the settled runtime (Stage 5.5), unifying language-wide editor ergonomics, commands, quick-fixes, and `EditorSuggest` autocomplete across all active zones before `v1.0` freeze (Stage 5.6), finishing core verification with unattended stateful soak testing plus visual Diátaxis documentation (Stage 6), and delivering Pele Mermaid visualizations (Post-Core Track `P`) alongside opt-in Uncertainty-Native Task Management (Post-Core Track `T`).
 
 > [!TIP] How to Pick Up the Next Work Chunk
 >
@@ -18,9 +18,11 @@ flowchart TD
   S3["Stage 3: Non-Interactive One-Time Tags & PositionMarkers (3.1 -> 3.2 -> 3.3)"]
   S4["Stage 4: Interactive Modals & Template Triggers (4.1 -> 4.2 -> 4.3 -> 4.4 -> 4.5)"]
   S5["Stage 5: Inline Property CM6 UX, Linter, & Sidebar (5.1 -> 5.2 -> 5.3 -> 5.4)<br/>(5.1–5.3 independent after 1.4; 5.4 docs use 2.0b)"]
-  S55["Stage 5.5: Hubbard Uncertainty Engine, Visualizations, & Cross-Codeblock Exports (5.5a -> 5.5b -> 5.5c)"]
+  S55["Stage 5.5: Hubbard Uncertainty Engine, Visualizations, Cross-Codeblock Exports, & Task Schema Alignment (5.5a -> 5.5b -> 5.5c -> 5.5d)"]
+  S56["Stage 5.6: Editor Ergonomics, Commands, & Autocomplete (5.6a -> 5.6b -> 5.6c)"]
   S6["Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass (6.1 -> 6.2)"]
-  Post["Post-Core Track: | visualize & VizLockStore (P.1)"]
+  PostP["Post-Core Track P: | visualize & VizLockStore (P.1)"]
+  PostT["Post-Core Track T: Uncertainty-Native Task Management (T.1 -> T.2 -> T.3 -> T.4)"]
 
   Base --> S0
   S0 --> S1
@@ -33,8 +35,10 @@ flowchart TD
   S20 -.-> S5
   S4 --> S55
   S5 --> S55
-  S55 --> S6
-  S6 -.-> Post
+  S55 --> S56
+  S56 --> S6
+  S6 -.-> PostP
+  S6 -.-> PostT
 ```
 
 ---
@@ -71,20 +75,28 @@ flowchart TD
 | `[x]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
 | `[x]`  | **Chunk 3.3**  | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                  | `3.2`                               |
 | `[x]`  | **Chunk 4.1**  | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                               | `3.3`                               |
-| `[ ]`  | **Chunk 4.2**  | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), & `CollectTemplateInputs` authoring command                                                                                           | `4.1`                               |
-| `[ ]`  | **Chunk 4.3**  | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`) & `TemplateMapping` settings                                                                                         | `4.2`                               |
+| `[ ]`  | **Chunk 4.2**  | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), `CollectTemplateInputs`, & `Reset template preview inputs` commands                                                                   | `4.1`                               |
+| `[ ]`  | **Chunk 4.3**  | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`, empty-body `prepend`/`append` newline skip) & `TemplateMapping` settings                                             | `4.2`                               |
 | `[ ]`  | **Chunk 4.4**  | Stage 4   | `InsertTemplateAtSelections` (`@selections`/`@selection`/`@clipboard`, single-Undo CM6 `changeByRange`, YAML offset shift)                                                                                  | `4.3`                               |
 | `[ ]`  | **Chunk 4.5**  | Stage 4   | `NewNoteFromUnresolvedLink` isolated adapter (Live Preview, Reading View, Mobile tap, `editor-menu`)                                                                                                        | `4.4`                               |
-| `[ ]`  | **Chunk 5.1**  | Stage 5   | CM6 `inputHandler` typing aids (`%%.`, `%%!`, `%%~` + `Tab`) & `@codemirror/lint` inline-property/marker diagnostics                                                                                        | `1.4`                               |
+| `[ ]`  | **Chunk 5.1**  | Stage 5   | CM6 prose inline typing aids (`%%.`, `%%!`, `%%~` + `::`/`Tab`, eat-on-close, `50% %%` spacing), prose inline commands, & `@codemirror/lint` `Diagnostic.actions`                                           | `1.4`                               |
 | `[ ]`  | **Chunk 5.2**  | Stage 5   | CM6 `StateField` Live Preview decorations (`~`, `.`, `bare`, `.` `PositionMarkers`, & opt-in plain-comment collapse toggle)                                                                                 | `5.1`                               |
 | `[ ]`  | **Chunk 5.3**  | Stage 5   | Collapsed `!` (`single` & `!` `PositionMarkers`) `atomicRanges`, single-caret-stop / bare-Backspace filters, & IME freeze                                                                                   | `5.2`                               |
 | `[ ]`  | **Chunk 5.4**  | Stage 5   | Read-only Inline Properties Sidebar view (caret highlight, scroll-along, click-to-jump) & Stage 5 Reference docs                                                                                            | `5.3`, `2.0b`                       |
 | `[ ]`  | **Chunk 5.5a** | Stage 5.5 | Hubbard `~...~` uncertainty core (`pert90`, `N = 2,000` QMC), `48`-byte `UncertainSpec`, `NumericIntervalDrop`, postfix `%`, lifted reducers, `\| estimate`, `\| choose:`, & `>= 50%` 4VL collapse          | `4.5`, `5.4`                        |
 | `[ ]`  | **Chunk 5.5b** | Stage 5.5 | Theme-only sparklines & micro-bars, `\| plot` density/CDF chart, `\| drivers` Spearman Tornado/Decision-Flip card, `\| dist`/`\| cmp` Base64 hydration, & scenario-muxed `RhizomeIfTag` (`[!uncertain]`)    | `5.5a`                              |
-| `[ ]`  | **Chunk 5.5c** | Stage 5.5 | Cross-codeblock `{% export %}` / `{% import %}` / `@import`, IndexedDB `ExportGraph` (clash/cycle CM6 linting & $O(1)$ renames), headless `ExportValueCache`, & Stage 5.5 Reference/README docs             | `5.5b`                              |
-| `[ ]`  | **Chunk 6.1**  | Stage 6   | Weighted Stateful Soak engine, Quarantine-and-Branch (`.soak-findings/`), & Five Oracles burn-in                                                                                                            | `4.5`, `5.4`, `5.5c`                |
-| `[ ]`  | **Chunk 6.2**  | Stage 6   | Diátaxis `tutorials/` & `how-to/` guides, automated clipped `dev:screenshot` PNGs, Gifox captures, & Publish readiness                                                                                      | `6.1`                               |
-| `[ ]`  | **Chunk P.1**  | Post-Core | Visualization filter (`\| visualize`) & `VizLockStore`                                                                                                                                                      | `6.2`                               |
+| `[ ]`  | **Chunk 5.5c** | Stage 5.5 | Cross-codeblock `{% export %}` / `{% import %}` / `@import`, `rhizome.*` schema lints, IndexedDB `ExportGraph` (ignored-note clash suppression & $O(1)$ renames), `ExportValueCache`, & Stage 5.5 docs      | `5.5b`                              |
+| `[ ]`  | **Chunk 5.5d** | Stage 5.5 | `NormalizedTask` clean-break 21-field schema (`planned`, `started`, `due`, `ended`, `duration`, `effort`, `recurrence`, `modified`, `blocked`, strict `done`) & $O(1)$ `TaskBlockIndex` alignment           | `5.5c`                              |
+| `[ ]`  | **Chunk 5.6a** | Stage 5.6 | Shared 5-zone region resolver + raw `partials/`/`layouts/` CM6 support, paired openers + eat-on-close + stateless `Tab` exit + GFM table `\\\|` escaping, 3 block commands, & Pass-1 lint quick-fixes       | `5.4`, `5.5d`                       |
+| `[ ]`  | **Chunk 5.6b** | Stage 5.6 | Canonical `@core` `CompletionRegistry` & static grammar `EditorSuggest` (Categories `1`, `2`, & `4` follow-ups + `Enter`-safe exact ` ```rhizome ` rule)                                                    | `5.6a`                              |
+| `[ ]`  | **Chunk 5.6c** | Stage 5.6 | Zero-disk-IO index- & vault-backed catalog `EditorSuggest` (Category `3` with Lucide property-type icons, contexts, partials/layouts, `ExportGraph` + `rhizome.*`, AST symbols, subpaths) & Stage 5.6 docs  | `5.6b`                              |
+| `[ ]`  | **Chunk 6.1**  | Stage 6   | Weighted Stateful Soak engine (including Stage `5.6` authoring actions), Quarantine-and-Branch (`.soak-findings/`), & Five Oracles (`.modal-container` + `.suggestion-container`) burn-in                   | `4.5`, `5.4`, `5.6c`                |
+| `[ ]`  | **Chunk 6.2**  | Stage 6   | Diátaxis `tutorials/` & `how-to/` guides, automated clipped `dev:screenshot` PNGs, Gifox captures (including Stage `5.6` authoring UX), & Publish readiness                                                 | `6.1`                               |
+| `[ ]`  | **Chunk P.1**  | Track P   | Visualization filter (`\| visualize`, `@core` `CompletionRegistry` registration, clean-break `NormalizedTask` fields) & `VizLockStore`                                                                      | `6.2`                               |
+| `[ ]`  | **Chunk T.1**  | Track T   | 7-key `(Key:Value)` + `^block-id` parser, 4-tier copy-on-write waterfall, `(Effort:...)` crisp/`UncertainSpec` + `\| drivers` `[[Note#^id\|text]]` provenance, & `tasksEnabled` opt-in setting              | `6.2`                               |
+| `[ ]`  | **Chunk T.2**  | Track T   | Half-open `[start, end)` variance, 4-primitive `PlainDate` & recurrence engine, Gregorian + ported Christian/Hebrew/Islamic/Chinese/Indian (`< 0.5 KB`) holidays, & `rhizome.calendar.*` (`B.2 ▷ B.1`)      | `T.1`                               |
+| `[ ]`  | **Chunk T.3**  | Track T   | CM6 Live Preview task decorations & popovers, Reading View post-processor (`[data-rhizome-block]` guard), 4-state cycling & 3-tier `Vault.process()`, `\| tasks` filter, & `rhizome.tasks.briefing` Modal   | `T.2`                               |
+| `[ ]`  | **Chunk T.4**  | Track T   | `task-line` `RhizomeTaskSuggest` (`^block-id` & `(Blocks:...)` linker, single-Undo `+ Create blocker`, live ISO holiday/calendar dates), CM6 task lints, `ConflictDiffModal`, soak, & Task/Calendar guides  | `T.3`                               |
 
 ---
 
@@ -435,27 +447,27 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
   - Keep `4.1` pure `@core/templates` headless unit + property gated; live modal and loop-rejection UX scenarios execute immediately in Chunk `4.2` once `PromptModal` and `SuggestModal` mount.
 - **Done Gate:** `npm test` and `npm run test:properties` cover Pass 1 loop rejection (including across partials), clock pause accounting, and `@input` single- and multi-select touched/overwrite/skip transitions.
 
-### `[ ]` Chunk 4.2 — `PromptModal`, `SuggestModal` (`multiple: true`), & `CollectTemplateInputs` Command
+### `[ ]` Chunk 4.2 — `PromptModal`, `SuggestModal` (`multiple: true`), `CollectTemplateInputs`, & `Reset template preview inputs`
 
 - **Depends on:** `4.1`
-- **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{% prompt %}`, `{% suggest %}`, `CollectTemplateInputs`)
+- **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{% prompt %}`, `{% suggest %}`, `CollectTemplateInputs`), `docs/spec/Editor Ergonomics and Autocomplete.md` (§4.1)
 - **Target Modules:** `src/ui/`, `src/core/templates/`, `src/main.ts`, `tests/obsidian/features/`
 - **Scope:**
   - Build Obsidian `PromptModal` (`text`, `multiline`, `number`, `checkbox`, `date`, `datetime`, humanized labels from `<TargetPath>`, skipping already-compatible touched fields, `Escape` cancelling the entire `TemplateTrigger`) and `SuggestModal` (single-select `FuzzySuggestModal` when `multiple` is omitted/`false`, and multi-select fuzzy picker storing a frozen `T[]` array when `multiple: true`, displaying note basename/path while binding full note object(s), wrapping scalar candidates in single-element arrays, `Escape` cancelling with zero writes) using unified `<ArgList>` syntax (`{% prompt text: "Untitled" as title, multiline: "" as summary %}` and `{% suggest query.characters as cast, multiple: true %}`).
-  - Wire the **`CollectTemplateInputs`** authoring command (`checkCallback` active whenever `ActiveNote` is in `TemplateDirectory` regardless of Source vs. Reading tab focus, `view.save()` buffer flush, full top-to-bottom in-memory pass under `InteractiveRenderBudget` with zero disk writes, ephemeral snapshot keyed by `ActiveNote.path` storing `@input` + simulated `@created`, prior-snapshot modal default seeding with fresh untouched state, reactive pane refresh preserving tab focus, and cleanup when all leaves for that Template close).
-  - Add live BDD `.feature` scenarios driven via Chunk `0.4`'s Rung 1 CDP probe covering multi-field `PromptModal` and single-/multi-select `SuggestModal` submission, `@input` touched-field skipping, Pass 1 loop-rejection error surfacing, `Escape` cancellation with zero side effects, and `CollectTemplateInputs` reactive preview seeding.
-- **Done Gate:** `npm test` and `npm run test:obsidian` pass across all Rung 1 CDP modal and `CollectTemplateInputs` `.feature` scenarios.
+  - Wire the **`CollectTemplateInputs`** authoring command (`checkCallback` active whenever `ActiveNote` is in `TemplateDirectory` regardless of Source vs. Reading tab focus, `view.save()` buffer flush, full top-to-bottom in-memory pass under `InteractiveRenderBudget` with zero disk writes, ephemeral snapshot keyed by `ActiveNote.path` storing `@input` + simulated `@created`, prior-snapshot modal default seeding with fresh untouched state, reactive pane refresh preserving tab focus, and cleanup when all leaves for that Template close) alongside its companion **`Reset template preview inputs`** command (`id: 'reset-template-preview-inputs'`, zero default hotkeys, `checkCallback` active whenever `ActiveNote` is in `TemplateDirectory` and holds a stored preview snapshot, clearing that snapshot and refreshing open reactive panes).
+  - Add live BDD `.feature` scenarios driven via Chunk `0.4`'s Rung 1 CDP probe covering multi-field `PromptModal` and single-/multi-select `SuggestModal` submission, `@input` touched-field skipping, Pass 1 loop-rejection error surfacing, `Escape` cancellation with zero side effects, and `CollectTemplateInputs` + `Reset template preview inputs` reactive preview seeding/clearing.
+- **Done Gate:** `npm test` and `npm run test:obsidian` pass across all Rung 1 CDP modal, `CollectTemplateInputs`, and `Reset template preview inputs` `.feature` scenarios.
 
 ### `[ ]` Chunk 4.3 — `NewNoteFromTemplate` Multi-Block Commits & `TemplateMapping` Settings
 
 - **Depends on:** `4.2`
-- **Authoritative Specs:** `docs/spec/One-time Templates.md` (`TabMode`, `CreateBlock`, `InsertBlock`, `TemplateMapping`, `NewNoteFromTemplate`)
-- **Target Modules:** `src/adapters/template-runner.ts`, `src/settings.ts`, `src/main.ts`, `tests/obsidian/features/`, `docs/user/reference/`
+- **Authoritative Specs:** `docs/spec/One-time Templates.md` (`PositionMarkers`, `TabMode`, `CreateBlock`, `InsertBlock`, `TemplateMapping`, `NewNoteFromTemplate`)
+- **Target Modules:** `src/core/templates/position-marker-editor.ts`, `src/adapters/template-create-committer.ts`, `src/adapters/template-runner.ts`, `src/settings.ts`, `src/main.ts`, `tests/obsidian/features/`, `docs/user/reference/`
 - **Scope:**
   - Upgrade `NewNoteFromTemplate` to execute `CreateBlocks` independently in document order and concatenate `InsertBlocks` with `\n\n` (sharing heading state, merging staged `{% frontmatter %}`, resolving `TabMode` precedence across blocks, and tracking `{% cursor %}` offsets) under `LongFormRenderBudget`.
-  - Commit `prepend` / `append` edits atomically via `Vault.process()`, apply frontmatter via `FileManager.processFrontMatter()`, and place `{% cursor %}` selection(s) after frontmatter mutation completes.
-  - Add `TemplateMapping` configuration in `src/settings.ts` (above the **Diagnostics** sub-page bar) plus the companion _Create new note from chosen template_ command that always opens `TemplatePicker` even in mapped folders; add live BDD `.feature` scenarios using Chunk `0.4`'s Rung 1 CDP/Settings probe to verify `TemplateMapping` Settings UI edits, mapped-folder auto-selection vs. _Create new note from chosen template_, and multi-block `CreateBlock` + concatenated `InsertBlock` commits; update `docs/user/reference/`.
-- **Done Gate:** `npm test`, `npm run test:obsidian` (`CreateBlock` + `InsertBlock`, `TabMode`, live Settings UI `TemplateMapping` vs. explicit picker, `{% cursor %}`), and `node scripts/sync-user-docs.mjs --check` pass.
+  - Commit `prepend` / `append` edits atomically via `Vault.process()` (skipping body `PositionMarker` / fallback insertion completely when an edit step renders `""` alongside staged `{% frontmatter %}` mutations on an existing target note so zero body newlines are added), apply frontmatter via `FileManager.processFrontMatter()`, and place `{% cursor %}` selection(s) after frontmatter mutation completes.
+  - Add `TemplateMapping` configuration in `src/settings.ts` (above the **Diagnostics** sub-page bar) plus the companion _Create new note from chosen template_ command that always opens `TemplatePicker` even in mapped folders; add live BDD `.feature` scenarios using Chunk `0.4`'s Rung 1 CDP/Settings probe to verify `TemplateMapping` Settings UI edits, mapped-folder auto-selection vs. _Create new note from chosen template_, empty-body frontmatter-only `prepend`/`append` edits, and multi-block `CreateBlock` + concatenated `InsertBlock` commits; update `docs/user/reference/`.
+- **Done Gate:** `npm test`, `npm run test:obsidian` (`CreateBlock` + `InsertBlock`, empty-body `prepend`/`append` zero-newline guard, `TabMode`, live Settings UI `TemplateMapping` vs. explicit picker, `{% cursor %}`), and `node scripts/sync-user-docs.mjs --check` pass.
 
 ### `[ ]` Chunk 4.4 — `InsertTemplateAtSelections` (Single-Undo CM6 `changeByRange` & YAML Offset Shift)
 
@@ -483,15 +495,16 @@ Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2)
 
 Chunks 5.1–5.3 are independent of Stages 2–4 once Chunk `1.4` is complete—building directly on Chunk `0.4`'s Rung 1 CDP/CM6-lint probe and Chunk `1.4`'s baseline inline-expression/lint BDD suite (with Chunk 5.4's reference-doc sync using Chunk 2.0); scheduled after Stage 4 on the linear critical path so core indexing and template features ship unblocked before CM6 atomic-caret polish.
 
-### `[ ]` Chunk 5.1 — CM6 Typing Aids (`%%.`, `%%!`, `%%~` + `Tab`) & Linter Diagnostics
+### `[ ]` Chunk 5.1 — CM6 Prose Inline Typing Aids, Prose Commands, & Linter `Diagnostic.actions`
 
 - **Depends on:** `1.4`
-- **Authoritative Specs:** `docs/spec/Rendering, Editor, and Sidebar Specification.md` (§2.3, §2.4), `docs/spec/Conformance Test Suite & Key Invariants.md`
-- **Target Modules:** `src/adapters/codemirror/`, `tests/obsidian/features/`
+- **Authoritative Specs:** `docs/spec/Rendering, Editor, and Sidebar Specification.md` (§2.3, §2.4), `docs/spec/Editor Ergonomics and Autocomplete.md` (§1.2, §1.3, §4.1, §4.2), `docs/spec/Conformance Test Suite & Key Invariants.md`
+- **Target Modules:** `src/adapters/codemirror/`, `src/main.ts`, `tests/obsidian/features/`
 - **Scope:**
-  - Implement CM6 `EditorView.inputHandler` typing aids in Source mode and Live Preview outside excluded ranges: `%%.` -> `%%.^%%`, `%%!` -> `%%!^%%`, and `%%~` -> `%%~^::%%%%%%` plus `Tab` jump from inside the `~` classifier into the content slot (`%%~k::%%^%%%%`).
-  - Implement `@codemirror/lint` diagnostics (no gutter, suppressed on whichever attempt the caret currently touches): unclosed plain-line `%%` line-count `warning` (plus table/mismatched-block warnings), unclosed container-line `%%` `info`, failed sigiled property `info` diagnostics (`"no :: found"`, `text-after-header`, `no-closer` / `bad-closer`, `invalid-classifier`, `control-character`, `%%%` / `\%%` closer hazard), and `PositionMarker` `info` diagnostics (`invalid-position-marker` and `mid-line-position-marker`).
-- **Done Gate:** `npm test` and `npm run test:obsidian` (live Rung 1 CDP typing-aid and `@codemirror/lint` `.feature` scenarios) pass.
+  - Implement CM6 `EditorView.inputHandler` and keymap typing aids in Source mode and Live Preview outside excluded ranges (freezing during IME composition): `%%.` -> `%%.^%%`, `%%!` -> `%%!^%%`, `%%~` -> `%%~^::%%%%%%` plus both `::` overtype and stateless `Tab` jump (when no `EditorSuggest` popup is open) from inside the `~` classifier into the content slot (`%%~k::%%^%%%%`), eat-on-close overtype over closing `%%` and `%%%%`, symmetric empty-pair `Backspace` cleanup, stateless `Tab` delimiter-hop past closing `%%`, `%%%%`, and closing `` ` `` of `` `◊ ...` ``, and `%` before closing `%%` auto-spacing (`50% %%`).
+  - Register zero-default-hotkey prose inline commands: **`Wrap selection as inline property`** (`id: 'wrap-selection-inline-property'`) and **`Cycle inline visibility mode`** (`id: 'cycle-inline-visibility-mode'`, cycling `.` -> `!` -> `~` -> `.` on inline properties and `plain` -> `.` -> `!` -> `plain` on standalone `PositionMarkers`).
+  - Implement `@codemirror/lint` diagnostics (no gutter, suppressed on whichever attempt the caret currently touches) with 1-click `Diagnostic.actions` quick-fixes on unambiguous hazards: unclosed plain-line `%%` line-count `warning` (plus table/mismatched-block warnings), unclosed container-line `%%` `info`, failed sigiled property `info` diagnostics (`"no :: found"` with `:` -> `::` quick-fix, `text-after-header` moving value into `~` content, `no-closer` / `bad-closer`, `invalid-classifier`, `control-character`, `%%%` / `\%%` closer hazard inserting space before `%%`), and `PositionMarker` `info` diagnostics (`invalid-position-marker` offering `◊prepend` / `◊append` quick-fix and `mid-line-position-marker`).
+- **Done Gate:** `npm test` and `npm run test:obsidian` (live Rung 1 CDP typing-aid, prose command, and `@codemirror/lint` quick-fix `.feature` scenarios) pass.
 
 ### `[ ]` Chunk 5.2 — Live Preview Decorations (`~`, `.`, `bare`, `PositionMarkers`, & Plain-Comment Collapse Toggle)
 
@@ -524,9 +537,9 @@ Chunks 5.1–5.3 are independent of Stages 2–4 once Chunk `1.4` is complete—
 
 ---
 
-## Stage 5.5: Hubbard Uncertainty Engine, Visualizations, & Cross-Codeblock Exports
+## Stage 5.5: Hubbard Uncertainty Engine, Visualizations, Cross-Codeblock Exports, & Task Schema Alignment
 
-Layers calibrated Hubbard `~...~` estimation, `N = 2,000` stratified Quasi-Monte Carlo distributions, monotone theme-only visualizations (`| plot`, `| drivers`), and cross-codeblock `{% export %}` / `{% import %}` / `@import` value sharing cleanly atop the settled Stage 3–4 one-time template and Stage 5 CM6/linter architecture—immediately before Stage 6 soak burn-in and Diátaxis visual captures.
+Layers calibrated Hubbard `~...~` estimation, `N = 2,000` stratified Quasi-Monte Carlo distributions, monotone theme-only visualizations (`| plot`, `| drivers`), cross-codeblock `{% export %}` / `{% import %}` / `@import` value sharing, and clean-break 21-field `NormalizedTask` alignment cleanly atop the settled Stage 3–4 one-time template and Stage 5 CM6/linter architecture—freezing all query/template field contracts ahead of Stage 5.6 autocomplete and `v1.0` soak/docs.
 
 ### `[ ]` Chunk 5.5a — Hubbard Uncertainty Core, `48`-Byte `UncertainSpec`, Lifted Expressions, & 4VL Collapse
 
@@ -556,50 +569,148 @@ Layers calibrated Hubbard `~...~` estimation, `N = 2,000` stratified Quasi-Monte
 - **Authoritative Specs:** `docs/spec/Exports and Imports.md` (§1–§5), `docs/spec/Uncertainty.md` (§3.3, §5.4), `docs/spec/Extended Explain Plan.md` (§7, §8), `docs/spec/User Documentation Pipeline Specification.md` (§1.1, §1.2, §4.2)
 - **Target Modules:** `src/adapters/body-scan-idb.ts`, `src/adapters/body-scan-cache.ts`, `src/core/templates/`, `src/adapters/`, `src/adapters/codemirror/`, `src/main.ts`, `tests/`, `tests/obsidian/features/`, `docs/user/`, `README.md`
 - **Scope:**
-  - Implement top-level `{% export <Expr> [as <ExportPath>], ... %}` (Pass-1 pure-producer & top-level guards), `{% import <ExportPath> [as <VarPath>], ... %}` (leaf & frozen namespace subtree bindings), and read-only `@import.<ExportPath>` across codeblocks and inline `` `◊ ...` `` spans (keeping `TargetPath` in `rhizome-arg-parser.ts` unchanged while using `<VarPath>` and `<ExportPath>` in prose/docs).
-  - Bump `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5`) in `src/adapters/body-scan-idb.ts` and build bidirectional `ExportGraph` (`TemplateDirectory` / `excludedFolders` / `◊Rhizome` `"001"` exclusion, $O(1)$ `rename(oldPath, newPath)` re-keying, symmetric exact-leaf & scalar/namespace prefix clash detection with live CM6 buffer self-exclusion and clickable `[[Note]] (line N)` links, SCC cycle detection across direct and parent-prefix imports, and runtime `'INVALID'` conflict sentinel).
-  - Implement demand-driven headless `ExportValueCache` (`SilentEmitter`, bit-for-bit parity with visual rendering via path-independent export seeds, `2,000`-scenario diamond correlation preservation, cross-note `[[Note Path|exportPath]]` `| drivers` WikiLinks, and transitive invalidation fan-out to `ActiveQueryRoster` and `InlineHostResolver`), `rhizome-sample` walkthrough + `cross-codeblock-exports` concept card, and Stage 5.5 `docs/user/reference/`, `docs/user/explanation/`, and `README.md` updates (universal top-half positioning + mandatory disclosure that `export`/`import` never modify vault files while `ExportGraph` uses local IndexedDB and `import` evaluates upstream notes read-only in memory).
-- **Done Gate:** `npm test`, `npm run test:properties` (`fast-check` `ExportGraph` rename/clash/cycle/rebuild equivalence), `npm run typecheck`, `npm run lint`, `npm run build`, `npm run audit:bundle`, `npm run test:obsidian` (live cross-note `export`/`import`, CM6 live-buffer clash/cycle linting, rename stability, diamond correlation, and `| drivers` cross-note WikiLink navigation `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass.
+  - Implement top-level `{% export <Expr> [as <ExportPath>], ... %}` (Pass-1 pure-producer & top-level guards), `{% import <ExportPath> [as <VarPath>], ... %}` (leaf & frozen namespace subtree bindings), read-only `@import.<ExportPath>` across codeblocks and inline `` `◊ ...` `` spans (keeping `TargetPath` in `rhizome-arg-parser.ts` unchanged while using `<VarPath>` and `<ExportPath>` in prose/docs), and static Pass-1 + CM6 `@codemirror/lint` validation for the reserved `rhizome.*` system export namespace (`rhizome.calendar.*`, `rhizome.tasks.*`, allowing open-ended `rhizome.calendar.<category>.<name>`).
+  - Bump `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5`) in `src/adapters/body-scan-idb.ts` and build bidirectional `ExportGraph` (`TemplateDirectory` / `excludedFolders` / `◊Rhizome` `"001"` exclusion, $O(1)$ `rename(oldPath, newPath)` re-keying, symmetric exact-leaf & scalar/namespace prefix clash detection with live CM6 buffer self-exclusion, cross-note clash suppression when editing index-ignored notes, clickable `[[Note]] (line N)` links, SCC cycle detection across direct and parent-prefix imports, and runtime `'INVALID'` conflict sentinel).
+  - Implement demand-driven headless `ExportValueCache` (`SilentEmitter`, bit-for-bit parity with visual rendering via path-independent export seeds, `2,000`-scenario diamond correlation preservation, cross-note `[[Note Path|exportPath]]` `| drivers` WikiLinks, and transitive invalidation fan-out to `ActiveQueryRoster` and `InlineHostResolver`), `rhizome-sample` walkthrough + `cross-codeblock-exports` concept card, and Stage 5.5 `docs/user/reference/`, `docs/user/explanation/`, and `README.md` updates (universal top-half positioning + mandatory disclosure that `export`/`import` never modify vault files while `ExportGraph` uses local IndexedDB and `import` evaluates upstream notes read-only in memory, noting reserved `rhizome.*` as the sole implicit-import exception).
+- **Done Gate:** `npm test`, `npm run test:properties` (`fast-check` `ExportGraph` rename/clash/cycle/rebuild equivalence and ignored-note clash suppression), `npm run typecheck`, `npm run lint`, `npm run build`, `npm run audit:bundle`, `npm run test:obsidian` (live cross-note `export`/`import`, `rhizome.*` typo linting, CM6 live-buffer clash/cycle linting, rename stability, diamond correlation, and `| drivers` cross-note WikiLink navigation `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass.
+
+### `[ ]` Chunk 5.5d — `NormalizedTask` Clean-Break Schema & `TaskBlockIndex` Alignment
+
+- **Depends on:** `5.5c`
+- **Authoritative Specs:** `docs/spec/Task Management.md` (§2.2, §2.3), `docs/spec/Filter Syntax.md` (§1), `docs/spec/Template Syntax.md` (§6), `docs/spec/Visualize.md` (§2)
+- **Target Modules:** `src/core/search/types.ts`, `src/core/search/collection-schema.ts`, `src/core/search/validator.ts`, `src/core/search/execution-plan.ts`, `src/core/search/evaluator.ts`, `src/core/search/oracle.ts`, `src/core/scanner/task-extractor.ts`, `src/core/scanner/task-signifiers.ts`, `src/core/templates/list-task-utils.ts`, `src/adapters/normalized-document-cache.ts`, `src/adapters/task-block-index.ts`, `docs/railroad/`, `docs/user/reference/`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Migrate `NormalizedTask` and `TASKS_FIELDS` (`collection-schema.ts`) to the clean-break 21-field schema ahead of Stage `5.6` and `v1.0`: `(text, status, symbol, done, priority, planned, started, due, ended, completed, cancelled, duration, effort, recurrence, created, modified, id, dependsOn, blocked, tags, origin)`, retiring `'on_hold'` (`[?]`/`[h]`/`[H]` forgivingly read as `'todo'`), making `done` strictly `status === 'done'`, normalizing legacy `[!]` and `critical` priority to `'highest'`, mapping legacy `🛫` (`start`) and `⏳`/`⌛` (`scheduled`) to `planned`, mapping `🔁` / `[repeat::]` to `recurrence`, unifying `id` with trailing `^block-id` (falling back on read to legacy `🆔` / `[id::]`), computing half-open positive integer-day `duration = effectiveEnd.end - effectiveStart.start` (`effectiveStart = started ?? planned`, `effectiveEnd = ended ?? due`, else `null`), and initializing `effort: null` and `modified: null` prior to Track `T`'s `(Effort:...)` / `(Change:...)` parser.
+  - Implement incremental in-memory `TaskBlockIndex` (`Map<string, { path, status, text }>`, maintained alongside `NormalizedDocumentCache` and `BacklinkIndex` with zero disk I/O) and wire $O(1)$ date-free 1-hop `blocked` evaluation on read (`false` when `done`/`cancelled`/`non_task`, empty `dependsOn`, or unresolved ID; `true` iff $\ge 1$ predecessor in `TaskBlockIndex` has `status === 'todo' || status === 'in_progress'`).
+  - Update `@core/search` (`validator.ts`, `execution-plan.ts`, `evaluator.ts`, `oracle.ts`, plus actionable Pass-1 migration hints on legacy `tasks.scheduled`, `tasks.start`, and `tasks.repeat`), `@core/templates`, `docs/railroad/` (`npm run docs:railroad`), `docs/user/reference/`, and unit/property/live-Obsidian BDD suites.
+- **Done Gate:** `npm test`, `npm run test:properties`, `npm run docs:railroad` (zero drift), `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass cleanly.
+
+---
+
+## Stage 5.6: Language-Wide Editor Ergonomics, Authoring Commands, & `EditorSuggest` Autocomplete
+
+Unifies paired delimiter handling, authoring commands, 1-click `@codemirror/lint` quick-fixes, and zero-disk-IO `EditorSuggest` completions across Zones 1–4 (fenced codeblocks, raw `partials/` and `layouts/` files, inline `` `◊ ...` `` expressions, and prose inline properties/`PositionMarkers`) immediately before Stage 6 soak burn-in and visual Diátaxis captures.
+
+### `[ ]` Chunk 5.6a — Shared 5-Zone Resolver, Paired Openers, Block Commands, & Lint Quick-Fixes
+
+- **Depends on:** `5.4`, `5.5d`
+- **Authoritative Specs:** `docs/spec/Editor Ergonomics and Autocomplete.md` (_Five Syntactic Activation Zones_, §1, §4.1, §4.2)
+- **Target Modules:** `src/adapters/codemirror/`, `src/adapters/rhizome-icon-suggest-regions.ts`, `src/main.ts`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Build the shared 5-zone `resolveEditorZone` classifier (`fence-info`, `template-outer`, `rhizome-script`, `query-body`, `inline-lozenge`, `inline-property`, `task-line` gated on `settings.tasksEnabled`, `inert`), extending CM6 analysis/linting and region resolution to raw post-frontmatter bodies of `${rhizomeFolder}/partials/**` and `${rhizomeFolder}/layouts/**` (Zone 2) without requiring code fences.
+  - Implement Category 1 CM6 typing ergonomics (IME-safe, single-Undo): `{{ ^ }}` (`-` $\to$ `{{- ^ -}}`), `{% ^ %}` (consuming Obsidian auto-paired `}`, `-` $\to$ `{%- ^ -%}`, `#` $\to$ `{% # ^ %}`), `Enter` auto-closing on the `10` paired block tags (`query`, `if`, `for`, `case`, `capture`, `heading`, `callout`, `block`, `rhizome`, `raw`) in both `template-outer` and delimiter-free `rhizome-script`, expression/`.`/`!` inline-property `~^~`, contextual regex `/^/`, classifier `.(` + `^)`, eat-on-close overtype, empty-`Backspace` pair cleanup, popup-aware stateless `Tab` delimiter-hop (`}}`, `%}`, `~`, `` ` ``, `%%`, `%%%%`), and GFM table-row `|` $\to$ `\|` auto-escaping inside `` `◊ ...` `` spans.
+  - Register zero-default-hotkey authoring commands (**`Toggle template whitespace trimming`**, **`Toggle sample workbench on codeblock`**, and **`Toggle comment in Rhizome block`**) and attach 1-click `@codemirror/lint` `Diagnostic.actions` quick-fixes across Pass-1 Query/Template/export lints (`@this` $\to$ `this`, `@query` $\to$ `query`, `=` $\to$ `==`, `AND`/`OR`/`NOT`, unspaced `-`, `file.ext`/`ctime`/`mtime`, `.( > X)` $\to$ `.(* > X)`, quoted property paths in filter slots, `unless`/`comment`/`body`/`compact`/`embed: true`, and `rhizome.*` single-edit-distance typos).
+- **Done Gate:** `npm test`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` (Rung 1 CDP paired-opener, `Enter` auto-close, stateless `Tab`, GFM table `\|`, raw `partials/`/`layouts/`, block commands, and 1-click lint quick-fix `.feature` suites) pass.
+
+### `[ ]` Chunk 5.6b — Canonical `@core` `CompletionRegistry` & Static Grammar `EditorSuggest`
+
+- **Depends on:** `5.6a`
+- **Authoritative Specs:** `docs/spec/Editor Ergonomics and Autocomplete.md` (§2, §5 `I001`)
+- **Target Modules:** `src/core/templates/`, `src/core/search/`, `src/adapters/`, `src/main.ts`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Build pure `@core` `CompletionRegistry` with automated unit parity assertions against registered tags (`rhizome-core-tags.ts`), core filters (`src/core/templates/index.ts`, leaving `visualize` for `P.1` and `tasks` for `T.3`), `file.*` and `OBJECT_COLLECTION_SCHEMAS` (`collection-schema.ts`), and `@` anchors/globals (`rhizome-context-scope.ts`).
+  - Implement `RhizomeLanguageSuggest` (`EditorSuggest`, `.suggestion-item.mod-complex`, `prepareFuzzySearch`, `renderResults`, `setIcon`, registered after `RhizomeIconSuggest` and `RhizomeInlineSuggest`) covering Category 2 static grammar and Category 4 follow-up affordances: `Enter`-safe `fence-info` (`null` on exact ` ```rhizome ` / ` ```rhizome-sample `; `[rhizome, rhizome-sample]` on incomplete prefix; `[rhizome-sample]` on ` ```rhizome- `; `from ""`, `active`, `closed` after space), context-gated tags & `end*` closers, sync-surface-filtered filters, `19` `@` temporal anchors + context-scoped `@*` globals, closed-world structural dot-paths (`file.*`, `this.*`, collection subfields, `@loop.*`, `@platform.*`, Uncertain & shaping Drops), `is [not]`, `9` duration units + `%`, query `search(...)` kwargs & graph arrows, `◊prepend` / `◊append`, `<ArgList>` option keys & closed enums, mandatory `as ` prompt, `for` / `assign` skeletons, `| estimate` $\to$ `| default: ~...~`, `| window` $\to$ `@prev` / `@next`, shaping $\to$ terminal renderer ranking, and uncertain predicate `>= 90%` hints.
+- **Done Gate:** `npm test` (including `CompletionRegistry` 1:1 parity checks), `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` (Rung 1 CDP static-grammar and `Enter`-safe fence `.feature` suites) pass.
+
+### `[ ]` Chunk 5.6c — Zero-Disk-IO Vault & Index Catalog `EditorSuggest`, BDD, & Stage 5.6 Docs
+
+- **Depends on:** `5.6b`
+- **Authoritative Specs:** `docs/spec/Editor Ergonomics and Autocomplete.md` (§3, §4, §5 `I001`)
+- **Target Modules:** `src/adapters/`, `src/core/templates/explain/scope-analyzer.ts`, `docs/user/reference/`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Extend `RhizomeLanguageSuggest` with all `12` zero-disk-IO Category 3 catalogs: vault property names (`types.json` $\cup$ `FrontmatterTypeTracker` $\cup$ `NormalizedDocumentCache`) with Obsidian Lucide property-type icons and expression `."space key"` quoting (strictly excluding plain prose `.`), classifier `>` contexts, `partials/` paths + `scope-analyzer.ts` unbound kwargs, `layouts/` paths + `{% block %}` slot names, `ExportGraph` `<ExportPath>`s + reserved `rhizome.*` schema paths, vault `.md` paths & folders (`from ""` & `{% target %}`), `BodyScanCache` `PositionMarker.label`s (`marker:`), local Pass-1 AST symbols (`query.<name>`, `@input.<path>`, local bindings), static-target `#Heading` / `^block-id` subpaths, fenced `#tags`, Obsidian callout types, and `Intl.supportedValuesOf('timeZone' | 'currency')`.
+  - Add comprehensive Rung 1 CDP `.feature` suites covering vault/index completions across Zones 1–4 (verifying zero disk reads on keystrokes, `RhizomeIconSuggest` priority over `RhizomeLanguageSuggest`, and zero popup trigger on prose sentence periods), and sync Stage `5.6` authoring commands, typing aids, and autocomplete reference docs into `docs/user/reference/`.
+- **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, and `node scripts/sync-user-docs.mjs --check` pass cleanly.
 
 ---
 
 ## Stage 6: Stateful Soak Engine & Final Diátaxis Visual Pass
 
-Validates all shipped Stages 0–5.5 subsystems together under long-horizon adversarial load and completes UI-coupled tutorials, how-to guides, screenshots, and screencasts once UI chrome is final.
+Validates all shipped Stages 0–5.6 subsystems together under long-horizon adversarial load and completes UI-coupled tutorials, how-to guides, screenshots, and screencasts once UI chrome is final.
 
 ### `[ ]` Chunk 6.1 — Weighted Soak State Machine, Quarantine-and-Branch, & 5 Oracles
 
-- **Depends on:** `4.5`, `5.4`, `5.5c`
+- **Depends on:** `4.5`, `5.4`, `5.6c`
 - **Authoritative Specs:** `docs/spec/Live Obsidian Testing and Soak Specification.md` (§5, §6)
 - **Target Modules:** `tests/obsidian/soak/`, `tests/obsidian/features/`, `scripts/`, `package.json`, `.gitignore`
 - **Scope:**
-  - Implement `npm run test:soak -- --duration <span|ms> [--seed <int>]` driving the weighted Markov user simulation (~95% authoring, navigation, inline properties including `~...~` uncertain specs, cross-note `{% export %}` / `{% import %}` / `@import` edits, modal template flows, renames/frontmatter including producer-note renames; ~5% template edits, deliberate transient clash/cycle injection & recovery, and un-settled `REACTIVE_QUERY_DEBOUNCE_MS` race bursts) inside `Test/branch-k/`, reusing Chunk `0.4`'s window-scoped Rung 1 CDP input probe and Chunks `1.3`/`1.4`'s DOM, Reading-mode **P2**, and leak-oracle helpers.
-  - Implement **Quarantine-and-Branch** (`.gitignore` verification, `.soak-findings/<timestamp>-branch-k/` artifact capture with seed, JSON step log, last-`N`-steps Gherkin `.feature` draft, `dev:screenshot`, `dev:errors`, `‼️...‼️`-redacted diagnostic log tail, automatic `"Test/branch-k"` addition to `excludedFolders`, modal/leaf sweep, continuation on `Test/branch-(k+1)/`, and a **20 GB free-disk hard stop** protecting host system sanity) plus the **Five Oracles** (runtime health, Reading-mode **P2** zero-leak, periodic `documentCache.digest()` + `exportGraph.digest()` differential `rebuildIndex()` check, `activeQueryRoster.size` + `exportGraph` consumer subscription leak check, and `.modal-container` hygiene).
+  - Implement `npm run test:soak -- --duration <span|ms> [--seed <int>]` driving the weighted Markov user simulation (~95% authoring, navigation, inline properties including `~...~` uncertain specs, Stage `5.6` paired openers / stateless `Tab` hops / `EditorSuggest` popup accept & `Escape` flows / authoring commands / 1-click lint quick-fixes, cross-note `{% export %}` / `{% import %}` / `@import` edits, modal template flows, renames/frontmatter including producer-note renames; ~5% template edits, deliberate transient clash/cycle injection & recovery, and un-settled `REACTIVE_QUERY_DEBOUNCE_MS` race bursts) inside `Test/branch-k/`, reusing Chunk `0.4`'s window-scoped Rung 1 CDP input probe and Chunks `1.3`/`1.4`'s DOM, Reading-mode **P2**, and leak-oracle helpers.
+  - Implement **Quarantine-and-Branch** (`.gitignore` verification, `.soak-findings/<timestamp>-branch-k/` artifact capture with seed, JSON step log, last-`N`-steps Gherkin `.feature` draft, `dev:screenshot`, `dev:errors`, `‼️...‼️`-redacted diagnostic log tail, automatic `"Test/branch-k"` addition to `excludedFolders`, `.modal-container` / `.suggestion-container` / leaf sweep, continuation on `Test/branch-(k+1)/`, and a **20 GB free-disk hard stop** protecting host system sanity) plus the **Five Oracles** (runtime health, Reading-mode **P2** zero-leak, periodic `documentCache.digest()` + `exportGraph.digest()` differential `rebuildIndex()` check, `activeQueryRoster.size` + `exportGraph` consumer subscription leak check, and `.modal-container` + `.suggestion-container` hygiene).
   - Execute burn-in soak runs, promote any discovered regressions into `tests/obsidian/features/`, and fix underlying root causes.
 - **Done Gate:** Unattended soak burn-in completes across multiple branches with zero unfixed oracle failures, `npm run test:obsidian` passes, and post-run vault state is cleanly restored.
 
 ### `[ ]` Chunk 6.2 — Diátaxis Tutorials, How-To Guides, Clipped Screenshots, & Gifox Captures
 
 - **Depends on:** `6.1`
-- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5), `docs/spec/Uncertainty.md` (§6), `.kilo/skill/user-documentation/SKILL.md`
+- **Authoritative Specs:** `docs/spec/User Documentation Pipeline Specification.md` (§1–§5), `docs/spec/Uncertainty.md` (§6), `docs/spec/Editor Ergonomics and Autocomplete.md` (§1–§4), `.kilo/skill/user-documentation/SKILL.md`
 - **Target Modules:** `docs/user/tutorials/`, `docs/user/how-to/`, `docs/user/assets/`, `README.md`, `scripts/sync-user-docs.mjs`
 - **Scope:**
   - Author the progressive `docs/user/tutorials/` series (`Tutorials 1–5`) and `docs/user/how-to/` guides (native task recipes—including forecasting deadlines with uncertain ranges by teaching the 4-step positive `| estimate` routine _before_ the 3 troubleshooting gotchas via the writing-pace-to-deadline walkthrough, Hubbard 90% calibration, the Domino Check, the 5 `| drivers` patterns, and sharing assumptions across notes with `{% export %}` / `@import`—plus the _Coming from other plugins_ Dataview, Templater, and QuickAdd migration guides) against `Documentation/Examples/`.
-  - Finalize `%% ◊doc-screenshot: <asset-name> %%` capture automation, capture deterministic element-clipped PNGs (including the side-by-side two-pane `README.md` hero screenshot plus light/dark sparklines, `| plot` density curves, and `| drivers` Tornado / Decision-Flip cards) via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/modal Gifox `.gif` screencasts, replace the `https://publish.obsidian.md/rhizome` placeholder URL in `README.md` once the Publish site is live, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish & `community.obsidian.md` Catalogue submission readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, universal `README.md` top half + `export`/`import` local-IDB/in-memory disclosure, intact `<!-- release-summary:start -->` / `<!-- release-summary:end -->` slot, zero broken links or leaked internal syntax).
+  - Finalize `%% ◊doc-screenshot: <asset-name> %%` capture automation, capture deterministic element-clipped PNGs (including the side-by-side two-pane `README.md` hero screenshot plus light/dark sparklines, `| plot` density curves, and `| drivers` Tornado / Decision-Flip cards) via `obsidian dev:screenshot` after `devFlushAndSettle()`, record interactive editor/autocomplete/modal Gifox `.gif` screencasts (including Stage `5.6` `EditorSuggest`, paired openers, and quick-fix authoring UX), replace the `https://publish.obsidian.md/rhizome` placeholder URL in `README.md` once the Publish site is live, sync `Documentation/` via `scripts/sync-user-docs.mjs`, and verify Obsidian Publish & `community.obsidian.md` Catalogue submission readiness (`Documentation/`-only boundary, `excludedFolders: ["Test"]`, universal `README.md` top half + `export`/`import` local-IDB/in-memory disclosure, intact `<!-- release-summary:start -->` / `<!-- release-summary:end -->` slot, zero broken links or leaked internal syntax).
 - **Done Gate:** `node scripts/sync-user-docs.mjs --check`, `npm run preversion`, and `npm run test:obsidian` all pass cleanly.
 
 ---
 
-## Post-Core Track: Visualization (`| visualize`)
+## Post-Core Track P: Visualization (`| visualize`)
 
-Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spec/Visualize.md` requires zero version-dependent runtime checks—Obsidian's built-in Pele Mermaid 12.1 renderer, live `--mermaid-*` CSS variable theming, responsive pan/zoom, and native `internal-link` diagram class resolution are guaranteed across every supported desktop and mobile installation. Scheduled after Stage 6 (`6.2`) so core indexing, one-time templates, CM6 inline properties, Stage 5.5 uncertainty/exports, and soak verification land first (`@core` Pass 2 work requires `2.4` and `5.5a`; end-to-end one-time trigger BDD coverage requires `4.5`).
+Because `manifest.json` targets `minAppVersion: "1.15.1"` plugin-wide, `docs/spec/Visualize.md` requires zero version-dependent runtime checks—Obsidian's built-in Pele Mermaid 12.1 renderer, live `--mermaid-*` CSS variable theming, responsive pan/zoom, and native `internal-link` diagram class resolution are guaranteed across every supported desktop and mobile installation. Scheduled after Stage 6 (`6.2`) so core indexing, one-time templates, CM6 inline properties, Stage 5.5 uncertainty/exports/task-schema alignment, Stage 5.6 autocomplete, and soak verification land first.
 
 ### `[ ]` Chunk P.1 — Visualization Filter (`| visualize`) & `VizLockStore`
 
 - **Depends on:** `6.2`
-- **Authoritative Specs:** `docs/spec/Visualize.md`
+- **Authoritative Specs:** `docs/spec/Visualize.md`, `docs/spec/Editor Ergonomics and Autocomplete.md` (§2.1)
 - **Target Modules:** `src/core/templates/`, `src/adapters/`, `src/settings.ts`, `tests/obsidian/features/`, `docs/user/`
 - **Scope:**
-  - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), deterministic `types.json`-backed `VizFlavor` scoring (including `GroupByBucket` rollup weights attached via `| group: ..., sum: .words` or `| content: "..." as prose` + `(prose | words | size)`, and unwrapping Stage 5.5 `UncertainNumber` / `UncertainDuration` weights via `.mean` plus `[.p5, .p95]` bounds in `gantt`), Pele source/edge limit guards (`<= 50,000` chars, `<= 2,500` / `5,000` edges), isolated `VizSlot` child `MarkdownRenderChild` containers, and `VizLockStore` (`data.json` bounded LRU flavor locks).
+  - Implement synchronous Pass 2 `| visualize` (`graph`, `sankey`, `gantt`, `timeline`, `mindmap`, `bars`, `line`, `quadrant`, `pie`), register `visualize` + its named option keys and `VizFlavor` / `labels:` / `direction:` closed enums in `@core` `CompletionRegistry`, wire deterministic `types.json`-backed `VizFlavor` scoring across `GroupByBucket` rollup weights, `UncertainNumber` / `UncertainDuration` `.mean` + `[.p5, .p95]` `gantt` bounds, and clean-break `NormalizedTask` fields (`text`, `done`, `status`, `priority`, `planned`, `started`, `due`, `ended`, `duration`, `effort`), enforce Pele source/edge limit guards (`<= 50,000` chars, `<= 2,500` / `5,000` edges), mount isolated `VizSlot` child `MarkdownRenderChild` containers, and persist locked flavors in `VizLockStore` (`data.json` bounded LRU).
   - Add unit tests, `fast-check` differential property tests against `pele.parse()` / `pele.render()` (`pele` in `devDependencies` only, `0` runtime bytes in `main.js`), live-Obsidian `1.15.1+` BDD `.feature` scenarios covering rendered Mermaid SVGs inside `VizSlot`, native `internal-link` navigation, `VizLockStore` flavor persistence, and Pele size/edge guard callouts, plus `docs/user/reference/` and `how-to/` visualization guides.
 - **Done Gate:** `npm test`, `pele`-backed `npm run test:properties`, `npm run test:obsidian` (`1.15.1+` visualization `.feature` suites), and `node scripts/sync-user-docs.mjs --check` pass with zero hardcoded hex color overrides or `PeleError`s in emitted Mermaid blocks.
+
+---
+
+## Post-Core Track T: Uncertainty-Native Task Management (`T.1 -> T.4`)
+
+Builds directly atop Stage `5.5`'s Hubbard `~...~` `UncertainSpec` engine, `ExportGraph` / `ExportValueCache` (`rhizome.calendar.*`, `rhizome.tasks.*`), and Chunk `5.5d`'s frozen 21-field `NormalizedTask` + `TaskBlockIndex` contract, plus Stage `5.6`'s shared 5-zone `EditorSuggest` and quick-fix linter architecture—shipping behind the opt-in `RhizomeSettings.tasksEnabled` boundary (`false` by default).
+
+### `[ ]` Chunk T.1 — 7-Key `(Key:Value)` + `^block-id` Parser, 4-Tier Waterfall, `(Effort:...)`, & `tasksEnabled`
+
+- **Depends on:** `6.2`
+- **Authoritative Specs:** `docs/spec/Task Management.md` (§1.1, §2, §3.1, §5.1, §6 `I001`, `I003`), `docs/spec/One-time Templates.md` (`| content`)
+- **Target Modules:** `src/core/scanner/`, `src/core/search/`, `src/core/uncertain/`, `src/core/templates/content-filter.ts`, `src/settings.ts`, `src/main.ts`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Implement the canonical 7-key `(Priority|Dependencies|Effort|Start|End|Recurrence|Change:...)` + trailing `^block-id` parser/serializer and the 4-tier classification waterfall (`Tier 1` native Rhizome, `Tier 2` hybrid/conflicting, `Tier 3` pure legacy `obsidian-tasks` / Dataview, `Tier 4` plain Markdown task), preserving non-task prose parentheticals untouched in `text`.
+  - Parse `(Effort:...)` into crisp `DurationDrop` / `number` or compact `48`-byte `UncertainSpec` (strictly `null` when omitted—never defaulting to `.duration`), seeding QMC draws from `("task-effort", docPath, id ?? lineOrdinal)` and formatting `| drivers` provenance links as `[[Note Path#^id|text]]` (or `[[Note Path|text]]` when `id` is absent); verify `| content` `exclude: ["tasks"]` strips all four task tiers cleanly.
+  - Add `tasksEnabled: boolean` (default `false`) to `RhizomeSettings` and `RhizomeSettingTab` (strictly above **Diagnostics**, with copy-on-write legacy-reformatting disclosure).
+- **Done Gate:** `npm test`, `npm run test:properties` (canonical parser/serializer round-trip idempotence and 4-tier classification invariants), `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` pass.
+
+### `[ ]` Chunk T.2 — Half-Open Variance, 4-Primitive `PlainDate` & Recurrence Engine, Ported Holidays, & `rhizome.calendar.*`
+
+- **Depends on:** `T.1`
+- **Authoritative Specs:** `docs/spec/Task Management.md` (§1.3, §4, §6 `I002`), `docs/spec/Exports and Imports.md` (§1.3)
+- **Target Modules:** `src/core/tasks/` (or focused `<300`-line `@core` calendar/recurrence modules), `src/adapters/`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Implement half-open `[start, end)` `Temporal.PlainDate` schedule variance (`Early` `A.end <= P.start` by `P.start - A.start`, `On-Time` `A.end > P.start && A.end <= P.end`, `Late` `A.end > P.end` by `A.end - P.end`) across all five calendar grains (`day`, `week`, `month`, `quarter`, `year`) plus `lhs..rhs` ranges, and the 4-primitive `PlainDate` expression & `(Recurrence:<rule>[ when done][>(replace|prepend|append)])` engine (preserving anchor grain and `due - planned` span, projecting `Feb 29 -> Feb 28` in non-leap years, and keeping `(Recurrence:...)` + `^block-id` on the active open occurrence).
+  - Implement the zero-dependency built-in holiday resolver: fixed Gregorian `(month, day)` + hemisphere/mode seasons, ordinal weekday holidays, Meeus Gregorian Easter feasts, ICU-probed (`resolvedOptions().calendar === id`, skipping unsupported calendars on thin-ICU hosts with a one-time `LoggerPort` warning) `@js-temporal/polyfill` internal projection returning `PlainDate[]` (`0..2` occurrences per Gregorian year) for `hebrew`, `islamic-umalqura`, and `chinese` calendars, and `< 0.5 KB` base-36 day-offset tables (`1970–2100`) + fixed dates for Indian holidays (`Republic Day`, `Independence Day`, `Gandhi Jayanti`, `Holi`, `Dussehra`, `Diwali`/`Deepavali`).
+  - Wire implicit `rhizome.calendar.*` (`B.2 ▷ B.1`, no `B.3`) resolution over `ExportGraph` / `ExportValueCache` (`'rhizome.calendar'` subscription, per-key `B.1` fallback with `LoggerPort` warning, workday-excluding `holidays.*` with `false` case-insensitive disablement vs. non-excluding open-ended `rhizome.calendar.<category>.*` anchors, and all `6` value forms including past-year origin date projection).
+- **Done Gate:** `npm test`, `npm run test:properties` (`fast-check` half-open variance, workday/observed-holiday stepping, twice-in-one-Gregorian-year `islamic-umalqura` projection, and recurrence grain preservation), `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` pass.
+
+### `[ ]` Chunk T.3 — Live Preview & Reading View Task UI, 3-Tier `Vault.process()`, `| tasks` Filter, & Briefing Modal
+
+- **Depends on:** `T.2`
+- **Authoritative Specs:** `docs/spec/Task Management.md` (§1.2, §2.2, §3.4, §5.2, §5.3, §5.5, §6 `I003`), `docs/spec/Template Syntax.md` (§6)
+- **Target Modules:** `src/core/templates/`, `src/adapters/codemirror/`, `src/adapters/`, `src/ui/`, `src/main.ts`, `styles.css`, `tests/unit/`, `tests/obsidian/features/`
+- **Scope:**
+  - Implement CM6 Live Preview progressive `(Key:Value)` / `^block-id` collapse chips (touch-to-reveal, IME-safe, zero `#hex`), `obsidian.HoverPopover` dependency/variance previews, and the prose Reading View task post-processor guarded strictly by `!el.closest('[data-rhizome-block]')` (all gated on `settings.tasksEnabled === true`).
+  - Implement 4-state checkbox lifecycle transitions (`todo`, `in_progress`, `done`, `cancelled` stamping `@today` on `started`/`ended`/`modified` and firing recurrence on `done`) backed by the atomic 3-tier `Vault.process()` stale-line resolver (`^block-id` $\to$ cached line index $\to$ unique exact-line scan, aborting with a `Notice` on ambiguous drift).
+  - Implement the mode-aware `| tasks` filter (reactive `origin`-bound interactive rows inside `[data-rhizome-block]` vs. one-time canonical `^block-id`-stripped task lines, leaving `| list` 100% static; registering `tasks` in `@core` `CompletionRegistry`) and optional `rhizome.tasks.briefing` (`TaskBriefingModal` + **`Open task briefing`** command with `"startup" | "daily" | "manual"` triggers and zero settings toggles).
+- **Done Gate:** `npm test`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` (Rung 1 CDP Live Preview, Reading View `[data-rhizome-block]` isolation, reactive `| tasks` write-back, recurrence spawning, and `TaskBriefingModal` `.feature` suites) pass.
+
+### `[ ]` Chunk T.4 — `RhizomeTaskSuggest`, Task Linter, Legacy Converter + `ConflictDiffModal`, Soak, & Task Docs
+
+- **Depends on:** `T.3`
+- **Authoritative Specs:** `docs/spec/Task Management.md` (§3, §4.4, §5.1, §5.4), `docs/spec/Editor Ergonomics and Autocomplete.md` (_Zone 5_, §3.1), `docs/spec/Live Obsidian Testing and Soak Specification.md` (§5.1)
+- **Target Modules:** `src/adapters/`, `src/adapters/codemirror/`, `src/ui/`, `tests/obsidian/soak/`, `tests/obsidian/features/`, `docs/user/`, `README.md`
+- **Scope:**
+  - Implement Zone 5 `RhizomeTaskSuggest` (`tasksEnabled === true`, `Tab`-indent-safe and prose-parenthesis-safe): `(Key:...)` completions, lazy 6-char `[a-z0-9]` vault-unique `^block-id` generation, `(Dependencies:...)` picker + single-Undo **`+ Create blocker: "..."`**, transient `(Blocks:...)` reverse-linker, and live ISO date/holiday/`rhizome.calendar.*` resolution (writing concrete ISO dates on `Start:`/`End:` and symbolic rules on `Recurrence:`).
+  - Implement CM6 task lints + 1-click `Diagnostic.actions` quick-fixes, the unidirectional **`Convert legacy tasks in active note`** command (`[!]`/`critical` $\to$ `highest`, `🛫`/`⏳` $\to$ `planned`, `_` $\to$ `-` on `^id`), and the exception-only `ConflictDiffModal` on `Tier 2` conflicting lines.
+  - Extend `npm run test:soak` with `tasksEnabled: true` Markov actions and run multi-branch burn-in; author Diátaxis Task & Calendar documentation (`docs/user/reference/`, `docs/user/how-to/` including the self-reconfiguring `Calendar.md` template guide, _Coming from Tasks_ migration guide, and mandatory `export`/`import` local-IndexedDB / read-only in-memory evaluation disclosure).
+- **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run build && npm run audit:bundle`, `npm run test:obsidian`, `tasksEnabled: true` soak burn-in, and `node scripts/sync-user-docs.mjs --check` all pass cleanly.
