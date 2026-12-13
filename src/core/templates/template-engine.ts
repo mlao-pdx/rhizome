@@ -4,10 +4,12 @@ import { registerCalloutTag } from './callout-tag';
 import { registerCursorTag } from './cursor-tag';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
+import { collectLayoutInputOutsideBlockWarnings } from './interactive-layout-warnings';
 import {
-	collectLayoutInputOutsideBlockWarnings,
-	registerInteractiveStubTags,
-} from './interactive-stub-tags';
+	validateDirectInteractiveTagsNotInLoop,
+	validateInteractiveTagsAcrossTreePass1,
+} from './interactive-loop-validator';
+import { isTemplateInteractiveCancelledError, registerInteractiveTags } from './interactive-tags';
 import { readUndelimitedLiquidTagName, scanLiquidRawBlockEnd } from './liquid-raw-scanner';
 import { registerPayloadLiquidFilters } from './payload-filters';
 import { applyQueryCutoffs } from './query-cutoff';
@@ -92,11 +94,16 @@ export function extractLiquidErrorDiagnostic(
 	fallbackFile: string | null = null,
 	activeBudget?: RenderBudget,
 ): TemplateDiagnostic {
-	if (err instanceof TaggedTemplateDiagnosticError) {
-		return err.templateDiagnostic;
-	}
-	if (LiquidError.is(err) && err.originalError instanceof TaggedTemplateDiagnosticError) {
-		return err.originalError.templateDiagnostic;
+	let unwrappedErr: unknown = err;
+	for (let depth = 0; depth < 8 && unwrappedErr !== null && unwrappedErr !== undefined; depth++) {
+		if (unwrappedErr instanceof TaggedTemplateDiagnosticError) {
+			return unwrappedErr.templateDiagnostic;
+		}
+		if (LiquidError.is(unwrappedErr) && 'originalError' in unwrappedErr) {
+			unwrappedErr = unwrappedErr.originalError;
+			continue;
+		}
+		break;
 	}
 
 	let span: SourceSpan | null = null;
@@ -289,7 +296,7 @@ function buildRhizomeLiquidInstance(
 	registerCursorTag(liquid, getBinding);
 	registerTargetTag(liquid, getBinding);
 	registerFrontmatterTag(liquid, getBinding);
-	registerInteractiveStubTags(liquid, getBinding);
+	registerInteractiveTags(liquid, getBinding);
 	registerTemporalLiquidExtensions(liquid);
 	registerPayloadLiquidFilters(liquid);
 	return liquid;
@@ -704,6 +711,7 @@ function parseAndValidateRoot(
 		templates = liquid.parse(maskQueryBlockBodies(source));
 		validateStaticPartialAndLayoutFilenames(source, env, templates, null);
 		validateQueriesNotInLoop(source, env, templates, null, false);
+		validateDirectInteractiveTagsNotInLoop(source, env, templates, null, false);
 		validateNoTargetTagWithPinnedFrom(source, env, templates, null, options?.fromPath);
 	} catch (err: unknown) {
 		env.diagnostics.push(
@@ -1249,6 +1257,13 @@ export async function parseRhizomeTemplatePass1Async(
 			false,
 			options?.fromPath,
 		);
+		validateInteractiveTagsAcrossTreePass1(
+			source,
+			parsed.env,
+			parsed.templates,
+			visitedFiles,
+			normalizeLookupCacheKey,
+		);
 		if (indirectLoopFiles.size > 0 && parsed.env.queries.length > 0) {
 			const { lazyQueryNames } = partitionNewNoteQueries(parsed.env.queries);
 			if (lazyQueryNames.size > 0) {
@@ -1367,6 +1382,7 @@ export async function renderParsedRhizomeTemplate(
 		parsed.env.lazyQueryNames = null;
 		parsed.env.runLazyQuery = null;
 
+		let rootScope: Record<string, unknown> | null = null;
 		try {
 			const rawSafePayload: Readonly<Record<string, unknown[]>> =
 				payload && typeof payload === 'object' ? payload : Object.freeze({});
@@ -1605,7 +1621,7 @@ export async function renderParsedRhizomeTemplate(
 				};
 			}
 
-			const rootScope = buildRhizomeTemplateContext(effectivePayload, runtimeContext);
+			rootScope = buildRhizomeTemplateContext(effectivePayload, runtimeContext);
 			if (options?.telemetry) {
 				attachRenderTelemetryCollector(rootScope, options.telemetry);
 			}
@@ -1697,6 +1713,17 @@ export async function renderParsedRhizomeTemplate(
 				...cursorSelectionsField,
 			});
 		} catch (err: unknown) {
+			if (isTemplateInteractiveCancelledError(err)) {
+				const cancelledTarget = rootScope ? readTemplateTargetState(rootScope) : null;
+				cancelledTarget?.claimRegistry?.release?.(cancelledTarget.blockIndex);
+				return Object.freeze({
+					ok: false,
+					cancelled: true,
+					markdown: '',
+					queries,
+					diagnostics: Object.freeze([]),
+				});
+			}
 			const unwrappedMulti =
 				err instanceof MultiTemplateDiagnosticError
 					? err

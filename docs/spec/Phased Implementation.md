@@ -70,7 +70,7 @@ flowchart TD
 | `[x]`  | **Chunk 3.1**  | Stage 3   | `{% frontmatter <ArgList> %}` frontmatter-only cloning on `VaultQueryMatch` objects & live BDD verification                                                                                                 | `1.5`, `2.5`                        |
 | `[x]`  | **Chunk 3.2**  | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                              | `2.1`, `3.1`                        |
 | `[x]`  | **Chunk 3.3**  | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                  | `3.2`                               |
-| `[ ]`  | **Chunk 4.1**  | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                               | `3.3`                               |
+| `[x]`  | **Chunk 4.1**  | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                               | `3.3`                               |
 | `[ ]`  | **Chunk 4.2**  | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), & `CollectTemplateInputs` authoring command                                                                                           | `4.1`                               |
 | `[ ]`  | **Chunk 4.3**  | Stage 4   | `NewNoteFromTemplate` multi-block commits (`CreateBlock` + concatenated `InsertBlock`) & `TemplateMapping` settings                                                                                         | `4.2`                               |
 | `[ ]`  | **Chunk 4.4**  | Stage 4   | `InsertTemplateAtSelections` (`@selections`/`@selection`/`@clipboard`, single-Undo CM6 `changeByRange`, YAML offset shift)                                                                                  | `4.3`                               |
@@ -424,7 +424,7 @@ Pure Pass 1 / Pass 2 template mechanics—100% testable deterministically in bot
 
 Introduces async user input behind clean port callbacks first (Chunks 4.1–4.2), then wires one-time triggers from simplest vault commit to trickiest Obsidian UI hook (Chunks 4.3 -> 4.5).
 
-### `[ ]` Chunk 4.1 — Pass 1 Loop Validation, Modal Clock Pausing, & `@input` Deep-Path State
+### `[x]` Chunk 4.1 — Pass 1 Loop Validation, Modal Clock Pausing, & `@input` Deep-Path State
 
 - **Depends on:** `3.3`
 - **Authoritative Specs:** `docs/spec/One-time Templates.md` (`{{ @input }}`, `{% prompt %}`, `{% suggest %}`)

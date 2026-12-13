@@ -329,6 +329,7 @@ function tryReadAsClause(tokenizer: Tokenizer): ParsedTargetPath | null {
 export interface ParseArgListOptions {
 	readonly stopAtFilterDelimiters?: boolean;
 	readonly requireNonEmpty?: boolean;
+	readonly allowPositionalAfterNamed?: boolean;
 }
 
 /**
@@ -416,7 +417,7 @@ export function parseArgListFromTokenizer(
 				);
 			}
 			const rawExpr = tokenizer.input.slice(exprBegin, tokenizer.p).trim();
-			if (named.length > 0) {
+			if (named.length > 0 && !options.allowPositionalAfterNamed) {
 				const lastNamed = named[named.length - 1]!;
 				throw tokenizer.error(
 					`Positional argument '${rawExpr}' cannot appear after named option '${lastNamed.key}: ...'. Place all positional arguments before named options.`,
@@ -473,9 +474,13 @@ export function parseArgListFromTokenizer(
  * Convenience wrapper parsing a standalone raw argument string (such as `tagToken.args`)
  * using Rhizome's unified `<ArgList>` grammar.
  */
-export function parseArgListFromString(rawArgs: string, file?: string): ParsedArgList {
+export function parseArgListFromString(
+	rawArgs: string,
+	file?: string,
+	options?: ParseArgListOptions,
+): ParsedArgList {
 	const tokenizer = new Tokenizer(rawArgs, undefined, file);
-	return parseArgListFromTokenizer(tokenizer, { stopAtFilterDelimiters: false });
+	return parseArgListFromTokenizer(tokenizer, { stopAtFilterDelimiters: false, ...options });
 }
 
 function isIdentifierSubToken(token: Token): token is Token & { readonly content: string } {
@@ -595,6 +600,38 @@ export function resolveDynamicLeafTargetSegmentsSync(
 		return null;
 	}
 	return Object.freeze([key]);
+}
+
+/**
+ * Pass-1 check returning `true` iff `tok` is a dynamic bracket property lookup (`obj[keyExpr]`)
+ * capable of resolving a target leaf segment at Pass 2 via {@link resolveDynamicLeafTargetSegmentsSync}.
+ */
+export function canResolveDynamicLeafTargetSegments(tok: ValueToken): boolean {
+	if (
+		!TypeGuards.isPropertyAccessToken(tok) ||
+		tok.variable !== undefined ||
+		hasClassifierSegmentSubToken(tok) ||
+		tok.props.length < 2
+	) {
+		return false;
+	}
+	for (let i = 0; i < tok.props.length - 1; i++) {
+		const mid = tok.props[i]!;
+		if (mid instanceof SentinelPropertySubToken) {
+			if (mid.isClassifier) return false;
+			continue;
+		}
+		if (isIdentifierSubToken(mid) && UNSAFE_PROTOTYPE_KEYS.has(mid.content)) return false;
+		if (TypeGuards.isQuotedToken(mid) && UNSAFE_PROTOTYPE_KEYS.has(evalQuotedToken(mid))) {
+			return false;
+		}
+	}
+	const last = tok.props[tok.props.length - 1]!;
+	return (
+		!(last instanceof SentinelPropertySubToken) &&
+		!TypeGuards.isNumberToken(last) &&
+		!TypeGuards.isRangeToken(last)
+	);
 }
 
 /**

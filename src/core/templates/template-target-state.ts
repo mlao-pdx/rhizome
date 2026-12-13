@@ -19,11 +19,13 @@ import {
 import { overlayFrontmatterOnExistingDocument } from './target-existing-doc';
 import { DEFAULT_TARGET_MODE, type NormalizedTargetMode } from './target-mode-options';
 import { resolveInitialNewNoteTargetPath } from './target-path';
+import { TemplateInputState } from './template-input-state';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
 	type ContentPort,
 	type CursorSelectionRange,
 	type IconPort,
+	type InteractiveInputPort,
 	isRawNormalizedDocument,
 	projectVaultQueryMatch,
 	type RenderBudget,
@@ -177,6 +179,8 @@ export interface TemplateTargetState {
 	readonly claimRegistry: TargetPathClaimPort | undefined;
 	readonly iconPort: IconPort | undefined;
 	readonly contentPort: ContentPort | undefined;
+	readonly inputPort: InteractiveInputPort | undefined;
+	readonly inputState: TemplateInputState;
 	readonly resolveTargetDocument:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
 		| undefined;
@@ -282,6 +286,7 @@ export function attachTemplateTargetState(
 			: null;
 
 	const initialTabMode: TemplateTargetTabMode = runtimeContext?.tabMode ?? 'background';
+	const inputState = runtimeContext?.inputState ?? new TemplateInputState();
 	const state: TemplateTargetState = {
 		trigger,
 		isReactive,
@@ -295,6 +300,8 @@ export function attachTemplateTargetState(
 		claimRegistry,
 		iconPort: runtimeContext?.iconPort,
 		contentPort: runtimeContext?.contentPort,
+		inputPort: runtimeContext?.inputPort,
+		inputState,
 		resolveTargetDocument: runtimeContext?.resolveTargetDocument,
 		contentReadPaths: new Set<string>(),
 		runtimeDiagnostics: [],
@@ -325,9 +332,7 @@ export function attachTemplateTargetState(
 		: normalizeCreatedNotesList(runtimeContext?.createdNotes);
 	rootRecord['@target'] = initialPath;
 	rootRecord['@frontmatter'] = frontmatterSnapshot;
-	if (!('@input' in rootRecord)) {
-		rootRecord['@input'] = Object.freeze(Object.create(null) as Record<string, unknown>);
-	}
+	inputState.subscribeRootRecord(rootRecord);
 	if (virtualDoc !== null) {
 		rootRecord['this'] = projectHostObjectFromDocument(virtualDoc);
 	}

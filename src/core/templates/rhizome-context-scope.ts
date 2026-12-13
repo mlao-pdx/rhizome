@@ -10,6 +10,7 @@ import {
 	registerMatchDocument,
 	type PropertyOccurrence,
 } from '@core/search';
+import { RESERVED_TARGET_ROOT_KEYWORDS } from '@ports/interactive-input-port';
 import { Context, Drop, evalToken, Tokenizer, toValue, type ValueToken } from 'liquidjs';
 import {
 	CLASSIFIER_PROP_SENTINEL_PREFIX,
@@ -52,19 +53,7 @@ export const UNSAFE_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
 /**
  * Reserved language keywords that cannot be bound as unquoted user variable or target names.
  */
-export const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = new Set([
-	'this',
-	'query',
-	'true',
-	'false',
-	'nil',
-	'null',
-	'empty',
-	'blank',
-	'as',
-	'asc',
-	'desc',
-]);
+export const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = RESERVED_TARGET_ROOT_KEYWORDS;
 
 const CONTEXT_SCOPE_PATCH_INSTALLED = Symbol.for('rhizome.contextScopePatchInstalled');
 

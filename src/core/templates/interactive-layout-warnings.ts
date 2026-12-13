@@ -1,28 +1,10 @@
 import type { SourceSpan } from '@core/search';
-import {
-	type Context,
-	type Liquid,
-	Tag,
-	type TagToken,
-	type Template,
-	type TopLevelToken,
-	TypeGuards,
-	type ValueToken,
-} from 'liquidjs';
+import { Tag, type Template, TypeGuards } from 'liquidjs';
 import {
 	offsetRangeToSourceSpan,
-	type QueryTagBinding,
 	type QueryTagEnvironment,
 	type VisitedTemplateFileEntry,
 } from './query-tag';
-import {
-	assertNoDirectionModifiers,
-	parseArgListFromString,
-	type ParsedArgList,
-} from './rhizome-arg-parser';
-import { TaggedTemplateDiagnosticError } from './target-tag';
-import { readTemplateTargetState } from './template-target-state';
-import { installTemporalTokenizerExtensions } from './temporal-drop';
 
 const QUOTED_LITERAL_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
 const AT_INPUT_REF_RE = /(?:^|[^a-zA-Z0-9_.-])@input(?![a-zA-Z0-9_-])/;
@@ -49,9 +31,7 @@ interface InspectableAstNode {
 }
 
 function exprTextReferencesAtInput(raw: string): boolean {
-	if (!raw.includes('@input')) {
-		return false;
-	}
+	if (!raw.includes('@input')) return false;
 	const unquoted = raw.replace(QUOTED_LITERAL_RE, ' ');
 	return AT_INPUT_REF_RE.test(unquoted);
 }
@@ -71,9 +51,7 @@ function resolveNodeSpan(
 			? (env.fileSources.get(currentFile) ??
 				(typeof token.input === 'string' ? token.input : null))
 			: rootSource;
-	if (typeof targetSource !== 'string') {
-		return null;
-	}
+	if (typeof targetSource !== 'string') return null;
 	return offsetRangeToSourceSpan(targetSource, token.begin, Math.max(token.begin + 1, token.end));
 }
 
@@ -88,14 +66,10 @@ export function templatesDeclareInteractiveInputs(
 	seenKeys: Set<string> = new Set(),
 ): boolean {
 	for (const tpl of templates) {
-		if (!(tpl instanceof Tag)) {
-			continue;
-		}
+		if (!(tpl instanceof Tag)) continue;
 		const node = tpl as unknown as InspectableAstNode;
 		const tagName = node.name ?? '';
-		if (tagName === 'prompt' || tagName === 'suggest') {
-			return true;
-		}
+		if (tagName === 'prompt' || tagName === 'suggest') return true;
 		if ((tagName === 'render' || tagName === 'layout') && typeof node.file === 'string') {
 			const key = normalizeKey(tagName, node.file);
 			if (!seenKeys.has(key)) {
@@ -159,26 +133,17 @@ function findFirstAtInputNode(
 	for (const tpl of nodes) {
 		const node = tpl as unknown as InspectableAstNode;
 		if (!(tpl instanceof Tag)) {
-			// Skip static Markdown `HTML` nodes; only inspect `{{ ... }}` `Output` tokens.
-			if (!node.token || !TypeGuards.isOutputToken(node.token)) {
-				continue;
-			}
+			if (!node.token || !TypeGuards.isOutputToken(node.token)) continue;
 			const rawContent = node.token.content;
-			if (rawContent.length > 0 && exprTextReferencesAtInput(rawContent)) {
-				return node;
-			}
+			if (rawContent.length > 0 && exprTextReferencesAtInput(rawContent)) return node;
 			continue;
 		}
 
 		const tagName = node.name ?? '';
-		if (tagName === 'raw' || tagName === 'query' || tagName === '#') {
-			continue;
-		}
+		if (tagName === 'raw' || tagName === 'query' || tagName === '#') continue;
 		if (tagName !== 'rhizome') {
 			const rawArgs = node.token?.args ?? '';
-			if (exprTextReferencesAtInput(rawArgs)) {
-				return node;
-			}
+			if (exprTextReferencesAtInput(rawArgs)) return node;
 		}
 		if (tagName === 'render' && typeof node.file === 'string') {
 			const key = normalizeKey('render', node.file);
@@ -200,14 +165,10 @@ function findFirstAtInputNode(
 		}
 		if (node.branches !== undefined) {
 			for (const b of node.branches) {
-				if (b.value?.getText && exprTextReferencesAtInput(b.value.getText())) {
-					return node;
-				}
+				if (b.value?.getText && exprTextReferencesAtInput(b.value.getText())) return node;
 				if (b.values !== undefined) {
 					for (const v of b.values) {
-						if (v.getText && exprTextReferencesAtInput(v.getText())) {
-							return node;
-						}
+						if (v.getText && exprTextReferencesAtInput(v.getText())) return node;
 					}
 				}
 				if (b.templates !== undefined) {
@@ -257,13 +218,9 @@ export function collectLayoutInputOutsideBlockWarnings(
 ): void {
 	for (let i = 0; i < templates.length; i++) {
 		const tpl = templates[i]!;
-		if (!(tpl instanceof Tag)) {
-			continue;
-		}
+		if (!(tpl instanceof Tag)) continue;
 		const node = tpl as unknown as InspectableAstNode;
-		if (node.name !== 'layout' || typeof node.file !== 'string') {
-			continue;
-		}
+		if (node.name !== 'layout' || typeof node.file !== 'string') continue;
 		const rawFile = node.file;
 		const layoutKey = normalizeKey('layout', rawFile);
 		const layoutEntry = env.visitedFiles.get(layoutKey);
@@ -327,115 +284,4 @@ export function collectLayoutInputOutsideBlockWarnings(
 			}
 		}
 	}
-}
-
-/**
- * Registers Pass-1-parseable `{% prompt %}` and `{% suggest %}` tags on `liquid`.
- * Per `docs/spec/One-time Templates.md`, these are no-ops in reactive `dynamicCodeblock` renders
- * and fail deterministically if reached in one-time triggers ahead of Stage 4 (Chunks 4.1–4.2).
- */
-export function registerInteractiveStubTags(
-	liquid: Liquid,
-	getBinding: () => QueryTagBinding,
-): void {
-	function createInteractiveStubTag(tagKind: 'prompt' | 'suggest') {
-		return class InteractiveStubTag extends Tag {
-			public readonly parsedArgs: ParsedArgList | null;
-			private readonly headerSpan: SourceSpan;
-			private readonly externalFile: string | null;
-
-			public constructor(
-				tagToken: TagToken,
-				remainTokens: TopLevelToken[],
-				liquidInstance: Liquid,
-			) {
-				super(tagToken, remainTokens, liquidInstance);
-				const { env, originalSource } = getBinding();
-				const externalFile =
-					typeof tagToken.file === 'string' && tagToken.file.trim().length > 0
-						? tagToken.file.trim()
-						: null;
-				const source =
-					(externalFile !== null ? env.fileSources.get(externalFile) : originalSource) ??
-					tagToken.input;
-				const headerSpan = offsetRangeToSourceSpan(source, tagToken.begin, tagToken.end);
-				this.headerSpan = headerSpan;
-				this.externalFile = externalFile;
-
-				const trimmed = tagToken.args.trim();
-				if (trimmed.length === 0) {
-					this.parsedArgs = null;
-					env.diagnostics.push(
-						Object.freeze({
-							code: 'TEMPLATE_SYNTAX_ERROR',
-							severity: 'error',
-							issue: `Missing arguments in '{% ${tagKind} %}' tag.`,
-							hint:
-								tagKind === 'prompt'
-									? 'Pass at least one field, e.g., \'{% prompt text: "" as title %}\'.'
-									: "Pass a candidate expression, e.g., '{% suggest query.notes as chosen %}'.",
-							span: headerSpan,
-							file: externalFile,
-						}),
-					);
-					return;
-				}
-
-				installTemporalTokenizerExtensions();
-				try {
-					const parsed = parseArgListFromString(trimmed, externalFile ?? undefined);
-					assertNoDirectionModifiers(
-						parsed,
-						`'{% ${tagKind} %}' tag`,
-						(m) => new Error(m),
-					);
-					this.parsedArgs = parsed;
-				} catch (err: unknown) {
-					this.parsedArgs = null;
-					const msg = err instanceof Error ? err.message : String(err);
-					env.diagnostics.push(
-						Object.freeze({
-							code: 'TEMPLATE_SYNTAX_ERROR',
-							severity: 'error',
-							issue: msg.endsWith('.') ? msg : `${msg}.`,
-							hint: `Check the argument syntax inside '{% ${tagKind} ... %}'.`,
-							span: headerSpan,
-							file: externalFile,
-						}),
-					);
-				}
-			}
-
-			public render(ctx: Context): void {
-				const state = readTemplateTargetState(ctx);
-				if (state === null || state.trigger === 'dynamicCodeblock') {
-					return;
-				}
-				throw new TaggedTemplateDiagnosticError(
-					Object.freeze({
-						code: 'TEMPLATE_RENDER_ERROR',
-						severity: 'error',
-						issue: `Interactive '{% ${tagKind} %}' modals are not yet enabled in '${state.trigger}' template runs.`,
-						hint: "Interactive '{% prompt %}' and '{% suggest %}' execution lands in Stage 4 (Chunks 4.1–4.2).",
-						span: this.headerSpan,
-						file: this.externalFile,
-					}),
-				);
-			}
-
-			public *arguments(): IterableIterator<ValueToken> {
-				if (this.parsedArgs !== null) {
-					for (const p of this.parsedArgs.positional) {
-						yield p.expr;
-					}
-					for (const n of this.parsedArgs.named) {
-						yield n.expr;
-					}
-				}
-			}
-		};
-	}
-
-	liquid.registerTag('prompt', createInteractiveStubTag('prompt'));
-	liquid.registerTag('suggest', createInteractiveStubTag('suggest'));
 }

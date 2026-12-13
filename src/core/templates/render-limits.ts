@@ -115,7 +115,18 @@ interface RenderOutputBudget {
 	captureChars: number;
 }
 
+export interface MutableRenderTimeLimiter {
+	limit?: number;
+	check?: (now?: number) => void;
+}
+
+interface RenderLimitPauseState {
+	depth: number;
+	pausedAtMs: number;
+}
+
 const renderOutputBudgets = new WeakMap<object, RenderOutputBudget>();
+const renderLimitPauseStates = new WeakMap<object, RenderLimitPauseState>();
 const installedRenderers = new WeakSet<object>();
 
 /**
@@ -554,20 +565,111 @@ export function installBoundedTemplateRenderer(liquid: Liquid): void {
 	};
 }
 
+function extractMutableRenderLimiter(
+	ctxOrLimiter: Context | MutableRenderTimeLimiter | null | undefined,
+): (MutableRenderTimeLimiter & object) | null {
+	if (!ctxOrLimiter || typeof ctxOrLimiter !== 'object') {
+		return null;
+	}
+	if (
+		'renderLimit' in ctxOrLimiter &&
+		ctxOrLimiter.renderLimit &&
+		typeof ctxOrLimiter.renderLimit === 'object'
+	) {
+		const candidate = ctxOrLimiter.renderLimit as unknown as MutableRenderTimeLimiter & object;
+		return typeof candidate.check === 'function' ? candidate : null;
+	}
+	const direct = ctxOrLimiter as unknown as MutableRenderTimeLimiter & object;
+	return typeof direct.check === 'function' ? direct : null;
+}
+
 /**
- * Checks the active LiquidJS `ctx.renderLimit` deadline against `readMonotonicNowMs()`,
- * throwing LiquidJS's native `"template render limit exceeded"` error if the render has
- * exceeded the active `renderLimitMs`. No-op when invoked outside a LiquidJS `Context`.
+ * Pauses `ctx.renderLimit` while an interactive modal (`{% prompt %}` / `{% suggest %}`) awaits
+ * user input, returning an idempotent `resume()` callback.
+ *
+ * @see docs/spec/One-time Templates.md
+ * @remarks
+ * (design, 2026-12-12) Checks `limiter.check(now)` before transitioning `0 -> 1` so an already-expired
+ * CPU budget aborts before opening any modal, refcounts nested pauses across `ctx.spawn()` child
+ * contexts, and shifts finite `limiter.limit` forward by `elapsedMs` on `1 -> 0` resume so user
+ * think-time never counts against `InteractiveRenderBudget` or `LongFormRenderBudget`.
+ */
+export function pauseRenderLimit(
+	ctxOrLimiter: Context | MutableRenderTimeLimiter | null | undefined,
+): () => void {
+	const limiter = extractMutableRenderLimiter(ctxOrLimiter);
+	if (limiter === null || typeof limiter.check !== 'function') {
+		return () => {};
+	}
+
+	const existing = renderLimitPauseStates.get(limiter);
+	if (!existing || existing.depth === 0) {
+		const now = readMonotonicNowMs();
+		limiter.check(now);
+		renderLimitPauseStates.set(limiter, { depth: 1, pausedAtMs: now });
+	} else {
+		existing.depth += 1;
+	}
+
+	let resumed = false;
+	return () => {
+		if (resumed) {
+			return;
+		}
+		resumed = true;
+		const current = renderLimitPauseStates.get(limiter);
+		if (!current || current.depth <= 0) {
+			return;
+		}
+		current.depth -= 1;
+		if (current.depth === 0) {
+			const elapsedMs = Math.max(0, readMonotonicNowMs() - current.pausedAtMs);
+			if (
+				typeof limiter.limit === 'number' &&
+				Number.isFinite(limiter.limit) &&
+				elapsedMs > 0
+			) {
+				limiter.limit += elapsedMs;
+			}
+			renderLimitPauseStates.delete(limiter);
+		}
+	};
+}
+
+/**
+ * Executes `fn` with `ctx.renderLimit` paused across async modal wait time, guaranteeing
+ * idempotent clock resumption across normal resolution, modal `Escape` cancellation, and throws.
+ */
+export async function withPausedRenderLimit<T>(
+	ctxOrLimiter: Context | MutableRenderTimeLimiter | null | undefined,
+	fn: () => Promise<T> | T,
+): Promise<T> {
+	const resume = pauseRenderLimit(ctxOrLimiter);
+	try {
+		return await fn();
+	} finally {
+		resume();
+	}
+}
+
+/**
+ * Checks the active LiquidJS `ctx.renderLimit` deadline against `readMonotonicNowMs()`
+ * (or the frozen `pausedAtMs` timestamp while a modal pause is active), throwing LiquidJS's
+ * native `"template render limit exceeded"` error if the render has exceeded `renderLimitMs`.
+ * No-op when invoked outside a LiquidJS `Context`.
  */
 export function checkFilterRenderLimit(filterThis: LiquidFilterThis | void): void {
 	if (!filterThis || typeof filterThis !== 'object') {
 		return;
 	}
 	const renderLimit = (
-		filterThis.context as { renderLimit?: { check?: (now?: number) => void } } | undefined
+		filterThis.context as { renderLimit?: MutableRenderTimeLimiter & object } | undefined
 	)?.renderLimit;
 	if (renderLimit && typeof renderLimit.check === 'function') {
-		renderLimit.check(readMonotonicNowMs());
+		const pauseState = renderLimitPauseStates.get(renderLimit);
+		const effectiveNow =
+			pauseState && pauseState.depth > 0 ? pauseState.pausedAtMs : readMonotonicNowMs();
+		renderLimit.check(effectiveNow);
 	}
 }
 

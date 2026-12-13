@@ -1,6 +1,21 @@
 import type { ContentPort } from '@ports/content-port';
 import type { IconPort } from '@ports/icon-port';
+import {
+	formatCanonicalTargetPath,
+	humanizeTargetPathLabel,
+	type InteractiveInputPort,
+	isPromptFieldType,
+	PROMPT_FIELD_TYPES,
+	type PromptFieldDescriptor,
+	type PromptFieldType,
+	type PromptModalResult,
+	type PromptScalarValue,
+	type SuggestMultipleResult,
+	type SuggestRequestDescriptor,
+	type SuggestSingleResult,
+} from '@ports/interactive-input-port';
 import type { NormalizedTargetMode } from './target-mode-options';
+import type { TemplateInputState } from './template-input-state';
 import {
 	EMPTY_FROZEN_ARRAY,
 	EMPTY_FROZEN_LOCATIONS,
@@ -21,7 +36,24 @@ import {
 	type SourceSpan,
 } from '@core/search';
 
-export type { ContentPort, IconPort };
+export {
+	formatCanonicalTargetPath,
+	humanizeTargetPathLabel,
+	isPromptFieldType,
+	PROMPT_FIELD_TYPES,
+};
+export type {
+	ContentPort,
+	IconPort,
+	InteractiveInputPort,
+	PromptFieldDescriptor,
+	PromptFieldType,
+	PromptModalResult,
+	PromptScalarValue,
+	SuggestMultipleResult,
+	SuggestRequestDescriptor,
+	SuggestSingleResult,
+};
 
 /**
  * Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
@@ -282,8 +314,11 @@ export type TemplateDiagnosticCode =
 	| 'INVALID_TARGET_PATH_ARGS'
 	| 'INVALID_TARGET_PATH'
 	| 'INVALID_FRONTMATTER_TAG_ARGS'
+	| 'INVALID_PROMPT_TAG_ARGS'
+	| 'INVALID_SUGGEST_TAG_ARGS'
 	| 'DUPLICATE_QUERY_NAME'
 	| 'QUERY_IN_LOOP_ERROR'
+	| 'INTERACTIVE_TAG_IN_LOOP_ERROR'
 	| 'TEMPLATE_RENDER_ERROR'
 	| 'INLINE_QUERY_SCOPE_UNAVAILABLE'
 	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING'
@@ -359,6 +394,8 @@ export interface TemplateRuntimeContext {
 	readonly hostPinned?: boolean | undefined;
 	readonly iconPort?: IconPort | undefined;
 	readonly contentPort?: ContentPort | undefined;
+	readonly inputPort?: InteractiveInputPort | undefined;
+	readonly inputState?: TemplateInputState | undefined;
 	readonly resolveTargetDocument?:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
 		| undefined;
@@ -385,6 +422,7 @@ export interface TemplateExecutionCallbacks {
  */
 export interface TemplateRenderResult {
 	readonly ok: boolean;
+	readonly cancelled?: boolean | undefined;
 	readonly markdown: string;
 	readonly queries: readonly ExtractedQueryBlock[];
 	readonly diagnostics: readonly TemplateDiagnostic[];
