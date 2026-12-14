@@ -107,7 +107,7 @@ Because Obsidian Publish serves static HTML/Markdown and does not execute commun
 
 To avoid re-shooting screenshots while UI chrome is still evolving:
 
-- **Stages 2–5.5 (Incremental `reference/` & `explanation/`):** Maintain `README.md`, `docs/user/index.md`, `docs/user/reference/`, and `docs/user/explanation/` in end-user voice alongside each code chunk as language and UI capabilities land and freeze (including Stage `5.5`'s Hubbard `~...~` range reference, `| estimate` / `| plot` / `| drivers` reference, `{% export %}` / `{% import %}` / `@import` reference and read-only IndexedDB disclosure, and `How uncertain ranges and forecasts behave.md`), using `%% ◊doc-screenshot: <asset-name> %%` (and `<!-- ◊doc-screenshot: ... -->` in `README.md`) placeholders for uncaptured visuals.
+- **Stages 2–5.5 (Incremental `reference/` & `explanation/`):** Maintain `README.md`, `docs/user/index.md`, `docs/user/reference/`, and `docs/user/explanation/` in end-user voice alongside each code chunk as language and UI capabilities land and freeze (including Stage `5.5`'s Hubbard `~...~` range reference, `| estimate` / `| plot` / `| drivers` reference, `{% export %}` / `{% import %}` / `@import` reference and read-only IndexedDB disclosure, `file.order` folder-and-note binder order reference, and `How uncertain ranges and forecasts behave.md`), using `%% ◊doc-screenshot: <asset-name> %%` (and `<!-- ◊doc-screenshot: ... -->` in `README.md`) placeholders for uncaptured visuals.
 - **Stage 6 (`Chunk 6.2` — Final Pass for `tutorials/`, `how-to/`, Screenshots, & Gifox):** Author `docs/user/tutorials/` and `docs/user/how-to/` (following the pedagogical rules in `docs/spec/Uncertainty.md` §6), capture clipped PNG screenshots and Gifox `.gif` screencasts, replace visual placeholders and the Obsidian Publish base URL in `README.md`, and verify Obsidian Publish readiness once Stage 4 modals/triggers, Stage 5 CM6 Live Preview decorations, linter tooltips, and the Inline Properties Sidebar, and Stage 5.5 uncertainty visualizations and cross-codeblock exports are complete.
 
 ### 4.3 Stage 6 Progressive Tutorial Syllabus (`docs/user/tutorials/`)
@@ -127,7 +127,7 @@ Tutorials build conceptually in a five-step ramp—changing one container or cap
    - Roll up open tasks due this week across project notes.
    - Automatically apply a template to new notes in a folder (`TemplateMapping`).
    - Group notes with rollups and running totals (`| group` and `| cumulative`).
-   - Compile chapter or scene notes into a single clean manuscript (`| content`).
+   - Compile chapter or scene notes into a single clean manuscript (`| content`, showcasing `| sort: file.order | content` across both Notebook Navigator drag-and-drop chapter/scene order and natural folder/filename fallback).
    - Forecast project or manuscript deadlines with uncertain ranges (`~...~`, `| estimate`, `| default:`, `| plot`, and `| drivers`—teaching the 4-step positive `| estimate` routine _before_ the 3 troubleshooting gotchas via the writing-pace-to-deadline walkthrough; see `docs/spec/Uncertainty.md` §6).
    - Share planning assumptions and rollups across notes (`{% export %}`, `{% import %}`, and `@import`).
    - Troubleshoot unexpected query results with `rhizome-sample`.

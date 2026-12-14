@@ -13,7 +13,7 @@ Rhizome's `{% query <name> %} ... {% endquery %}` language is **Liquid-harmonize
 
 Queries operate directly on the exact 11-field `VaultQueryMatch` model with **zero scope aliases**:
 
-- **`file`** (`NormalizedFileInfo`, 8 enumerable fields folded into `coreDigest`):
+- **`file`** (`NormalizedFileInfo` stores `8` intrinsic per-file fields folded into `coreDigest`; `VaultQueryMatch.file` projects `9`-field `ProjectedFileInfo` adding sidecar-derived `file.order`—see [`Tree Order.md`](./Tree%20Order.md)):
   - `file.path`: Vault-relative path (`"Notes/Design.md"`).
   - `file.parent`: Parent folder path (`""` at vault root).
   - `file.name`: Filename with extension (`"Design.md"`).
@@ -22,6 +22,7 @@ Queries operate directly on the exact 11-field `VaultQueryMatch` model with **ze
   - `file.created`: Minute-grain ISO-8601 datetime (`"YYYY-MM-DDTHH:mm"`) in active `timeZone`.
   - `file.modified`: Minute-grain ISO-8601 datetime (`"YYYY-MM-DDTHH:mm"`) in active `timeZone`.
   - `file.size`: File size in bytes (`number >= 0`).
+  - `file.order`: Whole-vault binder/tree order (`number` `1..N` across query-eligible notes via `VaultTreeOrderIndex`, honoring Notebook Navigator custom folder/note order, Folder Notes, and frontmatter display names when active with natural folder/basename fallback; `null` / `VACUOUS` on excluded or uncommitted virtual host notes; never stored inside `NormalizedDocumentCache`).
 - **Closed-World string collections:** `tags` (lowercased, `#`-stripped; `#tag/sub` shorthand performs prefix-hierarchical matching), `aliases`, `cssclasses`.
 - **Closed-World object-array collections:**
   - `headings` (`text`, `level`, `origin`)
@@ -89,7 +90,7 @@ SearchKwarg    ::= "near" ":" PositiveInt
 
 Subject        ::= "." ( Identifier | QuotedString | "(" Classifier ")" )
                  | "properties." ( Identifier | QuotedString | "(" Classifier ")" )
-                 | "file." ( "path" | "parent" | "name" | "basename" | "extension" | "created" | "modified" | "size" )
+                 | "file." ( "path" | "parent" | "name" | "basename" | "extension" | "created" | "modified" | "size" | "order" )
                  | CollectionName ( "." SubField )?
                  | SubField                      /* inside correlated `collection { ... }` blocks */
 
@@ -152,7 +153,7 @@ Query shares the exact 6-level operator precedence hierarchy of Rhizome Liquid t
 | `VACUOUS` | Open-World property is absent, all occurrences are vacuous (`null`, `""`, `[]`), or arithmetic produced vacuous (`/ 0`, `% 0`).     |                   No                    |         **Yes**          |
 | `INVALID` | Open-World property failed normalization coercion (Rungs 1–2) or query-time target coercion (Rung 3) and no sibling matched `TRUE`. |                   No                    |         **Yes**          |
 
-- **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `file.*`, graph arrows, and `search(...)` evaluate strictly to `{TRUE, FALSE}` (except when combined with a vacuous arithmetic divisor `/ 0` or an Open-World operand). Negating a Closed-World filter (`not #work`, `tags != "work"`) evaluates to `TRUE` on empty collections.
+- **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `file.*`, graph arrows, and `search(...)` evaluate strictly to `{TRUE, FALSE}` (except when combined with a vacuous arithmetic divisor `/ 0`, a `null` `file.order` on an excluded or uncommitted virtual host note, or an Open-World operand). Negating a Closed-World filter (`not #work`, `tags != "work"`) evaluates to `TRUE` on empty collections.
 - **Open-World (`4VL`):** User properties (`.prop`, `properties.prop`, `.(Classifier)`) and nullable task/link sub-fields inside `{ ... }` blocks evaluate to `{TRUE, FALSE, VACUOUS, INVALID}`.
 - **`!=` Identity:** `a != b` is strictly `not (a == b)` (`not4VL` swaps `TRUE` ↔ `FALSE` while preserving `VACUOUS` and `INVALID`). On multi-entry properties, `{ kind: 'null' }` entries act as identity elements when $\ge 1$ non-null entry exists, and non-null entries combine via `or4VL`.
 
