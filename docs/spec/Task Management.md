@@ -133,10 +133,11 @@ For both `Start:<planned>><started>` and `End:<due>><ended>`, let planned interv
 2. **Relative calendar & workday shifts:** `today`, `tomorrow`, `yesterday`, `next <weekday|week|month|quarter|year>`, `+<N>(d|w|mo|q|y)`, and `+<N> workdays` (stepping across working days defined by `rhizome.calendar.workdays` minus active `rhizome.calendar.holidays.*` after `observedHolidays` adjustment).
 3. **Ordinal weekday & named calendar anchors:** `<first|second|third|fourth|last> <weekday|workday> [of <month|quarter|year>]`, `<N> (days|workdays) (before|after) <Anchor>`, built-in season/holiday names, and user `rhizome.calendar.<category>.<name>` anchors.
 4. **Recurrence rules (`(Recurrence:<rule>[ when done][>(replace|prepend|append)])`):**
+   - **In-house single-step `@js-temporal/polyfill` engine (`§6 I004`):** Both 4-primitive `PlainDate` evaluation and recurrence advancement are implemented in-house in `@core` over `import { Temporal } from '@js-temporal/polyfill'` (`0` third-party `RRULE` dependencies, `0` vendored recurrence files, and `0` reads of `globalThis.Temporal` / `window.Temporal`), advancing strictly to the **single next occurrence** rather than materializing unbounded multi-occurrence `ZonedDateTime` streams.
    - **Clock-independent on-disk rule:** One-off natural phrases typed in `(Start:...)` or `(End:...)` (`next Friday`, `+5 workdays`, `Diwali`, `Ada's Birthday`) resolve via `RhizomeTaskSuggest` into **concrete ISO dates/intervals on disk** (`2027-03-19`, `2027-10-29`, `2027-12-10`). Symbolic rules persist on disk **only** inside `(Recurrence:...)`.
    - **Cadence & anchor preservation:** `every [<N>] (day|days|workday|workdays|week|weeks|month|months|quarter|quarters|year|years) [on ...]` or `every <NamedAnchor>`:
-     - Fixed-schedule (default, no `when done`): advances from the current task's planned/due anchor (stepping past `@today` if multiple cycles elapsed while preserving coarse grain `YYYY-Www` / `YYYY-MM` / `YYYY-Qn` and preserving the `due - planned` span when both `Start` and `End` are present).
-     - Completion-relative (`when done`): computes the next cycle relative to `@today` (completion date).
+     - Fixed-schedule (default, no `when done`): advances from the current task's planned/due anchor (stepping past `@today` if multiple cycles elapsed while preserving coarse grain `YYYY-W01..W53` / `YYYY-MM` / `YYYY-Q[1-4]` / `YYYY` and preserving the `due - planned` span when both `Start` and `End` are present).
+     - Completion-relative (`when done`): computes the single next cycle relative to `@today` (completion date).
      - Leap-day origin dates (`Feb 29` / `"02-29"`) project to `Feb 28` in non-leap years.
    - **Placement modes on `[x]` completion:**
      - `>prepend` (default when `>...` is omitted): inserts the fresh `- [ ]` next occurrence immediately **above** the completed `- [x]` line.
@@ -151,10 +152,16 @@ Rhizome resolves built-in holidays in `@core` with **zero** third-party holiday 
 1. **Fixed Gregorian `(month, day)` & seasons:** `New Year's Day` (`01-01`), `Valentine's Day` (`02-14`), `International Women's Day` (`03-08`), `St. Patrick's Day` (`03-17`), `Earth Day` (`04-22`), `May Day` (`05-01`), `Juneteenth` (`06-19`), `Halloween` (`10-31`), `Veterans Day` / `Remembrance Day` (`11-11`), `Christmas Eve` (`12-24`), `Christmas Day` (`12-25`), `Boxing Day` (`12-26`), `New Year's Eve` (`12-31`), plus `Spring`, `Summer`, `Autumn` (`Fall`), and `Winter` resolved via `rhizome.calendar.hemisphere` (`"northern"` | `"southern"`) and `rhizome.calendar.seasons` (`"meteorological"` `03-01 / 06-01 / 09-01 / 12-01` vs. `"astronomical"` solstice/equinox calculation).
 2. **Ordinal weekday holidays:** `Martin Luther King Jr. Day`, `Presidents' Day`, `Memorial Day`, `Mother's Day`, `Father's Day`, `Labor Day`, `Indigenous Peoples' Day`, `Thanksgiving` (US 4th Thu Nov), and `Canadian Thanksgiving` (2nd Mon Oct).
 3. **Meeus Gregorian Easter feasts:** $O(1)$ integer computation of `Easter` (`Easter Sunday`) deriving `Mardi Gras` (`-47d`), `Ash Wednesday` (`-46d`), `Palm Sunday` (`-7d`), `Maundy Thursday` (`-3d`), `Good Friday` (`-2d`), `Easter Monday` (`+1d`), `Ascension Day` (`+39d`), `Pentecost` (`+49d`), and `Corpus Christi` (`+60d`).
-4. **Non-Gregorian religious & cultural calendars via `@js-temporal/polyfill` (`PlainDate[]` per Gregorian year, ICU-guarded):** Probes host ICU support once per calendar via `new Intl.DateTimeFormat('en-US-u-ca-' + id).resolvedOptions().calendar === id` (because `@js-temporal/polyfill` delegates non-ISO calendar conversion to `Intl.DateTimeFormat` without checking silent Gregorian fallback; if a thin-ICU WebView lacks `<id>`, Rhizome skips that calendar's built-in projection and logs a one-time `LoggerPort` warning rather than returning wrong Gregorian dates). When supported, projects calendar coordinates internally to ISO-8601 `Temporal.PlainDate[]`—returning **`0`, `1`, or `2` Gregorian dates** for a given Gregorian year so ~354-day lunar Hijri holidays occurring twice in one Gregorian year never drop their second occurrence:
-   - **Hebrew (`hebrew`):** `Rosh Hashanah`, `Yom Kippur`, `Sukkot`, `Simchat Torah`, `Hanukkah`, `Purim`, `Passover` (`Pesach`), `Shavuot`.
-   - **Islamic (`islamic-umalqura`):** `Islamic New Year`, `Ashura`, `Ramadan`, `Eid al-Fitr`, `Eid al-Adha`.
-   - **Chinese lunisolar (`chinese`):** `Lunar New Year`, `Lantern Festival`, `Dragon Boat Festival`, `Qixi`, `Mid-Autumn Festival`, `Double Ninth Festival`.
+4. **Non-Gregorian religious & cultural calendars via `@js-temporal/polyfill` & `Intl` (`PlainDate[]` per Gregorian year, ICU-guarded):** Probes host ICU support once per calendar via `new Intl.DateTimeFormat('en-US-u-ca-' + id).resolvedOptions().calendar === id` (because `@js-temporal/polyfill` delegates non-ISO calendar conversion to `Intl.DateTimeFormat` without checking silent Gregorian fallback; if a thin-ICU WebView lacks `<id>`, Rhizome skips that calendar's built-in projection and logs a one-time `LoggerPort` warning rather than returning wrong Gregorian dates). When supported, projects calendar coordinates internally to ISO-8601 `Temporal.PlainDate[]`—returning **`0`, `1`, or `2` Gregorian dates** for a given Gregorian year so ~354-day lunar Hijri holidays occurring twice in one Gregorian year never drop their second occurrence. Every projection MUST obey three invariants (`§6 I004`):
+   - **Pinned polyfill binding:** Always import `{ Temporal } from '@js-temporal/polyfill'`; reading `globalThis.Temporal` or `window.Temporal` is forbidden (`docs/spec/Architecture and Code Health Specification.md` §1.1, §4.1), preventing V8 native `Temporal` vs. polyfill era-year and `instanceof` branding divergence.
+   - **`(calendarId, monthCode, day)` keying only (never numeric `month`):** Numeric `month` indices MUST NEVER be used because Hebrew leap years insert `Adar I` (`'M05L'`, `month: 6`), shifting `Adar II` (`'M06'`), `Nisan` (`'M07'`), and `Sivan` (`'M09'`) to `month: 7, 8, 10` (`7` of every `19` years), and Chinese leap months (`'M02L'`–`'M11L'`) shift every subsequent lunar month's numeric `month` by `+1`.
+   - **Calendar-specific projection avoiding `@js-temporal/polyfill@0.5.1`'s ICU 75+ `chinese` `era: 'short'` crash:**
+     - **`hebrew` & `islamic-umalqura`:** For Gregorian year `Y`, derive `startCalYear = Temporal.PlainDate.from({ year: Y, month: 1, day: 1 }).withCalendar(id).year` through `endCalYear = Temporal.PlainDate.from({ year: Y, month: 12, day: 31 }).withCalendar(id).year` (never hardcoded Gregorian year offsets), construct `{ calendar: id, year: calYear, monthCode, day }`, verify `.monthCode === monthCode && .day === day` (skipping years where a leap-only code does not exist), and filter `.withCalendar('iso8601')` to `.year === Y`.
+     - **`chinese` (`era`-omitted `Intl.DateTimeFormat` over `@js-temporal/polyfill` ISO `PlainDate`):** Because `@js-temporal/polyfill@0.5.1`'s internal `ChineseBaseHelper` passes `era: 'short'` to `Intl.DateTimeFormat('en-US-u-ca-chinese', ...)`, causing CLDR 45+ / ICU 75+ runtimes (Node 22+ and Chromium/Electron in Obsidian `1.15.1+`) to emit `'Mo1'`..`'Mo12'` / `'Mo2bis'` and throw `RangeError: Unexpected leap month suffix: Mo12` on `.withCalendar('chinese')`, `chinese` MUST NOT invoke `.withCalendar('chinese')` or `{ calendar: 'chinese', ... }`. Instead, advance ISO `Temporal.PlainDate` across Gregorian year `Y` using a cached `new Intl.DateTimeFormat('en-u-ca-chinese', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC' })` (**omitting `era`**), normalizing `month` parts `/^(?:Mo)?(\d{1,2})(bis)?$/` into canonical `(monthCode, day)` (`'M01'`..`'M12'` / `'M01L'`..`'M12L'`) with safe `>= 29`-day lunar-month lower-bound strides (`targetDay - currentDay` when `currentDay < targetDay` inside `targetMonthCode`, `28` days after recording a match, and `Math.max(1, 29 - currentDay + targetDay)` otherwise; `<= 14` probes/year).
+   - **Authoritative `19` built-in `(calendarId, monthCode, day)` opening-day coordinates** (each overridable, disableable via `false`, or widenable to a multi-day `lhs..rhs` interval via `rhizome.calendar.holidays.<name>`):
+     - **Hebrew (`hebrew`):** `Rosh Hashanah` `('M01', 1)`, `Yom Kippur` `('M01', 10)`, `Sukkot` `('M01', 15)`, `Simchat Torah` `('M01', 23)` _(Diaspora 23 Tishrei default; overridable via `rhizome.calendar.holidays["Simchat Torah"]`)_, `Hanukkah` `('M03', 25)`, `Purim` `('M06', 14)` _(14 Adar in regular years, 14 Adar II in leap years—never `Adar I` `'M05L'`)_, `Passover` (`Pesach`) `('M07', 15)`, `Shavuot` `('M09', 6)`.
+     - **Islamic (`islamic-umalqura`):** `Islamic New Year` `('M01', 1)`, `Ashura` `('M01', 10)`, `Ramadan` `('M09', 1)`, `Eid al-Fitr` `('M10', 1)`, `Eid al-Adha` `('M12', 10)`.
+     - **Chinese lunisolar (`chinese`):** `Lunar New Year` `('M01', 1)`, `Lantern Festival` `('M01', 15)`, `Dragon Boat Festival` `('M05', 5)`, `Qixi` `('M07', 7)`, `Mid-Autumn Festival` `('M08', 15)`, `Double Ninth Festival` `('M09', 9)`.
 5. **Indian holidays (`< 0.5 KB` base-36 table `1970–2100` + fixed dates):** Fixed Gregorian dates for `Republic Day` (`01-26`), `Independence Day` (`08-15`), and `Gandhi Jayanti` (`10-02`), paired with `< 0.5 KB` base-36 day-of-year offset strings (`1970–2100`) for lunisolar `Holi`, `Dussehra` (`Vijayadashami`), and `Diwali` (alias `Deepavali`).
 
 ### 4.4 Reserved `rhizome.calendar.*` System Exports (`B.2 ▷ B.1`, No `B.3`)
@@ -177,6 +184,19 @@ Rhizome resolves built-in holidays in `@core` with **zero** third-party holiday 
    5. Calendar rule string (`"Friday after Thanksgiving"`).
    6. `false` (on `rhizome.calendar.holidays.<name>` only).
 4. **Self-reconfiguring `Calendar.md` template pattern:** Because `{% export %}` codeblocks must be pure and non-interactive (`Exports and Imports.md` §1.1), Rhizome's starter `Calendar` setup template in `${rhizomeFolder}/templates/` uses `{% prompt %}` / `{% suggest %}`, `{% frontmatter %}`, and `{% target "Calendar.md", mode: "prepend", marker: ... %}` `PositionMarkers` to generate or update a pure static `rhizome` exporter codeblock inside `Calendar.md` cleanly.
+
+### 4.5 Calendar & Recurrence Verification Contract — Runtime Isolation & 1-Day-Step Oracle
+
+1. **Ambient `globalThis.Temporal` isolation:**
+   - Static lint and code-health rules ban `globalThis.Temporal`, `window.Temporal`, and unimported global `Temporal` across `src/**/*.ts` (`docs/spec/Architecture and Code Health Specification.md` §1.1, §4.1).
+   - Unit tests MUST include a poisoned-global regression check that temporarily stubs `globalThis.Temporal` with a throwing getter/Proxy while executing holiday projection, workday shifts, and recurrence evaluation, proving zero runtime coupling to Chromium/Electron's native `Temporal`.
+2. **Differential 1-day-step reference oracle (`tests/helpers/oracle/task-calendar-oracle.ts`):**
+   - Placed strictly under `tests/helpers/oracle/` (`0` imports or exports inside `src/**` per `docs/spec/Architecture and Code Health Specification.md` §1.2), the reference evaluator steps `1` day at a time (`d = d.add({ days: 1 })`) over `@js-temporal/polyfill` `Temporal.PlainDate`—evaluating `(monthCode, day)` matches day-by-day (`.withCalendar(id)` on `hebrew` / `islamic-umalqura` and `era`-omitted `Intl.DateTimeFormat('en-u-ca-chinese', ...)` part normalization on `chinese`, with zero lunar-month stride or boundary-year shortcuts), `workdays` minus `observedHolidays`-adjusted `holidays.*`, ordinal weekdays, and `nextOccurrence` advancement without closed-form period-skipping shortcuts.
+   - `npm run test:properties` (`fast-check`) asserts exact equivalence between `@core` recurrence/holiday functions and `task-calendar-oracle.ts` across randomized `CalendarConfig`s, all five anchor grains (`day`, `week`, `month`, `quarter`, `year`) + `lhs..rhs` spans, fixed-schedule vs. `when done` anchors, and multi-year spans, paired with deterministic unit vectors covering:
+     - **Chinese leap-month years:** `2023` (leap `M02L`, `Dragon Boat Festival` `2023-06-22`) and `2025` (leap `M06L`, `Mid-Autumn Festival` `2025-10-06`), plus RFC 7529 `Lunar New Year` vectors (`2013-02-10`, `2014-01-31`, `2015-02-19`, `2016-02-08`).
+     - **Hebrew leap years:** `5784` / `2024` (`Purim` `2024-03-24` on `M06-14`, never `Adar I` `2024-02-23` on `M05L-14`) and `5787` / `2027` (`Purim` `2027-03-23`, `Passover` `2027-04-22`, `Shavuot` `2027-06-11`).
+     - **Dual-occurrence Hijri Gregorian years (`islamic-umalqura`):** Gregorian years in which a lunar holiday occurs twice (e.g., `Islamic New Year` in `2008` and `Ramadan` in `2030`), asserting both ISO dates are returned in ascending chronological order.
+     - **Calendar & workday boundaries:** ISO `YYYY-W53` $\to$ `W01` year rollovers, `Jan 31` + `1mo` month-end `28/29/30/31` clamping, `Feb 29 -> Feb 28` non-leap projection, and consecutive weekend/holiday `observedHolidays` cascades.
 
 ---
 
@@ -388,4 +408,58 @@ flowchart TD
   con003@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
+```
+
+### `I004` — In-House `@js-temporal/polyfill` `PlainDate` Recurrence & `(monthCode, day)` Projection vs. `rrule-temporal`
+
+```mermaid
+flowchart TD
+  I004{{"(Rev 1.0)<br/>Issue: How should Rhizome implement task recurrence and non-Gregorian<br/>holiday projection without bundle bloat, leap-month drift, or V8 runtime divergence?"}}
+
+  I004 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Add rrule-temporal (RFC 5545 / RFC 7529)<br/>as a runtime dependency"])
+  I004 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Vendor sliced rrule-temporal source helpers<br/>into src/core/"])
+  I004 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>In-house single-step PlainDate recurrence & (monthCode, day)<br/>projection pinned to @js-temporal/polyfill + 1-day-step oracle"])
+
+  P002 win001@-- "wins over" --> P001
+  P003 win002@-- "wins over" --> P002
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Off-the-shelf RFC 5545 and RFC 7529<br/>RSCALE recurrence expansion"]
+  P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Bundles a duplicate temporal-polyfill into main.js<br/>alongside @js-temporal/polyfill"]
+  P001 con002@-. "-" .-> P006["(Rev 1.0 - cost)<br/>Models ZonedDateTime instants and ICS RRULE syntax—lacking coarse<br/>PlainDate grains, workdays/holidays.*, when done, islamic-umalqura, and Hindu feasts"]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.0 - benefit)<br/>Zero added package.json dependency<br/>(MIT compatible)"]
+  P002 con003@-. "-" .-> P008["(Rev 1.0 - cost)<br/>RRuleTemporal.ts is a ~421 KB monolithic ZonedDateTime state machine<br/>fighting <= 350 LOC check:health caps and THIRD-PARTY-NOTICES.md maintenance"]
+
+  P003 pro003@-- "+" --> P009["(Rev 1.0 - benefit)<br/>Zero new dependencies or vendored bulk; single-step PlainDate<br/>math shares §4.2's 4-primitive grammar and preserves coarse grains"]
+  P003 pro004@-- "+" --> P010["(Rev 1.0 - benefit)<br/>Importing Temporal strictly from @js-temporal/polyfill (banning<br/>globalThis.Temporal) prevents V8 vs. polyfill chinese year-era divergence"]
+  P003 pro005@-- "+" --> P011["(Rev 1.0 - benefit)<br/>Keying lunisolar holidays by (monthCode, day) + era-free chinese<br/>Intl prevents M05L/leap-month shifts and ICU 75+ Mo12 crashes"]
+  P003 con004@-. "-" .-> P012["(Rev 1.0 - cost)<br/>Requires ~150 LOC of in-house @core recurrence/calendar math<br/>plus a dedicated property-based reference oracle"]
+
+  P010 thus001@---> C001("(Rev 1.0)<br/>eslint.config.mts and check:health ban globalThis.Temporal in src/**; all Temporal calls import @js-temporal/polyfill")
+  P011 thus002@---> C002("(Rev 1.0)<br/>§4.3.4 pins all 19 Hebrew, Islamic, and Chinese holidays by (calendarId, monthCode, day) with era-omitted chinese Intl")
+  P012 thus003@---> C003("(Rev 1.0)<br/>tests/helpers/oracle/task-calendar-oracle.ts 1-day-step fast-check oracle verifies recurrence, workday cascades, leap months, and dual-Hijri years")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I004 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con004@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
 ```

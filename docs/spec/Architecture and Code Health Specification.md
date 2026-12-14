@@ -36,16 +36,17 @@ Obsidian terms such as note, frontmatter, workspace leaf, editor, and vault are 
 
 ### 1.1 Hexagonal ESLint Flat-Config Ordering (`M3`)
 
-1. **Flat-config rule-replacement hazard:** In ESLint 9 flat configs (`eslint.config.mts`), a later config object matching a superset glob (`files: ['src/**/*.ts']`) **replaces**—rather than merges—any rule of the same name (`no-restricted-imports`) defined in an earlier config object (`files: ['src/core/**/*.ts', 'src/ports/**/*.ts']`).
+1. **Flat-config rule-replacement hazard:** In ESLint 9 flat configs (`eslint.config.mts`), a later config object matching a superset glob (`files: ['src/**/*.ts']`) **replaces**—rather than merges—any rule of the same name (`no-restricted-imports`, `no-restricted-globals`, `no-restricted-properties`) defined in an earlier config object (`files: ['src/core/**/*.ts', 'src/ports/**/*.ts']`), and vice versa when a narrower block follows a broader block.
 2. **Mandatory config ordering and rule union:**
-   - The broad `files: ['src/**/*.ts']` block banning test-only shims (`fake-indexeddb`, `fake-indexeddb/*`) MUST appear **before** the narrower `files: ['src/core/**/*.ts', 'src/ports/**/*.ts']` block.
+   - The broad `files: ['src/**/*.ts']` block banning test-only shims (`fake-indexeddb`, `fake-indexeddb/*`) and ambient V8 `Temporal` access MUST appear **before** the narrower `files: ['src/core/**/*.ts', 'src/ports/**/*.ts']` block.
+   - The `files: ['src/**/*.ts']` block MUST configure `no-restricted-globals` (`Temporal`) and `no-restricted-properties` (`globalThis.Temporal`, `window.Temporal`) with an actionable message instructing authors to `import { Temporal } from '@js-temporal/polyfill'` (preventing Chromium/Electron native `globalThis.Temporal` vs. pinned polyfill `chinese` era-year and `instanceof` branding divergence; see [`Task Management.md`](./Task%20Management.md) §4.3.4, §6 `I004`). If `no-restricted-globals` or `no-restricted-properties` is ever also declared on the later `core`/`ports` block, that narrower block MUST carry the full union of restricted globals/properties so flat-config rule replacement never clears the `Temporal` ban.
    - Because the narrower `core`/`ports` block overrides `no-restricted-imports` for those directories, its `patterns` array MUST carry the **complete union** of restricted imports:
      - `obsidian` and `obsidian/*`
      - `@codemirror/*`
      - `fake-indexeddb` and `fake-indexeddb/*`
      - Relative adapter/UI paths (`../adapters/**`, `../../adapters/**`, `../../../adapters/**`, `../ui/**`, `../../ui/**`, `../../../ui/**`, `../main`, `../../main`, `../settings`, `../../settings`) and path aliases resolving outside `@core/*` / `@ports/*`.
-   - Suppressing `no-restricted-imports` via inline `eslint-disable` comments in `src/**` is prohibited.
-3. **Config regression test:** A unit test (`tests/unit/eslint-boundary-config.test.ts`) MUST invoke `ESLint.calculateConfigForFile()` against representative paths (`src/core/search/evaluator.ts`, `src/ports/logger-port.ts`, and `src/adapters/body-scan-idb.ts`) and assert that all banned import groups remain active in effective rule resolution.
+   - Suppressing `no-restricted-imports`, `no-restricted-globals`, or `no-restricted-properties` via inline `eslint-disable` comments in `src/**` is prohibited.
+3. **Config regression test:** A unit test (`tests/unit/eslint-boundary-config.test.ts`) MUST invoke `ESLint.calculateConfigForFile()` against representative paths (`src/core/search/evaluator.ts`, `src/ports/logger-port.ts`, and `src/adapters/body-scan-idb.ts`) and assert that all banned import groups and ambient `Temporal` restrictions (`no-restricted-globals` / `no-restricted-properties`) remain active in effective rule resolution.
 
 ### 1.2 Production Bundle Purity & Shared Typed Test Fakes (`M5`, `S5`)
 
@@ -177,8 +178,8 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
    - Rejects any unapproved module-global mutable `Map` or `Set` that could accumulate vault/session state across plugin unload/reload cycles.
 3. **Hexagonal boundary & mock-leak scan:**
    - Rejects any `*oracle*` file inside `src/**` or re-export from `src/**/index.ts`.
-   - Rejects banned mock-accommodation tokens in `src/**` (`mockPath`, `as { getAllFolders`, `as { getLeaf`, `*ForTesting` outside `if (__DEV__)` or explicit pure-accessor allowlist).
-   - Verifies `eslint.config.mts` places the `src/core/**/*.ts` + `src/ports/**/*.ts` `no-restricted-imports` block _after_ `src/**/*.ts` with all required banned patterns present.
+   - Rejects banned mock-accommodation tokens (`mockPath`, `as { getAllFolders`, `as { getLeaf`, `*ForTesting` outside `if (__DEV__)` or explicit pure-accessor allowlist) and ambient V8 `Temporal` tokens (`globalThis.Temporal`, `window.Temporal`) across `src/**/*.ts`.
+   - Verifies `eslint.config.mts` places the `src/core/**/*.ts` + `src/ports/**/*.ts` `no-restricted-imports` block _after_ `src/**/*.ts` with all required banned patterns and ambient `Temporal` restrictions present.
 4. **Manifest, `package.json`, & `versions.json` invariants:**
    - Verifies `manifest.json` `version === package.json` `version`, valid SemVer syntax on all keys/values, exact `x.y.z` pins (no `^` or `~`) on `package.json` `dependencies`, `^` carets (`~` on `typescript`) on `devDependencies`, absence of `save-exact=true` in `.npmrc`, and intact historical release entries (`"0.2.0": "1.14.0"`) in `versions.json`.
 
