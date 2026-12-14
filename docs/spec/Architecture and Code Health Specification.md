@@ -140,7 +140,7 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
    - Opening-fence parsing (`from "<path>"`, `TabMode`) and Pass-1 `ParsedRhizomeTemplate` cache lookup + `fenceDiagnostic` merge.
    - Fatal Pass-1 template/partial/layout reset and rename subscriptions.
    - `RenderSentinelStore` pre-render arm, crash quarantine callout + retry button, and post-render probation clear.
-   - `isTemplatePreview` (`TemplateDirectory` + Stage `4.2` ephemeral preview snapshot) partitioning.
+   - `isTemplatePreview` (`isPathInTemplateFolders` — `templates/`, `partials/`, and `layouts/` when fence `from "<path>"` is omitted — + Stage `4.2` ephemeral preview snapshot) partitioning.
    - `waitForVaultReady()` gating, remount `CodeBlockRenderCache` fast hits, `contentReadPaths` hash tracking, and `ActiveQueryRoster` registration/cleanup.
 2. **Flavor strategy boundary (`<= 350` lines per module):** `rhizome` and `rhizome-sample` supply thin typed `CodeBlockFlavorStrategy` implementations responsible only for flavor-specific query sampling (`sampleLimit` / linked-note retention) and DOM projection (single-region rendered Markdown + hover **Copy Markdown** button vs. two-region `Sample preview` + `Explain Walkthrough` stack).
 

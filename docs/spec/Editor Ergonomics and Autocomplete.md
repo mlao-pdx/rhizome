@@ -4,7 +4,7 @@
 
 Obsidian terms such as note, frontmatter, callout, workspace leaf, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms are written in plain text using CamelCase.
 
-- **EditorZone** (`'fence-info' | 'template-outer' | 'rhizome-script' | 'query-body' | 'inline-lozenge' | 'inline-property' | 'task-line' | 'inert'`) is the exact syntactic cursor classification computed in $O(\text{block})$ / $O(\text{line})$ by Rhizome's shared CodeMirror 6 region resolver (`resolveEditorZone`) across Markdown notes, raw partial/layout files, inline `` `◊ ...` `` spans, inline property comments, and opt-in task lines.
+- **EditorZone** (`'fence-info' | 'template-outer' | 'rhizome-script' | 'query-body' | 'inline-lozenge' | 'inline-property' | 'task-line' | 'inert'`) is the exact syntactic cursor classification computed in $O(\text{block})$ / $O(\text{line})$ by Rhizome's shared CodeMirror 6 region resolver (`resolveEditorZone`) across fenced codeblocks in Markdown notes (including `templates/`, `partials/`, and `layouts/`), inline `` `◊ ...` `` spans, inline property comments, and opt-in task lines.
 - **CompletionRegistry** is the single pure-TypeScript metadata catalog co-located in `src/core/templates/` and `src/core/search/` (zero `obsidian` or DOM imports; zero duplicated keyword lists in `src/adapters/`) declaring active tags, filters, `<ArgList>` option signatures, closed enum vocabularies, `@` temporal anchors, `@*` runtime globals, and closed-world Drop/collection subfields.
 - **RhizomeLanguageSuggest** is an Obsidian `EditorSuggest` (`this.registerEditorSuggest()`) driving context-sensitive grammar, follow-up, and zero-disk-IO vault/index completions across EditorZones `fence-info`, `template-outer`, `rhizome-script`, `query-body`, `inline-lozenge`, and `inline-property`.
 - **RhizomeIconSuggest** is the specialized Lucide icon and `15`-token theme-color `EditorSuggest` defined in `docs/spec/Icon.md` (§5), registered ahead of `RhizomeLanguageSuggest` so `"..." | icon` and `| icon: color: ...` value slots resolve with first-match priority.
@@ -13,17 +13,18 @@ Obsidian terms such as note, frontmatter, callout, workspace leaf, and vault are
 
 ---
 
-## Five Syntactic Activation Zones (`resolveEditorZone`)
+## Syntactic Activation Zones (`resolveEditorZone`)
 
-Every keystroke handler (`EditorView.inputHandler`, `Prec.high` `Tab` / `Enter` / `Backspace` keymaps), `@codemirror/lint` quick-fix provider, authoring command, and `EditorSuggest.onTrigger` delegates cursor classification to a single shared region resolver over five activation zones:
+Every keystroke handler (`EditorView.inputHandler`, `Prec.high` `Tab` / `Enter` / `Backspace` keymaps), `@codemirror/lint` quick-fix provider, authoring command, and `EditorSuggest.onTrigger` delegates cursor classification to a single shared region resolver over four active syntactic zones (`Zone 1`, `Zone 3`, `Zone 4`, and `Zone 5`):
 
-| Zone                                                     | Surface                                                                                                                  | Resolved `EditorZone` Variants & Boundaries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| :------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Zone 1 — Fenced Rhizome Codeblocks**                   | Top-level `rhizome` and `rhizome-sample` fenced codeblocks in any `.md` note (including `${rhizomeFolder}/templates/**`) | - `fence-info`: On the opening fence line (` ```rhizome[-sample] ... `).<br/>- `template-outer`: Inside `{{ ... }}` or `{% ... %}` delimiters (or at block-tag `Enter` positions) outside raw, comment, script, and query spans.<br/>- `rhizome-script`: Inside delimiter-free `{% rhizome %}` ... `{% endrhizome %}` bodies outside `#` line comments and nested `query ... endquery` blocks.<br/>- `query-body`: Inside `{% query <name> %}...{% endquery %}` or script `query <name> ... endquery` bodies outside `{% # ... %}` comments.<br/>- `inert`: Plain Markdown text between Liquid delimiters, `{% raw %}...{% endraw %}`, `{% # ... %}` / `#` comments, closing fences, or nested fences inside blockquotes/lists where fenced codeblock execution does not apply. |
-| **Zone 2 — Raw `partials/` & `layouts/` Files**          | Post-frontmatter bodies of `.md` files inside `${rhizomeFolder}/partials/**` and `${rhizomeFolder}/layouts/**`           | Treated directly as un-fenced Rhizome template bodies (`docs/spec/One-time Templates.md` §Terminology): leading YAML frontmatter (`--- ... ---`) resolves to `inert`, and the entire post-frontmatter body resolves into `template-outer`, `rhizome-script`, `query-body`, or `inert` using the exact Zone 1 scanner rules without requiring ` ```rhizome ` code fences.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| **Zone 3 — Inline `` `◊ ...` `` Expressions**            | Single- or multi-backtick `` `◊ ...` `` inline code spans in prose, headings, lists, callouts, and GFM table cells       | Resolves to `inline-lozenge` with `{ isTableRow: boolean, backtickCount: number }` whenever the span lies outside YAML frontmatter, fenced/indented codeblocks, `%%...%%` / `<!--...-->` comments, and `$...$` / `$$...$$` math. On GFM table rows (`isTableRow === true`), `\\\|` is unescaped to `\|` prior to lexical/trigger inspection so pipelines and `~min\\\|low, high~` walls analyze identically to prose spans.                                                                                                                                                                                                                                                                                                                                                     |
-| **Zone 4 — Prose Inline Properties & `PositionMarkers`** | Obsidian `%%...%%` comments and standalone `- key::` list lines outside excluded Unified Scanner ranges                  | Resolves to `inline-property` across `single` (`%%. ... %%`, `%%! ... %%`), `pair` headers (`%%~ ... ::%%`), `bare` non-task list property prefixes (`- key::`), and `0..3`-space standalone `PositionMarker` lines (`%%[.!]? ◊prepend ... %%` / `◊append`); plain prose outside these carriers resolves to `inert`.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Zone 5 — Markdown Task Lines (Opt-In)**                | Tier-1 and Tier-4 `TASK_LINE_RE` lines outside YAML frontmatter, fenced/indented code, inline code, and comments         | Resolves to `task-line` **if and only if** `settings.tasksEnabled === true` (and the cursor is outside inline `` `◊ ...` `` or `%%...%%` spans on that line, which resolve to Zone 3 / Zone 4 first). When `settings.tasksEnabled === false`, Markdown task lines resolve to `inert` for all task-specific triggers (`docs/spec/Task Management.md` §1.1, §5.4).                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Zone                                                     | Surface                                                                                                                                     | Resolved `EditorZone` Variants & Boundaries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Zone 1 — Fenced Rhizome Codeblocks**                   | Top-level `rhizome` and `rhizome-sample` fenced codeblocks in any `.md` note (including `${rhizomeFolder}/{templates,partials,layouts}/**`) | - `fence-info`: On the opening fence line (` ```rhizome[-sample] ... `).<br/>- `template-outer`: Inside `{{ ... }}` or `{% ... %}` delimiters (or at block-tag `Enter` positions) outside raw, comment, script, and query spans.<br/>- `rhizome-script`: Inside delimiter-free `{% rhizome %}` ... `{% endrhizome %}` bodies outside `#` line comments and nested `query ... endquery` blocks.<br/>- `query-body`: Inside `{% query <name> %}...{% endquery %}` or script `query <name> ... endquery` bodies outside `{% # ... %}` comments.<br/>- `inert`: Plain Markdown text between Liquid delimiters, `{% raw %}...{% endraw %}`, `{% # ... %}` / `#` comments, closing fences, or nested fences inside blockquotes/lists where fenced codeblock execution does not apply. |
+| **Zone 3 — Inline `` `◊ ...` `` Expressions**            | Single- or multi-backtick `` `◊ ...` `` inline code spans in prose, headings, lists, callouts, and GFM table cells                          | Resolves to `inline-lozenge` with `{ isTableRow: boolean, backtickCount: number }` whenever the span lies outside YAML frontmatter, fenced/indented codeblocks, `%%...%%` / `<!--...-->` comments, and `$...$` / `$$...$$` math. On GFM table rows (`isTableRow === true`), `\\\|` is unescaped to `\|` prior to lexical/trigger inspection so pipelines and `~min\\\|low, high~` walls analyze identically to prose spans.                                                                                                                                                                                                                                                                                                                                                     |
+| **Zone 4 — Prose Inline Properties & `PositionMarkers`** | Obsidian `%%...%%` comments and standalone `- key::` list lines outside excluded Unified Scanner ranges                                     | Resolves to `inline-property` across `single` (`%%. ... %%`, `%%! ... %%`), `pair` headers (`%%~ ... ::%%`), `bare` non-task list property prefixes (`- key::`), and `0..3`-space standalone `PositionMarker` lines (`%%[.!]? ◊prepend ... %%` / `◊append`); plain prose outside these carriers resolves to `inert`.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Zone 5 — Markdown Task Lines (Opt-In)**                | Tier-1 and Tier-4 `TASK_LINE_RE` lines outside YAML frontmatter, fenced/indented code, inline code, and comments                            | Resolves to `task-line` **if and only if** `settings.tasksEnabled === true` (and the cursor is outside inline `` `◊ ...` `` or `%%...%%` spans on that line, which resolve to Zone 3 / Zone 4 first). When `settings.tasksEnabled === false`, Markdown task lines resolve to `inert` for all task-specific triggers (`docs/spec/Task Management.md` §1.1, §5.4).                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+_Note:_ **Zone 2** (`Rev 1.0` unfenced raw `partials/` and `layouts/` post-frontmatter bodies) is retired in `Rev 1.1` (`I001`; see `docs/spec/One-time Templates.md` `I003`), and the zone number `2` is never reused.
 
 ---
 
@@ -31,10 +32,10 @@ Every keystroke handler (`EditorView.inputHandler`, `Prec.high` `Tab` / `Enter` 
 
 All Category 1 typing aids execute synchronously in CodeMirror 6 (`EditorView.inputHandler` + `EditorState.transactionFilter` / `keymap` in Source mode and Live Preview), freeze cleanly during active IME composition (`view.composing === true`), and combine each paired insertion into a single Undo transaction.
 
-### 1.1 Liquid Output, Tag, Trim, & Inline-Comment Pairing (Zones 1 & 2)
+### 1.1 Liquid Output, Tag, Trim, & Inline-Comment Pairing (Zone 1)
 
 1. **Output tag `{{ ^ }}` & symmetric `-` whitespace-trim upgrade:**
-   - Typing `{` immediately after `{` in `template-outer` (outside string literals, `{% raw %}`, and comments—including raw `partials/` and `layouts/` bodies) produces `{{ ^ }}` with single internal spaces around the caret (consuming a single trailing `}` if Obsidian's core _Auto pair brackets_ setting already inserted `{^}`, or wrapping a single-line non-empty selection `<sel>` as `{{ <sel> }}`).
+   - Typing `{` immediately after `{` in `template-outer` (outside string literals, `{% raw %}`, and comments) produces `{{ ^ }}` with single internal spaces around the caret (consuming a single trailing `}` if Obsidian's core _Auto pair brackets_ setting already inserted `{^}`, or wrapping a single-line non-empty selection `<sel>` as `{{ <sel> }}`).
    - Typing `-` immediately at `{{^ }}` upgrades both delimiters symmetrically to `{{- ^ -}}`.
 2. **Control/comment tag `{% ^ %}` & `-` / `#` upgrades:**
    - Typing `%` immediately after `{` in `template-outer` (consuming any auto-paired closing `}` from `{^}`) inserts `{% ^ %}` (never leaving a stray trailing `}` as `{% ^ %}}`).
@@ -44,9 +45,9 @@ All Category 1 typing aids execute synchronously in CodeMirror 6 (`EditorView.in
    - Pressing `Enter` when the cursor sits at the end of an unclosed opening block tag from the closed `10`-tag set **`{query, if, for, case, capture, heading, callout, block, rhizome, raw}`** inserts an indented interior line (`<indent>\t^`) followed by `<indent><closer>` on the next line:
      - **Outer template (`template-outer`):** Matches `{%[-]? <tag>\b...[-]?%\}` at the end of the current line and emits `{% end<tag> %}` (or `{%- end<tag> %}` when the opener closed with `-%}`).
      - **Delimiter-free script (`rhizome-script`):** Matches `<tag>\b...` on a non-comment script line for the script-nestable subset (`query`, `if`, `for`, `case`, `capture`, `heading`, `callout`, `block`) and emits bare `end<tag>`.
-   - Auto-closing is suppressed whenever a matching `end<tag>` at the same nesting depth already exists below inside the active codeblock or partial/layout file.
+   - Auto-closing is suppressed whenever a matching `end<tag>` at the same nesting depth already exists below inside the active codeblock.
 
-### 1.2 Expression-Scoped `~^~`, `/^/`, `.(` + `^)`, & Prose `%%` Aids (Zones 1–4)
+### 1.2 Expression-Scoped `~^~`, `/^/`, `.(` + `^)`, & Prose `%%` Aids (Zones 1, 3, & 4)
 
 1. **Uncertain literal `~^~`:**
    - Typing `~` in scalar expression-start position inside `template-outer` (`{{ ... }}`, `{% ... %}`), `rhizome-script`, `query-body`, `inline-lozenge`, the value slot after `::` inside `single` (`%%.k:: ^%%` / `%%!k:: ^%%`) `inline-property` carriers, or `(Effort:^)` in `task-line` (when `tasksEnabled === true`) inserts `~^~`.
@@ -132,7 +133,7 @@ On a top-level backtick/tilde fence opening line (`^ {0,3}(`{3,}|~{3,})rhizome..
 2. **Deterministic registration order in `RhizomePlugin.onload()`:**
    1. `RhizomeIconSuggest` (`docs/spec/Icon.md` §5) — matches `"..." | icon`, `| icon: color: ...`, expression-start `icon`, and prose `` `icon `` first.
    2. `RhizomeInlineSuggest` — matches prose `` `lo `` / `` `loz ``.
-   3. `RhizomeLanguageSuggest` — handles Categories 2, 3, and 4 across Zones 1–4.
+   3. `RhizomeLanguageSuggest` — handles Categories 2, 3, and 4 across Zones 1, 3, and 4.
    4. `RhizomeTaskSuggest` (Post-Core Track `T`, `docs/spec/Task Management.md` §5.4) — handles Zone 5 (`task-line`) when `settings.tasksEnabled === true`.
 
 ### 3.2 Zero-Disk-IO Vault & Index Catalogs
@@ -148,10 +149,10 @@ All Category 3 lookups read strictly from in-memory caches (`MetadataTypeManager
    - **Source:** Observed context strings from `NormalizedDocumentCache` (`NormalizedPropertyLocation.contexts`), scoped first to contexts co-occurring with the active base property key(s) in the current classifier term and falling back to all vault contexts on wildcard `* > ^`.
 3. **Partials & unbound partial parameters (`{% render %}`):**
    - In `{% render "^" %}` (or `render "^"` in `rhizome-script`), lists `.md` files under `${rhizomeFolder}/partials/` as relative partial identifiers (stripping `${rhizomeFolder}/partials/` and `.md`).
-   - After `,` in `{% render "card", ^ %}`, reads the target partial's cached Pass-1 analysis (`scope-analyzer.ts` free-variable set) and suggests unbound parameter names as `<param>: `.
+   - After `,` in `{% render "card", ^ %}`, reads the target partial's cached Pass-1 analysis (`scope-analyzer.ts` free-variable set over that partial's single fenced `rhizome[-sample]` block) and suggests unbound parameter names as `<param>: `.
 4. **Layouts & `{% block %}` slot names (`{% layout %}` / `{% block %}`):**
    - In `{% layout "^" %}`, lists `.md` files under `${rhizomeFolder}/layouts/` as relative layout identifiers.
-   - In `{% block ^ %}` inside a template whose top-level AST declares `{% layout "<layoutPath>" %}`, suggests `<name>` slots declared via `{% block <name> %}` in that layout's cached Pass-1 AST (filtering out blocks already defined in the child template).
+   - In `{% block ^ %}` inside a template whose top-level AST declares `{% layout "<layoutPath>" %}`, suggests `<name>` slots declared via `{% block <name> %}` in that layout's cached Pass-1 AST (extracted from the layout's single fenced `rhizome[-sample]` block, filtering out blocks already defined in the child template).
 5. **`ExportGraph` `<ExportPath>`s & reserved `rhizome.*` system schema:**
    - In `{% import ^ %}` and `@import.^`, completes all live exported leaf paths and namespace prefixes in `ExportGraph` (displaying the owning `[[Note]]` basename in `.suggestion-aux`), alongside reserved `rhizome.*` paths when present or referenced.
    - In `{% export <Expr> as rhizome.^ %}` (and `@import.rhizome.^`), statically completes the reserved system export schema (`docs/spec/Exports and Imports.md` §1.3 & `docs/spec/Task Management.md` §4.4): `rhizome.calendar.workdays`, `rhizome.calendar.hemisphere` (`"northern"` | `"southern"`), `rhizome.calendar.seasons` (`"meteorological"` | `"astronomical"`), `rhizome.calendar.observedHolidays` (`"none"` | `"nearestWeekday"` | `"followingMonday"`), `rhizome.calendar.holidays.<builtInHoliday>`, existing user `rhizome.calendar.<category>.*` prefixes, and (once Track `T` lands) `rhizome.tasks.briefing`.
@@ -185,16 +186,16 @@ Per `AGENTS.md`, **no command defines `Command.hotkeys`**—every command below 
 | Command ID                       | Command Palette Title                    |  Chunk   | Availability (`checkCallback` / `editorCheckCallback`) & Behavior                                                                                                                                                                                                                                                                                                      |
 | :------------------------------- | :--------------------------------------- | :------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `insert-inline-expression`       | **Insert inline expression**             | Baseline | Active in any Markdown editor: inserts `` `◊ ^` `` (consuming adjacent auto-paired backticks) on empty cursor, or wraps selection as `` `◊ <selection>` `` (`N + 1` backticks when selection contains backticks).                                                                                                                                                      |
-| `reset-template-preview-inputs`  | **Reset template preview inputs**        |  `4.2`   | Active whenever `ActiveNote` is inside `TemplateDirectory` and holds a stored `CollectTemplateInputs` `@input` / `@created` preview snapshot (`docs/spec/One-time Templates.md`): clears the in-memory snapshot for `ActiveNote.path` and refreshes open reactive preview panes for that Template.                                                                     |
+| `reset-template-preview-inputs`  | **Reset template preview inputs**        |  `4.2`   | Active whenever `ActiveNote` resides in `templates/`, `partials/`, or `layouts/` (`isPathInTemplateFolders`) and holds a stored `CollectTemplateInputs` `@input` / `@created` preview snapshot (`docs/spec/One-time Templates.md`): clears the in-memory snapshot for `ActiveNote.path` and refreshes open reactive preview panes for `ActiveNote`.                    |
 | `wrap-selection-inline-property` | **Wrap selection as inline property**    |  `5.1`   | Active in Markdown editors outside excluded scanner ranges (`docs/spec/Rendering, Editor, and Sidebar Specification.md` §2.3): wraps non-empty selection `<sel>` as `%%~^::%%<sel>%%%%` with the caret placed in the key/classifier slot (or inserts `%%.^%%` on an empty cursor).                                                                                     |
 | `cycle-inline-visibility-mode`   | **Cycle inline visibility mode**         |  `5.1`   | Active when the caret sits on or inside a Rhizome inline property (`~`, `.`, `!`, `bare`) or standalone `PositionMarker` (`plain`, `.`, `!`): lossless structural conversion cycling `.` $\to$ `!` $\to$ `~` $\to$ `.` on inline properties (preserving key, classifier contexts, tags, and value) and `plain` $\to$ `.` $\to$ `!` $\to$ `plain` on `PositionMarkers`. |
-| `toggle-whitespace-trimming`     | **Toggle template whitespace trimming**  |  `5.6a`  | Active when the caret sits inside or touches a `{{ ... }}` or `{% ... %}` tag in Zone 1 (`template-outer`) or Zone 2 (`partials/` / `layouts/`): cycles symmetric whitespace trimming `{{ expr }}` $\leftrightarrow$ `{{- expr -}}` or `{% tag %}` $\leftrightarrow$ `{%- tag -%}` while preserving relative caret offset.                                             |
-| `toggle-sample-workbench`        | **Toggle sample workbench on codeblock** |  `5.6a`  | Active when the caret is anywhere inside a top-level `rhizome` or `rhizome-sample` fenced codeblock: flips the opening fence language token `rhizome` $\leftrightarrow$ `rhizome-sample` in a single transaction while preserving `from "..."`, `active` / `closed`, body text, and cursor offset.                                                                     |
-| `toggle-block-comment`           | **Toggle comment in Rhizome block**      |  `5.6a`  | Active in Zone 1 (`template-outer`, `rhizome-script`, `query-body`) and Zone 2 (`partials/`, `layouts/`): toggles `# ` line prefixes inside `rhizome-script` and wraps/unwraps `{% # ... %}` per selected line (or current line) inside `template-outer` and `query-body`.                                                                                             |
+| `toggle-whitespace-trimming`     | **Toggle template whitespace trimming**  |  `5.6a`  | Active when the caret sits inside or touches a `{{ ... }}` or `{% ... %}` tag in Zone 1 (`template-outer`): cycles symmetric whitespace trimming `{{ expr }}` $\leftrightarrow$ `{{- expr -}}` or `{% tag %}` $\leftrightarrow$ `{%- tag -%}` while preserving relative caret offset.                                                                                  |
+| `toggle-sample-workbench`        | **Toggle sample workbench on codeblock** |  `5.6a`  | Active when the caret is anywhere inside a top-level `rhizome` or `rhizome-sample` fenced codeblock (including in `templates/`, `partials/`, and `layouts/`): flips the opening fence language token `rhizome` $\leftrightarrow$ `rhizome-sample` in a single transaction while preserving `from "..."`, `active` / `closed`, body text, and cursor offset.            |
+| `toggle-block-comment`           | **Toggle comment in Rhizome block**      |  `5.6a`  | Active in Zone 1 (`template-outer`, `rhizome-script`, `query-body`): toggles `# ` line prefixes inside `rhizome-script` and wraps/unwraps `{% # ... %}` per selected line (or current line) inside `template-outer` and `query-body`.                                                                                                                                  |
 
 ### 4.2 1-Click `@codemirror/lint` Quick-Fix `Diagnostic.actions`
 
-Wherever Pass-1 validation (`src/adapters/codemirror/rhizome-lint.ts`) or inline scanner linting diagnoses a syntax error or hazard with a deterministic 1:1 rewrite, Rhizome attaches a CodeMirror 6 `Diagnostic.actions` button (`{ name, apply(view, from, to) }`) rendered directly inside the hover/lint tooltip:
+Wherever Pass-1 validation (`src/adapters/codemirror/rhizome-lint.ts` — which also surfaces `TEMPLATE_SYNTAX_ERROR` diagnostics on `0` blocks, `2+` blocks, and unclosed `rhizome[-sample]` fences in `${rhizomeFolder}/{partials,layouts}/**` whenever the live document is not opted out via `◊Rhizome` `"001"` frontmatter, shipped in `Chunk 4.1r4`) or inline scanner linting diagnoses a syntax error or hazard with a deterministic 1:1 rewrite, Rhizome attaches a CodeMirror 6 `Diagnostic.actions` button (`{ name, apply(view, from, to) }`) rendered directly inside the hover/lint tooltip:
 
 1. **Legacy keyword & operator rewrites (`query-body`, `template-outer`, `rhizome-script`, `inline-lozenge`):**
    - `@this` $\to$ **`Replace with 'this'`**; `@query.<name>` $\to$ **`Replace with 'query.<name>'`**.
@@ -225,10 +226,12 @@ flowchart TD
 
   I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Custom @codemirror/autocomplete tooltip UI<br/>with adapter-local keyword arrays"])
   I001 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Separate per-feature EditorSuggest scanners<br/>without shared zone classification"])
-  I001 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>Native Obsidian EditorSuggest + shared 5-zone resolver<br/>backed by a single @core CompletionRegistry"])
+  I001 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>Native Obsidian EditorSuggest + shared 5-zone resolver<br/>backed by a single @core CompletionRegistry"])
+  I001 ip004@==> P014(["ACCEPTED<br/>(Rev 1.1)<br/>Native Obsidian EditorSuggest + shared 4-zone resolver (Zones 1, 3, 4, 5;<br/>Zone 2 retired) backed by a single @core CompletionRegistry"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
+  P014 win003@-- "wins over" --> P003
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Direct CM6 CompletionContext control<br/>inside codeblock extensions"]
   P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Clashes visually and on Tab/Enter/Esc with<br/>Obsidian's native .suggestion-container popups"]
@@ -243,10 +246,18 @@ flowchart TD
   P003 pro005@-- "+" --> P011["(Rev 1.0 - benefit)<br/>Unit-verified @core CompletionRegistry guarantees<br/>1:1 parity across tags, filters, and Drop schemas"]
   P003 pro006@-- "+" --> P012["(Rev 1.0 - benefit)<br/>Zero-disk-IO catalog reads keep keystroke<br/>latency mobile-safe on 20k-note vaults"]
   P003 con005@-. "-" .-> P013["(Rev 1.0 - cost)<br/>Requires deterministic EditorSuggest registration<br/>order and popup-aware Tab delimiter-hop guard"]
+  P003 con006@-. "-" .-> P015["(Rev 1.1 - cost)<br/>Unfenced Zone 2 partials/ and layouts/ require a dedicated CM6 mode,<br/>leak prose/frontmatter, and prevent rhizome-sample testing"]
 
-  P010 thus001@---> C001("(Rev 1.0)<br/>Raw partials/ and layouts/ post-frontmatter bodies resolve as Zone 2 template-outer without fences")
+  P014 pro007@-- "+" --> P007
+  P014 pro008@-- "+" --> P011
+  P014 pro009@-- "+" --> P012
+  P014 pro010@-- "+" --> P016["(Rev 1.1 - benefit)<br/>Single fenced block per partial/layout (One-time Templates I003) retires<br/>Zone 2 scanner while enabling docs and rhizome-sample testing"]
+  P014 con007@-. "-" .-> P013
+  P014 con008@-. "-" .-> P017["(Rev 1.1 - cost)<br/>rhizome-lint.ts must enforce 1-block cardinality and<br/>closed fences in partials/ and layouts/"]
+
   P011 thus002@---> C002("(Rev 1.0)<br/>visualize and tasks register in @core CompletionRegistry only when Chunks P.1 and T.3 land")
   P013 thus003@---> C003("(Rev 1.0)<br/>Exact ```rhizome returns null onTrigger and Tab hops delimiters only when no suggestion popup is open")
+  P016 thus004@---> C004("(Rev 1.1)<br/>Zone 1 covers fenced codeblocks across notes, templates/, partials/, and layouts/; Zone 2 (Rev 1.0) is retired without renumbering Zones 3–5")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -256,20 +267,23 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I001 issue
-  class P001,P002 rejected
-  class P003 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
-  class C001,C002,C003 consequence
-  class pro001,pro002,pro003,pro004,pro005,pro006 linkPro
-  class con001,con002,con003,con004,con005 linkCon
+  class P001,P002,P003 rejected
+  class P014 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013,P015,P016,P017 argument
+  class C002,C003,C004 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009,pro010 linkPro
+  class con001,con002,con003,con004,con005,con006,con007,con008 linkCon
 
-  ip003@{ animate: true }
-  pro003@{ animate: true }
-  pro004@{ animate: true }
-  pro005@{ animate: true }
-  pro006@{ animate: true }
-  con005@{ animate: true }
-  thus001@{ animate: true }
+  ip004@{ animate: true }
+  pro007@{ animate: true }
+  pro008@{ animate: true }
+  pro009@{ animate: true }
+  pro010@{ animate: true }
+  con007@{ animate: true }
+  con008@{ animate: true }
   thus002@{ animate: true }
   thus003@{ animate: true }
+  thus004@{ animate: true }
 ````
+
+_Retirement note (`Rev 1.1`):_ **Zone 2** (`Rev 1.0` unfenced `partials/` and `layouts/` post-frontmatter bodies) and its `Rev 1.0` consequence `C001` / `thus001` (_"Raw partials/ and layouts/ post-frontmatter bodies resolve as Zone 2 template-outer without fences"_) are retired in `Rev 1.1` following `docs/spec/One-time Templates.md` `I003`; `Zone 2`, `C001`, and `thus001` are never reused.
