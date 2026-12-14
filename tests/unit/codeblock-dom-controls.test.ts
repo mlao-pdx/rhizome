@@ -28,6 +28,7 @@ import {
 import { processRhizomeCodeBlock } from '../../src/adapters/rhizome-codeblock';
 import { processRhizomeSampleCodeBlock } from '../../src/adapters/rhizome-sample-workbench';
 import RhizomePlugin from '../../src/main';
+import { createFakeHostElement } from '../helpers/obsidian-fakes';
 import { MockElement } from '../support/mock-dom';
 import {
 	createMockApp,
@@ -102,7 +103,7 @@ describe('codeblock-dom-controls', () => {
 		const renderSpy = vi.spyOn(MarkdownRenderer, 'render').mockImplementation(async () => {});
 
 		try {
-			const minimalEl = { empty: () => {} } as unknown as HTMLElement;
+			const minimalEl = createFakeHostElement();
 			expect(guardOrMarkRhizomeBlock(minimalEl, 'hi', 'rhizome')).toBe(false);
 			const outerEl = new MockElement('div');
 			expect(guardOrMarkRhizomeBlock(outerEl as unknown as HTMLElement, 'x', 'rhizome')).toBe(
@@ -283,7 +284,7 @@ describe('codeblock-dom-controls', () => {
 				okEl as unknown as HTMLElement,
 				unloadChild as unknown as ObsidianRenderChild,
 				() => 'Next',
-			)!;
+			);
 			(directBtn as unknown as MockElement).dispatchEvent('click');
 			await Promise.resolve();
 			unloadChild.unload();

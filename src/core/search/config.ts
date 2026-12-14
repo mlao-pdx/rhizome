@@ -11,7 +11,7 @@ import {
 } from './types';
 
 const VALID_SCOPE_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
-const RESERVED_KEYWORDS = new Set(['and', 'or', 'not']);
+const RESERVED_KEYWORDS: ReadonlySet<string> = new Set(['and', 'or', 'not']);
 
 export function initEngineConfig(
 	rawConfig: EngineConfig = { timeZone: 'UTC', propertyTypes: {} },

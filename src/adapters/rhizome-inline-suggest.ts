@@ -211,11 +211,7 @@ export class RhizomeInlineSuggest extends EditorSuggest<InlineSuggestItem> {
 	}
 
 	override renderSuggestion(item: InlineSuggestItem, el: HTMLElement): void {
-		if (typeof el.createDiv === 'function') {
-			el.createDiv({ text: item.label });
-		} else {
-			el.textContent = item.label;
-		}
+		el.createDiv({ text: item.label });
 	}
 
 	override selectSuggestion(_item: InlineSuggestItem, _evt: MouseEvent | KeyboardEvent): void {

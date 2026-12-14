@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { FORBIDDEN_KEYS } from '@core/search';
 import { isDurationDropInstance } from './duration-drop';
 import { isGroupByBucket } from './group-filter';
@@ -39,7 +40,7 @@ const ALIGNMENT_DIVIDERS: Readonly<Record<TableColumnAlignment, string>> = Objec
 
 const ALLOWED_TABLE_NAMED_KEYS: ReadonlySet<string> = new Set(['left', 'center', 'right']);
 
-const listFormatCache = new Map<string, Intl.ListFormat>();
+const listFormatCache = new BoundedLruMap<string, Intl.ListFormat>(64);
 
 /**
  * Returns a cached `Intl.ListFormat` configured with `{ style: 'long', type: 'conjunction' }`

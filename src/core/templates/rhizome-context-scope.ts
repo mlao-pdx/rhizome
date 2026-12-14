@@ -32,6 +32,27 @@ import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 import { getWindowNeighbors, type WindowNeighbors } from './window-neighbors';
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
+type IdentifierTokenConstructor = new (
+	input: string,
+	begin: number,
+	end: number,
+	file?: string,
+) => LiquidIdentifierToken;
+
+let hoistedIdentCtor: IdentifierTokenConstructor | null = null;
+
+/**
+ * Resolves and caches LiquidJS's internal `IdentifierToken` constructor once from
+ * `originalReadIdentifier` so `@`-prefixed identifier lexing never allocates a sample
+ * `Tokenizer` per token.
+ */
+export function hoistIdentifierTokenConstructor(
+	originalReadIdentifier: (this: Tokenizer) => LiquidIdentifierToken,
+): IdentifierTokenConstructor {
+	hoistedIdentCtor ??= originalReadIdentifier.call(new Tokenizer('a'))
+		.constructor as IdentifierTokenConstructor;
+	return hoistedIdentCtor;
+}
 
 const AT_TEMPORAL_ANCHOR_RE =
 	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))$/i;
@@ -101,12 +122,7 @@ export function readRhizomeIdentifier(
 	tokenizer.skipBlank();
 	const begin = tokenizer.p;
 	if (tokenizer.peek() === '@' && AT_IDENT_START_RE.test(tokenizer.peek(1))) {
-		const IdentCtor = originalReadIdentifier.call(new Tokenizer('a')).constructor as new (
-			input: string,
-			begin: number,
-			end: number,
-			file?: string,
-		) => LiquidIdentifierToken;
+		const IdentCtor = hoistIdentifierTokenConstructor(originalReadIdentifier);
 
 		tokenizer.advance(2); // '@' + first [a-zA-Z_]
 		while (!tokenizer.end() && IDENT_WORD_CHAR_RE.test(tokenizer.peek())) {

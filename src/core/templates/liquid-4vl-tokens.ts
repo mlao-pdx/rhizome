@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { compileClassifierSelector, type CompiledClassifierSelector } from '@core/scanner';
 import {
 	decodeRegexLiteral,
@@ -29,34 +30,22 @@ export const CLASSIFIER_PROP_SENTINEL_PREFIX = '\0cls:';
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
 const MAX_COMPILED_SELECTOR_CACHE_SIZE = 512;
-const compiledSelectorCache = new Map<string, CompiledClassifierSelector>();
-
-function setLruSelector(key: string, selector: CompiledClassifierSelector): void {
-	if (compiledSelectorCache.has(key)) {
-		compiledSelectorCache.delete(key);
-	} else if (compiledSelectorCache.size >= MAX_COMPILED_SELECTOR_CACHE_SIZE) {
-		const oldestKey = compiledSelectorCache.keys().next().value;
-		if (oldestKey !== undefined) {
-			compiledSelectorCache.delete(oldestKey);
-		}
-	}
-	compiledSelectorCache.set(key, selector);
-}
+const compiledSelectorCache = new BoundedLruMap<string, CompiledClassifierSelector>(
+	MAX_COMPILED_SELECTOR_CACHE_SIZE,
+);
 
 export function registerCompiledTemplateSelector(
 	raw: string,
 	selector: CompiledClassifierSelector,
 ): string {
 	const key = `${CLASSIFIER_PROP_SENTINEL_PREFIX}${raw}`;
-	setLruSelector(key, selector);
+	compiledSelectorCache.set(key, selector);
 	return key;
 }
 
 export function getCompiledTemplateSelector(key: string): CompiledClassifierSelector | undefined {
 	const hit = compiledSelectorCache.get(key);
 	if (hit !== undefined) {
-		compiledSelectorCache.delete(key);
-		compiledSelectorCache.set(key, hit);
 		return hit;
 	}
 	if (!key.startsWith(CLASSIFIER_PROP_SENTINEL_PREFIX)) {
@@ -66,11 +55,11 @@ export function getCompiledTemplateSelector(key: string): CompiledClassifierSele
 	if (!recompiled.ok) {
 		return undefined;
 	}
-	setLruSelector(key, recompiled.selector);
+	compiledSelectorCache.set(key, recompiled.selector);
 	return recompiled.selector;
 }
 
-export function getCompiledSelectorCacheSizeForTesting(): number {
+export function getCompiledSelectorCacheSize(): number {
 	return compiledSelectorCache.size;
 }
 

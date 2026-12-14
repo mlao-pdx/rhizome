@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
 	EMPTY_FROZEN_ARRAY,
@@ -40,7 +41,7 @@ import {
 
 export { TEMPLATE_TARGET_STATE_SYMBOL };
 
-const fallbackConfigByZone = new Map<string, ResolvedEngineConfig>();
+const fallbackConfigByZone = new BoundedLruMap<string, ResolvedEngineConfig>(64);
 
 function getFallbackEngineConfig(timeZone: string): ResolvedEngineConfig {
 	let cached = fallbackConfigByZone.get(timeZone);

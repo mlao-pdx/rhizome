@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { compareDurationSpans, type DurationSpanValue, FORBIDDEN_KEYS } from '@core/search';
 import type { Context } from 'liquidjs';
 import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
@@ -62,7 +63,7 @@ const GRAIN_ORDER: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 
 const ALLOWED_SORT_NAMED_KEYS: ReadonlySet<string> = new Set(['exact']);
 
-const collatorCache = new Map<string, Intl.Collator>();
+const collatorCache = new BoundedLruMap<string, Intl.Collator>(64);
 
 /**
  * Returns a cached `Intl.Collator` configured with `{ usage: 'sort', sensitivity: 'base', numeric: true }`

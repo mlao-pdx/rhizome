@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { evalQuotedToken, TypeGuards } from 'liquidjs';
 import { resolveSafeLocale } from './duration-intl';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
@@ -20,7 +21,9 @@ export type NumberFormatSignOption = 'auto' | 'always';
 const ALLOWED_NUMBER_NAMED_KEYS: ReadonlySet<string> = new Set(['style', 'currency', 'sign']);
 const ISO_4217_CURRENCY_RE = /^[A-Za-z]{3}$/;
 const MAX_NUMBER_FORMAT_CACHE_SIZE = 256;
-const numberFormatterCache = new Map<string, Intl.NumberFormat>();
+const numberFormatterCache = new BoundedLruMap<string, Intl.NumberFormat>(
+	MAX_NUMBER_FORMAT_CACHE_SIZE,
+);
 
 function getCachedNumberFormatter(
 	locale: string,
@@ -56,12 +59,6 @@ function getCachedNumberFormatter(
 				? `Invalid ISO-4217 currency code '${currency}' in '| number'.`
 				: "Invalid formatting options in '| number'.",
 		);
-	}
-	if (numberFormatterCache.size >= MAX_NUMBER_FORMAT_CACHE_SIZE) {
-		const oldest = numberFormatterCache.keys().next().value;
-		if (oldest !== undefined) {
-			numberFormatterCache.delete(oldest);
-		}
 	}
 	numberFormatterCache.set(key, formatter);
 	return formatter;

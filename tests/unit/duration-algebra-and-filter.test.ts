@@ -4,7 +4,6 @@ import {
 	evaluateVault,
 	initEngineConfig,
 	normalizeObsidianMetadata,
-	oracleEvaluateVault,
 	type NormalizedDocument,
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
@@ -13,6 +12,7 @@ import {
 	evaluateInlineRhizomeExpression,
 	renderRhizomeTemplate,
 } from '../../src/core/templates';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { BULK_20K_TEST_TIMEOUT_MS, perfBudgetMs } from '../support/perf-budget';
 
 const REF_MS = Date.parse('2026-10-22T15:30:00.000Z'); // 11:30 EDT in America/New_York

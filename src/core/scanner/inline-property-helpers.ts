@@ -17,7 +17,15 @@ import type {
 	ScannedLine,
 } from './unified-scanner-types';
 
-const DATAVIEW_FORBIDDEN_KEY_CHARS = new Set(['[', ']', '(', ')', ':', '\r', '\n']);
+const DATAVIEW_FORBIDDEN_KEY_CHARS: ReadonlySet<string> = new Set([
+	'[',
+	']',
+	'(',
+	')',
+	':',
+	'\r',
+	'\n',
+]);
 
 /** Result of scanning a delimited (`.`, `!`, `~`) classifier slice up to unescaped `::` (§5.1). */
 export type DelimitedClassifierSliceScanResult =

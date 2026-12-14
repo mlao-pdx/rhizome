@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import type { DurationUnit } from '@core/search';
 
 export type DurationFormatStyle = 'compact' | 'short' | 'long' | 'digital';
@@ -33,18 +34,14 @@ const QUARTER_LOCALE_TABLE: Readonly<Record<string, QuarterLabels>> = Object.fre
 });
 
 const MAX_DURATION_INTL_CACHE_SIZE = 256;
-const unitFormatterCache = new Map<string, Intl.NumberFormat>();
-const listFormatterCache = new Map<string, Intl.ListFormat>();
-const pluralRulesCache = new Map<string, Intl.PluralRules>();
-const narrowMonthMinuteCollisionCache = new Map<string, boolean>();
-
-function setBoundedCache<V>(cache: Map<string, V>, key: string, val: V): void {
-	if (cache.size >= MAX_DURATION_INTL_CACHE_SIZE) {
-		const oldest = cache.keys().next().value;
-		if (oldest !== undefined) cache.delete(oldest);
-	}
-	cache.set(key, val);
-}
+const unitFormatterCache = new BoundedLruMap<string, Intl.NumberFormat>(
+	MAX_DURATION_INTL_CACHE_SIZE,
+);
+const listFormatterCache = new BoundedLruMap<string, Intl.ListFormat>(MAX_DURATION_INTL_CACHE_SIZE);
+const pluralRulesCache = new BoundedLruMap<string, Intl.PluralRules>(MAX_DURATION_INTL_CACHE_SIZE);
+const narrowMonthMinuteCollisionCache = new BoundedLruMap<string, boolean>(
+	MAX_DURATION_INTL_CACHE_SIZE,
+);
 
 export function resolveSafeLocale(language: string): string {
 	const trimmed = language.trim() || 'en';
@@ -64,7 +61,7 @@ export function getUnitFormatter(
 	let fmt = unitFormatterCache.get(key);
 	if (!fmt) {
 		fmt = new Intl.NumberFormat(locale, { style: 'unit', unit: ecmaUnit, unitDisplay });
-		setBoundedCache(unitFormatterCache, key, fmt);
+		unitFormatterCache.set(key, fmt);
 	}
 	return fmt;
 }
@@ -74,7 +71,7 @@ function getPlainNumberFormatter(locale: string): Intl.NumberFormat {
 	let fmt = unitFormatterCache.get(key);
 	if (!fmt) {
 		fmt = new Intl.NumberFormat(locale, { useGrouping: false });
-		setBoundedCache(unitFormatterCache, key, fmt);
+		unitFormatterCache.set(key, fmt);
 	}
 	return fmt;
 }
@@ -87,7 +84,7 @@ export function getListFormatter(
 	let fmt = listFormatterCache.get(key);
 	if (!fmt) {
 		fmt = new Intl.ListFormat(locale, { type: 'unit', style });
-		setBoundedCache(listFormatterCache, key, fmt);
+		listFormatterCache.set(key, fmt);
 	}
 	return fmt;
 }
@@ -98,7 +95,7 @@ export function hasNarrowMonthMinuteCollision(locale: string): boolean {
 	const mo = getUnitFormatter(locale, 'month', 'narrow').format(1).trim();
 	const min = getUnitFormatter(locale, 'minute', 'narrow').format(1).trim();
 	const collides = mo === min;
-	setBoundedCache(narrowMonthMinuteCollisionCache, locale, collides);
+	narrowMonthMinuteCollisionCache.set(locale, collides);
 	return collides;
 }
 
@@ -115,7 +112,7 @@ export function formatQuarterLocalized(
 	let pr = pluralRulesCache.get(locale);
 	if (!pr) {
 		pr = new Intl.PluralRules(locale);
-		setBoundedCache(pluralRulesCache, locale, pr);
+		pluralRulesCache.set(locale, pr);
 	}
 	const word = pr.select(Math.abs(signedVal)) === 'one' ? labels.longOne : labels.longOther;
 	return `${numStr} ${word}`;

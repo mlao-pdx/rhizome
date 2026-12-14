@@ -255,6 +255,10 @@ describe('Chunk 0.1 — excludedFolders settings UI, indexing planes, and live e
 
 		const plugin = new RhizomePlugin(app, createMockManifest() as PluginManifest);
 		await plugin.onload();
+		await vi.waitFor(() => {
+			expect(plugin.bodyScanCache.getEntry('Documentation/Spec.md')).toBeDefined();
+			expect(plugin.bodyScanCache.getEntry('Notes/Alpha.md')).toBeDefined();
+		});
 		const settingTab = (plugin as unknown as { settingTabs: RhizomeSettingTab[] })
 			.settingTabs[0]!;
 		const rebuildSpy = vi.spyOn(plugin, 'rebuildIndex');

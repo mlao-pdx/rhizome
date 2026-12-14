@@ -150,22 +150,12 @@ export class TemplateErrorModal extends Modal {
 			0,
 			resolveFirstOffendingTemplateLine(this.errorGroups) - 1,
 		);
-		const workspaceWithGetLeaf = this.app.workspace as {
-			getLeaf?: (newLeaf?: boolean | 'tab') => {
-				openFile: (file: TFile, openState?: { active?: boolean }) => Promise<void>;
-				view?: unknown;
-			};
-			getActiveViewOfType?: <T>(type: new (...args: never[]) => T) => T | null;
-		};
-		if (typeof workspaceWithGetLeaf.getLeaf !== 'function') {
-			return;
-		}
-		const leaf = workspaceWithGetLeaf.getLeaf('tab');
+		const leaf = this.app.workspace.getLeaf('tab');
 		await leaf.openFile(this.templateFile, { active: true });
 		const activeMdView =
 			leaf.view instanceof MarkdownView
 				? leaf.view
-				: workspaceWithGetLeaf.getActiveViewOfType?.(MarkdownView);
-		activeMdView?.editor?.setCursor?.({ line: targetLineZeroBased, ch: 0 });
+				: this.app.workspace.getActiveViewOfType(MarkdownView);
+		activeMdView?.editor.setCursor({ line: targetLineZeroBased, ch: 0 });
 	}
 }

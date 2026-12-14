@@ -13,12 +13,12 @@ import {
 	initEngineConfig,
 	joinInferredPropertyTypes,
 	normalizeObsidianMetadata,
-	oracleEvaluateVault,
 	type InlinePropertyInput,
 	type NormalizedDocument,
 	type ObsidianPropertyType,
 } from '../../src/core/search';
 import { projectVaultQueryMatch, renderRhizomeTemplate } from '../../src/core/templates';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { assertProperty } from '../support/assertProperty';
 import { createMockApp } from '../support/mock-obsidian-app';
 

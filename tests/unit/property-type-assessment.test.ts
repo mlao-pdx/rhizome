@@ -19,7 +19,6 @@ import {
 	initEngineConfig,
 	joinInferredPropertyTypes,
 	normalizeObsidianMetadata,
-	oracleEvaluateVault,
 	type InlinePropertyInput,
 	type NormalizedDocument,
 } from '../../src/core/search';
@@ -28,6 +27,7 @@ import {
 	projectVaultQueryMatch,
 	renderRhizomeTemplate,
 } from '../../src/core/templates';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { createMockApp } from '../support/mock-obsidian-app';
 
 const REF_MS = Date.UTC(2026, 4, 20, 12, 0, 0);

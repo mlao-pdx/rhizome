@@ -700,6 +700,39 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it('resolves onload() immediately while startup hydration/reconciliation is still pending and aborts cleanly on onunload()', async () => {
+		const note = makeTFile('notes/slow.md');
+		let releaseRead!: (text: string) => void;
+		const readGate = new Promise<string>((resolve) => {
+			releaseRead = resolve;
+		});
+		const app = createMockApp({
+			files: [note],
+			markdownFiles: [note],
+		}) as App & {
+			vault: { cachedRead: (f: TFile) => Promise<string> };
+		};
+		app.vault.cachedRead = () => readGate;
+
+		const plugin = new RhizomePlugin(app, createMockManifest() as PluginManifest);
+		let onloadSettled = false;
+		const onloadPromise = plugin.onload().then(() => {
+			onloadSettled = true;
+		});
+
+		await onloadPromise;
+		expect(onloadSettled).toBe(true);
+		// Body scan is still pending behind readGate while onload() already resolved!
+		expect(plugin.bodyScanCache.getEntry('notes/slow.md')).toBeUndefined();
+
+		const notifyRebuiltSpy = vi.spyOn(plugin.inlineHostResolver, 'notifyIndexRebuilt');
+		plugin.onunload();
+
+		releaseRead('[status:: done]\nBody after unload');
+		await new Promise((r) => setTimeout(r, 10));
+		expect(notifyRebuiltSpy).not.toHaveBeenCalled();
+	});
 });
 
 function makeTFile(path: string): TFile {

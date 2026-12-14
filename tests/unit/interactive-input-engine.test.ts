@@ -545,6 +545,41 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 			expect(reactiveSpy).not.toHaveBeenCalled();
 		});
 
+		it('surfaces plain anti-jargon user prose when interactive input is unavailable in non-reactive execution', async () => {
+			for (const [tagKind, src] of [
+				['prompt', '{% prompt text: "Untitled" as title %}'] as const,
+				['suggest', '{% suggest ["A", "B"] as pick %}'] as const,
+			]) {
+				const res = await renderRhizomeTemplate(src, {
+					runQueries: async () => ({}),
+					runtimeContext: {
+						trigger: 'newNote',
+						isReactive: false,
+					},
+				});
+				expect(res.ok).toBe(false);
+				const diag = res.diagnostics[0];
+				expect(diag?.code).toBe('TEMPLATE_RENDER_ERROR');
+				expect(diag?.issue).toBe(
+					`Interactive '{% ${tagKind} %}' only runs when creating or inserting from a template, or via Collect template inputs.`,
+				);
+				expect(diag?.hint).toBe(
+					`Run this template with 'Create new note from template', 'Insert from template', or 'Collect template inputs', or wrap '{% ${tagKind} %}' in a condition when rendering without prompts.`,
+				);
+				const combined = `${diag?.issue ?? ''} ${diag?.hint ?? ''}`;
+				for (const banned of [
+					'InteractiveInputPort',
+					'inputPort',
+					'TemplateRuntimeContext',
+					'ContentPort',
+					'TemplateTargetState',
+					'Drop',
+				]) {
+					expect(combined).not.toContain(banned);
+				}
+			}
+		});
+
 		it('returns { ok: false, cancelled: true, markdown: "", diagnostics: [] } on Esc cancellation and releases tentative target claims', async () => {
 			const registry = new TargetPathClaimRegistry([]);
 			const files: Record<string, string> = {

@@ -12,34 +12,22 @@ vi.mock('obsidian', () => import('../support/mock-obsidian-app'));
 import { processRhizomeCodeBlock } from '../../src/adapters/rhizome-codeblock';
 import { executeCreateNoteFromTemplate } from '../../src/adapters/template-runner';
 import RhizomePlugin from '../../src/main';
-import { MockElement } from '../support/mock-dom';
+import {
+	createFakeEditorWithCm6,
+	createFakeHostElement,
+	createFakeMarkdownLeaf,
+	createFakeTFile,
+} from '../helpers/obsidian-fakes';
 import {
 	createMockApp,
 	createMockManifest,
 	MarkdownRenderer,
 	noticeMessages,
 	openedModals,
-	TFile,
 	TFolder,
 } from '../support/mock-obsidian-app';
 
-function makeFile(path: string): ObsidianTFile {
-	const slash = path.lastIndexOf('/');
-	const name = slash === -1 ? path : path.slice(slash + 1);
-	const dot = name.lastIndexOf('.');
-	const f = new TFile();
-	f.path = path;
-	f.name = name;
-	f.basename = dot === -1 ? name : name.slice(0, dot);
-	f.extension = dot === -1 ? '' : name.slice(dot + 1);
-	f.parent = { path: slash === -1 ? '' : path.slice(0, slash) };
-	f.stat = {
-		ctime: Date.UTC(2026, 10, 20, 10, 0, 0),
-		mtime: Date.UTC(2026, 10, 21, 12, 0, 0),
-		size: 120,
-	};
-	return f as unknown as ObsidianTFile;
-}
+const makeFile = (path: string): ObsidianTFile => createFakeTFile(path);
 
 async function createEditRunnerHarness(activeFilePath?: string) {
 	const files: ObsidianTFile[] = [];
@@ -140,31 +128,28 @@ async function createEditRunnerHarness(activeFilePath?: string) {
 		},
 	};
 
-	let currentActiveLeaf = {
-		path: activeFilePath ?? null,
-	};
+	let currentActiveLeaf = createFakeMarkdownLeaf(
+		activeFilePath ? makeFile(activeFilePath) : null,
+	) as unknown as (typeof openLeaves)[number];
+	currentActiveLeaf.path = activeFilePath ?? null;
 	if (activeFilePath) {
 		openLeaves.push(currentActiveLeaf);
 	}
-	rawApp.workspace['getActiveFile'] = () =>
-		currentActiveLeaf.path
-			? (files.find((f) => f.path === currentActiveLeaf.path) ?? null)
-			: null;
+	rawApp.workspace['getActiveFile'] = () => currentActiveLeaf.view?.file ?? null;
 	rawApp.workspace['getMostRecentLeaf'] = () => currentActiveLeaf;
 	rawApp.workspace['getLeavesOfType'] = (t: string) => (t === 'markdown' ? openLeaves : []);
 	rawApp.workspace['setActiveLeaf'] = (leaf: typeof currentActiveLeaf) => {
 		currentActiveLeaf = leaf;
 	};
 	rawApp.workspace['getLeaf'] = () => {
-		const createdLeaf: (typeof openLeaves)[number] = {
-			path: null,
-			openFile: async (file: ObsidianTFile, state?: { active?: boolean }) => {
+		const createdLeaf = createFakeMarkdownLeaf(null, {
+			onOpenFile: (file: ObsidianTFile, state?: { active?: boolean }) => {
 				createdLeaf.path = file.path;
-				createdLeaf.view = { file };
 				openedTabs.push({ path: file.path, active: state?.active === true });
 				if (state?.active === true) currentActiveLeaf = createdLeaf;
 			},
-		};
+		}) as unknown as (typeof openLeaves)[number];
+		createdLeaf.path = null;
 		openLeaves.push(createdLeaf);
 		currentActiveLeaf = createdLeaf;
 		return createdLeaf;
@@ -361,7 +346,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 				'{% target "Excluded/SecretLog", mode: "append" %}{{ this.properties.secret }}';
 			await processRhizomeCodeBlock(
 				previewSrc,
-				new MockElement('div') as unknown as HTMLElement,
+				createFakeHostElement(),
 				{
 					sourcePath: '◊Rhizome/templates/Preview.md',
 					addChild: () => {},
@@ -373,5 +358,116 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		} finally {
 			spy.mockRestore();
 		}
+	});
+
+	it('dispatches a single CM6 transaction across disjoint markers and multi-block edits so one undo reverts the entire commit, with replaceRange fallback when editor.cm is absent', async () => {
+		const h = await createEditRunnerHarness('Notes/MultiUndo.md');
+		const initialText = ['# Log', '%%! ◊append scenes %%', '---', '%%! ◊append log %%'].join(
+			'\n',
+		);
+		const multiFile = h.putNote('Notes/MultiUndo.md', initialText);
+		const fakeCm = createFakeEditorWithCm6(initialText);
+		let saves = 0;
+		const openLeaf = createFakeMarkdownLeaf(multiFile, {
+			editor: fakeCm.editor,
+			save: async () => {
+				saves += 1;
+				h.contents.set(multiFile.path, fakeCm.getText());
+			},
+		});
+		h.openLeaves.length = 0;
+		h.openLeaves.push(openLeaf as unknown as (typeof h.openLeaves)[number]);
+		h.rawWorkspace['activeEditor'] = openLeaf.view;
+
+		const tpl = h.putNote(
+			'◊Rhizome/templates/SingleUndoMulti.md',
+			[
+				'```rhizome closed',
+				'{%- target "Notes/MultiUndo", mode: "append", marker: ["scenes", "log"] -%}',
+				'Wave 1',
+				'```',
+				'',
+				'```rhizome closed',
+				'{%- target "Notes/MultiUndo", mode: "append", marker: "log" -%}',
+				'Wave 2',
+				'```',
+			].join('\n'),
+		);
+
+		const res = await executeCreateNoteFromTemplate(h.plugin, tpl);
+		expect(res.ok).toBe(true);
+		expect(saves).toBe(1);
+		// Primary path dispatched EXACTLY ONE transaction across both disjoint markers and both blocks!
+		expect(fakeCm.cm.dispatchCount).toBe(1);
+		expect(fakeCm.cm.undoDepth).toBe(1);
+		expect(fakeCm.getText()).toBe(
+			[
+				'# Log',
+				'Wave 1',
+				'%%! ◊append scenes %%',
+				'---',
+				'Wave 1',
+				'Wave 2',
+				'%%! ◊append log %%',
+			].join('\n'),
+		);
+
+		// A single undo reverts ALL marker insertions from both blocks atomically!
+		expect(fakeCm.undo()).toBe(true);
+		expect(fakeCm.getText()).toBe(initialText);
+
+		// Fallback path when `editor.cm` is unavailable: single atomic `editor.transaction({ changes })`
+		let fallbackDoc = 'Top\n%%! ◊append a %%\nMid\n%%! ◊append b %%';
+		let transactionCalls = 0;
+		const fallbackEditor = {
+			getValue: () => fallbackDoc,
+			offsetToPos: (off: number) => {
+				const lines = fallbackDoc.slice(0, off).split('\n');
+				return { line: lines.length - 1, ch: lines.at(-1)!.length };
+			},
+			transaction: (tx: {
+				changes?: Array<{
+					from: { line: number; ch: number };
+					to?: { line: number; ch: number };
+					text: string;
+				}>;
+			}) => {
+				transactionCalls += 1;
+				const base = fallbackDoc;
+				const toOff = (pos: { line: number; ch: number }) => {
+					const all = base.split('\n');
+					let acc = 0;
+					for (let i = 0; i < pos.line; i++) acc += all[i]!.length + 1;
+					return acc + pos.ch;
+				};
+				const sorted = [...(tx.changes ?? [])].sort(
+					(x, y) => toOff(y.from) - toOff(x.from),
+				);
+				for (const ch of sorted) {
+					const start = toOff(ch.from);
+					const end = ch.to ? toOff(ch.to) : start;
+					fallbackDoc = fallbackDoc.slice(0, start) + ch.text + fallbackDoc.slice(end);
+				}
+			},
+		} as unknown as Editor;
+
+		const fbFile = h.putNote('Notes/FallbackRange.md', fallbackDoc);
+		h.rawWorkspace['activeEditor'] = {
+			file: fbFile,
+			editor: fallbackEditor,
+			save: async () => {
+				h.contents.set(fbFile.path, fallbackDoc);
+			},
+		};
+		const fbTpl = h.putNote(
+			'◊Rhizome/templates/FallbackRangeTpl.md',
+			'```rhizome closed\n{%- target "Notes/FallbackRange", mode: "append", marker: ["a", "b"] -%}\nHit\n```',
+		);
+		const fbRes = await executeCreateNoteFromTemplate(h.plugin, fbTpl);
+		expect(fbRes.ok).toBe(true);
+		expect(transactionCalls).toBe(1);
+		expect(h.contents.get(fbFile.path)).toBe(
+			'Top\nHit\n%%! ◊append a %%\nMid\nHit\n%%! ◊append b %%',
+		);
 	});
 });

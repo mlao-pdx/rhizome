@@ -43,7 +43,11 @@ import {
 	tryReadEpistemicPostfix,
 	unwrapPredicateCarrier,
 } from './liquid-4vl-tokens';
-import { installContextAtScopePatch, readRhizomeIdentifier } from './rhizome-context-scope';
+import {
+	hoistIdentifierTokenConstructor,
+	installContextAtScopePatch,
+	readRhizomeIdentifier,
+} from './rhizome-context-scope';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
 	IsoDateLiteralToken,
@@ -302,6 +306,7 @@ export function installRhizomeKernelPatches(): void {
 		) => Array<ValueToken | LiquidIdentifierToken>;
 	};
 	const originalReadIdentifier = identProto.readIdentifier;
+	hoistIdentifierTokenConstructor(originalReadIdentifier);
 	identProto.readIdentifier = function patchedReadIdentifier(
 		this: Tokenizer,
 	): LiquidIdentifierToken {

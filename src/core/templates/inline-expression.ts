@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import {
 	type Context,
 	type Emitter,
@@ -124,12 +125,15 @@ class InlineValueTemplate implements Template {
 }
 
 let inlineLiquidSingleton: Liquid | null = null;
-const compiledInlineCache = new Map<string, CompiledInlineExpression>();
+const compiledInlineCache = new BoundedLruMap<string, CompiledInlineExpression>(
+	MAX_COMPILED_INLINE_CACHE_ENTRIES,
+);
 
-function getInlineLiquidInstance(): Liquid {
-	if (inlineLiquidSingleton !== null) {
-		return inlineLiquidSingleton;
-	}
+/**
+ * Constructs a fresh, isolated `Liquid` instance configured for synchronous inline `◊ ...`
+ * expression parsing and evaluation.
+ */
+export function createInlineLiquidInstance(): Liquid {
 	installTemporalTokenizerExtensions();
 	const liquid = new Liquid({
 		cache: false,
@@ -145,34 +149,12 @@ function getInlineLiquidInstance(): Liquid {
 	installBoundedTemplateRenderer(liquid);
 	registerTemporalLiquidExtensions(liquid);
 	registerPayloadLiquidFilters(liquid);
-	inlineLiquidSingleton = liquid;
 	return liquid;
 }
 
-/**
- * Temporarily registers `filterImpl` on the shared inline `Liquid` instance for unit tests
- * and clears `compiledInlineCache` + restores filter state afterward.
- */
-export function withInlineFilterForTesting<T>(
-	name: string,
-	filterImpl: Parameters<Liquid['registerFilter']>[1],
-	fn: () => T,
-): T {
-	const liquid = getInlineLiquidInstance();
-	const filters = liquid.filters as Record<string, unknown>;
-	const hadPrev = Object.prototype.hasOwnProperty.call(filters, name);
-	const prev = filters[name];
-	liquid.registerFilter(name, filterImpl);
-	try {
-		return fn();
-	} finally {
-		compiledInlineCache.clear();
-		if (hadPrev) {
-			filters[name] = prev;
-		} else {
-			delete filters[name];
-		}
-	}
+function getInlineLiquidInstance(): Liquid {
+	inlineLiquidSingleton ??= createInlineLiquidInstance();
+	return inlineLiquidSingleton;
 }
 
 /**
@@ -375,7 +357,10 @@ function precheckInlineExpressionSyntax(expr: string): ParseInlineExpressionResu
  * parity), rejecting unquoted Liquid delimiters, unclosed quotes, dangling trailing `|`, and
  * unconsumed trailing tokens. Caches compiled templates in a bounded 256-entry LRU map.
  */
-export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressionResult {
+export function parseInlineRhizomeExpression(
+	expr: string,
+	customLiquid?: Liquid,
+): ParseInlineExpressionResult {
 	if (typeof expr !== 'string' || expr.trim().length === 0) {
 		return makeInlineSyntaxError(
 			expr ?? '',
@@ -386,11 +371,11 @@ export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressio
 		);
 	}
 
-	const cached = compiledInlineCache.get(expr);
-	if (cached !== undefined) {
-		compiledInlineCache.delete(expr);
-		compiledInlineCache.set(expr, cached);
-		return Object.freeze({ ok: true, compiled: cached });
+	if (customLiquid === undefined) {
+		const cached = compiledInlineCache.get(expr);
+		if (cached !== undefined) {
+			return Object.freeze({ ok: true, compiled: cached });
+		}
 	}
 
 	const precheckFailure = precheckInlineExpressionSyntax(expr);
@@ -398,7 +383,7 @@ export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressio
 		return precheckFailure;
 	}
 
-	const liquid = getInlineLiquidInstance();
+	const liquid = customLiquid ?? getInlineLiquidInstance();
 	try {
 		const tokenizer = new Tokenizer(
 			expr,
@@ -426,13 +411,9 @@ export function parseInlineRhizomeExpression(expr: string): ParseInlineExpressio
 			expr,
 			templates: Object.freeze([tpl] as const),
 		});
-		if (compiledInlineCache.size >= MAX_COMPILED_INLINE_CACHE_ENTRIES) {
-			const oldestKey = compiledInlineCache.keys().next().value;
-			if (oldestKey !== undefined) {
-				compiledInlineCache.delete(oldestKey);
-			}
+		if (customLiquid === undefined) {
+			compiledInlineCache.set(expr, compiled);
 		}
-		compiledInlineCache.set(expr, compiled);
 		return Object.freeze({ ok: true, compiled });
 	} catch (err: unknown) {
 		const diag = extractLiquidErrorDiagnostic(
@@ -454,13 +435,14 @@ export function evaluateInlineRhizomeExpression(
 	expr: string,
 	hostMatch: object | null | undefined,
 	runtimeContext?: TemplateRuntimeContext,
+	customLiquid?: Liquid,
 ): InlineEvaluationResult {
-	const parsed = parseInlineRhizomeExpression(expr);
+	const parsed = parseInlineRhizomeExpression(expr, customLiquid);
 	if (!parsed.ok) {
 		return parsed;
 	}
 
-	const liquid = getInlineLiquidInstance();
+	const liquid = customLiquid ?? getInlineLiquidInstance();
 	const activeBudget = resolveTemplateRenderBudget(runtimeContext);
 	try {
 		const rawPayload =

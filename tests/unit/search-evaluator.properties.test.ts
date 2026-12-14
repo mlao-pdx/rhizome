@@ -8,10 +8,9 @@ import {
 	extractUnassignedTargetExpectations,
 	normalizeAST,
 	normalizeObsidianMetadata,
-	oracleEvaluateDoc,
-	oracleEvaluateVault,
 	parseTemporalExpr,
 } from '../../src/core/search';
+import { oracleEvaluateDoc, oracleEvaluateVault } from '../helpers/oracle';
 import { assertProperty } from '../support/assertProperty';
 import {
 	documentInputArb,

@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { evaluateVault, oracleEvaluateVault } from '../../src/core/search';
+import { evaluateVault } from '../../src/core/search';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { assertProperty } from '../support/assertProperty';
 import {
 	evaluationCaseArb,

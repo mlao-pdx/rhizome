@@ -75,7 +75,7 @@ flowchart TD
 | `[x]`  | **Chunk 3.2**   | Stage 3   | `{% target %}` edit modes (`if_missing`, `prepend`, `append`) + `marker:` slot scoping, standalone-line `PositionMarker` replacement, existing-note `this` binding, & live BDD                                       | `2.1`, `3.1`                        |
 | `[x]`  | **Chunk 3.3**   | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                           | `3.2`                               |
 | `[x]`  | **Chunk 4.1**   | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                                        | `3.3`                               |
-| `[ ]`  | **Chunk 4.1r1** | Stage 4   | Boundary guardrails (`eslint.config.mts`, oracle relocation), `check:health` ratchet, non-blocking `onload()`, shared `IdbConnection`, single-Undo target edits, `BoundedLruMap`, & `liquidjs` contract              | `4.1`                               |
+| `[x]`  | **Chunk 4.1r1** | Stage 4   | Boundary guardrails (`eslint.config.mts`, oracle relocation), `check:health` ratchet, non-blocking `onload()`, shared `IdbConnection`, single-Undo target edits, `BoundedLruMap`, & `liquidjs` contract              | `4.1`                               |
 | `[ ]`  | **Chunk 4.1r2** | Stage 4   | `stat`-gated `VaultPropertyTypeStore`, `VaultIndexCoordinator` (`main.ts <= 250` LOC & symmetric `rename`/`resolve`), immutable `ParsedRhizomeTemplate` (`TemplateTargetState`), & `template-engine` split           | `4.1r1`                             |
 | `[ ]`  | **Chunk 4.1r3** | Stage 4   | Shared `CodeBlockMountController` unifying `rhizome` & `rhizome-sample` lifecycles + `<350`-line flavor module decomposition                                                                                         | `4.1r2`                             |
 | `[ ]`  | **Chunk 4.2**   | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), `CollectTemplateInputs`, & `Reset template preview inputs` commands                                                                            | `4.1r3`                             |
@@ -454,7 +454,7 @@ Introduces pure `@core` `@input` validation first (`Chunk 4.1`), executes three 
   - Keep `4.1` pure `@core/templates` headless unit + property gated; live modal and loop-rejection UX scenarios execute immediately in Chunk `4.2` once `PromptModal` and `SuggestModal` mount.
 - **Done Gate:** `npm test` and `npm run test:properties` cover Pass 1 loop rejection (including across partials), clock pause accounting, and `@input` single- and multi-select touched/overwrite/skip transitions.
 
-### `[ ]` Chunk 4.1r1 — Boundary Guardrails, `check:health` Ratchet, Non-Blocking Startup/IDB, & Runtime Hygiene
+### `[x]` Chunk 4.1r1 — Boundary Guardrails, `check:health` Ratchet, Non-Blocking Startup/IDB, & Runtime Hygiene
 
 - **Depends on:** `4.1`
 - **Authoritative Specs:** `docs/spec/Architecture and Code Health Specification.md` (§1–§4), `AGENTS.md`

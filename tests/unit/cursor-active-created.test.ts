@@ -200,6 +200,7 @@ async function createRunnerHarness(activeFilePath?: string) {
 
 	let currentActiveLeaf: (typeof openLeaves)[number] = {
 		path: activeFilePath ?? null,
+		...(activeFilePath ? { view: { file: makeFile(activeFilePath) } } : {}),
 	};
 	if (activeFilePath) {
 		openLeaves.push(currentActiveLeaf);
@@ -253,7 +254,10 @@ async function createRunnerHarness(activeFilePath?: string) {
 		openLeaves,
 		getActiveLeaf: () => currentActiveLeaf,
 		setActivePath: (p: string | null) => {
-			currentActiveLeaf = { path: p };
+			currentActiveLeaf = {
+				path: p,
+				...(p ? { view: { file: files.find((f) => f.path === p) ?? makeFile(p) } } : {}),
+			};
 		},
 		openPreexistingTab,
 		putNote,

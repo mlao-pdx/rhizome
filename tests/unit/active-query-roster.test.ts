@@ -41,6 +41,8 @@ import {
 	renderParsedRhizomeTemplate,
 } from '../../src/core/templates/template-engine';
 import RhizomePlugin from '../../src/main';
+import { createFakeHostElement } from '../helpers/obsidian-fakes';
+import type { MockElement } from '../support/mock-dom';
 import {
 	createMockManifest,
 	FileSystemAdapter,
@@ -650,11 +652,12 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			});
 
 		let emptyCount = 0;
-		const el = {
-			empty: () => {
-				emptyCount++;
-			},
-		} as unknown as HTMLElement;
+		const el = createFakeHostElement();
+		const origEmpty = el.empty.bind(el);
+		el.empty = () => {
+			emptyCount++;
+			origEmpty();
+		};
 
 		const addedChildren: MarkdownRenderChild[] = [];
 		const ctx = {
@@ -825,7 +828,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				renderedMarkdowns.push(markdown);
 			});
 
-		const el = { empty: () => {} } as unknown as HTMLElement;
+		const el = createFakeHostElement();
 		const ctx = {
 			sourcePath: 'dashboard.md',
 			addChild: () => {},
@@ -887,7 +890,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				renderedMarkdowns.push(markdown);
 			});
 
-		const el = { empty: () => {} } as unknown as HTMLElement;
+		const el = createFakeHostElement();
 		const addedChildren: MarkdownRenderChild[] = [];
 		const ctx = {
 			sourcePath: 'notes/host.md',
@@ -949,7 +952,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				renderedMarkdowns.push(markdown);
 			});
 
-		const el = { empty: () => {} } as unknown as HTMLElement;
+		const el = createFakeHostElement();
 		const addedChildren: MarkdownRenderChild[] = [];
 		const ctx = {
 			sourcePath: '',
@@ -1059,7 +1062,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			});
 		});
 
-		const el = { empty: () => {} } as unknown as HTMLElement;
+		const el = createFakeHostElement();
 		const addedChildren: MarkdownRenderChild[] = [];
 		const ctx = {
 			sourcePath: 'dashboard.md',
@@ -1120,8 +1123,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 
 		const apolloRenders: string[] = [];
 		const oceanRenders: string[] = [];
-		const apolloEl = { empty: () => {} } as unknown as HTMLElement;
-		const oceanEl = { empty: () => {} } as unknown as HTMLElement;
+		const apolloEl = createFakeHostElement();
+		const oceanEl = createFakeHostElement();
 		const renderSpy = vi
 			.spyOn(MarkdownRenderer, 'render')
 			.mockImplementation(async (_app, markdown, containerEl) => {
@@ -1292,7 +1295,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		].join('\n');
 
 		// 1. Initial mount runs query and LiquidJS render
-		const el1 = { empty: () => {} } as unknown as HTMLElement;
+		const el1 = createFakeHostElement();
 		await processRhizomeCodeBlock(source, el1, makeCtx(5), plugin);
 		expect(querySpy).toHaveBeenCalledTimes(1);
 		expect(renderedMarkdowns).toHaveLength(1);
@@ -1307,7 +1310,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		addedChildren[0]?.unload();
 		expect(plugin.activeQueryRoster.size).toBe(0);
 
-		const el2 = { empty: () => {} } as unknown as HTMLElement;
+		const el2 = createFakeHostElement();
 		await processRhizomeCodeBlock(source, el2, makeCtx(5), plugin);
 
 		// 2. Remount hits CodeBlockRenderCache: skips plugin.query() and skips LiquidJS render,
@@ -1381,7 +1384,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				renderedMarkdowns.push(markdown);
 			});
 
-		const el = { empty: () => {} } as unknown as HTMLElement;
+		const el = createFakeHostElement();
 		const addedChildren: MarkdownRenderChild[] = [];
 		const ctx = {
 			sourcePath: 'README.md',
@@ -1415,7 +1418,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// stateRevision was synchronized so getRemountHit() succeeds without calling plugin.query()!
 		const querySpy = vi.spyOn(plugin, 'query');
 		addedChildren[0]?.unload();
-		const elRemount = { empty: () => {} } as unknown as HTMLElement;
+		const elRemount = createFakeHostElement();
 		await processRhizomeCodeBlock(source, elRemount, ctx, plugin);
 		expect(querySpy).not.toHaveBeenCalled();
 		expect(renderedMarkdowns).toHaveLength(2);
@@ -1466,8 +1469,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		await plugin.onload();
 
 		const renderSpy = vi.spyOn(MarkdownRenderer, 'render').mockImplementation(async () => {});
-		const elA = { empty: () => {} } as unknown as HTMLElement;
-		const elB = { empty: () => {} } as unknown as HTMLElement;
+		const elA = createFakeHostElement();
+		const elB = createFakeHostElement();
 		const children: MarkdownRenderChild[] = [];
 		const sharedSource = '{{ vault }}';
 
@@ -1619,7 +1622,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			logCalls.push(meta);
 		});
 
-		const el = { empty: () => {} } as unknown as HTMLElement;
+		const el = createFakeHostElement();
 		const children: MarkdownRenderChild[] = [];
 		const ctx = {
 			sourcePath: 'README.md',
@@ -1664,13 +1667,13 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const summarySource =
 			'{% query myQuery, cutoff: 0 %}#daily{% endquery %}Count={{ query.myQuery.size }}';
 		renderedMarkdowns.length = 0;
-		const elSummary1 = { empty: () => {} } as unknown as HTMLElement;
+		const elSummary1 = createFakeHostElement();
 		await processRhizomeCodeBlock(summarySource, elSummary1, ctx, plugin);
 		expect(renderedMarkdowns).toEqual(['Count=12500']);
 
 		children[1]?.unload();
 		renderedMarkdowns.length = 0;
-		const elSummaryRemount = { empty: () => {} } as unknown as HTMLElement;
+		const elSummaryRemount = createFakeHostElement();
 		await processRhizomeCodeBlock(summarySource, elSummaryRemount, ctx, plugin);
 		expect(renderedMarkdowns).toEqual(['Count=12500']);
 
@@ -1721,7 +1724,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		].join('\n');
 
 		// 1. Initial mount: 5,200 records (< 12,000 Checkpoint 1), 5,202 lines (>= 5,000 Checkpoint 2, < 100,000 chars)
-		const el1 = { empty: () => {} } as unknown as HTMLElement;
+		const el1 = createFakeHostElement();
 		await processRhizomeCodeBlock(source, el1, ctx, plugin);
 
 		expect(renderedMarkdowns).toHaveLength(2);
@@ -1745,7 +1748,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 3. Unmount and remount at the same stateRevision: remount hit triggers Checkpoint 2 standby callout
 		children[0]?.unload();
 		renderedMarkdowns.length = 0;
-		const elRemount = { empty: () => {} } as unknown as HTMLElement;
+		const elRemount = createFakeHostElement();
 		await processRhizomeCodeBlock(source, elRemount, ctx, plugin);
 
 		expect(renderedMarkdowns).toHaveLength(2);
@@ -1805,12 +1808,12 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			}) as unknown as MarkdownPostProcessorContext;
 
 		// 1. Static template with neither queries nor `this` renders immediately even before vaultReady
-		const elStatic = { empty: () => {} } as unknown as HTMLElement;
+		const elStatic = createFakeHostElement();
 		await processRhizomeCodeBlock('Hello Rhizome', elStatic, makeCtx(), plugin);
 		expect(renderedByEl.get(elStatic)).toEqual(['Hello Rhizome']);
 
 		// 2. Query-bearing block waits at waitForVaultReady without running a wasted 0-match query
-		const elQuery = { empty: () => {} } as unknown as HTMLElement;
+		const elQuery = createFakeHostElement();
 		const queryBlockPromise = processRhizomeCodeBlock(
 			'{% query q %}#ready{% endquery %}Count={{ query.q.size }}',
 			elQuery,
@@ -1871,8 +1874,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				addChild: (c: MarkdownRenderChild) => children.push(c),
 			}) as unknown as MarkdownPostProcessorContext;
 
-		const elEditor = { empty: () => {} } as unknown as HTMLElement;
-		const elMinimap = { empty: () => {} } as unknown as HTMLElement;
+		const elEditor = createFakeHostElement();
+		const elMinimap = createFakeHostElement();
 		const source = '{% query tasks %}#task{% endquery %}Count={{ query.tasks.size }}';
 
 		// Mount Editor and Minimap concurrently on the exact same tick
@@ -2010,24 +2013,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			});
 		const querySpy = vi.spyOn(plugin, 'query');
 
-		// Mock container element supporting Obsidian's createDiv / createEl so the Retry button mounts
-		const listeners = new Map<string, (evt: Event) => void>();
-		const mockButton = {
-			addEventListener: (type: string, fn: (evt: Event) => void) => {
-				listeners.set(type, fn);
-			},
-			removeEventListener: (type: string) => {
-				listeners.delete(type);
-			},
-		};
-		const el = {
-			empty: () => {
-				listeners.clear();
-			},
-			createDiv: () => ({
-				createEl: () => mockButton,
-			}),
-		} as unknown as HTMLElement;
+		// Typed fake container element supporting Obsidian's createDiv / createEl so the Retry button mounts
+		const el = createFakeHostElement();
 
 		const children: MarkdownRenderChild[] = [];
 		const ctx = {
@@ -2046,21 +2033,14 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(renderedMarkdowns[0]).toContain(
 			'remove language identifiers (such as `json`) from fenced codeblocks',
 		);
-		expect(listeners.has('mousedown')).toBe(true);
-		expect(listeners.has('click')).toBe(true);
+		const retryBtn = (el as MockElement).querySelector('button.mod-cta');
+		expect(retryBtn).not.toBeNull();
 
 		// 2. Clicking Retry stops propagation, promotes sentinel to 'probation', and re-renders live!
-		let stopped = 0;
-		const makeEvt = () =>
-			({
-				preventDefault: () => {},
-				stopPropagation: () => {
-					stopped++;
-				},
-			}) as unknown as Event;
-		listeners.get('mousedown')!(makeEvt());
-		listeners.get('click')!(makeEvt());
-		expect(stopped).toBe(2);
+		const downRes = retryBtn!.dispatchEvent('mousedown');
+		const clickRes = retryBtn!.dispatchEvent('click');
+		expect(downRes.propagationStopped).toBe(true);
+		expect(clickRes.propagationStopped).toBe(true);
 
 		await new Promise((r) => window.setTimeout(r, 20));
 		expect(querySpy).toHaveBeenCalledTimes(1);
@@ -2099,14 +2079,14 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		].join('\n');
 		querySpy.mockClear();
 		renderedMarkdowns.length = 0;
-		const elRunaway1 = { empty: () => {} } as unknown as HTMLElement;
+		const elRunaway1 = createFakeHostElement();
 		await processRhizomeCodeBlock(runawaySource, elRunaway1, ctx, plugin);
 		expect(querySpy).toHaveBeenCalledTimes(1);
 		expect(renderedMarkdowns[0]).toContain('TEMPLATE_RENDER_ERROR');
 		expect(renderedMarkdowns[0]).toContain('3.25 MiB');
 
 		children[children.length - 1]?.unload();
-		const elRunaway2 = { empty: () => {} } as unknown as HTMLElement;
+		const elRunaway2 = createFakeHostElement();
 		await processRhizomeCodeBlock(runawaySource, elRunaway2, ctx, plugin);
 		// Remount hits CodeBlockRenderCache without re-running plugin.query or LiquidJS!
 		expect(querySpy).toHaveBeenCalledTimes(1);
@@ -2126,7 +2106,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			const heavySource =
 				'{% query tasks %}#task{% endquery %}{% assign s = "abcdefghij" %}{% for i in (1..13) %}{% assign s = s | append: s %}{% endfor %}{{ s }}';
 			const heavyHash = computeCodeBlockSentinelHash('dashboard.md', heavySource, new Map());
-			const elHeavy = { empty: () => {} } as unknown as HTMLElement;
+			const elHeavy = createFakeHostElement();
 			await processRhizomeCodeBlock(heavySource, elHeavy, ctx, plugin);
 
 			// Immediately after MarkdownRenderer.render resolves (before rAF fires), sentinel is STILL 'running'!
@@ -2150,10 +2130,9 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				},
 				setTimeout: (fn: () => void, ms: number) => window.setTimeout(fn, ms),
 			};
-			const elHiddenPopout = {
-				empty: () => {},
+			const elHiddenPopout = createFakeHostElement('div', {
 				ownerDocument: { defaultView: popoutWin },
-			} as unknown as HTMLElement;
+			});
 			const ctxPopout = {
 				sourcePath: 'popout.md',
 				addChild: (c: MarkdownRenderChild) => children.push(c),
@@ -2172,12 +2151,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				addChild: (c: MarkdownRenderChild) => children.push(c),
 			} as unknown as MarkdownPostProcessorContext;
 			await expect(
-				processRhizomeCodeBlock(
-					heavySource,
-					{ empty: () => {} } as unknown as HTMLElement,
-					ctxReject,
-					plugin,
-				),
+				processRhizomeCodeBlock(heavySource, createFakeHostElement(), ctxReject, plugin),
 			).rejects.toThrow('Renderer boom');
 			await new Promise((r) => window.setTimeout(r, 15));
 			expect(plugin.renderSentinelStore.getRecord(rejectHash)).toBeUndefined();
@@ -2779,7 +2753,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			'{% query tasks, cutoff: 25 %}#task and .up -> query.goals{% endquery %}',
 			'Goals={{ query.goals.size }} Tasks={{ query.tasks | map: file.basename | join: "," }}',
 		].join('\n');
-		const elWave = { empty: () => {} } as unknown as HTMLElement;
+		const elWave = createFakeHostElement();
 		await processRhizomeCodeBlock(waveSource, elWave, ctx, plugin);
 
 		expect(renderedMarkdowns).toHaveLength(1);
@@ -2806,7 +2780,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			'{% query big %}#goal{% endquery %}',
 			'{% for item in (query.big | slice: 0, 10) %}{{ item.file.basename }},{% endfor %}|Total={{ query.big.size }}',
 		].join('\n');
-		const elBig = { empty: () => {} } as unknown as HTMLElement;
+		const elBig = createFakeHostElement();
 		await processRhizomeCodeBlock(bigLoopSource, elBig, ctx, plugin);
 
 		// Standby callout was NOT shown because post-cutoff record count is 5,000 (< 12,000)
@@ -2831,7 +2805,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		renderedMarkdowns.length = 0;
 		const renameSource =
 			'{% query goals, cutoff: 1 %}#goal{% endquery %}Count={{ query.goals.size }}';
-		const elRename = { empty: () => {} } as unknown as HTMLElement;
+		const elRename = createFakeHostElement();
 		await processRhizomeCodeBlock(renameSource, elRename, ctx, plugin);
 		expect(renderedMarkdowns).toHaveLength(1);
 		expect(renderedMarkdowns[0]).toContain(
@@ -2909,7 +2883,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const source =
 			'{% query one %}#Apples{% endquery %}Tasks={{ this.tasks.size }} Matches={{ query.one.size }}';
 
-		const livePreviewEl = { empty: () => {} } as unknown as HTMLElement;
+		const livePreviewEl = createFakeHostElement();
 		await processRhizomeCodeBlock(source, livePreviewEl, livePreviewCtx, plugin);
 		expect(renderedMarkdowns).toEqual(['Tasks=1 Matches=1']);
 
@@ -3166,7 +3140,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		} as unknown as MarkdownPostProcessorContext;
 
 		try {
-			const el = { empty: () => {} } as unknown as HTMLElement;
+			const el = createFakeHostElement();
 			await processRhizomeCodeBlock(source, el, ctx, plugin);
 			expect(renderedMarkdowns).toEqual(['From=Alpha|Status=active|Tasks=Build']);
 

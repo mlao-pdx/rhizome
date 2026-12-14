@@ -99,15 +99,6 @@ export function formatQuarantinedCalloutMarkdown(record: PersistedRenderSentinel
 	].join('\n');
 }
 
-interface ObsidianDomHost {
-	querySelector?: (selector: string) => HTMLElement | null;
-	createDiv?: (opts?: { cls?: string }) => ObsidianDomHost & HTMLElement;
-	createEl?: <K extends keyof HTMLElementTagNameMap>(
-		tag: K,
-		opts?: { cls?: string; text?: string; attr?: Record<string, string> },
-	) => HTMLElementTagNameMap[K];
-}
-
 /**
  * Appends a native **Retry** button inside the quarantined `[!danger]` callout container,
  * stopping `mousedown` and `click` propagation so Live Preview does not collapse the widget
@@ -117,28 +108,14 @@ export function appendQuarantineRetryButton(
 	containerEl: HTMLElement,
 	renderChild: MarkdownRenderChild,
 	onRetry: () => void,
-): HTMLButtonElement | null {
-	const outerHost = containerEl as unknown as ObsidianDomHost;
-	const targetHost =
-		(typeof outerHost.querySelector === 'function'
-			? (outerHost.querySelector('.callout-content') as unknown as ObsidianDomHost | null)
-			: null) ?? outerHost;
-
-	let buttonEl: HTMLButtonElement | null = null;
-	if (typeof targetHost.createDiv === 'function') {
-		const actionsEl = targetHost.createDiv({ cls: 'rhizome-quarantine-actions' });
-		if (typeof actionsEl.createEl === 'function') {
-			buttonEl = actionsEl.createEl('button', {
-				cls: 'mod-cta',
-				text: 'Retry',
-				attr: { type: 'button' },
-			});
-		}
-	}
-
-	if (!buttonEl) {
-		return null;
-	}
+): HTMLButtonElement {
+	const targetHost = containerEl.querySelector<HTMLElement>('.callout-content') ?? containerEl;
+	const actionsEl = targetHost.createDiv({ cls: 'rhizome-quarantine-actions' });
+	const buttonEl = actionsEl.createEl('button', {
+		cls: 'mod-cta',
+		text: 'Retry',
+		attr: { type: 'button' },
+	});
 
 	let retrying = false;
 	const onMouseDown = (evt: Event): void => {

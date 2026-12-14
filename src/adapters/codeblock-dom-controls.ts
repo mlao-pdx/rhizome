@@ -55,18 +55,13 @@ export function guardOrMarkRhizomeBlock(
 	flavor: RhizomeCodeBlockFlavor,
 ): boolean {
 	if (hasRhizomeBlockAncestor(el)) {
-		if (typeof (el as { empty?: unknown }).empty === 'function') el.empty();
-		if (typeof el.setAttribute === 'function')
-			el.setAttribute(RHIZOME_NESTED_INERT_ATTR, 'true');
-		if (typeof (el as { createEl?: unknown }).createEl === 'function') {
-			const preEl = el.createEl('pre', { cls: `language-${flavor}` });
-			if (typeof (preEl as { createEl?: unknown }).createEl === 'function') {
-				preEl.createEl('code', { cls: `language-${flavor} is-loaded`, text: source });
-			}
-		}
+		el.empty();
+		el.setAttribute(RHIZOME_NESTED_INERT_ATTR, 'true');
+		const preEl = el.createEl('pre', { cls: `language-${flavor}` });
+		preEl.createEl('code', { cls: `language-${flavor} is-loaded`, text: source });
 		return true;
 	}
-	if (typeof el.setAttribute === 'function') el.setAttribute(RHIZOME_BLOCK_ATTR, flavor);
+	el.setAttribute(RHIZOME_BLOCK_ATTR, flavor);
 	return false;
 }
 
@@ -78,8 +73,7 @@ export function appendCopyMarkdownButton(
 	containerEl: HTMLElement,
 	renderChild: MarkdownRenderChild,
 	getMarkdown: () => string,
-): HTMLButtonElement | null {
-	if (typeof (containerEl as { createEl?: unknown }).createEl !== 'function') return null;
+): HTMLButtonElement {
 	const buttonEl = containerEl.createEl('button', {
 		cls: 'rhizome-copy-markdown-button clickable-icon',
 		attr: { type: 'button', 'aria-label': 'Copy Markdown' },

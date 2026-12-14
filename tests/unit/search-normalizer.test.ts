@@ -13,7 +13,6 @@ import {
 	initEngineConfig,
 	MAX_SAFE_EPOCH_MS,
 	normalizeObsidianMetadata,
-	oracleEvaluateDoc,
 	resolveQueryPropertyType,
 	resolveUserPropertyType,
 	sanitizeLineNumber,
@@ -26,6 +25,7 @@ import {
 	projectVaultQueryMatch,
 	renderRhizomeTemplate,
 } from '../../src/core/templates';
+import { oracleEvaluateDoc } from '../helpers/oracle';
 
 function getStandardConfig(): ResolvedEngineConfig {
 	const res = initEngineConfig({

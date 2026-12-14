@@ -94,6 +94,16 @@ export class Plugin {
 	}
 
 	async saveData(_data: unknown): Promise<void> {}
+
+	onunload(): void {}
+
+	unload(): void {
+		for (const cb of [...this.registeredCleanups]) {
+			cb();
+		}
+		this.registeredCleanups.length = 0;
+		this.onunload();
+	}
 }
 
 export class MarkdownRenderChild {
@@ -838,6 +848,24 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		on: metadataEvents.on,
 		trigger: metadataEvents.trigger,
 	};
+	const folders = options.folders ?? [];
+	let activeLeaf: {
+		view: MarkdownView;
+		openFile: (file: TFile, openState?: { active?: boolean }) => Promise<void>;
+	} | null = null;
+	const createDefaultLeaf = () => {
+		const view = new MarkdownView();
+		const leaf = {
+			view,
+			openFile: async (file: TFile, openState?: { active?: boolean }): Promise<void> => {
+				view.file = file;
+				if (openState?.active !== false) {
+					activeLeaf = leaf;
+				}
+			},
+		};
+		return leaf;
+	};
 	return {
 		loadLocalStorage: () => 'en',
 		fileManager: {
@@ -853,19 +881,15 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 				files.find((file) => (file as { path?: string }).path === path) ?? null,
 			getAbstractFileByPath: (path: string) =>
 				files.find((file) => (file as { path?: string }).path === path) ?? null,
-			...(options.folders !== undefined
-				? {
-						getAllFolders: (includeRoot?: boolean) => {
-							if (includeRoot) {
-								const root = new TFolder();
-								root.path = '';
-								root.name = '';
-								return [root, ...options.folders!];
-							}
-							return [...options.folders!];
-						},
-					}
-				: {}),
+			getAllFolders: (includeRoot?: boolean) => {
+				if (includeRoot) {
+					const root = new TFolder();
+					root.path = '';
+					root.name = '';
+					return [root, ...folders];
+				}
+				return [...folders];
+			},
 			on: vaultEvents.on,
 			trigger: vaultEvents.trigger,
 		},
@@ -875,7 +899,19 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 			onLayoutReady: (cb: () => unknown) => {
 				cb();
 			},
-			getLeavesOfType: () => [],
+			getLeaf: (_newLeaf?: boolean | 'tab' | 'split' | 'window') => {
+				const leaf = createDefaultLeaf();
+				activeLeaf = leaf;
+				return leaf;
+			},
+			getMostRecentLeaf: () => activeLeaf,
+			setActiveLeaf: (leaf: unknown) => {
+				activeLeaf = leaf as typeof activeLeaf;
+			},
+			getActiveViewOfType: <T>(type: new (...args: never[]) => T): T | null =>
+				activeLeaf?.view instanceof type ? activeLeaf.view : null,
+			getActiveFile: () => activeLeaf?.view?.file ?? null,
+			getLeavesOfType: (_type: string) => [],
 			revealLeaf: async () => {},
 		},
 	};

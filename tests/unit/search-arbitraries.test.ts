@@ -6,10 +6,10 @@ import {
 	MAX_QUERY_LENGTH,
 	MAX_SYNTACTIC_DEPTH,
 	normalizeAST,
-	oracleEvaluateVault,
 	parseQuery,
 	type SearchAST,
 } from '../../src/core/search';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { booleanAlgebraASTs, boundedCompositionsArb, logicalAST } from '../support/search-algebra';
 import { printableExecutableAstArb } from '../support/search-arbitraries';
 import {

@@ -3,7 +3,6 @@ import {
 	type App,
 	type SettingDefinitionRender,
 	type TextComponent,
-	type TFolder,
 } from 'obsidian';
 import { normalizeExcludedFolderPath, validateExcludedFolderPath } from '@core/templates';
 
@@ -28,13 +27,7 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 	}
 
 	public override getSuggestions(query: string): string[] {
-		const getAllFolders = (
-			this.app.vault as { getAllFolders?: (includeRoot?: boolean) => TFolder[] }
-		).getAllFolders;
-		if (typeof getAllFolders !== 'function') {
-			return [];
-		}
-		const rawFolders = getAllFolders.call(this.app.vault, false);
+		const rawFolders = this.app.vault.getAllFolders(false);
 		if (!Array.isArray(rawFolders)) {
 			return [];
 		}

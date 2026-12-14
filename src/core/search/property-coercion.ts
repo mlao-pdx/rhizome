@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '../cache/bounded-lru-map';
 import { parseTemporalExpr } from './temporal';
 import {
 	type DateParseResult,
@@ -13,11 +14,13 @@ import {
 	type TypedPropertyValue,
 } from './types';
 
-const MAX_STORED_TEMPORAL_ZONES = 16;
-const MAX_STORED_TEMPORAL_ENTRIES = 4_096;
+const MAX_STORED_TEMPORAL_ZONES = 64;
+const MAX_STORED_TEMPORAL_ENTRIES = 512;
 const MAX_CACHED_TEMPORAL_STRING_LEN = 128;
 
-const storedTemporalCacheByZone = new Map<string, Map<string, DateParseResult>>();
+const storedTemporalCacheByZone = new BoundedLruMap<string, BoundedLruMap<string, DateParseResult>>(
+	MAX_STORED_TEMPORAL_ZONES,
+);
 
 function parseStoredTemporalCached(val: string, timeZone: string): DateParseResult {
 	if (val.length > MAX_CACHED_TEMPORAL_STRING_LEN) {
@@ -34,13 +37,7 @@ function parseStoredTemporalCached(val: string, timeZone: string): DateParseResu
 			return hit;
 		}
 	} else {
-		if (storedTemporalCacheByZone.size >= MAX_STORED_TEMPORAL_ZONES) {
-			const oldestZone = storedTemporalCacheByZone.keys().next().value;
-			if (oldestZone !== undefined) {
-				storedTemporalCacheByZone.delete(oldestZone);
-			}
-		}
-		zoneMap = new Map<string, DateParseResult>();
+		zoneMap = new BoundedLruMap<string, DateParseResult>(MAX_STORED_TEMPORAL_ENTRIES);
 		storedTemporalCacheByZone.set(timeZone, zoneMap);
 	}
 	const parsed = Object.freeze(
@@ -50,12 +47,6 @@ function parseStoredTemporalCached(val: string, timeZone: string): DateParseResu
 			timeZone,
 		}),
 	);
-	if (zoneMap.size >= MAX_STORED_TEMPORAL_ENTRIES) {
-		const oldestKey = zoneMap.keys().next().value;
-		if (oldestKey !== undefined) {
-			zoneMap.delete(oldestKey);
-		}
-	}
 	zoneMap.set(val, parsed);
 	return parsed;
 }

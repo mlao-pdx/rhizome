@@ -441,38 +441,7 @@ export async function processRhizomeSampleCodeBlock(
 			activeExplainChild = null;
 		}
 
-		const emptyFn = (el as { empty?: () => void }).empty;
-		if (typeof emptyFn === 'function') {
-			emptyFn.call(el);
-		}
-
-		const createDivFn = (
-			el as { createDiv?: (o?: { cls?: string; text?: string }) => HTMLElement }
-		).createDiv;
-
-		if (typeof createDivFn !== 'function') {
-			// Minimal mock element fallback when `el` only implements `{ empty }`
-			const fallbackChild = new MarkdownRenderChild(el);
-			activePreviewChild = fallbackChild;
-			outerChild.addChild(fallbackChild);
-			const combined = [bundle.previewMarkdown, bundle.explainMarkdown]
-				.filter((s) => s.length > 0)
-				.join('\n\n---\n\n');
-			await MarkdownRenderer.render(
-				plugin.app,
-				combined,
-				el,
-				currentSourcePath,
-				fallbackChild,
-			);
-			lastCommittedPreviewMd = bundle.previewMarkdown;
-			lastCommittedExplainMd = bundle.explainMarkdown;
-			return (
-				!outerAbortController.signal.aborted &&
-				!cycleSignal.aborted &&
-				generation === renderGeneration
-			);
-		}
+		el.empty();
 
 		const rootEl = el.createDiv({ cls: 'rhizome-sample-workbench' });
 		const headerEl = rootEl.createDiv({ cls: 'rhizome-sample-header' });
@@ -922,10 +891,7 @@ export async function processRhizomeSampleCodeBlock(
 				},
 				Object.freeze({}),
 			);
-			const emptyFn = (el as { empty?: () => void }).empty;
-			if (typeof emptyFn === 'function') {
-				emptyFn.call(el);
-			}
+			el.empty();
 			const qChild = new MarkdownRenderChild(el);
 			activePreviewChild = qChild;
 			outerChild.addChild(qChild);

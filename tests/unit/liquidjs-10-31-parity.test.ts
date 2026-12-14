@@ -152,20 +152,25 @@ describe('LiquidJS 10.31.0 Parity: Sync Fast Path, Async Boundaries, Nested Comm
 			/Asynchronous filters cannot be evaluated/i,
 		);
 
-		T.withInlineFilterForTesting('asyncTest', asyncFilter, () => {
-			for (const expr of [
-				'this.title | asyncTest',
-				'this.title | asyncTest | upper',
-				'(this.title | asyncTest | upper)',
-			]) {
-				const res = T.evaluateInlineRhizomeExpression(expr, { title: 'hello' });
-				expect(res.ok).toBe(false);
-				if (!res.ok) {
-					expect(res.diagnostic.code).toBe('TEMPLATE_RENDER_ERROR');
-					expect(res.diagnostic.issue).toMatch(/Asynchronous filters/i);
-				}
+		const customInlineLiquid = T.createInlineLiquidInstance();
+		customInlineLiquid.registerFilter('asyncTest', asyncFilter);
+		for (const expr of [
+			'this.title | asyncTest',
+			'this.title | asyncTest | upper',
+			'(this.title | asyncTest | upper)',
+		]) {
+			const res = T.evaluateInlineRhizomeExpression(
+				expr,
+				{ title: 'hello' },
+				undefined,
+				customInlineLiquid,
+			);
+			expect(res.ok).toBe(false);
+			if (!res.ok) {
+				expect(res.diagnostic.code).toBe('TEMPLATE_RENDER_ERROR');
+				expect(res.diagnostic.issue).toMatch(/Asynchronous filters/i);
 			}
-		});
+		}
 	});
 
 	it('maintains inline comment parity across outer templates, queries, {% rhizome %}, detectors, and analyzer while rejecting retired {% comment %}', async () => {

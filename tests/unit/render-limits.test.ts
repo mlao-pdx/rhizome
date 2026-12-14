@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	buildRhizomeTemplateContext,
 	buildTemplateExplainPlanCallout,
+	createInlineLiquidInstance,
 	evaluateInlineRhizomeExpression,
 	INTERACTIVE_RENDER_BUDGET,
 	isReactiveTemplateContext,
@@ -19,7 +20,6 @@ import {
 	resolveTemplateRenderBudget,
 	TEMPLATE_MEMORY_LIMIT,
 	TEMPLATE_RENDER_LIMIT_MS,
-	withInlineFilterForTesting,
 } from '../../src/core/templates';
 
 describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
@@ -493,26 +493,28 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		}
 
 		// Inline expressions default to isReactive: true and honor explicit runtimeContext.isReactive: false
-		withInlineFilterForTesting(
+		const customInlineLiquid = createInlineLiquidInstance();
+		customInlineLiquid.registerFilter(
 			'inline_probe_reactive',
 			function (this: { context: Parameters<typeof isReactiveTemplateContext>[0] }, v) {
 				return `${String(v)}:${String(isReactiveTemplateContext(this.context))}`;
 			},
-			() => {
-				const defInline = evaluateInlineRhizomeExpression(
-					'"ok" | inline_probe_reactive',
-					null,
-				);
-				expect(defInline).toEqual({ ok: true, markdown: 'ok:true' });
-
-				const nonReactiveInline = evaluateInlineRhizomeExpression(
-					'"ok" | inline_probe_reactive',
-					null,
-					{ trigger: 'atCursor', isReactive: false },
-				);
-				expect(nonReactiveInline).toEqual({ ok: true, markdown: 'ok:false' });
-			},
 		);
+		const defInline = evaluateInlineRhizomeExpression(
+			'"ok" | inline_probe_reactive',
+			null,
+			undefined,
+			customInlineLiquid,
+		);
+		expect(defInline).toEqual({ ok: true, markdown: 'ok:true' });
+
+		const nonReactiveInline = evaluateInlineRhizomeExpression(
+			'"ok" | inline_probe_reactive',
+			null,
+			{ trigger: 'atCursor', isReactive: false },
+			customInlineLiquid,
+		);
+		expect(nonReactiveInline).toEqual({ ok: true, markdown: 'ok:false' });
 	});
 
 	it('lifts formatting filter / {% callout %} output caps and reports dynamic time & memory limits under LongFormRenderBudget', async () => {

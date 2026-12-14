@@ -6,8 +6,6 @@ import {
 	evaluateVault,
 	initEngineConfig,
 	normalizeObsidianMetadata,
-	oracleEvaluateDoc,
-	oracleEvaluateVault,
 	ProseIndex,
 	VaultGraphSnapshot,
 	type InlinePropertyInput,
@@ -15,6 +13,7 @@ import {
 	type ObsidianMetadataCacheInput,
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
+import { oracleEvaluateDoc, oracleEvaluateVault } from '../helpers/oracle';
 
 const PINNED_REF_MS = Date.parse('2026-10-22T15:30:00.000Z');
 

@@ -4,11 +4,11 @@ import {
 	compileQuery,
 	evaluateVault,
 	normalizeAST,
-	oracleEvaluateVault,
 	type QueryComparisonOperator,
 	type ResolvedEngineConfig,
 	type SearchAST,
 } from '../../src/core/search';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { assertProperty } from '../support/assertProperty';
 import {
 	booleanAlgebraASTs,

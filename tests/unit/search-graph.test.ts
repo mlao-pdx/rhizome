@@ -4,9 +4,9 @@ import {
 	evaluateVault,
 	initEngineConfig,
 	normalizeObsidianMetadata,
-	oracleEvaluateVault,
 	type NormalizedDocument,
 } from '../../src/core/search';
+import { oracleEvaluateVault } from '../helpers/oracle';
 
 const REF_MS = Date.parse('2026-10-22T15:30:00.000Z');
 

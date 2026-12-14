@@ -465,4 +465,45 @@ describe('ObsidianLoggerAdapter', () => {
 			expect(noticeMessages).toEqual([`Log folder: ${LOGS_FOLDER}`]);
 		});
 	});
+
+	it('dispose() cancels pending flushTimer, flushes buffered rows onto writeQueue, and suppresses post-dispose log() calls', async () => {
+		vi.useFakeTimers();
+		try {
+			const adapter = createInMemoryDataAdapter();
+			const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout');
+			const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+			const logger = new ObsidianLoggerAdapter(
+				createApp(adapter),
+				() => ({ loggingEnabled: true }),
+				TEST_PLUGIN_NAME,
+				500,
+			);
+
+			logger.log('debug', 'buffered before unload', { source: 'lifecycle' });
+			expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+			expect(adapter.files.size).toBe(0);
+
+			// Dispose before 500 ms timer fires -> cancels timer, flushes buffered entry, marks disposed
+			await logger.dispose();
+			expect(logger.isDisposed).toBe(true);
+			expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+
+			const logPath = logger.currentLogPath!;
+			expect(adapter.files.get(logPath)).toContain('buffered before unload');
+
+			// Subsequent log(), ensureLogsDirectory(), recordLoggingStateChange(), and dispose() are no-ops
+			setTimeoutSpy.mockClear();
+			logger.log('error', 'dropped after dispose', { source: 'lifecycle' });
+			await logger.ensureLogsDirectory();
+			await logger.recordLoggingStateChange(false);
+			await logger.dispose();
+			await vi.advanceTimersByTimeAsync(1_000);
+
+			expect(setTimeoutSpy).not.toHaveBeenCalled();
+			expect(adapter.files.get(logPath)).not.toContain('dropped after dispose');
+		} finally {
+			vi.restoreAllMocks();
+			vi.useRealTimers();
+		}
+	});
 });

@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import type { Liquid } from 'liquidjs';
 import { resolveSafeLocale } from './duration-intl';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
@@ -19,7 +20,7 @@ import { unwrapLiquidValue } from './temporal-drop';
 type SegmentGranularity = 'sentence' | 'word';
 
 const MAX_SEGMENTER_CACHE_SIZE = 64;
-const segmenterCache = new Map<string, Intl.Segmenter>();
+const segmenterCache = new BoundedLruMap<string, Intl.Segmenter>(MAX_SEGMENTER_CACHE_SIZE);
 const PARAGRAPH_BREAK_RE = /\r\n(?:[ \t]*\r\n)+|\r(?:[ \t]*\r)+|\n(?:[ \t]*\n)+/;
 const FALLBACK_SENTENCE_RE = /[^.!?\r\n]+(?:[.!?]+|$)/g;
 const FALLBACK_WORD_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
@@ -54,12 +55,6 @@ function getCachedSegmenter(
 		segmenter = new Intl.Segmenter(locale, { granularity });
 	} catch {
 		segmenter = new Intl.Segmenter('en', { granularity });
-	}
-	if (segmenterCache.size >= MAX_SEGMENTER_CACHE_SIZE) {
-		const oldest = segmenterCache.keys().next().value;
-		if (oldest !== undefined) {
-			segmenterCache.delete(oldest);
-		}
 	}
 	segmenterCache.set(key, segmenter);
 	return segmenter;

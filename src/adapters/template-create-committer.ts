@@ -85,15 +85,7 @@ export async function commitStagedTargetNotes(
 		}
 	}
 
-	const workspaceWithTabs = plugin.app.workspace as {
-		getMostRecentLeaf?: () => WorkspaceLeaf | null;
-		setActiveLeaf?: (leaf: WorkspaceLeaf, params?: { focus?: boolean }) => void;
-		getLeaf?: (newLeaf?: boolean | 'tab') => WorkspaceLeaf;
-	};
-	const priorActiveLeaf =
-		typeof workspaceWithTabs.getMostRecentLeaf === 'function'
-			? workspaceWithTabs.getMostRecentLeaf()
-			: null;
+	const priorActiveLeaf = plugin.app.workspace.getMostRecentLeaf();
 	let targetActiveLeaf: WorkspaceLeaf | null = null;
 	let targetActiveStaged: {
 		readonly leaf: WorkspaceLeaf;
@@ -176,14 +168,12 @@ export async function commitStagedTargetNotes(
 			const existingLeaf = findOpenMarkdownLeafForPath(plugin.app, committedFile.path);
 			if (existingLeaf !== null) {
 				if (shouldActivate) {
-					if (typeof workspaceWithTabs.setActiveLeaf === 'function') {
-						workspaceWithTabs.setActiveLeaf(existingLeaf, { focus: true });
-					}
+					plugin.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
 					targetActiveLeaf = existingLeaf;
 					targetActiveStaged = { leaf: existingLeaf, file: committedFile, staged };
 				}
-			} else if (typeof workspaceWithTabs.getLeaf === 'function') {
-				const leaf = workspaceWithTabs.getLeaf('tab');
+			} else {
+				const leaf = plugin.app.workspace.getLeaf('tab');
 				await leaf.openFile(committedFile, { active: shouldActivate });
 				if (shouldActivate) {
 					targetActiveLeaf = leaf;
@@ -196,12 +186,8 @@ export async function commitStagedTargetNotes(
 	}
 
 	const desiredLeaf = targetActiveLeaf ?? priorActiveLeaf;
-	if (
-		openedBackgroundTab &&
-		desiredLeaf !== null &&
-		typeof workspaceWithTabs.setActiveLeaf === 'function'
-	) {
-		workspaceWithTabs.setActiveLeaf(desiredLeaf, { focus: targetActiveLeaf !== null });
+	if (openedBackgroundTab && desiredLeaf !== null) {
+		plugin.app.workspace.setActiveLeaf(desiredLeaf, { focus: targetActiveLeaf !== null });
 	}
 	if (targetActiveStaged !== null) {
 		await applyCommittedLeafCursorSelections(

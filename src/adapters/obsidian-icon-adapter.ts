@@ -1,4 +1,5 @@
 import { getIcon } from 'obsidian';
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import {
 	normalizeLucideIconName,
 	sanitizeIconSvgMarkup,
@@ -30,7 +31,7 @@ function serializeDetachedSvgElement(svgEl: SVGSVGElement): string {
  * `SVGSVGElement` nodes per row, while never caching `null` across early startup before `layoutReady`.
  */
 export class ObsidianIconAdapter implements IconPort {
-	private readonly svgCache = new Map<string, string>();
+	private readonly svgCache = new BoundedLruMap<string, string>(MAX_SVG_CACHE_ENTRIES);
 
 	resolveIconSvg(name: string): string | null {
 		const canonical = normalizeLucideIconName(name);
@@ -39,8 +40,6 @@ export class ObsidianIconAdapter implements IconPort {
 		}
 		const cached = this.svgCache.get(canonical);
 		if (cached !== undefined) {
-			this.svgCache.delete(canonical);
-			this.svgCache.set(canonical, cached);
 			return cached;
 		}
 		if (typeof getIcon !== 'function') {
@@ -53,12 +52,6 @@ export class ObsidianIconAdapter implements IconPort {
 		const clean = sanitizeIconSvgMarkup(serializeDetachedSvgElement(svgEl));
 		if (clean.length === 0) {
 			return null;
-		}
-		if (this.svgCache.size >= MAX_SVG_CACHE_ENTRIES) {
-			const oldestKey = this.svgCache.keys().next().value;
-			if (oldestKey !== undefined) {
-				this.svgCache.delete(oldestKey);
-			}
 		}
 		this.svgCache.set(canonical, clean);
 		return clean;

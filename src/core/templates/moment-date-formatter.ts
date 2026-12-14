@@ -1,3 +1,4 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { Temporal } from '@js-temporal/polyfill';
 
 /**
@@ -93,8 +94,8 @@ interface LocalizedCalendarNames {
 	readonly weekdaysMin: readonly string[];
 }
 
-const localizedNamesCache = new Map<string, LocalizedCalendarNames>();
-const presetFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const localizedNamesCache = new BoundedLruMap<string, LocalizedCalendarNames>(64);
+const presetFormatterCache = new BoundedLruMap<string, Intl.DateTimeFormat>(128);
 
 function isEnglishLocale(locale: string): boolean {
 	const lower = locale.trim().toLowerCase();
@@ -297,7 +298,7 @@ export interface ResolvedTemporalTimeZone {
 }
 
 const MAX_TIMEZONE_CACHE_SIZE = 128;
-const validatedIanaTimeZones = new Map<string, boolean>();
+const validatedIanaTimeZones = new BoundedLruMap<string, boolean>(MAX_TIMEZONE_CACHE_SIZE);
 
 /**
  * Returns `true` when `trimmed` is a supported IANA timezone identifier in `@js-temporal/polyfill`.
@@ -313,12 +314,6 @@ export function isValidIanaTimeZone(trimmed: string): boolean {
 		valid = true;
 	} catch {
 		valid = false;
-	}
-	if (validatedIanaTimeZones.size >= MAX_TIMEZONE_CACHE_SIZE) {
-		const oldestKey = validatedIanaTimeZones.keys().next().value;
-		if (oldestKey !== undefined) {
-			validatedIanaTimeZones.delete(oldestKey);
-		}
 	}
 	validatedIanaTimeZones.set(trimmed, valid);
 	return valid;
@@ -482,7 +477,10 @@ const MOMENT_TOKEN_EVALUATORS: Readonly<Record<string, MomentTokenEvaluator>> = 
 });
 
 const MAX_FORMAT_CACHE_SIZE = 256;
-const compiledMomentFormatCache = new Map<string, readonly (MomentTokenEvaluator | string)[]>();
+const compiledMomentFormatCache = new BoundedLruMap<
+	string,
+	readonly (MomentTokenEvaluator | string)[]
+>(MAX_FORMAT_CACHE_SIZE);
 
 function getCompiledMomentFormatSteps(format: string): readonly (MomentTokenEvaluator | string)[] {
 	const cached = compiledMomentFormatCache.get(format);
@@ -501,12 +499,6 @@ function getCompiledMomentFormatSteps(format: string): readonly (MomentTokenEval
 		}
 	}
 	const frozenSteps = Object.freeze(steps);
-	if (compiledMomentFormatCache.size >= MAX_FORMAT_CACHE_SIZE) {
-		const oldestKey = compiledMomentFormatCache.keys().next().value;
-		if (oldestKey !== undefined) {
-			compiledMomentFormatCache.delete(oldestKey);
-		}
-	}
 	compiledMomentFormatCache.set(format, frozenSteps);
 	return frozenSteps;
 }

@@ -30,6 +30,8 @@ export default defineConfig(
 		'scripts/obsidian-ctl.d.mts',
 		'scripts/sync-user-docs.mjs',
 		'scripts/sync-user-docs.d.mts',
+		'scripts/check-code-health.mjs',
+		'scripts/check-code-health.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],
@@ -88,6 +90,60 @@ export default defineConfig(
 		},
 	},
 	{
+		// `fake-indexeddb` is a test-only shim. It must never reach a
+		// production path: the adapter gets IndexedDB from the ambient
+		// globals (or an injected `IDBFactory`), and the shim is wired in
+		// only from `tests/`. Ambient `Temporal` (`Temporal`, `globalThis.Temporal`,
+		// `window.Temporal`) is also banned across `src/**` so every module
+		// uses the pinned `@js-temporal/polyfill` runtime and branding.
+		// IMPORTANT: Keep this broad `src/**/*.ts` block BEFORE the narrower
+		// `src/core/**/*.ts` + `src/ports/**/*.ts` block below so ESLint
+		// flat-config rule replacement never overwrites the hexagonal
+		// `no-restricted-imports` union.
+		files: ['src/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							group: ['fake-indexeddb', 'fake-indexeddb/*'],
+							message:
+								'fake-indexeddb is a test-only shim — production code must use the ambient IndexedDB (or an injected IDBFactory), never the fake.',
+						},
+					],
+				},
+			],
+			'no-restricted-globals': [
+				'error',
+				{
+					name: 'Temporal',
+					message:
+						"Import { Temporal } from '@js-temporal/polyfill' instead of relying on ambient global Temporal.",
+				},
+			],
+			'no-restricted-properties': [
+				'error',
+				{
+					object: 'globalThis',
+					property: 'Temporal',
+					message:
+						"Import { Temporal } from '@js-temporal/polyfill' instead of relying on ambient global Temporal.",
+				},
+				{
+					object: 'window',
+					property: 'Temporal',
+					message:
+						"Import { Temporal } from '@js-temporal/polyfill' instead of relying on ambient global Temporal.",
+				},
+			],
+		},
+	},
+	{
+		// Narrower hexagon block MUST follow `src/**/*.ts` and carry the
+		// complete union of `no-restricted-imports` patterns. Omit
+		// `no-restricted-globals` and `no-restricted-properties` here so
+		// the `Temporal` bans from `src/**/*.ts` remain inherited.
 		files: ['src/core/**/*.ts', 'src/ports/**/*.ts'],
 		rules: {
 			'no-restricted-imports': [
@@ -99,28 +155,45 @@ export default defineConfig(
 							message:
 								'src/core and src/ports must not import obsidian at runtime — depend on a @ports/* interface instead.',
 						},
-					],
-				},
-			],
-		},
-	},
-	{
-		// `fake-indexeddb` is a test-only shim. It must never reach a
-		// production path: the adapter gets IndexedDB from the ambient
-		// globals (or an injected `IDBFactory`), and the
-		// shim is wired in only from `tests/`. Separate block from the
-		// hexagon rule above because its scope is all of `src/**`, not just
-		// core/ports.
-		files: ['src/**/*.ts'],
-		rules: {
-			'no-restricted-imports': [
-				'error',
-				{
-					patterns: [
+						{
+							group: ['@codemirror/*'],
+							message:
+								'src/core and src/ports must not import @codemirror/* — keep editor integrations in src/adapters or src/ui.',
+						},
 						{
 							group: ['fake-indexeddb', 'fake-indexeddb/*'],
 							message:
 								'fake-indexeddb is a test-only shim — production code must use the ambient IndexedDB (or an injected IDBFactory), never the fake.',
+						},
+						{
+							group: [
+								'../adapters',
+								'../adapters/**',
+								'../../adapters',
+								'../../adapters/**',
+								'../../../adapters',
+								'../../../adapters/**',
+								'../../../../adapters/**',
+								'../ui',
+								'../ui/**',
+								'../../ui',
+								'../../ui/**',
+								'../../../ui',
+								'../../../ui/**',
+								'../../../../ui/**',
+								'../main',
+								'../../main',
+								'../../../main',
+								'../settings',
+								'../../settings',
+								'../../../settings',
+								'@adapters',
+								'@adapters/*',
+								'@ui',
+								'@ui/*',
+							],
+							message:
+								'src/core and src/ports must not import outside the hexagon (adapters, ui, main, or settings).',
 						},
 					],
 				},

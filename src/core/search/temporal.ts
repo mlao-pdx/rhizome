@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
+import { BoundedLruMap } from '../cache/bounded-lru-map';
 import {
 	isValidIntervalBounds,
 	MAX_SAFE_EPOCH_MS,
@@ -18,7 +19,7 @@ const ISO_WEEK_RE = /^(\d{4})-W(\d{2})$/;
 
 const RELATIVE_AT_RE =
 	/^@(now|today|yesterday|tomorrow|(?:last|this|next)day|(?:last|this|next)(?:week|month|quarter|year))(?:([+-]\d+)(ms|min|mo|y|q|w|d|h|m|s)?)?$/i;
-const DAY_ANCHOR_NAMES = new Set([
+const DAY_ANCHOR_NAMES: ReadonlySet<string> = new Set([
 	'today',
 	'yesterday',
 	'tomorrow',
@@ -31,17 +32,17 @@ const MAX_DAY_OFFSET = 36_525;
 const MAX_4DIGIT_YEAR_EPOCH_MS = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
 const MIN_MODERN_INTL_EPOCH_MS = 94_694_400_000; // 1973-01-01T00:00:00.000Z (after sub-minute LMT offsets ended)
 const MAX_MODERN_INTL_EPOCH_MS = 4_102_444_800_000; // 2100-01-01T00:00:00.000Z
-const MAX_CACHED_ZONES = 32;
+const MAX_CACHED_ZONES = 64;
 const MAX_MINUTE_BUCKETS_PER_ZONE = 4_096;
 
 const PAD2: readonly string[] = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
 interface ZoneMinuteFormatterEntry {
 	readonly dtf: Intl.DateTimeFormat | null;
-	readonly buckets: Map<number, string>;
+	readonly buckets: BoundedLruMap<number, string>;
 }
 
-const minuteFormatZoneCache = new Map<string, ZoneMinuteFormatterEntry>();
+const minuteFormatZoneCache = new BoundedLruMap<string, ZoneMinuteFormatterEntry>(MAX_CACHED_ZONES);
 
 function getZoneMinuteFormatter(timeZone: string): ZoneMinuteFormatterEntry | null {
 	const existing = minuteFormatZoneCache.get(timeZone);
@@ -69,13 +70,10 @@ function getZoneMinuteFormatter(timeZone: string): ZoneMinuteFormatterEntry | nu
 	} catch {
 		dtf = null;
 	}
-	if (minuteFormatZoneCache.size >= MAX_CACHED_ZONES) {
-		const oldestZone = minuteFormatZoneCache.keys().next().value;
-		if (oldestZone !== undefined) {
-			minuteFormatZoneCache.delete(oldestZone);
-		}
-	}
-	const created: ZoneMinuteFormatterEntry = { dtf, buckets: new Map<number, string>() };
+	const created: ZoneMinuteFormatterEntry = {
+		dtf,
+		buckets: new BoundedLruMap<number, string>(MAX_MINUTE_BUCKETS_PER_ZONE),
+	};
 	minuteFormatZoneCache.set(timeZone, created);
 	return created;
 }
@@ -194,12 +192,6 @@ export function formatEpochMsToMinuteIso(epochMs: number, timeZone: string): str
 				if (year && month && day && hour && minute) {
 					const hh = hour === '24' ? '00' : hour;
 					const formatted = `${year.padStart(4, '0')}-${month}-${day}T${hh}:${minute}`;
-					if (zoneEntry.buckets.size >= MAX_MINUTE_BUCKETS_PER_ZONE) {
-						const oldest = zoneEntry.buckets.keys().next().value;
-						if (oldest !== undefined) {
-							zoneEntry.buckets.delete(oldest);
-						}
-					}
 					zoneEntry.buckets.set(minuteBucket, formatted);
 					return formatted;
 				}

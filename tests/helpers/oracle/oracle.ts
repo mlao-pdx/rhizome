@@ -1,7 +1,10 @@
-import { compileClassifierSelector } from '../scanner/classifier-selector';
-import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
-import { collectReferencedPropertyKeys } from './ast-utils';
-import { getObjectCollectionItems, type ObjectCollectionName } from './collection-schema';
+import { compileClassifierSelector } from '@core/scanner/classifier-selector';
+import { parseSearchQueryPhrase } from '@core/scanner/prose-stopwords';
+import { collectReferencedPropertyKeys } from '@core/search/ast-utils';
+import {
+	getObjectCollectionItems,
+	type ObjectCollectionName,
+} from '@core/search/collection-schema';
 import {
 	and4VL,
 	fromBoolean2VL,
@@ -10,15 +13,14 @@ import {
 	or4VL,
 	resolveClassifierLinkedPaths,
 	type Truth4VL,
-} from './epistemic-4vl';
-import { createGraphEvaluationContext, VaultGraphSnapshot } from './graph-evaluator';
-import { oracleEvalPredicateNode4VL } from './oracle-scalar-expr';
-import type { ProseIndex } from './prose-index';
+} from '@core/search/epistemic-4vl';
+import { createGraphEvaluationContext, VaultGraphSnapshot } from '@core/search/graph-evaluator';
+import type { ProseIndex } from '@core/search/prose-index';
 import {
 	buildVaultFrontmatterEvalOverlay,
 	collectQueryTargetCoercionDiagnostics,
 	extractUnassignedTargetExpectations,
-} from './query-coercion-diagnostics';
+} from '@core/search/query-coercion-diagnostics';
 import type {
 	DocumentDiagnostic,
 	GraphDirection,
@@ -30,7 +32,8 @@ import type {
 	ResolvedEngineConfig,
 	SearchAST,
 	VaultEvaluationReport,
-} from './types';
+} from '@core/search/types';
+import { oracleEvalPredicateNode4VL } from './oracle-scalar-expr';
 
 interface OracleGraphState {
 	readonly docsByPath: ReadonlyMap<string, NormalizedDocument>;

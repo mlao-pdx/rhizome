@@ -86,8 +86,8 @@ function requireInteractivePort(
 	if (state.inputPort !== undefined) return state.inputPort;
 	throwTagDiagnostic(
 		'TEMPLATE_RENDER_ERROR',
-		`Interactive '{% ${tagKind} %}' requires an active InteractiveInputPort in '${state.trigger}' mode.`,
-		"Provide an 'inputPort' in TemplateRuntimeContext or guard interactive tags for headless runs.",
+		`Interactive '{% ${tagKind} %}' only runs when creating or inserting from a template, or via Collect template inputs.`,
+		`Run this template with 'Create new note from template', 'Insert from template', or 'Collect template inputs', or wrap '{% ${tagKind} %}' in a condition when rendering without prompts.`,
 		loc,
 	);
 }

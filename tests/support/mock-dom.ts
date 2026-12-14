@@ -140,6 +140,7 @@ export class MockElement {
 	readonly classList = new MockClassList();
 	readonly childNodes: MockChildNode[] = [];
 	parentElement: MockElement | null = null;
+	ownerDocument?: { defaultView?: unknown } | undefined;
 	private readonly attrs = new Map<string, string>();
 	private readonly cssProps = new Map<string, string>();
 	private readonly listeners = new Map<string, Set<(evt: unknown) => void>>();

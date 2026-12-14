@@ -1,3 +1,4 @@
+import { ChangeSet } from '@codemirror/state';
 import { type App, type Editor, normalizePath, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import { scanNoteBody } from '@core/scanner';
@@ -78,11 +79,7 @@ export function lookupTargetMarkdownFile(
 		return null;
 	}
 
-	const vaultWithGetFile = app.vault as { getFileByPath?: (p: string) => TFile | null };
-	const exactFile =
-		typeof vaultWithGetFile.getFileByPath === 'function'
-			? vaultWithGetFile.getFileByPath(norm)
-			: null;
+	const exactFile = app.vault.getFileByPath(norm);
 	if (exactFile) {
 		return exactFile;
 	}
@@ -266,12 +263,44 @@ export async function commitEditsToExistingTargetFile(
 		defaultCaretBodyOffset = next.defaultCaretBodyOffset;
 	};
 
+	const composeFlatEdits = (
+		initialText: string,
+	): {
+		readonly finalText: string;
+		readonly flatChanges: ReadonlyArray<{
+			readonly from: number;
+			readonly to: number;
+			readonly insert: string;
+		}>;
+	} => {
+		let cur = initialText;
+		let composed = ChangeSet.empty(initialText.length);
+		for (const step of editSteps) {
+			const res = applyPositionMarkerEditsToExistingNote(
+				cur,
+				step.rendered,
+				step.mode,
+				step.markers,
+			);
+			recordStepCursors(cur, res, step);
+			if (res.edits.length > 0) {
+				const stepChanges = ChangeSet.of(
+					res.edits.map((e) => ({ from: e.from, to: e.to, insert: e.insert })),
+					cur.length,
+				);
+				composed = composed.compose(stepChanges);
+			}
+			cur = res.markdown;
+		}
+		const flatChanges: Array<{ from: number; to: number; insert: string }> = [];
+		composed.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+			flatChanges.push({ from: fromA, to: toA, insert: inserted.toString() });
+		});
+		return { finalText: cur, flatChanges };
+	};
+
 	if (openLeafOwner?.editor) {
 		const editor = openLeafOwner.editor;
-		const canReplaceRanges =
-			typeof editor.getValue === 'function' &&
-			typeof editor.replaceRange === 'function' &&
-			typeof editor.offsetToPos === 'function';
 		const rawCm = (
 			editor as unknown as {
 				readonly cm?: {
@@ -281,24 +310,37 @@ export async function commitEditsToExistingTargetFile(
 			}
 		).cm;
 
-		if (canReplaceRanges) {
-			for (const step of editSteps) {
-				const liveText = editor.getValue();
-				const res = applyPositionMarkerEditsToExistingNote(
-					liveText,
-					step.rendered,
-					step.mode,
-					step.markers,
-				);
-				recordStepCursors(liveText, res, step);
-				for (let idx = res.edits.length - 1; idx >= 0; idx--) {
-					const e = res.edits[idx]!;
-					editor.replaceRange(
-						e.insert,
-						editor.offsetToPos(e.from),
-						editor.offsetToPos(e.to),
-					);
-				}
+		// Primary path: single CodeMirror 6 transaction so all disjoint marker replacements
+		// and multi-block edits collapse into ONE undo history entry!
+		if (rawCm?.state?.doc && typeof rawCm.dispatch === 'function') {
+			const { flatChanges } = composeFlatEdits(rawCm.state.doc.toString());
+			if (flatChanges.length > 0) {
+				rawCm.dispatch({ changes: flatChanges });
+			}
+			if (typeof openLeafOwner.save === 'function') {
+				await openLeafOwner.save();
+			} else {
+				const synced = rawCm.state.doc.toString();
+				await app.vault.process(file, () => synced);
+			}
+			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
+		}
+
+		// Secondary fallback when `editor.cm` is unavailable: single atomic Obsidian `editor.transaction`
+		const canRunEditorTransaction =
+			typeof editor.getValue === 'function' &&
+			typeof editor.transaction === 'function' &&
+			typeof editor.offsetToPos === 'function';
+		if (canRunEditorTransaction) {
+			const { flatChanges } = composeFlatEdits(editor.getValue());
+			if (flatChanges.length > 0) {
+				editor.transaction({
+					changes: flatChanges.map((e) => ({
+						from: editor.offsetToPos(e.from),
+						to: editor.offsetToPos(e.to),
+						text: e.insert,
+					})),
+				});
 			}
 			if (typeof openLeafOwner.save === 'function') {
 				await openLeafOwner.save();
@@ -307,49 +349,10 @@ export async function commitEditsToExistingTargetFile(
 		}
 
 		if (typeof editor.getValue === 'function' && typeof editor.setValue === 'function') {
-			let cur = editor.getValue();
-			for (const step of editSteps) {
-				const res = applyPositionMarkerEditsToExistingNote(
-					cur,
-					step.rendered,
-					step.mode,
-					step.markers,
-				);
-				recordStepCursors(cur, res, step);
-				cur = res.markdown;
-			}
-			editor.setValue(cur);
+			const { finalText } = composeFlatEdits(editor.getValue());
+			editor.setValue(finalText);
 			if (typeof openLeafOwner.save === 'function') {
 				await openLeafOwner.save();
-			}
-			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
-		}
-
-		if (rawCm?.state?.doc && typeof rawCm.dispatch === 'function') {
-			for (const step of editSteps) {
-				const liveText = rawCm.state.doc.toString();
-				const res = applyPositionMarkerEditsToExistingNote(
-					liveText,
-					step.rendered,
-					step.mode,
-					step.markers,
-				);
-				recordStepCursors(liveText, res, step);
-				if (res.edits.length > 0) {
-					rawCm.dispatch({
-						changes: res.edits.map((e) => ({
-							from: e.from,
-							to: e.to,
-							insert: e.insert,
-						})),
-					});
-				}
-			}
-			if (typeof openLeafOwner.save === 'function') {
-				await openLeafOwner.save();
-			} else {
-				const synced = rawCm.state.doc.toString();
-				await app.vault.process(file, () => synced);
 			}
 			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
 		}
@@ -379,14 +382,9 @@ export async function commitEditsToExistingTargetFile(
  * Finds an already-open Markdown `WorkspaceLeaf` displaying `filePath`, if any.
  */
 export function findOpenMarkdownLeafForPath(app: App, filePath: string): WorkspaceLeaf | null {
-	const ws = app.workspace as { getLeavesOfType?: (type: string) => WorkspaceLeaf[] };
-	if (typeof ws.getLeavesOfType !== 'function') {
-		return null;
-	}
-	for (const leaf of ws.getLeavesOfType('markdown')) {
+	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
 		const viewFile = (leaf.view as { file?: { path?: string } | null } | undefined)?.file;
-		const mockPath = (leaf as unknown as { path?: string | null }).path;
-		if (viewFile?.path === filePath || mockPath === filePath) {
+		if (viewFile?.path === filePath) {
 			return leaf;
 		}
 	}

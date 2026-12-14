@@ -103,8 +103,13 @@ export default class RhizomePlugin extends Plugin {
 	renderSentinelStore!: RenderSentinelStore;
 	private vaultReady = false;
 	private readonly vaultReadyWaiters = new Set<() => void>();
+	private unloadAbortController: AbortController | null = null;
 
 	override async onload() {
+		this.unloadAbortController?.abort();
+		const unloadAbortController = new AbortController();
+		this.unloadAbortController = unloadAbortController;
+		this.register(() => unloadAbortController.abort());
 		this.settings = { ...DEFAULT_SETTINGS };
 		this.vaultReady = false;
 		this.vaultReadyWaiters.clear();
@@ -190,6 +195,7 @@ export default class RhizomePlugin extends Plugin {
 			}
 			this.vaultReadyWaiters.clear();
 		});
+		this.register(() => this.disposeLoggerOnUnload());
 
 		let refreshTimer: number | null = null;
 		let resetTimer: number | null = null;
@@ -236,9 +242,8 @@ export default class RhizomePlugin extends Plugin {
 			}
 		});
 
-		const startupTasks: Array<Promise<void>> = [];
 		const markVaultReady = (): void => {
-			if (this.vaultReady) return;
+			if (this.vaultReady || unloadAbortController.signal.aborted) return;
 			this.vaultReady = true;
 			if (__DEV__) {
 				clearAllDevPendingMetadataParses(this.app);
@@ -254,28 +259,39 @@ export default class RhizomePlugin extends Plugin {
 			if (this.activeQueryRoster.size > 0) {
 				scheduleRefresh();
 			}
-			const rawStartupReconcile = (async () => {
-				const hydrated = await this.bodyScanCache.hydrateFromIndexedDB();
-				if (hydrated > 0) {
-					this.activeQueryRoster.markVaultDirty();
-					this.inlineHostResolver.notifyIndexRebuilt();
-					if (this.activeQueryRoster.size > 0) {
-						scheduleRefresh();
+			const startupReconcile = (async () => {
+				try {
+					if (unloadAbortController.signal.aborted) return;
+					const hydrated = await this.bodyScanCache.hydrateFromIndexedDB();
+					if (unloadAbortController.signal.aborted) return;
+					if (hydrated > 0) {
+						this.activeQueryRoster.markVaultDirty();
+						this.inlineHostResolver.notifyIndexRebuilt();
+						if (this.activeQueryRoster.size > 0) {
+							scheduleRefresh();
+						}
 					}
-				}
-				let bodiesReconciled = false;
-				await this.bodyScanCache.reconcileVaultBodies(() => {
-					bodiesReconciled = true;
-					scheduleRefresh();
-				});
-				if (bodiesReconciled) {
-					this.inlineHostResolver.notifyIndexRebuilt();
+					let bodiesReconciled = false;
+					await this.bodyScanCache.reconcileVaultBodies(() => {
+						if (unloadAbortController.signal.aborted) return;
+						bodiesReconciled = true;
+						scheduleRefresh();
+					});
+					if (unloadAbortController.signal.aborted) return;
+					if (bodiesReconciled) {
+						this.inlineHostResolver.notifyIndexRebuilt();
+					}
+				} catch (err: unknown) {
+					if (unloadAbortController.signal.aborted) return;
+					this.loggerAdapter?.log('error', 'Startup vault reconciliation failed', {
+						source: 'lifecycle',
+						error: err instanceof Error ? err.message : String(err),
+					});
 				}
 			})();
-			const startupReconcile = __DEV__
-				? trackDevPromise(this.app, rawStartupReconcile, 'startup.reconcile')
-				: rawStartupReconcile;
-			startupTasks.push(startupReconcile);
+			if (__DEV__) {
+				void trackDevPromise(this.app, startupReconcile, 'startup.reconcile');
+			}
 		};
 
 		this.registerEvent(this.app.metadataCache.on('resolved', markVaultReady));
@@ -560,9 +576,6 @@ export default class RhizomePlugin extends Plugin {
 				new DiagnosticsLoggingModal(this.app, this).open();
 			}
 		});
-		if (startupTasks.length > 0) {
-			await Promise.all(startupTasks);
-		}
 	}
 
 	waitForVaultReady(signal?: AbortSignal): Promise<void> {
@@ -608,10 +621,18 @@ export default class RhizomePlugin extends Plugin {
 	}
 
 	override onunload() {
-		this.loggerAdapter?.log('debug', `${this.manifest.name} unloaded`, {
+		this.unloadAbortController?.abort();
+		this.disposeLoggerOnUnload();
+	}
+
+	private disposeLoggerOnUnload(): void {
+		if (!this.loggerAdapter || this.loggerAdapter.isDisposed) {
+			return;
+		}
+		this.loggerAdapter.log('debug', `${this.manifest.name} unloaded`, {
 			source: 'lifecycle',
 		});
-		void this.loggerAdapter?.flush();
+		void this.loggerAdapter.dispose();
 	}
 
 	async loadSettings() {

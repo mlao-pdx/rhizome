@@ -7,7 +7,7 @@ export interface DataviewInlineFieldSpan {
 	readonly endCol: number;
 }
 
-const FORBIDDEN_KEY_CHARS = new Set(['[', ']', '(', ')', ':', '\r', '\n']);
+const FORBIDDEN_KEY_CHARS: ReadonlySet<string> = new Set(['[', ']', '(', ')', ':', '\r', '\n']);
 
 function findOpeningBracket(maskedLine: string, sepIdx: number, minCol: number): number {
 	for (let i = sepIdx - 1; i >= minCol; i--) {

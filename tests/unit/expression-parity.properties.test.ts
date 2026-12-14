@@ -6,13 +6,13 @@ import {
 	evaluateVault,
 	initEngineConfig,
 	normalizeObsidianMetadata,
-	oracleEvaluateVault,
 	parseTemporalExpr,
 	type DurationUnit,
 	type NormalizedDocument,
 	type QueryComparisonOperator,
 } from '../../src/core/search';
 import { renderRhizomeTemplate } from '../../src/core/templates';
+import { oracleEvaluateVault } from '../helpers/oracle';
 import { assertProperty } from '../support/assertProperty';
 
 const REF_MS = Date.UTC(2026, 9, 22, 15, 30, 0); // 2026-10-22T15:30:00Z

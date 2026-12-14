@@ -1,10 +1,10 @@
-import { compileClassifierSelector } from '../scanner/classifier-selector';
+import { compileClassifierSelector } from '@core/scanner/classifier-selector';
 import {
 	FILE_SCALAR_FIELD_TYPES,
 	getObjectCollectionItems,
 	OBJECT_COLLECTION_SCHEMAS,
 	type ObjectCollectionName,
-} from './collection-schema';
+} from '@core/search/collection-schema';
 import {
 	addOrSubtractDurationSpans,
 	compareDurationSpans,
@@ -15,7 +15,7 @@ import {
 	type DurationSpanValue,
 	scaleDurationSpan,
 	subtractDateIntervals,
-} from './duration-algebra';
+} from '@core/search/duration-algebra';
 import {
 	classifyEmptyComparisonLowering,
 	evalClosedWorldCollectionEpistemic,
@@ -29,32 +29,38 @@ import {
 	reduceElementTruths4VL,
 	reduceOpenWorldEntries4VL,
 	type Truth4VL,
-} from './epistemic-4vl';
-import { coerceQueryScalarsForProperty, resolveQueryScalarValues } from './graph-evaluator';
+} from '@core/search/epistemic-4vl';
+import {
+	coerceQueryScalarsForProperty,
+	resolveQueryScalarValues,
+} from '@core/search/graph-evaluator';
 import {
 	coerceHostScalarForProperty,
 	coerceHostScalarForUnassignedProperty,
 	resolveThisReference,
-} from './host-reference';
-import { getInternalFileEpochMs } from './metadata-normalizer';
-import { isExplicitlyTypedQueryProperty, parseFiniteJsonNumber } from './property-assessment';
-import { resolveQueryPropertyType } from './property-coercion';
-import { selectorHasUnassignedKey } from './query-coercion-diagnostics';
+} from '@core/search/host-reference';
+import { getInternalFileEpochMs } from '@core/search/metadata-normalizer';
+import {
+	isExplicitlyTypedQueryProperty,
+	parseFiniteJsonNumber,
+} from '@core/search/property-assessment';
+import { resolveQueryPropertyType } from '@core/search/property-coercion';
+import { selectorHasUnassignedKey } from '@core/search/query-coercion-diagnostics';
 import {
 	classifyStaticScalarExprDomain,
 	domainHintToPropType,
 	resolveBinaryChildDomainHints,
 	type StaticExprDomainHint,
-} from './scalar-expr-plan';
+} from '@core/search/scalar-expr-plan';
 import {
 	compareRuntimeOperands4VL,
 	entryToRuntimeOperand,
 	hostTargetToRuntimeOperand,
 	stringifyRuntimeOperand,
 	type RuntimeCoercibleOperand,
-} from './target-coercion';
-import { parseTemporalExpr } from './temporal';
-import { shiftDateIntervalBySteps } from './temporal-shift';
+} from '@core/search/target-coercion';
+import { parseTemporalExpr } from '@core/search/temporal';
+import { shiftDateIntervalBySteps } from '@core/search/temporal-shift';
 import type {
 	DateInterval,
 	NormalizedDocument,
@@ -64,7 +70,7 @@ import type {
 	QuerySubjectAST,
 	ResolvedEngineConfig,
 	TypedPropertyValue,
-} from './types';
+} from '@core/search/types';
 
 type OracleValue =
 	| RuntimeCoercibleOperand

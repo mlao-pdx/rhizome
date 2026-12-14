@@ -5,7 +5,7 @@ import {
 	renderRhizomeTemplate,
 	type VaultQueryMatch,
 } from '../../src/core/templates';
-import { getCompiledSelectorCacheSizeForTesting } from '../../src/core/templates/liquid-4vl-tokens';
+import { getCompiledSelectorCacheSize } from '../../src/core/templates/liquid-4vl-tokens';
 
 const REF_MS = Date.parse('2026-10-22T15:30:00.000Z');
 
@@ -264,7 +264,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 				runtimeContext: { sourcePath: 'Notes/Host.md' },
 			});
 		}
-		expect(getCompiledSelectorCacheSizeForTesting()).toBeLessThanOrEqual(512);
+		expect(getCompiledSelectorCacheSize()).toBeLessThanOrEqual(512);
 
 		// Evicted `k0` selector still re-compiles on demand accurately
 		const evictedRes = await renderRhizomeTemplate('{{ this.(Frodo > k0) }}', {

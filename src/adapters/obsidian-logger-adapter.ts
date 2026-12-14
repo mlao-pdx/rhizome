@@ -69,6 +69,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	private activeSegmentPath: string | undefined;
 	private activeSegmentBytes = 0;
 	private lastSegmentEpoch = 0;
+	private disposed = false;
 
 	constructor(
 		private readonly app: App,
@@ -112,7 +113,15 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 		return this.activeSegmentPath;
 	}
 
+	/** Whether {@link dispose} has been called on this adapter. */
+	get isDisposed(): boolean {
+		return this.disposed;
+	}
+
 	log(level: LogLevel, message: string, meta: LogEntryMeta): void {
+		if (this.disposed) {
+			return;
+		}
 		const settings = this.getSettings();
 		// No I/O at all while disabled — this check happens before any file access.
 		if (!settings.loggingEnabled || !isLogLevel(level)) {
@@ -128,6 +137,9 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	 * on or off so the user sees immediate confirmation in `<rhizomeFolder>/logs/`.
 	 */
 	recordLoggingStateChange(enabled: boolean): Promise<void> {
+		if (this.disposed) {
+			return this.writeQueue;
+		}
 		if (enabled) {
 			const onLine = formatLogLine(
 				new Date().toISOString(),
@@ -194,14 +206,26 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	}
 
 	/**
+	 * Cancels any pending `flushTimer`, flushes remaining buffered rows onto `writeQueue`,
+	 * and permanently disables subsequent `log()` calls and timer scheduling after unload.
+	 */
+	dispose(): Promise<void> {
+		if (this.disposed) {
+			return this.writeQueue;
+		}
+		this.disposed = true;
+		return this.flush();
+	}
+
+	/**
 	 * Ensures `logsFolderPath` exists while logging is enabled, serialized on the write queue.
 	 */
 	ensureLogsDirectory(): Promise<void> {
-		if (!this.getSettings().loggingEnabled) {
+		if (this.disposed || !this.getSettings().loggingEnabled) {
 			return Promise.resolve();
 		}
 		const task = this.writeQueue.then(() => {
-			if (!this.getSettings().loggingEnabled) {
+			if (this.disposed || !this.getSettings().loggingEnabled) {
 				return;
 			}
 			return this.ensureLogsFolder(this.logsFolderPath);
@@ -213,6 +237,9 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	}
 
 	private scheduleFlush(): void {
+		if (this.disposed) {
+			return;
+		}
 		if (this.debounceMs <= 0) {
 			void this.flush();
 			return;

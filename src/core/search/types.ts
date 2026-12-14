@@ -28,7 +28,9 @@ export const VALID_PROPERTY_TYPES_LIST: readonly ObsidianPropertyType[] = Object
 	'datetime',
 ]);
 
-const PRIVATE_VALID_PROPERTY_TYPES = new Set<string>(VALID_PROPERTY_TYPES_LIST);
+const PRIVATE_VALID_PROPERTY_TYPES: ReadonlySet<string> = new Set<string>(
+	VALID_PROPERTY_TYPES_LIST,
+);
 
 export function isValidPropertyType(val: unknown): val is ObsidianPropertyType {
 	return typeof val === 'string' && PRIVATE_VALID_PROPERTY_TYPES.has(val);
@@ -60,7 +62,7 @@ export const VIRTUAL_FILE_KEYS_LIST: readonly string[] = Object.freeze([
 	'file.parent',
 ]);
 
-const PRIVATE_VIRTUAL_FILE_KEYS = new Set<string>(VIRTUAL_FILE_KEYS_LIST);
+const PRIVATE_VIRTUAL_FILE_KEYS: ReadonlySet<string> = new Set<string>(VIRTUAL_FILE_KEYS_LIST);
 
 export function isVirtualFileKey(key: string): boolean {
 	return PRIVATE_VIRTUAL_FILE_KEYS.has(key);

@@ -6,14 +6,13 @@ import {
 	evaluateVault,
 	initEngineConfig,
 	normalizeObsidianMetadata,
-	oracleEvaluateDoc,
-	oracleEvaluateVault,
 	type InlinePropertyInput,
 	type NormalizedDocument,
 	type ObsidianMetadataCacheInput,
 	type PreparedQuery,
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
+import { oracleEvaluateDoc, oracleEvaluateVault } from '../helpers/oracle';
 import {
 	BULK_20K_TEST_TIMEOUT_MS,
 	isRelaxedPerfEnv,
