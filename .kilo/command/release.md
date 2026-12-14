@@ -11,6 +11,7 @@ Steps:
    - For non-dry-run releases, verify Obsidian desktop is open with the `obsidian-narradin` vault loaded and run `npm run test:obsidian` cleanly before proceeding (`package.json`'s `preversion` script intentionally keeps headless `npm test` so automated/CI workflows do not require a live GUI session). If Obsidian is closed or any live BDD scenario fails, stop and resolve before cutting the release.
    - Run `npm run release:dry-run` (or `npm run release:dry-run -- --promote-1.0.0` when promoting to `1.0.0`) to inspect the current version, resolved `Base tag`, computed `Next version`, and raw Conventional-Commit breakdown.
    - Inspect the full commit subjects and bodies across the release range (`git log <base-tag>..HEAD` when a prior SemVer tag exists, or `git log HEAD` for the initial release) so multi-commit arcs and `BREAKING CHANGE:` footers are understood in context.
+   - Run `npm run check:health` (once `Chunk 4.1r1` lands) and review `<base-tag>..HEAD` against the 8-point rubric in `.kilo/command/audit-architecture.md` (`docs/spec/Architecture and Code Health Specification.md` §5). If any **Must-Fix Blocker** (hexagonal boundary, lifecycle/unload leak, Pass-1 AST mutability, unbounded hot-path cache, multi-step Undo break, or user-facing internal jargon) is present, stop and resolve it before cutting a `0.y.z` pre-release or `1.0.0` release.
 
 2. **Author `.release-notes.md` at the repository root:**
    - Write `.release-notes.md` (gitignored staging file) following the strict grammar enforced by `scripts/release-notes.mjs`:
@@ -28,7 +29,7 @@ Steps:
    - If the user requested a dry-run only, show the preview, ask whether to keep or remove `.release-notes.md`, and stop here.
 
 3. **Execute the local release (`npm run release`):**
-   - Confirm Step 1's live `npm run test:obsidian` suite already passed, then explain briefly to the user that `npm run release` will run the headless `preversion` verification suite (`build`, `lint`, `check:licenses`, `test`, `audit:bundle`), update `package.json`, `manifest.json`, `versions.json`, `CHANGELOG.md`, and `README.md`, remove `.release-notes.md`, and create the local `chore(release): <nextVersion>` commit and `<nextVersion>` annotated git tag.
+   - Confirm Step 1's live `npm run test:obsidian` suite already passed, then explain briefly to the user that `npm run release` will run the headless `preversion` verification suite (`build`, `lint`, `check:health` once `4.1r1` lands, `check:licenses`, `test`, `audit:bundle`), update `package.json`, `manifest.json`, `versions.json`, `CHANGELOG.md`, and `README.md`, remove `.release-notes.md`, and create the local `chore(release): <nextVersion>` commit and `<nextVersion>` annotated git tag.
    - Run `npm run release` (or `npm run release -- --promote-1.0.0`).
    - If `preversion` fails on any quality gate, `.release-notes.md` remains intact on disk — fix or report the failing check without discarding the authored notes.
 

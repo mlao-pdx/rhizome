@@ -6,11 +6,12 @@ Developer reference for Rhizome's module boundaries, test suites, documentation 
 
 Rhizome separates domain logic from Obsidian runtime adapters:
 
-- `src/core` — pure domain logic (scanner, classifier, query compiler/evaluator, and LiquidJS template extensions). Never imports `obsidian` at runtime.
-- `src/ports` — technology-agnostic interfaces (`LoggerPort`, etc.). Never imports `obsidian` at runtime.
-- `src/adapters` — implements ports against the Obsidian API, CodeMirror 6, and browser IndexedDB.
+- `src/core` — pure domain logic (scanner, classifier, query compiler/evaluator, bounded LRU caches, and LiquidJS template extensions). Never imports `obsidian`, `@codemirror/*`, `fake-indexeddb`, or adapter/UI modules. Differential test oracles move to `tests/helpers/oracle/` in `Chunk 4.1r1` and must never live in `src/`.
+- `src/ports` — technology-agnostic interfaces (`LoggerPort`, `IconPort`, etc.). Never imports `obsidian`, `@codemirror/*`, or `fake-indexeddb`.
+- `src/adapters` — implements ports against the Obsidian API, CodeMirror 6, and browser IndexedDB (coordinating IndexedDB lifecycles in `IdbConnection` from `Chunk 4.1r1`, index lifecycle in `VaultIndexCoordinator` and `.obsidian/types.json` in `VaultPropertyTypeStore` from `Chunk 4.1r2`, and codeblock mounts in `CodeBlockMountController` from `Chunk 4.1r3`).
 - `src/ui` and `src/settings.ts` — Obsidian modals, views, and declarative `PluginSettingTab` definitions.
-- `src/main.ts` — minimal plugin lifecycle (`onload`, `onunload`, and command/processor registration).
+- `src/main.ts` — minimal plugin lifecycle (non-blocking `onload`, `onunload`, and command/processor/extension registration; reduced to `<= 250` lines in `Chunk 4.1r2`).
+- `tests/helpers/` — shared typed Obsidian/DOM fakes and differential reference oracles (`Chunk 4.1r1`+) so `src/adapters` and `src/ui` never carry mock-accommodating casts.
 
 ## Testing
 
@@ -62,11 +63,12 @@ Conventions:
 
 ## Linting, formatting, and bundle auditing
 
-Lint runs on [ESLint](https://eslint.org/) (`eslint.config.mts`); formatting runs on [Prettier](https://prettier.io/).
+Lint runs on [ESLint](https://eslint.org/) (`eslint.config.mts`); formatting runs on [Prettier](https://prettier.io/); code-health ratchets run via `scripts/check-code-health.mjs` (`Chunk 4.1r1`+).
 
 ```sh
 npm run typecheck      # tsc --noEmit
 npm run lint           # ESLint (obsidianmd + boundary + tsdoc rules)
+npm run check:health   # module line ceilings, mutable global state, boundary & manifest checks
 npm run format         # Prettier write
 npm run check:licenses # production license allowlist check
 npm run build && npm run audit:bundle
@@ -74,5 +76,13 @@ npm run build && npm run audit:bundle
 
 - `eslint-plugin-obsidianmd`'s recommended config provides the base Obsidian API ruleset.
 - `eslint-config-prettier` disables stylistic ESLint rules owned by Prettier.
-- `src/core/**` and `src/ports/**` enforce `no-restricted-imports` banning `obsidian` imports (`src/core/README.md`). Never suppress this boundary rule with `eslint-disable`—fix the import boundary instead.
+- `src/core/**` and `src/ports/**` enforce `no-restricted-imports` (`src/core/README.md`). `Chunk 4.1r1` reorders `eslint.config.mts` so the `src/core/**` + `src/ports/**` block appears _after_ `src/**/*.ts` (preventing flat-config rule replacement) with the full union of `obsidian`, `@codemirror/*`, `fake-indexeddb`, and relative adapter/UI bans. Never suppress this boundary rule with `eslint-disable`—fix the import boundary instead.
 - TSDoc conventions are documented in `docs/dev/tsdoc-conventions.md`.
+
+## Code health and smell re-assessment
+
+Normative rules live in `docs/spec/Architecture and Code Health Specification.md`:
+
+- **Module size ratchet (`npm run check:health`):** Newly created and unlisted `src/**/*.ts` modules are capped at `<= 350` lines (targeting `200–300` lines per `AGENTS.md`). Existing oversized files are tracked in a downward-only ceiling table that fails on growth and tightens whenever a file shrinks by `>= 25` lines (or drops `<= 350` lines).
+- **Bounded state & lifecycles:** Dynamic memoization caches key on `BoundedLruMap` rather than unbounded module-global `Map`/`Set` instances; IndexedDB stores share `IdbConnection` (`1,500 ms` open timeout, error/block promise reset, unload `close()`); `.obsidian/types.json` is read once through `stat`-gated `VaultPropertyTypeStore`; and Pass-1 `ParsedRhizomeTemplate` ASTs stay deeply immutable with Pass-2 state isolated on per-render `TemplateTargetState`.
+- **Stage-boundary smell gates (`/audit-architecture`):** Scheduled `r`-chunks (`5.4r`, `5.6r`), Post-Core gates (`P.1`, `T.4`), and `/release` pre-flight run `.kilo/command/audit-architecture.md` against the 8-point rubric in `docs/spec/Architecture and Code Health Specification.md` (§5) to catch architectural smells before soak testing or tag cuts.
