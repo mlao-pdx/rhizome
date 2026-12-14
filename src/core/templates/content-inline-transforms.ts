@@ -16,15 +16,13 @@ import {
 	extractInlineRhizomeExpression,
 } from './inline-expression';
 import { scanLiquidRawBlockEnd } from './liquid-raw-scanner';
+import { transformProseSliceInlineTokens, unwrapWikilinkDisplayText } from './content-prose-tokens';
 import { recordTemplateRuntimeDiagnostic, type TemplateTargetState } from './template-target-state';
 import type { TemplateRuntimeContext } from './types';
 
+export { unwrapWikilinkDisplayText };
+
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
-const STANDALONE_BLOCK_ID_LINE_RE = /^ {0,3}\^[A-Za-z0-9-]+[ \t]*$/gm;
-const TRAILING_BLOCK_ID_INLINE_RE = /[ \t]+\^[A-Za-z0-9-]+(?=[ \t]*(?:\n|$))/g;
-const INLINE_FOOTNOTE_REF_RE = /\[\^[^\]\s]+\]|\^\[(?:\\.|[^\]\\])*\]/g;
-const PROSE_LINK_EMBED_TAG_RE =
-	/(!\[\[([^[\]\r\n]+)\]\])|(!\[((?:\\.|[^\]\r\n])*)\]\(((?:\\.|[^)\r\n])*)\))|(\[\[([^[\]\r\n]+)\]\])|(\[((?:\\.|[^\]\r\n])*)\]\(((?:\\.|[^)\r\n])*)\))|((^|[\s([{>"'])(#(?=[\p{L}\p{N}_/-]*[\p{L}_/-])[\p{L}\p{N}_/-]+)([ \t]?))/gu;
 
 function escapeUnescapedPipes(text: string): string {
 	let out = '';
@@ -97,77 +95,6 @@ export function collectLiquidRawRanges(
 		}
 	}
 	return rawRanges;
-}
-
-/**
- * Unwraps an Obsidian `[[...]]` interior to its Reading-view display text (`Alias`, `Note`,
- * `Note > Section`, or `Section`).
- */
-export function unwrapWikilinkDisplayText(rawInner: string): string {
-	const pipeMatch = /^(.*?)(?:\\?\|)(.*)$/.exec(rawInner);
-	if (pipeMatch) {
-		return pipeMatch[2]!.trim();
-	}
-	const parts = rawInner.split('#').map((s) => s.trim());
-	const rawNote = parts[0] ?? '';
-	const slashIdx = rawNote.lastIndexOf('/');
-	const filePart = slashIdx === -1 ? rawNote : rawNote.slice(slashIdx + 1);
-	const basename = filePart.replace(/\.md$/i, '').trim();
-	const headingParts = parts.slice(1).filter((p) => p.length > 0 && !p.startsWith('^'));
-	const displaySegs = [...(basename.length > 0 ? [basename] : []), ...headingParts];
-	return displaySegs.join(' > ');
-}
-
-function transformProseSliceInlineTokens(slice: string, exclude: ParsedExcludeSet): string {
-	let out = slice;
-	if (exclude.blockids) {
-		out = out.replace(STANDALONE_BLOCK_ID_LINE_RE, '').replace(TRAILING_BLOCK_ID_INLINE_RE, '');
-	}
-	if (exclude.footnotes) {
-		out = out.replace(INLINE_FOOTNOTE_REF_RE, '');
-	}
-	if (!exclude.embeds && !exclude.links && !exclude.tags) {
-		return out;
-	}
-	return out.replace(
-		PROSE_LINK_EMBED_TAG_RE,
-		(
-			full,
-			wikiEmbed: string | undefined,
-			_wikiEmbedInner: string | undefined,
-			mdEmbed: string | undefined,
-			_mdEmbedAlt: string | undefined,
-			_mdEmbedUrl: string | undefined,
-			wikiLink: string | undefined,
-			wikiLinkInner: string | undefined,
-			mdLink: string | undefined,
-			mdLinkLabel: string | undefined,
-			_mdLinkUrl: string | undefined,
-			_tagFull: string | undefined,
-			tagPrefix: string | undefined,
-			_tagToken: string | undefined,
-			tagTrailSpace: string | undefined,
-		) => {
-			if (wikiEmbed !== undefined || mdEmbed !== undefined) {
-				return exclude.embeds ? '' : full;
-			}
-			if (wikiLink !== undefined) {
-				return exclude.links ? unwrapWikilinkDisplayText(wikiLinkInner ?? '') : full;
-			}
-			if (mdLink !== undefined) {
-				return exclude.links ? (mdLinkLabel ?? '') : full;
-			}
-			if (!exclude.tags) {
-				return full;
-			}
-			const prefix = tagPrefix ?? '';
-			const trail = tagTrailSpace ?? '';
-			if (prefix === ' ' || prefix === '\t') {
-				return trail;
-			}
-			return prefix;
-		},
-	);
 }
 
 function stripMetadataAndComments(stage2Text: string, exclude: ParsedExcludeSet): string {

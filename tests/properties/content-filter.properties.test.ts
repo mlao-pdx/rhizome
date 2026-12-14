@@ -207,4 +207,62 @@ describe('content-filter property suite', () => {
 			{ numRuns: 120 },
 		);
 	});
+
+	it('content-filter__adversarial-inline-delimiters-linear-termination', () => {
+		const arbToken = fc.constantFrom(
+			'[',
+			'![',
+			'[[',
+			'![[',
+			']',
+			']]',
+			'](',
+			'(',
+			')',
+			'\\\\',
+			'\\[',
+			'\\]',
+			'\\(',
+			'\\)',
+			' #tag',
+			' #123',
+			'[^1]',
+			'[^unclosed',
+			'^[inline]',
+			'^[unclosed',
+			'word',
+			' ',
+			'\n',
+		);
+		const arbExcludeSubset = fc.subarray(
+			['embeds', 'links', 'tags', 'footnotes', 'blockids'] as const,
+			{ minLength: 1, maxLength: 5 },
+		);
+
+		return assertProperty(
+			'content-filter__adversarial-inline-delimiters-linear-termination',
+			fc.asyncProperty(
+				fc.array(arbToken, { minLength: 1, maxLength: 80 }),
+				arbExcludeSubset,
+				async (tokens, rules) => {
+					const rawNote = tokens.join('');
+					const port = makeMapPort({ 'Fuzz.md': rawNote });
+					const ruleList = rules.map((r) => `"${r}"`).join(', ');
+					const res = await renderRhizomeTemplate(
+						`{{ "Fuzz.md" | content: transclude: false, exclude: [${ruleList}] }}`,
+						{
+							runQueries: async () => ({}),
+							runtimeContext: {
+								sourcePath: 'Host.md',
+								isReactive: true,
+								contentPort: port,
+							},
+						},
+					);
+					expect(res.ok).toBe(true);
+				},
+			),
+			{ numRuns: 200 },
+		);
+	});
 });

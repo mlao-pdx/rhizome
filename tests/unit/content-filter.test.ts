@@ -386,4 +386,74 @@ describe('| content filter — extraction, exclusions, re-leveling, enrichment, 
 		const inlineAnalysis = analyzeInlineRhizomeSpan('◊ "abc" matches /"quoted"/i');
 		expect(inlineAnalysis.diagnostics).toEqual([]);
 	});
+
+	it('handles unclosed escape-heavy delimiters in O(n) without ReDoS and supports balanced URL parens and nested brackets', async () => {
+		const latexIntervalLine = `Let $I = [0, 1)$ and $${'\\alpha + '.repeat(80)}0$.`;
+		const redosPayloads = [
+			`!${'['}${'\\\\'.repeat(80)}`,
+			`![](${'\\('.repeat(80)}`,
+			`[${'\\\\'.repeat(80)}`,
+			`[](${'\\('.repeat(80)}`,
+			latexIntervalLine,
+			'[a '.repeat(1500),
+			'[a](u '.repeat(1500),
+			'[^a'.repeat(1500),
+			'^['.repeat(1500),
+		].join('\n\n');
+
+		const edgeNote = [
+			'Wiki: [Markdown](https://en.wikipedia.org/wiki/Markdown_(markup_language)) and ![Diagram](assets/fig_(1).png).',
+			'Nested: [Section [1]](https://example.com) and [unclosed before [Real Link](https://example.com/a(b)c).',
+			'Badge: [![Build](https://img.example.com/badge_(v1).svg)](https://example.com/ci).',
+			'Captioned: ![Photo with [credit](https://example.com/credit)](assets/photo.png) done.',
+			'Tags: Lead #first #second tail and (#grouped #pair) end.',
+			'Escaped: \\[not a link](https://example.com) and \\#not-a-tag stay.',
+			'Protected hash: [Click #here](https://example.com/#frag) and ![[Doc#Section]].',
+		].join('\n');
+
+		const port = makeTestContentPort({
+			'Adversarial.md': redosPayloads,
+			'Edges.md': edgeNote,
+		});
+		const run = (note: string, excludeExpr: string) =>
+			renderRhizomeTemplate(`{{ "${note}" | content: exclude: ${excludeExpr} }}`, {
+				runQueries: async () => ({}),
+				runtimeContext: { sourcePath: 'Host.md', isReactive: true, contentPort: port },
+			});
+
+		const t0 = performance.now();
+		const advRes = await run(
+			'Adversarial.md',
+			'["embeds", "links", "tags", "footnotes", "blockids"]',
+		);
+		const elapsedMs = performance.now() - t0;
+		expect(advRes.ok).toBe(true);
+		expect(advRes.markdown).toContain(latexIntervalLine);
+		expect(elapsedMs).toBeLessThan(250);
+
+		const allInline = await run('Edges.md', '["embeds", "links", "tags"]');
+		expect(allInline.ok).toBe(true);
+		expect(allInline.markdown).toContain('Wiki: Markdown and .');
+		expect(allInline.markdown).toContain('Nested: Section [1] and [unclosed before Real Link.');
+		expect(allInline.markdown).toContain('Badge: .');
+		expect(allInline.markdown).toContain('Captioned:  done.');
+		expect(allInline.markdown).toContain('Tags: Lead tail and () end.');
+		expect(allInline.markdown).toContain(
+			'Escaped: \\[not a link](https://example.com) and \\#not-a-tag stay.',
+		);
+		expect(allInline.markdown).toContain('Protected hash: Click and .');
+
+		const linksOnly = await run('Edges.md', '["links"]');
+		expect(linksOnly.markdown).toContain(
+			'Badge: ![Build](https://img.example.com/badge_(v1).svg).',
+		);
+
+		const embedsOnly = await run('Edges.md', '["embeds"]');
+		expect(embedsOnly.markdown).toContain('Badge: [](https://example.com/ci).');
+
+		const tagsOnly = await run('Edges.md', '["tags"]');
+		expect(tagsOnly.markdown).toContain(
+			'Protected hash: [Click #here](https://example.com/#frag) and ![[Doc#Section]].',
+		);
+	});
 });

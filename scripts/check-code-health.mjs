@@ -85,7 +85,7 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/search/types.ts': 707,
 	'src/core/templates/callout-tag.ts': 429,
 	'src/core/templates/content-filter.ts': 522,
-	'src/core/templates/content-inline-transforms.ts': 558,
+	'src/core/templates/content-inline-transforms.ts': 485,
 	'src/core/templates/content-rules.ts': 417,
 	'src/core/templates/content-sections.ts': 547,
 	'src/core/templates/cursor-tag.ts': 365,
