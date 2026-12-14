@@ -12,8 +12,16 @@ Obsidian terms such as note, wiki-link, transclusion, callout, frontmatter, and 
   - `active`: opens the TargetNote and gives its editor focus at the end of the TemplateTrigger.
   - `closed`: creates or edits the TargetNote on disk without opening a tab.
   - When multiple InsertBlocks are concatenated into a single note, `active` wins if any InsertBlock carries `active`, and `closed` applies only if all InsertBlocks carry `closed`.
-- **FolderLadder** is a graceful-degradation resolution order used to determine a default parent folder for new note creation. It first tries the selected folder reported by the Notebook Navigator plugin; if that cannot be determined, it uses Obsidian's core _Files and links_ default location for new notes; if that cannot be determined, it uses the parent folder of ActiveNote; if that cannot be determined, it uses the vault root. Any candidate folder inside TemplateDirectory, partials, layouts, Obsidian's configuration directory, or Rhizome's diagnostic logs folder is skipped. Rhizome settings allow the user to choose at which rung this ladder begins.
-- **TargetPath** is the initial default vault-relative path used for new note creation. It combines the parent folder resolved from FolderLadder with the file name `"Untitled.md"`.
+- **FolderLadder** is the four-rung graceful-degradation resolution order (`notebookNavigator -> obsidianFiles -> activeNote -> fallback`) used to determine a default parent folder for new note creation (`I001`):
+  1. `notebookNavigator`: The selected folder reported by the Notebook Navigator plugin when enabled (`null` when disabled, unselected, or inside a skipped system/dot folder).
+  2. `obsidianFiles`: Obsidian's core _Files and links → Default location for new notes_ (`newFileLocation`) **only** when set to `'folder'` with a non-empty valid `newFileFolderPath` or `'current'` with an open ActiveNote outside a skipped system/dot folder; returns `null` (deferring down the ladder to `activeNote` → `fallback`) when `newFileLocation` is `'root'`, `undefined`, `null`, `'folder'` with an empty/invalid path, or `'current'` with no valid ActiveNote.
+  3. `activeNote`: The parent folder of ActiveNote (`""` when ActiveNote is at the vault root, such as `Home.md` with `parent === ""`; `null`—degrading to `fallback`—when no note is open or ActiveNote is inside a skipped system/dot folder).
+  4. `fallback`: Sanitized `RhizomeSettings.newNoteFallbackFolder` (default `""`, vault root; degrades to `""` if `rhizomeFolder` is later moved onto or above it).
+  - Any candidate folder inside `rhizomeFolder` (TemplateDirectory, partials, layouts, or diagnostic logs), `app.vault.configDir`, or dot-folders (`.`, `..`, or dot-prefixed path segments) is skipped. `RhizomeSettings.excludedFolders` does **not** filter FolderLadder candidates, so users can route new notes into an unindexed `Inbox/` folder until classified.
+  - `RhizomeSettings.newNoteDefaultFolderRung` (`'notebookNavigator' | 'obsidianFiles' | 'activeNote' | 'fallback'`, dropdown label **Fallback folder** for `'fallback'`, with `PluginDataStore.mergeSettings` forgivingly migrating persisted `'vaultRoot'` → `'fallback'`) selects the starting rung at which default resolution begins (`default` resolves to the first non-`null` rung at or below `newNoteDefaultFolderRung`).
+  - `RhizomeSettings.newNoteFallbackFolder` (`string`, default `""`, placeholder `Vault root (/)`, placed under **Templates** directly below **Default new-note folder** and above TemplateMapping / **Indexing** / **Diagnostics**) configures the `fallback` rung via `VaultFolderSuggest` type-ahead (filtering out `app.vault.configDir` and `rhizomeFolder` subtrees) and inline validation (accepting `""` or `"/"` as vault root and permitting valid non-existent vault-relative folder paths while rejecting control characters, illegal folder characters, `.` / `..`, dot-segments, `app.vault.configDir`, and `rhizomeFolder` subtrees). Updating either `newNoteDefaultFolderRung` or `newNoteFallbackFolder` clears `codeBlockRenderCache` and resets `activeQueryRoster` so live reactive previews inside TemplateDirectory immediately reflect updated `@template.folders.*` values.
+  - `TemplateFolderLadder` exposes five frozen `string` properties on `{{ @template.folders }}`: `{ notebookNavigator, obsidianFiles, activeNote, fallback, default }` (where each upper rung falls back down the ladder when its raw probe returns `null`, and `""` denotes the vault root).
+- **TargetPath** is the initial default vault-relative `.md` path used for new note creation. It combines the parent folder resolved from FolderLadder with `"Untitled.md"`, canonicalizing any existing on-disk ancestor `TFolder` prefixes case-insensitively during Pass 2 (`resolveInitialNewNoteTargetPath`) and failing Pass 2 (`INVALID_TARGET_PATH`) if any ancestor segment is obstructed by an existing on-disk `TFile` (`I002`).
 - **Template** is a note stored inside TemplateDirectory that contains one or more RhizomeCodeBlocks.
 - **TemplateDirectory** is a dedicated directory configured in Rhizome settings that holds Template notes. Notes in TemplateDirectory are excluded from vault query indexing.
 - **TemplateTrigger** is the command, link activation, or reactive rendering pass that causes Rhizome to evaluate a Template or RhizomeCodeBlock.
@@ -35,6 +43,13 @@ Obsidian terms such as note, wiki-link, transclusion, callout, frontmatter, and 
   - Replacing an `◊append` PositionMarker line `<markerLine>` inserts `<rendered>\n<markerLine>` so the exact raw marker line stays at the bottom of the stack for subsequent runs. If `append` is requested on a TargetNote containing zero `◊append` PositionMarkers, an implicit `append` position at EOF is used.
   - **Empty-body guard on existing notes (`rendered === ""`):** When a `prepend` or `append` edit step against an already-existing TargetNote evaluates to an empty string (`rendered === ""`)—for example, a block that updates YAML metadata via `{% frontmatter %}` without emitting body Markdown—PositionMarker body insertion (and implicit fallback marker/newline insertion) is skipped completely so **zero body newlines** are added to the existing file.
 - `{% target <Expr> [, mode: <Expr>, marker: <StrOrArrExpr>] %}` is a Rhizome tag that sets or overrides the vault-relative `.md` path of the current block's TargetNote (appending `.md` automatically if omitted) without changing ActiveTemplate:
+  - **Automatic subfolder creation & Pass-2 ancestor canonicalization / obstruction preflight (`I002`):**
+    - Authors never create parent folders manually; any missing subfolders in `{% target %}` or FolderLadder TargetPath are created automatically at commit time via shared `ensureVaultParentFolders`.
+    - Keeping `@core/templates` free of `obsidian` imports (`docs/spec/Architecture and Code Health Specification.md` §1.1) via an optional tree-inspection callback on `TargetPathClaimRegistry` (`inspectVaultPath?: (normalizedPrefix: string) => { readonly canonicalPath: string; readonly kind: 'file' | 'folder' } | null`), Pass 2 (`resolveInitialNewNoteTargetPath` and `applyTargetPathMutation`) walks ancestor directory segments (`0 .. n - 2`) top-down against the vault tree and active intra-pass `TargetPathClaimRegistry` claims:
+      - If any ancestor segment (`0 .. n - 2`) matches an existing on-disk `'file'` or an earlier block's active file claim case-insensitively, Pass 2 fails immediately with `INVALID_TARGET_PATH` (using plain anti-jargon user copy) before any vault writes occur.
+      - If an ancestor segment matches an existing on-disk `'folder'` case-insensitively, Pass 2 adopts that `TFolder`'s canonical casing; for missing deeper segments, Pass 2 reuses any first-seen intra-run folder claim casing from earlier blocks in the same pass and otherwise preserves the template's authored casing—so `this.file.path`, `this.file.parent`, `{{ @target }}`, and `{{ @created }}` always carry canonical vault paths across reactive TemplateDirectory previews, CollectTemplateInputs, and one-time triggers.
+      - On the leaf `.md` path (`n - 1`), Pass 2 checks both on-disk `'folder'` entries and earlier blocks' claimed ancestor directory prefixes: `mode: "create"` resolves folder obstructions via `" 1"`, `" 2"`, etc. collision renaming, whereas `mode: "if_missing"` and `mode: "prepend"` / `"append"` fail Pass 2 with `INVALID_TARGET_PATH`.
+      - Releasing a block's claim (`claimRegistry.release(blockIndex)`) releases both its file claim and any ancestor-directory claims recorded for `blockIndex`.
   - **Omitted `mode:` or `mode: "create"` (default):** Always stages creating a new note, resolving case-insensitive collisions against existing vault entries and prior claims in the same run by appending `" 1"`, `" 2"`, etc. to the base name (`marker:` is rejected in Pass 1 when `mode:` is omitted or statically `"create"`, and rejected in Pass 2 before any vault writes if dynamic `mode:` resolves to `"create"`).
   - `mode: "if_missing"` (mutually exclusive with `"prepend"` and `"append"`): Stages creating TargetNote at the exact path if it does not yet exist on disk or in the current run; if TargetNote already exists, the current CreateBlock becomes a no-op (`marker:` is rejected in Pass 1 when `mode:` is statically `"if_missing"`, and rejected in Pass 2 before any vault writes if dynamic `mode:` resolves to `"if_missing"`).
   - `mode: "prepend"`, `mode: "append"`, or `mode: ["prepend", "append"]` (combinable with each other; mutually exclusive with `"if_missing"`): Overrides collision renaming into create-or-edit mode at the exact path:
@@ -128,29 +143,29 @@ All one-time TemplateTriggers pin a single reference timestamp across the entire
 
 ### NewNoteFromTemplate
 
-1. Set the initial default TargetNote path to TargetPath (resolved via FolderLadder + `"Untitled.md"`).
+1. Set the initial default TargetNote path to TargetPath (resolved via FolderLadder + `"Untitled.md"`, canonicalizing any existing on-disk ancestor `TFolder` prefixes case-insensitively and failing Pass 2 with `INVALID_TARGET_PATH` if an ancestor segment is obstructed by an existing `TFile`).
 2. Determine ActiveTemplate:
    1. When invoked in default mode, look up the parent folder of TargetPath in TemplateMapping. If a mapping exists, set ActiveTemplate to the mapped Template.
    2. Otherwise (or when invoked in explicit picker mode), prompt the user with TemplatePicker to choose ActiveTemplate.
-3. Initialize a single ActiveTemplate pass with a fresh `{{ @input }}` (all paths untouched), `{{ @created }} = []`, a path-claim and staged-note registry, `{{ @active }}`, lazy `{{ @clipboard }}`, `{{ @selections }}`, and `{{ @selection }}` (first Selection's text, or `""`).
+3. Initialize a single ActiveTemplate pass with a fresh `{{ @input }}` (all paths untouched), `{{ @created }} = []`, a path-claim and staged-note registry (`TargetPathClaimRegistry` wired with `inspectVaultPath`), `{{ @active }}`, lazy `{{ @clipboard }}`, `{{ @selections }}`, and `{{ @selection }}` (first Selection's text, or `""`).
 4. Preflight blocks under LongFormRenderBudget:
    1. **If ActiveTemplate contains one or more CreateBlocks:** Ignore all InsertBlocks and preflight each CreateBlock independently in document order:
       - Bind `this` to the virtual TargetNote initialized at TargetPath, with initial heading depth `0`.
       - Render through Pass 1, Pass 1.5, and Pass 2:
         - Reached `{% prompt %}` and `{% suggest %}` tags update shared `{{ @input }}` (skipping satisfied touched paths and pausing the timeout clock while modals are open).
-        - Reached `{% target %}` tags validate the `.md` path without changing ActiveTemplate:
-          - Default mode (`mode: "create"`) claims a case-insensitively unique path (`" 1"`, `" 2"`, etc.) and binds virtual `this` to that new TargetNote.
-          - `mode: "if_missing"` checks whether the exact path already exists on disk or was already staged in step 4.1; if it exists, marks the CreateBlock as skipped; otherwise claims the exact path.
-          - `mode: "prepend"`, `mode: "append"`, or `mode: ["prepend", "append"]` (with optional `marker:` label scoping) targets the exact path; if the note already exists on disk or was staged earlier in step 4.1, binds `this` to that existing/staged TargetNote's normalized metadata.
+        - Reached `{% target %}` tags validate the `.md` path without changing ActiveTemplate, walking ancestor segments top-down to canonicalize existing on-disk `TFolder` prefixes (and first-seen intra-pass subfolder claims) case-insensitively and rejecting any ancestor segment obstructed by an on-disk `TFile` or prior-block file claim (`INVALID_TARGET_PATH`):
+          - Default mode (`mode: "create"`) claims a case-insensitively unique path (`" 1"`, `" 2"`, etc., including when obstructed at the leaf by an existing `TFolder` or prior-block claimed directory prefix) and binds virtual `this` to that new TargetNote.
+          - `mode: "if_missing"` checks whether the exact path already exists on disk or was already staged in step 4.1 (failing Pass 2 with `INVALID_TARGET_PATH` if the leaf collides with an existing `TFolder` or prior-block claimed directory prefix); if the note exists, marks the CreateBlock as skipped; otherwise claims the exact path.
+          - `mode: "prepend"`, `mode: "append"`, or `mode: ["prepend", "append"]` (with optional `marker:` label scoping) targets the exact path (failing Pass 2 with `INVALID_TARGET_PATH` if the leaf collides with an existing `TFolder` or prior-block claimed directory prefix); if the note already exists on disk or was staged earlier in step 4.1, binds `this` to that existing/staged TargetNote's normalized metadata.
         - Reached `{% frontmatter %}` tags update staged frontmatter and re-normalize `this`.
         - `| icon` evaluates dynamic expressions and emits minimal canonical `this`-free `` `◊ "<name>" | icon...` `` inline code spans (`isReactive === false`).
         - `| content` reads, extracts, and cleans referenced note content (and any recursively inlined `.md` transclusions up to depth `5`) on demand—evaluating embedded synchronous `` `◊ ...` `` inline spans against each respective source note as `this` (preserving `` `◊ "<name>" | icon...` `` spans idempotently) and rewriting `from`-less `rhizome`/`rhizome-sample` opening fences to include `from "<source.file.path>"` in one-time mode.
         - Reached `{% cursor %}` tags record body-relative selection offsets (including `{% callout %}` line-prefix shifts).
-      - If no `{% target %}` executed at runtime (for example, skipped by `{% if %}`) or `mode: "if_missing"` matched an existing note, discard that CreateBlock as a no-op; otherwise stage the CreateBlock (creating a new virtual note or applying its PositionMarker `prepend` / `append` whole-block edits—scoped to `marker:` when present—onto the staged/existing TargetNote) and append the resulting virtual note metadata to `{{ @created }}`.
-   2. **If ActiveTemplate contains zero CreateBlocks:** Render all InsertBlocks in document order as one concatenated `.md` note targeting a collision-resolved TargetPath from step 1 (`"Untitled.md"`, `"Untitled 1.md"`, etc.), sharing `{{ @input }}`, carrying heading state starting at `0`, merging staged `{% frontmatter %}` in order, recording `{% cursor %}` offsets across the concatenated output, resolving combined TabMode (`active` wins if any block carries `active`; `closed` applies if all carry `closed`), and joining rendered markdown with `\n\n`.
+      - If no `{% target %}` executed at runtime (for example, skipped by `{% if %}`) or `mode: "if_missing"` matched an existing note, release that block's file and ancestor-directory claims and discard the CreateBlock as a no-op; otherwise stage the CreateBlock (creating a new virtual note or applying its PositionMarker `prepend` / `append` whole-block edits—scoped to `marker:` when present—onto the staged/existing TargetNote) and append the resulting virtual note metadata to `{{ @created }}`.
+   2. **If ActiveTemplate contains zero CreateBlocks:** Render all InsertBlocks in document order as one concatenated `.md` note targeting a collision-resolved TargetPath from step 1 (`"Untitled.md"`, `"Untitled 1.md"`, etc., with Pass-2 canonicalized ancestor prefixes), sharing `{{ @input }}`, carrying heading state starting at `0`, merging staged `{% frontmatter %}` in order, recording `{% cursor %}` offsets across the concatenated output, resolving combined TabMode (`active` wins if any block carries `active`; `closed` applies if all carry `closed`), and joining rendered markdown with `\n\n`.
 5. If step 4 fails (other than user modal cancellation, which aborts silently), cancel the TemplateTrigger, notify the user, and log the diagnostic error.
 6. Commit each staged TargetNote in order:
-   1. For newly created notes, re-verify the claimed path, create any missing parent folders, and write the rendered content via `vault.create()`. For existing notes modified via `prepend` and/or `append`, if any edit step rendered non-empty body text (`rendered !== ""`), apply the non-empty PositionMarker insertions atomically via `Vault.process()` (or via the `Editor` API if that note is the currently focused active editor); when an edit step rendered `""` alongside staged `{% frontmatter %}` mutations on an existing file, skip body insertion for that step so zero body newlines are added.
+   1. For newly created notes, re-verify the claimed path, ensure parent folders exist via shared case-insensitive `ensureVaultParentFolders` (walking `app.vault.getRoot()` `TFolder.children` case-insensitively, verifying `instanceof TFolder`, calling `app.vault.createFolder(...)` only for genuinely missing suffix segments while re-checking case-insensitively on concurrent sync races so macOS/Windows/iOS case-insensitive filesystems never fail with `EEXIST`), and write the rendered content via `vault.create()`. For existing notes modified via `prepend` and/or `append`, if any edit step rendered non-empty body text (`rendered !== ""`), apply the non-empty PositionMarker insertions atomically via `Vault.process()` (or via a single atomic `Editor.transaction()` if that note is open in an active Markdown editor); when an edit step rendered `""` alongside staged `{% frontmatter %}` mutations on an existing file, skip body insertion for that step so zero body newlines are added. Route any unexpected commit I/O failure through `LoggerPort` and surface a clean user notification/modal without unhandled promise rejections.
    2. If `{% frontmatter %}` staged any entries for that TargetNote, write/merge them via `FileManager.processFrontMatter()`.
    3. Open tabs according to TabMode:
       - `closed`: do not open a new tab.
@@ -163,14 +178,14 @@ All one-time TemplateTriggers pin a single reference timestamp across the entire
 
 1. Require an ActiveNote with an active Markdown editor; otherwise `InsertTemplateAtSelections` is unavailable.
 2. Prompt the user with TemplatePicker to select an ActiveTemplate that contains at least one InsertBlock (Templates with zero InsertBlocks are omitted from TemplatePicker; TemplateMapping is never used here).
-3. Sort Selections in ascending document order and initialize trigger-wide shared state: pinned reference timestamp, initial default TargetPath (resolved via FolderLadder + `"Untitled.md"`), `{{ @active }}` bound from ActiveNote, lazy `{{ @clipboard }}`, full `{{ @selections }}` array, and a shared path-claim / staged-note registry.
+3. Sort Selections in ascending document order and initialize trigger-wide shared state: pinned reference timestamp, initial default TargetPath (resolved via FolderLadder + `"Untitled.md"` with Pass-2 ancestor canonicalization), `{{ @active }}` bound from ActiveNote, lazy `{{ @clipboard }}`, full `{{ @selections }}` array, and a shared path-claim / staged-note registry (`TargetPathClaimRegistry` wired with `inspectVaultPath`).
 4. For each Selection in Selections, run an independent ActiveTemplate pass under InteractiveRenderBudget:
    1. Reset `{{ @input }}` (all paths untouched) and `{{ @created }} = []` for this Selection, and bind `{{ @selection }}` to this Selection's text.
-   2. Preflight each CreateBlock in ActiveTemplate independently in document order using the CreateBlock rules in `NewNoteFromTemplate` step 4.1 (binding `this` to each CreateBlock's virtual or existing TargetNote with initial heading depth `0`, resolving default collision paths, `mode: "if_missing"`, or `mode: "prepend"`/`"append"` via the shared registry without changing ActiveTemplate, staging `{% frontmatter %}` and `{% cursor %}`, and appending each non-skipped TargetNote for this Selection to `{{ @created }}`). CreateBlocks run regardless of Selection width unless guarded by a template conditional such as `{% if @selection != "" %}`.
+   2. Preflight each CreateBlock in ActiveTemplate independently in document order using the CreateBlock rules in `NewNoteFromTemplate` step 4.1 (binding `this` to each CreateBlock's virtual or existing TargetNote with initial heading depth `0`, canonicalizing ancestor `TFolder` prefixes, rejecting on-disk `TFile` or intra-pass file/folder obstructions, resolving default collision paths, `mode: "if_missing"`, or `mode: "prepend"`/`"append"` via the shared registry without changing ActiveTemplate, staging `{% frontmatter %}` and `{% cursor %}`, and appending each non-skipped TargetNote for this Selection to `{{ @created }}`). CreateBlocks run regardless of Selection width unless guarded by a template conditional such as `{% if @selection != "" %}`.
    3. Preflight all InsertBlocks in ActiveTemplate in document order as one concatenated insertion against `this` bound to ActiveNote (unless overridden on an individual block's fence by `from "<path>"`), starting heading depth at ActiveNote's surrounding heading level immediately preceding this Selection, sharing this Selection's `{{ @input }}` and `{{ @created }}`, merging staged `{% frontmatter %}`, joining rendered markdown with `\n\n`, and recording any `{% cursor %}` offsets within the joined replacement.
 5. If any iteration in step 4 fails (other than user modal cancellation), cancel the TemplateTrigger, notify the user, and log the diagnostic error.
 6. Commit all staged work across all Selections:
-   1. Commit every staged CreateBlock's TargetNote in order (creating new files or applying `prepend`/`append` edits, applying staged `{% frontmatter %}` via `FileManager.processFrontMatter()`, and opening tabs per TabMode where `closed` opens no tab, default opens unfocused, and only the final `active` CreateBlock across the entire trigger is slated for focus).
+   1. Commit every staged CreateBlock's TargetNote in order via the shared `commitStagedTargetNotes` / `ensureVaultParentFolders` helper (creating missing parent folders case-insensitively with `instanceof TFolder` verification, creating new files or applying `prepend`/`append` edits, applying staged `{% frontmatter %}` via `FileManager.processFrontMatter()`, logging/reporting any unexpected commit I/O failure cleanly, and opening tabs per TabMode where `closed` opens no tab, default opens unfocused, and only the final `active` CreateBlock across the entire trigger is slated for focus).
    2. Replace all Selections in ActiveNote with their respective concatenated InsertBlock markdown in a single atomic CodeMirror 6 `changeByRange` transaction so a single Undo reverts all insertions, and map any recorded InsertBlock `{% cursor %}` ranges across the updated ranges (defaulting to zero-width cursors at the end of each inserted span when no `{% cursor %}` was used).
    3. If InsertBlocks staged any `{% frontmatter %}` entries across the Selections, merge them in Selection order onto ActiveNote via `FileManager.processFrontMatter()` after the editor transaction settles and adjust ActiveNote's Selections for any YAML length delta.
    4. Focus resolution: if one or more staged CreateBlocks had the `active` TabMode flag, focus the **last** such CreateBlock's tab and apply its `{% cursor %}` Selections; otherwise keep focus in ActiveNote with ActiveNote's updated Selections.
@@ -178,21 +193,121 @@ All one-time TemplateTriggers pin a single reference timestamp across the entire
 
 ### NewNoteFromUnresolvedLink
 
-1. Resolve the `.md` TargetNote path from the activated unresolved link in ActiveNote:
-   1. If the link target contains a folder path, normalize that path (with `.md`) as TargetNote.
-   2. If the link target is a bare base name, combine the parent folder of TargetPath (from FolderLadder) with `<baseName>.md` as TargetNote.
-2. Verify TargetNote does not already exist on disk (including case-insensitive path collisions):
-   - Do **not** append numeric collision suffixes (`" 1"`), because doing so would leave the activated unresolved link in ActiveNote unresolved. If an existing non-note file or folder obstructs TargetNote, notify the user and cancel the TemplateTrigger; if a matching Markdown note already exists at that target, open it and stop.
+1. Resolve the `.md` TargetNote path from the activated unresolved link in ActiveNote, canonicalizing any existing on-disk ancestor `TFolder` prefixes case-insensitively:
+   1. If the link target contains a folder path (`[[Missing/Sub/Note]]`), normalize and canonicalize existing ancestor folder prefixes on that path (with `.md`) as TargetNote.
+   2. If the link target is a bare base name (`[[Note]]`), combine the parent folder of TargetPath (from FolderLadder, including any uncreated `newNoteFallbackFolder`) with `<baseName>.md` as TargetNote.
+2. Verify TargetNote and its ancestor segments against the vault tree (including case-insensitive path checks):
+   - Do **not** append numeric collision suffixes (`" 1"`), because doing so would leave the activated unresolved link in ActiveNote unresolved. If an existing on-disk `TFile` obstructs any ancestor folder segment, or if an existing non-note file or `TFolder` obstructs the leaf TargetNote path, notify the user, log the diagnostic error, and cancel the TemplateTrigger with zero vault writes; if a matching Markdown note already exists at that target, open it and stop.
 3. Determine ActiveTemplate:
    - An ActiveTemplate is eligible for `NewNoteFromUnresolvedLink` only if it produces a single `.md` note—specifically, either **zero CreateBlocks** (one or more InsertBlocks concatenated as one) or **exactly one CreateBlock and zero InsertBlocks** (multi-CreateBlock and mixed CreateBlock + InsertBlock Templates are omitted from TemplatePicker).
    - Look up the parent folder of TargetNote in TemplateMapping. If an eligible mapped Template exists, use it; if a mapped Template is ineligible, notify the user and fall back to TemplatePicker; if no mapping exists, prompt with TemplatePicker.
 4. Preflight ActiveTemplate under InteractiveRenderBudget with a fresh `{{ @input }}`, initial heading depth `0`, `this` bound to the virtual TargetNote from step 1 (unless an InsertBlock explicitly pins `from "<path>"`), and `{{ @active }}` bound to the note where the link was activated:
-   1. If ActiveTemplate contains a single CreateBlock, treat every `{% target %}` tag inside it as a no-op so TargetNote remains locked to the `.md` unresolved link's path; otherwise render and join all InsertBlocks with `\n\n` (recording `{% cursor %}` offsets across the joined output).
+   1. If ActiveTemplate contains a single CreateBlock, treat every `{% target %}` tag inside it as a no-op so TargetNote remains locked to the `.md` unresolved link's canonicalized path; otherwise render and join all InsertBlocks with `\n\n` (recording `{% cursor %}` offsets across the joined output).
    2. Evaluate `{% prompt %}`, `{% suggest %}` (updating `{{ @input }}` with the render-timeout clock paused), `{% frontmatter %}`, `{% callout %}`, `| icon`, `| content`, `{{ @selections }}`, `{{ @selection }}`, `{{ @clipboard }}`, and `{% cursor %}` during Pass 2 rendering.
 5. If step 4 fails (other than user modal cancellation), cancel the TemplateTrigger, notify the user, and log the diagnostic error.
-6. Ensure parent folders exist, create TargetNote with the rendered body markdown, and apply any staged `{% frontmatter %}` entries via `FileManager.processFrontMatter()`.
+6. Ensure parent folders exist via shared case-insensitive `ensureVaultParentFolders` (`instanceof TFolder` verification + missing-suffix `vault.createFolder(...)`), create TargetNote with the rendered body markdown, and apply any staged `{% frontmatter %}` entries via `FileManager.processFrontMatter()`, routing any unexpected commit I/O error through `LoggerPort` and user notification without unhandled rejections.
 7. Handle tab opening and focus according to TabMode (where `active` wins if any concatenated InsertBlock carries `active`, and `closed` applies if all blocks carry `closed`):
    - `closed`: leave TargetNote closed on disk (the link in ActiveNote resolves in place).
    - Default (no TabMode flag): open TargetNote in a new unfocused background tab, keeping focus in ActiveNote.
    - `active`: open TargetNote, give its editor focus, and place CodeMirror 6 Selections at any recorded `{% cursor %}` ranges (adjusted for serialized frontmatter length).
 8. Release control back to the user.
+
+---
+
+## Decision Records
+
+### `I001` — `FolderLadder` Terminal Rung & `obsidianFiles` Default Deferral
+
+```mermaid
+flowchart TD
+  I001{{"(Rev 1.1)<br/>Issue: How should FolderLadder resolve its terminal fallback<br/>and handle Obsidian's default 'Vault folder' / open-less<br/>'Same folder as current file' new-note settings?"}}
+
+  I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Hardcoded vaultRoot ('') terminal rung +<br/>obsidianFiles returning '' on 'root'/unset"])
+  I001 ip002@==> P002(["ACCEPTED<br/>(Rev 1.1)<br/>Configurable newNoteFallbackFolder + @template.folders.fallback +<br/>obsidianFiles deferring on 'root'/unset and open-less 'current'"])
+
+  P002 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P003["(Rev 1.0 - benefit)<br/>Zero additional folder settings;<br/>vault root always exists on disk"]
+  P001 con001@-. "-" .-> P004["(Rev 1.0 - cost)<br/>Obsidian's default 'Vault folder' ('root') halts at Rung 2 (''),<br/>making Rung 3 activeNote dead by default"]
+  P001 con002@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Users cannot route unmatched new notes into an Inbox/<br/>folder without overriding Obsidian-wide new-file settings"]
+
+  P002 pro002@-- "+" --> P006["(Rev 1.1 - benefit)<br/>'root'/unset and open-less 'current' defer to activeNote -> fallback,<br/>so default Obsidian vaults follow ActiveNote naturally"]
+  P002 pro003@-- "+" --> P007["(Rev 1.1 - benefit)<br/>Configurable newNoteFallbackFolder (default '') + @template.folders.fallback<br/>supports uncreated or excludedFolders-unindexed Inbox/ workflows"]
+  P002 con003@-. "-" .-> P008["(Rev 1.1 - cost)<br/>Requires migrating persisted 'vaultRoot' -> 'fallback' and<br/>auto-creating non-existent fallback folders on commit"]
+
+  P006 thus001@---> C001("(Rev 1.1)<br/>Rung 2 returns a folder only on explicit 'folder' path or 'current' with a valid ActiveNote; Home.md at root yields '' on Rung 3 while no ActiveNote yields null")
+  P007 thus002@---> C002("(Rev 1.1)<br/>excludedFolders never filters FolderLadder candidates and changing rung/fallback invalidates codeBlockRenderCache + activeQueryRoster")
+  P008 thus003@---> C003("(Rev 1.1)<br/>PluginDataStore.mergeSettings migrates legacy 'vaultRoot' to 'fallback'")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I001 issue
+  class P001 rejected
+  class P002 accepted
+  class P003,P004,P005,P006,P007,P008 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003 linkPro
+  class con001,con002,con003 linkCon
+
+  ip002@{ animate: true }
+  pro002@{ animate: true }
+  pro003@{ animate: true }
+  con003@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+```
+
+### `I002` — Incomplete, Case-Mismatched, & File-Obstructed `{% target %}` Folder Paths
+
+```mermaid
+flowchart TD
+  I002{{"(Rev 1.1)<br/>Issue: How should Rhizome resolve missing subfolders,<br/>case-mismatched existing ancestor folders, and file/folder<br/>obstructions in {% target %} and FolderLadder paths?"}}
+
+  I002 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Commit-only exact-case getAbstractFileByPath<br/>ensureParentFolders without Pass-2 tree inspection"])
+  I002 ip002@==> P002(["ACCEPTED<br/>(Rev 1.1)<br/>Pass-2 case-insensitive TFolder prefix canonicalization +<br/>on-disk TFile & intra-pass obstruction preflight + shared ensureVaultParentFolders"])
+
+  P002 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P003["(Rev 1.0 - benefit)<br/>TargetPathClaimRegistry needs zero vault-tree<br/>inspection callbacks during Pass 2"]
+  P001 con001@-. "-" .-> P004["(Rev 1.0 - cost)<br/>Case-mismatched existing folders ('projects/New/Note' vs. 'Projects/')<br/>miss getAbstractFileByPath and throw EEXIST on macOS/Windows/iOS"]
+  P001 con002@-. "-" .-> P005["(Rev 1.0 - cost)<br/>File-obstructed segments ('Notes.md/Sub/Note') or multi-block file/folder<br/>clashes fail mid-commit after earlier blocks already wrote to disk"]
+
+  P002 pro002@-- "+" --> P006["(Rev 1.1 - benefit)<br/>Pass-2 canonicalization gives this.file.path, @target, and @created<br/>canonical on-disk TFolder casing before commit"]
+  P002 pro003@-- "+" --> P007["(Rev 1.1 - benefit)<br/>On-disk TFile and intra-pass file/folder obstructions abort Pass 2<br/>with INVALID_TARGET_PATH and zero vault writes"]
+  P002 pro004@-- "+" --> P008["(Rev 1.1 - benefit)<br/>Shared case-insensitive ensureVaultParentFolders walks TFolder.children<br/>across all three one-time triggers without EEXIST crashes"]
+  P002 con003@-. "-" .-> P009["(Rev 1.1 - cost)<br/>Adds an optional inspectVaultPath callback on TargetPathClaimRegistry<br/>and splits ladder/target modules to stay <= 350 LOC"]
+
+  P007 thus001@---> C001("(Rev 1.1)<br/>Folder-obstructed leaf .md paths rename (' 1') in 'create' mode and fail Pass 2 in 'if_missing'/'prepend'/'append' modes")
+  P008 thus002@---> C002("(Rev 1.1)<br/>NewNoteFromTemplate, InsertTemplateAtSelections, and NewNoteFromUnresolvedLink share ensureVaultParentFolders in vault-target-tree.ts")
+  P009 thus003@---> C003("(Rev 1.1)<br/>@core/templates stays free of obsidian imports via inspectVaultPath and Chunk 4.2a removes template-folder-ladder.ts + target-path.ts from LEGACY_FILE_CEILINGS")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I002 issue
+  class P001 rejected
+  class P002 accepted
+  class P003,P004,P005,P006,P007,P008,P009 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003,pro004 linkPro
+  class con001,con002,con003 linkCon
+
+  ip002@{ animate: true }
+  pro002@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  con003@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+```
