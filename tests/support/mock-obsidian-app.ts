@@ -241,10 +241,12 @@ export class Modal {
 	title = '';
 	isOpen = false;
 	readonly paragraphs: string[] = [];
+	modalEl: MockElement;
 	contentEl: ModalContentElement;
 
 	constructor(app: unknown) {
 		this.app = app;
+		this.modalEl = new MockElement('div', { cls: 'modal' });
 		this.contentEl = new ModalContentElement(this);
 	}
 
@@ -271,9 +273,64 @@ export class Modal {
 
 export class FuzzySuggestModal<T> extends Modal {
 	placeholder = '';
+	inputEl: MockElement & { value: string };
+	resultContainerEl: MockElement;
+
+	constructor(app: unknown) {
+		super(app);
+		this.inputEl = new MockElement('input', { cls: 'prompt-input' });
+		this.resultContainerEl = new MockElement('div', { cls: 'prompt-results' });
+	}
 
 	setPlaceholder(placeholder: string): void {
 		this.placeholder = placeholder;
+	}
+
+	override onOpen(): void {
+		super.onOpen();
+		this.refreshMockSuggestions();
+	}
+
+	refreshMockSuggestions(): Array<{
+		item: T;
+		match: { score: number; matches: [number, number][] };
+	}> {
+		const matches = this.getSuggestions(this.inputEl.value ?? '');
+		this.resultContainerEl.empty();
+		for (let i = 0; i < matches.length; i++) {
+			const m = matches[i]!;
+			const el = this.resultContainerEl.createDiv({
+				cls: i === 0 ? ['suggestion-item', 'is-selected'] : ['suggestion-item'],
+			});
+			this.renderSuggestion(m, el as unknown as HTMLElement);
+		}
+		return matches;
+	}
+
+	getSuggestions(
+		query: string,
+	): Array<{ item: T; match: { score: number; matches: [number, number][] } }> {
+		const items = this.getItems();
+		const trimmed = query.trim();
+		if (trimmed.length === 0) {
+			return items.map((item) => ({ item, match: { score: 0, matches: [] } }));
+		}
+		const matcher = prepareFuzzySearch(trimmed);
+		const out: Array<{ item: T; match: { score: number; matches: [number, number][] } }> = [];
+		for (const item of items) {
+			const res = matcher(this.getItemText(item));
+			if (res !== null) out.push({ item, match: res });
+		}
+		out.sort((a, b) => b.match.score - a.match.score);
+		return out;
+	}
+
+	selectSuggestion(
+		value: { item: T; match: { score: number; matches: [number, number][] } },
+		evt: MouseEvent | KeyboardEvent,
+	): void {
+		this.close();
+		this.onChooseItem(value.item, evt);
 	}
 
 	getItems(): T[] {
@@ -315,31 +372,68 @@ export const createdSettings: Setting[] = [];
 
 export class Setting {
 	settingEl = new MockElement('div', { cls: 'setting-item' });
+	infoEl: MockElement;
+	nameEl: MockElement;
+	descEl: MockElement;
+	controlEl: MockElement;
 	name = '';
 	desc = '';
 	readonly texts: MockTextComponent[] = [];
+	readonly textAreas: MockTextAreaComponent[] = [];
+	readonly toggles: MockToggleComponent[] = [];
 	readonly dropdowns: MockDropdownComponent[] = [];
 	readonly buttons: MockButtonComponent[] = [];
 	readonly extraButtons: MockExtraButtonComponent[] = [];
 
-	constructor(_containerEl: unknown) {
+	constructor(containerEl: unknown) {
+		this.infoEl = this.settingEl.createDiv({ cls: 'setting-item-info' });
+		this.nameEl = this.infoEl.createDiv({ cls: 'setting-item-name' });
+		this.descEl = this.infoEl.createDiv({ cls: 'setting-item-description' });
+		this.controlEl = this.settingEl.createDiv({ cls: 'setting-item-control' });
+		if (containerEl instanceof MockElement) {
+			containerEl.appendChild(this.settingEl);
+		}
 		createdSettings.push(this);
 	}
 
 	setName(name: string): this {
 		this.name = name;
+		this.nameEl.textContent = name;
 		return this;
 	}
 
 	setDesc(desc: string): this {
 		this.desc = desc;
+		this.descEl.textContent = desc;
+		return this;
+	}
+
+	setClass(cls: string): this {
+		this.settingEl.classList.add(cls);
 		return this;
 	}
 
 	addText(configure: (component: MockTextComponent) => unknown): this {
 		const text = new MockTextComponent();
+		this.controlEl.appendChild(text.inputEl);
 		this.texts.push(text);
 		configure(text);
+		return this;
+	}
+
+	addTextArea(configure: (component: MockTextAreaComponent) => unknown): this {
+		const textArea = new MockTextAreaComponent();
+		this.controlEl.appendChild(textArea.inputEl);
+		this.textAreas.push(textArea);
+		configure(textArea);
+		return this;
+	}
+
+	addToggle(configure: (component: MockToggleComponent) => unknown): this {
+		const toggle = new MockToggleComponent();
+		this.controlEl.appendChild(toggle.toggleEl);
+		this.toggles.push(toggle);
+		configure(toggle);
 		return this;
 	}
 
@@ -352,6 +446,7 @@ export class Setting {
 
 	addButton(configure: (component: MockButtonComponent) => unknown): this {
 		const button = new MockButtonComponent();
+		this.controlEl.appendChild(button.buttonEl);
 		this.buttons.push(button);
 		configure(button);
 		return this;
@@ -362,6 +457,77 @@ export class Setting {
 		this.extraButtons.push(extraButton);
 		configure(extraButton);
 		return this;
+	}
+}
+
+/** Minimal stand-in for Obsidian's `TextAreaComponent`. */
+export class MockTextAreaComponent {
+	inputEl: MockElement & { value: string };
+	placeholder = '';
+	disabled = false;
+	changeHandler: ((value: string) => unknown) | undefined;
+
+	constructor() {
+		const el = new MockElement('textarea') as MockElement & { value: string };
+		el.value = '';
+		this.inputEl = el;
+	}
+
+	getValue(): string {
+		return this.inputEl.value;
+	}
+
+	setValue(value: string): this {
+		this.inputEl.value = value;
+		return this;
+	}
+
+	setPlaceholder(placeholder: string): this {
+		this.placeholder = placeholder;
+		return this;
+	}
+
+	setDisabled(disabled: boolean): this {
+		this.disabled = disabled;
+		return this;
+	}
+
+	onChange(callback: (value: string) => unknown): this {
+		this.changeHandler = callback;
+		return this;
+	}
+}
+
+/** Minimal stand-in for Obsidian's `ToggleComponent`. */
+export class MockToggleComponent {
+	toggleEl = new MockElement('div', { cls: 'checkbox-container' });
+	value = false;
+	disabled = false;
+	changeHandler: ((value: boolean) => unknown) | undefined;
+
+	getValue(): boolean {
+		return this.value;
+	}
+
+	setValue(on: boolean): this {
+		this.value = Boolean(on);
+		this.toggleEl.classList.toggle('is-enabled', this.value);
+		return this;
+	}
+
+	setDisabled(disabled: boolean): this {
+		this.disabled = disabled;
+		return this;
+	}
+
+	onChange(callback: (value: boolean) => unknown): this {
+		this.changeHandler = callback;
+		return this;
+	}
+
+	triggerToggle(next?: boolean): void {
+		this.setValue(next ?? !this.value);
+		this.changeHandler?.(this.value);
 	}
 }
 
@@ -460,18 +626,27 @@ export class MockDropdownComponent {
 
 /** Minimal stand-in for Obsidian's `ButtonComponent`. */
 export class MockButtonComponent {
+	buttonEl = new MockElement('button');
 	buttonText = '';
 	isCta = false;
 	isDestructive = false;
 	clickHandler: ((evt: MouseEvent) => unknown) | undefined;
 
+	constructor() {
+		this.buttonEl.addEventListener('click', (evt) => {
+			this.clickHandler?.(evt as MouseEvent);
+		});
+	}
+
 	setButtonText(text: string): this {
 		this.buttonText = text;
+		this.buttonEl.textContent = text;
 		return this;
 	}
 
 	setCta(): this {
 		this.isCta = true;
+		this.buttonEl.classList.add('mod-cta');
 		return this;
 	}
 

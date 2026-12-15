@@ -141,6 +141,15 @@ export class MockElement {
 	readonly childNodes: MockChildNode[] = [];
 	parentElement: MockElement | null = null;
 	ownerDocument?: { defaultView?: unknown } | undefined;
+	focused = false;
+	selected = false;
+	value = '';
+	checked = false;
+	type = '';
+	step = '';
+	max = '';
+	rows = 0;
+	validity?: { badInput?: boolean } | undefined;
 	private readonly attrs = new Map<string, string>();
 	private readonly cssProps = new Map<string, string>();
 	private readonly listeners = new Map<string, Set<(evt: unknown) => void>>();
@@ -261,6 +270,14 @@ export class MockElement {
 		this.parentElement = null;
 		nextNode.parentElement = parent;
 		parent.childNodes.splice(idx, 1, nextNode);
+	}
+
+	focus(): void {
+		this.focused = true;
+	}
+
+	select(): void {
+		this.selected = true;
 	}
 
 	empty(): void {

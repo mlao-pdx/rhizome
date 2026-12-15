@@ -4,6 +4,7 @@ import type { PromptFieldType, PromptScalarValue } from '@ports/interactive-inpu
 import { isDurationDropInstance } from './duration-drop';
 import { UNSAFE_PROTOTYPE_KEYS } from './rhizome-context-scope';
 import {
+	areSuggestItemsEqual,
 	buildSuggestCandidateMatcher,
 	coercePromptDefaultExpr,
 	isPromptTypeCompatible,
@@ -38,6 +39,7 @@ export interface TemplateInputStateOptions {
 const EMPTY_FROZEN_INPUT: Readonly<Record<string, unknown>> = Object.freeze(
 	Object.create(null) as Record<string, unknown>,
 );
+const EMPTY_FROZEN_INDICES: readonly number[] = Object.freeze([]);
 
 /** Encodes `<TargetPath>` `segments` into an injective length-prefixed key. */
 export function encodeInputPathKey(segments: readonly string[]): string {
@@ -235,6 +237,34 @@ export class TemplateInputState {
 		}
 		if (Array.isArray(current)) return false;
 		return buildSuggestCandidateMatcher(candidates)(current);
+	}
+
+	/**
+	 * Resolves 0-based `candidates` indices matching an existing touched or prior `@input` value
+	 * (in `candidates` order) so `SuggestModal` can pre-highlight or pre-check prior selections.
+	 */
+	public resolveSuggestInitialSelection(
+		segments: readonly string[],
+		candidates: readonly unknown[],
+		multiple: boolean,
+	): readonly number[] {
+		if (candidates.length === 0) return EMPTY_FROZEN_INDICES;
+		const seed = this.isTouched(segments)
+			? this.readPath(segments)
+			: this.readPriorValue(segments);
+		if (seed === undefined) return EMPTY_FROZEN_INDICES;
+		if (multiple) {
+			if (!Array.isArray(seed) || seed.length === 0) return EMPTY_FROZEN_INDICES;
+			const isSeedMember = buildSuggestCandidateMatcher(seed as readonly unknown[]);
+			const matched: number[] = [];
+			for (let i = 0; i < candidates.length; i++) {
+				if (isSeedMember(candidates[i])) matched.push(i);
+			}
+			return matched.length > 0 ? Object.freeze(matched) : EMPTY_FROZEN_INDICES;
+		}
+		if (Array.isArray(seed)) return EMPTY_FROZEN_INDICES;
+		const idx = candidates.findIndex((cand) => areSuggestItemsEqual(seed, cand));
+		return idx >= 0 ? Object.freeze([idx]) : EMPTY_FROZEN_INDICES;
 	}
 
 	/** Writes `rawValue` at `segments`, invalidating ancestor/descendant touched paths and updating snapshots. */

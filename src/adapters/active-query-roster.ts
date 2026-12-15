@@ -145,27 +145,15 @@ export function hashVaultQueryMatch(
 	).hex;
 }
 
-/**
- * Options for `hashVaultQueryResult`.
- */
+/** Options for `hashVaultQueryResult`. */
 export interface HashVaultQueryResultOptions {
-	/**
-	 * Whether to include `◊host` (`HOST_QUERY_KEY`) in the computed digest.
-	 * Defaults to `true`.
-	 */
+	/** Whether to include `◊host` (`HOST_QUERY_KEY`) in the computed digest (default `true`). */
 	readonly includeHost?: boolean | undefined;
-	/**
-	 * Whether to fold `locationsDigest` into each matched note's digest. Defaults to `false`.
-	 */
+	/** Whether to fold `locationsDigest` into each matched note's digest (default `false`). */
 	readonly includeLocations?: boolean | undefined;
-	/**
-	 * Whether to fold `topologyDigest` into each matched note's digest. Defaults to `false`.
-	 */
+	/** Whether to fold `topologyDigest` into each matched note's digest (default `false`). */
 	readonly includeTopology?: boolean | undefined;
-	/**
-	 * Optional heading level (`0..6`) folded into the digest so changes to the heading
-	 * context above a codeblock invalidate its payload hash.
-	 */
+	/** Optional heading level (`0..6`) folded into the digest. */
 	readonly headingLevel?: number | undefined;
 }
 
@@ -257,6 +245,7 @@ interface ActiveSubscription {
 	readonly extraHash: string | (() => string | undefined) | undefined;
 	lastExtraHash: string | undefined;
 	sourcePath: string | undefined;
+	mountSourcePath: string | undefined;
 	readonly pinnedFromPath: string | null;
 	lastPayloadHash: string | null;
 }
@@ -334,43 +323,28 @@ export class ActiveQueryRoster {
 		return this.subscriptions.size;
 	}
 
-	/**
-	 * Monotonic revision counter bumped whenever a vault/metadata change is observed or
-	 * a nudge/reset pass runs. Used by the codeblock render cache to detect whether an
-	 * unmounted and remounted codeblock can reuse its last query payload without re-scanning.
-	 */
+	/** Monotonic revision counter bumped whenever vault/metadata state or a nudge/reset pass runs. */
 	get stateRevision(): number {
 		return this.vaultRevision;
 	}
 
-	/**
-	 * Monotonic revision counter bumped whenever `resetAll()` or `clear()` invalidates
-	 * template/partial/layout state.
-	 */
+	/** Monotonic revision counter bumped whenever `resetAll()` or `clear()` runs. */
 	get templateRevision(): number {
 		return this.resetRevision;
 	}
 
-	/**
-	 * Marks that a vault or metadata event occurred so unmounted codeblocks do not reuse
-	 * a pre-event query payload on remount before the debounced nudge fires.
-	 */
+	/** Marks that a vault or metadata event occurred so remounted blocks do not reuse stale payloads. */
 	markVaultDirty(): void {
 		this.vaultRevision++;
 	}
 
-	/**
-	 * Marks that a debounced refresh timer has been scheduled so an in-flight time-sliced
-	 * nudge pass can supersede early and hand off to the trailing pass.
-	 */
+	/** Marks that a debounced refresh timer has been scheduled so an in-flight nudge supersedes early. */
 	notifyRefreshScheduled(): void {
 		this.vaultRevision++;
 		this.refreshScheduled = true;
 	}
 
-	/**
-	 * Clears the external refresh-timer flag once the scheduled timer fires or is cancelled.
-	 */
+	/** Clears the external refresh-timer flag once the scheduled timer fires or is cancelled. */
 	clearRefreshScheduled(): void {
 		this.refreshScheduled = false;
 	}
@@ -392,6 +366,10 @@ export class ActiveQueryRoster {
 			typeof options?.sourcePath === 'string' && options.sourcePath.length > 0
 				? options.sourcePath
 				: undefined;
+		const mountSourcePath =
+			typeof options?.mountSourcePath === 'string' && options.mountSourcePath.length > 0
+				? options.mountSourcePath
+				: sourcePath;
 		const pinnedFromPath =
 			typeof options?.pinnedFromPath === 'string' && options.pinnedFromPath.length > 0
 				? options.pinnedFromPath
@@ -463,6 +441,7 @@ export class ActiveQueryRoster {
 			extraHash,
 			lastExtraHash: resolvedExtraHash,
 			sourcePath,
+			mountSourcePath,
 			pinnedFromPath,
 			lastPayloadHash: hashVaultQueryResult(initialResult, {
 				includeHost: includeHostInHash,
@@ -523,28 +502,45 @@ export class ActiveQueryRoster {
 		this.resetRevision++;
 		this.vaultRevision++;
 		this.groupObservedRevisions.clear();
-		if (this.subscriptions.size === 0) {
-			return;
-		}
+		if (this.subscriptions.size === 0) return;
 		const snapshot = [...this.subscriptions.values()];
 		this.subscriptions.clear();
 		this.rerunPending = false;
+		this.invokeResetCallbacks(snapshot);
+	}
 
+	/** Deregisters and resets only subscriptions mounted inside `notePath` without stealing tab focus. */
+	resetForMountedPath(notePath: string): void {
+		if (typeof notePath !== 'string' || notePath.trim().length === 0) return;
+		this.vaultRevision++;
+		const normTarget = normalizePath(notePath.trim());
+		const matched: ActiveSubscription[] = [];
+		for (const sub of this.subscriptions.values()) {
+			const sp = sub.mountSourcePath ?? sub.sourcePath;
+			if (sp !== undefined && (sp === notePath || normalizePath(sp) === normTarget)) {
+				matched.push(sub);
+			}
+		}
+		for (const sub of matched) {
+			this.subscriptions.delete(sub.id);
+			if (!this.hasActiveSubscriberInGroup(sub.groupKey)) {
+				this.groupObservedRevisions.delete(sub.groupKey);
+			}
+		}
+		this.invokeResetCallbacks(matched);
+	}
+
+	private invokeResetCallbacks(snapshot: readonly ActiveSubscription[]): void {
 		for (const sub of snapshot) {
 			sub.signal?.removeEventListener('abort', sub.onAbort);
-			if (sub.signal?.aborted || typeof sub.onReset !== 'function') {
-				continue;
-			}
+			if (sub.signal?.aborted || typeof sub.onReset !== 'function') continue;
 			try {
 				sub.onReset();
 			} catch (error) {
 				this.logger?.log(
 					'error',
 					`Reactive query reset callback failed: ${markSensitive(String(error))}`,
-					{
-						source: 'query.reactive',
-						error: markSensitive(String(error)),
-					},
+					{ source: 'query.reactive', error: markSensitive(String(error)) },
 				);
 			}
 		}
@@ -619,9 +615,7 @@ export class ActiveQueryRoster {
 		const normOld = normalizePath(oldPath);
 		const normNew = normalizePath(newPath);
 		for (const sub of this.subscriptions.values()) {
-			if (sub.signal?.aborted) {
-				continue;
-			}
+			if (sub.signal?.aborted) continue;
 			if (
 				sub.pinnedFromPath !== null &&
 				normOld !== normNew &&
@@ -631,14 +625,18 @@ export class ActiveQueryRoster {
 				sub.lastPayloadHash = null;
 				this.renameRevision++;
 			}
-			if (
+			const sourceMatched =
 				sub.sourcePath !== undefined &&
-				(sub.sourcePath === oldPath || normalizePath(sub.sourcePath) === normOld)
-			) {
+				(sub.sourcePath === oldPath || normalizePath(sub.sourcePath) === normOld);
+			const mountMatched =
+				sub.mountSourcePath !== undefined &&
+				(sub.mountSourcePath === oldPath || normalizePath(sub.mountSourcePath) === normOld);
+			if (sourceMatched) {
 				sub.sourcePath = newPath;
-				if (normOld !== normNew && sub.pinnedFromPath === null) {
-					sub.lastPayloadHash = null;
-				}
+				if (normOld !== normNew && sub.pinnedFromPath === null) sub.lastPayloadHash = null;
+			}
+			if (mountMatched) sub.mountSourcePath = newPath;
+			if (sourceMatched || mountMatched) {
 				this.renameRevision++;
 				try {
 					sub.onSourcePathRename?.(newPath);

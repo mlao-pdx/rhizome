@@ -465,3 +465,114 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 .rhizome-icon-pink {
 	color: var(--color-pink);
 }
+
+/* Interactive `{% prompt %}` and `{% suggest %}` modals */
+.rhizome-prompt-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1, 4px);
+}
+
+.rhizome-prompt-row {
+	flex-wrap: wrap;
+}
+
+.rhizome-prompt-row-multiline {
+	align-items: flex-start;
+}
+
+.rhizome-prompt-row-multiline textarea {
+	min-height: 5.5em;
+	resize: vertical;
+	width: 100%;
+}
+
+.rhizome-prompt-row.is-invalid input {
+	border-color: var(--background-modifier-error);
+}
+
+.rhizome-prompt-field-error {
+	color: var(--text-error);
+	flex-basis: 100%;
+	font-size: var(--font-smallest, 11px);
+	line-height: 1.4;
+	margin-top: var(--size-4-1, 4px);
+}
+
+.rhizome-prompt-actions,
+.rhizome-suggest-multi-actions {
+	border-top: 1px solid var(--background-modifier-border);
+	margin-top: var(--size-4-2, 8px);
+	padding-top: var(--size-4-3, 12px);
+}
+
+.rhizome-suggest-row {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.rhizome-suggest-title {
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.rhizome-suggest-folder {
+	color: var(--text-muted);
+	font-size: var(--font-smaller, 12px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.rhizome-suggest-multi {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2, 8px);
+}
+
+.rhizome-suggest-multi-filter {
+	width: 100%;
+}
+
+.rhizome-suggest-multi-list {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	display: flex;
+	flex-direction: column;
+	max-height: 45vh;
+	overflow-y: auto;
+	padding: var(--size-4-1, 4px);
+}
+
+.rhizome-suggest-multi-item {
+	align-items: center;
+	border-radius: var(--radius-s, 4px);
+	cursor: var(--cursor, pointer);
+	display: flex;
+	gap: var(--size-4-2, 8px);
+	padding: var(--size-4-2, 8px);
+}
+
+.rhizome-suggest-multi-item.is-selected {
+	background-color: var(--background-modifier-hover);
+}
+
+.rhizome-suggest-multi-checkbox {
+	flex-shrink: 0;
+	margin: 0;
+	pointer-events: none;
+}
+
+.rhizome-suggest-multi-empty {
+	color: var(--text-muted);
+	font-size: var(--font-smaller, 12px);
+	padding: var(--size-4-3, 12px);
+	text-align: center;
+}
+
+.rhizome-suggest-multi-status {
+	color: var(--text-muted);
+	font-size: var(--font-smallest, 11px);
+}

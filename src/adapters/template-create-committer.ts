@@ -19,6 +19,7 @@ import {
 
 export interface CreateRunnerOutcome {
 	readonly ok: boolean;
+	readonly cancelled?: boolean | undefined;
 	readonly createdFiles: readonly TFile[];
 	readonly errorGroups: readonly TemplateBlockErrorGroup[];
 }

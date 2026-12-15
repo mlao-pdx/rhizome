@@ -5,28 +5,48 @@ import {
 	type BddSettingsUiAction,
 	captureSettingsUiSnapshot,
 	getEditorSuggestManager,
-	getSettingManager,
 	tryExecuteSettingsUiAction,
 } from './bdd-settings-ui-helpers';
 import { defineProbe, ProbeError, requireDevRhizomePlugin } from './probe-harness';
 
-export type { BddSettingsModalSnapshot, BddSettingsUiAction };
+export type { BddSettingsModalSnapshot };
 
-/** Item row displayed inside `TemplatePickerModal`. */
-export interface BddPickerModalItem {
+/** Recognized modal kinds surfaced by `bdd-ui-overlays`. */
+export type BddModalKind =
+	| 'templatePicker'
+	| 'templateError'
+	| 'diagnosticsLogging'
+	| 'prompt'
+	| 'suggestSingle'
+	| 'suggestMultiple'
+	| 'unknown';
+
+/** Snapshot of a rendered `PromptModal` field row. */
+export interface BddPromptFieldSnapshot {
+	readonly path: string;
+	readonly label: string;
+	readonly type: string;
+	readonly value: string;
+	readonly error: string | null;
+}
+
+/** Snapshot of a rendered `SuggestSingleModal` or `SuggestMultipleModal` candidate row. */
+export interface BddSuggestItemSnapshot {
 	readonly title: string;
-	readonly subfolder: string | null;
-	readonly badge: string | null;
+	readonly folder: string | null;
+	readonly checked: boolean;
 	readonly selected: boolean;
 }
 
-/** Snapshot of the topmost non-Settings `.modal-container` modal when open. */
+/** Snapshot of the topmost open non-Settings Obsidian modal. */
 export interface BddModalSnapshot {
-	readonly kind: 'templatePicker' | 'templateError' | 'diagnosticsLogging' | 'other';
-	readonly title: string;
+	readonly kind: BddModalKind;
+	readonly title: string | null;
 	readonly placeholder: string | null;
 	readonly query: string | null;
-	readonly pickerItems: readonly BddPickerModalItem[];
+	readonly pickerItems: readonly { readonly title: string; readonly folder: string | null }[];
+	readonly promptFields: readonly BddPromptFieldSnapshot[];
+	readonly suggestItems: readonly BddSuggestItemSnapshot[];
 	readonly errorSummary: string | null;
 	readonly diagnosticCodes: readonly string[];
 	readonly issues: readonly string[];
@@ -35,98 +55,196 @@ export interface BddModalSnapshot {
 	readonly buttons: readonly string[];
 }
 
-/** Snapshot of Obsidian's `.suggestion-container` `EditorSuggest` popup. */
-export interface BddEditorSuggestSnapshot {
+/** Snapshot of any active `EditorSuggest` popup. */
+export interface BddSuggestSnapshot {
 	readonly isOpen: boolean;
 	readonly items: readonly string[];
 	readonly selectedIndex: number;
 }
 
-/** Combined snapshot returned by `bdd-ui-overlays`. */
+/** Combined snapshot returned after every `bdd-ui-overlays` call. */
 export interface BddUiOverlaysSnapshot {
 	readonly modal: BddModalSnapshot | null;
 	readonly settings: BddSettingsModalSnapshot;
-	readonly suggest: BddEditorSuggestSnapshot;
+	readonly suggest: BddSuggestSnapshot;
+	readonly checkedCommandAvailable?: boolean | undefined;
 }
 
-/** Discriminated input union for `bdd-ui-overlays`. */
+/** Discriminated input union for `bdd-ui-overlays` inspection and actions. */
 export type BddUiOverlaysInput =
 	| { readonly action: 'inspect' }
+	| { readonly action: 'checkCommand'; readonly commandId: string }
+	| BddSettingsUiAction
 	| { readonly action: 'filterModalPicker'; readonly query: string }
-	| {
-			readonly action: 'chooseModalItem';
-			readonly title?: string | undefined;
-			readonly index?: number | undefined;
-	  }
+	| { readonly action: 'chooseModalItem'; readonly title?: string; readonly index?: number }
+	| { readonly action: 'setPromptField'; readonly field: string; readonly value: string }
+	| { readonly action: 'filterSuggestModal'; readonly query: string }
+	| { readonly action: 'chooseSuggestSingleItem'; readonly title: string }
+	| { readonly action: 'toggleSuggestMultiItem'; readonly title: string }
 	| { readonly action: 'setModalDropdown'; readonly value: string }
 	| { readonly action: 'clickModalButton'; readonly buttonText: string }
 	| { readonly action: 'dismissModal' }
-	| { readonly action: 'acceptSuggestion'; readonly index?: number | undefined }
-	| { readonly action: 'closeSuggestion' }
-	| BddSettingsUiAction;
+	| { readonly action: 'acceptSuggestion'; readonly index?: number }
+	| { readonly action: 'closeSuggestion' };
 
-function norm(value: string | null | undefined): string {
-	return (value ?? '').replace(/\s+/g, ' ').trim();
+function norm(text: string | null | undefined): string {
+	return (text ?? '').replace(/\s+/g, ' ').trim();
 }
 
 function getTopNonSettingsModal(app: App): HTMLElement | null {
 	if (typeof document === 'undefined') return null;
-	const settingEl = getSettingManager(app)?.containerEl ?? null;
-	const modals = Array.from(document.querySelectorAll<HTMLElement>('.modal-container')).filter(
-		(el) => el !== settingEl && !el.classList.contains('mod-settings'),
-	);
-	return modals.length > 0 ? modals[modals.length - 1]! : null;
+	const settingRoot = (app as { setting?: { containerEl?: HTMLElement } }).setting?.containerEl;
+	const containers = Array.from(document.querySelectorAll<HTMLElement>('.modal-container'));
+	for (let i = containers.length - 1; i >= 0; i--) {
+		const c = containers[i]!;
+		if (settingRoot && (c === settingRoot || c.contains(settingRoot))) continue;
+		if (c.querySelector('.vertical-tab-header')) continue;
+		return c;
+	}
+	return null;
 }
 
 function markAnyOpenedTestLeaves(app: App): void {
 	app.workspace.iterateAllLeaves((leaf) => {
-		const path = (leaf.view as { file?: { path?: string } | null }).file?.path;
+		const path = (leaf.view as { file?: { path?: string } | null })?.file?.path;
 		if (typeof path === 'string' && path.startsWith('Test/')) {
 			markScenarioLeaf(leaf);
 		}
 	});
 }
 
-/** Captures a structured snapshot of modals, Obsidian Settings, and `EditorSuggest` popups. */
-export function captureUiOverlaysSnapshot(
+function detectModalKind(modalContainer: HTMLElement, title: string | null): BddModalKind {
+	if (modalContainer.querySelector('[data-rhizome-suggest-mode="single"]')) {
+		return 'suggestSingle';
+	}
+	if (
+		modalContainer.querySelector('[data-rhizome-suggest-mode="multiple"]') ||
+		modalContainer.querySelector('.rhizome-suggest-multi')
+	) {
+		return 'suggestMultiple';
+	}
+	if (modalContainer.querySelector('.rhizome-prompt-form')) return 'prompt';
+	const promptInput = modalContainer.querySelector<HTMLInputElement>('.prompt-input');
+	if (promptInput && modalContainer.querySelector('.prompt-results')) return 'templatePicker';
+	if (
+		modalContainer.querySelector(
+			'.rhizome-template-error-summary, .rhizome-template-error-block',
+		)
+	) {
+		return 'templateError';
+	}
+	if (title === 'Diagnostic logging is enabled') return 'diagnosticsLogging';
+	return 'unknown';
+}
+
+function capturePromptFields(modalContainer: HTMLElement): BddPromptFieldSnapshot[] {
+	return Array.from(modalContainer.querySelectorAll<HTMLElement>('.rhizome-prompt-row')).map(
+		(row) => {
+			const type = row.getAttribute('data-rhizome-prompt-type') ?? 'text';
+			let value = '';
+			if (type === 'checkbox') {
+				value = String(
+					Boolean(
+						row.querySelector('.checkbox-container')?.classList.contains('is-enabled'),
+					),
+				);
+			} else if (type === 'multiline') {
+				value = row.querySelector<HTMLTextAreaElement>('textarea')?.value ?? '';
+			} else {
+				value = row.querySelector<HTMLInputElement>('input')?.value ?? '';
+			}
+			const errEl = row.querySelector<HTMLElement>('.rhizome-prompt-field-error');
+			return {
+				path: row.getAttribute('data-rhizome-prompt-path') ?? '',
+				label:
+					row.getAttribute('data-rhizome-prompt-label') ??
+					norm(row.querySelector('.setting-item-name')?.textContent),
+				type,
+				value,
+				error: errEl ? norm(errEl.textContent) : null,
+			};
+		},
+	);
+}
+
+function captureSuggestItems(
+	modalContainer: HTMLElement,
+	kind: BddModalKind,
+): BddSuggestItemSnapshot[] {
+	const selector =
+		kind === 'suggestMultiple'
+			? '.rhizome-suggest-multi-item'
+			: '.prompt-results .suggestion-item';
+	return Array.from(modalContainer.querySelectorAll<HTMLElement>(selector)).map((el) => {
+		const titleEl = el.querySelector<HTMLElement>('.rhizome-suggest-title');
+		const folderEl = el.querySelector<HTMLElement>('.rhizome-suggest-folder');
+		return {
+			title: titleEl ? norm(titleEl.textContent) : norm(el.textContent),
+			folder: folderEl ? norm(folderEl.textContent) : null,
+			checked: el.getAttribute('data-checked') === 'true',
+			selected: el.classList.contains('is-selected'),
+		};
+	});
+}
+
+function checkObsidianCommandAvailable(app: App, commandId: string): boolean {
+	const commandsMap = (
+		app as unknown as {
+			commands?: {
+				commands?: Record<
+					string,
+					{
+						checkCallback?: (checking: boolean) => boolean | void;
+						editorCheckCallback?: (
+							checking: boolean,
+							ed: unknown,
+							ctx: unknown,
+						) => boolean | void;
+						editorCallback?: unknown;
+						callback?: unknown;
+					}
+				>;
+			};
+		}
+	).commands?.commands;
+	const cmd = commandsMap?.[commandId];
+	if (!cmd) return false;
+	if (typeof cmd.checkCallback === 'function') {
+		return Boolean(cmd.checkCallback(true));
+	}
+	return typeof cmd.callback === 'function' || typeof cmd.editorCallback === 'function';
+}
+
+function captureUiOverlaysSnapshot(
 	app: App,
 	savedRhizomeFolder: string,
+	checkedCommandAvailable?: boolean,
 ): BddUiOverlaysSnapshot {
 	const modalContainer = getTopNonSettingsModal(app);
 	let modal: BddModalSnapshot | null = null;
 
 	if (modalContainer) {
-		const title = norm(modalContainer.querySelector('.modal-title')?.textContent);
-		const promptInput = modalContainer.querySelector<HTMLInputElement>('.prompt-input');
+		const titleEl = modalContainer.querySelector<HTMLElement>('.modal-title');
+		const title = titleEl ? norm(titleEl.textContent) || null : null;
+		const promptInput = modalContainer.querySelector<HTMLInputElement>(
+			'.prompt-input, .rhizome-suggest-multi-filter',
+		);
+		const kind = detectModalKind(modalContainer, title);
+
+		const pickerItems = Array.from(
+			modalContainer.querySelectorAll<HTMLElement>('.prompt-results .suggestion-item'),
+		).map((itemEl) => {
+			const t = itemEl.querySelector<HTMLElement>('.rhizome-template-picker-title');
+			const f = itemEl.querySelector<HTMLElement>('.rhizome-template-picker-folder');
+			return {
+				title: t ? norm(t.textContent) : norm(itemEl.textContent),
+				folder: f ? norm(f.textContent) : null,
+			};
+		});
+
 		const errSummaryEl = modalContainer.querySelector<HTMLElement>(
 			'.rhizome-template-error-summary',
 		);
-		const isPicker =
-			promptInput !== null &&
-			(modalContainer.querySelector('.rhizome-template-picker-row') !== null ||
-				(promptInput.placeholder ?? '').includes('Select a template'));
-		const kind: BddModalSnapshot['kind'] = isPicker
-			? 'templatePicker'
-			: errSummaryEl !== null
-				? 'templateError'
-				: title === 'Diagnostic logging is enabled'
-					? 'diagnosticsLogging'
-					: 'other';
-
-		const pickerItems: BddPickerModalItem[] = Array.from(
-			modalContainer.querySelectorAll<HTMLElement>('.prompt-results .suggestion-item'),
-		).map((itemEl) => ({
-			title: norm(
-				itemEl.querySelector('.rhizome-template-picker-title')?.textContent ??
-					itemEl.textContent,
-			),
-			subfolder:
-				norm(itemEl.querySelector('.rhizome-template-picker-folder')?.textContent) || null,
-			badge:
-				norm(itemEl.querySelector('.rhizome-template-picker-badge')?.textContent) || null,
-			selected: itemEl.classList.contains('is-selected'),
-		}));
-
 		const selectEl = modalContainer.querySelector<HTMLSelectElement>(
 			'select.dropdown:not(.is-measuring), select:not(.is-measuring)',
 		);
@@ -136,6 +254,11 @@ export function captureUiOverlaysSnapshot(
 			placeholder: promptInput ? promptInput.placeholder : null,
 			query: promptInput ? promptInput.value : null,
 			pickerItems,
+			promptFields: kind === 'prompt' ? capturePromptFields(modalContainer) : [],
+			suggestItems:
+				kind === 'suggestSingle' || kind === 'suggestMultiple'
+					? captureSuggestItems(modalContainer, kind)
+					: [],
 			errorSummary: errSummaryEl ? norm(errSummaryEl.textContent) : null,
 			diagnosticCodes: Array.from(
 				modalContainer.querySelectorAll<HTMLElement>('.cm-rhizome-tooltip-code'),
@@ -172,7 +295,7 @@ export function captureUiOverlaysSnapshot(
 
 	return {
 		modal,
-		settings: captureSettingsUiSnapshot(app, pluginFolderSafe(savedRhizomeFolder)),
+		settings: captureSettingsUiSnapshot(app, savedRhizomeFolder),
 		suggest: {
 			isOpen: suggestOpen,
 			items: suggestOpen ? suggestItemEls.map((el) => norm(el.textContent)) : [],
@@ -180,26 +303,27 @@ export function captureUiOverlaysSnapshot(
 				? suggestItemEls.findIndex((el) => el.classList.contains('is-selected'))
 				: -1,
 		},
+		...(checkedCommandAvailable !== undefined ? { checkedCommandAvailable } : {}),
 	};
-}
-
-function pluginFolderSafe(val: string): string {
-	return val;
 }
 
 export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ app, input }) => {
 	const plugin = requireDevRhizomePlugin(app);
+	let checkedCommandAvailable: boolean | undefined;
 
 	if (tryExecuteSettingsUiAction(app, plugin, input)) {
 		// Handled by settings UI helper.
-	} else if (input.action === 'filterModalPicker') {
-		const promptInput =
-			getTopNonSettingsModal(app)?.querySelector<HTMLInputElement>('.prompt-input');
-		if (!promptInput) {
-			throw new ProbeError('OVERLAY_NOT_OPEN', 'TemplatePickerModal is not currently open.');
+	} else if (input.action === 'checkCommand') {
+		checkedCommandAvailable = checkObsidianCommandAvailable(app, input.commandId);
+	} else if (input.action === 'filterModalPicker' || input.action === 'filterSuggestModal') {
+		const filterInput = getTopNonSettingsModal(app)?.querySelector<HTMLInputElement>(
+			'.prompt-input, .rhizome-suggest-multi-filter',
+		);
+		if (!filterInput) {
+			throw new ProbeError('OVERLAY_NOT_OPEN', 'Modal filter input is not currently open.');
 		}
-		promptInput.value = input.query;
-		promptInput.dispatchEvent(new Event('input', { bubbles: true }));
+		filterInput.value = input.query;
+		filterInput.dispatchEvent(new Event('input', { bubbles: true }));
 	} else if (input.action === 'chooseModalItem') {
 		const modal = getTopNonSettingsModal(app);
 		const items = modal
@@ -214,6 +338,7 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 						(el) =>
 							norm(
 								el.querySelector('.rhizome-template-picker-title')?.textContent ??
+									el.querySelector('.rhizome-suggest-title')?.textContent ??
 									el.textContent,
 							) === input.title,
 					)
@@ -222,6 +347,71 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 			throw new ProbeError(
 				'INVALID_INPUT',
 				`Modal item not found (${JSON.stringify(input)}).`,
+			);
+		}
+		target.click();
+	} else if (input.action === 'setPromptField') {
+		const modal = getTopNonSettingsModal(app);
+		const rows = modal
+			? Array.from(modal.querySelectorAll<HTMLElement>('.rhizome-prompt-row'))
+			: [];
+		const row = rows.find(
+			(r) =>
+				r.getAttribute('data-rhizome-prompt-path') === input.field ||
+				r.getAttribute('data-rhizome-prompt-label') === input.field,
+		);
+		if (!row) {
+			throw new ProbeError('INVALID_INPUT', `Prompt field "${input.field}" not found.`);
+		}
+		const type = row.getAttribute('data-rhizome-prompt-type') ?? 'text';
+		if (type === 'checkbox') {
+			const toggleEl = row.querySelector<HTMLElement>('.checkbox-container');
+			if (!toggleEl) throw new ProbeError('INVALID_INPUT', 'Checkbox toggle not found.');
+			const desired = input.value === 'true';
+			const current = toggleEl.classList.contains('is-enabled');
+			if (desired !== current) toggleEl.click();
+		} else if (type === 'multiline') {
+			const ta = row.querySelector<HTMLTextAreaElement>('textarea');
+			if (!ta) throw new ProbeError('INVALID_INPUT', 'Multiline textarea not found.');
+			ta.value = input.value;
+			ta.dispatchEvent(new Event('input', { bubbles: true }));
+		} else {
+			const inp = row.querySelector<HTMLInputElement>('input');
+			if (!inp) throw new ProbeError('INVALID_INPUT', 'Prompt input not found.');
+			inp.value = input.value;
+			inp.dispatchEvent(new Event('input', { bubbles: true }));
+		}
+	} else if (input.action === 'chooseSuggestSingleItem') {
+		const modal = getTopNonSettingsModal(app);
+		const items = modal
+			? Array.from(modal.querySelectorAll<HTMLElement>('.prompt-results .suggestion-item'))
+			: [];
+		const target = items.find(
+			(el) =>
+				norm(el.querySelector('.rhizome-suggest-title')?.textContent ?? el.textContent) ===
+				input.title,
+		);
+		if (!target) {
+			throw new ProbeError(
+				'INVALID_INPUT',
+				`Suggest item "${input.title}" not found in single-select modal.`,
+			);
+		}
+		target.click();
+	} else if (input.action === 'toggleSuggestMultiItem') {
+		const modal = getTopNonSettingsModal(app);
+		const items = modal
+			? Array.from(modal.querySelectorAll<HTMLElement>('.rhizome-suggest-multi-item'))
+			: [];
+		const target = items.find(
+			(el) =>
+				norm(el.querySelector('.rhizome-suggest-title')?.textContent ?? el.textContent) ===
+				input.title,
+		);
+		if (!target) {
+			throw new ProbeError(
+				'INVALID_INPUT',
+				`Suggest item "${input.title}" not found in multi-select modal.`,
 			);
 		}
 		target.click();
@@ -269,11 +459,15 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 		);
 	}
 
-	if (typeof window !== 'undefined' && input.action !== 'inspect') {
+	if (
+		typeof window !== 'undefined' &&
+		input.action !== 'inspect' &&
+		input.action !== 'checkCommand'
+	) {
 		await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
 	}
 	await plugin.devFlushAndSettle();
 	markAnyOpenedTestLeaves(app);
 
-	return captureUiOverlaysSnapshot(app, plugin.settings.rhizomeFolder);
+	return captureUiOverlaysSnapshot(app, plugin.settings.rhizomeFolder, checkedCommandAvailable);
 });

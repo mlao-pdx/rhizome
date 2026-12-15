@@ -69,6 +69,11 @@ export interface SuggestRequestDescriptor<T = unknown> {
 	readonly label: string;
 	/** Candidate list (guaranteed non-empty for single-select; `0..N` for multi-select). */
 	readonly candidates: readonly T[];
+	/**
+	 * Optional 0-based indices into `candidates` pre-highlighted (single-select) or pre-checked
+	 * (multi-select) from an earlier touched value or prior `CollectTemplateInputs` snapshot.
+	 */
+	readonly initialSelectedIndices?: readonly number[] | undefined;
 }
 
 /**

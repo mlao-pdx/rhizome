@@ -142,6 +142,42 @@ When('I select {string} in the active modal dropdown', async (_world, value: str
 	await invokeBddUiOverlays({ action: 'setModalDropdown', value });
 });
 
+When('I set prompt field {string} to {string}', async (_world, field: string, value: string) => {
+	await invokeBddUiOverlays({ action: 'setPromptField', field, value });
+});
+
+When('I filter the suggest modal by {string}', async (_world, query: string) => {
+	await invokeBddUiOverlays({ action: 'filterSuggestModal', query });
+});
+
+When('I choose {string} in the single-select suggest modal', async (_world, title: string) => {
+	await invokeBddUiOverlays({ action: 'chooseSuggestSingleItem', title });
+});
+
+When('I toggle {string} in the multi-select suggest modal', async (_world, title: string) => {
+	await invokeBddUiOverlays({ action: 'toggleSuggestMultiItem', title });
+});
+
+When('I type {string} in the active modal input', async (_world, text: string) => {
+	await invokeBddCdpInput({
+		action: 'typeText',
+		target: 'modalInput',
+		text,
+	});
+});
+
+When(
+	'I type {string} in modal selector {string}',
+	async (_world, text: string, selector: string) => {
+		await invokeBddCdpInput({
+			action: 'typeText',
+			target: 'active',
+			selector,
+			text,
+		});
+	},
+);
+
 Given('standby rendering is held for inspection', async () => {
 	await invokeBddEditorSettings({ action: 'holdStandby' });
 });

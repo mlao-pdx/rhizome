@@ -206,11 +206,17 @@ async function executeSuggestTagPass2(
 				loc,
 			);
 		}
+		const initialSelectedIndices = state.inputState.resolveSuggestInitialSelection(
+			segments,
+			candidates,
+			multiple,
+		);
 		const request: SuggestRequestDescriptor = Object.freeze({
 			segments: Object.freeze([...segments]),
 			canonicalPath: formatCanonicalTargetPath(segments),
 			label: humanizeTargetPathLabel(segments),
 			candidates,
+			initialSelectedIndices,
 		});
 		const source = { kind: 'suggest' as const, multiple };
 		if (multiple) {

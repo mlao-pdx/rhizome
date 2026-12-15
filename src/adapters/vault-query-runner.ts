@@ -80,11 +80,10 @@ export interface VaultQueryOptions {
 	 * layout, or template folder setting changes, forcing the subscriber to re-run Pass 1.
 	 */
 	readonly onReset?: (() => void) | undefined;
-	/**
-	 * Optional vault-relative path of the hosting Markdown note for O(1) `this.*`
-	 * resolution prior to query compilation.
-	 */
+	/** Optional vault-relative path of the hosting Markdown note for O(1) `this.*` resolution. */
 	readonly sourcePath?: string | undefined;
+	/** Optional physical note path owning a mounted codeblock (including `isTemplatePreview`). */
+	readonly mountSourcePath?: string | undefined;
 	/**
 	 * Optional vault-relative note path from opening-fence `from "<path>"` overriding `this`
 	 * host resolution while keeping `sourcePath` anchored to the physical containing note.

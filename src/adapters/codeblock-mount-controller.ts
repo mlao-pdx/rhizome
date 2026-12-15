@@ -214,7 +214,12 @@ export async function mountReactiveCodeBlock<TExtra>(
 				onReset,
 				onSourcePathRename,
 				includeHostInHash: false,
-				...(currentSourcePath.length > 0 ? { sourcePath: currentSourcePath } : {}),
+				...(currentSourcePath.length > 0
+					? {
+							mountSourcePath: currentSourcePath,
+							...(!isTemplatePreview ? { sourcePath: currentSourcePath } : {}),
+						}
+					: {}),
 			});
 			if (!mount.isCurrent(generation, cycleSignal)) return;
 			await strategy.renderPass1Failure({

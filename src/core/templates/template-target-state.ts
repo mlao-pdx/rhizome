@@ -260,9 +260,10 @@ export function attachTemplateTargetState(
 	rootRecord['@active'] = isReactive
 		? null
 		: normalizeActiveNoteMatch(runtimeContext?.activeNote);
-	rootRecord['@created'] = isReactive
-		? EMPTY_FROZEN_ARRAY
-		: normalizeCreatedNotesList(runtimeContext?.createdNotes);
+	rootRecord['@created'] =
+		!isReactive || (trigger === 'newNote' && !hostPinned)
+			? normalizeCreatedNotesList(runtimeContext?.createdNotes)
+			: EMPTY_FROZEN_ARRAY;
 	rootRecord['@target'] = initialPath;
 	rootRecord['@frontmatter'] = frontmatterSnapshot;
 	inputState.subscribeRootRecord(rootRecord);

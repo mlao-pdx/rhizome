@@ -17,6 +17,7 @@ import {
 	TargetPathClaimRegistry,
 	type TemplateDiagnostic,
 	type TemplateFolderConfig,
+	TemplateInputState,
 	type TemplatePlatformFlags,
 	type TemplateRuntimeContext,
 	type TemplateTargetTabMode,
@@ -127,6 +128,8 @@ export function buildBaseRuntimeContext(
 		(plugin.propertyTypeStore?.isHydrated
 			? plugin.propertyTypeStore.getEngineConfig(effectiveTimeZone)
 			: undefined);
+	const previewSnap =
+		sourcePath.length > 0 ? plugin.previewInputStore?.get(sourcePath) : undefined;
 	return {
 		sourcePath,
 		referenceTimeMs,
@@ -139,6 +142,9 @@ export function buildBaseRuntimeContext(
 		isReactive: true,
 		template: null,
 		...(effectiveConfig !== undefined ? { resolvedConfig: effectiveConfig } : {}),
+		...(previewSnap !== undefined
+			? { inputState: TemplateInputState.fromSnapshot(previewSnap.input) }
+			: {}),
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
@@ -263,12 +269,25 @@ export async function buildNewNotePreviewRuntimeContext(
 	const claimRegistry = new TargetPathClaimRegistry(
 		createVaultDirectoryChildrenLookup(plugin.app),
 	);
+	const sectionLineStart =
+		typeof ctx.getSectionInfo === 'function' ? ctx.getSectionInfo(el)?.lineStart : undefined;
+	const fenceStartLine =
+		typeof sectionLineStart === 'number' &&
+		Number.isFinite(sectionLineStart) &&
+		sectionLineStart >= 0
+			? sectionLineStart + 1
+			: 0;
+	const previewStore = plugin.previewInputStore;
+	const hasPreview = sourcePath.length > 0 && (previewStore?.has(sourcePath) ?? false);
 	return {
 		...base,
 		trigger: 'newNote',
 		isReactive: true,
 		tabMode: inspectMountedCodeBlockFence(ctx, el, 'rhizome').tabMode,
 		template: templateMeta,
+		...(hasPreview && previewStore !== undefined
+			? { createdNotes: previewStore.resolveCreatedForFenceLine(sourcePath, fenceStartLine) }
+			: {}),
 		claimRegistry,
 		resolvedConfig,
 		configDir: plugin.app.vault.configDir,

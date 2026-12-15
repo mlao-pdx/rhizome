@@ -214,13 +214,21 @@ export function normalizeSuggestCandidates(raw: unknown): readonly unknown[] {
 	return Object.freeze([normalizeSingleSuggestItem(u)]);
 }
 
-function extractSuggestNoteFilePath(val: unknown): string | null {
+export interface SuggestNoteFileSummary {
+	readonly path: string;
+	readonly basename: string | null;
+	readonly parent: string | null;
+}
+
+/** Extracts normalized `file` metadata when `val` is a note candidate (`VaultQueryMatch` / `NormalizedDocument`). */
+export function extractSuggestNoteFileRecord(val: unknown): SuggestNoteFileSummary | null {
 	if (
 		typeof val !== 'object' ||
 		val === null ||
 		Array.isArray(val) ||
 		val instanceof TemporalDrop ||
-		isDurationDropInstance(val)
+		isDurationDropInstance(val) ||
+		val instanceof Date
 	) {
 		return null;
 	}
@@ -231,11 +239,22 @@ function extractSuggestNoteFilePath(val: unknown): string | null {
 		'file' in val;
 	if (!isNoteCandidate) return null;
 	const fileObj = (val as { readonly file?: unknown }).file;
-	if (typeof fileObj === 'object' && fileObj !== null && 'path' in fileObj) {
-		const path = (fileObj as { readonly path?: unknown }).path;
-		return typeof path === 'string' && path.length > 0 ? path : null;
+	if (typeof fileObj !== 'object' || fileObj === null || !('path' in fileObj)) {
+		return null;
 	}
-	return null;
+	const path = (fileObj as { readonly path?: unknown }).path;
+	if (typeof path !== 'string' || path.length === 0) return null;
+	const rawBasename = (fileObj as { readonly basename?: unknown }).basename;
+	const rawParent = (fileObj as { readonly parent?: unknown }).parent;
+	return {
+		path,
+		basename: typeof rawBasename === 'string' && rawBasename.length > 0 ? rawBasename : null,
+		parent: typeof rawParent === 'string' && rawParent.length > 0 ? rawParent : null,
+	};
+}
+
+function extractSuggestNoteFilePath(val: unknown): string | null {
+	return extractSuggestNoteFileRecord(val)?.path ?? null;
 }
 
 function computeSuggestItemKey(rawVal: unknown): string | null {

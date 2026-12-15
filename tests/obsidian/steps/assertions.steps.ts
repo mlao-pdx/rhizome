@@ -4,6 +4,7 @@ import {
 	inspectScenarioEditor,
 	inspectScenarioNoteDom,
 	inspectScenarioOverlays,
+	invokeBddUiOverlays,
 	invokeBddVault,
 	runLiveVaultQuery,
 } from '../bdd-harness';
@@ -47,6 +48,14 @@ Then('the rendered Rhizome block should list:', async (w, table: PickleTable) =>
 Then('the rendered Rhizome block should contain {string}', async (w, text: string) => {
 	expect((await firstCodeblock(w)).text).toContain(text);
 });
+Then(
+	'the rendered Rhizome block at index {int} should contain {string}',
+	async (w, idx: number, text: string) => {
+		const snap = await dom(w);
+		expect(snap.codeblocks.length, `viewText=${snap.viewText}`).toBeGreaterThan(idx);
+		expect(snap.codeblocks[idx]!.text).toContain(text);
+	},
+);
 Then('the rendered Rhizome block should not contain {string}', async (w, text: string) => {
 	expect((await firstCodeblock(w)).text).not.toContain(text);
 });
@@ -183,6 +192,66 @@ Then('the diagnostics logging modal should be open', async () => {
 });
 Then('no modal should be open', async () => {
 	expect((await inspectScenarioOverlays()).modal).toBeNull();
+});
+Then('the prompt modal should be open', async () => {
+	expect((await inspectScenarioOverlays()).modal?.kind).toBe('prompt');
+});
+Then(
+	'the prompt modal field {string} should have value {string}',
+	async (_w, field: string, expected: string) => {
+		const o = await inspectScenarioOverlays();
+		expect(o.modal?.kind).toBe('prompt');
+		const found = o.modal?.promptFields.find((f) => f.path === field || f.label === field);
+		expect(found, JSON.stringify(o.modal?.promptFields)).toBeDefined();
+		expect(found?.value).toBe(expected);
+	},
+);
+Then(
+	'the prompt modal field {string} should show an error containing {string}',
+	async (_w, field: string, expected: string) => {
+		const o = await inspectScenarioOverlays();
+		expect(o.modal?.kind).toBe('prompt');
+		const found = o.modal?.promptFields.find((f) => f.path === field || f.label === field);
+		expect(found?.error ?? '', JSON.stringify(o.modal?.promptFields)).toContain(expected);
+	},
+);
+Then('the single-select suggest modal should be open', async () => {
+	expect((await inspectScenarioOverlays()).modal?.kind).toBe('suggestSingle');
+});
+Then('the multi-select suggest modal should be open', async () => {
+	expect((await inspectScenarioOverlays()).modal?.kind).toBe('suggestMultiple');
+});
+Then('the suggest modal should list:', async (_w, table: PickleTable) => {
+	const o = await inspectScenarioOverlays();
+	expect(['suggestSingle', 'suggestMultiple']).toContain(o.modal?.kind);
+	expect(o.modal?.suggestItems.map((i) => i.title)).toEqual(colValues(table));
+});
+Then(
+	'the suggest modal item {string} should have folder {string}',
+	async (_w, title: string, expectedFolder: string) => {
+		const o = await inspectScenarioOverlays();
+		const found = o.modal?.suggestItems.find((i) => i.title === title);
+		expect(found?.folder).toBe(expectedFolder);
+	},
+);
+Then(
+	'the suggest modal item {string} should be {word}',
+	async (_w, title: string, state: string) => {
+		const mode = expectWord(state, ['checked', 'unchecked', 'selected'] as const);
+		const o = await inspectScenarioOverlays();
+		const found = o.modal?.suggestItems.find((i) => i.title === title);
+		expect(found, JSON.stringify(o.modal?.suggestItems)).toBeDefined();
+		if (mode === 'selected') expect(found?.selected).toBe(true);
+		else expect(found?.checked).toBe(mode === 'checked');
+	},
+);
+Then('the command {string} should be {word}', async (_w, commandId: string, state: string) => {
+	const mode = expectWord(state, ['available', 'unavailable'] as const);
+	const o = await invokeBddUiOverlays({ action: 'checkCommand', commandId });
+	expect(o.checkedCommandAvailable).toBe(mode === 'available');
+});
+Then('the active note view mode should be {string}', async (w, expectedMode: string) => {
+	expect((await dom(w)).activeMode).toBe(expectedMode);
 });
 Then('the template error modal should show code {string}', async (_w, code: string) => {
 	const o = await inspectScenarioOverlays();

@@ -1,241 +1,103 @@
-import { type App, type Editor, getLanguage, normalizePath, Notice, type TFile } from 'obsidian';
-import {
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
-	type ResolvedEngineConfig,
-} from '@core/search';
+import { type Editor, Notice, type TFile } from 'obsidian';
 import {
 	type CursorSelectionRange,
-	extractTopLevelRhizomeBlocks,
 	formatTemplateDiagnosticsMarkdown,
 	joinRenderedBlocksWithCursors,
 	renderRhizomeTemplate,
 	resolveCodeBlockHeadingLevel,
 	resolveTemplateFolders,
-	type TemplateDiagnostic,
 	type TemplateFolderConfig,
-	type TemplateMetadataObject,
-	type TopLevelRhizomeBlock,
-	type VaultQueryMatch,
+	TemplateInputState,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
-import { createObsidianContentPort } from './obsidian-content-adapter';
+import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
 import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
-import { type TemplateBlockErrorGroup } from '../ui/template-error-modal';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
-import { trackDevPromise } from './dev-quiescence';
+import { type DevTrackedCycle, startDevTrackedCycle, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
+import { createObsidianContentPort } from './obsidian-content-adapter';
 import { runCreateNoteFromTemplateSession } from './template-create-runner';
+import { replaceEditorSelectionWithCursors } from './template-cursor-selections';
 import {
-	replaceEditorSelectionWithCursors,
-	resolveTriggerActiveNote,
-} from './template-cursor-selections';
-import { buildTemplateMetadataSnapshot } from './template-folder-ladder';
-import { VaultPropertyTypeStore } from './vault-property-type-store';
-import {
-	resolveDefaultTimeZone,
-	resolveHostDocument,
-	toVaultQueryMatch,
-} from './vault-query-runner';
+	buildFenceInfoDiagnostic,
+	createSessionInputPort,
+	prepareTemplateSession,
+	readPartialOrLayoutFile,
+	resolveVaultHostMatch,
+} from './template-session';
 
 export interface CreateNoteFromTemplateResult {
 	readonly ok: boolean;
+	readonly cancelled?: boolean | undefined;
 	readonly createdFiles: readonly TFile[];
 	readonly errorGroups: readonly TemplateBlockErrorGroup[];
 }
 
 export interface InsertFromTemplateResult {
 	readonly ok: boolean;
+	readonly cancelled?: boolean | undefined;
 	readonly insertedMarkdown: string;
 	readonly errorGroups: readonly TemplateBlockErrorGroup[];
 }
 
-interface PreparedTemplateSession {
-	readonly referenceTimeMs: number;
-	readonly timeZone: string;
-	readonly vaultName: string;
-	readonly language: string;
-	readonly folderConfig: TemplateFolderConfig;
-	readonly resolvedConfig: ResolvedEngineConfig;
-	readonly blocks: readonly TopLevelRhizomeBlock[];
-	readonly templateMeta: TemplateMetadataObject;
-	readonly activeNote: VaultQueryMatch | null;
-}
-
-async function readPartialOrLayoutFile(
-	app: App,
-	vaultRelativePath: string,
-): Promise<string | null> {
-	const normalized = normalizePath(vaultRelativePath);
-	const vaultWithLookup = app.vault as {
-		getFileByPath?: (path: string) => TFile | null;
-	};
-	const matchedFile =
-		typeof vaultWithLookup.getFileByPath === 'function'
-			? (vaultWithLookup.getFileByPath(normalized) ?? undefined)
-			: app.vault.getMarkdownFiles().find((f) => f.path === normalized);
-	if (matchedFile) {
-		const cache = app.metadataCache.getFileCache(matchedFile);
-		if (
-			hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
-		) {
-			return null;
-		}
-		return app.vault.cachedRead(matchedFile);
-	}
-	try {
-		return await app.vault.adapter.read(normalized);
-	} catch {
-		return null;
-	}
-}
-
-async function prepareTemplateSession(
-	plugin: RhizomePlugin,
-	templateFile: TFile,
-	activeFileOverride?: TFile | null,
-): Promise<PreparedTemplateSession | null> {
-	const referenceTimeMs = Date.now();
-	const timeZone = resolveDefaultTimeZone();
-	const workspaceWithActive = plugin.app.workspace as {
-		getActiveFile?: () => TFile | null;
-	};
-	const activeFileAtTrigger =
-		activeFileOverride !== undefined
-			? activeFileOverride
-			: typeof workspaceWithActive.getActiveFile === 'function'
-				? workspaceWithActive.getActiveFile()
-				: null;
-
-	if (typeof plugin.waitForVaultReady === 'function') {
-		await plugin.waitForVaultReady();
-	}
-
-	let templateText: string;
-	try {
-		templateText =
-			typeof plugin.app.vault.read === 'function'
-				? await plugin.app.vault.read(templateFile)
-				: await plugin.app.vault.cachedRead(templateFile);
-	} catch (err: unknown) {
-		plugin.loggerAdapter?.log(
-			'error',
-			`Failed to read template file ${markSensitive(templateFile.path)}`,
-			{
-				source: 'template.run',
-				error: markSensitive(String(err)),
-			},
-		);
-		new Notice(`Could not read template "${templateFile.path}".`);
-		return null;
-	}
-
-	const blocks = extractTopLevelRhizomeBlocks(templateText, {
-		configDir: plugin.app.vault.configDir,
-	});
-	if (blocks.length === 0) {
-		new Notice(
-			`No top-level \`\`\`rhizome or \`\`\`rhizome-sample codeblocks found in "${templateFile.path}".`,
-		);
-		return null;
-	}
-
-	const folderConfig: TemplateFolderConfig = {
-		rhizomeFolder: plugin.settings.rhizomeFolder,
-		configDir: plugin.app.vault.configDir,
-	};
-
-	const typeStore =
-		plugin.propertyTypeStore ?? new VaultPropertyTypeStore(plugin.app, plugin.loggerAdapter);
-	await typeStore.ensureFresh();
-	const resolvedConfig = typeStore.getEngineConfig(timeZone);
-
-	const templateMeta = await buildTemplateMetadataSnapshot(
-		plugin.app,
-		templateFile,
-		folderConfig,
-		plugin.settings.newNoteDefaultFolderRung ?? 'notebookNavigator',
-		resolvedConfig,
-		{
-			templateText,
-			activeFileOverride: activeFileAtTrigger,
-		},
-	);
-
-	const vaultWithGetName = plugin.app.vault as { getName?: () => string };
-	const vaultName =
-		typeof vaultWithGetName.getName === 'function' ? vaultWithGetName.getName() : '';
-	const language = typeof getLanguage === 'function' ? getLanguage() : 'en';
-	const activeNote = await resolveTriggerActiveNote(plugin, resolvedConfig, activeFileAtTrigger);
-
-	return {
-		referenceTimeMs,
-		timeZone,
-		vaultName,
-		language,
-		folderConfig,
-		resolvedConfig,
-		blocks,
-		templateMeta,
-		activeNote,
-	};
-}
-
-function buildFenceInfoDiagnostic(block: TopLevelRhizomeBlock): TemplateDiagnostic | null {
-	if (!block.fenceInfoError) {
-		return null;
-	}
-	return Object.freeze({
-		code: 'TEMPLATE_SYNTAX_ERROR',
-		severity: 'error',
-		issue: block.fenceInfoError.issue,
-		hint: block.fenceInfoError.hint,
-		span: null,
-		file: null,
-	});
-}
-
-/**
- * Executes `"newNote"` mode on `templateFile`: preflights `CreateBlocks` (or promoted `InsertBlocks`)
- * in memory with shared `referenceTimeMs` and `TargetPathClaimRegistry`, aborts with zero vault writes
- * if any block fails, and commits creations (`vault.create`) and `prepend`/`append` edits (`vault.process`).
- */
 async function executeCreateNoteFromTemplateImpl(
 	plugin: RhizomePlugin,
 	templateFile: TFile,
-	activeFileOverride?: TFile | null,
+	activeFileOverride: TFile | null | undefined,
+	devCycle: DevTrackedCycle | null,
 ): Promise<CreateNoteFromTemplateResult> {
 	const session = await prepareTemplateSession(plugin, templateFile, activeFileOverride);
 	if (!session) {
 		return { ok: false, createdFiles: [], errorGroups: [] };
 	}
-	return runCreateNoteFromTemplateSession(plugin, templateFile, {
-		...session,
-		readPartialOrLayoutFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
-		buildFenceInfoDiagnostic,
-	});
+	return runCreateNoteFromTemplateSession(
+		plugin,
+		templateFile,
+		{
+			...session,
+			readPartialOrLayoutFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
+			buildFenceInfoDiagnostic,
+		},
+		{
+			inputPort: createSessionInputPort(plugin, devCycle),
+			inputState: new TemplateInputState(),
+		},
+	);
 }
 
+/**
+ * Executes `"newNote"` mode on `templateFile` under `LongFormRenderBudget` with interactive
+ * `PromptModal` and `SuggestModal` prompts enabled, aborting with zero writes on error or `Escape`.
+ */
 export function executeCreateNoteFromTemplate(
 	plugin: RhizomePlugin,
 	templateFile: TFile,
 	activeFileOverride?: TFile | null,
 ): Promise<CreateNoteFromTemplateResult> {
-	const promise = executeCreateNoteFromTemplateImpl(plugin, templateFile, activeFileOverride);
-	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.createNote') : promise;
+	if (__DEV__) {
+		return (async () => {
+			const dc = startDevTrackedCycle(plugin.app, 'template.createNote');
+			try {
+				return await executeCreateNoteFromTemplateImpl(
+					plugin,
+					templateFile,
+					activeFileOverride,
+					dc,
+				);
+			} finally {
+				dc.finish();
+			}
+		})();
+	}
+	return executeCreateNoteFromTemplateImpl(plugin, templateFile, activeFileOverride, null);
 }
 
-/**
- * Executes `"atCursor"` mode on `templateFile`: renders all top-level `rhizome` and `rhizome-sample`
- * blocks in memory against the real `hostFile` (`this`), collecting rendered Markdown (including
- * inline `[!danger]` error callouts if any block fails) and inserting all blocks joined by `\n\n`
- * in a single `editor.replaceSelection(...)` call so one Undo reverts the entire insertion.
- */
 async function executeInsertFromTemplateImpl(
 	plugin: RhizomePlugin,
 	editor: Editor,
 	hostFile: TFile | null,
 	templateFile: TFile,
+	devCycle: DevTrackedCycle | null,
 ): Promise<InsertFromTemplateResult> {
 	const session = await prepareTemplateSession(plugin, templateFile, hostFile);
 	if (!session) {
@@ -249,26 +111,9 @@ async function executeInsertFromTemplateImpl(
 		cursorHeadingLevel = resolveCodeBlockHeadingLevel(hostCache?.headings, cursorLineZeroBased);
 	}
 
-	const resolveHostMatch = async (sourcePath: string): Promise<object | null> => {
-		if (sourcePath.length === 0) {
-			return null;
-		}
-		if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) {
-			plugin.backlinkIndex.reconcile();
-		}
-		const doc = resolveHostDocument(
-			plugin.app,
-			sourcePath,
-			session.resolvedConfig,
-			undefined,
-			plugin.loggerAdapter,
-			plugin.backlinkIndex?.snapshot(),
-			(f) => plugin.isIgnoredNote(f),
-			plugin.documentCache,
-		);
-		return doc ? toVaultQueryMatch(doc) : null;
-	};
-
+	const inputPort = createSessionInputPort(plugin, devCycle);
+	const inputState = new TemplateInputState();
+	const contentPort = createObsidianContentPort(plugin, session.resolvedConfig);
 	const errorGroups: TemplateBlockErrorGroup[] = [];
 	const renderedBlocks: Array<{
 		readonly markdown: string;
@@ -299,7 +144,7 @@ async function executeInsertFromTemplateImpl(
 			folders: session.folderConfig,
 			fromPath: block.fromPath,
 			readTemplateFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
-			resolveHost: resolveHostMatch,
+			resolveHost: (sp) => resolveVaultHostMatch(plugin, session.resolvedConfig, sp),
 			runQueries: (qMap) =>
 				plugin.query(qMap, {
 					timeZone: session.timeZone,
@@ -317,6 +162,7 @@ async function executeInsertFromTemplateImpl(
 				headingLevel: cursorHeadingLevel,
 				trigger: 'atCursor',
 				isReactive: false,
+				renderBudget: 'interactive',
 				tabMode: block.tabMode,
 				template: session.templateMeta,
 				activeNote: session.activeNote,
@@ -326,9 +172,15 @@ async function executeInsertFromTemplateImpl(
 				rhizomeFolder: plugin.settings.rhizomeFolder,
 				hostPinned: block.fromPath !== null,
 				...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
-				contentPort: createObsidianContentPort(plugin, session.resolvedConfig),
+				inputPort,
+				inputState,
+				contentPort,
 			},
 		});
+
+		if (res.cancelled === true) {
+			return { ok: false, cancelled: true, insertedMarkdown: '', errorGroups: [] };
+		}
 
 		renderedBlocks.push({
 			markdown: res.markdown,
@@ -347,8 +199,7 @@ async function executeInsertFromTemplateImpl(
 	}
 
 	const joined = joinRenderedBlocksWithCursors(renderedBlocks);
-	const joinedMarkdown = joined.markdown;
-	replaceEditorSelectionWithCursors(editor, joinedMarkdown, joined.cursorSelections);
+	replaceEditorSelectionWithCursors(editor, joined.markdown, joined.cursorSelections);
 
 	if (errorGroups.length > 0) {
 		plugin.loggerAdapter?.log(
@@ -361,43 +212,49 @@ async function executeInsertFromTemplateImpl(
 				errorBlocks: errorGroups.length,
 			},
 		);
-		return { ok: false, insertedMarkdown: joinedMarkdown, errorGroups };
+		return { ok: false, insertedMarkdown: joined.markdown, errorGroups };
 	}
 
 	plugin.loggerAdapter?.log(
 		'debug',
 		`Inserted ${renderedBlocks.length} block(s) from template ${markSensitive(templateFile.path)}`,
-		{
-			source: 'template.run',
-			trigger: 'atCursor',
-			count: renderedBlocks.length,
-		},
+		{ source: 'template.run', trigger: 'atCursor', count: renderedBlocks.length },
 	);
-
-	return { ok: true, insertedMarkdown: joinedMarkdown, errorGroups: [] };
+	return { ok: true, insertedMarkdown: joined.markdown, errorGroups: [] };
 }
 
+/**
+ * Executes `"atCursor"` mode on `templateFile` under `InteractiveRenderBudget` with shared
+ * `@input` state across blocks, aborting silently with zero editor writes on `Escape`.
+ */
 export function executeInsertFromTemplate(
 	plugin: RhizomePlugin,
 	editor: Editor,
 	hostFile: TFile | null,
 	templateFile: TFile,
 ): Promise<InsertFromTemplateResult> {
-	const promise = executeInsertFromTemplateImpl(plugin, editor, hostFile, templateFile);
-	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.insertAtCursor') : promise;
+	if (__DEV__) {
+		return (async () => {
+			const dc = startDevTrackedCycle(plugin.app, 'template.insertAtCursor');
+			try {
+				return await executeInsertFromTemplateImpl(
+					plugin,
+					editor,
+					hostFile,
+					templateFile,
+					dc,
+				);
+			} finally {
+				dc.finish();
+			}
+		})();
+	}
+	return executeInsertFromTemplateImpl(plugin, editor, hostFile, templateFile, null);
 }
 
-/**
- * Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"newNote"`.
- */
+/** Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"newNote"`. */
 export function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): Promise<void> {
-	const workspaceWithActive = plugin.app.workspace as {
-		getActiveFile?: () => TFile | null;
-	};
-	const activeFileAtTrigger =
-		typeof workspaceWithActive.getActiveFile === 'function'
-			? workspaceWithActive.getActiveFile()
-			: null;
+	const activeFileAtTrigger = plugin.app.workspace.getActiveFile();
 	const run = async (): Promise<void> => {
 		const folderConfig: TemplateFolderConfig = {
 			rhizomeFolder: plugin.settings.rhizomeFolder,
@@ -419,9 +276,7 @@ export function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): Promise
 	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openCreatePicker') : promise;
 }
 
-/**
- * Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`.
- */
+/** Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`. */
 export function openInsertFromTemplatePicker(
 	plugin: RhizomePlugin,
 	editor: Editor,

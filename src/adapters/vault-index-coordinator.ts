@@ -205,6 +205,9 @@ export class VaultIndexCoordinator {
 	}
 
 	handleRhizomeFolderChanged(): void {
+		this.plugin.previewInputStore?.pruneOutsideTemplateFolders(
+			this.plugin.getTemplateFolderConfig(),
+		);
 		void runFolderExclusionReconcile(this.eventCtx, 'plugin.handleRhizomeFolderChanged');
 	}
 

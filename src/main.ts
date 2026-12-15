@@ -15,14 +15,9 @@ import { RenderSentinelStore } from './adapters/render-sentinel-store';
 import { processRhizomeCodeBlock } from './adapters/rhizome-codeblock';
 import { RhizomeIconSuggest } from './adapters/rhizome-icon-suggest';
 import { processRhizomeInlineSpans } from './adapters/rhizome-inline-postprocessor';
-import {
-	insertInlineExpressionAtSelection,
-	RhizomeInlineSuggest,
-} from './adapters/rhizome-inline-suggest';
-import {
-	openCreateNoteFromTemplatePicker,
-	openInsertFromTemplatePicker,
-} from './adapters/template-runner';
+import { RhizomeInlineSuggest } from './adapters/rhizome-inline-suggest';
+import { registerRhizomeCommands } from './adapters/template-commands';
+import { TemplatePreviewInputStore } from './adapters/template-preview-input-store';
 import { VaultIndexCoordinator } from './adapters/vault-index-coordinator';
 import { VaultPropertyTypeStore } from './adapters/vault-property-type-store';
 import {
@@ -57,6 +52,7 @@ export default class RhizomePlugin extends Plugin {
 	documentCache!: NormalizedDocumentCache;
 	codeBlockRenderCache!: CodeBlockRenderCache;
 	renderSentinelStore!: RenderSentinelStore;
+	previewInputStore!: TemplatePreviewInputStore;
 	private unloadAbortController: AbortController | null = null;
 
 	override async onload() {
@@ -107,6 +103,8 @@ export default class RhizomePlugin extends Plugin {
 		this.documentCache.setReady(false);
 		this.codeBlockRenderCache = new CodeBlockRenderCache();
 		this.renderSentinelStore = new RenderSentinelStore(this.app, this.loggerAdapter);
+		this.previewInputStore = new TemplatePreviewInputStore();
+		this.previewInputStore.register(this);
 		void this.renderSentinelStore.hydrate();
 		this.activeQueryRoster = new ActiveQueryRoster(
 			this.app,
@@ -151,21 +149,7 @@ export default class RhizomePlugin extends Plugin {
 		this.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, this));
 		this.registerEditorSuggest(new RhizomeInlineSuggest(this.app));
 		this.registerEditorSuggest(new RhizomeIconSuggest(this.app));
-		this.addCommand({
-			id: 'create-note-from-template',
-			name: 'Create new note from template',
-			callback: () => void openCreateNoteFromTemplatePicker(this),
-		});
-		this.addCommand({
-			id: 'insert-from-template',
-			name: 'Insert from template',
-			editorCallback: (ed, ctx) => void openInsertFromTemplatePicker(this, ed, ctx.file),
-		});
-		this.addCommand({
-			id: 'insert-inline-expression',
-			name: 'Insert inline expression',
-			editorCallback: (ed) => insertInlineExpressionAtSelection(ed),
-		});
+		registerRhizomeCommands(this);
 		this.registerEditorExtension(
 			createRhizomeEditorExtension(
 				this.app,

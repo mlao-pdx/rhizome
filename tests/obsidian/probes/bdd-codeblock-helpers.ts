@@ -95,6 +95,7 @@ export function readBddClipboardText(): string {
 export function resetBddCodeblockTestState(plugin: RhizomePlugin): void {
 	getClipboardState().buffer = '';
 	(plugin as { devReleaseStandby?: () => void }).devReleaseStandby?.();
+	plugin.previewInputStore?.clear();
 	if (typeof document !== 'undefined') {
 		for (const el of Array.from(document.querySelectorAll('[data-rhizome-test-top-icon]'))) {
 			el.remove();

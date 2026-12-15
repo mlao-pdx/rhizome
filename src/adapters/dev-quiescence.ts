@@ -22,9 +22,10 @@ export interface FlushAndSettleOptions {
 	readonly maxIterations?: number | undefined;
 }
 
-/** Handle for a tracked render cycle that may park on the `__DEV__` standby gate. */
+/** Handle for a tracked render cycle that may park on standby or user modal input. */
 export interface DevTrackedCycle {
 	awaitStandbyIfHeld(outerSignal: AbortSignal, cycleSignal: AbortSignal): Promise<void>;
+	awaitUserModal<T>(fn: () => Promise<T>): Promise<T>;
 	finish(): void;
 }
 
@@ -135,21 +136,13 @@ function createDevQuiescenceController(): DevQuiescenceController {
 
 	return {
 		trackPromise<T>(promise: Promise<T>, label: string = 'anonymous'): Promise<T> {
-			if (disposed) {
-				return promise;
-			}
-			const settled = promise.then(
-				() => {
-					inFlight.delete(settled);
-				},
-				() => {
-					inFlight.delete(settled);
-				},
+			if (disposed) return promise;
+			const settled: Promise<void> = promise.then(
+				(): void => void inFlight.delete(settled),
+				(): void => void inFlight.delete(settled),
 			);
 			inFlight.set(settled, label);
-			return promise.finally(() => {
-				inFlight.delete(settled);
-			});
+			return promise.finally(() => void inFlight.delete(settled));
 		},
 
 		startTrackedCycle(label: string = 'anonymous'): DevTrackedCycle {
@@ -217,6 +210,27 @@ function createDevQuiescenceController(): DevQuiescenceController {
 						cycleSignal.addEventListener('abort', onAbort, { once: true });
 					});
 				},
+				awaitUserModal<T>(fn: () => Promise<T>): Promise<T> {
+					if (disposed || finished) return fn();
+					settleTicketNow();
+					let modalPromise: Promise<T>;
+					try {
+						modalPromise = fn();
+					} catch (err) {
+						allocateTicket(`${label}.modalResumed`);
+						throw err;
+					}
+					return modalPromise.then(
+						(val) => {
+							allocateTicket(`${label}.modalResumed`);
+							return val;
+						},
+						(err) => {
+							allocateTicket(`${label}.modalResumed`);
+							throw err;
+						},
+					);
+				},
 				finish(): void {
 					finished = true;
 					settleTicketNow();
@@ -225,68 +239,46 @@ function createDevQuiescenceController(): DevQuiescenceController {
 		},
 
 		holdStandby(): void {
-			if (!disposed) {
-				standbyHeld = true;
-			}
+			if (!disposed) standbyHeld = true;
 		},
 
 		releaseStandby(): void {
 			standbyHeld = false;
-			for (const waiter of [...standbyWaiters]) {
-				waiter.resume();
-			}
+			for (const waiter of [...standbyWaiters]) waiter.resume();
 			standbyWaiters.clear();
 		},
 
 		registerFlushHook(phase: DevFlushPhase, fn: DevFlushHook): () => void {
-			if (disposed) {
-				return () => {};
-			}
+			if (disposed) return () => {};
 			const bucket = hooksByPhase[phase];
 			bucket.add(fn);
-			return () => {
-				bucket.delete(fn);
-			};
+			return () => bucket.delete(fn);
 		},
 
 		notePendingMetadataParse(
 			path: string,
 			safetyTimeoutMs: number = DEFAULT_METADATA_PARSE_SAFETY_MS,
 		): void {
-			if (disposed || typeof path !== 'string') {
-				return;
-			}
+			if (disposed || typeof path !== 'string') return;
 			const key = normalizeTicketPath(path);
-			if (key.length === 0 || !key.toLowerCase().endsWith('.md')) {
-				return;
-			}
+			if (key.length === 0 || !key.toLowerCase().endsWith('.md')) return;
 			const boundedMs = Math.max(10, safetyTimeoutMs);
 			const existing = pendingParses.get(key);
 			if (existing) {
 				window.clearTimeout(existing.timerId);
-				existing.timerId = window.setTimeout(() => {
-					settleTicket(key);
-				}, boundedMs);
+				existing.timerId = window.setTimeout(() => settleTicket(key), boundedMs);
 				return;
 			}
 			let resolveFn!: () => void;
 			const promise = new Promise<void>((resolve) => {
 				resolveFn = resolve;
 			});
-			const timerId = window.setTimeout(() => {
-				settleTicket(key);
-			}, boundedMs);
-			pendingParses.set(key, {
-				promise,
-				resolve: resolveFn,
-				timerId,
-			});
+			const timerId = window.setTimeout(() => settleTicket(key), boundedMs);
+			pendingParses.set(key, { promise, resolve: resolveFn, timerId });
 		},
 
 		clearPendingMetadataParse(path: string): void {
-			if (typeof path !== 'string' || path.length === 0) {
-				return;
-			}
+			if (typeof path !== 'string' || path.length === 0) return;
 			settleTicket(normalizeTicketPath(path));
 		},
 

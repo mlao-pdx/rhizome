@@ -64,11 +64,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		computeContentReadPathsHash(plugin.app, paths);
 	let lastHashed: { payload: VaultQueryResult; headingLevel: number; hash: string } | null = null;
 	const computePayloadHash = (payload: VaultQueryResult, headingLevel: number): string => {
-		if (
-			lastHashed &&
-			lastHashed.payload === payload &&
-			lastHashed.headingLevel === headingLevel
-		) {
+		if (lastHashed?.payload === payload && lastHashed.headingLevel === headingLevel) {
 			return lastHashed.hash;
 		}
 		const hash = hashVaultQueryResult(payload, {
@@ -80,8 +76,12 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		lastHashed = { payload, headingLevel, hash };
 		return hash;
 	};
+	const hasPreviewSnapshot = (): boolean =>
+		mount.getSourcePath().length > 0 &&
+		(plugin.previewInputStore?.has(mount.getSourcePath()) ?? false);
 	const canCachePayload = (payload: VaultQueryResult): boolean =>
 		!isTemplatePreview &&
+		!hasPreviewSnapshot() &&
 		allExtractedQueriesExecutable(parsed, payload) &&
 		(plugin.activeQueryRoster?.templateRevision ?? 0) === p.templateRevision;
 
@@ -210,6 +210,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		...(pass1.referencesContent
 			? { extraHash: () => resolveContentHash(trackedContentReadPaths) }
 			: {}),
+		...(sourcePathAtSub.length > 0 ? { mountSourcePath: sourcePathAtSub } : {}),
 		...(!isTemplatePreview && sourcePathAtSub.length > 0
 			? { sourcePath: sourcePathAtSub }
 			: {}),
@@ -230,7 +231,8 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 
 	const currentTemplateRevAtMount = plugin.activeQueryRoster?.templateRevision ?? 0;
 	const stateRevisionBeforeQuery = plugin.activeQueryRoster?.stateRevision ?? 0;
-	const rawRemountHit = !isTemplatePreview
+	const skipRenderCache = isTemplatePreview || hasPreviewSnapshot();
+	const rawRemountHit = !skipRenderCache
 		? renderCache?.getRemountHit(
 				sourcePathAtSub,
 				source,
@@ -295,7 +297,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	};
 
 	const flight =
-		renderCache && !isTemplatePreview
+		renderCache && !skipRenderCache
 			? renderCache.getOrRunInFlight(
 					{
 						sourcePath: sourcePathAtSub,

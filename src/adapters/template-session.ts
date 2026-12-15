@@ -1,0 +1,272 @@
+import { type App, getLanguage, MarkdownView, normalizePath, Notice, type TFile } from 'obsidian';
+import {
+	hasInternalRhizomeFlag,
+	INTERNAL_RHIZOME_CODES,
+	type ResolvedEngineConfig,
+} from '@core/search';
+import {
+	extractSinglePartialOrLayoutBlock,
+	extractTopLevelRhizomeBlocks,
+	isPathInPartialsOrLayoutsFolder,
+	type InteractiveInputPort,
+	type TemplateDiagnostic,
+	type TemplateFolderConfig,
+	type TemplateMetadataObject,
+	type TopLevelRhizomeBlock,
+	type VaultQueryMatch,
+} from '@core/templates';
+import type RhizomePlugin from '../main';
+import { ObsidianInteractiveInputAdapter } from '../ui/obsidian-interactive-input-adapter';
+import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
+import type { DevTrackedCycle } from './dev-quiescence';
+import { markSensitive } from './logger-format';
+import { resolveTriggerActiveNote } from './template-cursor-selections';
+import { buildTemplateMetadataSnapshot } from './template-folder-ladder';
+import { VaultPropertyTypeStore } from './vault-property-type-store';
+import {
+	resolveDefaultTimeZone,
+	resolveHostDocument,
+	toVaultQueryMatch,
+} from './vault-query-runner';
+
+export interface PreparedTemplateSession {
+	readonly referenceTimeMs: number;
+	readonly timeZone: string;
+	readonly vaultName: string;
+	readonly language: string;
+	readonly folderConfig: TemplateFolderConfig;
+	readonly resolvedConfig: ResolvedEngineConfig;
+	readonly blocks: readonly TopLevelRhizomeBlock[];
+	readonly templateMeta: TemplateMetadataObject;
+	readonly activeNote: VaultQueryMatch | null;
+}
+
+export type PrepareTemplateSessionOutcome =
+	| { readonly kind: 'ready'; readonly session: PreparedTemplateSession }
+	| { readonly kind: 'aborted' }
+	| {
+			readonly kind: 'validationFailed';
+			readonly errorGroups: readonly TemplateBlockErrorGroup[];
+	  };
+
+export interface PrepareTemplateSessionOptions {
+	readonly activeFileOverride?: TFile | null | undefined;
+	readonly flushOpenEditors?: boolean | undefined;
+	readonly validatePartialOrLayoutSingleBlock?: boolean | undefined;
+}
+
+export async function readPartialOrLayoutFile(
+	app: App,
+	vaultRelativePath: string,
+): Promise<string | null> {
+	const normalized = normalizePath(vaultRelativePath);
+	const matchedFile = app.vault.getFileByPath(normalized);
+	if (matchedFile) {
+		const cache = app.metadataCache.getFileCache(matchedFile);
+		if (
+			hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
+		) {
+			return null;
+		}
+		return app.vault.cachedRead(matchedFile);
+	}
+	try {
+		return await app.vault.adapter.read(normalized);
+	} catch {
+		return null;
+	}
+}
+
+export function buildFenceInfoDiagnostic(block: TopLevelRhizomeBlock): TemplateDiagnostic | null {
+	if (!block.fenceInfoError) return null;
+	return Object.freeze({
+		code: 'TEMPLATE_SYNTAX_ERROR',
+		severity: 'error',
+		issue: block.fenceInfoError.issue,
+		hint: block.fenceInfoError.hint,
+		span: null,
+		file: null,
+	});
+}
+
+export function createSessionInputPort(
+	plugin: RhizomePlugin,
+	devCycle: DevTrackedCycle | null,
+): InteractiveInputPort {
+	return new ObsidianInteractiveInputAdapter(
+		plugin.app,
+		devCycle ? { wrapModalWait: (fn) => devCycle.awaitUserModal(fn) } : undefined,
+	);
+}
+
+export function resolveVaultHostMatch(
+	plugin: RhizomePlugin,
+	resolvedConfig: ResolvedEngineConfig,
+	sourcePath: string,
+): object | null {
+	if (sourcePath.length === 0) return null;
+	if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) plugin.backlinkIndex.reconcile();
+	const doc = resolveHostDocument(
+		plugin.app,
+		sourcePath,
+		resolvedConfig,
+		undefined,
+		plugin.loggerAdapter,
+		plugin.backlinkIndex?.snapshot(),
+		(f) => plugin.isIgnoredNote(f),
+		plugin.documentCache,
+	);
+	return doc ? toVaultQueryMatch(doc) : null;
+}
+
+/** Flushes unsaved editor buffers (`view.save()`) across open Markdown leaves for `targetFile`. */
+export async function flushOpenMarkdownViewsForFile(
+	plugin: RhizomePlugin,
+	targetFile: TFile,
+): Promise<void> {
+	const targetNorm = normalizePath(targetFile.path);
+	const seenViews = new Set<unknown>();
+	const maybeSaveView = async (view: unknown): Promise<void> => {
+		if (!view || seenViews.has(view)) return;
+		seenViews.add(view);
+		const mdLike = view as {
+			readonly file?: { readonly path?: unknown } | null;
+			readonly save?: () => Promise<void>;
+		};
+		if (
+			typeof mdLike.file?.path === 'string' &&
+			normalizePath(mdLike.file.path) === targetNorm &&
+			typeof mdLike.save === 'function'
+		) {
+			await mdLike.save();
+		}
+	};
+	for (const leaf of plugin.app.workspace.getLeavesOfType('markdown')) {
+		await maybeSaveView(leaf.view);
+	}
+	await maybeSaveView(plugin.app.workspace.getActiveViewOfType(MarkdownView));
+}
+
+export async function prepareTemplateSessionOutcome(
+	plugin: RhizomePlugin,
+	templateFile: TFile,
+	options?: PrepareTemplateSessionOptions,
+): Promise<PrepareTemplateSessionOutcome> {
+	const referenceTimeMs = Date.now();
+	const timeZone = resolveDefaultTimeZone();
+	const activeFileAtTrigger =
+		options?.activeFileOverride !== undefined
+			? options.activeFileOverride
+			: plugin.app.workspace.getActiveFile();
+
+	if (options?.flushOpenEditors) {
+		await flushOpenMarkdownViewsForFile(plugin, templateFile);
+	}
+	if (typeof plugin.waitForVaultReady === 'function') {
+		await plugin.waitForVaultReady();
+	}
+
+	let templateText: string;
+	try {
+		templateText =
+			typeof plugin.app.vault.read === 'function'
+				? await plugin.app.vault.read(templateFile)
+				: await plugin.app.vault.cachedRead(templateFile);
+	} catch (err: unknown) {
+		plugin.loggerAdapter?.log(
+			'error',
+			`Failed to read template file ${markSensitive(templateFile.path)}`,
+			{ source: 'template.run', error: markSensitive(String(err)) },
+		);
+		new Notice(`Could not read template "${templateFile.path}".`);
+		return { kind: 'aborted' };
+	}
+
+	const folderConfig: TemplateFolderConfig = {
+		rhizomeFolder: plugin.settings.rhizomeFolder,
+		configDir: plugin.app.vault.configDir,
+	};
+
+	let blocks: readonly TopLevelRhizomeBlock[];
+	if (
+		options?.validatePartialOrLayoutSingleBlock &&
+		isPathInPartialsOrLayoutsFolder(templateFile.path, folderConfig)
+	) {
+		const extracted = extractSinglePartialOrLayoutBlock(templateText, {
+			filepath: templateFile.path,
+			folderConfig,
+		});
+		if (!extracted.ok) {
+			const localDiag: TemplateDiagnostic = Object.freeze({
+				...extracted.diagnostic,
+				file: null,
+			});
+			return {
+				kind: 'validationFailed',
+				errorGroups: Object.freeze([
+					{
+						blockIndex: 0,
+						blockCount: 1,
+						fenceStartLine: localDiag.span?.startLine ?? 1,
+						bodyStartLine: 1,
+						source: templateText,
+						diagnostics: Object.freeze([localDiag]),
+					},
+				]),
+			};
+		}
+		blocks = Object.freeze([extracted.block]);
+	} else {
+		blocks = extractTopLevelRhizomeBlocks(templateText, {
+			configDir: plugin.app.vault.configDir,
+		});
+		if (blocks.length === 0) {
+			new Notice(
+				`No top-level \`\`\`rhizome or \`\`\`rhizome-sample codeblocks found in "${templateFile.path}".`,
+			);
+			return { kind: 'aborted' };
+		}
+	}
+
+	const typeStore =
+		plugin.propertyTypeStore ?? new VaultPropertyTypeStore(plugin.app, plugin.loggerAdapter);
+	await typeStore.ensureFresh();
+	const resolvedConfig = typeStore.getEngineConfig(timeZone);
+	const templateMeta = await buildTemplateMetadataSnapshot(
+		plugin.app,
+		templateFile,
+		folderConfig,
+		plugin.settings.newNoteDefaultFolderRung ?? 'notebookNavigator',
+		resolvedConfig,
+		{ templateText, activeFileOverride: activeFileAtTrigger },
+	);
+	const vaultWithGetName = plugin.app.vault as { getName?: () => string };
+	const vaultName =
+		typeof vaultWithGetName.getName === 'function' ? vaultWithGetName.getName() : '';
+	const language = typeof getLanguage === 'function' ? getLanguage() : 'en';
+	const activeNote = await resolveTriggerActiveNote(plugin, resolvedConfig, activeFileAtTrigger);
+
+	return {
+		kind: 'ready',
+		session: {
+			referenceTimeMs,
+			timeZone,
+			vaultName,
+			language,
+			folderConfig,
+			resolvedConfig,
+			blocks,
+			templateMeta,
+			activeNote,
+		},
+	};
+}
+
+export async function prepareTemplateSession(
+	plugin: RhizomePlugin,
+	templateFile: TFile,
+	activeFileOverride?: TFile | null,
+): Promise<PreparedTemplateSession | null> {
+	const res = await prepareTemplateSessionOutcome(plugin, templateFile, { activeFileOverride });
+	return res.kind === 'ready' ? res.session : null;
+}

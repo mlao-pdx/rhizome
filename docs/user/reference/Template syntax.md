@@ -23,17 +23,17 @@ See [[Reference/Filter syntax|Filter syntax]] for query expressions and [[Refere
 
 Every `@`-prefixed name is read-only and provided by Rhizome (user variables cannot start with `@`):
 
-| Name                                                                                                   | Value                                                                                                                                                                              |
-| :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, … | Relative dates and times pinned to a single timestamp for the entire render pass.                                                                                                  |
-| `@vault`, `@tz`, `@language`, `@platform.isDesktop`, `@platform.isMobile`                              | Current vault name, timezone (`America/Los_Angeles`, etc.), interface language, and device flags.                                                                                  |
-| `@trigger`, `@template`, `@target`, `@frontmatter`                                                     | Active execution mode, template path, staged output note path, and staged YAML frontmatter.                                                                                        |
-| `@active`                                                                                              | Snapshot of the note focused in your workspace when you ran a one-time template command (`null` when no Markdown note was focused, on `001`-excluded notes, or inside live views). |
-| `@created`                                                                                             | Ordered list of notes already created or updated by earlier `{% target %}` blocks during **Create new note from template** (`[]` in **Insert from template** and live views).      |
-| `@loop`                                                                                                | Loop counters and neighbors inside `{% for %}` (`index`, `index0`, `rindex`, `first`, `last`, `length`, `prev`, `next`, `parentloop`).                                             |
-| `@item`                                                                                                | The current element inside collection filters such as `\| where:`, `\| map:`, `\| pick:`, and `\| list:`.                                                                          |
-| `@prev`, `@next`                                                                                       | The previous and next sequence elements inside collection filters after `\| window` (`null` at sequence boundaries or when unpinned).                                              |
-| `@input`                                                                                               | User answers collected by interactive template prompts (`{}` during live codeblock previews).                                                                                      |
+| Name                                                                                                   | Value                                                                                                                                                                                                                                |
+| :----------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@thismonth`, `@thisquarter`, `@thisyear`, … | Relative dates and times pinned to a single timestamp for the entire render pass.                                                                                                                                                    |
+| `@vault`, `@tz`, `@language`, `@platform.isDesktop`, `@platform.isMobile`                              | Current vault name, timezone (`America/Los_Angeles`, etc.), interface language, and device flags.                                                                                                                                    |
+| `@trigger`, `@template`, `@target`, `@frontmatter`                                                     | Active execution mode, template path, staged output note path, and staged YAML frontmatter.                                                                                                                                          |
+| `@active`                                                                                              | Snapshot of the note focused in your workspace when you ran a one-time template command (`null` when no Markdown note was focused, on `001`-excluded notes, or inside live views).                                                   |
+| `@created`                                                                                             | Ordered list of notes already created or updated by earlier `{% target %}` blocks during **Create new note from template** (or simulated by **Collect template inputs**; `[]` in **Insert from template** and un-seeded live views). |
+| `@loop`                                                                                                | Loop counters and neighbors inside `{% for %}` (`index`, `index0`, `rindex`, `first`, `last`, `length`, `prev`, `next`, `parentloop`).                                                                                               |
+| `@item`                                                                                                | The current element inside collection filters such as `\| where:`, `\| map:`, `\| pick:`, and `\| list:`.                                                                                                                            |
+| `@prev`, `@next`                                                                                       | The previous and next sequence elements inside collection filters after `\| window` (`null` at sequence boundaries or when unpinned).                                                                                                |
+| `@input`                                                                                               | Read-only record of user answers collected by `{% prompt %}` and `{% suggest %}` during **Create new note from template**, **Insert from template**, or **Collect template inputs** (`{}` in un-seeded live views).                  |
 
 ---
 
@@ -100,6 +100,8 @@ Last updated: `◊ this.file.modified | date: "YYYY-MM-DD"`
 | `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`                  | Adjusts heading levels produced by `\| heading` and `\| content` relative to the surrounding section.                                                                                     |
 | `{% callout [<type> [, <title>]] [, fold: "open" \| "closed"] %}...{% endcallout %}` | Wraps rendered content in an Obsidian `> [!type]` callout (defaulting to `note`, with `+` for `"open"`, `-` for `"closed"`, and nested callout support).                                  |
 | `{% cursor [<expr>] %}`                                                              | Places a cursor (or selects the rendered `<expr>` text) in the editor when a one-time template runs; live codeblocks render `<expr>` in place without moving your cursor.                 |
+| `{% prompt [<type>:] <default> as <VarPath>, ... %}`                                 | Opens a form modal collecting scalar values (`text`, `multiline`, `number`, `checkbox`, `date`, `datetime`) into `@input.<VarPath>`.                                                      |
+| `{% suggest <candidates> as <VarPath> [, multiple: <bool>] %}`                       | Opens a fuzzy single-select or multi-select picker modal over `<candidates>` and stores the chosen item(s) in `@input.<VarPath>`.                                                         |
 | `{% target <path> [, mode: <expr>, marker: <expr>] %}`                               | Sets the output `.md` path when running a one-time template, with optional `mode:` (`"create"`, `"if_missing"`, `"prepend"`, `"append"`, or `["prepend", "append"]`) and `marker:` label. |
 | `{% frontmatter <expr> [as <key>], ... %}`                                           | Stages YAML frontmatter keys to be written atomically when a one-time template runs.                                                                                                      |
 | `{% raw %}...{% endraw %}`                                                           | Outputs `{{` and `{%` characters literally without evaluating them.                                                                                                                       |
@@ -197,6 +199,67 @@ Spawned from {{ @active | wikilink }}:
 Next action: {% cursor "Assign owners" %}
 ```
 ````
+
+### Interactive inputs and preview testing (`{% prompt %}`, `{% suggest %}`, `@input`)
+
+%% ◊ doc-screenshot: interactive-prompt-and-suggest-modals %%
+
+**Purpose:** Collect structured values or fuzzy selections from the user when running **Create new note from template** or **Insert from template**, or test interactive branches while authoring templates, partials, and layouts.
+
+**Syntax:**
+
+```liquid
+{% prompt "Untitled" as title, multiline: "" as summary, date: @today as due %}
+{% suggest query.projects as project %}
+{% suggest ["research", "draft", "review"] as labels, multiple: true %}
+```
+
+**Options and parameters:**
+
+- **`{% prompt [<type>:] <default> as <VarPath>, ... %}`:** Opens one **Template inputs** modal containing every unskipped field in that tag:
+  - `text:` (default when `<type>:` is omitted) — Single-line text input (`""` when `<default>` is `null`); focuses and selects the first text field on open. Press `Enter` to submit.
+  - `multiline:` — Multi-line text area (`""` when `<default>` is `null`). `Enter` inserts a line break; press `Cmd+Enter` / `Ctrl+Enter` or select **Submit** to confirm.
+  - `number:` — Numeric input (`null` when left blank; inline error keeps the modal open if non-numeric text is entered).
+  - `checkbox:` — Boolean toggle (`true` or `false`).
+  - `date:` — Calendar date picker (`"YYYY-MM-DD"`, or `null` when left blank).
+  - `datetime:` — Local date-and-time picker (`"YYYY-MM-DDTHH:mm"` or `"YYYY-MM-DDTHH:mm:ss"`, or `null` when left blank).
+- **`{% suggest <candidates> [, ...] [, multiple: <bool>] %}`:** Opens one fuzzy picker per `<candidates> as <VarPath>` argument:
+  - Note candidates display each note's basename above its parent folder path while binding the full note record to `@input.<VarPath>` (so `@input.project | wikilink` and `@input.project.properties.status` work directly).
+  - Single-select (`multiple` omitted or `false`) requires at least one candidate and binds the chosen item to `@input.<VarPath>`.
+  - Multi-select (`multiple: true`) accepts zero or more candidates: use `ArrowUp` / `ArrowDown` to move the highlight, press `Enter` or `Tab` (or select a row) to toggle checkmarks while keeping `Space` free for filtering text, and press `Cmd+Enter` / `Ctrl+Enter` or select **Submit** to return a list in candidate order.
+- **Humanized labels:** Dotted `<VarPath>` names format automatically into readable modal labels (`scene.actNumber` displays as `Scene → Act number`).
+
+**Default behavior and constraints:**
+
+- **Shared `@input` state across blocks, partials, and layouts:** Answers persist in `@input.<VarPath>` for the entire template run. If a later block or partial prompts for a `<VarPath>` that was already answered with a compatible type (or a valid candidate in `{% suggest %}`), Rhizome reuses the existing answer instead of opening another modal.
+- **Cancellation:** Pressing `Escape` or selecting **Cancel** on any modal aborts the entire template run with zero files created and zero editor changes.
+- **No prompts inside loops:** `{% prompt %}` and `{% suggest %}` are allowed inside `{% if %}` / `{% case %}` branches, `{% render %}` partials, and `{% layout %}` frames, but cannot appear inside `{% for %}` loops (or partials called from inside a `{% for %}` loop).
+- **Layouts that collect inputs:** When a `{% layout %}` runs `{% prompt %}` or `{% suggest %}`, place any child expressions that read `@input.*` inside named `{% block %}` tags so the layout collects those answers first.
+
+**Previewing inputs while authoring:**
+
+- Live codeblocks never open modals automatically (`@input` defaults to `{}`).
+- While viewing or editing a note inside `<Rhizome folder>/templates/`, `<Rhizome folder>/partials/`, or `<Rhizome folder>/layouts/` (in either Live Preview or Reading view), run **Collect template inputs** from the command palette to answer its modals in memory without creating or editing any vault files.
+- Open previews for that note refresh in place with your `@input` answers and any simulated `@created` notes from earlier `{% target %}` blocks. Re-running **Collect template inputs** pre-fills your previous answers; running **Reset template preview inputs** (or closing all tabs for that note) clears the preview state.
+
+**Example:**
+
+````markdown
+```rhizome active
+{%- query projects -%}
+  file.parent == "Documentation/Examples" and #project
+{%- endquery -%}
+{%- prompt "Kickoff Notes" as meeting.title, date: @today as meeting.date -%}
+{%- suggest query.projects as meeting.project -%}
+{%- target ("Meetings/" | append: @input.meeting.title) -%}
+{%- frontmatter @input.meeting.date as date, (@input.meeting.project | wikilink) as project -%}
+# {{ @input.meeting.title }}
+
+Project: {{ @input.meeting.project | wikilink }}
+```
+````
+
+**Related:** [[Reference/Glossary#Rhizome folder|Rhizome folder]], [[Reference/Glossary#Target note|Target note]], [[Explanation/Reading sample walkthroughs|Reading sample walkthroughs]].
 
 ---
 
