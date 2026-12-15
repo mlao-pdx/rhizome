@@ -1,0 +1,347 @@
+import type { RhizomeCodeBlockFlavor, TemplateRenderResult } from '@core/templates';
+import { hashVaultQueryResult } from './active-query-roster';
+import { lookupHostHeadingLevel } from './codeblock-lifecycle';
+import type {
+	CodeBlockCycleSpec,
+	CodeBlockFlavorStrategy,
+	CodeBlockMountHandle,
+	CodeBlockPass2Evaluation,
+} from './codeblock-mount-controller';
+import type { ResolvedCodeBlockPass1 } from './codeblock-mount-sentinel';
+import {
+	allExtractedQueriesExecutable,
+	countExtractedQueryRecords,
+	isRuntimeRenderErrorResult,
+} from './codeblock-render-cache';
+import { type DevTrackedCycle, startDevTrackedCycle } from './dev-quiescence';
+import { computeContentReadPathsHash } from './obsidian-content-adapter';
+import type { VaultQueryResult } from './vault-query-runner';
+
+interface CoalescedPass2Result<TExtra> {
+	readonly payload: VaultQueryResult;
+	readonly evalRes: CodeBlockPass2Evaluation<TExtra>;
+	readonly totalRecords: number;
+}
+
+export interface CodeBlockPass2PhaseParams<TExtra> {
+	readonly mount: CodeBlockMountHandle;
+	readonly strategy: CodeBlockFlavorStrategy<TExtra>;
+	readonly flavor: RhizomeCodeBlockFlavor;
+	readonly spec: CodeBlockCycleSpec;
+	readonly pass1: ResolvedCodeBlockPass1;
+	readonly templateRevision: number;
+	readonly effectiveReferencesHost: boolean;
+	readonly referenceTimeMs: number;
+	readonly devCycle: DevTrackedCycle | null;
+	readonly nextGeneration: () => number;
+	readonly onReset: () => void;
+	readonly onSourcePathRename: (newPath: string) => void;
+	readonly restartCycle: () => Promise<void>;
+}
+
+/**
+ * Coordinates Pass-2 `CodeBlockRenderCache` remount/in-flight coalescing, `contentReadPaths`
+ * extra-hash tracking, and reactive `ActiveQueryRoster` `onUpdate` / `onUnchangedPayload` hooks.
+ */
+export async function runMountedCodeBlockPass2Phase<TExtra>(
+	p: CodeBlockPass2PhaseParams<TExtra>,
+): Promise<void> {
+	const { mount, strategy, flavor, spec, pass1 } = p;
+	const { parsed, fromPath, folderConfig, isTemplatePreview, cycleSignal } = spec;
+	const { source, el, ctx, plugin } = mount;
+	const renderCache = plugin.codeBlockRenderCache;
+
+	const queryMap = Object.create(null) as Record<string, string>;
+	for (const q of spec.pass15Queries) queryMap[q.name] = q.query;
+	const frozenQueryMap = Object.freeze(queryMap);
+	const hasPass15Queries = Object.keys(queryMap).length > 0;
+	const hasAnyQueries = parsed.env.queries.length > 0;
+
+	const resolveHeading = (): number =>
+		lookupHostHeadingLevel(plugin, mount.getSourcePath(), ctx, el);
+	let trackedContentReadPaths: readonly string[] | undefined;
+	const resolveContentHash = (paths: readonly string[] | undefined): string | undefined =>
+		computeContentReadPathsHash(plugin.app, paths);
+	let lastHashed: { payload: VaultQueryResult; headingLevel: number; hash: string } | null = null;
+	const computePayloadHash = (payload: VaultQueryResult, headingLevel: number): string => {
+		if (
+			lastHashed &&
+			lastHashed.payload === payload &&
+			lastHashed.headingLevel === headingLevel
+		) {
+			return lastHashed.hash;
+		}
+		const hash = hashVaultQueryResult(payload, {
+			includeHost: p.effectiveReferencesHost,
+			includeLocations: pass1.referencesLocations,
+			includeTopology: pass1.referencesTopology,
+			headingLevel,
+		});
+		lastHashed = { payload, headingLevel, hash };
+		return hash;
+	};
+	const canCachePayload = (payload: VaultQueryResult): boolean =>
+		!isTemplatePreview &&
+		allExtractedQueriesExecutable(parsed, payload) &&
+		(plugin.activeQueryRoster?.templateRevision ?? 0) === p.templateRevision;
+
+	const lookupCachedByPayloadHash = (
+		payload: VaultQueryResult,
+		headingLevel: number,
+	): TemplateRenderResult | undefined =>
+		canCachePayload(payload)
+			? renderCache?.getRenderByPayloadHash(
+					mount.getSourcePath(),
+					source,
+					headingLevel,
+					folderConfig,
+					p.templateRevision,
+					computePayloadHash(payload, headingLevel),
+					flavor,
+					fromPath,
+					resolveContentHash,
+				)
+			: undefined;
+
+	const syncContentAndCacheRender = (
+		payload: VaultQueryResult,
+		evalRes: CodeBlockPass2Evaluation<TExtra>,
+	): void => {
+		const { result, extra, headingLevel } = evalRes;
+		trackedContentReadPaths = result.contentReadPaths;
+		plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
+		if (canCachePayload(payload) && (result.ok || isRuntimeRenderErrorResult(result))) {
+			renderCache?.setRender(
+				mount.getSourcePath(),
+				source,
+				headingLevel,
+				folderConfig,
+				p.templateRevision,
+				plugin.activeQueryRoster?.stateRevision ?? 0,
+				computePayloadHash(payload, headingLevel),
+				payload,
+				result,
+				flavor,
+				extra,
+				fromPath,
+				resolveContentHash(result.contentReadPaths),
+			);
+		}
+	};
+
+	const runOnUpdate = async (
+		newPayload: VaultQueryResult,
+		updateDevCycle: DevTrackedCycle | null,
+	): Promise<void> => {
+		if (mount.outerSignal.aborted || cycleSignal.aborted) return;
+		const generation = p.nextGeneration();
+		const updateStartedAt = Date.now();
+		const totalRecords = countExtractedQueryRecords(parsed, newPayload);
+		const evalRes = await strategy.evaluatePass2(spec, {
+			kind: 'update',
+			payload: newPayload,
+			totalRecords,
+			referenceTimeMs: updateStartedAt,
+			generation,
+			devCycle: updateDevCycle,
+			hasLiveSubscribers: () => mount.isCurrent(generation, cycleSignal),
+			lookupCachedByPayloadHash,
+		});
+		if (evalRes === null || !mount.isCurrent(generation, cycleSignal)) return;
+		syncContentAndCacheRender(newPayload, evalRes);
+		await strategy.commitEvaluated(spec, {
+			kind: 'update',
+			payload: newPayload,
+			result: evalRes.result,
+			extra: evalRes.extra,
+			totalRecords,
+			parseMs: 0,
+			liquidMs: evalRes.liquidMs,
+			standbyAlreadyShown: false,
+			generation,
+			devCycle: updateDevCycle,
+		});
+	};
+	const onUpdate = (newPayload: VaultQueryResult): Promise<void> => {
+		if (__DEV__) {
+			return (async () => {
+				const dc = startDevTrackedCycle(plugin.app, `${strategy.devLabelPrefix}.onUpdate`);
+				try {
+					await runOnUpdate(newPayload, dc);
+				} finally {
+					dc.finish();
+				}
+			})();
+		}
+		return runOnUpdate(newPayload, null);
+	};
+
+	const initialGeneration = p.nextGeneration();
+	const initialHeadingLevel = resolveHeading();
+	const onUnchangedPayload = (stateRev: number, unchangedPayloadHash: string): void => {
+		if (mount.outerSignal.aborted || cycleSignal.aborted) return;
+		if (!isTemplatePreview) {
+			renderCache?.advanceStateRevision(
+				mount.getSourcePath(),
+				source,
+				resolveHeading(),
+				folderConfig,
+				plugin.activeQueryRoster?.templateRevision ?? 0,
+				unchangedPayloadHash,
+				stateRev,
+				flavor,
+				fromPath,
+			);
+		}
+		strategy.onUnchangedPayload?.(spec, stateRev);
+	};
+
+	const sourcePathAtSub = mount.getSourcePath();
+	const subscriptionOptions = {
+		referenceTimeMs: p.referenceTimeMs,
+		signal: cycleSignal,
+		onReset: p.onReset,
+		onSourcePathRename: p.onSourcePathRename,
+		onUnchangedPayload,
+		includeHostInHash: p.effectiveReferencesHost,
+		includeLocationsInHash: pass1.referencesLocations,
+		includeTopologyInHash: pass1.referencesTopology,
+		headingLevel: resolveHeading,
+		...(pass1.referencesContent
+			? { extraHash: () => resolveContentHash(trackedContentReadPaths) }
+			: {}),
+		...(!isTemplatePreview && sourcePathAtSub.length > 0
+			? { sourcePath: sourcePathAtSub }
+			: {}),
+		...(fromPath !== null ? { pinnedFromPath: fromPath } : {}),
+	};
+	const mountOnUpdate =
+		hasAnyQueries || pass1.referencesContent || sourcePathAtSub.length > 0 || fromPath !== null
+			? onUpdate
+			: undefined;
+	const registerWithRoster = (payload: VaultQueryResult): void => {
+		plugin.activeQueryRoster?.register(
+			frozenQueryMap,
+			subscriptionOptions,
+			payload,
+			mountOnUpdate,
+		);
+	};
+
+	const currentTemplateRevAtMount = plugin.activeQueryRoster?.templateRevision ?? 0;
+	const stateRevisionBeforeQuery = plugin.activeQueryRoster?.stateRevision ?? 0;
+	const rawRemountHit = !isTemplatePreview
+		? renderCache?.getRemountHit(
+				sourcePathAtSub,
+				source,
+				initialHeadingLevel,
+				folderConfig,
+				currentTemplateRevAtMount,
+				stateRevisionBeforeQuery,
+				flavor,
+				fromPath,
+				resolveContentHash,
+			)
+		: undefined;
+	const remountExtra =
+		rawRemountHit !== undefined ? strategy.extractRemountExtra(rawRemountHit.extra) : null;
+	if (rawRemountHit !== undefined && remountExtra !== null) {
+		trackedContentReadPaths = rawRemountHit.result.contentReadPaths;
+		strategy.onRemountCacheHit?.(stateRevisionBeforeQuery);
+		registerWithRoster(rawRemountHit.payload);
+		await strategy.commitEvaluated(spec, {
+			kind: 'initial',
+			payload: rawRemountHit.payload,
+			result: rawRemountHit.result,
+			extra: remountExtra.extra,
+			totalRecords: countExtractedQueryRecords(parsed, rawRemountHit.payload),
+			parseMs: pass1.parseDurationMs,
+			liquidMs: 0,
+			standbyAlreadyShown: false,
+			cacheHit: 'remount',
+			generation: initialGeneration,
+			devCycle: p.devCycle,
+		});
+		return;
+	}
+
+	const executeInitial = async (
+		hasLiveSubscribers: () => boolean,
+	): Promise<CoalescedPass2Result<TExtra> | null> => {
+		if (!hasLiveSubscribers()) return null;
+		let initialPayload: VaultQueryResult;
+		if (!hasPass15Queries && !p.effectiveReferencesHost) {
+			initialPayload = Object.freeze({});
+			registerWithRoster(initialPayload);
+		} else {
+			initialPayload = await plugin.query(frozenQueryMap, subscriptionOptions, mountOnUpdate);
+		}
+		if (!hasLiveSubscribers()) return null;
+
+		const totalRecords = countExtractedQueryRecords(parsed, initialPayload);
+		const evalRes = await strategy.evaluatePass2(spec, {
+			kind: 'initial',
+			payload: initialPayload,
+			totalRecords,
+			referenceTimeMs: p.referenceTimeMs,
+			generation: initialGeneration,
+			devCycle: p.devCycle,
+			hasLiveSubscribers,
+			lookupCachedByPayloadHash,
+		});
+		if (evalRes === null) return null;
+		syncContentAndCacheRender(initialPayload, evalRes);
+		return { payload: initialPayload, evalRes, totalRecords };
+	};
+
+	const flight =
+		renderCache && !isTemplatePreview
+			? renderCache.getOrRunInFlight(
+					{
+						sourcePath: sourcePathAtSub,
+						source,
+						headingLevel: initialHeadingLevel,
+						folders: folderConfig,
+						templateRevision: currentTemplateRevAtMount,
+						stateRevision: stateRevisionBeforeQuery,
+						flavor,
+						fromPath,
+					},
+					cycleSignal,
+					executeInitial,
+				)
+			: {
+					promise: executeInitial(
+						() => !mount.outerSignal.aborted && !cycleSignal.aborted,
+					),
+					isLeader: true,
+				};
+
+	const shared = await flight.promise;
+	if (shared === null || !mount.isCurrent(initialGeneration, cycleSignal)) return;
+
+	trackedContentReadPaths = shared.evalRes.result.contentReadPaths;
+	if (!flight.isLeader) {
+		if ((plugin.activeQueryRoster?.stateRevision ?? 0) !== stateRevisionBeforeQuery) {
+			await p.restartCycle();
+			return;
+		}
+		registerWithRoster(shared.payload);
+	} else {
+		plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
+	}
+
+	await strategy.commitEvaluated(spec, {
+		kind: 'initial',
+		payload: shared.payload,
+		result: shared.evalRes.result,
+		extra: shared.evalRes.extra,
+		totalRecords: shared.totalRecords,
+		parseMs: pass1.parseDurationMs,
+		liquidMs: flight.isLeader ? shared.evalRes.liquidMs : 0,
+		standbyAlreadyShown: flight.isLeader && shared.evalRes.standbyShownOnLeader === true,
+		cacheHit: flight.isLeader ? shared.evalRes.cacheHit : 'coalesced',
+		generation: initialGeneration,
+		devCycle: p.devCycle,
+	});
+}
