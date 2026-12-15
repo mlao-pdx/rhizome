@@ -287,11 +287,12 @@ function captureUiOverlaysSnapshot(
 		? Array.from(suggestContainer.querySelectorAll<HTMLElement>('.suggestion-item'))
 		: [];
 
-	const suggestOpen = es
+	const editorSuggestOpen = es
 		? typeof es.isShowingSuggestion === 'function'
 			? Boolean(es.isShowingSuggestion())
 			: Boolean(es.currentSuggest?.isOpen)
-		: suggestItemEls.length > 0;
+		: false;
+	const suggestOpen = editorSuggestOpen || suggestItemEls.length > 0;
 
 	return {
 		modal,
@@ -452,6 +453,14 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 		const es = getEditorSuggestManager(app);
 		es?.currentSuggest?.close?.();
 		for (const s of es?.suggests ?? []) s.close?.();
+		if (typeof document !== 'undefined') {
+			(document.activeElement as HTMLElement | null)?.blur?.();
+			for (const el of Array.from(
+				document.querySelectorAll<HTMLElement>('.suggestion-container'),
+			)) {
+				el.remove();
+			}
+		}
 	} else if (input.action !== 'inspect') {
 		throw new ProbeError(
 			'INVALID_INPUT',

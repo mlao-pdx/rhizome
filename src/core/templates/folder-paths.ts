@@ -12,21 +12,16 @@ const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
 function hasControlChars(value: string): boolean {
 	for (let i = 0; i < value.length; i++) {
 		const code = value.charCodeAt(i);
-		if (code <= 0x1f || code === 0x7f) {
-			return true;
-		}
+		if (code <= 0x1f || code === 0x7f) return true;
 	}
 	return false;
 }
 
-/**
- * Parses and normalizes a vault-relative folder path into clean `/`-joined segments,
- * rejecting empty/root paths, control characters, URL schemes, Windows drive prefixes,
- * illegal filename characters, dot-segments, and overlaps with `configDir`.
- */
+/** Parses and normalizes a non-root vault-relative folder path into `/`-joined segments. */
 export function parseCandidateFolderSegments(
 	rawFolder: string,
 	configDir?: string,
+	options?: { readonly allowParentOfConfigDir?: boolean },
 ):
 	| { readonly ok: true; readonly joined: string }
 	| { readonly ok: false; readonly reason: string } {
@@ -75,7 +70,7 @@ export function parseCandidateFolderSegments(
 		normConfigDir.length > 0 &&
 		(joinedLower === normConfigDir ||
 			joinedLower.startsWith(`${normConfigDir}/`) ||
-			normConfigDir.startsWith(`${joinedLower}/`))
+			(!options?.allowParentOfConfigDir && normConfigDir.startsWith(`${joinedLower}/`)))
 	) {
 		return {
 			ok: false,
@@ -85,10 +80,7 @@ export function parseCandidateFolderSegments(
 	return { ok: true, joined };
 }
 
-/**
- * Validates a candidate `rhizomeFolder` setting value. Returns `undefined` when valid or a
- * concise human-readable error message suitable for Obsidian's declarative settings `validate`.
- */
+/** Validates a candidate `rhizomeFolder` setting value (`undefined` when valid). */
 export function validateRhizomeFolderPath(
 	rawFolder: unknown,
 	configDir?: string,
@@ -100,11 +92,7 @@ export function validateRhizomeFolderPath(
 	return res.ok ? undefined : res.reason;
 }
 
-/**
- * Normalizes a vault-relative `rhizomeFolder` path, rejecting the vault root (`""` or `"/"`),
- * traversal segments (`..`), hidden dot-directories, illegal filename characters, and `configDir`
- * by falling back to `defaultFolder` (or `DEFAULT_RHIZOME_FOLDER`).
- */
+/** Normalizes `rhizomeFolder`, falling back to `defaultFolder` on invalid/root inputs. */
 export function normalizeRhizomeFolderPath(
 	rawFolder: string | undefined,
 	defaultFolder: string = DEFAULT_RHIZOME_FOLDER,
@@ -309,4 +297,52 @@ export function isContainedInVaultFolder(
 	}
 	const lowerLogs = logsFolder.toLowerCase();
 	return !(lowerFile === lowerLogs || lowerFile.startsWith(`${lowerLogs}/`));
+}
+
+/** Validates a candidate `newNoteFallbackFolder` (`""` and `"/"` denote the vault root). */
+export function validateFallbackFolderPath(
+	rawFolder: unknown,
+	rhizomeFolder?: string,
+	configDir?: string,
+): string | undefined {
+	if (typeof rawFolder !== 'string') return 'Folder path must be a text string.';
+	if (hasControlChars(rawFolder)) return 'Folder path contains control characters.';
+	const trimmed = rawFolder.replace(NBSP_CHAR_RE, ' ').trim();
+	if (trimmed === '' || trimmed === '/') return undefined;
+	if (trimmed.replace(/[\\/]+/g, '') === '') return 'Use "/" or leave empty for the vault root.';
+	const parsed = parseCandidateFolderSegments(rawFolder, configDir, {
+		allowParentOfConfigDir: true,
+	});
+	if (!parsed.ok) return parsed.reason;
+	const resolvedRhizome = normalizeRhizomeFolderPath(
+		rhizomeFolder,
+		DEFAULT_RHIZOME_FOLDER,
+		configDir,
+	);
+	const lowerJoined = parsed.joined.toLowerCase();
+	const lowerRhizome = resolvedRhizome.toLowerCase();
+	if (lowerJoined === lowerRhizome || lowerJoined.startsWith(`${lowerRhizome}/`)) {
+		return `Folder path cannot be inside the Rhizome folder ("${resolvedRhizome}").`;
+	}
+	return undefined;
+}
+
+/** Normalizes `newNoteFallbackFolder` to clean `/`-joined segments or `""` for vault root/invalid. */
+export function normalizeFallbackFolderPath(
+	rawFolder: unknown,
+	rhizomeFolder?: string,
+	configDir?: string,
+): string {
+	if (
+		typeof rawFolder !== 'string' ||
+		validateFallbackFolderPath(rawFolder, rhizomeFolder, configDir)
+	) {
+		return '';
+	}
+	const trimmed = rawFolder.replace(NBSP_CHAR_RE, ' ').trim();
+	if (trimmed === '' || trimmed === '/') return '';
+	const parsed = parseCandidateFolderSegments(rawFolder, configDir, {
+		allowParentOfConfigDir: true,
+	});
+	return parsed.ok ? parsed.joined : '';
 }

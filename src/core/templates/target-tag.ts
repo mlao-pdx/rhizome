@@ -20,7 +20,7 @@ import {
 	validatePass1TargetModeAndMarker,
 	validatePass2TargetModeAndMarker,
 } from './target-mode-options';
-import { normalizeAndValidateTargetPath } from './target-path';
+import { normalizeAndValidateTargetPath, TaggedTemplateDiagnosticError } from './target-path';
 import { applyTargetPathMutation, readTemplateTargetState } from './template-target-state';
 import {
 	installTemporalTokenizerExtensions,
@@ -29,19 +29,7 @@ import {
 } from './temporal-drop';
 import type { TemplateDiagnostic } from './types';
 
-/**
- * Error wrapper carrying a structured `TemplateDiagnostic` from a custom Liquid tag's
- * Pass 2 `render()` method up to `extractLiquidErrorDiagnostic`.
- */
-export class TaggedTemplateDiagnosticError extends Error {
-	public readonly templateDiagnostic: TemplateDiagnostic;
-
-	public constructor(diagnostic: TemplateDiagnostic) {
-		super(diagnostic.issue);
-		this.name = 'TaggedTemplateDiagnosticError';
-		this.templateDiagnostic = diagnostic;
-	}
-}
+export { TaggedTemplateDiagnosticError };
 
 const ALLOWED_TARGET_NAMED_KEYS: ReadonlySet<string> = new Set(['mode', 'marker']);
 const RETIRED_TRAILING_TAB_MODE_RE = /\s+(active|closed)\s*$/;
@@ -270,6 +258,7 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 					undefined,
 					modeAndMarker.mode,
 					modeAndMarker.markers,
+					{ span: this.headerSpan, file: this.externalFile },
 				);
 			}
 		}

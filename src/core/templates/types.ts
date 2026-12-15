@@ -15,6 +15,15 @@ import {
 	type SuggestSingleResult,
 } from '@ports/interactive-input-port';
 import type { NormalizedTargetMode } from './target-mode-options';
+import type {
+	ClaimIfMissingResult,
+	InspectVaultPathFn,
+	OccupyExactResult,
+	TargetClaimDiagnosticSite,
+	TargetPathClaimPort,
+	VaultPathEntryKind,
+	VaultPathInspection,
+} from './target-path';
 import type { TemplateInputState } from './template-input-state';
 import {
 	EMPTY_FROZEN_ARRAY,
@@ -204,13 +213,13 @@ export interface CursorSelectionRange {
  * Configurable starting rung on the graceful-degradation folder ladder for `template.folders.default`.
  */
 export type NewNoteDefaultFolderRung =
-	'notebookNavigator' | 'obsidianFiles' | 'activeNote' | 'vaultRoot';
+	'notebookNavigator' | 'obsidianFiles' | 'activeNote' | 'fallback';
 
 export const NEW_NOTE_DEFAULT_FOLDER_RUNGS: readonly NewNoteDefaultFolderRung[] = Object.freeze([
 	'notebookNavigator',
 	'obsidianFiles',
 	'activeNote',
-	'vaultRoot',
+	'fallback',
 ]);
 
 export function isNewNoteDefaultFolderRung(value: unknown): value is NewNoteDefaultFolderRung {
@@ -228,6 +237,7 @@ export interface TemplateFolderLadder {
 	readonly notebookNavigator: string;
 	readonly obsidianFiles: string;
 	readonly activeNote: string;
+	readonly fallback: string;
 	readonly default: string;
 }
 
@@ -251,30 +261,15 @@ export interface TemplateMetadataObject {
 	readonly locations: NormalizedLocations;
 }
 
-/**
- * Outcome of `claimIfMissing` on {@link TargetPathClaimPort}.
- */
-export type ClaimIfMissingResult =
-	| { readonly claimed: true; readonly path: string }
-	| { readonly claimed: false; readonly existingPath: string };
-
-/**
- * Outcome of `occupyExact` on {@link TargetPathClaimPort}.
- */
-export interface OccupyExactResult {
-	readonly path: string;
-	readonly existedPriorToBlock: boolean;
-}
-
-/**
- * Port interface for stateful per-invocation `{% target %}` collision and occupation resolution across blocks.
- */
-export interface TargetPathClaimPort {
-	claim(blockIndex: number, normalizedPath: string): string;
-	release?(blockIndex: number): void;
-	claimIfMissing?(blockIndex: number, normalizedPath: string): ClaimIfMissingResult;
-	occupyExact?(blockIndex: number, normalizedPath: string): OccupyExactResult;
-}
+export type {
+	ClaimIfMissingResult,
+	InspectVaultPathFn,
+	OccupyExactResult,
+	TargetClaimDiagnosticSite,
+	TargetPathClaimPort,
+	VaultPathEntryKind,
+	VaultPathInspection,
+};
 
 /**
  * Options passed to `TemplateExecutionCallbacks.runQueries` when evaluating deferred `@this.*`

@@ -1,12 +1,14 @@
-import { type App, normalizePath, Notice, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { normalizePath, Notice, type TFile, type WorkspaceLeaf } from 'obsidian';
 import type { NormalizedDocument } from '@core/search';
-import type {
-	CursorSelectionRange,
-	TargetPathClaimRegistry,
-	TemplateTargetTabMode,
+import {
+	type CursorSelectionRange,
+	TaggedTemplateDiagnosticError,
+	type TargetPathClaimRegistry,
+	type TemplateDiagnostic,
+	type TemplateTargetTabMode,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
-import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
+import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
 import { markSensitive } from './logger-format';
 import { applyCommittedLeafCursorSelections } from './template-cursor-selections';
 import {
@@ -16,6 +18,7 @@ import {
 	lookupTargetMarkdownFile,
 	type StagedEditStep,
 } from './template-target-resolver';
+import { ensureVaultParentFolders } from './vault-target-tree';
 
 export interface CreateRunnerOutcome {
 	readonly ok: boolean;
@@ -42,31 +45,10 @@ export interface StagedTargetNote {
 	normalizedDoc: NormalizedDocument;
 }
 
-async function ensureParentFolders(app: App, normalizedFilePath: string): Promise<void> {
-	const slashIdx = normalizedFilePath.lastIndexOf('/');
-	if (slashIdx <= 0) {
-		return;
-	}
-	const dirSegments = normalizedFilePath.slice(0, slashIdx).split('/');
-	let currentPrefix = '';
-	for (const seg of dirSegments) {
-		currentPrefix = currentPrefix.length === 0 ? seg : `${currentPrefix}/${seg}`;
-		const normFolder = normalizePath(currentPrefix);
-		if (!app.vault.getAbstractFileByPath(normFolder)) {
-			try {
-				await app.vault.createFolder(normFolder);
-			} catch (err: unknown) {
-				if (!app.vault.getAbstractFileByPath(normFolder)) {
-					throw err;
-				}
-			}
-		}
-	}
-}
-
 /**
- * Commits preflight-staged `TargetNotes` in order via `vault.create()`, `vault.process()` /
- * active `Editor`, and `fileManager.processFrontMatter()`, deduplicating already-open tabs.
+ * Commits preflight-staged `TargetNotes` in order via `ensureVaultParentFolders`, `vault.create()`,
+ * `vault.process()` / active `Editor`, and `fileManager.processFrontMatter()`, routing any
+ * unexpected commit I/O failure through `LoggerPort` and {@link TemplateErrorModal}.
  */
 export async function commitStagedTargetNotes(
 	plugin: RhizomePlugin,
@@ -94,96 +76,146 @@ export async function commitStagedTargetNotes(
 		readonly staged: StagedTargetNote;
 	} | null = null;
 	let openedBackgroundTab = false;
+	let activeStaged: StagedTargetNote | undefined;
 
-	for (const staged of stagedOrder) {
-		let committedFile: TFile;
-		if (!staged.existedOnDisk) {
-			if (staged.initialModeKind === 'create') {
-				const finalPath = normalizePath(
-					claimRegistry.reverifyClaim(staged.firstBlockIndex, staged.targetPath),
-				);
-				await ensureParentFolders(plugin.app, finalPath);
-				committedFile = await plugin.app.vault.create(finalPath, staged.markdown);
-				claimRegistry.addExistingPath(finalPath);
-				newlyCreatedCount++;
-			} else {
-				const appeared = claimRegistry.findExistingOnDisk(staged.targetPath);
-				if (appeared !== null && staged.initialModeKind === 'if_missing') {
-					continue;
-				}
-				const racedFile =
-					appeared !== null ? lookupTargetMarkdownFile(plugin.app, appeared) : null;
-				if (racedFile !== null && isDoNotIndexOrQueryFile(plugin.app, racedFile)) {
-					continue;
-				}
-				if (racedFile !== null && staged.initialModeKind === 'edit') {
-					const applied = await commitEditsToExistingTargetFile(
-						plugin.app,
-						racedFile,
-						staged.editSteps,
+	try {
+		for (const staged of stagedOrder) {
+			activeStaged = staged;
+			let committedFile: TFile;
+			if (!staged.existedOnDisk) {
+				if (staged.initialModeKind === 'create') {
+					const reverified = normalizePath(
+						claimRegistry.reverifyClaim(staged.firstBlockIndex, staged.targetPath),
 					);
-					if (applied !== null) {
-						staged.bodyCursorSelections = applied.bodyCursorSelections;
-						staged.defaultCaretBodyOffset = applied.defaultCaretBodyOffset;
-					}
-					committedFile = racedFile;
-					updatedCount++;
-				} else {
-					const finalPath = normalizePath(staged.targetPath);
-					await ensureParentFolders(plugin.app, finalPath);
+					const finalPath = await ensureVaultParentFolders(plugin.app, reverified);
 					committedFile = await plugin.app.vault.create(finalPath, staged.markdown);
 					claimRegistry.addExistingPath(finalPath);
 					newlyCreatedCount++;
-				}
-			}
-		} else {
-			committedFile = staged.existingFile!;
-			const applied = await commitEditsToExistingTargetFile(
-				plugin.app,
-				committedFile,
-				staged.editSteps,
-			);
-			if (applied !== null) {
-				staged.bodyCursorSelections = applied.bodyCursorSelections;
-				staged.defaultCaretBodyOffset = applied.defaultCaretBodyOffset;
-			}
-			updatedCount++;
-		}
-
-		if (staged.hasFrontmatterMutations && Object.keys(staged.frontmatter).length > 0) {
-			await plugin.app.fileManager.processFrontMatter(
-				committedFile,
-				(fm: Record<string, unknown>) => {
-					for (const [k, v] of Object.entries(staged.frontmatter)) {
-						fm[k] = v;
+				} else {
+					const appeared = claimRegistry.findExistingOnDisk(staged.targetPath);
+					if (appeared !== null && staged.initialModeKind === 'if_missing') {
+						continue;
 					}
-				},
-			);
-		}
-
-		committedFiles.push(committedFile);
-
-		if (staged.tabMode !== 'closed') {
-			const shouldActivate =
-				staged.tabMode === 'active' && staged.lastActiveOrder === maxActiveOrder;
-			const existingLeaf = findOpenMarkdownLeafForPath(plugin.app, committedFile.path);
-			if (existingLeaf !== null) {
-				if (shouldActivate) {
-					plugin.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
-					targetActiveLeaf = existingLeaf;
-					targetActiveStaged = { leaf: existingLeaf, file: committedFile, staged };
+					const racedFile =
+						appeared !== null ? lookupTargetMarkdownFile(plugin.app, appeared) : null;
+					if (racedFile !== null && isDoNotIndexOrQueryFile(plugin.app, racedFile)) {
+						continue;
+					}
+					if (racedFile !== null && staged.initialModeKind === 'edit') {
+						const applied = await commitEditsToExistingTargetFile(
+							plugin.app,
+							racedFile,
+							staged.editSteps,
+						);
+						if (applied !== null) {
+							staged.bodyCursorSelections = applied.bodyCursorSelections;
+							staged.defaultCaretBodyOffset = applied.defaultCaretBodyOffset;
+						}
+						committedFile = racedFile;
+						updatedCount++;
+					} else {
+						const finalPath = await ensureVaultParentFolders(
+							plugin.app,
+							normalizePath(staged.targetPath),
+						);
+						committedFile = await plugin.app.vault.create(finalPath, staged.markdown);
+						claimRegistry.addExistingPath(finalPath);
+						newlyCreatedCount++;
+					}
 				}
 			} else {
-				const leaf = plugin.app.workspace.getLeaf('tab');
-				await leaf.openFile(committedFile, { active: shouldActivate });
-				if (shouldActivate) {
-					targetActiveLeaf = leaf;
-					targetActiveStaged = { leaf, file: committedFile, staged };
+				committedFile = staged.existingFile!;
+				const applied = await commitEditsToExistingTargetFile(
+					plugin.app,
+					committedFile,
+					staged.editSteps,
+				);
+				if (applied !== null) {
+					staged.bodyCursorSelections = applied.bodyCursorSelections;
+					staged.defaultCaretBodyOffset = applied.defaultCaretBodyOffset;
+				}
+				updatedCount++;
+			}
+
+			if (staged.hasFrontmatterMutations && Object.keys(staged.frontmatter).length > 0) {
+				await plugin.app.fileManager.processFrontMatter(
+					committedFile,
+					(fm: Record<string, unknown>) => {
+						for (const [k, v] of Object.entries(staged.frontmatter)) {
+							fm[k] = v;
+						}
+					},
+				);
+			}
+
+			committedFiles.push(committedFile);
+
+			if (staged.tabMode !== 'closed') {
+				const shouldActivate =
+					staged.tabMode === 'active' && staged.lastActiveOrder === maxActiveOrder;
+				const existingLeaf = findOpenMarkdownLeafForPath(plugin.app, committedFile.path);
+				if (existingLeaf !== null) {
+					if (shouldActivate) {
+						plugin.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
+						targetActiveLeaf = existingLeaf;
+						targetActiveStaged = { leaf: existingLeaf, file: committedFile, staged };
+					}
 				} else {
-					openedBackgroundTab = true;
+					const leaf = plugin.app.workspace.getLeaf('tab');
+					await leaf.openFile(committedFile, { active: shouldActivate });
+					if (shouldActivate) {
+						targetActiveLeaf = leaf;
+						targetActiveStaged = { leaf, file: committedFile, staged };
+					} else {
+						openedBackgroundTab = true;
+					}
 				}
 			}
 		}
+	} catch (err: unknown) {
+		const failedPath = activeStaged?.targetPath ?? templateFile.path;
+		const rawErrMsg = err instanceof Error ? err.message : String(err);
+		plugin.loggerAdapter?.log(
+			'error',
+			`Failed to save target note ${markSensitive(failedPath)} from template ${markSensitive(templateFile.path)}`,
+			{
+				source: 'template.commit',
+				trigger: 'newNote',
+				error: markSensitive(rawErrMsg),
+			},
+		);
+		const diag: TemplateDiagnostic =
+			err instanceof TaggedTemplateDiagnosticError
+				? err.templateDiagnostic
+				: Object.freeze({
+						code: 'TEMPLATE_RENDER_ERROR',
+						severity: 'error',
+						issue: `Could not save "${failedPath}": ${rawErrMsg}`,
+						hint: 'Verify that the destination folder and note path are writable and not blocked by another file.',
+						span: null,
+						file: null,
+					});
+		const errorGroups: readonly TemplateBlockErrorGroup[] = Object.freeze([
+			{
+				blockIndex: activeStaged?.firstBlockIndex ?? 0,
+				blockCount: Math.max(1, stagedOrder.length),
+				fenceStartLine: 1,
+				bodyStartLine: 1,
+				source: '',
+				diagnostics: Object.freeze([diag]),
+			},
+		]);
+		const summaryText =
+			committedFiles.length === 0
+				? `"${templateFile.path}" could not save notes. No changes were made to your vault.`
+				: `"${templateFile.path}" encountered an error after saving ${committedFiles.length} note(s).`;
+		new TemplateErrorModal(plugin.app, {
+			title: 'Cannot create note from template',
+			templateFile,
+			errorGroups,
+			summaryText,
+		}).open();
+		return { ok: false, createdFiles: committedFiles, errorGroups };
 	}
 
 	const desiredLeaf = targetActiveLeaf ?? priorActiveLeaf;

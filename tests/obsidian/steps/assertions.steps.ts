@@ -124,6 +124,13 @@ Then('the active suggestion popup should list {string}', async (_w, expected: st
 		JSON.stringify(o.suggest),
 	).toBe(true);
 });
+Then('the active suggestion popup should not list {string}', async (_w, forbidden: string) => {
+	const o = await inspectScenarioOverlays();
+	expect(
+		o.suggest.items.some((item) => item.includes(forbidden)),
+		JSON.stringify(o.suggest),
+	).toBe(false);
+});
 Then('the view should render {int} Rhizome icon(s) with SVG', async (w, count: number) => {
 	const snap = await dom(w);
 	const svgIcons = snap.renderedIcons.filter((i) => i.hasSvg);
@@ -287,6 +294,12 @@ Then('the Rhizome folder setting should show a validation error', async () => {
 });
 Then('the saved Rhizome folder should be {string}', async (_w, expected: string) => {
 	expect((await inspectPluginStatus()).settings.rhizomeFolder).toBe(expected);
+});
+Then('the Fallback new-note folder setting should show a validation error', async () => {
+	expect((await inspectScenarioOverlays()).settings.fallbackFolderValidationError).toBeTruthy();
+});
+Then('the saved fallback new-note folder should be {string}', async (_w, expected: string) => {
+	expect((await inspectPluginStatus()).settings.newNoteFallbackFolder).toBe(expected);
 });
 Then('the Excluded folders setting should show a validation error', async () => {
 	expect((await inspectScenarioOverlays()).settings.excludedFoldersValidationError).toBeTruthy();

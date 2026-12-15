@@ -237,7 +237,8 @@ export function createSimulatedDocsVault(initialExcluded: readonly string[] = []
 
 	const settings = {
 		rhizomeFolder: 'Rhizome',
-		newNoteDefaultFolderRung: 'vaultRoot' as const,
+		newNoteDefaultFolderRung: 'fallback' as const,
+		newNoteFallbackFolder: '',
 		excludedFolders: [...initialExcluded],
 		loggingEnabled: false,
 	};
@@ -336,6 +337,15 @@ export function createSimulatedDocsVault(initialExcluded: readonly string[] = []
 					return toExactArrayBuffer(bytes);
 				},
 			},
+			getRoot: (): TFolder =>
+				({
+					path: '/',
+					name: '',
+					children: [
+						...[...folders.values()].filter((f) => !f.path.includes('/')),
+						...[...files.values()].filter((f) => !f.path.includes('/')),
+					],
+				}) as unknown as TFolder,
 			getAbstractFileByPath: (p: string): TAbstractFile | null =>
 				((files.get(p) ?? folders.get(p)) as unknown as TAbstractFile | undefined) ?? null,
 			createFolder: async (p: string): Promise<TFolder> =>

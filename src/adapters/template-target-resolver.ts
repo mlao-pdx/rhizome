@@ -21,8 +21,8 @@ import {
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { copyWithBacklinks } from './backlink-index';
-import { createVaultDirectoryChildrenLookup } from './template-folder-ladder';
 import { resolveHostDocument } from './vault-query-runner';
+import { createVaultDirectoryChildrenLookup } from './vault-target-tree';
 
 export interface LoadedDiskTargetNote {
 	readonly file: TFile;

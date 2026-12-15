@@ -1,6 +1,10 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { normalizeAndValidateTargetPath, TargetPathClaimRegistry } from '../../src/core/templates';
+import {
+	normalizeAndValidateTargetPath,
+	TaggedTemplateDiagnosticError,
+	TargetPathClaimRegistry,
+} from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
 const ILLEGAL_CHAR_RE = /[\\:*?"<>|]/;
@@ -119,6 +123,100 @@ describe('target-path property invariants', () => {
 					expect(seenFinalLower.has(lower)).toBe(false);
 					seenFinalLower.add(lower);
 				}
+			}),
+			{ numRuns: 250 },
+		);
+	});
+
+	it('guarantees intra-pass file/folder prefix conflict symmetry across create, if_missing, and occupyExact modes plus release restoration', async () => {
+		const trickySegArb = fc.constantFrom(
+			'Alpha',
+			'alpha',
+			'Note.md',
+			'note.md',
+			'Sub',
+			'sub',
+			'Leaf',
+		);
+		const opArb = fc.record({
+			blockIdx: fc.integer({ min: 0, max: 4 }),
+			mode: fc.constantFrom<'create' | 'if_missing' | 'occupy' | 'release'>(
+				'create',
+				'if_missing',
+				'occupy',
+				'release',
+			),
+			rawPath: fc
+				.array(trickySegArb, { minLength: 1, maxLength: 3 })
+				.map((segs) => segs.join('/')),
+		});
+
+		await assertProperty(
+			'templates/target-path__file-folder-prefix-symmetry-and-release',
+			fc.property(fc.array(opArb, { minLength: 1, maxLength: 18 }), (ops) => {
+				const registry = new TargetPathClaimRegistry();
+				const activeBlocks = new Set<number>();
+
+				for (const op of ops) {
+					if (op.mode === 'release') {
+						registry.release(op.blockIdx);
+						activeBlocks.delete(op.blockIdx);
+						continue;
+					}
+					const validated = normalizeAndValidateTargetPath(op.rawPath);
+					if (!validated.ok) continue;
+					try {
+						if (op.mode === 'create') {
+							registry.claim(op.blockIdx, validated.path);
+							activeBlocks.add(op.blockIdx);
+						} else if (op.mode === 'if_missing') {
+							const res = registry.claimIfMissing(op.blockIdx, validated.path);
+							if (res.claimed) activeBlocks.add(op.blockIdx);
+							else activeBlocks.delete(op.blockIdx);
+						} else {
+							registry.occupyExact(op.blockIdx, validated.path);
+							activeBlocks.add(op.blockIdx);
+						}
+					} catch (err: unknown) {
+						expect(err).toBeInstanceOf(TaggedTemplateDiagnosticError);
+						expect((err as TaggedTemplateDiagnosticError).templateDiagnostic.code).toBe(
+							'INVALID_TARGET_PATH',
+						);
+						activeBlocks.delete(op.blockIdx);
+						expect(registry.getClaim(op.blockIdx)).toBeUndefined();
+					}
+				}
+
+				// Invariant: among all surviving active claims, NO block's file path ever equals
+				// another block's ancestor directory prefix case-insensitively!
+				const claims: Array<{ blockIdx: number; path: string; lower: string }> = [];
+				for (const idx of activeBlocks) {
+					const p = registry.getClaim(idx);
+					if (p !== undefined) {
+						claims.push({ blockIdx: idx, path: p, lower: p.toLowerCase() });
+					}
+				}
+				for (const a of claims) {
+					const segs = a.path.split('/');
+					let prefix = '';
+					for (let i = 0; i < segs.length - 1; i++) {
+						prefix = i === 0 ? segs[i]! : `${prefix}/${segs[i]!}`;
+						const prefixLower = prefix.toLowerCase();
+						for (const b of claims) {
+							if (b.blockIdx === a.blockIdx) continue;
+							expect(b.lower).not.toBe(prefixLower);
+						}
+					}
+				}
+
+				// Release restoration: releasing every active block leaves a fresh block completely unobstructed
+				for (const idx of activeBlocks) {
+					registry.release(idx);
+				}
+				expect(registry.claimIfMissing(99, 'Note.md')).toEqual({
+					claimed: true,
+					path: 'Note.md',
+				});
 			}),
 			{ numRuns: 250 },
 		);

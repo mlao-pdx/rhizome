@@ -315,6 +315,7 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 				settings: {
 					rhizomeFolder: '◊Rhizome',
 					newNoteDefaultFolderRung: 'notebookNavigator',
+					newNoteFallbackFolder: '',
 					excludedFolders: [],
 					loggingEnabled: false,
 				},

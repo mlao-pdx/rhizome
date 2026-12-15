@@ -23,6 +23,7 @@ import { defineProbe, ProbeError, requireDevRhizomePlugin } from './probe-harnes
 const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	'rhizomeFolder',
 	'newNoteDefaultFolderRung',
+	'newNoteFallbackFolder',
 	'excludedFolders',
 ];
 const ALL_SETTINGS_KEYS: ReadonlyArray<keyof RhizomeSettings> = [

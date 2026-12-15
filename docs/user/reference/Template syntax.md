@@ -200,6 +200,57 @@ Next action: {% cursor "Assign owners" %}
 ```
 ````
 
+### Target paths and folder fallback order (`{% target %}`, `@template.folders`)
+
+**Purpose:** Choose where **Create new note from template** saves or updates each note, using `@template.folders.*` to place notes in your preferred folder with a predictable fallback order.
+
+**Syntax:**
+
+```liquid
+{% target <path> [, mode: <expr>, marker: <expr>] %}
+{{ @template.folders.default }}
+```
+
+**Options and parameters:**
+
+- **`<path>`:** Vault-relative note path string (leading `/` is stripped, repeated `/` separators collapse, and `.md` is added if omitted, so `{{ @template.folders.default }}/Kickoff` resolves to `Kickoff.md` at the vault root or `<folder>/Kickoff.md` inside a subfolder).
+- **`mode:`** _(optional, default `"create"`):_
+  - `"create"` — Creates a new note; if a note or folder already occupies that exact path, Rhizome appends ` 1`, ` 2`, and so on (`Kickoff 1.md`).
+  - `"if_missing"` — Creates the note only when no note exists at `<path>`, skipping the block otherwise.
+  - `"prepend"`, `"append"`, or `["prepend", "append"]` — Inserts rendered content into an existing note (at a matching [[Reference/Glossary#Position marker|position marker]] when present, or at the top/bottom of the note body), creating the note first if it does not exist yet.
+- **`marker:`** _(optional string or array of strings):_ Targets named `%% ◊prepend — <label> %%` or `%% ◊append — <label> %%` [[Reference/Glossary#Position marker|position markers]] when `mode:` is `"prepend"` or `"append"`.
+- **`@template.folders.*` values** (each resolves to a vault-relative folder path without leading or trailing `/`, or `""` for the vault root):
+
+| Value                                 | How it resolves                                                                                                                                                                                                |
+| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@template.folders.notebookNavigator` | Folder selected in the Notebook Navigator plugin when enabled; otherwise falls back to `@template.folders.obsidianFiles`.                                                                                      |
+| `@template.folders.obsidianFiles`     | Folder from Obsidian's **Settings → Files and links → Default location for new notes** when set to a custom folder or to the current file's folder while a note is open; otherwise falls back to `activeNote`. |
+| `@template.folders.activeNote`        | Parent folder of `@active` (`""` when `@active` is at the vault root); falls back to `@template.folders.fallback` when no note was focused.                                                                    |
+| `@template.folders.fallback`          | Folder configured in **Settings → Rhizome → Fallback new-note folder** (`""` for the vault root when left empty or set to `/`).                                                                                |
+| `@template.folders.default`           | Starts at the source selected in **Settings → Rhizome → Default new-note folder** and steps down through the remaining sources above.                                                                          |
+
+**Default behavior and constraints:**
+
+- **Unopinionated Obsidian Files defaults defer down the list:** When Obsidian's **Default location for new notes** is set to **Vault folder** (Obsidian's factory default), left unset, set to **In the folder specified below** with an empty path, or set to **Same folder as current file** when no note is open, `@template.folders.obsidianFiles` defers to `@template.folders.activeNote` and then `@template.folders.fallback`. When a note at the vault root (such as `Home.md`) is open, `activeNote` resolves to `""` (vault root) rather than falling through to `fallback`.
+- **Protected folders are skipped:** Any candidate folder inside **Rhizome folder** (`templates/`, `partials/`, `layouts/`, `logs/`), Obsidian's `.obsidian` configuration folder, or hidden dot-folders is skipped on every step of the fallback order. Note paths inside `<Rhizome folder>/logs/`, `.obsidian`, or relative `..` segments are rejected.
+- **Case-matched folders and missing subfolders:** If a parent folder already exists in your vault with different letter casing (for example, `Projects/2026` on disk when a template writes `"projects/2026/sprint-1/Kickoff"`), Rhizome adopts the existing `Projects/2026` casing in `this.file.path` and `@target` and creates only the missing `sprint-1` subfolder when saving. Multiple blocks in the same template run share the first block's casing for newly created subfolders.
+- **Blocked parent or target paths:** Before writing any files, Rhizome checks that no parent folder segment is already occupied by an existing file (or by a note targeted in an earlier block of the same template), and that no existing folder occupies the destination `.md` path in `"if_missing"`, `"prepend"`, or `"append"` mode. If a conflict is found, the template aborts with an error message before changing your vault.
+
+**Example:**
+
+````markdown
+```rhizome active
+{%- target (@template.folders.default | append: "/Sprint Notes") -%}
+# {{ this.file.basename }}
+
+Saved in: `{{ this.file.parent | default: "/" }}`
+```
+````
+
+Result when **Fallback new-note folder** is `Inbox/Drafts` and no note is open: creates `Inbox/Drafts/Sprint Notes.md` (creating `Inbox/Drafts` if needed) with `Saved in: Inbox/Drafts`.
+
+**Related:** [[Reference/Glossary#Target note|Target note]], [[Reference/Glossary#Rhizome folder|Rhizome folder]], [[Reference/Glossary#Position marker|Position marker]].
+
 ### Interactive inputs and preview testing (`{% prompt %}`, `{% suggest %}`, `@input`)
 
 %% ◊ doc-screenshot: interactive-prompt-and-suggest-modals %%
@@ -437,7 +488,8 @@ Configure Rhizome under **Settings → Rhizome**:
 | Setting                                          | Default                          | Description                                                                                                                                                                                                                |
 | :----------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Rhizome folder**                               | `Rhizome`                        | Vault-relative root folder holding `templates/`, `partials/`, `layouts/`, and `logs/`. Notes inside this folder are excluded from vault queries.                                                                           |
-| **Default new-note folder**                      | **Notebook Navigator selection** | Highest-priority location used when creating new notes from templates (**Notebook Navigator selection**, **Obsidian Files setting**, **Active note folder**, or **Vault root**, falling back down the list automatically). |
+| **Default new-note folder**                      | **Notebook Navigator selection** | Highest-priority location used when creating new notes from templates (**Notebook Navigator selection**, **Obsidian Files setting**, **Active note folder**, or **Fallback folder**, falling back down the list in order). |
+| **Fallback new-note folder**                     | `Vault root (/)`                 | Vault-relative folder used when higher-priority folder sources do not resolve to a location (leave empty or enter `/` for the vault root; non-existent subfolders are created when a template saves a note).               |
 | **Excluded folders**                             | _(empty)_                        | Vault folders excluded from indexing and queries.                                                                                                                                                                          |
 | **Rebuild index**                                | _(button)_                       | Clears the cached metadata index and re-scans all notes in the vault.                                                                                                                                                      |
 | **Diagnostics → Write diagnostic logs to vault** | Off                              | Writes local troubleshooting logs to `<Rhizome folder>/logs/` (reminding you on startup if left enabled).                                                                                                                  |

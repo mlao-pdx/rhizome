@@ -16,7 +16,10 @@ import {
 import { trackDevPromise } from './adapters/dev-quiescence';
 import { mergeSettings } from './adapters/plugin-data-store';
 import RhizomePlugin from './main';
-import { buildExcludedFoldersSettingItems } from './ui/excluded-folders-setting';
+import {
+	buildExcludedFoldersSettingItems,
+	buildFallbackFolderSettingItem,
+} from './ui/excluded-folders-setting';
 
 export { isNewNoteDefaultFolderRung, NEW_NOTE_DEFAULT_FOLDER_RUNGS, type NewNoteDefaultFolderRung };
 
@@ -25,6 +28,8 @@ export interface RhizomeSettings {
 	rhizomeFolder: string;
 	/** Starting rung on the graceful-degradation folder ladder for `template.folders.default`. */
 	newNoteDefaultFolderRung: NewNoteDefaultFolderRung;
+	/** Terminal fallback folder on `template.folders.fallback` (`""` denotes vault root). */
+	newNoteFallbackFolder: string;
 	/** Vault-relative folder prefixes excluded from indexing and queries. */
 	excludedFolders: readonly string[];
 	/** Diagnostics: write debug/warn/error logs to the vault. Off by default. */
@@ -34,6 +39,7 @@ export interface RhizomeSettings {
 export const DEFAULT_SETTINGS: RhizomeSettings = {
 	rhizomeFolder: DEFAULT_RHIZOME_FOLDER,
 	newNoteDefaultFolderRung: 'notebookNavigator',
+	newNoteFallbackFolder: '',
 	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
 };
@@ -126,6 +132,7 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 */
 	override setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
 		const run = async (): Promise<void> => {
+			const prevFallback = this.plugin.settings.newNoteFallbackFolder;
 			const prevExcluded = this.plugin.settings.excludedFolders;
 			const prevLoggingEnabled = this.plugin.settings.loggingEnabled;
 			this.plugin.settings = mergeSettings(
@@ -142,7 +149,12 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				if (this.plugin.settings.loggingEnabled) {
 					await this.plugin.loggerAdapter?.ensureLogsDirectory();
 				}
-			} else if (key === 'newNoteDefaultFolderRung') {
+				if (this.plugin.settings.newNoteFallbackFolder !== prevFallback) {
+					this.plugin.codeBlockRenderCache?.clear();
+					this.plugin.activeQueryRoster?.resetAll();
+					this.update();
+				}
+			} else if (key === 'newNoteDefaultFolderRung' || key === 'newNoteFallbackFolder') {
 				this.plugin.codeBlockRenderCache?.clear();
 				this.plugin.activeQueryRoster?.resetAll();
 			} else if (key === 'excludedFolders') {
@@ -208,10 +220,18 @@ export class RhizomeSettingTab extends PluginSettingTab {
 								notebookNavigator: 'Notebook Navigator selection',
 								obsidianFiles: 'Obsidian Files setting',
 								activeNote: 'Active note folder',
-								vaultRoot: 'Vault root',
+								fallback: 'Fallback folder',
 							},
 						},
 					},
+					buildFallbackFolderSettingItem({
+						app: this.app,
+						getValue: () => this.plugin.settings.newNoteFallbackFolder,
+						getRhizomeFolder: () => this.plugin.settings.rhizomeFolder,
+						onChange: async (next) => {
+							await this.setControlValue('newNoteFallbackFolder', next);
+						},
+					}),
 				],
 			},
 			{

@@ -278,6 +278,14 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 			if (input.key === 'rhizomeFolder') {
 				const safeFolder = assertTestMutationPath(input.value, configDir);
 				await plugin.settingTab.setControlValue('rhizomeFolder', safeFolder);
+			} else if (
+				input.key === 'newNoteFallbackFolder' &&
+				typeof input.value === 'string' &&
+				input.value.trim() !== '' &&
+				input.value.trim() !== '/'
+			) {
+				const safeFallback = assertTestMutationPath(input.value, configDir);
+				await plugin.settingTab.setControlValue('newNoteFallbackFolder', safeFallback);
 			} else {
 				await plugin.settingTab.setControlValue(input.key, input.value);
 			}

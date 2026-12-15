@@ -1,5 +1,8 @@
 import type { App } from 'obsidian';
-import { validateRhizomeFolderPath } from '@core/templates/folder-paths';
+import {
+	validateFallbackFolderPath,
+	validateRhizomeFolderPath,
+} from '@core/templates/folder-paths';
 import type RhizomePlugin from '../../../src/main';
 import { assertTestMutationPath, ProbeError } from './probe-harness';
 
@@ -11,6 +14,9 @@ export interface BddSettingsModalSnapshot {
 	readonly rhizomeFolderInputValue: string | null;
 	readonly rhizomeFolderSavedValue: string;
 	readonly rhizomeFolderValidationError: string | null;
+	readonly defaultFolderRungValue: string | null;
+	readonly fallbackFolderInputValue: string | null;
+	readonly fallbackFolderValidationError: string | null;
 	readonly excludedFoldersUiRows: readonly string[];
 	readonly excludedFoldersValidationError: string | null;
 	readonly loggingToggleChecked: boolean | null;
@@ -23,6 +29,9 @@ export type BddSettingsUiAction =
 	| { readonly action: 'openDiagnosticsSubPage' }
 	| { readonly action: 'navigateSettingsBack' }
 	| { readonly action: 'setRhizomeFolderUi'; readonly value: string }
+	| { readonly action: 'setDefaultFolderRungUi'; readonly value: string }
+	| { readonly action: 'setFallbackFolderUi'; readonly value: string }
+	| { readonly action: 'focusFallbackFolderSuggestUi'; readonly query?: string | undefined }
 	| { readonly action: 'addExcludedFolderUi'; readonly value: string }
 	| { readonly action: 'removeExcludedFolderUi'; readonly folder: string }
 	| { readonly action: 'clickSettingsButton'; readonly buttonText: string }
@@ -109,6 +118,18 @@ export function captureSettingsUiSnapshot(
 			? (validateRhizomeFolderPath(rawFolderVal, app.vault.configDir) ?? null)
 			: null;
 
+	const rungSelect =
+		findSettingItemByName(
+			pageRoot,
+			'Default new-note folder',
+		)?.querySelector<HTMLSelectElement>('select') ?? null;
+	const fallbackItem = findSettingItemByName(pageRoot, 'Fallback new-note folder');
+	const fallbackInput =
+		fallbackItem?.querySelector<HTMLInputElement>('input[type="text"]') ?? null;
+	const fallbackErrEl = fallbackItem?.querySelector<HTMLElement>(
+		'.rhizome-setting-validation-error, .setting-item-validation-error',
+	);
+
 	const excludedErrEl = pageRoot?.querySelector<HTMLElement>(
 		'.rhizome-excluded-folders-add-setting .rhizome-setting-validation-error',
 	);
@@ -132,12 +153,23 @@ export function captureSettingsUiSnapshot(
 		rhizomeFolderInputValue: rawFolderVal,
 		rhizomeFolderSavedValue: savedRhizomeFolder,
 		rhizomeFolderValidationError: domFolderErr || computedFolderErr,
+		defaultFolderRungValue: rungSelect ? rungSelect.value : null,
+		fallbackFolderInputValue: fallbackInput ? fallbackInput.value : null,
+		fallbackFolderValidationError: fallbackErrEl ? norm(fallbackErrEl.textContent) : null,
 		excludedFoldersUiRows: excludedRows,
 		excludedFoldersValidationError: excludedErrEl ? norm(excludedErrEl.textContent) : null,
 		loggingToggleChecked: toggleContainer
 			? toggleContainer.classList.contains('is-enabled') || Boolean(toggleCheckbox?.checked)
 			: null,
 	};
+}
+
+function requireTextInput(root: HTMLElement | null, name: string): HTMLInputElement {
+	const inp = findSettingItemByName(root, name)?.querySelector<HTMLInputElement>(
+		'input[type="text"]',
+	);
+	if (!inp) throw new ProbeError('OVERLAY_NOT_OPEN', `${name} input is not open.`);
+	return inp;
 }
 
 /** Executes a Settings modal UI interaction if `input.action` belongs to `BddSettingsUiAction`. */
@@ -147,6 +179,7 @@ export function tryExecuteSettingsUiAction(
 	input: { readonly action: string },
 ): boolean {
 	const setting = getSettingManager(app);
+	const root = setting ? getActiveSettingsPageRoot(setting) : null;
 	const act = input as BddSettingsUiAction;
 	if (act.action === 'openSettingsTab') {
 		if (!setting) throw new ProbeError('PROBE_RUNTIME_ERROR', 'app.setting is unavailable.');
@@ -159,10 +192,7 @@ export function tryExecuteSettingsUiAction(
 		return true;
 	}
 	if (act.action === 'openDiagnosticsSubPage') {
-		const row = findSettingItemByName(
-			setting ? getActiveSettingsPageRoot(setting) : null,
-			'Diagnostics',
-		);
+		const row = findSettingItemByName(root, 'Diagnostics');
 		if (!row)
 			throw new ProbeError('OVERLAY_NOT_OPEN', 'Diagnostics row not found in Settings.');
 		row.click();
@@ -177,20 +207,60 @@ export function tryExecuteSettingsUiAction(
 		if (validateRhizomeFolderPath(act.value, app.vault.configDir) === undefined) {
 			assertTestMutationPath(act.value, app.vault.configDir);
 		}
-		const inp = findSettingItemByName(
-			setting ? getActiveSettingsPageRoot(setting) : null,
-			'Rhizome folder',
-		)?.querySelector<HTMLInputElement>('input[type="text"]');
-		if (!inp) throw new ProbeError('OVERLAY_NOT_OPEN', 'Rhizome folder input is not open.');
+		const inp = requireTextInput(root, 'Rhizome folder');
 		inp.value = act.value;
 		inp.dispatchEvent(new Event('input', { bubbles: true }));
 		inp.dispatchEvent(new Event('change', { bubbles: true }));
 		return true;
 	}
+	if (act.action === 'setDefaultFolderRungUi') {
+		const sel = findSettingItemByName(
+			root,
+			'Default new-note folder',
+		)?.querySelector<HTMLSelectElement>('select');
+		if (!sel)
+			throw new ProbeError('OVERLAY_NOT_OPEN', 'Default new-note folder select not open.');
+		sel.value = act.value;
+		sel.dispatchEvent(new Event('change', { bubbles: true }));
+		return true;
+	}
+	if (act.action === 'setFallbackFolderUi') {
+		const valid =
+			validateFallbackFolderPath(
+				act.value,
+				plugin.settings.rhizomeFolder,
+				app.vault.configDir,
+			) === undefined;
+		if (valid && act.value.trim() !== '' && act.value.trim() !== '/') {
+			assertTestMutationPath(act.value, app.vault.configDir);
+		}
+		const inp = requireTextInput(root, 'Fallback new-note folder');
+		inp.value = act.value;
+		inp.dispatchEvent(new Event('input', { bubbles: true }));
+		inp.dispatchEvent(new Event('change', { bubbles: true }));
+		return true;
+	}
+	if (act.action === 'focusFallbackFolderSuggestUi') {
+		if (
+			act.query !== undefined &&
+			act.query.trim() !== '' &&
+			act.query.trim() !== '/' &&
+			validateFallbackFolderPath(
+				act.query,
+				plugin.settings.rhizomeFolder,
+				app.vault.configDir,
+			) === undefined
+		) {
+			assertTestMutationPath(act.query, app.vault.configDir);
+		}
+		const inp = requireTextInput(root, 'Fallback new-note folder');
+		inp.focus();
+		if (act.query !== undefined) inp.value = act.query;
+		inp.dispatchEvent(new Event('input', { bubbles: true }));
+		return true;
+	}
 	if (act.action === 'addExcludedFolderUi') {
-		const row = (
-			setting ? getActiveSettingsPageRoot(setting) : null
-		)?.querySelector<HTMLElement>('.rhizome-excluded-folders-add-setting');
+		const row = root?.querySelector<HTMLElement>('.rhizome-excluded-folders-add-setting');
 		const inp = row?.querySelector<HTMLInputElement>('input[type="text"]');
 		const btn = row
 			? Array.from(row.querySelectorAll<HTMLButtonElement>('button')).find(
@@ -205,7 +275,6 @@ export function tryExecuteSettingsUiAction(
 		return true;
 	}
 	if (act.action === 'removeExcludedFolderUi') {
-		const root = setting ? getActiveSettingsPageRoot(setting) : null;
 		const row = root
 			? Array.from(root.querySelectorAll<HTMLElement>('.rhizome-excluded-folder-row')).find(
 					(el) =>
@@ -221,7 +290,6 @@ export function tryExecuteSettingsUiAction(
 		if (act.buttonText === 'Clear logs') {
 			assertTestMutationPath(plugin.settings.rhizomeFolder, app.vault.configDir);
 		}
-		const root = setting ? getActiveSettingsPageRoot(setting) : null;
 		const btn = root
 			? Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
 					(b) => norm(b.textContent) === act.buttonText,
@@ -236,7 +304,7 @@ export function tryExecuteSettingsUiAction(
 			assertTestMutationPath(plugin.settings.rhizomeFolder, app.vault.configDir);
 		}
 		const toggleEl = findSettingItemByName(
-			setting ? getActiveSettingsPageRoot(setting) : null,
+			root,
 			'Write diagnostic logs to vault',
 		)?.querySelector<HTMLElement>('.checkbox-container');
 		if (!toggleEl) throw new ProbeError('OVERLAY_NOT_OPEN', 'Diagnostics toggle is not open.');

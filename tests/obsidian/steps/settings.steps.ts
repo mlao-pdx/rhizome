@@ -54,6 +54,39 @@ Given('the default new-note folder source is {string}', async (_world, rung: str
 	});
 });
 
+Given('the fallback new-note folder is set to {string}', async (_world, folderPath: string) => {
+	await invokeBddEditorSettings({
+		action: 'updateSetting',
+		key: 'newNoteFallbackFolder',
+		value: folderPath,
+	});
+});
+
+When(
+	'I select {string} in the Default new-note folder setting UI',
+	async (_world, rung: string) => {
+		await invokeBddUiOverlays({ action: 'setDefaultFolderRungUi', value: rung });
+	},
+);
+
+When(
+	'I enter {string} in the Fallback new-note folder setting UI',
+	async (_world, value: string) => {
+		await invokeBddUiOverlays({ action: 'setFallbackFolderUi', value });
+	},
+);
+
+When(
+	'I focus the Fallback new-note folder setting UI with query {string}',
+	async (_world, query: string) => {
+		await invokeBddUiOverlays({ action: 'focusFallbackFolderSuggestUi', query });
+	},
+);
+
+When('I close the active suggestion popup', async () => {
+	await invokeBddUiOverlays({ action: 'closeSuggestion' });
+});
+
 When('I open the Rhizome settings tab', async () => {
 	await invokeBddUiOverlays({ action: 'openSettingsTab', tabId: 'rhizome' });
 });

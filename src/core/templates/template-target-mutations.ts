@@ -11,6 +11,7 @@ import { isDurationDropInstance } from './duration-drop';
 import { isPlainRecord } from './projection-evaluator';
 import { overlayFrontmatterOnExistingDocument } from './target-existing-doc';
 import { DEFAULT_TARGET_MODE, type NormalizedTargetMode } from './target-mode-options';
+import type { TargetClaimDiagnosticSite } from './target-path';
 import type { TemplateTargetState } from './template-target-state';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { projectVaultQueryMatch, type TemplateTargetTabMode, type VaultQueryMatch } from './types';
@@ -129,6 +130,7 @@ export async function applyTargetPathMutation(
 	tabMode?: TemplateTargetTabMode,
 	mode: NormalizedTargetMode = DEFAULT_TARGET_MODE,
 	markers: readonly string[] | null = null,
+	site?: TargetClaimDiagnosticSite,
 ): Promise<string> {
 	state.targetReached = true;
 	state.targetMode = mode;
@@ -151,11 +153,11 @@ export async function applyTargetPathMutation(
 
 	if (mode.kind === 'create') {
 		resolvedPath = state.claimRegistry
-			? state.claimRegistry.claim(state.blockIndex, validatedPath)
+			? state.claimRegistry.claim(state.blockIndex, validatedPath, site)
 			: validatedPath;
 	} else if (mode.kind === 'if_missing') {
 		if (state.claimRegistry?.claimIfMissing) {
-			const res = state.claimRegistry.claimIfMissing(state.blockIndex, validatedPath);
+			const res = state.claimRegistry.claimIfMissing(state.blockIndex, validatedPath, site);
 			resolvedPath = res.claimed ? res.path : res.existingPath;
 			skipped = !res.claimed;
 		} else {
@@ -170,7 +172,7 @@ export async function applyTargetPathMutation(
 		}
 	} else {
 		const occ = state.claimRegistry?.occupyExact
-			? state.claimRegistry.occupyExact(state.blockIndex, validatedPath)
+			? state.claimRegistry.occupyExact(state.blockIndex, validatedPath, site)
 			: { path: validatedPath, existedPriorToBlock: false };
 		existingDoc = state.resolveTargetDocument
 			? await state.resolveTargetDocument(occ.path)

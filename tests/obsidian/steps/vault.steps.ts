@@ -58,6 +58,10 @@ function ensureMdSuffix(name: string): string {
 	return name.toLowerCase().endsWith('.md') ? name : `${name}.md`;
 }
 
+Given('a folder {string} exists', async (_world, folderPath: string) => {
+	await invokeBddVault({ action: 'seedFolders', folders: [folderPath] });
+});
+
 Given('a note {string} with content:', async (_world, notePath: string, doc: PickleDocString) => {
 	await invokeBddVault({
 		action: 'seedNotes',

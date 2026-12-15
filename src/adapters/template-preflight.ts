@@ -24,7 +24,6 @@ import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { createObsidianContentPort } from './obsidian-content-adapter';
 import type { StagedTargetNote } from './template-create-committer';
-import { createVaultDirectoryChildrenLookup } from './template-folder-ladder';
 import type { StagedPreviewCreateBlock } from './template-preview-input-store';
 import { resolveVaultHostMatch } from './template-session';
 import {
@@ -33,6 +32,10 @@ import {
 	lookupTargetMarkdownFile,
 } from './template-target-resolver';
 import { stageRenderedTargetBlock } from './template-target-staging';
+import {
+	createVaultDirectoryChildrenLookup,
+	createVaultTargetPathInspector,
+} from './vault-target-tree';
 
 export interface TemplatePreflightSessionInput {
 	readonly referenceTimeMs: number;
@@ -79,6 +82,7 @@ export async function runTemplateMultiBlockPreflight(
 ): Promise<TemplatePreflightOutcome> {
 	const claimRegistry = new TargetPathClaimRegistry(
 		createVaultDirectoryChildrenLookup(plugin.app),
+		{ inspectVaultPath: createVaultTargetPathInspector(plugin.app) },
 	);
 	const inputState = options.inputState ?? new TemplateInputState();
 	const errorGroups: TemplateBlockErrorGroup[] = [];

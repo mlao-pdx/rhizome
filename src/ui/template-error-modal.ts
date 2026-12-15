@@ -20,6 +20,7 @@ export interface TemplateErrorModalOptions {
 	readonly title: string;
 	readonly templateFile: TFile;
 	readonly errorGroups: readonly TemplateBlockErrorGroup[];
+	readonly summaryText?: string | undefined;
 }
 
 function resolveFirstOffendingTemplateLine(groups: readonly TemplateBlockErrorGroup[]): number {
@@ -44,12 +45,14 @@ export class TemplateErrorModal extends Modal {
 	private readonly titleText: string;
 	private readonly templateFile: TFile;
 	private readonly errorGroups: readonly TemplateBlockErrorGroup[];
+	private readonly summaryText: string | undefined;
 
 	public constructor(app: App, options: TemplateErrorModalOptions) {
 		super(app);
 		this.titleText = options.title;
 		this.templateFile = options.templateFile;
 		this.errorGroups = options.errorGroups;
+		this.summaryText = options.summaryText;
 	}
 
 	public override onOpen(): void {
@@ -59,7 +62,9 @@ export class TemplateErrorModal extends Modal {
 
 		contentEl.createEl('p', {
 			cls: 'rhizome-template-error-summary',
-			text: `"${this.templateFile.path}" reported errors during preflight. No changes were made to your vault.`,
+			text:
+				this.summaryText ??
+				`"${this.templateFile.path}" reported errors during preflight. No changes were made to your vault.`,
 		});
 
 		const listEl = contentEl.createDiv({ cls: 'rhizome-template-error-list' });

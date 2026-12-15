@@ -123,7 +123,10 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		const templatesGroup = definitions[1] as SettingDefinitionGroup<keyof RhizomeSettings>;
 		expect(templatesGroup.type).toBe('group');
 		expect(templatesGroup.heading).toBe('Templates');
-		expect(templatesGroup.items?.map((item) => item.name)).toEqual(['Default new-note folder']);
+		expect(templatesGroup.items?.map((item) => item.name)).toEqual([
+			'Default new-note folder',
+			'Fallback new-note folder',
+		]);
 
 		const indexingGroup = definitions[2] as SettingDefinitionGroup<keyof RhizomeSettings>;
 		expect(indexingGroup.type).toBe('group');

@@ -238,7 +238,11 @@ export async function prepareTemplateSessionOutcome(
 		folderConfig,
 		plugin.settings.newNoteDefaultFolderRung ?? 'notebookNavigator',
 		resolvedConfig,
-		{ templateText, activeFileOverride: activeFileAtTrigger },
+		{
+			templateText,
+			activeFileOverride: activeFileAtTrigger,
+			fallbackFolder: plugin.settings.newNoteFallbackFolder ?? '',
+		},
 	);
 	const vaultWithGetName = plugin.app.vault as { getName?: () => string };
 	const vaultName =

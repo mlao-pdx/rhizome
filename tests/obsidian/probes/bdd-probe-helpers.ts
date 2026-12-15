@@ -158,6 +158,7 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 	return {
 		rhizomeFolder: settings.rhizomeFolder,
 		newNoteDefaultFolderRung: settings.newNoteDefaultFolderRung,
+		newNoteFallbackFolder: settings.newNoteFallbackFolder,
 		excludedFolders: [...settings.excludedFolders],
 		loggingEnabled: settings.loggingEnabled,
 	};

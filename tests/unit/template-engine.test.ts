@@ -1463,6 +1463,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 							notebookNavigator: 'Journal',
 							obsidianFiles: 'Inbox',
 							activeNote: '',
+							fallback: '',
 							default: 'Journal',
 						},
 					},

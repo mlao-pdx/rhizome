@@ -2,6 +2,7 @@ import {
 	DEFAULT_RHIZOME_FOLDER,
 	isNewNoteDefaultFolderRung,
 	normalizeExcludedFolders,
+	normalizeFallbackFolderPath,
 	normalizeRhizomeFolderPath,
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
@@ -113,6 +114,16 @@ function parsePluginData(raw: unknown, defaults: RhizomeSettings, configDir?: st
 	return { settings: mergeSettings(defaults, raw, configDir) };
 }
 
+function coerceDefaultFolderRung(
+	rawRung: unknown,
+	fallbackRung: RhizomeSettings['newNoteDefaultFolderRung'] = 'notebookNavigator',
+): RhizomeSettings['newNoteDefaultFolderRung'] {
+	if (rawRung === 'vaultRoot') {
+		return 'fallback';
+	}
+	return isNewNoteDefaultFolderRung(rawRung) ? rawRung : fallbackRung;
+}
+
 /**
  * Merges and normalizes a raw partial settings candidate against `defaults`.
  */
@@ -121,27 +132,44 @@ export function mergeSettings(
 	raw: unknown,
 	configDir?: string,
 ): RhizomeSettings {
+	const defaultRung = coerceDefaultFolderRung(defaults.newNoteDefaultFolderRung);
 	if (raw === null || typeof raw !== 'object') {
+		const rhizomeFolder = normalizeRhizomeFolderPath(
+			defaults.rhizomeFolder,
+			DEFAULT_RHIZOME_FOLDER,
+			configDir,
+		);
 		return {
 			...defaults,
-			rhizomeFolder: normalizeRhizomeFolderPath(
-				defaults.rhizomeFolder,
-				DEFAULT_RHIZOME_FOLDER,
+			rhizomeFolder,
+			newNoteDefaultFolderRung: defaultRung,
+			newNoteFallbackFolder: normalizeFallbackFolderPath(
+				defaults.newNoteFallbackFolder,
+				rhizomeFolder,
 				configDir,
 			),
 			excludedFolders: normalizeExcludedFolders(defaults.excludedFolders, [], configDir),
 		};
 	}
 	const candidate = raw as Partial<Record<keyof RhizomeSettings, unknown>>;
+	const rhizomeFolder = normalizeRhizomeFolderPath(
+		typeof candidate.rhizomeFolder === 'string' ? candidate.rhizomeFolder : undefined,
+		defaults.rhizomeFolder ?? DEFAULT_RHIZOME_FOLDER,
+		configDir,
+	);
 	return {
-		rhizomeFolder: normalizeRhizomeFolderPath(
-			typeof candidate.rhizomeFolder === 'string' ? candidate.rhizomeFolder : undefined,
-			defaults.rhizomeFolder ?? DEFAULT_RHIZOME_FOLDER,
+		rhizomeFolder,
+		newNoteDefaultFolderRung: coerceDefaultFolderRung(
+			candidate.newNoteDefaultFolderRung,
+			defaultRung,
+		),
+		newNoteFallbackFolder: normalizeFallbackFolderPath(
+			candidate.newNoteFallbackFolder !== undefined
+				? candidate.newNoteFallbackFolder
+				: defaults.newNoteFallbackFolder,
+			rhizomeFolder,
 			configDir,
 		),
-		newNoteDefaultFolderRung: isNewNoteDefaultFolderRung(candidate.newNoteDefaultFolderRung)
-			? candidate.newNoteDefaultFolderRung
-			: defaults.newNoteDefaultFolderRung,
 		excludedFolders: normalizeExcludedFolders(
 			candidate.excludedFolders,
 			defaults.excludedFolders,

@@ -4,7 +4,13 @@ import {
 	type SettingDefinitionRender,
 	type TextComponent,
 } from 'obsidian';
-import { normalizeExcludedFolderPath, validateExcludedFolderPath } from '@core/templates';
+import {
+	isPathInRhizomeFolder,
+	normalizeExcludedFolderPath,
+	normalizeFallbackFolderPath,
+	validateExcludedFolderPath,
+	validateFallbackFolderPath,
+} from '@core/templates';
 
 export interface ExcludedFoldersSettingOptions {
 	readonly app: App;
@@ -12,9 +18,16 @@ export interface ExcludedFoldersSettingOptions {
 	readonly onChange: (next: readonly string[]) => Promise<void>;
 }
 
+export interface FallbackFolderSettingOptions {
+	readonly app: App;
+	readonly getValue: () => string;
+	readonly getRhizomeFolder: () => string;
+	readonly onChange: (next: string) => Promise<void>;
+}
+
 /**
- * Folder-path type-ahead popover for the `Excluded folders` setting input.
- * Suggests valid vault folders not already present in `excludedFolders`, sorted lexicographically.
+ * Folder-path type-ahead popover for vault folder settings (`Excluded folders` and
+ * `Fallback new-note folder`), suggesting valid vault folders sorted lexicographically.
  */
 export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 	constructor(
@@ -22,6 +35,7 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 		textInputEl: HTMLInputElement,
 		private readonly getExcludedFolders: () => readonly string[],
 		private readonly onPick?: (value: string) => void,
+		private readonly getRhizomeFolder?: () => string,
 	) {
 		super(app, textInputEl);
 	}
@@ -33,6 +47,7 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 		}
 
 		const configDir = this.app.vault.configDir;
+		const rhizomeFolder = this.getRhizomeFolder?.();
 		const excluded = new Set(this.getExcludedFolders());
 		const seen = new Set<string>();
 		const needle = query
@@ -49,6 +64,12 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 			}
 			const normalized = normalizeExcludedFolderPath(rawPath, configDir);
 			if (normalized === null || excluded.has(normalized) || seen.has(normalized)) {
+				continue;
+			}
+			if (
+				rhizomeFolder !== undefined &&
+				isPathInRhizomeFolder(normalized, { rhizomeFolder, configDir })
+			) {
 				continue;
 			}
 			if (needle.length > 0 && !normalized.toLowerCase().includes(needle)) {
@@ -73,6 +94,104 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 	}
 }
 
+function attachInlineSettingErrorHelpers(settingEl: HTMLElement): {
+	readonly clearError: () => void;
+	readonly showError: (message: string) => void;
+} {
+	let errorEl: HTMLElement | null = null;
+	return {
+		clearError: (): void => {
+			settingEl.classList.remove('is-invalid');
+			if (errorEl) {
+				errorEl.parentElement?.removeChild(errorEl);
+				errorEl = null;
+			}
+		},
+		showError: (message: string): void => {
+			settingEl.classList.add('is-invalid');
+			if (!errorEl) {
+				errorEl = settingEl.createDiv({
+					cls: 'rhizome-setting-validation-error',
+					text: message,
+				});
+			} else {
+				errorEl.textContent = message;
+			}
+		},
+	};
+}
+
+/**
+ * Builds the declarative `SettingDefinitionRender` item for `RhizomeSettings.newNoteFallbackFolder`,
+ * wiring `VaultFolderSuggest` (filtering out `configDir` and `rhizomeFolder` subtrees) and inline
+ * validation (`""` and `"/"` denote vault root; valid non-existent folders are accepted).
+ */
+export function buildFallbackFolderSettingItem(
+	options: FallbackFolderSettingOptions,
+): SettingDefinitionRender {
+	return {
+		name: 'Fallback new-note folder',
+		desc: 'Fallback folder used when higher-priority folder sources do not resolve to a location.',
+		render: (setting) => {
+			setting.settingEl.classList.add('rhizome-fallback-folder-setting');
+			const { clearError, showError } = attachInlineSettingErrorHelpers(setting.settingEl);
+			let suggest: VaultFolderSuggest | undefined;
+			let cleanupBlur: (() => void) | undefined;
+
+			const applyCandidate = async (raw: string): Promise<void> => {
+				const configDir = options.app.vault.configDir;
+				const rhizomeFolder = options.getRhizomeFolder();
+				const validationError = validateFallbackFolderPath(raw, rhizomeFolder, configDir);
+				if (validationError !== undefined) {
+					showError(validationError);
+					return;
+				}
+				clearError();
+				const normalized = normalizeFallbackFolderPath(raw, rhizomeFolder, configDir);
+				if (normalized !== options.getValue()) {
+					await options.onChange(normalized);
+				}
+			};
+
+			setting.addText((text) => {
+				text.setPlaceholder('Vault root (/)');
+				text.setValue(options.getValue());
+				text.onChange((raw) => {
+					void applyCandidate(raw);
+				});
+				suggest = new VaultFolderSuggest(
+					options.app,
+					text.inputEl,
+					() => [],
+					(picked) => {
+						void applyCandidate(picked);
+					},
+					options.getRhizomeFolder,
+				);
+				const onBlur = (): void => {
+					const err = validateFallbackFolderPath(
+						text.getValue(),
+						options.getRhizomeFolder(),
+						options.app.vault.configDir,
+					);
+					if (err === undefined) {
+						text.setValue(options.getValue());
+					}
+				};
+				text.inputEl.addEventListener('blur', onBlur);
+				cleanupBlur = () => {
+					text.inputEl.removeEventListener('blur', onBlur);
+				};
+			});
+
+			return () => {
+				cleanupBlur?.();
+				suggest?.close();
+			};
+		},
+	};
+}
+
 /**
  * Builds the declarative `SettingDefinitionRender` items for `RhizomeSettings.excludedFolders`:
  * an inline folder-suggest input + **Add** button row with inline validation, followed by compact
@@ -87,31 +206,12 @@ export function buildExcludedFoldersSettingItems(
 			desc: 'Vault-relative folder prefixes excluded from indexing and queries.',
 			render: (setting) => {
 				setting.settingEl.classList.add('rhizome-excluded-folders-add-setting');
-
+				const { clearError, showError } = attachInlineSettingErrorHelpers(
+					setting.settingEl,
+				);
 				let textComponent: TextComponent | undefined;
 				let suggest: VaultFolderSuggest | undefined;
-				let errorEl: HTMLElement | null = null;
 				let submitting = false;
-
-				const clearError = (): void => {
-					setting.settingEl.classList.remove('is-invalid');
-					if (errorEl) {
-						errorEl.parentElement?.removeChild(errorEl);
-						errorEl = null;
-					}
-				};
-
-				const showError = (message: string): void => {
-					setting.settingEl.classList.add('is-invalid');
-					if (!errorEl) {
-						errorEl = setting.settingEl.createDiv({
-							cls: 'rhizome-setting-validation-error',
-							text: message,
-						});
-					} else {
-						errorEl.textContent = message;
-					}
-				};
 
 				const submitCandidate = async (): Promise<void> => {
 					if (submitting || !textComponent) {

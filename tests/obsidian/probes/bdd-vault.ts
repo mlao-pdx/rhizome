@@ -14,6 +14,10 @@ export type BddVaultInput =
 			readonly notes: ReadonlyArray<{ readonly path: string; readonly content: string }>;
 	  }
 	| {
+			readonly action: 'seedFolders';
+			readonly folders: readonly string[];
+	  }
+	| {
 			readonly action: 'modifyContent';
 			readonly path: string;
 			readonly content: string;
@@ -84,6 +88,17 @@ export default defineProbe<BddVaultInput, BddVaultOutput>(async ({ app, input })
 		}
 		await plugin.devFlushAndSettle();
 		return { action: 'seedNotes', paths: seeded };
+	}
+
+	if (input.action === 'seedFolders') {
+		const createdPaths: string[] = [];
+		for (const rawFolder of input.folders) {
+			const safeFolder = assertTestMutationPath(rawFolder, configDir);
+			await ensureParentFoldersUnderTest(app, `${safeFolder}/__placeholder`);
+			createdPaths.push(safeFolder);
+		}
+		await plugin.devFlushAndSettle();
+		return { action: 'seedFolders', paths: createdPaths };
 	}
 
 	if (input.action === 'modifyContent') {

@@ -24,12 +24,13 @@ import {
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { createObsidianContentPort } from './obsidian-content-adapter';
-import {
-	buildTemplateMetadataSnapshot,
-	createVaultDirectoryChildrenLookup,
-} from './template-folder-ladder';
+import { buildTemplateMetadataSnapshot } from './template-folder-ladder';
 import { loadExistingDiskTargetNote } from './template-target-resolver';
 import { resolveDefaultTimeZone, VaultPropertyTypeStore } from './vault-property-type-store';
+import {
+	createVaultDirectoryChildrenLookup,
+	createVaultTargetPathInspector,
+} from './vault-target-tree';
 
 /**
  * Resolves `TemplatePlatformFlags` from Obsidian's `Platform` object while reconciling
@@ -264,10 +265,12 @@ export async function buildNewNotePreviewRuntimeContext(
 				folderConfig,
 				plugin.settings.newNoteDefaultFolderRung ?? 'notebookNavigator',
 				resolvedConfig,
+				{ fallbackFolder: plugin.settings.newNoteFallbackFolder ?? '' },
 			)
 		: null;
 	const claimRegistry = new TargetPathClaimRegistry(
 		createVaultDirectoryChildrenLookup(plugin.app),
+		{ inspectVaultPath: createVaultTargetPathInspector(plugin.app) },
 	);
 	const sectionLineStart =
 		typeof ctx.getSectionInfo === 'function' ? ctx.getSectionInfo(el)?.lineStart : undefined;

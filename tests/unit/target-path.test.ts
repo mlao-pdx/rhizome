@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+	type InspectVaultPathFn,
 	normalizeAndValidateTargetPath,
 	parseOpeningFenceLine,
 	renderRhizomeTemplate,
 	resolveInitialNewNoteTargetPath,
+	TaggedTemplateDiagnosticError,
 	TargetPathClaimRegistry,
 	validateAndNormalizePinnedFromPath,
+	type VaultPathInspection,
 } from '../../src/core/templates';
 
 describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
@@ -251,5 +254,119 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		expect(partialCombo.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
 		expect(partialCombo.diagnostics[0]?.file).toBe('◊Rhizome/partials/set_target.md');
 		expect(partialCombo.diagnostics[0]?.issue).toContain('from "Projects/Alpha.md"');
+	});
+
+	it('canonicalizes existing on-disk TFolders case-insensitively and reuses first-seen intra-pass subfolder casing across blocks (I002)', async () => {
+		const diskEntries = new Map<string, VaultPathInspection>([
+			['test', { canonicalPath: 'Test', kind: 'folder' }],
+			['test/projects', { canonicalPath: 'Test/Projects', kind: 'folder' }],
+			['archive', { canonicalPath: 'Archive', kind: 'folder' }],
+			['archive/2026', { canonicalPath: 'Archive/2026', kind: 'folder' }],
+		]);
+		const inspectVaultPath: InspectVaultPathFn = (prefix) =>
+			diskEntries.get(prefix.toLowerCase()) ?? null;
+
+		const registry = new TargetPathClaimRegistry([], { inspectVaultPath });
+
+		// Initial defaultFolder canonicalization preserves 'untitled.md' seed casing
+		expect(resolveInitialNewNoteTargetPath('test/projects', 0, registry)).toBe(
+			'Test/Projects/untitled.md',
+		);
+
+		// Pass-2 {% target %} canonicalizes on-disk 'Test/Projects' while keeping authored missing suffix 'SubFolder'
+		const block0 = await renderRhizomeTemplate(
+			'{% target "test/projects/SubFolder/Kickoff" %}{{ @target }}|{{ this.file.path }}|{{ this.file.parent }}',
+			{
+				runQueries: async () => ({}),
+				runtimeContext: {
+					trigger: 'newNote',
+					timeZone: 'UTC',
+					claimRegistry: registry,
+					blockIndex: 0,
+				},
+			},
+		);
+		expect(block0.ok).toBe(true);
+		expect(block0.targetPath).toBe('Test/Projects/SubFolder/Kickoff.md');
+		expect(block0.markdown).toBe(
+			'Test/Projects/SubFolder/Kickoff.md|Test/Projects/SubFolder/Kickoff.md|Test/Projects/SubFolder',
+		);
+
+		// Sibling block 1 targeting 'TEST/PROJECTS/subfolder/Followup' reuses block 0's first-seen 'SubFolder' casing
+		expect(registry.claim(1, 'TEST/PROJECTS/subfolder/Followup.md')).toBe(
+			'Test/Projects/SubFolder/Followup.md',
+		);
+
+		// Folder 'Archive/2026' does NOT obstruct leaf note 'Archive/2026.md'
+		expect(registry.claimIfMissing(2, 'archive/2026.md')).toEqual({
+			claimed: true,
+			path: 'Archive/2026.md',
+		});
+	});
+
+	it('fails Pass 2 with anti-jargon INVALID_TARGET_PATH on file-obstructed ancestors and leaf folder obstructions in exact modes, while renaming create mode and releasing cleanly', async () => {
+		const diskEntries = new Map<string, VaultPathInspection>([
+			['test', { canonicalPath: 'Test', kind: 'folder' }],
+			['test/blocker', { canonicalPath: 'Test/Blocker', kind: 'file' }],
+			['test/blocker.md', { canonicalPath: 'Test/Blocker.md', kind: 'file' }],
+			['test/folderwithmd.md', { canonicalPath: 'Test/FolderWithMd.md', kind: 'folder' }],
+		]);
+		const inspectVaultPath: InspectVaultPathFn = (prefix) =>
+			diskEntries.get(prefix.toLowerCase()) ?? null;
+
+		const registry = new TargetPathClaimRegistry([], { inspectVaultPath });
+
+		// 1. resolveInitialNewNoteTargetPath throws INVALID_TARGET_PATH when defaultFolder has a file ancestor
+		expect(() => resolveInitialNewNoteTargetPath('test/blocker/sub', 0, registry)).toThrow(
+			TaggedTemplateDiagnosticError,
+		);
+
+		// 2. {% target %} in a partial surfaces INVALID_TARGET_PATH with partial file + span and no jargon
+		const obstructedRender = await renderRhizomeTemplate('{% render "bad_target" %}', {
+			readTemplateFile: async (p) =>
+				p === '◊Rhizome/partials/bad_target.md'
+					? '```rhizome\n{% target "test/blocker.md/Child" %}\n```'
+					: null,
+			runQueries: async () => ({}),
+			runtimeContext: {
+				trigger: 'newNote',
+				timeZone: 'UTC',
+				claimRegistry: registry,
+				blockIndex: 0,
+			},
+		});
+		expect(obstructedRender.ok).toBe(false);
+		expect(obstructedRender.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH');
+		expect(obstructedRender.diagnostics[0]?.file).toBe('◊Rhizome/partials/bad_target.md');
+		expect(obstructedRender.diagnostics[0]?.issue).toContain('Test/Blocker.md');
+		expect(obstructedRender.diagnostics[0]?.issue).not.toMatch(/TFile|TFolder|Pass 2/);
+
+		// 3. Intra-pass file claim in Block 0 obstructs ancestor segment in Block 1 until Block 0 is released
+		expect(registry.claim(0, 'Test/NoteAsDir.md')).toBe('Test/NoteAsDir.md');
+		expect(() => registry.claim(1, 'Test/noteasdir.md/Nested.md')).toThrow(
+			TaggedTemplateDiagnosticError,
+		);
+		registry.release(0);
+		expect(registry.claim(1, 'Test/NoteAsDir.md/Nested.md')).toBe(
+			'Test/NoteAsDir.md/Nested.md',
+		);
+
+		// 4. Leaf folder obstruction: Block 1 now holds folder claim 'Test/NoteAsDir.md', plus 'Test/FolderWithMd.md' on disk
+		// create mode renames to ' 1.md' (keeping canonical parent 'Test' + authored leaf stem); if_missing and occupyExact throw INVALID_TARGET_PATH
+		expect(registry.claim(2, 'test/folderwithmd.md')).toBe('Test/folderwithmd 1.md');
+		expect(registry.claim(3, 'test/noteasdir.md')).toBe('Test/noteasdir 1.md');
+		expect(() => registry.claimIfMissing(4, 'test/folderwithmd.md')).toThrow(
+			TaggedTemplateDiagnosticError,
+		);
+		expect(() => registry.occupyExact(4, 'test/noteasdir.md')).toThrow(
+			TaggedTemplateDiagnosticError,
+		);
+
+		// Releasing Block 1 frees its ancestor folder claim 'Test/NoteAsDir.md'
+		registry.release(1);
+		expect(registry.claimIfMissing(4, 'test/noteasdir.md')).toEqual({
+			claimed: true,
+			path: 'Test/noteasdir.md',
+		});
 	});
 });

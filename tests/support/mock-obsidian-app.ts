@@ -1099,33 +1099,98 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		};
 		return leaf;
 	};
+	const vault: Record<string, unknown> = {
+		configDir: 'mock-config',
+		adapter: new FileSystemAdapter(),
+		getName: () => 'MockVault',
+		getFiles: () => files,
+		getMarkdownFiles: () => markdownFiles,
+		getAllLoadedFiles: () => [...files, ...folders],
+		getFileByPath: (path: string) =>
+			files.find((file) => (file as { path?: string }).path === path) ?? null,
+		getAbstractFileByPath: (path: string) =>
+			files.find((file) => (file as { path?: string }).path === path) ??
+			folders.find((folder) => (folder as { path?: string }).path === path) ??
+			null,
+		getAllFolders: (includeRoot?: boolean) => {
+			if (includeRoot) {
+				const root = new TFolder();
+				root.path = '';
+				root.name = '';
+				return [root, ...folders];
+			}
+			return [...folders];
+		},
+		getRoot: () => {
+			const root = new TFolder();
+			root.path = '/';
+			root.name = '';
+			root.children = [];
+			const loadedGetter = vault['getAllLoadedFiles'] as
+				(() => ReadonlyArray<unknown>) | undefined;
+			const loaded =
+				typeof loadedGetter === 'function' ? loadedGetter() : [...files, ...folders];
+			const folderByLower = new Map<string, TFolder>([['', root]]);
+			const ensureFolderNode = (rawDirPath: string): TFolder => {
+				const clean = rawDirPath.replace(/^\/+|\/+$/g, '');
+				if (clean.length === 0) return root;
+				const existing = folderByLower.get(clean.toLowerCase());
+				if (existing) return existing;
+				const slash = clean.lastIndexOf('/');
+				const parentPath = slash === -1 ? '' : clean.slice(0, slash);
+				const segName = slash === -1 ? clean : clean.slice(slash + 1);
+				const parentFolder = ensureFolderNode(parentPath);
+				const canonicalPath =
+					parentFolder.path && parentFolder.path !== '/'
+						? `${parentFolder.path}/${segName}`
+						: segName;
+				const node = new TFolder();
+				node.path = canonicalPath;
+				node.name = segName;
+				node.children = [];
+				parentFolder.children.push(node);
+				folderByLower.set(clean.toLowerCase(), node);
+				return node;
+			};
+			for (const entry of loaded) {
+				if (!entry || typeof entry !== 'object') continue;
+				const rawPath = (entry as { path?: unknown }).path;
+				if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath === '/')
+					continue;
+				if (
+					entry instanceof TFolder ||
+					Array.isArray((entry as { children?: unknown }).children)
+				) {
+					ensureFolderNode(rawPath);
+				}
+			}
+			for (const entry of loaded) {
+				if (!entry || typeof entry !== 'object') continue;
+				const rawPath = (entry as { path?: unknown }).path;
+				if (typeof rawPath !== 'string' || rawPath.length === 0 || rawPath === '/')
+					continue;
+				if (
+					entry instanceof TFolder ||
+					Array.isArray((entry as { children?: unknown }).children)
+				) {
+					continue;
+				}
+				const clean = rawPath.replace(/^\/+|\/+$/g, '');
+				const slash = clean.lastIndexOf('/');
+				const parentFolder = slash === -1 ? root : ensureFolderNode(clean.slice(0, slash));
+				parentFolder.children.push(entry as TFile);
+			}
+			return root;
+		},
+		on: vaultEvents.on,
+		trigger: vaultEvents.trigger,
+	};
 	return {
 		loadLocalStorage: () => 'en',
 		fileManager: {
 			getNewFileParent: () => ({ path: '' }),
 		},
-		vault: {
-			configDir: 'mock-config',
-			adapter: new FileSystemAdapter(),
-			getName: () => 'MockVault',
-			getFiles: () => files,
-			getMarkdownFiles: () => markdownFiles,
-			getFileByPath: (path: string) =>
-				files.find((file) => (file as { path?: string }).path === path) ?? null,
-			getAbstractFileByPath: (path: string) =>
-				files.find((file) => (file as { path?: string }).path === path) ?? null,
-			getAllFolders: (includeRoot?: boolean) => {
-				if (includeRoot) {
-					const root = new TFolder();
-					root.path = '';
-					root.name = '';
-					return [root, ...folders];
-				}
-				return [...folders];
-			},
-			on: vaultEvents.on,
-			trigger: vaultEvents.trigger,
-		},
+		vault,
 		metadataCache,
 		workspace: {
 			layoutReady: true,

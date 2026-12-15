@@ -712,4 +712,66 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			'16.00 MiB (16,777,216 character)',
 		);
 	});
+
+	it('canonicalizes existing folders without EEXIST and routes unexpected commit I/O failures through LoggerPort + TemplateErrorModal', async () => {
+		const h = await createRunnerHarness();
+		openedModals.length = 0;
+
+		h.putNote('Projects/Sub/Existing.md', 'seed');
+		const createFolderCalls: string[] = [];
+		const origCreateFolder = h.app.vault.createFolder.bind(h.app.vault);
+		(h.app.vault as unknown as Record<string, unknown>)['createFolder'] = async (p: string) => {
+			createFolderCalls.push(p);
+			return origCreateFolder(p);
+		};
+
+		const tplCaseMismatch = h.putNote(
+			'◊Rhizome/templates/CaseMismatch.md',
+			[
+				'```rhizome closed',
+				'{% target "projects/sub/deep/Kickoff" %}',
+				'Path={{ this.file.path }}',
+				'```',
+			].join('\n'),
+		);
+
+		const okRes = await executeCreateNoteFromTemplate(h.plugin, tplCaseMismatch);
+		expect(okRes.ok).toBe(true);
+		expect(okRes.createdFiles.map((f) => f.path)).toEqual(['Projects/Sub/deep/Kickoff.md']);
+		expect(h.contents.get('Projects/Sub/deep/Kickoff.md')?.trim()).toBe(
+			'Path=Projects/Sub/deep/Kickoff.md',
+		);
+		expect(createFolderCalls).toEqual(['Projects/Sub/deep']);
+
+		// Now simulate an unexpected disk full failure during vault.create
+		const logEntries: Array<{ level: string; message: string; meta: Record<string, unknown> }> =
+			[];
+		(h.plugin as unknown as Record<string, unknown>)['loggerAdapter'] = {
+			log: (level: string, message: string, meta: Record<string, unknown>) => {
+				logEntries.push({ level, message, meta });
+			},
+		};
+		(h.app.vault as unknown as Record<string, unknown>)['create'] = async () => {
+			throw new Error('ENOSPC: no space left on device');
+		};
+
+		const tplDiskFail = h.putNote(
+			'◊Rhizome/templates/DiskFail.md',
+			['```rhizome closed', '{% target "Projects/Sub/OutOfSpace" %}', 'Body', '```'].join(
+				'\n',
+			),
+		);
+		const failRes = await executeCreateNoteFromTemplate(h.plugin, tplDiskFail);
+		expect(failRes.ok).toBe(false);
+		expect(failRes.createdFiles).toHaveLength(0);
+		expect(openedModals).toHaveLength(1);
+		expect(openedModals[0]?.title).toBe('Cannot create note from template');
+		expect(failRes.errorGroups[0]?.diagnostics[0]?.issue).toContain('ENOSPC');
+		expect(
+			logEntries.some((e) => e.level === 'error' && e.meta['source'] === 'template.commit'),
+		).toBe(true);
+		expect(logEntries.find((e) => e.meta['source'] === 'template.commit')?.message).toContain(
+			'‼️Projects/Sub/OutOfSpace.md‼️',
+		);
+	});
 });

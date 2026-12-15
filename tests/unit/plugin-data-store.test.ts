@@ -3,7 +3,9 @@ import {
 	isPathInExcludedFolders,
 	normalizeExcludedFolderPath,
 	normalizeExcludedFolders,
+	normalizeFallbackFolderPath,
 	validateExcludedFolderPath,
+	validateFallbackFolderPath,
 } from '../../src/core/templates';
 import type { RhizomeSettings } from '../../src/settings';
 import {
@@ -16,6 +18,7 @@ import { createInMemoryPluginData } from '../support/plugin-data-fake';
 const DEFAULTS: RhizomeSettings = {
 	rhizomeFolder: '◊Rhizome',
 	newNoteDefaultFolderRung: 'notebookNavigator',
+	newNoteFallbackFolder: '',
 	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
 };
@@ -79,14 +82,58 @@ describe('PluginDataStore.loadSettings', () => {
 		}
 	});
 
-	it('preserves valid newNoteDefaultFolderRung values and falls back to notebookNavigator when invalid', async () => {
+	it('preserves valid newNoteDefaultFolderRung values, migrates legacy vaultRoot -> fallback, and falls back to notebookNavigator when invalid', async () => {
 		const valid = createStore({ settings: { newNoteDefaultFolderRung: 'activeNote' } });
 		expect((await valid.store.loadSettings()).newNoteDefaultFolderRung).toBe('activeNote');
+
+		const fallbackRung = createStore({ settings: { newNoteDefaultFolderRung: 'fallback' } });
+		expect((await fallbackRung.store.loadSettings()).newNoteDefaultFolderRung).toBe('fallback');
+
+		const legacyVaultRoot = createStore({
+			settings: { newNoteDefaultFolderRung: 'vaultRoot' },
+		});
+		expect((await legacyVaultRoot.store.loadSettings()).newNoteDefaultFolderRung).toBe(
+			'fallback',
+		);
 
 		const invalid = createStore({ settings: { newNoteDefaultFolderRung: 'unknownRung' } });
 		expect((await invalid.store.loadSettings()).newNoteDefaultFolderRung).toBe(
 			'notebookNavigator',
 		);
+	});
+
+	it('normalizes newNoteFallbackFolder and degrades it to vault root when rhizomeFolder moves onto or above it', async () => {
+		const valid = createStore(
+			{ settings: { newNoteFallbackFolder: '  /Inbox/Uncreated/  ' } },
+			'mock-config',
+		);
+		expect((await valid.store.loadSettings()).newNoteFallbackFolder).toBe('Inbox/Uncreated');
+
+		const slashRoot = createStore({ settings: { newNoteFallbackFolder: '/' } }, 'mock-config');
+		expect((await slashRoot.store.loadSettings()).newNoteFallbackFolder).toBe('');
+
+		// Parent folder above a nested rhizomeFolder is valid
+		const parentAboveRhizome = mergeSettings(
+			DEFAULTS,
+			{ rhizomeFolder: 'System/Rhizome', newNoteFallbackFolder: 'System' },
+			'mock-config',
+		);
+		expect(parentAboveRhizome.newNoteFallbackFolder).toBe('System');
+
+		// Moving rhizomeFolder onto or above newNoteFallbackFolder degrades it to ""
+		const degradedExact = mergeSettings(
+			DEFAULTS,
+			{ rhizomeFolder: 'Inbox', newNoteFallbackFolder: 'Inbox' },
+			'mock-config',
+		);
+		expect(degradedExact.newNoteFallbackFolder).toBe('');
+
+		const degradedSubtree = mergeSettings(
+			DEFAULTS,
+			{ rhizomeFolder: 'Inbox', newNoteFallbackFolder: 'Inbox/Uncreated' },
+			'mock-config',
+		);
+		expect(degradedSubtree.newNoteFallbackFolder).toBe('');
 	});
 
 	it('normalizes excludedFolders, deduplicates exact case-sensitive prefixes while keeping nested entries, and drops invalid or configDir-overlapping entries', async () => {
@@ -211,6 +258,60 @@ describe('folder-paths excluded-folder helpers', () => {
 		expect(isPathInExcludedFolders('Documentation/a.md', [])).toBe(false);
 		expect(isPathInExcludedFolders(null, excluded)).toBe(false);
 		expect(isPathInExcludedFolders('   /   ', excluded)).toBe(false);
+	});
+	it('validates and normalizes fallback folder paths (accepting "" and "/" as vault root, non-existent folders, and rejecting dot/configDir/rhizomeFolder subtrees)', () => {
+		expect(validateFallbackFolderPath('', '◊Rhizome', 'mock-config')).toBeUndefined();
+		expect(validateFallbackFolderPath('/', '◊Rhizome', 'mock-config')).toBeUndefined();
+		expect(validateFallbackFolderPath('  /  ', '◊Rhizome', 'mock-config')).toBeUndefined();
+		expect(
+			validateFallbackFolderPath('Inbox/Uncreated/Sub', '◊Rhizome', 'mock-config'),
+		).toBeUndefined();
+		expect(
+			validateFallbackFolderPath('System', 'System/Rhizome', 'mock-config'),
+		).toBeUndefined();
+		expect(
+			validateFallbackFolderPath('System', '◊Rhizome', 'System/obsidian-config'),
+		).toBeUndefined();
+		expect(normalizeFallbackFolderPath('System', '◊Rhizome', 'System/obsidian-config')).toBe(
+			'System',
+		);
+		expect(
+			typeof validateFallbackFolderPath(
+				'System/obsidian-config',
+				'◊Rhizome',
+				'System/obsidian-config',
+			),
+		).toBe('string');
+
+		expect(normalizeFallbackFolderPath('', '◊Rhizome', 'mock-config')).toBe('');
+		expect(normalizeFallbackFolderPath('/', '◊Rhizome', 'mock-config')).toBe('');
+		expect(
+			normalizeFallbackFolderPath('  /Inbox//Uncreated/ ', '◊Rhizome', 'mock-config'),
+		).toBe('Inbox/Uncreated');
+
+		for (const bad of [
+			'.',
+			'..',
+			'../outside',
+			'.obsidian',
+			'Notes/.hidden',
+			'Trailing.',
+			'mock-config',
+			'MOCK-CONFIG/plugins',
+			'◊Rhizome',
+			'◊rhizome/templates',
+			'◊Rhizome/logs',
+			'bad:name',
+			'ctrl\x00char',
+			'//',
+			123,
+			null,
+		]) {
+			expect(typeof validateFallbackFolderPath(bad, '◊Rhizome', 'mock-config')).toBe(
+				'string',
+			);
+			expect(normalizeFallbackFolderPath(bad, '◊Rhizome', 'mock-config')).toBe('');
+		}
 	});
 });
 

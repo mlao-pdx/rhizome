@@ -8,8 +8,8 @@ import {
 } from '@core/search';
 import {
 	isPathInRhizomeFolder,
+	normalizeFallbackFolderPath,
 	NULL_MATCH_PROTO,
-	type ReadDirectoryChildrenFn,
 	type TemplateFolderConfig,
 	type TemplateFolderLadder,
 	type TemplateMetadataObject,
@@ -17,6 +17,10 @@ import {
 import type { NewNoteDefaultFolderRung } from '../settings';
 import { type BacklinkSnapshot, copyWithBacklinks } from './backlink-index';
 import { toVaultQueryMatch } from './vault-query-runner';
+
+const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/;
+const ILLEGAL_FOLDER_CHAR_RE = /[:*?"<>|]/;
 
 interface NotebookNavigatorPluginCandidate {
 	readonly selectedFolder?: unknown;
@@ -41,15 +45,19 @@ interface AppWithNotebookNavigator {
 	};
 }
 
-function extractFolderPathCandidate(raw: unknown): string | null {
-	if (typeof raw === 'string') {
-		return raw;
+function hasControlChars(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code <= 0x1f || code === 0x7f) return true;
 	}
+	return false;
+}
+
+function extractFolderPathCandidate(raw: unknown): string | null {
+	if (typeof raw === 'string') return raw;
 	if (raw && typeof raw === 'object' && 'path' in raw) {
 		const p = (raw as { path?: unknown }).path;
-		if (typeof p === 'string') {
-			return p;
-		}
+		if (typeof p === 'string') return p;
 	}
 	return null;
 }
@@ -64,32 +72,32 @@ export function sanitizeLadderFolderCandidate(
 	folderConfig: TemplateFolderConfig,
 ): string | null {
 	const extracted = extractFolderPathCandidate(rawCandidate);
-	if (extracted === null) {
+	if (extracted === null || hasControlChars(extracted)) return null;
+	const trimmed = extracted.replace(/[\u00A0\u202F]/g, ' ').trim();
+	if (trimmed === '' || trimmed === '/') return '';
+	if (
+		trimmed === '.' ||
+		trimmed === '..' ||
+		URL_SCHEME_RE.test(trimmed) ||
+		WINDOWS_DRIVE_RE.test(trimmed) ||
+		ILLEGAL_FOLDER_CHAR_RE.test(trimmed)
+	) {
 		return null;
 	}
-	const trimmed = extracted.trim();
-	if (trimmed === '' || trimmed === '/' || trimmed === '.') {
-		return '';
-	}
-
-	const normalized = normalizePath(trimmed).replace(/^\/+|\/+$/g, '');
-	if (normalized === '' || normalized === '.') {
-		return '';
-	}
-
-	const segments = normalized.split('/');
-	for (const seg of segments) {
+	const normalized = normalizePath(trimmed.replace(/\\/g, '/')).replace(/^\/+|\/+$/g, '');
+	if (normalized === '' || normalized === '.') return null;
+	for (const seg of normalized.split('/')) {
 		const cleanSeg = seg.trim();
 		if (
 			cleanSeg.length === 0 ||
 			cleanSeg === '.' ||
 			cleanSeg === '..' ||
-			cleanSeg.startsWith('.')
+			cleanSeg.startsWith('.') ||
+			cleanSeg.endsWith('.')
 		) {
 			return null;
 		}
 	}
-
 	const lower = normalized.toLowerCase();
 	const normConfigDir =
 		typeof folderConfig.configDir === 'string'
@@ -99,18 +107,13 @@ export function sanitizeLadderFolderCandidate(
 					.replace(/^\/+|\/+$/g, '')
 					.toLowerCase()
 			: '';
-
 	if (
 		normConfigDir.length > 0 &&
 		(lower === normConfigDir || lower.startsWith(`${normConfigDir}/`))
 	) {
 		return null;
 	}
-	if (isPathInRhizomeFolder(normalized, folderConfig)) {
-		return null;
-	}
-
-	return normalized;
+	return isPathInRhizomeFolder(normalized, folderConfig) ? null : normalized;
 }
 
 function probeNotebookNavigatorFolder(app: App, folderConfig: TemplateFolderConfig): string | null {
@@ -197,15 +200,13 @@ function probeObsidianFilesSettingFolder(
 	}
 	try {
 		const locationMode = vaultWithConfig.getConfig('newFileLocation');
-		if (locationMode === 'root' || locationMode === undefined || locationMode === null) {
-			return '';
-		}
 		if (locationMode === 'current') {
-			return rawActiveNoteFolder ?? '';
+			return rawActiveNoteFolder;
 		}
 		if (locationMode === 'folder') {
 			const configuredPath = vaultWithConfig.getConfig('newFileFolderPath');
-			return sanitizeLadderFolderCandidate(configuredPath, folderConfig);
+			const sanitized = sanitizeLadderFolderCandidate(configuredPath, folderConfig);
+			return sanitized !== null && sanitized.length > 0 ? sanitized : null;
 		}
 	} catch {
 		// Fall back down the ladder if getConfig throws.
@@ -214,21 +215,28 @@ function probeObsidianFilesSettingFolder(
 }
 
 /**
- * Resolves all four `template.folders.*` rungs via graceful degradation:
- * `notebookNavigator -> obsidianFiles -> activeNote -> ""` (vault root),
- * skipping any folder inside `rhizomeFolder` or `configDir`.
+ * Resolves all five `template.folders.*` rungs via graceful degradation:
+ * `notebookNavigator -> obsidianFiles -> activeNote -> fallback` (`""` = vault root),
+ * skipping any folder inside `rhizomeFolder`, `configDir`, or dot-folders.
  */
 export function resolveTemplateFolderLadder(
 	app: App,
 	folderConfig: TemplateFolderConfig,
 	startingRung: NewNoteDefaultFolderRung = 'notebookNavigator',
 	activeFileOverride?: Pick<TFile, 'path' | 'parent'> | null,
+	fallbackFolder: string = '',
 ): TemplateFolderLadder {
 	const rawActiveNote = resolveActiveNoteParentFolder(app, folderConfig, activeFileOverride);
 	const rawObsidianFiles = probeObsidianFilesSettingFolder(app, folderConfig, rawActiveNote);
 	const rawNotebookNavigator = probeNotebookNavigatorFolder(app, folderConfig);
 
-	const activeNote = rawActiveNote ?? '';
+	const normalizedFallback = normalizeFallbackFolderPath(
+		fallbackFolder,
+		folderConfig.rhizomeFolder,
+		folderConfig.configDir,
+	);
+	const fallback = sanitizeLadderFolderCandidate(normalizedFallback, folderConfig) ?? '';
+	const activeNote = rawActiveNote ?? fallback;
 	const obsidianFiles = rawObsidianFiles ?? activeNote;
 	const notebookNavigator = rawNotebookNavigator ?? obsidianFiles;
 
@@ -243,8 +251,8 @@ export function resolveTemplateFolderLadder(
 		case 'activeNote':
 			defaultFolder = activeNote;
 			break;
-		case 'vaultRoot':
-			defaultFolder = '';
+		case 'fallback':
+			defaultFolder = fallback;
 			break;
 	}
 
@@ -252,6 +260,7 @@ export function resolveTemplateFolderLadder(
 		notebookNavigator,
 		obsidianFiles,
 		activeNote,
+		fallback,
 		default: defaultFolder,
 	});
 }
@@ -271,6 +280,7 @@ export async function buildTemplateMetadataSnapshot(
 		readonly backlinks?: BacklinkSnapshot | undefined;
 		readonly isIgnoredFile?: ((file: TFile) => boolean) | undefined;
 		readonly activeFileOverride?: Pick<TFile, 'path' | 'parent'> | null | undefined;
+		readonly fallbackFolder?: string | undefined;
 	},
 ): Promise<TemplateMetadataObject> {
 	const cache = app.metadataCache.getFileCache(templateFile);
@@ -306,6 +316,7 @@ export async function buildTemplateMetadataSnapshot(
 		folderConfig,
 		startingRung,
 		options?.activeFileOverride,
+		options?.fallbackFolder ?? '',
 	);
 
 	const tplObj = Object.assign(Object.create(NULL_MATCH_PROTO) as Record<string, unknown>, {
@@ -324,147 +335,4 @@ export async function buildTemplateMetadataSnapshot(
 	}) as unknown as TemplateMetadataObject;
 	registerMatchDocument(tplObj, docWithBacklinks);
 	return Object.freeze(tplObj);
-}
-
-interface FolderLikeNode {
-	readonly path?: unknown;
-	readonly name?: unknown;
-	readonly children?: ReadonlyArray<FolderLikeNode>;
-}
-
-function isFolderLikeWithChildren(
-	node: unknown,
-): node is FolderLikeNode & { readonly children: ReadonlyArray<FolderLikeNode> } {
-	return Boolean(
-		node &&
-		typeof node === 'object' &&
-		'children' in node &&
-		Array.isArray((node as FolderLikeNode).children),
-	);
-}
-
-/**
- * Creates a lazy folder-scoped path lookup (`ReadDirectoryChildrenFn`) that inspects only the
- * direct children of a requested parent folder (`TFolder.children` via `vault.getRoot()` /
- * `vault.getAbstractFileByPath()`) instead of scanning the entire vault on every render,
- * falling back to a single memoized vault index when folder trees are unavailable (e.g. unit mocks).
- */
-export function createVaultDirectoryChildrenLookup(app: App): ReadDirectoryChildrenFn {
-	return (parentDir: string): Iterable<string> => {
-		const vaultWithTree = app.vault as {
-			getRoot?: () => unknown;
-			getAbstractFileByPath?: (path: string) => unknown;
-		};
-
-		const rootCandidate =
-			typeof vaultWithTree.getRoot === 'function'
-				? vaultWithTree.getRoot()
-				: typeof vaultWithTree.getAbstractFileByPath === 'function'
-					? vaultWithTree.getAbstractFileByPath('/')
-					: null;
-
-		if (isFolderLikeWithChildren(rootCandidate)) {
-			if (parentDir === '') {
-				const out: string[] = [];
-				for (const child of rootCandidate.children) {
-					if (typeof child?.path === 'string' && child.path.length > 0) {
-						out.push(child.path);
-					}
-				}
-				return out;
-			}
-
-			// Fast exact-case O(1) lookup first, then case-insensitive segment walk from root.
-			const exactNode =
-				typeof vaultWithTree.getAbstractFileByPath === 'function'
-					? vaultWithTree.getAbstractFileByPath(parentDir)
-					: null;
-			if (isFolderLikeWithChildren(exactNode)) {
-				const out: string[] = [];
-				for (const child of exactNode.children) {
-					if (typeof child?.path === 'string' && child.path.length > 0) {
-						out.push(child.path);
-					}
-				}
-				return out;
-			}
-
-			let cursor: FolderLikeNode & { readonly children: ReadonlyArray<FolderLikeNode> } =
-				rootCandidate;
-			let matchedAll = true;
-			for (const seg of parentDir.split('/')) {
-				const segLower = seg.toLowerCase();
-				const nextFolder = cursor.children.find((child) => {
-					if (!isFolderLikeWithChildren(child)) return false;
-					if (typeof child.name === 'string') {
-						return child.name.toLowerCase() === segLower;
-					}
-					if (typeof child.path === 'string') {
-						const tail = child.path.slice(child.path.lastIndexOf('/') + 1);
-						return tail.toLowerCase() === segLower;
-					}
-					return false;
-				});
-				if (!nextFolder || !isFolderLikeWithChildren(nextFolder)) {
-					matchedAll = false;
-					break;
-				}
-				cursor = nextFolder;
-			}
-			if (matchedAll) {
-				const out: string[] = [];
-				for (const child of cursor.children) {
-					if (typeof child?.path === 'string' && child.path.length > 0) {
-						out.push(child.path);
-					}
-				}
-				return out;
-			}
-			return [];
-		}
-
-		const targetDirLower = parentDir.toLowerCase();
-		const bucket: string[] = [];
-		for (const p of collectVaultExistingPaths(app)) {
-			const norm = normalizePath(p).replace(/^\/+|\/+$/g, '');
-			if (norm.length === 0) continue;
-			const slashIdx = norm.lastIndexOf('/');
-			const dirLower = slashIdx === -1 ? '' : norm.slice(0, slashIdx).toLowerCase();
-			if (dirLower === targetDirLower) {
-				bucket.push(norm);
-			}
-		}
-		return bucket;
-	};
-}
-
-/**
- * Collects all existing vault file and folder paths for fallback collision seeding.
- */
-export function collectVaultExistingPaths(app: App): string[] {
-	const paths: string[] = [];
-	const vaultWithAll = app.vault as {
-		getAllLoadedFiles?: () => ReadonlyArray<{ readonly path?: unknown }>;
-		getFiles?: () => ReadonlyArray<{ readonly path?: unknown }>;
-	};
-	if (typeof vaultWithAll.getAllLoadedFiles === 'function') {
-		for (const item of vaultWithAll.getAllLoadedFiles()) {
-			if (typeof item?.path === 'string' && item.path.length > 0 && item.path !== '/') {
-				paths.push(item.path);
-			}
-		}
-		return paths;
-	}
-	if (typeof vaultWithAll.getFiles === 'function') {
-		for (const item of vaultWithAll.getFiles()) {
-			if (typeof item?.path === 'string' && item.path.length > 0) {
-				paths.push(item.path);
-			}
-		}
-		return paths;
-	}
-	for (const md of app.vault.getMarkdownFiles()) {
-		paths.push(md.path);
-	}
-	return paths;
 }
