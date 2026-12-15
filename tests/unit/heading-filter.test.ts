@@ -349,9 +349,9 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 		it('propagates active heading level into {% render %} partials and {% layout %} files and extracts nested {% query %} blocks', async () => {
 			const files: Record<string, string> = {
 				'Templates/layouts/wrapper.md':
-					'{{ "LayoutHeader" | heading }}{% heading "demote" %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}',
+					'```rhizome\n{{ "LayoutHeader" | heading }}{% heading "demote" %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}\n```',
 				'Templates/partials/section.md':
-					'{% query items %}#item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ query.items | heading: file.basename }}{% endheading %}',
+					'```rhizome\n{% query items %}#item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ query.items | heading: file.basename }}{% endheading %}\n```',
 			};
 
 			const source = [

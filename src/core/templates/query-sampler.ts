@@ -276,14 +276,12 @@ function finalizePhase2ForQuery(
 	};
 }
 
-/**
- * Applies two-phase deterministic Referential Integrity (RI) sampling across a batch of Pass-1.5
- * static queries (`100` base stride + up to `400` RI top-up, preserving original vault order).
- */
+/** Applies two-phase deterministic RI sampling across Pass-1.5 static queries. */
 export function sampleStaticQueryBatch(
 	queries: readonly ExtractedQueryBlock[],
 	fullPayload: Readonly<Record<string, unknown[]>>,
 	runtimeContext?: TemplateRuntimeContext,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): StaticQuerySampleResult {
 	const phase1Entries: Phase1Entry[] = [];
 	const linkedPaths = new Set<string>();
@@ -326,7 +324,9 @@ export function sampleStaticQueryBatch(
 
 	cutoffBoundEntries.sort((a, b) => compareQueryNames(a.block.name, b.block.name));
 	const calloutsMarkdown = cutoffBoundEntries
-		.map((item) => formatQueryCutoffCallout(item.block, item.matchedCount, runtimeContext))
+		.map((i) =>
+			formatQueryCutoffCallout(i.block, i.matchedCount, runtimeContext, fileLineOffsets),
+		)
 		.join('\n\n');
 
 	return {
@@ -337,16 +337,13 @@ export function sampleStaticQueryBatch(
 	};
 }
 
-/**
- * Applies two-phase deterministic RI sampling to a single reached Pass-2 lazy `@this` query
- * against `linkedPaths`, contributing its Phase-1 `Base_lazy` links into `linkedPaths` for
- * any subsequent lazy queries.
- */
+/** Applies two-phase deterministic RI sampling to a single reached Pass-2 lazy `@this` query. */
 export function sampleSingleLazyQuery(
 	queryBlock: ExtractedQueryBlock,
 	fullRows: readonly unknown[],
 	linkedPaths: Set<string>,
 	runtimeContext?: TemplateRuntimeContext,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): {
 	readonly effectiveRows: unknown[];
 	readonly calloutMarkdown: string;
@@ -356,11 +353,12 @@ export function sampleSingleLazyQuery(
 	const { sampledRows, metrics } = finalizePhase2ForQuery(p1, linkedPaths);
 	collectLinkedPathsFromRows(p1.baseRows, linkedPaths);
 	const calloutMarkdown = metrics.cutoffBound
-		? formatQueryCutoffCallout(queryBlock, metrics.matchedCount, runtimeContext)
+		? formatQueryCutoffCallout(
+				queryBlock,
+				metrics.matchedCount,
+				runtimeContext,
+				fileLineOffsets,
+			)
 		: '';
-	return {
-		effectiveRows: sampledRows,
-		calloutMarkdown,
-		metrics,
-	};
+	return { effectiveRows: sampledRows, calloutMarkdown, metrics };
 }

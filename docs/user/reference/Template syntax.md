@@ -95,8 +95,8 @@ Last updated: `◊ this.file.modified | date: "YYYY-MM-DD"`
 | `{% for <item> in <list> %}...{% endfor %}`                                          | Loops over an array with `@loop` counters, `{% break %}`, and `{% continue %}`.                                                                                                           |
 | `{% assign <var> = <expr> %}` / `{% capture <var> %}...{% endcapture %}`             | Stores a value or rendered block in a local variable.                                                                                                                                     |
 | `{% echo <expr> %}`                                                                  | Outputs an expression (useful inside `{% rhizome %}` script blocks).                                                                                                                      |
-| `{% render "partial", key: <expr> %}`                                                | Renders `<Rhizome folder>/partials/<name>.md` in an isolated variable scope (`this`, `query`, and `@*` stay accessible).                                                                  |
-| `{% layout "frame", key: <expr> %}` / `{% block <name> %}...{% endblock %}`          | Wraps template output in `<Rhizome folder>/layouts/<name>.md`.                                                                                                                            |
+| `{% render "partial", key: <expr> %}`                                                | Renders the single `rhizome` (or `rhizome-sample`) codeblock in `<Rhizome folder>/partials/<name>.md` inside an isolated variable scope (`this`, `query`, and `@*` stay accessible).      |
+| `{% layout "frame", key: <expr> %}` / `{% block <name> %}...{% endblock %}`          | Wraps template output in the single `rhizome` (or `rhizome-sample`) codeblock from `<Rhizome folder>/layouts/<name>.md`.                                                                  |
 | `{% heading <level \| "demote" \| "promote"> %}...{% endheading %}`                  | Adjusts heading levels produced by `\| heading` and `\| content` relative to the surrounding section.                                                                                     |
 | `{% callout [<type> [, <title>]] [, fold: "open" \| "closed"] %}...{% endcallout %}` | Wraps rendered content in an Obsidian `> [!type]` callout (defaulting to `note`, with `+` for `"open"`, `-` for `"closed"`, and nested callout support).                                  |
 | `{% cursor [<expr>] %}`                                                              | Places a cursor (or selects the rendered `<expr>` text) in the editor when a one-time template runs; live codeblocks render `<expr>` in place without moving your cursor.                 |
@@ -108,6 +108,73 @@ Last updated: `◊ this.file.modified | date: "YYYY-MM-DD"`
 
 > [!note] Retired Liquid tags
 > Standard Liquid's `{% unless %}`, `{% comment %}...{% endcomment %}`, `{% include %}`, `{% liquid %}`, `{% cycle %}`, `{% tablerow %}`, `{% increment %}`, and `{% decrement %}` are retired in favor of `{% if not (...) %}`, `{% # ... %}`, `{% render %}`, `{% rhizome %}`, and `{% for %}` with `@loop`.
+
+### Reusable partials and layouts
+
+**Purpose:** Share snippets across templates and live codeblocks (`<Rhizome folder>/partials/`) or wrap output in a common outer frame (`<Rhizome folder>/layouts/`) while documenting each file in normal Markdown.
+
+**Syntax:**
+
+```liquid
+{% render "project-card", item: note, showStatus: true %}
+{% layout "report-shell" %}{% block body %}...{% endblock %}
+```
+
+**Structure and authoring:**
+
+- **One fenced codeblock per file:** Every note in `<Rhizome folder>/partials/` or `<Rhizome folder>/layouts/` must contain one closed `rhizome` (or `rhizome-sample`) fenced codeblock. Notes with zero or multiple Rhizome codeblocks—or an unclosed fence—report an error in the editor and in any template that loads them.
+- **Self-documenting notes:** YAML frontmatter, headings, prose, Obsidian comments, and non-Rhizome code fences (such as ` ```liquid ` or ` ```markdown ` examples) outside that single codeblock are ignored when `{% render %}` or `{% layout %}` loads the file.
+- **Standalone preview:** Opening a partial or layout note directly in Obsidian previews its codeblock as a simulated new note (`rhizome-sample` opens the full sample workbench). Adding `from "<vault-relative-path>"` or `active` / `closed` on a partial or layout fence applies only while viewing that file directly—callers strip those fence options so the caller's `this`, `{% target %}`, and tab focus stay intact.
+
+**Default behavior and constraints:**
+
+- `{% render %}` runs in an isolated local variable scope: pass caller variables explicitly as `key: <expr>`, while `this`, `query`, and `@*` values remain available automatically.
+- Partials and layouts do not appear in the template picker for **Create new note from template** or **Insert from template** (only notes in `<Rhizome folder>/templates/` appear there).
+- Diagnostics and query definitions inside a partial or layout report their line number in the `.md` file on disk, counting any frontmatter and documentation lines above the codeblock.
+- Adding `"001"` under `◊Rhizome` in a partial or layout note's YAML frontmatter excludes that file from loading and editor checks.
+
+**Example:**
+
+`<Rhizome folder>/partials/project-card.md`:
+
+````markdown
+---
+description: Compact bullet row for a project note
+---
+
+# Project card partial
+
+Pass `item` (a note record):
+
+```liquid
+{% render "project-card", item: note %}
+```
+
+```rhizome-sample from "Documentation/Examples/Project Atlas"
+- {{ item | wikilink }} ({{ item.properties.status | default: "open" }})
+```
+````
+
+Caller block:
+
+````markdown
+```rhizome
+{%- query projects -%}
+  file.parent == "Documentation/Examples" and #project
+{%- endquery -%}
+{% for p in query.projects %}{% render "project-card", item: p %}
+{% endfor %}
+```
+````
+
+Rendered output:
+
+```markdown
+- [[Documentation/Examples/Project Atlas|Project Atlas]] (active)
+- [[Documentation/Examples/Project Borealis|Project Borealis]] (active)
+```
+
+**Related:** [[Reference/Glossary#Partial|Partial]], [[Reference/Glossary#Layout|Layout]], [[Explanation/Reading sample walkthroughs|Reading sample walkthroughs]].
 
 ### Cursor placement and one-time context (`{% cursor %}`, `@active`, `@created`)
 

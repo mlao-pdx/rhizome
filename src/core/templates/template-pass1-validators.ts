@@ -151,13 +151,28 @@ export function recordChildTemplateLoadError(
 		env.fileSources,
 		rawErrFile ?? currentFile,
 	);
-	env.diagnostics.push(
-		Object.freeze({
-			...diag,
-			span: diag.span ?? resolveTemplateNodeFileSpan(rootSource, env, currentFile, tag.token),
-			file: diag.file ?? currentFile,
-		}),
+	const resolvedFile = diag.file ?? currentFile;
+	const resolvedSpan =
+		diag.span ??
+		(resolvedFile === currentFile
+			? resolveTemplateNodeFileSpan(rootSource, env, currentFile, tag.token)
+			: null);
+	const alreadyRecorded = env.diagnostics.some(
+		(d) =>
+			d.file === resolvedFile &&
+			d.code === diag.code &&
+			d.span?.startOffset === resolvedSpan?.startOffset &&
+			d.issue === diag.issue,
 	);
+	if (!alreadyRecorded) {
+		env.diagnostics.push(
+			Object.freeze({
+				...diag,
+				span: resolvedSpan,
+				file: resolvedFile,
+			}),
+		);
+	}
 }
 
 export function parseAndValidateRoot(

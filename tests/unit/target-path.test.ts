@@ -242,11 +242,14 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		const partialCombo = await renderRhizomeTemplate('{% render "set_target" %}', {
 			fromPath: 'Projects/Alpha.md',
 			readTemplateFile: async (p) =>
-				p === '◊Rhizome/partials/set_target.md' ? '{% target "Out/Note" %}' : null,
+				p === '◊Rhizome/partials/set_target.md'
+					? '```rhizome\n{% target "Out/Note" %}\n```'
+					: null,
 			runQueries: async () => ({}),
 		});
 		expect(partialCombo.ok).toBe(false);
 		expect(partialCombo.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
 		expect(partialCombo.diagnostics[0]?.file).toBe('◊Rhizome/partials/set_target.md');
+		expect(partialCombo.diagnostics[0]?.issue).toContain('from "Projects/Alpha.md"');
 	});
 });

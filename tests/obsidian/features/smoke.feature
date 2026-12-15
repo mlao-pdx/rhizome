@@ -49,7 +49,9 @@ Feature: Baseline live-Obsidian rendering and reactive updates
       Given the Rhizome folder is set to "Test/_rhizome"
       And a partial "project-row" in "Test/_rhizome" with content:
         """markdown
+        ```rhizome
         [{{ note.properties.status | upper }}] {{ note.file.basename }}
+        ```
         """
       And a note "Test/partial-host.md" with content:
         """markdown

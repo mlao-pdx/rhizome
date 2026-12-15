@@ -93,18 +93,28 @@ export async function runCreateNoteFromTemplateSession(
 		readonly isCreateBlock: boolean;
 	}> = [];
 
+	const pushErrorGroup = (
+		i: number,
+		block: TopLevelRhizomeBlock,
+		diagnostics: readonly TemplateDiagnostic[],
+		fileLineOffsets?: ReadonlyMap<string, number>,
+	): void => {
+		errorGroups.push({
+			blockIndex: i,
+			blockCount: session.blocks.length,
+			fenceStartLine: block.fenceStartLine,
+			bodyStartLine: block.bodyStartLine,
+			source: block.source,
+			diagnostics,
+			fileLineOffsets,
+		});
+	};
+
 	for (let i = 0; i < session.blocks.length; i++) {
 		const block = session.blocks[i]!;
 		const fenceDiag = session.buildFenceInfoDiagnostic(block);
 		if (fenceDiag !== null) {
-			errorGroups.push({
-				blockIndex: i,
-				blockCount: session.blocks.length,
-				fenceStartLine: block.fenceStartLine,
-				bodyStartLine: block.bodyStartLine,
-				source: block.source,
-				diagnostics: Object.freeze([fenceDiag]),
-			});
+			pushErrorGroup(i, block, Object.freeze([fenceDiag]));
 			parsedEntries.push({ blockIndex: i, block, parsed: null, isCreateBlock: false });
 			continue;
 		}
@@ -119,14 +129,12 @@ export async function runCreateNoteFromTemplateSession(
 			parsed.templates === null ||
 			parsed.env.diagnostics.some((d) => d.severity === 'error')
 		) {
-			errorGroups.push({
-				blockIndex: i,
-				blockCount: session.blocks.length,
-				fenceStartLine: block.fenceStartLine,
-				bodyStartLine: block.bodyStartLine,
-				source: block.source,
-				diagnostics: Object.freeze([...parsed.env.diagnostics]),
-			});
+			pushErrorGroup(
+				i,
+				block,
+				Object.freeze([...parsed.env.diagnostics]),
+				parsed.env.fileLineOffsets,
+			);
 			parsedEntries.push({ blockIndex: i, block, parsed: null, isCreateBlock });
 			continue;
 		}
@@ -142,24 +150,19 @@ export async function runCreateNoteFromTemplateSession(
 	const resolveLinkPath: ResolveLinkPathFn = (rawTarget, linkSourcePath) =>
 		plugin.app.metadataCache.getFirstLinkpathDest?.(rawTarget, linkSourcePath)?.path ?? null;
 
+	const throwOpts = { throwOnObstructingFolder: true };
 	const getDiskNote = async (targetPath: string): Promise<LoadedDiskTargetNote | null> => {
 		const key = normalizePath(targetPath).toLowerCase();
 		if (diskCache.has(key)) {
 			const cached = diskCache.get(key) ?? null;
-			if (cached === null) {
-				lookupTargetMarkdownFile(plugin.app, targetPath, {
-					throwOnObstructingFolder: true,
-				});
-			}
+			if (cached === null) lookupTargetMarkdownFile(plugin.app, targetPath, throwOpts);
 			return cached;
 		}
 		const loaded = await loadExistingDiskTargetNote(
 			plugin,
 			session.resolvedConfig,
 			targetPath,
-			{
-				throwOnObstructingFolder: true,
-			},
+			throwOpts,
 		);
 		diskCache.set(key, loaded);
 		return loaded;
@@ -240,14 +243,7 @@ export async function runCreateNoteFromTemplateSession(
 
 		if (!res.ok) {
 			claimRegistry.release(i);
-			errorGroups.push({
-				blockIndex: i,
-				blockCount: session.blocks.length,
-				fenceStartLine: block.fenceStartLine,
-				bodyStartLine: block.bodyStartLine,
-				source: block.source,
-				diagnostics: res.diagnostics,
-			});
+			pushErrorGroup(i, block, res.diagnostics, parsed.env.fileLineOffsets);
 			continue;
 		}
 

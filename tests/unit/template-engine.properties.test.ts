@@ -1,11 +1,13 @@
 import { Temporal } from '@js-temporal/polyfill';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { computeCodeBlockSentinelHash } from '../../src/adapters/render-sentinel-store';
 import {
 	createVaultLiquidFs,
 	formatMomentDate,
 	isDatePreset,
 	parseRhizomeTemplatePass1,
+	parseRhizomeTemplatePass1Async,
 	renderParsedRhizomeTemplate,
 	renderRhizomeTemplate,
 	resolveTemplateFolders,
@@ -305,7 +307,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					const requestedPaths: string[] = [];
 					const fs = createVaultLiquidFs(resolved, async (vaultPath) => {
 						requestedPaths.push(vaultPath);
-						return 'ok';
+						return '```rhizome\nok\n```';
 					});
 
 					const resolvedPath = fs.resolve(resolved.partialsFolder, candidateFile, '.md');
@@ -484,6 +486,128 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					expect(bodyMarkerIdx).toBe(0);
 				}
 			}),
+		);
+	});
+
+	it('Partial & Layout Single-Block Prose Isolation & Line-Offset Invariant: arbitrary surrounding YAML frontmatter, prose, and non-Rhizome fences never leak into rendered output, never alter sentinel hashes, and shift .md line numbers by bodyStartLine - 1', async () => {
+		const safeWordArb = fc.stringMatching(/^[A-Za-z][A-Za-z0-9 _-]{0,18}$/);
+		const flavorArb = fc.constantFrom('rhizome', 'rhizome-sample');
+		const fenceOptArb = fc.constantFrom(
+			'',
+			' active',
+			' closed',
+			' from "Notes/SimHost.md"',
+			' from "Notes/SimHost.md" closed',
+		);
+		const prefixSpecArb = fc.record({
+			hasFrontmatter: fc.boolean(),
+			fmTitle: safeWordArb,
+			proseLines: fc.array(safeWordArb, { minLength: 0, maxLength: 4 }),
+			hasExampleFence: fc.boolean(),
+			exampleBody: safeWordArb,
+			flavor: flavorArb,
+			fenceOpt: fenceOptArb,
+			trailingProse: fc.array(safeWordArb, { minLength: 0, maxLength: 3 }),
+		});
+
+		const buildPartialMarkdown = (
+			spec: {
+				hasFrontmatter: boolean;
+				fmTitle: string;
+				proseLines: string[];
+				hasExampleFence: boolean;
+				exampleBody: string;
+				flavor: string;
+				fenceOpt: string;
+				trailingProse: string[];
+			},
+			innerLines: string[],
+		): { markdown: string; expectedBodyStartLine: number } => {
+			const prefix: string[] = [];
+			if (spec.hasFrontmatter) {
+				prefix.push('---', `title: ${spec.fmTitle}`, '---');
+			}
+			for (const p of spec.proseLines) {
+				prefix.push(`Prose: ${p}`);
+			}
+			if (spec.hasExampleFence) {
+				prefix.push('```liquid', `{{ "${spec.exampleBody}" }}`, '```');
+			}
+			prefix.push(`\`\`\`${spec.flavor}${spec.fenceOpt}`);
+			const expectedBodyStartLine = prefix.length + 1;
+			const full = [
+				...prefix,
+				...innerLines,
+				'```',
+				...spec.trailingProse.map((t) => `Footer: ${t}`),
+			];
+			return { markdown: full.join('\n'), expectedBodyStartLine };
+		};
+
+		await assertProperty(
+			'templates/partial-layout-block__prose-isolation-and-line-offset-invariant',
+			fc.asyncProperty(
+				prefixSpecArb,
+				prefixSpecArb,
+				safeWordArb,
+				fc.integer({ min: 0, max: 3 }),
+				async (specA, specB, payloadVal, innerPadLines) => {
+					const pad = Array.from({ length: innerPadLines }, (_, i) => `{% # pad ${i} %}`);
+					const validInner = [
+						...pad,
+						'{% query q, cutoff: 1 %}#item{% endquery %}',
+						'OUT={{ v }}:{{ query.q.size }}',
+					];
+					const builtA = buildPartialMarkdown(specA, validInner);
+					const builtB = buildPartialMarkdown(specB, validInner);
+
+					const caller = `{% render "card", v: ${JSON.stringify(payloadVal)} %}`;
+					const parsedA = await parseRhizomeTemplatePass1Async(
+						caller,
+						undefined,
+						async (p) => (p === '◊Rhizome/partials/card.md' ? builtA.markdown : null),
+					);
+					const parsedB = await parseRhizomeTemplatePass1Async(
+						caller,
+						undefined,
+						async (p) => (p === '◊Rhizome/partials/card.md' ? builtB.markdown : null),
+					);
+
+					expect(parsedA.env.fileLineOffsets.get('◊Rhizome/partials/card.md')).toBe(
+						builtA.expectedBodyStartLine - 1,
+					);
+					expect(
+						computeCodeBlockSentinelHash('Host.md', caller, parsedA.env.fileSources),
+					).toBe(
+						computeCodeBlockSentinelHash('Host.md', caller, parsedB.env.fileSources),
+					);
+
+					const res = await renderRhizomeTemplate(caller, {
+						runQueries: async () => ({ q: [1, 2] }),
+						readTemplateFile: async (p) =>
+							p === '◊Rhizome/partials/card.md' ? builtA.markdown : null,
+					});
+					expect(res.ok).toBe(true);
+					const expectedQueryMdLine = builtA.expectedBodyStartLine + innerPadLines;
+					expect(res.markdown).toContain(
+						`> Defined in [[◊Rhizome/partials/card.md]] (line ${expectedQueryMdLine}).`,
+					);
+					expect(res.markdown.trimEnd().endsWith(`OUT=${payloadVal}:1`)).toBe(true);
+
+					// Runtime error on line after query reports exact 1-based .md line number
+					const errInner = [...pad, '{{ @2026-10-05..@2026-10-01 }}'];
+					const builtErr = buildPartialMarkdown(specA, errInner);
+					const errRes = await renderRhizomeTemplate('{% render "card" %}', {
+						runQueries: async () => ({}),
+						readTemplateFile: async (p) =>
+							p === '◊Rhizome/partials/card.md' ? builtErr.markdown : null,
+					});
+					expect(errRes.ok).toBe(false);
+					expect(errRes.markdown).toContain(
+						`(in '◊Rhizome/partials/card.md', line ${builtErr.expectedBodyStartLine + innerPadLines}, column 4)`,
+					);
+				},
+			),
 		);
 	});
 });

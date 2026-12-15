@@ -166,17 +166,19 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 
 		it('rejects indirect partial/layout loops, diamond partial reuse, and loop-nested layout {% block %} overrides', async () => {
 			const files: Record<string, string> = {
-				'◊Rhizome/partials/leaf-prompt.md': '{% prompt text: "Hi" as msg %}',
-				'◊Rhizome/partials/mid.md': '{% render "leaf-prompt" %}',
+				'◊Rhizome/partials/leaf-prompt.md':
+					'```rhizome\n{% prompt text: "Hi" as msg %}\n```',
+				'◊Rhizome/partials/mid.md': '```rhizome\n{% render "leaf-prompt" %}\n```',
 				'◊Rhizome/partials/direct-loop.md':
-					'{% for x in [1, 2] %}{% suggest ["a"] as s %}{% endfor %}',
+					'```rhizome\n{% for x in [1, 2] %}{% suggest ["a"] as s %}{% endfor %}\n```',
 				'◊Rhizome/layouts/loop-slot.md':
-					'{% for x in [1, 2] %}{% block item_body %}{% endblock %}{% endfor %}',
+					'```rhizome\n{% for x in [1, 2] %}{% block item_body %}{% endblock %}{% endfor %}\n```',
 				'◊Rhizome/layouts/chained-child.md':
-					'{% layout "loop-slot" %}{% block item_body %}{% block inner_slot %}{% endblock %}{% endblock %}',
+					'```rhizome\n{% layout "loop-slot" %}{% block item_body %}{% block inner_slot %}{% endblock %}{% endblock %}\n```',
 				'◊Rhizome/layouts/anon-loop.md':
-					'{% for x in [1, 2] %}{% block %}{% endblock %}{% endfor %}',
-				'◊Rhizome/layouts/safe-slot.md': 'Header\n{% block body %}{% endblock %}',
+					'```rhizome\n{% for x in [1, 2] %}{% block %}{% endblock %}{% endfor %}\n```',
+				'◊Rhizome/layouts/safe-slot.md':
+					'```rhizome\nHeader\n{% block body %}{% endblock %}\n```',
 			};
 
 			const loopCases: Array<{ label: string; src: string; expectedFile: string | null }> = [
@@ -479,7 +481,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 		it('shares @input across isolated {% render %} partials and sibling RhizomeCodeBlocks, and keeps reactive renders silent', async () => {
 			const files: Record<string, string> = {
 				'◊Rhizome/partials/ask-author.md':
-					'{% prompt text: "Ada" as meta.author, text: "v1" as a."b.c" %}',
+					'```rhizome\n{% prompt text: "Ada" as meta.author, text: "v1" as a."b.c" %}\n```',
 			};
 			const sharedInput = new TemplateInputState();
 			let promptInvocations = 0;
@@ -583,7 +585,8 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 		it('returns { ok: false, cancelled: true, markdown: "", diagnostics: [] } on Esc cancellation and releases tentative target claims', async () => {
 			const registry = new TargetPathClaimRegistry([]);
 			const files: Record<string, string> = {
-				'◊Rhizome/partials/cancel-me.md': '{% suggest ["a", "b"] as pick %}',
+				'◊Rhizome/partials/cancel-me.md':
+					'```rhizome\n{% suggest ["a", "b"] as pick %}\n```',
 			};
 
 			const cancelRes = await renderRhizomeTemplate(

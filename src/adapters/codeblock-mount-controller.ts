@@ -2,7 +2,7 @@ import { type MarkdownPostProcessorContext, MarkdownRenderChild } from 'obsidian
 import {
 	type ExtractedQueryBlock,
 	hasFatalTemplateDiagnostics,
-	isPathInTemplatesFolder,
+	isPathInTemplateFolders,
 	type ParsedRhizomeTemplate,
 	partitionNewNoteQueries,
 	type RhizomeCodeBlockFlavor,
@@ -204,7 +204,7 @@ export async function mountReactiveCodeBlock<TExtra>(
 		const isTemplatePreview =
 			currentSourcePath.length > 0 &&
 			fromPath === null &&
-			isPathInTemplatesFolder(currentSourcePath, folderConfig);
+			isPathInTemplateFolders(currentSourcePath, folderConfig);
 
 		if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {
 			const generation = ++renderGeneration;

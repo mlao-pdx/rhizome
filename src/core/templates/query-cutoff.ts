@@ -38,15 +38,18 @@ function formatProvenancePath(path: string): string {
 function formatCutoffProvenance(
 	queryBlock: ExtractedQueryBlock,
 	runtimeContext?: TemplateRuntimeContext,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
-	const line = queryBlock.headerSpan.startLine;
 	const partialFile =
 		typeof queryBlock.file === 'string' && queryBlock.file.trim().length > 0
 			? queryBlock.file.trim()
 			: null;
 	if (partialFile !== null) {
-		return `Defined in ${formatProvenancePath(partialFile)} (line ${line})`;
+		const offset = fileLineOffsets?.get(partialFile) ?? 0;
+		const partialLine = queryBlock.headerSpan.startLine + (offset > 0 ? offset : 0);
+		return `Defined in ${formatProvenancePath(partialFile)} (line ${partialLine})`;
 	}
+	const line = queryBlock.headerSpan.startLine;
 
 	const hostPath =
 		typeof runtimeContext?.sourcePath === 'string' &&
@@ -68,10 +71,11 @@ export function formatQueryCutoffCallout(
 	queryBlock: ExtractedQueryBlock,
 	matchedCount: number,
 	runtimeContext?: TemplateRuntimeContext,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
 	const matchedFormatted = CUTOFF_NUMBER_FORMAT.format(matchedCount);
 	const cutoffFormatted = CUTOFF_NUMBER_FORMAT.format(queryBlock.cutoff);
-	const provenance = formatCutoffProvenance(queryBlock, runtimeContext);
+	const provenance = formatCutoffProvenance(queryBlock, runtimeContext, fileLineOffsets);
 
 	return [
 		`> [!warning]- Query \`${queryBlock.name}\` ${matchedFormatted} matches; cut-off at ${cutoffFormatted}`,
@@ -91,6 +95,7 @@ export function applyQueryCutoffs(
 	queries: readonly ExtractedQueryBlock[],
 	safePayload: Readonly<Record<string, unknown[]>>,
 	runtimeContext?: TemplateRuntimeContext,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): QueryCutoffApplication {
 	if (queries.length === 0) {
 		return Object.freeze({
@@ -117,7 +122,9 @@ export function applyQueryCutoffs(
 
 		const sliced = Object.freeze(rawMatches.slice(0, q.cutoff)) as unknown as unknown[];
 		truncatedEntries.push([q.name, sliced]);
-		callouts.push(formatQueryCutoffCallout(q, rawMatches.length, runtimeContext));
+		callouts.push(
+			formatQueryCutoffCallout(q, rawMatches.length, runtimeContext, fileLineOffsets),
+		);
 	}
 
 	if (truncatedEntries.length === 0) {

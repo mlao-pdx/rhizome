@@ -9,8 +9,10 @@ import { resolveTemplateRenderBudget } from './render-limits';
 import { HOST_QUERY_KEY } from './template-context';
 import {
 	extractLiquidErrorDiagnostic,
+	formatOffsetCaretSnippet,
 	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
+	resolveFileLineOffset,
 } from './template-error-formatting';
 import {
 	parseRhizomeTemplatePass1,
@@ -38,6 +40,7 @@ import type {
 export {
 	createRhizomeLiquidInstance,
 	extractLiquidErrorDiagnostic,
+	formatOffsetCaretSnippet,
 	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
 	normalizeLookupCacheKey,
@@ -54,6 +57,7 @@ export {
 	type Pass1ParseOptions,
 	renderParsedRhizomeTemplate,
 	type RenderParsedTemplateOptions,
+	resolveFileLineOffset,
 };
 
 /**
@@ -75,6 +79,7 @@ export async function renderPreparsedRhizomeTemplate(
 				source,
 				frozenDiags,
 				parsed.env.fileSources,
+				parsed.env.fileLineOffsets,
 			),
 			queries,
 			diagnostics: frozenDiags,
@@ -106,6 +111,7 @@ export async function renderPreparsedRhizomeTemplate(
 						source,
 						staticErrors,
 						parsed.env.fileSources,
+						parsed.env.fileLineOffsets,
 					),
 					queries,
 					diagnostics: staticErrors,
@@ -186,6 +192,7 @@ export async function renderPreparsedRhizomeTemplate(
 				source,
 				frozenDiags,
 				parsed.env.fileSources,
+				parsed.env.fileLineOffsets,
 			),
 			queries,
 			diagnostics: frozenDiags,

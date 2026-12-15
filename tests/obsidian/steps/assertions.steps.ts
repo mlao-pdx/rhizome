@@ -197,6 +197,14 @@ Then('the template error modal issue should contain {string}', async (_w, expect
 		JSON.stringify(o.modal?.issues),
 	).toBe(true);
 });
+Then('the template error modal location should contain {string}', async (_w, expected: string) => {
+	const o = await inspectScenarioOverlays();
+	expect(o.modal?.kind).toBe('templateError');
+	expect(
+		o.modal?.locations.some((loc) => loc.includes(expected)),
+		JSON.stringify(o.modal?.locations),
+	).toBe(true);
+});
 
 function expectWord<T extends string>(raw: string, allowed: readonly T[]): T {
 	if (!allowed.includes(raw as T)) {

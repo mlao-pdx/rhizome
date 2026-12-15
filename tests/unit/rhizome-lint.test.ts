@@ -1,4 +1,5 @@
-import { Text } from '@codemirror/state';
+import { forEachDiagnostic, setDiagnostics } from '@codemirror/lint';
+import { EditorState, Text } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 import { findRhizomeCodeBlocks } from '../../src/adapters/codemirror/rhizome-code-blocks';
 import { buildRhizomeLintDiagnostics } from '../../src/adapters/codemirror/rhizome-lint';
@@ -129,5 +130,117 @@ describe('buildRhizomeLintDiagnostics', () => {
 		expect(docText.slice(diagnostics[0]!.from, diagnostics[0]!.to)).toBe('invalid-mode');
 		expect(diagnostics[0]!.severity).toBe('error');
 		expect(diagnostics[0]!.message).toContain("Unrecognized fence option 'invalid-mode'");
+	});
+
+	it('lints partial and layout files for 0 blocks (including empty {0, 0}), 2+ blocks, unclosed fences, non-duplicated fenceInfoError, "001" opt-out, and custom rhizomeFolder while leaving templates/ untouched', () => {
+		// 1. Empty 0-block partial emits { from: 0, to: 0 } and survives @codemirror/lint setDiagnostics + forEachDiagnostic
+		const emptyDoc = Text.empty;
+		const emptyDiags = buildRhizomeLintDiagnostics(
+			emptyDoc,
+			() => analysisWith([]),
+			'.obsidian',
+			{ hostPath: '◊Rhizome/partials/empty.md' },
+		);
+		expect(emptyDiags).toHaveLength(1);
+		expect(emptyDiags[0]).toMatchObject({
+			from: 0,
+			to: 0,
+			severity: 'error',
+			source: 'rhizome',
+		});
+		let baseState = EditorState.create({ doc: '' });
+		baseState = baseState.update(setDiagnostics(baseState, emptyDiags)).state;
+		const collectedFromCm6: Array<{ from: number; to: number; message: string }> = [];
+		forEachDiagnostic(baseState, (d, from, to) => {
+			collectedFromCm6.push({ from, to, message: d.message });
+		});
+		expect(collectedFromCm6).toHaveLength(1);
+		expect(collectedFromCm6[0]).toMatchObject({ from: 0, to: 0 });
+
+		// 2. Non-empty 0-block layout with YAML frontmatter underlines first non-blank content line after frontmatter
+		const proseText = ['---', 'title: Layout Doc', '---', '', '# Missing Fence'].join('\n');
+		const proseDiags = buildRhizomeLintDiagnostics(
+			Text.of(proseText.split('\n')),
+			() => analysisWith([]),
+			'.obsidian',
+			{
+				hostPath: 'Test/_rhizome/layouts/shell.md',
+				folderConfig: { rhizomeFolder: 'Test/_rhizome' },
+			},
+		);
+		expect(proseDiags).toHaveLength(1);
+		expect(proseText.slice(proseDiags[0]!.from, proseDiags[0]!.to)).toBe('# Missing Fence');
+
+		// 3. 2+ blocks underlines the second opening fence line
+		const twoBlocksText = [
+			'```rhizome',
+			'{{ 1 }}',
+			'```',
+			'',
+			'```rhizome-sample',
+			'{{ 2 }}',
+			'```',
+		].join('\n');
+		const twoDiags = buildRhizomeLintDiagnostics(
+			Text.of(twoBlocksText.split('\n')),
+			() => analysisWith([]),
+			'.obsidian',
+			{ hostPath: '◊Rhizome/partials/multi.md' },
+		);
+		expect(twoDiags).toHaveLength(1);
+		expect(twoBlocksText.slice(twoDiags[0]!.from, twoDiags[0]!.to)).toBe('```rhizome-sample');
+
+		// 4. Unclosed fence underlines the unclosed opening fence line
+		const unclosedText = ['# Header', '```rhizome', '{{ 1 }}'].join('\n');
+		const unclosedDiags = buildRhizomeLintDiagnostics(
+			Text.of(unclosedText.split('\n')),
+			() => analysisWith([]),
+			'.obsidian',
+			{ hostPath: '◊Rhizome/partials/unclosed.md' },
+		);
+		expect(unclosedDiags).toHaveLength(1);
+		expect(unclosedText.slice(unclosedDiags[0]!.from, unclosedDiags[0]!.to)).toBe('```rhizome');
+
+		// 5. Invalid fence option on a partial emits exactly 1 diagnostic (no duplicate)
+		const badFenceText = ['```rhizome bogus', '{{ 1 }}', '```'].join('\n');
+		const badFenceDiags = buildRhizomeLintDiagnostics(
+			Text.of(badFenceText.split('\n')),
+			() => analysisWith([]),
+			'.obsidian',
+			{ hostPath: '◊Rhizome/partials/bad-opt.md' },
+		);
+		expect(badFenceDiags).toHaveLength(1);
+		expect(badFenceText.slice(badFenceDiags[0]!.from, badFenceDiags[0]!.to)).toBe('bogus');
+
+		// 6. ◊Rhizome "001" frontmatter suppresses partial/layout contract lint (including BOM + '...' YAML closer)
+		const optOutText = [
+			'\uFEFF---  ',
+			'◊Rhizome:',
+			'  "001": Do not index or query.',
+			'... ',
+			'Unfenced archive note',
+		].join('\n');
+		const optOutDiags = buildRhizomeLintDiagnostics(
+			Text.of(optOutText.split('\n')),
+			() => analysisWith([]),
+			'.obsidian',
+			{ hostPath: '◊Rhizome/partials/archived.md' },
+		);
+		expect(optOutDiags).toEqual([]);
+
+		// 7. templates/ allows both 0 blocks and 2+ blocks without partial/layout errors
+		expect(
+			buildRhizomeLintDiagnostics(emptyDoc, () => analysisWith([]), '.obsidian', {
+				hostPath: '◊Rhizome/templates/empty-tpl.md',
+			}),
+		).toEqual([]);
+		expect(
+			buildRhizomeLintDiagnostics(
+				Text.of(twoBlocksText.split('\n')),
+				() => analysisWith([]),
+				'.obsidian',
+				{ hostPath: '◊Rhizome/templates/multi-tpl.md' },
+			),
+		).toEqual([]);
 	});
 });

@@ -7,13 +7,17 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
     Scenario: Codeblocks, layouts, rhizome scripts, and inline expressions evaluate bare this and query alongside .this/.query frontmatter properties
       Given a layout "report-shell" in "Test/_rhizome" with content:
         """markdown
+        ```rhizome
         {%- # Layout header comment -%}
         - shell={{ this.file.basename }}
         {% block content %}{% endblock %}
+        ```
         """
       And a partial "item-line" in "Test/_rhizome" with content:
         """markdown
+        ```rhizome
         {{ row.basename }}:{{ row.propThis }}:{{ row.propQuery }}
+        ```
         """
       And a note "Test/c22c/peer-one.md" with content:
         """markdown
@@ -81,7 +85,9 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
     Scenario: Editor reports Pass-1 diagnostics for retired @this/@query, unless, block comment, and render for-loop then recovers
       Given a partial "mini-row" in "Test/_rhizome" with content:
         """markdown
+        ```rhizome
         - {{ item }}
+        ```
         """
       And a note "Test/c22c/retirements.md" with content:
         """markdown
@@ -155,9 +161,11 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
     Scenario: Child reading @input outside {% block %} warns in Explain Plan without blocking preview, and clears inside {% block %}
       Given a layout "prompted-frame" in "Test/_rhizome" with content:
         """markdown
+        ```rhizome
         {% prompt text: "Default" as headingTitle %}
         - layoutTitle={{ @input.headingTitle | default: "UnsetInPreview" }}
         {% block body %}{% endblock %}
+        ```
         """
       And a note "Test/c22c/layout-warn.md" with content:
         """markdown

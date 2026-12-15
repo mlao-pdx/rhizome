@@ -24,11 +24,11 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/partials/card.md',
-				'- {{ item.file.basename }} (leak={{ outer_secret }} typo={{ non_existent_global }})\n{% assign shadow_var = "shadow" %}\n{% frontmatter "touched" as status %}',
+				'```rhizome\n- {{ item.file.basename }} (leak={{ outer_secret }} typo={{ non_existent_global }})\n{% assign shadow_var = "shadow" %}\n{% frontmatter "touched" as status %}\n```',
 			],
 			[
 				'◊Rhizome/partials/complex.md',
-				'{% if flag %}{{ @template.file.basename }}{% endif %}',
+				'```rhizome\n{% if flag %}{{ @template.file.basename }}{% endif %}\n```',
 			],
 		]);
 		const source = [
@@ -127,9 +127,12 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/layouts/named-only.md',
-				'# Frame\n{% block header %}Default Header{% endblock %}\n{% block body %}{% endblock %}',
+				'```rhizome\n# Frame\n{% block header %}Default Header{% endblock %}\n{% block body %}{% endblock %}\n```',
 			],
-			['◊Rhizome/layouts/anon-slot.md', '# Wrapper\n{% block %}{% endblock %}'],
+			[
+				'◊Rhizome/layouts/anon-slot.md',
+				'```rhizome\n# Wrapper\n{% block %}{% endblock %}\n```',
+			],
 		]);
 
 		const layoutSource = [
@@ -202,7 +205,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 
 		// Force-expand 2nd Simple {% render %} call site when runtime error occurs inside it, with Things to Check floated first
 		const simpleBoomFiles = new Map<string, string>([
-			['◊Rhizome/partials/simple-boom.md', '{{ start_d..end_d }}'],
+			['◊Rhizome/partials/simple-boom.md', '```rhizome\n{{ start_d..end_d }}\n```'],
 		]);
 		const fail2Source = [
 			"{% render 'simple-boom', start_d: '2026-10-01', end_d: '2026-10-05' %}",
@@ -247,7 +250,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		const interactiveFiles = new Map<string, string>([
 			[
 				'◊Rhizome/layouts/prompted.md',
-				'{% prompt text: "" as name %}{% block b %}{% endblock %}',
+				'```rhizome\n{% prompt text: "" as name %}{% block b %}{% endblock %}\n```',
 			],
 		]);
 		const warnSrc =
@@ -280,10 +283,12 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 			[
 				'◊Rhizome/partials/summary.md',
 				[
+					'```rhizome',
 					'{{ rows | group: status, sum: hours, avg: hours as mean | table }}',
 					'{{ rows | cumulative: sum: hours as running | window | size }}',
 					'{{ rows | content: selector_field | size }}',
 					'{{ rows | map: tags | flatten | size }}|{{ rows | avg: hours }}|{{ rows | min: hours }}|{{ rows | max: hours }}',
+					'```',
 				].join('\n'),
 			],
 		]);

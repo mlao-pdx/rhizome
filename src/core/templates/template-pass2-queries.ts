@@ -107,6 +107,7 @@ export async function preparePass2Queries(
 						source,
 						staticErrors,
 						parsed.env.fileSources,
+						parsed.env.fileLineOffsets,
 					),
 					queries,
 					diagnostics: staticErrors,
@@ -129,6 +130,7 @@ export async function preparePass2Queries(
 						source,
 						frozenOmitted,
 						parsed.env.fileSources,
+						parsed.env.fileLineOffsets,
 					),
 					queries,
 					diagnostics: frozenOmitted,
@@ -216,7 +218,12 @@ export async function preparePass2Queries(
 					effectivePayload: staticInputForLiquid,
 					calloutsMarkdown: options.precomputedStaticCalloutsMarkdown,
 				}
-			: applyQueryCutoffs(resolvedPass15Queries, staticInputForLiquid, runtimeContext);
+			: applyQueryCutoffs(
+					resolvedPass15Queries,
+					staticInputForLiquid,
+					runtimeContext,
+					parsed.env.fileLineOffsets,
+				);
 
 	let effectivePayload = cutoffApp.effectivePayload;
 	if (partitioned && partitioned.lazyQueryNames.size > 0) {
@@ -300,6 +307,7 @@ export async function preparePass2Queries(
 							[effectiveQBlock],
 							{ [name]: rawRows },
 							runtimeContext,
+							parsed.env.fileLineOffsets,
 						);
 						return {
 							matched: true,

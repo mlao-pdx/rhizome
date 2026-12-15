@@ -9,6 +9,7 @@ import {
 	type UnassignedTargetExpectation,
 } from '@core/search';
 import type { QuerySampleMetrics } from '../query-sampler';
+import { resolveFileLineOffset } from '../template-error-formatting';
 import type { ExtractedQueryBlock, TemplateFolderConfig } from '../types';
 import { isPathInTemplateFolders, resolveTemplateFolders } from '../vault-liquid-fs';
 import {
@@ -137,6 +138,7 @@ export function renderSingleQueryCallout(
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	conceptsOut: Set<ExplainConceptKey>,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
 	const { block, displayQuery, analysis } = entry;
 	for (const c of analysis.concepts) conceptsOut.add(c);
@@ -197,8 +199,9 @@ export function renderSingleQueryCallout(
 	}
 
 	const body: string[] = [];
+	const fileOffset = resolveFileLineOffset(block.file, fileLineOffsets);
 	const definedText = block.file
-		? `${formatSafeExplainFileLink(block.file)} (line ${block.headerSpan.startLine})`
+		? `${formatSafeExplainFileLink(block.file)} (line ${block.headerSpan.startLine + fileOffset})`
 		: `Line ${block.headerSpan.startLine} of this codeblock`;
 	body.push(`- **Defined**: ${definedText}`);
 

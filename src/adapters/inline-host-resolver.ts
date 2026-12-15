@@ -96,6 +96,7 @@ export class InlineHostResolver {
 	private readonly bucketsByPath = new Map<string, PathSubscriberBucket>();
 	private readonly memoByPath = new Map<string, MemoizedHostEntry>();
 	private readonly loggedWarningsByPath = new Map<string, Set<string>>();
+	private readonly indexRebuiltListeners = new Set<() => void>();
 
 	constructor(
 		private readonly app: App,
@@ -406,6 +407,24 @@ export class InlineHostResolver {
 		if (this.bucketsByPath.size > 0) {
 			this.checkAllBucketsForChanges();
 		}
+		for (const listener of [...this.indexRebuiltListeners]) {
+			try {
+				listener();
+			} catch {
+				// Ignore subscriber callback error
+			}
+		}
+	}
+
+	subscribeIndexRebuilt(listener: () => void, signal?: AbortSignal): () => void {
+		if (signal?.aborted) return () => {};
+		this.indexRebuiltListeners.add(listener);
+		const onAbort = () => this.indexRebuiltListeners.delete(listener);
+		signal?.addEventListener('abort', onAbort, { once: true });
+		return () => {
+			signal?.removeEventListener('abort', onAbort);
+			this.indexRebuiltListeners.delete(listener);
+		};
 	}
 
 	/**
@@ -451,6 +470,7 @@ export class InlineHostResolver {
 		this.bucketsByPath.clear();
 		this.memoByPath.clear();
 		this.loggedWarningsByPath.clear();
+		this.indexRebuiltListeners.clear();
 	}
 
 	private unsubscribeInternal(sub: ActiveInlineSubscriber): void {

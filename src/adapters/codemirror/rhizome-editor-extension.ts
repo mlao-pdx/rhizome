@@ -8,13 +8,17 @@ import {
 	type ViewUpdate,
 } from '@codemirror/view';
 import type { App, TFile } from 'obsidian';
-import { analyzeInlineRhizomeSpan, type CodeBlockTokenKind } from '@core/templates';
+import {
+	analyzeInlineRhizomeSpan,
+	type CodeBlockTokenKind,
+	type TemplateFolderConfig,
+} from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BacklinkIndex } from '../backlink-index';
 import type { InlineHostResolver } from '../inline-host-resolver';
 import type { NormalizedDocumentCache } from '../normalized-document-cache';
 import type { VaultPropertyTypeStore } from '../vault-property-type-store';
-import { createRhizomeAnalysisCache } from './rhizome-analysis-cache';
+import { createRhizomeAnalysisCache, resolveEditorHostFile } from './rhizome-analysis-cache';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
 import {
 	createInlineLivePreviewExtension,
@@ -69,10 +73,16 @@ export function createRhizomeEditorExtension(
 	isIgnoredFile?: (file: TFile) => boolean,
 	propertyTypeStore?: VaultPropertyTypeStore,
 	abortSignal?: AbortSignal,
+	getTemplateFolderConfig?: () => TemplateFolderConfig,
 ): Extension {
 	void logger;
 	const activeViews = new Set<EditorView>();
 	const configRefreshEffect = StateEffect.define<void>();
+	const dispatchConfigRefreshToActiveViews = (): void => {
+		for (const view of activeViews) {
+			view.dispatch({ effects: configRefreshEffect.of(undefined) });
+		}
+	};
 	const analysisCache = createRhizomeAnalysisCache(
 		app,
 		backlinkIndex,
@@ -84,10 +94,35 @@ export function createRhizomeEditorExtension(
 	if (propertyTypeStore) {
 		propertyTypeStore.subscribe(() => {
 			analysisCache.setConfig(propertyTypeStore.getEngineConfig());
-			for (const view of activeViews) {
-				view.dispatch({ effects: configRefreshEffect.of(undefined) });
-			}
+			dispatchConfigRefreshToActiveViews();
 		}, abortSignal);
+	}
+	inlineHostResolver?.subscribeIndexRebuilt(dispatchConfigRefreshToActiveViews, abortSignal);
+	if (typeof app.vault.on === 'function' && !abortSignal?.aborted) {
+		const renameRef = app.vault.on('rename', (file, oldPath) => {
+			const newPath = file?.path ?? '';
+			for (const view of activeViews) {
+				const viewPath = resolveEditorHostFile(view)?.path ?? '';
+				if (
+					viewPath.length > 0 &&
+					(viewPath === newPath ||
+						viewPath === oldPath ||
+						(newPath.length > 0 && viewPath.startsWith(`${newPath}/`)) ||
+						(typeof oldPath === 'string' &&
+							oldPath.length > 0 &&
+							viewPath.startsWith(`${oldPath}/`)))
+				) {
+					view.dispatch({ effects: configRefreshEffect.of(undefined) });
+				}
+			}
+		});
+		abortSignal?.addEventListener(
+			'abort',
+			() => {
+				if (typeof app.vault.offref === 'function') app.vault.offref(renameRef);
+			},
+			{ once: true },
+		);
 	}
 
 	const highlighterPlugin = ViewPlugin.fromClass(
@@ -207,6 +242,11 @@ export function createRhizomeEditorExtension(
 			(source, view, fromPath) => analysisCache.getCachedAnalysis(source, view, fromPath),
 			configRefreshEffect,
 			app.vault.configDir,
+			(view) => ({
+				hostPath: resolveEditorHostFile(view)?.path ?? null,
+				folderConfig: getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
+			}),
+			[hostInlineRefreshEffect],
 		),
 	);
 	return extensions;

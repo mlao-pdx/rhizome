@@ -71,11 +71,13 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 	it('applies last-executed-wins precedence across {% layout %}, {% block %}, and {% render %} partials without pick array promotion', async () => {
 		const files: Record<string, string> = {
 			'◊Rhizome/layouts/base.md': [
+				'```rhizome',
 				'{% frontmatter "layout-default" as status, "base" as meta.layer, "keep" as meta.shared %}',
 				'{% block main %}{% endblock %}',
+				'```',
 			].join('\n'),
 			'◊Rhizome/partials/override.md':
-				'{% frontmatter override_status as status, partial_tags as tags %}',
+				'```rhizome\n{% frontmatter override_status as status, partial_tags as tags %}\n```',
 		};
 
 		const source = [

@@ -51,10 +51,11 @@ export function buildRhizomeLiquidInstance(
 	fileSources: Map<string, string>,
 	folders?: TemplateFolderConfig,
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>,
+	fileLineOffsets?: Map<string, number>,
 ): Liquid {
 	installTemporalTokenizerExtensions();
 	const resolvedFolders = resolveTemplateFolders(folders);
-	const fs = createVaultLiquidFs(resolvedFolders, readTemplateFile, fileSources);
+	const fs = createVaultLiquidFs(resolvedFolders, readTemplateFile, fileSources, fileLineOffsets);
 	const liquid = new Liquid({
 		fs,
 		root: [resolvedFolders.templatesFolder],
@@ -101,6 +102,7 @@ export function createRhizomeLiquidInstance(
 		env.fileSources,
 		folders,
 		readTemplateFile,
+		env.fileLineOffsets,
 	);
 }
 

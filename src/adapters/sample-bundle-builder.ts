@@ -118,7 +118,10 @@ export async function buildSamplePass1FailureBundle(
 		targetPathPill: null,
 		tabModePill: null,
 		fromPathPill: params.fromPath,
-		previewMarkdown: buildSamplePreviewFailureCallout(errorResult.diagnostics),
+		previewMarkdown: buildSamplePreviewFailureCallout(
+			errorResult.diagnostics,
+			params.parsed.env.fileLineOffsets,
+		),
 		explainMarkdown: assembled.explainMarkdown,
 		queriedKeysUnion: assembled.queriedKeysUnion,
 		unassignedExpectations: assembled.unassignedExpectations,
@@ -152,7 +155,12 @@ export async function evaluateSamplePass2Workbench(
 		params.isTemplatePreview,
 		params.folderConfig,
 	);
-	const staticSample = sampleStaticQueryBatch(params.pass15Queries, params.payload, runtimeCtx);
+	const staticSample = sampleStaticQueryBatch(
+		params.pass15Queries,
+		params.payload,
+		runtimeCtx,
+		params.parsed.env.fileLineOffsets,
+	);
 	const combinedMetrics = new Map<string, QuerySampleMetrics>(staticSample.metricsByName);
 	const lazyHostDocs = new Map<string, NormalizedDocument | null>();
 	const telemetry = new RenderTelemetryCollector();
@@ -185,6 +193,7 @@ export async function evaluateSamplePass2Workbench(
 					rawRows,
 					staticSample.linkedPaths,
 					runtimeCtx,
+					params.parsed.env.fileLineOffsets,
 				);
 				combinedMetrics.set(qBlock.name, sampledLazy.metrics);
 				return {
@@ -206,6 +215,7 @@ export async function evaluateSamplePass2Workbench(
 	const previewMarkdown = composeSamplePreviewMarkdown(
 		effectiveResult,
 		frontmatterCalloutMarkdown,
+		params.parsed.env.fileLineOffsets,
 	);
 	const assembled = assembleExplainStackMarkdown({
 		plugin: mount.plugin,

@@ -1,73 +1,24 @@
 import type { FS } from 'liquidjs';
-import { DEFAULT_RHIZOME_FOLDER, normalizeRhizomeFolderPath } from './folder-paths';
+import {
+	BLOCKED_PATH_SENTINEL,
+	isContainedInVaultFolder,
+	type ResolvedTemplateFolders,
+	resolveTemplateFolders,
+} from './folder-paths';
+import {
+	extractSinglePartialOrLayoutBlock,
+	hasDoNotIndexFrontmatterText,
+	resolvePartialOrLayoutKind,
+} from './partial-layout-block';
 import { maskQueryBlockBodies } from './query-tag';
+import { TaggedTemplateDiagnosticError } from './target-tag';
 import type { TemplateFolderConfig } from './types';
 
-const DEFAULT_LOGS_FOLDER = `${DEFAULT_RHIZOME_FOLDER}/logs`;
-const BLOCKED_PATH_SENTINEL = '__rhizome_blocked_path__';
+export { type ResolvedTemplateFolders, resolveTemplateFolders };
+
 const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/;
-const FRONTMATTER_OPEN_RE = /^---\r?\n/;
-const FRONTMATTER_CLOSE_RE = /\r?\n---(?:\r?\n|$)/;
-const FRONTMATTER_DO_NOT_INDEX_RE =
-	/(?:^|\r?\n)◊Rhizome\s*:\s*(?:\r?\n[ \t]+["']?001["']?\s*:|\{[^\r\n}]*["']?001["']?\s*:)/;
-
-function hasDoNotIndexFrontmatterText(raw: string): boolean {
-	const openMatch = FRONTMATTER_OPEN_RE.exec(raw);
-	if (!openMatch) {
-		return false;
-	}
-	const afterOpen = openMatch[0].length;
-	if (raw.startsWith('---', afterOpen)) {
-		return false;
-	}
-	const closeMatch = FRONTMATTER_CLOSE_RE.exec(raw.slice(afterOpen));
-	if (!closeMatch) {
-		return false;
-	}
-	const frontmatterBody = raw.slice(afterOpen, afterOpen + closeMatch.index);
-	return FRONTMATTER_DO_NOT_INDEX_RE.test(frontmatterBody);
-}
-
-/**
- * Resolved, normalized vault-relative folder paths owned underneath `rhizomeFolder`.
- */
-export interface ResolvedTemplateFolders {
-	readonly rhizomeFolder: string;
-	readonly templatesFolder: string;
-	readonly partialsFolder: string;
-	readonly layoutsFolder: string;
-	readonly logsFolder: string;
-	readonly configDir: string | null;
-}
-
-/**
- * Resolves `TemplateFolderConfig` into the fixed subdirectory layout under `rhizomeFolder`
- * (`<rhizomeFolder>/{templates,partials,layouts,logs}`).
- */
-export function resolveTemplateFolders(config?: TemplateFolderConfig): ResolvedTemplateFolders {
-	const rawConfigDir =
-		typeof config?.configDir === 'string'
-			? config.configDir
-					.trim()
-					.replace(/\\/g, '/')
-					.replace(/^\/+|\/+$/g, '')
-			: '';
-	const configDir = rawConfigDir.length > 0 ? rawConfigDir : null;
-	const rhizomeFolder = normalizeRhizomeFolderPath(
-		config?.rhizomeFolder,
-		DEFAULT_RHIZOME_FOLDER,
-		configDir ?? undefined,
-	);
-	return Object.freeze({
-		rhizomeFolder,
-		templatesFolder: `${rhizomeFolder}/templates`,
-		partialsFolder: `${rhizomeFolder}/partials`,
-		layoutsFolder: `${rhizomeFolder}/layouts`,
-		logsFolder: `${rhizomeFolder}/logs`,
-		configDir,
-	});
-}
+const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
 
 function normalizeRelativeFilePath(dir: string, file: string, ext: string): string {
 	if (
@@ -126,57 +77,6 @@ export function normalizeTemplateLookupPath(
 	return normalizeRelativeFilePath(dir, file, ext);
 }
 
-function isContainedInVaultFolder(
-	root: string,
-	file: string,
-	configDir: string | null,
-	logsFolder: string = DEFAULT_LOGS_FOLDER,
-): boolean {
-	if (
-		file === BLOCKED_PATH_SENTINEL ||
-		file.includes('\0') ||
-		root.includes('\0') ||
-		file.startsWith('/') ||
-		URL_SCHEME_RE.test(file)
-	) {
-		return false;
-	}
-	const normRoot = root
-		.trim()
-		.replace(/\\/g, '/')
-		.replace(/^\/+|\/+$/g, '');
-	const normFile = file
-		.trim()
-		.replace(/\\/g, '/')
-		.replace(/^\/+|\/+$/g, '');
-	if (normRoot.length === 0 || normFile.length <= normRoot.length + 1) {
-		return false;
-	}
-	const lowerRoot = normRoot.toLowerCase();
-	const lowerFile = normFile.toLowerCase();
-	if (!lowerFile.startsWith(`${lowerRoot}/`)) {
-		return false;
-	}
-	const segments = normFile.split('/');
-	if (segments.some((seg) => seg.length === 0 || seg.startsWith('.'))) {
-		return false;
-	}
-	if (
-		configDir &&
-		(lowerFile === configDir.toLowerCase() ||
-			lowerFile.startsWith(`${configDir.toLowerCase()}/`))
-	) {
-		return false;
-	}
-	const lowerLogs = logsFolder.toLowerCase();
-	if (lowerFile === lowerLogs || lowerFile.startsWith(`${lowerLogs}/`)) {
-		return false;
-	}
-	return true;
-}
-
-const NBSP_CHAR_RE = /[\u00A0\u202F]/g;
-
 /**
  * Checks whether a vault-relative folder or file path equals or resides inside the configured
  * `rhizomeFolder` root directory.
@@ -224,7 +124,7 @@ export function isPathInTemplateFolders(
 
 /**
  * Checks whether a vault-relative file path resides specifically inside `<rhizomeFolder>/templates`
- * (used for template discovery and `"newNote"` Live Preview simulation).
+ * (used for `TemplatePicker` and `TemplateMapping` discovery).
  */
 export function isPathInTemplatesFolder(
 	vaultPath: unknown,
@@ -248,42 +148,39 @@ export function isPathInTemplatesFolder(
  * - Enforces containment inside `<rhizomeFolder>/{templates,partials,layouts}`.
  * - Blocks path traversal (`..`), hidden dot-directories, absolute paths, URL schemes, `configDir`,
  *   `<rhizomeFolder>/logs/`, and notes marked with `◊Rhizome` code `"001"`.
- * - Masks `{% query %} ... {% endquery %}` block bodies in returned file text while storing raw
- *   unmasked text in `fileSources` so `QueryBlockTag` and diagnostic formatters slice exact coordinates.
+ * - Enforces the single-fenced-codeblock contract on `partials/` and `layouts/` in `readFile()`,
+ *   storing extracted `block.source` in `fileSources` and `block.bodyStartLine - 1` in `fileLineOffsets`.
  */
 export function createVaultLiquidFs(
 	folders: ResolvedTemplateFolders,
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>,
 	fileSources?: Map<string, string>,
+	fileLineOffsets?: Map<string, number>,
 ): FS {
 	const allowedRoots = [folders.templatesFolder, folders.partialsFolder, folders.layoutsFolder];
-	const fileCache = new Map<string, Promise<string | null>>();
+	const rawFileCache = new Map<string, Promise<string | null>>();
 
 	const isAllowedFile = (filepath: string): boolean =>
 		allowedRoots.some((root) =>
 			isContainedInVaultFolder(root, filepath, folders.configDir, folders.logsFolder),
 		);
 
-	const loadSafeFile = (filepath: string): Promise<string | null> => {
+	const loadRawSafeFile = (filepath: string): Promise<string | null> => {
 		if (!readTemplateFile || !isAllowedFile(filepath)) {
 			return Promise.resolve(null);
 		}
-		let pending = fileCache.get(filepath);
+		let pending = rawFileCache.get(filepath);
 		if (!pending) {
 			pending = Promise.resolve()
 				.then(() => readTemplateFile(filepath))
 				.then((content) => {
-					if (typeof content !== 'string') {
+					if (typeof content !== 'string' || hasDoNotIndexFrontmatterText(content)) {
 						return null;
 					}
-					if (hasDoNotIndexFrontmatterText(content)) {
-						return null;
-					}
-					fileSources?.set(filepath, content);
 					return content;
 				})
 				.catch(() => null);
-			fileCache.set(filepath, pending);
+			rawFileCache.set(filepath, pending);
 		}
 		return pending;
 	};
@@ -306,20 +203,38 @@ export function createVaultLiquidFs(
 			return isContainedInVaultFolder(root, file, folders.configDir, folders.logsFolder);
 		},
 		async exists(filepath: string): Promise<boolean> {
-			const content = await loadSafeFile(filepath);
+			const content = await loadRawSafeFile(filepath);
 			return content !== null;
 		},
 		existsSync(_filepath: string): boolean {
 			return false;
 		},
 		async readFile(filepath: string): Promise<string> {
-			const content = await loadSafeFile(filepath);
-			if (content === null) {
+			const rawContent = await loadRawSafeFile(filepath);
+			if (rawContent === null) {
 				throw new Error(
 					`ENOENT: Template file '${filepath}' does not exist in allowed vault template folders.`,
 				);
 			}
-			return maskQueryBlockBodies(content);
+			const kind = resolvePartialOrLayoutKind(filepath, folders);
+			if (kind !== null) {
+				const extracted = extractSinglePartialOrLayoutBlock(rawContent, {
+					filepath,
+					kind,
+					folderConfig: folders,
+				});
+				if (!extracted.ok) {
+					fileSources?.set(filepath, rawContent);
+					fileLineOffsets?.set(filepath, 0);
+					throw new TaggedTemplateDiagnosticError(extracted.diagnostic);
+				}
+				fileSources?.set(filepath, extracted.block.source);
+				fileLineOffsets?.set(filepath, Math.max(0, extracted.block.bodyStartLine - 1));
+				return maskQueryBlockBodies(extracted.block.source);
+			}
+			fileSources?.set(filepath, rawContent);
+			fileLineOffsets?.set(filepath, 0);
+			return maskQueryBlockBodies(rawContent);
 		},
 		readFileSync(filepath: string): string {
 			throw new Error(

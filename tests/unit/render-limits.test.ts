@@ -66,8 +66,11 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		expect(captureRes.diagnostics[0]?.issue).toContain('3.25 MiB');
 
 		const files = new Map<string, string>([
-			['◊Rhizome/partials/row.md', '{{ val }}'],
-			['◊Rhizome/layouts/frame.md', 'Header\n{% block %}{% endblock %}\nFooter'],
+			['◊Rhizome/partials/row.md', '```rhizome\n{{ val }}\n```'],
+			[
+				'◊Rhizome/layouts/frame.md',
+				'```rhizome\nHeader\n{% block %}{% endblock %}\nFooter\n```',
+			],
 		]);
 		const partialSource =
 			"{% query q %}#x{% endquery %}{% for item in query.q %}{% render 'row', val: item %}{% endfor %}";
@@ -310,7 +313,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/partials/row.md',
-				'{% if fail %}{{ @today..@yesterday }}{% else %}{{ val }}{% endif %}',
+				'```rhizome\n{% if fail %}{{ @today..@yesterday }}{% else %}{{ val }}{% endif %}\n```',
 			],
 		]);
 		const telemetrySource = [
@@ -449,11 +452,11 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		const files = new Map<string, string>([
 			[
 				'◊Rhizome/partials/probe.md',
-				'{% assign isReactive = "shadowed-partial" %}{{ "p" | probe_reactive }}',
+				'```rhizome\n{% assign isReactive = "shadowed-partial" %}{{ "p" | probe_reactive }}\n```',
 			],
 			[
 				'◊Rhizome/layouts/shell.md',
-				'{% assign isReactive = "shadowed-layout" %}{{ "l" | probe_reactive }}:{% block %}{% endblock %}',
+				'```rhizome\n{% assign isReactive = "shadowed-layout" %}{{ "l" | probe_reactive }}:{% block %}{% endblock %}\n```',
 			],
 		]);
 		const source =

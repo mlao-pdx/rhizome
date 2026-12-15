@@ -5,7 +5,7 @@ import type {
 	TargetPathClaimPort,
 	TemplateDiagnostic,
 } from './types';
-import { resolveTemplateFolders } from './vault-liquid-fs';
+import { resolveTemplateFolders } from './folder-paths';
 
 const ILLEGAL_PATH_CHAR_RE = /[\\:*?"<>|]/;
 const NBSP_CHAR_RE = /[\u00A0\u202F]/g;

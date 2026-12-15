@@ -238,14 +238,14 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 
 	it('resolves static partials and layouts inside configured vault folders while blocking path traversal, URLs, and ◊Rhizome 001 notes', async () => {
 		const mockVaultFiles: Record<string, string> = {
-			'◊Rhizome/partials/row.md': '* {{ label }}: {{ count }}',
-			'◊Rhizome/layouts/frame.md': 'BEGIN\n{% block %}{% endblock %}\nEND',
+			'◊Rhizome/partials/row.md': '```rhizome\n* {{ label }}: {{ count }}\n```',
+			'◊Rhizome/layouts/frame.md': '```rhizome\nBEGIN\n{% block %}{% endblock %}\nEND\n```',
 			'◊Rhizome/partials/secret-log.md':
-				'---\n◊Rhizome:\n  "001": Do not index or query.\n---\nSecret log body',
+				'---\n◊Rhizome:\n  "001": Do not index or query.\n---\n```rhizome\nSecret log body\n```',
 			'◊Rhizome/partials/doc-with-hr.md':
-				'---\ntitle: Safe Partial\n---\nBody mentions:\n◊Rhizome:\n  "001": Do not index or query.\n---\nSafe body footer',
+				'---\ntitle: Safe Partial\n---\nBody mentions:\n◊Rhizome:\n  "001": Do not index or query.\n---\n```rhizome\nSafe body footer\n```',
 			'◊Rhizome/partials/nested-query.md':
-				'{% query inner %}#x{% endquery %}Inner={{ query.inner.size }}',
+				'```rhizome\n{% query inner %}#x{% endquery %}Inner={{ query.inner.size }}\n```',
 			'SecretOutside.md': 'Should never be accessible',
 		};
 
@@ -312,21 +312,29 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 	it('supports multi-level (3+ deep) partials and layouts with {% query %} blocks, query body masking, flat {{ query.<name> }} namespace, and file-accurate query error provenance', async () => {
 		const mockVaultFiles: Record<string, string> = {
 			'◊Rhizome/layouts/outer-layout.md': [
+				'```rhizome',
 				'{%- query layoutQ -%}#layout file.basename contains "{{masked"{%- endquery -%}',
 				'LAYOUT[{{ query.layoutQ.first.file.basename }}|{{ query.leafQ.first.file.basename }}]:',
 				'{% block %}{% endblock %}',
+				'```',
 			].join('\n'),
 			'◊Rhizome/partials/level1.md': [
+				'```rhizome',
 				'{%- query p1Q -%}#p1{%- endquery -%}',
 				'L1({{ query.p1Q.size }})->{% render "level2", passedFromRoot: rootVal %}',
+				'```',
 			].join('\n'),
 			'◊Rhizome/partials/level2.md': [
+				'```rhizome',
 				'{%- query p2Q, cutoff: 500 -%}#p2{%- endquery -%}',
 				'L2({{ passedFromRoot }},{{ query.p2Q.size }})->{% render "level3" %}',
+				'```',
 			].join('\n'),
 			'◊Rhizome/partials/level3.md': [
+				'```rhizome',
 				'{%- query leafQ -%}#leaf{%- endquery -%}',
 				'L3(root={{ query.rootQ.size }},layout={{ query.layoutQ.size }},p1={{ query.p1Q.size }})',
+				'```',
 			].join('\n'),
 		};
 
@@ -378,7 +386,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(res.markdown).toContain('L3(root=1,layout=1,p1=2)');
 
 		mockVaultFiles['◊Rhizome/partials/level3.md'] =
-			'{%- query leafQ -%}[broken{%- endquery -%}';
+			'```rhizome\n{%- query leafQ -%}[broken{%- endquery -%}\n```';
 		const errRes = await renderRhizomeTemplate(rootSource, {
 			runQueries,
 			readTemplateFile,
@@ -391,10 +399,10 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 
 	it('handles diamond partial inclusion and {% render %} inside {% for %} loops without false DUPLICATE_QUERY_NAME errors', async () => {
 		const mockVaultFiles: Record<string, string> = {
-			'◊Rhizome/partials/branch-a.md': 'A[{% render "shared-leaf" %}]',
-			'◊Rhizome/partials/branch-b.md': 'B[{% render "shared-leaf.md" %}]',
+			'◊Rhizome/partials/branch-a.md': '```rhizome\nA[{% render "shared-leaf" %}]\n```',
+			'◊Rhizome/partials/branch-b.md': '```rhizome\nB[{% render "shared-leaf.md" %}]\n```',
 			'◊Rhizome/partials/shared-leaf.md':
-				'{%- query sharedQ -%}#shared{%- endquery -%}{{ label | default: "leaf" }}={{ query.sharedQ.size }}',
+				'```rhizome\n{%- query sharedQ -%}#shared{%- endquery -%}{{ label | default: "leaf" }}={{ query.sharedQ.size }}\n```',
 		};
 
 		const readTemplateFile = vi.fn(
@@ -427,9 +435,10 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 
 	it('detects DUPLICATE_QUERY_NAME across root and partials or across two partials with file-accurate caret snippets', async () => {
 		const mockVaultFiles: Record<string, string> = {
-			'◊Rhizome/partials/p-one.md': 'Line 1\n{% query dup %}tag:one{% endquery %}',
+			'◊Rhizome/partials/p-one.md':
+				'```rhizome\nLine 1\n{% query dup %}tag:one{% endquery %}\n```',
 			'◊Rhizome/partials/p-two.md':
-				'Header\nSecond line\n{% query dup %}tag:two{% endquery %}',
+				'```rhizome\nHeader\nSecond line\n{% query dup %}tag:two{% endquery %}\n```',
 		};
 		const readTemplateFile = vi.fn(
 			async (vaultPath: string) => mockVaultFiles[vaultPath] ?? null,
@@ -461,9 +470,9 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 
 	it('detects circular partial/layout references during Pass 1 and rejects dynamic filenames and retired tags', async () => {
 		const mockVaultFiles: Record<string, string> = {
-			'◊Rhizome/partials/cycle-a.md': '{% render "cycle-b" %}',
-			'◊Rhizome/partials/cycle-b.md': '{% render "cycle-a" %}',
-			'◊Rhizome/partials/self-cycle.md': '{% render "self-cycle" %}',
+			'◊Rhizome/partials/cycle-a.md': '```rhizome\n{% render "cycle-b" %}\n```',
+			'◊Rhizome/partials/cycle-b.md': '```rhizome\n{% render "cycle-a" %}\n```',
+			'◊Rhizome/partials/self-cycle.md': '```rhizome\n{% render "self-cycle" %}\n```',
 		};
 		const readTemplateFile = vi.fn(
 			async (vaultPath: string) => mockVaultFiles[vaultPath] ?? null,
@@ -569,7 +578,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			runQueries,
 			readTemplateFile: async (p) =>
 				p === '◊Rhizome/partials/card.md'
-					? '[{{ idx }}/{{ len }}:{{ note.file.basename }}]'
+					? '```rhizome\n[{{ idx }}/{{ len }}:{{ note.file.basename }}]\n```'
 					: null,
 			runtimeContext: {
 				referenceTimeMs: Date.UTC(2026, 9, 31, 8, 33, 0, 0),
@@ -1329,7 +1338,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			runQueries: async () => ({ shared: [1, 2, 3] }),
 			readTemplateFile: async (path) =>
 				path === '◊Rhizome/partials/row-query.md'
-					? '\n\n{% query shared, cutoff: 2 %}#s{% endquery %}'
+					? 'Prose doc line\n```rhizome\n{% query shared, cutoff: 2 %}#s{% endquery %}\n```'
 					: null,
 			runtimeContext: { sourcePath: 'Host.md' },
 		});
@@ -1531,9 +1540,11 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 
 		const layoutFiles: Record<string, string> = {
 			'◊Rhizome/layouts/interactive.md': [
+				'```rhizome',
 				'{% prompt text: "Untitled" as title %}',
 				'# {{ @input.title | default: "FallbackTitle" }}',
 				'{% block body %}{% endblock %}',
+				'```',
 			].join('\n'),
 		};
 

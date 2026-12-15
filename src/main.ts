@@ -177,6 +177,7 @@ export default class RhizomePlugin extends Plugin {
 				isIgnored,
 				this.propertyTypeStore,
 				unloadAbortController.signal,
+				() => this.getTemplateFolderConfig(),
 			),
 		);
 
@@ -189,7 +190,6 @@ export default class RhizomePlugin extends Plugin {
 	waitForVaultReady(signal?: AbortSignal): Promise<void> {
 		return this.indexCoordinator.waitForVaultReady(signal);
 	}
-
 	rebuildIndex(): Promise<void> {
 		return this.indexCoordinator.rebuildIndex();
 	}

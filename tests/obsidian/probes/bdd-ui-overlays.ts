@@ -30,6 +30,7 @@ export interface BddModalSnapshot {
 	readonly errorSummary: string | null;
 	readonly diagnosticCodes: readonly string[];
 	readonly issues: readonly string[];
+	readonly locations: readonly string[];
 	readonly selectedDropdownValue: string | null;
 	readonly buttons: readonly string[];
 }
@@ -141,6 +142,9 @@ export function captureUiOverlaysSnapshot(
 			).map((el) => norm(el.textContent)),
 			issues: Array.from(
 				modalContainer.querySelectorAll<HTMLElement>('.cm-rhizome-tooltip-issue'),
+			).map((el) => norm(el.textContent)),
+			locations: Array.from(
+				modalContainer.querySelectorAll<HTMLElement>('.rhizome-template-error-location'),
 			).map((el) => norm(el.textContent)),
 			selectedDropdownValue: selectEl ? selectEl.value : null,
 			buttons: Array.from(modalContainer.querySelectorAll<HTMLButtonElement>('button')).map(

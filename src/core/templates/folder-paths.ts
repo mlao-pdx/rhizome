@@ -1,5 +1,9 @@
-export const DEFAULT_RHIZOME_FOLDER = '◊Rhizome';
+import type { TemplateFolderConfig } from './types';
 
+export const DEFAULT_RHIZOME_FOLDER = '◊Rhizome';
+export const BLOCKED_PATH_SENTINEL = '__rhizome_blocked_path__';
+
+const DEFAULT_LOGS_FOLDER = `${DEFAULT_RHIZOME_FOLDER}/logs`;
 const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/;
 const ILLEGAL_FOLDER_CHAR_RE = /[:*?"<>|]/;
@@ -215,4 +219,94 @@ export function isPathInExcludedFolders(
 		}
 	}
 	return false;
+}
+
+/**
+ * Resolved, normalized vault-relative folder paths owned underneath `rhizomeFolder`.
+ */
+export interface ResolvedTemplateFolders {
+	readonly rhizomeFolder: string;
+	readonly templatesFolder: string;
+	readonly partialsFolder: string;
+	readonly layoutsFolder: string;
+	readonly logsFolder: string;
+	readonly configDir: string | null;
+}
+
+/**
+ * Resolves `TemplateFolderConfig` into the fixed subdirectory layout under `rhizomeFolder`
+ * (`<rhizomeFolder>/{templates,partials,layouts,logs}`).
+ */
+export function resolveTemplateFolders(config?: TemplateFolderConfig): ResolvedTemplateFolders {
+	const rawConfigDir =
+		typeof config?.configDir === 'string'
+			? config.configDir
+					.trim()
+					.replace(/\\/g, '/')
+					.replace(/^\/+|\/+$/g, '')
+			: '';
+	const configDir = rawConfigDir.length > 0 ? rawConfigDir : null;
+	const rhizomeFolder = normalizeRhizomeFolderPath(
+		config?.rhizomeFolder,
+		DEFAULT_RHIZOME_FOLDER,
+		configDir ?? undefined,
+	);
+	return Object.freeze({
+		rhizomeFolder,
+		templatesFolder: `${rhizomeFolder}/templates`,
+		partialsFolder: `${rhizomeFolder}/partials`,
+		layoutsFolder: `${rhizomeFolder}/layouts`,
+		logsFolder: `${rhizomeFolder}/logs`,
+		configDir,
+	});
+}
+
+/**
+ * Checks whether `file` is strictly contained inside vault-relative `root` while blocking
+ * traversal/dot segments, URL schemes, `configDir`, and `logsFolder`.
+ */
+export function isContainedInVaultFolder(
+	root: string,
+	file: string,
+	configDir: string | null,
+	logsFolder: string = DEFAULT_LOGS_FOLDER,
+): boolean {
+	if (
+		file === BLOCKED_PATH_SENTINEL ||
+		file.includes('\0') ||
+		root.includes('\0') ||
+		file.startsWith('/') ||
+		URL_SCHEME_RE.test(file)
+	) {
+		return false;
+	}
+	const normRoot = root
+		.trim()
+		.replace(/\\/g, '/')
+		.replace(/^\/+|\/+$/g, '');
+	const normFile = file
+		.trim()
+		.replace(/\\/g, '/')
+		.replace(/^\/+|\/+$/g, '');
+	if (normRoot.length === 0 || normFile.length <= normRoot.length + 1) {
+		return false;
+	}
+	const lowerRoot = normRoot.toLowerCase();
+	const lowerFile = normFile.toLowerCase();
+	if (!lowerFile.startsWith(`${lowerRoot}/`)) {
+		return false;
+	}
+	const segments = normFile.split('/');
+	if (segments.some((seg) => seg.length === 0 || seg.startsWith('.'))) {
+		return false;
+	}
+	if (
+		configDir &&
+		(lowerFile === configDir.toLowerCase() ||
+			lowerFile.startsWith(`${configDir.toLowerCase()}/`))
+	) {
+		return false;
+	}
+	const lowerLogs = logsFolder.toLowerCase();
+	return !(lowerFile === lowerLogs || lowerFile.startsWith(`${lowerLogs}/`));
 }

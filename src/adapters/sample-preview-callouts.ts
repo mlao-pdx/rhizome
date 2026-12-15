@@ -7,6 +7,7 @@ import {
 	type ParsedRhizomeTemplate,
 	prefixCalloutBodyLines,
 	type QuerySampleMetrics,
+	resolveFileLineOffset,
 	type TemplateDiagnostic,
 	type TemplateRenderResult,
 	wrapCodeFenceLines,
@@ -70,6 +71,7 @@ export function synthesizeSimulatedFrontmatterMarkdown(
 					source,
 					failedDiags,
 					parsed.env.fileSources,
+					parsed.env.fileLineOffsets,
 				),
 				queries: renderResult.queries,
 				diagnostics: failedDiags,
@@ -96,6 +98,7 @@ export function synthesizeSimulatedFrontmatterMarkdown(
  */
 export function buildSamplePreviewFailureCallout(
 	diagnostics: readonly TemplateDiagnostic[],
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
 	const firstDiag =
 		diagnostics.find((d) => !isQueryDiagnosticCode(d.code) && d.severity === 'error') ??
@@ -103,9 +106,10 @@ export function buildSamplePreviewFailureCallout(
 
 	const bodyLines: string[] = [''];
 	if (firstDiag) {
+		const lineOffset = resolveFileLineOffset(firstDiag.file, fileLineOffsets);
 		const fileLoc = firstDiag.file ? ` in ${formatSafeExplainFileLink(firstDiag.file)}` : '';
 		const spanLoc = firstDiag.span
-			? ` (line ${firstDiag.span.startLine}, column ${firstDiag.span.startColumn})`
+			? ` (line ${firstDiag.span.startLine + lineOffset}, column ${firstDiag.span.startColumn})`
 			: '';
 		bodyLines.push(
 			`- **Error (\`${firstDiag.code}\`)**${fileLoc}${spanLoc}: ${escapeExplainProse(firstDiag.issue)}`,
@@ -135,9 +139,10 @@ export function buildSamplePreviewFailureCallout(
 export function composeSamplePreviewMarkdown(
 	effectiveResult: TemplateRenderResult,
 	frontmatterCalloutMarkdown: string,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
 	if (!effectiveResult.ok) {
-		return buildSamplePreviewFailureCallout(effectiveResult.diagnostics);
+		return buildSamplePreviewFailureCallout(effectiveResult.diagnostics, fileLineOffsets);
 	}
 
 	let bodyPart: string;

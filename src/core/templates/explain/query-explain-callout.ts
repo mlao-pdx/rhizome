@@ -43,6 +43,7 @@ export interface BuildQueryExplainCalloutsOptions {
 	readonly lazyHostDocsByName?: ReadonlyMap<string, NormalizedDocument | null> | undefined;
 	readonly coercionDocuments?: Iterable<CoercionInspectableDocument> | undefined;
 	readonly frontmatterTypes?: Readonly<PropertyTypeRegistry> | undefined;
+	readonly fileLineOffsets?: ReadonlyMap<string, number> | undefined;
 }
 
 export interface QueryExplainCalloutsResult {
@@ -97,6 +98,7 @@ export function buildQueryExplainCallouts(
 		lazyHostDocsByName,
 		coercionDocuments,
 		frontmatterTypes,
+		fileLineOffsets,
 	} = options;
 
 	if (queries.length === 0) {
@@ -272,6 +274,7 @@ export function buildQueryExplainCallouts(
 				resolvedConfig,
 				referenceTimeMs,
 				triggeredConcepts,
+				fileLineOffsets,
 			);
 			if (
 				accumulatedChars + rendered.length > MAX_EXPLAIN_CALLOUTS_CHARS &&

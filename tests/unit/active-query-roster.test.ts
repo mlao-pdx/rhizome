@@ -1000,7 +1000,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			{
 				path: '◊Rhizome/partials/summary.md',
 				content:
-					'{% query tasks %}#task{% endquery %}Tasks={{ query.tasks.first.file.basename }}',
+					'```rhizome\n{% query tasks %}#task{% endquery %}Tasks={{ query.tasks.first.file.basename }}\n```',
 				cache: {},
 			},
 		]);
@@ -1027,7 +1027,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				{
 					path: '◊Rhizome/partials/summary.md',
 					content:
-						'{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}',
+						'```rhizome\n{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}\n```',
 					cache: {},
 				},
 			]);

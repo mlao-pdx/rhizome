@@ -1,6 +1,6 @@
 import { type App, MarkdownView, Modal, Setting, type TFile } from 'obsidian';
 import { formatSourceCaretSnippet } from '@core/search';
-import type { TemplateDiagnostic } from '@core/templates';
+import { resolveFileLineOffset, type TemplateDiagnostic } from '@core/templates';
 import { trackDevPromise } from '../adapters/dev-quiescence';
 
 /**
@@ -13,6 +13,7 @@ export interface TemplateBlockErrorGroup {
 	readonly bodyStartLine: number;
 	readonly source: string;
 	readonly diagnostics: readonly TemplateDiagnostic[];
+	readonly fileLineOffsets?: ReadonlyMap<string, number> | undefined;
 }
 
 export interface TemplateErrorModalOptions {
@@ -79,10 +80,11 @@ export class TemplateErrorModal extends Modal {
 				});
 				headerEl.createSpan({ cls: 'cm-rhizome-tooltip-code', text: diag.code });
 
+				const extOffset = resolveFileLineOffset(diag.file, group.fileLineOffsets);
 				const locLabel =
 					diag.file !== null
 						? diag.span !== null
-							? `in ${diag.file} (line ${diag.span.startLine})`
+							? `in ${diag.file} (line ${diag.span.startLine + extOffset})`
 							: `in ${diag.file}`
 						: diag.span !== null
 							? `line ${group.bodyStartLine + diag.span.startLine - 1}, column ${diag.span.startColumn}`

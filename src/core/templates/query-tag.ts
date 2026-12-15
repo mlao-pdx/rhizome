@@ -438,12 +438,11 @@ export interface VisitedTemplateFileEntry {
 	readonly resolvedFile: string;
 }
 
-/**
- * Immutable Pass-1 view of `QueryTagEnvironment` exposed on frozen `ParsedRhizomeTemplate` artifacts.
- */
+/** Immutable Pass-1 view of `QueryTagEnvironment` exposed on frozen `ParsedRhizomeTemplate` artifacts. */
 export interface ReadonlyQueryTagEnvironment {
 	readonly seenNames: ReadonlyMap<string, SeenQueryDefinition>;
 	readonly fileSources: ReadonlyMap<string, string>;
+	readonly fileLineOffsets: ReadonlyMap<string, number>;
 	readonly visitedFiles: ReadonlyMap<string, VisitedTemplateFileEntry>;
 	readonly queries: readonly ExtractedQueryBlock[];
 	readonly dynamicCutoffExprs: ReadonlyMap<string, ValueToken>;
@@ -451,13 +450,11 @@ export interface ReadonlyQueryTagEnvironment {
 	readonly pass1Complete: boolean;
 }
 
-/**
- * Pass-1 static parse state shared across `{% query %}` and custom tags during Pass-1 compilation.
- * Frozen upon Pass-1 completion; per-invocation Pass-2 state lives on `TemplateTargetState`.
- */
+/** Pass-1 static parse state shared across `{% query %}` and custom tags during Pass-1 compilation. */
 export interface QueryTagEnvironment extends ReadonlyQueryTagEnvironment {
 	readonly seenNames: Map<string, SeenQueryDefinition>;
 	readonly fileSources: Map<string, string>;
+	readonly fileLineOffsets: Map<string, number>;
 	readonly visitedFiles: Map<string, VisitedTemplateFileEntry>;
 	readonly queries: ExtractedQueryBlock[];
 	readonly dynamicCutoffExprs: Map<string, ValueToken>;
@@ -465,13 +462,11 @@ export interface QueryTagEnvironment extends ReadonlyQueryTagEnvironment {
 	pass1Complete: boolean;
 }
 
-/**
- * Creates a fresh `QueryTagEnvironment` for one template Pass-1 parse cycle.
- */
 export function createQueryTagEnvironment(): QueryTagEnvironment {
 	return {
 		seenNames: new Map<string, SeenQueryDefinition>(),
 		fileSources: new Map<string, string>(),
+		fileLineOffsets: new Map<string, number>(),
 		visitedFiles: new Map<string, VisitedTemplateFileEntry>(),
 		queries: [],
 		dynamicCutoffExprs: new Map<string, ValueToken>(),
@@ -633,11 +628,15 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 						: externalFile !== null
 							? 'in the root codeblock, '
 							: '';
+				const prevOffset =
+					previousDef.file !== null
+						? (env.fileLineOffsets.get(previousDef.file) ?? 0)
+						: 0;
 				env.diagnostics.push(
 					Object.freeze({
 						code: 'DUPLICATE_QUERY_NAME',
 						severity: 'error',
-						issue: `Duplicate query variable name '${name}' (already defined ${prevFileNote}on line ${previousDef.span.startLine}, column ${previousDef.span.startColumn}).`,
+						issue: `Duplicate query variable name '${name}' (already defined ${prevFileNote}on line ${previousDef.span.startLine + prevOffset}, column ${previousDef.span.startColumn}).`,
 						hint: `Rename one of the '{% query ${name} %}' blocks so every query in the codeblock and its partials/layouts binds a unique variable name.`,
 						span: headerSpan,
 						file: externalFile,

@@ -5,9 +5,18 @@ import {
 	analyzeInlineRhizomeSpan,
 	type CodeBlockAnalysis,
 	type CodeBlockDiagnosticSpan,
+	extractSinglePartialOrLayoutBlock,
+	hasDoNotIndexFrontmatterText,
+	resolvePartialOrLayoutKind,
+	type TemplateFolderConfig,
 } from '@core/templates';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
 import { findRhizomeInlineSpans } from './rhizome-inline-spans';
+
+export interface RhizomeLintHostOptions {
+	readonly hostPath?: string | null | undefined;
+	readonly folderConfig?: TemplateFolderConfig | undefined;
+}
 
 function renderDiagnosticItemDom(diag: CodeBlockDiagnosticSpan): HTMLElement {
 	const item = createDiv({
@@ -38,10 +47,73 @@ export function buildRhizomeLintDiagnostics(
 	doc: Text,
 	getAnalysis: (source: string, fromPath?: string | null) => CodeBlockAnalysis,
 	configDir?: string | null,
+	hostOptions?: RhizomeLintHostOptions,
 ): Diagnostic[] {
 	const diagnostics: Diagnostic[] = [];
+	const effectiveConfigDir = hostOptions?.folderConfig?.configDir ?? configDir;
+	const blocks = findRhizomeCodeBlocks(doc, 0, doc.length, effectiveConfigDir);
+	const hostPath =
+		typeof hostOptions?.hostPath === 'string' && hostOptions.hostPath.trim().length > 0
+			? hostOptions.hostPath.trim()
+			: null;
+	if (hostPath !== null && !(blocks.length === 1 && blocks[0]!.bodyTo < doc.length)) {
+		const effectiveFolderConfig: TemplateFolderConfig = {
+			...hostOptions?.folderConfig,
+			...(hostOptions?.folderConfig?.configDir === undefined && typeof configDir === 'string'
+				? { configDir }
+				: {}),
+		};
+		const kind = resolvePartialOrLayoutKind(hostPath, effectiveFolderConfig);
+		if (kind !== null) {
+			const rawDoc = doc.toString();
+			if (!hasDoNotIndexFrontmatterText(rawDoc)) {
+				const extracted = extractSinglePartialOrLayoutBlock(rawDoc, {
+					filepath: hostPath,
+					kind,
+					folderConfig: effectiveFolderConfig,
+				});
+				if (!extracted.ok && extracted.reason !== 'fence-info-error') {
+					const diag = extracted.diagnostic;
+					const from =
+						doc.length === 0 || diag.span === null
+							? 0
+							: Math.max(0, Math.min(doc.length, diag.span.startOffset));
+					const to =
+						doc.length === 0
+							? 0
+							: diag.span !== null
+								? Math.min(doc.length, Math.max(from + 1, diag.span.endOffset))
+								: Math.min(doc.length, 1);
+					if (doc.length === 0 || to > from) {
+						const synthSpan: CodeBlockDiagnosticSpan = {
+							startOffset: from,
+							endOffset: to,
+							code: 'TEMPLATE_SYNTAX_ERROR',
+							severity: 'error',
+							issue: diag.issue,
+							hint: diag.hint,
+							span: diag.span ?? {
+								startOffset: 0,
+								endOffset: 0,
+								startLine: 1,
+								startColumn: 1,
+							},
+						};
+						diagnostics.push({
+							from,
+							to,
+							severity: 'error',
+							source: 'rhizome',
+							message: synthSpan.issue,
+							renderMessage: () => renderDiagnosticItemDom(synthSpan),
+						});
+					}
+				}
+			}
+		}
+	}
 
-	for (const block of findRhizomeCodeBlocks(doc, 0, doc.length, configDir)) {
+	for (const block of blocks) {
 		if (block.fenceInfoError !== null) {
 			const fenceErr = block.fenceInfoError;
 			const from = Math.max(0, Math.min(doc.length, fenceErr.from));
@@ -126,6 +198,8 @@ export function createRhizomeLintExtension(
 	getAnalysis: (source: string, view: EditorView, fromPath?: string | null) => CodeBlockAnalysis,
 	configRefreshEffect: StateEffectType<void>,
 	configDir?: string | null,
+	resolveHostOptions?: (view: EditorView) => RhizomeLintHostOptions,
+	extraRefreshEffects: ReadonlyArray<StateEffectType<void>> = [],
 ): Extension {
 	return linter(
 		(view) =>
@@ -133,11 +207,16 @@ export function createRhizomeLintExtension(
 				view.state.doc,
 				(source, fromPath) => getAnalysis(source, view, fromPath),
 				configDir,
+				resolveHostOptions?.(view),
 			),
 		{
 			needsRefresh: (update) =>
 				update.transactions.some((tr) =>
-					tr.effects.some((effect) => effect.is(configRefreshEffect)),
+					tr.effects.some(
+						(effect) =>
+							effect.is(configRefreshEffect) ||
+							extraRefreshEffects.some((extra) => effect.is(extra)),
+					),
 				),
 		},
 	);

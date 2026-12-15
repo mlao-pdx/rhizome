@@ -272,9 +272,12 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 
 	it('records UTF-16 ranges for bare {% cursor %}, scalars, TemporalDrop, loops, partials, and layouts while ignoring {% capture %} and orphaned layout prose', async () => {
 		const fsMap = new Map<string, string>([
-			['◊Rhizome/partials/badge.md', '[{% cursor label %}]'],
-			['◊Rhizome/layouts/named.md', 'HEAD:{% block body %}{% endblock %}:TAIL'],
-			['◊Rhizome/layouts/anon.md', 'WRAP({% block %}{% endblock %})'],
+			['◊Rhizome/partials/badge.md', '```rhizome\n[{% cursor label %}]\n```'],
+			[
+				'◊Rhizome/layouts/named.md',
+				'```rhizome\nHEAD:{% block body %}{% endblock %}:TAIL\n```',
+			],
+			['◊Rhizome/layouts/anon.md', '```rhizome\nWRAP({% block %}{% endblock %})\n```'],
 		]);
 		const readTpl = async (p: string) => fsMap.get(p) ?? null;
 

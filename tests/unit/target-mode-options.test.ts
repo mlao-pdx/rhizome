@@ -108,7 +108,7 @@ describe('{% target %} mode: and marker: Pass-1/Pass-2 validation & registry mod
 			undefined,
 			async (p) =>
 				p === '◊Rhizome/partials/choose_target.md'
-					? '{% target "Notes/FromPartial", mode: "if_missing" %}'
+					? '```rhizome\n{% target "Notes/FromPartial", mode: "if_missing" %}\n```'
 					: null,
 		);
 		expect(parsedTemplateHasTargetTag(partialTarget)).toBe(true);

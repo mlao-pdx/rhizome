@@ -255,6 +255,7 @@ export function assembleExplainStackMarkdown(params: {
 		lazyHostDocsByName: params.lazyHostDocsByName,
 		coercionDocuments: params.parsed.env.queries.length > 0 ? coercionDocs : undefined,
 		frontmatterTypes: params.plugin.documentCache?.getFrontmatterTypes(),
+		fileLineOffsets: params.parsed.env.fileLineOffsets,
 	});
 
 	const templateExplainRes = buildTemplateExplainPlanCallout({
@@ -268,6 +269,7 @@ export function assembleExplainStackMarkdown(params: {
 		telemetry: params.telemetry,
 		stagedYamlChars: params.stagedYamlChars,
 		fileSources: params.parsed.env.fileSources,
+		fileLineOffsets: params.parsed.env.fileLineOffsets,
 		pinnedFromPath: fromPath,
 		pinnedFromMissing,
 	});

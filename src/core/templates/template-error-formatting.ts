@@ -151,7 +151,11 @@ export function extractLiquidErrorDiagnostic(
 			resolvedHint = directHint.trim();
 		}
 		if (err.originalError instanceof Error && err.originalError.message.trim().length > 0) {
-			rawMessage = err.originalError.message.trim();
+			rawMessage = LiquidError.is(err.originalError)
+				? err.originalError.message
+						.replace(/,\s*(?:file:[^,]+,\s*)?line:\d+,\s*col:\d+\s*$/, '')
+						.trim()
+				: err.originalError.message.trim();
 			const customHint = (err.originalError as { hint?: unknown }).hint;
 			if (typeof customHint === 'string' && customHint.trim().length > 0) {
 				resolvedHint = customHint.trim();
@@ -215,6 +219,31 @@ export function extractLiquidErrorDiagnostic(
 	});
 }
 
+export function resolveFileLineOffset(
+	file: string | null | undefined,
+	fileLineOffsets?: ReadonlyMap<string, number>,
+): number {
+	if (typeof file !== 'string' || file.trim().length === 0 || !fileLineOffsets) {
+		return 0;
+	}
+	const offset = fileLineOffsets.get(file.trim());
+	return typeof offset === 'number' && offset > 0 ? offset : 0;
+}
+
+export function formatOffsetCaretSnippet(
+	blockSource: string,
+	span: SourceSpan,
+	lineOffset: number = 0,
+): string {
+	if (lineOffset <= 0) {
+		return formatSourceCaretSnippet(blockSource, span);
+	}
+	return formatSourceCaretSnippet('\n'.repeat(lineOffset) + blockSource, {
+		...span,
+		startLine: span.startLine + lineOffset,
+	});
+}
+
 /**
  * Formats one or more `TemplateDiagnostic` entries as Obsidian `[!danger]` Markdown callouts
  * with 1-based line/column coordinates and `formatSourceCaretSnippet` inline `‼️...‼️` highlights.
@@ -223,14 +252,16 @@ export function formatTemplateDiagnosticsMarkdown(
 	source: string,
 	diagnostics: readonly TemplateDiagnostic[],
 	fileSources?: ReadonlyMap<string, string>,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
 	const blocks: string[] = [];
 	for (const diag of diagnostics) {
 		const diagFile =
 			typeof diag.file === 'string' && diag.file.trim().length > 0 ? diag.file.trim() : null;
+		const lineOffset = resolveFileLineOffset(diagFile, fileLineOffsets);
 		let locSuffix = '';
 		if (diagFile && diag.span) {
-			locSuffix = ` (in '${diagFile}', line ${diag.span.startLine}, column ${diag.span.startColumn})`;
+			locSuffix = ` (in '${diagFile}', line ${diag.span.startLine + lineOffset}, column ${diag.span.startColumn})`;
 		} else if (diagFile) {
 			locSuffix = ` (in '${diagFile}')`;
 		} else if (diag.span) {
@@ -247,7 +278,7 @@ export function formatTemplateDiagnosticsMarkdown(
 				lines.push(
 					'>',
 					'> ```text',
-					`> ${formatSourceCaretSnippet(targetSource, diag.span)}`,
+					`> ${formatOffsetCaretSnippet(targetSource, diag.span, lineOffset)}`,
 					'> ```',
 				);
 			}

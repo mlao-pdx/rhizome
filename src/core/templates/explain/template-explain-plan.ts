@@ -1,4 +1,4 @@
-import { type ExplainConceptKey, formatInlineCode, formatSourceCaretSnippet } from '@core/search';
+import { type ExplainConceptKey, formatInlineCode } from '@core/search';
 import { isQueryDiagnosticCode } from '../query-diagnostics';
 import type { QuerySampleMetrics } from '../query-sampler';
 import {
@@ -9,6 +9,7 @@ import {
 	type RenderTelemetryCollector,
 } from '../render-limits';
 import type { ParsedRhizomeTemplate } from '../template-engine';
+import { formatOffsetCaretSnippet, resolveFileLineOffset } from '../template-error-formatting';
 import type { TemplateDiagnostic, TemplateRenderResult, TemplateRuntimeContext } from '../types';
 import { formatSafeExplainFileLink } from './coercion-diagnostics';
 import {
@@ -34,6 +35,7 @@ export interface BuildTemplateExplainPlanOptions {
 	readonly telemetry?: RenderTelemetryCollector | undefined;
 	readonly stagedYamlChars?: number | undefined;
 	readonly fileSources?: ReadonlyMap<string, string> | undefined;
+	readonly fileLineOffsets?: ReadonlyMap<string, number> | undefined;
 	readonly pinnedFromPath?: string | null | undefined;
 	readonly pinnedFromMissing?: boolean | undefined;
 }
@@ -49,10 +51,12 @@ function formatDiagnosticExplainItem(
 	severityLabel: 'Error' | 'Warning',
 	source: string,
 	fileSources?: ReadonlyMap<string, string>,
+	fileLineOffsets?: ReadonlyMap<string, number>,
 ): ExplainListItem {
+	const lineOffset = resolveFileLineOffset(diag.file, fileLineOffsets);
 	const fileLoc = diag.file ? ` in ${formatSafeExplainFileLink(diag.file)}` : '';
 	const spanLoc = diag.span
-		? ` (line ${diag.span.startLine}, column ${diag.span.startColumn})`
+		? ` (line ${diag.span.startLine + lineOffset}, column ${diag.span.startColumn})`
 		: '';
 	const blocks: ExplainChildBlock[] = [];
 	if (diag.span !== null) {
@@ -60,7 +64,7 @@ function formatDiagnosticExplainItem(
 		if (typeof srcForCaret === 'string') {
 			blocks.push({
 				kind: 'code',
-				snippet: formatSourceCaretSnippet(srcForCaret, diag.span),
+				snippet: formatOffsetCaretSnippet(srcForCaret, diag.span, lineOffset),
 				language: 'text',
 			});
 		}
@@ -91,7 +95,8 @@ export function buildTemplateExplainPlanCallout(
 		lazyQueryNames,
 		telemetry,
 		stagedYamlChars = 0,
-		fileSources,
+		fileSources = parsed.env.fileSources,
+		fileLineOffsets = parsed.env.fileLineOffsets,
 		pinnedFromPath = null,
 		pinnedFromMissing = false,
 	} = options;
@@ -162,7 +167,9 @@ export function buildTemplateExplainPlanCallout(
 	const warningTitlePhrases: string[] = [];
 
 	for (const errDiag of errorDiags) {
-		checkItems.push(formatDiagnosticExplainItem(errDiag, 'Error', source, fileSources));
+		checkItems.push(
+			formatDiagnosticExplainItem(errDiag, 'Error', source, fileSources, fileLineOffsets),
+		);
 	}
 	if (pinnedFromMissing && pinnedFromPath) {
 		warningTitlePhrases.push('missing pinned `from` note');
@@ -177,7 +184,15 @@ export function buildTemplateExplainPlanCallout(
 			`${warningDiags.length} template ${warningDiags.length === 1 ? 'warning' : 'warnings'}`,
 		);
 		for (const warnDiag of warningDiags) {
-			checkItems.push(formatDiagnosticExplainItem(warnDiag, 'Warning', source, fileSources));
+			checkItems.push(
+				formatDiagnosticExplainItem(
+					warnDiag,
+					'Warning',
+					source,
+					fileSources,
+					fileLineOffsets,
+				),
+			);
 		}
 	}
 	if (walkCtx.notices.length > 0) {
