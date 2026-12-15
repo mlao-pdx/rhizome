@@ -303,6 +303,19 @@ export function createSimulatedDocsVault(initialExcluded: readonly string[] = []
 			getName: () => 'obsidian-narradin',
 			adapter: {
 				exists: async (p: string) => folders.has(p) || files.has(p),
+				stat: async (p: string) => {
+					const node = files.get(p);
+					if (node) {
+						const size =
+							node.binaryContent?.byteLength ??
+							new TextEncoder().encode(node.textContent).byteLength;
+						return { type: 'file' as const, ctime: 0, mtime: 1, size };
+					}
+					if (folders.has(p)) {
+						return { type: 'folder' as const, ctime: 0, mtime: 1, size: 0 };
+					}
+					return null;
+				},
 				list: async (dirPath: string) => ({
 					folders: [...folders.keys()].filter(
 						(f) =>

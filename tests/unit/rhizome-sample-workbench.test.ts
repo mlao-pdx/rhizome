@@ -52,6 +52,12 @@ async function createWorkbenchHarness(typesJson?: Record<string, string>) {
 			cachedRead: (f: ObsidianTFile) => Promise<string>;
 			adapter: {
 				exists: (p: string) => Promise<boolean>;
+				stat: (p: string) => Promise<{
+					type: 'file' | 'folder';
+					ctime: number;
+					mtime: number;
+					size: number;
+				} | null>;
 				read: (p: string) => Promise<string>;
 			};
 			trigger: (event: string, ...args: unknown[]) => void;
@@ -64,6 +70,15 @@ async function createWorkbenchHarness(typesJson?: Record<string, string>) {
 	rawApp.vault.cachedRead = async (f: ObsidianTFile) => contents.get(f.path) ?? '';
 	rawApp.vault.adapter.exists = async (p: string) =>
 		p.endsWith('types.json') ? Boolean(typesJson) : contents.has(p);
+	rawApp.vault.adapter.stat = async (p: string) => {
+		if (p.endsWith('types.json')) {
+			if (!typesJson) return null;
+			const raw = JSON.stringify({ types: typesJson });
+			return { type: 'file', ctime: 0, mtime: 1, size: raw.length };
+		}
+		const text = contents.get(p);
+		return text !== undefined ? { type: 'file', ctime: 0, mtime: 1, size: text.length } : null;
+	};
 	rawApp.vault.adapter.read = async (p: string) =>
 		p.endsWith('types.json') && typesJson
 			? JSON.stringify({ types: typesJson })

@@ -1,7 +1,86 @@
 import { ChangeSet, EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
-import type { Editor, EditorPosition, TFile as ObsidianTFile, WorkspaceLeaf } from 'obsidian';
+import type {
+	DataAdapter,
+	Editor,
+	EditorPosition,
+	Stat,
+	TFile as ObsidianTFile,
+	WorkspaceLeaf,
+} from 'obsidian';
 import { MockElement, type MockDomElementOptions } from '../support/mock-dom';
 import { MarkdownView, TFile } from '../support/mock-obsidian-app';
+
+export interface FakeAdapterFileEntry {
+	content: string;
+	mtime: number;
+	ctime?: number;
+}
+
+export interface FakeVaultAdapterController {
+	readonly adapter: DataAdapter;
+	readonly counts: { stat: number; read: number };
+	setFile(path: string, content: string, mtime?: number): void;
+	removeFile(path: string): void;
+}
+
+/**
+ * Constructs a typed `DataAdapter` fake supporting `stat`, `read`, and `exists` with explicit
+ * `(mtime, size)` control and call counters for `VaultPropertyTypeStore` tests.
+ */
+export function createFakeVaultAdapter(
+	initialFiles: Readonly<Record<string, string | FakeAdapterFileEntry>> = {},
+): FakeVaultAdapterController {
+	const store = new Map<string, { content: string; mtime: number; ctime: number }>();
+	let nextMtime = 1_700_000_000_000;
+	for (const [p, entry] of Object.entries(initialFiles)) {
+		if (typeof entry === 'string') {
+			store.set(p, { content: entry, mtime: nextMtime++, ctime: 1_700_000_000_000 });
+		} else {
+			store.set(p, {
+				content: entry.content,
+				mtime: entry.mtime,
+				ctime: entry.ctime ?? 1_700_000_000_000,
+			});
+		}
+	}
+	const counts = { stat: 0, read: 0 };
+	const adapter = {
+		exists: async (normalizedPath: string): Promise<boolean> => store.has(normalizedPath),
+		stat: async (normalizedPath: string): Promise<Stat | null> => {
+			counts.stat++;
+			const found = store.get(normalizedPath);
+			if (!found) {
+				return null;
+			}
+			const size = new TextEncoder().encode(found.content).byteLength;
+			return { type: 'file', ctime: found.ctime, mtime: found.mtime, size };
+		},
+		read: async (normalizedPath: string): Promise<string> => {
+			counts.read++;
+			const found = store.get(normalizedPath);
+			if (!found) {
+				throw new Error(`ENOENT: ${normalizedPath}`);
+			}
+			return found.content;
+		},
+	} as unknown as DataAdapter;
+
+	return {
+		adapter,
+		counts,
+		setFile(path: string, content: string, mtime = nextMtime++): void {
+			const prev = store.get(path);
+			store.set(path, {
+				content,
+				mtime,
+				ctime: prev?.ctime ?? 1_700_000_000_000,
+			});
+		},
+		removeFile(path: string): void {
+			store.delete(path);
+		},
+	};
+}
 
 /**
  * Constructs a typed `TFile` instance backed by `mock-obsidian-app.ts`'s `TFile` class so

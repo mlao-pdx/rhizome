@@ -7,7 +7,6 @@ import {
 } from 'obsidian';
 import {
 	hasInternalRhizomeFlag,
-	initEngineConfig,
 	INTERNAL_RHIZOME_CODES,
 	type ResolvedEngineConfig,
 } from '@core/search';
@@ -29,19 +28,7 @@ import {
 	createVaultDirectoryChildrenLookup,
 } from './template-folder-ladder';
 import { loadExistingDiskTargetNote } from './template-target-resolver';
-import { loadVaultPropertyTypes } from './vault-query-logging';
-import { resolveDefaultTimeZone } from './vault-query-runner';
-
-interface CachedEngineConfigEntry {
-	readonly stateRevision: number;
-	readonly timeZone: string;
-	readonly promise: Promise<{
-		readonly timeZone: string;
-		readonly resolvedConfig: ResolvedEngineConfig;
-	}>;
-}
-
-const engineConfigMemo = new WeakMap<RhizomePlugin, CachedEngineConfigEntry>();
+import { resolveDefaultTimeZone, VaultPropertyTypeStore } from './vault-property-type-store';
 
 /**
  * Resolves `TemplatePlatformFlags` from Obsidian's `Platform` object while reconciling
@@ -108,42 +95,17 @@ export function lookupHostHeadingLevel(
 }
 
 /**
- * Loads `types.json` and initializes `ResolvedEngineConfig`, memoized per `(plugin, stateRevision, timeZone)`
- * when `activeQueryRoster` is present so concurrent and unchanged renders share a single disk read.
+ * Ensures `VaultPropertyTypeStore` is fresh via `stat` and returns `ResolvedEngineConfig` for `timeZone`.
  */
 export async function resolveCodeBlockEngineConfig(
 	plugin: RhizomePlugin,
 	timeZone: string = resolveDefaultTimeZone(),
 ): Promise<{ readonly timeZone: string; readonly resolvedConfig: ResolvedEngineConfig }> {
-	const rosterRev = plugin.activeQueryRoster?.stateRevision;
-	if (typeof rosterRev === 'number') {
-		const cached = engineConfigMemo.get(plugin);
-		if (cached && cached.stateRevision === rosterRev && cached.timeZone === timeZone) {
-			return cached.promise;
-		}
-	}
-
-	const loadPromise = (async () => {
-		const vaultTypes = await loadVaultPropertyTypes(plugin.app, plugin.loggerAdapter);
-		const cfgRes = initEngineConfig({ timeZone, propertyTypes: vaultTypes });
-		if (cfgRes.ok) {
-			return { timeZone, resolvedConfig: cfgRes.config };
-		}
-		const fallbackRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
-		if (!fallbackRes.ok) {
-			throw new Error('Failed to initialize fallback UTC engine config.');
-		}
-		return { timeZone: 'UTC', resolvedConfig: fallbackRes.config };
-	})();
-
-	if (typeof rosterRev === 'number') {
-		engineConfigMemo.set(plugin, {
-			stateRevision: rosterRev,
-			timeZone,
-			promise: loadPromise,
-		});
-	}
-	return loadPromise;
+	const store =
+		plugin.propertyTypeStore ?? new VaultPropertyTypeStore(plugin.app, plugin.loggerAdapter);
+	await store.ensureFresh();
+	const resolvedConfig = store.getEngineConfig(timeZone);
+	return { timeZone: resolvedConfig.timeZone, resolvedConfig };
 }
 
 export function buildBaseRuntimeContext(
@@ -159,10 +121,16 @@ export function buildBaseRuntimeContext(
 	const vaultName =
 		typeof vaultWithGetName.getName === 'function' ? vaultWithGetName.getName() : '';
 	const language = typeof getLanguage === 'function' ? getLanguage() : 'en';
+	const effectiveTimeZone = timeZoneOverride ?? resolveDefaultTimeZone();
+	const effectiveConfig =
+		resolvedConfig ??
+		(plugin.propertyTypeStore?.isHydrated
+			? plugin.propertyTypeStore.getEngineConfig(effectiveTimeZone)
+			: undefined);
 	return {
 		sourcePath,
 		referenceTimeMs,
-		timeZone: timeZoneOverride ?? resolveDefaultTimeZone(),
+		timeZone: effectiveConfig?.timeZone ?? effectiveTimeZone,
 		vault: vaultName,
 		language,
 		platform: resolveObsidianPlatformFlags(plugin.app),
@@ -170,11 +138,11 @@ export function buildBaseRuntimeContext(
 		trigger: 'dynamicCodeblock',
 		isReactive: true,
 		template: null,
-		...(resolvedConfig !== undefined ? { resolvedConfig } : {}),
+		...(effectiveConfig !== undefined ? { resolvedConfig: effectiveConfig } : {}),
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
-		contentPort: createObsidianContentPort(plugin, resolvedConfig),
+		contentPort: createObsidianContentPort(plugin, resolvedConfig, effectiveTimeZone),
 	};
 }
 

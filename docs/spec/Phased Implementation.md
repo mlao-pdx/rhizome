@@ -76,7 +76,7 @@ flowchart TD
 | `[x]`  | **Chunk 3.3**   | Stage 3   | `{% cursor [<Expr>] %}` (including `{% callout %}` offset shifts), `@active`, `@created`, Stage 3 cross-feature live BDD, & Reference docs                                                                           | `3.2`                               |
 | `[x]`  | **Chunk 4.1**   | Stage 4   | Pass 1 loop validation for `prompt`/`suggest`, modal clock pausing, & `@input` deep-path state (`untouched -> touched`, including `multiple: true` array membership skipping)                                        | `3.3`                               |
 | `[x]`  | **Chunk 4.1r1** | Stage 4   | Boundary guardrails (`eslint.config.mts`, oracle relocation), `check:health` ratchet, non-blocking `onload()`, shared `IdbConnection`, single-Undo target edits, `BoundedLruMap`, & `liquidjs` contract              | `4.1`                               |
-| `[ ]`  | **Chunk 4.1r2** | Stage 4   | `stat`-gated `VaultPropertyTypeStore`, `VaultIndexCoordinator` (`main.ts <= 250` LOC & symmetric `rename`/`resolve`), immutable `ParsedRhizomeTemplate` (`TemplateTargetState`), & `template-engine` split           | `4.1r1`                             |
+| `[x]`  | **Chunk 4.1r2** | Stage 4   | `stat`-gated `VaultPropertyTypeStore`, `VaultIndexCoordinator` (`main.ts <= 250` LOC & symmetric `rename`/`resolve`), immutable `ParsedRhizomeTemplate` (`TemplateTargetState`), & `template-engine` split           | `4.1r1`                             |
 | `[ ]`  | **Chunk 4.1r3** | Stage 4   | Shared `CodeBlockMountController` unifying `rhizome` & `rhizome-sample` lifecycles + `<350`-line flavor module decomposition                                                                                         | `4.1r2`                             |
 | `[ ]`  | **Chunk 4.1r4** | Stage 4   | Single-codeblock `partials/` & `layouts/` contract (`VaultLiquidFs` extraction, `fileLineOffsets`, CM6 cardinality lint, & standalone preview parity)                                                                | `4.1r3`                             |
 | `[ ]`  | **Chunk 4.2**   | Stage 4   | `PromptModal`, single/multi-select `SuggestModal` (`multiple: true`), `CollectTemplateInputs`, & `Reset template preview inputs` commands                                                                            | `4.1r4`                             |
@@ -468,7 +468,7 @@ Introduces pure `@core` `@input` validation first (`Chunk 4.1`), executes three 
   - Introduce `BoundedLruMap<K, V>` across dynamic formatter/`Intl` caches, hoist parse-time `IdentCtor` in `rhizome-context-scope.ts`, rewrite `interactive-tags.ts`'s missing-port message in plain user-facing prose without internal port/context jargon, and add `tests/unit/liquidjs-kernel-contract.test.ts` guarding every patched `liquidjs@10.31.0` prototype and private field (`M4`, `M6`).
 - **Done Gate:** `npm test`, `npm run test:properties`, `npm run typecheck`, `npm run lint`, `npm run check:health`, `npm run build && npm run audit:bundle`, and `npm run test:obsidian` pass.
 
-### `[ ]` Chunk 4.1r2 — `VaultPropertyTypeStore`, `VaultIndexCoordinator` (`main.ts` Diet), & Immutable Pass-1 AST
+### `[x]` Chunk 4.1r2 — `VaultPropertyTypeStore`, `VaultIndexCoordinator` (`main.ts` Diet), & Immutable Pass-1 AST
 
 - **Depends on:** `4.1r1`
 - **Authoritative Specs:** `docs/spec/Architecture and Code Health Specification.md` (§2.4, §2.5, §3.1, §4)

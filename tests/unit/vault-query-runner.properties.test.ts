@@ -95,6 +95,16 @@ function makeSpyMockApp(options: {
 		vault: {
 			configDir,
 			adapter: {
+				stat: vi.fn(async (path: string) => {
+					if (path === `${configDir}/types.json` && options.typesJson !== undefined) {
+						const size =
+							typeof options.typesJson === 'string'
+								? new TextEncoder().encode(options.typesJson).byteLength
+								: 1;
+						return { type: 'file' as const, ctime: 0, mtime: 1, size };
+					}
+					return null;
+				}),
 				read: vi.fn(async (path: string) => {
 					if (path === `${configDir}/types.json`) {
 						if (options.typesJson instanceof Error) {

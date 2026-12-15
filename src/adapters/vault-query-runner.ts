@@ -49,14 +49,19 @@ import { createMemoizedLinkResolver } from './link-resolver-memo';
 import { markSensitive } from './logger-format';
 import type { DocumentCacheStats, NormalizedDocumentCache } from './normalized-document-cache';
 import {
-	loadVaultPropertyTypes,
 	logEngineConfigFailure,
 	logQueryCompilation,
 	parseObsidianTypesJson,
 	QueriedPropertyDiagnosticsAggregator,
 } from './vault-query-logging';
+import {
+	loadVaultPropertyTypes,
+	mergePropertyTypes,
+	resolveDefaultTimeZone,
+	type VaultPropertyTypeStore,
+} from './vault-property-type-store';
 
-export { loadVaultPropertyTypes, parseObsidianTypesJson };
+export { loadVaultPropertyTypes, parseObsidianTypesJson, resolveDefaultTimeZone };
 
 /**
  * Options for running a vault query.
@@ -162,6 +167,10 @@ export interface VaultQueryOptions {
 	 * Optional backlink index reconciled before projection when `backlinks` is not already supplied.
 	 */
 	readonly backlinkIndex?: BacklinkIndex | undefined;
+	/**
+	 * Optional shared `VaultPropertyTypeStore` supplying `stat`-gated `types.json` configs.
+	 */
+	readonly propertyTypeStore?: VaultPropertyTypeStore | undefined;
 	/**
 	 * Optional reconciliation stats supplied when a pass coordinator (`ActiveQueryRoster`) has
 	 * already reconciled `cache` for this pass.
@@ -294,51 +303,6 @@ export function toVaultQueryMatch(
 		snapshotEntries: undefined,
 	});
 	return match;
-}
-
-/**
- * Resolves the host's default IANA timezone identifier, falling back to `'UTC'`.
- */
-export function resolveDefaultTimeZone(): string {
-	try {
-		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-		return typeof tz === 'string' && tz.trim() ? tz.trim() : 'UTC';
-	} catch {
-		return 'UTC';
-	}
-}
-
-function mergePropertyTypes(
-	vaultTypes: PropertyTypeRegistry,
-	overrides?: PropertyTypeRegistry,
-): PropertyTypeRegistry {
-	if (overrides === undefined || typeof overrides !== 'object' || overrides === null) {
-		return vaultTypes;
-	}
-
-	const shadowedKeys = new Set<string>();
-	for (const rawKey of Object.keys(overrides)) {
-		const normalizedKey = rawKey.trim().toLowerCase();
-		if (normalizedKey && !FORBIDDEN_KEYS.has(normalizedKey) && !FORBIDDEN_KEYS.has(rawKey)) {
-			shadowedKeys.add(normalizedKey);
-		}
-	}
-
-	const merged = Object.create(null) as PropertyTypeRegistry;
-	for (const [key, val] of Object.entries(vaultTypes)) {
-		if (!shadowedKeys.has(key.trim().toLowerCase())) {
-			merged[key] = val;
-		}
-	}
-	for (const [rawKey, val] of Object.entries(overrides)) {
-		const normalizedKey = rawKey.trim().toLowerCase();
-		if (FORBIDDEN_KEYS.has(rawKey) || FORBIDDEN_KEYS.has(normalizedKey)) {
-			continue;
-		}
-		merged[rawKey] = val;
-	}
-
-	return merged;
 }
 
 /**
@@ -489,14 +453,19 @@ export async function resolveGroupEngineConfig(
 	timeZone?: string,
 	propertyTypes?: PropertyTypeRegistry,
 	logger?: LoggerPort,
+	propertyTypeStore?: VaultPropertyTypeStore,
 ): Promise<ResolvedEngineConfig | null> {
 	const resolvedTz = timeZone !== undefined ? timeZone : resolveDefaultTimeZone();
-	const vaultTypes = await loadVaultPropertyTypes(app, logger);
-	const mergedTypes = mergePropertyTypes(vaultTypes, propertyTypes);
-	const configResult = initEngineConfig({
-		timeZone: resolvedTz,
-		propertyTypes: mergedTypes,
-	});
+	const configResult = propertyTypeStore
+		? (await propertyTypeStore.ensureFresh(),
+			propertyTypeStore.resolveEngineConfig(resolvedTz, propertyTypes))
+		: initEngineConfig({
+				timeZone: resolvedTz,
+				propertyTypes: mergePropertyTypes(
+					await loadVaultPropertyTypes(app, logger),
+					propertyTypes,
+				),
+			});
 	if (!configResult.ok) {
 		logEngineConfigFailure(logger, resolvedTz, configResult.diagnostics);
 		return null;
@@ -566,13 +535,17 @@ export async function runVaultQuery(
 	if (options?.resolvedConfig) {
 		resolvedConfig = options.resolvedConfig;
 	} else {
-		const vaultTypes = await loadVaultPropertyTypes(app, logger);
-		const mergedTypes = mergePropertyTypes(vaultTypes, options?.propertyTypes);
-
-		const configResult = initEngineConfig({
-			timeZone,
-			propertyTypes: mergedTypes,
-		});
+		const store = options?.propertyTypeStore;
+		const configResult = store
+			? (await store.ensureFresh(),
+				store.resolveEngineConfig(timeZone, options?.propertyTypes))
+			: initEngineConfig({
+					timeZone,
+					propertyTypes: mergePropertyTypes(
+						await loadVaultPropertyTypes(app, logger),
+						options?.propertyTypes,
+					),
+				});
 		if (!configResult.ok) {
 			logEngineConfigFailure(logger, timeZone, configResult.diagnostics);
 			return {};

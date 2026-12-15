@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('obsidian', async () => await import('../support/mock-obsidian-app'));
 import { initEngineConfig } from '../../src/core/search';
 import {
 	analyzeInlineRhizomeSpan,
@@ -455,5 +457,97 @@ describe('| content filter — extraction, exclusions, re-leveling, enrichment, 
 		expect(tagsOnly.markdown).toContain(
 			'Protected hash: [Click #here](https://example.com/#frag) and ![[Doc#Section]].',
 		);
+	});
+
+	it('threads VaultPropertyTypeStore config into createObsidianContentPort and buildBaseRuntimeContext fast paths', async () => {
+		const { buildBaseRuntimeContext } = await import('../../src/adapters/codeblock-lifecycle');
+		const { createObsidianContentPort } =
+			await import('../../src/adapters/obsidian-content-adapter');
+		const { VaultPropertyTypeStore } =
+			await import('../../src/adapters/vault-property-type-store');
+		const { createFakeVaultAdapter } = await import('../helpers/obsidian-fakes');
+		const { createMockApp, TFile } = await import('../support/mock-obsidian-app');
+
+		const noteFile = new TFile();
+		noteFile.path = 'Notes/TypedInline.md';
+		noteFile.name = 'TypedInline.md';
+		noteFile.basename = 'TypedInline';
+		noteFile.extension = 'md';
+		noteFile.stat = { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: 64 };
+		const noteMarkdown = '---\nbddTypedNum: "007"\n---\nValue=`◊ this.properties.bddTypedNum`';
+
+		const fakeAdapter = createFakeVaultAdapter({
+			'mock-config/types.json': JSON.stringify({ types: { bddTypedNum: 'number' } }),
+		});
+		const fileCache = new Map<string, unknown>([
+			['Notes/TypedInline.md', { frontmatter: { bddTypedNum: '007' } }],
+		]);
+		const app = createMockApp({
+			files: [noteFile],
+			markdownFiles: [noteFile],
+			fileCache,
+		}) as {
+			vault: { adapter: unknown; cachedRead: (f: unknown) => Promise<string> };
+		};
+		app.vault.adapter = fakeAdapter.adapter;
+		app.vault.cachedRead = async () => noteMarkdown;
+
+		const store = new VaultPropertyTypeStore(app as never);
+		const stubPlugin = {
+			app: app as never,
+			propertyTypeStore: store,
+			settings: { rhizomeFolder: '◊Rhizome' },
+		} as never;
+
+		// 1. Pre-hydration fast-path: buildBaseRuntimeContext called BEFORE store.ensureFresh() settles
+		expect(store.isHydrated).toBe(false);
+		const preHydratedCtx = buildBaseRuntimeContext(
+			stubPlugin,
+			1_700_000_000_000,
+			'Host.md',
+			{ getSectionInfo: () => null } as never,
+			{} as never,
+		);
+		expect(preHydratedCtx.resolvedConfig).toBeUndefined();
+		const resPreHydrated = await renderRhizomeTemplate(
+			'{{ "Notes/TypedInline.md" | content }}',
+			{
+				runQueries: async () => ({}),
+				runtimeContext: preHydratedCtx,
+			},
+		);
+		expect(store.isHydrated).toBe(true);
+		expect(resPreHydrated.ok).toBe(true);
+		expect(resPreHydrated.markdown.trim()).toBe('Value=7');
+
+		// 2. Direct createObsidianContentPort(plugin) with resolvedConfig omitted after hydration
+		const directPort = createObsidianContentPort(stubPlugin);
+		const resDirect = await renderRhizomeTemplate('{{ "Notes/TypedInline.md" | content }}', {
+			runQueries: async () => ({}),
+			runtimeContext: {
+				sourcePath: 'Host.md',
+				timeZone: 'UTC',
+				isReactive: true,
+				contentPort: directPort,
+			},
+		});
+		expect(resDirect.ok).toBe(true);
+		expect(resDirect.markdown.trim()).toBe('Value=7');
+
+		// 3. Hydrated buildBaseRuntimeContext fast-path with resolvedConfig omitted
+		const fastRuntimeCtx = buildBaseRuntimeContext(
+			stubPlugin,
+			1_700_000_000_000,
+			'Host.md',
+			{ getSectionInfo: () => null } as never,
+			{} as never,
+		);
+		expect(fastRuntimeCtx.resolvedConfig?.propertyTypes.bddtypednum).toBe('number');
+		const resFast = await renderRhizomeTemplate('{{ "Notes/TypedInline.md" | content }}', {
+			runQueries: async () => ({}),
+			runtimeContext: fastRuntimeCtx,
+		});
+		expect(resFast.ok).toBe(true);
+		expect(resFast.markdown.trim()).toBe('Value=7');
 	});
 });

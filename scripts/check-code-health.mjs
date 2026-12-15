@@ -50,7 +50,7 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/adapters/template-folder-ladder.ts': 470,
 	'src/adapters/template-runner.ts': 455,
 	'src/adapters/template-target-resolver.ts': 405,
-	'src/adapters/vault-query-runner.ts': 1223,
+	'src/adapters/vault-query-runner.ts': 1196,
 	'src/core/scanner/body-scanner.ts': 400,
 	'src/core/scanner/classifier-dag.ts': 365,
 	'src/core/scanner/classifier.ts': 381,
@@ -103,7 +103,7 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/position-marker-editor.ts': 365,
 	'src/core/templates/projection-evaluator.ts': 391,
 	'src/core/templates/query-sampler.ts': 366,
-	'src/core/templates/query-tag.ts': 755,
+	'src/core/templates/query-tag.ts': 739,
 	'src/core/templates/reducer-utils.ts': 366,
 	'src/core/templates/render-limits.ts': 778,
 	'src/core/templates/rhizome-arg-parser.ts': 751,
@@ -117,13 +117,10 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/target-path.ts': 471,
 	'src/core/templates/template-analyzer.ts': 881,
 	'src/core/templates/template-blocks.ts': 648,
-	'src/core/templates/template-engine.ts': 1941,
-	'src/core/templates/template-target-state.ts': 569,
 	'src/core/templates/temporal-drop.ts': 466,
 	'src/core/templates/temporal-liquid-extensions.ts': 380,
 	'src/core/templates/text-uri-filters.ts': 381,
 	'src/core/templates/types.ts': 439,
-	'src/main.ts': 747,
 });
 
 /**
@@ -154,8 +151,6 @@ export const MODULE_STATE_ALLOWLIST = new Set([
 	'src/core/templates/rhizome-kernel-patches.ts::fallbackStandaloneLiquid',
 	'src/core/templates/rhizome-kernel-patches.ts::fallbackFilterInitializer',
 	'src/core/templates/rhizome-tag.ts::cachedLiquidTagTokenCtor',
-	'src/core/templates/template-engine.ts::analysisLiquidCache',
-	'src/core/templates/template-engine.ts::analysisBinding',
 ]);
 
 const SCRATCH_REGISTER_NAME_RE = /(?:_REG|_POOL)(?:_L|_R)?$/;

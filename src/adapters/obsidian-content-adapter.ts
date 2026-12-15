@@ -110,6 +110,7 @@ export function computeContentReadPathsHash(
 export function createObsidianContentPort(
 	plugin: RhizomePlugin,
 	resolvedConfig?: ResolvedEngineConfig,
+	timeZoneOverride?: string,
 ): ContentPort {
 	const app = plugin.app;
 	const configDir = app.vault.configDir;
@@ -117,7 +118,10 @@ export function createObsidianContentPort(
 
 	const getEngineConfig = (): ResolvedEngineConfig => {
 		if (fallbackConfig !== null) return fallbackConfig;
-		const tz = resolveDefaultTimeZone();
+		const tz = timeZoneOverride ?? resolveDefaultTimeZone();
+		if (plugin.propertyTypeStore) {
+			return plugin.propertyTypeStore.getEngineConfig(tz);
+		}
 		const res = initEngineConfig({ timeZone: tz, propertyTypes: {} });
 		if (res.ok) {
 			fallbackConfig = res.config;
@@ -135,6 +139,13 @@ export function createObsidianContentPort(
 		async readNoteContent(vaultPath: string): Promise<string | null> {
 			if (hasUnsafePathSegments(vaultPath, configDir)) {
 				return null;
+			}
+			if (
+				fallbackConfig === null &&
+				plugin.propertyTypeStore &&
+				!plugin.propertyTypeStore.isHydrated
+			) {
+				await plugin.propertyTypeStore.ensureFresh();
 			}
 			const normalized = normalizePath(vaultPath);
 			if (!normalized.toLowerCase().endsWith('.md')) {

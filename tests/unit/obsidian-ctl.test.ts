@@ -122,6 +122,15 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 					configDir: '.obsidian',
 					adapter: {
 						exists: async (p: string) => p === '.obsidian/types.json',
+						stat: async (p: string) =>
+							p === '.obsidian/types.json'
+								? {
+										type: 'file' as const,
+										ctime: 0,
+										mtime: 1,
+										size: new TextEncoder().encode(typesJsonText).byteLength,
+									}
+								: null,
 						read: async () => typesJsonText,
 					},
 				},

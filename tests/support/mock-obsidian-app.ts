@@ -35,6 +35,11 @@ export class Plugin {
 	manifest: unknown;
 	readonly registeredCleanups: Array<() => unknown> = [];
 	readonly registeredEvents: unknown[] = [];
+	readonly domEvents: Array<{
+		el: unknown;
+		type: string;
+		callback: (...args: unknown[]) => unknown;
+	}> = [];
 	readonly settingTabs: unknown[] = [];
 	readonly postProcessors: Array<(el: HTMLElement, ctx: unknown) => unknown> = [];
 	readonly codeBlockProcessors = new Map<
@@ -60,6 +65,36 @@ export class Plugin {
 
 	registerEvent(eventRef: unknown): void {
 		this.registeredEvents.push(eventRef);
+	}
+
+	registerDomEvent(
+		el: unknown,
+		type: string,
+		callback: (...args: unknown[]) => unknown,
+		options?: unknown,
+	): void {
+		const record = { el, type, callback };
+		this.domEvents.push(record);
+		const target = el as {
+			addEventListener?: (t: string, cb: (...a: unknown[]) => unknown, o?: unknown) => void;
+			removeEventListener?: (
+				t: string,
+				cb: (...a: unknown[]) => unknown,
+				o?: unknown,
+			) => void;
+		} | null;
+		if (target && typeof target.addEventListener === 'function') {
+			target.addEventListener(type, callback, options);
+		}
+		this.register(() => {
+			const idx = this.domEvents.indexOf(record);
+			if (idx !== -1) {
+				this.domEvents.splice(idx, 1);
+			}
+			if (target && typeof target.removeEventListener === 'function') {
+				target.removeEventListener(type, callback, options);
+			}
+		});
 	}
 
 	registerMarkdownCodeBlockProcessor(
@@ -772,8 +807,30 @@ export class FileSystemAdapter {
 		return normalizedPath === '' ? '/mock/vault' : `/mock/vault/${normalizedPath}`;
 	}
 
+	async exists(_normalizedPath: string): Promise<boolean> {
+		return false;
+	}
+
 	async read(_normalizedPath: string): Promise<string> {
 		throw new Error('File not found');
+	}
+
+	async stat(
+		normalizedPath: string,
+	): Promise<{ type: 'file' | 'folder'; ctime: number; mtime: number; size: number } | null> {
+		if (this.exists !== FileSystemAdapter.prototype.exists) {
+			const present = await this.exists(normalizedPath);
+			if (!present) {
+				return null;
+			}
+		}
+		try {
+			const content = await this.read(normalizedPath);
+			const byteSize = new TextEncoder().encode(content).byteLength;
+			return { type: 'file', ctime: 0, mtime: 1, size: byteSize };
+		} catch {
+			return null;
+		}
 	}
 }
 
@@ -830,6 +887,7 @@ function lookupFileCache(
 export function createMockApp(options: MockAppOptions = {}): unknown {
 	const vaultEvents = createEventBus();
 	const metadataEvents = createEventBus();
+	const workspaceEvents = createEventBus();
 	const files = options.files ?? [];
 	const markdownFiles =
 		options.markdownFiles ??
@@ -913,6 +971,8 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 			getActiveFile: () => activeLeaf?.view?.file ?? null,
 			getLeavesOfType: (_type: string) => [],
 			revealLeaf: async () => {},
+			on: workspaceEvents.on,
+			trigger: workspaceEvents.trigger,
 		},
 	};
 }

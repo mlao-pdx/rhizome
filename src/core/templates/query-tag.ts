@@ -439,37 +439,34 @@ export interface VisitedTemplateFileEntry {
 }
 
 /**
- * Mutable parse/render state shared across `{% query %}` tags within a single
- * `renderRhizomeTemplate` or `analyzeRhizomeCodeBlock` invocation.
+ * Immutable Pass-1 view of `QueryTagEnvironment` exposed on frozen `ParsedRhizomeTemplate` artifacts.
  */
-export interface QueryTagEnvironment {
+export interface ReadonlyQueryTagEnvironment {
+	readonly seenNames: ReadonlyMap<string, SeenQueryDefinition>;
+	readonly fileSources: ReadonlyMap<string, string>;
+	readonly visitedFiles: ReadonlyMap<string, VisitedTemplateFileEntry>;
+	readonly queries: readonly ExtractedQueryBlock[];
+	readonly dynamicCutoffExprs: ReadonlyMap<string, ValueToken>;
+	readonly diagnostics: readonly TemplateDiagnostic[];
+	readonly pass1Complete: boolean;
+}
+
+/**
+ * Pass-1 static parse state shared across `{% query %}` and custom tags during Pass-1 compilation.
+ * Frozen upon Pass-1 completion; per-invocation Pass-2 state lives on `TemplateTargetState`.
+ */
+export interface QueryTagEnvironment extends ReadonlyQueryTagEnvironment {
 	readonly seenNames: Map<string, SeenQueryDefinition>;
 	readonly fileSources: Map<string, string>;
 	readonly visitedFiles: Map<string, VisitedTemplateFileEntry>;
 	readonly queries: ExtractedQueryBlock[];
 	readonly dynamicCutoffExprs: Map<string, ValueToken>;
 	readonly diagnostics: TemplateDiagnostic[];
-	readonly uncutQueryPaths: Map<string, readonly string[]>;
-	readonly lazyCutoffCallouts: string[];
-	lazyQueryNames: ReadonlySet<string> | null;
-	runLazyQuery:
-		| ((
-				name: string,
-				queryText: string,
-				lazyOptions: TemplateLazyQueryOptions,
-		  ) => Promise<{
-				readonly matched: boolean;
-				readonly rawRows: unknown[];
-				readonly effectiveRows: unknown[];
-				readonly calloutMarkdown: string;
-		  }>)
-		| null;
 	pass1Complete: boolean;
-	payload: Readonly<Record<string, unknown[]>>;
 }
 
 /**
- * Creates a fresh `QueryTagEnvironment` for one template parse/render cycle.
+ * Creates a fresh `QueryTagEnvironment` for one template Pass-1 parse cycle.
  */
 export function createQueryTagEnvironment(): QueryTagEnvironment {
 	return {
@@ -479,12 +476,7 @@ export function createQueryTagEnvironment(): QueryTagEnvironment {
 		queries: [],
 		dynamicCutoffExprs: new Map<string, ValueToken>(),
 		diagnostics: [],
-		uncutQueryPaths: new Map<string, readonly string[]>(),
-		lazyCutoffCallouts: [],
-		lazyQueryNames: null,
-		runLazyQuery: null,
 		pass1Complete: false,
-		payload: Object.freeze({}),
 	};
 }
 
@@ -670,77 +662,69 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 		}
 
 		public async render(ctx: Context): Promise<void> {
-			const env = this.env;
 			if (this.queryName === null) {
 				return;
 			}
+			const state = readTemplateTargetState(ctx);
+			if (!state || !state.lazyQueryNames?.has(this.queryName) || !state.runLazyQuery) {
+				return;
+			}
 
-			if (env.lazyQueryNames?.has(this.queryName) && env.runLazyQuery) {
-				const state = readTemplateTargetState(ctx);
-				const priorQueryPaths: Record<string, readonly string[]> = {};
-				for (const [k, v] of env.uncutQueryPaths) {
-					if (k !== this.queryName) {
-						priorQueryPaths[k] = v;
-					}
+			const priorQueryPaths: Record<string, readonly string[]> = {};
+			for (const [k, v] of state.uncutQueryPaths) {
+				if (k !== this.queryName) {
+					priorQueryPaths[k] = v;
 				}
-				QUERY_REF_IN_TEXT_RE.lastIndex = 0;
-				let refMatch: RegExpExecArray | null;
-				while ((refMatch = QUERY_REF_IN_TEXT_RE.exec(this.queryText)) !== null) {
-					const refName = refMatch[1];
-					if (
-						refName &&
-						refName !== this.queryName &&
-						env.seenNames.has(refName) &&
-						!(refName in priorQueryPaths)
-					) {
-						priorQueryPaths[refName] = Object.freeze([]);
-					}
+			}
+			QUERY_REF_IN_TEXT_RE.lastIndex = 0;
+			let refMatch: RegExpExecArray | null;
+			while ((refMatch = QUERY_REF_IN_TEXT_RE.exec(this.queryText)) !== null) {
+				const refName = refMatch[1];
+				if (
+					refName &&
+					refName !== this.queryName &&
+					this.env.seenNames.has(refName) &&
+					!(refName in priorQueryPaths)
+				) {
+					priorQueryPaths[refName] = Object.freeze([]);
 				}
-				const dynamicCutoffOverride =
-					this.cutoffExpr !== null
-						? await resolveDynamicQueryCutoff(
-								this.cutoffExpr,
-								ctx,
-								this.queryName,
-								this.headerSpan,
-								this.externalFile,
-							)
-						: undefined;
-				const lazyOptions: TemplateLazyQueryOptions = {
-					hostDoc: state?.virtualDoc ?? null,
-					priorQueryPaths,
-					...(dynamicCutoffOverride !== undefined
-						? { cutoffOverride: dynamicCutoffOverride }
-						: {}),
-				};
-				const lazyRes = await env.runLazyQuery(this.queryName, this.queryText, lazyOptions);
-				if (lazyRes.matched) {
-					const nextPayload = Object.assign(
-						Object.create(null) as Record<string, unknown[]>,
-						env.payload,
-					);
-					nextPayload[this.queryName] = lazyRes.effectiveRows;
-					const frozenPayload = Object.freeze(nextPayload);
-					env.payload = frozenPayload;
-					if (state !== null) {
-						state.rootRecord['query'] = frozenPayload;
-					}
-					if (lazyRes.calloutMarkdown.length > 0) {
-						env.lazyCutoffCallouts.push(lazyRes.calloutMarkdown);
-					}
-				} else {
-					const nextPayload = Object.assign(
-						Object.create(null) as Record<string, unknown[]>,
-						env.payload,
-					);
-					const emptyFrozenRows: unknown[] = Object.freeze([]) as unknown as unknown[];
-					nextPayload[this.queryName] = emptyFrozenRows;
-					const frozenPayload = Object.freeze(nextPayload);
-					env.payload = frozenPayload;
-					if (state !== null) {
-						state.rootRecord['query'] = frozenPayload;
-					}
+			}
+			const dynamicCutoffOverride =
+				this.cutoffExpr !== null
+					? await resolveDynamicQueryCutoff(
+							this.cutoffExpr,
+							ctx,
+							this.queryName,
+							this.headerSpan,
+							this.externalFile,
+						)
+					: undefined;
+			const lazyOptions: TemplateLazyQueryOptions = {
+				hostDoc: state.virtualDoc,
+				priorQueryPaths,
+				...(dynamicCutoffOverride !== undefined
+					? { cutoffOverride: dynamicCutoffOverride }
+					: {}),
+			};
+			const lazyRes = await state.runLazyQuery(this.queryName, this.queryText, lazyOptions);
+			const nextPayload = Object.assign(
+				Object.create(null) as Record<string, unknown[]>,
+				state.queryPayload,
+			);
+			if (lazyRes.matched) {
+				nextPayload[this.queryName] = lazyRes.effectiveRows;
+				const frozenPayload = Object.freeze(nextPayload);
+				state.queryPayload = frozenPayload;
+				state.rootRecord['query'] = frozenPayload;
+				if (lazyRes.calloutMarkdown.length > 0) {
+					state.lazyCutoffCallouts.push(lazyRes.calloutMarkdown);
 				}
+			} else {
+				const emptyFrozenRows: unknown[] = Object.freeze([]) as unknown as unknown[];
+				nextPayload[this.queryName] = emptyFrozenRows;
+				const frozenPayload = Object.freeze(nextPayload);
+				state.queryPayload = frozenPayload;
+				state.rootRecord['query'] = frozenPayload;
 			}
 		}
 

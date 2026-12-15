@@ -13,10 +13,9 @@ import { hashVaultQueryMatch } from './active-query-roster';
 import { copyWithBacklinks, type BacklinkIndex } from './backlink-index';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { buildFallbackConfig } from './codemirror/rhizome-analysis-cache';
-import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
-import { loadVaultPropertyTypes } from './vault-query-logging';
+import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import {
 	resolveDefaultTimeZone,
 	toVaultQueryMatch,
@@ -90,15 +89,7 @@ function computeHeadingStructureKey(
  * `ActiveQueryRoster` and vault-wide query scans.
  */
 export class InlineHostResolver {
-	private readonly app: App;
-	private readonly logger: LoggerPort | undefined;
-	private readonly backlinkIndex: BacklinkIndex | undefined;
-	private readonly documentCache: NormalizedDocumentCache | undefined;
-	private readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
-	private readonly iconPort: IconPort | undefined;
-	private config: ResolvedEngineConfig = buildFallbackConfig({});
-	private configLoadPending = false;
-	private configLoaded = false;
+	private readonly fallbackConfig: ResolvedEngineConfig = buildFallbackConfig({});
 	private cachedTimeZone: string | null = null;
 	private backlinkDirty = true;
 	private nextSubId = 1;
@@ -107,20 +98,14 @@ export class InlineHostResolver {
 	private readonly loggedWarningsByPath = new Map<string, Set<string>>();
 
 	constructor(
-		app: App,
-		logger?: LoggerPort,
-		backlinkIndex?: BacklinkIndex,
-		documentCache?: NormalizedDocumentCache,
-		isIgnoredFile?: (file: TFile) => boolean,
-		iconPort?: IconPort,
-	) {
-		this.app = app;
-		this.logger = logger;
-		this.backlinkIndex = backlinkIndex;
-		this.documentCache = documentCache;
-		this.isIgnoredFile = isIgnoredFile;
-		this.iconPort = iconPort;
-	}
+		private readonly app: App,
+		private readonly logger?: LoggerPort,
+		private readonly backlinkIndex?: BacklinkIndex,
+		private readonly documentCache?: NormalizedDocumentCache,
+		private readonly isIgnoredFile?: (file: TFile) => boolean,
+		private readonly iconPort?: IconPort,
+		private readonly propertyTypeStore?: VaultPropertyTypeStore,
+	) {}
 
 	/** Number of distinct normalized `sourcePath` buckets with active inline subscribers. */
 	get activePathCount(): number {
@@ -136,27 +121,20 @@ export class InlineHostResolver {
 		);
 	}
 
-	/** Reloads `.obsidian/types.json` property types asynchronously and notifies affected hosts. */
-	refreshPropertyTypes(): void {
-		if (this.configLoadPending) {
-			return;
+	/** Invalidates memoized inline host snapshots and re-evaluates active hosts on `types.json` change. */
+	notifyPropertyTypesChanged(): void {
+		this.memoByPath.clear();
+		this.loggedWarningsByPath.clear();
+		if (this.bucketsByPath.size > 0) {
+			this.checkAllBucketsForChanges();
 		}
-		this.configLoadPending = true;
-		this.configLoaded = true;
-		const loadPromise = loadVaultPropertyTypes(this.app, this.logger)
-			.then((registry) => {
-				this.config = buildFallbackConfig(registry);
-				this.memoByPath.clear();
-				this.checkAllBucketsForChanges();
-			})
-			.finally(() => {
-				this.configLoadPending = false;
-			});
-		if (__DEV__) {
-			void trackDevPromise(this.app, loadPromise, 'inlineHostResolver.refreshPropertyTypes');
-		} else {
-			void loadPromise;
-		}
+	}
+
+	private getEngineConfig(): ResolvedEngineConfig {
+		this.cachedTimeZone ??= resolveDefaultTimeZone();
+		return this.propertyTypeStore
+			? this.propertyTypeStore.getEngineConfig(this.cachedTimeZone)
+			: this.fallbackConfig;
 	}
 
 	/** Builds a `TemplateRuntimeContext` for inline evaluation against `sourcePath`. */
@@ -169,16 +147,17 @@ export class InlineHostResolver {
 		const vaultName =
 			typeof vaultWithGetName.getName === 'function' ? vaultWithGetName.getName() : '';
 		const language = typeof getLanguage === 'function' ? getLanguage() : 'en';
-		this.cachedTimeZone ??= resolveDefaultTimeZone();
+		const resolvedConfig = this.getEngineConfig();
 		return {
 			sourcePath,
 			referenceTimeMs,
-			timeZone: this.cachedTimeZone,
+			timeZone: this.cachedTimeZone ?? resolvedConfig.timeZone,
 			vault: vaultName,
 			language,
 			platform: resolveObsidianPlatformFlags(this.app),
 			headingLevel,
 			isReactive: true,
+			resolvedConfig,
 			...(this.iconPort !== undefined ? { iconPort: this.iconPort } : {}),
 		};
 	}
@@ -188,9 +167,6 @@ export class InlineHostResolver {
 	 * `BacklinkIndex`. Never scans the vault when `BacklinkIndex` is already built.
 	 */
 	resolveSync(sourcePath: string): ResolvedInlineHost {
-		if (!this.configLoaded) {
-			this.refreshPropertyTypes();
-		}
 		if (typeof sourcePath !== 'string' || sourcePath.trim().length === 0) {
 			return { hostMatch: null, revisionHash: 'null', headingStructureKey: '' };
 		}
@@ -221,12 +197,13 @@ export class InlineHostResolver {
 		const resolveLinkPath = (rawTarget: string, linkSourcePath: string): string | null =>
 			this.app.metadataCache.getFirstLinkpathDest?.(rawTarget, linkSourcePath)?.path ?? null;
 
+		const config = this.getEngineConfig();
 		let baseDoc: NormalizedDocument | null = null;
 		try {
 			baseDoc =
 				this.documentCache !== undefined
-					? this.documentCache.ensureFresh(file, this.config, resolveLinkPath)
-					: normalizeObsidianMetadata(file, cache, this.config, [], resolveLinkPath);
+					? this.documentCache.ensureFresh(file, config, resolveLinkPath)
+					: normalizeObsidianMetadata(file, cache, config, [], resolveLinkPath);
 		} catch {
 			baseDoc = null;
 		}
@@ -337,7 +314,7 @@ export class InlineHostResolver {
 		const normalized = normalizePath(path);
 		const typesPath = normalizePath(`${this.app.vault.configDir}/types.json`);
 		if (normalized === typesPath) {
-			this.refreshPropertyTypes();
+			this.notifyPropertyTypesChanged();
 			return;
 		}
 		this.loggedWarningsByPath.delete(normalized);
@@ -345,7 +322,7 @@ export class InlineHostResolver {
 
 		const fmTypesChanged =
 			this.documentCache !== undefined &&
-			this.documentCache.syncFrontmatterTypesForPath(normalized, this.config);
+			this.documentCache.syncFrontmatterTypesForPath(normalized, this.getEngineConfig());
 		if (fmTypesChanged) {
 			this.memoByPath.clear();
 		}
@@ -426,7 +403,6 @@ export class InlineHostResolver {
 		this.memoByPath.clear();
 		this.loggedWarningsByPath.clear();
 		this.backlinkDirty = true;
-		this.refreshPropertyTypes();
 		if (this.bucketsByPath.size > 0) {
 			this.checkAllBucketsForChanges();
 		}

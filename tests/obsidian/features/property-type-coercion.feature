@@ -199,3 +199,38 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         | fmQuoted="4.8"       |
         | peerNum=7            |
       And the sample workbench explain callout "Query highScores" should not contain "Unusable Property Values:"
+
+  Rule: Live .obsidian/types.json changes refresh CM6 lint diagnostics, inline expressions, and rendered codeblocks without reloading the note
+    Scenario: Switching a seeded property type from text to number clears CM6 lint errors and updates inline and transcluded codeblock renders live
+      Given test property "bddLiveMetric" has vault type "text"
+      And a note "Test/coercion/live-source.md" with content:
+        """markdown
+        ---
+        bddLiveMetric: "007"
+        ---
+        Embedded=`◊ this.properties.bddLiveMetric`
+        """
+      And a note "Test/coercion/live-dashboard.md" with content:
+        """markdown
+        ---
+        bddLiveMetric: "007"
+        ---
+        Host=`◊ this.properties.bddLiveMetric`
+
+        ```rhizome
+        {% query matches %}
+          file.path == "Test/coercion/live-source.md" and .bddLiveMetric == 7
+        {% endquery %}
+        {{ query.matches[0] | content }}
+        ```
+        """
+      When I open "Test/coercion/live-dashboard.md" in "Live Preview" mode
+      Then the rendered inline expression should show "007"
+      And the editor should report a Rhizome lint error with code "ERROR_TYPE_MISMATCH"
+      And the rendered Rhizome block should show an error callout
+      When test property "bddLiveMetric" has vault type "number"
+      Then the editor should have no Rhizome lint diagnostics
+      And the rendered inline expression should show "7"
+      And the rendered Rhizome block should have no error callouts
+      And the rendered Rhizome block should contain "Embedded=7"
+

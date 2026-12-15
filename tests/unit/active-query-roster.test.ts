@@ -63,6 +63,7 @@ function createMutableVaultApp(initialNotes: MutableNote[]) {
 	let getMarkdownFilesCalls = 0;
 	const metadataListeners: Record<string, Array<(...args: unknown[]) => void>> = {};
 	const vaultListeners: Record<string, Array<(...args: unknown[]) => void>> = {};
+	const workspaceListeners: Record<string, Array<(...args: unknown[]) => void>> = {};
 
 	const makeFile = (n: MutableNote) => {
 		const slashIdx = n.path.lastIndexOf('/');
@@ -85,8 +86,18 @@ function createMutableVaultApp(initialNotes: MutableNote[]) {
 		};
 	};
 
-	const adapter = new FileSystemAdapter() as FileSystemAdapter & {
-		read?: (path: string) => Promise<string>;
+	const adapter = new FileSystemAdapter();
+	adapter.stat = async (path: string) => {
+		const found = notes.find((n) => n.path === path);
+		if (!found || typeof found.content !== 'string') {
+			return null;
+		}
+		return {
+			type: 'file',
+			ctime: 1700000000000,
+			mtime: found.mtime ?? 1700000000000,
+			size: new TextEncoder().encode(found.content).byteLength,
+		};
 	};
 	adapter.read = async (path: string) => {
 		const found = notes.find((n) => n.path === path);
@@ -137,6 +148,10 @@ function createMutableVaultApp(initialNotes: MutableNote[]) {
 			},
 			getLeavesOfType: () => [],
 			revealLeaf: async () => {},
+			on: (event: string, cb: (...args: unknown[]) => void) => {
+				(workspaceListeners[event] ??= []).push(cb);
+				return {};
+			},
 		},
 	};
 
@@ -840,8 +855,8 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		await vi.waitFor(() => {
 			expect(liquidCalls).toBe(1);
 		});
-		// Fix #4 check: healthy rhizome codeblock performs only 1 types.json read (no duplicate Pass-2 read)
-		expect(typesJsonReads).toBe(1);
+		// VaultPropertyTypeStore pre-hydrates via stat at boot and performs 0 redundant types.json reads during render
+		expect(typesJsonReads).toBe(0);
 		expect(renderCalls).toBe(1);
 
 		// Trigger a vault update and nudge while initial render is still in flight
@@ -2268,7 +2283,15 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const mockApp = {
 			vault: {
 				configDir: 'mock-config',
-				adapter: { read: vi.fn(async () => '{"types":{}}') },
+				adapter: {
+					stat: vi.fn(async () => ({
+						type: 'file' as const,
+						ctime: 0,
+						mtime: 1,
+						size: 12,
+					})),
+					read: vi.fn(async () => '{"types":{}}'),
+				},
 				getMarkdownFiles: () => Array.from(notes.values()).map((n) => n.file),
 				getFileByPath: (p: string) => notes.get(p)?.file ?? null,
 			},
@@ -2407,7 +2430,10 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const app = {
 			vault: {
 				configDir: 'mock-config',
-				adapter: { read: async () => '{"types":{}}' },
+				adapter: {
+					stat: async () => ({ type: 'file' as const, ctime: 0, mtime: 1, size: 12 }),
+					read: async () => '{"types":{}}',
+				},
 				getFiles: () => notes.map((n) => n.file),
 				getMarkdownFiles: () => notes.map((n) => n.file),
 				getFileByPath: (p: string) => notes.find((n) => n.file.path === p)?.file ?? null,
@@ -2549,7 +2575,10 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			const app = {
 				vault: {
 					configDir: 'mock-config',
-					adapter: { read: async () => '{"types":{"due":"date"}}' },
+					adapter: {
+						stat: async () => ({ type: 'file' as const, ctime: 0, mtime: 1, size: 24 }),
+						read: async () => '{"types":{"due":"date"}}',
+					},
 					getFiles: () => notes.map((n) => n.file),
 					getMarkdownFiles: () => notes.map((n) => n.file),
 					getFileByPath: (p: string) => byPath.get(p)?.file ?? null,
@@ -2649,6 +2678,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			vault: {
 				configDir: 'mock-config',
 				adapter: {
+					stat: async () => ({ type: 'file' as const, ctime: 0, mtime: 1, size: 12 }),
 					read: async () => {
 						readCount++;
 						if (readCount === 1) {
@@ -2971,7 +3001,10 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const app = {
 			vault: {
 				configDir: 'mock-config',
-				adapter: { read: async () => '{"types":{}}' },
+				adapter: {
+					stat: async () => ({ type: 'file' as const, ctime: 0, mtime: 1, size: 12 }),
+					read: async () => '{"types":{}}',
+				},
 				getFiles: () => [targetFile, sourceFile],
 				getMarkdownFiles: () => [targetFile, sourceFile],
 				getFileByPath: (p: string) =>
@@ -3040,7 +3073,10 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const app = {
 			vault: {
 				configDir: 'mock-config',
-				adapter: { read: async () => '{"types":{}}' },
+				adapter: {
+					stat: async () => ({ type: 'file' as const, ctime: 0, mtime: 1, size: 12 }),
+					read: async () => '{"types":{}}',
+				},
 				getMarkdownFiles: () => [hostFile, otherFile],
 				getFiles: () => [hostFile, otherFile],
 				getFileByPath: (p: string) =>

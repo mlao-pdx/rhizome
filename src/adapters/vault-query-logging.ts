@@ -1,4 +1,3 @@
-import { type App, normalizePath } from 'obsidian';
 import {
 	type CompileResult,
 	type DocumentDiagnostic,
@@ -114,52 +113,6 @@ export function inspectObsidianTypesJson(rawJson: string): ParsedTypesJsonResult
  */
 export function parseObsidianTypesJson(rawJson: string): PropertyTypeRegistry {
 	return inspectObsidianTypesJson(rawJson).registry;
-}
-
-/**
- * Reads `.obsidian/types.json` from the vault adapter, returning a null-prototype
- * `PropertyTypeRegistry` and logging parse/filtering diagnostics when `logger` is provided.
- */
-export async function loadVaultPropertyTypes(
-	app: App,
-	logger?: LoggerPort,
-): Promise<PropertyTypeRegistry> {
-	const typesPath = normalizePath(`${app.vault.configDir}/types.json`);
-	let raw: string;
-	try {
-		raw = await app.vault.adapter.read(typesPath);
-	} catch {
-		return Object.create(null) as PropertyTypeRegistry;
-	}
-
-	const inspected = inspectObsidianTypesJson(raw);
-	if (inspected.malformedReason !== null) {
-		logger?.log(
-			'warn',
-			`Failed to parse vault property types from ${markSensitive(typesPath)}`,
-			{
-				source: 'query.types',
-				reason: inspected.malformedReason,
-			},
-		);
-		return inspected.registry;
-	}
-
-	if (inspected.unsupportedCount > 0 || inspected.collisionCount > 0) {
-		logger?.log(
-			'debug',
-			`Filtered unsupported or colliding property types in ${markSensitive(typesPath)}`,
-			{
-				source: 'query.types',
-				count: inspected.validCount,
-				validCount: inspected.validCount,
-				unsupportedCount: inspected.unsupportedCount,
-				collisionCount: inspected.collisionCount,
-			},
-		);
-	}
-
-	return inspected.registry;
 }
 
 export function logEngineConfigFailure(

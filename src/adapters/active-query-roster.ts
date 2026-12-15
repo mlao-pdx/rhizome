@@ -1,6 +1,5 @@
 import { type App, normalizePath, type TFile } from 'obsidian';
-import type { Digest64 } from '@core/hash/xxhash64';
-import { XxHash64Accumulator } from '@core/hash/xxhash64';
+import { type Digest64, XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
 	analyzeQueryDependencyDag,
 	computeCoreDigestFromResolvedProperties,
@@ -23,6 +22,7 @@ import { createMemoizedLinkResolver } from './link-resolver-memo';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import { logQueryCompilation } from './vault-query-logging';
+import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import {
 	resolveDefaultTimeZone,
 	resolveGroupEngineConfig,
@@ -309,11 +309,6 @@ export interface NudgeOptions {
  * subscriber's `onUpdate` callback only when its reconstructed payload hash changes.
  */
 export class ActiveQueryRoster {
-	private readonly app: App;
-	private readonly logger: LoggerPort | undefined;
-	private readonly backlinkIndex: BacklinkIndex | undefined;
-	private readonly documentCache: NormalizedDocumentCache | undefined;
-	private readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
 	private readonly subscriptions = new Map<number, ActiveSubscription>();
 	private readonly groupObservedRevisions = new Map<string, GroupObservedRevisions>();
 	private nextId = 1;
@@ -326,18 +321,13 @@ export class ActiveQueryRoster {
 	private resetRevision = 0;
 
 	constructor(
-		app: App,
-		logger?: LoggerPort,
-		backlinkIndex?: BacklinkIndex,
-		documentCache?: NormalizedDocumentCache,
-		isIgnoredFile?: (file: TFile) => boolean,
-	) {
-		this.app = app;
-		this.logger = logger;
-		this.backlinkIndex = backlinkIndex;
-		this.documentCache = documentCache;
-		this.isIgnoredFile = isIgnoredFile;
-	}
+		private readonly app: App,
+		private readonly logger?: LoggerPort,
+		private readonly backlinkIndex?: BacklinkIndex,
+		private readonly documentCache?: NormalizedDocumentCache,
+		private readonly isIgnoredFile?: (file: TFile) => boolean,
+		private readonly propertyTypeStore?: VaultPropertyTypeStore,
+	) {}
 
 	/** Number of currently active reactive query subscriptions. */
 	get size(): number {
@@ -769,6 +759,7 @@ export class ActiveQueryRoster {
 					group.timeZone,
 					group.propertyTypes,
 					this.logger,
+					this.propertyTypeStore,
 				);
 				linkMemo.clear();
 				if (isPassSuperseded()) {
@@ -1176,6 +1167,9 @@ export class ActiveQueryRoster {
 									: {}),
 								...(this.isIgnoredFile
 									? { isIgnoredFile: this.isIgnoredFile }
+									: {}),
+								...(this.propertyTypeStore
+									? { propertyTypeStore: this.propertyTypeStore }
 									: {}),
 							},
 							this.logger,

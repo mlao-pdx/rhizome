@@ -12,6 +12,7 @@ import {
 	parseArgListFromString,
 	parseQueryTagArgs,
 	parseRhizomeTemplatePass1,
+	parseRhizomeTemplatePass1Async,
 	pickFilter,
 	renderParsedRhizomeTemplate,
 	renderRhizomeTemplate,
@@ -1704,5 +1705,90 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 				'now_min=2026-10-22T12:00|now_sec=2026-10-22T12:00:05|now_ms=2026-10-22T12:00:00.250',
 			].join('\n'),
 		);
+	});
+
+	it('freezes ParsedRhizomeTemplate and isolates concurrent Pass-2 renders without serialization cross-talk', async () => {
+		const tpl = [
+			'{% query base %}#seed{% endquery %}',
+			'{% target @target %}',
+			'{% query linked, cutoff: 1 %}links -> query.base and .owner == this.file.path{% endquery %}',
+			'Target={{ @target }}|Base={{ query.base | map: file.basename | join: "," }}|Linked={{ query.linked | map: file.basename | join: "," }}',
+		].join('\n');
+
+		const parsed = await parseRhizomeTemplatePass1Async(tpl);
+		expect(Object.isFrozen(parsed)).toBe(true);
+		expect(Object.isFrozen(parsed.env)).toBe(true);
+		expect(Object.isFrozen(parsed.env.queries)).toBe(true);
+		expect(Object.isFrozen(parsed.env.diagnostics)).toBe(true);
+		expect(Object.isFrozen(parsed.templates)).toBe(true);
+
+		// Interleave render A (pauses until render B enters lazyRunQueries) to prove parallel execution
+		let releaseRenderA!: () => void;
+		const renderAGate = new Promise<void>((r) => {
+			releaseRenderA = r;
+		});
+		const executionOrder: string[] = [];
+
+		const renderA = renderParsedRhizomeTemplate(
+			tpl,
+			parsed,
+			{
+				base: [{ file: { path: 'Seeds/Alpha.md', basename: 'Alpha' } }],
+			},
+			{
+				trigger: 'newNote',
+				isReactive: false,
+				initialTargetPath: 'Out/AlphaTarget.md',
+				sourcePath: 'Templates/Test.md',
+			},
+			async (_q, lazyOpts) => {
+				executionOrder.push('A:start');
+				await renderAGate;
+				executionOrder.push('A:resume');
+				expect(lazyOpts?.hostDoc?.file.path).toBe('Out/AlphaTarget.md');
+				expect(lazyOpts?.priorQueryPaths).toEqual({ base: ['Seeds/Alpha.md'] });
+				// Return 2 rows with cutoff: 1 -> triggers lazy cutoff callout ONLY on render A!
+				return {
+					linked: [
+						{ file: { path: 'Out/A1.md', basename: 'A1' } },
+						{ file: { path: 'Out/A2.md', basename: 'A2' } },
+					],
+				};
+			},
+		);
+
+		const renderB = renderParsedRhizomeTemplate(
+			tpl,
+			parsed,
+			{
+				base: [{ file: { path: 'Seeds/Beta.md', basename: 'Beta' } }],
+			},
+			{
+				trigger: 'newNote',
+				isReactive: false,
+				initialTargetPath: 'Out/BetaTarget.md',
+				sourcePath: 'Templates/Test.md',
+			},
+			async (_q, lazyOpts) => {
+				executionOrder.push('B:run');
+				expect(lazyOpts?.hostDoc?.file.path).toBe('Out/BetaTarget.md');
+				expect(lazyOpts?.priorQueryPaths).toEqual({ base: ['Seeds/Beta.md'] });
+				releaseRenderA();
+				// Return 1 row with cutoff: 1 -> NO lazy cutoff callout on render B!
+				return {
+					linked: [{ file: { path: 'Out/B1.md', basename: 'B1' } }],
+				};
+			},
+		);
+
+		// Execute both Pass-2 renders concurrently to verify zero state cross-talk
+		const [resA, resB] = await Promise.all([renderA, renderB]);
+		expect(executionOrder).toEqual(['A:start', 'B:run', 'A:resume']);
+		expect(resA.ok).toBe(true);
+		expect(resB.ok).toBe(true);
+		expect(resA.markdown).toContain('[!warning]- Query `linked` 2 matches; cut-off at 1');
+		expect(resA.markdown).toContain('Base=Alpha|Linked=A1');
+		expect(resB.markdown).not.toContain('[!warning]-');
+		expect(resB.markdown.trim()).toBe('Target=Out/BetaTarget.md|Base=Beta|Linked=B1');
 	});
 });

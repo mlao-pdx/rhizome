@@ -691,15 +691,13 @@ export function analyzeRhizomeCodeBlock(
 		options?.fromPath !== undefined ? { fromPath: options.fromPath } : undefined,
 	);
 	const queries: ExtractedQueryBlock[] = [...env.queries];
+	const diagnostics = [...env.diagnostics];
 	const rawTokens: CodeBlockTokenSpan[] = [];
 	const rawDiags: CodeBlockDiagnosticSpan[] = [];
 
 	const recordedHeaderOffsets = new Set<number>(queries.map((q) => q.headerSpan.startOffset));
-
 	for (const scanned of scanQueryBlockSpans(source)) {
-		if (recordedHeaderOffsets.has(scanned.headerStart)) {
-			continue;
-		}
+		if (recordedHeaderOffsets.has(scanned.headerStart)) continue;
 		const headerSpan = offsetRangeToSourceSpan(source, scanned.headerStart, scanned.headerEnd);
 		const bodySpan = offsetRangeToSourceSpan(source, scanned.bodyStart, scanned.bodyEnd);
 		const blockEnd = scanned.closeEnd ?? scanned.bodyEnd;
@@ -711,11 +709,11 @@ export function analyzeRhizomeCodeBlock(
 		const cutoff = parsedArgs.ok ? parsedArgs.cutoff : DEFAULT_QUERY_CUTOFF;
 		const explicitCutoff = parsedArgs.ok ? parsedArgs.explicitCutoff : false;
 
-		const hasExistingAtHeader = env.diagnostics.some(
+		const hasExistingAtHeader = diagnostics.some(
 			(d) => d.span?.startOffset === scanned.headerStart,
 		);
 		if (scanned.closeEnd === null && !hasExistingAtHeader) {
-			env.diagnostics.push(
+			diagnostics.push(
 				unclosedQueryDiagnostic(
 					source.slice(scanned.headerStart, scanned.headerEnd),
 					headerSpan,
@@ -723,7 +721,7 @@ export function analyzeRhizomeCodeBlock(
 				),
 			);
 		} else if (!parsedArgs.ok && !hasExistingAtHeader) {
-			env.diagnostics.push(parsedArgs.diagnostic);
+			diagnostics.push(parsedArgs.diagnostic);
 		}
 
 		recordedHeaderOffsets.add(scanned.headerStart);
@@ -743,7 +741,7 @@ export function analyzeRhizomeCodeBlock(
 
 	queries.sort((a, b) => a.fullSpan.startOffset - b.fullSpan.startOffset);
 
-	for (const d of env.diagnostics) {
+	for (const d of diagnostics) {
 		const start = d.span ? d.span.startOffset : 0;
 		const end = d.span ? Math.max(start + 1, d.span.endOffset) : Math.min(source.length, 1);
 		const clampedSpan = offsetRangeToSourceSpan(source, start, end);

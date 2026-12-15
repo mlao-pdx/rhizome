@@ -1,7 +1,6 @@
 import { type App, type Editor, getLanguage, normalizePath, Notice, type TFile } from 'obsidian';
 import {
 	hasInternalRhizomeFlag,
-	initEngineConfig,
 	INTERNAL_RHIZOME_CODES,
 	type ResolvedEngineConfig,
 } from '@core/search';
@@ -32,7 +31,7 @@ import {
 	resolveTriggerActiveNote,
 } from './template-cursor-selections';
 import { buildTemplateMetadataSnapshot } from './template-folder-ladder';
-import { loadVaultPropertyTypes } from './vault-query-logging';
+import { VaultPropertyTypeStore } from './vault-property-type-store';
 import {
 	resolveDefaultTimeZone,
 	resolveHostDocument,
@@ -146,15 +145,10 @@ async function prepareTemplateSession(
 		configDir: plugin.app.vault.configDir,
 	};
 
-	const vaultTypes = await loadVaultPropertyTypes(plugin.app, plugin.loggerAdapter);
-	const cfgRes = initEngineConfig({ timeZone, propertyTypes: vaultTypes });
-	const fallbackRes = cfgRes.ok
-		? cfgRes
-		: initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
-	if (!fallbackRes.ok) {
-		throw new Error('Failed to initialize engine configuration.');
-	}
-	const resolvedConfig = fallbackRes.config;
+	const typeStore =
+		plugin.propertyTypeStore ?? new VaultPropertyTypeStore(plugin.app, plugin.loggerAdapter);
+	await typeStore.ensureFresh();
+	const resolvedConfig = typeStore.getEngineConfig(timeZone);
 
 	const templateMeta = await buildTemplateMetadataSnapshot(
 		plugin.app,

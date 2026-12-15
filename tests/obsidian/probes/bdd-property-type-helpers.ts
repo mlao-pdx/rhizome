@@ -87,7 +87,11 @@ async function mutateFallbackTypesJson(
 	await adapter.write(typesPath, JSON.stringify({ types: parsedTypes }, null, 2));
 }
 
-function invalidatePluginPropertyTypeCaches(app: App, plugin: RhizomePlugin): void {
+async function invalidatePluginPropertyTypeCaches(app: App, plugin: RhizomePlugin): Promise<void> {
+	if (plugin.propertyTypeStore) {
+		await plugin.propertyTypeStore.forceReload();
+		return;
+	}
 	const typesPath = resolveTypesJsonPath(app);
 	plugin.documentCache?.clear();
 	plugin.codeBlockRenderCache?.clear();
@@ -141,7 +145,7 @@ export async function setSeededTestPropertyType(
 		});
 	}
 
-	invalidatePluginPropertyTypeCaches(app, plugin);
+	await invalidatePluginPropertyTypeCaches(app, plugin);
 	return safeKey;
 }
 
@@ -179,7 +183,7 @@ export async function purgeSeededPropertyTypes(app: App, plugin: RhizomePlugin):
 		seeded.delete(lowerKey);
 	}
 
-	invalidatePluginPropertyTypeCaches(app, plugin);
+	await invalidatePluginPropertyTypeCaches(app, plugin);
 	return entries.length;
 }
 

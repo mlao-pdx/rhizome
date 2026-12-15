@@ -13,8 +13,8 @@ import type { LoggerPort } from '@ports/logger-port';
 import type { BacklinkIndex } from '../backlink-index';
 import type { InlineHostResolver } from '../inline-host-resolver';
 import type { NormalizedDocumentCache } from '../normalized-document-cache';
-import { loadVaultPropertyTypes } from '../vault-query-logging';
-import { buildFallbackConfig, createRhizomeAnalysisCache } from './rhizome-analysis-cache';
+import type { VaultPropertyTypeStore } from '../vault-property-type-store';
+import { createRhizomeAnalysisCache } from './rhizome-analysis-cache';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
 import {
 	createInlineLivePreviewExtension,
@@ -67,36 +67,28 @@ export function createRhizomeEditorExtension(
 	inlineHostResolver?: InlineHostResolver,
 	waitForVaultReady?: (signal?: AbortSignal) => Promise<void>,
 	isIgnoredFile?: (file: TFile) => boolean,
+	propertyTypeStore?: VaultPropertyTypeStore,
+	abortSignal?: AbortSignal,
 ): Extension {
-	let refreshPending = false;
+	void logger;
 	const activeViews = new Set<EditorView>();
 	const configRefreshEffect = StateEffect.define<void>();
 	const analysisCache = createRhizomeAnalysisCache(
 		app,
 		backlinkIndex,
 		documentCache,
-		undefined,
+		propertyTypeStore?.getEngineConfig(),
 		isIgnoredFile,
 	);
 
-	const refreshPropertyTypes = (): void => {
-		if (refreshPending) {
-			return;
-		}
-		refreshPending = true;
-		void loadVaultPropertyTypes(app, logger)
-			.then((registry) => {
-				analysisCache.setConfig(buildFallbackConfig(registry));
-				for (const view of activeViews) {
-					view.dispatch({ effects: configRefreshEffect.of(undefined) });
-				}
-			})
-			.finally(() => {
-				refreshPending = false;
-			});
-	};
-
-	refreshPropertyTypes();
+	if (propertyTypeStore) {
+		propertyTypeStore.subscribe(() => {
+			analysisCache.setConfig(propertyTypeStore.getEngineConfig());
+			for (const view of activeViews) {
+				view.dispatch({ effects: configRefreshEffect.of(undefined) });
+			}
+		}, abortSignal);
+	}
 
 	const highlighterPlugin = ViewPlugin.fromClass(
 		class implements PluginValue {
