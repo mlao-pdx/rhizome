@@ -1,6 +1,7 @@
 import { type App, type FuzzyMatch, FuzzySuggestModal, normalizePath, type TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import {
+	classifyUnresolvedLinkTemplateBlocks,
 	compareFolderPathsNaturally,
 	extractTemplateDisplayPath,
 	extractTopLevelRhizomeBlocks,
@@ -29,6 +30,7 @@ export interface DiscoveredTemplateItem {
 
 export interface DiscoverExecutableTemplatesOptions {
 	readonly requireInsertBlock?: boolean | undefined;
+	readonly singleNoteOnly?: boolean | undefined;
 	readonly readTemplateFile?: ((vaultRelativePath: string) => Promise<string | null>) | undefined;
 }
 
@@ -98,8 +100,8 @@ export async function discoverExecutableTemplates(
 		if (blocks.length === 0) {
 			continue;
 		}
-		if (options?.requireInsertBlock === true) {
-			let hasInsertBlock = false;
+		if (options?.requireInsertBlock === true || options?.singleNoteOnly === true) {
+			const isCreateFlags: boolean[] = [];
 			for (const block of blocks) {
 				const parsed = await parseRhizomeTemplatePass1Async(
 					block.source,
@@ -107,12 +109,15 @@ export async function discoverExecutableTemplates(
 					readTemplateFile,
 					block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
 				);
-				if (!isParsedBlockCreateBlock(parsed, block.source)) {
-					hasInsertBlock = true;
-					break;
-				}
+				isCreateFlags.push(isParsedBlockCreateBlock(parsed, block.source));
 			}
-			if (!hasInsertBlock) {
+			if (options?.requireInsertBlock === true && !isCreateFlags.some((flag) => !flag)) {
+				continue;
+			}
+			if (
+				options?.singleNoteOnly === true &&
+				!classifyUnresolvedLinkTemplateBlocks(isCreateFlags).eligible
+			) {
 				continue;
 			}
 		}

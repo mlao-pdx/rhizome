@@ -187,7 +187,10 @@ export function execObsidianCli(args, options = {}) {
 		);
 
 		const isFlushableSubcommand =
-			args[0] === 'eval' || args[0] === 'command' || args[0] === 'dev:errors';
+			args[0] === 'eval' ||
+			args[0] === 'command' ||
+			args[0] === 'dev:errors' ||
+			args[0] === 'dev:mobile';
 		if (
 			isFlushableSubcommand &&
 			child &&

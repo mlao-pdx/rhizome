@@ -692,6 +692,17 @@ export const Platform = {
 	resourcePathPrefix: 'app://local/',
 };
 
+export const Keymap = {
+	isModEvent(evt?: MouseEvent | KeyboardEvent | null): boolean | 'tab' | 'split' | 'window' {
+		if (!evt) return false;
+		const mod = Platform.isMacOS ? Boolean(evt.metaKey) : Boolean(evt.ctrlKey);
+		if (!mod) return false;
+		if (evt.altKey && evt.shiftKey) return 'window';
+		if (evt.altKey) return 'split';
+		return 'tab';
+	},
+};
+
 export class App {}
 
 export function setIcon(el: HTMLElement, iconId: string): void {
@@ -961,10 +972,19 @@ export class TFile extends TAbstractFile {
 
 export class MarkdownView {
 	file: TFile | null = null;
+	leaf: unknown = null;
+	containerEl: unknown = null;
+	mode: 'source' | 'preview' = 'source';
+	getMode(): 'source' | 'preview' {
+		return this.mode;
+	}
 	editor: {
 		setCursor?: (pos: { line: number; ch: number }) => void;
 		getCursor?: (pos?: string) => { line: number; ch: number };
+		getValue?: () => string;
+		posToOffset?: (pos: { line: number; ch: number }) => number;
 		replaceSelection?: (text: string) => void;
+		cm?: unknown;
 	} = {};
 }
 
@@ -1210,6 +1230,11 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 				activeLeaf?.view instanceof type ? activeLeaf.view : null,
 			getActiveFile: () => activeLeaf?.view?.file ?? null,
 			getLeavesOfType: (_type: string) => [],
+			openLinkText: async (
+				_linktext: string,
+				_sourcePath: string,
+				_newLeaf?: boolean | 'tab' | 'split' | 'window',
+			): Promise<void> => {},
 			revealLeaf: async () => {},
 			on: workspaceEvents.on,
 			trigger: workspaceEvents.trigger,

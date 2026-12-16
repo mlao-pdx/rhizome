@@ -67,6 +67,7 @@ export interface LazyQueryExecutionResult {
 export interface TemplateTargetState {
 	readonly trigger: TemplateTrigger;
 	readonly targetStaging: boolean;
+	readonly lockTargetPath: boolean;
 	readonly isReactive: boolean;
 	readonly renderBudget: RenderBudget;
 	readonly blockIndex: number;
@@ -125,6 +126,7 @@ export function attachTemplateTargetState(
 ): TemplateTargetState {
 	const trigger: TemplateTrigger = runtimeContext?.trigger ?? 'dynamicCodeblock';
 	const targetStaging = trigger === 'newNote' || runtimeContext?.enableTargetStaging === true;
+	const lockTargetPath = runtimeContext?.lockTargetPath === true;
 	const isReactive = resolveIsReactive(runtimeContext);
 	const renderBudget = resolveTemplateRenderBudget(runtimeContext);
 	const blockIndex = runtimeContext?.blockIndex ?? 0;
@@ -196,6 +198,7 @@ export function attachTemplateTargetState(
 	const state: TemplateTargetState = {
 		trigger,
 		targetStaging,
+		lockTargetPath,
 		isReactive,
 		renderBudget,
 		blockIndex,

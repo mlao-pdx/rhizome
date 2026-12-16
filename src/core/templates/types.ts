@@ -385,6 +385,7 @@ export interface TemplateRuntimeContext {
 	readonly selection?: string | undefined;
 	readonly clipboard?: string | undefined;
 	readonly enableTargetStaging?: boolean | undefined;
+	readonly lockTargetPath?: boolean | undefined;
 	readonly initialTargetPath?: string | undefined;
 	readonly blockIndex?: number | undefined;
 	readonly claimRegistry?: TargetPathClaimPort | undefined;

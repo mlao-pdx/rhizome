@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { markScenarioLeaf } from './bdd-probe-helpers';
+import { findScenarioLeafForPath, markScenarioLeaf } from './bdd-probe-helpers';
 import {
 	type BddSettingsModalSnapshot,
 	type BddSettingsUiAction,
@@ -71,6 +71,7 @@ export interface BddUiOverlaysSnapshot {
 	readonly modal: BddModalSnapshot | null;
 	readonly settings: BddSettingsModalSnapshot;
 	readonly suggest: BddSuggestSnapshot;
+	readonly menuItems: readonly string[];
 	readonly notices: readonly string[];
 	readonly checkedCommandAvailable?: boolean | undefined;
 }
@@ -90,7 +91,10 @@ export type BddUiOverlaysInput =
 	| { readonly action: 'clickModalButton'; readonly buttonText: string }
 	| { readonly action: 'dismissModal' }
 	| { readonly action: 'acceptSuggestion'; readonly index?: number }
-	| { readonly action: 'closeSuggestion' };
+	| { readonly action: 'closeSuggestion' }
+	| { readonly action: 'openEditorContextMenu'; readonly path: string }
+	| { readonly action: 'clickContextMenuItem'; readonly title: string }
+	| { readonly action: 'dismissContextMenu' };
 
 function norm(text: string | null | undefined): string {
 	return (text ?? '').replace(/\s+/g, ' ').trim();
@@ -301,6 +305,15 @@ function captureUiOverlaysSnapshot(
 		: false;
 	const suggestOpen = editorSuggestOpen || suggestItemEls.length > 0;
 
+	const menuItems =
+		typeof document !== 'undefined'
+			? Array.from(document.querySelectorAll<HTMLElement>('.menu .menu-item'))
+					.map((el) =>
+						norm(el.querySelector('.menu-item-title')?.textContent ?? el.textContent),
+					)
+					.filter((t) => t.length > 0)
+			: [];
+
 	const notices =
 		typeof document !== 'undefined'
 			? Array.from(document.querySelectorAll<HTMLElement>('.notice'))
@@ -318,6 +331,7 @@ function captureUiOverlaysSnapshot(
 				? suggestItemEls.findIndex((el) => el.classList.contains('is-selected'))
 				: -1,
 		},
+		menuItems,
 		notices,
 		...(checkedCommandAvailable !== undefined ? { checkedCommandAvailable } : {}),
 	};
@@ -473,6 +487,86 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 			for (const el of Array.from(
 				document.querySelectorAll<HTMLElement>('.suggestion-container'),
 			)) {
+				el.remove();
+			}
+		}
+	} else if (input.action === 'openEditorContextMenu') {
+		if (typeof document !== 'undefined') {
+			for (const el of Array.from(document.querySelectorAll<HTMLElement>('.menu'))) {
+				el.remove();
+			}
+		}
+		const leaf = findScenarioLeafForPath(app, input.path);
+		const view = leaf?.view as {
+			editor?: unknown;
+			containerEl?: HTMLElement;
+		} | null;
+		const cmContent = view?.containerEl?.querySelector<HTMLElement>('.cm-content');
+		if (!leaf || !view?.editor || !cmContent) {
+			throw new ProbeError(
+				'INVALID_INPUT',
+				`No open Markdown editor for scenario path "${input.path}".`,
+			);
+		}
+		const cfgVault = app.vault as unknown as {
+			getConfig?: (k: string) => unknown;
+			setConfig?: (k: string, v: unknown) => void;
+		};
+		const prevNative = cfgVault.getConfig?.('nativeMenus');
+		cfgVault.setConfig?.('nativeMenus', false);
+		try {
+			const cm = (
+				view.editor as {
+					cm?: {
+						state?: { selection?: { main?: { head?: number } } };
+						coordsAtPos?: (
+							pos: number,
+						) => { left: number; right: number; top: number; bottom: number } | null;
+					};
+				}
+			).cm;
+			const head = cm?.state?.selection?.main?.head ?? 0;
+			const coords = cm?.coordsAtPos?.(head) ?? null;
+			const rect = cmContent.getBoundingClientRect();
+			const cx = coords
+				? Math.round((coords.left + coords.right) / 2)
+				: Math.round(rect.left + 12);
+			const cy = coords
+				? Math.round((coords.top + coords.bottom) / 2)
+				: Math.round(rect.top + 12);
+			cmContent.dispatchEvent(
+				new MouseEvent('contextmenu', {
+					bubbles: true,
+					cancelable: true,
+					button: 2,
+					buttons: 2,
+					clientX: cx,
+					clientY: cy,
+				}),
+			);
+		} finally {
+			cfgVault.setConfig?.('nativeMenus', prevNative);
+		}
+	} else if (input.action === 'clickContextMenuItem') {
+		const items =
+			typeof document !== 'undefined'
+				? Array.from(document.querySelectorAll<HTMLElement>('.menu .menu-item'))
+				: [];
+		const match = items.find(
+			(el) =>
+				norm(el.querySelector('.menu-item-title')?.textContent ?? el.textContent) ===
+				input.title,
+		);
+		if (!match) {
+			throw new ProbeError(
+				'OVERLAY_NOT_OPEN',
+				`Context menu item "${input.title}" not found.`,
+			);
+		}
+		match.click();
+	} else if (input.action === 'dismissContextMenu') {
+		if (typeof document !== 'undefined') {
+			for (const el of Array.from(document.querySelectorAll<HTMLElement>('.menu'))) {
 				el.remove();
 			}
 		}

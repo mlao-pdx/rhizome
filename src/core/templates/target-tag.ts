@@ -210,6 +210,11 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 			if (this.pathExpr === null) {
 				return;
 			}
+			const state = readTemplateTargetState(ctx);
+			if (state?.lockTargetPath === true) {
+				state.targetReached = true;
+				return;
+			}
 			const evaluated = unwrapLiquidValue(await toPromise(evalToken(this.pathExpr, ctx)));
 			const rawPathValue =
 				evaluated instanceof TemporalDrop
@@ -240,7 +245,6 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 				throw new TaggedTemplateDiagnosticError(modeAndMarker.diagnostic);
 			}
 
-			const state = readTemplateTargetState(ctx);
 			const validated = normalizeAndValidateTargetPath(rawPathValue, {
 				configDir: state?.configDir ?? null,
 				rhizomeFolder: state?.rhizomeFolder ?? null,

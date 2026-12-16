@@ -18,6 +18,7 @@ import { processRhizomeInlineSpans } from './adapters/rhizome-inline-postprocess
 import { RhizomeInlineSuggest } from './adapters/rhizome-inline-suggest';
 import { registerRhizomeCommands } from './adapters/template-commands';
 import { TemplatePreviewInputStore } from './adapters/template-preview-input-store';
+import { registerUnresolvedLinkAdapter } from './adapters/unresolved-link-adapter';
 import { VaultIndexCoordinator } from './adapters/vault-index-coordinator';
 import { VaultPropertyTypeStore } from './adapters/vault-property-type-store';
 import {
@@ -150,6 +151,7 @@ export default class RhizomePlugin extends Plugin {
 		this.registerEditorSuggest(new RhizomeInlineSuggest(this.app));
 		this.registerEditorSuggest(new RhizomeIconSuggest(this.app));
 		registerRhizomeCommands(this);
+		registerUnresolvedLinkAdapter(this);
 		this.registerEditorExtension(
 			createRhizomeEditorExtension(
 				this.app,

@@ -109,7 +109,7 @@ function dismissAllOpenOverlays(app: App): {
 	for (const s of es?.suggests ?? []) s.close?.();
 	if (typeof document !== 'undefined') {
 		for (const el of Array.from(
-			document.querySelectorAll<HTMLElement>('.suggestion-container'),
+			document.querySelectorAll<HTMLElement>('.suggestion-container, .menu'),
 		)) {
 			closedSuggests++;
 			el.remove();

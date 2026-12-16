@@ -14,6 +14,7 @@ export * from './target-path';
 export * from './target-claim-registry';
 export * from './folder-paths';
 export * from './template-mapping';
+export * from './unresolved-link-parser';
 export * from './partial-layout-block';
 export * from './vault-liquid-fs';
 export * from './query-cutoff';

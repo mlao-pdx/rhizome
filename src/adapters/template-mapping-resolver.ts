@@ -1,11 +1,15 @@
 import { type App, normalizePath, TFile } from 'obsidian';
 import {
+	classifyUnresolvedLinkTemplateBlocks,
 	extractTemplateDisplayPath,
 	extractTopLevelRhizomeBlocks,
 	hasDoNotIndexFrontmatterText,
+	isParsedBlockCreateBlock,
 	isPathInTemplatesFolder,
+	parseRhizomeTemplatePass1Async,
 	resolveTemplateFolders,
 	type TemplateFolderConfig,
+	type UnresolvedLinkTemplateEligibility,
 } from '@core/templates';
 import { isDoNotIndexOrQueryFile } from './template-target-resolver';
 import { inspectVaultTargetPath } from './vault-target-tree';
@@ -162,4 +166,34 @@ export async function resolveExecutableMappedTemplateFile(
 	const displayPath = extractTemplateDisplayPath(foundFile.path, resolved.templatesFolder);
 
 	return { ok: true, file: foundFile, displayPath };
+}
+
+/**
+ * Evaluates whether `templateFile` meets the single-note block-composition rules of
+ * `NewNoteFromUnresolvedLink` (`0` `CreateBlocks` + `>= 1` `InsertBlock` or `1` `CreateBlock` + `0` `InsertBlocks`).
+ */
+export async function evaluateTemplateSingleNoteEligibility(
+	app: App,
+	templateFile: TFile,
+	folderConfig: TemplateFolderConfig,
+	readTemplateFile: (vaultRelativePath: string) => Promise<string | null>,
+): Promise<UnresolvedLinkTemplateEligibility> {
+	let text: string;
+	try {
+		text = await app.vault.cachedRead(templateFile);
+	} catch {
+		return classifyUnresolvedLinkTemplateBlocks([]);
+	}
+	const blocks = extractTopLevelRhizomeBlocks(text, { configDir: folderConfig.configDir });
+	const flags: boolean[] = [];
+	for (const block of blocks) {
+		const parsed = await parseRhizomeTemplatePass1Async(
+			block.source,
+			folderConfig,
+			readTemplateFile,
+			block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
+		);
+		flags.push(isParsedBlockCreateBlock(parsed, block.source));
+	}
+	return classifyUnresolvedLinkTemplateBlocks(flags);
 }

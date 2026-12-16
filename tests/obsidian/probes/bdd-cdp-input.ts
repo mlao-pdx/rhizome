@@ -1,5 +1,10 @@
 import type { App, WorkspaceLeaf } from 'obsidian';
-import { findScenarioLeafForPath, isScenarioLeaf, resolveLeafViewMode } from './bdd-probe-helpers';
+import {
+	findScenarioLeafForPath,
+	isScenarioLeaf,
+	markScenarioLeaf,
+	resolveLeafViewMode,
+} from './bdd-probe-helpers';
 import { buildPressKeySteps, buildTypeTextSteps, type CdpKeyEventStep } from './cdp-key-map';
 import {
 	assertTestMutationPath,
@@ -16,6 +21,7 @@ export type CdpSelectorScope = 'auto' | 'leaf' | 'modal' | 'suggest';
 export interface CdpTargetOptions {
 	readonly path?: string | undefined;
 	readonly selector?: string | undefined;
+	readonly text?: string | undefined;
 	readonly index?: number | undefined;
 	readonly scope?: CdpSelectorScope | undefined;
 	readonly x?: number | undefined;
@@ -43,6 +49,7 @@ export type BddCdpInput =
 			readonly action: 'click';
 			readonly button?: 'left' | 'right';
 			readonly clickCount?: number;
+			readonly modifiers?: number;
 	  } & CdpTargetOptions)
 	| ({
 			readonly action: 'scroll';
@@ -157,13 +164,19 @@ function resolvePointerCoords(
 		auto: [...queryEls('.suggestion-container'), ...queryEls('.modal-container'), ...leafRoots],
 	};
 
-	const matches = [
+	const rawMatches = [
 		...new Set(
 			rootsByScope[scope].flatMap((r) =>
 				Array.from(r.querySelectorAll<HTMLElement>(selector)),
 			),
 		),
 	];
+	const matches =
+		params.text !== undefined
+			? rawMatches.filter(
+					(el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim() === params.text,
+				)
+			: rawMatches;
 	const targetEl = matches[params.index ?? 0];
 	if (!targetEl)
 		throw new ProbeError('INVALID_INPUT', `Selector "${selector}" matched 0 elements.`);
@@ -210,6 +223,7 @@ async function sendMouse(
 	button: 'none' | 'left' | 'right',
 	buttons: number,
 	clickCount?: number,
+	modifiers = 0,
 ): Promise<void> {
 	const extra = clickCount !== undefined ? { clickCount } : {};
 	await cdp.sendCommand('Input.dispatchMouseEvent', {
@@ -218,7 +232,7 @@ async function sendMouse(
 		y: c.y,
 		button,
 		buttons,
-		modifiers: 0,
+		modifiers,
 		...extra,
 	});
 }
@@ -259,9 +273,10 @@ export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, 
 		coords = resolvePointerCoords(leaf, input);
 		const btn = input.button ?? 'left';
 		const count = input.clickCount ?? 1;
-		await sendMouse(cdp, 'mouseMoved', coords, 'none', 0);
-		await sendMouse(cdp, 'mousePressed', coords, btn, btn === 'right' ? 2 : 1, count);
-		await sendMouse(cdp, 'mouseReleased', coords, btn, 0, count);
+		const mods = input.modifiers ?? 0;
+		await sendMouse(cdp, 'mouseMoved', coords, 'none', 0, undefined, mods);
+		await sendMouse(cdp, 'mousePressed', coords, btn, btn === 'right' ? 2 : 1, count, mods);
+		await sendMouse(cdp, 'mouseReleased', coords, btn, 0, count, mods);
 		dispatchedEvents = 3;
 	} else if (input.action === 'scroll') {
 		coords = resolvePointerCoords(leaf, input, '.cm-scroller, .markdown-preview-view');
@@ -283,6 +298,10 @@ export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, 
 	if (typeof window !== 'undefined')
 		await new Promise<void>((r) => window.setTimeout(r, settleDelayMs));
 	if (input.settle !== false) await plugin.devFlushAndSettle();
+	app.workspace.iterateAllLeaves((l) => {
+		const p = (l.view as { file?: { path?: string } | null })?.file?.path;
+		if (typeof p === 'string' && p.startsWith('Test/')) markScenarioLeaf(l);
+	});
 
 	const activeEl =
 		typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;

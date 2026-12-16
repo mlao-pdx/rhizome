@@ -9,5 +9,6 @@ import './steps/note-order.steps';
 import './steps/workbench.steps';
 import './steps/codeblock-controls.steps';
 import './steps/template-mappings.steps';
+import './steps/unresolved-links.steps';
 
 runLiveObsidianFeatures(path.resolve(import.meta.dirname, 'features'));

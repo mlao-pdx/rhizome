@@ -1,4 +1,4 @@
-import type { TFile } from 'obsidian';
+import { MarkdownView, type TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import { isPathInTemplateFolders } from '@core/templates';
 import type RhizomePlugin from '../main';
@@ -8,6 +8,9 @@ import {
 	executeResetTemplatePreviewInputs,
 } from './template-preview-collector';
 import { openInsertFromTemplatePicker, runNewNoteFromTemplateCommand } from './template-runner';
+import { findOpenMarkdownLeafForPath } from './template-target-resolver';
+import { findUnresolvedInternalLinkAtEditorCursor } from './unresolved-link-adapter';
+import { triggerNewNoteFromUnresolvedLink } from './unresolved-link-runner';
 
 function resolveActiveAuthoringTemplateFile(plugin: RhizomePlugin): TFile | null {
 	const file = plugin.app.workspace.getActiveFile();
@@ -67,6 +70,28 @@ export function registerRhizomeCommands(plugin: RhizomePlugin): void {
 			}
 			if (!checking) {
 				void openInsertFromTemplatePicker(plugin, ed, file);
+			}
+			return true;
+		},
+	});
+	plugin.addCommand({
+		id: 'create-note-from-unresolved-link',
+		name: 'Create new note from unresolved link',
+		editorCheckCallback: (checking, ed, ctx) => {
+			const found = findUnresolvedInternalLinkAtEditorCursor(plugin, ed, ctx.file);
+			if (!found || !ctx.file) return false;
+			if (!checking) {
+				const sourceLeaf =
+					ctx instanceof MarkdownView
+						? ctx.leaf
+						: findOpenMarkdownLeafForPath(plugin.app, ctx.file.path);
+				void triggerNewNoteFromUnresolvedLink(plugin, {
+					sourceFile: ctx.file,
+					sourceLeaf,
+					target: found.link.target,
+					invocation: 'command',
+					mode: 'default',
+				});
 			}
 			return true;
 		},

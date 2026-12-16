@@ -286,3 +286,10 @@ export async function ensureVaultParentFolders(
 	}
 	return `${canonicalPrefix}/${fileName}`;
 }
+
+export {
+	resolveAndVerifyUnresolvedLinkTarget,
+	resolveUnresolvedLinkTargetForFile,
+	type UnresolvedLinkObstructionReason,
+	type UnresolvedLinkTargetResolution,
+} from './unresolved-link-target-verifier';

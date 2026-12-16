@@ -37,6 +37,7 @@ export interface RenderPreflightBlockParams {
 	readonly sourcePath?: string | undefined;
 	readonly headingLevel?: number | undefined;
 	readonly enableTargetStaging?: boolean | undefined;
+	readonly lockTargetPath?: boolean | undefined;
 	readonly activeBaseDoc?: NormalizedDocument | null | undefined;
 	readonly selections?: readonly string[] | undefined;
 	readonly selection?: string | undefined;
@@ -113,6 +114,9 @@ export async function renderPreflightTemplateBlock(
 			...(params.clipboard !== undefined ? { clipboard: params.clipboard } : {}),
 			...(params.enableTargetStaging !== undefined
 				? { enableTargetStaging: params.enableTargetStaging }
+				: {}),
+			...(params.lockTargetPath !== undefined
+				? { lockTargetPath: params.lockTargetPath }
 				: {}),
 			...(params.initialTargetPath !== undefined
 				? { initialTargetPath: params.initialTargetPath }
