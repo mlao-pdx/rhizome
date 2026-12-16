@@ -10,7 +10,6 @@ import {
 	parsedTemplateHasTargetTag,
 	parseRhizomeTemplatePass1Async,
 	type RenderBudgetKind,
-	renderPreparsedRhizomeTemplate,
 	TargetPathClaimRegistry,
 	type TemplateDiagnostic,
 	type TemplateFolderConfig,
@@ -23,9 +22,10 @@ import type RhizomePlugin from '../main';
 import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { createObsidianContentPort } from './obsidian-content-adapter';
+import { runConcatenatedInsertBlocksPreflight } from './template-concat-preflight';
 import type { StagedTargetNote } from './template-create-committer';
+import { renderPreflightTemplateBlock } from './template-preflight-render';
 import type { StagedPreviewCreateBlock } from './template-preview-input-store';
-import { resolveVaultHostMatch } from './template-session';
 import {
 	type LoadedDiskTargetNote,
 	loadExistingDiskTargetNote,
@@ -155,6 +155,19 @@ export async function runTemplateMultiBlockPreflight(
 	}
 
 	const hasAnyCreateBlock = parsedEntries.some((e) => e.isCreateBlock);
+	if (options.mode === 'create' && !hasAnyCreateBlock) {
+		return runConcatenatedInsertBlocksPreflight(
+			plugin,
+			templateFile,
+			session,
+			options,
+			claimRegistry,
+			inputState,
+			parsedEntries,
+			pushErrorGroup,
+			errorGroups,
+		);
+	}
 	const executeAllBlocks = options.mode === 'preview';
 	const stagedByLower = new Map<string, StagedTargetNote>();
 	const stagedOrder: StagedTargetNote[] = [];
@@ -187,6 +200,9 @@ export async function runTemplateMultiBlockPreflight(
 	};
 
 	const contentPort = createObsidianContentPort(plugin, session.resolvedConfig);
+	const platformFlags = resolveObsidianPlatformFlags(plugin.app);
+	const effectiveBudgetKind: RenderBudgetKind =
+		options.renderBudget ?? (options.mode === 'create' ? 'longForm' : 'interactive');
 	let activeStepCounter = 0;
 
 	for (const entry of parsedEntries) {
@@ -201,60 +217,25 @@ export async function runTemplateMultiBlockPreflight(
 			createdLowerKeys.length === 0
 				? EMPTY_FROZEN_ARRAY
 				: Object.freeze(createdLowerKeys.map((k) => createdNotesByLower.get(k)!));
-		const res = await renderPreparsedRhizomeTemplate(block.source, parsed, {
-			folders: session.folderConfig,
-			fromPath: block.fromPath,
-			readTemplateFile: (relPath) => session.readPartialOrLayoutFile(relPath),
-			...(block.fromPath !== null
-				? {
-						resolveHost: (sp) =>
-							resolveVaultHostMatch(plugin, session.resolvedConfig, sp),
-					}
-				: {}),
-			runQueries: (qMap, lazyOpts) =>
-				plugin.query(qMap, {
-					timeZone: session.timeZone,
-					referenceTimeMs: session.referenceTimeMs,
-					...(block.fromPath !== null ? { pinnedFromPath: block.fromPath } : {}),
-					...(lazyOpts?.hostDoc !== undefined ? { hostDoc: lazyOpts.hostDoc } : {}),
-					...(lazyOpts?.priorQueryPaths !== undefined
-						? { priorQueryPaths: lazyOpts.priorQueryPaths }
-						: {}),
-				}),
-			runtimeContext: {
-				sourcePath: templateFile.path,
-				referenceTimeMs: session.referenceTimeMs,
-				timeZone: session.timeZone,
-				vault: session.vaultName,
-				language: session.language,
-				platform: resolveObsidianPlatformFlags(plugin.app),
-				headingLevel: 0,
-				trigger: 'newNote',
-				isReactive: false,
-				...(options.renderBudget !== undefined
-					? { renderBudget: options.renderBudget }
-					: {}),
-				tabMode: block.tabMode,
-				template: session.templateMeta,
-				activeNote: session.activeNote,
-				createdNotes: createdSnapshot,
-				blockIndex: i,
-				claimRegistry,
-				resolvedConfig: session.resolvedConfig,
-				configDir: plugin.app.vault.configDir,
-				rhizomeFolder: plugin.settings.rhizomeFolder,
-				hostPinned: block.fromPath !== null,
-				...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
-				...(options.inputPort !== undefined && errorGroups.length === 0
-					? { inputPort: options.inputPort }
-					: {}),
-				inputState,
-				contentPort,
-				resolveTargetDocument: async (targetPath) => {
-					const staged = stagedByLower.get(normalizePath(targetPath).toLowerCase());
-					if (staged !== undefined) return staged.normalizedDoc;
-					return (await getDiskNote(targetPath))?.doc ?? null;
-				},
+		const res = await renderPreflightTemplateBlock({
+			plugin,
+			templateFile,
+			session,
+			options,
+			claimRegistry,
+			inputState,
+			contentPort,
+			platformFlags,
+			renderBudget: effectiveBudgetKind,
+			blockIndex: i,
+			block,
+			parsed,
+			hasPriorErrors: errorGroups.length > 0,
+			createdNotes: createdSnapshot,
+			resolveTargetDocument: async (targetPath) => {
+				const staged = stagedByLower.get(normalizePath(targetPath).toLowerCase());
+				if (staged !== undefined) return staged.normalizedDoc;
+				return (await getDiskNote(targetPath))?.doc ?? null;
 			},
 		});
 

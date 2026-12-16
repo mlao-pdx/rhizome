@@ -5,6 +5,7 @@ import {
 	type TextComponent,
 } from 'obsidian';
 import {
+	compareFolderPathsNaturally,
 	isPathInRhizomeFolder,
 	normalizeExcludedFolderPath,
 	normalizeFallbackFolderPath,
@@ -79,7 +80,7 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 			candidates.push(normalized);
 		}
 
-		candidates.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+		candidates.sort(compareFolderPathsNaturally);
 		return candidates;
 	}
 
@@ -94,7 +95,7 @@ export class VaultFolderSuggest extends AbstractInputSuggest<string> {
 	}
 }
 
-function attachInlineSettingErrorHelpers(settingEl: HTMLElement): {
+export function attachInlineSettingErrorHelpers(settingEl: HTMLElement): {
 	readonly clearError: () => void;
 	readonly showError: (message: string) => void;
 } {

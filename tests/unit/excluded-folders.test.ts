@@ -161,10 +161,10 @@ describe('Chunk 0.1 — excludedFolders settings UI, indexing planes, and live e
 		});
 		expect(textComp.getValue()).toBe('');
 
-		// Add existing folder 'Documentation' via Add button
+		// Add existing folder 'Documentation' via Add button (sorted naturally before 'Test/branch-0')
 		textComp.setValue('Documentation');
 		await addSetting.buttons[0]!.clickHandler?.({} as MouseEvent);
-		expect(plugin.settings.excludedFolders).toEqual(['Test/branch-0', 'Documentation']);
+		expect(plugin.settings.excludedFolders).toEqual(['Documentation', 'Test/branch-0']);
 		expect(suggest.getSuggestions('doc')).toEqual(['Documentation/Guides']);
 
 		// Re-adding an already-present folder clears the input without calling onChange/handleExcludedFoldersChanged
@@ -178,11 +178,11 @@ describe('Chunk 0.1 — excludedFolders settings UI, indexing planes, and live e
 		const indexingAfterAdd = defsAfterAdd[2] as SettingDefinitionGroup<keyof RhizomeSettings>;
 		expect(indexingAfterAdd.items?.map((item) => item.name)).toEqual([
 			'Excluded folders',
-			'Test/branch-0',
 			'Documentation',
+			'Test/branch-0',
 			'Rebuild index',
 		]);
-		const folderRowDef = indexingAfterAdd.items![1] as SettingDefinitionRender;
+		const folderRowDef = indexingAfterAdd.items![2] as SettingDefinitionRender;
 		expect(folderRowDef.searchable).toBe(false);
 		expect((defsAfterAdd.at(-1) as SettingDefinitionPage<keyof RhizomeSettings>).name).toBe(
 			'Diagnostics',

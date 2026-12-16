@@ -14,6 +14,7 @@ import {
 	executeCreateNoteFromTemplate,
 	executeInsertFromTemplate,
 	openCreateNoteFromTemplatePicker,
+	runNewNoteFromTemplateCommand,
 } from '../../src/adapters/template-runner';
 import RhizomePlugin from '../../src/main';
 import type { RhizomeSettingTab } from '../../src/settings';
@@ -773,5 +774,155 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(logEntries.find((e) => e.meta['source'] === 'template.commit')?.message).toContain(
 			'‼️Projects/Sub/OutOfSpace.md‼️',
 		);
+	});
+
+	it('concatenates multi-InsertBlock templates into one note (sharing heading state, staged frontmatter on this/@frontmatter, TabMode precedence, and cursor offsets) while ignoring InsertBlocks when any CreateBlock is present', async () => {
+		const h = await createRunnerHarness();
+		h.putNote('Projects/Ref.md', 'Ref body', { frontmatter: { owner: 'Ada' } });
+		await h.plugin.rebuildIndex();
+
+		// 1. Multi-InsertBlock concatenation: block 0 (closed) + block 1 (from "Projects/Ref.md") + block 2 (active)
+		const multiInsertTpl = h.putNote(
+			'◊Rhizome/templates/MultiInsert.md',
+			[
+				'```rhizome closed',
+				'{%- frontmatter "Draft" as status, ["#alpha"] as tags -%}',
+				'{%- heading "demote" -%}{{ "Section One" | heading }}{%- endheading -%}',
+				'Lead {% cursor "one" %} ({{ this.file.basename }})',
+				'```',
+				'',
+				'```rhizome from "Projects/Ref.md" closed',
+				'{%- frontmatter this.properties.owner as owner -%}',
+				'Pinned={{ this.file.basename }}|FmStatus={{ @frontmatter.status }}',
+				'```',
+				'',
+				'```rhizome active',
+				'{{ "Sub" | heading }}',
+				'Merged={{ this.properties.status }}/{{ this.properties.owner }}|Tags={{ this.tags | join: "," }}|{% cursor "two" %}',
+				'```',
+			].join('\n'),
+		);
+
+		const res1 = await executeCreateNoteFromTemplate(h.plugin, multiInsertTpl);
+		expect(res1.ok).toBe(true);
+		expect(res1.createdFiles.map((f) => f.path)).toEqual(['untitled.md']);
+		// Combined TabMode: closed + closed + active => active!
+		expect(h.openedTabs).toEqual([{ path: 'untitled.md', active: true }]);
+		expect(h.frontmatters.get('untitled.md')).toEqual({
+			status: 'Draft',
+			tags: ['#alpha'],
+			owner: 'Ada',
+		});
+		expect(h.contents.get('untitled.md')).toBe(
+			[
+				'\n# Section One\nLead one (untitled)',
+				'Pinned=Ref|FmStatus=Draft',
+				'\n# Sub\n\nMerged=Draft/Ada|Tags=alpha|two',
+			].join('\n\n'),
+		);
+
+		// 2. Second run collides against untitled.md -> claims untitled 1.md once across all InsertBlocks!
+		//    Also test closed + closed => closed (no tab opened)
+		const allClosedTpl = h.putNote(
+			'◊Rhizome/templates/AllClosedInsert.md',
+			[
+				'```rhizome closed',
+				'A={{ this.file.basename }}',
+				'```',
+				'',
+				'```rhizome closed',
+				'B={{ this.file.basename }}',
+				'```',
+			].join('\n'),
+		);
+		h.openedTabs.length = 0;
+		const res2 = await executeCreateNoteFromTemplate(h.plugin, allClosedTpl);
+		expect(res2.ok).toBe(true);
+		expect(res2.createdFiles.map((f) => f.path)).toEqual(['untitled 1.md']);
+		expect(h.openedTabs).toEqual([]);
+		expect(h.contents.get('untitled 1.md')).toBe('A=untitled 1\n\nB=untitled 1');
+
+		// 3. Mixed CreateBlock + InsertBlock: InsertBlock is ignored even when CreateBlock skips via if_missing
+		const mixedTpl = h.putNote(
+			'◊Rhizome/templates/MixedCreateInsert.md',
+			[
+				'```rhizome closed',
+				'{% target "untitled", mode: "if_missing" %}',
+				'Skipped create block',
+				'```',
+				'',
+				'```rhizome active',
+				'Ignored insert block',
+				'```',
+			].join('\n'),
+		);
+		const resMixed = await executeCreateNoteFromTemplate(h.plugin, mixedTpl);
+		expect(resMixed.ok).toBe(true);
+		expect(resMixed.createdFiles).toEqual([]);
+		expect(h.contents.has('untitled 2.md')).toBe(false);
+	});
+
+	it('auto-selects longest-prefix templateMappings on Create new note from template, falls back with Notice + warn on missing/ineligible templates, and always opens picker for Create new note from chosen template', async () => {
+		const h = await createRunnerHarness('Projects/2026/Q4/Kickoff.md');
+		h.putNote('Projects/2026/Q4/Kickoff.md', '# Kickoff');
+		h.putNote(
+			'◊Rhizome/templates/ProjectNote.md',
+			'```rhizome closed\nParent={{ this.file.path }}\n```',
+		);
+		h.putNote(
+			'◊Rhizome/templates/AnnualNote.md',
+			'```rhizome closed\nDeep={{ this.file.path }}\n```',
+		);
+
+		const commands = (h.plugin as unknown as { _commands?: Array<Record<string, unknown>> })
+			._commands;
+		if (Array.isArray(commands)) {
+			for (const cmd of commands) {
+				expect(cmd['hotkeys']).toBeUndefined();
+			}
+		}
+
+		await h.plugin.settingTab.setControlValue('newNoteDefaultFolderRung', 'activeNote');
+		await h.plugin.settingTab.setControlValue('templateMappings', [
+			{ folder: 'Projects', template: 'ProjectNote' },
+			{ folder: 'Projects/2026', template: 'AnnualNote' },
+		]);
+
+		// 1. Default mode picks deepest matching prefix (`Projects/2026` -> `AnnualNote`) without opening picker
+		openedModals.length = 0;
+		await runNewNoteFromTemplateCommand(h.plugin, 'default');
+		expect(openedModals).toHaveLength(0);
+		expect(h.contents.get('Projects/2026/Q4/untitled.md')).toBe(
+			'Deep=Projects/2026/Q4/untitled.md',
+		);
+
+		// 2. Explicit picker mode (`Create new note from chosen template`) opens TemplatePickerModal even in mapped folder
+		await runNewNoteFromTemplateCommand(h.plugin, 'picker');
+		expect(openedModals).toHaveLength(1);
+		openedModals.length = 0;
+
+		// 3. Missing mapped template logs warn, emits Notice, preserves templateMappings, and falls back to picker
+		const warnLogs: Array<{ level: string; message: string; meta: Record<string, unknown> }> =
+			[];
+		(h.plugin as unknown as Record<string, unknown>)['loggerAdapter'] = {
+			log: (level: string, message: string, meta: Record<string, unknown>) => {
+				warnLogs.push({ level, message, meta });
+			},
+		};
+		await h.plugin.settingTab.setControlValue('newNoteDefaultFolderRung', 'fallback');
+		await h.plugin.settingTab.setControlValue('newNoteFallbackFolder', 'Inbox');
+		await h.plugin.settingTab.setControlValue('templateMappings', [
+			{ folder: 'Inbox', template: 'DeletedTemplate' },
+		]);
+		noticeMessages.length = 0;
+		await runNewNoteFromTemplateCommand(h.plugin, 'default');
+		expect(noticeMessages.some((m) => m.includes('DeletedTemplate'))).toBe(true);
+		expect(
+			warnLogs.some((e) => e.level === 'warn' && e.meta['source'] === 'template.run'),
+		).toBe(true);
+		expect(h.plugin.settings.templateMappings).toEqual([
+			{ folder: 'Inbox', template: 'DeletedTemplate' },
+		]);
+		expect(openedModals).toHaveLength(1);
 	});
 });

@@ -195,7 +195,7 @@ export function applyPositionMarkerEditsToExistingNote(
 	mode: NormalizedTargetMode,
 	markers?: readonly string[] | null,
 ): PositionMarkerEditResult {
-	if (mode.kind !== 'edit' || (!mode.prepend && !mode.append)) {
+	if (rendered.length === 0 || mode.kind !== 'edit' || (!mode.prepend && !mode.append)) {
 		return {
 			markdown: existingMarkdown,
 			edits: EMPTY_FROZEN_ARRAY,

@@ -16,7 +16,8 @@ import {
 } from './obsidian-ctl.mjs';
 
 export const DEFAULT_SYNC_TIMEOUT_MS = 60_000;
-export const MAX_PROBE_PAYLOAD_BYTES = 48_000;
+export const MAX_PROBE_PAYLOAD_BYTES = 20_000;
+const MAX_MARKDOWN_SLICE_CHARS = 12_000;
 const MAX_BINARY_SLICE_BASE64_CHARS = 36_000;
 
 const TOP_LEVEL_DIR_MAP = new Map([
@@ -507,27 +508,47 @@ async function invokeChunkedUserDocsProbe(action, markdownEntries, binaryEntries
 		/** @type {import('../tests/obsidian/probes/user-docs-sync').UserDocsMarkdownEntry[]} */
 		let mdBatch = [];
 		let mdBatchBytes = 0;
-		for (const md of markdownEntries) {
-			const itemBytes = Buffer.byteLength(JSON.stringify(md), 'utf8');
-			if (mdBatch.length > 0 && mdBatchBytes + itemBytes > MAX_PROBE_PAYLOAD_BYTES) {
-				await runProbe(
-					'user-docs-sync',
-					{ action: 'stageAppend', markdownEntries: mdBatch },
-					probeOpts,
-				);
-				mdBatch = [];
-				mdBatchBytes = 0;
-			}
-			mdBatch.push(md);
-			mdBatchBytes += itemBytes;
-		}
-		if (mdBatch.length > 0) {
+		const flushMdBatch = async () => {
+			if (mdBatch.length === 0) return;
 			await runProbe(
 				'user-docs-sync',
 				{ action: 'stageAppend', markdownEntries: mdBatch },
 				probeOpts,
 			);
+			mdBatch = [];
+			mdBatchBytes = 0;
+		};
+		for (const md of markdownEntries) {
+			const itemBytes = Buffer.byteLength(JSON.stringify(md), 'utf8');
+			if (itemBytes > MAX_PROBE_PAYLOAD_BYTES) {
+				await flushMdBatch();
+				const totalLen = Math.max(1, md.body.length);
+				for (let offset = 0; offset < totalLen; offset += MAX_MARKDOWN_SLICE_CHARS) {
+					const bodySlice = md.body.slice(offset, offset + MAX_MARKDOWN_SLICE_CHARS);
+					const done = offset + MAX_MARKDOWN_SLICE_CHARS >= md.body.length;
+					await runProbe(
+						'user-docs-sync',
+						{
+							action: 'stageMarkdownSlice',
+							sourceRelPath: md.sourceRelPath,
+							vaultPath: md.vaultPath,
+							rawYaml: done ? md.rawYaml : null,
+							stampLine: done ? md.stampLine : '',
+							bodySlice,
+							done,
+						},
+						probeOpts,
+					);
+				}
+				continue;
+			}
+			if (mdBatch.length > 0 && mdBatchBytes + itemBytes > MAX_PROBE_PAYLOAD_BYTES) {
+				await flushMdBatch();
+			}
+			mdBatch.push(md);
+			mdBatchBytes += itemBytes;
 		}
+		await flushMdBatch();
 
 		/** @type {import('../tests/obsidian/probes/user-docs-sync').UserDocsBinaryEntry[]} */
 		let binBatch = [];

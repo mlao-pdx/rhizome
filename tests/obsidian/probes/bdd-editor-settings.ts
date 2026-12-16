@@ -294,7 +294,10 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 				action: 'updateSetting',
 				settings: {
 					...plugin.settings,
-					excludedFolders: [...plugin.settings.excludedFolders],
+					templateMappings: (plugin.settings.templateMappings ?? []).map((m) => ({
+						...m,
+					})),
+					excludedFolders: [...(plugin.settings.excludedFolders ?? [])],
 				},
 			};
 		}

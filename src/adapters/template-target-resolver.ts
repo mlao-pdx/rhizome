@@ -50,9 +50,8 @@ function isFolderObject(entry: unknown): boolean {
 }
 
 /**
- * Looks up a vault `.md` file at `targetPath` (exact first, then case-insensitive),
- * optionally throwing a `TaggedTemplateDiagnosticError` (`INVALID_TARGET_PATH`) if a
- * vault folder obstructs `targetPath`.
+ * Looks up a vault `.md` file at `targetPath` (exact first, then case-insensitive), optionally
+ * throwing `TaggedTemplateDiagnosticError` (`INVALID_TARGET_PATH`) if obstructed by a folder.
  */
 export function lookupTargetMarkdownFile(
 	app: App,
@@ -217,10 +216,8 @@ export async function loadExistingDiskTargetNote(
 }
 
 /**
- * Commits staged `PositionMarker` edits onto an existing `TFile` via the open Markdown `Editor`
- * (+ `view.save()`) when `file` is open in a workspace leaf, or atomically via
- * `app.vault.process(file, ...)` otherwise, returning body-relative cursor state derived from
- * the exact live text that received the edits. Never calls `Vault.modify()`.
+ * Commits staged `PositionMarker` edits onto `file` via the open `Editor` (+ `view.save()`) or
+ * `app.vault.process()`, returning body-relative cursor state. Never calls `Vault.modify()`.
  */
 export async function commitEditsToExistingTargetFile(
 	app: App,
@@ -229,6 +226,9 @@ export async function commitEditsToExistingTargetFile(
 ): Promise<AppliedTargetEditsCursorState | null> {
 	if (editSteps.length === 0) {
 		return null;
+	}
+	if (!editSteps.some((step) => step.rendered.length > 0)) {
+		return { bodyCursorSelections: EMPTY_FROZEN_ARRAY, defaultCaretBodyOffset: 0 };
 	}
 
 	type OpenEditorOwner = {

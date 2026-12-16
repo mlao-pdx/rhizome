@@ -1,19 +1,16 @@
-import { type Editor, Notice, type TFile } from 'obsidian';
+import type { Editor, TFile } from 'obsidian';
 import {
 	type CursorSelectionRange,
 	formatTemplateDiagnosticsMarkdown,
 	joinRenderedBlocksWithCursors,
 	renderRhizomeTemplate,
 	resolveCodeBlockHeadingLevel,
-	resolveTemplateFolders,
-	type TemplateFolderConfig,
 	TemplateInputState,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import type { TemplateBlockErrorGroup } from '../ui/template-error-modal';
-import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
-import { type DevTrackedCycle, startDevTrackedCycle, trackDevPromise } from './dev-quiescence';
+import { type DevTrackedCycle, startDevTrackedCycle } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import { createObsidianContentPort } from './obsidian-content-adapter';
 import { runCreateNoteFromTemplateSession } from './template-create-runner';
@@ -252,53 +249,8 @@ export function executeInsertFromTemplate(
 	return executeInsertFromTemplateImpl(plugin, editor, hostFile, templateFile, null);
 }
 
-/** Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"newNote"`. */
-export function openCreateNoteFromTemplatePicker(plugin: RhizomePlugin): Promise<void> {
-	const activeFileAtTrigger = plugin.app.workspace.getActiveFile();
-	const run = async (): Promise<void> => {
-		const folderConfig: TemplateFolderConfig = {
-			rhizomeFolder: plugin.settings.rhizomeFolder,
-			configDir: plugin.app.vault.configDir,
-		};
-		const items = await discoverExecutableTemplates(plugin.app, folderConfig);
-		if (items.length === 0) {
-			const resolved = resolveTemplateFolders(folderConfig);
-			new Notice(
-				`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
-			);
-			return;
-		}
-		new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
-			void executeCreateNoteFromTemplate(plugin, chosen.file, activeFileAtTrigger);
-		}).open();
-	};
-	const promise = run();
-	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openCreatePicker') : promise;
-}
-
-/** Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`. */
-export function openInsertFromTemplatePicker(
-	plugin: RhizomePlugin,
-	editor: Editor,
-	hostFile: TFile | null,
-): Promise<void> {
-	const run = async (): Promise<void> => {
-		const folderConfig: TemplateFolderConfig = {
-			rhizomeFolder: plugin.settings.rhizomeFolder,
-			configDir: plugin.app.vault.configDir,
-		};
-		const items = await discoverExecutableTemplates(plugin.app, folderConfig);
-		if (items.length === 0) {
-			const resolved = resolveTemplateFolders(folderConfig);
-			new Notice(
-				`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
-			);
-			return;
-		}
-		new TemplatePickerModal(plugin.app, items, 'atCursor', (chosen) => {
-			void executeInsertFromTemplate(plugin, editor, hostFile, chosen.file);
-		}).open();
-	};
-	const promise = run();
-	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openInsertPicker') : promise;
-}
+export {
+	openCreateNoteFromTemplatePicker,
+	openInsertFromTemplatePicker,
+	runNewNoteFromTemplateCommand,
+} from './template-picker-runner';

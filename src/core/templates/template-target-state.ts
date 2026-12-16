@@ -133,9 +133,7 @@ const runtimeDiagnosticKeysByState = new WeakMap<TemplateTargetState, Set<string
 function normalizeActiveNoteMatch(
 	raw: VaultQueryMatch | NormalizedDocument | null | undefined,
 ): VaultQueryMatch | null {
-	if (!raw || typeof raw !== 'object') {
-		return null;
-	}
+	if (!raw || typeof raw !== 'object') return null;
 	return isRawNormalizedDocument(raw)
 		? projectVaultQueryMatch(raw, raw.backlinks ?? EMPTY_FROZEN_ARRAY)
 		: raw;
@@ -144,21 +142,17 @@ function normalizeActiveNoteMatch(
 function normalizeCreatedNotesList(
 	raw: readonly (VaultQueryMatch | NormalizedDocument)[] | undefined,
 ): readonly VaultQueryMatch[] {
-	if (raw === undefined || raw.length === 0) {
-		return EMPTY_FROZEN_ARRAY;
-	}
-	const projected: VaultQueryMatch[] = raw.map((el) =>
-		isRawNormalizedDocument(el)
-			? projectVaultQueryMatch(el, el.backlinks ?? EMPTY_FROZEN_ARRAY)
-			: el,
+	if (!raw || raw.length === 0) return EMPTY_FROZEN_ARRAY;
+	return Object.freeze(
+		raw.map((el) =>
+			isRawNormalizedDocument(el)
+				? projectVaultQueryMatch(el, el.backlinks ?? EMPTY_FROZEN_ARRAY)
+				: el,
+		),
 	);
-	return Object.freeze(projected);
 }
 
-/**
- * Initializes `TemplateTargetState` for a Pass 2 template render and binds it onto `rootRecord`
- * under `TEMPLATE_TARGET_STATE_SYMBOL`.
- */
+/** Initializes `TemplateTargetState` for Pass 2 and binds it onto `rootRecord`. */
 export function attachTemplateTargetState(
 	rootRecord: Record<string, unknown>,
 	referenceTimeMs: number,
@@ -182,9 +176,8 @@ export function attachTemplateTargetState(
 		) {
 			initialPath = runtimeContext.initialTargetPath;
 		} else {
-			const defaultFolder = runtimeContext?.template?.folders.default ?? '';
 			initialPath = resolveInitialNewNoteTargetPath(
-				defaultFolder,
+				runtimeContext?.template?.folders.default ?? '',
 				blockIndex,
 				claimRegistry,
 				configDir,
@@ -197,13 +190,21 @@ export function attachTemplateTargetState(
 	}
 
 	const hostPinned = runtimeContext?.hostPinned === true;
-	const frontmatterRaw: Record<string, unknown> = {};
-	const frontmatterSnapshot = Object.freeze({});
+	const seedFm = runtimeContext?.initialFrontmatter;
+	const hasSeedFm = seedFm !== undefined && Object.keys(seedFm).length > 0;
+	const frontmatterRaw: Record<string, unknown> = hasSeedFm
+		? (serializeFrontmatterValue(seedFm) as Record<string, unknown>)
+		: {};
+	const frontmatterSnapshot = hasSeedFm
+		? cloneFrozenFrontmatterSnapshot(frontmatterRaw)
+		: Object.freeze({});
+	const hasFrontmatterMutations =
+		runtimeContext?.hasInitialFrontmatterMutations === true || hasSeedFm;
 	const virtualDoc =
 		trigger === 'newNote' && !hostPinned
 			? buildVirtualNormalizedDocument(
 					initialPath,
-					frontmatterRaw,
+					frontmatterSnapshot,
 					referenceTimeMs,
 					resolvedConfig,
 				)
@@ -250,7 +251,7 @@ export function attachTemplateTargetState(
 		existingBaseDoc: null,
 		frontmatterRaw,
 		frontmatterSnapshot,
-		hasFrontmatterMutations: false,
+		hasFrontmatterMutations,
 		virtualDoc,
 		cursorSelections: EMPTY_FROZEN_ARRAY,
 	};

@@ -19,6 +19,7 @@ const DEFAULTS: RhizomeSettings = {
 	rhizomeFolder: '◊Rhizome',
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	newNoteFallbackFolder: '',
+	templateMappings: Object.freeze([]),
 	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
 };
@@ -174,11 +175,11 @@ describe('PluginDataStore.loadSettings', () => {
 
 		const loaded = await store.loadSettings();
 		expect(loaded.excludedFolders).toEqual([
+			'Archive 2025',
 			'Documentation/Guides',
 			'Test',
-			'Test/branch-0',
 			'test',
-			'Archive 2025',
+			'Test/branch-0',
 		]);
 		expect(Object.isFrozen(loaded.excludedFolders)).toBe(true);
 
@@ -233,6 +234,63 @@ describe('folder-paths excluded-folder helpers', () => {
 		}
 
 		expect(normalizeExcludedFolders(['A', 'A/', 'B'], [], 'mock-config')).toEqual(['A', 'B']);
+		expect(
+			normalizeExcludedFolders(
+				['Projects/Sprint 10', 'Projects/Sprint 2', 'Projects'],
+				[],
+				'mock-config',
+			),
+		).toEqual(['Projects', 'Projects/Sprint 2', 'Projects/Sprint 10']);
+	});
+
+	it('normalizes templateMappings naturally, deduplicates folders case-insensitively, and preserves mappings across intermediate rhizomeFolder keystrokes', async () => {
+		const { store } = createStore(
+			{
+				settings: {
+					templateMappings: [
+						{ folder: 'Projects/Sprint 10', template: '◊Rhizome/templates/Sprint.md' },
+						{ folder: 'projects/sprint 2', template: 'SprintTwo' },
+						{ folder: 'Projects', template: 'OldProject' },
+						{ folder: 'PROJECTS', template: '  /Project/  ' },
+						{ folder: '/', template: 'Ignored' },
+						{ folder: 'mock-config/sub', template: 'Ignored' },
+						{ folder: 'Valid', template: '../escape' },
+					],
+				},
+			},
+			'mock-config',
+		);
+		const loaded = await store.loadSettings();
+		expect(loaded.templateMappings).toEqual([
+			{ folder: 'PROJECTS', template: 'Project' },
+			{ folder: 'projects/sprint 2', template: 'SprintTwo' },
+			{ folder: 'Projects/Sprint 10', template: 'Sprint' },
+		]);
+		expect(Object.isFrozen(loaded.templateMappings)).toBe(true);
+
+		// Legacy plain-record migration shape
+		const fromRecord = mergeSettings(
+			DEFAULTS,
+			{ templateMappings: { 'Inbox/2026': 'Daily.md', Inbox: 'Capture' } },
+			'mock-config',
+		);
+		expect(fromRecord.templateMappings).toEqual([
+			{ folder: 'Inbox', template: 'Capture' },
+			{ folder: 'Inbox/2026', template: 'Daily' },
+		]);
+
+		// Intermediate rhizomeFolder keystroke ("Templates" on the way to "TemplatesStore") does NOT wipe templateMappings
+		const midTyping = mergeSettings(
+			DEFAULTS,
+			{
+				rhizomeFolder: 'Templates',
+				templateMappings: [{ folder: 'Templates/Projects', template: 'Project' }],
+			},
+			'mock-config',
+		);
+		expect(midTyping.templateMappings).toEqual([
+			{ folder: 'Templates/Projects', template: 'Project' },
+		]);
 	});
 
 	it('matches vault paths against excludedFolders with exact case-sensitive segment boundaries', () => {

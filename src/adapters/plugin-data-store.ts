@@ -4,6 +4,7 @@ import {
 	normalizeExcludedFolders,
 	normalizeFallbackFolderPath,
 	normalizeRhizomeFolderPath,
+	normalizeTemplateMappings,
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { RhizomeSettings } from '../settings';
@@ -148,6 +149,10 @@ export function mergeSettings(
 				rhizomeFolder,
 				configDir,
 			),
+			templateMappings: normalizeTemplateMappings(defaults.templateMappings, [], {
+				rhizomeFolder,
+				configDir,
+			}),
 			excludedFolders: normalizeExcludedFolders(defaults.excludedFolders, [], configDir),
 		};
 	}
@@ -169,6 +174,11 @@ export function mergeSettings(
 				: defaults.newNoteFallbackFolder,
 			rhizomeFolder,
 			configDir,
+		),
+		templateMappings: normalizeTemplateMappings(
+			candidate.templateMappings,
+			defaults.templateMappings,
+			{ rhizomeFolder, configDir },
 		),
 		excludedFolders: normalizeExcludedFolders(
 			candidate.excludedFolders,

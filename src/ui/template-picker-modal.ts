@@ -1,6 +1,8 @@
 import { type App, type FuzzyMatch, FuzzySuggestModal, type TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import {
+	compareFolderPathsNaturally,
+	extractTemplateDisplayPath,
 	extractTopLevelRhizomeBlocks,
 	isPathInTemplatesFolder,
 	resolveTemplateFolders,
@@ -32,7 +34,6 @@ export async function discoverExecutableTemplates(
 	folderConfig: TemplateFolderConfig,
 ): Promise<DiscoveredTemplateItem[]> {
 	const resolved = resolveTemplateFolders(folderConfig);
-	const prefixLower = `${resolved.templatesFolder}/`.toLowerCase();
 	const candidates = app.vault.getMarkdownFiles().filter((file) => {
 		if ((file as { deleted?: boolean }).deleted || !file.path.toLowerCase().endsWith('.md')) {
 			return false;
@@ -59,12 +60,7 @@ export async function discoverExecutableTemplates(
 		if (blocks.length === 0) {
 			continue;
 		}
-		const relWithExt = file.path.toLowerCase().startsWith(prefixLower)
-			? file.path.slice(prefixLower.length)
-			: file.name;
-		const displayPath = relWithExt.toLowerCase().endsWith('.md')
-			? relWithExt.slice(0, -3)
-			: relWithExt;
+		const displayPath = extractTemplateDisplayPath(file.path, resolved.templatesFolder);
 		const slashIdx = displayPath.lastIndexOf('/');
 		const subfolder = slashIdx === -1 ? '' : displayPath.slice(0, slashIdx);
 		const title = slashIdx === -1 ? displayPath : displayPath.slice(slashIdx + 1);
@@ -77,9 +73,7 @@ export async function discoverExecutableTemplates(
 		});
 	}
 
-	items.sort((a, b) =>
-		a.displayPath.localeCompare(b.displayPath, undefined, { sensitivity: 'base' }),
-	);
+	items.sort((a, b) => compareFolderPathsNaturally(a.displayPath, b.displayPath));
 	return items;
 }
 
@@ -88,7 +82,7 @@ export async function discoverExecutableTemplates(
  */
 export class TemplatePickerModal extends FuzzySuggestModal<DiscoveredTemplateItem> {
 	private readonly items: readonly DiscoveredTemplateItem[];
-	private readonly mode: Exclude<TemplateTrigger, 'dynamicCodeblock'>;
+	public readonly mode: Exclude<TemplateTrigger, 'dynamicCodeblock'>;
 	private readonly onChoose: (item: DiscoveredTemplateItem) => void;
 
 	public constructor(
@@ -126,10 +120,9 @@ export class TemplatePickerModal extends FuzzySuggestModal<DiscoveredTemplateIte
 		const titleRow = row.createDiv({ cls: 'rhizome-template-picker-title-row' });
 		titleRow.createSpan({ cls: 'rhizome-template-picker-title', text: item.title });
 		if (item.blockCount > 1) {
-			const unit = this.mode === 'newNote' ? 'notes' : 'blocks';
 			titleRow.createSpan({
 				cls: 'rhizome-template-picker-badge',
-				text: `${item.blockCount} ${unit}`,
+				text: `${item.blockCount} blocks`,
 			});
 		}
 		if (item.subfolder.length > 0) {

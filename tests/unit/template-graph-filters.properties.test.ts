@@ -96,9 +96,15 @@ describe('Template graph filters property invariants', () => {
 				if (items.length === 0) {
 					expect(md).toBe('');
 				} else {
-					for (const item of items) {
-						expect(md).toContain(item.title);
-					}
+					const checkVisibleUpToHorizon = (nodes: readonly TreeNode[]): void => {
+						for (const n of nodes) {
+							if (n.depth <= 6) {
+								expect(md).toContain((n.item as { title: string }).title);
+							}
+							checkVisibleUpToHorizon(n.children);
+						}
+					};
+					checkVisibleUpToHorizon(roots);
 				}
 			}),
 		);

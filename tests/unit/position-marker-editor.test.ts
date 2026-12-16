@@ -180,4 +180,24 @@ describe('position-marker-editor: creation edge seeding & existing-note splicing
 			'---\r\ntitle: CRLF\r\n---\r\n%% ◊prepend %%\r\nAdded\r\nMiddle\r\nAdded',
 		);
 	});
+
+	it('short-circuits with zero edits, zero seeded markers, and zero added newlines when rendered === ""', () => {
+		const samples = [
+			'',
+			'---\ntitle: Frontmatter Only\n---',
+			'---\ntitle: Frontmatter Newline\n---\n',
+			'---\r\ntitle: CRLF\r\n---\r\nBody without trailing newline',
+			'# Heading\n%% ◊prepend %%\nBody\n%%! ◊append scenes %%',
+		];
+		for (const doc of samples) {
+			for (const mode of [PREPEND_ONLY, APPEND_ONLY, BOTH_EDITS]) {
+				for (const markers of [null, ['scenes'], ['Notes', 'Log']]) {
+					const res = applyPositionMarkerEditsToExistingNote(doc, '', mode, markers);
+					expect(res.markdown).toBe(doc);
+					expect(res.edits).toHaveLength(0);
+					expect(res.insertedBodySpans).toHaveLength(0);
+				}
+			}
+		}
+	});
 });

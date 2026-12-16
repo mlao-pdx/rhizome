@@ -11,6 +11,7 @@ import {
 	isNewNoteDefaultFolderRung,
 	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
 	type NewNoteDefaultFolderRung,
+	type TemplateFolderMapping,
 	validateRhizomeFolderPath,
 } from '@core/templates';
 import { trackDevPromise } from './adapters/dev-quiescence';
@@ -20,6 +21,7 @@ import {
 	buildExcludedFoldersSettingItems,
 	buildFallbackFolderSettingItem,
 } from './ui/excluded-folders-setting';
+import { buildTemplateMappingsSettingItems } from './ui/template-mappings-setting';
 
 export { isNewNoteDefaultFolderRung, NEW_NOTE_DEFAULT_FOLDER_RUNGS, type NewNoteDefaultFolderRung };
 
@@ -30,6 +32,8 @@ export interface RhizomeSettings {
 	newNoteDefaultFolderRung: NewNoteDefaultFolderRung;
 	/** Terminal fallback folder on `template.folders.fallback` (`""` denotes vault root). */
 	newNoteFallbackFolder: string;
+	/** Folder-to-template mappings (`template` relative to `<rhizomeFolder>/templates` without `.md`). */
+	templateMappings: readonly TemplateFolderMapping[];
 	/** Vault-relative folder prefixes excluded from indexing and queries. */
 	excludedFolders: readonly string[];
 	/** Diagnostics: write debug/warn/error logs to the vault. Off by default. */
@@ -40,6 +44,7 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
 	rhizomeFolder: DEFAULT_RHIZOME_FOLDER,
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	newNoteFallbackFolder: '',
+	templateMappings: Object.freeze([]),
 	excludedFolders: Object.freeze([]),
 	loggingEnabled: false,
 };
@@ -113,22 +118,16 @@ export class RhizomeSettingTab extends PluginSettingTab {
 		this.plugin = plugin;
 	}
 
-	/**
-	 * Reads the current value for a declarative setting control key from
-	 * `this.plugin.settings`.
-	 */
+	/** Reads the current value for a declarative setting control key from `this.plugin.settings`. */
 	override getControlValue(key: keyof RhizomeSettings): unknown {
 		return this.plugin.settings[key];
 	}
 
 	/**
-	 * Mutates `this.plugin.settings` (normalizing folder paths) and persists via
-	 * `PluginDataStore`.
+	 * Mutates `this.plugin.settings` (normalizing folder paths) and persists via `PluginDataStore`.
 	 *
 	 * @remarks
-	 * (obsidian-idiom, 2026-10-30) Overridden so declarative `control` bindings
-	 * persist through `this.plugin.saveSettings()` (`PluginDataStore`) rather
-	 * than Obsidian's default `this.plugin.saveData(this.plugin.settings)`.
+	 * (obsidian-idiom, 2026-10-30) Routes declarative `control` bindings through `saveSettings()`.
 	 */
 	override setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
 		const run = async (): Promise<void> => {
@@ -157,6 +156,8 @@ export class RhizomeSettingTab extends PluginSettingTab {
 			} else if (key === 'newNoteDefaultFolderRung' || key === 'newNoteFallbackFolder') {
 				this.plugin.codeBlockRenderCache?.clear();
 				this.plugin.activeQueryRoster?.resetAll();
+			} else if (key === 'templateMappings') {
+				this.update();
 			} else if (key === 'excludedFolders') {
 				this.update();
 				const nextExcluded = this.plugin.settings.excludedFolders;
@@ -230,6 +231,14 @@ export class RhizomeSettingTab extends PluginSettingTab {
 						getRhizomeFolder: () => this.plugin.settings.rhizomeFolder,
 						onChange: async (next) => {
 							await this.setControlValue('newNoteFallbackFolder', next);
+						},
+					}),
+					...buildTemplateMappingsSettingItems({
+						app: this.app,
+						getRhizomeFolder: () => this.plugin.settings.rhizomeFolder,
+						getTemplateMappings: () => this.plugin.settings.templateMappings,
+						onChange: async (next) => {
+							await this.setControlValue('templateMappings', next);
 						},
 					}),
 				],

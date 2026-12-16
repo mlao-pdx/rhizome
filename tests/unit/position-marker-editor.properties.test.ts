@@ -125,4 +125,34 @@ describe('position-marker-editor property invariants', () => {
 			{ numRuns: 200 },
 		);
 	});
+
+	it('preserves exact byte identity with zero edits and zero inserted spans whenever rendered === ""', async () => {
+		const anyDocArb = fc.oneof(
+			fc.constant(''),
+			fc.constant('---\ntitle: Bare\n---'),
+			fc.constant('---\r\ntitle: CRLF\r\n---\r\nBody'),
+			fc
+				.tuple(indentArb, sigilArb, labelArb, safeProseArb, fc.boolean())
+				.map(([ind, sig, lbl, body, crlf]) => {
+					const nl = crlf ? '\r\n' : '\n';
+					return `---${nl}status: open${nl}---${nl}${ind}%%${sig} ◊prepend ${lbl} %%${nl}${body}${nl}${ind}%%${sig} ◊append ${lbl} %%`;
+				}),
+		);
+
+		await assertProperty(
+			'templates/position-marker__empty-rendered-byte-identity',
+			fc.property(
+				anyDocArb,
+				modeArb,
+				fc.option(fc.array(labelArb, { minLength: 1, maxLength: 3 }), { nil: null }),
+				(doc, mode, markers) => {
+					const res = applyPositionMarkerEditsToExistingNote(doc, '', mode, markers);
+					expect(res.markdown).toBe(doc);
+					expect(res.edits).toHaveLength(0);
+					expect(res.insertedBodySpans).toHaveLength(0);
+				},
+			),
+			{ numRuns: 200 },
+		);
+	});
 });

@@ -159,7 +159,11 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 		rhizomeFolder: settings.rhizomeFolder,
 		newNoteDefaultFolderRung: settings.newNoteDefaultFolderRung,
 		newNoteFallbackFolder: settings.newNoteFallbackFolder,
-		excludedFolders: [...settings.excludedFolders],
+		templateMappings: (settings.templateMappings ?? []).map((m) => ({
+			folder: m.folder,
+			template: m.template,
+		})),
+		excludedFolders: [...(settings.excludedFolders ?? [])],
 		loggingEnabled: settings.loggingEnabled,
 	};
 }
@@ -170,9 +174,19 @@ function settingFieldEquals(
 	key: keyof RhizomeSettings,
 ): boolean {
 	if (key === 'excludedFolders') {
+		const exA = a.excludedFolders ?? [];
+		const exB = b.excludedFolders ?? [];
+		return exA.length === exB.length && exA.every((item, idx) => item === exB[idx]);
+	}
+	if (key === 'templateMappings') {
+		const mapA = a.templateMappings ?? [];
+		const mapB = b.templateMappings ?? [];
 		return (
-			a.excludedFolders.length === b.excludedFolders.length &&
-			a.excludedFolders.every((item, idx) => item === b.excludedFolders[idx])
+			mapA.length === mapB.length &&
+			mapA.every(
+				(item, idx) =>
+					item.folder === mapB[idx]?.folder && item.template === mapB[idx]?.template,
+			)
 		);
 	}
 	return a[key] === b[key];
@@ -186,7 +200,12 @@ export async function applySettingsViaSettingTab(
 ): Promise<void> {
 	for (const key of keys) {
 		if (!settingFieldEquals(plugin.settings, target, key)) {
-			const nextVal = key === 'excludedFolders' ? [...target.excludedFolders] : target[key];
+			const nextVal =
+				key === 'excludedFolders'
+					? [...(target.excludedFolders ?? [])]
+					: key === 'templateMappings'
+						? (target.templateMappings ?? []).map((m) => ({ ...m }))
+						: target[key];
 			await plugin.settingTab.setControlValue(key, nextVal);
 		}
 	}

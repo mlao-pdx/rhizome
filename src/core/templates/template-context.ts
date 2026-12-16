@@ -226,7 +226,7 @@ export function buildRhizomeTemplateContext(
 	};
 
 	const initialHeadingLevel = normalizeInitialHeadingLevel(runtimeContext?.headingLevel);
-	const headingState: HeadingContextState = {
+	const headingState: HeadingContextState = runtimeContext?.headingState ?? {
 		level: initialHeadingLevel,
 		initialLevel: initialHeadingLevel,
 	};

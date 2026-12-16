@@ -44,7 +44,11 @@ export interface BddModalSnapshot {
 	readonly title: string | null;
 	readonly placeholder: string | null;
 	readonly query: string | null;
-	readonly pickerItems: readonly { readonly title: string; readonly folder: string | null }[];
+	readonly pickerItems: readonly {
+		readonly title: string;
+		readonly folder: string | null;
+		readonly badge: string | null;
+	}[];
 	readonly promptFields: readonly BddPromptFieldSnapshot[];
 	readonly suggestItems: readonly BddSuggestItemSnapshot[];
 	readonly errorSummary: string | null;
@@ -67,6 +71,7 @@ export interface BddUiOverlaysSnapshot {
 	readonly modal: BddModalSnapshot | null;
 	readonly settings: BddSettingsModalSnapshot;
 	readonly suggest: BddSuggestSnapshot;
+	readonly notices: readonly string[];
 	readonly checkedCommandAvailable?: boolean | undefined;
 }
 
@@ -236,9 +241,11 @@ function captureUiOverlaysSnapshot(
 		).map((itemEl) => {
 			const t = itemEl.querySelector<HTMLElement>('.rhizome-template-picker-title');
 			const f = itemEl.querySelector<HTMLElement>('.rhizome-template-picker-folder');
+			const b = itemEl.querySelector<HTMLElement>('.rhizome-template-picker-badge');
 			return {
 				title: t ? norm(t.textContent) : norm(itemEl.textContent),
 				folder: f ? norm(f.textContent) : null,
+				badge: b ? norm(b.textContent) : null,
 			};
 		});
 
@@ -294,6 +301,13 @@ function captureUiOverlaysSnapshot(
 		: false;
 	const suggestOpen = editorSuggestOpen || suggestItemEls.length > 0;
 
+	const notices =
+		typeof document !== 'undefined'
+			? Array.from(document.querySelectorAll<HTMLElement>('.notice'))
+					.map((el) => norm(el.textContent))
+					.filter((t) => t.length > 0)
+			: [];
+
 	return {
 		modal,
 		settings: captureSettingsUiSnapshot(app, savedRhizomeFolder),
@@ -304,6 +318,7 @@ function captureUiOverlaysSnapshot(
 				? suggestItemEls.findIndex((el) => el.classList.contains('is-selected'))
 				: -1,
 		},
+		notices,
 		...(checkedCommandAvailable !== undefined ? { checkedCommandAvailable } : {}),
 	};
 }
@@ -312,7 +327,7 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 	const plugin = requireDevRhizomePlugin(app);
 	let checkedCommandAvailable: boolean | undefined;
 
-	if (tryExecuteSettingsUiAction(app, plugin, input)) {
+	if (await tryExecuteSettingsUiAction(app, plugin, input)) {
 		// Handled by settings UI helper.
 	} else if (input.action === 'checkCommand') {
 		checkedCommandAvailable = checkObsidianCommandAvailable(app, input.commandId);

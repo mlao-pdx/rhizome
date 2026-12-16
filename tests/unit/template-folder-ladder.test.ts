@@ -414,6 +414,7 @@ describe('RhizomeSettingTab — Fallback new-note folder UI, suggest filtering, 
 		expect(templatesGroup.items?.map((i) => i.name)).toEqual([
 			'Default new-note folder',
 			'Fallback new-note folder',
+			'Folder templates',
 		]);
 
 		const fallbackDef = templatesGroup.items![1] as SettingDefinitionRender;

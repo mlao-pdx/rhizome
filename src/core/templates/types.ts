@@ -25,6 +25,7 @@ import type {
 	VaultPathInspection,
 } from './target-path';
 import type { TemplateInputState } from './template-input-state';
+import type { HeadingContextState } from './temporal-liquid-extensions';
 import {
 	EMPTY_FROZEN_ARRAY,
 	EMPTY_FROZEN_LOCATIONS,
@@ -339,8 +340,8 @@ export interface TemplateDiagnostic {
  * `layouts`, and `logs`) are rigidly derived underneath `rhizomeFolder`.
  */
 export interface TemplateFolderConfig {
-	readonly rhizomeFolder?: string;
-	readonly configDir?: string;
+	readonly rhizomeFolder?: string | undefined;
+	readonly configDir?: string | undefined;
 }
 
 /**
@@ -373,6 +374,9 @@ export interface TemplateRuntimeContext {
 	readonly language?: string | undefined;
 	readonly platform?: Partial<TemplatePlatformFlags> | undefined;
 	readonly headingLevel?: number | undefined;
+	readonly headingState?: HeadingContextState | undefined;
+	readonly initialFrontmatter?: Readonly<Record<string, unknown>> | undefined;
+	readonly hasInitialFrontmatterMutations?: boolean | undefined;
 	readonly trigger?: TemplateTrigger | undefined;
 	readonly isReactive?: boolean | undefined;
 	readonly renderBudget?: RenderBudgetKind | undefined;

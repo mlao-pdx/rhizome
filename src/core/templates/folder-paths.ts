@@ -1,3 +1,4 @@
+import { compareFolderPathsNaturally } from './folder-sort';
 import type { TemplateFolderConfig } from './types';
 
 export const DEFAULT_RHIZOME_FOLDER = '◊Rhizome';
@@ -132,9 +133,8 @@ export function normalizeExcludedFolderPath(rawFolder: unknown, configDir?: stri
 }
 
 /**
- * Normalizes and freezes an `excludedFolders` list: falls back to `fallback` when `raw` is not an
- * array, silently drops invalid entries, and deduplicates exact case-sensitive strings while
- * preserving insertion order and nested prefixes (such as `"Test"` alongside `"Test/branch-0"`).
+ * Normalizes, deduplicates (exact case-sensitive), naturally sorts, and freezes `excludedFolders`
+ * (falling back to `fallback` when `raw` is not an array and silently dropping invalid entries).
  */
 export function normalizeExcludedFolders(
 	raw: unknown,
@@ -151,6 +151,7 @@ export function normalizeExcludedFolders(
 			result.push(normalized);
 		}
 	}
+	result.sort(compareFolderPathsNaturally);
 	return Object.freeze(result);
 }
 

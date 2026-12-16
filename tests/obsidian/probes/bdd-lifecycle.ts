@@ -24,6 +24,7 @@ const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	'rhizomeFolder',
 	'newNoteDefaultFolderRung',
 	'newNoteFallbackFolder',
+	'templateMappings',
 	'excludedFolders',
 ];
 const ALL_SETTINGS_KEYS: ReadonlyArray<keyof RhizomeSettings> = [

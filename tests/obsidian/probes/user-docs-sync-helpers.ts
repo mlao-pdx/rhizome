@@ -33,6 +33,15 @@ export type UserDocsSyncInput =
 			readonly done: boolean;
 	  }
 	| {
+			readonly action: 'stageMarkdownSlice';
+			readonly sourceRelPath: string;
+			readonly vaultPath: string;
+			readonly rawYaml: string | null;
+			readonly stampLine: string;
+			readonly bodySlice: string;
+			readonly done: boolean;
+	  }
+	| {
 			readonly action: 'inspect' | 'apply';
 			readonly useStaged?: boolean | undefined;
 			readonly markdownEntries?: readonly UserDocsMarkdownEntry[] | undefined;
@@ -41,7 +50,7 @@ export type UserDocsSyncInput =
 
 /** Acknowledgement returned when staging chunked `user-docs-sync` payloads on `app`. */
 export interface UserDocsSyncStageAck {
-	readonly action: 'stageReset' | 'stageAppend' | 'stageBinarySlice';
+	readonly action: 'stageReset' | 'stageAppend' | 'stageBinarySlice' | 'stageMarkdownSlice';
 	readonly stagedMarkdownCount: number;
 	readonly stagedBinaryCount: number;
 }
@@ -272,18 +281,22 @@ interface AppDocsStageBuffer {
 	markdownEntries: UserDocsMarkdownEntry[];
 	binaryEntries: UserDocsBinaryEntry[];
 	partialBinarySlices: string[];
+	partialMarkdownSlices: string[];
 }
 
 interface AppWithDocsStage {
 	__rhizomeUserDocsStage?: AppDocsStageBuffer | undefined;
 }
 
-/** Applies a chunked staging action (`stageReset`, `stageAppend`, `stageBinarySlice`) onto `app`. */
+/** Applies a chunked staging action (`stageReset`, `stageAppend`, `stageBinarySlice`, `stageMarkdownSlice`) onto `app`. */
 export function applyUserDocsStageAction(
 	app: unknown,
 	input: Extract<
 		UserDocsSyncInput,
-		{ readonly action: 'stageReset' | 'stageAppend' | 'stageBinarySlice' }
+		{
+			readonly action:
+				'stageReset' | 'stageAppend' | 'stageBinarySlice' | 'stageMarkdownSlice';
+		}
 	>,
 ): UserDocsSyncStageAck {
 	const host = app as AppWithDocsStage;
@@ -292,6 +305,7 @@ export function applyUserDocsStageAction(
 			markdownEntries: [],
 			binaryEntries: [],
 			partialBinarySlices: [],
+			partialMarkdownSlices: [],
 		};
 		if (input.action === 'stageReset') {
 			return { action: 'stageReset', stagedMarkdownCount: 0, stagedBinaryCount: 0 };
@@ -303,6 +317,25 @@ export function applyUserDocsStageAction(
 		if (input.binaryEntries) buf.binaryEntries.push(...input.binaryEntries);
 		return {
 			action: 'stageAppend',
+			stagedMarkdownCount: buf.markdownEntries.length,
+			stagedBinaryCount: buf.binaryEntries.length,
+		};
+	}
+	if (input.action === 'stageMarkdownSlice') {
+		buf.partialMarkdownSlices.push(input.bodySlice);
+		if (input.done) {
+			const joinedBody = buf.partialMarkdownSlices.join('');
+			buf.partialMarkdownSlices.length = 0;
+			buf.markdownEntries.push({
+				sourceRelPath: input.sourceRelPath,
+				vaultPath: input.vaultPath,
+				rawYaml: input.rawYaml,
+				body: joinedBody,
+				stampLine: input.stampLine,
+			});
+		}
+		return {
+			action: 'stageMarkdownSlice',
 			stagedMarkdownCount: buf.markdownEntries.length,
 			stagedBinaryCount: buf.binaryEntries.length,
 		};

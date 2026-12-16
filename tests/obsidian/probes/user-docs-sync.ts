@@ -56,7 +56,8 @@ export default defineProbe<UserDocsSyncInput, UserDocsSyncOutput | UserDocsSyncS
 		if (
 			input.action === 'stageReset' ||
 			input.action === 'stageAppend' ||
-			input.action === 'stageBinarySlice'
+			input.action === 'stageBinarySlice' ||
+			input.action === 'stageMarkdownSlice'
 		) {
 			return applyUserDocsStageAction(app, input);
 		}

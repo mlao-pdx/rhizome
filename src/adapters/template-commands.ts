@@ -7,7 +7,7 @@ import {
 	executeCollectTemplateInputs,
 	executeResetTemplatePreviewInputs,
 } from './template-preview-collector';
-import { openCreateNoteFromTemplatePicker, openInsertFromTemplatePicker } from './template-runner';
+import { openInsertFromTemplatePicker, runNewNoteFromTemplateCommand } from './template-runner';
 
 function resolveActiveAuthoringTemplateFile(plugin: RhizomePlugin): TFile | null {
 	const file = plugin.app.workspace.getActiveFile();
@@ -46,7 +46,12 @@ export function registerRhizomeCommands(plugin: RhizomePlugin): void {
 	plugin.addCommand({
 		id: 'create-note-from-template',
 		name: 'Create new note from template',
-		callback: () => void openCreateNoteFromTemplatePicker(plugin),
+		callback: () => void runNewNoteFromTemplateCommand(plugin, 'default'),
+	});
+	plugin.addCommand({
+		id: 'create-note-from-chosen-template',
+		name: 'Create new note from chosen template',
+		callback: () => void runNewNoteFromTemplateCommand(plugin, 'picker'),
 	});
 	plugin.addCommand({
 		id: 'insert-from-template',

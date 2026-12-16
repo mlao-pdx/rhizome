@@ -4,7 +4,15 @@ import {
 	validateRhizomeFolderPath,
 } from '@core/templates/folder-paths';
 import type RhizomePlugin from '../../../src/main';
+import {
+	type BddTemplateMappingsUiAction,
+	type BddTemplateMappingUiRow,
+	captureTemplateMappingsUiState,
+	tryExecuteTemplateMappingsUiAction,
+} from './bdd-template-mappings-ui-helpers';
 import { assertTestMutationPath, ProbeError } from './probe-harness';
+
+export type { BddTemplateMappingUiRow };
 
 /** Snapshot of Obsidian's Settings modal (`app.setting`) and `RhizomeSettingTab`. */
 export interface BddSettingsModalSnapshot {
@@ -17,6 +25,8 @@ export interface BddSettingsModalSnapshot {
 	readonly defaultFolderRungValue: string | null;
 	readonly fallbackFolderInputValue: string | null;
 	readonly fallbackFolderValidationError: string | null;
+	readonly templateMappingsUiRows: readonly BddTemplateMappingUiRow[];
+	readonly templateMappingsValidationError: string | null;
 	readonly excludedFoldersUiRows: readonly string[];
 	readonly excludedFoldersValidationError: string | null;
 	readonly loggingToggleChecked: boolean | null;
@@ -24,6 +34,7 @@ export interface BddSettingsModalSnapshot {
 
 /** Settings UI actions delegated by `bdd-ui-overlays`. */
 export type BddSettingsUiAction =
+	| BddTemplateMappingsUiAction
 	| { readonly action: 'openSettingsTab'; readonly tabId?: string | undefined }
 	| { readonly action: 'closeSettings' }
 	| { readonly action: 'openDiagnosticsSubPage' }
@@ -145,6 +156,7 @@ export function captureSettingsUiSnapshot(
 	const toggleContainer = toggleItem?.querySelector<HTMLElement>('.checkbox-container') ?? null;
 	const toggleCheckbox =
 		toggleItem?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
+	const mappingsState = captureTemplateMappingsUiState(pageRoot);
 
 	return {
 		isOpen: settingsOpen,
@@ -156,6 +168,8 @@ export function captureSettingsUiSnapshot(
 		defaultFolderRungValue: rungSelect ? rungSelect.value : null,
 		fallbackFolderInputValue: fallbackInput ? fallbackInput.value : null,
 		fallbackFolderValidationError: fallbackErrEl ? norm(fallbackErrEl.textContent) : null,
+		templateMappingsUiRows: mappingsState.templateMappingsUiRows,
+		templateMappingsValidationError: mappingsState.templateMappingsValidationError,
 		excludedFoldersUiRows: excludedRows,
 		excludedFoldersValidationError: excludedErrEl ? norm(excludedErrEl.textContent) : null,
 		loggingToggleChecked: toggleContainer
@@ -173,13 +187,16 @@ function requireTextInput(root: HTMLElement | null, name: string): HTMLInputElem
 }
 
 /** Executes a Settings modal UI interaction if `input.action` belongs to `BddSettingsUiAction`. */
-export function tryExecuteSettingsUiAction(
+export async function tryExecuteSettingsUiAction(
 	app: App,
 	plugin: RhizomePlugin,
 	input: { readonly action: string },
-): boolean {
+): Promise<boolean> {
 	const setting = getSettingManager(app);
 	const root = setting ? getActiveSettingsPageRoot(setting) : null;
+	if (await tryExecuteTemplateMappingsUiAction(app, plugin, root, input)) {
+		return true;
+	}
 	const act = input as BddSettingsUiAction;
 	if (act.action === 'openSettingsTab') {
 		if (!setting) throw new ProbeError('PROBE_RUNTIME_ERROR', 'app.setting is unavailable.');

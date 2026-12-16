@@ -470,4 +470,67 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 			'Top\nHit\n%%! ◊append a %%\nMid\nHit\n%%! ◊append b %%',
 		);
 	});
+
+	it('skips Vault.process and CM6 dispatch on empty-body frontmatter-only prepend/append edits while updating YAML frontmatter and preserving zero body newlines', async () => {
+		const h = await createEditRunnerHarness();
+
+		// 1. Closed existing file: Vault.process is NOT called; body stays byte-identical; frontmatter updates
+		const closedBody = '# Project Log\nExisting line without trailing newline';
+		const closedFile = h.putNote('Notes/FrontmatterOnlyClosed.md', closedBody, {
+			frontmatter: { status: 'open' },
+		});
+		h.processCalls.length = 0;
+
+		const tplClosed = h.putNote(
+			'◊Rhizome/templates/FmOnlyClosed.md',
+			[
+				'```rhizome closed',
+				'{%- target "Notes/FrontmatterOnlyClosed", mode: "append", marker: "log" -%}',
+				'{%- frontmatter "done" as status, 2 as priority -%}',
+				'```',
+			].join('\n'),
+		);
+		const resClosed = await executeCreateNoteFromTemplate(h.plugin, tplClosed);
+		expect(resClosed.ok).toBe(true);
+		expect(h.processCalls).toEqual([]);
+		expect(h.contents.get(closedFile.path)).toBe(closedBody);
+		expect(h.frontmatters.get(closedFile.path)).toEqual({ status: 'done', priority: 2 });
+
+		// 2. Open CM6 editor: cm.dispatch and save() are NOT called for empty-body edit; frontmatter updates
+		const openText = '# Active Note\nBody paragraph';
+		const openFile = h.putNote('Notes/FrontmatterOnlyOpen.md', openText, {
+			frontmatter: { reviewed: false },
+		});
+		const fakeCm = createFakeEditorWithCm6(openText);
+		let saveCount = 0;
+		const openLeaf = {
+			path: openFile.path,
+			view: {
+				file: openFile,
+				editor: fakeCm.editor,
+				save: async () => {
+					saveCount += 1;
+				},
+			},
+			openFile: async () => undefined,
+		};
+		h.openLeaves.push(openLeaf);
+		h.rawWorkspace['activeEditor'] = openLeaf.view;
+
+		const tplOpen = h.putNote(
+			'◊Rhizome/templates/FmOnlyOpen.md',
+			[
+				'```rhizome active',
+				'{%- target "Notes/FrontmatterOnlyOpen", mode: "prepend" -%}',
+				'{%- frontmatter true as reviewed -%}',
+				'```',
+			].join('\n'),
+		);
+		const resOpen = await executeCreateNoteFromTemplate(h.plugin, tplOpen);
+		expect(resOpen.ok).toBe(true);
+		expect(fakeCm.cm.undoDepth).toBe(0);
+		expect(saveCount).toBe(0);
+		expect(fakeCm.getText()).toBe(openText);
+		expect(h.frontmatters.get(openFile.path)).toEqual({ reviewed: true });
+	});
 });
