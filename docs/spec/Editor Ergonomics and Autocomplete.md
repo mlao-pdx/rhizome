@@ -135,7 +135,7 @@ On a top-level backtick/tilde fence opening line (`^ {0,3}(`{3,}|~{3,})rhizome..
    1. `RhizomeIconSuggest` (`docs/spec/Icon.md` §5) — matches `"..." | icon`, `| icon: color: ...`, expression-start `icon`, and prose `` `icon `` first.
    2. `RhizomeInlineSuggest` — matches prose `` `lo `` / `` `loz ``.
    3. `RhizomeLanguageSuggest` — handles Categories 2, 3, and 4 across Zones 1, 3, and 4.
-   4. `RhizomeTaskSuggest` (Post-Core Track `T`, `docs/spec/Task Management.md` §5.4) — handles Zone 5 (`task-line`) when `settings.tasksEnabled === true`.
+   4. `RhizomeTaskSuggest` (Post-Core Track `T`, `docs/spec/Task Management.md` §4.2, §5.4) — handles Zone 5 (`task-line`) when `settings.tasksEnabled === true`, including zero-config `this <weekday>`, `upcoming <weekday>`, `next <weekday>`, and `<weekday> after next` (when `upcoming == next`) completions with live `.suggestion-aux` `YYYY-MM-DD` dates.
 
 ### 3.2 Zero-Disk-IO Vault & Index Catalogs
 
