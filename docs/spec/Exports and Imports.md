@@ -72,7 +72,7 @@ Rhizome provides two complementary read-only consumption forms backed by the sam
 
 1. **Fenced codeblock & inline span extraction:**
    - During `BodyScanCache` note scanning (reusing the Unified Scanner's `FencedCode` and `InlineCode` ranges without altering `src/core/scanner/body-scanner.ts` inline-property rules), Rhizome inspects top-level `rhizome` and `rhizome-sample` fenced codeblocks (`codeblockIndex = 0, 1, ...`) plus standalone `` `◊ ...` `` `InlineCode` spans:
-     - From each `rhizome` / `rhizome-sample` codeblock: extracts static `<ExportPath>` declarations (`{ exportPath, line, col }`), static `<ExportPath>` imports from `{% import %}` and `@import.<ExportPath>` (`{ importPath, line, col }`), optional fence `fromPath`, and boolean flags `usesThis` / `usesThisFile` / `usesFileOrder` + static `{% query %}` summaries.
+     - From each `rhizome` / `rhizome-sample` codeblock: extracts static `<ExportPath>` declarations (`{ exportPath, line, col }`), static `<ExportPath>` imports from `{% import %}` and `@import.<ExportPath>` (`{ importPath, line, col }`), optional fence `fromPath`, and boolean flags `usesThis` / `usesThisFile` / `usesFileNnOrder` + static `{% query %}` summaries.
      - From standalone `` `◊ ...` `` spans: extracts static `@import.<ExportPath>` references so `InlineHostResolver` subscribes the host note to upstream export changes.
 2. **Index-exclusion parity (`TemplateDirectory`, `excludedFolders`, & `◊Rhizome` `"001"`):**
    - Notes inside `TemplateDirectory` (`templatesFolder`, `partialsFolder`, `layoutsFolder`), notes matching `RhizomeSettings.excludedFolders`, and pure-prose documentation notes carrying frontmatter `◊Rhizome: {"001": "Do not index or query."}` are **excluded** from `ExportGraph` producer registration (preventing starter templates, quarantined soak branches, and documentation examples from polluting live vault exports or triggering false clash errors).
@@ -80,7 +80,7 @@ Rhizome provides two complementary read-only consumption forms backed by the sam
 
 ### 2.2 `SCANNER_SCHEMA_VERSION` IndexedDB Persistence (`body-scan-idb.ts`)
 
-- Increments `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5` in `Chunk 5.5c`, and `5` $\to$ `6` in `Chunk 5.5e` when `CodeblockExportSummary.usesFileOrder` lands; see [`Tree Order.md`](./Tree%20Order.md) §4.3) in `src/adapters/body-scan-idb.ts`, persisting the compact per-note `CodeblockExportSummary[]` and `inlineImportPaths: readonly string[]` payload in IndexedDB alongside existing body-scan records.
+- Increments `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5` in `Chunk 5.0`, `5` $\to$ `6` in `Chunk 5.5c`, and `6` $\to$ `7` in `Chunk 5.5e` when `CodeblockExportSummary.usesFileNnOrder` lands; see [`Tree Order.md`](./Tree%20Order.md) §4.3) in `src/adapters/body-scan-idb.ts`, persisting the compact per-note `CodeblockExportSummary[]` and `inlineImportPaths: readonly string[]` payload in IndexedDB alongside existing body-scan records.
 - On cold plugin startup, `ExportGraph` hydrates in memory directly from IndexedDB records in a single linear pass with zero extra `Vault.cachedRead()` disk reads.
 
 ### 2.3 $O(1)$ File Rename & Folder Move Lifecycle
@@ -89,7 +89,7 @@ When `vault.on('rename', (file, oldPath))` fires for a Markdown note:
 
 1. **`ExportGraph.rename(oldPath, newPath)` ($O(1)$ re-keying):**
    - Updates `notePath` keys in the forward producer ownership map and reverse consumer map in $O(k)$ over that single note's declared/imported paths (`O(1)` with respect to vault size).
-   - Updates `[[Note Path|displayName]]` provenance metadata in `ExportValueCache` without invalidating or re-running the renamed producer's cached values **unless** `producer.usesThisFile === true` or `producer.usesFileOrder === true` (e.g., the producer exported `this.file.path`, `this.file.basename`, or `file.order`—see [`Tree Order.md`](./Tree%20Order.md) §4.3), because producer QMC shuffles use the path-independent `("export", canonicalSortedExportPaths, ownerName, exprOrdinal, hitCount)` seed tuple (`docs/spec/Uncertainty.md` §3.3).
+   - Updates `[[Note Path|displayName]]` provenance metadata in `ExportValueCache` without invalidating or re-running the renamed producer's cached values **unless** `producer.usesThisFile === true` or `producer.usesFileNnOrder === true` (e.g., the producer exported `this.file.path`, `this.file.basename`, or `file.nnOrder`—see [`Tree Order.md`](./Tree%20Order.md) §4.3), because producer QMC shuffles use the path-independent `("export", canonicalSortedExportPaths, ownerName, exprOrdinal, hitCount)` seed tuple (`docs/spec/Uncertainty.md` §3.3).
    - If the rename crosses into or out of `TemplateDirectory` or `excludedFolders`, evicts or indexes the note accordingly and fans out invalidation to affected consumers.
 2. **Deletion & rebuild parity:**
    - `metadataCache.on('deleted')` evicts the note's producers and consumer subscriptions from `ExportGraph` and `ExportValueCache`, fanning out invalidations to any consumers that imported its paths.
@@ -125,8 +125,8 @@ When `vault.on('rename', (file, oldPath))` fires for a Markdown note:
 ### 3.3 Reactive Invalidation Fan-Out
 
 1. **Upstream trigger -> transitive consumer refresh:**
-   - Each ProducerCodeblock registers its own upstream data dependencies (`this` / `fromPath` host metadata, `usesFileOrder` tree-order dependence, and any `{% query %}` predicates) with `ExportGraph` / `ActiveQueryRoster`.
-   - Whenever a vault edit, frontmatter change, rename, deletion, or `VaultTreeOrderIndex` digest change (for `usesFileOrder` producers) invalidates a ProducerCodeblock, `ExportGraph` walks reverse consumer edges breadth-first (`visited: Set<CodeblockKey>`), evicting stale `ExportValueCache` entries along the path and queuing debounced refreshes (`REACTIVE_QUERY_DEBOUNCE_MS`) on:
+   - Each ProducerCodeblock registers its own upstream data dependencies (`this` / `fromPath` host metadata, `usesFileNnOrder` tree-order dependence, and any `{% query %}` predicates) with `ExportGraph` / `ActiveQueryRoster`.
+   - Whenever a vault edit, frontmatter change, rename, deletion, or `VaultTreeOrderIndex` digest change (for `usesFileNnOrder` producers) invalidates a ProducerCodeblock, `ExportGraph` walks reverse consumer edges breadth-first (`visited: Set<CodeblockKey>`), evicting stale `ExportValueCache` entries along the path and queuing debounced refreshes (`REACTIVE_QUERY_DEBOUNCE_MS`) on:
      - Mounted downstream `rhizome` and `rhizome-sample` codeblocks via `ActiveQueryRoster`, and
      - Open workspace notes hosting downstream `` `◊ @import.*` `` inline expressions via `InlineHostResolver`.
 2. **Subscription hygiene:** Unmounting a workspace leaf unregisters its consumer view mounts from `ActiveQueryRoster` while keeping lightweight static `ExportGraph` topology aligned strictly with `BodyScanCache` (verified by Soak Oracle 4 in `docs/spec/Live Obsidian Testing and Soak Specification.md` §5.3).

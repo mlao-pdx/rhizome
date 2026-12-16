@@ -2,12 +2,29 @@
 
 ## 1. Scope and Seam
 
-This specification defines `classify(input)` as a pure, standalone function: string in, ordered list of `(key, contexts[])` entries—or an invalid-classifier error—out.
+This specification defines two pure, carrier-agnostic header parsers—both taking a raw slice and returning an ordered list of `(key, contexts[])` entries or an invalid-classifier error (`trailing-escape`, `control-character`, `unmatched-paren`, `too-many-outcomes`, `empty-entries`):
 
-- **Carrier-agnostic:** `classify` knows nothing about assignment tokens (`::`), comment delimiters (`%%`), list markers, or rendering.
-- **Consumers:**
-  1. The Inline Property parser calls `classify` on the header slice preceding an unescaped `::` (using this specification's **escape unit** and **control-character rule** while scanning for `::`).
-  2. The YAML frontmatter normalizer may call `classify` on raw frontmatter keys (for example, `rating>(book|author): 4.5`). When `classify` returns invalid on a frontmatter key, the normalizer falls back to treating the raw key string as a single key with no contexts.
+1. **`classify(input)` — Full Classifier Algebra:** Supports grouping `( … )`, adjacency concatenation, context `>`, alternate `|` / `\|`, and the 32-outcome expansion cap (§2–§5).
+2. **`splitLinearContextPath(input)` — Linear Context Path (`>` only):** Splits strictly on unescaped `>` into a single `(key, contexts[])` entry while treating `(`, `)`, and `|` as ordinary name characters (§1.1).
+
+Neither function knows about assignment tokens (`::`), comment delimiters (`%%`), list markers, or rendering.
+
+### 1.1 `splitLinearContextPath(input)` Rules
+
+`splitLinearContextPath(input)` shares §2's **control-character rule** (`Cc` rejected as `control-character`), **escape unit** (`\` + next character is literal; trailing `\` fails with `trailing-escape`), and **word-boundary `U+0020` trimming** (unescaped leading/trailing `U+0020` stripped per segment; escaped `\ ` and interior spaces preserved), with three simplifications:
+
+- **Only `>` and `\` are special:** `(`, `)`, and `|` are ordinary characters (`Cost (USD)` -> key `'Cost (USD)'`; `A | B` -> key `'A | B'`; `\|` unescapes via the standard escape unit to literal `|`).
+- **Linear `>` split:** Input splits strictly on unescaped `>` into ordered segments. Each segment trims unescaped leading/trailing `U+0020` and resolves escape units (`\>` -> `>`).
+- **Single-entry normalization:** Empty (`""`) segments are removed (`a > > b` -> `['a', 'b']`). If zero non-empty segments remain, fail with `empty-entries`. Otherwise the first non-empty segment is `key`, and subsequent segments form `contexts` in order, deduplicated case-sensitively keeping the first occurrence (`a > b > c > b` -> key `'a'`, contexts `['b', 'c']`; `a > a` -> key `'a'`, contexts `['a']`).
+
+### 1.2 Consumers by Carrier
+
+1. **`pair` inline properties (`%%~ classifier ::%% content %%%%`):** Pass the header slice preceding the leftmost unescaped `::` to full **`classify(slice)`**, enabling multi-key/multi-context prose tagging without duplicating visible text.
+2. **Read-side `.(<Classifier>)` selectors (Query & Template):** Pass the parenthesized selector body to full **`classify(slice)`** so read expressions can fan out across alternate keys and contexts (`note.((rating | score) > book)`).
+3. **`single` (`%%.k:: v%%`, `%%!k:: v%%`) and `bare` (`- k:: v`) inline properties:** Pass the header slice preceding the leftmost unescaped `::` to **`splitLinearContextPath(slice)`** (after `bare`'s unclosed-`(` guard for legacy Dataview `- (k:: v)` coexistence; see _Inline Property, Scanner, and Index Specification_ §6).
+4. **YAML frontmatter normalizer:** For each raw frontmatter key `k`:
+   - If `k` exists verbatim in `.obsidian/types.json`, preserve `k` literally as a single entry `(k, [])` without splitting on `>`.
+   - Otherwise call **`splitLinearContextPath(k)`** (`rating > book: 4.5` -> key `'rating'`, contexts `['book']`). When `splitLinearContextPath(k)` returns invalid, fall back to treating the raw key `k` as a single literal key with `contexts: []`.
 
 ## 2. Characters, Names, and Escapes
 
@@ -51,3 +68,54 @@ Every sub-expression evaluates to an ordered list of **outcomes**, where each ou
 2. **Normalize each outcome in order:** 3. Remove all empty names (`""`). If no names remain, discard the outcome. 4. The first remaining name is the `key`; all subsequent names form `contexts` in order. 5. Deduplicate `contexts` case-sensitively within the same entry, keeping the first occurrence (`a>b>c>b` -> key `a`, contexts `['b', 'c']`). A context _may_ equal its own `key` (`a>a` -> key `a`, contexts `['a']`).
 3. **Deduplicate entries:** Drop any `(key, contexts)` entry that is case-sensitively identical in both `key` and ordered `contexts` to an earlier entry.
 4. **Non-empty requirement:** If zero entries remain after normalization, the classifier is invalid (`empty-entries`).
+
+---
+
+## 6. Decision Record
+
+```mermaid
+flowchart TD
+  I001{{"(Rev 1.0)<br/>Issue: Which property carriers should evaluate the full<br/>parenthesized and alternating classifier algebra vs. linear > paths?"}}
+
+  I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Universal classify() across all inline carriers<br/>and YAML frontmatter keys"])
+  I001 ip002@==> P002(["ACCEPTED<br/>(Rev 1.1)<br/>Carrier-scoped: full classify() on pair (~) writes and<br/>.(...) read selectors; linear > split everywhere else"])
+
+  P002 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P003["(Rev 1.0 - benefit)<br/>Single parser function shared across<br/>every property write carrier"]
+  P001 con001@-. "-" .-> P004["(Rev 1.1 - cost)<br/>Concatenates Cost (USD) into CostUSD and splits<br/>A | B on ordinary YAML, single, and bare keys"]
+  P001 con002@-. "-" .-> P005["(Rev 1.1 - cost)<br/>Overrides verbatim .obsidian/types.json keys<br/>containing > on YAML frontmatter"]
+
+  P002 pro002@-- "+" --> P006["(Rev 1.1 - benefit)<br/>Natural keys like Cost (USD) and A | B stay<br/>literal without backslash ceremony on YAML, ., !, and bare"]
+  P002 pro003@-- "+" --> P007["(Rev 1.1 - benefit)<br/>Preserves multi-key/context fan-out where prose<br/>cannot be duplicated (pair ~ writes) and on .(...) reads"]
+  P002 pro004@-- "+" --> P008["(Rev 1.1 - benefit)<br/>Verbatim .obsidian/types.json check honors<br/>explicit user frontmatter registrations before > split"]
+  P002 con003@-. "-" .-> P009["(Rev 1.1 - cost)<br/>Requires explicit unclosed-( bare-guard so legacy<br/>Dataview - (status:: active) still falls through"]
+
+  P007 thus001@---> C001("(Rev 1.1)<br/>classify() scoped to pair (~) writes and .(...) read selectors")
+  P006 thus002@---> C002("(Rev 1.1)<br/>splitLinearContextPath() (> only) on frontmatter, single (. / !), and bare")
+  P008 thus003@---> C003("(Rev 1.1)<br/>YAML frontmatter checks verbatim .obsidian/types.json before > split")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I001 issue
+  class P001 rejected
+  class P002 accepted
+  class P003,P004,P005,P006,P007,P008,P009 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003,pro004 linkPro
+  class con001,con002,con003 linkCon
+
+  ip002@{ animate: true }
+  pro002@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  con003@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+```

@@ -45,7 +45,7 @@ Active in Source mode and Live Preview outside excluded ranges (freezing during 
 - **Percentage closer-run guard (`50% %%`):** Typing `%` immediately before closing `%%` inside a `.` or `!` inline property (`%%.pct:: 50^%%` + `%`) inserts `"% "` (`%%.pct:: 50% ^%%`) so percentage values never fuse with `%%` into a malformed `%%%` closer run.
 - **Prose authoring commands (zero default hotkeys):**
   - **Wrap selection as inline property** (`id: 'wrap-selection-inline-property'`): Wraps a non-empty prose selection `<sel>` as `%%~^::%%<sel>%%%%` with the caret placed in the key/classifier slot (or inserts `%%.^%%` at an empty cursor).
-  - **Cycle inline visibility mode** (`id: 'cycle-inline-visibility-mode'`): Cycles `.` $\to$ `!` $\to$ `~` $\to$ `.` losslessly on Rhizome inline properties (preserving key, classifier contexts, tags, and value) and `plain` $\to$ `.` $\to$ `!` $\to$ `plain` on standalone PositionMarkers.
+  - **Cycle inline visibility mode** (`id: 'cycle-inline-visibility-mode'`): Cycles `.` $\to$ `!` $\to$ `~` $\to$ `.` losslessly on Rhizome inline properties (preserving key, classifier contexts, tags, and value—escaping/unescaping `(`, `)`, and `|` across `.`/`!` $\leftrightarrow$ `~` and expanding multi-entry `~` headers cleanly) and `plain` $\to$ `.` $\to$ `!` $\to$ `plain` on standalone PositionMarkers.
 
 ### 2.4 Linter Diagnostics & Quick-Fixes (`@codemirror/lint`, No Gutter)
 

@@ -2,7 +2,7 @@
 
 ## 1. Scope, Seams, and Coexistence
 
-- **Classifier seam:** Uses `classify`, the backslash escape unit, and the `Cc` control-character rule from _Inline Property Classifier Algebra_.
+- **Classifier seam:** Uses full `classify(slice)` on `pair` (`~`) headers, `splitLinearContextPath(slice)` (`>` linear context separator only) on `single` (`.` / `!`), `bare` (`- k:: v`), and YAML frontmatter keys (unless verbatim in `.obsidian/types.json`), plus the backslash escape unit and `Cc` control-character rule from _Inline Property Classifier Algebra_.
 - **Reference target:** Comment pairing and hiding rules match Obsidian 1.14 Reading mode and PDF export (§4.8). Hiding is visual only; comment payloads remain in raw Markdown, search, `MetadataCache`, and Obsidian Publish page source.
 - **Legacy Dataview coexistence:** To preserve adoption on existing vaults, Rhizome continues reading wrapped Dataview inline fields (`[key:: value]` and `(key:: value)`) on plain-text segments remaining after excluded ranges and Rhizome properties are resolved (§8).
 - **Template & `| content` integration:**
@@ -113,40 +113,41 @@ On each line outside full-line excluded ranges:
 
 ## 5. Delimited Properties
 
-### 5.1 Shared Classifier Scan
+### 5.1 Shared Header Scan
 
-Scanning left-to-right from the start of the classifier slice:
+Scanning left-to-right from the start of the header slice with a carrier-selected parser (`classify` for `pair`; `splitLinearContextPath` for `single` and `bare`):
 
 1. Backslash escape unit (`\` + next char, unless next char is `Cc`): advance 2 chars.
-2. Unescaped `::`: marks the assignment; pass preceding slice to `classify`. If `classify` fails, fail with `invalid-classifier`.
+2. Unescaped `::`: marks the assignment; pass preceding slice to the carrier's header parser (`classify` on `pair`, `splitLinearContextPath` on `single` and `bare`). If that parser fails, fail with `invalid-classifier`.
 3. Any `Cc` control character: fail with `control-character`.
 4. End of slice before `::`: fail with `no-assignment` (recording whether an unescaped single `:` was seen).
 
 ### 5.2 Single (`.` and `!`)
 
-Payload after `.` or `!` is scanned via §5.1; everything after `::` up to the closing `%%` is the content.
+Payload after `.` or `!` is scanned via §5.1 using `splitLinearContextPath` (`>` linear context separator only, keeping `(`, `)`, and `|` literal without escaping); everything after `::` up to the closing `%%` is the content.
 
 ### 5.3 Pair (`~`)
 
-1. **Header comment:** Payload after `~` is scanned via §5.1. Any character (including whitespace) between `::` and the header's closing `%%` fails with `text-after-header`.
+1. **Header comment:** Payload after `~` is scanned via §5.1 using full `classify` (`()`, adjacency concatenation, `>`, `|` / `\|`, 32-outcome cap). Any character (including whitespace) between `::` and the header's closing `%%` fails with `text-after-header`.
 2. **Closer comment:** The next `%%` found by the scanner after the header comment must form an **inline comment** on the same line (otherwise fail with `no-closer`). Its payload must be either `""` (`%%%%`) **or** start with `~` while **not** itself forming a valid `~` header `%%~...::%%` (otherwise fail with `bad-closer`, preventing a forgotten closer from swallowing a subsequent `~` property on the same line).
 3. **Content:** The slice between the header comment and closer comment (may contain inline code with `%%`, escaped `\%`, formatting, links, and tags; cannot contain an unescaped inline comment).
 
 ## 6. Bare Properties
 
 - Must begin with a **Bare-line prefix** (§3.3)—excluding ordered lists (`1.`) and task items (`- [ ] `, `- [x] `, etc.).
-- Classifier is scanned via §5.1 from right after the list marker's space/tab.
+- Header is scanned via §5.1 using `splitLinearContextPath` (`>` linear context separator only) from right after the list marker's space/tab.
 - Fails silently (falling back to step 2 of §4 with zero diagnostics) if:
-  1. Classifier start lies inside an excluded range (e.g., `- ` followed immediately by `` `k:: v` ``),
-  2. Classifier contains an unescaped `%%` comment opener,
-  3. Classifier contains an unescaped `[` (preventing list items with trailing legacy Dataview fields like `- Call Ada [due:: Friday]` from matching as bare properties), or
-  4. §5.1 fails (`no-assignment`, `control-character`, `invalid-classifier`).
+  1. Header start lies inside an excluded range (e.g., `- ` followed immediately by `` `k:: v` ``),
+  2. Header contains an unescaped `%%` comment opener,
+  3. Header contains an unescaped `[` (preventing list items with trailing legacy Dataview fields like `- Call Ada [due:: Friday]` from matching as bare properties),
+  4. **Unclosed-`(` `bare-guard`:** Unescaped `(` and `)` in the header slice preceding `::` do not balance (paren depth drops below `0` or ends `> 0`), returning `bare-guard` so legacy Dataview wrapped fields like `- (status:: active)` fall through cleanly to §7's `(key:: value)` fallback while balanced parenthetical keys like `- Cost (USD):: 50` and `- Cost (USD) > Q1:: 50` parse as `bare` properties, or
+  5. §5.1 fails (`no-assignment`, `control-character`, `invalid-classifier`).
 - Content runs from `::` to EOL. Escaping one colon (`- a\:: b`) forces plain list text.
 
 ## 7. Content, Parser Value, and Legacy Dataview Fallback
 
-- **Parser value:** `content` trimmed of leading/trailing spaces (`U+0020`) and tabs (`U+0009`). If empty or case-sensitively equal to `null`, `Null`, or `NULL`, the value is `null`; otherwise the trimmed string (`~`, `~10, 20~`, `nil`, `nuLL`, and `""` remain strings at the scanner/parser layer).
-- **Scanner/uncertain boundary isolation:** `scanUnifiedMarkdown`, `parseInlineDocument`, and `scanNoteBody` (`src/core/scanner/`) **never** import or enter `@core/uncertain`; `InlineCode` (`§3.5`) protects inline `` `◊ ~...~` `` spans from comment/property scanning, and `~...~` uncertain assessment occurs strictly in §8 index normalization.
+- **Parser value:** `content` trimmed of leading/trailing spaces (`U+0020`) and tabs (`U+0009`). If empty or case-sensitively equal to `null`, `Null`, or `NULL`, the value is `null`; otherwise the trimmed string (`~`, `~10, 20~`, `[1, 2]`, `nil`, `nuLL`, and `""` remain strings at the scanner/parser layer).
+- **Scanner/uncertain boundary isolation:** `scanUnifiedMarkdown`, `parseInlineDocument`, and `scanNoteBody` (`src/core/scanner/`) **never** import or enter `@core/uncertain`; `InlineCode` (`§3.5`) protects inline `` `◊ ~...~` `` spans from comment/property scanning, and `~...~` uncertain assessment and `[...]` inline array assessment occur strictly in §8 index normalization.
 - **Legacy Dataview fallback:** On any text segment remaining after step 2 of §4 (outside excluded ranges and outside all comments), Rhizome scans non-nesting `[key:: value]` (excluding `[[WikiLink::Title]]`) and `(key:: value)` spans, emitting single entries with `contexts: []` and `source: 'dataview'`.
 
 ## 8. Tag Attribution, Index Value, and Normalized Schema
@@ -154,12 +155,18 @@ Payload after `.` or `!` is scanned via §5.1; everything after `::` up to the c
 The parser stays tag-agnostic; the indexer joins parsed property content ranges with `CachedMetadata.tags` (UTF-16 offsets):
 
 1. **Containment attribution:** Any Obsidian-recognized tag whose `[start, end)` offset range lies completely inside a property's content range (across `single`, `pair`, `bare`, and `dataview` forms) is attributed to that property (`tags: readonly string[]`).
-2. **Index value derivation:** 3. Excise each attributed tag together with any immediately preceding run of spaces/tabs from `content`. 4. Unescape odd-backslash `\#` sequences (`\#` -> `#`, `\\\#` -> `\#`), matching Obsidian's tag-escape display. 5. Trim leading and trailing spaces/tabs. 6. Apply §7's exact null rule (`""`, `null`, `Null`, `NULL` -> `null`), then run Rhizome's three-rung property-type assessment and coercion:
-   - **Static `~...~` carrier gate (`allowRelative: false`):** Outer-fenced `~...~` uncertain strings (`length >= 4`, single line, zero inner `~`, static finite number / `%` / duration / ISO `date` / `datetime` endpoints only so `NormalizedDocumentCache` stays clock-independent; see [`Uncertainty.md`](./Uncertainty.md) §2.3–§2.4) are recognized **only** on YAML frontmatter scalars and hidden `single` (`.` / `!`) inline occurrences into compact `48`-byte `UncertainSpec`s. Visible `pair` (`~`), `bare` (`- k:: v`), and legacy `dataview` carriers keep `~...~` strings as plain prose text (`~~strikethrough~~` and `~approx` untouched).
+2. **Index value derivation:** 3. Excise each attributed tag together with any immediately preceding run of spaces/tabs from `content`. 4. Unescape odd-backslash `\#` sequences (`\#` -> `#`, `\\\#` -> `\#`), matching Obsidian's tag-escape display. 5. Trim leading and trailing spaces/tabs. 6. Apply §7's exact null rule (`""`, `null`, `Null`, `NULL` -> `null`), then run inline `[...]` array assessment and Rhizome's three-rung property-type assessment and coercion:
+   - **Flat scalar `ArrayLiteral` `[...]` assessment (Rhizome inline carriers):** On non-legacy Rhizome inline occurrences (`single`, `pair`, and `bare`; legacy `dataview` `[k:: v]` stays scalar), if the tag-excised trimmed string begins with `[` at offset `0` and ends with the matching `]` at `trimmed.length - 1` outside inline code (`lineInlineCodes`), attempt to parse it as a flat comma-separated Rhizome scalar `ArrayLiteral`:
+     - Permitted element literals: quoted strings (`"..."` or `'...'`, including `"[[WikiLink]]"`), finite JSON numbers (`STRICT_NUMBER_RE`), case-insensitive `true` / `false`, `null` / `Null` / `NULL`, day-precision ISO `date` / `datetime` (and static `..` scalar ranges), and static single-tilde `~...~` `UncertainSpec`s (`allowRelative: false`, once Stage `5.5a` lands). Empty `[]` parses as `[]`.
+     - Nested `[...]` and `{...}` are out of scope and rejected. Any non-matching bracketed text—including `` `[1, 2]` `` inside inline code, standalone `[[WikiLink]]`, Markdown `[label](url)` links, `[a] and [b]`, and unquoted prose citations like `[Smith 2024]`—falls back cleanly to scalar `'text'` assessment without data loss.
+     - Parsed array elements are assessed individually per element (allowing heterogeneous scalar arrays such as `[42, "notes", 2026-03-01]` unless Rung 1 `.obsidian/types.json` explicitly constrains the property key).
+   - **Static single-tilde `~...~` assessment across all Rhizome carriers (`allowRelative: false`):** Outer-fenced single-tilde `~...~` uncertain strings (`length >= 4`, single line, never opening or closing with `~~`, zero inner `~`, static finite number / `%` / duration / ISO `date` / `datetime` endpoints only so `NormalizedDocumentCache` stays clock-independent; see [`Uncertainty.md`](./Uncertainty.md) §2.1, §2.3–§2.4) assess identically into compact `48`-byte `UncertainSpec`s across YAML frontmatter scalars and array elements, `single` (`.` / `!`), `pair` (`~`), `bare` (`- k:: v`), and parsed inline `[...]` scalar array elements. Legacy `dataview` (`[k:: v]`, `(k:: v)`) keeps `~...~` strings as plain text, and strict single-tilde outer framing keeps GFM `~~strikethrough~~` and open `~approx` prose untouched.
    - **Rung 1 (`.obsidian/types.json`):** Explicit vault property types coerce strictly (`STRICT_NUMBER_RE`, `true`/`false`, ISO temporal, plus domain-matching static `~...~` `UncertainSpec`s on `number`, `checkbox`, `date`, and `datetime`, and on-demand target coercion on `text`).
-   - **Rung 2 (Frontmatter $\to$ Inline propagation):** For unassigned keys, non-vacuous YAML frontmatter occurrences across the vault join via a commutative widening semilattice (`T ⊔ T = T`, `date ⊔ datetime = datetime`, incompatible concrete scalars $\to$ `text`, `multitext` top)—with static `~...~` frontmatter occurrences contributing their underlying scalar family (`number`, `checkbox` for `~p%~`, `date`, `datetime`; duration strings remain `text`) so mixing crisp `estimate: 10` and `estimate: ~8, 12, 20~` preserves `'number'`—and constrain inline occurrences one-way without inline values ever overriding frontmatter YAML types.
-   - **Rung 3 (Standalone inline assessment):** Unconstrained inline strings assess finite JSON numbers without multi-digit leading zeros (`^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`, keeping `"007"` as `text`), case-insensitive `true`/`false`, day-precision ISO `date`/`datetime` (`^\d{4}-\d{2}-\d{2}`, keeping `"4000-12"` as `text`), and—strictly on `single` (`.` / `!`) occurrences—static `48`-byte `UncertainSpec`s (`allowRelative: false`).
-3. **Symmetric projection & normalized representation:** Coerced `TypedPropertyValue` entries project back onto `PropertyOccurrence.rawValue` as native JS scalars or compact `48`-byte `UncertainSpec`s (`number` $\to$ `number`, `checkbox` $\to$ `boolean`, `date`/`datetime` $\to$ trimmed ISO `string`, `uncertain` $\to$ `UncertainSpec` seeded per occurrence from `(docPath, lowerPropertyKey, occurrenceIndex)` and inflated into Uncertain Drops on template property reads, `null` $\to$ `null` while preserving `""` inside array elements, `invalid` $\to$ raw fallback scalar so user data is never dropped). Each entry emits a Stage-0 `PropertyOccurrence` (with canonical `origin` target string, `contexts`, and `tags`), inflates lazily on Stage 2 (`note.locations.properties`, or `notes | map: locations.properties | flatten` across note arrays) into a `NormalizedPropertyLocation` carrying `{ property, contexts, tags, value, source: 'frontmatter' | 'rhizome' | 'dataview', origin }`, and merges its coerced `value` symmetrically into Stage 1 `match.properties[property]`.
+   - **Rung 2 (Frontmatter $\to$ Inline propagation):** For unassigned keys, non-vacuous YAML frontmatter occurrences across the vault join via a commutative widening semilattice (`T ⊔ T = T`, `date ⊔ datetime = datetime`, incompatible concrete scalars $\to$ `text`, `multitext` top)—with static `~...~` frontmatter occurrences contributing their underlying scalar family (`number`, `checkbox` for `~p%~`, `date`, `datetime`; duration strings remain `text`) so mixing crisp `estimate: 10` and `estimate: ~8, 12, 20~` preserves `'number'`—and constrain inline occurrences one-way without inline values ever overriding frontmatter YAML types. When frontmatter widens a list or heterogeneous YAML array to `'multitext'` (and Rung 1 `.obsidian/types.json` does not explicitly constrain the key), inline scalar occurrences and inline `[...]` arrays of that key retain per-element scalar type assessment (`number`, `boolean`, `date`/`datetime`, `UncertainSpec`, `string`).
+   - **Rung 3 (Standalone inline assessment):** Unconstrained inline strings (and unconstrained inline `[...]` elements) assess finite JSON numbers without multi-digit leading zeros (`^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$`, keeping `"007"` as `text`), case-insensitive `true`/`false`, day-precision ISO `date`/`datetime` (`^\d{4}-\d{2}-\d{2}`, keeping `"4000-12"` as `text`), and—across `single` (`.` / `!`), `pair` (`~`), and `bare` (`- k:: v`)—static `48`-byte `UncertainSpec`s (`allowRelative: false`).
+3. **Symmetric projection, case-insensitive folding, & ordered multi-occurrence concatenation:** Coerced `TypedPropertyValue` entries project back onto `PropertyOccurrence.rawValue` as native JS scalars, assessed arrays, or compact `48`-byte `UncertainSpec`s (`number` $\to$ `number`, `checkbox` $\to$ `boolean`, `date`/`datetime` $\to$ trimmed ISO `string`, `uncertain` $\to$ `UncertainSpec` seeded per occurrence from `(docPath, lowerPropertyKey, occurrenceIndex)` and inflated into Uncertain Drops on template property reads, `null` $\to$ `null` while preserving `""` inside array elements, `invalid` $\to$ raw fallback scalar so user data is never dropped). Each entry emits a Stage-0 `PropertyOccurrence` (with canonical `origin` target string, `contexts`, and `tags`), inflates lazily on Stage 2 (`note.locations.properties`, or `notes | map: locations.properties | flatten` across note arrays) into a `NormalizedPropertyLocation` carrying `{ property, contexts, tags, value, source: 'frontmatter' | 'rhizome' | 'dataview', origin }`, and merges into Stage 1 `match.properties` via `buildPropertiesViews`:
+   - **Case-insensitive key folding:** Occurrences matching on `property.toLowerCase()` fold onto a single entry in `match.properties` keyed by **first-seen casing** (YAML frontmatter key casing first when present on the note, otherwise the first inline occurrence's key casing in document order).
+   - **Ordered multi-occurrence concatenation:** Frontmatter and inline occurrences of the same folded key concatenate **in order of appearance** (frontmatter occurrence first, followed by inline occurrences top-to-bottom; array occurrences contribute their elements in order; a single non-array occurrence remains a scalar, while multiple non-vacuous occurrences or an explicit `[...]` array form an ordered array). Vacuous occurrences (`null`, `""`, `[]`) are skipped whenever at least one non-vacuous occurrence exists for that key.
 
 ## 9. Parser Failure Reports
 
