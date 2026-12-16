@@ -4,7 +4,13 @@ import {
 	invokeBddUiOverlays,
 	invokeObsidianCommand,
 } from '../bdd-harness';
-import { type BddScenarioWorld, Given, type PickleDocString, When } from '../gherkin-bridge';
+import {
+	type BddScenarioWorld,
+	Given,
+	type PickleDocString,
+	type PickleTable,
+	When,
+} from '../gherkin-bridge';
 import type { BddViewMode } from '../probes/bdd-probe-helpers';
 
 function parseViewMode(rawMode: string): BddViewMode {
@@ -96,6 +102,33 @@ When(
 		});
 	},
 );
+
+When('I set editor selections to:', async (world, table: PickleTable) => {
+	const path = requireActiveNotePath(world);
+	const rows = table.rows.slice(1);
+	const ranges = rows.map((r) => ({
+		anchor: {
+			line: Number(r.cells[0]?.value.trim() ?? '0'),
+			ch: Number(r.cells[1]?.value.trim() ?? '0'),
+		},
+		head: {
+			line: Number(r.cells[2]?.value.trim() ?? '0'),
+			ch: Number(r.cells[3]?.value.trim() ?? '0'),
+		},
+	}));
+	await invokeBddEditorSettings({
+		action: 'setSelections',
+		path,
+		ranges,
+	});
+});
+
+Given('the virtual clipboard contains {string}', async (_world, text: string) => {
+	await invokeBddEditorSettings({
+		action: 'setClipboardText',
+		text,
+	});
+});
 
 When('I type {string} in the active editor', async (world, text: string) => {
 	const path = requireActiveNotePath(world);

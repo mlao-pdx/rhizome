@@ -8,6 +8,7 @@ import {
 	type ExplainListItem,
 	formatExplainList,
 } from './list-formatter';
+import { addPartialOneTimeGlobalNotices } from './one-time-global-notices';
 import {
 	analyzeRenderPartialScope,
 	extractLayoutArgsSummary,
@@ -88,27 +89,7 @@ export function buildRenderStepItem(
 			fix: `Pass \`${leakVar}: ${leakVar}\` on the \`{% render %}\` tag so ${resolvedLabel} receives that value explicitly.`,
 		});
 	}
-	if (scopeInfo.readsNullTemplate) {
-		addCheckNoticeUnique(ctx, {
-			key: `partial-null-template:${partialId}`,
-			lead: `**Null \`@template\` Read**: Partial ${resolvedLabel} reads \`@template.*\`, which is \`null\` in a live codeblock outside \`templatesFolder\`.`,
-			fix: 'Guard `@template.*` reads with `{% if @template %}` or render inside `templatesFolder`.',
-		});
-	}
-	if (scopeInfo.readsNullActive) {
-		addCheckNoticeUnique(ctx, {
-			key: `partial-null-active:${partialId}`,
-			lead: `**Null \`@active\` Read**: Partial ${resolvedLabel} reads \`@active\`, which is \`null\` in a live codeblock outside \`templatesFolder\`.`,
-			fix: 'Use `this` to read the hosting note in live codeblocks, or render inside `templatesFolder` for one-time runs.',
-		});
-	}
-	if (scopeInfo.readsEmptyCreated) {
-		addCheckNoticeUnique(ctx, {
-			key: `partial-empty-created:${partialId}`,
-			lead: `**Empty \`@created\` Read**: Partial ${resolvedLabel} reads \`@created\`, which is \`[]\` in a live codeblock outside \`templatesFolder\`.`,
-			fix: 'Render inside `templatesFolder` to link notes staged by earlier `{% target %}` blocks during one-time runs.',
-		});
-	}
+	addPartialOneTimeGlobalNotices(ctx, partialId, resolvedLabel, scopeInfo);
 
 	const sharedEffects: string[] = [];
 	if (scopeInfo.mutatesTargetPath) sharedEffects.push('`@target`');

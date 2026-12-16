@@ -6,6 +6,10 @@ import type { RenderTelemetryCollector } from '../render-limits';
 import type { ParsedRhizomeTemplate } from '../template-engine';
 import { explainLiquidPipelineStages } from './expression-explainer';
 import type { ExplainListItem } from './list-formatter';
+import {
+	addCheckNoticeUnique,
+	checkLiveCodeblockOneTimeGlobalReads,
+} from './one-time-global-notices';
 import { formatNodeSizeBadge, resolveQueryScaleFactor } from './size-badge';
 import { buildLayoutStepItem, buildRenderStepItem } from './template-composition-steps';
 import {
@@ -48,44 +52,7 @@ export interface ScopedWalkState {
 	readonly insideConditionalOrPartial: boolean;
 }
 
-export function addCheckNoticeUnique(ctx: OutlineWalkContext, notice: TemplateCheckNotice): void {
-	if (!ctx.notices.some((n) => n.key === notice.key)) ctx.notices.push(notice);
-}
-
-const QUOTED_STR_MASK_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
-const AT_ACTIVE_REF_RE = /(?:^|[^a-zA-Z0-9_.-])@active(?![a-zA-Z0-9_-])/;
-const AT_CREATED_REF_RE = /(?:^|[^a-zA-Z0-9_.-])@created(?![a-zA-Z0-9_-])/;
-
-export function checkLiveCodeblockOneTimeGlobalReads(
-	rawExpr: string,
-	ctx: OutlineWalkContext,
-): void {
-	if (!ctx.isDynamicNullTemplate || ctx.activeFileChain.size > 0 || !rawExpr.includes('@')) {
-		return;
-	}
-	const unquoted = rawExpr.replace(QUOTED_STR_MASK_RE, ' ');
-	if (/@template\s*\./.test(unquoted)) {
-		addCheckNoticeUnique(ctx, {
-			key: 'root-null-template',
-			lead: '**Null `@template` Read**: Reads `@template.*` in a live codeblock outside `templatesFolder`, where `@template` is `null`.',
-			fix: 'Guard `@template.*` reads with `{% if @template %}` or render inside `templatesFolder`.',
-		});
-	}
-	if (AT_ACTIVE_REF_RE.test(unquoted)) {
-		addCheckNoticeUnique(ctx, {
-			key: 'root-null-active',
-			lead: '**Null `@active` Read**: Reads `@active` in a live codeblock outside `templatesFolder`, where `@active` is always `null` to keep reactive views deterministic.',
-			fix: 'Use `this` to read the hosting note in live codeblocks, or move this template inside `templatesFolder` for one-time runs.',
-		});
-	}
-	if (AT_CREATED_REF_RE.test(unquoted)) {
-		addCheckNoticeUnique(ctx, {
-			key: 'root-empty-created',
-			lead: '**Empty `@created` Read**: Reads `@created` in a live codeblock outside `templatesFolder`, where `@created` is always `[]`.',
-			fix: 'Move this template inside `templatesFolder` to link notes staged by earlier `{% target %}` blocks during one-time runs.',
-		});
-	}
-}
+export { addCheckNoticeUnique, checkLiveCodeblockOneTimeGlobalReads };
 
 export function isNonEmittingMetaTag(tpl: Template): boolean {
 	if (!(tpl instanceof Tag)) return false;
@@ -250,6 +217,7 @@ export function walkTemplatesSteps(
 				break;
 			case 'prompt':
 			case 'suggest':
+				checkLiveCodeblockOneTimeGlobalReads(tagArgs, ctx);
 				out.push({
 					lead: `**Interactive input ${headerCode}**: Skipped in sample preview.`,
 				});

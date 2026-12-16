@@ -18,7 +18,7 @@ import {
 	resolveLeafViewMode,
 } from './bdd-probe-helpers';
 import { setSeededTestPropertyType } from './bdd-property-type-helpers';
-import { injectTopRightTestIconInLeaf } from './bdd-codeblock-helpers';
+import { injectTopRightTestIconInLeaf, writeBddClipboardText } from './bdd-codeblock-helpers';
 import {
 	clickQuarantineRetryInLeaf,
 	seedQuarantinedCodeBlockSentinel,
@@ -92,6 +92,10 @@ export type BddEditorSettingsInput =
 			readonly action: 'setTestPropertyType';
 			readonly key: string;
 			readonly propertyType: ObsidianPropertyType;
+	  }
+	| {
+			readonly action: 'setClipboardText';
+			readonly text: string;
 	  };
 
 /** Output returned by `bdd-editor-settings` operations. */
@@ -306,6 +310,11 @@ export default defineProbe<BddEditorSettingsInput, BddEditorSettingsOutput>(
 			await setSeededTestPropertyType(app, plugin, input.key, input.propertyType);
 			await plugin.devFlushAndSettle();
 			return { action: 'setTestPropertyType' };
+		}
+
+		if (input.action === 'setClipboardText') {
+			writeBddClipboardText(input.text);
+			return { action: 'setClipboardText' };
 		}
 
 		throw new ProbeError(

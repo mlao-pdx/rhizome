@@ -132,7 +132,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		);
 	});
 
-	it('updates {{ @frontmatter }} while acting as a non-mutating noop on this in atCursor and dynamicCodeblock modes', async () => {
+	it('stages {{ @frontmatter }} for commit in non-reactive atCursor while staying a non-mutating noop in reactive dynamicCodeblock', async () => {
 		const hostMatch = {
 			file: { path: 'Notes/Host.md', basename: 'Host' },
 			tags: ['original-host-tag'],
@@ -143,23 +143,39 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			'{{ @trigger }}|fm={{ @frontmatter.state }}|this={{ this.properties.state }}|tags={{ this.tags | join: "," }}',
 		].join('\n');
 
-		for (const trigger of ['atCursor', 'dynamicCodeblock'] as const) {
-			const res = await renderRhizomeTemplate(source, {
-				runQueries: async () => ({}),
-				resolveHost: async () => hostMatch,
-				runtimeContext: {
-					sourcePath: 'Notes/Host.md',
-					trigger,
-					referenceTimeMs: PINNED_MS,
-					timeZone: 'UTC',
-				},
-			});
-			expect(res.ok).toBe(true);
-			expect(res.markdown).toBe(
-				`${trigger}|fm=mutated|this=host-state|tags=original-host-tag`,
-			);
-			expect(res.frontmatter).toBeUndefined();
-		}
+		const reactiveRes = await renderRhizomeTemplate(source, {
+			runQueries: async () => ({}),
+			resolveHost: async () => hostMatch,
+			runtimeContext: {
+				sourcePath: 'Notes/Host.md',
+				trigger: 'dynamicCodeblock',
+				referenceTimeMs: PINNED_MS,
+				timeZone: 'UTC',
+			},
+		});
+		expect(reactiveRes.ok).toBe(true);
+		expect(reactiveRes.markdown).toBe(
+			'dynamicCodeblock|fm=mutated|this=host-state|tags=original-host-tag',
+		);
+		expect(reactiveRes.frontmatter).toBeUndefined();
+
+		const atCursorRes = await renderRhizomeTemplate(source, {
+			runQueries: async () => ({}),
+			resolveHost: async () => hostMatch,
+			runtimeContext: {
+				sourcePath: 'Notes/Host.md',
+				trigger: 'atCursor',
+				isReactive: false,
+				referenceTimeMs: PINNED_MS,
+				timeZone: 'UTC',
+			},
+		});
+		expect(atCursorRes.ok).toBe(true);
+		expect(atCursorRes.markdown).toBe(
+			'atCursor|fm=mutated|this=host-state|tags=original-host-tag',
+		);
+		expect(atCursorRes.hasFrontmatterMutations).toBe(true);
+		expect(atCursorRes.frontmatter).toEqual({ state: 'mutated', tags: 'new-tag' });
 	});
 
 	it('emits INVALID_FRONTMATTER_TAG_ARGS on empty, literal-without-as, named key:value, or trailing-comma arguments', async () => {

@@ -9,6 +9,7 @@ import {
 	type TemplateInputState,
 	type TemplatePlatformFlags,
 	type TemplateRenderResult,
+	type TemplateTrigger,
 	type TopLevelRhizomeBlock,
 	type VaultQueryMatch,
 } from '@core/templates';
@@ -32,6 +33,14 @@ export interface RenderPreflightBlockParams {
 	readonly parsed: ParsedRhizomeTemplate;
 	readonly hasPriorErrors: boolean;
 	readonly createdNotes: readonly VaultQueryMatch[];
+	readonly trigger?: TemplateTrigger | undefined;
+	readonly sourcePath?: string | undefined;
+	readonly headingLevel?: number | undefined;
+	readonly enableTargetStaging?: boolean | undefined;
+	readonly activeBaseDoc?: NormalizedDocument | null | undefined;
+	readonly selections?: readonly string[] | undefined;
+	readonly selection?: string | undefined;
+	readonly clipboard?: string | undefined;
 	readonly initialTargetPath?: string | undefined;
 	readonly headingState?: HeadingContextState | undefined;
 	readonly initialFrontmatter?: Readonly<Record<string, unknown>> | undefined;
@@ -45,11 +54,18 @@ export async function renderPreflightTemplateBlock(
 	params: RenderPreflightBlockParams,
 ): Promise<TemplateRenderResult> {
 	const { plugin, session, options, block, parsed } = params;
+	const effectiveTrigger: TemplateTrigger = params.trigger ?? 'newNote';
+	const effectiveSourcePath = params.sourcePath ?? params.templateFile.path;
+	const needsResolveHost =
+		block.fromPath !== null ||
+		(effectiveTrigger === 'atCursor' &&
+			params.enableTargetStaging !== true &&
+			params.activeBaseDoc == null);
 	return renderPreparsedRhizomeTemplate(block.source, parsed, {
 		folders: session.folderConfig,
 		fromPath: block.fromPath,
 		readTemplateFile: (relPath) => session.readPartialOrLayoutFile(relPath),
-		...(block.fromPath !== null
+		...(needsResolveHost
 			? {
 					resolveHost: (sp) => resolveVaultHostMatch(plugin, session.resolvedConfig, sp),
 				}
@@ -58,6 +74,11 @@ export async function renderPreflightTemplateBlock(
 			plugin.query(qMap, {
 				timeZone: session.timeZone,
 				referenceTimeMs: session.referenceTimeMs,
+				...(effectiveTrigger === 'atCursor' &&
+				params.enableTargetStaging !== true &&
+				effectiveSourcePath.length > 0
+					? { sourcePath: effectiveSourcePath }
+					: {}),
 				...(block.fromPath !== null ? { pinnedFromPath: block.fromPath } : {}),
 				...(lazyOpts?.hostDoc !== undefined ? { hostDoc: lazyOpts.hostDoc } : {}),
 				...(lazyOpts?.priorQueryPaths !== undefined
@@ -65,13 +86,13 @@ export async function renderPreflightTemplateBlock(
 					: {}),
 			}),
 		runtimeContext: {
-			sourcePath: params.templateFile.path,
+			sourcePath: effectiveSourcePath,
 			referenceTimeMs: session.referenceTimeMs,
 			timeZone: session.timeZone,
 			vault: session.vaultName,
 			language: session.language,
 			platform: params.platformFlags,
-			headingLevel: 0,
+			headingLevel: params.headingLevel ?? 0,
 			...(params.headingState !== undefined ? { headingState: params.headingState } : {}),
 			...(params.initialFrontmatter !== undefined
 				? { initialFrontmatter: params.initialFrontmatter }
@@ -79,19 +100,29 @@ export async function renderPreflightTemplateBlock(
 			...(params.hasInitialFrontmatterMutations !== undefined
 				? { hasInitialFrontmatterMutations: params.hasInitialFrontmatterMutations }
 				: {}),
-			trigger: 'newNote',
+			trigger: effectiveTrigger,
 			isReactive: false,
 			renderBudget: params.renderBudget,
 			tabMode: block.tabMode,
 			template: session.templateMeta,
 			activeNote: session.activeNote,
+			...(params.activeBaseDoc !== undefined ? { activeBaseDoc: params.activeBaseDoc } : {}),
 			createdNotes: params.createdNotes,
+			...(params.selections !== undefined ? { selections: params.selections } : {}),
+			...(params.selection !== undefined ? { selection: params.selection } : {}),
+			...(params.clipboard !== undefined ? { clipboard: params.clipboard } : {}),
+			...(params.enableTargetStaging !== undefined
+				? { enableTargetStaging: params.enableTargetStaging }
+				: {}),
 			...(params.initialTargetPath !== undefined
 				? { initialTargetPath: params.initialTargetPath }
 				: {}),
 			blockIndex: params.blockIndex,
 			claimRegistry: params.claimRegistry,
 			resolvedConfig: session.resolvedConfig,
+			resolveLinkPath: (rawTarget, linkSourcePath) =>
+				plugin.app.metadataCache.getFirstLinkpathDest?.(rawTarget, linkSourcePath)?.path ??
+				null,
 			configDir: plugin.app.vault.configDir,
 			rhizomeFolder: plugin.settings.rhizomeFolder,
 			hostPinned: block.fromPath !== null,

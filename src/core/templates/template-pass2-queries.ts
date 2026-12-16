@@ -12,6 +12,7 @@ import { resolveDynamicQueryCutoff } from './query-tag';
 import type { RenderTelemetryCollector } from './render-limits';
 import { buildRhizomeTemplateContext } from './template-context';
 import { formatTemplateDiagnosticsMarkdown } from './template-error-formatting';
+import { isDynamicVirtualHostContext } from './template-one-time-globals';
 import type { LazyQueryExecutionResult } from './template-target-state';
 import type {
 	ExtractedQueryBlock,
@@ -78,8 +79,7 @@ export async function preparePass2Queries(
 	const rawSafePayload: Readonly<Record<string, unknown[]>> =
 		payload && typeof payload === 'object' ? payload : Object.freeze({});
 	const isNewNoteLazyMode =
-		runtimeContext?.trigger === 'newNote' &&
-		runtimeContext?.hostPinned !== true &&
+		isDynamicVirtualHostContext(runtimeContext, runtimeContext?.hostPinned === true) &&
 		typeof lazyRunQueries === 'function';
 	const partitioned = isNewNoteLazyMode ? partitionNewNoteQueries(queries) : null;
 	const pass15Queries = partitioned ? partitioned.staticQueries : queries;

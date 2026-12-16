@@ -11,6 +11,7 @@ import { markSensitive } from './logger-format';
 import { resolveTemplateFolderLadder } from './template-folder-ladder';
 import { resolveExecutableMappedTemplateFile } from './template-mapping-resolver';
 import { executeCreateNoteFromTemplate, executeInsertFromTemplate } from './template-runner';
+import { readPartialOrLayoutFile } from './template-session';
 
 /** Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"newNote"`. */
 export function openCreateNoteFromTemplatePicker(
@@ -103,23 +104,43 @@ export function runNewNoteFromTemplateCommand(
 	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.runNewNoteCommand') : promise;
 }
 
-/** Discovers executable templates in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`. */
+/** Discovers eligible templates (`>= 1` `InsertBlock`) in `<rhizomeFolder>/templates` and opens `TemplatePickerModal` for `"atCursor"`. */
 export function openInsertFromTemplatePicker(
 	plugin: RhizomePlugin,
 	editor: Editor,
 	hostFile: TFile | null,
 ): Promise<void> {
 	const run = async (): Promise<void> => {
+		if (!hostFile || hostFile.extension.toLowerCase() !== 'md') {
+			new Notice(
+				'Open a Markdown note in an active editor before inserting from a template.',
+			);
+			return;
+		}
 		const folderConfig: TemplateFolderConfig = {
 			rhizomeFolder: plugin.settings.rhizomeFolder,
 			configDir: plugin.app.vault.configDir,
 		};
-		const items = await discoverExecutableTemplates(plugin.app, folderConfig);
+		const readTemplateFile = (relPath: string): Promise<string | null> =>
+			readPartialOrLayoutFile(plugin.app, relPath);
+		const items = await discoverExecutableTemplates(plugin.app, folderConfig, {
+			requireInsertBlock: true,
+			readTemplateFile,
+		});
 		if (items.length === 0) {
 			const resolved = resolveTemplateFolders(folderConfig);
-			new Notice(
-				`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
-			);
+			const anyExecutable = await discoverExecutableTemplates(plugin.app, folderConfig, {
+				readTemplateFile,
+			});
+			if (anyExecutable.length > 0) {
+				new Notice(
+					`No insertable templates found in "${resolved.templatesFolder}" — templates where every codeblock uses {% target %} only create notes.`,
+				);
+			} else {
+				new Notice(
+					`No templates with a \`\`\`rhizome or \`\`\`rhizome-sample codeblock found in "${resolved.templatesFolder}".`,
+				);
+			}
 			return;
 		}
 		new TemplatePickerModal(plugin.app, items, 'atCursor', (chosen) => {

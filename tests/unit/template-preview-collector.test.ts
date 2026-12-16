@@ -439,7 +439,23 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 		expect(openedModals).toHaveLength(2);
 		expect(h.contents.get('Episodes/Pilot.md')?.trim()).toBe('Lead: Bob');
 
-		// 4. InsertFromTemplate aborts with zero editor replacements when cancelled on Escape
+		// 4. InsertFromTemplate aborts with zero editor replacements or vault writes when cancelled on Escape
+		openedModals.length = 0;
+		const hostFile = h.putNote('Notes/InsertHost.md', '# Host\n');
+		const mixedInsertTpl = h.putNote(
+			'◊Rhizome/templates/EpisodeInsert.md',
+			[
+				'```rhizome closed',
+				'{% prompt ep %}',
+				'{% target ("Episodes/" | append: @input.ep) %}',
+				'Created episode {{ @input.ep }}',
+				'```',
+				'',
+				'```rhizome',
+				'Inserted link: {{ @created[0] | wikilink }}',
+				'```',
+			].join('\n'),
+		);
 		let editorReplaced = false;
 		const fakeEditor = {
 			getCursor: () => ({ line: 0, ch: 0 }),
@@ -447,11 +463,17 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 				editorReplaced = true;
 			},
 		} as unknown as Editor;
-		const insertCancelRun = executeInsertFromTemplate(h.plugin, fakeEditor, null, createTpl);
+		const insertCancelRun = executeInsertFromTemplate(
+			h.plugin,
+			fakeEditor,
+			hostFile,
+			mixedInsertTpl,
+		);
 		await vi.waitFor(() => expect(openedModals.at(-1)).toBeInstanceOf(PromptModal));
 		openedModals.at(-1)?.close();
 		const insertCancelRes = await insertCancelRun;
 		expect(insertCancelRes.cancelled).toBe(true);
 		expect(editorReplaced).toBe(false);
+		expect(h.contents.has('Episodes/Untitled.md')).toBe(false);
 	});
 });

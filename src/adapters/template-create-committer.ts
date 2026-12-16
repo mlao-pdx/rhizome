@@ -20,11 +20,25 @@ import {
 } from './template-target-resolver';
 import { ensureVaultParentFolders } from './vault-target-tree';
 
+export interface ActiveTargetFocusTarget {
+	readonly leaf: WorkspaceLeaf;
+	readonly file: TFile;
+	readonly staged: StagedTargetNote;
+}
+
 export interface CreateRunnerOutcome {
 	readonly ok: boolean;
 	readonly cancelled?: boolean | undefined;
 	readonly createdFiles: readonly TFile[];
 	readonly errorGroups: readonly TemplateBlockErrorGroup[];
+	readonly targetActiveStaged?: ActiveTargetFocusTarget | null | undefined;
+	readonly openedBackgroundTab?: boolean | undefined;
+}
+
+export interface CommitStagedNotesOptions {
+	readonly trigger?: 'newNote' | 'atCursor' | undefined;
+	readonly errorModalTitle?: string | undefined;
+	readonly deferActiveLeafFocus?: boolean | undefined;
 }
 
 export interface StagedTargetNote {
@@ -55,7 +69,10 @@ export async function commitStagedTargetNotes(
 	templateFile: TFile,
 	claimRegistry: TargetPathClaimRegistry,
 	stagedOrder: readonly StagedTargetNote[],
+	options?: CommitStagedNotesOptions,
 ): Promise<CreateRunnerOutcome> {
+	const trigger = options?.trigger ?? 'newNote';
+	const deferFocus = options?.deferActiveLeafFocus === true;
 	claimRegistry.resetLoadedDirectories();
 	const committedFiles: TFile[] = [];
 	let newlyCreatedCount = 0;
@@ -70,11 +87,7 @@ export async function commitStagedTargetNotes(
 
 	const priorActiveLeaf = plugin.app.workspace.getMostRecentLeaf();
 	let targetActiveLeaf: WorkspaceLeaf | null = null;
-	let targetActiveStaged: {
-		readonly leaf: WorkspaceLeaf;
-		readonly file: TFile;
-		readonly staged: StagedTargetNote;
-	} | null = null;
+	let targetActiveStaged: ActiveTargetFocusTarget | null = null;
 	let openedBackgroundTab = false;
 	let activeStaged: StagedTargetNote | undefined;
 
@@ -156,16 +169,19 @@ export async function commitStagedTargetNotes(
 				const existingLeaf = findOpenMarkdownLeafForPath(plugin.app, committedFile.path);
 				if (existingLeaf !== null) {
 					if (shouldActivate) {
-						plugin.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
+						if (!deferFocus) {
+							plugin.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
+						}
 						targetActiveLeaf = existingLeaf;
 						targetActiveStaged = { leaf: existingLeaf, file: committedFile, staged };
 					}
 				} else {
 					const leaf = plugin.app.workspace.getLeaf('tab');
-					await leaf.openFile(committedFile, { active: shouldActivate });
+					await leaf.openFile(committedFile, { active: shouldActivate && !deferFocus });
 					if (shouldActivate) {
 						targetActiveLeaf = leaf;
 						targetActiveStaged = { leaf, file: committedFile, staged };
+						if (deferFocus) openedBackgroundTab = true;
 					} else {
 						openedBackgroundTab = true;
 					}
@@ -180,7 +196,7 @@ export async function commitStagedTargetNotes(
 			`Failed to save target note ${markSensitive(failedPath)} from template ${markSensitive(templateFile.path)}`,
 			{
 				source: 'template.commit',
-				trigger: 'newNote',
+				trigger,
 				error: markSensitive(rawErrMsg),
 			},
 		);
@@ -210,7 +226,7 @@ export async function commitStagedTargetNotes(
 				? `"${templateFile.path}" could not save notes. No changes were made to your vault.`
 				: `"${templateFile.path}" encountered an error after saving ${committedFiles.length} note(s).`;
 		new TemplateErrorModal(plugin.app, {
-			title: 'Cannot create note from template',
+			title: options?.errorModalTitle ?? 'Cannot create note from template',
 			templateFile,
 			errorGroups,
 			summaryText,
@@ -218,19 +234,21 @@ export async function commitStagedTargetNotes(
 		return { ok: false, createdFiles: committedFiles, errorGroups };
 	}
 
-	const desiredLeaf = targetActiveLeaf ?? priorActiveLeaf;
-	if (openedBackgroundTab && desiredLeaf !== null) {
-		plugin.app.workspace.setActiveLeaf(desiredLeaf, { focus: targetActiveLeaf !== null });
-	}
-	if (targetActiveStaged !== null) {
-		await applyCommittedLeafCursorSelections(
-			plugin.app,
-			targetActiveStaged.leaf,
-			targetActiveStaged.file,
-			targetActiveStaged.staged.bodyCursorSelections,
-			targetActiveStaged.staged.defaultCaretBodyOffset,
-			targetActiveStaged.staged.hasFrontmatterMutations,
-		);
+	if (!deferFocus) {
+		const desiredLeaf = targetActiveLeaf ?? priorActiveLeaf;
+		if (openedBackgroundTab && desiredLeaf !== null) {
+			plugin.app.workspace.setActiveLeaf(desiredLeaf, { focus: targetActiveLeaf !== null });
+		}
+		if (targetActiveStaged !== null) {
+			await applyCommittedLeafCursorSelections(
+				plugin.app,
+				targetActiveStaged.leaf,
+				targetActiveStaged.file,
+				targetActiveStaged.staged.bodyCursorSelections,
+				targetActiveStaged.staged.defaultCaretBodyOffset,
+				targetActiveStaged.staged.hasFrontmatterMutations,
+			);
+		}
 	}
 
 	plugin.loggerAdapter?.log(
@@ -238,7 +256,7 @@ export async function commitStagedTargetNotes(
 		`Applied ${committedFiles.length} note(s) from template ${markSensitive(templateFile.path)}`,
 		{
 			source: 'template.run',
-			trigger: 'newNote',
+			trigger,
 			created: newlyCreatedCount,
 			updated: updatedCount,
 		},
@@ -252,5 +270,11 @@ export async function commitStagedTargetNotes(
 		new Notice(`${noun} ${committedFiles.length} notes from "${templateFile.basename}".`);
 	}
 
-	return { ok: true, createdFiles: committedFiles, errorGroups: [] };
+	return {
+		ok: true,
+		createdFiles: committedFiles,
+		errorGroups: [],
+		targetActiveStaged,
+		openedBackgroundTab,
+	};
 }

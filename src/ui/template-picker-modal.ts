@@ -1,10 +1,12 @@
-import { type App, type FuzzyMatch, FuzzySuggestModal, type TFile } from 'obsidian';
+import { type App, type FuzzyMatch, FuzzySuggestModal, normalizePath, type TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import {
 	compareFolderPathsNaturally,
 	extractTemplateDisplayPath,
 	extractTopLevelRhizomeBlocks,
+	isParsedBlockCreateBlock,
 	isPathInTemplatesFolder,
+	parseRhizomeTemplatePass1Async,
 	resolveTemplateFolders,
 	type TemplateFolderConfig,
 	type TemplateTrigger,
@@ -25,15 +27,49 @@ export interface DiscoveredTemplateItem {
 	readonly blockCount: number;
 }
 
+export interface DiscoverExecutableTemplatesOptions {
+	readonly requireInsertBlock?: boolean | undefined;
+	readonly readTemplateFile?: ((vaultRelativePath: string) => Promise<string | null>) | undefined;
+}
+
+function createDefaultVaultTemplateReader(
+	app: App,
+): (vaultRelativePath: string) => Promise<string | null> {
+	return async (vaultRelativePath: string): Promise<string | null> => {
+		const normalized = normalizePath(vaultRelativePath);
+		const matched = app.vault.getFileByPath(normalized);
+		if (matched) {
+			const cache = app.metadataCache.getFileCache(matched);
+			if (
+				hasInternalRhizomeFlag(
+					cache?.frontmatter,
+					INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
+				)
+			) {
+				return null;
+			}
+			return app.vault.cachedRead(matched);
+		}
+		try {
+			return await app.vault.adapter.read(normalized);
+		} catch {
+			return null;
+		}
+	};
+}
+
 /**
  * Discovers all Markdown notes inside `templatesFolder` that contain at least one top-level
- * fenced `rhizome` codeblock, sorted alphabetically by relative path.
+ * fenced `rhizome` codeblock (and at least one `InsertBlock` when `requireInsertBlock` is set),
+ * sorted naturally by relative path.
  */
 export async function discoverExecutableTemplates(
 	app: App,
 	folderConfig: TemplateFolderConfig,
+	options?: DiscoverExecutableTemplatesOptions,
 ): Promise<DiscoveredTemplateItem[]> {
 	const resolved = resolveTemplateFolders(folderConfig);
+	const readTemplateFile = options?.readTemplateFile ?? createDefaultVaultTemplateReader(app);
 	const candidates = app.vault.getMarkdownFiles().filter((file) => {
 		if ((file as { deleted?: boolean }).deleted || !file.path.toLowerCase().endsWith('.md')) {
 			return false;
@@ -56,9 +92,29 @@ export async function discoverExecutableTemplates(
 		} catch {
 			continue;
 		}
-		const blocks = extractTopLevelRhizomeBlocks(text);
+		const blocks = extractTopLevelRhizomeBlocks(text, {
+			configDir: folderConfig.configDir,
+		});
 		if (blocks.length === 0) {
 			continue;
+		}
+		if (options?.requireInsertBlock === true) {
+			let hasInsertBlock = false;
+			for (const block of blocks) {
+				const parsed = await parseRhizomeTemplatePass1Async(
+					block.source,
+					folderConfig,
+					readTemplateFile,
+					block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
+				);
+				if (!isParsedBlockCreateBlock(parsed, block.source)) {
+					hasInsertBlock = true;
+					break;
+				}
+			}
+			if (!hasInsertBlock) {
+				continue;
+			}
 		}
 		const displayPath = extractTemplateDisplayPath(file.path, resolved.templatesFolder);
 		const slashIdx = displayPath.lastIndexOf('/');

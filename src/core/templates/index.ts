@@ -68,6 +68,7 @@ export * from './template-input-state';
 export * from './interactive-layout-warnings';
 export * from './interactive-loop-validator';
 export * from './interactive-tags';
+export * from './template-one-time-globals';
 export * from './template-target-state';
 export * from './template-context';
 export * from './template-engine';

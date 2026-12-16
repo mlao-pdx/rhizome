@@ -43,6 +43,7 @@ import {
 	type NormalizedLocations,
 	type NormalizedTask,
 	type ResolvedEngineConfig,
+	type ResolveLinkPathFn,
 	type SourceSpan,
 } from '@core/search';
 
@@ -66,16 +67,14 @@ export type {
 };
 
 /**
- * Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
- * across `shallowClonePlainRecord` in `| cumulative`) so downstream renderers (`| table`,
- * `| list`, `| heading`) reliably recognize buckets even when rollup keys are attached.
+ *Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
+ * across `shallowClonePlainRecord` in `| cumulative`) for downstream renderers.
  */
 export const GROUP_BY_BUCKET_SYMBOL = Symbol.for('rhizome.groupByBucket');
 
 /**
  * Shared frozen null-prototype base for `VaultQueryMatch` and `TemplateMetadataObject`,
- * providing a single non-enumerable Stage-2 `locations` getter while keeping `Object.keys()`
- * restricted to the 11 Stage-1 note fields (and blocking `Object.prototype` access).
+ * providing a non-enumerable Stage-2 `locations` getter while blocking `Object.prototype` access.
  */
 export const NULL_MATCH_PROTO: object = Object.freeze(
 	Object.defineProperty(Object.create(null) as object, 'locations', {
@@ -362,10 +361,7 @@ export interface TemplatePlatformFlags {
 	readonly isSafari: boolean;
 }
 
-/**
- * Pure runtime environment metadata injected into Pass 2 template rendering to populate
- * root globals (`vault`, `tz`, `language`, `platform.*`) and pin relative temporal literals.
- */
+/** Runtime environment metadata injected into Pass 2 template rendering. */
 export interface TemplateRuntimeContext {
 	readonly sourcePath?: string | undefined;
 	readonly referenceTimeMs?: number | undefined;
@@ -383,7 +379,12 @@ export interface TemplateRuntimeContext {
 	readonly tabMode?: TemplateTargetTabMode | undefined;
 	readonly template?: TemplateMetadataObject | null | undefined;
 	readonly activeNote?: VaultQueryMatch | NormalizedDocument | null | undefined;
+	readonly activeBaseDoc?: NormalizedDocument | null | undefined;
 	readonly createdNotes?: readonly (VaultQueryMatch | NormalizedDocument)[] | undefined;
+	readonly selections?: readonly string[] | undefined;
+	readonly selection?: string | undefined;
+	readonly clipboard?: string | undefined;
+	readonly enableTargetStaging?: boolean | undefined;
 	readonly initialTargetPath?: string | undefined;
 	readonly blockIndex?: number | undefined;
 	readonly claimRegistry?: TargetPathClaimPort | undefined;
@@ -395,15 +396,13 @@ export interface TemplateRuntimeContext {
 	readonly contentPort?: ContentPort | undefined;
 	readonly inputPort?: InteractiveInputPort | undefined;
 	readonly inputState?: TemplateInputState | undefined;
+	readonly resolveLinkPath?: ResolveLinkPathFn | undefined;
 	readonly resolveTargetDocument?:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
 		| undefined;
 }
 
-/**
- * Host callbacks injected into `renderRhizomeTemplate` to execute batched vault queries
- * and read vault-scoped template partials/layouts without coupling `@core/templates` to Obsidian.
- */
+/** Host callbacks injected into `renderRhizomeTemplate` without coupling `@core/templates` to Obsidian. */
 export interface TemplateExecutionCallbacks {
 	runQueries(
 		queries: Readonly<Record<string, string>>,

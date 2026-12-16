@@ -44,6 +44,8 @@ interface BddClipboardState {
 	targetObj: object | null;
 	hadOwnWriteText: boolean;
 	originalWriteTextDescriptor: PropertyDescriptor | undefined;
+	hadOwnReadText: boolean;
+	originalReadTextDescriptor: PropertyDescriptor | undefined;
 }
 
 interface WindowWithCodeblockBdd {
@@ -59,12 +61,14 @@ function getClipboardState(): BddClipboardState {
 			targetObj: null,
 			hadOwnWriteText: false,
 			originalWriteTextDescriptor: undefined,
+			hadOwnReadText: false,
+			originalReadTextDescriptor: undefined,
 		};
 	}
 	return g.__rhizomeBddClipboard;
 }
 
-/** Installs an in-window virtual `clipboard.writeText` shim so BDD never touches OS clipboard. */
+/** Installs an in-window virtual `clipboard.writeText`/`readText` shim so BDD never touches OS clipboard. */
 export function installBddClipboardShim(): void {
 	if (typeof navigator === 'undefined' || !navigator.clipboard) return;
 	const state = getClipboardState();
@@ -76,6 +80,8 @@ export function installBddClipboardShim(): void {
 	state.targetObj = target;
 	state.hadOwnWriteText = Object.prototype.hasOwnProperty.call(target, 'writeText');
 	state.originalWriteTextDescriptor = Object.getOwnPropertyDescriptor(target, 'writeText');
+	state.hadOwnReadText = Object.prototype.hasOwnProperty.call(target, 'readText');
+	state.originalReadTextDescriptor = Object.getOwnPropertyDescriptor(target, 'readText');
 	Object.defineProperty(target, 'writeText', {
 		configurable: true,
 		writable: true,
@@ -83,12 +89,22 @@ export function installBddClipboardShim(): void {
 			state.buffer = String(text);
 		},
 	});
+	Object.defineProperty(target, 'readText', {
+		configurable: true,
+		writable: true,
+		value: async (): Promise<string> => state.buffer,
+	});
 	state.installed = true;
 }
 
 /** Reads the current string written to the virtual BDD clipboard buffer. */
 export function readBddClipboardText(): string {
 	return getClipboardState().buffer;
+}
+
+/** Seeds the virtual BDD clipboard buffer for `@clipboard` tests. */
+export function writeBddClipboardText(text: string): void {
+	getClipboardState().buffer = String(text);
 }
 
 /** Clears the virtual clipboard buffer, releases any held standby gate, and removes test icons. */
@@ -103,7 +119,7 @@ export function resetBddCodeblockTestState(plugin: RhizomePlugin): void {
 	}
 }
 
-/** Restores the original `clipboard.writeText` descriptor on suite teardown. */
+/** Restores the original `clipboard.writeText`/`readText` descriptors on suite teardown. */
 export function restoreBddClipboardShim(plugin: RhizomePlugin): void {
 	resetBddCodeblockTestState(plugin);
 	const state = getClipboardState();
@@ -113,9 +129,15 @@ export function restoreBddClipboardShim(plugin: RhizomePlugin): void {
 	} else {
 		Reflect.deleteProperty(state.targetObj, 'writeText');
 	}
+	if (state.hadOwnReadText && state.originalReadTextDescriptor) {
+		Object.defineProperty(state.targetObj, 'readText', state.originalReadTextDescriptor);
+	} else {
+		Reflect.deleteProperty(state.targetObj, 'readText');
+	}
 	state.installed = false;
 	state.targetObj = null;
 	state.originalWriteTextDescriptor = undefined;
+	state.originalReadTextDescriptor = undefined;
 }
 
 function normalizeText(value: string | null | undefined): string {

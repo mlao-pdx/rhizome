@@ -549,6 +549,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 				name: string;
 				hotkeys?: unknown;
 				editorCallback?: unknown;
+				editorCheckCallback?: (checking: boolean, ed: unknown, ctx: unknown) => boolean;
 			}>;
 			registeredCleanups: Array<() => unknown>;
 		};
@@ -570,7 +571,15 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(insertFromTplCmd).toBeDefined();
 		expect(insertFromTplCmd?.name).toBe('Insert from template');
 		expect(insertFromTplCmd?.hotkeys).toBeUndefined();
-		expect(typeof insertFromTplCmd?.editorCallback).toBe('function');
+		expect(typeof insertFromTplCmd?.editorCheckCallback).toBe('function');
+		expect(insertFromTplCmd?.editorCheckCallback?.(true, {}, { file: null })).toBe(false);
+		expect(
+			insertFromTplCmd?.editorCheckCallback?.(
+				true,
+				{},
+				{ file: makeTFile('notes/active.md') },
+			),
+		).toBe(true);
 
 		const unsub = plugin.inlineHostResolver.subscribe('notes/a.md', { onChange: () => {} });
 		expect(plugin.inlineHostResolver.activePathCount).toBe(1);

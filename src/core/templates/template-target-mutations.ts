@@ -139,7 +139,7 @@ export async function applyTargetPathMutation(
 		state.tabMode = tabMode;
 	}
 
-	if (state.trigger !== 'newNote') {
+	if (!state.targetStaging) {
 		state.targetPath = validatedPath;
 		state.targetSkipped = false;
 		state.existingBaseDoc = null;
@@ -193,6 +193,7 @@ export async function applyTargetPathMutation(
 						state.frontmatterSnapshot,
 						state.hasFrontmatterMutations,
 						state.resolvedConfig,
+						state.resolveLinkPath,
 					)
 				: buildVirtualNormalizedDocument(
 						resolvedPath,
@@ -221,7 +222,10 @@ export function applyFrontmatterMutation(
 	state.hasFrontmatterMutations = true;
 	state.rootRecord['@frontmatter'] = snapshot;
 
-	if (state.trigger === 'newNote' && !state.hostPinned) {
+	if (
+		(state.targetStaging || (!state.isReactive && state.existingBaseDoc !== null)) &&
+		!state.hostPinned
+	) {
 		const nextDoc =
 			state.existingBaseDoc !== null
 				? overlayFrontmatterOnExistingDocument(
@@ -229,6 +233,7 @@ export function applyFrontmatterMutation(
 						snapshot,
 						true,
 						state.resolvedConfig,
+						state.resolveLinkPath,
 					)
 				: buildVirtualNormalizedDocument(
 						state.targetPath,

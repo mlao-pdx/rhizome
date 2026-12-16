@@ -56,7 +56,20 @@ export function registerRhizomeCommands(plugin: RhizomePlugin): void {
 	plugin.addCommand({
 		id: 'insert-from-template',
 		name: 'Insert from template',
-		editorCallback: (ed, ctx) => void openInsertFromTemplatePicker(plugin, ed, ctx.file),
+		editorCheckCallback: (checking, ed, ctx) => {
+			const file = ctx.file;
+			if (
+				!file ||
+				typeof file.extension !== 'string' ||
+				file.extension.toLowerCase() !== 'md'
+			) {
+				return false;
+			}
+			if (!checking) {
+				void openInsertFromTemplatePicker(plugin, ed, file);
+			}
+			return true;
+		},
 	});
 	plugin.addCommand({
 		id: 'insert-inline-expression',

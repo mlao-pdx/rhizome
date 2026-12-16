@@ -62,6 +62,7 @@ export async function runConcatenatedInsertBlocksPreflight(
 		fileLineOffsets?: ReadonlyMap<string, number>,
 	) => void,
 	errorGroups: TemplateBlockErrorGroup[],
+	clipboard: string = '',
 ): Promise<TemplatePreflightOutcome> {
 	if (parsedEntries.length === 0) {
 		return {
@@ -140,6 +141,9 @@ export async function runConcatenatedInsertBlocksPreflight(
 			parsed,
 			hasPriorErrors: errorGroups.length > 0,
 			createdNotes: EMPTY_FROZEN_ARRAY,
+			selections: session.selections ?? EMPTY_FROZEN_ARRAY,
+			selection: session.selection ?? '',
+			clipboard,
 			initialTargetPath: sharedTargetPath,
 			headingState,
 			initialFrontmatter: mergedFrontmatter,

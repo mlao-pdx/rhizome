@@ -100,7 +100,7 @@ Feature: Shipped baseline one-time template note creation and single-cursor inse
       When I click the "Close" button in the active modal
       Then no modal should be open
 
-  Rule: Insert from template renders against the active host note, shifts relative headings, handles errors inline, and reverts with one Undo
+  Rule: Insert from template renders against the active host note, shifts relative headings, aborts preflight on errors, and reverts with one Undo
     Scenario: Insert from template resolves this metadata, shifts relative headings under H2, and reverts multi-block output in a single Undo
       Given a template "Section Snippet" in "Test/_rhizome" with content:
         """markdown
@@ -136,7 +136,7 @@ Feature: Shipped baseline one-time template note creation and single-cursor inse
       Then the active editor text should not contain "### Summary for Helios"
       And the active editor text should not contain "Follow-up checklist ready."
 
-    Scenario: Insert from template falls back to an inline danger callout when a block has an error without opening TemplateErrorModal
+    Scenario: Insert from template aborts preflight with zero editor mutations and opens TemplateErrorModal when a block has an error
       Given a template "Broken Insert" in "Test/_rhizome" with content:
         """markdown
         ```rhizome
@@ -153,6 +153,8 @@ Feature: Shipped baseline one-time template note creation and single-cursor inse
       And I place the cursor at line 2 column 0
       And I run command "rhizome:insert-from-template"
       And I choose template "Broken Insert" in the template picker
+      Then the template error modal should show code "TEMPLATE_SYNTAX_ERROR"
+      When I click the "Close" button in the active modal
       Then no modal should be open
-      And the active editor text should contain "> [!danger]"
-      And the active editor text should contain "TEMPLATE_SYNTAX_ERROR"
+      And the active editor text should not contain "> [!danger]"
+      And the active editor text should not contain "TEMPLATE_SYNTAX_ERROR"

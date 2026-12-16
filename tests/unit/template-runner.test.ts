@@ -316,10 +316,10 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(openedModals[0]?.title).toBe('Cannot create note from template');
 	});
 
-	it('joins multi-block outputs with \\n\\n via editor.replaceSelection in atCursor mode and leaves host this untouched', async () => {
+	it('executes CreateBlocks and joins InsertBlocks with \\n\\n in atCursor mode while staging frontmatter onto ActiveNote', async () => {
 		const h = await createRunnerHarness('Notes/Host.md');
 		const hostFile = h.putNote('Notes/Host.md', '## Section\n\n', {
-			frontmatter: { status: 'draft' },
+			frontmatter: { status: 'draft', keep: 'yes' },
 			headings: [{ heading: 'Section', level: 2, position: { start: { line: 0 } } }],
 		});
 		h.putNote('Projects/Pinned.md', 'body', {
@@ -328,14 +328,18 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const tpl = h.putNote(
 			'◊Rhizome/templates/Snippet.md',
 			[
+				'```rhizome closed',
+				'{%- target "Companions/SideNote" -%}',
+				'Companion for {{ @active.file.basename }}',
+				'```',
+				'',
 				'```rhizome',
-				'{%- target "Ignored/InAtCursor" -%}',
 				'{%- frontmatter "mutated" as status -%}',
 				'{%- heading "demote" -%}{{ "Part 1 for " | append: this.file.basename | append: " (" | append: this.properties.status | append: ")" | heading }}{%- endheading -%}',
 				'```',
 				'',
 				'```rhizome from "Projects/Pinned"',
-				'Part 2 ({{ @trigger }} from {{ @template.file.basename }} pinned={{ this.file.basename }}:{{ this.properties.status }})',
+				'Part 2 ({{ @trigger }} from {{ @template.file.basename }} pinned={{ this.file.basename }}:{{ this.properties.status }} created={{ @created[0].file.basename }})',
 				'```',
 			].join('\n'),
 		);
@@ -350,10 +354,12 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 
 		const res = await executeInsertFromTemplate(h.plugin, fakeEditor, hostFile, tpl);
 		expect(res.ok).toBe(true);
+		expect(h.contents.get('Companions/SideNote.md')?.trim()).toBe('Companion for Host');
 		expect(replacedText).toBe(
-			'\n### Part 1 for Host (draft)\n\n\nPart 2 (atCursor from Snippet pinned=Pinned:pinned-live)',
+			'\n### Part 1 for Host (mutated)\n\n\nPart 2 (atCursor from Snippet pinned=Pinned:pinned-live created=SideNote)',
 		);
-		expect(h.frontmatters.get('Notes/Host.md')).toEqual({ status: 'draft' });
+		expect(h.frontmatters.get('Notes/Host.md')).toEqual({ status: 'mutated', keep: 'yes' });
+		expect(h.frontmatters.get('Projects/Pinned.md')).toEqual({ status: 'pinned-live' });
 	});
 
 	it('discovers only templates with >= 1 top-level rhizome block in TemplatePickerModal', async () => {
@@ -554,7 +560,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(createFail.errorGroups[0]?.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
 		openedModals.length = 0;
 
-		// atCursor with a valid block + broken block inserts joined output via single replaceSelection and NEVER opens TemplateErrorModal
+		// atCursor with a valid block + broken block aborts all-or-nothing in preflight and opens TemplateErrorModal
 		const mixedAtCursorTpl = h.putNote(
 			'◊Rhizome/templates/MixedInsert.md',
 			[
@@ -568,12 +574,10 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			].join('\n'),
 		);
 		let replaceCalls = 0;
-		let replacedSelection = '';
 		const fakeEditor = {
 			getCursor: () => ({ line: 0, ch: 0 }),
-			replaceSelection: (txt: string) => {
+			replaceSelection: () => {
 				replaceCalls++;
-				replacedSelection = txt;
 			},
 		} as unknown as Editor;
 
@@ -584,10 +588,10 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			mixedAtCursorTpl,
 		);
 		expect(insertRes.ok).toBe(false);
-		expect(openedModals).toHaveLength(0);
-		expect(replaceCalls).toBe(1);
-		expect(replacedSelection).toContain('Healthy Block 1');
-		expect(replacedSelection).toContain('> [!danger] Query Error: `SYNTAX_ERROR`');
+		expect(replaceCalls).toBe(0);
+		expect(openedModals).toHaveLength(1);
+		expect(openedModals[0]?.title).toBe('Cannot insert from template');
+		expect(insertRes.errorGroups[0]?.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
 	});
 
 	it('applies InteractiveRenderBudget (3.25 MiB) to reactive previews & atCursor, and scales LongFormRenderBudget (8.00 MiB mobile vs 16.00 MiB desktop) with zero-write abort in newNote', async () => {
@@ -634,6 +638,15 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			renderSpy.mockRestore();
 		}
 
+		const insertBlock4M = [
+			'{%- assign chunk = "0123456789abcdef" -%}',
+			'{%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}',
+			'{%- for i in (1..64) -%}{{ chunk }}{%- endfor -%}',
+		].join('\n');
+		const insertTpl4M = h.putNote(
+			'◊Rhizome/templates/InsertFourMiB.md',
+			`\`\`\`rhizome\n${insertBlock4M}\n\`\`\``,
+		);
 		let inserted4M = '';
 		const fakeEditor = {
 			getCursor: () => ({ line: 0, ch: 0 }),
@@ -641,10 +654,19 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 				inserted4M = txt;
 			},
 		} as unknown as Editor;
-		const atCursorRes = await executeInsertFromTemplate(h.plugin, fakeEditor, hostFile, tpl4M);
+		openedModals.length = 0;
+		const atCursorRes = await executeInsertFromTemplate(
+			h.plugin,
+			fakeEditor,
+			hostFile,
+			insertTpl4M,
+		);
 		expect(atCursorRes.ok).toBe(false);
-		expect(openedModals).toHaveLength(0);
-		expect(inserted4M).toContain('3.25 MiB');
+		expect(inserted4M).toBe('');
+		expect(openedModals).toHaveLength(1);
+		expect(openedModals[0]?.title).toBe('Cannot insert from template');
+		expect(atCursorRes.errorGroups[0]?.diagnostics[0]?.issue).toContain('3.25 MiB');
+		openedModals.length = 0;
 
 		const create4M = await executeCreateNoteFromTemplate(h.plugin, tpl4M);
 		expect(create4M.ok).toBe(true);

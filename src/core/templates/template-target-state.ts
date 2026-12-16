@@ -1,9 +1,8 @@
-import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import {
 	EMPTY_FROZEN_ARRAY,
-	initEngineConfig,
 	type NormalizedDocument,
 	type ResolvedEngineConfig,
+	type ResolveLinkPathFn,
 } from '@core/search';
 import type { Context } from 'liquidjs';
 import {
@@ -11,9 +10,17 @@ import {
 	resolveIsReactive,
 	resolveTemplateRenderBudget,
 } from './render-limits';
+import { overlayFrontmatterOnExistingDocument } from './target-existing-doc';
 import { DEFAULT_TARGET_MODE, type NormalizedTargetMode } from './target-mode-options';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemplateInputState } from './template-input-state';
+import {
+	getFallbackEngineConfig,
+	normalizeActiveNoteMatch,
+	normalizeCreatedNotesList,
+	normalizeOneTimeScalarString,
+	normalizeOneTimeSelections,
+} from './template-one-time-globals';
 import {
 	applyFrontmatterMutation,
 	applyTargetPathMutation,
@@ -27,8 +34,6 @@ import {
 	type CursorSelectionRange,
 	type IconPort,
 	type InteractiveInputPort,
-	isRawNormalizedDocument,
-	projectVaultQueryMatch,
 	type RenderBudget,
 	type TargetPathClaimPort,
 	TEMPLATE_TARGET_STATE_SYMBOL,
@@ -37,7 +42,6 @@ import {
 	type TemplateRuntimeContext,
 	type TemplateTargetTabMode,
 	type TemplateTrigger,
-	type VaultQueryMatch,
 } from './types';
 
 export {
@@ -57,31 +61,12 @@ export interface LazyQueryExecutionResult {
 	readonly calloutMarkdown: string;
 }
 
-const fallbackConfigByZone = new BoundedLruMap<string, ResolvedEngineConfig>(64);
-
-function getFallbackEngineConfig(timeZone: string): ResolvedEngineConfig {
-	const cached = fallbackConfigByZone.get(timeZone);
-	if (cached !== undefined) {
-		return cached;
-	}
-	const res = initEngineConfig({ timeZone, propertyTypes: {} });
-	if (res.ok) {
-		fallbackConfigByZone.set(timeZone, res.config);
-		return res.config;
-	}
-	const utcRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
-	if (!utcRes.ok) {
-		throw new Error('Failed to initialize fallback UTC engine config.');
-	}
-	fallbackConfigByZone.set(timeZone, utcRes.config);
-	return utcRes.config;
-}
-
 /**
  * Per-invocation mutable Pass-2 state holder attached behind `TEMPLATE_TARGET_STATE_SYMBOL` on `ctx.globals`.
  */
 export interface TemplateTargetState {
 	readonly trigger: TemplateTrigger;
+	readonly targetStaging: boolean;
 	readonly isReactive: boolean;
 	readonly renderBudget: RenderBudget;
 	readonly blockIndex: number;
@@ -90,6 +75,7 @@ export interface TemplateTargetState {
 	readonly configDir: string | null;
 	readonly rhizomeFolder: string | null;
 	readonly resolvedConfig: ResolvedEngineConfig;
+	readonly resolveLinkPath: ResolveLinkPathFn | undefined;
 	readonly claimRegistry: TargetPathClaimPort | undefined;
 	readonly iconPort: IconPort | undefined;
 	readonly contentPort: ContentPort | undefined;
@@ -130,28 +116,6 @@ export interface TemplateTargetState {
 
 const runtimeDiagnosticKeysByState = new WeakMap<TemplateTargetState, Set<string>>();
 
-function normalizeActiveNoteMatch(
-	raw: VaultQueryMatch | NormalizedDocument | null | undefined,
-): VaultQueryMatch | null {
-	if (!raw || typeof raw !== 'object') return null;
-	return isRawNormalizedDocument(raw)
-		? projectVaultQueryMatch(raw, raw.backlinks ?? EMPTY_FROZEN_ARRAY)
-		: raw;
-}
-
-function normalizeCreatedNotesList(
-	raw: readonly (VaultQueryMatch | NormalizedDocument)[] | undefined,
-): readonly VaultQueryMatch[] {
-	if (!raw || raw.length === 0) return EMPTY_FROZEN_ARRAY;
-	return Object.freeze(
-		raw.map((el) =>
-			isRawNormalizedDocument(el)
-				? projectVaultQueryMatch(el, el.backlinks ?? EMPTY_FROZEN_ARRAY)
-				: el,
-		),
-	);
-}
-
 /** Initializes `TemplateTargetState` for Pass 2 and binds it onto `rootRecord`. */
 export function attachTemplateTargetState(
 	rootRecord: Record<string, unknown>,
@@ -160,6 +124,7 @@ export function attachTemplateTargetState(
 	runtimeContext?: TemplateRuntimeContext,
 ): TemplateTargetState {
 	const trigger: TemplateTrigger = runtimeContext?.trigger ?? 'dynamicCodeblock';
+	const targetStaging = trigger === 'newNote' || runtimeContext?.enableTargetStaging === true;
 	const isReactive = resolveIsReactive(runtimeContext);
 	const renderBudget = resolveTemplateRenderBudget(runtimeContext);
 	const blockIndex = runtimeContext?.blockIndex ?? 0;
@@ -169,7 +134,7 @@ export function attachTemplateTargetState(
 	const claimRegistry = runtimeContext?.claimRegistry;
 
 	let initialPath: string;
-	if (trigger === 'newNote') {
+	if (targetStaging) {
 		if (
 			typeof runtimeContext?.initialTargetPath === 'string' &&
 			runtimeContext.initialTargetPath.trim().length > 0
@@ -200,15 +165,27 @@ export function attachTemplateTargetState(
 		: Object.freeze({});
 	const hasFrontmatterMutations =
 		runtimeContext?.hasInitialFrontmatterMutations === true || hasSeedFm;
+	const existingBaseDoc =
+		!targetStaging && !isReactive && !hostPinned && runtimeContext?.activeBaseDoc != null
+			? runtimeContext.activeBaseDoc
+			: null;
 	const virtualDoc =
-		trigger === 'newNote' && !hostPinned
+		targetStaging && !hostPinned
 			? buildVirtualNormalizedDocument(
 					initialPath,
 					frontmatterSnapshot,
 					referenceTimeMs,
 					resolvedConfig,
 				)
-			: null;
+			: existingBaseDoc !== null
+				? overlayFrontmatterOnExistingDocument(
+						existingBaseDoc,
+						frontmatterSnapshot,
+						hasFrontmatterMutations,
+						resolvedConfig,
+						runtimeContext?.resolveLinkPath,
+					)
+				: null;
 
 	const initialTabMode: TemplateTargetTabMode = runtimeContext?.tabMode ?? 'background';
 	const inputState = runtimeContext?.inputState ?? new TemplateInputState();
@@ -218,6 +195,7 @@ export function attachTemplateTargetState(
 			: Object.freeze(Object.create(null) as Record<string, unknown[]>);
 	const state: TemplateTargetState = {
 		trigger,
+		targetStaging,
 		isReactive,
 		renderBudget,
 		blockIndex,
@@ -226,6 +204,7 @@ export function attachTemplateTargetState(
 		configDir,
 		rhizomeFolder,
 		resolvedConfig,
+		resolveLinkPath: runtimeContext?.resolveLinkPath,
 		claimRegistry,
 		iconPort: runtimeContext?.iconPort,
 		contentPort: runtimeContext?.contentPort,
@@ -248,7 +227,7 @@ export function attachTemplateTargetState(
 		targetMode: DEFAULT_TARGET_MODE,
 		targetMarkers: null,
 		targetSkipped: false,
-		existingBaseDoc: null,
+		existingBaseDoc,
 		frontmatterRaw,
 		frontmatterSnapshot,
 		hasFrontmatterMutations,
@@ -265,6 +244,9 @@ export function attachTemplateTargetState(
 		!isReactive || (trigger === 'newNote' && !hostPinned)
 			? normalizeCreatedNotesList(runtimeContext?.createdNotes)
 			: EMPTY_FROZEN_ARRAY;
+	rootRecord['@selections'] = normalizeOneTimeSelections(isReactive, runtimeContext?.selections);
+	rootRecord['@selection'] = normalizeOneTimeScalarString(isReactive, runtimeContext?.selection);
+	rootRecord['@clipboard'] = normalizeOneTimeScalarString(isReactive, runtimeContext?.clipboard);
 	rootRecord['@target'] = initialPath;
 	rootRecord['@frontmatter'] = frontmatterSnapshot;
 	inputState.subscribeRootRecord(rootRecord);

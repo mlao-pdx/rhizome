@@ -65,7 +65,7 @@ function maskRangesPreservingNewlines(
 	return out;
 }
 
-function stripLiquidRawAndComments(source: string): string {
+export function stripLiquidRawAndComments(source: string): string {
 	const masked = maskQueryBlockBodies(source);
 	let out = '';
 	let cursor = 0;

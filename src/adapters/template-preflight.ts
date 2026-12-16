@@ -6,8 +6,9 @@ import {
 } from '@core/search';
 import {
 	type InteractiveInputPort,
+	isParsedBlockCreateBlock,
 	type ParsedRhizomeTemplate,
-	parsedTemplateHasTargetTag,
+	parsedTemplateReferencesClipboard,
 	parseRhizomeTemplatePass1Async,
 	type RenderBudgetKind,
 	TargetPathClaimRegistry,
@@ -24,6 +25,7 @@ import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { createObsidianContentPort } from './obsidian-content-adapter';
 import { runConcatenatedInsertBlocksPreflight } from './template-concat-preflight';
 import type { StagedTargetNote } from './template-create-committer';
+import { readSystemClipboardText } from './template-editor-selections';
 import { renderPreflightTemplateBlock } from './template-preflight-render';
 import type { StagedPreviewCreateBlock } from './template-preview-input-store';
 import {
@@ -47,6 +49,8 @@ export interface TemplatePreflightSessionInput {
 	readonly blocks: readonly TopLevelRhizomeBlock[];
 	readonly templateMeta: TemplateMetadataObject;
 	readonly activeNote: VaultQueryMatch | null;
+	readonly selections?: readonly string[] | undefined;
+	readonly selection?: string | undefined;
 	readPartialOrLayoutFile(relPath: string): Promise<string | null>;
 	buildFenceInfoDiagnostic(block: TopLevelRhizomeBlock): TemplateDiagnostic | null;
 }
@@ -124,7 +128,7 @@ export async function runTemplateMultiBlockPreflight(
 			(relPath) => session.readPartialOrLayoutFile(relPath),
 			block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
 		);
-		const isCreateBlock = parsedTemplateHasTargetTag(parsed);
+		const isCreateBlock = isParsedBlockCreateBlock(parsed, block.source);
 		if (
 			parsed.templates === null ||
 			parsed.env.diagnostics.some((d) => d.severity === 'error')
@@ -155,6 +159,15 @@ export async function runTemplateMultiBlockPreflight(
 	}
 
 	const hasAnyCreateBlock = parsedEntries.some((e) => e.isCreateBlock);
+	const needsClipboard =
+		options.mode === 'create' &&
+		parsedEntries.some(
+			(e) =>
+				e.parsed !== null &&
+				(!hasAnyCreateBlock || e.isCreateBlock) &&
+				parsedTemplateReferencesClipboard(e.parsed, e.block.source),
+		);
+	const resolvedClipboard = needsClipboard ? await readSystemClipboardText(plugin) : '';
 	if (options.mode === 'create' && !hasAnyCreateBlock) {
 		return runConcatenatedInsertBlocksPreflight(
 			plugin,
@@ -166,6 +179,7 @@ export async function runTemplateMultiBlockPreflight(
 			parsedEntries,
 			pushErrorGroup,
 			errorGroups,
+			resolvedClipboard,
 		);
 	}
 	const executeAllBlocks = options.mode === 'preview';
@@ -232,6 +246,13 @@ export async function runTemplateMultiBlockPreflight(
 			parsed,
 			hasPriorErrors: errorGroups.length > 0,
 			createdNotes: createdSnapshot,
+			...(options.mode === 'create'
+				? {
+						selections: session.selections ?? EMPTY_FROZEN_ARRAY,
+						selection: session.selection ?? '',
+						clipboard: resolvedClipboard,
+					}
+				: {}),
 			resolveTargetDocument: async (targetPath) => {
 				const staged = stagedByLower.get(normalizePath(targetPath).toLowerCase());
 				if (staged !== undefined) return staged.normalizedDoc;

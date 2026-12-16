@@ -150,8 +150,8 @@ export async function renderParsedRhizomeTemplate(
 			);
 		}
 
-		const newNoteFields =
-			targetState?.trigger === 'newNote'
+		const targetFields =
+			targetState?.targetStaging === true
 				? {
 						targetPath: targetState.targetPath,
 						tabMode: targetState.tabMode,
@@ -159,6 +159,11 @@ export async function renderParsedRhizomeTemplate(
 						targetMode: targetState.targetMode,
 						targetMarkers: targetState.targetMarkers,
 						targetSkipped: targetState.targetSkipped,
+					}
+				: {};
+		const frontmatterFields =
+			targetState && (targetState.targetStaging || !targetState.isReactive)
+				? {
 						frontmatter: targetState.frontmatterSnapshot,
 						hasFrontmatterMutations: targetState.hasFrontmatterMutations,
 					}
@@ -180,7 +185,8 @@ export async function renderParsedRhizomeTemplate(
 			markdown: finalMarkdown,
 			queries,
 			diagnostics: Object.freeze(mergedNonFatal),
-			...newNoteFields,
+			...targetFields,
+			...frontmatterFields,
 			...contentReadPathsField,
 			...cursorSelectionsField,
 		});

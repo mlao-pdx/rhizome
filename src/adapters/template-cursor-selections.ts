@@ -16,21 +16,45 @@ import type RhizomePlugin from '../main';
 import { loadExistingDiskTargetNote, readVaultNoteText } from './template-target-resolver';
 import { toVaultQueryMatch } from './vault-query-runner';
 
-interface CmSelectionLike {
+export interface CmSelectionRangeLike {
+	readonly anchor: number;
+	readonly head: number;
+	readonly from: number;
+	readonly to: number;
+}
+
+export interface CmSelectionLike {
 	readonly main: { readonly from: number; readonly to: number };
+	readonly ranges?: readonly CmSelectionRangeLike[];
 	readonly constructor: unknown;
 }
 
-interface CmEditorViewLike {
+export interface CmEditorViewLike {
 	readonly state: {
-		readonly doc: { readonly length: number; toString(): string };
+		readonly doc: {
+			readonly length: number;
+			toString(): string;
+			sliceString?(from: number, to?: number): string;
+			lineAt?(pos: number): { readonly number: number };
+		};
 		readonly selection: CmSelectionLike;
+		changeByRange?(
+			f: (range: CmSelectionRangeLike) => {
+				readonly changes?: {
+					readonly from: number;
+					readonly to: number;
+					readonly insert: string;
+				};
+				readonly range: unknown;
+			},
+		): { readonly changes: unknown };
+		update?(spec: Record<string, unknown>): { readonly state: CmEditorViewLike['state'] };
 	};
 	dispatch(spec: Record<string, unknown>): void;
 	focus?(): void;
 }
 
-function getCmEditorView(editor: unknown): CmEditorViewLike | null {
+export function getCmEditorView(editor: unknown): CmEditorViewLike | null {
 	if (!editor || typeof editor !== 'object') {
 		return null;
 	}
@@ -46,7 +70,7 @@ function getCmEditorView(editor: unknown): CmEditorViewLike | null {
 	return null;
 }
 
-function buildCmEditorSelection(
+export function buildCmEditorSelection(
 	cm: CmEditorViewLike,
 	ranges: readonly CursorSelectionRange[],
 	docLength: number,
@@ -80,7 +104,7 @@ function buildBodyAbsoluteRanges(
 	return [{ anchor: caret, head: caret }];
 }
 
-function buildLineStarts(docText: string): readonly number[] {
+export function buildLineStarts(docText: string): readonly number[] {
 	const starts: number[] = [0];
 	for (let i = 0; i < docText.length; i++) {
 		if (docText.charCodeAt(i) === 0x0a) {
@@ -109,7 +133,7 @@ function offsetToLineCh(
 	return { line: lo, ch: clamped - lineStarts[lo]! };
 }
 
-function applyMockEditorOffsets(
+export function applyMockEditorOffsets(
 	editor: unknown,
 	docText: string,
 	absRanges: readonly CursorSelectionRange[],

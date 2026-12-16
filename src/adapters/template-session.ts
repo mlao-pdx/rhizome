@@ -1,5 +1,14 @@
-import { type App, getLanguage, MarkdownView, normalizePath, Notice, type TFile } from 'obsidian';
 import {
+	type App,
+	type Editor,
+	getLanguage,
+	MarkdownView,
+	normalizePath,
+	Notice,
+	type TFile,
+} from 'obsidian';
+import {
+	EMPTY_FROZEN_ARRAY,
 	hasInternalRhizomeFlag,
 	INTERNAL_RHIZOME_CODES,
 	type ResolvedEngineConfig,
@@ -22,6 +31,8 @@ import type { DevTrackedCycle } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import { resolveTriggerActiveNote } from './template-cursor-selections';
 import { buildTemplateMetadataSnapshot } from './template-folder-ladder';
+import { captureEditorSelections } from './template-editor-selections';
+import { findOpenMarkdownLeafForPath } from './template-target-resolver';
 import { VaultPropertyTypeStore } from './vault-property-type-store';
 import {
 	resolveDefaultTimeZone,
@@ -39,6 +50,8 @@ export interface PreparedTemplateSession {
 	readonly blocks: readonly TopLevelRhizomeBlock[];
 	readonly templateMeta: TemplateMetadataObject;
 	readonly activeNote: VaultQueryMatch | null;
+	readonly selections: readonly string[];
+	readonly selection: string;
 }
 
 export type PrepareTemplateSessionOutcome =
@@ -250,6 +263,26 @@ export async function prepareTemplateSessionOutcome(
 	const language = typeof getLanguage === 'function' ? getLanguage() : 'en';
 	const activeNote = await resolveTriggerActiveNote(plugin, resolvedConfig, activeFileAtTrigger);
 
+	let selections: readonly string[] = EMPTY_FROZEN_ARRAY;
+	if (activeFileAtTrigger && activeFileAtTrigger.extension.toLowerCase() === 'md') {
+		const activeMdView = plugin.app.workspace.getActiveViewOfType(MarkdownView);
+		const candidateView =
+			activeMdView?.file?.path === activeFileAtTrigger.path
+				? activeMdView
+				: (findOpenMarkdownLeafForPath(plugin.app, activeFileAtTrigger.path)?.view as
+						| {
+								readonly file?: { readonly path?: string } | null;
+								readonly editor?: Editor;
+						  }
+						| undefined);
+		if (candidateView?.editor) {
+			selections = Object.freeze(
+				captureEditorSelections(candidateView.editor).map((s) => s.text),
+			);
+		}
+	}
+	const selection = selections[0] ?? '';
+
 	return {
 		kind: 'ready',
 		session: {
@@ -262,6 +295,8 @@ export async function prepareTemplateSessionOutcome(
 			blocks,
 			templateMeta,
 			activeNote,
+			selections,
+			selection,
 		},
 	};
 }

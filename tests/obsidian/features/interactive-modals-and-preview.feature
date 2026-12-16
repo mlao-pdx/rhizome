@@ -124,6 +124,10 @@ Feature: Chunk 4.2 interactive prompt and suggest modals and template preview in
         {%- prompt "Draft" as docTitle -%}
         {%- suggest ["Alpha", "Beta"] as tag -%}
         {%- target ("Test/c42/" | append: @input.docTitle) -%}
+        Created {{ @input.docTitle }} ({{ @input.tag }})
+        ```
+
+        ```rhizome
         Inserted {{ @input.docTitle }} ({{ @input.tag }})
         ```
         """

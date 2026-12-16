@@ -14,6 +14,7 @@ import {
 	hasFatalTemplateDiagnostics,
 	resolveFileLineOffset,
 } from './template-error-formatting';
+import { isDynamicVirtualHostContext } from './template-one-time-globals';
 import {
 	parseRhizomeTemplatePass1,
 	parseRhizomeTemplatePass1Async,
@@ -90,8 +91,10 @@ export async function renderPreparsedRhizomeTemplate(
 		const hasPinnedFrom =
 			callbacks.runtimeContext?.hostPinned === true ||
 			(typeof callbacks.fromPath === 'string' && callbacks.fromPath.length > 0);
-		const isNewNoteVirtualHost =
-			callbacks.runtimeContext?.trigger === 'newNote' && !hasPinnedFrom;
+		const isNewNoteVirtualHost = isDynamicVirtualHostContext(
+			callbacks.runtimeContext,
+			hasPinnedFrom,
+		);
 		const pass15Queries = isNewNoteVirtualHost
 			? partitionNewNoteQueries(queries).staticQueries
 			: queries;

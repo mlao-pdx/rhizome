@@ -33,6 +33,9 @@ export interface PartialScopeSummary {
 	readonly readsNullTemplate: boolean;
 	readonly readsNullActive: boolean;
 	readonly readsEmptyCreated: boolean;
+	readonly readsEmptySelection: boolean;
+	readonly readsEmptySelections: boolean;
+	readonly readsEmptyClipboard: boolean;
 	readonly mutatesFrontmatter: boolean;
 	readonly mutatesTargetPath: boolean;
 	readonly mutatesHeadingLevel: boolean;
@@ -146,6 +149,9 @@ export function analyzeRenderPartialScope(
 	let readsNullTemplate = false;
 	let readsNullActive = false;
 	let readsEmptyCreated = false;
+	let readsEmptySelection = false;
+	let readsEmptySelections = false;
+	let readsEmptyClipboard = false;
 	let mutatesFrontmatter = false;
 	let mutatesTargetPath = false;
 	let mutatesHeadingLevel = false;
@@ -168,6 +174,15 @@ export function analyzeRenderPartialScope(
 				}
 				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@created')) {
 					readsEmptyCreated = true;
+				}
+				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@selection')) {
+					readsEmptySelection = true;
+				}
+				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@selections')) {
+					readsEmptySelections = true;
+				}
+				if (Object.prototype.hasOwnProperty.call(staticRes.variables, '@clipboard')) {
+					readsEmptyClipboard = true;
 				}
 			}
 			const nonItemOuterRefs = collectNonItemGlobalsFromTemplates(
@@ -204,6 +219,9 @@ export function analyzeRenderPartialScope(
 		readsNullTemplate,
 		readsNullActive,
 		readsEmptyCreated,
+		readsEmptySelection,
+		readsEmptySelections,
+		readsEmptyClipboard,
 		mutatesFrontmatter,
 		mutatesTargetPath,
 		mutatesHeadingLevel,
