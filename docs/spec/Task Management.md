@@ -4,8 +4,8 @@
 
 Obsidian terms such as note, frontmatter, callout, block reference (`^block-id`), and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms are written in plain text using CamelCase.
 
-- **NormalizedTask** is the canonical 21-field task record exposed on `VaultQueryMatch.tasks` across `{% query %}` (`tasks { ... }`), Liquid templates (`this.tasks`, `query.<name> | map: .tasks | flatten`), `| list`, `| tasks`, and `| visualize`.
-- **TaskBlockIndex** is a lightweight incremental in-memory lookup table (`Map<string, { path: string; status: TaskStatus; text: string }>`, maintained alongside `NormalizedDocumentCache` and `BacklinkIndex` with zero disk reads on query evaluation) indexing tasks that carry an `id` / `^block-id` so 1-hop `.blocked` status resolves in $O(1)$ per dependency without cross-file re-normalization when a predecessor task is checked off.
+- **NormalizedTask** is the canonical flat 21-field task record exposed on `VaultQueryMatch.tasks` across `{% query %}` (`tasks { ... }`), Liquid templates (`this.tasks`, `query.<name>.tasks`, `query.<name> | map: .tasks | flatten`), `| dependencies`, `| list`, `| tasks`, and `| visualize` (never embedding nested cross-note dependency subtrees inside `NormalizedDocumentCache`).
+- **TaskBlockIndex** is a lightweight incremental in-memory lookup table (`Map<string, { path: string; taskIndex: number; status: TaskStatus; text: string; dependsOn: readonly string[] }>` plus reverse `dependentsById: ReadonlyMap<string, readonly string[]>`, maintained alongside `NormalizedDocumentCache` and `BacklinkIndex` with zero disk reads on query or template evaluation) indexing tasks that carry an `id` / `^block-id` so 1-hop `.blocked` status, $O(1)$ `NormalizedDocumentCache` task resolution for `| dependencies` and `| tasks`, `RhizomeTaskSuggest` cycle exclusion, and CM6 cycle lints resolve in memory without cross-file re-normalization when a predecessor task is checked off.
 - **TaskLineTier** (`Tier 1`–`Tier 4`) is the per-line syntactic classification governing passive indexing vs. copy-on-write legacy conversion and conflict resolution.
 - **CalendarConfig** is the resolved per-vault calendar configuration hydrated on demand from reserved `rhizome.calendar.*` exports (`B.2`) with per-key fallback to hardcoded ISO-8601 defaults (`B.1`).
 - **RhizomeTaskSuggest** is the Zone 5 (`task-line`) Obsidian `EditorSuggest` active strictly when `RhizomeSettings.tasksEnabled === true` (`docs/spec/Editor Ergonomics and Autocomplete.md`).
@@ -21,19 +21,19 @@ Obsidian terms such as note, frontmatter, callout, block reference (`^block-id`)
 1. **Master opt-in setting (`tasksEnabled: boolean`, default `false`):**
    - Declared in `RhizomeSettingTab.getSettingDefinitions()` strictly above the trailing **Diagnostics** `type: 'page'` sub-page entry bar (`AGENTS.md`).
    - Its setting description (and one-time confirmation notice when toggled from `false` $\to$ `true`) states clearly that interactive Rhizome task actions convert **only the touched legacy `obsidian-tasks` / Dataview task line** to Rhizome's `(Key:Value)` syntax (copy-on-write), never batch-rewriting untouched vault files automatically.
-   - **When `tasksEnabled === false` (default):** Passive read-only task extraction into `NormalizedTask` (`{% query %}`, `this.tasks`, `| list`, `| visualize`) remains 100% active across all four tiers so queries work out of the box alongside the `obsidian-tasks` community plugin with zero UI collisions. All active task editing/rendering hooks—CodeMirror 6 Live Preview task decorations/popovers, Reading View checkbox post-processing, 4-state checkbox interceptors, `RhizomeTaskSuggest`, CM6 task lints, reactive `| tasks` mutation bindings, and `TaskBriefingModal`—remain completely dormant.
+   - **When `tasksEnabled === false` (default):** Passive read-only task extraction into `NormalizedTask` (`{% query %}`, `this.tasks`, `| dependencies`, `| list`, `| visualize`, and read-only non-mutating `| tasks` output) remains 100% active across all four tiers so queries work out of the box alongside the `obsidian-tasks` community plugin with zero UI collisions. All active task editing/rendering hooks—CodeMirror 6 Live Preview task decorations/popovers, Reading View checkbox post-processing, 4-state checkbox interceptors, `RhizomeTaskSuggest`, CM6 task lints, reactive `| tasks` mutation bindings, and `TaskBriefingModal`—remain completely dormant.
 2. **Orthogonality to Inline Properties (`%%...%%` / `- key::`):**
    - Task `(Key:Value)` metadata and `tasksEnabled` are completely independent of Rhizome's Inline Property scanner and Live Preview toggles (`docs/spec/Inline Property, Scanner, and Index Specification.md`). Task parentheticals attach strictly to their enclosing `NormalizedTask` and never populate note-level `.properties`.
    - `| content` with `exclude: ["tasks"]` (`docs/spec/One-time Templates.md`) strips full `TASK_LINE_RE` lines across all four tiers cleanly.
 
 ### 1.2 Mode-Pure Rendering Across Surfaces & `[data-rhizome-block]` Guard
 
-| Surface                                            | Rendering & Mutation Contract                                                                                                                                                                                                                                                                                                                                                                                                           |
-| :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Source Mode**                                    | Displays raw canonical ASCII `- [ ] ... (Key:...) ^block-id` syntax verbatim (zero `Decoration.replace` hiding), with syntax coloring and `@codemirror/lint` diagnostics when `tasksEnabled === true`.                                                                                                                                                                                                                                  |
-| **CodeMirror 6 Live Preview**                      | Collapses canonical `(Key:Value)` parentheticals and trailing `^block-id` into compact theme-push-down chips (`--text-*`, `--color-*`, zero `#hex`, zero forced emojis), reveals raw syntax on caret entry (touch-to-reveal, freezing during IME composition), attaches dependency/variance hover popovers, and intercepts checkbox clicks/context menus for 4-state lifecycle transitions.                                             |
-| **Reading View (`registerMarkdownPostProcessor`)** | **Mandatory guard:** Immediately skips any element where **`Boolean(el.closest('[data-rhizome-block]'))`** is `true` so reactive Rhizome codeblock output is never double-processed or hijacked by the prose Reading View post-processor. Upgrades prose task lines with 4-state checkbox handlers, semantic metadata chips, and hover popovers.                                                                                        |
-| **`\| list` vs. `\| tasks` in Templates**          | - **`\| list` (`docs/spec/Template Syntax.md` §6):** Remains 100% pure, static, non-mutating GFM Markdown (`- [<symbol>] <text>`), safe for static checklists and exports.<br/>- **`\| tasks` (§5.3):** Dedicated task-management filter. Emits interactive `origin`-bound task rows inside `[data-rhizome-block]` when `isReactive === true`, and emits canonical `^block-id`-stripped Rhizome task lines when `isReactive === false`. |
+| Surface                                            | Rendering & Mutation Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Source Mode**                                    | Displays raw canonical ASCII `- [ ] ... (Key:...) ^block-id` syntax verbatim (zero `Decoration.replace` hiding), with syntax coloring and `@codemirror/lint` diagnostics when `tasksEnabled === true`.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **CodeMirror 6 Live Preview**                      | Collapses canonical `(Key:Value)` parentheticals and trailing `^block-id` into compact theme-push-down chips (`--text-*`, `--color-*`, zero `#hex`, zero forced emojis), reveals raw syntax on caret entry (touch-to-reveal, freezing during IME composition), attaches dependency/variance hover popovers, and intercepts checkbox clicks/context menus for 4-state lifecycle transitions.                                                                                                                                                                                                                     |
+| **Reading View (`registerMarkdownPostProcessor`)** | **Mandatory guard:** Immediately skips any element where **`Boolean(el.closest('[data-rhizome-block]'))`** is `true` so reactive Rhizome codeblock output is never double-processed or hijacked by the prose Reading View post-processor. Upgrades prose task lines with 4-state checkbox handlers, semantic metadata chips, and hover popovers.                                                                                                                                                                                                                                                                |
+| **`\| list` vs. `\| tasks` in Templates**          | - **`\| list` (`docs/spec/Template Syntax.md` §6):** Remains 100% pure, static, non-mutating GFM Markdown (`- [<symbol>] <text>`), safe for static checklists and exports.<br/>- **`\| tasks` (§5.3):** Dedicated task-management filter across `NormalizedTask[]`, `VaultQueryMatch[]`, `GroupByBucket[]`, and `TreeNode[]` (plus built-in `dependencies:` expansion). Emits interactive `origin`-bound task rows (and nested dependency sublists) inside `[data-rhizome-block]` when `isReactive === true`, and emits indented canonical `^block-id`-stripped Rhizome task lines when `isReactive === false`. |
 
 ### 1.3 Day-and-Coarser `Temporal.PlainDate` `[start, end)` Invariant
 
@@ -200,7 +200,7 @@ Rhizome resolves built-in holidays in `@core` with **zero** third-party holiday 
 
 ---
 
-## 5. 4-Tier Waterfall, Legacy Conversion, `| tasks` Filter, Lints, & Briefing Modal
+## 5. 4-Tier Waterfall, Legacy Conversion, `| dependencies` & `| tasks` Filters, Lints, & Briefing Modal
 
 ### 5.1 Four-Tier Classification Waterfall & Copy-on-Write Conversion
 
@@ -224,15 +224,57 @@ When mutating a task in `sourcePath` from a reactive `| tasks` block or cross-no
 2. **Tier B (Cached line-index fast path):** Check `origin`'s cached line index if its raw line text still matches the snapshot at render time.
 3. **Tier C (Unique exact-line scan):** Scan `sourcePath` for a **single** exact raw task-line match; if `0` or $\ge 2$ lines match, abort with zero writes and show an Obsidian `Notice` (`"Task changed on disk; wait for refresh and try again."`).
 
-### 5.3 Mode-Aware `| tasks` Filter & Theme DOM Contract
+### 5.3 Transitive `| dependencies` Shaping, Mode-Aware `| tasks` Filter, & Theme DOM Contract
 
 ```liquid
-{{ query.work.tasks | where: (not .done and not .blocked) | sort: .due, .priority desc | tasks }}
+{% query project %}
+  #project/alpha and .status == "active"
+{% endquery %}
+
+{% assign open_roots = query.project.tasks | where: not .done | sort: .due, .priority desc %}
+{% assign work_cone = open_roots | dependencies: open: true %}
+
+**Remaining effort:** {{ work_cone | sum: .effort }}
+{{ work_cone | sum: .effort | drivers: top: 5 }}
+
+{{ open_roots | group: (.origin | wikilink) | tasks: dependencies: "open" }}
 ```
 
-1. **Accepted inputs & surface guard:** Accepts `NormalizedTask[]`, `VaultQueryMatch[]` (flattening `.tasks`), or `GroupByBucket[]` (rendering nested group headings above task lists), with optional `showOrigin: <BoolExpr>` (default `true` when any task originates outside `this`). Rejected in Pass 1 inside `inline-lozenge` and synchronous collection-filter item closures. Registered in `@core` `CompletionRegistry` in **Chunk `T.3`**.
-2. **Reactive mode (`TemplateTargetState.isReactive === true`):** Emits `<ul class="contains-task-list rhizome-tasks-list">` inside `[data-rhizome-block]` where each `<li class="task-list-item rhizome-task-item" data-task-origin="...">` binds 4-state checkbox interactions to §5.2's 3-tier mutator, renders theme-variable priority/effort/schedule/variance pills (`--checkbox-*`, `--text-*`, `--color-*`; zero `#hex`), and mounts clickable `[[Note#^id]]` origin links + dependency hover popovers.
-3. **One-time mode (`TemplateTargetState.isReactive === false`):** Emits canonical Rhizome Markdown task lines (`- [<symbol>] <text> (Priority:...) ...`) **stripping trailing `^block-id`** so generated notes never duplicate source block IDs while keeping `(Dependencies:^id)` intact.
+#### 5.3.1 Synchronous `| dependencies` Shaping Filter (`Chunk T.3`)
+
+```liquid
+{{ input | dependencies [: mode: "flat" | "tree", open: <BoolExpr>, includeSelf: <BoolExpr>] }}
+```
+
+1. **Accepted inputs, purity, & surface availability:**
+   - Accepts `NormalizedTask`, `NormalizedTask[]`, or `VaultQueryMatch` / `VaultQueryMatch[]` (flattening `.tasks`; vacuous or empty input returns `[]`; `0` positional arguments).
+   - Resolves transitive `(Dependencies:^id)` (and legacy `⛔` / `[dependsOn::]`) links synchronously in memory via `TaskBlockIndex` + `NormalizedDocumentCache` with **zero disk I/O**, checking `checkFilterRenderLimit` every `FILTER_LIMIT_CHECK_STRIDE` steps and enforcing `MAX_TREE_DEPTH = 64` and a single call-wide `MAX_TREE_NODES = 10_000` budget across all input roots combined. Unresolved or index-excluded `^id`s are skipped cleanly without throwing (_Judge, don't sentence_).
+   - Permitted across `template-outer`, `rhizome-script`, and inline `` `◊ ...` `` expressions (e.g., `` `◊ this.tasks | where: not .done | dependencies: open: true | sum: .effort` ``), and remains 100% active on passive read when `tasksEnabled === false`. Registered in `@core` `CompletionRegistry` in **Chunk `T.3`**.
+2. **`mode: "flat"` (default — deduplicated DAG closure $\to$ `NormalizedTask[]`):**
+   - Traverses `TaskBlockIndex` prerequisites in deterministic pre-order using a `visited: Set<string>` closure (keyed by task `id`, plus root `origin` identity for `id === null` roots) so every reachable `NormalizedTask` appears **at most once**—preventing shared diamond blockers from double-counting in `| sum: .effort`, `| plot`, or `| drivers`.
+   - `includeSelf:` defaults to `true` (retaining input root tasks as piped alongside their transitive prerequisites; `false` steps from every input root into its direct `dependsOn` edges and emits strictly transitive prerequisites unless an input root is itself depended upon as an eligible prerequisite of another root).
+   - When `open: true` (`false` default), governs **prerequisite traversal and retention** uniformly across `"flat"` and `"tree"`: stepping from every input root (regardless of the root's own status, leaving root filtering to upstream `| where: not .done`), it traverses and retains only unfinished (`status === 'todo' || status === 'in_progress'`) prerequisite tasks and prunes completed/cancelled prerequisite branches immediately without descending through them.
+3. **`mode: "tree"` (branch-cycle-cut hierarchy $\to$ `TreeNode[]`):**
+   - Wraps each input task as a depth-`0` `{ item: NormalizedTask, children: readonly TreeNode[], depth: number, size: number }` `TreeNode` (`src/core/templates/tree-filter.ts`; `includeSelf: false` is rejected with an actionable hint because input tasks form the tree roots) and recursively expands cross-note prerequisites underneath each task via `TaskBlockIndex` (pruning closed prerequisite subtrees when `open: true`).
+   - **Cycle cutting (`branchAncestors`):** Tracks `branchAncestors: Set<string>` along each active root-to-leaf path (`MAX_TREE_DEPTH = 64`, shared call-wide `MAX_TREE_NODES = 10_000`). Self-loops and back-edges to any ancestor on the active branch terminate immediately without re-expanding that task (attaching non-enumerable cycle-cut metadata read by `| tasks` and `rhizome-sample` `Things to Check`), while legitimate DAG diamonds across sibling branches expand normally.
+   - Composes directly with `| tasks` (interactive), `| list` (static Markdown), and `| visualize` (Mermaid `graph` / `mindmap` / `gantt`).
+
+#### 5.3.2 Mode-Aware `| tasks` Filter & Theme DOM Contract (`Chunk T.3`)
+
+```liquid
+{{ input | tasks [: showOrigin: <BoolExpr>, dependencies: <BoolOrModeExpr>] }}
+```
+
+1. **Accepted inputs, `dependencies:` option, & surface guard:**
+   - Accepts `NormalizedTask[]`, `VaultQueryMatch[]` (flattening `.tasks`), `GroupByBucket[]` (rendering nested group headings above task lists), and **`TreeNode[]`** (rendering indented nested task sublists produced by `| dependencies: mode: "tree"` or `| tree`).
+   - Optional `dependencies:` (`false` default; `true` / `"all"` expands all transitive prerequisites underneath each leaf task via §5.3.1's branch-cycle-cut `"tree"` logic; `"open"` expands only `todo` / `in_progress` prerequisite subtrees; shares a single call-wide `MAX_TREE_NODES = 10_000` budget across all rendered leaf tasks and `GroupByBucket` buckets combined; no-op when piped input is already `TreeNode[]`) and optional `showOrigin: <BoolExpr>` (default `true` whenever any rendered task or expanded dependency originates outside `this`).
+   - Rejected in Pass 1 inside `inline-lozenge` and synchronous collection-filter item closures. Registered in `@core` `CompletionRegistry` in **Chunk `T.3`**.
+2. **Reactive mode (`TemplateTargetState.isReactive === true`):** Emits `<ul class="contains-task-list rhizome-tasks-list">` (nesting child `<ul class="contains-task-list rhizome-tasks-list">` sublists for `TreeNode` / `dependencies:` hierarchies) inside `[data-rhizome-block]`, where each `<li class="task-list-item rhizome-task-item" data-task-origin="...">` binds 4-state checkbox interactions to §5.2's 3-tier mutator when `tasksEnabled === true` (rendering static read-only rows when `tasksEnabled === false`), renders theme-variable priority/effort/schedule/variance pills plus a subtle `--text-warning` cycle-cut indicator chip when `branchAncestors` truncates a circular `(Dependencies:...)` back-edge (`--checkbox-*`, `--text-*`, `--color-*`; zero `#hex`, zero forced emojis), and mounts clickable `[[Note#^id]]` origin links + dependency hover popovers.
+3. **One-time mode (`TemplateTargetState.isReactive === false`):** Emits canonical Rhizome Markdown task lines (`- [<symbol>] <text> (Priority:...) ...`, indented by `2 * depth` spaces for nested `TreeNode` / `dependencies:` children) **stripping trailing `^block-id`** on every emitted line so generated notes never duplicate source block IDs while keeping `(Dependencies:^id)` intact.
+
+#### 5.3.3 Cross-Note `TaskBlockIndex` Reactive Invalidation
+
+Whenever `{% query %}` wave evaluation (`DocumentEvaluationContext` evaluating `tasks { blocked }`) or Liquid/inline evaluation (`TemplateRuntimeContext` across both codeblock Pass 2 and `InlineHostResolver.buildRuntimeContext(...)` evaluating `.blocked`, `| dependencies`, or `| tasks: dependencies: ...`) looks up a `dependsOn` ID in `TaskBlockIndex`, a shared consulted-ID collector records **every looked-up `^id`**—both resolved entries and unresolved IDs. Per-ID digests hash resolved entry state `(path, status, text, effort, planned, started, due, ended, dependsOn)` and an explicit `'missing'` sentinel for unresolved IDs, folding the resulting digest into `ActiveQueryRoster`'s subscriber `extraHash`, `InlineHostResolver` host-bucket invalidation, and `ExportValueCache` dependency tracking alongside `contentReadPaths`. Checking off, editing (including adding new `dependsOn` edges), creating/un-excluding a previously unresolved `^id`, renaming, or deleting a transitive blocker in another vault note deterministically invalidates and refreshes dependent reactive blocks and inline `` `◊ ...` `` expressions even when that upstream note was not matched by a local `{% query %}`.
 
 ### 5.4 CM6 Task Linter, Quick-Fixes, & `Tab`-Safe `RhizomeTaskSuggest`
 
@@ -471,6 +513,61 @@ flowchart TD
   pro004@{ animate: true }
   pro005@{ animate: true }
   con004@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+```
+
+### `I005` — Flat `TaskBlockIndex` + Synchronous `| dependencies` (`"flat"` vs. `"tree"`) Over Eager Index Trees or Note-Level Arrows
+
+```mermaid
+flowchart TD
+  I005{{"(Rev 1.0)<br/>Issue: How should Rhizome resolve and render transitive cross-note task<br/>dependencies while handling cycles and diamond effort rollups?"}}
+
+  I005 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Eagerly materialize nested dependent-task trees<br/>underneath NormalizedTask in NormalizedDocumentCache"])
+  I005 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Extend {% query %} -> / <- graph arrows inside tasks { ... }<br/>or rely on user-land | tree: .dependsOn"])
+  I005 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>Flat O(1) TaskBlockIndex + synchronous | dependencies<br/>('flat' DAG closure vs. 'tree' TreeNode[]) + | tasks TreeNode[]/dependencies:"])
+
+  P002 win001@-- "wins over" --> P001
+  P003 win002@-- "wins over" --> P002
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Zero extra template filter needed<br/>to inspect nested dependencies"]
+  P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Checking off one task invalidates coreDigest across<br/>all upstream/downstream notes, defeating TaskBlockIndex"]
+  P001 con002@-. "-" .-> P006["(Rev 1.0 - cost)<br/>Clones diamond subgraphs in idle RAM and double-counts<br/>shared blockers in | sum: .effort and | drivers"]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.0 - benefit)<br/>Reuses computeReachablePaths and | tree<br/>cycle guards with zero new filter names"]
+  P002 con003@-. "-" .-> P008["(Rev 1.0 - cost)<br/>{% query %} returns whole VaultQueryMatch notes, leaking<br/>unrelated sibling tasks and missing bare ^block-id edges"]
+  P002 con004@-. "-" .-> P009["(Rev 1.0 - cost)<br/>User-land | tree: .dependsOn requires a second vault-wide query<br/>and inverts root-milestone -> prerequisite direction"]
+
+  P003 pro003@-- "+" --> P010["(Rev 1.0 - benefit)<br/>Preserves single-file NormalizedDocumentCache isolation<br/>and frozen 21-field NormalizedTask with zero idle tree clones"]
+  P003 pro004@-- "+" --> P011["(Rev 1.0 - benefit)<br/>'flat' visited-set closure counts diamond (Effort:...) once<br/>while 'tree' branchAncestors cuts cycles for | tasks, | list, | visualize"]
+  P003 pro005@-- "+" --> P012["(Rev 1.0 - benefit)<br/>Recording resolved and missing looked-up TaskBlockIndex IDs across<br/>DocumentEvaluationContext and TemplateRuntimeContext refreshes reactive blocks and inline ◊ spans"]
+  P003 con005@-. "-" .-> P013["(Rev 1.0 - cost)<br/>Adds one synchronous shaping filter (| dependencies)<br/>and nested TreeNode[] rendering in | tasks"]
+
+  P010 thus001@---> C001("(Rev 1.0)<br/>TaskBlockIndex stores { path, taskIndex, status, text, dependsOn } + reverse dependentsById without mutating NormalizedTask")
+  P011 thus002@---> C002("(Rev 1.0)<br/>| dependencies defaults to deduplicated flat closure and supports mode: 'tree' + open: true with MAX_TREE_DEPTH = 64 / call-wide MAX_TREE_NODES = 10,000")
+  P012 thus003@---> C003("(Rev 1.0)<br/>Query and Template contexts fold resolved + 'missing' looked-up TaskBlockIndex IDs into ActiveQueryRoster extraHash, InlineHostResolver, and ExportValueCache")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I005 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004,con005 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con005@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
   thus003@{ animate: true }
