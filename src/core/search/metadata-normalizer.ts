@@ -1,5 +1,8 @@
-import { classify } from '../scanner/classifier';
 import type { ExtractedTaskInput } from '../scanner/task-extractor';
+import {
+	parseFlatInlineArrayLiteral,
+	resolveFrontmatterClassifierEntry,
+} from './inline-array-assessment';
 import {
 	deriveIndexedInlinePropertyValue,
 	preparePositionedCacheTags,
@@ -16,7 +19,6 @@ import {
 import {
 	assessFrontmatterScalarType,
 	assessFrontmatterValueType,
-	assessInlineStringType,
 	assessInlineValueType,
 	isExplicitlyTypedUserProperty,
 	joinInferredPropertyTypes,
@@ -205,6 +207,7 @@ export interface InlinePropertyInput {
 	readonly tags?: readonly string[] | undefined;
 	readonly rawContent?: string | undefined;
 	readonly contentRange?: { readonly from: number; readonly to: number } | null | undefined;
+	readonly hasInlineCode?: boolean | undefined;
 	readonly source?: 'dataview' | 'rhizome' | undefined;
 	readonly line?: number | null | undefined;
 	readonly position?: ObsidianPosInput | null | undefined;
@@ -250,33 +253,20 @@ function sanitizeLinkPropertyKey(rawKey: string): string | null {
 	return trimmed;
 }
 
-function resolveFrontmatterLinkProperties(
+function resolveFrontmatterLinkProperty(
 	rawKey: string | undefined,
 	frontmatter: Readonly<Record<string, unknown>> | undefined,
-): readonly (string | null)[] {
-	if (typeof rawKey !== 'string') {
-		return [null];
-	}
+	propertyTypes: Readonly<PropertyTypeRegistry>,
+): string | null {
+	if (typeof rawKey !== 'string') return null;
 	const baseKey =
 		frontmatter &&
 		typeof frontmatter === 'object' &&
 		Object.prototype.hasOwnProperty.call(frontmatter, rawKey)
 			? rawKey
 			: rawKey.replace(/(?:\.\d+)+$/, '');
-	const classified = classify(baseKey);
-	if (!classified.ok) {
-		return [sanitizeLinkPropertyKey(baseKey)];
-	}
-	const props: string[] = [];
-	const seen = new Set<string>();
-	for (let i = 0; i < classified.entries.length; i++) {
-		const clean = sanitizeLinkPropertyKey(classified.entries[i]!.key);
-		if (clean !== null && !seen.has(clean)) {
-			seen.add(clean);
-			props.push(clean);
-		}
-	}
-	return props.length === 0 ? [null] : props;
+	const entry = resolveFrontmatterClassifierEntry(baseKey, propertyTypes);
+	return sanitizeLinkPropertyKey(entry.key);
 }
 
 function extractWikilinksFromValue(val: unknown): ObsidianLinkCacheInput[] {
@@ -574,7 +564,6 @@ export function normalizeObsidianMetadata(
 		const line = sanitizeLineNumber(rawLine);
 		const isExplicit = isExplicitlyTypedUserProperty(key, propertyTypes);
 		let propertyType: ObsidianPropertyType;
-		let isConstrainedType = isExplicit;
 
 		if (isExplicit) {
 			propertyType = resolveUserPropertyType(key, propertyTypes);
@@ -600,7 +589,6 @@ export function normalizeObsidianMetadata(
 			);
 			if (propagated !== undefined) {
 				propertyType = propagated;
-				isConstrainedType = true;
 			} else {
 				const assessed = assessInlineValueType(val, timeZone);
 				propertyType = assessed ?? (Array.isArray(val) ? 'multitext' : 'text');
@@ -623,17 +611,13 @@ export function normalizeObsidianMetadata(
 		if (Array.isArray(val)) {
 			const sanitizedList: SanitizedScalar[] = [];
 			const typedValues: TypedPropertyValue[] = [];
-			const assessEachMultitextElement = !isConstrainedType && propertyType === 'multitext';
+			const assessEachMultitextElement = !isExplicit && propertyType === 'multitext';
 			for (const item of val as readonly unknown[]) {
 				const s = sanitizeScalar(item);
 				if (!s.valid) continue;
 				const valueIndex = typedValues.length;
 				const elemType = assessEachMultitextElement
-					? source === 'frontmatter'
-						? (assessFrontmatterScalarType(item, timeZone) ?? 'text')
-						: typeof item === 'string'
-							? (assessInlineStringType(item, timeZone) ?? 'text')
-							: (assessFrontmatterScalarType(item, timeZone) ?? 'text')
+					? (assessFrontmatterScalarType(item, timeZone) ?? 'text')
 					: propertyType;
 				const tv = coercePropertyValue(item, elemType, timeZone);
 				sanitizedList.push(projectCoercedScalar(tv, s.scalar, true));
@@ -664,8 +648,18 @@ export function normalizeObsidianMetadata(
 		} else {
 			const s = sanitizeScalar(val);
 			if (!s.valid) return;
-			const tv = coercePropertyValue(val, propertyType, timeZone);
+			const scalarCoerceType =
+				!isExplicit && propertyType === 'multitext'
+					? (assessInlineValueType(val, timeZone) ?? 'text')
+					: propertyType;
+			const tv = coercePropertyValue(val, scalarCoerceType, timeZone);
 			recordDocDiagnosticIfInvalid(tv, key, rawKey, source, line, occurrenceIndex, 0);
+			const rawValue =
+				isExplicit && propertyType === 'multitext'
+					? tv.kind === 'null'
+						? null
+						: [projectCoercedScalar(tv, s.scalar, true)]
+					: projectCoercedScalar(tv, s.scalar, false);
 			propertyOccurrencesBuf.push({
 				key,
 				rawKey,
@@ -675,7 +669,7 @@ export function normalizeObsidianMetadata(
 				origin: occOrigin,
 				line,
 				propertyType,
-				rawValue: projectCoercedScalar(tv, s.scalar, false),
+				rawValue,
 				typedValues: [tv],
 			});
 			propertySpanPairs.push(occSpan);
@@ -684,15 +678,8 @@ export function normalizeObsidianMetadata(
 
 	for (const [k, v] of Object.entries(cache?.frontmatter ?? {})) {
 		if (k === 'position') continue;
-		const classified = classify(k);
-		if (classified.ok) {
-			for (let i = 0; i < classified.entries.length; i++) {
-				const entry = classified.entries[i]!;
-				addOccurrence(entry.key, v, 'frontmatter', null, null, entry.contexts);
-			}
-		} else {
-			addOccurrence(k, v, 'frontmatter', null, null);
-		}
+		const entry = resolveFrontmatterClassifierEntry(k, propertyTypes);
+		addOccurrence(entry.key, v, 'frontmatter', null, null, entry.contexts);
 	}
 	const inlineAttributions: PreparedInlineAttribution[] = [];
 	const positionedInlineAttributions: PreparedInlineAttribution[] = [];
@@ -734,6 +721,16 @@ export function normalizeObsidianMetadata(
 				prevDerivedContent = derived;
 				effectiveValue = derived.value;
 				effectiveTags = derived.tags;
+			}
+		}
+		if (inlineSource === 'rhizome' && typeof effectiveValue === 'string') {
+			const parsedArr = parseFlatInlineArrayLiteral(
+				effectiveValue.trim(),
+				inline.hasInlineCode === true,
+				timeZone,
+			);
+			if (parsedArr !== null) {
+				effectiveValue = parsedArr;
 			}
 		}
 
@@ -801,21 +798,19 @@ export function normalizeObsidianMetadata(
 	const linkSpanPairs: Array<readonly [number, number] | null> = [];
 
 	for (const l of cache?.frontmatterLinks ?? []) {
-		const props = resolveFrontmatterLinkProperties(l.key, cache?.frontmatter);
-		for (let i = 0; i < props.length; i++) {
-			linksBuf.push(
-				normalizeLinkItem(
-					l,
-					'frontmatter',
-					tfile.path,
-					originResolver.noteOrigin,
-					resolveLinkPath,
-					props[i]!,
-				),
-			);
-			rawLinkStrings.push(l.link);
-			linkSpanPairs.push(null);
-		}
+		const prop = resolveFrontmatterLinkProperty(l.key, cache?.frontmatter, propertyTypes);
+		linksBuf.push(
+			normalizeLinkItem(
+				l,
+				'frontmatter',
+				tfile.path,
+				originResolver.noteOrigin,
+				resolveLinkPath,
+				prop,
+			),
+		);
+		rawLinkStrings.push(l.link);
+		linkSpanPairs.push(null);
 	}
 
 	for (const l of cache?.links ?? []) {

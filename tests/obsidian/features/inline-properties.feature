@@ -63,11 +63,12 @@ Feature: Stage 1 inline property carriers, §8 tag excision, and Reading-mode P2
         """markdown
         ---
         bddSuite: inline-props
-        "bddRating>(book|author)": "4.5"
+        "bddRating > book": "4.5"
         ---
 
         %%.bddStage:: active%%
         %%!bddPin:: #onlytag%%
+        %%~bddRating > (author | prose)::%%4.5%%%%
         %%~bddRole::%% Lead #character %%%%
         - bddAge>ch3:: 34 #character
         - bddColor:: \#ff0000

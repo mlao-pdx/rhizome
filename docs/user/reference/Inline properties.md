@@ -23,7 +23,8 @@ For why Rhizome uses Obsidian comments, see [[Explanation/Why inline properties 
 
 ### Single properties (`.` and `!`)
 
-- Open with `%%.` or `%%!` with **no space** after `%%`, followed by `classifier:: value`, and close with `%%` on the **same line**. (`%% .owner:: Ada%%` with a leading space is treated as a regular Obsidian comment.)
+- Open with `%%.` or `%%!` with **no space** after `%%`, followed by `key:: value` (or `key > context:: value`), and close with `%%` on the **same line**. (`%% .owner:: Ada%%` with a leading space is treated as a regular Obsidian comment.)
+- Parentheses and pipes before `::` stay literal characters in your property name (`%%.Cost (USD):: 50%%`).
 - Everything after the first unescaped `::` up to the closing `%%` is trimmed of leading and trailing spaces and tabs.
 
 > [!warning] Values ending with a `%` sign
@@ -31,20 +32,21 @@ For why Rhizome uses Obsidian comments, see [[Explanation/Why inline properties 
 
 ### Paired prose properties (`~`)
 
-- Open with `%%~classifier::%%` (nothing—not even spaces—may appear between `::` and `%%` in the opening tag).
-- Close on the **same line** with either an empty comment `%%%%` or a labeled `%%~label%%` comment, as in [[Examples/Book - Thinking in Systems|Thinking in Systems]]:
+- Open with `%%~classifier::%%` (nothing—not even spaces—may appear between `::` and `%%` in the opening tag). Unlike `.`, `!`, and bare list items, `~` headers evaluate full `( ... )` groups and `|` alternates so you can tag one visible sentence under multiple contexts at once:
   ```markdown
-  %%~highlight > Chapter 1::%%Feedback loops govern long-term system resilience.%%~ch1%%
+  %%~highlight > (Chapter 1 | systems)::%%Feedback loops govern long-term system resilience.%%~ch1%%
   ```
+- Close on the **same line** with either an empty comment `%%%%` or a labeled `%%~label%%` comment, as in [[Examples/Book - Thinking in Systems|Thinking in Systems]].
 - Closing tags cannot themselves look like an opening `%%~...::%%` header, preventing an unclosed `~` tag from accidentally swallowing a second `~` property later on the same line.
 
 ### Bare list properties (`- key:: value`)
 
 - Written on unordered list lines (`- `, `* `, or `+ `, including inside `>` blockquotes) that are **not** task checkboxes (`- [ ] `).
+- Balanced parentheses in property names work directly (`- Cost (USD) > Q1:: 50`).
 - Treated as ordinary list text without warnings when:
   - `::` is escaped with a backslash (`- ratio\:: 3:1`),
-  - the text before `::` starts inside inline code or contains `%%` or `[` (allowing `- Review [due:: Friday]` to read as a legacy Dataview field), or
-  - the text before `::` is not a valid classifier.
+  - the text before `::` starts inside inline code, contains `%%` or `[`, or has an unclosed `(` at `::` (allowing `- Review [due:: Friday]` and `- (status:: active)` to read as legacy Dataview fields), or
+  - the text before `::` has no non-empty key segment.
 
 ### Position markers (`◊prepend` and `◊append`)
 
@@ -75,11 +77,21 @@ In normal prose, prefix `%` with a backslash (`\%%.owner:: Ada%%`) to display li
 
 ---
 
-## Blank values, inline `#tags`, and Dataview fields
+## Lists, blank values, inline `#tags`, and Dataview fields
+
+### Inline `[...]` lists and repeated properties
+
+- **Inline `[...]` lists:** Enclose comma-separated numbers, `true`/`false` booleans, `null`, ISO dates/ranges, or quoted strings in `[...]` on any Rhizome inline property (`%%.items:: [42, "notes", 2026-03-01]%%`, `%%.refs:: ["[[Project Atlas]]"]%%`). Bracketed prose that is not a comma-separated scalar list—such as standalone `[[Project Atlas]]` links, `[Smith 2024]` citations, `[label](https://example.com)`, or `` `[1, 2]` `` inline code—stays plain text without losing content.
+- **Combining repeated occurrences:** When the same property name appears more than once in a note (matched case-insensitively across YAML frontmatter and inline properties), `note.properties.<key>` keeps the first occurrence's spelling and combines non-empty values in top-to-bottom document order:
+  ```markdown
+  %%.Cite:: [Smith 2024]%%
+  %%.cite:: [Beppie 2026]%%
+  ```
+  Result on `note.properties.Cite`: `["[Smith 2024]", "[Beppie 2026]"]`.
 
 ### Blank and `null` values
 
-Empty values (`%%.owner:: %%`) and case-sensitive `null`, `Null`, or `NULL` normalize to empty (`null`), which behaves as **vacuous** in queries. Words such as `"~"` or `"nil"` stay literal text.
+Empty values (`%%.owner:: %%`) and case-sensitive `null`, `Null`, or `NULL` normalize to empty (`null`), which behaves as **vacuous** in queries. Words such as `"~"` or `"nil"` stay literal text, while `%%.items:: []%%` indexes an empty `[]` list.
 
 ### `#tags` inside property values
 
@@ -88,7 +100,7 @@ Empty values (`%%.owner:: %%`) and case-sensitive `null`, `Null`, or `NULL` norm
 
 ### Existing Dataview fields
 
-Outside comments and code blocks, Rhizome reads non-nested `[key:: value]` and `(key:: value)` Dataview inline fields read-only (ignoring `[[WikiLink::Title]]` links) so existing notes work in queries without edits.
+Outside comments and code blocks, Rhizome reads non-nested `[key:: value]` and `(key:: value)` Dataview inline fields read-only as scalar values (ignoring `[[WikiLink::Title]]` links) so existing notes work in queries without edits.
 
 ---
 
@@ -96,11 +108,11 @@ Outside comments and code blocks, Rhizome reads non-nested `[key:: value]` and `
 
 If a sigiled comment (`%%.`, `%%!`, `%%~`) or position marker is mistyped, Rhizome leaves your surrounding prose untouched and reports the specific issue:
 
-| Issue                              | Cause and fix                                                                                                                               |
-| :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Unclosed comment**               | Add a closing `%%` on the same line.                                                                                                        |
-| **Missing `::`**                   | Add `::` after the property name (`%%.status:: active%%`), or add a space after `%%` (`%% .note %%`) if you meant to write a plain comment. |
-| **Invalid classifier**             | Balance parentheses `( ... )`, remove trailing `\`, or keep classifier expansions to 32 entries or fewer.                                   |
-| **Text inside `~` opener**         | Move the property value _after_ the opening `%%~key::%%` comment (`%%~key::%%value%%%%`).                                                   |
-| **Missing or invalid `~` closer**  | End a `~` span on the same line with `%%%%` or `%%~label%%`.                                                                                |
-| **Misplaced or misspelled marker** | Put `◊prepend` or `◊append` on its own line with fewer than 4 leading spaces and check spelling.                                            |
+| Issue                              | Cause and fix                                                                                                                                |
+| :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Unclosed comment**               | Add a closing `%%` on the same line.                                                                                                         |
+| **Missing `::`**                   | Add `::` after the property name (`%%.status:: active%%`), or add a space after `%%` (`%% .note %%`) if you meant to write a plain comment.  |
+| **Invalid classifier**             | Provide a non-empty property name before `::`, remove trailing `\`, and on `~` headers balance `( ... )` and keep expansions to 32 or fewer. |
+| **Text inside `~` opener**         | Move the property value _after_ the opening `%%~key::%%` comment (`%%~key::%%value%%%%`).                                                    |
+| **Missing or invalid `~` closer**  | End a `~` span on the same line with `%%%%` or `%%~label%%`.                                                                                 |
+| **Misplaced or misspelled marker** | Put `◊prepend` or `◊append` on its own line with fewer than 4 leading spaces and check spelling.                                             |

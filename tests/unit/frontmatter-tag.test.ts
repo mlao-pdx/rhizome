@@ -366,8 +366,11 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		expect(propsRes.frontmatter?.['◊Rhizome']).toBeUndefined();
 	});
 
-	it('round-trips Classifier Algebra contextual keys, escaped metacharacters, and invalid-classifier fallback keys without collapsing contexts', async () => {
-		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+	it('round-trips linear > contextual keys, literal () / | keys, types.json verbatim > keys, and fallback keys without collapsing contexts', async () => {
+		const cfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: { 'pipe > key': 'number', edge: 'text' },
+		});
 		if (!cfgRes.ok) throw new Error('Expected valid config');
 
 		const sourceDoc = normalizeObsidianMetadata(
@@ -381,11 +384,12 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 				frontmatter: {
 					'Frodo > Shire': 3,
 					'Frodo > Mordor': 9,
-					'rating > (book | author)': 5,
+					'Cost (USD)': 50,
+					'A | B': 'pipe-literal',
+					'Pipe > Key': 11,
 					'a\\>b': 'gt-escaped',
 					'\\ edge ': 'leading-space',
-					'k\\(1\\)': 'paren-escaped',
-					'unclosed(key': 'fallback-literal',
+					'trailing\\': 'fallback-literal',
 				},
 			},
 			cfgRes.config,
@@ -397,7 +401,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			[
 				'{% query lore %}{% endquery %}',
 				'{%- frontmatter query.lore[0] -%}',
-				'shire={{ this.(Frodo > Shire) }}|mordor={{ this.(Frodo > Mordor) }}|book={{ this.(rating > book) }}|author={{ this.(rating > author) }}',
+				'shire={{ this.(Frodo > Shire) }}|mordor={{ this.(Frodo > Mordor) }}|cost={{ this.properties["Cost (USD)"] }}|verbatim={{ this.properties["Pipe > Key"] }}',
 			].join('\n'),
 			{
 				runQueries: async () => ({ lore: [match] }),
@@ -411,16 +415,16 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		);
 
 		expect(res.ok).toBe(true);
-		expect(res.markdown.trim()).toBe('shire=3|mordor=9|book=5|author=5');
+		expect(res.markdown.trim()).toBe('shire=3|mordor=9|cost=50|verbatim=11');
 		expect(res.frontmatter).toEqual({
 			'Frodo > Shire': 3,
 			'Frodo > Mordor': 9,
-			'rating > book': 5,
-			'rating > author': 5,
+			'Cost (USD)': 50,
+			'A | B': 'pipe-literal',
+			'Pipe > Key': 11,
 			'a\\>b': 'gt-escaped',
 			'\\ edge': 'leading-space',
-			'k\\(1\\)': 'paren-escaped',
-			'unclosed(key': 'fallback-literal',
+			'trailing\\': 'fallback-literal',
 		});
 
 		const reNormalized = normalizeObsidianMetadata(

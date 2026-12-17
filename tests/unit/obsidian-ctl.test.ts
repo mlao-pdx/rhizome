@@ -87,6 +87,8 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 		it('enforces the bdd* key guard and restores pre-run types.json digests on purge', async () => {
 			expect(assertSeededTestPropertyKey('bddEstimate')).toBe('bddEstimate');
 			expect(assertSeededTestPropertyKey('  bdd_score_2  ')).toBe('bdd_score_2');
+			expect(assertSeededTestPropertyKey('bddPipe > Key')).toBe('bddPipe > Key');
+			expect(assertSeededTestPropertyKey('bddCost (USD)')).toBe('bddCost (USD)');
 
 			for (const badKey of [undefined, null, '', 'status', 'priority', 'bdd-bad', 'x_bdd']) {
 				expect(() => assertSeededTestPropertyKey(badKey)).toThrow(ProbeError);

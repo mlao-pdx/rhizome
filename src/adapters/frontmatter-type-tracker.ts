@@ -1,4 +1,5 @@
 import {
+	assessFrontmatterValueType,
 	assessInlineStringType,
 	extractFrontmatterKeyTypesFromOccurrences,
 	extractFrontmatterKeyTypesFromRecord,
@@ -324,20 +325,8 @@ export class FrontmatterTypeTracker {
 					tv.kind === 'text' ? tv.value : tv.kind === 'null' ? '' : tv.raw;
 				let expectedRung3: ObsidianPropertyType;
 				if (Array.isArray(occ.rawValue)) {
-					let joined: ObsidianPropertyType | undefined;
-					for (let j = 0; j < occ.typedValues.length; j++) {
-						const elemRaw = recoverRaw(occ.typedValues[j]!);
-						joined = joinInferredPropertyTypes(
-							joined,
-							assessInlineStringType(elemRaw, config.timeZone),
-						);
-					}
 					expectedRung3 =
-						joined === undefined
-							? 'multitext'
-							: joined === 'text'
-								? 'multitext'
-								: joined;
+						assessFrontmatterValueType(occ.rawValue, config.timeZone) ?? 'multitext';
 				} else {
 					const scalarRaw =
 						occ.typedValues.length > 0 ? recoverRaw(occ.typedValues[0]!) : '';

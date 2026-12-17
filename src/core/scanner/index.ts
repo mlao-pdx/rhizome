@@ -1,3 +1,4 @@
+export * from './linear-context-path';
 export * from './classifier';
 export * from './classifier-selector';
 export * from './prose-stopwords';

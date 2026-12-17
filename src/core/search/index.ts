@@ -17,6 +17,7 @@ export * from './temporal';
 export * from './duration-algebra';
 export * from './property-coercion';
 export * from './property-assessment';
+export * from './inline-array-assessment';
 export * from './target-coercion';
 export {
 	combineScalarOutcomes,

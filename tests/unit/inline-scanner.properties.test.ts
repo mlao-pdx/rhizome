@@ -4,6 +4,7 @@ import {
 	classify,
 	parseInlineDocument,
 	scanNoteBody,
+	splitLinearContextPath,
 	type TextRange,
 } from '../../src/core/scanner';
 import {
@@ -272,7 +273,7 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 		);
 	});
 
-	it('P4: valid classifiers produce identical normalized entries across standalone classify(), ., !, ~, and bare carriers', async () => {
+	it('P4: pair (~) evaluates full classify() while single (./!) and bare evaluate splitLinearContextPath() with bare-guard coexistence', async () => {
 		const safeContentArb = fc.constantFrom(
 			'4.5',
 			'hello world',
@@ -287,7 +288,8 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 			'scanner/inline-parser__p4-carrier-classifier-parity',
 			fc.property(validClassifierArb, safeContentArb, (expr, content) => {
 				const standalone = classify(expr);
-				if (!standalone.ok) return;
+				const linear = splitLinearContextPath(expr);
+				if (!standalone.ok || !linear.ok) return;
 
 				const dotRes = parseInlineDocument(`%%.${expr}:: ${content}%%`);
 				const bangRes = parseInlineDocument(`%%!${expr}:: ${content}%%`);
@@ -299,10 +301,10 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 				expect(pairRes.properties).toHaveLength(1);
 				expect(bareRes.properties).toHaveLength(1);
 
-				expect(dotRes.properties[0]!.entries).toEqual(standalone.entries);
-				expect(bangRes.properties[0]!.entries).toEqual(standalone.entries);
 				expect(pairRes.properties[0]!.entries).toEqual(standalone.entries);
-				expect(bareRes.properties[0]!.entries).toEqual(standalone.entries);
+				expect(dotRes.properties[0]!.entries).toEqual(linear.entries);
+				expect(bangRes.properties[0]!.entries).toEqual(linear.entries);
+				expect(bareRes.properties[0]!.entries).toEqual(linear.entries);
 
 				const expectedVal = dotRes.properties[0]!.value;
 				expect(bangRes.properties[0]!.value).toBe(expectedVal);
@@ -421,7 +423,10 @@ describe('Unified Scanner & Inline Property Parser Properties (P1–P5)', () => 
 				piecesArb,
 				fc.boolean(),
 				(carrier, clsExpr, pieces, includeOuterTags) => {
-					const clsCheck = classify(clsExpr);
+					const isPairCarrier = carrier === 'pair-empty' || carrier === 'pair-closer-tag';
+					const clsCheck = isPairCarrier
+						? classify(clsExpr)
+						: splitLinearContextPath(clsExpr);
 					if (!clsCheck.ok) return;
 
 					// Build rawContent and record relative offsets of contained tags

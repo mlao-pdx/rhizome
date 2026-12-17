@@ -4,8 +4,11 @@ import {
 	classify,
 	compileClassifierSelector,
 	parseClassifierAst,
+	splitLinearContextPath,
 	type ClassifierExpr,
 } from '../../src/core/scanner';
+import { resolveFrontmatterClassifierEntry } from '../../src/core/search';
+import { escapeClassifierAtom, formatFrontmatterClassifierKey } from '../../src/core/templates';
 import { assertProperty } from '../support/assertProperty';
 
 interface RefSeg {
@@ -250,6 +253,65 @@ describe('Classifier Algebra Properties', () => {
 					for (const occ of occs) {
 						expect(compiled.selector.matches(occ)).toBe(
 							referenceSelectorMatches(rawOutcomes, occ),
+						);
+					}
+				},
+			),
+		);
+	});
+
+	it('splitLinearContextPath round-trips arbitrary non-empty atoms with ( ) | > \\ and agrees with classify() when free of ( ) |', async () => {
+		const linearAtomArb = fc
+			.array(
+				fc.constantFrom(
+					'Cost',
+					'(USD)',
+					'A | B',
+					'x > y',
+					'\\',
+					' ',
+					'\u00a0',
+					'Q1',
+					'score',
+				),
+				{ minLength: 1, maxLength: 4 },
+			)
+			.map((parts) => parts.join(''))
+			.filter((s) => s.length > 0);
+
+		await assertProperty(
+			'scanner/linear-context-path__roundtrip-and-classify-subset',
+			fc.property(
+				linearAtomArb,
+				fc.array(linearAtomArb, { maxLength: 5 }),
+				(rawKey, rawContexts) => {
+					const dedupedContexts: string[] = [];
+					const seen = new Set<string>();
+					for (const c of rawContexts) {
+						if (!seen.has(c)) {
+							seen.add(c);
+							dedupedContexts.push(c);
+						}
+					}
+
+					const formatted = formatFrontmatterClassifierKey(rawKey, dedupedContexts);
+					const resolved = resolveFrontmatterClassifierEntry(formatted);
+					expect({ key: resolved.key, contexts: resolved.contexts }).toEqual({
+						key: rawKey,
+						contexts: dedupedContexts,
+					});
+
+					const escapedChain = [rawKey, ...rawContexts]
+						.map(escapeClassifierAtom)
+						.join(' > ');
+					expect(splitLinearContextPath(escapedChain)).toEqual({
+						ok: true,
+						entries: [{ key: rawKey, contexts: dedupedContexts }],
+					});
+
+					if (!/[()|]/.test(escapedChain)) {
+						expect(splitLinearContextPath(escapedChain)).toEqual(
+							classify(escapedChain),
 						);
 					}
 				},

@@ -5,6 +5,7 @@ import {
 	isOrderedContextSubsequence,
 	MAX_CLASSIFIER_OUTCOMES,
 	normalizeQueryWhitespace,
+	splitLinearContextPath,
 } from '../../src/core/scanner';
 import { initEngineConfig, normalizeObsidianMetadata } from '../../src/core/search';
 
@@ -312,9 +313,67 @@ describe('Classifier Selector Mode: compileClassifierSelector()', () => {
 	});
 });
 
-describe('Metadata Normalizer: NormalizedFileInfo & YAML frontmatter classify()', () => {
-	it('populates file.name, file.extension, folds them into coreDigest, and classifies frontmatter keys', () => {
-		const cfg = initEngineConfig({ timeZone: 'UTC', propertyTypes: { rating: 'number' } });
+describe('Linear Context Path: splitLinearContextPath()', () => {
+	it('preserves parentheses and pipes literally while splitting strictly on unescaped >', () => {
+		expect(splitLinearContextPath('Cost (USD)')).toEqual({
+			ok: true,
+			entries: [{ key: 'Cost (USD)', contexts: [] }],
+		});
+		expect(splitLinearContextPath('A | B')).toEqual({
+			ok: true,
+			entries: [{ key: 'A | B', contexts: [] }],
+		});
+		expect(splitLinearContextPath('  Cost (USD)  >  Q1 (est) | actual  ')).toEqual({
+			ok: true,
+			entries: [{ key: 'Cost (USD)', contexts: ['Q1 (est) | actual'] }],
+		});
+	});
+
+	it('deduplicates contexts case-sensitively, drops empty > segments, and resolves escapes', () => {
+		expect(splitLinearContextPath('a > > b > c > b > B')).toEqual({
+			ok: true,
+			entries: [{ key: 'a', contexts: ['b', 'c', 'B'] }],
+		});
+		expect(splitLinearContextPath('a > a')).toEqual({
+			ok: true,
+			entries: [{ key: 'a', contexts: ['a'] }],
+		});
+		expect(splitLinearContextPath(String.raw`\ a\  > x \> y > p \\ q > m \| n`)).toEqual({
+			ok: true,
+			entries: [{ key: ' a ', contexts: ['x > y', String.raw`p \ q`, 'm | n'] }],
+		});
+	});
+
+	it('rejects control characters, trailing escapes, and empty entries', () => {
+		expect(splitLinearContextPath('a\tb')).toEqual({
+			ok: false,
+			reason: 'control-character',
+			message: 'Classifier cannot contain Unicode control characters.',
+		});
+		expect(splitLinearContextPath('a\\\nb')).toEqual({
+			ok: false,
+			reason: 'control-character',
+			message: 'Classifier cannot contain Unicode control characters.',
+		});
+		expect(splitLinearContextPath('trailing\\')).toEqual({
+			ok: false,
+			reason: 'trailing-escape',
+			message: 'Classifier cannot end with a trailing backslash.',
+		});
+		expect(splitLinearContextPath('   >   > ')).toEqual({
+			ok: false,
+			reason: 'empty-entries',
+			message: 'Classifier produced zero non-empty entries.',
+		});
+	});
+});
+
+describe('Metadata Normalizer: NormalizedFileInfo & YAML frontmatter linear / verbatim keys', () => {
+	it('populates file.name, file.extension, folds them into coreDigest, and resolves linear > vs types.json verbatim frontmatter keys', () => {
+		const cfg = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: { rating: 'number', 'pipe > key': 'text' },
+		});
 		expect(cfg.ok).toBe(true);
 		if (!cfg.ok) return;
 
@@ -329,15 +388,22 @@ describe('Metadata Normalizer: NormalizedFileInfo & YAML frontmatter classify()'
 			},
 			{
 				frontmatter: {
-					'rating > (book | author)': 5,
+					'rating > book': 5,
+					'Cost (USD)': 42,
+					'Pipe > Key': '[[Arrakis]]',
 					'up > primary': '[[SciFi]]',
-					'unclosed(key': 'fallback-val',
+					'trailing\\': 'fallback-val',
 				},
 				frontmatterLinks: [
 					{
 						link: 'SciFi',
 						original: '[[SciFi]]',
 						key: 'up > primary',
+					},
+					{
+						link: 'Arrakis',
+						original: '[[Arrakis]]',
+						key: 'Pipe > Key',
 					},
 				],
 			},
@@ -356,11 +422,12 @@ describe('Metadata Normalizer: NormalizedFileInfo & YAML frontmatter classify()'
 			})),
 		).toEqual([
 			{ key: 'rating', rawKey: 'rating', contexts: ['book'] },
-			{ key: 'rating', rawKey: 'rating', contexts: ['author'] },
+			{ key: 'cost (usd)', rawKey: 'Cost (USD)', contexts: [] },
+			{ key: 'pipe > key', rawKey: 'Pipe > Key', contexts: [] },
 			{ key: 'up', rawKey: 'up', contexts: ['primary'] },
-			{ key: 'unclosed(key', rawKey: 'unclosed(key', contexts: [] },
+			{ key: 'trailing\\', rawKey: 'trailing\\', contexts: [] },
 		]);
-		expect(doc.links[0]?.property).toBe('up');
+		expect(doc.links.map((l) => l.property)).toEqual(['up', 'Pipe > Key']);
 
 		const docTxt = normalizeObsidianMetadata(
 			{

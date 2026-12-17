@@ -237,14 +237,9 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 		}
 
 		public async render(ctx: Context): Promise<void> {
-			if (this.positional === null) {
-				return;
-			}
-
+			if (this.positional === null) return;
 			const state = readTemplateTargetState(ctx);
-			if (state === null) {
-				return;
-			}
+			if (state === null) return;
 
 			const nextFrontmatter = shallowClonePlainRecord(state.frontmatterRaw);
 			const clonedContainers = new Set<Record<string, unknown>>([nextFrontmatter]);
@@ -298,12 +293,14 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 							nextFrontmatter,
 							clonedContainers,
 							matchedDoc,
+							state.resolvedConfig.propertyTypes,
 						);
 					} else if (isStructuralNoteObject(unwrapped)) {
 						mergeFrontmatterOnlyFromStructuralNote(
 							nextFrontmatter,
 							clonedContainers,
 							unwrapped,
+							state.resolvedConfig.propertyTypes,
 						);
 					} else {
 						mergeRecordIntoFrontmatter(nextFrontmatter, clonedContainers, unwrapped);

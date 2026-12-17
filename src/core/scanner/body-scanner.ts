@@ -2,6 +2,7 @@ import { XxHash64Accumulator } from '../hash/xxhash64';
 import type { InlinePropertyInput } from '../search/metadata-normalizer';
 import { EMPTY_FROZEN_ARRAY, type ObsidianPosInput } from '../search/types';
 import { parseInlineDocument } from './inline-property-parser';
+import { hasInlineCodeInRange } from './linear-context-path';
 import { maskInlineCodeAndMath } from './line-masker';
 import { extractTaskFromLine, TASK_LINE_RE, type ExtractedTaskInput } from './task-extractor';
 import { parseDataviewSignifier } from './task-signifiers';
@@ -63,19 +64,13 @@ function buildSkippedLinesMask(
 	lineCount: number,
 	sections: readonly ObsidianSectionCacheInput[] | undefined,
 ): Uint8Array | null {
-	if (!sections || sections.length === 0) {
-		return null;
-	}
+	if (!sections || sections.length === 0) return null;
 	const skipped = new Uint8Array(lineCount);
 	for (const sec of sections) {
-		if (!SKIPPED_SECTION_TYPES.has(sec.type)) {
-			continue;
-		}
+		if (!SKIPPED_SECTION_TYPES.has(sec.type)) continue;
 		const startLine = Math.max(0, sec.position.start.line);
 		const endLine = Math.min(lineCount - 1, sec.position.end.line);
-		for (let l = startLine; l <= endLine; l++) {
-			skipped[l] = 1;
-		}
+		for (let l = startLine; l <= endLine; l++) skipped[l] = 1;
 	}
 	return skipped;
 }
@@ -111,9 +106,7 @@ export function scanNoteBody(
 	text: string,
 	cache?: ObsidianBodyScannerCacheInput | null,
 ): BodyScanResult {
-	if (text.length === 0) {
-		return { inlineProperties: [], tasks: [] };
-	}
+	if (text.length === 0) return { inlineProperties: [], tasks: [] };
 
 	const parseRes = parseInlineDocument(text);
 	const { lines, excludedRanges } = parseRes.scan;
@@ -356,6 +349,11 @@ export function scanNoteBody(
 			const prop = rhizomeProps[rIdx++]!;
 			const scannedLine = lines[prop.lineIndex]!;
 			const position = toLinePosInput(scannedLine, prop.range.from, prop.range.to);
+			const hasInlineCode = hasInlineCodeInRange(
+				excludedRanges,
+				prop.contentRange.from,
+				prop.contentRange.to,
+			);
 			for (let eIdx = 0; eIdx < prop.entries.length; eIdx++) {
 				const entry = prop.entries[eIdx]!;
 				inlineProperties.push({
@@ -364,6 +362,7 @@ export function scanNoteBody(
 					contexts: entry.contexts.length === 0 ? EMPTY_FROZEN_ARRAY : entry.contexts,
 					rawContent: prop.rawContent,
 					contentRange: prop.contentRange,
+					...(hasInlineCode ? { hasInlineCode: true } : undefined),
 					source: 'rhizome',
 					line: prop.lineNumber,
 					position,

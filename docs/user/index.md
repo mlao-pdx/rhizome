@@ -44,6 +44,6 @@ Self-contained notes indexed by Rhizome for testing queries and templates:
 
 - [[Examples/Project Atlas|Project Atlas]] — Active project note with frontmatter properties, `.` / `!` / `~` / list inline properties, tasks, and an `◊append` position marker.
 - [[Examples/Project Borealis|Project Borealis]] — Research project showing how missing properties and non-numeric placeholders (`priority:: TBD`) behave in queries, plus `\#` tag escaping.
-- [[Examples/Book - Thinking in Systems|Thinking in Systems]] — Reading note using contextual frontmatter keys (`rating > (clarity | depth)`) and `~` sentence highlights.
+- [[Examples/Book - Thinking in Systems|Thinking in Systems]] — Reading note using contextual frontmatter keys (`rating > clarity`) and `~` multi-context sentence highlights (`highlight > (Chapter 1 | systems)`).
 - [[Examples/Book - Designing Data-Intensive Applications|Designing Data-Intensive Applications]] — Reading note demonstrating inline numbers, checkboxes, ISO dates, leading-zero codes (`0042`), and outgoing links.
 - [[Examples/Field Notes - Synaptic Plasticity|Field Notes - Synaptic Plasticity]] — Research log exercising `search(...)` phrases, `"stem*"` prefix matching, `near:` word proximity, and inline `#tags`.

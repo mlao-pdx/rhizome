@@ -23,10 +23,11 @@ import { toVaultQueryMatch, type VaultQueryMatch } from './vault-query-runner';
 function buildMergedFrontmatterForDoc(
 	existingDiskDoc: NormalizedDocument | null,
 	stagedFrontmatter: Readonly<Record<string, unknown>>,
+	propertyTypes: ResolvedEngineConfig['propertyTypes'],
 ): Record<string, unknown> {
 	const merged: Record<string, unknown> = {};
 	if (existingDiskDoc !== null) {
-		mergeFrontmatterOnlyFromDocument(merged, new Set(), existingDiskDoc);
+		mergeFrontmatterOnlyFromDocument(merged, new Set(), existingDiskDoc, propertyTypes);
 	}
 	for (const [k, v] of Object.entries(stagedFrontmatter)) merged[k] = v;
 	return merged;
@@ -109,7 +110,11 @@ export async function stageRenderedTargetBlock(params: StageRenderedTargetParams
 		prior.normalizedDoc = buildStagedNormalizedDocument({
 			targetPath: prior.targetPath,
 			markdown: prior.markdown,
-			frontmatter: buildMergedFrontmatterForDoc(prior.existingDiskDoc, prior.frontmatter),
+			frontmatter: buildMergedFrontmatterForDoc(
+				prior.existingDiskDoc,
+				prior.frontmatter,
+				resolvedConfig.propertyTypes,
+			),
 			referenceTimeMs,
 			resolvedConfig,
 			existingDoc: prior.existingDiskDoc,
@@ -177,7 +182,11 @@ export async function stageRenderedTargetBlock(params: StageRenderedTargetParams
 		normalizedDoc: buildStagedNormalizedDocument({
 			targetPath: effectivePath,
 			markdown: nextMarkdown,
-			frontmatter: buildMergedFrontmatterForDoc(diskNote?.doc ?? null, stagedFm),
+			frontmatter: buildMergedFrontmatterForDoc(
+				diskNote?.doc ?? null,
+				stagedFm,
+				resolvedConfig.propertyTypes,
+			),
 			referenceTimeMs,
 			resolvedConfig,
 			existingDoc: diskNote?.doc ?? null,

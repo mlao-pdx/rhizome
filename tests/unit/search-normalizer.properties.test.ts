@@ -261,9 +261,18 @@ describe('search metadata normalizer & property coercion invariants', () => {
 				const views = buildPropertiesViews(doc.propertyOccurrences);
 				const locs = getOrBuildFrozenLocations(doc);
 
-				// 1. propertyKeys equals deduplicated sequence of non-omitted occ.rawKey.trim() in exact first-appearance order
-				const omittedKeys = new Set(['tag', 'tags', 'alias', 'aliases', '◊rhizome']);
+				// 1. propertyKeys equals case-insensitively deduplicated sequence of non-omitted occ.rawKey.trim() in first-appearance order
+				const omittedKeys = new Set([
+					'tag',
+					'tags',
+					'alias',
+					'aliases',
+					'cssclass',
+					'cssclasses',
+					'◊rhizome',
+				]);
 				const expectedKeys: string[] = [];
+				const canonicalByLower = new Map<string, string>();
 				const occsByKey = new Map<string, PropertyOccurrence[]>();
 				let nonOmittedOccCount = 0;
 				for (const occ of doc.propertyOccurrences) {
@@ -274,11 +283,14 @@ describe('search metadata normalizer & property coercion invariants', () => {
 						continue;
 					}
 					nonOmittedOccCount++;
-					if (!occsByKey.has(propKey)) {
-						expectedKeys.push(propKey);
-						occsByKey.set(propKey, []);
+					let canonical = canonicalByLower.get(occ.key);
+					if (canonical === undefined) {
+						canonical = propKey;
+						canonicalByLower.set(occ.key, canonical);
+						expectedKeys.push(canonical);
+						occsByKey.set(canonical, []);
 					}
-					occsByKey.get(propKey)!.push(occ);
+					occsByKey.get(canonical)!.push(occ);
 				}
 				expect(views.propertyKeys).toEqual(expectedKeys);
 				expect(locs.properties.length).toBe(nonOmittedOccCount);

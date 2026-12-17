@@ -41,7 +41,12 @@ export function overlayFrontmatterOnExistingDocument(
 
 	const mergedFm: Record<string, unknown> = {};
 	const clonedContainers = new Set<Record<string, unknown>>();
-	mergeFrontmatterOnlyFromDocument(mergedFm, clonedContainers, existingDoc);
+	mergeFrontmatterOnlyFromDocument(
+		mergedFm,
+		clonedContainers,
+		existingDoc,
+		resolvedConfig.propertyTypes,
+	);
 	for (const key of Object.keys(stagedFrontmatterSnapshot)) {
 		mergedFm[key] = stagedFrontmatterSnapshot[key];
 	}

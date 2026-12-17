@@ -1217,23 +1217,28 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 		expect(doc.embeds[0]?.property).toBeNull();
 	});
 
-	it('evaluates YAML frontmatter classify(), Rhizome inline §8 tag attribution, Stage-2 locations.properties, and multi-outcome link parity', async () => {
+	it('evaluates carrier-scoped classifiers, types.json verbatim YAML keys, inline [...] arrays, §8 tag attribution, and case-insensitive concatenation', async () => {
 		const resCfg = initEngineConfig({
 			timeZone: 'UTC',
-			propertyTypes: { age: 'number', score: 'number' },
+			propertyTypes: { age: 'number', score: 'number', 'pipe > key': 'number' },
 		});
 		if (!resCfg.ok) throw new Error('Expected valid config');
 		const config = resCfg.config;
 
 		const markdown = [
 			'---',
-			'"score>(book|author)": 4.5',
-			'"(lead|sponsor)": "[[Alice]]"',
+			'"score > book": 4.5',
+			'"score > author": 4.5',
+			'"Cost (USD)": 50',
+			'"Pipe > Key": 7',
+			'lead: "[[Alice]]"',
 			'---',
 			'- age>ch3:: 34 #character',
-			'- (owner| steward ):: [[Bob|Robert]]',
+			'%%~(owner| steward )::%% [[Bob|Robert]] %%%%',
 			'%%~reviewer>(ch1|ch2)::%% [[Carol]] %%%%',
-			'%%.(mentor|coach):: [[Dan]]%%',
+			'%%.mentor:: ["[[Dan]]", "[[Eve]]"]%%',
+			'%%.Cite:: [Smith 2024]%%',
+			'%%.cite:: [Beppie 2026]%%',
 			String.raw`%%!hex:: \#ff0000%%`,
 		].join('\n');
 
@@ -1252,16 +1257,19 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			}),
 			{
 				frontmatter: {
-					'score>(book|author)': 4.5,
-					'(lead|sponsor)': '[[Alice]]',
+					'score > book': 4.5,
+					'score > author': 4.5,
+					'Cost (USD)': 50,
+					'Pipe > Key': 7,
+					lead: '[[Alice]]',
 				},
-				frontmatterLinks: [{ link: 'Alice', key: '(lead|sponsor)' }],
+				frontmatterLinks: [{ link: 'Alice', key: 'lead' }],
 				tags: [
 					{
 						tag: '#character',
 						position: {
-							start: { line: 4, col: 15, offset: tagIdx },
-							end: { line: 4, col: 25, offset: tagIdx + '#character'.length },
+							start: { line: 8, col: 15, offset: tagIdx },
+							end: { line: 8, col: 25, offset: tagIdx + '#character'.length },
 						},
 					},
 				],
@@ -1271,16 +1279,16 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 						original: '[[Bob|Robert]]',
 						displayText: 'Robert',
 						position: {
-							start: { line: 5, col: 21, offset: bobIdx },
-							end: { line: 5, col: 35, offset: bobIdx + '[[Bob|Robert]]'.length },
+							start: { line: 9, col: 27, offset: bobIdx },
+							end: { line: 9, col: 41, offset: bobIdx + '[[Bob|Robert]]'.length },
 						},
 					},
 					{
 						link: 'Carol',
 						original: '[[Carol]]',
 						position: {
-							start: { line: 6, col: 26, offset: carolIdx },
-							end: { line: 6, col: 35, offset: carolIdx + '[[Carol]]'.length },
+							start: { line: 10, col: 26, offset: carolIdx },
+							end: { line: 10, col: 35, offset: carolIdx + '[[Carol]]'.length },
 						},
 					},
 				],
@@ -1293,7 +1301,12 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		const props = getOrBuildFrozenProperties(doc);
 		expect(props['score']).toEqual([4.5, 4.5]);
+		expect(props['Cost (USD)']).toBe(50);
+		expect(props['Pipe > Key']).toBe(7);
 		expect(props['age']).toBe(34);
+		expect(props['mentor']).toEqual(['[[Dan]]', '[[Eve]]']);
+		expect(props['Cite']).toEqual(['[Smith 2024]', '[Beppie 2026]']);
+		expect(props['cite']).toBeUndefined();
 		expect(props['hex']).toBe('#ff0000');
 		expect(doc.propertyOccurrences.find((o) => o.key === 'age')?.typedValues).toEqual([
 			{ kind: 'number', value: 34, raw: '34' },
@@ -1327,7 +1340,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			origin: 'Story/Cast.md',
 		});
 
-		// Multi-outcome link attribution parity across frontmatter, bare, pair, and single carriers
+		// Link attribution across linear frontmatter, multi-outcome pair (~), and inline [...] array elements
 		expect(
 			doc.links.map((l) => ({
 				target: l.target,
@@ -1337,18 +1350,18 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			})),
 		).toEqual([
 			{ target: 'People/Alice.md', source: 'frontmatter', property: 'lead', label: null },
-			{ target: 'People/Alice.md', source: 'frontmatter', property: 'sponsor', label: null },
 			{ target: 'People/Bob.md', source: 'inline', property: 'owner', label: 'Robert' },
 			{ target: 'People/Bob.md', source: 'inline', property: 'steward', label: 'Robert' },
 			// Context alternation on same key `reviewer>(ch1|ch2)` emits a single link entry
 			{ target: 'People/Carol.md', source: 'inline', property: 'reviewer', label: null },
 			{ target: 'People/Dan.md', source: 'inline', property: 'mentor', label: null },
-			{ target: 'People/Dan.md', source: 'inline', property: 'coach', label: null },
+			{ target: 'People/Eve.md', source: 'inline', property: 'mentor', label: null },
 		]);
 
 		// Query evaluation parity between compiled evaluator and 4VL oracle
 		const queries: ReadonlyArray<readonly [string, boolean]> = [
 			['.(score > book) == 4.5 and .(score > author) == 4.5', true],
+			['.(Cost \\(USD\\)) == 50 and .(Pipe \\> Key) == 7', true],
 			['.(score > film) == 4.5', false],
 			['.(age > ch3) == 34 and #character', true],
 			['.hex == "#ff0000"', true],
@@ -1370,6 +1383,8 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			},
 		);
 		expect(tplRes.ok).toBe(true);
-		expect(tplRes.markdown).toBe('age|age,owner,steward,reviewer,reviewer,mentor,coach,hex');
+		expect(tplRes.markdown).toBe(
+			'age|age,owner,steward,reviewer,reviewer,mentor,Cite,cite,hex',
+		);
 	});
 });

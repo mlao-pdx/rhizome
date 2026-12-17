@@ -209,7 +209,7 @@ export function parseInlineDocument(
 					text,
 					comment.payloadFrom + 1,
 					comment.payloadTo,
-					'delimited',
+					'single',
 				);
 				if (!scanRes.ok) {
 					failures.push({
@@ -256,7 +256,7 @@ export function parseInlineDocument(
 					text,
 					comment.payloadFrom + 1,
 					comment.payloadTo,
-					'delimited',
+					'pair',
 				);
 				if (!scanRes.ok) {
 					failures.push({

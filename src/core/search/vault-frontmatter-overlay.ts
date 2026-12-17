@@ -1,5 +1,7 @@
 import {
 	accumulateFrontmatterKeyTypesFromOccurrences,
+	assessFrontmatterScalarType,
+	assessInlineValueType,
 	isExplicitlyTypedUserProperty,
 	projectCoercedScalar,
 } from './property-assessment';
@@ -136,12 +138,24 @@ export function buildVaultFrontmatterEvalOverlay(
 				const rawList: SanitizedScalar[] = [];
 				const tvs: TypedPropertyValue[] = [];
 				for (let vIdx = 0; vIdx < occ.rawValue.length; vIdx++) {
-					const rawItem = recoverOriginalScalar(
-						occ.typedValues[vIdx],
-						occ.rawValue[vIdx]!,
-						true,
-					);
-					const tv = coercePropertyValue(rawItem, propagated, resolvedConfig.timeZone);
+					const existingTv = occ.typedValues[vIdx];
+					const rawValItem = occ.rawValue[vIdx]!;
+					const rawItem =
+						propagated === 'multitext' &&
+						existingTv !== undefined &&
+						existingTv.kind !== 'invalid' &&
+						occ.propertyType !== 'text'
+							? rawValItem
+							: recoverOriginalScalar(existingTv, rawValItem, true);
+					const elemType =
+						propagated === 'multitext'
+							? occ.propertyType === 'text'
+								? (assessInlineValueType(rawItem, resolvedConfig.timeZone) ??
+									'text')
+								: (assessFrontmatterScalarType(rawItem, resolvedConfig.timeZone) ??
+									'text')
+							: propagated;
+					const tv = coercePropertyValue(rawItem, elemType, resolvedConfig.timeZone);
 					rawList.push(projectCoercedScalar(tv, rawItem, true));
 					tvs.push(tv);
 					pushInvalidDiag(tv, vIdx);
@@ -154,7 +168,11 @@ export function buildVaultFrontmatterEvalOverlay(
 				});
 			} else {
 				const rawItem = recoverOriginalScalar(occ.typedValues[0], occ.rawValue, false);
-				const tv = coercePropertyValue(rawItem, propagated, resolvedConfig.timeZone);
+				const scalarType =
+					propagated === 'multitext'
+						? (assessInlineValueType(rawItem, resolvedConfig.timeZone) ?? 'text')
+						: propagated;
+				const tv = coercePropertyValue(rawItem, scalarType, resolvedConfig.timeZone);
 				pushInvalidDiag(tv, 0);
 				nextOccs.push({
 					...occ,

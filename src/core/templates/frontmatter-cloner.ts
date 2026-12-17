@@ -1,29 +1,31 @@
 import {
-	classify,
 	FORBIDDEN_KEYS,
 	INTERNAL_RHIZOME_PROPERTY_KEY,
+	isExplicitlyTypedUserProperty,
 	mergeKeyValue,
 	type NormalizedDocument,
 	OMITTED_PROPERTY_VIEW_KEYS,
+	type PropertyTypeRegistry,
+	splitLinearContextPath,
 	stripTagHash,
 } from '@core/search';
 import { isPlainRecord, overwriteDeepTargetValue } from './projection-evaluator';
 import { serializeFrontmatterValue } from './template-target-state';
 import { NULL_MATCH_PROTO } from './types';
 
-const CLASSIFIER_META_RE = /[>|()\\]/;
+const LINEAR_CLASSIFIER_META_RE = /[>\\]/;
 const INTERNAL_RHIZOME_LOWER = INTERNAL_RHIZOME_PROPERTY_KEY.toLowerCase();
 
 /**
- * Escapes Classifier Algebra reserved characters (`\`, `(`, `)`, `>`) and boundary
- * `U+0020` spaces so a single `key` or `context` atom round-trips through `classify()`.
+ * Escapes linear context-path reserved characters (`\`, `>`) and boundary `U+0020`
+ * spaces so a single `key` or `context` atom round-trips through `splitLinearContextPath()`.
  */
 export function escapeClassifierAtom(atom: string): string {
 	let out = '';
 	const lastIdx = atom.length - 1;
 	for (let i = 0; i <= lastIdx; i++) {
 		const ch = atom[i]!;
-		if (ch === '\\' || ch === '(' || ch === ')' || ch === '>') {
+		if (ch === '\\' || ch === '>') {
 			out += `\\${ch}`;
 		} else if (ch === ' ' && (i === 0 || i === lastIdx)) {
 			out += '\\ ';
@@ -36,28 +38,36 @@ export function escapeClassifierAtom(atom: string): string {
 
 /**
  * Reconstructs a YAML frontmatter key string from a normalized property occurrence's
- * `(rawKey, contexts)` so re-normalizing the staged YAML reproduces the exact contextual
- * or escaped occurrence without collapsing contexts or rewriting invalid fallback keys.
+ * `(rawKey, contexts)` so re-normalizing the staged YAML reproduces the exact contextual,
+ * verbatim (`propertyTypes`), or escaped occurrence without collapsing contexts.
  */
 export function formatFrontmatterClassifierKey(
 	rawKey: string,
 	contexts: readonly string[],
+	propertyTypes?: Readonly<PropertyTypeRegistry>,
 ): string {
 	if (contexts.length > 0) {
 		return [escapeClassifierAtom(rawKey), ...contexts.map(escapeClassifierAtom)].join(' > ');
 	}
 	const trimmedKey = rawKey.trim();
-	if (rawKey === trimmedKey && !CLASSIFIER_META_RE.test(trimmedKey)) {
+	if (
+		rawKey === trimmedKey &&
+		propertyTypes !== undefined &&
+		isExplicitlyTypedUserProperty(trimmedKey, propertyTypes)
+	) {
 		return trimmedKey;
 	}
-	const classified = classify(rawKey);
-	if (!classified.ok) {
+	if (rawKey === trimmedKey && !LINEAR_CLASSIFIER_META_RE.test(trimmedKey)) {
 		return trimmedKey;
+	}
+	const linear = splitLinearContextPath(rawKey);
+	if (!linear.ok) {
+		return rawKey === trimmedKey ? trimmedKey : escapeClassifierAtom(rawKey);
 	}
 	if (
-		classified.entries.length === 1 &&
-		classified.entries[0]!.key === rawKey &&
-		classified.entries[0]!.contexts.length === 0
+		linear.entries.length === 1 &&
+		linear.entries[0]!.key === rawKey &&
+		linear.entries[0]!.contexts.length === 0
 	) {
 		return rawKey;
 	}
@@ -142,6 +152,7 @@ export function mergeFrontmatterOnlyFromDocument(
 	nextFrontmatter: Record<string, unknown>,
 	clonedContainers: Set<Record<string, unknown>>,
 	doc: NormalizedDocument,
+	propertyTypes?: Readonly<PropertyTypeRegistry>,
 ): void {
 	const fmAliases: string[] = [];
 	const seenAliases = new Set<string>();
@@ -187,7 +198,7 @@ export function mergeFrontmatterOnlyFromDocument(
 		if (occ.source !== 'frontmatter' || isExcludedUserPropertyKey(occ.rawKey, occ.key)) {
 			continue;
 		}
-		const yamlKey = formatFrontmatterClassifierKey(occ.rawKey, occ.contexts);
+		const yamlKey = formatFrontmatterClassifierKey(occ.rawKey, occ.contexts, propertyTypes);
 		if (isExcludedUserPropertyKey(yamlKey)) continue;
 		mergeKeyValue(fmProperties, promotedKeys, yamlKey, occ.rawValue);
 		hasProps = true;
@@ -225,6 +236,7 @@ export function mergeFrontmatterOnlyFromStructuralNote(
 	nextFrontmatter: Record<string, unknown>,
 	clonedContainers: Set<Record<string, unknown>>,
 	noteObj: Readonly<Record<string, unknown>>,
+	propertyTypes?: Readonly<PropertyTypeRegistry>,
 ): void {
 	const locationsObj =
 		Object.prototype.hasOwnProperty.call(noteObj, 'locations') &&
@@ -321,7 +333,7 @@ export function mergeFrontmatterOnlyFromStructuralNote(
 					(c): c is string => typeof c === 'string' && c.length > 0,
 				)
 			: [];
-		const yamlKey = formatFrontmatterClassifierKey(rawProp, rawContexts);
+		const yamlKey = formatFrontmatterClassifierKey(rawProp, rawContexts, propertyTypes);
 		if (isExcludedUserPropertyKey(yamlKey)) continue;
 		mergeKeyValue(
 			fmProps,

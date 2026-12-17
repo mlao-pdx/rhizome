@@ -432,8 +432,9 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		const markdown = [
 			'%% ◊prepend — top anchor %%',
 			'Intro [dv_first:: 1] then %%.dot_prop>ctx:: alpha%% and %%!bang_prop:: beta%%.',
-			'Prose %%~pair_prop::%%visible text%%~ closer%% plus (dv_after:: 2).',
-			'- (bare_a|bare_b)>ch1:: 42',
+			'Prose %%~(pair_a|pair_b)::%%visible text%%~ closer%% plus (dv_after:: 2).',
+			'- Cost (USD) > ch1:: 42',
+			'- (dv_paren:: 3)',
 			'%%! ◊append — bottom anchor %%',
 		].join('\n');
 
@@ -473,7 +474,15 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 				rawContent: ' beta',
 			},
 			{
-				key: 'pair_prop',
+				key: 'pair_a',
+				contexts: [],
+				value: 'visible text',
+				source: 'rhizome',
+				line: 3,
+				rawContent: 'visible text',
+			},
+			{
+				key: 'pair_b',
 				contexts: [],
 				value: 'visible text',
 				source: 'rhizome',
@@ -489,7 +498,7 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 				rawContent: ' 2',
 			},
 			{
-				key: 'bare_a',
+				key: 'Cost (USD)',
 				contexts: ['ch1'],
 				value: '42',
 				source: 'rhizome',
@@ -497,12 +506,12 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 				rawContent: ' 42',
 			},
 			{
-				key: 'bare_b',
-				contexts: ['ch1'],
-				value: '42',
-				source: 'rhizome',
-				line: 4,
-				rawContent: ' 42',
+				key: 'dv_paren',
+				contexts: [],
+				value: '3',
+				source: 'dataview',
+				line: 5,
+				rawContent: ' 3',
 			},
 		]);
 

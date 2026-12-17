@@ -21,7 +21,10 @@ Rhizome checks three sources in priority order (without ever modifying your vaul
 
 ### Priority 1 — Explicit Obsidian property types
 
-When you assign a property type in Obsidian (`text`, `multitext` / list, `number`, `checkbox`, `date`, or `datetime`), Rhizome enforces that type everywhere that property name appears—including contextual classifiers such as `"rating > clarity"` (matched by base key `rating`, case-insensitively).
+When you assign a property type in Obsidian (`text`, `multitext` / **List**, `number`, `checkbox`, `date`, or `datetime`), Rhizome enforces that type everywhere that property name appears—including contextual classifiers such as `"rating > clarity"` (matched by base key `rating`, case-insensitively).
+
+- **List (`multitext`) properties:** Non-empty scalar occurrences (such as `%%.authors:: Ada Lovelace%%`) are wrapped as a 1-item list (`["Ada Lovelace"]`) so **List** properties always expose an array across frontmatter and inline occurrences.
+- **Literal `>` in typed property names:** If you assign an Obsidian type to a property whose literal name contains `>` (such as `A > B`), Rhizome keeps `A > B` as a single frontmatter property name without splitting on `>`.
 
 ### Priority 2 — Frontmatter-to-inline consistency
 
@@ -30,6 +33,7 @@ If you have not assigned an explicit Obsidian type to a property:
 - Consistent frontmatter numbers (`priority: 1` on [[Examples/Project Atlas|Project Atlas]]) establish `priority` as a number for inline occurrences across the vault.
 - On [[Examples/Project Borealis|Project Borealis]], `%%.priority:: TBD%%` cannot be read as a number, so Rhizome marks that occurrence **invalid** (allowing `.priority is invalid` to find it, while preserving `"TBD"` if you display `{{ note.properties.priority }}`).
 - If different notes use `date` and `datetime` in frontmatter for the same key, Rhizome widens the shared type to `datetime`; if notes mix numbers and arbitrary text in frontmatter, Rhizome widens the key to `text`.
+- When frontmatter defines a property as a list of text or mixed items (`multitext`), inline values and inline `[...]` lists keep each item's individual number, checkbox, or date type rather than converting numbers to strings.
 
 ### Priority 3 — Automatic per-value detection
 
@@ -39,6 +43,7 @@ When a property appears only inline (or in frontmatter without conflicting types
 - **Leading-zero codes stay text:** Values with leading zeros such as `code: "007"` or `%%.catalogId:: 0042%%` stay `text` so identifiers never lose their leading zeros.
 - **Checkboxes:** `true` and `false` become boolean `checkbox` values (`%%.reprint:: false%%` in inline properties; unquoted `true` / `false` in YAML frontmatter).
 - **Dates and timestamps:** Day-precision ISO values (`2026-10-12`, `2026-11-28T09:30`) become `date` or `datetime`.
+- **Inline `[...]` lists:** Comma-separated scalar lists on Rhizome inline properties (`%%.items:: [42, "007", 2026-10-12, true]%%`) preserve unquoted numbers, booleans, and ISO dates while keeping quoted strings such as `"007"` and `"42"` as `text`.
 
 ---
 

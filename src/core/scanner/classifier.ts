@@ -1,4 +1,11 @@
 import { EMPTY_FROZEN_ARRAY } from '../search/types';
+import {
+	containsControlChar,
+	splitLinearContextPath,
+	trimUnescapedBoundarySpaces,
+} from './linear-context-path';
+
+export { splitLinearContextPath };
 
 /** Maximum raw outcome count allowed during classifier ingestion before normalization. */
 export const MAX_CLASSIFIER_OUTCOMES = 32;
@@ -44,16 +51,6 @@ type LexToken =
 	| { readonly kind: 'gt' }
 	| { readonly kind: 'alt' }
 	| { readonly kind: 'word'; readonly text: string; readonly isWildcard: boolean };
-
-function containsControlChar(input: string): boolean {
-	for (let i = 0; i < input.length; i++) {
-		const code = input.charCodeAt(i);
-		if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-			return true;
-		}
-	}
-	return false;
-}
 
 function tokenizeClassifier(
 	input: string,
@@ -121,14 +118,7 @@ function tokenizeClassifier(
 			i++;
 		}
 
-		let start = 0;
-		while (start < chars.length && chars[start] === ' ' && !escaped[start]) {
-			start++;
-		}
-		let end = chars.length;
-		while (end > start && chars[end - 1] === ' ' && !escaped[end - 1]) {
-			end--;
-		}
+		const [start, end] = trimUnescapedBoundarySpaces(chars, escaped);
 
 		const isWildcard =
 			allowWildcard && end - start === 1 && chars[start] === '*' && !escaped[start];

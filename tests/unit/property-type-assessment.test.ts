@@ -5,8 +5,10 @@ vi.mock('obsidian', () => import('../support/mock-obsidian-app'));
 
 import { BodyScanCache } from '../../src/adapters/body-scan-cache';
 import { BodyScanIdbStore } from '../../src/adapters/body-scan-idb';
+import { FrontmatterTypeTracker } from '../../src/adapters/frontmatter-type-tracker';
 import { InlineHostResolver } from '../../src/adapters/inline-host-resolver';
 import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
+import { scanNoteBody } from '../../src/core/scanner';
 import {
 	accumulateFrontmatterKeyTypesFromOccurrences,
 	assessFrontmatterValueType,
@@ -19,6 +21,7 @@ import {
 	initEngineConfig,
 	joinInferredPropertyTypes,
 	normalizeObsidianMetadata,
+	parseFlatInlineArrayLiteral,
 	type InlinePropertyInput,
 	type NormalizedDocument,
 } from '../../src/core/search';
@@ -595,5 +598,147 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 			{ score: 'number', due: 'date' },
 		);
 		expect(recoerced.diagnostics).toEqual(directlyNormalized.diagnostics);
+	});
+
+	it('parses flat inline [...] scalar arrays on Rhizome carriers, preserves quoted vs unquoted scalar types under Rung-2 multitext, and wraps Rung-1 multitext scalars', () => {
+		expect(parseFlatInlineArrayLiteral('[]')).toEqual([]);
+		expect(parseFlatInlineArrayLiteral('[ 1 , 2 , ]')).toEqual([1, 2]);
+		expect(
+			parseFlatInlineArrayLiteral(
+				'["42", 42, \'true\', true, false, null, Null, NULL, "", 2026-03-01..2026-03-10]',
+			),
+		).toEqual(['42', 42, 'true', true, false, null, null, null, '', '2026-03-01..2026-03-10']);
+
+		// Non-matching bracketed prose falls back to null (kept as scalar text)
+		for (const nonArray of [
+			'[[Ada Lovelace]]',
+			'[label](https://example.com)',
+			'[a] and [b]',
+			'["a"] and ["b"]',
+			'[007]',
+			'[Smith 2024]',
+			'[{a: 1}]',
+			'[[1, 2]]',
+			'[, 1]',
+			'[1, , 2]',
+			'["unclosed]',
+		]) {
+			expect(parseFlatInlineArrayLiteral(nonArray), nonArray).toBeNull();
+		}
+		expect(parseFlatInlineArrayLiteral('[1, 2]', true)).toBeNull();
+
+		// Legacy Dataview `[items:: [1, 2]]` / `(items:: [1, 2])` stays scalar text
+		const dvScan = scanNoteBody('Legacy (dv_arr:: [1, 2]) and %%.rz_arr:: ["42", 42]%%');
+		const dvDoc = normalizeObsidianMetadata(
+			makeFile('Notes/DvVsRhizome.md'),
+			{},
+			emptyConfig,
+			dvScan.inlineProperties,
+		);
+		expect(getOrBuildFrozenProperties(dvDoc)['dv_arr']).toBe('[1, 2]');
+		expect(getOrBuildFrozenProperties(dvDoc)['rz_arr']).toEqual(['42', 42]);
+		expect(
+			dvDoc.propertyOccurrences
+				.find((o) => o.key === 'rz_arr')
+				?.typedValues.map((tv) => tv.kind),
+		).toEqual(['text', 'number']);
+
+		// FrontmatterTypeTracker does NOT falsely report quoted string arrays ["42", "99"] as stale
+		const tracker = new FrontmatterTypeTracker();
+		const quotedNumArrScan = scanNoteBody('%%.codes:: ["42", "99"]%%');
+		const quotedNumArrDoc = normalizeObsidianMetadata(
+			makeFile('Notes/QuotedCodes.md'),
+			{},
+			emptyConfig,
+			quotedNumArrScan.inlineProperties,
+		);
+		expect(quotedNumArrDoc.propertyOccurrences[0]?.propertyType).toBe('multitext');
+		expect(tracker.hasStalePropagatedInlineTypes(quotedNumArrDoc, emptyConfig)).toBe(false);
+
+		// Rung-2 multitext widening preserves per-element scalar types on inline scalars and [...] arrays
+		const fmListDoc = normalizeObsidianMetadata(
+			makeFile('Notes/FmList.md'),
+			{ frontmatter: { mixed: ['alpha', 'beta'] } },
+			emptyConfig,
+		);
+		const inlineUnderMultitextScan = scanNoteBody(
+			'%%.mixed:: 42%%\n%%.mixed_arr:: [7, "007", 2026-05-01]%%',
+		);
+		const standaloneInlineDoc = normalizeObsidianMetadata(
+			makeFile('Notes/InlineScalar.md'),
+			{},
+			emptyConfig,
+			inlineUnderMultitextScan.inlineProperties,
+		);
+		const cachedInlineDoc = normalizeObsidianMetadata(
+			makeFile('Notes/InlineScalar.md'),
+			{},
+			emptyConfig,
+			inlineUnderMultitextScan.inlineProperties,
+			undefined,
+			undefined,
+			{ mixed: 'multitext', mixed_arr: 'multitext' },
+		);
+		expect(cachedInlineDoc.propertyOccurrences[0]?.propertyType).toBe('multitext');
+		expect(cachedInlineDoc.propertyOccurrences[0]?.rawValue).toBe(42);
+		expect(cachedInlineDoc.propertyOccurrences[0]?.typedValues).toEqual([
+			{ kind: 'number', value: 42, raw: '42' },
+		]);
+		expect(cachedInlineDoc.propertyOccurrences[1]?.rawValue).toEqual([7, '007', '2026-05-01']);
+
+		const overlay = buildVaultFrontmatterEvalOverlay(
+			[fmListDoc, standaloneInlineDoc],
+			emptyConfig,
+		);
+		expect(overlay?.get(standaloneInlineDoc)?.propertyOccurrences[0]?.rawValue).toBe(42);
+		expect(overlay?.get(standaloneInlineDoc)?.propertyOccurrences[0]?.propertyType).toBe(
+			'multitext',
+		);
+
+		// Overlay re-coerces local datetime / local text inline [...] arrays identically to NormalizedDocumentCache when widened to multitext
+		const localDatetimeArrScan = scanNoteBody('%%.mixed:: [2026-05-01]%%');
+		const localDatetimeArrDoc = normalizeObsidianMetadata(
+			makeFile('Notes/LocalDatetimeArr.md'),
+			{ frontmatter: { mixed: '2026-05-01T10:00:00Z' } },
+			emptyConfig,
+			localDatetimeArrScan.inlineProperties,
+		);
+		const localTextArrScan = scanNoteBody('%%.mixed:: [42, "notes"]%%');
+		const localTextArrDoc = normalizeObsidianMetadata(
+			makeFile('Notes/LocalTextArr.md'),
+			{ frontmatter: { mixed: 'hello' } },
+			emptyConfig,
+			localTextArrScan.inlineProperties,
+		);
+		const widenedOverlay = buildVaultFrontmatterEvalOverlay(
+			[fmListDoc, localDatetimeArrDoc, localTextArrDoc],
+			emptyConfig,
+		);
+		expect(
+			widenedOverlay?.get(localDatetimeArrDoc)?.propertyOccurrences[1]?.typedValues[0]?.kind,
+		).toBe('date');
+		expect(widenedOverlay?.get(localTextArrDoc)?.propertyOccurrences[1]?.rawValue).toEqual([
+			42,
+			'notes',
+		]);
+
+		// Rung-1 explicit types.json "multitext" (List) wraps non-null scalar occurrences in [val]
+		const rung1ListCfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: { authors: 'multitext' },
+		});
+		expect(rung1ListCfgRes.ok).toBe(true);
+		if (!rung1ListCfgRes.ok) return;
+		const rung1Doc = normalizeObsidianMetadata(
+			makeFile('Notes/Rung1List.md'),
+			{ frontmatter: { authors: null } },
+			rung1ListCfgRes.config,
+			[{ key: 'authors', value: 'Ada Lovelace', source: 'rhizome', line: 3 }],
+		);
+		expect(rung1Doc.propertyOccurrences.map((o) => o.rawValue)).toEqual([
+			null,
+			['Ada Lovelace'],
+		]);
+		expect(getOrBuildFrozenProperties(rung1Doc)['authors']).toEqual(['Ada Lovelace']);
 	});
 });

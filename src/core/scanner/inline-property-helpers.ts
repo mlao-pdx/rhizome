@@ -1,5 +1,11 @@
 import { EMPTY_FROZEN_ARRAY } from '../search/types';
-import { classify, type ClassifiedEntry, type ClassifierErrorReason } from './classifier';
+import {
+	classify,
+	splitLinearContextPath,
+	type ClassifiedEntry,
+	type ClassifierErrorReason,
+} from './classifier';
+import { scanHeaderAssignmentOffset } from './linear-context-path';
 import { maskInlineCodeAndMath } from './line-masker';
 import {
 	countPrecedingBackslashes,
@@ -53,13 +59,13 @@ export type ClassifierSliceScanResult =
 
 /**
  * Scans `text[sliceStart..sliceEnd)` left-to-right for the leftmost unescaped `::` and
- * evaluates the preceding slice with {@link classify} (§5.1, plus §6 guards in `'bare'` mode).
+ * evaluates the preceding slice (`classify` on `'pair'`; `splitLinearContextPath` on `'single'`/`'bare'`).
  */
 export function scanClassifierSlice(
 	text: string,
 	sliceStart: number,
 	sliceEnd: number,
-	mode: 'delimited',
+	mode: 'pair' | 'single',
 ): DelimitedClassifierSliceScanResult;
 export function scanClassifierSlice(
 	text: string,
@@ -71,60 +77,23 @@ export function scanClassifierSlice(
 	text: string,
 	sliceStart: number,
 	sliceEnd: number,
-	mode: 'delimited' | 'bare',
+	mode: 'pair' | 'single' | 'bare',
 ): ClassifierSliceScanResult {
-	let hasSingleColon = false;
-	let p = sliceStart;
-
-	while (p < sliceEnd) {
-		const code = text.charCodeAt(p);
-		if (isControlCharCode(code)) {
-			return { ok: false, reason: 'control-character', hasSingleColon };
-		}
-
-		if (code === 0x5c /* \\ */) {
-			if (p + 1 < sliceEnd) {
-				if (isControlCharCode(text.charCodeAt(p + 1))) {
-					return { ok: false, reason: 'control-character', hasSingleColon };
-				}
-				p += 2;
-				continue;
-			}
-			p++;
-			continue;
-		}
-
-		if (mode === 'bare') {
-			if (code === 0x5b /* [ */) {
-				return { ok: false, reason: 'bare-guard', hasSingleColon };
-			}
-			if (code === 0x25 /* % */ && p + 1 < sliceEnd && text.charCodeAt(p + 1) === 0x25) {
-				return { ok: false, reason: 'bare-guard', hasSingleColon };
-			}
-		}
-
-		if (code === 0x3a /* : */) {
-			if (p + 1 < sliceEnd && text.charCodeAt(p + 1) === 0x3a) {
-				const classified = classify(text.slice(sliceStart, p));
-				if (!classified.ok) {
-					return {
-						ok: false,
-						reason: 'invalid-classifier',
-						hasSingleColon,
-						classifierErrorReason: classified.reason,
-					};
-				}
-				return { ok: true, colonColonOffset: p, entries: classified.entries };
-			}
-			hasSingleColon = true;
-			p++;
-			continue;
-		}
-
-		p++;
+	const headerScan = scanHeaderAssignmentOffset(text, sliceStart, sliceEnd, mode === 'bare');
+	if (!headerScan.ok) {
+		return headerScan;
 	}
-
-	return { ok: false, reason: 'no-assignment', hasSingleColon };
+	const rawSlice = text.slice(sliceStart, headerScan.colonColonOffset);
+	const classified = mode === 'pair' ? classify(rawSlice) : splitLinearContextPath(rawSlice);
+	if (!classified.ok) {
+		return {
+			ok: false,
+			reason: 'invalid-classifier',
+			hasSingleColon: headerScan.hasSingleColon,
+			classifierErrorReason: classified.reason,
+		};
+	}
+	return { ok: true, colonColonOffset: headerScan.colonColonOffset, entries: classified.entries };
 }
 
 /** Checks whether `comment` forms a valid `%%~classifier::%%` pair header (§5.3 rule 2). */
@@ -132,7 +101,7 @@ export function isValidPairHeaderComment(text: string, comment: ScannedInlineCom
 	if (comment.payloadFrom >= comment.payloadTo || text.charCodeAt(comment.payloadFrom) !== 0x7e) {
 		return false;
 	}
-	const res = scanClassifierSlice(text, comment.payloadFrom + 1, comment.payloadTo, 'delimited');
+	const res = scanClassifierSlice(text, comment.payloadFrom + 1, comment.payloadTo, 'pair');
 	return res.ok && res.colonColonOffset + 2 === comment.payloadTo;
 }
 

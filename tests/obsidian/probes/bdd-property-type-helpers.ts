@@ -5,7 +5,7 @@ import type RhizomePlugin from '../../../src/main';
 import { ProbeError } from './probe-harness';
 
 /** Strict prefix pattern required for any property key mutated in `.obsidian/types.json` during BDD runs. */
-export const SEEDED_TEST_PROPERTY_KEY_RE = /^bdd[a-z0-9_]*$/i;
+export const SEEDED_TEST_PROPERTY_KEY_RE = /^bdd[a-z0-9_ >()|:]*$/i;
 
 interface PriorAssignedWidget {
 	readonly name: string;
@@ -55,7 +55,7 @@ export function assertSeededTestPropertyKey(rawKey: unknown): string {
 	if (!SEEDED_TEST_PROPERTY_KEY_RE.test(trimmed)) {
 		throw new ProbeError(
 			'PATH_GUARD_VIOLATION',
-			`Seeded vault property key "${rawKey}" must match /^bdd[a-z0-9_]*$/i.`,
+			`Seeded vault property key "${rawKey}" must match ${String(SEEDED_TEST_PROPERTY_KEY_RE)}.`,
 		);
 	}
 	return trimmed;

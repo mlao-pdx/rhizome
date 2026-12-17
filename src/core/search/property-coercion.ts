@@ -175,10 +175,7 @@ export function sanitizeScalar(item: unknown): { valid: boolean; scalar: Sanitiz
  * Normalizes a 1-based line number, returning `null` for non-positive or non-integer values.
  */
 export function sanitizeLineNumber(line: number | null | undefined): number | null {
-	if (typeof line === 'number' && Number.isSafeInteger(line) && line >= 1) {
-		return line;
-	}
-	return null;
+	return typeof line === 'number' && Number.isSafeInteger(line) && line >= 1 ? line : null;
 }
 
 /**
@@ -378,9 +375,7 @@ export function mergeKeyValue(
 	}
 
 	// Case 2: Incoming value is vacuous (null / undefined / "") -> no-op
-	if (rhs === null) {
-		return;
-	}
+	if (rhs === null) return;
 
 	const lhs = out[key];
 
@@ -411,10 +406,9 @@ export function mergeKeyValue(
 }
 
 /**
- * Builds the `propertyKeys` and null-prototype `properties` views from `propertyOccurrences`.
- * Preserves trimmed authored key casing (`rawKey.trim()`), excludes `FORBIDDEN_KEYS` and
- * `OMITTED_PROPERTY_VIEW_KEYS` (`tag`, `tags`, `alias`, `aliases`, `cssclass`, `cssclasses`, `◊rhizome`),
- * defensively copies array values, and merges same-key collisions using the Collision Resolution Rule.
+ * Builds `propertyKeys` and null-prototype `properties` views from `propertyOccurrences`.
+ * Folds case-insensitively (`key.trim().toLowerCase()`) onto first-seen casing (`rawKey.trim()`),
+ * excludes `FORBIDDEN_KEYS` and `OMITTED_PROPERTY_VIEW_KEYS`, and concatenates in document order.
  */
 export function buildPropertiesViews(occurrences: readonly PropertyOccurrence[]): {
 	propertyKeys: string[];
@@ -423,6 +417,7 @@ export function buildPropertiesViews(occurrences: readonly PropertyOccurrence[])
 	const propertyKeys: string[] = [];
 	const out = Object.create(null) as Record<string, unknown>;
 	const promotedKeys = new Set<string>();
+	const canonicalKeyByLower = new Map<string, string>();
 
 	for (const { key, rawKey, rawValue } of occurrences) {
 		const propKey = (rawKey ?? key).trim();
@@ -436,10 +431,13 @@ export function buildPropertiesViews(occurrences: readonly PropertyOccurrence[])
 		) {
 			continue;
 		}
-		if (!(propKey in out)) {
-			propertyKeys.push(propKey);
+		let canonicalKey = canonicalKeyByLower.get(lowerKey);
+		if (canonicalKey === undefined) {
+			canonicalKey = propKey;
+			canonicalKeyByLower.set(lowerKey, canonicalKey);
+			propertyKeys.push(canonicalKey);
 		}
-		mergeKeyValue(out, promotedKeys, propKey, rawValue);
+		mergeKeyValue(out, promotedKeys, canonicalKey, rawValue);
 	}
 
 	return { propertyKeys, properties: out };

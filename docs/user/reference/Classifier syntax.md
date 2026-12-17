@@ -11,15 +11,19 @@ A **classifier** lets a single YAML frontmatter key or inline property header at
 
 ## Where classifiers work
 
-1. **Inline property headers:** Everything before `::` in `%%.header:: value%%`, `%%!header:: value%%`, `%%~header::%%value%%%%`, and `- header:: value`.
-2. **YAML frontmatter keys:** Quoted or unquoted YAML keys—for example, `"rating > (clarity | depth)": 4.8` in [[Examples/Book - Thinking in Systems|Thinking in Systems]]. (If a frontmatter key contains unmatched parentheses, Rhizome falls back safely to treating the raw text as a plain property name.)
-3. **Query and template selectors:** `.(...)` and `properties.(...)`—for example, `.(rating > clarity)` or `this.(rating)`.
+| Location                                                                    | Supported operators                               | How parentheses and pipes behave                                                                                                                                                                                     |
+| :-------------------------------------------------------------------------- | :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **YAML frontmatter keys** (`"rating > clarity": 4.8`)                       | `>` contexts and `\` escapes                      | `(` `)` and `\|` stay literal text (`Cost (USD)`, `A \| B`). If a property name containing `>` has an explicit type in Obsidian's **Properties** UI, Rhizome keeps that exact key verbatim without splitting on `>`. |
+| **Single inline properties** (`%%.header:: value%%`, `%%!header:: value%%`) | `>` contexts and `\` escapes                      | `(` `)` and `\|` stay literal text (`%%.Cost (USD):: 50%%`).                                                                                                                                                         |
+| **Bare list properties** (`- header:: value`)                               | `>` contexts and `\` escapes                      | Balanced `(...)` and `\|` stay literal text (`- Cost (USD) > Q1:: 50`). An unclosed `(` before `::` (`- (status:: active)`) leaves the line for legacy Dataview detection.                                           |
+| **Paired prose properties** (`%%~header::%%value%%%%`)                      | `( ... )`, `\ (`, `>`, `\|`, and `\` escapes      | Full grouping and alternates record one prose span under up to **32** keys or contexts at once.                                                                                                                      |
+| **Query and template selectors** (`.(...)`, `properties.(...)`)             | `( ... )`, `\ (`, `>`, `\|`, `*`, and `\` escapes | Full grouping, alternates, and `*` wildcards match bare or contextual properties across all carriers.                                                                                                                |
 
 ---
 
 ## Combining contexts (`>`), alternates (`|`), and groups (`(...)`)
 
-Operators bind from tightest to loosest:
+On `~` paired prose properties and inside `.(...)` selectors, operators bind from tightest to loosest:
 
 | Priority | Operator      | Syntax                | What it produces                                                                     |
 | :------: | :------------ | :-------------------- | :----------------------------------------------------------------------------------- |
@@ -30,22 +34,23 @@ Operators bind from tightest to loosest:
 
 ### Examples
 
-| Written header                      | Indexed property key(s) and context(s)                                                                |
-| :---------------------------------- | :---------------------------------------------------------------------------------------------------- |
-| `rating > pacing`                   | Key `rating` with context `["pacing"]`                                                                |
-| `rating > (clarity \| depth)`       | Key `rating` with context `["clarity"]`, and key `rating` with context `["depth"]`                    |
-| `(plot \| prose) > Act 1 > Scene 2` | Key `plot` with contexts `["Act 1", "Scene 2"]`, and key `prose` with contexts `["Act 1", "Scene 2"]` |
-| `due\ (date \| time)`               | Key `due date` (no contexts), and key `due time` (no contexts)                                        |
+| Written header                       | Carrier                      | Indexed property key(s) and context(s)                                                                |
+| :----------------------------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------- |
+| `rating > pacing`                    | YAML, `.`, `!`, `~`, or `- ` | Key `rating` with context `["pacing"]`                                                                |
+| `Cost (USD) > Q1`                    | YAML, `.`, `!`, or `- `      | Key `Cost (USD)` with context `["Q1"]`                                                                |
+| `highlight > (Chapter 1 \| systems)` | `~` pair                     | Key `highlight` with context `["Chapter 1"]`, and key `highlight` with context `["systems"]`          |
+| `(plot \| prose) > Act 1 > Scene 2`  | `~` pair                     | Key `plot` with contexts `["Act 1", "Scene 2"]`, and key `prose` with contexts `["Act 1", "Scene 2"]` |
+| `due\ (date \| time)`                | `~` pair                     | Key `due date` (no contexts), and key `due time` (no contexts)                                        |
 
 ---
 
 ## Spaces, special characters, and escaping
 
-- **Spaces:** Spaces inside multi-word names (`due date`, `Chapter 1`) are kept, while extra spaces around `(`, `)`, `>`, and `|` are trimmed (`( clarity | depth )` produces `clarity` and `depth`). When joining a prefix to a parenthesized group, escape the space before `(` (`due\ (date | time)`—without `\ `, `due (date)` trims to `duedate`).
+- **Spaces:** Spaces inside multi-word names (`due date`, `Chapter 1`) are kept, while extra spaces around `>` (and around `(`, `)`, and `|` on `~` headers and `.(...)` selectors) are trimmed. On `~` headers and `.(...)` selectors, escape the space before `(` (`due\ (date | time)`) when joining a prefix to a parenthesized group, or escape `\(`, `\)`, and `\|` (`.(Cost \(USD\))`) to match literal parentheses or pipes.
 - **Colons (`:` and `\::`):** A single colon needs no escape (`Chapter 3: Fall`). Inside inline properties, escape a literal double colon as `\::` so it is not read as the `::` separator (`%%.Re\::: ok%%` indexes key `Re:` with value `"ok"`).
-- **Pipes inside Markdown tables (`\|`):** Both `|` and `\|` act as the alternate operator so you can write classifiers inside Markdown pipe tables without breaking table columns. Property and context names cannot contain a literal pipe character.
-- **Escaping `(`, `)`, `>`, and `\`:** Prefix any of these characters with `\` (`\(`, `\)`, `\>`, `\\`) to include it as literal text in a name.
-- **Expansion limit:** A single property header may expand to at most **32** combinations; duplicate context names within one chain are collapsed in first-seen order.
+- **Pipes inside Markdown tables (`\|`):** On `~` headers and `.(...)` selectors, both `|` and `\|` act as the alternate operator so you can write classifiers inside Markdown pipe tables without breaking table columns.
+- **Escaping `>` and `\`:** Prefix `>` or `\` with `\` (`\>`, `\\`) to include it as literal text in any property or context name.
+- **Expansion limit:** A `~` header or `.(...)` selector may expand to at most **32** combinations; duplicate context names within one chain are collapsed in first-seen order.
 
 ---
 

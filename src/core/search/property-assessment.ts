@@ -1,7 +1,8 @@
-import { classify } from '../scanner/classifier';
+import { containsControlChar, splitLinearContextPath } from '../scanner/linear-context-path';
 import { FORBIDDEN_KEYS, OMITTED_PROPERTY_VIEW_KEYS, sanitizeScalar } from './property-coercion';
 import { parseTemporalExpr } from './temporal';
 import {
+	EMPTY_FROZEN_ARRAY,
 	getSystemScopeForPropertyKey,
 	isVirtualFileKey,
 	type ObsidianPropertyType,
@@ -232,28 +233,35 @@ export function assessInlineValueType(
 	val: unknown,
 	timeZone = 'UTC',
 ): ObsidianPropertyType | undefined {
-	if (val === null || val === undefined || val === '') {
-		return undefined;
-	}
-	if (typeof val === 'string') {
-		return assessInlineStringType(val, timeZone);
-	}
-	if (Array.isArray(val)) {
-		let joined: ObsidianPropertyType | undefined;
-		for (const item of val as readonly unknown[]) {
-			if (!sanitizeScalar(item).valid) continue;
-			const elemType =
-				typeof item === 'string'
-					? assessInlineStringType(item, timeZone)
-					: assessFrontmatterScalarType(item, timeZone);
-			joined = joinInferredPropertyTypes(joined, elemType);
-		}
-		if (joined === undefined) {
-			return undefined;
-		}
-		return joined === 'text' ? 'multitext' : joined;
-	}
+	if (val === null || val === undefined || val === '') return undefined;
+	if (typeof val === 'string') return assessInlineStringType(val, timeZone);
+	if (Array.isArray(val)) return assessFrontmatterValueType(val, timeZone);
 	return assessFrontmatterScalarType(val, timeZone);
+}
+
+/**
+ * Resolves a raw YAML frontmatter key under `Classifier Algebra.md` (§1.2):
+ * preserves `rawKey.trim()` verbatim with `contexts: []` when explicitly registered in
+ * `propertyTypes` (`.obsidian/types.json`), otherwise runs `splitLinearContextPath(rawKey)`
+ * and falls back to `{ key: rawKey, contexts: [], verbatim: true }` on invalid input.
+ */
+export function resolveFrontmatterClassifierEntry(
+	rawKey: string,
+	propertyTypes?: Readonly<PropertyTypeRegistry>,
+): { readonly key: string; readonly contexts: readonly string[]; readonly verbatim: boolean } {
+	if (
+		!containsControlChar(rawKey) &&
+		propertyTypes !== undefined &&
+		isExplicitlyTypedUserProperty(rawKey, propertyTypes)
+	) {
+		return { key: rawKey.trim(), contexts: EMPTY_FROZEN_ARRAY, verbatim: true };
+	}
+	const linear = splitLinearContextPath(rawKey);
+	if (linear.ok) {
+		const entry = linear.entries[0]!;
+		return { key: entry.key, contexts: entry.contexts, verbatim: false };
+	}
+	return { key: rawKey, contexts: EMPTY_FROZEN_ARRAY, verbatim: true };
 }
 
 function isEligibleInferredKey(
@@ -280,8 +288,8 @@ function isEligibleInferredKey(
 
 /**
  * Extracts a null-prototype `lowerKey -> ObsidianPropertyType` map of Rung-2 frontmatter
- * types from a raw YAML frontmatter record (expanding `classify()` keys identically to
- * `normalizeObsidianMetadata`).
+ * types from a raw YAML frontmatter record (resolving linear `>` context paths and verbatim
+ * `.obsidian/types.json` keys identically to `normalizeObsidianMetadata`).
  */
 export function extractFrontmatterKeyTypesFromRecord(
 	frontmatter: Readonly<Record<string, unknown>> | null | undefined,
@@ -312,18 +320,8 @@ export function extractFrontmatterKeyTypesFromRecord(
 
 	for (const [k, v] of Object.entries(frontmatter)) {
 		if (k === 'position') continue;
-		if (!/[>|()\\]/.test(k)) {
-			recordEntry(k, v);
-			continue;
-		}
-		const classified = classify(k);
-		if (classified.ok) {
-			for (let i = 0; i < classified.entries.length; i++) {
-				recordEntry(classified.entries[i]!.key, v);
-			}
-		} else {
-			recordEntry(k, v);
-		}
+		const entry = resolveFrontmatterClassifierEntry(k, propertyTypes);
+		recordEntry(entry.key, v);
 	}
 	return out;
 }

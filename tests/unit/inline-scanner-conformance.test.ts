@@ -125,36 +125,50 @@ const CONFORMANCE_CASES: readonly ConformanceCase[] = [
 	{ id: 'B08', input: '%%.k:: NULL%%', expect: [{ prop: [['k', [], null]] }] },
 	{ id: 'B09', input: '%%.k:: ~%%', expect: [{ prop: [['k', [], '~']] }] },
 
-	// ---------- C. Classifier algebra (contexts, alternation, concatenation) ----------
+	// ---------- C. Classifier algebra (pair '~' full algebra vs. single '.'/'!' linear '>') ----------
 	{
 		id: 'C01',
-		input: '%%.rating>(book|author):: 4.5%%',
+		input: '%%~rating>(book|author)::%%4.5%%%%',
 		expect: [
 			{
 				prop: [
 					['rating', ['book'], '4.5'],
 					['rating', ['author'], '4.5'],
 				],
+				sigil: '~',
+				content: '4.5',
 			},
 		],
 	},
 	{
 		id: 'C02',
-		input: String.raw`%%.due\ (date\|time):: 2026-03-01%%`,
+		input: String.raw`%%~due\ (date\|time)::%%2026-03-01%%%%`,
 		expect: [
 			{
 				prop: [
 					['due date', [], '2026-03-01'],
 					['due time', [], '2026-03-01'],
 				],
+				sigil: '~',
+				content: '2026-03-01',
 			},
 		],
 	},
 	{
 		id: 'C03',
-		input: '%%.(a|a)(a|a)(a|a)(a|a)(a|a)|a:: v%%',
+		input: '%%~(a|a)(a|a)(a|a)(a|a)(a|a)|a::%%v%%%%',
 		expect: 'TEXT',
 		lint: 'invalid-classifier',
+	},
+	{
+		id: 'C04',
+		input: '%%.Cost (USD):: 50%%',
+		expect: [{ prop: [['Cost (USD)', [], '50']], sigil: '.' }],
+	},
+	{
+		id: 'C05',
+		input: '%%.rating > book:: 4.5%%',
+		expect: [{ prop: [['rating', ['book'], '4.5']], sigil: '.' }],
 	},
 
 	// ---------- O. Percent escapes ----------
@@ -188,17 +202,8 @@ const CONFORMANCE_CASES: readonly ConformanceCase[] = [
 	{ id: 'R06', input: '- Buy milk [shop:: groceries]', expect: 'TEXT' },
 	{
 		id: 'R07',
-		input: '- (due|deadline):: 2026-11-30',
-		expect: [
-			{ text: '- ' },
-			{
-				prop: [
-					['due', [], '2026-11-30'],
-					['deadline', [], '2026-11-30'],
-				],
-				bare: true,
-			},
-		],
+		input: '- Cost (USD) > Q1:: 50',
+		expect: [{ text: '- ' }, { prop: [['Cost (USD)', ['Q1'], '50']], bare: true }],
 	},
 	{ id: 'R08', input: '- (status:: active)', expect: 'TEXT' },
 
@@ -492,7 +497,8 @@ describe('Carrier Range Geometry, §7 Dataview Coexistence, §3.6 Observations, 
 			'%%.no_assign%%', // no-assignment
 			'%%.bad\x07key:: 1%%', // control-character (unescaped)
 			'%%.bad\\\tkey:: 1%%', // control-character (escaped tab)
-			'%%.(unmatched:: 1%%', // invalid-classifier
+			'%%~(unmatched::%%1%%%%', // invalid-classifier (pair ~ unmatched-paren)
+			'%%.> :: 1%%', // invalid-classifier (single . empty-entries)
 			'%%~hdr:: extra%%val%%%%', // text-after-header
 			'%%~lonely::%%val without closer', // no-closer
 			'%%~bad::%%val %% plain closer %%', // bad-closer
@@ -507,6 +513,7 @@ describe('Carrier Range Geometry, §7 Dataview Coexistence, §3.6 Observations, 
 			'control-character',
 			'control-character',
 			'invalid-classifier',
+			'invalid-classifier',
 			'text-after-header',
 			'no-closer',
 			'bad-closer',
@@ -514,6 +521,7 @@ describe('Carrier Range Geometry, §7 Dataview Coexistence, §3.6 Observations, 
 			'mid-line-position-marker',
 		]);
 		expect(failRes.failures[4]?.classifierErrorReason).toBe('unmatched-paren');
+		expect(failRes.failures[5]?.classifierErrorReason).toBe('empty-entries');
 	});
 
 	it('expands blockquote >\\t tabs using CommonMark 1-column marker consumption and handles pathological unclosed [a:: lines in linear time', () => {
@@ -752,5 +760,86 @@ describe('§8 Index Tag Attribution & \\# Unescaping Conformance Suite (T01–T0
 		expect(props['escaped']).toBe(String.raw`\#hex`);
 		// Note-level tags still retain #closer_note even though it lies outside role's contentRange
 		expect(doc.tags).toContain('closer_note');
+	});
+
+	it('evaluates T06–T09 inline [...] scalar arrays, [[WikiLink]] / `[1, 2]` text fallback, and case-insensitive ordered concatenation', () => {
+		const indexCases: ReadonlyArray<{
+			readonly id: string;
+			readonly input: string;
+			readonly expectIndex: Record<string, unknown>;
+		}> = [
+			{
+				id: 'T06',
+				input: '%%.items:: [42, "notes", 2026-03-01]%%',
+				expectIndex: { items: [42, 'notes', '2026-03-01'] },
+			},
+			{
+				id: 'T07',
+				input: '%%.ref:: [[Ada Lovelace]]%%',
+				expectIndex: { ref: '[[Ada Lovelace]]' },
+			},
+			{
+				id: 'T08',
+				input: '%%.code:: `[1, 2]`%%',
+				expectIndex: { code: '`[1, 2]`' },
+			},
+			{
+				id: 'T09',
+				input: '%%.Cite:: [Smith 2024]%%\n%%.cite:: [Beppie 2026]%%',
+				expectIndex: { Cite: ['[Smith 2024]', '[Beppie 2026]'] },
+			},
+		];
+
+		for (const tc of indexCases) {
+			const scanned = scanNoteBody(tc.input);
+			const doc = normalizeObsidianMetadata(
+				{
+					path: `Test/${tc.id}.md`,
+					basename: tc.id,
+					parent: { path: 'Test' },
+					stat: {
+						ctime: 1_700_000_000_000,
+						mtime: 1_700_000_000_000,
+						size: tc.input.length,
+					},
+				},
+				{},
+				textConfig,
+				scanned.inlineProperties,
+				undefined,
+				scanned.tasks,
+			);
+			expect({ ...getOrBuildFrozenProperties(doc) }, tc.id).toEqual(tc.expectIndex);
+		}
+
+		// Bare and pair inline-code overlap inside [...] falls back to scalar text via hasInlineCode
+		const inlineCodeOverlapDoc = [
+			'- bare_code:: [`1`, 2]',
+			'%%~pair_code::%%[`1`, 2]%%%%',
+		].join('\n');
+		const overlapScan = scanNoteBody(inlineCodeOverlapDoc);
+		expect(overlapScan.inlineProperties.every((p) => p.hasInlineCode === true)).toBe(true);
+		const overlapNormalized = normalizeObsidianMetadata(
+			{
+				path: 'Test/Overlap.md',
+				basename: 'Overlap',
+				parent: { path: 'Test' },
+				stat: { ctime: 1_700_000_000_000, mtime: 1_700_000_000_000, size: 60 },
+			},
+			{},
+			textConfig,
+			overlapScan.inlineProperties,
+		);
+		expect({ ...getOrBuildFrozenProperties(overlapNormalized) }).toEqual({
+			bare_code: '[`1`, 2]',
+			pair_code: '[`1`, 2]',
+		});
+
+		// R08 bare-guard falls through cleanly to legacy Dataview
+		const r08 = parseInlineDocument('- (status:: active)');
+		expect(r08.properties).toHaveLength(0);
+		expect(r08.dataviewProperties).toEqual([
+			expect.objectContaining({ key: 'status', value: 'active', source: 'dataview' }),
+		]);
 	});
 });
