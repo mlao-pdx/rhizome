@@ -1,11 +1,6 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Classifier syntax
 
-A **classifier** lets a single YAML frontmatter key or inline property header attach ordered **contexts** (`>`) or record multiple **alternate** properties (`|`) at once.
+A [classifier](glossary.md#classifier) lets a single YAML frontmatter key or inline property header attach ordered [contexts](glossary.md#context) (`>`) or record multiple alternate properties (`|`) at once.
 
 ---
 
@@ -30,9 +25,9 @@ On `~` paired prose properties and inside `.(...)` selectors, operators bind fro
 |  **1**   | **Group**     | `( ... )`             | Groups contexts or alternates together. Parentheses must be balanced.                |
 |  **2**   | **Word join** | `due\ (date \| time)` | Joins adjacent text onto each option inside parentheses (`due date` and `due time`). |
 |  **3**   | **Context**   | `key > context`       | Attaches one or more ordered context labels onto the property key.                   |
-|  **4**   | **Alternate** | `A \| B` (or `A \\    | B`)                                                                                  | Records the same value under every listed property or context branch. |
+|  **4**   | **Alternate** | `A \| B`              | Records the same value under every listed property or context branch.                |
 
-### Examples
+### Header expansion examples
 
 | Written header                       | Carrier                      | Indexed property key(s) and context(s)                                                                |
 | :----------------------------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------- |
@@ -54,18 +49,58 @@ On `~` paired prose properties and inside `.(...)` selectors, operators bind fro
 
 ---
 
-## Selecting contextual properties in queries and templates (`.(...)`)
+## Selecting contextual properties in queries and templates
 
-Wrap a classifier pattern in `.(...)` (or `properties.(...)`) to read or filter contextual properties:
+Wrap a classifier pattern in `.(...)` (or `properties.(...)`) to read or filter contextual properties across notes.
 
-```liquid
-{% query high_clarity_books %}
-  file.parent == "Documentation/Examples"
-  and .(rating > clarity) >= 4.7
-{% endquery %}
+### Multi-note example
+
+**Note: `Reading/Thinking in Systems.md`**
+
+```markdown
+---
+tags: [book]
+"rating > clarity": 4.8
+"rating > pacing": 4.5
+---
+
+%%~highlight > (Chapter 1 | systems)::%%Feedback loops govern long-term system resilience.%%%%
 ```
 
-Result: matches [[Examples/Book - Thinking in Systems|Thinking in Systems]] (`4.8`) and [[Examples/Book - Designing Data-Intensive Applications|Designing Data-Intensive Applications]] (`4.7`).
+**Note: `Reading/Designing Data-Intensive Applications.md`**
+
+```markdown
+---
+tags: [book]
+"rating > clarity": 4.7
+"rating > pacing": 4.2
+---
+
+Replication lag requires explicit read-your-writes guarantees.
+```
+
+**Query block:**
+
+````markdown
+```rhizome
+{%- query high_clarity -%}
+  #book and .(rating > clarity) >= 4.7
+{%- endquery -%}
+{{ query.high_clarity
+   | sort: .(rating > clarity) desc
+   | pick: (@item | wikilink) as Book, .(rating > clarity) as Clarity
+   | table }}
+```
+````
+
+**Rendered output:**
+
+```markdown
+| Book                                                                                    | Clarity |
+| --------------------------------------------------------------------------------------- | ------- |
+| [[Reading/Thinking in Systems\|Thinking in Systems]]                                    | 4.8     |
+| [[Reading/Designing Data-Intensive Applications\|Designing Data-Intensive Applications]] | 4.7     |
+```
 
 ### How context and wildcard (`*`) matching works
 
@@ -73,12 +108,9 @@ Result: matches [[Examples/Book - Thinking in Systems|Thinking in Systems]] (`4.
   - `.(rating)` matches bare `rating` **and** any contextual `rating` (such as `rating > clarity` or `rating > Act 1 > pacing`).
   - `.(rating > pacing)` matches both `rating > pacing` and `rating > Act 1 > pacing` (contexts match in order, skipping intermediate labels).
 - **Wildcard `*` slots:** Use `*` to match any property key or require at least one context:
-  - `.(* > Chapter 1)` matches _any_ property tagged with context `Chapter 1` (such as `highlight > Chapter 1` in [[Examples/Book - Thinking in Systems|Thinking in Systems]]).
+  - `.(* > Chapter 1)` matches _any_ property tagged with context `Chapter 1` (such as `highlight > Chapter 1` in `Reading/Thinking in Systems.md`).
   - `.(rating > *)` matches `rating` entries that have at least one context, ignoring plain uncontextualized `rating` values.
 
-> [!tip] Projecting contextual properties into tables
-> Because a classifier selector like `.(rating > clarity)` has no single property name, give it a column title with `as` when using `| pick`:
->
-> ```liquid
-> {{ query.high_clarity_books | pick: file.basename as Book, .(rating > clarity) as Clarity | table }}
-> ```
+!!! tip "Projecting contextual properties into tables"
+
+    Because a classifier selector like `.(rating > clarity)` has no single property name, give it a column title with `as` when using `| pick`, as shown in `.(rating > clarity) as Clarity` above.

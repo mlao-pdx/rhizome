@@ -1,49 +1,33 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Rhizome documentation
 
 Rhizome indexes note properties, tags, tasks, headings, links, and prose blocks in your Obsidian vault, then lets you query, format, and generate Markdown using one consistent language.
 
-## Documentation map
+## Documentation sections
 
-Rhizome's documentation is organized into four sections based on what you want to accomplish, backed by a live sample dataset you can query directly:
+### Build with AI
 
-### Tutorials
-
-Step-by-step lessons (`Tutorials/`) that build from inline `◊` values up to multi-note templates are scheduled alongside final interactive visual captures.
-
-### How-to guides
-
-Goal-focused recipes (`How-to/`)—including migration guides for Dataview, Templater, and QuickAdd—are scheduled alongside final interactive visual captures.
+Use [Build with AI](ai-guide.md) to write live queries, inline expressions, and one-time templates—or convert existing Dataview, Templater, and QuickAdd snippets—using pre-filled Duck.ai links or any assistant that reads Markdown. Every page on this site also publishes a clean `.md` copy and [`llms.txt`](https://mlao-pdx.github.io/rhizome/llms.txt) index.
 
 ### Reference
 
-Complete factual guides for syntax, properties, commands, and settings:
+Complete, copyable guides for every shipped command, setting, tag, filter, operator, and inline syntax form:
 
-- [[Reference/Glossary|Glossary]] — Plain-language definitions of Rhizome terms.
-- [[Reference/Filter syntax|Filter syntax]] — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
-- [[Reference/Template syntax|Template syntax]] — Codeblock options (`rhizome`, `rhizome-sample`, `from`), inline `◊` expressions, `this` and `query`, `@` system values, tags, filters (`| icon`, `| embed`, `| table`, and more), editor autocomplete, commands, and settings.
-- [[Reference/Inline properties|Inline properties]] — Comment-wrapped `.`, `!`, and `~` properties, `- key:: value` list properties, `◊prepend` and `◊append` position markers, and legacy Dataview fields.
-- [[Reference/Classifier syntax|Classifier syntax]] — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and wildcards (`.(...)`).
-- [[Reference/Property types and coercion|Property types and coercion]] — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.
+- [Glossary](reference/glossary.md) — Plain-language definitions of Rhizome terms.
+- [Inline properties](reference/inline-properties.md) — Comment-wrapped `.`, `!`, and `~` properties, `- key:: value` list properties, `◊prepend` / `◊append` position markers, and legacy Dataview fields.
+- [Classifier syntax](reference/classifier-syntax.md) — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and `.(...)` selectors.
+- [Property types and coercion](reference/property-types-and-coercion.md) — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.
+- [Filter syntax](reference/filter-syntax.md) — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
+- [Codeblocks and inline expressions](reference/codeblocks-and-inline-expressions.md) — Fence options (`rhizome`, `rhizome-sample`, `from`, `active`, `closed`), inline `◊` spans, and editor autocomplete.
+- [Variables and system values](reference/variables-and-system-values.md) — Reserved `this` and `query` keywords, `@` system values, and `@template.folders.*` fallback order.
+- [Template tags](reference/template-tags.md) — Queries, conditionals, loops, variables, headings, callouts, script blocks, partials (`{% render %}`), and layouts (`{% layout %}`).
+- [One-time template tags](reference/one-time-template-tags.md) — Creating and updating notes with `{% target %}`, `{% frontmatter %}`, `{% cursor %}`, `{% prompt %}`, and `{% suggest %}`.
+- [Template filters](reference/template-filters.md) — Formatting dates, durations, numbers, links, embeds, Lucide icons (`| icon`), cleaned note prose (`| content`), groups, pivots, tables, and lists.
+- [Commands and settings](reference/commands-and-settings.md) — Command Palette actions, unresolved-link note creation, and **Settings → Rhizome** options.
 
-### Explanation
+### Concept explanations
 
-Background on how Rhizome handles real-world vaults:
+Mental models and design rationale behind how Rhizome behaves in real vaults:
 
-- [[Explanation/How missing and invalid properties behave|How missing and invalid properties behave]] — Why missing or mistyped properties stay out of `!=` and `not` results instead of flooding your queries with unrelated notes.
-- [[Explanation/Reading sample walkthroughs|Reading sample walkthroughs]] — How to inspect `Sample preview`, `Template Walkthrough`, `Query` walkthroughs, `Things to Check`, and `Concepts Reference` inside a `rhizome-sample` block.
-- [[Explanation/Why inline properties use comments|Why inline properties use comments]] — How wrapping inline metadata in `%%...%%` comments keeps Reading view, PDF exports, and Obsidian Publish clean.
-
-### Live sample dataset (`Examples/`)
-
-Self-contained notes indexed by Rhizome for testing queries and templates:
-
-- [[Examples/Project Atlas|Project Atlas]] — Active project note with frontmatter properties, `.` / `!` / `~` / list inline properties, tasks, and an `◊append` position marker.
-- [[Examples/Project Borealis|Project Borealis]] — Research project showing how missing properties and non-numeric placeholders (`priority:: TBD`) behave in queries, plus `\#` tag escaping.
-- [[Examples/Book - Thinking in Systems|Thinking in Systems]] — Reading note using contextual frontmatter keys (`rating > clarity`) and `~` multi-context sentence highlights (`highlight > (Chapter 1 | systems)`).
-- [[Examples/Book - Designing Data-Intensive Applications|Designing Data-Intensive Applications]] — Reading note demonstrating inline numbers, checkboxes, ISO dates, leading-zero codes (`0042`), and outgoing links.
-- [[Examples/Field Notes - Synaptic Plasticity|Field Notes - Synaptic Plasticity]] — Research log exercising `search(...)` phrases, `"stem*"` prefix matching, `near:` word proximity, and inline `#tags`.
+- [How missing and invalid properties behave](explanation/missing-and-invalid-values.md) — Why missing or mistyped properties stay out of `!=` and `not` results instead of flooding your queries with unrelated notes.
+- [Why inline properties use comments](explanation/why-inline-properties-use-comments.md) — How wrapping inline metadata in `%%...%%` comments keeps Reading view, PDF exports, and published sites clean.
+- [Reading sample walkthroughs](explanation/reading-sample-walkthroughs.md) — How to inspect `Sample preview`, `Template Walkthrough`, `Query` walkthroughs, `Things to Check`, and `Concepts Reference` inside a `rhizome-sample` block.

@@ -5,12 +5,18 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ensureReleaseNotesReady } from '../../scripts/release.mjs';
 import {
+	AI_GUIDE_END_MARKER,
+	AI_GUIDE_START_MARKER,
 	ALLOWED_RELEASE_SECTIONS,
 	buildAutoReleaseNotesDraft,
+	buildDuckAiPrefillUrl,
 	extractChangelogNotes,
+	formatAiGuideReleaseBlock,
+	MAX_DUCK_AI_URL_LENGTH,
 	parseReleaseNotesDraft,
 	prependChangelogRelease,
 	renderReleaseNotesEntry,
+	updateAiGuideReleaseBlock,
 	updateReadmeReleaseSummary,
 } from '../../scripts/release-notes.mjs';
 
@@ -367,6 +373,44 @@ describe('scripts/release-notes.mjs — prependChangelogRelease & extractChangel
 	});
 });
 
+describe('scripts/release-notes.mjs — updateAiGuideReleaseBlock & buildDuckAiPrefillUrl', () => {
+	const initialAiGuide = `# Build with AI\n\n${AI_GUIDE_START_MARKER}\n\n${AI_GUIDE_END_MARKER}\n\n## Core rules\n`;
+
+	it('stamps versioned Duck.ai links (<= 600 chars) and fallback prompt idempotently', () => {
+		const block = formatAiGuideReleaseBlock('0.2.0');
+		expect(block).toContain('Rhizome v0.2.0');
+		expect(block).toContain('https://mlao-pdx.github.io/rhizome/ai-guide/index.md');
+
+		const first = updateAiGuideReleaseBlock(initialAiGuide, '0.2.0');
+		expect(updateAiGuideReleaseBlock(first, '0.2.0')).toBe(first);
+
+		const second = updateAiGuideReleaseBlock(first, '0.3.1');
+		expect(second).toContain('Rhizome v0.3.1');
+		expect(second).not.toContain('Rhizome v0.2.0');
+
+		const urls = Array.from(
+			second.matchAll(/\(https:\/\/duckduckgo\.com\/\?q=[^)\s]+\)/g),
+			(m) => m[0].slice(1, -1),
+		);
+		expect(urls).toHaveLength(3);
+		for (const u of urls) {
+			expect(u.length).toBeLessThanOrEqual(MAX_DUCK_AI_URL_LENGTH);
+		}
+	});
+
+	it('rejects oversized Duck.ai prompts and malformed markers', () => {
+		expect(() => buildDuckAiPrefillUrl('x'.repeat(MAX_DUCK_AI_URL_LENGTH))).toThrow(
+			/exceeds 600 characters/,
+		);
+		expect(() => updateAiGuideReleaseBlock('# Build with AI\n', '0.2.0')).toThrow(
+			/must contain exactly one/,
+		);
+		expect(() =>
+			updateAiGuideReleaseBlock(`${AI_GUIDE_END_MARKER}\n${AI_GUIDE_START_MARKER}`, '0.2.0'),
+		).toThrow(/out of order/);
+	});
+});
+
 describe('scripts/release.mjs — end-to-end version hook & --notes-only fixture', () => {
 	const releaseScript = path.resolve(import.meta.dirname, '../../scripts/release.mjs');
 	const versionBumpScript = path.resolve(import.meta.dirname, '../../version-bump.mjs');
@@ -414,6 +458,11 @@ describe('scripts/release.mjs — end-to-end version hook & --notes-only fixture
 			fs.writeFileSync(
 				path.join(tmpDir, 'CHANGELOG.md'),
 				'# Changelog\n\nAll notable changes to Rhizome are documented in this file.\n',
+			);
+			fs.mkdirSync(path.join(tmpDir, 'docs', 'user'), { recursive: true });
+			fs.writeFileSync(
+				path.join(tmpDir, 'docs', 'user', 'ai-guide.md'),
+				`# Build with AI\n\n${AI_GUIDE_START_MARKER}\n\n${AI_GUIDE_END_MARKER}\n`,
 			);
 
 			const commits020 = [
@@ -477,6 +526,11 @@ describe('scripts/release.mjs — end-to-end version hook & --notes-only fixture
 				'> **Latest release (0.2.0):** Introduces the reactive query engine for vault notes. See [CHANGELOG.md](CHANGELOG.md) for full details.',
 			);
 			expect(updatedReadme).toContain('Body paragraph preserved verbatim.');
+			const aiGuide020 = fs.readFileSync(
+				path.join(tmpDir, 'docs', 'user', 'ai-guide.md'),
+				'utf8',
+			);
+			expect(aiGuide020).toContain('Rhizome v0.2.0');
 
 			// 4. --notes-only extracts the authored CHANGELOG.md body for 0.2.0
 			const notes020 = execFileSync(
@@ -516,6 +570,12 @@ describe('scripts/release.mjs — end-to-end version hook & --notes-only fixture
 				cwd: tmpDir,
 			});
 			expect(fs.existsSync(draftPath)).toBe(false);
+			const aiGuide021 = fs.readFileSync(
+				path.join(tmpDir, 'docs', 'user', 'ai-guide.md'),
+				'utf8',
+			);
+			expect(aiGuide021).toContain('Rhizome v0.2.1');
+			expect(aiGuide021).not.toContain('Rhizome v0.2.0');
 
 			const notes021 = execFileSync(
 				process.execPath,

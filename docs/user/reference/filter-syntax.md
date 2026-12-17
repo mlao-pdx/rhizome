@@ -1,13 +1,8 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Filter syntax
 
 Rhizome uses the same filter expressions inside `{% query <name> %} ... {% endquery %}`, collection filters (`| where:`, `| reject:`), conditionals (`{% if %}`), and `◊` inline expressions.
 
-See [[Explanation/How missing and invalid properties behave|How missing and invalid properties behave]] for why missing and mistyped properties stay out of `!=` and `not` results, and [[Reference/Property types and coercion|Property types and coercion]] for how property types are determined.
+See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md) for why missing and mistyped properties stay out of `!=` and `not` results, and [Property types and coercion](property-types-and-coercion.md) for how property types are determined.
 
 ---
 
@@ -19,8 +14,8 @@ Every indexed note provides these built-in `file.*` fields:
 
 | Field            | Type       | Description and example                                                               |
 | :--------------- | :--------- | :------------------------------------------------------------------------------------ |
-| `file.path`      | `text`     | Vault-relative path (`"Documentation/Examples/Project Atlas.md"`).                    |
-| `file.parent`    | `text`     | Parent folder path (`"Documentation/Examples"`, or `""` at the vault root).           |
+| `file.path`      | `text`     | Vault-relative path (`"Projects/Project Atlas.md"`).                                  |
+| `file.parent`    | `text`     | Parent folder path (`"Projects"`, or `""` at the vault root).                         |
 | `file.name`      | `text`     | Filename with extension (`"Project Atlas.md"`).                                       |
 | `file.basename`  | `text`     | Filename without extension (`"Project Atlas"`).                                       |
 | `file.extension` | `text`     | Lowercase extension without the leading dot (`"md"`).                                 |
@@ -48,7 +43,7 @@ Select frontmatter and inline properties with a leading dot or `properties.`:
 
 - **Standard names:** `.status`, `properties.status`
 - **Names with spaces or punctuation:** `."due date"`, `.'due date'`, `properties."due date"`
-- **Contextual or alternate classifiers:** `.(rating > clarity)`, `.(rating > (clarity | depth))`, `.(* > Chapter 1)` (see [[Reference/Classifier syntax|Classifier syntax]])
+- **Contextual or alternate classifiers:** `.(rating > clarity)`, `.(rating > (clarity | depth))`, `.(* > Chapter 1)` (see [Classifier syntax](classifier-syntax.md))
 
 ---
 
@@ -63,20 +58,7 @@ An empty `{% query %}` body matches every indexed note in the vault. Non-empty q
 5. `+`, `-` — numeric addition/subtraction, date/time duration shifts, and subtracting two dates to measure an elapsed duration (put spaces around `-`, such as `.score - 5 > 0` or `.due - .start >= 2w`).
 6. `*`, `/`, `%` — numeric multiplication, division, and remainder, scaling durations by numbers (`3w * 2`), and dividing two durations to cancel units into a number (`(this.properties.storyDate - .born) / 1y >= 25`). Division or remainder by `0` (or `0d`) leaves the condition unselected rather than failing.
 
-Wrap sub-expressions in `(...)` to override precedence:
-
-```liquid
-{% query active_or_urgent %}
-  file.parent == "Documentation/Examples"
-  and (#project/active or (.due <= 2027-01-01 and .status != "archived"))
-{% endquery %}
-```
-
-Against `Documentation/Examples/`, `query.active_or_urgent` matches [[Examples/Project Atlas|Project Atlas]].
-
----
-
-## Comparisons, arithmetic, and dates
+### Comparison operators
 
 | Operator                | Supported values                                                            | Behavior                                                                                                                                                   |
 | :---------------------- | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -86,17 +68,63 @@ Against `Documentation/Examples/`, `query.active_or_urgent` matches [[Examples/P
 | `matches`               | `/pattern/imsu`                                                             | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                                                            |
 | `+`, `-`, `*`, `/`, `%` | `number`, `date ± duration`, `date - date`, or duration scaling/ratios      | Compare computed values across fields, such as `(.done / .total) * 100 >= 80`, `.due - .start >= 2w`, or `(this.properties.storyDate - .born) / 1y >= 25`. |
 
-### Dates, periods, and relative `@` anchors
+### Multi-note filter example
+
+**Note: `Projects/Atlas.md`**
+
+```markdown
+---
+tags: [project/active]
+status: active
+start: 2026-11-01
+due: 2026-12-20
+---
+```
+
+**Note: `Projects/Archive 2025.md`**
+
+```markdown
+---
+tags: [project]
+status: archived
+start: 2025-01-10
+due: 2025-01-15
+---
+```
+
+**Query block:**
+
+````markdown
+```rhizome
+{%- query active_long_projects -%}
+  (#project/active or .due <= 2027-01-01)
+  and .status != "archived"
+  and (.due - .start) >= 2w
+{%- endquery -%}
+{{ query.active_long_projects | list: (@item | wikilink) }}
+```
+````
+
+**Rendered output:**
+
+```markdown
+- [[Projects/Atlas|Atlas]]
+```
+
+---
+
+## Dates, periods, and relative anchors
 
 Write dates and periods directly without quotes:
 
 - **Calendar literals:** years (`2026`), months (`2026-12`), quarters (`2026-Q4`), ISO weeks (`2026-W49`), dates (`2026-12-15`), and timestamps (`2026-11-28T09:30`).
 - **Relative `@` anchors:** `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@lastweek`, `@nextweek`, `@thismonth`, `@lastmonth`, `@nextmonth`, `@thisquarter`, `@thisyear`, and weekday anchors.
 - **Duration offsets:** Shift any `@` anchor or `YYYY-MM-DD` date with `y` (years), `q` (quarters), `mo` (months), `w` (weeks), `d` (days), `h` (hours), `min` or `m` (minutes), `s` (seconds), or `ms` (milliseconds)—either compact (`@today+7d`, `2026-12-06-14d`) or spaced (`@now - 30min`).
-- **Elapsed durations (`date - date`) and unit ratios:** Subtract two dates or timestamps (`@today - .created > 30d`, `.due - .start >= 1mo`) to produce a duration, scale durations by numbers (`(.due - .start) * 2`), or divide by a duration unit (`(this.properties.storyDate - .born) / 1y >= 25`) to convert an elapsed span into a plain number. Calendar-only dates measure whole calendar days without daylight-saving distortion, and comparing `(.due - .start) >= 1mo` honors exact calendar month and leap-year lengths.
+- **Elapsed durations (`date - date`) and unit ratios:** Subtract two dates or timestamps (`@today - .created > 30d`, `.due - .start >= 1mo`), scale durations (`(.due - .start) * 2`), or divide by a duration unit (`(this.properties.storyDate - .born) / 1y >= 25`). Calendar-only dates measure whole calendar days without daylight-saving distortion, and `(.due - .start) >= 1mo` honors exact calendar month and leap-year lengths.
 
-> [!note] Directional date equality (`==`)
-> `A == B` checks whether `A` falls completely inside `B`. For example, `2026-12-15 == 2026-Q4` is `true` (December 15 is inside Q4 2026), whereas `2026-Q4 == 2026-12-15` is `false` (an entire quarter does not fit inside one day).
+!!! note "Directional date equality (`==`)"
+
+    `A == B` checks whether `A` falls completely inside `B`. For example, `2026-12-15 == 2026-Q4` is `true` (December 15 is inside Q4 2026), whereas `2026-Q4 == 2026-12-15` is `false` (an entire quarter does not fit inside one day).
 
 ---
 
@@ -112,67 +140,86 @@ Every `is` and `is not` check produces a definite `true` or `false`:
 | `is valid`   | At least one non-blank value converted cleanly to its expected type.                                  | List has at least `1` item.        |
 | `is invalid` | At least one occurrence failed type conversion (such as `priority:: TBD` when `priority` is numeric). | Always `false`.                    |
 
-> [!tip] Null shorthand
+> [!TIP]
 > Writing `.prop == null` is equivalent to `.prop is null`, and `.prop != null` is equivalent to `.prop is not null`.
 
 ---
 
 ## Filtering tasks, headings, and linked notes
 
-### Collection `{ ... }` blocks
+### Collection `{ ... }` blocks and link traversal (`->`, `<-`)
 
-Attach `{ ... }` to `tasks`, `headings`, `links`, `embeds`, `blocks`, or `backlinks` to match notes where **a single item** satisfies every condition inside the braces at the same time:
+Attach `{ ... }` to `tasks`, `headings`, `links`, `embeds`, `blocks`, or `backlinks` to require **one single item** to satisfy every condition inside the braces, or follow outgoing (`links ->`, `embeds ->`) and incoming (`backlinks <-`, `links <-`) links across `1` hop or a hop range (`*`, `..3`, `1..2`).
 
-```liquid
-{% query open_backlink_tasks %}
-  file.parent == "Documentation/Examples"
-  and tasks { not done and text contains "backlink" }
-{% endquery %}
+**Note: `Projects/Atlas.md`**
+
+```markdown
+- [x] Ship backlink index
+- [ ] Audit multi-hop backlink bounds before release
 ```
 
-Result: matches [[Examples/Project Atlas|Project Atlas]], which has `- [ ] Audit multi-hop backlink bounds before release`.
+**Note: `Projects/Borealis.md`**
 
-### Link traversal (`->` and `<-`)
-
-Follow outgoing links (`links ->`, `embeds ->`) or incoming links (`backlinks <-`, `links <-`) across a single hop or a hop range (`*` for 1 or more hops, `..3` for up to 3 hops, `2..4` for 2 to 4 hops):
-
-```liquid
-{% query linked_to_atlas %}
-  file.parent == "Documentation/Examples"
-  and links ->1..2 { file.basename == "Project Atlas" }
-{% endquery %}
+```markdown
+Depends on [[Projects/Atlas|Project Atlas]].
 ```
 
-Result: matches sample notes that link directly to [[Examples/Project Atlas|Project Atlas]] (1 hop) or link to a note that links to it (2 hops), such as [[Examples/Project Borealis|Project Borealis]]. You can also point an arrow at `this` (`links -> this`) or at an earlier query (`links -> query.projects`).
+**Query block:**
+
+````markdown
+```rhizome
+{%- query open_backlink_tasks -%}
+  tasks { not done and text contains "backlink" }
+{%- endquery -%}
+{%- query linked_to_atlas -%}
+  links ->1..2 { file.basename == "Atlas" }
+{%- endquery -%}
+Open task host: {{ query.open_backlink_tasks | map: (@item | basename) | join: ", " }}
+Linked upstream: {{ query.linked_to_atlas | map: (@item | basename) | join: ", " }}
+```
+````
+
+**Rendered output:**
+
+```markdown
+Open task host: Atlas
+Linked upstream: Borealis
+```
+
+You can also point a link arrow directly at `this` (`links -> this`) or at an earlier query (`links -> query.open_backlink_tasks`).
 
 ---
 
 ## Searching note prose (`search(...)`)
 
-Use `search(...)` to match words, phrases, prefix stems, and co-located `#tags` within the **same paragraph, heading, or list item**:
+Use `search(...)` to match words, phrases, prefix stems (`"stem*"` with at least 2 stem characters), and co-located `#tags` within the **same paragraph, heading, or list item**, with optional word proximity (`near: N`) and typo tolerance (`fuzzy: 0 | 1 | 2`). Frontmatter, code blocks, inline code, math blocks, `%%...%%` comments, and raw link URLs are excluded.
 
-```liquid
-{% query plasticity_notes %}
-  file.parent == "Documentation/Examples"
-  and search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 15, fuzzy: 1)
-{% endquery %}
+**Note: `Research/Synaptic Plasticity.md`**
+
+```markdown
+Long-term synaptic plasticity strengthens memory consolidation during sleep. #neuroscience/ltp
 ```
 
-Result: matches [[Examples/Field Notes - Synaptic Plasticity|Field Notes - Synaptic Plasticity]].
+**Query block:**
 
-### `search(...)` options and rules
+````markdown
+```rhizome
+{%- query plasticity_notes -%}
+  search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 15, fuzzy: 1)
+{%- endquery -%}
+{{ query.plasticity_notes | list: (@item | wikilink) }}
+```
+````
 
-- **Same-block matching:** All terms and `#tags` inside one `search(...)` call must appear in the same prose block. Combine two calls (`search("alpha") and search("beta")`) when terms may appear in separate paragraphs.
-- **Prefix wildcards (`"stem*"`):** Add `*` to the end of a stem of at least 2 characters (`"consolidat*"`). Leading wildcards (`"*tion"`) and mid-word wildcards are not supported.
-- **Proximity (`near: N`):** Requires all matched terms in the block to span at most `N` words from first to last.
-- **Typo tolerance (`fuzzy: 0 | 1 | 2`):** Allows up to `1` or `2` character edits on unstarred whole words.
-- **Ignored regions:** Frontmatter, code blocks, inline code, math blocks, `%%...%%` comments, and raw link URLs are excluded from prose search (visible link display text remains searchable).
+**Rendered output:**
+
+```markdown
+- [[Research/Synaptic Plasticity|Synaptic Plasticity]]
+```
 
 ---
 
 ## Common syntax mistakes and fixes
-
-Rhizome highlights syntax mistakes in the editor with specific fix hints:
 
 | Mistake                                   | Use instead                                       |
 | :---------------------------------------- | :------------------------------------------------ |

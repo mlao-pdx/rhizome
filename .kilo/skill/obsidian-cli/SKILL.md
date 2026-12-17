@@ -42,11 +42,10 @@ node scripts/obsidian-ctl.mjs dev:mobile on
 
 ## Vault boundaries & Idiomatic Mutation Ladder
 
-The development vault `obsidian-narradin` is partitioned into three top-level roles:
+The development vault `obsidian-narradin` is partitioned into two required top-level roles (end-user documentation in `docs/user/` builds statically in CI via Zensical rather than syncing a `Documentation/` folder):
 
 1. **`Rhizome/`** (or `◊Rhizome/`) — Author's plugin root (`/templates`, `/partials`, `/layouts`, `/logs`). Do not mutate directly in automated tests; point `rhizomeFolder` at `"Test/_rhizome"` instead.
 2. **`Test/`** — Mutable sandbox for automated probes, BDD scenarios, and soak branches. Every mutating test probe must validate target paths with `assertTestMutationPath(...)` from `tests/obsidian/probes/probe-harness.ts` and clean up via `app.fileManager.trashFile(...)`.
-3. **`Documentation/`** — Synced Diátaxis user documentation (`scripts/sync-user-docs.mjs`).
 
 When mutating state inside `obsidian-narradin`, step down the **Idiomatic Mutation Ladder** from the highest applicable rung:
 

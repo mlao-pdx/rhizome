@@ -13,17 +13,20 @@ import {
 	collectCommitNoteSections,
 	compareSemver,
 	extractChangelogNotes,
+	formatAiGuideReleaseBlock,
 	formatChangelogReleaseBlock,
 	formatReadmeReleaseCallout,
 	parseReleaseNotesDraft,
 	parseSemver,
 	prependChangelogRelease,
+	updateAiGuideReleaseBlock,
 	updateReadmeReleaseSummary,
 } from './release-notes.mjs';
 
 export { classifyCommit, compareSemver, parseSemver };
 
 const RELEASE_NOTES_DRAFT_FILE = '.release-notes.md';
+const AI_GUIDE_REL_PATH = path.join('docs', 'user', 'ai-guide.md');
 
 // Parses `git log --format=%H%x1f%s%x1f%b%x1e` output into structured commit records.
 export function parseGitLogRecords(rawOutput) {
@@ -207,7 +210,7 @@ function readVerifiedCurrentVersion(repoRoot) {
 	return pkg.version;
 }
 
-// Validates README.md markers and .release-notes.md upfront (before npm preversion runs).
+// Validates README.md markers, docs/user/ai-guide.md markers, and .release-notes.md upfront (before npm preversion runs).
 export function ensureReleaseNotesReady(repoRoot, nextVersion, commits, options = {}) {
 	const readmePath = path.join(repoRoot, 'README.md');
 	if (!fs.existsSync(readmePath)) {
@@ -218,6 +221,12 @@ export function ensureReleaseNotesReady(repoRoot, nextVersion, commits, options 
 		nextVersion,
 		'Marker validation check.',
 	);
+
+	const aiGuidePath = path.join(repoRoot, AI_GUIDE_REL_PATH);
+	if (!fs.existsSync(aiGuidePath)) {
+		throw new Error(`${AI_GUIDE_REL_PATH} is missing.`);
+	}
+	updateAiGuideReleaseBlock(fs.readFileSync(aiGuidePath, 'utf8'), nextVersion);
 
 	const draftPath = path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE);
 	if (!fs.existsSync(draftPath)) {
@@ -231,7 +240,7 @@ export function ensureReleaseNotesReady(repoRoot, nextVersion, commits, options 
 	return parseReleaseNotesDraft(fs.readFileSync(draftPath, 'utf8'));
 }
 
-// Stamps README.md + CHANGELOG.md during npm's "version" hook; .release-notes.md stays until "postversion".
+// Stamps README.md + CHANGELOG.md + docs/user/ai-guide.md during npm's "version" hook; .release-notes.md stays until "postversion".
 function applyStagedReleaseNotes(repoRoot) {
 	const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 	const parsedVer = parseSemver(pkg.version);
@@ -244,6 +253,7 @@ function applyStagedReleaseNotes(repoRoot) {
 	const draftPath = path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE);
 	const readmePath = path.join(repoRoot, 'README.md');
 	const changelogPath = path.join(repoRoot, 'CHANGELOG.md');
+	const aiGuidePath = path.join(repoRoot, AI_GUIDE_REL_PATH);
 
 	let rawDraft;
 	if (fs.existsSync(draftPath)) {
@@ -258,6 +268,12 @@ function applyStagedReleaseNotes(repoRoot) {
 	const readmeRaw = fs.readFileSync(readmePath, 'utf8');
 	const updatedReadme = updateReadmeReleaseSummary(readmeRaw, parsedVer.raw, parsedDraft.summary);
 
+	if (!fs.existsSync(aiGuidePath)) {
+		throw new Error(`${AI_GUIDE_REL_PATH} is missing.`);
+	}
+	const aiGuideRaw = fs.readFileSync(aiGuidePath, 'utf8');
+	const updatedAiGuide = updateAiGuideReleaseBlock(aiGuideRaw, parsedVer.raw);
+
 	const changelogRaw = fs.existsSync(changelogPath)
 		? fs.readFileSync(changelogPath, 'utf8')
 		: `${DEFAULT_CHANGELOG_PREAMBLE}\n`;
@@ -270,6 +286,7 @@ function applyStagedReleaseNotes(repoRoot) {
 	);
 
 	fs.writeFileSync(readmePath, updatedReadme);
+	fs.writeFileSync(aiGuidePath, updatedAiGuide);
 	fs.writeFileSync(changelogPath, updatedChangelog);
 }
 
@@ -285,7 +302,7 @@ Options:
   --dry-run                 Preview computed next version and release notes without modifying files
   --promote-1.0.0           Graduate a 0.y.z release to 1.0.0
   --auto-notes              Synthesize .release-notes.md from Conventional Commits when not pre-authored
-  --apply-release-notes     Stamp README.md + CHANGELOG.md during npm's "version" lifecycle hook
+  --apply-release-notes     Stamp README.md + CHANGELOG.md + docs/user/ai-guide.md during npm's "version" lifecycle hook
   --cleanup-release-notes   Remove .release-notes.md during npm's "postversion" lifecycle hook
   --notes-only              Print Markdown release notes to stdout (prefers CHANGELOG.md)
   --from <tag>              Explicit lower-bound git tag/ref
@@ -353,10 +370,14 @@ function main() {
 	});
 
 	const readmePath = path.join(repoRoot, 'README.md');
+	const aiGuidePath = path.join(repoRoot, AI_GUIDE_REL_PATH);
 	const draftPath = path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE);
 	const hasDraftFile = fs.existsSync(draftPath);
 
 	if (options.dryRun) {
+		if (fs.existsSync(aiGuidePath)) {
+			updateAiGuideReleaseBlock(fs.readFileSync(aiGuidePath, 'utf8'), nextVersion);
+		}
 		const counts = { breaking: 0, feat: 0, fix: 0, perf: 0, other: 0, releaseChore: 0 };
 		for (const commit of commits) {
 			const kind = classifyCommit(commit);
@@ -398,10 +419,14 @@ function main() {
 			console.log(formatReadmeReleaseCallout(nextVersion, parsedDraft.summary));
 			console.log('\n--- CHANGELOG.md entry preview ---\n');
 			console.log(formatChangelogReleaseBlock(nextVersion, isoDate, parsedDraft));
+			console.log('\n--- docs/user/ai-guide.md release block preview ---\n');
+			console.log(formatAiGuideReleaseBlock(nextVersion));
 		} else {
 			console.log(
 				`  Release notes   : ${RELEASE_NOTES_DRAFT_FILE} not staged (run /release to author or pass --auto-notes)`,
 			);
+			console.log('\n--- docs/user/ai-guide.md release block preview ---\n');
+			console.log(formatAiGuideReleaseBlock(nextVersion));
 			console.log('\n--- Conventional-Commit breakdown ---\n');
 			console.log(formatReleaseNotes(commits));
 		}

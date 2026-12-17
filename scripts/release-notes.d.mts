@@ -34,6 +34,10 @@ export interface ExtractChangelogNotesOptions {
 
 export const README_SUMMARY_START_MARKER: '<!-- release-summary:start -->';
 export const README_SUMMARY_END_MARKER: '<!-- release-summary:end -->';
+export const AI_GUIDE_START_MARKER: '<!-- ai-guide-release:start -->';
+export const AI_GUIDE_END_MARKER: '<!-- ai-guide-release:end -->';
+export const DEFAULT_DOCS_SITE_URL: 'https://mlao-pdx.github.io/rhizome/';
+export const MAX_DUCK_AI_URL_LENGTH: 600;
 export const DEFAULT_CHANGELOG_PREAMBLE: string;
 export const ALLOWED_RELEASE_SECTIONS: readonly [
 	'Breaking changes',
@@ -62,6 +66,13 @@ export function updateReadmeReleaseSummary(
 	readmeMarkdown: string,
 	version: string,
 	summary: string,
+): string;
+export function buildDuckAiPrefillUrl(prompt: string): string;
+export function formatAiGuideReleaseBlock(version: string, siteUrl?: string): string;
+export function updateAiGuideReleaseBlock(
+	markdown: string,
+	version: string,
+	siteUrl?: string,
 ): string;
 export function prependChangelogRelease(
 	changelogMarkdown: string,

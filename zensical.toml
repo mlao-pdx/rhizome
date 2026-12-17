@@ -1,0 +1,86 @@
+[project]
+site_name = "Rhizome"
+site_url = "https://mlao-pdx.github.io/rhizome/"
+site_description = "Index frontmatter and inline properties, query notes, and generate or update Markdown from templates in Obsidian."
+repo_url = "https://github.com/mlao-pdx/rhizome"
+repo_name = "mlao-pdx/rhizome"
+docs_dir = "docs/user"
+site_dir = "site"
+strict = true
+nav = [
+  { "Home" = "index.md" },
+  { "Build with AI" = "ai-guide.md" },
+  { "Reference" = [
+    { "Glossary" = "reference/glossary.md" },
+    { "Inline properties" = "reference/inline-properties.md" },
+    { "Classifier syntax" = "reference/classifier-syntax.md" },
+    { "Property types and coercion" = "reference/property-types-and-coercion.md" },
+    { "Filter syntax" = "reference/filter-syntax.md" },
+    { "Codeblocks and inline expressions" = "reference/codeblocks-and-inline-expressions.md" },
+    { "Variables and system values" = "reference/variables-and-system-values.md" },
+    { "Template tags" = "reference/template-tags.md" },
+    { "One-time template tags" = "reference/one-time-template-tags.md" },
+    { "Template filters" = "reference/template-filters.md" },
+    { "Commands and settings" = "reference/commands-and-settings.md" },
+  ] },
+  { "Concept explanations" = [
+    { "How missing and invalid properties behave" = "explanation/missing-and-invalid-values.md" },
+    { "Why inline properties use comments" = "explanation/why-inline-properties-use-comments.md" },
+    { "Reading sample walkthroughs" = "explanation/reading-sample-walkthroughs.md" },
+  ] },
+]
+
+[project.validation]
+invalid_links = true
+invalid_link_anchors = true
+unresolved_references = false
+
+[project.theme]
+language = "en"
+features = [
+  "content.code.copy",
+  "content.action.copy",
+  "navigation.sections",
+  "navigation.top",
+  "search.suggest",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+tables = {}
+toc = { permalink = true }
+pymdownx.details = {}
+pymdownx.highlight = { anchor_linenums = true }
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+
+[project.plugins.callouts]
+enabled = true
+
+[project.plugins.llmstxt]
+enabled = true
+full_output = "llms-full.txt"
+markdown_description = "Authoritative Reference, Concept explanations, and AI authoring guide for the Rhizome Obsidian plugin."
+
+[project.plugins.llmstxt.sections]
+"Overview and AI guide" = [
+  "index.md",
+  "ai-guide.md",
+]
+"Reference" = [
+  "reference/*.md",
+]
+"Concept explanations" = [
+  "explanation/*.md",
+]

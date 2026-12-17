@@ -1,13 +1,8 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Inline properties
 
 Rhizome indexes metadata written directly inside your note's prose using comment-wrapped properties (`.`, `!`, `~`), bare Markdown list items (`- key:: value`), and legacy Dataview fields (`[key:: value]`), alongside standalone `◊prepend` and `◊append` position markers for templates.
 
-For why Rhizome uses Obsidian comments, see [[Explanation/Why inline properties use comments|Why inline properties use comments]]. For adding contexts (`>`) or alternates (`|`) before `::`, see [[Reference/Classifier syntax|Classifier syntax]].
+For why Rhizome uses Obsidian comments, see [Why inline properties use comments](../explanation/why-inline-properties-use-comments.md). For adding contexts (`>`) or alternates (`|`) before `::`, see [Classifier syntax](classifier-syntax.md).
 
 ---
 
@@ -21,25 +16,76 @@ For why Rhizome uses Obsidian comments, see [[Explanation/Why inline properties 
 | **Bare list**              | `- progress:: 75%`                | Visible as a normal bullet item              | Clean list-based note metadata          |
 | **Position marker**        | `%% ◊append — log %%`             | Completely hidden                            | Marks where a template inserts content  |
 
-### Single properties (`.` and `!`)
+### Self-contained example
+
+**Note: `Projects/Atlas.md`**
+
+````markdown
+---
+status: active
+---
+
+# Project Atlas
+
+Lead engineer assigned. %%.owner:: Ada Lovelace%% %%!milestone:: Beta Freeze #release/q4%%
+
+%%~summary::%%Shipped the unified body scanner ahead of schedule.%%%%
+
+- progress:: 75%
+
+```rhizome
+- Owner: {{ this.properties.owner }}
+- Milestone: {{ this.properties.milestone }}
+- Summary: {{ this.properties.summary }}
+- Progress: {{ this.properties.progress }}
+- Tags: {{ this.tags | join: ", " }}
+```
+````
+
+**Rendered output in Reading view:**
+
+```markdown
+# Project Atlas
+
+Lead engineer assigned.
+
+Shipped the unified body scanner ahead of schedule.
+
+- progress:: 75%
+
+- Owner: Ada Lovelace
+- Milestone: Beta Freeze
+- Summary: Shipped the unified body scanner ahead of schedule.
+- Progress: 75%
+- Tags: release/q4
+```
+
+---
+
+## Single properties (`.` and `!`)
 
 - Open with `%%.` or `%%!` with **no space** after `%%`, followed by `key:: value` (or `key > context:: value`), and close with `%%` on the **same line**. (`%% .owner:: Ada%%` with a leading space is treated as a regular Obsidian comment.)
 - Parentheses and pipes before `::` stay literal characters in your property name (`%%.Cost (USD):: 50%%`).
 - Everything after the first unescaped `::` up to the closing `%%` is trimmed of leading and trailing spaces and tabs.
 
-> [!warning] Values ending with a `%` sign
-> Obsidian closes a comment on the **first two `%` characters** it sees. Write a space between a trailing `%` and the closing `%%`—for example, `%%.progress:: 50% %%`—so the `%` stays inside the comment and indexes cleanly as `"50%"`.
+!!! warning "Values ending with a `%` sign"
 
-### Paired prose properties (`~`)
+    Obsidian closes a comment on the **first two `%` characters** it sees. Write a space between a trailing `%` and the closing `%%`—for example, `%%.progress:: 50% %%`—so the `%` stays inside the comment and indexes cleanly as `"50%"`.
+
+---
+
+## Paired prose properties (`~`)
 
 - Open with `%%~classifier::%%` (nothing—not even spaces—may appear between `::` and `%%` in the opening tag). Unlike `.`, `!`, and bare list items, `~` headers evaluate full `( ... )` groups and `|` alternates so you can tag one visible sentence under multiple contexts at once:
   ```markdown
   %%~highlight > (Chapter 1 | systems)::%%Feedback loops govern long-term system resilience.%%~ch1%%
   ```
-- Close on the **same line** with either an empty comment `%%%%` or a labeled `%%~label%%` comment, as in [[Examples/Book - Thinking in Systems|Thinking in Systems]].
+- Close on the **same line** with either an empty comment `%%%%` or a labeled `%%~label%%` comment.
 - Closing tags cannot themselves look like an opening `%%~...::%%` header, preventing an unclosed `~` tag from accidentally swallowing a second `~` property later on the same line.
 
-### Bare list properties (`- key:: value`)
+---
+
+## Bare list properties
 
 - Written on unordered list lines (`- `, `* `, or `+ `, including inside `>` blockquotes) that are **not** task checkboxes (`- [ ] `).
 - Balanced parentheses in property names work directly (`- Cost (USD) > Q1:: 50`).
@@ -48,9 +94,11 @@ For why Rhizome uses Obsidian comments, see [[Explanation/Why inline properties 
   - the text before `::` starts inside inline code, contains `%%` or `[`, or has an unclosed `(` at `::` (allowing `- Review [due:: Friday]` and `- (status:: active)` to read as legacy Dataview fields), or
   - the text before `::` has no non-empty key segment.
 
-### Position markers (`◊prepend` and `◊append`)
+---
 
-Place a position marker on its own line (`0–3` leading spaces, optional `.` or `!` sigil, `◊prepend` or `◊append`, and an optional label):
+## Position markers
+
+Place a [position marker](glossary.md#position-marker) on its own line (`0–3` leading spaces, optional `.` or `!` sigil, `◊prepend` or `◊append`, and an optional label):
 
 ```markdown
 %% ◊prepend %%
@@ -58,7 +106,7 @@ Place a position marker on its own line (`0–3` leading spaces, optional `.` or
 %%! ◊append — log %%
 ```
 
-- Position markers guide one-time template `prepend` and `append` edits and do not create property entries in the index.
+- Position markers guide one-time template `"prepend"` and `"append"` edits (see [One-time template tags](one-time-template-tags.md#target-paths-and-edit-modes)) and do not create property entries in the index.
 - An unsigiled comment with a space right after `◊` (such as `%% ◊ section divider %%`) is treated as a decorative comment rather than a marker.
 
 ---
@@ -87,16 +135,16 @@ In normal prose, prefix `%` with a backslash (`\%%.owner:: Ada%%`) to display li
   %%.Cite:: [Smith 2024]%%
   %%.cite:: [Beppie 2026]%%
   ```
-  Result on `note.properties.Cite`: `["[Smith 2024]", "[Beppie 2026]"]`.
+  Result on `this.properties.Cite`: `["[Smith 2024]", "[Beppie 2026]"]`.
 
 ### Blank and `null` values
 
-Empty values (`%%.owner:: %%`) and case-sensitive `null`, `Null`, or `NULL` normalize to empty (`null`), which behaves as **vacuous** in queries. Words such as `"~"` or `"nil"` stay literal text, while `%%.items:: []%%` indexes an empty `[]` list.
+Empty values (`%%.owner:: %%`) and case-sensitive `null`, `Null`, or `NULL` normalize to empty (`null`), which behaves as [vacuous](glossary.md#vacuous) in queries. Words such as `"~"` or `"nil"` stay literal text, while `%%.items:: []%%` indexes an empty `[]` list.
 
 ### `#tags` inside property values
 
-1. **Automatic tag attribution:** Any `#tag` inside a property's value—such as `%%!milestone:: Beta Freeze #release/q4%%` in [[Examples/Project Atlas|Project Atlas]]—is indexed as a note tag **and** trimmed from the property's text value (yielding `"Beta Freeze"`).
-2. **Keeping literal `#` characters:** Escape `#` with a backslash (`\#`) when the value is an issue number or label rather than a tag. In [[Examples/Project Borealis|Project Borealis]], `%%.ticket:: Issue \#42%%` indexes as `"Issue #42"` without creating a `#42` tag.
+1. **Automatic tag attribution:** Any `#tag` inside a property's value—such as `%%!milestone:: Beta Freeze #release/q4%%`—is indexed as a note tag **and** trimmed from the property's text value (yielding `"Beta Freeze"`).
+2. **Keeping literal `#` characters:** Escape `#` with a backslash (`\#`) when the value is an issue number or label rather than a tag. `%%.ticket:: Issue \#42%%` indexes as `"Issue #42"` without creating a `#42` tag.
 
 ### Existing Dataview fields
 

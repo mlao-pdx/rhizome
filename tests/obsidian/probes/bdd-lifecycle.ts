@@ -151,6 +151,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		const baselineExcluded = preRunSettings.excludedFolders.filter(
 			(folder) => folder !== 'Test',
 		);
+		// Defensive guard in case a legacy Documentation/ folder still exists locally in obsidian-narradin.
 		if (!baselineExcluded.includes('Documentation')) {
 			baselineExcluded.push('Documentation');
 		}

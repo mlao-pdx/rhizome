@@ -116,7 +116,7 @@ function hasControlChars(value: string): boolean {
 
 function assertSandboxedMutationPath(
 	rawPath: unknown,
-	rootSegment: 'Test' | 'Documentation',
+	rootSegment: 'Test',
 	configDir: string = '.obsidian',
 ): string {
 	if (typeof rawPath !== 'string') {
@@ -215,18 +215,6 @@ function assertSandboxedMutationPath(
  */
 export function assertTestMutationPath(rawPath: unknown, configDir: string = '.obsidian'): string {
 	return assertSandboxedMutationPath(rawPath, 'Test', configDir);
-}
-
-/**
- * Validates and normalizes a vault-relative documentation target path, enforcing that
- * user-docs sync mutations stay strictly inside `Documentation/<child...>` and never touch
- * `Rhizome/`, `Test/`, `.obsidian/`, hidden dot-segments, or the vault root.
- */
-export function assertDocumentationMutationPath(
-	rawPath: unknown,
-	configDir: string = '.obsidian',
-): string {
-	return assertSandboxedMutationPath(rawPath, 'Documentation', configDir);
 }
 
 interface AppWithPluginRegistry extends App {

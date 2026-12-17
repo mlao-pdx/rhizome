@@ -1,0 +1,418 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { initEngineConfig } from '@core/search';
+import {
+	analyzeInlineRhizomeSpan,
+	analyzeRhizomeCodeBlock,
+	extractTopLevelRhizomeBlocks,
+} from '@core/templates';
+import {
+	DEFAULT_DOCS_SITE_URL,
+	MAX_DUCK_AI_URL_LENGTH,
+	updateAiGuideReleaseBlock,
+} from '../../scripts/release-notes.mjs';
+
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const DOCS_DIR = path.join(REPO_ROOT, 'docs', 'user');
+const ZENSICAL_TOML_PATH = path.join(REPO_ROOT, 'zensical.toml');
+const README_PATH = path.join(REPO_ROOT, 'README.md');
+const PACKAGE_JSON_PATH = path.join(REPO_ROOT, 'package.json');
+const MAX_DOC_LINES = 350;
+const REF_TIME_MS = Date.UTC(2026, 11, 17, 12, 0, 0);
+
+const BANNED_JARGON_RE =
+	/\b(?:VaultQueryMatch|InlineHostResolver|NULL_MATCH_PROTO|TemporalDrop|DurationDrop|UncertainSpec|ExportGraph|ExportValueCache|or4VL|DocumentCache|RhizomeCodeBlock|PositionMarkers|TemplateDirectory|FolderLadder|Kleene|Belnap|4VL|2VL|ERROR_TYPE_MISMATCH|TEMPLATE_SYNTAX_ERROR|DOC_INVALID_PROPERTY_VALUE)\b|FileManager\.processFrontMatter|\bclassify\(\)|UTF-16/g;
+
+const BANNED_FILLER_RE = /\b(?:simply|just|obviously|easily|powerful|seamlessly|leverage)\b/gi;
+
+function collectMarkdownFiles(dir: string, relPrefix = ''): string[] {
+	const out: string[] = [];
+	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+		if (entry.name.startsWith('.')) continue;
+		const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+		const full = path.join(dir, entry.name);
+		if (entry.isDirectory()) {
+			out.push(...collectMarkdownFiles(full, rel));
+		} else if (entry.isFile() && entry.name.endsWith('.md')) {
+			out.push(rel);
+		}
+	}
+	return out.sort();
+}
+
+function maskFencesAndInlineCode(markdown: string): string {
+	const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+	let fenceMarker: string | null = null;
+	const maskedLines = lines.map((line) => {
+		const trimmed = line.replace(/^ {0,3}(?:> ?)*[ \t]*/, '');
+		const openMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+		if (fenceMarker === null) {
+			if (openMatch) {
+				fenceMarker = openMatch[1]!;
+				return '';
+			}
+			return line.replace(/(`+)([\s\S]*?)\1/g, (m) => ' '.repeat(m.length));
+		}
+		const fenceChar = fenceMarker[0]!;
+		const closeRe = new RegExp(`^${fenceChar}{${fenceMarker.length},}[ \\t]*$`);
+		if (closeRe.test(trimmed)) {
+			fenceMarker = null;
+		}
+		return '';
+	});
+	return maskedLines.join('\n');
+}
+
+function slugifyPythonMarkdownHeading(rawHeading: string): string {
+	const plain = rawHeading
+		.replace(/`([^`]*)`/g, '$1')
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+		.replace(/[*_~]/g, '')
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '');
+	return plain
+		.replace(/[^\w\s-]/g, '')
+		.trim()
+		.toLowerCase()
+		.replace(/[-\s]+/g, '-');
+}
+
+function collectHeadingSlugs(markdown: string): Set<string> {
+	const slugs = new Set<string>();
+	const counts = new Map<string, number>();
+	const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+	let fenceMarker: string | null = null;
+
+	for (const line of lines) {
+		const openMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+		if (fenceMarker === null) {
+			if (openMatch) {
+				fenceMarker = openMatch[1]!;
+				continue;
+			}
+		} else {
+			const fenceChar = fenceMarker[0]!;
+			if (new RegExp(`^ {0,3}${fenceChar}{${fenceMarker.length},}[ \\t]*$`).test(line)) {
+				fenceMarker = null;
+			}
+			continue;
+		}
+		const headingMatch = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*$/.exec(line);
+		if (!headingMatch) continue;
+		const base = slugifyPythonMarkdownHeading(headingMatch[1]!);
+		if (!base) continue;
+		const seen = counts.get(base) ?? 0;
+		counts.set(base, seen + 1);
+		slugs.add(seen === 0 ? base : `${base}_${seen}`);
+	}
+	return slugs;
+}
+
+function extractMarkdownExampleContainers(markdown: string): string[] {
+	const containers = [markdown];
+	const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+	let outerFence: string | null = null;
+	let buffer: string[] = [];
+
+	for (const line of lines) {
+		if (outerFence === null) {
+			const m = /^ {0,3}(`{3,}|~{3,})[ \t]*markdown\b/i.exec(line);
+			if (m) {
+				outerFence = m[1]!;
+				buffer = [];
+			}
+			continue;
+		}
+		const ch = outerFence[0]!;
+		if (new RegExp(`^ {0,3}${ch}{${outerFence.length},}[ \\t]*$`).test(line)) {
+			containers.push(buffer.join('\n'));
+			outerFence = null;
+			buffer = [];
+		} else {
+			buffer.push(line);
+		}
+	}
+	return containers;
+}
+
+function extractConcreteInlineExpressions(markdown: string): string[] {
+	const spans: string[] = [];
+	const codeSpanRe = /`([^`\r\n]+)`/g;
+	for (const container of extractMarkdownExampleContainers(markdown)) {
+		let m: RegExpExecArray | null;
+		while ((m = codeSpanRe.exec(container)) !== null) {
+			const interior = m[1]!;
+			if (!interior.startsWith('◊ ')) continue;
+			if (interior.includes('...') || /<[a-zA-Z][^>]*>/.test(interior)) continue;
+			spans.push(interior);
+		}
+	}
+	return spans;
+}
+
+describe('Zensical user documentation pipeline & content hygiene', () => {
+	const docFiles = collectMarkdownFiles(DOCS_DIR);
+
+	it('enforces kebab-case filenames, <= 350-line modularity, and zensical.toml nav parity', () => {
+		expect(docFiles.length).toBeGreaterThanOrEqual(16);
+
+		for (const rel of docFiles) {
+			for (const seg of rel.split('/')) {
+				expect(seg, `non-kebab path segment in ${rel}`).toMatch(/^[a-z0-9-]+(?:\.md)?$/);
+				expect(seg, `reserved Zensical exclude_docs folder in ${rel}`).not.toBe(
+					'templates',
+				);
+			}
+			const content = fs
+				.readFileSync(path.join(DOCS_DIR, rel), 'utf8')
+				.replace(/\r\n/g, '\n');
+			const lineCount = content.split('\n').length;
+			expect(
+				lineCount,
+				`docs/user/${rel} (${lineCount} lines) exceeds ${MAX_DOC_LINES}-line modularity cap`,
+			).toBeLessThanOrEqual(MAX_DOC_LINES);
+		}
+
+		const tomlRaw = fs.readFileSync(ZENSICAL_TOML_PATH, 'utf8');
+		const siteUrlMatch = /^site_url\s*=\s*"([^"]+)"/m.exec(tomlRaw);
+		expect(siteUrlMatch, 'zensical.toml must declare site_url').not.toBeNull();
+		expect(siteUrlMatch![1]).toBe(DEFAULT_DOCS_SITE_URL);
+
+		const navMatch = /nav\s*=\s*\[([\s\S]*?)\n\]/.exec(tomlRaw);
+		expect(navMatch, 'zensical.toml must declare nav = [...]').not.toBeNull();
+		const navPaths = Array.from(
+			navMatch![1]!.matchAll(/=\s*"([^"]+\.md)"/g),
+			(m) => m[1]!,
+		).sort();
+		expect(navPaths).toEqual(docFiles);
+
+		// Catch case-only Git index drift on case-insensitive macOS filesystems before Linux CI runs
+		if (fs.existsSync(path.join(REPO_ROOT, '.git'))) {
+			const docFilesSet = new Set(docFiles);
+			const tracked = execFileSync(
+				'git',
+				['-c', 'core.quotepath=false', 'ls-files', '--cached', '--', 'docs/user'],
+				{ cwd: REPO_ROOT, encoding: 'utf8' },
+			)
+				.split('\n')
+				.filter(Boolean);
+			for (const gitRel of tracked) {
+				if (!gitRel.endsWith('.md')) continue;
+				if (!fs.existsSync(path.join(REPO_ROOT, gitRel))) continue;
+				const docRel = gitRel.slice('docs/user/'.length);
+				expect(
+					docFilesSet.has(docRel),
+					`Git index tracks "${gitRel}" with non-matching case vs on-disk docs/user/${docRel.toLowerCase()} — run git mv to fix case`,
+				).toBe(true);
+			}
+		}
+
+		// Guard against Python fnmatch `**/*.md` trap inside [project.plugins.llmstxt.sections]
+		const llmstxtIdx = tomlRaw.indexOf('[project.plugins.llmstxt');
+		expect(llmstxtIdx).toBeGreaterThanOrEqual(0);
+		expect(tomlRaw.slice(llmstxtIdx)).not.toContain('**/*.md');
+	});
+
+	it('keeps prose free of WikiLinks, ◊Rhizome 001 frontmatter, legacy vault paths, invalid callouts, and internal jargon', () => {
+		const targets = [
+			...docFiles.map((rel) => ({
+				label: `docs/user/${rel}`,
+				raw: fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8'),
+				isUserDoc: true,
+			})),
+			{
+				label: 'README.md',
+				raw: fs.readFileSync(README_PATH, 'utf8'),
+				isUserDoc: false,
+			},
+		];
+
+		for (const { label, raw, isUserDoc } of targets) {
+			expect(raw, `${label} must not reference Documentation/Examples`).not.toContain(
+				'Documentation/Examples',
+			);
+			expect(raw, `${label} must not reference publish.obsidian.md`).not.toContain(
+				'publish.obsidian.md',
+			);
+			if (isUserDoc) {
+				expect(raw, `${label} must not start with YAML frontmatter`).not.toMatch(
+					/^---\r?\n/,
+				);
+			}
+
+			const masked = maskFencesAndInlineCode(raw);
+			expect(masked, `${label} contains unescaped [[WikiLink]] in prose`).not.toMatch(
+				/\[\[[^\]]+\]\]/,
+			);
+			expect(masked, `${label} contains %% Obsidian comment in prose`).not.toContain('%%');
+			expect(masked, `${label} leaks internal symbol`).not.toMatch(BANNED_JARGON_RE);
+			expect(masked, `${label} uses banned filler word`).not.toMatch(BANNED_FILLER_RE);
+
+			if (isUserDoc) {
+				for (const line of masked.split('\n')) {
+					const calloutMatch = /^ {0,3}>\s*\[!([^\]]*)\](.*)$/.exec(line);
+					if (calloutMatch) {
+						expect(
+							calloutMatch[1],
+							`${label}: Zensical blockquote callouts must use uppercase NOTE/TIP/WARNING/IMPORTANT/CAUTION`,
+						).toMatch(/^(?:NOTE|TIP|WARNING|IMPORTANT|CAUTION)$/);
+						expect(
+							calloutMatch[2]!.trim(),
+							`${label}: custom titles or +/- folding require !!! or ??? admonitions`,
+						).toBe('');
+					}
+				}
+
+				const rawLines = raw.replace(/\r\n/g, '\n').split('\n');
+				let inFence = false;
+				for (let i = 0; i < rawLines.length; i++) {
+					const line = rawLines[i]!;
+					if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) inFence = !inFence;
+					if (inFence) continue;
+					if (/^(?:!!!|\?\?\?\+?)\s+[a-z]+/.test(line)) {
+						const blankLine = rawLines[i + 1] ?? '';
+						const bodyLine = rawLines[i + 2] ?? '';
+						expect(
+							blankLine,
+							`${label}:${i + 1} leave one blank line after !!!/??? header so Prettier preserves 4-space body indentation`,
+						).toBe('');
+						expect(
+							bodyLine,
+							`${label}:${i + 3} admonition body must be indented by 4 spaces`,
+						).toMatch(/^ {4}\S/);
+					}
+				}
+			}
+		}
+	});
+
+	it('resolves every relative Markdown link, #heading-slug anchor, and image path across docs/user/', () => {
+		const slugsByDoc = new Map<string, Set<string>>();
+		for (const rel of docFiles) {
+			slugsByDoc.set(
+				rel,
+				collectHeadingSlugs(fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8')),
+			);
+		}
+		const linkRe = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+		for (const rel of docFiles) {
+			const raw = fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8');
+			const masked = maskFencesAndInlineCode(raw);
+			let m: RegExpExecArray | null;
+			while ((m = linkRe.exec(masked)) !== null) {
+				const href = m[1]!;
+				if (href.startsWith('https://')) continue;
+				expect(href.startsWith('http://'), `insecure http:// link in ${rel}: ${href}`).toBe(
+					false,
+				);
+
+				const [rawPathPart, rawHash] = href.split('#');
+				if (!rawPathPart) {
+					expect(
+						slugsByDoc.get(rel)?.has(rawHash ?? ''),
+						`broken same-page anchor #${rawHash} in docs/user/${rel}`,
+					).toBe(true);
+					continue;
+				}
+
+				const resolvedRel = path.posix.normalize(
+					path.posix.join(path.posix.dirname(rel), rawPathPart),
+				);
+				const diskTarget = path.join(DOCS_DIR, resolvedRel);
+				expect(
+					fs.existsSync(diskTarget),
+					`broken relative target "${href}" in docs/user/${rel}`,
+				).toBe(true);
+
+				if (rawHash !== undefined) {
+					expect(
+						slugsByDoc.get(resolvedRel)?.has(rawHash),
+						`broken heading anchor "${href}" in docs/user/${rel} (available: ${Array.from(slugsByDoc.get(resolvedRel) ?? []).join(', ')})`,
+					).toBe(true);
+				}
+			}
+		}
+	});
+
+	it('validates every authored rhizome, rhizome-sample, and inline ◊ example with @core parsers', () => {
+		const cfgRes = initEngineConfig();
+		expect(cfgRes.ok).toBe(true);
+		if (!cfgRes.ok) return;
+		const engineConfig = cfgRes.config;
+		const filesToCheck = [
+			...docFiles.map((rel) => ({
+				label: `docs/user/${rel}`,
+				raw: fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8'),
+			})),
+			{ label: 'README.md', raw: fs.readFileSync(README_PATH, 'utf8') },
+		];
+
+		let checkedBlocks = 0;
+		let checkedInline = 0;
+
+		for (const { label, raw } of filesToCheck) {
+			const seenSources = new Set<string>();
+			for (const container of extractMarkdownExampleContainers(raw)) {
+				for (const block of extractTopLevelRhizomeBlocks(container)) {
+					const dedupeKey = `${block.flavor}:${block.fromPath ?? ''}:${block.source}`;
+					if (seenSources.has(dedupeKey)) continue;
+					seenSources.add(dedupeKey);
+
+					expect(
+						block.fenceInfoError,
+						`${label} has invalid fence options: ${block.fenceInfoError?.issue ?? ''}`,
+					).toBeNull();
+					const analysis = analyzeRhizomeCodeBlock(
+						block.source,
+						engineConfig,
+						REF_TIME_MS,
+						null,
+						{ fromPath: block.fromPath },
+					);
+					const errors = analysis.diagnostics.filter((d) => d.severity === 'error');
+					expect(
+						errors,
+						`${label} example failed static analysis:\n${block.source}\nErrors: ${JSON.stringify(errors)}`,
+					).toEqual([]);
+					checkedBlocks += 1;
+				}
+			}
+
+			for (const interior of extractConcreteInlineExpressions(raw)) {
+				const analysis = analyzeInlineRhizomeSpan(interior);
+				const errors = analysis.diagnostics.filter((d) => d.severity === 'error');
+				expect(
+					errors,
+					`${label} inline expression \`${interior}\` failed analysis: ${JSON.stringify(errors)}`,
+				).toEqual([]);
+				checkedInline += 1;
+			}
+		}
+
+		expect(checkedBlocks).toBeGreaterThanOrEqual(15);
+		expect(checkedInline).toBeGreaterThanOrEqual(8);
+	});
+
+	it('keeps docs/user/ai-guide.md release markers, package.json version, and <= 600-char Duck.ai URLs in sync', () => {
+		const pkg = JSON.parse(fs.readFileSync(PACKAGE_JSON_PATH, 'utf8')) as { version: string };
+		const aiGuideRaw = fs
+			.readFileSync(path.join(DOCS_DIR, 'ai-guide.md'), 'utf8')
+			.replace(/\r\n/g, '\n');
+		const restamped = updateAiGuideReleaseBlock(aiGuideRaw, pkg.version);
+		expect(aiGuideRaw).toBe(restamped);
+
+		const duckUrls = Array.from(
+			aiGuideRaw.matchAll(/\(https:\/\/duckduckgo\.com\/\?q=[^)\s]+\)/g),
+			(m) => m[0].slice(1, -1),
+		);
+		expect(duckUrls).toHaveLength(3);
+		for (const url of duckUrls) {
+			expect(url.endsWith('&ia=chat&bang=true')).toBe(true);
+			expect(url.length).toBeLessThanOrEqual(MAX_DUCK_AI_URL_LENGTH);
+			expect(decodeURIComponent(url)).toContain(`Rhizome v${pkg.version}`);
+		}
+	});
+});

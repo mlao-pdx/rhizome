@@ -2,34 +2,38 @@
 
 ## Terminology
 
-Obsidian terms such as note, frontmatter, wiki-link, Obsidian Publish, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms from `docs/spec/One-time Templates.md` and `docs/spec/Live Obsidian Testing and Soak Specification.md` (such as RhizomeCodeBlock, TemplateDirectory, PositionMarkers, `excludedFolders`, and Idiomatic Mutation Ladder) carry the same meanings inside this specification—while end-user prose in `docs/user/` and `README.md` strictly follows the plain-language, anti-jargon, and sentence-case rules in `.kilo/skill/user-documentation/SKILL.md`.
+Obsidian terms such as note, frontmatter, callout, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms from `docs/spec/One-time Templates.md` and `docs/spec/Live Obsidian Testing and Soak Specification.md` (such as RhizomeCodeBlock, TemplateDirectory, PositionMarkers, and `excludedFolders`) carry the same meanings inside this specification—while end-user prose in `docs/user/` and `README.md` strictly follows the plain-language, anti-jargon, and sentence-case heading rules in `.kilo/skill/user-documentation/SKILL.md`.
 
 ---
 
-## 1. Repository Source of Truth, Diátaxis Structure, & `README.md` Front Porch
+## 1. Repository Source of Truth, 3-Pillar Architecture, & `README.md` Front Porch
 
-### 1.1 `docs/user/` Diátaxis Tree
+### 1.1 `docs/user/` Source Tree & Explicit Scope Cuts
 
-All Obsidian Publish user documentation is authored and version-controlled exclusively in `docs/user/` inside the repository, organized along the four Diátaxis quadrants plus shared sample fixtures and static visual assets. Prose filenames and `Documentation/` subfolder names use **sentence case** (preserving proper nouns):
+All published end-user documentation is authored in `docs/user/` inside the repository and built statically by **Zensical** (`zensical==0.1.6`) to **GitHub Pages** (`https://mlao-pdx.github.io/rhizome/`). Filenames in `docs/user/` use **kebab-case** (`[a-z0-9-]+\.md`) for clean, unencoded HTTP and `/llms.txt` URLs; page titles and headings (`#`, `##`, `###`) use **sentence case** (preserving proper nouns). Never create a subfolder named `docs/user/templates/` (Zensical's default `exclude_docs` ignores top-level `templates/` directories).
 
-| Repository Path          | Diátaxis Role          | Rhizome Content Coverage                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| :----------------------- | :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs/user/index.md`     | Landing hub            | Plain-language overview of Rhizome's index and template model, quick navigation across Tutorials, How-to guides, Reference, Explanation, and the live sample dataset.                                                                                                                                                                                                                                                                                                         |
-| `docs/user/tutorials/`   | Learning-oriented      | Guided progressive lessons (`Tutorials 1–5`, runnable standalone via `Documentation/Examples/` or short starter snippets; see §4.3).                                                                                                                                                                                                                                                                                                                                          |
-| `docs/user/how-to/`      | Task-oriented          | Goal-focused recipes for concrete vault tasks plus a dedicated _Coming from other plugins_ subsection covering Dataview, Templater, and QuickAdd migrations (see §4.4).                                                                                                                                                                                                                                                                                                       |
-| `docs/user/reference/`   | Information-oriented   | Complete user-facing catalogs without internal TypeScript/AST symbols or railroad grammar SVGs: `Glossary.md`, `Filter syntax.md`, `Template syntax.md` (using `<VarPath>` / `<ExportPath>` slot names where helpful without exposing parser internals), `Property types and coercion.md`, `Classifier syntax.md`, `Inline properties.md`, Commands, and Settings.                                                                                                            |
-| `docs/user/explanation/` | Understanding-oriented | User-question-titled conceptual pages: `How missing and invalid properties behave.md`, `Why inline properties use comments.md`, `How uncertain ranges and forecasts behave.md` (Hubbard 90% range calibration, the Domino Check for independent vs. shared-driver variables, and reading the 5 `\| drivers` visual patterns), live queries vs. one-time templates, cross-note `export` / `import` read-only evaluation, and Rhizome's language-over-configuration philosophy. |
-| `docs/user/examples/`    | Live sample dataset    | Self-contained domain notes (projects, chapter writing-pace logs, books, research logs; proper-noun titles preserved) queried by live examples across the documentation pages.                                                                                                                                                                                                                                                                                                |
-| `docs/user/assets/`      | Media & screenshots    | Clipped `dev:screenshot` PNGs of rendered outputs (including light/dark sparklines, `\| plot` density curves, and `\| drivers` Tornado / Decision-Flip cards) and Gifox `.gif` screencasts of interactive editor/modal workflows (`docs/railroad/assets/*.svg` stays developer/spec-only and is never synced into `docs/user/` or `Documentation/`).                                                                                                                          |
+| Repository Path          | Pillar / Role            | Rhizome Content Coverage                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| :----------------------- | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/user/index.md`     | Landing hub              | Concise plain-language overview of Rhizome's index and template model with direct signposts into **Reference**, **Concept explanations**, and **Build with AI**.                                                                                                                                                                                                                                                                                                                     |
+| `docs/user/ai-guide.md`  | **Build with AI**        | Single version-stamped AI authoring and conversion guide (`<!-- ai-guide-release:start/end -->`), preloaded Duck.ai links + vendor-agnostic copyable prompt, `Select vs. Shape` & missing/invalid evaluation rules, hard negative constraints, `rhizome-sample`-first rule, and `.md#anchor` routing map.                                                                                                                                                                            |
+| `docs/user/reference/`   | **Reference**            | Modular (`< 300`-line target, `<= 350`-line hard test cap) complete catalogs where every command, tag, filter, operator, selector, inline carrier, and setting includes a **self-contained single-note or multi-note copyable example** with rendered output and zero internal TypeScript/AST symbols or EBNF/SVGs.                                                                                                                                                                  |
+| `docs/user/explanation/` | **Concept explanations** | Modular (`< 300`-line target, `<= 350`-line hard test cap) user-question-titled mental-model pages covering `Select vs. Shape`, missing/invalid properties & `?`-operators, dates/pinned clocks/half-open intervals, comment-carried inline properties, live views vs. one-time templates, `rhizome-sample` walkthroughs, Hubbard 90% range calibration, Domino Check, `\| plot` & the 5 `\| drivers` visual patterns, read-only `export`/`import`, and language over configuration. |
+| `docs/user/assets/`      | Static visual media      | Deterministic element-clipped PNGs (`obsidian dev:screenshot`) of rendered outputs where visuals communicate information text cannot (`README.md` hero, `\| plot` curves, `\| drivers` Tornado / Decision-Flip cards, inline sparklines/micro-bars, Live Preview badges/Sidebar, and `rhizome-sample`).                                                                                                                                                                              |
+
+**Retired and explicitly out of scope (see Decision Records `I001`–`I003`):**
+
+- Guided Tutorials (`docs/user/tutorials/`), How-to recipes (`docs/user/how-to/`), and dedicated third-party plugin migration guides (AI-assisted conversion via `ai-guide.md` + `rhizome-sample` replaces static migration matrices).
+- Shared vault sample datasets (`docs/user/examples/`), downloadable sample vaults, and `scripts/sync-user-docs.mjs` synchronization into `obsidian-narradin/Documentation/`.
+- Interactive Gifox `.gif` screencasts.
 
 ### 1.2 Root `README.md`, Developer Docs, & Issue Guardrails
 
 - **Root `README.md` (GitHub & Obsidian Community Plugin Browser):** Acts as the end-user front porch rather than developer documentation:
   1. Plain-language pitch keeping the top half strictly universal across Obsidian workflows (comment-carried inline properties, metadata templates, missing/invalid-aware queries, and calibrated range-based uncertainty; any TTRPG or niche community callout sits concisely below the universal top half) + `<!-- release-summary:start -->` ... `<!-- release-summary:end -->` release summary slot (maintained by `scripts/release-notes.mjs`).
   2. Two-pane hero screenshot (`<!-- ◊doc-screenshot: readme-two-pane-hero -->` placeholder until Stage 6 capture) + **60-second quickstart** showing `` `◊ @today` ``, `` `◊ this.file.modified | date: "YYYY-MM-DD"` ``, and a minimal ` ```rhizome ` query block with expected output.
-  3. Diátaxis signpost links pointing to the Obsidian Publish site (`https://publish.obsidian.md/rhizome` placeholder base URL until Stage 6 Publish launch; standard CommonMark links only, never `[[WikiLinks]]`).
+  3. Documentation signpost links pointing to `https://mlao-pdx.github.io/rhizome/` (**Reference**, **Concept explanations**, and **Build with AI**; standard CommonMark links only, never `[[WikiLinks]]`).
   4. Installation and compatibility (`Obsidian 1.15.1+`, desktop and mobile).
-  5. Local/offline privacy and vault-safety disclosures (100% offline, zero telemetry, read-only indexing/rendering, explicit opt-in template writes, comment-carried inline properties, and explicit disclosure that `{% export %}`, `{% import %}`, and `@import` **never modify vault files** while `ExportGraph` indexes static declarations in local IndexedDB and importing evaluates upstream notes read-only in memory).
+  5. Local/offline privacy and vault-safety disclosures (100% offline, zero telemetry, read-only indexing/rendering, explicit opt-in template writes, comment-carried inline properties, explicit disclosure that Duck.ai links open in the system browser only on click with zero background network calls from Obsidian, and explicit disclosure that `{% export %}`, `{% import %}`, and `@import` **never modify vault files** while `ExportGraph` indexes static declarations in local IndexedDB and importing evaluates upstream notes read-only in memory).
   6. Feedback policy: bug reports welcome; **pull requests are not accepted**; feature requests are evaluated strictly against `docs/principles.md` (including **Principle 9: Language over configuration**) and `docs/language-principles.md`; single contributor/developer link to `docs/dev/architecture-and-testing.md`.
   7. `MIT` license (`LICENSE`, `THIRD-PARTY-NOTICES.md`) and credits.
 - **No root `CONTRIBUTING.md`:** Architecture, Vitest unit vs. local `fast-check` property tiers, `.fast-check-findings` promotion, and ESLint boundary rules live in `docs/dev/architecture-and-testing.md` so GitHub does not display pull-request contribution prompts.
@@ -37,109 +41,259 @@ All Obsidian Publish user documentation is authored and version-controlled exclu
 
 ---
 
-## 2. Vault Layout, Index Isolation, & Obsidian Publish Boundary
+## 2. Markdown Dialect, Admonitions, & Self-Contained Copyable Examples
 
-### 2.1 Target Vault Tree (`Documentation/`)
+### 2.1 Zensical-Compatible CommonMark Dialect
 
-`scripts/sync-user-docs.mjs` projects `docs/user/` into the `Documentation/` subtree of the `obsidian-narradin` vault using sentence-case folder names:
+Because `docs/user/` renders directly through Zensical (Python-Markdown + PyMdown Extensions) and is also emitted verbatim as clean `.md` twins for LLM consumption:
 
-```text
-Documentation/
-  Index.md
-  Tutorials/
-  How-to/
-  Reference/
-  Explanation/
-  Examples/
-  assets/
+1. **Standard relative Markdown links:** Cross-page links in `docs/user/` use relative `.md` paths and Python-Markdown heading slugs, e.g. `[Filter syntax](filter-syntax.md#comparison-operators)` or `[Glossary](../reference/glossary.md#position-marker)`. Unescaped Obsidian `[[WikiLinks]]` outside inline code or fenced examples are forbidden.
+2. **Zero vault-isolation frontmatter or Obsidian comments in prose:** Pages in `docs/user/` never include `◊Rhizome: {"001": ...}` YAML frontmatter and never use `%%...%%` Obsidian comments in explanatory prose (`%%...%%` appears only inside inline code or fenced Markdown examples demonstrating Rhizome's comment-carried inline properties). Uncaptured Stage 6 visual slots use HTML comments (`<!-- ◊doc-screenshot: <asset-name> -->`).
+3. **Admonitions and callouts:**
+   - Use Python-Markdown admonitions (`!!! note "Optional custom title"`, `!!! tip`, `!!! warning`, `!!! important "Migration from earlier versions"`) or collapsible details blocks (`??? tip "Collapsible title"`) with **4-space indented bodies** whenever custom titles, collapsible sections, or nested fenced codeblocks are needed (backed by `admonition`, `pymdownx.details`, and `pymdownx.superfences`).
+   - Simple untitled blockquote callouts may use **ALL-UPPERCASE** markers (`> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!IMPORTANT]`, `> [!CAUTION]`) backed by `[project.plugins.callouts]`.
+   - Lowercase `> [!note]`, inline-titled `> [!important] Title`, and Obsidian foldable `> [!tip]-` / `> [!tip]+` syntax are forbidden in prose (only allowed inside literal fenced output illustrating Obsidian's own callout rendering, such as `rhizome-sample` output).
+
+### 2.2 Self-Contained Single-Note and Multi-Note Copyable Examples
+
+Every Reference entry and Explanation walkthrough is self-contained—never depending on `Documentation/Examples/` or an external vault:
+
+- **Single-note / inline examples:** Pair the exact input snippet (` ```rhizome `, ` ```rhizome-sample `, or `` `◊ ...` ``) with any required frontmatter/inline property context and its **Rendered output** block.
+- **Multi-note examples** (queries, rollups, backlinks, `| content`, `{% export %}` / `{% import %}`, task dependencies): Show 2–3 minimal, realistic notes inline as labeled Markdown blocks (`**Note: \`Projects/Atlas.md\`**`, `**Note: \`Projects/Beacon.md\`**`), followed by the authored ` ```rhizome ` block and its **Rendered output** block so readers and LLMs see the exact inputs and output on one screen and can paste them directly into a scratch folder.
+
+---
+
+## 3. Tailored AI Guidance, `/llms.txt`, & Preloaded Duck.ai Links
+
+### 3.1 Zensical `llmstxt` Output Contract & Page Modularity
+
+`zensical.toml` enables `[project.plugins.llmstxt]` alongside `"content.action.copy"` and `"content.code.copy"`:
+
+- **Generated artifacts:** Under Zensical's default `use_directory_urls = true`, every `zensical build --clean --strict` emits `/llms.txt` (curated Markdown index), `/llms-full.txt` (single-file concatenation for large-context tools), `/index.md`, and clean `.md` twin files alongside each page's directory URL (`https://mlao-pdx.github.io/rhizome/ai-guide/index.md`, `.../reference/<slug>/index.md`, `.../explanation/<slug>/index.md`), rewriting relative page links inside those `.md` twins automatically.
+- **Python `fnmatch` glob rule:** `[project.plugins.llmstxt.sections]` **must** use single-star `reference/*.md` and `explanation/*.md` patterns (or explicit `{ "file.md" = "summary" }` entries)—never `reference/**/*.md`, because Python's `fnmatch` requires a literal `/` match and silently skips direct children.
+- **Modularity cap (`< 300` lines target, `<= 350` lines enforced):** Every page in `docs/user/` stays compact so web-browsing LLMs following links from `ai-guide.md` or `/llms.txt` fetch complete topic files without mid-page truncation.
+
+### 3.2 `docs/user/ai-guide.md` Authoring & Version-Stamping Contract
+
+`docs/user/ai-guide.md` serves both human readers clicking **Build with AI** and AI assistants fetching `https://mlao-pdx.github.io/rhizome/ai-guide/index.md`:
+
+1. **Release-stamped header & Duck.ai launcher block (`<!-- ai-guide-release:start -->` ... `<!-- ai-guide-release:end -->`):**
+   - Automatically updated by `updateAiGuideReleaseBlock(markdown, version, siteUrl)` in `scripts/release-notes.mjs` during `npm run release` (`applyStagedReleaseNotes`) and validated for idempotence in `tests/unit/user-docs.test.ts` and `tests/unit/release-notes.test.ts`.
+   - Stamps the exact shipped SemVer release (`Rhizome v<version>`), **3 preloaded Duck.ai links** (`Write a live query or inline expression`, `Write a one-time note template`, `Convert or troubleshoot a snippet`), and a **vendor-agnostic copyable prompt block** beneath them for Claude, ChatGPT, local Ollama, or offline assistants.
+2. **Preloaded Duck.ai URL mechanics:**
+   - Format: `https://duckduckgo.com/?q=<encodeURIComponent(prompt)>&ia=chat&bang=true` (pre-fills Duck.ai's composer in the user's browser without auto-submitting; zero telemetry or network requests from the Obsidian plugin).
+   - Length bound: Every encoded Duck.ai URL **must** be `<= 600` characters total to prevent browser or redirect truncation. Prompts stay compact by instructing the assistant to fetch `https://mlao-pdx.github.io/rhizome/ai-guide/index.md` (for `Rhizome v<version>`), answer using ` ```rhizome-sample ` first for live queries, and wait for the user's vault property/tag description.
+3. **Authoritative AI rules inside `ai-guide.md`:**
+   - **`Select vs. Shape` architecture:** `{% query name = <filter> %}` selects notes using Rhizome's filter algebra; Liquid pipelines (`| where:`, `| sort:`, `| group:`, `| select:`) and loops shape results into Markdown.
+   - **Missing and invalid property semantics:** Explain four-state behavior (`true`, `false`, `missing`, `invalid`) in concrete authoring terms—why `.status != "done"` excludes notes without `status`, and when to use `.status == null`, `not (.status == "done")`, or nullable `?` comparison operators once shipped.
+   - **Hard negative guardrails:** Never invent Dataview DQL (`TABLE`, `LIST`, `FROM`, `WHERE`, `FLATTEN`), Templater `tp.*` JS calls, retired `@this` / `@query` sigils (use bare `this` and `query.<name>`), or unsupported standard-Liquid tags/filters.
+   - **`rhizome-sample`-first rule:** Always emit new or converted live queries inside ` ```rhizome-sample ` first and instruct the user to verify the sample walkthrough and missing/invalid diagnostics in Obsidian before removing `-sample`.
+   - **Topic routing directory:** Annotated links to the exact `.md#anchor` Reference and Explanation twins so web-capable assistants load only the 1–2 pages relevant to the user's prompt.
+
+---
+
+## 4. Visual Assets, Modular Catalogs, & Phased Rollout
+
+### 4.1 Selective Clipped Static PNGs (`Chunk 6.2`)
+
+Visual assets are captured in Stage 6 (`Chunk 6.2`) strictly as deterministic element-clipped PNGs via `obsidian dev:screenshot` (`docs/user/assets/*.png`) after `await plugin.devFlushAndSettle()`—never Gifox `.gif` screencasts and never for text-only tables/lists where copyable Markdown output is clearer and lighter:
+
+1. `README.md` two-pane hero (`Source mode` on left showing `◊` inline expression, `%%` inline property, and `rhizome` block; rendered Reading view on right).
+2. `| plot` probability density curves and shaded credible intervals.
+3. The 5 `| drivers` Tornado and Decision-Flip visual cards.
+4. Inline sparklines and micro-bars (`| sparkline`, `| bar`).
+5. Live Preview inline-property badges (`.`, `!`, `~`), linter diagnostic tooltips, and the Inline Properties Sidebar.
+6. `rhizome-sample` workbench layout (collapsible walkthrough & **Things to check** callouts).
+
+Until `Chunk 6.2`, planned visual slots use `<!-- ◊doc-screenshot: <asset-name> -->` HTML comments.
+
+### 4.2 Target Modular Catalogs Across Phases (`Chunks 5.4–6.2`, `P.1`, `T.4`)
+
+Pages grow incrementally with each shipped stage while respecting the `< 300`-line target (`<= 350`-line hard cap):
+
+- **Reference (`docs/user/reference/`):**
+  - Baseline (migrated pre-`5.1`): `glossary.md`, `inline-properties.md`, `classifier-syntax.md`, `property-types-and-coercion.md`, `filter-syntax.md`, `codeblocks-and-inline-expressions.md`, `variables-and-system-values.md`, `template-tags.md`, `one-time-template-tags.md`, `template-filters.md`, `commands-and-settings.md`.
+  - Stage `5.4`–`5.6c` & `6.2` expansions/splits as needed to stay `< 300` lines: `dates-times-and-durations.md`, `query-operators-and-expressions.md`, `note-and-collection-fields.md` (including `file.nnOrder`), `uncertain-ranges-and-filters.md`, `exports-and-imports.md`, `commands-and-typing-aids.md`, `settings-and-sidebar.md`.
+  - Track `P` / Track `T`: visualization filter reference (`| visualize`) and `task-syntax-and-fields.md`.
+- **Concept explanations (`docs/user/explanation/`):**
+  - Baseline (migrated pre-`5.1`): `missing-and-invalid-values.md`, `why-inline-properties-use-comments.md`, `reading-sample-walkthroughs.md`.
+  - Stage `5.4a`–`6.2` additions: `select-vs-shape.md`, `dates-pinned-time-and-half-open-intervals.md`, `calibrating-uncertain-ranges.md`, `independent-vs-shared-drivers.md`, `reading-forecast-plots-and-drivers.md` (preserving all 5 Hubbard pedagogical pillars from `docs/spec/Uncertainty.md` §6), `cross-note-exports-and-privacy.md`, `live-views-vs-one-time-templates.md`, `language-over-configuration.md`, `property-types-and-vault-safety.md`.
+
+---
+
+## 5. Two-Tier Verification & Release-Locked GitHub Pages Pipeline
+
+### 5.1 Tier 1 — Pure-Node Local Verification (`tests/unit/user-docs.test.ts`)
+
+Local development requires **zero Python installation** and **zero extra npm dependencies**. `npm test` (and `preversion` during `npm run release`) runs `tests/unit/user-docs.test.ts` directly in Vitest against `@core` parsers:
+
+1. **Inventory, `zensical.toml` `nav` parity, & modularity:** Every `.md` file under `docs/user/` uses kebab-case (`[a-z0-9-]+\.md`), appears in `zensical.toml`'s `nav` (and vice versa), and contains `<= 350` lines.
+2. **Dialect & anti-jargon hygiene:** Zero unescaped `[[WikiLinks]]` outside code spans/fences, zero `◊Rhizome` `"001"` frontmatter, zero `Documentation/Examples` references, zero unescaped `%%...%%` comments in prose, zero lowercase/foldable `> [!note]` / `> [!tip]-` callouts in prose, and zero banned internal TypeScript/AST/spec symbols from `.kilo/skill/user-documentation/SKILL.md`.
+3. **Link, anchor, & asset resolution:** Every relative Markdown link (`[label](target.md#slug)`) and image embed resolves to an existing file in `docs/user/` and a matching Python-Markdown heading slug.
+4. **Live parser conformance on every example:** Every authored ` ```rhizome `, ` ```rhizome-sample `, and inline `` `◊ ...` `` example across `docs/user/**` and `README.md` (unless explicitly marked as an intentional error illustration) passes Rhizome's Chevrotain query validator and Pass-1 template/inline analyzer with zero syntax diagnostics.
+5. **`ai-guide.md` release parity:** Asserts `updateAiGuideReleaseBlock` idempotence against `package.json`'s `version` and verifies every preloaded Duck.ai URL is valid and `<= 600` characters.
+
+### 5.2 Tier 2 — GitHub Actions CI (`lint.yml`) & Release-Locked Deployment (`docs.yml`)
+
+1. **Continuous strict build verification (`.github/workflows/lint.yml` + `.github/actions/build-docs/action.yml`):**
+   - Runs a `docs` job on every push to `main` and pull request via the shared `.github/actions/build-docs` composite action (`actions/setup-python@v6` with `python-version: '3.14'`, `pip install -r docs/requirements.txt` for `zensical==0.1.6`, and `zensical build --clean --strict` without caching `.cache/` across CI runs), asserting that `site/index.html`, `site/index.md`, `site/llms.txt`, `site/llms-full.txt`, `site/ai-guide/index.md`, and representative `.md` twins exist.
+2. **Release-locked GitHub Pages deployment (`.github/workflows/docs.yml`):**
+   - Triggers on `release: types: [published]` (firing at the exact moment the maintainer publishes the draft GitHub Release created by `.github/workflows/release.yml`) and `workflow_dispatch` (with an optional `git_ref` input for initial bootstrap or emergency re-deploy).
+   - Resolves checkout `ref` to `refs/tags/${{ github.event.release.tag_name }}` on `release` events (never raw `main` HEAD, preventing unreleased roadmap docs on `main` from leaking to the public site before a plugin release is published).
+   - Runs `.github/actions/build-docs` (`zensical build --clean --strict` + `/llms.txt` and `.md` twin verification) and deploys `site/` via `actions/configure-pages@v5`, `actions/upload-pages-artifact@v4`, and `actions/deploy-pages@v4` under `environment: github-pages` (`permissions: contents: read, pages: write, id-token: write`, `concurrency: { group: pages, cancel-in-progress: false }`).
+   - **One-time repository prerequisite:** GitHub repository **Settings → Pages → Build and deployment → Source** must be set to **GitHub Actions**.
+
+---
+
+## 6. Decision Records
+
+### `I001` — Documentation Hosting, Build Toolchain, & Release Synchronization
+
+```mermaid
+flowchart TD
+  I001{{"(Rev 2.0)<br/>Issue: How should Rhizome build, verify, and publish<br/>version-accurate end-user documentation?"}}
+
+  I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Obsidian Publish + scripts/sync-user-docs.mjs<br/>retyping into obsidian-narradin/Documentation/"])
+  I001 ip002@==> P002(["REJECTED<br/>(Rev 2.0)<br/>GitHub Wiki (*.wiki.git) synced via<br/>submodule or release workflow"])
+  I001 ip003@==> P003(["ACCEPTED<br/>(Rev 2.0)<br/>CI-only Zensical (zensical==0.1.6) deployed to<br/>GitHub Pages on release: [published] tag"])
+
+  P002 win001@-- "wins over" --> P001
+  P003 win002@-- "wins over" --> P002
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Native Obsidian callout and<br/>WikiLink chrome out of the box"]
+  P001 con001@-. "-" .-> P005["(Rev 2.0 - cost)<br/>Paid manual UI publishing step drifts<br/>from SemVer plugin releases"]
+  P001 con002@-. "-" .-> P006["(Rev 2.0 - cost)<br/>Requires sync-user-docs.mjs probes, ◊Rhizome 001<br/>frontmatter, and live desktop Obsidian to check"]
+  P001 con003@-. "-" .-> P007["(Rev 2.0 - cost)<br/>Cannot emit /llms.txt, /llms-full.txt,<br/>or clean .md twins for AI tools"]
+
+  P002 pro002@-- "+" --> P008["(Rev 2.0 - benefit)<br/>Zero-cost GitHub hosting with<br/>no static site generator"]
+  P002 con004@-. "-" .-> P009["(Rev 2.0 - cost)<br/>Flat namespace, weak search/admonitions,<br/>and no /llms.txt or anchor validation"]
+
+  P003 pro003@-- "+" --> P010["(Rev 2.0 - benefit)<br/>Free automated deploy locked to<br/>published release tags via docs.yml"]
+  P003 pro004@-- "+" --> P011["(Rev 2.0 - benefit)<br/>Built-in search, admonitions, copy-page,<br/>and llmstxt .md twins"]
+  P003 pro005@-- "+" --> P012["(Rev 2.0 - benefit)<br/>CI-only Python keeps local dev pure Node/Vitest<br/>with zero npm bloat"]
+  P003 con005@-. "-" .-> P013["(Rev 2.0 - cost)<br/>Requires one-time GitHub Pages Actions setting<br/>and CommonMark links instead of WikiLinks"]
+
+  P010 thus001@---> C001("(Rev 2.0)<br/>docs.yml checks out refs/tags/release.tag_name on release: [published]")
+  P012 thus002@---> C002("(Rev 2.0)<br/>sync-user-docs.mjs retired; tests/unit/user-docs.test.ts gates local npm test")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I001 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
+  class C001,C002 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004,con005 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con005@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
 ```
 
-### 2.2 Index Isolation Between Prose Pages and `Documentation/Examples/`
+### `I002` — Documentation Scope, Self-Contained Examples, & Visual Media
 
-When rendering documentation inside `obsidian-narradin` (for authoring review, screenshot capture, or Obsidian Publish staging):
+```mermaid
+flowchart TD
+  I002{{"(Rev 2.0)<br/>Issue: What documentation quadrants, example fixtures, and<br/>visual media can a single maintainer sustain accurately?"}}
 
-1. **Test sandbox exclusion:** `RhizomeSettings.excludedFolders` is set to `["Test"]` (plus any quarantined `"Test/branch-k"` paths) so test fixtures never appear in documentation queries. (Conversely, during `npm run test:obsidian` and `npm run test:soak`, `excludedFolders` includes `"Documentation"` per `docs/spec/Live Obsidian Testing and Soak Specification.md` §2.3.)
-2. **Preventing documentation prose from polluting `Documentation/Examples/` queries:**
-   - Pure prose documentation pages under `Index.md`, `Tutorials/`, `How-to/`, `Reference/`, and `Explanation/` carry `◊Rhizome: {"001": "Do not index or query."}` in YAML frontmatter so their explanatory tags, example properties, and links never pollute `query` results targeting `Documentation/Examples/`.
-   - **Host-note inline-expression exception:** Because `InlineHostResolver` skips notes flagged with `◊Rhizome` code `"001"`, any documentation page that specifically demonstrates live host-note `` `◊ ...` `` inline expressions omits `"001"` on that note and scopes example vault queries explicitly (e.g., `file.parent == "Documentation/Examples"` or dedicated example tags) so query counts remain deterministic.
+  I002 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>4-quadrant Diátaxis site + docs/user/examples/<br/>vault fixtures + Gifox .gif screencasts"])
+  I002 ip002@==> P002(["REJECTED<br/>(Rev 2.0)<br/>Separate downloadable sample vault<br/>paired with prose guides"])
+  I002 ip003@==> P003(["ACCEPTED<br/>(Rev 2.0)<br/>3-pillar modular Reference, Explanation, & AI Guide<br/>with inline multi-note examples and clipped PNGs"])
 
-### 2.3 Structural Obsidian Publish Boundary
+  P002 win001@-- "wins over" --> P001
+  P003 win002@-- "wins over" --> P002
 
-Obsidian Publish selection is restricted structurally to the `Documentation/` folder (and never vault root):
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Hand-held tutorials and recipes<br/>for every common workflow"]
+  P001 con001@-. "-" .-> P005["(Rev 2.0 - cost)<br/>High single-maintainer rot across tutorials,<br/>migration matrices, and .gif recordings"]
+  P001 con002@-. "-" .-> P006["(Rev 2.0 - cost)<br/>Cross-file Documentation/Examples queries force<br/>readers and LLMs to jump between files"]
 
-- `Rhizome/` (including `Rhizome/logs/` diagnostic tables and `‼️Description‼️` columns) and `Test/` (including quarantined soak branches) sit outside `Documentation/` at the vault root and can never be selected or leaked during publishing.
+  P002 pro002@-- "+" --> P007["(Rev 2.0 - benefit)<br/>Decouples sample notes from<br/>obsidian-narradin dev vault"]
+  P002 con003@-. "-" .-> P008["(Rev 2.0 - cost)<br/>Requires zip packaging, version sync,<br/>and manual vault switching by readers"]
 
----
+  P003 pro003@-- "+" --> P009["(Rev 2.0 - benefit)<br/>Inline single- and multi-note blocks show inputs<br/>and output together on one copyable page"]
+  P003 pro004@-- "+" --> P010["(Rev 2.0 - benefit)<br/>Modular <300-line pages prevent LLM<br/>context truncation when following links"]
+  P003 pro005@-- "+" --> P011["(Rev 2.0 - benefit)<br/>Automated dev:screenshot PNGs cover visual<br/>charts and badges without manual video edits"]
+  P003 con004@-. "-" .-> P012["(Rev 2.0 - cost)<br/>Drops step-by-step beginner tutorials<br/>and dedicated plugin migration pages"]
 
-## 3. Idiomatic CLI "Retype" Sync & Drift Guardrails (`scripts/sync-user-docs.mjs`)
+  P009 thus001@---> C001("(Rev 2.0)<br/>docs/user/examples/, tutorials/, how-to/, and Gifox .gif captures retired")
+  P010 thus002@---> C002("(Rev 2.0)<br/>tests/unit/user-docs.test.ts enforces <= 350 lines per docs/user/*.md file")
 
-### 3.1 CLI Chokepoint & No Backdoor `fs` Writes
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I002 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012 argument
+  class C001,C002 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004 linkCon
 
-`node scripts/sync-user-docs.mjs` routes every vault read and mutation exclusively through `scripts/obsidian-ctl.mjs` (`vault=obsidian-narradin`), obeying the Idiomatic Mutation Ladder (`docs/spec/Live Obsidian Testing and Soak Specification.md` §3.2). Direct host `node:fs` copies into `obsidian-narradin/Documentation/` are forbidden so Obsidian's `Vault`, `MetadataCache`, `.obsidian/types.json` property registry, and internal-link graph observe every change natively.
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con004@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+```
 
-### 3.2 Per-File Idiomatic Sync Mechanics
+### `I003` — AI Authoring Guidance & Zero-Setup Assistant Entry Points
 
-For each source file in `docs/user/`:
+```mermaid
+flowchart TD
+  I003{{"(Rev 2.0)<br/>Issue: How should Rhizome equip AI assistants and users<br/>who author or convert queries and templates with AI?"}}
 
-1. **Frontmatter / body split:** Markdown files are split into YAML frontmatter and Markdown body in Node before transmission.
-2. **Body write without backslash mangling:** New notes are initialized as empty `.md` files and populated via `app.vault.process()` inside a typed `obsidian-ctl.mjs` probe—never via `obsidian create content=...`, whose CLI `\n` / `\t` escape parser mangles literal Rhizome sequences such as `\#`, `\::`, and `\|`.
-3. **Idiomatic frontmatter application:** YAML frontmatter keys (including `◊Rhizome` flags and example properties in `Documentation/Examples/`) are applied via `app.fileManager.processFrontMatter()`, preserving Obsidian's formatting and `.obsidian/types.json` type registrations.
-4. **Provenance stamp & `--check` drift detection:**
-   - Every synced Markdown body carries a hidden provenance comment stamp (`%% GENERATED FROM docs/user/<relative-path> — edit in repository %%`).
-   - Running `node scripts/sync-user-docs.mjs --check` performs a canonicalized comparison between vault `Documentation/` notes/folders and `docs/user/`—checking exact case-sensitive vault paths, comparing parsed YAML frontmatter data semantically (accounting for `FileManager.processFrontMatter()` formatting normalization), and comparing normalized Markdown bodies after stripping the `%% GENERATED FROM ... %%` provenance stamp—exiting non-zero if out-of-band edits, orphan files, or folder-casing mismatches exist inside `Documentation/`.
-5. **Renames, case-only transitions, and deletions:** Path moves map to `app.fileManager.renameFile()` (using a two-step temporary intermediate name inside `Documentation/` whenever a folder or file rename differs only in letter case, so case-insensitive filesystems such as macOS APFS never collide) and removals map to `app.fileManager.trashFile()`.
-6. **Binary assets (`.png`, `.gif`, `.webp`, `.svg` inside `docs/user/assets/`):** Visual assets under `docs/user/assets/` sync to `Documentation/assets/` via `app.vault.createBinary()` / `app.vault.modifyBinary()` (Rung 3 binary exception).
+  I003 ip001@==> P001(["REJECTED<br/>(Rev 2.0)<br/>Separate per-topic AGENTS.md prompt packs<br/>duplicated alongside Reference prose"])
+  I003 ip002@==> P002(["ACCEPTED<br/>(Rev 2.0)<br/>Single version-stamped ai-guide.md + Zensical llmstxt<br/>.md twins + 3 preloaded <=600-char Duck.ai links"])
 
----
+  P002 win001@-- "wins over" --> P001
 
-## 4. Visual Assets, Phased Cadence, & Stage 6 Syllabi
+  P001 pro001@-- "+" --> P003["(Rev 2.0 - benefit)<br/>Self-contained prompt files need no<br/>follow-up link fetching"]
+  P001 con001@-. "-" .-> P004["(Rev 2.0 - cost)<br/>Duplicates syntax tables across two trees<br/>that inevitably drift across releases"]
 
-### 4.1 Static Visual Pairing for Obsidian Publish
+  P002 pro002@-- "+" --> P005["(Rev 2.0 - benefit)<br/>Single source of truth: AI reads exact<br/>.md Reference and Explanation twins"]
+  P002 pro003@-- "+" --> P006["(Rev 2.0 - benefit)<br/>npm run release stamps shipped vX.Y.Z into<br/>ai-guide.md, Duck.ai links, and fallback prompt"]
+  P002 pro004@-- "+" --> P007["(Rev 2.0 - benefit)<br/>Mandating rhizome-sample first lets Obsidian<br/>self-verify AI-generated queries safely"]
+  P002 con002@-. "-" .-> P008["(Rev 2.0 - cost)<br/>Offline/non-browsing models must paste<br/>llms-full.txt or target .md pages manually"]
 
-Because Obsidian Publish serves static HTML/Markdown and does not execute community plugin JavaScript in readers' browsers:
+  P006 thus001@---> C001("(Rev 2.0)<br/>scripts/release-notes.mjs stamps <!-- ai-guide-release:start/end --> atomically")
+  P007 thus002@---> C002("(Rev 2.0)<br/>Duck.ai links stay <= 600 chars and default live queries to rhizome-sample")
 
-- Live `rhizome`, `rhizome-sample`, and Live Preview inline-property examples in `docs/user/` pair the authored source fence/syntax with its rendered appearance:
-  - **Rendered block & Live Preview states:** Captured deterministically as element-clipped PNGs via `obsidian dev:screenshot` after `await plugin.devFlushAndSettle()` confirms all queries and post-processors have settled.
-  - **Interactive editor & modal workflows:** Recorded as compact `.gif` screencasts using **Gifox** (covering typing aids such as `%%~` + `Tab`, `!` atomic caret stepping, `PromptModal` / `SuggestModal` flows, and `InsertTemplateAtSelections`).
-  - **Two-pane `README.md` hero screenshot:** Side-by-side split pane (~12–15 lines at comfortable UI zoom for legibility inside Obsidian's **Community plugins → Browse** pane) showing **Source mode** on the left (inline `` `◊` `` expression, `%%` inline property, and `rhizome` block) and rendered output on the right.
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I003 issue
+  class P001 rejected
+  class P002 accepted
+  class P003,P004,P005,P006,P007,P008 argument
+  class C001,C002 consequence
+  class pro001,pro002,pro003,pro004 linkPro
+  class con001,con002 linkCon
 
-### 4.2 Sustainable Phased Authoring Split
-
-To avoid re-shooting screenshots while UI chrome is still evolving:
-
-- **Stages 2–5.5 (Incremental `reference/` & `explanation/`):** Maintain `README.md`, `docs/user/index.md`, `docs/user/reference/`, and `docs/user/explanation/` in end-user voice alongside each code chunk as language and UI capabilities land and freeze (including Stage `5.5`'s Hubbard `~...~` range reference, `| estimate` / `| plot` / `| drivers` reference, `{% export %}` / `{% import %}` / `@import` reference and read-only IndexedDB disclosure, `file.nnOrder` folder-and-note binder order reference, and `How uncertain ranges and forecasts behave.md`), using `%% ◊doc-screenshot: <asset-name> %%` (and `<!-- ◊doc-screenshot: ... -->` in `README.md`) placeholders for uncaptured visuals.
-- **Stage 6 (`Chunk 6.2` — Final Pass for `tutorials/`, `how-to/`, Screenshots, & Gifox):** Author `docs/user/tutorials/` and `docs/user/how-to/` (following the pedagogical rules in `docs/spec/Uncertainty.md` §6), capture clipped PNG screenshots and Gifox `.gif` screencasts, replace visual placeholders and the Obsidian Publish base URL in `README.md`, and verify Obsidian Publish readiness once Stage 4 modals/triggers, Stage 5 CM6 Live Preview decorations, linter tooltips, and the Inline Properties Sidebar, and Stage 5.5 uncertainty visualizations and cross-codeblock exports are complete.
-
-### 4.3 Stage 6 Progressive Tutorial Syllabus (`docs/user/tutorials/`)
-
-Tutorials build conceptually in a five-step ramp—changing one container or capability per lesson while reusing the same expression grammar—yet remain independently runnable (against `Documentation/Examples/` or a short copyable starter note) if a reader enters mid-series:
-
-1. **Instant inline values (`◊`):** Evaluate `` `◊ @today` `` and `` `◊ this.file.modified | date: "YYYY-MM-DD"` `` directly inside prose to learn `@` temporal anchors, `this`, and `|` filter pipelines with zero block boilerplate.
-2. **Query and shape vault notes (`rhizome`):** Move from `this` to `{% query %}` inside a ` ```rhizome ` block, sorting and formatting matched notes into a clean Markdown list or table.
-3. **Inspect queries with the sample workbench (`rhizome-sample`):** Append `-sample` to the opening fence in a side-by-side view to inspect sample previews, plain-language walkthroughs, and missing/invalid property diagnostics.
-4. **Annotate prose without cluttering Reading view:** Add quiet (`.`), badge (`!`), and highlighted-prose (`~`) comment properties plus `- key:: value` list properties, verifying clean Reading view output and querying them with `.(...)`.
-5. **Create and update notes from templates:** Build a reusable template combining `{% prompt %}` / `{% suggest %}`, `{% frontmatter %}`, `{% target %}`, and `◊prepend` / `◊append` position markers.
-
-### 4.4 Stage 6 How-To Guide Syllabus (`docs/user/how-to/`)
-
-1. **Native task-oriented guides** (pure Rhizome, zero third-party plugin syntax):
-   - Append or prepend quick captures to a running log with `◊append` / `◊prepend` markers.
-   - Roll up open tasks due this week across project notes.
-   - Automatically apply a template to new notes in a folder (`TemplateMapping`).
-   - Group notes with rollups and running totals (`| group` and `| cumulative`).
-   - Compile chapter or scene notes into a single clean manuscript (`| content`, showcasing `| sort: file.nnOrder | content` across both Notebook Navigator drag-and-drop chapter/scene order and natural folder/filename fallback).
-   - Forecast project or manuscript deadlines with uncertain ranges (`~...~`, `| estimate`, `| default:`, `| plot`, and `| drivers`—teaching the 4-step positive `| estimate` routine _before_ the 3 troubleshooting gotchas via the writing-pace-to-deadline walkthrough; see `docs/spec/Uncertainty.md` §6).
-   - Share planning assumptions and rollups across notes (`{% export %}`, `{% import %}`, and `@import`).
-   - Troubleshoot unexpected query results with `rhizome-sample`.
-2. **Coming from other plugins** (dedicated migration subsection):
-   - _Migrate from Dataview_ (`TABLE` / `LIST` / `FROM` / `WHERE` / `SORT` / `GROUP BY` $\rightarrow$ `{% query %}` + shaping pipelines; reading existing `[key:: value]` fields while adopting zero-leak `%%` properties; why `!=` skips unrelated notes).
-   - _Migrate from Templater_ (`tp.date`, `tp.file`, `tp.system.prompt`, `tp.system.suggester`, `tp.file.cursor`, and folder templates $\rightarrow$ `@today`, `this.file.*`, `{% prompt %}`, `{% suggest %}`, `{% cursor %}`, `{% target %}`, and `TemplateMapping` without arbitrary JS).
-   - _Migrate from QuickAdd_ (Capture and Macro workflows $\rightarrow$ single-pass Rhizome templates with `{% prompt %}`, `{% target ..., mode: "append", marker: "..." %}`, and position markers).
-
----
-
-## 5. Open Parameters (To Finalize in Stage 6)
-
-- **Exact Obsidian Publish domain:** Replace the `https://publish.obsidian.md/rhizome` placeholder base URL in `README.md` once the live Obsidian Publish site slug is finalized in Chunk `6.2`.
-- **Auto-capture script mechanics for `%% ◊doc-screenshot: <asset-name> %%`:** Bounding-box clipping padding and light/dark theme pairing for `obsidian dev:screenshot` embeds (`![[assets/<name>.png]]`).
-- **Keystroke HUD overlay during Gifox captures:** Whether Stage 6 Gifox recordings of keyboard-driven flows (`Tab` jump, Left/Right atomic caret traversal, `Escape` modal cancel) use a tiny vault-local dev helper or OS overlay to display pressed keys inside the viewport.
+  ip002@{ animate: true }
+  pro002@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  con002@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+```

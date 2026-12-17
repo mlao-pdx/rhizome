@@ -1,6 +1,6 @@
 # Architecture and testing
 
-Developer reference for Rhizome's module boundaries, test suites, documentation sync pipeline, and linting rules.
+Developer reference for Rhizome's module boundaries, test suites, Zensical documentation pipeline, and linting rules.
 
 ## Hexagonal architecture
 
@@ -52,13 +52,12 @@ Conventions:
 - `assertProperty(id, property)` uses a stable slug `<module-path>__<short-description>`, e.g. `smoke/clamp__result-within-bounds`.
 - Colocate shared `fast-check` arbitraries in `<module>.arbitraries.ts` beside the module under `src/core` or `tests/`, imported from both `.test.ts` and `.properties.test.ts`.
 
-## User documentation sync & grammar diagrams
+## User documentation pipeline & grammar diagrams
 
-- User documentation lives in `docs/user/` (governed by `.kilo/skill/user-documentation/SKILL.md` and `docs/spec/User Documentation Pipeline Specification.md`) and syncs into `obsidian-narradin/Documentation/` via:
-  ```sh
-  npm run docs:sync
-  npm run docs:check
-  ```
+- End-user documentation lives in `docs/user/` (`index.md`, `ai-guide.md`, `reference/*.md`, `explanation/*.md`, `assets/*.png`, governed by `.kilo/skill/user-documentation/SKILL.md` and `docs/spec/User Documentation Pipeline Specification.md`) and is configured in root `zensical.toml` + `docs/requirements.txt` (`zensical==0.1.6`):
+  - **Local headless verification (no Python required):** `npm test` runs `tests/unit/user-docs.test.ts`, verifying kebab-case filenames, `<= 350`-line page modularity, `zensical.toml` `nav` parity, CommonMark relative link and `#heading-slug` resolution, anti-jargon and admonition hygiene, Chevrotain/Liquid syntax validity across every authored `rhizome` / `rhizome-sample` / `◊` example, and `docs/user/ai-guide.md` version-stamp parity (`<!-- ai-guide-release:start/end -->`).
+  - **CI strict build & release-locked GitHub Pages deployment:** `.github/workflows/lint.yml` runs `zensical build --clean --strict` (including `/llms.txt`, `/llms-full.txt`, and `.md` twins) on pushes and pull requests. `.github/workflows/docs.yml` deploys `https://mlao-pdx.github.io/rhizome/` strictly on `release: types: [published]` from `refs/tags/${{ github.event.release.tag_name }}` (plus manual `workflow_dispatch`).
+  - **One-time GitHub repository prerequisite:** Enable **Settings → Pages → Build and deployment → Source: GitHub Actions** once in the GitHub repository settings before the first `docs.yml` deployment.
 - Developer query-grammar railroad diagrams in `docs/railroad/` regenerate via `npm run docs:railroad` (also run automatically during `npm run build`).
 
 ## Linting, formatting, and bundle auditing

@@ -36,3 +36,10 @@ jobs:
           name: coverage-report
           path: coverage/
           retention-days: 14
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and verify documentation
+        uses: ./.github/actions/build-docs

@@ -1,0 +1,38 @@
+name: Build and verify Zensical documentation
+description: Sets up Python 3.14, installs pinned Zensical, runs a strict clean build, and verifies HTML, llms.txt, and Markdown twin outputs.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python 3.14
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.14'
+        cache: 'pip'
+        cache-dependency-path: docs/requirements.txt
+
+    - name: Install Zensical
+      shell: bash
+      run: pip install -r docs/requirements.txt
+
+    - name: Build documentation strictly
+      shell: bash
+      run: zensical build --clean --strict
+
+    - name: Verify LLM artifacts and Markdown twins
+      shell: bash
+      run: |
+        for required_file in \
+          site/index.html \
+          site/index.md \
+          site/llms.txt \
+          site/llms-full.txt \
+          site/ai-guide/index.md \
+          site/reference/filter-syntax/index.md \
+          site/explanation/missing-and-invalid-values/index.md
+        do
+          if [ ! -s "$required_file" ]; then
+            echo "::error::Missing or empty expected Zensical output: $required_file"
+            exit 1
+          fi
+        done

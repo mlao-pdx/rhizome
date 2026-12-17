@@ -14,6 +14,10 @@ const TILDE_OPEN_FENCE_RE = /^(~{3,})(.*)$/;
 
 export const README_SUMMARY_START_MARKER = '<!-- release-summary:start -->';
 export const README_SUMMARY_END_MARKER = '<!-- release-summary:end -->';
+export const AI_GUIDE_START_MARKER = '<!-- ai-guide-release:start -->';
+export const AI_GUIDE_END_MARKER = '<!-- ai-guide-release:end -->';
+export const DEFAULT_DOCS_SITE_URL = 'https://mlao-pdx.github.io/rhizome/';
+export const MAX_DUCK_AI_URL_LENGTH = 600;
 export const DEFAULT_CHANGELOG_PREAMBLE =
 	'# Changelog\n\nAll notable changes to Rhizome are documented in this file.';
 
@@ -297,6 +301,103 @@ export function updateReadmeReleaseSummary(readmeMarkdown, version, summary) {
 	const after = normalizedReadme.slice(endIdx + README_SUMMARY_END_MARKER.length);
 
 	return `${before}${README_SUMMARY_START_MARKER}\n\n${callout}\n\n${README_SUMMARY_END_MARKER}${after}`;
+}
+
+function normalizeDocsSiteUrl(siteUrl) {
+	if (typeof siteUrl !== 'string' || !siteUrl.trim()) {
+		throw new Error('Documentation siteUrl must be a non-empty https:// URL.');
+	}
+	const trimmed = siteUrl.trim();
+	if (!trimmed.startsWith('https://')) {
+		throw new Error(`Documentation siteUrl "${siteUrl}" must start with "https://".`);
+	}
+	return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
+
+// Builds a URL-encoded Duck.ai composer prefill link and enforces the <= 600-character bound.
+// Encodes RFC 3986 sub-delimiters such as `(` and `)` so CommonMark and Prettier keep `[label](url)` unwrapped.
+export function buildDuckAiPrefillUrl(prompt) {
+	if (typeof prompt !== 'string' || !prompt.trim()) {
+		throw new Error('Duck.ai prefill prompt must be a non-empty string.');
+	}
+	const encoded = encodeURIComponent(prompt).replace(
+		/[!'()*]/g,
+		(ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+	);
+	const url = `https://duckduckgo.com/?q=${encoded}&ia=chat&bang=true`;
+	if (url.length > MAX_DUCK_AI_URL_LENGTH) {
+		throw new Error(
+			`Duck.ai prefill URL exceeds ${MAX_DUCK_AI_URL_LENGTH} characters (${url.length}). Shorten the prompt.`,
+		);
+	}
+	return url;
+}
+
+// Formats the version-stamped Duck.ai launcher and copyable prompt block for docs/user/ai-guide.md.
+export function formatAiGuideReleaseBlock(version, siteUrl = DEFAULT_DOCS_SITE_URL) {
+	const parsedVer = parseSemver(version);
+	if (!parsedVer) {
+		throw new Error(`Invalid release version "${version}" — expected strict x.y.z SemVer.`);
+	}
+	const baseSiteUrl = normalizeDocsSiteUrl(siteUrl);
+	const guideUrl = `${baseSiteUrl}ai-guide/index.md`;
+	const verLabel = `Rhizome v${parsedVer.raw}`;
+
+	const liveQueryUrl = buildDuckAiPrefillUrl(
+		`Read ${guideUrl} (${verLabel}). Help me write a live Rhizome query (wrap in rhizome-sample first) or inline ◊ expression for my Obsidian vault:\n\n`,
+	);
+	const templateUrl = buildDuckAiPrefillUrl(
+		`Read ${guideUrl} (${verLabel}). Help me write a one-time Rhizome note template (prompt, suggest, frontmatter, target, or position markers) for my Obsidian vault:\n\n`,
+	);
+	const convertUrl = buildDuckAiPrefillUrl(
+		`Read ${guideUrl} (${verLabel}). Convert or troubleshoot this Obsidian snippet for ${verLabel} (wrap live queries in rhizome-sample first; no Dataview DQL or @this/@query):\n\n`,
+	);
+
+	return [
+		'> [!NOTE]',
+		`> **Target plugin version:** \`${verLabel}\` — every syntax rule and reference link on this page matches this shipped release.`,
+		'',
+		'Open Duck.ai in your browser with a pre-filled prompt (nothing is sent until you press **Enter**, and Rhizome makes zero network calls inside Obsidian):',
+		'',
+		`- [Write a live query or inline expression](${liveQueryUrl})`,
+		`- [Write a one-time note template](${templateUrl})`,
+		`- [Convert or troubleshoot a snippet](${convertUrl})`,
+		'',
+		'Using another assistant (Claude, ChatGPT, or a local model)? Copy this starter prompt:',
+		'',
+		'```text',
+		`Read ${guideUrl} (${verLabel}) and follow only the syntax documented there and in its linked .md reference pages. Never use Dataview DQL (TABLE, LIST, FROM, WHERE), Templater tp.*, or retired @this/@query syntax. Wrap live queries in a \`rhizome-sample\` codeblock first so I can inspect the walkthrough in Obsidian.`,
+		'',
+		'Task: [describe the query, inline expression, or template you want]',
+		'```',
+	].join('\n');
+}
+
+// Replaces the inner block between `<!-- ai-guide-release:start -->` and `<!-- ai-guide-release:end -->` in docs/user/ai-guide.md.
+export function updateAiGuideReleaseBlock(markdown, version, siteUrl = DEFAULT_DOCS_SITE_URL) {
+	const innerBlock = formatAiGuideReleaseBlock(version, siteUrl);
+	const normalized = markdown.replace(/\r\n/g, '\n');
+
+	const startMatches = normalized.split(AI_GUIDE_START_MARKER).length - 1;
+	const endMatches = normalized.split(AI_GUIDE_END_MARKER).length - 1;
+	if (startMatches !== 1 || endMatches !== 1) {
+		throw new Error(
+			`docs/user/ai-guide.md must contain exactly one "${AI_GUIDE_START_MARKER}" and one "${AI_GUIDE_END_MARKER}" marker.`,
+		);
+	}
+
+	const startIdx = normalized.indexOf(AI_GUIDE_START_MARKER);
+	const endIdx = normalized.indexOf(AI_GUIDE_END_MARKER);
+	if (startIdx >= endIdx) {
+		throw new Error(
+			`docs/user/ai-guide.md release markers are out of order ("${AI_GUIDE_END_MARKER}" appears before "${AI_GUIDE_START_MARKER}").`,
+		);
+	}
+
+	const before = normalized.slice(0, startIdx);
+	const after = normalized.slice(endIdx + AI_GUIDE_END_MARKER.length);
+
+	return `${before}${AI_GUIDE_START_MARKER}\n\n${innerBlock}\n\n${AI_GUIDE_END_MARKER}${after}`;
 }
 
 // Prepends `## [<version>] - <isoDate>` above the latest release entry in CHANGELOG.md.

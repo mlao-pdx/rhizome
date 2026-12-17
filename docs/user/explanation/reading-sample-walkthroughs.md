@@ -1,13 +1,10 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Reading sample walkthroughs
 
 Changing a codeblock fence from `rhizome` to `rhizome-sample` turns that block into an interactive authoring workbench right inside your note—without writing or modifying any files in your vault. Instead of guessing why a note did not match or why a template produced unexpected output, you can read how Rhizome ran your template and queries step by step.
 
-See [[Reference/Template syntax|Template syntax]] for opening fence options (`from`, `active`, `closed`) and [[Explanation/How missing and invalid properties behave|How missing and invalid properties behave]] for background on missing and mistyped property values.
+See [Codeblocks and inline expressions](../reference/codeblocks-and-inline-expressions.md#fence-options) for opening fence options (`from`, `active`, `closed`) and [How missing and invalid properties behave](missing-and-invalid-values.md) for background on missing and mistyped property values.
+
+<!-- ◊doc-screenshot: sample-workbench-overview -->
 
 ---
 
@@ -19,13 +16,24 @@ Every `rhizome-sample` block has two sections:
 2. **Walkthrough callouts (bottom):** Explains what the template and each query did, ordered from overview down to reference details:
    - **Template Walkthrough** — Whole-template summary, step-by-step Liquid walkthrough, and template-level checks.
    - **Query `<name>`** — One callout per `{% query %}` block in the order Rhizome runs them, showing query metadata, line-numbered query code, plain-language matching rules, and unusable property values.
-   - **Concepts Reference** — Collapsible background cards for only the language features your codeblock actually used.
+   - **Concepts Reference** — Collapsible background cards for only the language features your codeblock used.
+
+### Self-contained workbench example
+
+````markdown
+```rhizome-sample
+{%- query active_projects -%}
+  #project and .priority <= 2
+{%- endquery -%}
+{{ query.active_projects | sort: .priority asc | list: (@item | wikilink) }}
+```
+````
 
 ---
 
 ## Why errors float open while healthy sections stay collapsed
 
-When everything works, walkthrough callouts start collapsed (`-`) so your note stays compact until you click a section to inspect it.
+When everything works, walkthrough callouts start collapsed (`-`) so your note stays compact until you select a section to inspect it.
 
 Whenever something prevents normal output, Rhizome opens (`+`) a red error callout right where you are looking:
 
@@ -59,7 +67,7 @@ Each **Query `<name>`** callout breaks a `{% query %}` block into four parts:
    - Reads contextual selectors such as `.(Frodo > Climax)` key-first (_"the `.Frodo` property under context `Climax`"_).
    - Expands date windows (`@today`, `2026-Q4`, `@today - 3w`) into exact local calendar boundaries.
    - Explains `search(...)` phrases word by word, including how ignored filler words (such as `"the"` or `"of"` in `"the art of the deal"`) still reserve word-position slots when checking phrase order and `near:` spans.
-4. **Things to Check:** Lists syntax or type mismatches with `‼️...‼️` inline highlights, warns if a path filter points inside your excluded `<Rhizome folder>`, and groups **Unusable Property Values** across your vault (for example, `"TBD"` on [[Examples/Project Borealis|Project Borealis]] when comparing `.priority` as a number) with direct `[[Note]]` links and a `.<property> is invalid` cleanup tip.
+4. **Things to Check:** Lists syntax or type mismatches with inline highlights, warns if a path filter points inside your excluded `<Rhizome folder>`, and groups **Unusable Property Values** across your vault (for example, `"TBD"` on `Projects/Borealis.md` when comparing `.priority` as a number) with direct note links and a `.<property> is invalid` cleanup tip.
 
 ---
 

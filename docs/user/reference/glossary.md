@@ -1,28 +1,71 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Glossary
 
-Canonical definitions of terms used across Rhizome's interface and documentation.
+Canonical plain-language definitions of terms used across Rhizome's interface and documentation.
 
-| Term                           | Meaning                                                                                                                                                                                                                                                                                                                                                  |
-| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Active note**                | The note focused in your Obsidian workspace when you run a one-time template command (`@active`; `null` when no Markdown note is focused or inside live codeblocks and `◊` inline expressions).                                                                                                                                                          |
-| **Bare list property**         | An unordered, non-task Markdown list item containing `::` (such as `- risk:: low`) that indexes as a property while remaining visible as a normal bullet in Reading view.                                                                                                                                                                                |
-| **Classifier**                 | The property header before `::` (or in a YAML frontmatter key) that names a property and optional contexts (`rating > clarity`), plus alternates (`highlight > (Chapter 1 \| systems)`) on `~` paired properties and `.(...)` selectors. See [[Reference/Classifier syntax\|Classifier syntax]].                                                         |
-| **Context**                    | An ordered qualifier attached to a property key with `>`—for example, `Chapter 1` in `highlight > Chapter 1`—allowing you to filter either all `.(highlight)` entries or specific `.(highlight > Chapter 1)` entries.                                                                                                                                    |
-| **Folder template**            | A mapping configured in **Settings → Rhizome → Folder templates** that associates a vault folder (and its subfolders, unless overridden by a deeper subfolder mapping) with a template in `<Rhizome folder>/templates/` for **Create new note from template**.                                                                                           |
-| **Host note**                  | The note represented by `this` inside an inline `◊` expression or `rhizome` codeblock. Defaults to the note containing the expression or block unless overridden with `from "<path>"` on the opening fence.                                                                                                                                              |
-| **Inline expression**          | An inline code span starting with `◊` followed by a space and an expression (see [[Reference/Template syntax#Inline ◊ expressions\|Template syntax]]) that renders a single live value in Live Preview and Reading view.                                                                                                                                 |
-| **Inline property**            | Metadata written inside a note's body using Obsidian comments (`%%.key:: value%%`, `%%!key:: value%%`, `%%~key::%%text%%%%`), a bare list item (`- key:: value`), or a legacy Dataview field (`[key:: value]`). See [[Reference/Inline properties\|Inline properties]].                                                                                  |
-| **Invalid**                    | The state of a user property whose written text cannot be converted to its expected type—such as `%%.priority:: TBD%%` when `priority` is a number. Invalid values do not match `==` or `!=`; match them explicitly with `is invalid`.                                                                                                                   |
-| **Layout**                     | A reusable wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with `{% layout "name" %}` and `{% block %}` while ignoring surrounding documentation prose.                                                                                                                             |
-| **Partial**                    | A reusable snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with `{% render "name" %}` in its own isolated variable scope while ignoring surrounding documentation prose.                                                                                                          |
-| **Position marker**            | A standalone Obsidian comment line beginning with `◊prepend` or `◊append` (for example, `%% ◊append — log %%`) that marks where a one-time template inserts new entries inside an existing note.                                                                                                                                                         |
-| **Rhizome folder**             | The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.                                                                                                               |
-| **Sample workbench**           | The interactive authoring view activated by changing a codeblock fence from `rhizome` to `rhizome-sample`, displaying a bounded `Sample preview` above `Template Walkthrough`, `Query` walkthroughs, `Things to Check` diagnostics, and nested `Concepts Reference` cards. See [[Explanation/Reading sample walkthroughs\|Reading sample walkthroughs]]. |
-| **Target note**                | The vault note created or updated by a `{% target %}` block when you run **Create new note from template** or **Insert from template** (or the new note created when **Create new note from template** runs a template without `{% target %}`).                                                                                                          |
-| **Temporal anchor**            | A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or `@thisquarter`—pinned to a single timestamp for the duration of a render pass.                                                                                                                                                                                            |
-| **Vacuous (missing or empty)** | The state of an optional user property that is absent from a note or set to an empty value (`""`, `null`, `[]`). Vacuous properties do not match `==` or `!=`; check for them with `is missing` or `is null`.                                                                                                                                            |
+### Active note
+
+The note focused in your Obsidian workspace when you run a one-time template command (`@active`; `null` when no Markdown note is focused or inside live codeblocks and `◊` inline expressions). See [Variables and system values](variables-and-system-values.md#read-only-system-values).
+
+### Bare list property
+
+An unordered, non-task Markdown list item containing `::` (such as `- risk:: low`) that indexes as a property while remaining visible as a normal bullet in Reading view. See [Inline properties](inline-properties.md#bare-list-properties).
+
+### Classifier
+
+The property header before `::` (or in a YAML frontmatter key) that names a property and optional contexts (`rating > clarity`), plus alternates (`highlight > (Chapter 1 | systems)`) on `~` paired properties and `.(...)` selectors. See [Classifier syntax](classifier-syntax.md).
+
+### Context
+
+An ordered qualifier attached to a property key with `>`—for example, `Chapter 1` in `highlight > Chapter 1`—allowing you to filter either all `.(highlight)` entries or specific `.(highlight > Chapter 1)` entries.
+
+### Folder template
+
+A mapping configured in **Settings → Rhizome → Folder templates** that associates a vault folder (and its subfolders, unless overridden by a deeper subfolder mapping) with a template in `<Rhizome folder>/templates/` for **Create new note from template** and **Create new note from unresolved link**. See [Commands and settings](commands-and-settings.md#settings).
+
+### Host note
+
+The note represented by `this` inside an inline `◊` expression or `rhizome` codeblock. Defaults to the note containing the expression or block unless overridden with `from "<path>"` on the opening fence. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#fence-options).
+
+### Inline expression
+
+An inline code span starting with `◊` followed by a space and an expression (such as `` `◊ @today` ``) that renders a single live value in Live Preview and Reading view. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#inline-expressions).
+
+### Inline property
+
+Metadata written inside a note's body using Obsidian comments (`%%.key:: value%%`, `%%!key:: value%%`, `%%~key::%%text%%%%`), a bare list item (`- key:: value`), or a legacy Dataview field (`[key:: value]`). See [Inline properties](inline-properties.md).
+
+### Invalid
+
+The state of a user property whose written text cannot be converted to its expected type—such as `%%.priority:: TBD%%` when `priority` is a number. Invalid values do not match `==` or `!=`; match them explicitly with `is invalid`. See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).
+
+### Layout
+
+A reusable wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with `{% layout "name" %}` and `{% block %}` while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+
+### Partial
+
+A reusable snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with `{% render "name" %}` in its own isolated variable scope while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+
+### Position marker
+
+A standalone Obsidian comment line beginning with `◊prepend` or `◊append` (for example, `%% ◊append — log %%`) that marks where a one-time template inserts new entries inside an existing note. See [Inline properties](inline-properties.md#position-markers).
+
+### Rhizome folder
+
+The vault folder configured in **Settings → Rhizome → Rhizome folder** (`◊Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
+
+### Sample workbench
+
+The interactive authoring view activated by changing a codeblock fence from `rhizome` to `rhizome-sample`, displaying a bounded `Sample preview` above `Template Walkthrough`, `Query` walkthroughs, `Things to Check` diagnostics, and nested `Concepts Reference` cards. See [Reading sample walkthroughs](../explanation/reading-sample-walkthroughs.md).
+
+### Target note
+
+The vault note created or updated by a `{% target %}` block when you run **Create new note from template** or **Insert from template** (or the new note created when **Create new note from template** runs a template without `{% target %}`). See [One-time template tags](one-time-template-tags.md#target-paths-and-edit-modes).
+
+### Temporal anchor
+
+A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or `@thisquarter`—pinned to a single timestamp for the duration of a render pass. See [Filter syntax](filter-syntax.md#dates-periods-and-relative-anchors).
+
+### Vacuous
+
+The state of an optional user property that is absent from a note or set to an empty value (`""`, `null`, `[]`). Vacuous properties do not match `==` or `!=`; check for them with `is missing` or `is null`. See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).

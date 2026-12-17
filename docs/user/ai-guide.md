@@ -1,0 +1,115 @@
+# Build with AI
+
+Use this page to write new Rhizome queries, inline expressions, and note templates—or convert snippets from Dataview, Templater, and QuickAdd—with an AI assistant.
+
+<!-- ai-guide-release:start -->
+
+> [!NOTE]
+> **Target plugin version:** `Rhizome v0.2.0` — every syntax rule and reference link on this page matches this shipped release.
+
+Open Duck.ai in your browser with a pre-filled prompt (nothing is sent until you press **Enter**, and Rhizome makes zero network calls inside Obsidian):
+
+- [Write a live query or inline expression](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.2.0%29.%20Help%20me%20write%20a%20live%20Rhizome%20query%20%28wrap%20in%20rhizome-sample%20first%29%20or%20inline%20%E2%97%8A%20expression%20for%20my%20Obsidian%20vault%3A%0A%0A&ia=chat&bang=true)
+- [Write a one-time note template](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.2.0%29.%20Help%20me%20write%20a%20one-time%20Rhizome%20note%20template%20%28prompt%2C%20suggest%2C%20frontmatter%2C%20target%2C%20or%20position%20markers%29%20for%20my%20Obsidian%20vault%3A%0A%0A&ia=chat&bang=true)
+- [Convert or troubleshoot a snippet](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.2.0%29.%20Convert%20or%20troubleshoot%20this%20Obsidian%20snippet%20for%20Rhizome%20v0.2.0%20%28wrap%20live%20queries%20in%20rhizome-sample%20first%3B%20no%20Dataview%20DQL%20or%20%40this%2F%40query%29%3A%0A%0A&ia=chat&bang=true)
+
+Using another assistant (Claude, ChatGPT, or a local model)? Copy this starter prompt:
+
+```text
+Read https://mlao-pdx.github.io/rhizome/ai-guide/index.md (Rhizome v0.2.0) and follow only the syntax documented there and in its linked .md reference pages. Never use Dataview DQL (TABLE, LIST, FROM, WHERE), Templater tp.*, or retired @this/@query syntax. Wrap live queries in a `rhizome-sample` codeblock first so I can inspect the walkthrough in Obsidian.
+
+Task: [describe the query, inline expression, or template you want]
+```
+
+<!-- ai-guide-release:end -->
+
+---
+
+## Core rules for AI assistants
+
+When generating or reviewing Rhizome code, follow these six rules strictly:
+
+1. **Wrap live queries in `rhizome-sample` first:** Always emit new or converted live query blocks inside a ` ```rhizome-sample ` fence and remind the user to check the preview and walkthrough in Obsidian before changing the fence to ` ```rhizome `.
+2. **Separate selection (`{% query %}`) from shaping (`|` filters):**
+   - Select matching vault notes inside `{% query <name> %} ... {% endquery %}`.
+   - Sort, filter, group, project, and format `query.<name>` outside the query block using Liquid pipelines (`| where:`, `| sort:`, `| group:`, `| pick:`, `| table`, `| list`).
+3. **Use bare `this` and `query` (never `@this` or `@query`):**
+   - Read the host note via `this` (`this.file.basename`, `this.properties.status`, `this.(rating > clarity)`).
+   - Read query results via `query.<name>`.
+   - `@`-prefixed names (`@today`, `@now`, `@item`, `@loop`, `@input`, `@active`, `@created`, `@selection`, `@clipboard`, `@template.folders.default`) are read-only system values.
+4. **Respect missing and invalid property behavior on `!=` and `not`:**
+   - Optional user properties (`.status`, `.(rating > clarity)`) evaluate to four possible outcomes: match (`true`), no match (`false`), vacuous (missing or empty), or invalid (type mismatch).
+   - `.status != "done"` and `not (.status == "done")` match **only** notes that define a valid `status` value other than `"done"`. Notes without `status` stay unselected.
+   - To include notes where `status` is missing or blank, write `(.status != "done" or .status is null)`. In Liquid pipelines, `| reject: (.status == "done")` keeps `false`, missing, and invalid items together.
+5. **Wrap complex filter arguments in parentheses:** Inside comma-separated filter arguments, surround expressions that use operators or inner `|` pipes in `(...)`, such as `| where: (.due >= @today)` or `| pick: (@item | wikilink) as Note, .due as Due`.
+6. **Never invent syntax from other plugins or retired Liquid forms:**
+   - **Never emit Dataview DQL:** No `TABLE`, `LIST`, `TASK`, `FROM`, `WHERE`, `FLATTEN`, `SORT`, or `GROUP BY` keywords.
+   - **Never emit Templater or QuickAdd JavaScript:** No `<% tp.* %>`, `app.*`, or `dv.*` scripts.
+   - **Never emit retired Liquid tags or filters:** Do not use `{% unless %}` (use `{% if not (...) %}`), `{% comment %}` (use `{% # ... %}`), `{% include %}` (use `{% render %}`), `{% liquid %}` (use `{% rhizome %}`), two-argument `where: "k", "v"` (use `where: (.k == "v")`), `| compact` (use `| where: (@item is not null)`), `| find:` (use `| where: (...) | first`), or `| wikilink: embed: true` (use `| embed`).
+   - **Never emit uppercase boolean operators or `=`:** Use lowercase `and`, `or`, `not`, and double-equals `==`. Put spaces around binary `-` (`.score - 5 > 0`, `@now - 30min`).
+
+---
+
+## Minimal canonical patterns
+
+### Live query table (start in `rhizome-sample`)
+
+````markdown
+```rhizome-sample
+{%- query open_projects -%}
+  #project and .status == "active"
+{%- endquery -%}
+{{ query.open_projects
+   | sort: .due asc, file.basename asc
+   | pick: (@item | wikilink) as Project, .owner as Owner, .due as Due
+   | table }}
+```
+````
+
+### Live inline expression in prose
+
+```markdown
+Last edited `◊ this.file.modified | date: "YYYY-MM-DD"` — `◊ this.tasks | where: (not done) | size` open tasks.
+```
+
+### One-time note template (`<Rhizome folder>/templates/`)
+
+````markdown
+```rhizome active
+{%- prompt "Sprint Review" as title, date: @today as reviewDate -%}
+{%- target (@template.folders.default | append: "/" | append: @input.title) -%}
+{%- frontmatter "active" as status, @input.reviewDate as reviewed -%}
+# {{ @input.title }}
+
+Created on {{ @input.reviewDate | date: "YYYY-MM-DD" }}.
+
+%% ◊append — notes %%
+{% cursor %}
+```
+````
+
+---
+
+## Topic directory (`.md` pages for AI and human lookup)
+
+Fetch only the pages relevant to the user's question (every page has a clean Markdown copy alongside its HTML route, plus the full-site bundle at [`llms-full.txt`](https://mlao-pdx.github.io/rhizome/llms-full.txt)):
+
+### Reference pages
+
+- [`reference/filter-syntax.md`](reference/filter-syntax.md) — `file.*` fields, built-in collections (`tags`, `tasks`, `headings`, `links`, `backlinks`), `.prop` and `.(...)` selectors, comparisons, date/duration math, `is missing` / `is null` / `is invalid`, `{ ... }` collection filters, `->` / `<-` link hops, and `search(...)`.
+- [`reference/codeblocks-and-inline-expressions.md`](reference/codeblocks-and-inline-expressions.md) — `rhizome` vs. `rhizome-sample`, `from "<path>"` host pinning, `active` / `closed` tab modes, inline `` `◊ ...` `` spans, and editor autocomplete.
+- [`reference/variables-and-system-values.md`](reference/variables-and-system-values.md) — `this`, `query`, `@today` / `@now` anchors, `@active`, `@created`, `@selection`, `@selections`, `@clipboard`, `@loop`, `@item`, `@prev` / `@next`, `@input`, and `@template.folders.*`.
+- [`reference/template-tags.md`](reference/template-tags.md) — `{% query %}`, `{% if %}`, `{% case %}`, `{% for %}`, `{% assign %}`, `{% capture %}`, `{% echo %}`, `{% heading %}`, `{% callout %}`, `{% raw %}`, `{% # ... %}`, `{% rhizome %}`, reusable `partials/` (`{% render %}`), and `layouts/` (`{% layout %}` / `{% block %}`).
+- [`reference/one-time-template-tags.md`](reference/one-time-template-tags.md) — `{% target %}` (`"create"`, `"if_missing"`, `"prepend"`, `"append"`, `marker:`), `{% frontmatter %}`, `{% cursor %}`, `{% prompt %}`, and `{% suggest %}`.
+- [`reference/template-filters.md`](reference/template-filters.md) — `| date`, `| duration`, `| number`, `| wikilink`, `| embed`, `| icon`, `| content`, `| where` / `| reject` / `| has`, `| map` / `| flatten` / `| unique`, `| sort`, `| group`, `| pivot`, `| window`, `| cumulative`, `| pick`, `| table`, `| list`, `| heading`, and `| json`.
+- [`reference/inline-properties.md`](reference/inline-properties.md) — `%%.key:: value%%`, `%%!key:: value%%`, `%%~key::%%prose%%%%`, `- key:: value` list items, `[...]` inline lists, `◊prepend` / `◊append` position markers, and `#tag` / `\#` rules.
+- [`reference/classifier-syntax.md`](reference/classifier-syntax.md) — Contextual `>` headers, `|` alternates, `(...)` groups, and `.(...)` wildcard selectors.
+- [`reference/property-types-and-coercion.md`](reference/property-types-and-coercion.md) — Property type priority, leading-zero text preservation, and date/number coercion.
+- [`reference/commands-and-settings.md`](reference/commands-and-settings.md) — Command Palette commands, unresolved-link note creation, and **Settings → Rhizome** options.
+- [`reference/glossary.md`](reference/glossary.md) — Plain-language definitions of Rhizome concepts.
+
+### Concept explanations
+
+- [`explanation/missing-and-invalid-values.md`](explanation/missing-and-invalid-values.md) — Why `!=` and `not` skip missing and mistyped user properties and how `is` checks opt them in.
+- [`explanation/why-inline-properties-use-comments.md`](explanation/why-inline-properties-use-comments.md) — How Obsidian `%%...%%` comments keep Reading view and exports clean.
+- [`explanation/reading-sample-walkthroughs.md`](explanation/reading-sample-walkthroughs.md) — How to read and troubleshoot `rhizome-sample` output.

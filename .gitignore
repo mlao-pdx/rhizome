@@ -64,3 +64,8 @@ tmp/
 # Ad hoc / local screenshots (not committed doc assets)
 screenshots/
 .screenshots/
+
+# Zensical documentation build output and Python virtualenvs
+site/
+.cache/
+.venv/

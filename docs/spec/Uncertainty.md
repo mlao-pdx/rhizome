@@ -360,7 +360,7 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
 
 ## 6. End-User Teaching & Documentation Requirements
 
-When authoring Stage `5.5` reference/explanation pages and Stage `6.2` how-to guides under `docs/user/` and `README.md` (governed by `.kilo/skill/user-documentation/SKILL.md`—sentence case, zero internal TypeScript/spec identifiers such as `UncertainSpec`, `QMC`, `Cantelli`, `Vose`, `4VL`, or `RhizomeIfTag`), user documentation **must** cover five pedagogical pillars:
+When authoring Stage `5.5` and Stage `6.2` modular kebab-case reference and explanation pages (`uncertain-ranges-and-filters.md`, `calibrating-uncertain-ranges.md`, `independent-vs-shared-drivers.md`, and `reading-forecast-plots-and-drivers.md`) under `docs/user/` and `README.md` (governed by `.kilo/skill/user-documentation/SKILL.md`—kebab-case filenames, sentence-case headings, `< 300`-line pages, zero internal TypeScript/spec identifiers such as `UncertainSpec`, `QMC`, `Cantelli`, `Vose`, `4VL`, or `RhizomeIfTag`), user documentation **must** cover five pedagogical pillars:
 
 1. **The 4-step positive `| estimate` routine _before_ the 3 troubleshooting gotchas:**
    - Teach the repeatable positive habit first: (1) pick a **calendar-complete bucket** (such as `#weekly-writing` totals that naturally include `0`-word rest days) or completed deliverables (`#chapter and .status == "done"`), (2) filter to comparable items of the **same kind** first (`| where: not #interlude`), (3) pipe into `| estimate` with an immediate `| default: ~low, likely, high~` safety net so Day-1 projects work before `3` items exist, and (4) match units on the way out—dividing remaining words by weekly pace (`@today + (remainingWords / weeklyPace) * 1w`) or summing one independent draw per unwritten item in a loop (never multiplying `N * oneItem`).
@@ -379,7 +379,7 @@ When authoring Stage `5.5` reference/explanation pages and Stage `6.2` how-to gu
    - Pattern 4 — **Color-flipped inverse bar (green `when high` on the left, orange `when low` on the right):** Increasing that input lowers/accelerates the outcome (expected when higher `weeklyPace` moves `finishDate` earlier—and an immediate **formula/unit-inversion bug detector** when an unexpected color-flip reveals `*` typed instead of `/`).
    - Pattern 5 — **Decision-Flip bar straddling `50%` (or unnamed `~...~` literal near the top):** Identifies the single input capable of tipping a likely outcome into unlikely (or flags an unnamed inline assumption that should be promoted to a named `{% assign %}` / `{% export %}`).
 5. **End-to-end writing-pace-to-deadline walkthrough:**
-   - Anchor Explanation and How-to examples in a concrete Obsidian vault scenario forecasting a manuscript or project deadline from daily/chapter logs, checking `finishDate <= deadline`, and inspecting `{{ finishDate | plot }}` and `{{ (finishDate <= deadline) | drivers }}`.
+   - Anchor self-contained single-note and multi-note Reference and Explanation examples in a concrete Obsidian vault scenario forecasting a manuscript or project deadline from daily/chapter logs, checking `finishDate <= deadline`, and inspecting `{{ finishDate | plot }}` and `{{ (finishDate <= deadline) | drivers }}`.
 
 ---
 

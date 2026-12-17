@@ -1,11 +1,6 @@
----
-◊Rhizome:
-  "001": "Do not index or query."
----
-
 # Property types and coercion
 
-Rhizome lets you compare numbers, checkboxes, dates, and text across YAML frontmatter and inline properties without forcing you to configure every property in advance—while still honoring the property types you set in Obsidian.
+Rhizome lets you compare numbers, checkboxes, dates, and text across YAML frontmatter and inline properties without forcing you to configure every property in advance—while honoring the property types you set in Obsidian.
 
 ---
 
@@ -30,8 +25,8 @@ When you assign a property type in Obsidian (`text`, `multitext` / **List**, `nu
 
 If you have not assigned an explicit Obsidian type to a property:
 
-- Consistent frontmatter numbers (`priority: 1` on [[Examples/Project Atlas|Project Atlas]]) establish `priority` as a number for inline occurrences across the vault.
-- On [[Examples/Project Borealis|Project Borealis]], `%%.priority:: TBD%%` cannot be read as a number, so Rhizome marks that occurrence **invalid** (allowing `.priority is invalid` to find it, while preserving `"TBD"` if you display `{{ note.properties.priority }}`).
+- Consistent frontmatter numbers (`priority: 1`) establish `priority` as a number for inline occurrences across the vault.
+- An inline placeholder such as `%%.priority:: TBD%%` cannot be read as a number, so Rhizome marks that occurrence [invalid](glossary.md#invalid) (allowing `.priority is invalid` to find it, while preserving `"TBD"` when rendered in output).
 - If different notes use `date` and `datetime` in frontmatter for the same key, Rhizome widens the shared type to `datetime`; if notes mix numbers and arbitrary text in frontmatter, Rhizome widens the key to `text`.
 - When frontmatter defines a property as a list of text or mixed items (`multitext`), inline values and inline `[...]` lists keep each item's individual number, checkbox, or date type rather than converting numbers to strings.
 
@@ -39,7 +34,7 @@ If you have not assigned an explicit Obsidian type to a property:
 
 When a property appears only inline (or in frontmatter without conflicting types):
 
-- **Numbers:** `1`, `-12`, `4.8` become `number` (as in `%%.edition:: 1%%` on [[Examples/Book - Designing Data-Intensive Applications|Designing Data-Intensive Applications]]).
+- **Numbers:** `1`, `-12`, `4.8` become `number` (`%%.edition:: 1%%`).
 - **Leading-zero codes stay text:** Values with leading zeros such as `code: "007"` or `%%.catalogId:: 0042%%` stay `text` so identifiers never lose their leading zeros.
 - **Checkboxes:** `true` and `false` become boolean `checkbox` values (`%%.reprint:: false%%` in inline properties; unquoted `true` / `false` in YAML frontmatter).
 - **Dates and timestamps:** Day-precision ISO values (`2026-10-12`, `2026-11-28T09:30`) become `date` or `datetime`.
@@ -47,24 +42,64 @@ When a property appears only inline (or in frontmatter without conflicting types
 
 ---
 
-## Consistent values in templates
+## Multi-note coercion example
 
-Whether a property was written in YAML frontmatter or inline inside a `%%` comment, Rhizome exposes the exact same typed value on `note.properties.<key>`:
+**Note: `Projects/Atlas.md`**
 
-- Numbers sort numerically in `| sort:` and calculate cleanly in expressions.
-- Checkboxes work directly in `{% if note.properties.finished %}`.
-- Dates format directly with `| date: "YYYY-MM-DD"`.
-- Blank values (`""`, `null`, `Null`, `NULL`) become `null`.
-- Mistyped values keep their raw text fallback when rendered in output so your prose is never silently blanked out.
+```markdown
+---
+tags: [project]
+priority: 1
+---
+
+%%.catalogId:: 0042%%
+```
+
+**Note: `Projects/Borealis.md`**
+
+```markdown
+---
+tags: [project]
+---
+
+Waiting on Q1 budget sign-off. %%.priority:: TBD%%
+```
+
+**Query block:**
+
+````markdown
+```rhizome
+{%- query valid_projects -%}
+  #project and .priority <= 2
+{%- endquery -%}
+{%- query needs_cleanup -%}
+  #project and .priority is invalid
+{%- endquery -%}
+Valid: {{ query.valid_projects | map: (@item | basename) | join: ", " }}
+Needs cleanup: {{ query.needs_cleanup | map: (@item | basename) | join: ", " }} ({{ query.needs_cleanup[0].properties.priority }})
+Catalog ID kept as text: {{ query.valid_projects[0].properties.catalogId }}
+```
+````
+
+**Rendered output:**
+
+```markdown
+Valid: Atlas
+Needs cleanup: Borealis (TBD)
+Catalog ID kept as text: 0042
+```
 
 ---
 
-## How values compare in queries and expressions
+## Consistent values in templates and comparisons
 
-- **Numbers, checkboxes, and dates:** Unassigned properties compare naturally against typed values (`4.8 > 4.3` and `"4.8" > 4.3` both match; `34 == "34"` matches).
+Whether a property was written in YAML frontmatter or inline inside a `%%` comment, Rhizome exposes the same typed value on `note.properties.<key>`:
+
+- **Numbers, checkboxes, and dates:** Unassigned properties compare naturally against typed values (`4.8 > 4.3` and `"4.8" > 4.3` both match; `34 == "34"` matches). Checkboxes work directly in `{% if note.properties.finished %}`, and dates format directly with `| date: "YYYY-MM-DD"`.
 - **Leading-zero strings and non-numeric placeholders:** Comparing `"007" == 7` or `"TBD" > 0` (or using `"TBD"` in arithmetic like `.budget * 1.1` or date shifts like `.start + 3w` when `start` is `"soon"`) evaluates to **invalid** rather than matching `!=` or halting the template.
 - **Date containment (`==`):** `A == B` checks whether `A` falls inside `B` (`2026-10-12 == 2026-10` and `@today == 2026-Q4` are `true`, whereas `2026-10 == 2026-10-12` is `false`).
 - **Text checks (`contains` and `matches`):** Numbers and booleans convert to text (`4.8` → `"4.8"`, `true` → `"true"`) when tested with `contains` or `matches`.
 
-> [!tip] Finding unexpected type mismatches
-> Switch any codeblock fence to `rhizome-sample` to see warnings whenever a note's property value could not be converted during a query comparison or date calculation.
+!!! tip "Finding unexpected type mismatches"
+
+    Switch any codeblock fence to `rhizome-sample` to see warnings whenever a note's property value could not be converted during a query comparison or date calculation. See [Reading sample walkthroughs](../explanation/reading-sample-walkthroughs.md).
