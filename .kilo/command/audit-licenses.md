@@ -4,14 +4,15 @@ description: Run after adding or upgrading a dependency, before committing — v
 
 Run `npm run check:licenses` and `npm run audit:bundle` to verify dependency hygiene before committing.
 
-This runs `scripts/check-licenses.mjs`, which shells out to
-`license-checker-rseidelsohn` scoped to production dependencies only
-(`--production`), excluding the project's own package entry. It enforces
-an allowlist of permissive licenses: `0BSD, MIT, BSD-2-Clause,
-BSD-3-Clause, Apache-2.0, ISC, Zlib`. Anything else — including copyleft
-licenses (GPL/AGPL/LGPL/MPL) or a missing/unknown license field — fails
-the check (exit code 1) and must be resolved manually, not silently
-allowed.
+This runs `scripts/check-licenses.mjs`, a zero-dependency fail-closed auditor
+that inspects every non-`dev` `node_modules/*` package in `package-lock.json`
+and verifies exact version/pin sync with `package.json` and `node_modules/`.
+It enforces a strict allowlist of permissive SPDX licenses: `0BSD, MIT,
+BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, Zlib` (evaluating `OR`/`AND`
+expressions with standard SPDX precedence and rejecting `WITH` exceptions,
+`private: true` packages, symlinks, missing/non-string `license` fields,
+copyleft licenses, or any unlisted identifier with exit code 1 so it must be
+resolved manually).
 
 Steps:
 

@@ -22,6 +22,7 @@ export default defineConfig(
 		'tsconfig.json',
 		'scripts/promote-fast-check.mjs',
 		'scripts/check-licenses.mjs',
+		'scripts/check-licenses.d.mts',
 		'scripts/generate-railroad.mjs',
 		'scripts/generate-railroad.d.mts',
 		'scripts/audit-bundle.mjs',
