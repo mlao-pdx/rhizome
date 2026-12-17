@@ -5,7 +5,7 @@ description: Run a read-only architectural and code-smell re-assessment against 
 Perform a read-only architectural and code-smell re-assessment governed by
 `docs/spec/Architecture and Code Health Specification.md` (§1–§5) and
 `AGENTS.md`. Do **not** modify repository files during this command unless the
-user (or an active `r`-chunk / pre-soak gate workflow) explicitly instructs you
+user (or an active `r`-chunk / stage-boundary gate workflow) explicitly instructs you
 to remediate the reported findings afterward.
 
 Optional argument: `$ARGUMENTS` — a git revision range (e.g. `v0.2.0..HEAD`,

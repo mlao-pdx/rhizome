@@ -187,7 +187,7 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
 
 ## 5. Stage-Boundary Smell Re-Assessment Protocol (`/audit-architecture`)
 
-At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk T.4` pre-soak, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric:
+At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk T.4`, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric:
 
 | #   | Dimension                              | Pass Criteria (Zero Must-Fix Violations)                                                                                                                                                                                                       |
 | :-- | :------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
