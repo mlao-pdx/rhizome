@@ -5,35 +5,36 @@
 Obsidian terms such as note, frontmatter, callout, block reference (`^block-id`), and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms are written in plain text using CamelCase.
 
 - **NormalizedTask** is the canonical flat 21-field task record exposed on `VaultQueryMatch.tasks` across `{% query %}` (`tasks { ... }`), Liquid templates (`this.tasks`, `query.<name>.tasks`, `query.<name> | map: .tasks | flatten`), `| dependencies`, `| list`, `| tasks`, and `| visualize` (never embedding nested cross-note dependency subtrees inside `NormalizedDocumentCache`).
-- **TaskBlockIndex** is a lightweight incremental in-memory lookup table (`Map<string, { path: string; taskIndex: number; status: TaskStatus; text: string; dependsOn: readonly string[] }>` plus reverse `dependentsById: ReadonlyMap<string, readonly string[]>`, maintained alongside `NormalizedDocumentCache` and `BacklinkIndex` with zero disk reads on query or template evaluation) indexing tasks that carry an `id` / `^block-id` so 1-hop `.blocked` status, $O(1)$ `NormalizedDocumentCache` task resolution for `| dependencies` and `| tasks`, `RhizomeTaskSuggest` cycle exclusion, and CM6 cycle lints resolve in memory without cross-file re-normalization when a predecessor task is checked off.
-- **TaskLineTier** (`Tier 1`–`Tier 4`) is the per-line syntactic classification governing passive indexing vs. copy-on-write legacy conversion and conflict resolution.
+- **TaskBlockIndex** is a lightweight incremental in-memory lookup table (`Map<string, { path: string; taskIndex: number; status: TaskStatus; text: string; recurrence: string | null; dependsOn: readonly string[] }>` plus reverse `dependentsById: ReadonlyMap<string, readonly string[]>`, maintained alongside `NormalizedDocumentCache` and `BacklinkIndex` with zero disk reads on query or template evaluation) indexing tasks that carry an `id` / `^block-id` so 1-hop `.blocked` status, virtual read-only **`Blocks N`** chips/popovers, $O(1)$ `NormalizedDocumentCache` task resolution for `| dependencies` and `| tasks`, `RhizomeTaskSuggest` cycle/recurrence exclusion, and CM6 task lints resolve in memory without cross-file re-normalization when a predecessor task is checked off.
+- **TaskLineKind** (`'rhizome' | 'plain' | 'foreign'`) is the per-line syntactic ownership classification governing passive indexing vs. interactive prose and reactive `| tasks` mutation—never converting foreign `obsidian-tasks` or Dataview task lines into Rhizome `(Key:Value)` syntax.
 - **CalendarConfig** is the resolved per-vault calendar configuration hydrated on demand from reserved `rhizome.calendar.*` exports (`B.2`) with per-key fallback to hardcoded ISO-8601 defaults (`B.1`).
-- **RhizomeTaskSuggest** is the Zone 5 (`task-line`) Obsidian `EditorSuggest` active strictly when `RhizomeSettings.tasksEnabled === true` (`docs/spec/Editor Ergonomics and Autocomplete.md`).
-- **ConflictDiffModal** is an exception-only confirmation modal shown when a user mutates or converts a `Tier 2` task line containing conflicting hybrid or duplicate legacy signifiers.
+- **RhizomeTaskSuggest** is the Zone 5 (`task-line`) Obsidian `EditorSuggest` active on non-foreign task lines (`docs/spec/Editor Ergonomics and Autocomplete.md`).
 - **TaskBriefingModal** is an optional reactive Markdown modal driven by `rhizome.tasks.briefing` and the **Open task briefing** command.
 
 ---
 
-## 1. Overview, Opt-In Activation (`tasksEnabled`), & Mode-Pure Rendering
+## 1. Overview, Language-Driven Ownership (`TaskLineKind`), & Mode-Pure Rendering
 
-### 1.1 Opt-In Boundary (`RhizomeSettings.tasksEnabled`) & Independence from Inline Properties
+### 1.1 Zero Settings Toggles, Three-Kind Task Ownership, & Independence from Inline Properties
 
-1. **Master opt-in setting (`tasksEnabled: boolean`, default `false`):**
-   - Declared in `RhizomeSettingTab.getSettingDefinitions()` strictly above the trailing **Diagnostics** `type: 'page'` sub-page entry bar (`AGENTS.md`).
-   - Its setting description (and one-time confirmation notice when toggled from `false` $\to$ `true`) states clearly that interactive Rhizome task actions convert **only the touched legacy `obsidian-tasks` / Dataview task line** to Rhizome's `(Key:Value)` syntax (copy-on-write), never batch-rewriting untouched vault files automatically.
-   - **When `tasksEnabled === false` (default):** Passive read-only task extraction into `NormalizedTask` (`{% query %}`, `this.tasks`, `| dependencies`, `| list`, `| visualize`, and read-only non-mutating `| tasks` output) remains 100% active across all four tiers so queries work out of the box alongside the `obsidian-tasks` community plugin with zero UI collisions. All active task editing/rendering hooks—CodeMirror 6 Live Preview task decorations/popovers, Reading View checkbox post-processing, 4-state checkbox interceptors, `RhizomeTaskSuggest`, CM6 task lints, reactive `| tasks` mutation bindings, and `TaskBriefingModal`—remain completely dormant.
+1. **Language-driven activation (`0` settings toggles, Principle #9):**
+   - Task indexing, querying, `(Key:Value)` authoring, reactive `| tasks` checkboxes, and `rhizome.tasks.briefing` require zero `RhizomeSettings` toggles. Rhizome **never** rewrites or converts foreign `obsidian-tasks` emoji or Dataview `[key:: value]` task lines into `(Key:Value)` syntax.
+   - Every `TASK_LINE_RE` line outside excluded scanner ranges resolves to one of three ownership kinds (`TaskLineKind`):
+     - **`'rhizome'` (Rhizome task):** Carries $\ge 1$ canonical `(Priority|Dependencies|Effort|Start|End|Recurrence|Change:...)` parenthetical and `0` recognized foreign (`obsidian-tasks` emoji or Dataview `[key:: value]`) task signifiers. Owned by Rhizome across Source Mode lints, CM6 Live Preview, Reading View, `RhizomeTaskSuggest`, and `| tasks`.
+     - **`'plain'` (Plain Markdown task, e.g. `- [ ] Buy milk`):** Carries `0` canonical Rhizome parentheticals and `0` foreign task signifiers. Left to native Obsidian 1-click `[ ]` $\leftrightarrow$ `[x]` toggling in prose (zero prose chip decorations or checkbox interception, avoiding multi-click friction on simple checklists and avoiding collisions with `obsidian-tasks`), while supporting `(` $\to$ `RhizomeTaskSuggest` promotion into a `'rhizome'` task, Zone 5 Tail-Pinned `Enter` whenever a trailing `^block-id` is present, and interactive cycling inside reactive `| tasks`.
+     - **`'foreign'` (Foreign or hybrid task — `obsidian-tasks` / Dataview signifiers present):** Carries $\ge 1$ recognized `obsidian-tasks` emoji or Dataview task signifier (including manually mixed hybrid lines carrying both foreign signifiers and Rhizome `(Key:Value)` parentheticals). Passively extracted into `NormalizedTask` (with explicit Rhizome `(Key:Value)` slots taking read precedence on hybrid lines); completely skipped in prose Live Preview, Reading View, and `RhizomeTaskSuggest`; supports **strictly** surgical 3-state `[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]` `[<symbol>]` replacement when clicked inside a reactive `rhizome` `| tasks` codeblock.
 2. **Orthogonality to Inline Properties (`%%...%%` / `- key::`):**
-   - Task `(Key:Value)` metadata and `tasksEnabled` are completely independent of Rhizome's Inline Property scanner and Live Preview toggles (`docs/spec/Inline Property, Scanner, and Index Specification.md`). Task parentheticals attach strictly to their enclosing `NormalizedTask` and never populate note-level `.properties`.
-   - `| content` with `exclude: ["tasks"]` (`docs/spec/One-time Templates.md`) strips full `TASK_LINE_RE` lines across all four tiers cleanly.
+   - Task `(Key:Value)` metadata is completely independent of Rhizome's Inline Property scanner and Live Preview toggles (`docs/spec/Inline Property, Scanner, and Index Specification.md`). Task parentheticals attach strictly to their enclosing `NormalizedTask` and never populate note-level `.properties`.
+   - `| content` with `exclude: ["tasks"]` (`docs/spec/One-time Templates.md`) strips full `TASK_LINE_RE` lines across all three `TaskLineKind`s cleanly.
 
 ### 1.2 Mode-Pure Rendering Across Surfaces & `[data-rhizome-block]` Guard
 
-| Surface                                            | Rendering & Mutation Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Source Mode**                                    | Displays raw canonical ASCII `- [ ] ... (Key:...) ^block-id` syntax verbatim (zero `Decoration.replace` hiding), with syntax coloring and `@codemirror/lint` diagnostics when `tasksEnabled === true`.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| **CodeMirror 6 Live Preview**                      | Collapses canonical `(Key:Value)` parentheticals and trailing `^block-id` into compact theme-push-down chips (`--text-*`, `--color-*`, zero `#hex`, zero forced emojis), reveals raw syntax on caret entry (touch-to-reveal, freezing during IME composition), attaches dependency/variance hover popovers, and intercepts checkbox clicks/context menus for 4-state lifecycle transitions.                                                                                                                                                                                                                     |
-| **Reading View (`registerMarkdownPostProcessor`)** | **Mandatory guard:** Immediately skips any element where **`Boolean(el.closest('[data-rhizome-block]'))`** is `true` so reactive Rhizome codeblock output is never double-processed or hijacked by the prose Reading View post-processor. Upgrades prose task lines with 4-state checkbox handlers, semantic metadata chips, and hover popovers.                                                                                                                                                                                                                                                                |
-| **`\| list` vs. `\| tasks` in Templates**          | - **`\| list` (`docs/spec/Template Syntax.md` §6):** Remains 100% pure, static, non-mutating GFM Markdown (`- [<symbol>] <text>`), safe for static checklists and exports.<br/>- **`\| tasks` (§5.3):** Dedicated task-management filter across `NormalizedTask[]`, `VaultQueryMatch[]`, `GroupByBucket[]`, and `TreeNode[]` (plus built-in `dependencies:` expansion). Emits interactive `origin`-bound task rows (and nested dependency sublists) inside `[data-rhizome-block]` when `isReactive === true`, and emits indented canonical `^block-id`-stripped Rhizome task lines when `isReactive === false`. |
+| Surface                                            | Rendering & Mutation Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| :------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Source Mode**                                    | Displays raw canonical ASCII `- [ ] ... (Key:...) ^block-id` syntax verbatim (zero `Decoration.replace` hiding), with syntax coloring on `'rhizome'` lines and `@codemirror/lint` diagnostics on `'rhizome'` and hybrid `'foreign'` lines.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **CodeMirror 6 Live Preview**                      | Active strictly on `'rhizome'` lines (`'plain'` and `'foreign'` prose lines stay untouched):<br/>- **Inactive lines** (cursor and selection do not touch the line): collapses `(Key:Value)` parentheticals into compact theme-push-down chips (`--text-*`, `--color-*`, zero `#hex`, zero forced emojis), renders a virtual read-only **`Blocks N`** chip from in-memory `TaskBlockIndex.dependentsById` when downstream tasks depend on this task's `^block-id`, hides/minimizes trailing `^block-id`, attaches dependency/dependents/variance hover popovers, and intercepts checkbox clicks (`[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]`) and context menus (`[-]`).<br/>- **Active cursor line** (cursor or selection touches any column of the line): **line-level reveal** keeps raw `(Key:Value)` and trailing `^block-id` visible as dimmed `--text-faint` tokens (`Decoration.mark`, zero `Decoration.replace` hiding on the active line, freezing during IME composition) so character boundaries are unambiguous before `Enter` or `Backspace`. |
+| **Reading View (`registerMarkdownPostProcessor`)** | **Mandatory guard:** Immediately skips any element where **`Boolean(el.closest('[data-rhizome-block]'))`** is `true` so reactive Rhizome codeblock output is never double-processed or hijacked by the prose Reading View post-processor. Skips `'plain'` and `'foreign'` prose lines; upgrades `'rhizome'` prose task lines with 3-state click + context-menu `[-]` checkbox handlers, semantic metadata + virtual in-memory **`Blocks N`** chips, and hover popovers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **`\| list` vs. `\| tasks` in Templates**          | - **`\| list` (`docs/spec/Template Syntax.md` §6):** Remains 100% pure, static, non-mutating GFM Markdown (`- [<symbol>] <text>`), safe for static checklists and nested dependency outlines.<br/>- **`\| tasks` (§5.3):** Dedicated task-management filter across `NormalizedTask[]`, `VaultQueryMatch[]`, `GroupByBucket[]`, and (in reactive mode) `TreeNode[]` / `dependencies:`. Emits interactive `origin`-bound task rows inside `[data-rhizome-block]` when `isReactive === true` (supporting `'rhizome'`, `'plain'`, and 3-state surgical `'foreign'` toggling), and emits flat subgraph-ID-remapped task lines (preserving `'foreign'` lines verbatim minus `^block-id`, and rejecting tree expansion) when `isReactive === false`.                                                                                                                                                                                                                                                                                                            |
 
 ### 1.3 Day-and-Coarser `Temporal.PlainDate` `[start, end)` Invariant
 
@@ -59,61 +60,83 @@ When Rhizome formats or updates a task line on disk, metadata appears after the 
    - `(End:[<due>][><ended>])` — Target due date/interval on the left of `>`; actual terminal date (`YYYY-MM-DD`, whether completed or cancelled) on the right of `>`. Bare `(End:2027-03-15)` sets `due` only (`ended = null`); explicit `(End:>2027-03-14)` is read forgivingly (`due = null`, `ended = 2027-03-14`), while interactive checkbox transitions stamp `><ended>` **only** when a non-empty tentative `<due>` target already precedes `>`.
    - `(Recurrence:<rule>[ when done][>(replace|prepend|append)])` — Symbolic recurrence cadence, optional completion-relative anchor (`when done`), and optional placement mode (`>prepend` default when omitted).
    - `(Change:<created>[><modified>])` — Creation date (`YYYY-MM-DD`) on the left of `>` and optional last-Rhizome-mutation date (`YYYY-MM-DD`) on the right.
-2. **Prose parenthetical preservation:** Any `( ... )` group whose leading token before `:` is **not** one of the `7` canonical keys (or transient `Blocks:` during editing) is treated as ordinary task prose in `text` (so `- [ ] Review chapter (see Note: Act 2)` never misparses).
+2. **Prose parenthetical preservation:** Any `( ... )` group whose leading token before `:` is **not** one of the `7` canonical keys is treated as ordinary task prose in `text` (so `- [ ] Review chapter (see Note: Act 2)` never misparses).
 
-### 2.2 Four Core Lifecycle Statuses & Transitions
+### 2.2 Four Core Lifecycle Statuses, 3-State Click Cycle, & Foreign-Task Boundary
 
-| Status (`TaskStatus`)      |   Checkbox   |   `done`   | Interactive Lifecycle Transition Rules (`tasksEnabled === true`)                                                                                                                                                                                                                                                                                                         |
-| :------------------------- | :----------: | :--------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `'todo'`                   |    `[ ]`     |  `false`   | Re-opening from `[x]` or `[-]` clears `End`'s `>ended` slot while preserving `due` and `Start`.                                                                                                                                                                                                                                                                          |
-| `'in_progress'`            |    `[/]`     |  `false`   | Starting from `[ ]` stamps `Start`'s `>started` slot with `@today` (`YYYY-MM-DD`) **only** when `(Start:<planned>...)` already carries a non-empty tentative `planned` value and `started` is `null` (otherwise leaves `Start` untouched / omitted).                                                                                                                     |
-| `'done'`                   |    `[x]`     | **`true`** | Completing from `[ ]` or `[/]` writes `[x]` (normalizing `[X]` $\to$ `[x]`), stamps `End`'s `>ended` slot with `@today` **only** when `(End:<due>...)` already carries a non-empty tentative `due` target (leaving tasks without an `End` target—such as `Tier 4` `- [ ] Buy milk`—unadorned), and triggers next-occurrence generation if `(Recurrence:...)` is present. |
-| `'cancelled'`              |    `[-]`     |  `false`   | Cancelling from `[ ]` or `[/]` writes `[-]`, stamps `End`'s `>ended` slot with `@today` **only** when `(End:<due>...)` already carries a non-empty tentative `due` target (otherwise leaving `End` omitted), and **never** triggers `(Recurrence:...)`.                                                                                                                  |
-| `'non_task'` _(read-only)_ | `[~]`, `[Q]` |  `false`   | Indexed passively for query filtering (`status != "non_task"`); never cycled into by standard checkbox clicks. _(Legacy `[?]` / `[h]` / `[H]` `'on_hold'` is retired in the clean break, normalizing on read to `status: 'todo'` while preserving raw `symbol`.)_                                                                                                        |
+- **Primary checkbox click cycle (`[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]`):** Clicking a checkbox in prose (`'rhizome'` tasks) or inside a reactive `| tasks` block (`'rhizome'`, `'plain'`, and `'foreign'` tasks) cycles strictly through the 3 active workflow states (`'todo'`, `'in_progress'`, `'done'`). `'cancelled'` (`[-]`) is **never** entered via primary click cycling; clicking an already-cancelled `[-]` checkbox re-opens it to `[ ]`.
+- **Context-menu status selection (`[-]` `'cancelled'`):** Right-clicking (or long-pressing on mobile) a checkbox on a `'rhizome'` task (in prose or reactive `| tasks`) or a `'plain'` task (in reactive `| tasks`) opens a menu offering direct status transitions including **`Cancel task` (`[-]`)**. Context-menu cancellation is omitted on `'foreign'` tasks.
+- **Surgical 3-character edit on `'foreign'` tasks (reactive `| tasks` only):** Clicking a `'foreign'` task inside `[data-rhizome-block]` replaces **only** the 3-character `[<symbol>]` token (`[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]`), leaving all legacy `obsidian-tasks` emoji and Dataview `[key:: value]` signifiers untouched, stamping zero `>started` / `>ended` / `>modified` or `✅` dates, and firing zero Rhizome recurrence.
 
-Whenever `(Change:<created>[><modified>])` is already present on a task line, any Rhizome-mediated status or field edit updates `><modified>` to `@today` (`YYYY-MM-DD`).
+| Status (`TaskStatus`)      |   Checkbox   |   `done`   | Interactive Lifecycle Transition Rules (`'rhizome'` & reactive `'plain'` tasks)                                                                                                                                                                                                                                                                                           |
+| :------------------------- | :----------: | :--------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `'todo'`                   |    `[ ]`     |  `false`   | Re-opening from `[x]` or `[-]` clears `End`'s `>ended` slot while preserving `due` and `Start`.                                                                                                                                                                                                                                                                           |
+| `'in_progress'`            |    `[/]`     |  `false`   | Starting from `[ ]` stamps `Start`'s `>started` slot with `@today` (`YYYY-MM-DD`) **only** when `(Start:<planned>...)` already carries a non-empty tentative `planned` value and `started` is `null` (otherwise leaves `Start` untouched / omitted).                                                                                                                      |
+| `'done'`                   |    `[x]`     | **`true`** | Completing from `[ ]` or `[/]` writes `[x]` (normalizing `[X]` $\to$ `[x]`), stamps `End`'s `>ended` slot with `@today` **only** when `(End:<due>...)` already carries a non-empty tentative `due` target (leaving tasks without an `End` target—such as `'plain'` `- [ ] Buy milk`—unadorned), and triggers next-occurrence generation if `(Recurrence:...)` is present. |
+| `'cancelled'`              |    `[-]`     |  `false`   | Reached via checkbox context menu (never primary click cycling): writes `[-]`, stamps `End`'s `>ended` slot with `@today` **only** when `(End:<due>...)` already carries a non-empty tentative `due` target (otherwise leaving `End` omitted), and **never** triggers `(Recurrence:...)`.                                                                                 |
+| `'non_task'` _(read-only)_ | `[~]`, `[Q]` |  `false`   | Indexed passively for query filtering (`status != "non_task"`); never cycled into by standard checkbox clicks. _(Legacy `[?]` / `[h]` / `[H]` `'on_hold'` is retired in the clean break, normalizing on read to `status: 'todo'` while preserving raw `symbol`.)_                                                                                                         |
+
+Whenever `(Change:<created>[><modified>])` is already present on a `'rhizome'` task line, any Rhizome-mediated status or field edit updates `><modified>` to `@today` (`YYYY-MM-DD`) (and ensures a trailing `^block-id` is present if missing).
 
 ### 2.3 Clean-Break `NormalizedTask` Schema (`21` Fields)
 
-| Field        | Type / Query Kind                                                        | Semantics & Clean-Break Rules                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| :----------- | :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `text`       | `string` (`text`)                                                        | Trimmed task description with canonical `(Key:Value)` parentheticals, peeled legacy signifiers, and trailing `^block-id` excised (retaining inline `#tags` and `[[links]]`).                                                                                                                                                                                                                                                                                                                |
-| `status`     | `TaskStatus` (`text`)                                                    | `'todo' \| 'in_progress' \| 'done' \| 'cancelled' \| 'non_task'`.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `symbol`     | `string` (`text`)                                                        | Raw single character inside `[<symbol>]`.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `done`       | `boolean` (`checkbox`)                                                   | **Strictly `status === 'done'`** (`false` on `'cancelled'` and `'non_task'`).                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `priority`   | `TaskPriority` (`text`)                                                  | `'highest' \| 'high' \| 'medium' \| 'normal' \| 'low' \| 'lowest'` (ordered `highest > high > medium > normal > low > lowest` in comparisons and `\| sort: .priority`; legacy `[!]` and `critical` map to `'highest'`).                                                                                                                                                                                                                                                                     |
-| `planned`    | `TemporalDrop \| null` (`date`)                                          | Planned start date/interval (`YYYY-MM-DD`, `YYYY-Www`, `YYYY-MM`, `YYYY-Q[1-4]`, `YYYY`, or `lhs..rhs`) from `(Start:<planned>...)`. Legacy `🛫 D1` (`start`) and `⏳`/`⌛ D2` (`scheduled`) both map here: when both appear on a legacy line with `D1 <= D2` (`D1.start <= D2.start`), they combine into half-open interval `D1..D2` (deduplicating when identical); if `D1.start > D2.start`, `🛫` wins on passive read while write conversion escalates to `Tier 2` `ConflictDiffModal`. |
-| `started`    | `TemporalDrop \| null` (`date`)                                          | Day-grain (`YYYY-MM-DD`, `[d, d + 1d)`) actual start date from `(Start:...><started>)` (`null` when no `>started` slot is present).                                                                                                                                                                                                                                                                                                                                                         |
-| `due`        | `TemporalDrop \| null` (`date`)                                          | Target due date/interval (`YYYY-MM-DD`, `YYYY-Www`, `YYYY-MM`, `YYYY-Q[1-4]`, `YYYY`, or `lhs..rhs`) from `(End:<due>...)` (or legacy `📅`/`📆`/`🗓` / `[due::]`).                                                                                                                                                                                                                                                                                                                           |
-| `ended`      | `TemporalDrop \| null` (`date`)                                          | Day-grain (`YYYY-MM-DD`, `[d, d + 1d)`) raw terminal date from `(End:...><ended>)` across both `'done'` and `'cancelled'` tasks (or legacy `✅`/`❌` / `[completion::]`/`[cancelled::]`; strictly `null` on unadorned tasks such as `- [x] Buy milk` where no `End` target existed).                                                                                                                                                                                                        |
-| `completed`  | `TemporalDrop \| null` (`date`)                                          | `status === 'done' ? ended : null` (`null` when `ended === null`).                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `cancelled`  | `TemporalDrop \| null` (`date`)                                          | `status === 'cancelled' ? ended : null` (`null` when `ended === null`).                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `duration`   | `DurationDrop \| null` (`duration`)                                      | Half-open calendar span **`effectiveEnd.end - effectiveStart.start`** as a positive integer-day `DurationDrop`, where `effectiveStart = started ?? planned` and `effectiveEnd = ended ?? due`. Evaluates to `null` (`VACUOUS` in 4VL) if either bound is `null` or `effectiveEnd.end <= effectiveStart.start`. _(A single-day task `Start:2027-03-10` + `End:2027-03-10` spans `[2027-03-10, 2027-03-11)` and yields `1d`.)_                                                                |
-| `effort`     | `DurationDrop \| number \| UncertainDuration \| UncertainNumber \| null` | Parsed from `(Effort:...)` (stored at rest as crisp scalar/duration or `48`-byte `UncertainSpec`). **Strictly `null` when `(Effort:...)` is omitted—never defaults to `.duration`.** Seeded from `("task-effort", docPath, id ?? lineOrdinal)` with `\| drivers` provenance link `[[Note Path#^id\|text]]` (or `[[Note Path\|text]]` when `id` is `null`).                                                                                                                                  |
-| `recurrence` | `string \| null` (`text`)                                                | Recurrence rule string from `(Recurrence:...)` (or legacy `🔁` / `[repeat::]`).                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `created`    | `TemporalDrop \| null` (`date`)                                          | Creation date from `(Change:<created>...)` (or legacy `➕` / `[created::]`).                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `modified`   | `TemporalDrop \| null` (`date`)                                          | Last-modified date from `(Change:...><modified>)`.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `id`         | `string \| null` (`text`)                                                | Unified task identifier from trailing `^block-id` (falling back on read to legacy `🆔` / `[id::]` when no `^block-id` is present).                                                                                                                                                                                                                                                                                                                                                          |
-| `dependsOn`  | `readonly string[]` (`multitext`)                                        | Normalized `^`-stripped predecessor IDs from `(Dependencies:...)` (or legacy `⛔` / `[dependsOn::]`).                                                                                                                                                                                                                                                                                                                                                                                       |
-| `blocked`    | `boolean` (`checkbox`)                                                   | **$O(1)$ date-free 1-hop open-predecessor check** via `TaskBlockIndex`: `false` when `status` $\in$ `{'done', 'cancelled', 'non_task'}` or `dependsOn.length === 0`; otherwise `true` iff $\ge 1$ entry in `dependsOn` exists in `TaskBlockIndex` with `status === 'todo' \|\| status === 'in_progress'`. Unresolved/missing IDs evaluate to `false` (surfacing a lint/popover warning instead), and future `planned` dates never set `blocked = true`.                                     |
-| `tags`       | `readonly string[]` (`multitext`)                                        | Lowercased `#`-stripped inline tags present on the task line.                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `origin`     | `string` (`text`)                                                        | Addressable Obsidian link target (`"<file.path>#^<id>"` when `^block-id` is present, else line-anchored `SpanRef` origin).                                                                                                                                                                                                                                                                                                                                                                  |
+| Field        | Type / Query Kind                                                        | Semantics & Clean-Break Rules                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| :----------- | :----------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`       | `string` (`text`)                                                        | Trimmed task description with canonical `(Key:Value)` parentheticals, peeled legacy signifiers, and trailing `^block-id` excised (retaining inline `#tags` and `[[links]]`).                                                                                                                                                                                                                                                                                                             |
+| `status`     | `TaskStatus` (`text`)                                                    | `'todo' \| 'in_progress' \| 'done' \| 'cancelled' \| 'non_task'`.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `symbol`     | `string` (`text`)                                                        | Raw single character inside `[<symbol>]`.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `done`       | `boolean` (`checkbox`)                                                   | **Strictly `status === 'done'`** (`false` on `'cancelled'` and `'non_task'`).                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `priority`   | `TaskPriority` (`text`)                                                  | `'highest' \| 'high' \| 'medium' \| 'normal' \| 'low' \| 'lowest'` (ordered `highest > high > medium > normal > low > lowest` in comparisons and `\| sort: .priority`; legacy `[!]` and `critical` map to `'highest'`).                                                                                                                                                                                                                                                                  |
+| `planned`    | `TemporalDrop \| null` (`date`)                                          | Planned start date/interval (`YYYY-MM-DD`, `YYYY-Www`, `YYYY-MM`, `YYYY-Q[1-4]`, `YYYY`, or `lhs..rhs`) from `(Start:<planned>...)`. Legacy `🛫 D1` (`start`) and `⏳`/`⌛ D2` (`scheduled`) both map here on passive read: when both appear on a legacy line with `D1 <= D2` (`D1.start <= D2.start`), they combine into half-open interval `D1..D2` (deduplicating when identical); if `D1.start > D2.start`, `🛫` wins on passive read (explicit `(Start:...)` wins on hybrid lines). |
+| `started`    | `TemporalDrop \| null` (`date`)                                          | Day-grain (`YYYY-MM-DD`, `[d, d + 1d)`) actual start date from `(Start:...><started>)` (`null` when no `>started` slot is present).                                                                                                                                                                                                                                                                                                                                                      |
+| `due`        | `TemporalDrop \| null` (`date`)                                          | Target due date/interval (`YYYY-MM-DD`, `YYYY-Www`, `YYYY-MM`, `YYYY-Q[1-4]`, `YYYY`, or `lhs..rhs`) from `(End:<due>...)` (or legacy `📅`/`📆`/`🗓` / `[due::]`).                                                                                                                                                                                                                                                                                                                        |
+| `ended`      | `TemporalDrop \| null` (`date`)                                          | Day-grain (`YYYY-MM-DD`, `[d, d + 1d)`) raw terminal date from `(End:...><ended>)` across both `'done'` and `'cancelled'` tasks (or legacy `✅`/`❌` / `[completion::]`/`[cancelled::]`; strictly `null` on unadorned tasks such as `- [x] Buy milk` where no `End` target existed).                                                                                                                                                                                                     |
+| `completed`  | `TemporalDrop \| null` (`date`)                                          | `status === 'done' ? ended : null` (`null` when `ended === null`).                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `cancelled`  | `TemporalDrop \| null` (`date`)                                          | `status === 'cancelled' ? ended : null` (`null` when `ended === null`).                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `duration`   | `DurationDrop \| null` (`duration`)                                      | Half-open calendar span **`effectiveEnd.end - effectiveStart.start`** as a positive integer-day `DurationDrop`, where `effectiveStart = started ?? planned` and `effectiveEnd = ended ?? due`. Evaluates to `null` (`VACUOUS` in 4VL) if either bound is `null` or `effectiveEnd.end <= effectiveStart.start`. _(A single-day task `Start:2027-03-10` + `End:2027-03-10` spans `[2027-03-10, 2027-03-11)` and yields `1d`.)_                                                             |
+| `effort`     | `DurationDrop \| number \| UncertainDuration \| UncertainNumber \| null` | Parsed from `(Effort:...)` (stored at rest as crisp scalar/duration or `48`-byte `UncertainSpec`). **Strictly `null` when `(Effort:...)` is omitted—never defaults to `.duration`.** Seeded from `("task-effort", docPath, id ?? lineOrdinal)` with `\| drivers` provenance link `[[Note Path#^id\|text]]` (or `[[Note Path\|text]]` when `id` is `null`).                                                                                                                               |
+| `recurrence` | `string \| null` (`text`)                                                | Recurrence rule string from `(Recurrence:...)` (or legacy `🔁` / `[repeat::]`).                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `created`    | `TemporalDrop \| null` (`date`)                                          | Creation date from `(Change:<created>...)` (or legacy `➕` / `[created::]`).                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `modified`   | `TemporalDrop \| null` (`date`)                                          | Last-modified date from `(Change:...><modified>)`.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `id`         | `string \| null` (`text`)                                                | Unified task identifier from trailing `^block-id` (falling back on read to legacy `🆔` / `[id::]` when no `^block-id` is present).                                                                                                                                                                                                                                                                                                                                                       |
+| `dependsOn`  | `readonly string[]` (`multitext`)                                        | Normalized `^`-stripped predecessor IDs from `(Dependencies:...)` (or legacy `⛔` / `[dependsOn::]`).                                                                                                                                                                                                                                                                                                                                                                                    |
+| `blocked`    | `boolean` (`checkbox`)                                                   | **$O(1)$ date-free 1-hop open-predecessor check** via `TaskBlockIndex`: `false` when `status` $\in$ `{'done', 'cancelled', 'non_task'}` or `dependsOn.length === 0`; otherwise `true` iff $\ge 1$ entry in `dependsOn` exists in `TaskBlockIndex` with `status === 'todo' \|\| status === 'in_progress'`. Unresolved/missing IDs evaluate to `false` (surfacing a lint/popover warning instead), and future `planned` dates never set `blocked = true`.                                  |
+| `tags`       | `readonly string[]` (`multitext`)                                        | Lowercased `#`-stripped inline tags present on the task line.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `origin`     | `string` (`text`)                                                        | Addressable Obsidian link target (`"<file.path>#^<id>"` when `^block-id` is present, else heading/note fallback via `origin-resolver.ts`).                                                                                                                                                                                                                                                                                                                                               |
 
 ---
 
-## 3. Native `^blockID` & Dependency Workflows
+## 3. Eager Rhizome `^block-id`s, In-Memory `Blocks` Rendering, Dependency Workflows, & Tail-Pinned `Enter`
 
-1. **Lazy 6-character `[a-z0-9]` vault-unique IDs:**
-   - Rhizome never appends `^block-id`s unsolicited to ordinary tasks.
-   - When a task without a trailing `^block-id` is referenced as a blocker via `RhizomeTaskSuggest`, Rhizome generates a 6-character lowercase alphanumeric ID (`^[a-z0-9]{6}`) verified collision-free against both `TaskBlockIndex` and `NormalizedDocument.blocks` across the vault, appending ` ^<id>` to that predecessor line.
-2. **`(Dependencies:^id1, ^id2)` linking & single-Undo `+ Create blocker`:**
-   - Typing `(Dependencies:` opens `RhizomeTaskSuggest` searching open (`todo` / `in_progress`) tasks across `NormalizedDocumentCache` (ranked with tasks in the active note first, excluding self-references and candidates that would form a dependency cycle).
-   - When the typed query `<title>` is non-empty, `RhizomeTaskSuggest` appends **`+ Create blocker: "<title>"`** at the bottom of the popup: selecting it inserts `- [ ] <title> ^<newId>` on the line immediately above the current task (matching indentation) and inserts `^<newId>` into `(Dependencies:...)` in a **single** CodeMirror 6 transaction so one `Mod+Z` reverts both lines.
-3. **Transient `(Blocks:...)` reverse-linker (single on-disk source of truth):**
-   - Typing `(Blocks:` inside task `<A>` opens `RhizomeTaskSuggest` to pick a downstream task `<B>`.
-   - Selecting `<B>` ensures `<A>` carries a trailing `^<idA>`, appends `^<idA>` into `<B>`'s `(Dependencies:...)` (in the same CM6 transaction when `<B>` is in the active note, or via atomic 3-tier `Vault.process()` when `<B>` is in another note), and **strips `(Blocks:...)` from `<A>`** so dependencies live exclusively in `(Dependencies:...)` with zero bidirectional desynchronization.
-4. **Native `file.path#^id` hover popovers:**
-   - Hovering a dependency chip or blocked badge in Live Preview, Reading View, or reactive `| tasks` mounts an `obsidian.HoverPopover` displaying predecessor status, description, schedule variance, and clickable `[[Note#^id]]` navigation.
+### 3.1 Write-Time Eager 6-Character `^block-id`s on `'rhizome'` Tasks (`0` Background Watcher Writes)
+
+- Every `'rhizome'` task receives a vault-unique 6-character lowercase alphanumeric `^block-id` (`^[a-z0-9]{6}`, verified collision-free against `TaskBlockIndex`, `NormalizedDocument.blocks`, and same-batch template allocations) at write time so `task.origin` is immediately an idiomatic `[[Note#^id|Label]]` target across `| wikilink`, `| embed`, native prose `[[Note#^` links, `| drivers` provenance, Tier-A `Vault.process()` write-back, and line-shift-invariant `("task-effort", docPath, id ?? lineOrdinal)` QMC seeds:
+  - Accepting any `(Key:Value)` completion or **`+ Create blocker`** in `RhizomeTaskSuggest` on a task line lacking `^block-id` appends ` ^<id>` at the end of the line in the **same single-Undo CM6 transaction**, placing the caret immediately after the completed `)` so additional `(Key:...)` slots can be chained or `Enter` pressed directly.
+  - Emitting `'rhizome'` tasks via one-time `| tasks` (§5.3.2), spawning a new open occurrence via `(Recurrence:...)` (§4.2), mutating an ID-less `'rhizome'` task via Rhizome checkbox actions, or applying CM6's **`Canonicalize task metadata`** quick-fix appends ` ^<id>`.
+- **Zero unsolicited background file-watcher writes:** Hand-typed Source Mode `'rhizome'` lines lacking `^block-id` are indexed forgivingly (`id: null`), and `'plain'` checklists (`- [ ] Buy milk`) plus `'foreign'` tasks never receive unsolicited `^block-id`s.
+
+### 3.2 `(Dependencies:^id1, ^id2)` Linking, Single-Undo `+ Create blocker`, & Purely In-Memory Reverse `Blocks`
+
+- Typing `(Dependencies:` opens `RhizomeTaskSuggest` searching open (`todo` / `in_progress`), **non-recurring** (`recurrence === null`) tasks across `NormalizedDocumentCache`—listing (a) any task in `TaskBlockIndex` across the vault that **already** carries a trailing `^block-id` (including `'foreign'` tasks with an existing `^block-id`, requiring zero edits to upstream files) and (b) `'rhizome'` or `'plain'` tasks in the **active note** lacking a `^block-id` (appending ` ^<id>` to that active-note blocker line in the **same single-Undo CM6 transaction**; never modifying `'foreign'` lines)—ranked with active-note tasks first and excluding self-references and candidates that would form a dependency cycle.
+- When the typed query `<title>` is non-empty, `RhizomeTaskSuggest` appends **`+ Create blocker: "<title>"`** at the bottom of the popup: selecting it inserts `- [ ] <title> ^<newId>` on the line immediately above the current task (matching indentation), inserts `^<newId>` into `(Dependencies:...)`, and ensures the current task carries its own trailing `^<selfId>` in a **single** CodeMirror 6 transaction so one `Mod+Z` reverts both lines.
+- **Purely in-memory reverse `Blocks` (`0` cross-file autocomplete writes):** Dependencies are stored exclusively on downstream tasks in `(Dependencies:...)` (`§6 I001`). Reverse **`Blocks N`** chips and hover popovers on upstream tasks are computed 100% in memory from `TaskBlockIndex.dependentsById` and rendered virtually in CM6 Live Preview (inactive lines), Reading View, and reactive `| tasks`.
+
+### 3.3 Orthogonality of `(Recurrence:...)` Routines and `(Dependencies:...)` DAGs
+
+- Recurring obligations (`recurrence !== null`) and one-time DAG dependencies (`dependsOn.length > 0`) are mutually exclusive in authoring UI: `RhizomeTaskSuggest` excludes recurring tasks from `(Dependencies:...)` candidates, omits `Dependencies:` key completion on lines carrying `(Recurrence:...)`, and omits `Recurrence:` key completion on lines carrying `(Dependencies:...)`.
+- Hand-edited lines combining both or referencing a recurring task in `(Dependencies:^id)` index forgivingly without throwing (_Judge, don't sentence_), surface a CM6 warning diagnostic (§5.4), and never copy `(Dependencies:...)` onto newly spawned recurring occurrences.
+
+### 3.4 Tail-Pinned `Enter` in `Zone 5` (Preventing `^block-id` Theft During Rapid List Entry)
+
+- When pressing plain `Enter` on a `'rhizome'` task line—or a `'plain'` task line carrying a trailing `^block-id`—with a collapsed cursor and no `EditorSuggest` popup open (`Editor Ergonomics and Autocomplete.md` §1.4), a `Prec.high` `Zone 5` handler keeps native `Shift+Enter` (indented soft continuation) and `Mod+Enter` (toggle checkbox) untouched while executing one single-Undo transaction:
+  - **Start of prose** (`- [ ] |Buy apples (End:2027-03-15) ^a1b2c3`): inserts `<indent>- [ ] |` **above**, moving the entire existing task and its `(Key:Value) ... ^block-id` tail down intact onto line 2.
+  - **End of prose, inside/between `(Key:Value)` and `^block-id`, or at line end** (`- [ ] Buy apples| (End:2027-03-15) ^a1b2c3`, `- [ ] Buy apples (End:2027-03-15)| ^a1b2c3`, or `... ^a1b2c3|`): keeps `(Key:Value) ... ^block-id` anchored to line 1 and opens an **unadorned** `<indent>- [ ] |` on line 2 (no `^block-id` is minted on the new line until `(Key:Value)` metadata or a dependency link is added, preserving native double-`Enter` list exit and unadorned `'plain'` checklists).
+  - **Mid-prose split** (`- [ ] Buy apples| and pears (End:2027-03-15) ^a1b2c3`): keeps `<before> (Key:Value) ... ^block-id` anchored to line 1 and moves **only** the split prose onto an unadorned `<indent>- [ ] |and pears` line 2 (preventing dual-ID collisions if `Backspace` later rejoins the lines).
+  - **Empty task line** (`- [ ] |` with zero prose and zero tail): returns `false` so Obsidian's native list handler clears `- [ ] ` and exits the task list cleanly.
+
+### 3.5 Native `file.path#^id` Hover Popovers
+
+- Hovering a dependency chip, blocked badge, or virtual **`Blocks N`** chip in Live Preview, Reading View, or reactive `| tasks` mounts an `obsidian.HoverPopover` displaying upstream/downstream task status, description, schedule variance, and clickable `[[Note#^id]]` navigation (reading downstream `dependentsById` entries live from `TaskBlockIndex` on hover).
 
 ---
 
@@ -139,11 +162,11 @@ For both `Start:<planned>><started>` and `End:<due>><ended>`, let planned interv
      - Fixed-schedule (default, no `when done`): advances from the current task's planned/due anchor (stepping past `@today` if multiple cycles elapsed while preserving coarse grain `YYYY-W01..W53` / `YYYY-MM` / `YYYY-Q[1-4]` / `YYYY` and preserving the `due - planned` span when both `Start` and `End` are present).
      - Completion-relative (`when done`): computes the single next cycle relative to `@today` (completion date).
      - Leap-day origin dates (`Feb 29` / `"02-29"`) project to `Feb 28` in non-leap years.
-   - **Placement modes on `[x]` completion:**
+   - **Placement modes & `^block-id` ownership on `[x]` completion:**
      - `>prepend` (default when `>...` is omitted): inserts the fresh `- [ ]` next occurrence immediately **above** the completed `- [x]` line.
      - `>append`: inserts the fresh `- [ ]` next occurrence immediately **below** the completed `- [x]` line.
-     - `>replace`: resets the task line in place to `- [ ]` with advanced `Start`/`End` windows and cleared `>started`/`>ended` actuals.
-     - In `prepend` and `append`, `(Recurrence:...)` and any trailing `^block-id` remain on the **new open `- [ ]` occurrence** (and are stripped from the historical `- [x]` snapshot) so completed history rows never re-trigger recurrence or create duplicate `^block-id`s.
+     - `>replace`: resets the task line in place to `- [ ]` with advanced `Start`/`End` windows, cleared `>started`/`>ended` actuals, and its existing `^block-id` retained in place (minting one if absent).
+     - In `prepend` and `append`, the **completed `- [x]` historical line retains its original `^oldId`** (so historical `[[Note#^oldId]]` links stay permanently accurate and any manual `(Dependencies:^oldId)` reference unblocks cleanly without zombie re-blocking) and strips `(Recurrence:...)` so history rows never re-trigger, while the **newly spawned open `- [ ]` occurrence receives a fresh vault-unique `^[a-z0-9]{6}` ID** (`^newId`), keeps `(Recurrence:...)`, and never copies `(Dependencies:...)`.
 
 ### 4.3 Built-In Multi-Calendar Holiday Resolver (`0` New Dependencies)
 
@@ -200,27 +223,24 @@ Rhizome resolves built-in holidays in `@core` with **zero** third-party holiday 
 
 ---
 
-## 5. 4-Tier Waterfall, Legacy Conversion, `| dependencies` & `| tasks` Filters, Lints, & Briefing Modal
+## 5. `TaskLineKind` Ownership, Stale-Line Resolver, `| dependencies` & `| tasks` Filters, Lints, & Briefing Modal
 
-### 5.1 Four-Tier Classification Waterfall & Copy-on-Write Conversion
+### 5.1 Three-Kind Ownership & Zero Legacy Conversion (`TaskLineKind`)
 
-Every `TASK_LINE_RE` line outside excluded scanner ranges is classified into one of four tiers:
+Every `TASK_LINE_RE` line outside excluded scanner ranges is classified into one of three ownership kinds without ever converting foreign task lines into `(Key:Value)` syntax:
 
-1. **Tier 1 — Canonical Rhizome Task:** Contains $\ge 1$ canonical `(Priority|Dependencies|Effort|Start|End|Recurrence|Change:...)` parenthetical and `0` legacy `obsidian-tasks` emoji or Dataview task signifiers. Indexed directly; mutated in place in canonical key order.
-2. **Tier 2 — Hybrid / Conflicting Line:** Mixes canonical Rhizome `(Key:Value)` parentheticals with legacy emoji/Dataview task signifiers on the same line, **or** carries conflicting values targeting the same clean-break slot (e.g., reversed `🛫 2027-03-10` and `⏳ 2027-03-05` where `D1 > D2`, duplicate distinct `📅` due dates, or unparseable legacy `repeat` text during write conversion). Read forgivingly without touching disk; mutating or converting a Tier 2 line opens **`ConflictDiffModal`** displaying a side-by-side before/after preview so the user confirms or edits the canonical result before any write occurs (`Esc` cancels with zero changes).
-3. **Tier 3 — Pure Legacy Foreign Task (`obsidian-tasks` / Dataview):** Contains recognized legacy signifiers and `0` Rhizome `(Key:Value)` tags. Left untouched on disk until mutated via Rhizome UI (when `tasksEnabled === true`) or converted via the **Convert legacy tasks in active note** command (`id: 'convert-legacy-tasks'`, zero default hotkeys):
-   - `[!]` checkbox or `critical` priority $\to$ `(Priority:highest)` (`[ ]` open status retained for `[!]`); `normal` / `none` omitted.
-   - `🛫 D1` (`start`) and `⏳`/`⌛ D2` (`scheduled`) $\to$ `(Start:<planned>)`: a single date or identical dates write `(Start:D1)`; distinct ordered dates `D1 <= D2` (`D1.start <= D2.start`) fold directly into `(Start:D1..D2)` without opening `ConflictDiffModal`; reversed `D1 > D2` escalates to Tier 2 `ConflictDiffModal`.
-   - `📅`/`📆`/`🗓` / `[due::]` and `✅` / `❌` / `[completion::]` / `[cancelled::]` $\to$ `(End:[due]>[ended])` (preserving explicit legacy `✅`/`❌` terminal dates on conversion, while new interactive checkbox transitions stamp `>ended` only when a tentative `due` target is present).
-   - `🔁` / `[repeat::]` $\to$ `(Recurrence:...)`; `➕` / `[created::]` $\to$ `(Change:<created>)`.
-   - `🆔 <id>` / `[id:: <id>]` and `⛔` / `[dependsOn::]` $\to$ trailing `^<id>` and `(Dependencies:^id1, ^id2)` with `_` normalized to `-` for native Obsidian `^block-id` validity (updating matching intra-note/batch dependency references). Non-task `[custom:: value]` fields remain intact in `text`.
-4. **Tier 4 — Plain Markdown Task (`- [ ] Buy milk`):** Zero Rhizome or legacy signifiers; clicking its checkbox when `tasksEnabled === true` transitions status cleanly **in place** (`- [x] Buy milk`, `- [/] Buy milk`, `- [-] Buy milk`) without injecting unsolicited `(Start:>...)` or `(End:>...)` metadata (`ended === null`, `completed === null`).
+1. **`'rhizome'` — Canonical Rhizome Task:** Contains $\ge 1$ canonical `(Priority|Dependencies|Effort|Start|End|Recurrence|Change:...)` parenthetical and `0` legacy `obsidian-tasks` emoji or Dataview task signifiers. Indexed directly; mutated in place in canonical 7-key order with eager trailing `^block-id` assignment (§3.1), 3-state primary click cycling (`[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]`), context-menu `[-]` cancellation, tentative-gated `>started` / `>ended` / `>modified` stamps, and `(Recurrence:...)` spawning across prose Live Preview, Reading View, and reactive `| tasks`.
+2. **`'plain'` — Plain Markdown Task (`- [ ] Buy milk`):** Contains `0` Rhizome `(Key:Value)` parentheticals and `0` foreign `obsidian-tasks` / Dataview signifiers. Left untouched in prose Live Preview and Reading View so native Obsidian 1-click `[ ]` $\leftrightarrow$ `[x]` toggling (and `obsidian-tasks` if installed) operates without interference; inside reactive `| tasks` (`[data-rhizome-block]`), supports 3-state primary click cycling (`[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]`) and context-menu `[-]` transitions cleanly in place without injecting unsolicited `(Start:>...)`, `(End:>...)`, or `^block-id` tokens (`ended === null`, `completed === null`). Typing `(` matching one of the `7` canonical keys promotes the line into `'rhizome'`.
+3. **`'foreign'` — Foreign or Hybrid Task (`obsidian-tasks` / Dataview):** Contains $\ge 1$ recognized `obsidian-tasks` emoji signifier (`🛫`, `⏳`/`⌛`, `📅`/`📆`/`🗓`, `✅`, `❌`, `🔁`, `➕`, `🆔`, `⛔`, priority emojis, `[!]`) or Dataview task field (`[due::]`, `[start::]`, `[scheduled::]`, `[completion::]`, `[cancelled::]`, `[repeat::]`, `[created::]`, `[id::]`, `[dependsOn::]`, `[priority::]`), including manually mixed hybrid lines that also contain Rhizome `(Key:Value)` parentheticals:
+   - **Passive read:** Extracted forgivingly into the 21-field `NormalizedTask` schema (`[!]` / `critical` $\to$ `'highest'`; ordered `🛫 D1` + `⏳ D2` with `D1 <= D2` $\to$ `D1..D2` and `🛫` winning when `D1 > D2`; explicit Rhizome `(Key:Value)` slots winning on hybrid lines; non-task `[custom:: value]` fields retained in `text`).
+   - **Zero conversion & prose non-interference:** Never rewritten into `(Key:Value)` syntax, never given a `^block-id`, and completely skipped by prose Live Preview chips, prose Reading View post-processing, and `RhizomeTaskSuggest`.
+   - **Reactive `| tasks` 3-state bracket-only toggle:** Inside `[data-rhizome-block]`, clicking the checkbox cycles strictly through `[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]` by replacing **only** the 3-character `[<symbol>]` slice—leaving all legacy/hybrid signifiers untouched, omitting `[-]` (`cancelled`), stamping zero dates, and firing zero Rhizome recurrence.
 
 ### 5.2 Three-Tier `Vault.process()` Stale-Line Resolver
 
-When mutating a task in `sourcePath` from a reactive `| tasks` block or cross-note `(Blocks:...)` action (routing through the active `Editor` when `sourcePath` is focused, or `Vault.process()` otherwise):
+When mutating a task in `sourcePath` from a reactive `| tasks` block (routing through the active `Editor` when `sourcePath` is focused, or `Vault.process()` otherwise):
 
-1. **Tier A (`^block-id` match):** Locate the unique non-excluded task line in `sourcePath` carrying trailing `^<task.id>`.
+1. **Tier A (`^block-id` match):** Locate the unique non-excluded task line in `sourcePath` carrying trailing `^<task.id>` (resolving all ID-bearing `'rhizome'`, `'plain'`, and `'foreign'` tasks in $O(1)$ regardless of line insertions above).
 2. **Tier B (Cached line-index fast path):** Check `origin`'s cached line index if its raw line text still matches the snapshot at render time.
 3. **Tier C (Unique exact-line scan):** Scan `sourcePath` for a **single** exact raw task-line match; if `0` or $\ge 2$ lines match, abort with zero writes and show an Obsidian `Notice` (`"Task changed on disk; wait for refresh and try again."`).
 
@@ -249,7 +269,7 @@ When mutating a task in `sourcePath` from a reactive `| tasks` block or cross-no
 1. **Accepted inputs, purity, & surface availability:**
    - Accepts `NormalizedTask`, `NormalizedTask[]`, or `VaultQueryMatch` / `VaultQueryMatch[]` (flattening `.tasks`; vacuous or empty input returns `[]`; `0` positional arguments).
    - Resolves transitive `(Dependencies:^id)` (and legacy `⛔` / `[dependsOn::]`) links synchronously in memory via `TaskBlockIndex` + `NormalizedDocumentCache` with **zero disk I/O**, checking `checkFilterRenderLimit` every `FILTER_LIMIT_CHECK_STRIDE` steps and enforcing `MAX_TREE_DEPTH = 64` and a single call-wide `MAX_TREE_NODES = 10_000` budget across all input roots combined. Unresolved or index-excluded `^id`s are skipped cleanly without throwing (_Judge, don't sentence_).
-   - Permitted across `template-outer`, `rhizome-script`, and inline `` `◊ ...` `` expressions (e.g., `` `◊ this.tasks | where: not .done | dependencies: open: true | sum: .effort` ``), and remains 100% active on passive read when `tasksEnabled === false`. Registered in `@core` `CompletionRegistry` in **Chunk `T.3`**.
+   - Permitted across `template-outer`, `rhizome-script`, and inline `` `◊ ...` `` expressions (e.g., `` `◊ this.tasks | where: not .done | dependencies: open: true | sum: .effort` ``). Registered in `@core` `CompletionRegistry` in **Chunk `T.3`**.
 2. **`mode: "flat"` (default — deduplicated DAG closure $\to$ `NormalizedTask[]`):**
    - Traverses `TaskBlockIndex` prerequisites in deterministic pre-order using a `visited: Set<string>` closure (keyed by task `id`, plus root `origin` identity for `id === null` roots) so every reachable `NormalizedTask` appears **at most once**—preventing shared diamond blockers from double-counting in `| sum: .effort`, `| plot`, or `| drivers`.
    - `includeSelf:` defaults to `true` (retaining input root tasks as piped alongside their transitive prerequisites; `false` steps from every input root into its direct `dependsOn` edges and emits strictly transitive prerequisites unless an input root is itself depended upon as an eligible prerequisite of another root).
@@ -257,7 +277,7 @@ When mutating a task in `sourcePath` from a reactive `| tasks` block or cross-no
 3. **`mode: "tree"` (branch-cycle-cut hierarchy $\to$ `TreeNode[]`):**
    - Wraps each input task as a depth-`0` `{ item: NormalizedTask, children: readonly TreeNode[], depth: number, size: number }` `TreeNode` (`src/core/templates/tree-filter.ts`; `includeSelf: false` is rejected with an actionable hint because input tasks form the tree roots) and recursively expands cross-note prerequisites underneath each task via `TaskBlockIndex` (pruning closed prerequisite subtrees when `open: true`).
    - **Cycle cutting (`branchAncestors`):** Tracks `branchAncestors: Set<string>` along each active root-to-leaf path (`MAX_TREE_DEPTH = 64`, shared call-wide `MAX_TREE_NODES = 10_000`). Self-loops and back-edges to any ancestor on the active branch terminate immediately without re-expanding that task (attaching non-enumerable cycle-cut metadata read by `| tasks` and `rhizome-sample` `Things to Check`), while legitimate DAG diamonds across sibling branches expand normally.
-   - Composes directly with `| tasks` (interactive), `| list` (static Markdown), and `| visualize` (Mermaid `graph` / `mindmap` / `gantt`).
+   - Composes directly with reactive `| tasks` (interactive), `| list` (static Markdown), and `| visualize` (Mermaid `graph` / `mindmap` / `gantt`).
 
 #### 5.3.2 Mode-Aware `| tasks` Filter & Theme DOM Contract (`Chunk T.3`)
 
@@ -266,31 +286,37 @@ When mutating a task in `sourcePath` from a reactive `| tasks` block or cross-no
 ```
 
 1. **Accepted inputs, `dependencies:` option, & surface guard:**
-   - Accepts `NormalizedTask[]`, `VaultQueryMatch[]` (flattening `.tasks`), `GroupByBucket[]` (rendering nested group headings above task lists), and **`TreeNode[]`** (rendering indented nested task sublists produced by `| dependencies: mode: "tree"` or `| tree`).
-   - Optional `dependencies:` (`false` default; `true` / `"all"` expands all transitive prerequisites underneath each leaf task via §5.3.1's branch-cycle-cut `"tree"` logic; `"open"` expands only `todo` / `in_progress` prerequisite subtrees; shares a single call-wide `MAX_TREE_NODES = 10_000` budget across all rendered leaf tasks and `GroupByBucket` buckets combined; no-op when piped input is already `TreeNode[]`) and optional `showOrigin: <BoolExpr>` (default `true` whenever any rendered task or expanded dependency originates outside `this`).
+   - Accepts `NormalizedTask[]`, `VaultQueryMatch[]` (flattening `.tasks`), `GroupByBucket[]` (rendering nested group headings above task lists), and (when `isReactive === true`) **`TreeNode[]`** (rendering indented nested task sublists produced by `| dependencies: mode: "tree"` or `| tree`).
+   - Optional `dependencies:` (`false` default; in reactive mode, `true` / `"all"` expands all transitive prerequisites underneath each leaf task via §5.3.1's branch-cycle-cut `"tree"` logic, and `"open"` expands only `todo` / `in_progress` prerequisite subtrees, sharing a single call-wide `MAX_TREE_NODES = 10_000` budget across all rendered leaf tasks and `GroupByBucket` buckets combined; no-op when piped input is already `TreeNode[]`) and optional `showOrigin: <BoolExpr>` (default `true` whenever any rendered task or expanded dependency originates outside `this`).
    - Rejected in Pass 1 inside `inline-lozenge` and synchronous collection-filter item closures. Registered in `@core` `CompletionRegistry` in **Chunk `T.3`**.
-2. **Reactive mode (`TemplateTargetState.isReactive === true`):** Emits `<ul class="contains-task-list rhizome-tasks-list">` (nesting child `<ul class="contains-task-list rhizome-tasks-list">` sublists for `TreeNode` / `dependencies:` hierarchies) inside `[data-rhizome-block]`, where each `<li class="task-list-item rhizome-task-item" data-task-origin="...">` binds 4-state checkbox interactions to §5.2's 3-tier mutator when `tasksEnabled === true` (rendering static read-only rows when `tasksEnabled === false`), renders theme-variable priority/effort/schedule/variance pills plus a subtle `--text-warning` cycle-cut indicator chip when `branchAncestors` truncates a circular `(Dependencies:...)` back-edge (`--checkbox-*`, `--text-*`, `--color-*`; zero `#hex`, zero forced emojis), and mounts clickable `[[Note#^id]]` origin links + dependency hover popovers.
-3. **One-time mode (`TemplateTargetState.isReactive === false`):** Emits canonical Rhizome Markdown task lines (`- [<symbol>] <text> (Priority:...) ...`, indented by `2 * depth` spaces for nested `TreeNode` / `dependencies:` children) **stripping trailing `^block-id`** on every emitted line so generated notes never duplicate source block IDs while keeping `(Dependencies:^id)` intact.
+2. **Reactive mode (`TemplateTargetState.isReactive === true`):** Emits `<ul class="contains-task-list rhizome-tasks-list">` (nesting child `<ul class="contains-task-list rhizome-tasks-list">` sublists for `TreeNode` / `dependencies:` hierarchies) inside `[data-rhizome-block]`, where each `<li class="task-list-item rhizome-task-item" data-task-origin="...">` binds §2.2 / §5.1 checkbox interactions to §5.2's 3-tier mutator (`[ ]` $\to$ `[/]` $\to$ `[x]` $\to$ `[ ]` click cycling across `'rhizome'`, `'plain'`, and surgical `[<symbol>]`-only `'foreign'` tasks, plus context-menu `[-]` on `'rhizome'` and `'plain'` tasks), renders theme-variable priority/effort/schedule/variance pills, virtual read-only **`Blocks N`** chips from `TaskBlockIndex.dependentsById`, and a subtle `--text-warning` cycle-cut indicator chip when `branchAncestors` truncates a circular `(Dependencies:...)` back-edge (`--checkbox-*`, `--text-*`, `--color-*`; zero `#hex`, zero forced emojis), and mounts clickable `[[Note#^id]]` origin links + dependency/dependents hover popovers.
+3. **One-time mode (`TemplateTargetState.isReactive === false`):**
+   - **Tree-expansion guard:** Rejects `TreeNode[]` piped input and non-`false` `dependencies:` options (`true`, `"all"`, `"open"`) with an actionable error directing authors to flat `| dependencies | tasks` (so shared diamond prerequisites are emitted once rather than duplicated as separate tasks on disk) or `| dependencies: mode: "tree" | list` (for a static nested Markdown checklist).
+   - **Flat subgraph ID remapping & ownership preservation:** Let $S$ be the set of non-null source task `id`s across all tasks emitted in a single one-time `| tasks` call:
+     - **`'rhizome'` tasks:** Emits canonical Rhizome Markdown task lines (`- [<symbol>] <text> (Priority:...) ... ^<newId>`) with a **fresh vault-unique `^[a-z0-9]{6}` ID** (`newId`) on every emitted `'rhizome'` task, rewriting `(Dependencies:...)` entries whose `depId` $\in S$ to `^<newId>` (instantiating a working internal dependency subgraph in the target note) while preserving external `depId` $\notin S$ intact.
+     - **`'plain'` tasks:** Emits `- [<symbol>] <text> ^<newId>` **only** if that task's source `id` is referenced in `.dependsOn` by another task in $S$, and unadorned `- [<symbol>] <text>` (with any source `^block-id` stripped) otherwise.
+     - **`'foreign'` tasks:** Emits the original raw task line verbatim with only any trailing `^block-id` stripped—zero conversion to `(Key:Value)` syntax.
 
 #### 5.3.3 Cross-Note `TaskBlockIndex` Reactive Invalidation
 
-Whenever `{% query %}` wave evaluation (`DocumentEvaluationContext` evaluating `tasks { blocked }`) or Liquid/inline evaluation (`TemplateRuntimeContext` across both codeblock Pass 2 and `InlineHostResolver.buildRuntimeContext(...)` evaluating `.blocked`, `| dependencies`, or `| tasks: dependencies: ...`) looks up a `dependsOn` ID in `TaskBlockIndex`, a shared consulted-ID collector records **every looked-up `^id`**—both resolved entries and unresolved IDs. Per-ID digests hash resolved entry state `(path, status, text, effort, planned, started, due, ended, dependsOn)` and an explicit `'missing'` sentinel for unresolved IDs, folding the resulting digest into `ActiveQueryRoster`'s subscriber `extraHash`, `InlineHostResolver` host-bucket invalidation, and `ExportValueCache` dependency tracking alongside `contentReadPaths`. Checking off, editing (including adding new `dependsOn` edges), creating/un-excluding a previously unresolved `^id`, renaming, or deleting a transitive blocker in another vault note deterministically invalidates and refreshes dependent reactive blocks and inline `` `◊ ...` `` expressions even when that upstream note was not matched by a local `{% query %}`.
+Whenever `{% query %}` wave evaluation (`DocumentEvaluationContext` evaluating `tasks { blocked }`) or Liquid/inline evaluation (`TemplateRuntimeContext` across both codeblock Pass 2 and `InlineHostResolver.buildRuntimeContext(...)` evaluating `.blocked`, `| dependencies`, or `| tasks: dependencies: ...`) looks up a `dependsOn` ID in `TaskBlockIndex`, a shared consulted-ID collector records **every looked-up `^id`**—both resolved entries and unresolved IDs. Per-ID digests hash resolved entry state `(path, status, text, effort, planned, started, due, ended, recurrence, dependsOn)` and an explicit `'missing'` sentinel for unresolved IDs, folding the resulting digest into `ActiveQueryRoster`'s subscriber `extraHash`, `InlineHostResolver` host-bucket invalidation, and `ExportValueCache` dependency tracking alongside `contentReadPaths`. For tasks rendered by reactive `| tasks`, `TemplateRuntimeContext` additionally folds **only the rendered task's dependent count** (`dependentsById.get(id)?.length ?? 0`) into `ActiveQueryRoster` `extraHash` to keep **`Blocks N`** chips fresh while reading downstream dependent details lazily from `TaskBlockIndex` on hover (`0` reverse-target list hashing in `InlineHostResolver` or `ExportValueCache`). Checking off, editing (including adding or removing `dependsOn` edges), creating/un-excluding a previously unresolved `^id`, renaming, or deleting a transitive blocker in another vault note deterministically invalidates and refreshes dependent reactive blocks and inline `` `◊ ...` `` expressions even when that other note was not matched by a local `{% query %}`.
 
 ### 5.4 CM6 Task Linter, Quick-Fixes, & `Tab`-Safe `RhizomeTaskSuggest`
 
-1. **CM6 task diagnostics (`tasksEnabled === true`, suppressed at active caret token):**
-   - Malformed `(Start:...)`, `(End:...)`, `(Effort:...)`, or `(Recurrence:...)` values; reversed bounds (`due < planned`); self-loop, cycle, or unresolved `^id` in `(Dependencies:...)`.
-   - Duplicate or out-of-order `(Key:...)` parentheticals $\to$ 1-click `Diagnostic.actions` **`Canonicalize task metadata`**.
-   - Tier 3 legacy line $\to$ `info` hint with 1-click `Diagnostic.actions` **`Convert to Rhizome task syntax`**.
-2. **`Tab`-indent-safe `RhizomeTaskSuggest` (`Zone 5`):**
-   - Returns `null` at leading line indentation so `Tab` and `Shift+Tab` always indent/outdent list items natively.
-   - Typing `(` on a task line triggers key completion (`Priority:`, `Dependencies:`, `Blocks:`, `Effort:`, `Start:`, `End:`, `Recurrence:`, `Change:`) **only** while the characters after `(` match a prefix of one of those `8` keys with zero spaces—so typing prose parentheses like `(see draft ` immediately dismisses the popup without trapping `Enter` or `Tab`.
+1. **CM6 task diagnostics (suppressed at active caret token):**
+   - On `'rhizome'` lines: malformed `(Start:...)`, `(End:...)`, `(Effort:...)`, or `(Recurrence:...)` values; reversed bounds (`due < planned`); self-loop, cycle, or unresolved `^id` in `(Dependencies:...)`.
+   - On `'rhizome'` lines: combining `(Recurrence:...)` and `(Dependencies:...)` on the same line, or referencing a recurring task (`recurrence !== null`) inside `(Dependencies:^id)` (`warning` — recurring routines repeat on a schedule rather than completing once).
+   - On `'rhizome'` lines: duplicate or out-of-order `(Key:...)` parentheticals, or a hand-typed `'rhizome'` line missing a trailing `^block-id` $\to$ 1-click `Diagnostic.actions` **`Canonicalize task metadata`** (ordering keys canonically and appending a collision-free ` ^<id>` if missing).
+   - On hybrid `'foreign'` lines mixing foreign `obsidian-tasks` / Dataview signifiers with Rhizome `(Key:Value)` parentheticals: non-converting `warning` diagnostic noting that lines with foreign task signifiers are treated as foreign (read-only in prose, 3-state `[ ]`/`[/]`/`[x]` in reactive `| tasks`).
+2. **`Tab`-indent-safe `RhizomeTaskSuggest` (`Zone 5`, `'rhizome'` & `'plain'` lines only):**
+   - Returns `null` on `'foreign'` task lines and at leading line indentation so `Tab` and `Shift+Tab` always indent/outdent list items natively.
+   - Typing `(` on a non-foreign task line triggers key completion over the `7` canonical keys (`Priority:`, `Dependencies:`, `Effort:`, `Start:`, `End:`, `Recurrence:`, `Change:`—omitting already-present keys, omitting `Dependencies:` when `(Recurrence:...)` is present, and omitting `Recurrence:` when `(Dependencies:...)` is present) **only** while the characters after `(` match a prefix of one of those eligible keys with zero spaces—so typing prose parentheses like `(see draft ` immediately dismisses the popup without trapping `Enter` or `Tab`.
    - Inside `(Start:`, `(End:`, and `(Recurrence:`, previews resolved ISO dates in `.suggestion-aux` across relative phrases, built-in holidays, and `rhizome.calendar.*` anchors, inserting concrete ISO dates on `Start:`/`End:` and symbolic rules on `Recurrence:`. For weekday queries (`Monday`, `next ...`, `upcoming ...`, `this ...`), `RhizomeTaskSuggest` surfaces `this <weekday>` (`@thisweek`), `upcoming <weekday>` (`1..7` days ahead), and `next <weekday>` (`@nextweek`)—substituting `<weekday> after next` (`+7d`) as the secondary future option whenever `upcoming <weekday>` and `next <weekday>` fall on the same date—so every weekday choice displays an unambiguous `YYYY-MM-DD` date in `.suggestion-aux`.
 
 ### 5.5 Optional `rhizome.tasks.briefing` Modal & Command
 
 1. **Language-configured contract (`0` settings toggles):** Exporting `{ note: "<vault-path>", trigger: "startup" | "daily" | "manual" }` (or string `"<vault-path>"`, defaulting `trigger` to `"daily"`) as `rhizome.tasks.briefing` configures the briefing note via `ExportGraph` / `ExportValueCache`.
-2. **Command & lifecycle (`tasksEnabled === true`):**
+2. **Command & lifecycle:**
    - **Open task briefing** (`id: 'open-task-briefing'`, zero default hotkeys): opens `TaskBriefingModal` rendering the configured vault note via `MarkdownRenderer.render()` with full reactive `rhizome` and `| tasks` interactivity.
    - After `workspace.onLayoutReady`: `"startup"` opens once per app session; `"daily"` opens at most once per local calendar date (`YYYY-MM-DD`); `"manual"` (or unexported `rhizome.tasks.briefing`) opens only via the command.
 
@@ -298,7 +324,7 @@ Whenever `{% query %}` wave evaluation (`DocumentEvaluationContext` evaluating `
 
 ## 6. Decision Records
 
-### `I001` — Canonical `(Key:Value)` + `^block-id` Syntax & 4-Tier Copy-on-Write Waterfall
+### `I001` — Canonical `(Key:Value)` + `^block-id` Syntax, Ownership Boundary, & Editor Safety
 
 ```mermaid
 flowchart TD
@@ -307,11 +333,13 @@ flowchart TD
   I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Emoji signifiers with separate 🆔 tokens<br/>and automatic vault-wide migration"])
   I001 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Obsidian %%...%% comment wrappers<br/>around task metadata"])
   I001 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>Closed 7-key ASCII (Key:Value) + ^block-id stamping<br/>actuals on all tasks and escalating distinct 🛫+⏳"])
-  I001 ip004@==> P013(["ACCEPTED<br/>(Rev 1.1)<br/>Closed 7-key ASCII (Key:Value) + ^block-id with tentative-gated<br/>actuals and Tier-3 🛫+⏳ -> (Start:D1..D2) range folding"])
+  I001 ip004@==> P013(["REJECTED<br/>(Rev 1.1)<br/>Closed 7-key ASCII (Key:Value) + ^block-id with tentative-gated<br/>actuals and Tier-3 🛫+⏳ -> (Start:D1..D2) range folding"])
+  I001 ip005@==> P016(["ACCEPTED<br/>(Rev 1.2)<br/>Language-driven 3-kind ownership (zero legacy conversion / zero tasksEnabled),<br/>eager Rhizome ^block-id, Tail-Pinned Enter, and history-pinned recurrence IDs"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
   P013 win003@-- "wins over" --> P003
+  P016 win004@-- "wins over" --> P013
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Familiar to existing obsidian-tasks users"]
   P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Hardcodes Unicode emojis, splits planned vs. actual<br/>across 5 icons, and duplicates Obsidian ^block-id"]
@@ -331,11 +359,20 @@ flowchart TD
   P013 pro008@-- "+" --> P011
   P013 pro009@-- "+" --> P015["(Rev 1.1 - benefit)<br/>Stamping >started / >ended only after planned / due keeps<br/>plain - [x] tasks clean while ordered 🛫+⏳ folds to D1..D2"]
   P013 con006@-. "-" .-> P012
+  P013 con007@-. "-" .-> P017["(Rev 1.2 - cost)<br/>Copy-on-write legacy conversion, ConflictDiffModal, and tasksEnabled<br/>violate Principle #9 and rewrite foreign task lines"]
+  P013 con008@-. "-" .-> P018["(Rev 1.2 - cost)<br/>Dependency-only lazy ^block-id degrades | wikilink and | drivers,<br/>while moving ^id on recurrence drifts links and zombie-locks"]
+
+  P016 pro010@-- "+" --> P009
+  P016 pro011@-- "+" --> P010
+  P016 pro012@-- "+" --> P019["(Rev 1.2 - benefit)<br/>Zero tasksEnabled setting, zero ConflictDiffModal, and 3-state<br/>reactive [ ]/[/]/[x] foreign cycling coexist cleanly with obsidian-tasks"]
+  P016 pro013@-- "+" --> P020["(Rev 1.2 - benefit)<br/>Eager Rhizome ^block-id + Tail-Pinned Enter + active-line reveal<br/>keep [[Note#^id]] and QMC seeds stable without Enter ID theft"]
+  P016 pro014@-- "+" --> P021["(Rev 1.2 - benefit)<br/>Completed recurrence keeps ^oldId, spawned cycle gets ^newId,<br/>and routines stay orthogonal to in-memory-reverse Dependencies"]
+  P016 con009@-. "-" .-> P022["(Rev 1.2 - cost)<br/>Requires prose-safe 7-key '(' trigger guard, Zone 5 Tail-Pinned Enter<br/>handler, and active-line Live Preview reveal"]
 
   P009 thus001@---> C001("(Rev 1.0)<br/>Closed 7-key order with planned>started and due>ended slot pairs")
-  P010 thus002@---> C002("(Rev 1.0)<br/>Lazy 6-char [a-z0-9] ^block-id with transient (Blocks:...) reverse-linker")
-  P011 thus003@---> C003("(Rev 1.0)<br/>tasksEnabled defaults to false; Tier 3 lines convert copy-on-write only")
-  P015 thus004@---> C004("(Rev 1.1)<br/>Actuals require tentative target (Tier 4 stays unadorned); ordered 🛫 D1 + ⏳ D2 maps to (Start:D1..D2)")
+  P019 thus005@---> C005("(Rev 1.2)<br/>tasksEnabled, TaskLineTier conversion, convert-legacy-tasks, and ConflictDiffModal are retired; foreign lines cycle [ ]/[/]/[x] in reactive | tasks only")
+  P020 thus006@---> C006("(Rev 1.2)<br/>Rhizome tasks mint eager 6-char [a-z0-9] ^block-id on write with tentative-gated actuals; Zone 5 Enter pins tail to line 1 while new sibling starts unadorned")
+  P021 thus007@---> C007("(Rev 1.2)<br/>>prepend/>append recurrence keeps ^oldId on [x] and mints ^newId on [ ]; (Blocks:...) is retired in favor of in-memory dependentsById")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -345,24 +382,27 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I001 issue
-  class P001,P002,P003 rejected
-  class P013 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P014,P015 argument
-  class C001,C002,C003,C004 consequence
-  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009 linkPro
-  class con001,con002,con003,con004,con005,con006 linkCon
+  class P001,P002,P003,P013 rejected
+  class P016 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P014,P015,P017,P018,P019,P020,P021,P022 argument
+  class C001,C005,C006,C007 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009,pro010,pro011,pro012,pro013,pro014 linkPro
+  class con001,con002,con003,con004,con005,con006,con007,con008,con009 linkCon
 
-  ip004@{ animate: true }
-  pro006@{ animate: true }
-  pro007@{ animate: true }
-  pro008@{ animate: true }
-  pro009@{ animate: true }
-  con006@{ animate: true }
+  ip005@{ animate: true }
+  pro010@{ animate: true }
+  pro011@{ animate: true }
+  pro012@{ animate: true }
+  pro013@{ animate: true }
+  pro014@{ animate: true }
+  con009@{ animate: true }
   thus001@{ animate: true }
-  thus002@{ animate: true }
-  thus003@{ animate: true }
-  thus004@{ animate: true }
+  thus005@{ animate: true }
+  thus006@{ animate: true }
+  thus007@{ animate: true }
 ```
+
+_Retirement note (`Rev 1.2`):_ `C002` / `thus002` (_"Lazy 6-char `[a-z0-9]` `^block-id` with transient `(Blocks:...)` reverse-linker"_), `C003` / `thus003` (_"`tasksEnabled` defaults to `false`; Tier 3 lines convert copy-on-write only"_), and `C004` / `thus004` (_"Actuals require tentative target (Tier 4 stays unadorned); ordered `🛫 D1 + ⏳ D2` maps to `(Start:D1..D2)`"_) from `Rev 1.0`–`1.1`, along with `RhizomeSettings.tasksEnabled`, `TaskLineTier` (`Tier 1`–`Tier 4` conversion), `ConflictDiffModal`, `convert-legacy-tasks`, and transient `(Blocks:...)`, are retired at `Rev 1.2` and never reused.
 
 ### `I002` — `rhizome.calendar.*` (`B.2 ▷ B.1`) System Exports vs. Settings UI Sprawl or Local `B.3` Overrides
 
@@ -424,9 +464,11 @@ flowchart TD
   I003{{"(Rev 1.0)<br/>Issue: How should task work effort, calendar span, and<br/>interactive task lists integrate with Uncertainty and templates?"}}
 
   I003 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Default missing .effort to .duration and<br/>make | list checkboxes mutate source notes"])
-  I003 ip002@==> P002(["ACCEPTED<br/>(Rev 1.0)<br/>Nullable explicit (Effort:...) + half-open .duration<br/>and dedicated mode-aware | tasks filter"])
+  I003 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Nullable explicit (Effort:...) + half-open .duration<br/>and dedicated mode-aware | tasks filter"])
+  I003 ip003@==> P010(["ACCEPTED<br/>(Rev 1.1)<br/>Nullable explicit (Effort:...) + half-open .duration + mode-aware | tasks<br/>with one-time flat subgraph ID remapping and tree-mode guard"])
 
   P002 win001@-- "wins over" --> P001
+  P010 win002@-- "wins over" --> P002
 
   P001 pro001@-- "+" --> P003["(Rev 1.0 - benefit)<br/>Every scheduled task yields a non-null number<br/>without typing (Effort:...) and needs zero new filter"]
   P001 con001@-. "-" .-> P004["(Rev 1.0 - cost)<br/>Conflates a 1-month calendar window with 30d of active<br/>work, corrupting | sum: .effort and | estimate"]
@@ -436,9 +478,15 @@ flowchart TD
   P002 pro003@-- "+" --> P007["(Rev 1.0 - benefit)<br/>Half-open [effectiveStart.start, effectiveEnd.end) gives<br/>1d on same-day tasks and exact coarse-grain durations"]
   P002 pro004@-- "+" --> P008["(Rev 1.0 - benefit)<br/>| list stays static Markdown while | tasks binds origin<br/>reactively and strips ^block-id in one-time templates"]
   P002 con003@-. "-" .-> P009["(Rev 1.0 - cost)<br/>Adds one terminal filter (| tasks) and a 3-tier<br/>Vault.process() stale-line resolver"]
+  P002 con004@-. "-" .-> P011["(Rev 1.1 - cost)<br/>Stripping ^block-id while keeping (Dependencies:^id) breaks cloned<br/>subgraphs, and one-time tree expansion duplicates diamond tasks"]
+
+  P010 pro005@-- "+" --> P006
+  P010 pro006@-- "+" --> P007
+  P010 pro007@-- "+" --> P012["(Rev 1.1 - benefit)<br/>| list stays static while | tasks binds origin reactively and remaps<br/>flat subgraph ^block-ids (guarding tree diamonds) in one-time mode"]
+  P010 con005@-. "-" .-> P009
 
   P006 thus001@---> C001("(Rev 1.0)<br/>NormalizedTask.effort is strictly null when (Effort:...) is absent")
-  P008 thus002@---> C002("(Rev 1.0)<br/>Reading View post-processor skips [data-rhizome-block]; | tasks owns block interactivity")
+  P012 thus003@---> C003("(Rev 1.1)<br/>Reading View post-processor skips [data-rhizome-block]; one-time | tasks remaps flat ^ids, preserves foreign lines minus ^id, and rejects tree expansion")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -448,21 +496,23 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I003 issue
-  class P001 rejected
-  class P002 accepted
-  class P003,P004,P005,P006,P007,P008,P009 argument
-  class C001,C002 consequence
-  class pro001,pro002,pro003,pro004 linkPro
-  class con001,con002,con003 linkCon
+  class P001,P002 rejected
+  class P010 accepted
+  class P003,P004,P005,P006,P007,P008,P009,P011,P012 argument
+  class C001,C003 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007 linkPro
+  class con001,con002,con003,con004,con005 linkCon
 
-  ip002@{ animate: true }
-  pro002@{ animate: true }
-  pro003@{ animate: true }
-  pro004@{ animate: true }
-  con003@{ animate: true }
+  ip003@{ animate: true }
+  pro005@{ animate: true }
+  pro006@{ animate: true }
+  pro007@{ animate: true }
+  con005@{ animate: true }
   thus001@{ animate: true }
-  thus002@{ animate: true }
+  thus003@{ animate: true }
 ```
+
+_Retirement note (`Rev 1.1`):_ `C002` / `thus002` (_"Reading View post-processor skips `[data-rhizome-block]`; `| tasks` owns block interactivity"_) from `Rev 1.0` is retired at `Rev 1.1` and never reused.
 
 ### `I004` — In-House `@js-temporal/polyfill` `PlainDate` Recurrence & `(monthCode, day)` Projection vs. `rrule-temporal`
 
@@ -526,10 +576,12 @@ flowchart TD
 
   I005 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Eagerly materialize nested dependent-task trees<br/>underneath NormalizedTask in NormalizedDocumentCache"])
   I005 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Extend {% query %} -> / <- graph arrows inside tasks { ... }<br/>or rely on user-land | tree: .dependsOn"])
-  I005 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>Flat O(1) TaskBlockIndex + synchronous | dependencies<br/>('flat' DAG closure vs. 'tree' TreeNode[]) + | tasks TreeNode[]/dependencies:"])
+  I005 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>Flat O(1) TaskBlockIndex + synchronous | dependencies<br/>('flat' DAG closure vs. 'tree' TreeNode[]) + | tasks TreeNode[]/dependencies:"])
+  I005 ip004@==> P014(["ACCEPTED<br/>(Rev 1.1)<br/>Flat O(1) TaskBlockIndex (with recurrence) + synchronous | dependencies<br/>+ reactive | tasks TreeNode[] and count-only Blocks N invalidation"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
+  P014 win003@-- "wins over" --> P003
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Zero extra template filter needed<br/>to inspect nested dependencies"]
   P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Checking off one task invalidates coreDigest across<br/>all upstream/downstream notes, defeating TaskBlockIndex"]
@@ -543,10 +595,16 @@ flowchart TD
   P003 pro004@-- "+" --> P011["(Rev 1.0 - benefit)<br/>'flat' visited-set closure counts diamond (Effort:...) once<br/>while 'tree' branchAncestors cuts cycles for | tasks, | list, | visualize"]
   P003 pro005@-- "+" --> P012["(Rev 1.0 - benefit)<br/>Recording resolved and missing looked-up TaskBlockIndex IDs across<br/>DocumentEvaluationContext and TemplateRuntimeContext refreshes reactive blocks and inline ◊ spans"]
   P003 con005@-. "-" .-> P013["(Rev 1.0 - cost)<br/>Adds one synchronous shaping filter (| dependencies)<br/>and nested TreeNode[] rendering in | tasks"]
+  P003 con006@-. "-" .-> P015["(Rev 1.1 - cost)<br/>Omitting recurrence from TaskBlockIndex prevents O(1)<br/>routine exclusion in RhizomeTaskSuggest and task lints"]
 
-  P010 thus001@---> C001("(Rev 1.0)<br/>TaskBlockIndex stores { path, taskIndex, status, text, dependsOn } + reverse dependentsById without mutating NormalizedTask")
+  P014 pro006@-- "+" --> P016["(Rev 1.1 - benefit)<br/>Storing recurrence alongside status/dependsOn in TaskBlockIndex<br/>preserves single-file cache isolation and O(1) routine checks"]
+  P014 pro007@-- "+" --> P011
+  P014 pro008@-- "+" --> P017["(Rev 1.1 - benefit)<br/>Folding looked-up IDs plus count-only Blocks N into ActiveQueryRoster<br/>avoids reverse target-list fan-out with lazy on-hover popovers"]
+  P014 con007@-. "-" .-> P013
+
+  P016 thus004@---> C004("(Rev 1.1)<br/>TaskBlockIndex stores { path, taskIndex, status, text, recurrence, dependsOn } + reverse dependentsById without mutating NormalizedTask")
   P011 thus002@---> C002("(Rev 1.0)<br/>| dependencies defaults to deduplicated flat closure and supports mode: 'tree' + open: true with MAX_TREE_DEPTH = 64 / call-wide MAX_TREE_NODES = 10,000")
-  P012 thus003@---> C003("(Rev 1.0)<br/>Query and Template contexts fold resolved + 'missing' looked-up TaskBlockIndex IDs into ActiveQueryRoster extraHash, InlineHostResolver, and ExportValueCache")
+  P017 thus005@---> C005("(Rev 1.1)<br/>Contexts fold resolved + 'missing' looked-up IDs; reactive | tasks hashes Blocks N count only and reads popovers lazily on hover")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -556,19 +614,21 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I005 issue
-  class P001,P002 rejected
-  class P003 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
-  class C001,C002,C003 consequence
-  class pro001,pro002,pro003,pro004,pro005 linkPro
-  class con001,con002,con003,con004,con005 linkCon
+  class P001,P002,P003 rejected
+  class P014 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013,P015,P016,P017 argument
+  class C002,C004,C005 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008 linkPro
+  class con001,con002,con003,con004,con005,con006,con007 linkCon
 
-  ip003@{ animate: true }
-  pro003@{ animate: true }
-  pro004@{ animate: true }
-  pro005@{ animate: true }
-  con005@{ animate: true }
-  thus001@{ animate: true }
+  ip004@{ animate: true }
+  pro006@{ animate: true }
+  pro007@{ animate: true }
+  pro008@{ animate: true }
+  con007@{ animate: true }
+  thus004@{ animate: true }
   thus002@{ animate: true }
-  thus003@{ animate: true }
+  thus005@{ animate: true }
 ```
+
+_Retirement note (`Rev 1.1`):_ `C001` / `thus001` (_"`TaskBlockIndex` stores `{ path, taskIndex, status, text, dependsOn }` + reverse `dependentsById` without mutating `NormalizedTask`"_) and `C003` / `thus003` (_"Query and Template contexts fold resolved + `'missing'` looked-up `TaskBlockIndex` IDs into `ActiveQueryRoster` `extraHash`, `InlineHostResolver`, and `ExportValueCache`"_) from `Rev 1.0` are retired at `Rev 1.1` and never reused.
