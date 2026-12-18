@@ -113,7 +113,7 @@ Pages grow incrementally with each shipped stage while respecting the `< 300`-li
 
 - **Reference (`docs/user/reference/`):**
   - Baseline (migrated pre-`5.1`): `glossary.md`, `inline-properties.md`, `classifier-syntax.md`, `property-types-and-coercion.md`, `filter-syntax.md`, `codeblocks-and-inline-expressions.md`, `variables-and-system-values.md`, `template-tags.md`, `one-time-template-tags.md`, `template-filters.md`, `commands-and-settings.md`.
-  - Stage `5.4`–`5.6c` & `6.2` expansions/splits as needed to stay `< 300` lines: `dates-times-and-durations.md`, `query-operators-and-expressions.md`, `note-and-collection-fields.md` (including `file.nnOrder`), `uncertain-ranges-and-filters.md`, `exports-and-imports.md`, `commands-and-typing-aids.md`, `settings-and-sidebar.md`.
+  - Stage `5.4`–`5.6c` & `6.2` expansions/splits as needed to stay `< 300` lines: `dates-times-and-durations.md`, `query-operators-and-expressions.md`, `note-and-collection-fields.md` (including `file.nnOrder`, `prose.*` word/sentence/paragraph hierarchy, and unlinked `mentions`), `uncertain-ranges-and-filters.md`, `exports-and-imports.md`, `commands-and-typing-aids.md`, `settings-and-sidebar.md`.
   - Track `P` / Track `T`: visualization filter reference (`| visualize`) and `task-syntax-and-fields.md`.
 - **Concept explanations (`docs/user/explanation/`):**
   - Baseline (migrated pre-`5.1`): `missing-and-invalid-values.md`, `why-inline-properties-use-comments.md`, `reading-sample-walkthroughs.md`.

@@ -72,7 +72,7 @@ Rhizome provides two complementary read-only consumption forms backed by the sam
 
 1. **Fenced codeblock & inline span extraction:**
    - During `BodyScanCache` note scanning (reusing the Unified Scanner's `FencedCode` and `InlineCode` ranges without altering `src/core/scanner/body-scanner.ts` inline-property rules), Rhizome inspects top-level `rhizome` and `rhizome-sample` fenced codeblocks (`codeblockIndex = 0, 1, ...`) plus standalone `` `◊ ...` `` `InlineCode` spans:
-     - From each `rhizome` / `rhizome-sample` codeblock: extracts static `<ExportPath>` declarations (`{ exportPath, line, col }`), static `<ExportPath>` imports from `{% import %}` and `@import.<ExportPath>` (`{ importPath, line, col }`), optional fence `fromPath`, and boolean flags `usesThis` / `usesThisFile` / `usesFileNnOrder` + static `{% query %}` summaries.
+     - From each `rhizome` / `rhizome-sample` codeblock: extracts static `<ExportPath>` declarations (`{ exportPath, line, col }`), static `<ExportPath>` imports from `{% import %}` and `@import.<ExportPath>` (`{ importPath, line, col }`), optional fence `fromPath`, and boolean flags `usesThis` / `usesThisFile` / `usesFileNnOrder` / `usesProse` / `usesMentions` + static `{% query %}` summaries.
      - From standalone `` `◊ ...` `` spans: extracts static `@import.<ExportPath>` references so `InlineHostResolver` subscribes the host note to upstream export changes.
 2. **Index-exclusion parity (`TemplateDirectory`, `excludedFolders`, & `◊Rhizome` `"001"`):**
    - Notes inside `TemplateDirectory` (`templatesFolder`, `partialsFolder`, `layoutsFolder`), notes matching `RhizomeSettings.excludedFolders`, and pure-prose documentation notes carrying frontmatter `◊Rhizome: {"001": "Do not index or query."}` are **excluded** from `ExportGraph` producer registration (preventing starter templates, quarantined soak branches, and documentation examples from polluting live vault exports or triggering false clash errors).
@@ -80,7 +80,7 @@ Rhizome provides two complementary read-only consumption forms backed by the sam
 
 ### 2.2 `SCANNER_SCHEMA_VERSION` IndexedDB Persistence (`body-scan-idb.ts`)
 
-- Increments `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5` in `Chunk 5.0`, `5` $\to$ `6` in `Chunk 5.5c`, and `6` $\to$ `7` in `Chunk 5.5e` when `CodeblockExportSummary.usesFileNnOrder` lands; see [`Tree Order.md`](./Tree%20Order.md) §4.3) in `src/adapters/body-scan-idb.ts`, persisting the compact per-note `CodeblockExportSummary[]` and `inlineImportPaths: readonly string[]` payload in IndexedDB alongside existing body-scan records.
+- Increments `SCANNER_SCHEMA_VERSION` (`4` $\to$ `5` in `Chunk 5.0`, `5` $\to$ `6` in `Chunk 5.5c`, `6` $\to$ `7` in `Chunk 5.5e` when `CodeblockExportSummary.usesFileNnOrder` lands, and `7` $\to$ `8` in `Chunk 5.5f` when `PersistedProseRecord` adds `sentenceWords` / `paragraphSentenceCounts` and `CodeblockExportSummary` adds `usesProse` / `usesMentions`; see [`Tree Order.md`](./Tree%20Order.md) §4.3 and [`Prose Hierarchy and Mentions.md`](./Prose%20Hierarchy%20and%20Mentions.md) §4.1) in `src/adapters/body-scan-idb.ts`, persisting the compact per-note `CodeblockExportSummary[]` and `inlineImportPaths: readonly string[]` payload in IndexedDB alongside existing body-scan records.
 - On cold plugin startup, `ExportGraph` hydrates in memory directly from IndexedDB records in a single linear pass with zero extra `Vault.cachedRead()` disk reads.
 
 ### 2.3 $O(1)$ File Rename & Folder Move Lifecycle

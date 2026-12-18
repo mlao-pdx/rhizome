@@ -11,7 +11,7 @@ Rhizome's `{% query <name> %} ... {% endquery %}` language is **Liquid-harmonize
 
 ## 1. Document Data Model (`VaultQueryMatch` & `NormalizedFileInfo`)
 
-Queries operate directly on the exact 11-field `VaultQueryMatch` model with **zero scope aliases**:
+Queries operate directly on the exact 13-field `VaultQueryMatch` model with **zero scope aliases**:
 
 - **`file`** (`NormalizedFileInfo` stores `8` intrinsic per-file fields folded into `coreDigest`; `VaultQueryMatch.file` projects `9`-field `ProjectedFileInfo` adding sidecar-derived `file.nnOrder`—see [`Tree Order.md`](./Tree%20Order.md)):
   - `file.path`: Vault-relative path (`"Notes/Design.md"`).
@@ -23,6 +23,12 @@ Queries operate directly on the exact 11-field `VaultQueryMatch` model with **ze
   - `file.modified`: Minute-grain ISO-8601 datetime (`"YYYY-MM-DDTHH:mm"`) in active `timeZone`.
   - `file.size`: File size in bytes (`number >= 0`).
   - `file.nnOrder`: Whole-vault Notebook Navigator / binder tree order (`number` `1..N` across query-eligible notes via `VaultTreeOrderIndex`, honoring Notebook Navigator custom folder/note order, Folder Notes, and frontmatter display names when active with natural folder/basename fallback; `null` / `VACUOUS` on excluded or uncommitted virtual host notes; never stored inside `NormalizedDocumentCache`).
+- **`prose`** (`ProseHierarchyStats`, projected lazily from Plane-2 `ProseScanPlane` without touching `NormalizedDocumentCache` or `coreDigest`—see [`Prose Hierarchy and Mentions.md`](./Prose%20Hierarchy%20and%20Mentions.md)):
+  - `prose.words`: Total masked body prose words (`number >= 0`, `Intl.Segmenter(@language, { granularity: 'word' })`).
+  - `prose.sentences`: Total non-empty prose sentences (`number >= 0`).
+  - `prose.paragraphs`: Total non-empty prose paragraphs/blocks (`number >= 0`).
+  - `prose.sentenceWords`: Document-order word count per sentence (`readonly number[]`, e.g. `prose.sentenceWords > 40` matches notes with at least one `> 40`-word sentence).
+  - `prose.paragraphSentences`: Hierarchical per-paragraph breakdown (`readonly { words, sentences, sentenceWords }[]` in Template pipelines for paragraph pacing analysis).
 - **Closed-World string collections:** `tags` (lowercased, `#`-stripped; `#tag/sub` shorthand performs prefix-hierarchical matching), `aliases`, `cssclasses`.
 - **Closed-World object-array collections:**
   - `headings` (`text`, `level`, `origin`)
@@ -35,6 +41,7 @@ Queries operate directly on the exact 11-field `VaultQueryMatch` model with **ze
   - `embeds` (`target`, `path`, `subpath`, `label`, `source`, `property`, `origin`)
   - `blocks` (`id`, `origin`)
   - `backlinks` (`path`, `count`, `origin`)
+  - `mentions` (`path` — location-free candidate notes whose masked prose matches the note's `file.basename` or `aliases` as whole words in a single block, excluding self and resolved `backlinks`; supports `mentions <-` / `mentions ->` graph traversal—see [`Prose Hierarchy and Mentions.md`](./Prose%20Hierarchy%20and%20Mentions.md))
 - **Open-World user properties (`properties` / `propertyOccurrences`):**
   - `.prop`, `."Space Key"`, `.'Space Key'`, `properties.prop`, `properties."Space Key"`
   - Classifier selectors: `.(<Classifier>)` and `properties.(<Classifier>)`
@@ -96,6 +103,7 @@ SearchKwarg    ::= "near" ":" PositiveInt
 Subject        ::= "." ( Identifier | QuotedString | "(" Classifier ")" )
                  | "properties." ( Identifier | QuotedString | "(" Classifier ")" )
                  | "file." ( "path" | "parent" | "name" | "basename" | "extension" | "created" | "modified" | "size" | "nnOrder" )
+                 | "prose." ( "words" | "sentences" | "paragraphs" | "sentenceWords" )
                  | CollectionName ( "." SubField )?
                  | SubField                      /* inside correlated `collection { ... }` blocks */
 
@@ -149,7 +157,7 @@ Query shares the exact 6-level operator precedence hierarchy of Rhizome Liquid t
    - **At least one clock grain (`minute`, `second`, `ms`):** Any coarser calendar operand pushes down to local `00:00:00` in active `timeZone`, and the span resolves at the **finer clock grain** (`minute`, `second`, or `ms`) in exact elapsed UTC milliseconds.
    - **Anchor provenance & dimensional unit cancellation:** Direct `A - B` spans retain their `[B, A]` endpoints in `timeZone` so comparing against variable calendar durations (`(.due - .start) >= 1mo`, `1q`, `1y`) shifts the anchor (`due >= start + 1mo`), preserving `(B - A >= D) <=> (B >= A + D)` across variable-length months and leap years (while fixed units `w`, `d`, `h`, `min`, `s`, `ms` compare directly). Dividing two durations (`Duration / Duration`, e.g. `(this.storyDate - .born) / 1y >= 25`, `(.completed - .started) / 1d`) cancels the time dimension into a finite `number` (`/ 0d` propagates `VACUOUS`), whereas incompatible mixes (`Temporal + Temporal`, `Number + Temporal`, `Duration + Number`) fail Pass 1 with `ERROR_INVALID_OPERATOR_FOR_TYPE`.
 5. **Uncorrelated Graph Traversal (`Select` vs. `Shape` Boundary):** Graph subqueries (`-> { ... }`, `<- { ... }`) evaluate strictly against target notes without binding outer-note properties, keeping `computeReachablePaths` in $O(V + E)$ across multi-hop cycles. Cross-note property value joins belong in Template via `| lookup` ($O(N)$ hash join). Filter pipelines (`| ...`) remain Template-only; `#tag/sub` prefix shorthand, `search(...)`, graph arrows, bare `Subject` clauses, and implicit whitespace `and` remain Query-only (`[...]` `ArrayLiteral` is shared across both).
-6. **Resource bounds, `null`, comments & retired constructs:** `MAX_QUERY_LENGTH = 4096` characters; `MAX_SYNTACTIC_DEPTH = 16`. `nil` is retired across Query and Liquid templates in favor of `null`. Only `{% # ... %}` inline tag comments are skipped inside `{% query %}` bodies (`{% comment %}...{% endcomment %}` is retired with a Pass-1 hint directing to `{% # ... %}`). Legacy constructs (`@this`, `@query`, `file.order` $\to$ `file.nnOrder`, compact `@today-7d`, uppercase `AND`/`OR`/`NOT`, prefix `!` / `-`, bracket `[prop:val]`, colon scopes `tag:foo`, single `=`, `file.ext`/`file.ctime`/`file.mtime` in Query, unquoted RHS strings) emit Pass-1 `SYNTAX_ERROR` / `ERROR_UNKNOWN_FIELD` diagnostics with actionable fix-it hints (`Use 'this' instead of '@this'`; `Use 'query.<name>' instead of '@query.<name>'`; `Use 'file.nnOrder' instead of 'file.order'`).
+6. **Resource bounds, `null`, comments & retired constructs:** `MAX_QUERY_LENGTH = 4096` characters; `MAX_SYNTACTIC_DEPTH = 16`. `nil` is retired across Query and Liquid templates in favor of `null`. Only `{% # ... %}` inline tag comments are skipped inside `{% query %}` bodies (`{% comment %}...{% endcomment %}` is retired with a Pass-1 hint directing to `{% # ... %}`). Legacy constructs (`@this`, `@query`, `file.order` $\to$ `file.nnOrder`, `file.words`/`file.wordCount`/`file.sentences`/`file.paragraphs` $\to$ `prose.words`/`prose.sentences`/`prose.paragraphs`, compact `@today-7d`, uppercase `AND`/`OR`/`NOT`, prefix `!` / `-`, bracket `[prop:val]`, colon scopes `tag:foo`, single `=`, `file.ext`/`file.ctime`/`file.mtime` in Query, unquoted RHS strings) emit Pass-1 `SYNTAX_ERROR` / `ERROR_UNKNOWN_FIELD` diagnostics with actionable fix-it hints (`Use 'this' instead of '@this'`; `Use 'query.<name>' instead of '@query.<name>'`; `Use 'file.nnOrder' instead of 'file.order'`; `Use 'prose.words' instead of 'file.words'`).
 
 ---
 
@@ -164,7 +172,7 @@ Query shares the exact 6-level operator precedence hierarchy of Rhizome Liquid t
 | `VACUOUS` | Unmarked Open-World operand is absent, all occurrences are vacuous (`null`, `""`, `[]`), or arithmetic produced vacuous (`/ 0`, `% 0`). |                   No                    |         **Yes**          |
 | `INVALID` | Open-World property failed normalization coercion (Rungs 1–2) or query-time target coercion (Rung 3) and no sibling matched `TRUE`.     |                   No                    |         **Yes**          |
 
-- **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `file.*`, graph arrows, and `search(...)` evaluate strictly to `{TRUE, FALSE}` (except when combined with a vacuous arithmetic divisor `/ 0`, a `null` `file.nnOrder` on an excluded or uncommitted virtual host note, or an Open-World operand). Negating a Closed-World filter (`not #work`, `tags != "work"`) evaluates to `TRUE` on empty collections.
+- **Closed-World (`2VL`):** `tags`, `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `mentions`, `file.*`, `prose.*`, graph arrows (`links`, `embeds`, `backlinks`, `mentions`), and `search(...)` evaluate strictly to `{TRUE, FALSE}` (except when combined with a vacuous arithmetic divisor `/ 0`, a `null` `file.nnOrder` on an excluded or uncommitted virtual host note, or an Open-World operand). Negating a Closed-World filter (`not #work`, `tags != "work"`, `not (mentions <- this)`) evaluates to `TRUE` on empty collections.
 - **Open-World (`4VL`):** User properties (`.prop`, `properties.prop`, `.(Classifier)`) and nullable task/link sub-fields inside `{ ... }` blocks evaluate to `{TRUE, FALSE, VACUOUS, INVALID}`.
 - **Unmarked `!=` Identity:** Unmarked `a != b` is strictly `not (a == b)` (`not4VL` swaps `TRUE` ↔ `FALSE` while preserving `VACUOUS` and `INVALID`). On multi-entry properties, `{ kind: 'null' }` entries act as identity elements when $\ge 1$ non-null entry exists.
 
@@ -293,13 +301,13 @@ In query and template selectors (`.(<Classifier>)`, `properties.(<Classifier>)`,
 
 1. **Co-locality:** All quoted phrases and inline `#tag` items inside a single `search(...)` call must co-occur within the **same logical prose block** (`blockId`, aligned via UTF-16 `blockSpans` from `MetadataCache.sections` + `listItems` and `span-table.ts` tag spans). Separate `search(...) and search(...)` clauses match anywhere across the note.
 2. **Symmetric tokenization & stopword gaps:** Unicode lowercase word tokenization drops `< 2` / `> 32`-char tokens, pure numbers, hex/high-entropy noise, and closed-class English stopwords (retaining `will`, `can`, `may`, `well`, `right`, `back`, `still`) while advancing `offsetInBlock` on every raw word so `"state of the art"` requires exact `+3` offset spacing.
-3. **Pre-masking:** YAML frontmatter, fenced code blocks (including `rhizome` and `rhizome-sample`), indented code, math (`$$...$$`, `$...$`), inline code, `%%...%%` and `<!--...-->` comments, `data:` URIs, and `[label](url)` link destinations are masked prior to tokenization while preserving `[label]` text.
+3. **Pre-masking:** YAML frontmatter, fenced code blocks (including `rhizome` and `rhizome-sample`), indented code, math (`$$...$$`, `$...$`), inline code, `%%...%%` and `<!--...-->` comments, `data:` URIs, `[label](url)` link destinations, piped WikiLink target prefixes `[[target|label]]` (keeping visible `label`), and `![[...]]` embeds are masked prior to tokenization while preserving visible prose text.
 4. **Wildcards & `fuzzy:`:**
    - `"stem*"` ($\ge 2$ word characters + trailing `*`): exact-stem radix-trie prefix walk (`fuzzy:` applies only to unstarred whole words; all-starred queries with `fuzzy > 0` emit `WARN_FUZZY_ON_PREFIX_ONLY`).
    - `"stem**+"`: collapses to `"stem*"` and emits `HINT_REDUNDANT_PREFIX_WILDCARD`.
    - Leading `"*..."`, interior `"con*solidat"`, `< 2`-char stems (`"*"`, `"c*"`), or empty strings emit Pass-1 `SYNTAX_ERROR`.
    - `near: N`: requires `maxEndOffset - minStartOffset <= N` across matched items in the candidate block.
-5. **Two-plane lazy persistence:** Stored in a dedicated `'prose_index_cache'` IndexedDB object store (`SCANNER_SCHEMA_VERSION = 3`), hydrated lazily on first `search(...)` execution, and isolated from metadata-only edits via a 1000 ms idle debounce and separate `proseRevision`.
+5. **Two-plane lazy persistence (shared with `prose.*` & `mentions`):** Stored in a dedicated `'prose_index_cache'` IndexedDB object store (alongside `sentenceWords` and `paragraphSentenceCounts` `Uint16Array` hierarchy slices; see [`Prose Hierarchy and Mentions.md`](./Prose%20Hierarchy%20and%20Mentions.md) §4), hydrated lazily on first `search(...)`, `prose.*`, or `mentions` execution, and isolated from metadata-only edits via a 1000 ms idle debounce and separate `proseRevision`.
 
 ---
 
