@@ -170,6 +170,10 @@ Then('Live Preview should have inline decorations:', async (w, table: PickleTabl
 Then('Live Preview should have no inline property decorations', async (w) => {
 	expect((await editor(w)).cm6.inlinePropertyDecorations).toEqual([]);
 });
+Then('Live Preview IME composition freeze should be {word}', async (w, state: string) => {
+	const mode = expectWord(state, ['active', 'inactive'] as const);
+	expect((await editor(w)).cm6.compositionFrozen).toBe(mode === 'active');
+});
 Then('an active tooltip should contain {string}', async (w, expected: string) => {
 	const tooltips = (await dom(w)).activeTooltips;
 	expect(

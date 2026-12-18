@@ -2,7 +2,12 @@ import type { Diagnostic } from '@codemirror/lint';
 import type { SelectionRange, Text } from '@codemirror/state';
 import type { InlineParserFailureReport, ScannedInlineComment } from '@core/scanner';
 import { hasDoNotIndexFrontmatterText } from '@core/templates';
-import { type CachedInlineEditorDoc, getCachedInlineEditorDoc } from './rhizome-inline-doc-cache';
+import {
+	type CachedInlineEditorDoc,
+	getCachedInlineEditorDoc,
+	hasPairCloserHazard,
+	hasTwoPercentCloserHazard,
+} from './rhizome-inline-doc-cache';
 import {
 	appendBlockCommentCandidates,
 	canDeterministicallyMovePairValue,
@@ -155,7 +160,7 @@ function buildCloserHazardCandidates(
 
 	const checkedStarts = new Set<number>();
 	const emitTwoPercentHazard = (c: ScannedInlineComment): void => {
-		if (checkedStarts.has(c.from) || (c.closerPercentRunLength < 3 && !c.closerEscaped)) return;
+		if (checkedStarts.has(c.from) || !hasTwoPercentCloserHazard(c, commentByFrom)) return;
 		checkedStarts.add(c.from);
 		const runEnd = c.to - 2 + c.closerPercentRunLength;
 		out.push(
@@ -184,7 +189,10 @@ function buildCloserHazardCandidates(
 		} else if (prop.carrier === 'pair') {
 			const closer = commentByFrom.get(prop.trailerRange.from);
 			if (!closer) continue;
-			if (closer.payloadFrom === closer.payloadTo && closer.closerPercentRunLength >= 3) {
+			if (
+				closer.payloadFrom === closer.payloadTo &&
+				hasPairCloserHazard(closer, commentByFrom)
+			) {
 				checkedStarts.add(closer.from);
 				const runEnd = closer.to - 2 + closer.closerPercentRunLength;
 				out.push(

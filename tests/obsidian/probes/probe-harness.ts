@@ -21,6 +21,7 @@ export interface ProbeCdpBridge {
 		method: string,
 		params?: Readonly<Record<string, unknown>>,
 	): Promise<TResult>;
+	cancelIme?(): Promise<void>;
 	suspendFocusEmulation?(): Promise<void>;
 	isWindowFocused(): boolean;
 	cleanup(): Promise<void>;

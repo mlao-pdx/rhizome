@@ -437,6 +437,7 @@ function __rhizomeBuildHostBridges(app) {
 				attachedByHarness: false,
 				focusEmulated: false,
 				mouseMoved: false,
+				imeComposing: false,
 			});
 			const ensureReady = async () => {
 				const dbg = wc.debugger;
@@ -470,8 +471,25 @@ function __rhizomeBuildHostBridges(app) {
 						(params.type === 'mouseMoved' || params.type === 'mousePressed')
 					) {
 						st.mouseMoved = true;
+					} else if (method === 'Input.imeSetComposition') {
+						st.imeComposing = Boolean(params && params.text);
+					} else if (method === 'Input.insertText') {
+						st.imeComposing = false;
 					}
 					return wc.debugger.sendCommand(method, params || {});
+				},
+				async cancelIme() {
+					const dbg = wc.debugger;
+					if (st.imeComposing && dbg.isAttached()) {
+						try {
+							await dbg.sendCommand('Input.imeSetComposition', {
+								text: '',
+								selectionStart: 0,
+								selectionEnd: 0,
+							});
+						} catch {}
+					}
+					st.imeComposing = false;
 				},
 				async suspendFocusEmulation() {
 					const dbg = wc.debugger;
@@ -501,6 +519,9 @@ function __rhizomeBuildHostBridges(app) {
 							} catch {}
 							st.mouseMoved = false;
 						}
+						if (st.imeComposing) {
+							return;
+						}
 						if (st.focusEmulated) {
 							try {
 								await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false });
@@ -517,6 +538,7 @@ function __rhizomeBuildHostBridges(app) {
 						st.attachedByHarness = false;
 						st.focusEmulated = false;
 						st.mouseMoved = false;
+						st.imeComposing = false;
 					}
 				},
 			};

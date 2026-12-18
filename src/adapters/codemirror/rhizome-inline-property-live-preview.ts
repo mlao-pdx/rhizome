@@ -3,7 +3,8 @@ import {
 	type Extension,
 	Facet,
 	Prec,
-	type Range,
+	type RangeSet,
+	type RangeValue,
 	type StateEffectType,
 	StateField,
 } from '@codemirror/state';
@@ -16,10 +17,24 @@ import {
 } from '@codemirror/view';
 import { editorLivePreviewField } from 'obsidian';
 import type { TextRange } from '@core/scanner';
+import { createBangAtomicCaretExtension } from './rhizome-bang-atomic-caret';
+import {
+	areTextRangeArraysEqual,
+	buildAtomicBangRangeSet,
+	coalesceCollapsedBangClusters,
+	computeInitialCollapsedBangRanges,
+	computeUpdatedCollapsedBangRanges,
+	EMPTY_ATOMIC_BANG_RANGES,
+	mapCollapsedBangRangesOnFreeze,
+} from './rhizome-bang-collapse-state';
 import {
 	attachIdempotentCompositionListeners,
 	setCompositionFrozenEffect,
 } from './rhizome-inline-live-preview';
+import {
+	buildInlinePropertyDecorations,
+	didTouchedRangesChange,
+} from './rhizome-inline-property-decorations';
 import { getOrBuildInlinePropertyDecorationPlan } from './rhizome-inline-property-plan';
 import {
 	EmptyPairValueWidget,
@@ -31,17 +46,15 @@ import {
 	PositionMarkerBadgeWidget,
 } from './rhizome-inline-property-widgets';
 
-const PAIR_CONTENT_MARK = Decoration.mark({ class: 'cm-rhizome-prop-pair-content' });
-const BARE_CONTENT_MARK = Decoration.mark({ class: 'cm-rhizome-prop-bare-content' });
-const BARE_EMPTY_MARK = Decoration.mark({ class: 'cm-rhizome-prop-bare-empty' });
-const HIDDEN_DELIMITER_REPLACE = Decoration.replace({});
-
 /**
  * Value held by `inlinePropertyLivePreviewField`, pairing the active inline-property / comment
- * `DecorationSet` with the per-editor IME composition freeze flag.
+ * `DecorationSet` with collapsed `!` cluster state and the per-editor IME composition freeze flag.
  */
 export interface InlinePropertyLivePreviewFieldValue {
 	readonly decorations: DecorationSet;
+	readonly collapsedBangRanges: readonly TextRange[];
+	readonly collapsedBangClusters: readonly TextRange[];
+	readonly atomicBangRanges: RangeSet<RangeValue>;
 	readonly compositionFrozen: boolean;
 }
 
@@ -49,159 +62,52 @@ const inlinePropertyDecorationsFacet = Facet.define<DecorationSet, DecorationSet
 	combine: (values) => values[0] ?? Decoration.none,
 });
 
-/**
- * Reads the active inline-property / comment Live Preview `DecorationSet` from `state`
- * (`Decoration.none` in Source mode or when the extension is absent).
- */
+const collapsedBangClustersFacet = Facet.define<readonly TextRange[], readonly TextRange[]>({
+	combine: (values) => values[0] ?? [],
+});
+
+const inlinePropertyCompositionFrozenFacet = Facet.define<boolean, boolean>({
+	combine: (values) => values.some(Boolean),
+});
+
+/** Reads the active inline-property / comment Live Preview `DecorationSet` from `state`. */
 export function getInlinePropertyLivePreviewDecorations(state: EditorState): DecorationSet {
 	return state.facet(inlinePropertyDecorationsFacet);
+}
+
+/** Reads the active coalesced collapsed `!` clusters from `state` (`[]` in Source mode). */
+export function getCollapsedBangClusters(state: EditorState): readonly TextRange[] {
+	return state.facet(collapsedBangClustersFacet);
+}
+
+/** Reads whether IME composition freeze is currently active on `state`. */
+export function isInlinePropertyCompositionFrozen(state: EditorState): boolean {
+	return state.facet(inlinePropertyCompositionFrozenFacet);
 }
 
 function isLivePreviewActive(state: EditorState): boolean {
 	return state.field(editorLivePreviewField, false) === true;
 }
 
-function selectionTouchesRange(state: EditorState, from: number, to: number): boolean {
-	const ranges = state.selection.ranges;
-	for (let i = 0; i < ranges.length; i++) {
-		const r = ranges[i]!;
-		if (r.from <= to && r.to >= from) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function didTouchedRangesChange(
-	prevState: EditorState,
-	nextState: EditorState,
-	ranges: readonly TextRange[],
-): boolean {
-	for (let i = 0; i < ranges.length; i++) {
-		const r = ranges[i]!;
-		if (
-			selectionTouchesRange(prevState, r.from, r.to) !==
-			selectionTouchesRange(nextState, r.from, r.to)
-		) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function buildInlinePropertyDecorations(
+function makeFieldValue(
 	state: EditorState,
-	collapsePlainComments: boolean,
-): DecorationSet {
-	if (!isLivePreviewActive(state)) {
-		return Decoration.none;
-	}
-	const plan = getOrBuildInlinePropertyDecorationPlan(state.doc);
-	const items: Array<Range<Decoration>> = [];
-
-	for (const prop of plan.pairProps) {
-		const headerTouched = selectionTouchesRange(
-			state,
-			prop.headerRange.from,
-			prop.headerRange.to,
-		);
-		const trailerTouched = selectionTouchesRange(
-			state,
-			prop.trailerRange.from,
-			prop.trailerRange.to,
-		);
-		if (!headerTouched && prop.headerRange.to > prop.headerRange.from) {
-			items.push(HIDDEN_DELIMITER_REPLACE.range(prop.headerRange.from, prop.headerRange.to));
-		}
-		if (prop.contentRange.to > prop.contentRange.from) {
-			items.push(PAIR_CONTENT_MARK.range(prop.contentRange.from, prop.contentRange.to));
-		}
-		if (!trailerTouched && prop.trailerRange.to > prop.trailerRange.from) {
-			if (!headerTouched && prop.contentRange.from === prop.contentRange.to) {
-				const widget = new EmptyPairValueWidget({
-					tooltipText: formatDotPropertyTooltip(prop),
-					trailerFrom: prop.trailerRange.from,
-					trailerTo: prop.trailerRange.to,
-				});
-				items.push(
-					Decoration.replace({ widget }).range(
-						prop.trailerRange.from,
-						prop.trailerRange.to,
-					),
-				);
-			} else {
-				items.push(
-					HIDDEN_DELIMITER_REPLACE.range(prop.trailerRange.from, prop.trailerRange.to),
-				);
-			}
-		}
-	}
-
-	for (const prop of plan.dotProps) {
-		if (selectionTouchesRange(state, prop.range.from, prop.range.to)) continue;
-		const widget = new InlinePropertyDotWidget({
-			tooltipText: formatDotPropertyTooltip(prop),
-			spanFrom: prop.range.from,
-			spanTo: prop.range.to,
-			revealOffset: Math.max(0, prop.contentRange.from - prop.range.from),
-		});
-		items.push(Decoration.replace({ widget }).range(prop.range.from, prop.range.to));
-	}
-
-	for (const mark of plan.bareMarks) {
-		if (mark.to > mark.from) {
-			items.push(
-				(mark.empty ? BARE_EMPTY_MARK : BARE_CONTENT_MARK).range(mark.from, mark.to),
-			);
-		}
-	}
-
-	for (const marker of plan.dotMarkers) {
-		if (selectionTouchesRange(state, marker.range.from, marker.range.to)) continue;
-		const widget = new PositionMarkerBadgeWidget({
-			kind: marker.kind,
-			sigil: '.',
-			tooltipText: formatPositionMarkerTooltip(marker),
-			spanFrom: marker.range.from,
-			spanTo: marker.range.to,
-			revealOffset: 3,
-		});
-		items.push(Decoration.replace({ widget }).range(marker.range.from, marker.range.to));
-	}
-
-	if (collapsePlainComments) {
-		for (const marker of plan.plainMarkers) {
-			if (selectionTouchesRange(state, marker.range.from, marker.range.to)) continue;
-			const widget = new PositionMarkerBadgeWidget({
-				kind: marker.kind,
-				sigil: null,
-				tooltipText: formatPositionMarkerTooltip(marker),
-				spanFrom: marker.range.from,
-				spanTo: marker.range.to,
-				revealOffset: 2,
-			});
-			items.push(Decoration.replace({ widget }).range(marker.range.from, marker.range.to));
-		}
-
-		for (const comment of plan.plainComments) {
-			if (selectionTouchesRange(state, comment.from, comment.to)) continue;
-			const widget = new PlainCommentBadgeWidget({
-				tooltipText: comment.tooltipText,
-				spanFrom: comment.from,
-				spanTo: comment.to,
-				revealOffset: comment.payloadFrom - comment.from,
-			});
-			items.push(Decoration.replace({ widget }).range(comment.from, comment.to));
-		}
-	}
-
-	return items.length === 0 ? Decoration.none : Decoration.set(items, true);
+	collapsePlain: boolean,
+	collapsedBangRanges: readonly TextRange[],
+	compositionFrozen: boolean,
+): InlinePropertyLivePreviewFieldValue {
+	const collapsedBangClusters = coalesceCollapsedBangClusters(collapsedBangRanges);
+	return {
+		decorations: buildInlinePropertyDecorations(state, collapsePlain, collapsedBangRanges),
+		collapsedBangRanges,
+		collapsedBangClusters,
+		atomicBangRanges: buildAtomicBangRangeSet(collapsedBangClusters),
+		compositionFrozen,
+	};
 }
 
 /**
- * Creates the CodeMirror 6 Live Preview `StateField` and idempotent IME composition bridge for
- * Rhizome inline properties (`~`, `.`, `bare`), `.` `PositionMarkers`, and opt-in plain single-line
- * comment collapsing.
+ * Creates the CodeMirror 6 Live Preview `StateField`, collapsed-`!` atomic caret extension, and
+ * idempotent IME composition bridge for Rhizome inline properties, `PositionMarkers`, and comments.
  */
 export function createInlinePropertyLivePreviewExtension(options?: {
 	readonly getCollapsePlainComments?: (() => boolean) | undefined;
@@ -212,10 +118,18 @@ export function createInlinePropertyLivePreviewExtension(options?: {
 
 	const inlinePropertyLivePreviewField = StateField.define<InlinePropertyLivePreviewFieldValue>({
 		create(state) {
-			return {
-				decorations: buildInlinePropertyDecorations(state, readCollapsePlain()),
-				compositionFrozen: false,
-			};
+			if (!isLivePreviewActive(state)) {
+				return {
+					decorations: Decoration.none,
+					collapsedBangRanges: [],
+					collapsedBangClusters: [],
+					atomicBangRanges: EMPTY_ATOMIC_BANG_RANGES,
+					compositionFrozen: false,
+				};
+			}
+			const plan = getOrBuildInlinePropertyDecorationPlan(state.doc);
+			const collapsedBangRanges = computeInitialCollapsedBangRanges(state, plan.bangRanges);
+			return makeFieldValue(state, readCollapsePlain(), collapsedBangRanges, false);
 		},
 		update(prev, tr) {
 			let compositionFrozen = prev.compositionFrozen;
@@ -228,35 +142,59 @@ export function createInlinePropertyLivePreviewExtension(options?: {
 					configChanged = true;
 				}
 			}
+			const freezeActive = compositionFrozen || tr.isUserEvent('input.type.compose');
 
 			const livePreviewNow = isLivePreviewActive(tr.state);
 			if (!livePreviewNow) {
 				if (
 					prev.decorations === Decoration.none &&
+					prev.collapsedBangRanges.length === 0 &&
 					prev.compositionFrozen === compositionFrozen
 				) {
 					return prev;
 				}
-				return { decorations: Decoration.none, compositionFrozen };
+				return {
+					decorations: Decoration.none,
+					collapsedBangRanges: [],
+					collapsedBangClusters: [],
+					atomicBangRanges: EMPTY_ATOMIC_BANG_RANGES,
+					compositionFrozen,
+				};
 			}
 
-			if (compositionFrozen) {
-				const mapped = tr.docChanged ? prev.decorations.map(tr.changes) : prev.decorations;
-				if (mapped === prev.decorations && prev.compositionFrozen === compositionFrozen) {
-					return prev;
+			if (freezeActive) {
+				if (!tr.docChanged) {
+					return prev.compositionFrozen === compositionFrozen
+						? prev
+						: { ...prev, compositionFrozen };
 				}
-				return { decorations: mapped, compositionFrozen };
+				const mappedDecos = prev.decorations.map(tr.changes);
+				const mappedBang = mapCollapsedBangRangesOnFreeze(
+					prev.collapsedBangRanges,
+					tr.changes,
+				);
+				const mappedClusters = coalesceCollapsedBangClusters(mappedBang);
+				return {
+					decorations: mappedDecos,
+					collapsedBangRanges: mappedBang,
+					collapsedBangClusters: mappedClusters,
+					atomicBangRanges: buildAtomicBangRangeSet(mappedClusters),
+					compositionFrozen,
+				};
 			}
 
 			const livePreviewWas = isLivePreviewActive(tr.startState);
 			const unfroze = prev.compositionFrozen && !compositionFrozen;
 			const collapsePlain = readCollapsePlain();
+			const plan = getOrBuildInlinePropertyDecorationPlan(tr.state.doc);
+			const nextCollapsedBang = !livePreviewWas
+				? computeInitialCollapsedBangRanges(tr.state, plan.bangRanges)
+				: computeUpdatedCollapsedBangRanges(tr, prev.collapsedBangRanges, plan.bangRanges);
 
 			if (!tr.docChanged && !configChanged && !unfroze && livePreviewWas === livePreviewNow) {
 				if (tr.selection === undefined) {
 					return prev;
 				}
-				const plan = getOrBuildInlinePropertyDecorationPlan(tr.state.doc);
 				const alwaysChanged = didTouchedRangesChange(
 					tr.startState,
 					tr.state,
@@ -265,30 +203,39 @@ export function createInlinePropertyLivePreviewExtension(options?: {
 				const plainChanged =
 					collapsePlain &&
 					didTouchedRangesChange(tr.startState, tr.state, plan.plainTouchRanges);
-				if (!alwaysChanged && !plainChanged) {
+				const bangChanged = !areTextRangeArraysEqual(
+					prev.collapsedBangRanges,
+					nextCollapsedBang,
+				);
+				if (!alwaysChanged && !plainChanged && !bangChanged) {
 					return prev;
 				}
 			}
 
-			return {
-				decorations: buildInlinePropertyDecorations(tr.state, collapsePlain),
-				compositionFrozen,
-			};
+			return makeFieldValue(tr.state, collapsePlain, nextCollapsedBang, compositionFrozen);
 		},
 		provide: (field) => [
 			Prec.highest(EditorView.decorations.from(field, (val) => val.decorations)),
 			inlinePropertyDecorationsFacet.from(field, (val) => val.decorations),
+			collapsedBangClustersFacet.from(field, (val) => val.collapsedBangClusters),
+			inlinePropertyCompositionFrozenFacet.from(field, (val) => val.compositionFrozen),
 		],
+	});
+
+	const bangAtomicCaretExtension = createBangAtomicCaretExtension({
+		isLivePreviewActive,
+		isCompositionFrozen: (state) =>
+			state.field(inlinePropertyLivePreviewField).compositionFrozen,
+		getClusters: (state) => state.field(inlinePropertyLivePreviewField).collapsedBangClusters,
+		getAtomicRangeSet: (state) => state.field(inlinePropertyLivePreviewField).atomicBangRanges,
 	});
 
 	const compositionBridgePlugin = ViewPlugin.fromClass(
 		class implements PluginValue {
 			private cleanupComposition: (() => void) | null = null;
-
 			constructor(view: EditorView) {
 				this.cleanupComposition = attachIdempotentCompositionListeners(view);
 			}
-
 			destroy(): void {
 				this.cleanupComposition?.();
 				this.cleanupComposition = null;
@@ -296,7 +243,7 @@ export function createInlinePropertyLivePreviewExtension(options?: {
 		},
 	);
 
-	return [inlinePropertyLivePreviewField, compositionBridgePlugin];
+	return [inlinePropertyLivePreviewField, bangAtomicCaretExtension, compositionBridgePlugin];
 }
 
 export {

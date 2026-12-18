@@ -152,6 +152,28 @@ When('I press {string}', async (world, keyChord: string) => {
 	world.scratch.lastCdpOutput = res;
 });
 
+When('I start IME composition {string} in the active editor', async (world, text: string) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'imeSetComposition',
+		path,
+		target: 'editor',
+		text,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I commit IME composition {string} in the active editor', async (world, text: string) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'imeCommitText',
+		path,
+		target: 'editor',
+		text,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
 When('I accept the inline suggestion', async () => {
 	await invokeBddUiOverlays({ action: 'acceptSuggestion' });
 });

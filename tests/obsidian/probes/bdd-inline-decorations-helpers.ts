@@ -6,6 +6,8 @@ export type BddInlinePropertyDecoKind =
 	| 'pair-content'
 	| 'pair-empty'
 	| 'dot-prop'
+	| 'bang-prop'
+	| 'bang-marker'
 	| 'bare-content'
 	| 'bare-empty'
 	| 'position-marker'
@@ -36,7 +38,7 @@ interface DecoSetLike {
 		cb: (
 			from: number,
 			to: number,
-			val: { spec?: { class?: string; widget?: unknown } },
+			val: { spec?: { class?: string; widget?: unknown; rhizomeKind?: string } },
 		) => void,
 	): void;
 }
@@ -45,7 +47,11 @@ function norm(value: string | null | undefined): string {
 	return (value ?? '').replace(/\s+/g, ' ').trim();
 }
 
-function classifyInlinePropertyDeco(spec: { class?: string; widget?: unknown }): {
+function classifyInlinePropertyDeco(spec: {
+	class?: string;
+	widget?: unknown;
+	rhizomeKind?: string;
+}): {
 	readonly kind: BddInlinePropertyDecoKind;
 	readonly tooltipText: string | null;
 	readonly markerSigil: '.' | null;
@@ -71,6 +77,12 @@ function classifyInlinePropertyDeco(spec: { class?: string; widget?: unknown }):
 
 	if (!w) {
 		if (!spec.class) {
+			if (spec.rhizomeKind === 'bang-prop') {
+				return { kind: 'bang-prop', tooltipText: null, markerSigil: null };
+			}
+			if (spec.rhizomeKind === 'bang-marker') {
+				return { kind: 'bang-marker', tooltipText: null, markerSigil: null };
+			}
 			return { kind: 'pair-hidden-delim', tooltipText: null, markerSigil: null };
 		}
 		return null;

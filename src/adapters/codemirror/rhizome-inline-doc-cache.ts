@@ -3,8 +3,61 @@ import {
 	type ExcludedRange,
 	type InlineParseResult,
 	parseInlineDocument,
+	type ScannedInlineComment,
 	type TextRange,
 } from '@core/scanner';
+
+/**
+ * Returns `true` when every `%` in `comment`'s closing `%`-run beyond `comment.to` is accounted
+ * for by immediately contiguous paired inline comments in `commentByFrom` (rather than a stray `%`).
+ */
+export function isCloserPercentRunBalancedByAdjacentComments(
+	comment: ScannedInlineComment,
+	commentByFrom: ReadonlyMap<number, ScannedInlineComment>,
+): boolean {
+	const runEnd = comment.to - 2 + comment.closerPercentRunLength;
+	let pos = comment.to;
+	while (pos < runEnd) {
+		const next = commentByFrom.get(pos);
+		if (!next) return false;
+		pos = next.payloadFrom === next.payloadTo ? next.to : next.payloadFrom;
+	}
+	return pos === runEnd;
+}
+
+/**
+ * Returns `true` when `comment` has an escaped `%%` closer (`\%%`) or an unbalanced `>= 3` `%`
+ * closer run (`50%%%`).
+ */
+export function hasTwoPercentCloserHazard(
+	comment: ScannedInlineComment | undefined,
+	commentByFrom: ReadonlyMap<number, ScannedInlineComment>,
+): boolean {
+	if (!comment) return false;
+	if (comment.closerEscaped) return true;
+	return (
+		comment.closerPercentRunLength >= 3 &&
+		!isCloserPercentRunBalancedByAdjacentComments(comment, commentByFrom)
+	);
+}
+
+/**
+ * Returns `true` when a `pair` (`~`) closer comment has an unbalanced closer hazard (`%%%%%` on an
+ * empty `%%%%` closer, or `\%%` / `%%%` on a `%%~note%%` closer).
+ */
+export function hasPairCloserHazard(
+	comment: ScannedInlineComment | undefined,
+	commentByFrom: ReadonlyMap<number, ScannedInlineComment>,
+): boolean {
+	if (!comment) return false;
+	if (comment.payloadFrom === comment.payloadTo) {
+		return (
+			comment.closerPercentRunLength >= 3 &&
+			!isCloserPercentRunBalancedByAdjacentComments(comment, commentByFrom)
+		);
+	}
+	return hasTwoPercentCloserHazard(comment, commentByFrom);
+}
 
 /**
  * Cached Unified Scanner + inline property parse snapshot for an immutable CodeMirror `Text`

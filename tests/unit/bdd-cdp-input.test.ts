@@ -294,6 +294,34 @@ describe('Chunk 0.4 — cdp-key-map & bdd-cdp-input unit tests', () => {
 					params: { x: 50, y: 60, xDistance: 0, yDistance: -180 },
 				},
 			]);
+
+			cdpCalls.length = 0;
+			const imeStartRes = await runProbe<BddCdpInputOutput>(
+				'bdd-cdp-input',
+				{ action: 'imeSetComposition', text: 'にほん' } satisfies BddCdpInput,
+				{ repoRoot: REPO_ROOT, execFileImpl: makeExecFile(appWithCdp) },
+			);
+			expect(imeStartRes.ok).toBe(true);
+			expect(cdpCalls).toEqual([
+				{
+					method: 'Input.imeSetComposition',
+					params: { text: 'にほん', selectionStart: 3, selectionEnd: 3 },
+				},
+			]);
+
+			cdpCalls.length = 0;
+			const imeCommitRes = await runProbe<BddCdpInputOutput>(
+				'bdd-cdp-input',
+				{ action: 'imeCommitText', text: '日本' } satisfies BddCdpInput,
+				{ repoRoot: REPO_ROOT, execFileImpl: makeExecFile(appWithCdp) },
+			);
+			expect(imeCommitRes.ok).toBe(true);
+			expect(cdpCalls).toEqual([
+				{
+					method: 'Input.insertText',
+					params: { text: '日本' },
+				},
+			]);
 		});
 	});
 });

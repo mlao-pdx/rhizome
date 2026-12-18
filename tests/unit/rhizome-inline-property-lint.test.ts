@@ -187,5 +187,10 @@ describe('Prose inline @codemirror/lint diagnostics, quick-fixes, & caret-touch 
 			'%%.status: draft%%',
 		].join('\n');
 		expect(buildRhizomeLintDiagnostics(Text.of(optOut.split('\n')), emptyAnalysis)).toEqual([]);
+
+		// Directly adjacent comments (`%%~role::%%Scout%%%%%%!secret:: 1%%%%%%`) have balanced `%` runs and emit zero INLINE_CLOSER_HAZARD diagnostics
+		const adjacentValid =
+			'Lead %%~role::%%Scout%%%%%%!secret:: 1%%%%%% and %%.ok:: 2%%%%%%%%%%';
+		expect(buildRhizomeLintDiagnostics(Text.of([adjacentValid]), emptyAnalysis)).toEqual([]);
 	});
 });

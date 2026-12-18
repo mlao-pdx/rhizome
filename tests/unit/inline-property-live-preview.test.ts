@@ -34,6 +34,8 @@ interface CollectedDeco {
 		| 'pair-content'
 		| 'pair-empty'
 		| 'dot-prop'
+		| 'bang-prop'
+		| 'bang-marker'
 		| 'bare-content'
 		| 'bare-empty'
 		| 'position-marker'
@@ -46,7 +48,7 @@ function collectDecos(state: EditorState): CollectedDeco[] {
 	const set = getInlinePropertyLivePreviewDecorations(state);
 	const out: CollectedDeco[] = [];
 	set.between(0, state.doc.length, (from, to, deco) => {
-		const spec = deco.spec as { class?: string; widget?: unknown };
+		const spec = deco.spec as { class?: string; widget?: unknown; rhizomeKind?: string };
 		const text = state.doc.sliceString(from, to);
 		let kind: CollectedDeco['kind'] = 'other';
 		if (spec.widget instanceof InlinePropertyDotWidget) {
@@ -64,7 +66,13 @@ function collectDecos(state: EditorState): CollectedDeco[] {
 		} else if (spec.class === 'cm-rhizome-prop-bare-empty') {
 			kind = 'bare-empty';
 		} else if (!spec.widget && !spec.class) {
-			kind = 'pair-hidden-delim';
+			if (spec.rhizomeKind === 'bang-prop') {
+				kind = 'bang-prop';
+			} else if (spec.rhizomeKind === 'bang-marker') {
+				kind = 'bang-marker';
+			} else {
+				kind = 'pair-hidden-delim';
+			}
 		}
 		out.push({ from, to, text, kind, widget: spec.widget });
 	});
@@ -72,7 +80,7 @@ function collectDecos(state: EditorState): CollectedDeco[] {
 }
 
 describe('Inline property & plain-comment Live Preview StateField decorations', () => {
-	it('returns Decoration.none in Source mode and decorates ~, ., bare, and . PositionMarkers in Live Preview while leaving ! undecorated', () => {
+	it('returns Decoration.none in Source mode and decorates ~, ., !, bare, and ./! PositionMarkers in Live Preview', () => {
 		const doc = [
 			'Safe line',
 			'Lead %%~role::%%Scout%%%% and %%.status > review:: draft%% and %%!secret:: hidden%%.',
@@ -100,15 +108,20 @@ describe('Inline property & plain-comment Live Preview StateField decorations', 
 			{ kind: 'pair-content', text: 'Scout' },
 			{ kind: 'pair-hidden-delim', text: '%%%%' },
 			{ kind: 'dot-prop', text: '%%.status > review:: draft%%' },
+			{ kind: 'bang-prop', text: '%%!secret:: hidden%%' },
 			{ kind: 'bare-content', text: 'Ursula K. Le Guin' },
 			{ kind: 'bare-empty', text: '::' },
 			{ kind: 'position-marker', text: '%%. ◊prepend — top entries %%' },
+			{ kind: 'bang-marker', text: '%%! ◊append — hidden anchor %%' },
 		]);
 
-		// Verify surrounding indentation and newline around standalone PositionMarker are untouched
+		// Verify surrounding indentation and newline around standalone PositionMarkers are untouched
 		const markerDeco = decos.find((d) => d.kind === 'position-marker')!;
 		expect(state.doc.sliceString(markerDeco.from - 2, markerDeco.from)).toBe('  ');
 		expect(state.doc.sliceString(markerDeco.to, markerDeco.to + 1)).toBe('\n');
+		const bangMarkerDeco = decos.find((d) => d.kind === 'bang-marker')!;
+		expect(state.doc.sliceString(bangMarkerDeco.from - 2, bangMarkerDeco.from)).toBe('  ');
+		expect(bangMarkerDeco.to).toBe(doc.length);
 
 		// Verify `.` property widget DOM, tooltip, aria-label, and click-to-reveal
 		const dotDeco = decos.find((d) => d.kind === 'dot-prop')!;
@@ -345,13 +358,16 @@ describe('Inline property & plain-comment Live Preview StateField decorations', 
 		expect(collectDecos(optedOut)).toEqual([]);
 	});
 
-	it('leaves INLINE_CLOSER_HAZARD properties and PositionMarkers uncollapsed and reference-counts shared IME composition listeners', () => {
+	it('leaves INLINE_CLOSER_HAZARD properties and PositionMarkers uncollapsed and reference-counts shared IME composition listeners', async () => {
 		const hazardDoc = [
 			'Safe line',
 			'%%.progress:: 50%%%',
+			'%%!progress:: 50%%%',
 			'%%.escaped:: val\\%%',
+			'%%!escaped:: val\\%%',
 			'%%~rate::%%50%%%%%',
 			'%%. ◊prepend \\%%',
+			'%%! ◊prepend %%%%',
 			'%% ◊append %%%%',
 		].join('\n');
 
@@ -364,6 +380,25 @@ describe('Inline property & plain-comment Live Preview StateField decorations', 
 			],
 		});
 		expect(collectDecos(hazardState)).toEqual([]);
+
+		// Directly adjacent comments (including pair `%%%%` followed by `.`/`!` and `%%%%` empty comment) are NOT closer hazards
+		const adjacentValidDoc =
+			'Lead %%~role::%%Scout%%%%%%!secret:: 1%%%%%% and %%!tag:: a%%%%%%%%%%';
+		const adjacentState = EditorState.create({
+			doc: adjacentValidDoc,
+			selection: { anchor: 0 },
+			extensions: [
+				editorLivePreviewField.init(() => true),
+				createInlinePropertyLivePreviewExtension(),
+			],
+		});
+		expect(collectDecos(adjacentState).map((d) => ({ kind: d.kind, text: d.text }))).toEqual([
+			{ kind: 'pair-hidden-delim', text: '%%~role::%%' },
+			{ kind: 'pair-content', text: 'Scout' },
+			{ kind: 'pair-hidden-delim', text: '%%%%' },
+			{ kind: 'bang-prop', text: '%%!secret:: 1%%' },
+			{ kind: 'bang-prop', text: '%%!tag:: a%%' },
+		]);
 
 		// Reference-counted IME listener attachment across multiple ViewPlugins on one contentDOM
 		const contentDOM = createMockElement('div') as unknown as MockElement;
@@ -397,5 +432,26 @@ describe('Inline property & plain-comment Live Preview StateField decorations', 
 		releaseSecond!();
 		contentDOM.dispatchEvent('compositionstart');
 		expect(dispatchedFrozen).toEqual([true, false]);
+
+		// Live DOM views (`view.dom` present) defer freeze dispatch to a microtask even when detached (`isConnected: false`)
+		const liveContentDOM = createMockElement('div') as unknown as MockElement;
+		const liveDispatched: boolean[] = [];
+		const liveMockView = {
+			dom: { isConnected: false },
+			contentDOM: liveContentDOM,
+			dispatch: (spec: { effects?: unknown }) => {
+				const eff = spec.effects as { is?: (t: unknown) => boolean; value?: boolean };
+				if (eff && typeof eff.is === 'function' && eff.is(setCompositionFrozenEffect)) {
+					liveDispatched.push(Boolean(eff.value));
+				}
+			},
+		} as unknown as EditorView;
+		const releaseLive = attachIdempotentCompositionListeners(liveMockView);
+		liveContentDOM.dispatchEvent('compositionstart');
+		liveContentDOM.dispatchEvent('compositionend');
+		expect(liveDispatched).toEqual([]); // deferred to microtask
+		await Promise.resolve();
+		expect(liveDispatched).toEqual([true, false]);
+		releaseLive!();
 	});
 });

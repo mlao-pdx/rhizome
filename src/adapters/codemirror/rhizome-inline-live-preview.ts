@@ -195,7 +195,7 @@ export function createInlineLivePreviewExtension(
 				return { decorations: Decoration.none, compositionFrozen };
 			}
 
-			if (compositionFrozen) {
+			if (compositionFrozen || tr.isUserEvent('input.type.compose')) {
 				const mapped = tr.docChanged ? prev.decorations.map(tr.changes) : prev.decorations;
 				if (mapped === prev.decorations && prev.compositionFrozen === compositionFrozen) {
 					return prev;

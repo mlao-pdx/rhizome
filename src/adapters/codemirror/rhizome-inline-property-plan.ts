@@ -6,8 +6,21 @@ import type {
 	TextRange,
 } from '@core/scanner';
 import { hasDoNotIndexFrontmatterText } from '@core/templates';
-import { type CachedInlineEditorDoc, getCachedInlineEditorDoc } from './rhizome-inline-doc-cache';
+import {
+	type CachedInlineEditorDoc,
+	getCachedInlineEditorDoc,
+	hasPairCloserHazard,
+	hasTwoPercentCloserHazard,
+} from './rhizome-inline-doc-cache';
 import { formatPlainCommentTooltip } from './rhizome-inline-property-widgets';
+
+/** Kind of collapsible `!` span in Live Preview (`!` inline property vs. `!` PositionMarker). */
+export type BangSpanKind = 'bang-prop' | 'bang-marker';
+
+/** Sorted collapsible `!` comment range in document offsets. */
+export interface BangDecorationSpan extends TextRange {
+	readonly kind: BangSpanKind;
+}
 
 /** Precomputed plain single-line comment candidate eligible for opt-in collapsing. */
 export interface PlainCommentCandidate {
@@ -21,31 +34,22 @@ export interface PlainCommentCandidate {
 export interface InlinePropertyDecorationPlan {
 	readonly pairProps: readonly ParsedRhizomeProperty[];
 	readonly dotProps: readonly ParsedRhizomeProperty[];
+	readonly bangProps: readonly ParsedRhizomeProperty[];
 	readonly bareMarks: ReadonlyArray<{
 		readonly from: number;
 		readonly to: number;
 		readonly empty: boolean;
 	}>;
 	readonly dotMarkers: readonly ParsedPositionMarker[];
+	readonly bangMarkers: readonly ParsedPositionMarker[];
 	readonly plainMarkers: readonly ParsedPositionMarker[];
 	readonly plainComments: readonly PlainCommentCandidate[];
+	readonly bangRanges: readonly BangDecorationSpan[];
 	readonly alwaysTouchRanges: readonly TextRange[];
 	readonly plainTouchRanges: readonly TextRange[];
 }
 
 const decorationPlanCache = new WeakMap<Text, InlinePropertyDecorationPlan>();
-
-function hasTwoPercentCloserHazard(comment: ScannedInlineComment | undefined): boolean {
-	return comment !== undefined && (comment.closerPercentRunLength >= 3 || comment.closerEscaped);
-}
-
-function hasPairCloserHazard(comment: ScannedInlineComment | undefined): boolean {
-	if (!comment) return false;
-	if (comment.payloadFrom === comment.payloadTo) {
-		return comment.closerPercentRunLength >= 3;
-	}
-	return hasTwoPercentCloserHazard(comment);
-}
 
 function computeBareMarkRange(
 	rawText: string,
@@ -99,10 +103,13 @@ export function getOrBuildInlinePropertyDecorationPlan(doc: Text): InlinePropert
 		const emptyPlan: InlinePropertyDecorationPlan = {
 			pairProps: [],
 			dotProps: [],
+			bangProps: [],
 			bareMarks: [],
 			dotMarkers: [],
+			bangMarkers: [],
 			plainMarkers: [],
 			plainComments: [],
+			bangRanges: [],
 			alwaysTouchRanges: [],
 			plainTouchRanges: [],
 		};
@@ -112,13 +119,16 @@ export function getOrBuildInlinePropertyDecorationPlan(doc: Text): InlinePropert
 
 	const pairProps: ParsedRhizomeProperty[] = [];
 	const dotProps: ParsedRhizomeProperty[] = [];
+	const bangProps: ParsedRhizomeProperty[] = [];
 	const bareMarks: Array<{
 		readonly from: number;
 		readonly to: number;
 		readonly empty: boolean;
 	}> = [];
 	const dotMarkers: ParsedPositionMarker[] = [];
+	const bangMarkers: ParsedPositionMarker[] = [];
 	const plainMarkers: ParsedPositionMarker[] = [];
+	const bangRanges: BangDecorationSpan[] = [];
 	const alwaysTouchRanges: TextRange[] = [];
 	const plainTouchRanges: TextRange[] = [];
 
@@ -135,18 +145,27 @@ export function getOrBuildInlinePropertyDecorationPlan(doc: Text): InlinePropert
 			claimedStarts.add(prop.headerRange.from);
 			claimedStarts.add(prop.trailerRange.from);
 			if (overlapsHtmlOrMath(cached, prop.range.from, prop.range.to)) continue;
-			if (hasPairCloserHazard(commentByFrom.get(prop.trailerRange.from))) continue;
+			if (hasPairCloserHazard(commentByFrom.get(prop.trailerRange.from), commentByFrom))
+				continue;
 			pairProps.push(prop);
 			alwaysTouchRanges.push(prop.headerRange, prop.trailerRange);
 		} else if (prop.carrier === 'single') {
 			claimedStarts.add(prop.range.from);
 			if (
-				prop.sigil === '.' &&
 				!overlapsHtmlOrMath(cached, prop.range.from, prop.range.to) &&
-				!hasTwoPercentCloserHazard(commentByFrom.get(prop.range.from))
+				!hasTwoPercentCloserHazard(commentByFrom.get(prop.range.from), commentByFrom)
 			) {
-				dotProps.push(prop);
-				alwaysTouchRanges.push(prop.range);
+				if (prop.sigil === '.') {
+					dotProps.push(prop);
+					alwaysTouchRanges.push(prop.range);
+				} else if (prop.sigil === '!') {
+					bangProps.push(prop);
+					bangRanges.push({
+						from: prop.range.from,
+						to: prop.range.to,
+						kind: 'bang-prop',
+					});
+				}
 			}
 		} else if (prop.carrier === 'bare') {
 			bareLineIndices.add(prop.lineIndex);
@@ -160,15 +179,25 @@ export function getOrBuildInlinePropertyDecorationPlan(doc: Text): InlinePropert
 	for (const marker of inlineDoc.positionMarkers) {
 		claimedStarts.add(marker.range.from);
 		if (overlapsHtmlOrMath(cached, marker.range.from, marker.range.to)) continue;
-		if (hasTwoPercentCloserHazard(commentByFrom.get(marker.range.from))) continue;
+		if (hasTwoPercentCloserHazard(commentByFrom.get(marker.range.from), commentByFrom))
+			continue;
 		if (marker.sigil === '.') {
 			dotMarkers.push(marker);
 			alwaysTouchRanges.push(marker.range);
+		} else if (marker.sigil === '!') {
+			bangMarkers.push(marker);
+			bangRanges.push({
+				from: marker.range.from,
+				to: marker.range.to,
+				kind: 'bang-marker',
+			});
 		} else if (marker.sigil === null) {
 			plainMarkers.push(marker);
 			plainTouchRanges.push(marker.range);
 		}
 	}
+
+	bangRanges.sort((a, b) => a.from - b.from || a.to - b.to);
 
 	for (const failure of inlineDoc.failures) {
 		claimedStarts.add(failure.from);
@@ -181,7 +210,7 @@ export function getOrBuildInlinePropertyDecorationPlan(doc: Text): InlinePropert
 		const first = rawText[comment.payloadFrom];
 		if (
 			(first === '.' || first === '!' || first === '~') &&
-			hasTwoPercentCloserHazard(comment)
+			hasTwoPercentCloserHazard(comment, commentByFrom)
 		) {
 			continue;
 		}
@@ -200,10 +229,13 @@ export function getOrBuildInlinePropertyDecorationPlan(doc: Text): InlinePropert
 	const plan: InlinePropertyDecorationPlan = {
 		pairProps,
 		dotProps,
+		bangProps,
 		bareMarks,
 		dotMarkers,
+		bangMarkers,
 		plainMarkers,
 		plainComments,
+		bangRanges,
 		alwaysTouchRanges,
 		plainTouchRanges,
 	};

@@ -1,11 +1,12 @@
 import type { App, WorkspaceLeaf } from 'obsidian';
-import {
-	findScenarioLeafForPath,
-	isScenarioLeaf,
-	markScenarioLeaf,
-	resolveLeafViewMode,
-} from './bdd-probe-helpers';
+import { findScenarioLeafForPath, isScenarioLeaf, markScenarioLeaf } from './bdd-probe-helpers';
 import { buildPressKeySteps, buildTypeTextSteps, type CdpKeyEventStep } from './cdp-key-map';
+import {
+	type CdpSelectorScope,
+	type CdpTargetOptions,
+	resolvePointerCoords,
+	sendMouse,
+} from './cdp-pointer-helpers';
 import {
 	assertTestMutationPath,
 	defineProbe,
@@ -14,26 +15,13 @@ import {
 	requireDevRhizomePlugin,
 } from './probe-harness';
 
-/** Target container scope when resolving a CSS selector for Rung 1 mouse/scroll events. */
-export type CdpSelectorScope = 'auto' | 'leaf' | 'modal' | 'suggest';
+export type { CdpSelectorScope, CdpTargetOptions };
 
-/** Pointer/scroll target options shared across `hover`, `click`, and `scroll`. */
-export interface CdpTargetOptions {
-	readonly path?: string | undefined;
-	readonly selector?: string | undefined;
-	readonly text?: string | undefined;
-	readonly index?: number | undefined;
-	readonly scope?: CdpSelectorScope | undefined;
-	readonly x?: number | undefined;
-	readonly y?: number | undefined;
-	readonly waitMs?: number | undefined;
-	readonly settle?: boolean | undefined;
-}
-
-/** Keyboard target options shared across `typeText` and `pressKey`. */
+/** Keyboard target options shared across `typeText`, `pressKey`, and IME actions. */
 export interface CdpKeyOptions {
 	readonly path?: string | undefined;
 	readonly target?: 'active' | 'editor' | 'modalInput' | undefined;
+	readonly waitMs?: number | undefined;
 	readonly settle?: boolean | undefined;
 }
 
@@ -45,6 +33,16 @@ export type BddCdpInput =
 			readonly selector?: string;
 	  } & CdpKeyOptions)
 	| ({ readonly action: 'pressKey'; readonly key: string } & CdpKeyOptions)
+	| ({
+			readonly action: 'imeSetComposition';
+			readonly text: string;
+			readonly selectionStart?: number | undefined;
+			readonly selectionEnd?: number | undefined;
+	  } & CdpKeyOptions)
+	| ({
+			readonly action: 'imeCommitText';
+			readonly text: string;
+	  } & CdpKeyOptions)
 	| ({ readonly action: 'hover' } & CdpTargetOptions)
 	| ({
 			readonly action: 'click';
@@ -134,77 +132,6 @@ async function focusTargetBeforeKeys(
 	}
 }
 
-const queryEls = (s: string): HTMLElement[] =>
-	typeof document !== 'undefined' ? Array.from(document.querySelectorAll<HTMLElement>(s)) : [];
-
-function resolvePointerCoords(
-	leaf: WorkspaceLeaf | null,
-	params: CdpTargetOptions,
-	defaultSelector?: string,
-): { readonly x: number; readonly y: number } {
-	if (typeof params.x === 'number' && typeof params.y === 'number') {
-		return { x: Math.round(params.x), y: Math.round(params.y) };
-	}
-	const selector = params.selector ?? defaultSelector;
-	if (!selector)
-		throw new ProbeError('INVALID_INPUT', 'Pointer/scroll requires { x, y } or selector.');
-
-	const scope = params.scope ?? 'auto';
-	const rawContainer = (leaf?.view as { containerEl?: HTMLElement })?.containerEl ?? null;
-	const modeSel =
-		leaf && resolveLeafViewMode(leaf) === 'Reading'
-			? '.markdown-reading-view'
-			: '.markdown-source-view';
-	const leafRoots = rawContainer
-		? [rawContainer.querySelector<HTMLElement>(modeSel) ?? rawContainer]
-		: [];
-	const rootsByScope: Record<CdpSelectorScope, HTMLElement[]> = {
-		suggest: queryEls('.suggestion-container'),
-		modal: queryEls('.modal-container'),
-		leaf: leafRoots,
-		auto: [
-			...queryEls('.cm-tooltip'),
-			...queryEls('.suggestion-container'),
-			...queryEls('.modal-container'),
-			...leafRoots,
-		],
-	};
-
-	const rawMatches = [
-		...new Set(
-			rootsByScope[scope].flatMap((r) =>
-				Array.from(r.querySelectorAll<HTMLElement>(selector)),
-			),
-		),
-	];
-	const matches =
-		params.text !== undefined
-			? rawMatches.filter(
-					(el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim() === params.text,
-				)
-			: rawMatches;
-	const targetEl = matches[params.index ?? 0];
-	if (!targetEl)
-		throw new ProbeError('INVALID_INPUT', `Selector "${selector}" matched 0 elements.`);
-
-	let rect = targetEl.getBoundingClientRect();
-	const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
-	const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
-	if (
-		typeof targetEl.scrollIntoView === 'function' &&
-		vw > 0 &&
-		vh > 0 &&
-		(rect.bottom <= 0 || rect.top >= vh || rect.right <= 0 || rect.left >= vw)
-	) {
-		targetEl.scrollIntoView({ block: 'center', inline: 'center' });
-		rect = targetEl.getBoundingClientRect();
-	}
-	if (rect.width <= 0 || rect.height <= 0) {
-		throw new ProbeError('INVALID_INPUT', `Target "${selector}" has zero visible area.`);
-	}
-	return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
-}
-
 function tryHandleEditorHistoryChord(leaf: WorkspaceLeaf | null, rawKey: string): boolean {
 	const norm = rawKey.replace(/\s+/g, '').toLowerCase();
 	const ed = (leaf?.view as { editor?: { undo?: () => void; redo?: () => void } })?.editor;
@@ -220,27 +147,6 @@ async function sendKeySteps(
 ): Promise<number> {
 	for (const step of steps) await cdp.sendCommand('Input.dispatchKeyEvent', { ...step });
 	return steps.length;
-}
-
-async function sendMouse(
-	cdp: ProbeCdpBridge,
-	type: 'mouseMoved' | 'mousePressed' | 'mouseReleased',
-	c: { readonly x: number; readonly y: number },
-	button: 'none' | 'left' | 'right',
-	buttons: number,
-	clickCount?: number,
-	modifiers = 0,
-): Promise<void> {
-	const extra = clickCount !== undefined ? { clickCount } : {};
-	await cdp.sendCommand('Input.dispatchMouseEvent', {
-		type,
-		x: c.x,
-		y: c.y,
-		button,
-		buttons,
-		modifiers,
-		...extra,
-	});
 }
 
 export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, cdp }) => {
@@ -271,6 +177,19 @@ export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, 
 			}
 			dispatchedEvents = await sendKeySteps(cdp, steps);
 		}
+	} else if (input.action === 'imeSetComposition') {
+		await focusTargetBeforeKeys(app, cdp, leaf, input.target ?? 'editor');
+		const selStart = input.selectionStart ?? input.text.length;
+		const selEnd = input.selectionEnd ?? selStart;
+		await cdp.sendCommand('Input.imeSetComposition', {
+			text: input.text,
+			selectionStart: selStart,
+			selectionEnd: selEnd,
+		});
+		dispatchedEvents = 1;
+	} else if (input.action === 'imeCommitText') {
+		await cdp.sendCommand('Input.insertText', { text: input.text });
+		dispatchedEvents = 1;
 	} else if (input.action === 'hover') {
 		coords = resolvePointerCoords(leaf, input);
 		await sendMouse(cdp, 'mouseMoved', coords, 'none', 0);
@@ -300,7 +219,7 @@ export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, 
 		);
 	}
 
-	const defaultDelayMs = input.action === 'click' ? 180 : input.action === 'typeText' ? 80 : 32;
+	const defaultDelayMs = input.action === 'click' ? 180 : input.action === 'typeText' ? 80 : 45;
 	const rawWaitMs =
 		'waitMs' in input && typeof input.waitMs === 'number'
 			? Math.max(0, Math.min(2000, Math.round(input.waitMs)))

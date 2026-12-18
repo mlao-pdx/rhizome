@@ -28,7 +28,9 @@ import {
 } from './rhizome-inline-live-preview';
 import {
 	createInlinePropertyLivePreviewExtension,
+	getCollapsedBangClusters,
 	getInlinePropertyLivePreviewDecorations,
+	isInlinePropertyCompositionFrozen,
 } from './rhizome-inline-property-live-preview';
 import { findRhizomeInlineSpans } from './rhizome-inline-spans';
 import { createRhizomeLintExtension } from './rhizome-lint';
@@ -42,9 +44,11 @@ export {
 	type ScannedInlineSpan,
 } from './rhizome-inline-spans';
 export {
+	getCollapsedBangClusters,
 	getInlineLivePreviewDecorations,
 	getInlinePropertyLivePreviewDecorations,
 	hostInlineRefreshEffect,
+	isInlinePropertyCompositionFrozen,
 	setCompositionFrozenEffect,
 };
 

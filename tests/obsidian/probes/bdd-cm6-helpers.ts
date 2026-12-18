@@ -64,6 +64,7 @@ export interface BddCm6Snapshot {
 	readonly replacedInlineWidgets: readonly BddCm6InlineWidgetInfo[];
 	readonly inlinePropertyDecorations: readonly BddInlinePropertyDecorationInfo[];
 	readonly revealedInlineSources: readonly string[];
+	readonly compositionFrozen: boolean;
 }
 
 /** Extracts the active CodeMirror 6 `EditorView` from a scenario `WorkspaceLeaf`. */
@@ -223,9 +224,13 @@ export async function inspectCm6Snapshot(
 
 	const replacedInlineWidgets: BddCm6InlineWidgetInfo[] = [];
 	const stateValues = (view.state as unknown as { values?: readonly unknown[] }).values ?? [];
+	let compositionFrozen = false;
 	for (const fieldVal of stateValues) {
 		if (!fieldVal || typeof fieldVal !== 'object' || !('compositionFrozen' in fieldVal))
 			continue;
+		if ((fieldVal as { compositionFrozen?: unknown }).compositionFrozen === true) {
+			compositionFrozen = true;
+		}
 		const decoSet = (fieldVal as { decorations?: DecoSetLike }).decorations;
 		if (!decoSet || typeof decoSet.between !== 'function') continue;
 		decoSet.between(0, doc.length, (from, to, deco) => {
@@ -273,5 +278,6 @@ export async function inspectCm6Snapshot(
 		replacedInlineWidgets,
 		inlinePropertyDecorations: extractInlinePropertyDecorations(view),
 		revealedInlineSources,
+		compositionFrozen,
 	};
 }

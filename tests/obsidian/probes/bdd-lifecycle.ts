@@ -135,6 +135,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		const preRunActiveFilePath = app.workspace.getActiveFile()?.path ?? null;
 
 		const dismissedStartupModals = dismissBenignStartupOverlays(app);
+		await cdp?.cancelIme?.();
 		await cdp?.cleanup();
 		if (plugin.settings.loggingEnabled) {
 			await plugin.settingTab.setControlValue('loggingEnabled', false);
@@ -193,6 +194,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		installBddClipboardShim();
 		resetBddCodeblockTestState(plugin);
 		const { closedSuggests, closedSettings, closedModals } = dismissAllOpenOverlays(app);
+		await cdp?.cancelIme?.();
 		const detachedLeaves = await detachScenarioLeaves(app, input.quarantinedPrefixes);
 		const purgedSentinels = await purgeSeededSentinels(plugin);
 		await cdp?.cleanup();
@@ -248,6 +250,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	if (input.action === 'teardown') {
 		restoreBddClipboardShim(plugin);
 		dismissAllOpenOverlays(app);
+		await cdp?.cancelIme?.();
 		await detachScenarioLeaves(app, input.quarantinedPrefixes);
 		await purgeSeededSentinels(plugin);
 		await cdp?.cleanup();
