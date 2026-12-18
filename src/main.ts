@@ -33,6 +33,7 @@ import {
 	type RhizomeSettings,
 	RhizomeSettingTab,
 } from './settings';
+import { registerInlinePropertiesSidebar } from './ui/inline-properties-sidebar-view';
 
 export default class RhizomePlugin extends Plugin {
 	declare settings: RhizomeSettings;
@@ -152,6 +153,7 @@ export default class RhizomePlugin extends Plugin {
 		this.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, this));
 		this.registerEditorSuggest(new RhizomeInlineSuggest(this.app));
 		this.registerEditorSuggest(new RhizomeIconSuggest(this.app));
+		const onEditorUpdate = registerInlinePropertiesSidebar(this);
 		registerRhizomeCommands(this);
 		registerUnresolvedLinkAdapter(this);
 		this.registerEditorExtension(
@@ -171,10 +173,10 @@ export default class RhizomePlugin extends Plugin {
 					onRegisterRefresh: (fn) => {
 						this.refreshEditorAppearance = fn;
 					},
+					onEditorUpdate,
 				},
 			),
 		);
-
 		this.app.workspace.onLayoutReady(() => {
 			void this.indexCoordinator.requestMarkVaultReady();
 			if (this.settings.loggingEnabled) new DiagnosticsLoggingModal(this.app, this).open();
@@ -187,7 +189,6 @@ export default class RhizomePlugin extends Plugin {
 	rebuildIndex(): Promise<void> {
 		return this.indexCoordinator.rebuildIndex();
 	}
-
 	override onunload() {
 		this.unloadAbortController?.abort();
 		this.disposeLoggerOnUnload();

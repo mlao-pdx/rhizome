@@ -14,6 +14,7 @@ Complete, copyable guides for every shipped command, setting, tag, filter, opera
 
 - [Glossary](reference/glossary.md) — Plain-language definitions of Rhizome terms.
 - [Inline properties](reference/inline-properties.md) — Comment-wrapped `.`, `!`, and `~` properties, `- key:: value` list properties, `◊prepend` / `◊append` position markers, and legacy Dataview fields.
+- [Inline property editing and sidebar](reference/inline-property-editing-and-sidebar.md) — Live Preview badges and hidden `!` navigation, prose authoring commands, editor quick fixes, and the read-only **Inline properties** sidebar.
 - [Classifier syntax](reference/classifier-syntax.md) — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and `.(...)` selectors.
 - [Property types and coercion](reference/property-types-and-coercion.md) — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.
 - [Filter syntax](reference/filter-syntax.md) — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.

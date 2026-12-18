@@ -13,6 +13,7 @@ import {
 } from './codemirror/rhizome-inline-doc-cache';
 import { trackDevPromise } from './dev-quiescence';
 import { getCmEditorView } from './template-cursor-selections';
+import { revealInlinePropertiesSidebar } from '../ui/inline-properties-sidebar-view';
 
 function offsetToEditorPos(markdown: string, offset: number): EditorPosition {
 	let line = 0;
@@ -319,6 +320,14 @@ export function registerProseInlineCommands(plugin: RhizomePlugin): void {
 		name: 'Toggle plain comment collapsing in Live Preview',
 		callback: () => {
 			void runTogglePlainCommentCollapse(plugin);
+		},
+	});
+
+	plugin.addCommand({
+		id: 'show-inline-properties',
+		name: 'Show inline properties',
+		callback: () => {
+			void revealInlinePropertiesSidebar(plugin);
 		},
 	});
 }

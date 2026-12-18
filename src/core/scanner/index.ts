@@ -15,3 +15,4 @@ export * from './unified-scanner-fences';
 export * from './unified-scanner';
 export * from './inline-property-parser';
 export * from './inline-visibility-converter';
+export * from './html-math-ranges';

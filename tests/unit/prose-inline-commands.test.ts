@@ -84,6 +84,11 @@ describe('Prose inline property authoring commands', () => {
 				name: 'Toggle plain comment collapsing in Live Preview',
 				hotkeys: undefined,
 			},
+			{
+				id: 'show-inline-properties',
+				name: 'Show inline properties',
+				hotkeys: undefined,
+			},
 		]);
 
 		const h = createCmBackedMockEditor('Lead Scout tail', 5, 10);

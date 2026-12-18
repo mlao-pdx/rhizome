@@ -13,6 +13,7 @@ nav = [
   { "Reference" = [
     { "Glossary" = "reference/glossary.md" },
     { "Inline properties" = "reference/inline-properties.md" },
+    { "Inline property editing and sidebar" = "reference/inline-property-editing-and-sidebar.md" },
     { "Classifier syntax" = "reference/classifier-syntax.md" },
     { "Property types and coercion" = "reference/property-types-and-coercion.md" },
     { "Filter syntax" = "reference/filter-syntax.md" },

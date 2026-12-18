@@ -59,6 +59,8 @@ export {
 export interface RhizomeEditorAppearanceOptions {
 	readonly getCollapsePlainComments?: (() => boolean) | undefined;
 	readonly onRegisterRefresh?: ((refresh: () => void) => void) | undefined;
+	readonly onEditorUpdate?:
+		((view: EditorView, docChanged: boolean, selectionSet: boolean) => void) | undefined;
 }
 
 const TOKEN_DECORATIONS: Readonly<Record<CodeBlockTokenKind, Decoration>> = {
@@ -174,6 +176,13 @@ export function createRhizomeEditorExtension(
 					prevInlineDecos !== nextInlineDecos
 				) {
 					this.decorations = this.computeDecorations(update.view);
+				}
+				if (update.docChanged || update.selectionSet) {
+					appearanceOptions?.onEditorUpdate?.(
+						update.view,
+						update.docChanged,
+						update.selectionSet,
+					);
 				}
 			}
 

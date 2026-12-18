@@ -16,9 +16,9 @@ Bracket-based inline syntax such as `[rating:: 4.5]` or `(owner:: Ada)` leaks ra
 
 Obsidian natively hides `%%...%%` comments in **Reading view**, **PDF exports**, and **Obsidian Publish**, while keeping the plain-text characters inside your `.md` file on disk. Rhizome builds its [inline properties](../reference/inline-properties.md) directly on top of this built-in Obsidian behavior:
 
-1. **Quiet and badge single properties (`%%.key:: value%%` and `%%!key:: value%%`):**
+1. **Quiet and hidden single properties (`%%.key:: value%%` and `%%!key:: value%%`):**
    - Because the entire property lives inside a single-line `%%...%%` comment, Reading view and PDF exports hide it completely without leaving stray spaces or brackets behind.
-   - While editing in Live Preview, `.` stays subtle and `!` marks properties you want to stand out.
+   - While editing in Live Preview, `.` folds to a subtle `·` badge with a hover preview and click-to-reveal, while `!` stays hidden in the paragraph (with single-step arrow navigation) and remains inspectable anytime in the [Inline properties sidebar](../reference/inline-property-editing-and-sidebar.md#inline-properties-sidebar) or Source mode.
 2. **Highlighted prose spans (`%%~key::%%visible text%%%%`):**
    - Instead of putting your sentence _inside_ a comment, `~` places **two separate comments** around normal Markdown prose:
      ```markdown

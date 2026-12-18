@@ -18,6 +18,7 @@ import type {
 	BddAssertionsInput,
 	BddAssertionsOutput,
 	BddEditorInspectionOutput,
+	BddInlinePropertiesSidebarReport,
 	BddNoteDomSnapshot,
 	BddQuerySnapshot,
 } from './probes/bdd-assertions';
@@ -135,6 +136,21 @@ export async function runLiveVaultQuery(query: string): Promise<BddQuerySnapshot
 		);
 	}
 	return env.data;
+}
+
+/** Inspects the live DOM of the open `rhizome-inline-properties` sidebar leaf via `bdd-assertions`. */
+export async function inspectInlinePropertiesSidebarDom(): Promise<BddInlinePropertiesSidebarReport> {
+	const env = await runProbe<BddAssertionsOutput>('bdd-assertions', {
+		action: 'inspectInlinePropertiesSidebar',
+	} satisfies BddAssertionsInput);
+	if (!env.ok || env.data.action !== 'inspectInlinePropertiesSidebar') {
+		throw new Error(
+			!env.ok
+				? `bdd-assertions failed [${env.error.code}]: ${env.error.message}`
+				: 'Unexpected bdd-assertions response variant.',
+		);
+	}
+	return env.data.sidebar;
 }
 
 /** Triggers an Obsidian command by ID via `obsidian-ctl` and settles the plugin. */

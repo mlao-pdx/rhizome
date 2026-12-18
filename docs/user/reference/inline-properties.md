@@ -2,19 +2,19 @@
 
 Rhizome indexes metadata written directly inside your note's prose using comment-wrapped properties (`.`, `!`, `~`), bare Markdown list items (`- key:: value`), and legacy Dataview fields (`[key:: value]`), alongside standalone `◊prepend` and `◊append` position markers for templates.
 
-For why Rhizome uses Obsidian comments, see [Why inline properties use comments](../explanation/why-inline-properties-use-comments.md). For adding contexts (`>`) or alternates (`|`) before `::`, see [Classifier syntax](classifier-syntax.md).
+For why Rhizome uses Obsidian comments, see [Why inline properties use comments](../explanation/why-inline-properties-use-comments.md). For Live Preview badges, authoring commands, quick fixes, and the **Inline properties** sidebar, see [Inline property editing and sidebar](inline-property-editing-and-sidebar.md). For adding contexts (`>`) or alternates (`|`) before `::`, see [Classifier syntax](classifier-syntax.md).
 
 ---
 
 ## Inline property forms and position markers
 
-| Form                       | Syntax                            | Reading view & PDF export                    | Editing role                            |
-| :------------------------- | :-------------------------------- | :------------------------------------------- | :-------------------------------------- |
-| **Quiet single (`.`)**     | `%%.owner:: Ada Lovelace%%`       | Completely hidden                            | Quiet mid-paragraph metadata            |
-| **Badge single (`!`)**     | `%%!milestone:: Beta Freeze%%`    | Completely hidden                            | Prominent inline property               |
-| **Highlighted pair (`~`)** | `%%~summary::%%Visible prose%%%%` | Wrapper comments hidden; prose stays visible | Annotates a sentence or phrase in place |
-| **Bare list**              | `- progress:: 75%`                | Visible as a normal bullet item              | Clean list-based note metadata          |
-| **Position marker**        | `%% ◊append — log %%`             | Completely hidden                            | Marks where a template inserts content  |
+| Form                       | Syntax                            | Reading view & PDF export                    | Editing role                                               |
+| :------------------------- | :-------------------------------- | :------------------------------------------- | :--------------------------------------------------------- |
+| **Quiet single (`.`)**     | `%%.owner:: Ada Lovelace%%`       | Completely hidden                            | Folds to a subtle `·` badge in Live Preview                |
+| **Hidden single (`!`)**    | `%%!milestone:: Beta Freeze%%`    | Completely hidden                            | Hidden in Live Preview (reveal via sidebar or Source mode) |
+| **Highlighted pair (`~`)** | `%%~summary::%%Visible prose%%%%` | Wrapper comments hidden; prose stays visible | Annotates a sentence or phrase in place                    |
+| **Bare list**              | `- progress:: 75%`                | Visible as a normal bullet item              | Clean list-based note metadata                             |
+| **Position marker**        | `%% ◊append — log %%`             | Completely hidden                            | Marks where a template inserts content                     |
 
 ### Self-contained example
 
@@ -154,7 +154,7 @@ Outside comments and code blocks, Rhizome reads non-nested `[key:: value]` and `
 
 ## Troubleshooting malformed inline properties
 
-If a sigiled comment (`%%.`, `%%!`, `%%~`) or position marker is mistyped, Rhizome leaves your surrounding prose untouched and reports the specific issue:
+If a sigiled comment (`%%.`, `%%!`, `%%~`) or position marker is mistyped, Rhizome leaves your surrounding prose untouched and underlines the issue in the editor with one-click quick fixes where available (see [Editor diagnostics and quick fixes](inline-property-editing-and-sidebar.md#editor-diagnostics-and-quick-fixes)):
 
 | Issue                              | Cause and fix                                                                                                                                |
 | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |

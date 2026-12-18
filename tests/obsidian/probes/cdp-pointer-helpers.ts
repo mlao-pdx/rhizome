@@ -3,7 +3,7 @@ import { resolveLeafViewMode } from './bdd-probe-helpers';
 import { type ProbeCdpBridge, ProbeError } from './probe-harness';
 
 /** Target container scope when resolving a CSS selector for Rung 1 mouse/scroll events. */
-export type CdpSelectorScope = 'auto' | 'leaf' | 'modal' | 'suggest';
+export type CdpSelectorScope = 'auto' | 'leaf' | 'modal' | 'suggest' | 'sidebar';
 
 /** Pointer/scroll target options shared across `hover`, `click`, and `scroll`. */
 export interface CdpTargetOptions {
@@ -46,6 +46,7 @@ export function resolvePointerCoords(
 	const rootsByScope: Record<CdpSelectorScope, HTMLElement[]> = {
 		suggest: queryEls('.suggestion-container'),
 		modal: queryEls('.modal-container'),
+		sidebar: queryEls('.rhizome-inline-properties-view'),
 		leaf: leafRoots,
 		auto: [
 			...queryEls('.cm-tooltip'),

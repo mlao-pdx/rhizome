@@ -635,7 +635,7 @@ Chunk `5.0` aligns carrier-scoped classifier parsing (`pair` `~` + `.(...)` full
   - Implement collapsed `!` (`single` properties and `!` `PositionMarkers`, preserving standalone line breaks) with `Decoration.replace`, `EditorView.atomicRanges`, and caret/deletion transaction filters: single caret stop across collapsed `!` (and adjacent collapsed `!` spans), single-character Left/Right arrow traversal, typing landing outside on the arrival side, bare-caret Backspace/Delete deleting the visible character beyond the hidden span, reveal-on-selection-overlap / programmatic jump / live creation at caret, and visibility freeze across active IME composition (`compositionstart` .. `compositionend`).
 - **Done Gate:** `npm test`, `npm run check:health`, and `npm run test:obsidian` (live Rung 1 CDP arrow-key, Backspace/Delete, range-selection, and IME composition `.feature` scenarios) pass.
 
-### `[ ]` Chunk 5.4 — Read-Only Inline Properties Sidebar View & Stage 5 Reference Docs
+### `[x]` Chunk 5.4 — Read-Only Inline Properties Sidebar View & Stage 5 Reference Docs
 
 - **Depends on:** `5.3`, `2.0b`
 - **Authoritative Specs:** `docs/spec/Rendering, Editor, and Sidebar Specification.md` (§3), `docs/spec/User Documentation Pipeline Specification.md` (§2, §4.2)

@@ -49,6 +49,7 @@ export class Plugin {
 	readonly editorSuggests: unknown[] = [];
 	readonly commands: unknown[] = [];
 	readonly editorExtensions: unknown[] = [];
+	readonly views = new Map<string, (leaf: unknown) => unknown>();
 
 	constructor(app: unknown, manifest: unknown) {
 		this.app = app;
@@ -65,6 +66,23 @@ export class Plugin {
 
 	registerEvent(eventRef: unknown): void {
 		this.registeredEvents.push(eventRef);
+		this.register(() => {
+			(eventRef as { off?: () => void } | null)?.off?.();
+		});
+	}
+
+	registerView(type: string, viewCreator: (leaf: unknown) => unknown): void {
+		this.views.set(type, viewCreator);
+		const appRegistry = (
+			this.app as { __mockViewRegistry?: Map<string, (leaf: unknown) => unknown> } | null
+		)?.__mockViewRegistry;
+		appRegistry?.set(type, viewCreator);
+		this.register(() => {
+			this.views.delete(type);
+			if (appRegistry?.get(type) === viewCreator) {
+				appRegistry.delete(type);
+			}
+		});
 	}
 
 	registerDomEvent(
@@ -980,20 +998,135 @@ export class TFile extends TAbstractFile {
 	deleted?: boolean;
 }
 
+export class ItemView {
+	app: unknown;
+	leaf: unknown;
+	icon = '';
+	navigation = true;
+	containerEl: MockElement;
+	contentEl: MockElement;
+	readonly cleanups: Array<() => unknown> = [];
+	readonly registeredEvents: unknown[] = [];
+	readonly domEvents: Array<{
+		el: unknown;
+		type: string;
+		callback: (...args: unknown[]) => unknown;
+	}> = [];
+	unloaded = false;
+
+	constructor(leaf: unknown) {
+		this.leaf = leaf;
+		this.app = (leaf as { app?: unknown } | null)?.app;
+		this.containerEl = new MockElement('div', { cls: 'view-content-wrapper' });
+		this.containerEl.createDiv({ cls: 'view-header' });
+		this.contentEl = this.containerEl.createDiv({ cls: 'view-content' });
+	}
+
+	getViewType(): string {
+		return '';
+	}
+
+	getDisplayText(): string {
+		return '';
+	}
+
+	getIcon(): string {
+		return this.icon;
+	}
+
+	register(cb: () => unknown): void {
+		this.cleanups.push(cb);
+	}
+
+	registerEvent(eventRef: unknown): void {
+		this.registeredEvents.push(eventRef);
+		this.register(() => {
+			(eventRef as { off?: () => void } | null)?.off?.();
+		});
+	}
+
+	registerDomEvent(
+		el: unknown,
+		type: string,
+		callback: (...args: unknown[]) => unknown,
+		options?: unknown,
+	): void {
+		const record = { el, type, callback };
+		this.domEvents.push(record);
+		const target = el as {
+			addEventListener?: (t: string, cb: (...a: unknown[]) => unknown, o?: unknown) => void;
+			removeEventListener?: (
+				t: string,
+				cb: (...a: unknown[]) => unknown,
+				o?: unknown,
+			) => void;
+		} | null;
+		if (target && typeof target.addEventListener === 'function') {
+			target.addEventListener(type, callback, options);
+		}
+		this.register(() => {
+			const idx = this.domEvents.indexOf(record);
+			if (idx !== -1) {
+				this.domEvents.splice(idx, 1);
+			}
+			if (target && typeof target.removeEventListener === 'function') {
+				target.removeEventListener(type, callback, options);
+			}
+		});
+	}
+
+	protected async onOpen(): Promise<void> {}
+
+	protected async onClose(): Promise<void> {}
+
+	async open(): Promise<void> {
+		this.unloaded = false;
+		await this.onOpen();
+	}
+
+	async close(): Promise<void> {
+		if (this.unloaded) {
+			return;
+		}
+		this.unloaded = true;
+		for (const cb of [...this.cleanups]) {
+			cb();
+		}
+		this.cleanups.length = 0;
+		await this.onClose();
+	}
+
+	onunload(): void {}
+
+	unload(): void {
+		void this.close();
+		this.onunload();
+	}
+}
+
 export class MarkdownView {
 	file: TFile | null = null;
 	leaf: unknown = null;
 	containerEl: unknown = null;
 	mode: 'source' | 'preview' = 'source';
+	data = '';
+	getViewType(): string {
+		return 'markdown';
+	}
 	getMode(): 'source' | 'preview' {
 		return this.mode;
+	}
+	getViewData(): string {
+		return this.data.length > 0 ? this.data : (this.editor.getValue?.() ?? '');
 	}
 	editor: {
 		setCursor?: (pos: { line: number; ch: number }) => void;
 		getCursor?: (pos?: string) => { line: number; ch: number };
 		getValue?: () => string;
 		posToOffset?: (pos: { line: number; ch: number }) => number;
+		offsetToPos?: (offset: number) => { line: number; ch: number };
 		replaceSelection?: (text: string) => void;
+		focus?: () => void;
 		cm?: unknown;
 	} = {};
 }
@@ -1049,10 +1182,22 @@ function createEventBus() {
 				listeners.set(event, list);
 			}
 			list.push(callback);
-			return { event, callback };
+			return {
+				event,
+				callback,
+				off: () => {
+					const idx = list.indexOf(callback);
+					if (idx !== -1) {
+						list.splice(idx, 1);
+					}
+				},
+			};
+		},
+		offref: (ref: unknown) => {
+			(ref as { off?: () => void } | null)?.off?.();
 		},
 		trigger: (event: string, ...args: unknown[]) => {
-			for (const cb of listeners.get(event) ?? []) {
+			for (const cb of [...(listeners.get(event) ?? [])]) {
 				cb(...args);
 			}
 		},
@@ -1109,24 +1254,114 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		getCache: (path: string): unknown => metadataCache.getFileCache({ path }),
 		getFirstLinkpathDest: () => null,
 		on: metadataEvents.on,
+		offref: metadataEvents.offref,
 		trigger: metadataEvents.trigger,
 	};
 	const folders = options.folders ?? [];
-	let activeLeaf: {
-		view: MarkdownView;
-		openFile: (file: TFile, openState?: { active?: boolean }) => Promise<void>;
-	} | null = null;
-	const createDefaultLeaf = () => {
-		const view = new MarkdownView();
-		const leaf = {
-			view,
-			openFile: async (file: TFile, openState?: { active?: boolean }): Promise<void> => {
-				view.file = file;
+	const mockViewRegistry = new Map<string, (leaf: unknown) => unknown>();
+	interface MockLeaf {
+		app: unknown;
+		view: unknown;
+		openFile: (
+			file: TFile,
+			openState?: { active?: boolean; state?: Record<string, unknown> },
+		) => Promise<void>;
+		getViewState: () => { type: string; state: Record<string, unknown> };
+		setViewState: (
+			vs: { type: string; state?: Record<string, unknown>; active?: boolean },
+			eState?: { focus?: boolean },
+		) => Promise<void>;
+		detach: () => void;
+	}
+	const openLeaves: MockLeaf[] = [];
+	const revealedLeaves: unknown[] = [];
+	let activeLeaf: MockLeaf | null = null;
+	let appRef: unknown = null;
+	const createDefaultLeaf = (): MockLeaf => {
+		const mdView = new MarkdownView();
+		mdView.containerEl = new MockElement('div', { cls: 'view-content' });
+		let currentType = 'markdown';
+		let currentState: Record<string, unknown> = { mode: 'source', source: false };
+		const leaf: MockLeaf = {
+			app: appRef,
+			view: mdView,
+			openFile: async (
+				file: TFile,
+				openState?: { active?: boolean; state?: Record<string, unknown> },
+			): Promise<void> => {
+				if (!(leaf.view instanceof MarkdownView)) {
+					await (leaf.view as { close?: () => Promise<void> } | null)?.close?.();
+					const nextMd = new MarkdownView();
+					nextMd.leaf = leaf;
+					nextMd.containerEl = new MockElement('div', { cls: 'view-content' });
+					leaf.view = nextMd;
+				}
+				const targetView = leaf.view as MarkdownView;
+				targetView.file = file;
+				currentType = 'markdown';
+				if (openState?.state) {
+					currentState = { ...currentState, ...openState.state };
+					targetView.mode = currentState.mode === 'preview' ? 'preview' : 'source';
+				}
+				if (!openLeaves.includes(leaf)) {
+					openLeaves.push(leaf);
+				}
 				if (openState?.active !== false) {
 					activeLeaf = leaf;
 				}
 			},
+			getViewState: () => ({
+				type: currentType,
+				state: { ...currentState },
+			}),
+			setViewState: async (vs, eState) => {
+				const prevType = currentType;
+				currentType = vs.type;
+				currentState = { ...(vs.state ?? {}) };
+				if (vs.type === 'markdown') {
+					if (!(leaf.view instanceof MarkdownView)) {
+						await (leaf.view as { close?: () => Promise<void> } | null)?.close?.();
+						const nextMd = new MarkdownView();
+						nextMd.leaf = leaf;
+						nextMd.containerEl = new MockElement('div', { cls: 'view-content' });
+						leaf.view = nextMd;
+					}
+					(leaf.view as MarkdownView).mode =
+						currentState.mode === 'preview' ? 'preview' : 'source';
+				} else if (vs.type !== prevType || !(leaf.view instanceof ItemView)) {
+					await (leaf.view as { close?: () => Promise<void> } | null)?.close?.();
+					const creator = mockViewRegistry.get(vs.type);
+					if (creator) {
+						const created = creator(leaf);
+						leaf.view = created;
+						await (created as { open?: () => Promise<void> } | null)?.open?.();
+					} else {
+						leaf.view = {
+							leaf,
+							getViewType: () => vs.type,
+						};
+					}
+				}
+				if (!openLeaves.includes(leaf)) {
+					openLeaves.push(leaf);
+				}
+				if (vs.active === true || eState?.focus === true) {
+					activeLeaf = leaf;
+				}
+			},
+			detach: () => {
+				const idx = openLeaves.indexOf(leaf);
+				if (idx !== -1) {
+					openLeaves.splice(idx, 1);
+				}
+				if (activeLeaf === leaf) {
+					activeLeaf = openLeaves[openLeaves.length - 1] ?? null;
+				}
+				void (leaf.view as { close?: () => Promise<void> } | null)?.close?.();
+			},
 		};
+		mdView.leaf = leaf;
+		openLeaves.push(leaf);
 		return leaf;
 	};
 	const vault: Record<string, unknown> = {
@@ -1213,9 +1448,11 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 			return root;
 		},
 		on: vaultEvents.on,
+		offref: vaultEvents.offref,
 		trigger: vaultEvents.trigger,
 	};
-	return {
+	const appObj = {
+		__mockViewRegistry: mockViewRegistry,
 		loadLocalStorage: () => 'en',
 		fileManager: {
 			getNewFileParent: () => ({ path: '' }),
@@ -1223,6 +1460,7 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		vault,
 		metadataCache,
 		workspace: {
+			revealedLeaves,
 			layoutReady: true,
 			onLayoutReady: (cb: () => unknown) => {
 				cb();
@@ -1232,24 +1470,38 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 				activeLeaf = leaf;
 				return leaf;
 			},
+			getRightLeaf: (_split: boolean) => createDefaultLeaf(),
 			getMostRecentLeaf: () => activeLeaf,
 			setActiveLeaf: (leaf: unknown) => {
-				activeLeaf = leaf as typeof activeLeaf;
+				activeLeaf = leaf as MockLeaf | null;
 			},
 			getActiveViewOfType: <T>(type: new (...args: never[]) => T): T | null =>
 				activeLeaf?.view instanceof type ? activeLeaf.view : null,
-			getActiveFile: () => activeLeaf?.view?.file ?? null,
-			getLeavesOfType: (_type: string) => [],
+			getActiveFile: () => (activeLeaf?.view as { file?: TFile | null } | null)?.file ?? null,
+			getLeavesOfType: (type: string) =>
+				openLeaves.filter((l) => l.getViewState().type === type),
+			iterateAllLeaves: (cb: (leaf: unknown) => void) => {
+				for (const leaf of [...openLeaves]) {
+					cb(leaf);
+				}
+			},
 			openLinkText: async (
 				_linktext: string,
 				_sourcePath: string,
 				_newLeaf?: boolean | 'tab' | 'split' | 'window',
 			): Promise<void> => {},
-			revealLeaf: async () => {},
+			revealLeaf: async (leaf?: unknown) => {
+				if (leaf !== undefined) {
+					revealedLeaves.push(leaf);
+				}
+			},
 			on: workspaceEvents.on,
+			offref: workspaceEvents.offref,
 			trigger: workspaceEvents.trigger,
 		},
 	};
+	appRef = appObj;
+	return appObj;
 }
 
 /** Minimal YAML serializer stand-in for `stringifyYaml` imported from `'obsidian'`. */

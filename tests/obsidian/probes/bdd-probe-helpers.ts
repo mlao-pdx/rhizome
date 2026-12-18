@@ -81,7 +81,11 @@ export async function detachScenarioLeaves(
 		}
 		leaf.detach();
 	}
-	return targets.length;
+	const sidebarLeaves = [...app.workspace.getLeavesOfType('rhizome-inline-properties')];
+	for (const sidebarLeaf of sidebarLeaves) {
+		sidebarLeaf.detach();
+	}
+	return targets.length + sidebarLeaves.length;
 }
 
 /**

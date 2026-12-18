@@ -34,6 +34,10 @@ An inline code span starting with `◊` followed by a space and an expression (s
 
 Metadata written inside a note's body using Obsidian comments (`%%.key:: value%%`, `%%!key:: value%%`, `%%~key::%%text%%%%`), a bare list item (`- key:: value`), or a legacy Dataview field (`[key:: value]`). See [Inline properties](inline-properties.md).
 
+### Inline properties sidebar
+
+The read-only **Inline properties** pane opened in Obsidian's right sidebar via **Show inline properties**, listing the open Markdown note's live `Line`, `Key`, `Contexts`, and `Value` rows, highlighting the cursor's current line, and jumping the cursor into any property when selected. See [Inline property editing and sidebar](inline-property-editing-and-sidebar.md#inline-properties-sidebar).
+
 ### Invalid
 
 The state of a user property whose written text cannot be converted to its expected type—such as `%%.priority:: TBD%%` when `priority` is a number. Invalid values do not match `==` or `!=`; match them explicitly with `is invalid`. See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).

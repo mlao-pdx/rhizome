@@ -20,6 +20,10 @@ import {
 } from './bdd-probe-helpers';
 import { extractWorkbenchSnapshot, type RenderedWorkbenchSnapshot } from './bdd-workbench-helpers';
 import {
+	type BddInlinePropertiesSidebarReport,
+	inspectInlinePropertiesSidebar,
+} from './bdd-sidebar-helpers';
+import {
 	assertTestMutationPath,
 	defineProbe,
 	ProbeError,
@@ -28,6 +32,7 @@ import {
 
 export type {
 	BddCm6Snapshot,
+	BddInlinePropertiesSidebarReport,
 	InertNestedCodeblockSnapshot,
 	RenderedCodeblockSnapshot,
 	RenderedWorkbenchSnapshot,
@@ -42,6 +47,9 @@ export type BddAssertionsInput =
 	| {
 			readonly action: 'inspectEditor';
 			readonly path: string;
+	  }
+	| {
+			readonly action: 'inspectInlinePropertiesSidebar';
 	  }
 	| {
 			readonly action: 'runQuery';
@@ -93,8 +101,18 @@ export interface BddQuerySnapshot {
 	readonly matchedPaths: readonly string[];
 }
 
+/** Output returned by `bdd-assertions` when inspecting the Inline Properties Sidebar leaf. */
+export interface BddInlinePropertiesSidebarSnapshot {
+	readonly action: 'inspectInlinePropertiesSidebar';
+	readonly sidebar: BddInlinePropertiesSidebarReport;
+}
+
 /** Union of outputs returned by `bdd-assertions`. */
-export type BddAssertionsOutput = BddNoteDomSnapshot | BddEditorInspectionOutput | BddQuerySnapshot;
+export type BddAssertionsOutput =
+	| BddNoteDomSnapshot
+	| BddEditorInspectionOutput
+	| BddInlinePropertiesSidebarSnapshot
+	| BddQuerySnapshot;
 
 function resolveModeRootElement(leaf: WorkspaceLeaf, mode: BddViewMode): HTMLElement {
 	const containerEl = (leaf.view as { containerEl?: HTMLElement }).containerEl;
@@ -137,6 +155,13 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 		return {
 			action: 'runQuery',
 			matchedPaths: [...(res.match ?? []).map((m) => m.file.path)].sort(),
+		};
+	}
+
+	if (input.action === 'inspectInlinePropertiesSidebar') {
+		return {
+			action: 'inspectInlinePropertiesSidebar',
+			sidebar: inspectInlinePropertiesSidebar(app),
 		};
 	}
 

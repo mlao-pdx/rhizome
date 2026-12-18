@@ -150,6 +150,7 @@ export class MockElement {
 	max = '';
 	rows = 0;
 	validity?: { badInput?: boolean } | undefined;
+	readonly scrollIntoViewCalls: unknown[] = [];
 	private readonly attrs = new Map<string, string>();
 	private readonly cssProps = new Map<string, string>();
 	private readonly listeners = new Map<string, Set<(evt: unknown) => void>>();
@@ -183,6 +184,15 @@ export class MockElement {
 
 	set className(next: string) {
 		this.classList.setFromString(next);
+	}
+
+	get tabIndex(): number {
+		const raw = this.attrs.get('tabindex');
+		return raw !== undefined ? Number(raw) : -1;
+	}
+
+	set tabIndex(next: number) {
+		this.attrs.set('tabindex', String(next));
 	}
 
 	get children(): MockElement[] {
@@ -280,6 +290,10 @@ export class MockElement {
 		this.selected = true;
 	}
 
+	scrollIntoView(options?: unknown): void {
+		this.scrollIntoViewCalls.push(options);
+	}
+
 	empty(): void {
 		for (const child of this.childNodes) {
 			child.parentElement = null;
@@ -363,6 +377,14 @@ export class MockElement {
 		};
 		for (const cb of [...(this.listeners.get(type) ?? [])]) {
 			cb(evt);
+		}
+		let cur: MockElement | null =
+			init.bubbles !== false && !propagationStopped ? this.parentElement : null;
+		while (cur !== null && !propagationStopped) {
+			for (const cb of [...(cur.listeners.get(type) ?? [])]) {
+				cb(evt);
+			}
+			cur = cur.parentElement;
 		}
 		return { defaultPrevented, propagationStopped };
 	}
