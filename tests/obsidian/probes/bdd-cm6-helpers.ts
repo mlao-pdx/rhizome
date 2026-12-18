@@ -1,7 +1,13 @@
 import type { EditorSelection } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { WorkspaceLeaf } from 'obsidian';
+import {
+	type BddInlinePropertyDecorationInfo,
+	extractInlinePropertyDecorations,
+} from './bdd-inline-decorations-helpers';
 import { type ProbeCmBridge, ProbeError } from './probe-harness';
+
+export type { BddInlinePropertyDecorationInfo };
 
 /** Zero-based `{ line, ch }` editor position or UTF-16 character offset. */
 export type BddEditorPosition = { readonly line: number; readonly ch: number } | number;
@@ -56,6 +62,7 @@ export interface BddCm6Snapshot {
 	readonly selections: readonly BddResolvedRange[];
 	readonly diagnostics: readonly BddLintDiagnosticSnapshot[];
 	readonly replacedInlineWidgets: readonly BddCm6InlineWidgetInfo[];
+	readonly inlinePropertyDecorations: readonly BddInlinePropertyDecorationInfo[];
 	readonly revealedInlineSources: readonly string[];
 }
 
@@ -264,6 +271,7 @@ export async function inspectCm6Snapshot(
 		selections,
 		diagnostics,
 		replacedInlineWidgets,
+		inlinePropertyDecorations: extractInlinePropertyDecorations(view),
 		revealedInlineSources,
 	};
 }

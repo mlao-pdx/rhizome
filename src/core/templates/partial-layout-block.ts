@@ -32,7 +32,7 @@ export interface ExtractSinglePartialOrLayoutBlockOptions {
 }
 
 const FRONTMATTER_DO_NOT_INDEX_RE =
-	/(?:^|\r?\n)◊Rhizome\s*:\s*(?:\r?\n[ \t]+["']?001["']?\s*:|\{[^\r\n}]*["']?001["']?\s*:)/;
+	/(?:^|\r?\n)["']?◊Rhizome["']?\s*:\s*(?:\r?\n[ \t]+["']?001["']?\s*:|\{[^\r\n}]*["']?001["']?\s*:)/;
 
 export function hasDoNotIndexFrontmatterText(raw: string): boolean {
 	if (!raw.includes('◊Rhizome')) return false;

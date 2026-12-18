@@ -255,9 +255,7 @@ function rangesTouch(ranges: readonly SelectionRange[], from: number, to: number
 export function collectActiveProseInlineLintDiagnostics(
 	doc: Text,
 	selectionRanges?: readonly SelectionRange[],
-	enabled = true,
 ): readonly Diagnostic[] {
-	if (!enabled) return [];
 	const candidates = getCachedProseInlineLintCandidates(doc);
 	if (candidates.length === 0) return [];
 	if (!selectionRanges || selectionRanges.length === 0)

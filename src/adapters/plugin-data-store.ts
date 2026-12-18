@@ -154,6 +154,7 @@ export function mergeSettings(
 				configDir,
 			}),
 			excludedFolders: normalizeExcludedFolders(defaults.excludedFolders, [], configDir),
+			collapsePlainComments: Boolean(defaults.collapsePlainComments),
 		};
 	}
 	const candidate = raw as Partial<Record<keyof RhizomeSettings, unknown>>;
@@ -185,6 +186,10 @@ export function mergeSettings(
 			defaults.excludedFolders,
 			configDir,
 		),
+		collapsePlainComments:
+			typeof candidate.collapsePlainComments === 'boolean'
+				? candidate.collapsePlainComments
+				: Boolean(defaults.collapsePlainComments),
 		loggingEnabled:
 			typeof candidate.loggingEnabled === 'boolean'
 				? candidate.loggingEnabled

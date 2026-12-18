@@ -26,6 +26,10 @@ import {
 	hostInlineRefreshEffect,
 	setCompositionFrozenEffect,
 } from './rhizome-inline-live-preview';
+import {
+	createInlinePropertyLivePreviewExtension,
+	getInlinePropertyLivePreviewDecorations,
+} from './rhizome-inline-property-live-preview';
 import { findRhizomeInlineSpans } from './rhizome-inline-spans';
 import { createRhizomeLintExtension } from './rhizome-lint';
 import { createRhizomeProseTypingAidsExtension } from './rhizome-prose-typing-aids';
@@ -37,7 +41,21 @@ export {
 	getCachedRhizomeInlineSpans,
 	type ScannedInlineSpan,
 } from './rhizome-inline-spans';
-export { getInlineLivePreviewDecorations, hostInlineRefreshEffect, setCompositionFrozenEffect };
+export {
+	getInlineLivePreviewDecorations,
+	getInlinePropertyLivePreviewDecorations,
+	hostInlineRefreshEffect,
+	setCompositionFrozenEffect,
+};
+
+/**
+ * Appearance options wired into `createRhizomeEditorExtension` for Live Preview comment/property
+ * decorations and cross-editor refresh.
+ */
+export interface RhizomeEditorAppearanceOptions {
+	readonly getCollapsePlainComments?: (() => boolean) | undefined;
+	readonly onRegisterRefresh?: ((refresh: () => void) => void) | undefined;
+}
 
 const TOKEN_DECORATIONS: Readonly<Record<CodeBlockTokenKind, Decoration>> = {
 	'liquid-delimiter': Decoration.mark({ class: 'cm-rhizome-tok-liquid-delimiter' }),
@@ -75,6 +93,7 @@ export function createRhizomeEditorExtension(
 	propertyTypeStore?: VaultPropertyTypeStore,
 	abortSignal?: AbortSignal,
 	getTemplateFolderConfig?: () => TemplateFolderConfig,
+	appearanceOptions?: RhizomeEditorAppearanceOptions,
 ): Extension {
 	void logger;
 	const activeViews = new Set<EditorView>();
@@ -84,6 +103,7 @@ export function createRhizomeEditorExtension(
 			view.dispatch({ effects: configRefreshEffect.of(undefined) });
 		}
 	};
+	appearanceOptions?.onRegisterRefresh?.(dispatchConfigRefreshToActiveViews);
 	const analysisCache = createRhizomeAnalysisCache(
 		app,
 		backlinkIndex,
@@ -238,6 +258,10 @@ export function createRhizomeEditorExtension(
 		);
 	}
 	extensions.push(
+		createInlinePropertyLivePreviewExtension({
+			getCollapsePlainComments: appearanceOptions?.getCollapsePlainComments,
+			configRefreshEffect,
+		}),
 		createRhizomeProseTypingAidsExtension(),
 		highlighterPlugin,
 		createRhizomeLintExtension(

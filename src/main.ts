@@ -55,6 +55,7 @@ export default class RhizomePlugin extends Plugin {
 	renderSentinelStore!: RenderSentinelStore;
 	previewInputStore!: TemplatePreviewInputStore;
 	private unloadAbortController: AbortController | null = null;
+	private refreshEditorAppearance: (() => void) | null = null;
 
 	override async onload() {
 		this.unloadAbortController?.abort();
@@ -126,6 +127,7 @@ export default class RhizomePlugin extends Plugin {
 		);
 		this.indexCoordinator = new VaultIndexCoordinator(this);
 		this.register(() => {
+			this.refreshEditorAppearance = null;
 			this.propertyTypeStore.dispose();
 			this.iconAdapter.clear();
 			this.activeQueryRoster.clear();
@@ -164,6 +166,12 @@ export default class RhizomePlugin extends Plugin {
 				this.propertyTypeStore,
 				unloadAbortController.signal,
 				() => this.getTemplateFolderConfig(),
+				{
+					getCollapsePlainComments: () => this.settings.collapsePlainComments,
+					onRegisterRefresh: (fn) => {
+						this.refreshEditorAppearance = fn;
+					},
+				},
 			),
 		);
 
@@ -206,6 +214,9 @@ export default class RhizomePlugin extends Plugin {
 	}
 	handleRhizomeFolderChanged(): void {
 		this.indexCoordinator.handleRhizomeFolderChanged();
+	}
+	handleEditorAppearanceSettingsChanged(): void {
+		this.refreshEditorAppearance?.();
 	}
 	getTemplateFolderConfig(): TemplateFolderConfig {
 		return { rhizomeFolder: this.settings.rhizomeFolder, configDir: this.app.vault.configDir };

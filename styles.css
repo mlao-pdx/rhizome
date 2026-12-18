@@ -76,7 +76,7 @@
 
 .cm-rhizome-tooltip-badge-error {
 	background-color: var(--background-modifier-error);
-	color: var(--text-on-accent, #ffffff);
+	color: var(--text-on-accent);
 }
 
 .cm-rhizome-tooltip-badge-warning {
@@ -86,12 +86,12 @@
 
 .cm-rhizome-tooltip-badge-info {
 	background-color: var(--color-blue, var(--interactive-accent));
-	color: var(--text-on-accent, #ffffff);
+	color: var(--text-on-accent);
 }
 
 .cm-rhizome-tooltip-badge-hint {
 	background-color: var(--interactive-accent);
-	color: var(--text-on-accent, #ffffff);
+	color: var(--text-on-accent);
 }
 
 .cm-rhizome-tooltip-code {
@@ -604,4 +604,61 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 .rhizome-suggest-multi-status {
 	color: var(--text-muted);
 	font-size: var(--font-smallest, 11px);
+}
+
+/* Live Preview inline properties (`~`, `.`, `bare`), `PositionMarkers`, & plain-comment collapse */
+.cm-rhizome-prop-pair-content {
+	color: var(--text-normal);
+	text-decoration-color: var(--text-faint);
+	text-decoration-line: underline;
+	text-decoration-style: dotted;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+}
+
+.cm-rhizome-prop-bare-content,
+.cm-rhizome-prop-bare-empty {
+	text-decoration-color: var(--text-faint);
+	text-decoration-line: underline;
+	text-decoration-style: dotted;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+}
+
+.cm-rhizome-prop-dot-badge,
+.cm-rhizome-prop-pair-empty {
+	border-radius: var(--radius-s, 4px);
+	color: var(--text-muted);
+	cursor: pointer;
+	display: inline-block;
+	font-weight: 600;
+	line-height: 1;
+	padding-inline: 2px;
+	user-select: none;
+}
+
+.cm-rhizome-prop-pair-empty {
+	color: var(--text-faint);
+}
+
+.cm-rhizome-position-marker-badge,
+.cm-rhizome-plain-comment-badge {
+	background-color: var(--background-modifier-hover);
+	border-radius: var(--radius-s, 4px);
+	color: var(--text-faint);
+	cursor: pointer;
+	display: inline-block;
+	font-family: var(--font-monospace);
+	font-size: var(--font-smaller);
+	line-height: 1.1;
+	padding-inline: 4px;
+	user-select: none;
+}
+
+.cm-rhizome-prop-dot-badge:hover,
+.cm-rhizome-prop-pair-empty:hover,
+.cm-rhizome-position-marker-badge:hover,
+.cm-rhizome-plain-comment-badge:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
 }

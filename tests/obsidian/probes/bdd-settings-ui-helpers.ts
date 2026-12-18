@@ -29,6 +29,7 @@ export interface BddSettingsModalSnapshot {
 	readonly templateMappingsValidationError: string | null;
 	readonly excludedFoldersUiRows: readonly string[];
 	readonly excludedFoldersValidationError: string | null;
+	readonly collapsePlainCommentsChecked: boolean | null;
 	readonly loggingToggleChecked: boolean | null;
 }
 
@@ -46,6 +47,7 @@ export type BddSettingsUiAction =
 	| { readonly action: 'addExcludedFolderUi'; readonly value: string }
 	| { readonly action: 'removeExcludedFolderUi'; readonly folder: string }
 	| { readonly action: 'clickSettingsButton'; readonly buttonText: string }
+	| { readonly action: 'toggleCollapsePlainCommentsUi' }
 	| { readonly action: 'toggleDiagnosticsLoggingUi' };
 
 interface InternalSettingManager {
@@ -152,6 +154,15 @@ export function captureSettingsUiSnapshot(
 			).map((el) => norm(el.textContent))
 		: [];
 
+	const plainCollapseItem = findSettingItemByName(
+		pageRoot,
+		'Collapse plain comments in Live Preview',
+	);
+	const plainCollapseContainer =
+		plainCollapseItem?.querySelector<HTMLElement>('.checkbox-container') ?? null;
+	const plainCollapseCheckbox =
+		plainCollapseItem?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
+
 	const toggleItem = findSettingItemByName(pageRoot, 'Write diagnostic logs to vault');
 	const toggleContainer = toggleItem?.querySelector<HTMLElement>('.checkbox-container') ?? null;
 	const toggleCheckbox =
@@ -172,6 +183,10 @@ export function captureSettingsUiSnapshot(
 		templateMappingsValidationError: mappingsState.templateMappingsValidationError,
 		excludedFoldersUiRows: excludedRows,
 		excludedFoldersValidationError: excludedErrEl ? norm(excludedErrEl.textContent) : null,
+		collapsePlainCommentsChecked: plainCollapseContainer
+			? plainCollapseContainer.classList.contains('is-enabled') ||
+				Boolean(plainCollapseCheckbox?.checked)
+			: null,
 		loggingToggleChecked: toggleContainer
 			? toggleContainer.classList.contains('is-enabled') || Boolean(toggleCheckbox?.checked)
 			: null,
@@ -314,6 +329,19 @@ export async function tryExecuteSettingsUiAction(
 			: undefined;
 		if (!btn) throw new ProbeError('OVERLAY_NOT_OPEN', `Button "${act.buttonText}" not found.`);
 		btn.click();
+		return true;
+	}
+	if (act.action === 'toggleCollapsePlainCommentsUi') {
+		const toggleEl = findSettingItemByName(
+			root,
+			'Collapse plain comments in Live Preview',
+		)?.querySelector<HTMLElement>('.checkbox-container');
+		if (!toggleEl)
+			throw new ProbeError(
+				'OVERLAY_NOT_OPEN',
+				'Collapse plain comments in Live Preview toggle is not open.',
+			);
+		toggleEl.click();
 		return true;
 	}
 	if (act.action === 'toggleDiagnosticsLoggingUi') {

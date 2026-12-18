@@ -822,9 +822,19 @@ export function renderResults(
 	}
 }
 
-export function setTooltip(el: HTMLElement, tooltip: string): void {
+export function setTooltip(
+	el: HTMLElement,
+	tooltip: string,
+	options?: { placement?: string; delay?: number },
+): void {
 	if (el && typeof el.setAttribute === 'function') {
 		el.setAttribute('data-tooltip', tooltip);
+		if (options?.placement) {
+			el.setAttribute('data-tooltip-position', options.placement);
+		}
+		if (typeof options?.delay === 'number') {
+			el.setAttribute('data-tooltip-delay', String(options.delay));
+		}
 	}
 }
 

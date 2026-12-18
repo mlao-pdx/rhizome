@@ -22,7 +22,6 @@ export interface RhizomeLintHostOptions {
 	readonly hostPath?: string | null | undefined;
 	readonly folderConfig?: TemplateFolderConfig | undefined;
 	readonly selectionRanges?: readonly SelectionRange[] | undefined;
-	readonly proseLintEnabled?: boolean | undefined;
 }
 
 function renderDiagnosticItemDom(diag: CodeBlockDiagnosticSpan): HTMLElement {
@@ -172,11 +171,7 @@ export function buildRhizomeLintDiagnostics(
 		}
 	}
 
-	for (const diag of collectActiveProseInlineLintDiagnostics(
-		doc,
-		hostOptions?.selectionRanges,
-		hostOptions?.proseLintEnabled ?? true,
-	)) {
+	for (const diag of collectActiveProseInlineLintDiagnostics(doc, hostOptions?.selectionRanges)) {
 		diagnostics.push(diag);
 	}
 

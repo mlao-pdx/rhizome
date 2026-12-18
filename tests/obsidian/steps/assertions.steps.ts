@@ -156,6 +156,37 @@ Then('Live Preview should mount {int} inline expression widget(s)', async (w, co
 Then('Live Preview should reveal raw inline expression {string}', async (w, raw: string) => {
 	expect((await editor(w)).cm6.revealedInlineSources.some((src) => src.includes(raw))).toBe(true);
 });
+Then('Live Preview should have inline decorations:', async (w, table: PickleTable) => {
+	const decos = (await editor(w)).cm6.inlinePropertyDecorations;
+	const rows = table.rows.slice(1).map((r) => ({
+		kind: (r.cells[0]?.value ?? '').trim(),
+		text: r.cells[1]?.value ?? '',
+	}));
+	expect(
+		decos.map((d) => ({ kind: d.kind, text: d.text })),
+		JSON.stringify(decos),
+	).toEqual(rows);
+});
+Then('Live Preview should have no inline property decorations', async (w) => {
+	expect((await editor(w)).cm6.inlinePropertyDecorations).toEqual([]);
+});
+Then('an active tooltip should contain {string}', async (w, expected: string) => {
+	const tooltips = (await dom(w)).activeTooltips;
+	expect(
+		tooltips.some((t) => t.includes(expected)),
+		`tooltips=${JSON.stringify(tooltips)}`,
+	).toBe(true);
+});
+Then('plain comment collapsing should be {word}', async (_w, state: string) => {
+	const mode = expectWord(state, ['enabled', 'disabled'] as const);
+	expect((await inspectPluginStatus()).settings.collapsePlainComments).toBe(mode === 'enabled');
+});
+Then('the Collapse plain comments setting UI should be {word}', async (_w, state: string) => {
+	const mode = expectWord(state, ['checked', 'unchecked'] as const);
+	expect((await inspectScenarioOverlays()).settings.collapsePlainCommentsChecked).toBe(
+		mode === 'checked',
+	);
+});
 Then('the active editor text should contain {string}', async (w, expected: string) => {
 	expect((await editor(w)).cm6.value).toContain(expected);
 });

@@ -8,8 +8,10 @@ import {
 	registerProseInlineCommands,
 	runOrCheckCycleInlineVisibilityMode,
 	runOrCheckWrapSelectionInlineProperty,
+	runTogglePlainCommentCollapse,
 } from '../../src/adapters/prose-inline-commands';
 import type RhizomePlugin from '../../src/main';
+import { DEFAULT_SETTINGS } from '../../src/settings';
 import { TFile } from '../support/mock-obsidian-app';
 
 function createCmBackedMockEditor(initialText: string, selFrom: number, selTo = selFrom) {
@@ -75,6 +77,11 @@ describe('Prose inline property authoring commands', () => {
 			{
 				id: 'cycle-inline-visibility-mode',
 				name: 'Cycle inline visibility mode',
+				hotkeys: undefined,
+			},
+			{
+				id: 'toggle-plain-comment-collapse',
+				name: 'Toggle plain comment collapsing in Live Preview',
 				hotkeys: undefined,
 			},
 		]);
@@ -160,5 +167,52 @@ describe('Prose inline property authoring commands', () => {
 		expect(runOrCheckCycleInlineVisibilityMode(false, hProp.editor)).toBe(true);
 		expect(hProp.getDispatchCount()).toBe(3);
 		expect(hProp.snapshot()).toBe('Plain and %%.^Cost (USD):: 50%%');
+	});
+
+	it('toggles collapsePlainComments, persists settings, refreshes editors, and updates RhizomeSettingTab', async () => {
+		const callOrder: string[] = [];
+		const plugin = {
+			settings: { ...DEFAULT_SETTINGS, collapsePlainComments: false },
+			saveSettings: async () => {
+				callOrder.push('save');
+			},
+			handleEditorAppearanceSettingsChanged: () => {
+				callOrder.push('refresh');
+			},
+			settingTab: {
+				refreshDomState: () => {
+					callOrder.push('refreshDomState');
+				},
+			},
+		} as unknown as RhizomePlugin;
+
+		await runTogglePlainCommentCollapse(plugin);
+		expect(plugin.settings.collapsePlainComments).toBe(true);
+		expect(callOrder).toEqual(['save', 'refresh', 'refreshDomState']);
+
+		// Also delegates to settingTab.setControlValue when available
+		const delegatedKeys: Array<[string, unknown]> = [];
+		const withTabSetControl = {
+			settings: { ...DEFAULT_SETTINGS, collapsePlainComments: true },
+			settingTab: {
+				setControlValue: async (key: string, val: unknown) => {
+					delegatedKeys.push([key, val]);
+					withTabSetControl.settings = {
+						...withTabSetControl.settings,
+						collapsePlainComments: Boolean(val),
+					};
+				},
+				refreshDomState: () => {
+					delegatedKeys.push(['refreshDomState', true]);
+				},
+			},
+		} as unknown as RhizomePlugin;
+
+		await runTogglePlainCommentCollapse(withTabSetControl);
+		expect(withTabSetControl.settings.collapsePlainComments).toBe(false);
+		expect(delegatedKeys).toEqual([
+			['collapsePlainComments', false],
+			['refreshDomState', true],
+		]);
 	});
 });

@@ -115,6 +115,21 @@ When('I toggle diagnostic logging in Settings', async () => {
 	await invokeBddUiOverlays({ action: 'toggleDiagnosticsLoggingUi' });
 });
 
+When('I toggle plain comment collapsing in Settings', async () => {
+	await invokeBddUiOverlays({ action: 'toggleCollapsePlainCommentsUi' });
+});
+
+Given('plain comment collapsing is {word}', async (_world, rawState: string) => {
+	if (rawState !== 'enabled' && rawState !== 'disabled') {
+		throw new Error(`Expected "enabled" or "disabled", received "${rawState}".`);
+	}
+	await invokeBddEditorSettings({
+		action: 'updateSetting',
+		key: 'collapsePlainComments',
+		value: rawState === 'enabled',
+	});
+});
+
 Given('diagnostic logging is {word}', async (_world, rawState: string) => {
 	if (rawState !== 'enabled' && rawState !== 'disabled') {
 		throw new Error(`Expected "enabled" or "disabled", received "${rawState}".`);

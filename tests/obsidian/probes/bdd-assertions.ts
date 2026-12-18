@@ -8,6 +8,11 @@ import {
 	type RenderedCodeblockSnapshot,
 } from './bdd-codeblock-helpers';
 import {
+	type BddRenderedInlineBadgeSnapshot,
+	extractRenderedInlineBadges,
+	readActiveObsidianTooltips,
+} from './bdd-inline-decorations-helpers';
+import {
 	awaitLeafReadingPreviewReady,
 	type BddViewMode,
 	findScenarioLeafForPath,
@@ -66,6 +71,8 @@ export interface BddNoteDomSnapshot {
 	readonly inlineOutputs: readonly string[];
 	readonly inlineErrors: readonly string[];
 	readonly inlineEmptyBadges: readonly string[];
+	readonly inlineBadges: readonly BddRenderedInlineBadgeSnapshot[];
+	readonly activeTooltips: readonly string[];
 	readonly renderedIcons: readonly BddRenderedIconSnapshot[];
 	readonly leakedRawInlineExpressions: readonly string[];
 	readonly leakedReadingCommentSyntax: readonly string[];
@@ -264,6 +271,8 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineOutputs,
 			inlineErrors,
 			inlineEmptyBadges,
+			inlineBadges: extractRenderedInlineBadges(modeRoot),
+			activeTooltips: readActiveObsidianTooltips(),
 			renderedIcons,
 			leakedRawInlineExpressions,
 			leakedReadingCommentSyntax,

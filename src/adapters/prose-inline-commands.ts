@@ -11,6 +11,7 @@ import {
 	getCachedInlineEditorDoc,
 	isRangeExcludedForProseInline,
 } from './codemirror/rhizome-inline-doc-cache';
+import { trackDevPromise } from './dev-quiescence';
 import { getCmEditorView } from './template-cursor-selections';
 
 function offsetToEditorPos(markdown: string, offset: number): EditorPosition {
@@ -250,8 +251,35 @@ export function runOrCheckCycleInlineVisibilityMode(checking: boolean, editor: E
 }
 
 /**
- * Registers Rhizome's prose inline property authoring commands (`wrap-selection-inline-property`
- * and `cycle-inline-visibility-mode`) with zero default hotkeys.
+ * Toggles `plugin.settings.collapsePlainComments`, persists `data.json`, refreshes open CM6
+ * editors, and synchronizes `RhizomeSettingTab` when open.
+ */
+export function runTogglePlainCommentCollapse(plugin: RhizomePlugin): Promise<void> {
+	const next = !plugin.settings.collapsePlainComments;
+	const tab = plugin.settingTab;
+	const run = async (): Promise<void> => {
+		if (tab && typeof tab.setControlValue === 'function') {
+			await tab.setControlValue('collapsePlainComments', next);
+		} else {
+			plugin.settings = { ...plugin.settings, collapsePlainComments: next };
+			await plugin.saveSettings();
+			plugin.handleEditorAppearanceSettingsChanged?.();
+		}
+		if (tab && typeof tab.refreshDomState === 'function') {
+			tab.refreshDomState();
+		} else {
+			tab?.update?.();
+		}
+	};
+	const promise = run();
+	return __DEV__ && plugin.app
+		? trackDevPromise(plugin.app, promise, 'command.togglePlainCommentCollapse')
+		: promise;
+}
+
+/**
+ * Registers Rhizome's prose inline property authoring commands (`wrap-selection-inline-property`,
+ * `cycle-inline-visibility-mode`, and `toggle-plain-comment-collapse`) with zero default hotkeys.
  */
 export function registerProseInlineCommands(plugin: RhizomePlugin): void {
 	plugin.addCommand({
@@ -283,6 +311,14 @@ export function registerProseInlineCommands(plugin: RhizomePlugin): void {
 				return false;
 			}
 			return runOrCheckCycleInlineVisibilityMode(checking, editor);
+		},
+	});
+
+	plugin.addCommand({
+		id: 'toggle-plain-comment-collapse',
+		name: 'Toggle plain comment collapsing in Live Preview',
+		callback: () => {
+			void runTogglePlainCommentCollapse(plugin);
 		},
 	});
 }

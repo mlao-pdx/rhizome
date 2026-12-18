@@ -164,6 +164,7 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 			template: m.template,
 		})),
 		excludedFolders: [...(settings.excludedFolders ?? [])],
+		collapsePlainComments: Boolean(settings.collapsePlainComments),
 		loggingEnabled: settings.loggingEnabled,
 	};
 }

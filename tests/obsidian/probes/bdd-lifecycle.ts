@@ -26,6 +26,7 @@ const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	'newNoteFallbackFolder',
 	'templateMappings',
 	'excludedFolders',
+	'collapsePlainComments',
 ];
 const ALL_SETTINGS_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	...NON_LOGGING_KEYS,
@@ -109,7 +110,7 @@ function dismissAllOpenOverlays(app: App): {
 	for (const s of es?.suggests ?? []) s.close?.();
 	if (typeof document !== 'undefined') {
 		for (const el of Array.from(
-			document.querySelectorAll<HTMLElement>('.suggestion-container, .menu'),
+			document.querySelectorAll<HTMLElement>('.suggestion-container, .menu, .tooltip'),
 		)) {
 			closedSuggests++;
 			el.remove();
@@ -158,6 +159,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		const baselineSettings: RhizomeSettings = {
 			...preRunSettings,
 			excludedFolders: baselineExcluded,
+			collapsePlainComments: false,
 			loggingEnabled: false,
 		};
 		await applySettingsViaSettingTab(plugin, baselineSettings, ALL_SETTINGS_KEYS);

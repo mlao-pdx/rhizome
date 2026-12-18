@@ -294,3 +294,38 @@ When('I click the lint quick-fix {string}', async (world, label: string) => {
 	});
 	world.scratch.lastCdpOutput = res;
 });
+
+function resolveBadgeSelector(rawKind: string): string {
+	if (rawKind === 'dot property') return '.cm-rhizome-prop-dot-badge';
+	if (rawKind === 'position marker') return '.cm-rhizome-position-marker-badge';
+	if (rawKind === 'plain comment') return '.cm-rhizome-plain-comment-badge';
+	if (rawKind === 'empty pair') return '.cm-rhizome-prop-pair-empty';
+	throw new Error(
+		`Unsupported badge kind "${rawKind}". Expected "dot property", "position marker", "plain comment", or "empty pair".`,
+	);
+}
+
+When('I hover the {string} badge at index {int}', async (world, rawKind: string, index: number) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'hover',
+		path,
+		scope: 'leaf',
+		selector: resolveBadgeSelector(rawKind),
+		index,
+		waitMs: 360,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I click the {string} badge at index {int}', async (world, rawKind: string, index: number) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'click',
+		path,
+		scope: 'leaf',
+		selector: resolveBadgeSelector(rawKind),
+		index,
+	});
+	world.scratch.lastCdpOutput = res;
+});

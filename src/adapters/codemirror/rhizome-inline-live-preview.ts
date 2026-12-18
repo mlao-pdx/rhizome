@@ -20,13 +20,14 @@ import { type App, editorInfoField, editorLivePreviewField } from 'obsidian';
 import { evaluateInlineRhizomeExpression } from '@core/templates';
 import type { InlineHostResolver } from '../inline-host-resolver';
 import { resolveEditorHostFile } from './rhizome-analysis-cache';
+import {
+	attachIdempotentCompositionListeners,
+	setCompositionFrozenEffect,
+} from './rhizome-composition-freeze';
 import { getCachedRhizomeInlineSpans, type ScannedInlineSpan } from './rhizome-inline-spans';
 import { InlineRhizomeWidget } from './rhizome-inline-widget';
 
-/**
- * StateEffect toggling IME composition freeze on `inlineLivePreviewField`.
- */
-export const setCompositionFrozenEffect = StateEffect.define<boolean>();
+export { attachIdempotentCompositionListeners, setCompositionFrozenEffect };
 
 /**
  * StateEffect dispatched when the editor's host note metadata, backlinks, or property types change.
@@ -240,22 +241,11 @@ export function createInlineLivePreviewExtension(
 			private readonly abortController = new AbortController();
 			private subscribedPath = '';
 			private unsubscribeHost: (() => void) | null = null;
-			private readonly onCompositionStart: () => void;
-			private readonly onCompositionEnd: () => void;
+			private cleanupComposition: (() => void) | null = null;
 
 			constructor(view: EditorView) {
 				this.view = view;
-				this.onCompositionStart = () => {
-					this.view.dispatch({ effects: setCompositionFrozenEffect.of(true) });
-				};
-				this.onCompositionEnd = () => {
-					this.view.dispatch({ effects: setCompositionFrozenEffect.of(false) });
-				};
-				const dom = (view as { contentDOM?: HTMLElement | undefined }).contentDOM;
-				if (dom && typeof dom.addEventListener === 'function') {
-					dom.addEventListener('compositionstart', this.onCompositionStart);
-					dom.addEventListener('compositionend', this.onCompositionEnd);
-				}
+				this.cleanupComposition = attachIdempotentCompositionListeners(view);
 
 				this.syncSubscription();
 
@@ -279,11 +269,8 @@ export function createInlineLivePreviewExtension(
 				this.abortController.abort();
 				this.unsubscribeHost?.();
 				this.unsubscribeHost = null;
-				const dom = (this.view as { contentDOM?: HTMLElement | undefined }).contentDOM;
-				if (dom && typeof dom.removeEventListener === 'function') {
-					dom.removeEventListener('compositionstart', this.onCompositionStart);
-					dom.removeEventListener('compositionend', this.onCompositionEnd);
-				}
+				this.cleanupComposition?.();
+				this.cleanupComposition = null;
 			}
 
 			private syncSubscription(): void {

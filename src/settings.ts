@@ -1,8 +1,6 @@
 import {
 	App,
-	Modal,
 	PluginSettingTab,
-	Setting,
 	type SettingDefinitionItem,
 	type SettingDefinitionPage,
 } from 'obsidian';
@@ -17,13 +15,19 @@ import {
 import { trackDevPromise } from './adapters/dev-quiescence';
 import { mergeSettings } from './adapters/plugin-data-store';
 import RhizomePlugin from './main';
+import { DiagnosticsLoggingModal } from './ui/diagnostics-logging-modal';
 import {
 	buildExcludedFoldersSettingItems,
 	buildFallbackFolderSettingItem,
 } from './ui/excluded-folders-setting';
 import { buildTemplateMappingsSettingItems } from './ui/template-mappings-setting';
 
-export { isNewNoteDefaultFolderRung, NEW_NOTE_DEFAULT_FOLDER_RUNGS, type NewNoteDefaultFolderRung };
+export {
+	DiagnosticsLoggingModal,
+	isNewNoteDefaultFolderRung,
+	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
+	type NewNoteDefaultFolderRung,
+};
 
 export interface RhizomeSettings {
 	/** Vault-relative root folder owning `/templates`, `/partials`, `/layouts`, and `/logs`. */
@@ -36,6 +40,8 @@ export interface RhizomeSettings {
 	templateMappings: readonly TemplateFolderMapping[];
 	/** Vault-relative folder prefixes excluded from indexing and queries. */
 	excludedFolders: readonly string[];
+	/** Editor: collapse non-property single-line `%% ... %%` comments in Live Preview. Off by default. */
+	collapsePlainComments: boolean;
 	/** Diagnostics: write debug/warn/error logs to the vault. Off by default. */
 	loggingEnabled: boolean;
 }
@@ -46,69 +52,9 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
 	newNoteFallbackFolder: '',
 	templateMappings: Object.freeze([]),
 	excludedFolders: Object.freeze([]),
+	collapsePlainComments: false,
 	loggingEnabled: false,
 };
-
-/**
- * Startup modal shown via `workspace.onLayoutReady` when diagnostic logging
- * is still enabled from a previous session, preventing silent disk usage.
- */
-export class DiagnosticsLoggingModal extends Modal {
-	constructor(
-		app: App,
-		private readonly plugin: RhizomePlugin,
-	) {
-		super(app);
-	}
-
-	override onOpen(): void {
-		const { contentEl } = this;
-		contentEl.empty();
-
-		this.setTitle('Diagnostic logging is enabled');
-
-		contentEl.createEl('p', {
-			text:
-				`Rhizome is currently writing diagnostic logs to ${this.plugin.loggerAdapter.logsFolderPath}/. ` +
-				'Turn logging off when you are not actively troubleshooting so log files do not accumulate on disk.',
-		});
-
-		new Setting(contentEl)
-			.addButton((button) =>
-				button
-					.setCta()
-					.setButtonText('Turn off logging')
-					.onClick(() => {
-						const savePromise = (async () => {
-							this.plugin.settings.loggingEnabled = false;
-							await this.plugin.saveSettings();
-							await this.plugin.loggerAdapter?.recordLoggingStateChange(false);
-							this.close();
-						})();
-						return __DEV__
-							? trackDevPromise(this.app, savePromise, 'diagnosticsModal.turnOff')
-							: savePromise;
-					}),
-			)
-			.addButton((button) =>
-				button.setButtonText('Continue logging').onClick(() => {
-					const savePromise = (async () => {
-						this.plugin.settings.loggingEnabled = true;
-						await this.plugin.saveSettings();
-						await this.plugin.loggerAdapter?.ensureLogsDirectory();
-						this.close();
-					})();
-					return __DEV__
-						? trackDevPromise(this.app, savePromise, 'diagnosticsModal.continue')
-						: savePromise;
-				}),
-			);
-	}
-
-	override onClose(): void {
-		this.contentEl.empty();
-	}
-}
 
 export class RhizomeSettingTab extends PluginSettingTab {
 	plugin: RhizomePlugin;
@@ -167,6 +113,8 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				if (excludedChanged) {
 					await this.plugin.handleExcludedFoldersChanged?.();
 				}
+			} else if (key === 'collapsePlainComments') {
+				this.plugin.handleEditorAppearanceSettingsChanged?.();
 			}
 			if (key === 'loggingEnabled') {
 				if (this.plugin.settings.loggingEnabled !== prevLoggingEnabled) {
@@ -263,6 +211,21 @@ export class RhizomeSettingTab extends PluginSettingTab {
 									await this.plugin.rebuildIndex();
 								}),
 							);
+						},
+					},
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Editor',
+				items: [
+					{
+						name: 'Collapse plain comments in Live Preview',
+						desc: 'Replaces single-line Markdown comments with a compact badge and hover preview while editing.',
+						control: {
+							type: 'toggle',
+							key: 'collapsePlainComments',
+							defaultValue: DEFAULT_SETTINGS.collapsePlainComments,
 						},
 					},
 				],

@@ -21,6 +21,7 @@ const DEFAULTS: RhizomeSettings = {
 	newNoteFallbackFolder: '',
 	templateMappings: Object.freeze([]),
 	excludedFolders: Object.freeze([]),
+	collapsePlainComments: false,
 	loggingEnabled: false,
 };
 
@@ -64,6 +65,20 @@ describe('PluginDataStore.loadSettings', () => {
 	it('treats garbage as defaults rather than throwing', async () => {
 		const { store } = createStore('not-an-object');
 		expect(await store.loadSettings()).toEqual(DEFAULTS);
+	});
+
+	it('normalizes collapsePlainComments to boolean with false default', async () => {
+		const enabled = createStore({ settings: { collapsePlainComments: true } });
+		expect((await enabled.store.loadSettings()).collapsePlainComments).toBe(true);
+
+		const invalid = createStore({ settings: { collapsePlainComments: 'yes' } });
+		expect((await invalid.store.loadSettings()).collapsePlainComments).toBe(false);
+
+		const mergedWithTrueDefault = mergeSettings(
+			{ ...DEFAULTS, collapsePlainComments: true },
+			{},
+		);
+		expect(mergedWithTrueDefault.collapsePlainComments).toBe(true);
 	});
 
 	it('normalizes valid rhizomeFolder paths and falls back to ◊Rhizome for vault root, traversal, or dot-folders', async () => {

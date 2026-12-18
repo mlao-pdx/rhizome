@@ -45,6 +45,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		const plugin = createPlugin();
 		await plugin.onload();
 		expect(plugin.settings.loggingEnabled).toBe(false);
+		expect(plugin.settings.collapsePlainComments).toBe(false);
 		expect(plugin.settings.excludedFolders).toEqual([]);
 		expect(openedModals).toHaveLength(0);
 	});
@@ -137,6 +138,13 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			'Rebuild index',
 		]);
 
+		const editorGroup = definitions[3] as SettingDefinitionGroup<keyof RhizomeSettings>;
+		expect(editorGroup.type).toBe('group');
+		expect(editorGroup.heading).toBe('Editor');
+		expect(editorGroup.items?.map((item) => item.name)).toEqual([
+			'Collapse plain comments in Live Preview',
+		]);
+
 		// Ordering invariant: the Diagnostics sub-page entry bar must always be the final item.
 		const lastItem = definitions.at(-1) as SettingDefinitionPage<keyof RhizomeSettings>;
 		expect(lastItem.type).toBe('page');
@@ -173,6 +181,12 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		await settingTab.setControlValue('rhizomeFolder', ' / ');
 		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
 		expect(plugin.loggerAdapter.logsFolderPath).toBe('◊Rhizome/logs');
+
+		// Toggling collapsePlainComments persists and notifies editor appearance refresh
+		const appearanceSpy = vi.spyOn(plugin, 'handleEditorAppearanceSettingsChanged');
+		await settingTab.setControlValue('collapsePlainComments', true);
+		expect(plugin.settings.collapsePlainComments).toBe(true);
+		expect(appearanceSpy).toHaveBeenCalledTimes(1);
 
 		// Toggling loggingEnabled records lifecycle state change, updates bar status, and calls update()
 		const stateChangeSpy = vi.spyOn(plugin.loggerAdapter, 'recordLoggingStateChange');
