@@ -28,6 +28,7 @@ import {
 } from './rhizome-inline-live-preview';
 import { findRhizomeInlineSpans } from './rhizome-inline-spans';
 import { createRhizomeLintExtension } from './rhizome-lint';
+import { createRhizomeProseTypingAidsExtension } from './rhizome-prose-typing-aids';
 
 export { findRhizomeCodeBlocks, type FencedRhizomeBlock } from './rhizome-code-blocks';
 export { resolveEditorHostFile } from './rhizome-analysis-cache';
@@ -237,6 +238,7 @@ export function createRhizomeEditorExtension(
 		);
 	}
 	extensions.push(
+		createRhizomeProseTypingAidsExtension(),
 		highlighterPlugin,
 		createRhizomeLintExtension(
 			(source, view, fromPath) => analysisCache.getCachedAnalysis(source, view, fromPath),

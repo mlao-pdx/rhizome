@@ -1,5 +1,5 @@
 import { type Diagnostic, linter } from '@codemirror/lint';
-import type { Extension, StateEffectType, Text } from '@codemirror/state';
+import type { Extension, SelectionRange, StateEffectType, Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import {
 	analyzeInlineRhizomeSpan,
@@ -11,32 +11,22 @@ import {
 	type TemplateFolderConfig,
 } from '@core/templates';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
+import {
+	collectActiveProseInlineLintDiagnostics,
+	didProseLintSuppressionChange,
+	renderRhizomeLintTooltipDom,
+} from './rhizome-inline-property-lint';
 import { findRhizomeInlineSpans } from './rhizome-inline-spans';
 
 export interface RhizomeLintHostOptions {
 	readonly hostPath?: string | null | undefined;
 	readonly folderConfig?: TemplateFolderConfig | undefined;
+	readonly selectionRanges?: readonly SelectionRange[] | undefined;
+	readonly proseLintEnabled?: boolean | undefined;
 }
 
 function renderDiagnosticItemDom(diag: CodeBlockDiagnosticSpan): HTMLElement {
-	const item = createDiv({
-		cls: `cm-rhizome-tooltip-item cm-rhizome-tooltip-${diag.severity}`,
-	});
-
-	const header = item.createDiv({ cls: 'cm-rhizome-tooltip-header' });
-	header.createSpan({
-		cls: `cm-rhizome-tooltip-badge cm-rhizome-tooltip-badge-${diag.severity}`,
-		text: diag.severity.toUpperCase(),
-	});
-	header.createEl('code', { cls: 'cm-rhizome-tooltip-code', text: diag.code });
-
-	item.createDiv({ cls: 'cm-rhizome-tooltip-issue', text: diag.issue });
-
-	if (diag.hint) {
-		item.createDiv({ cls: 'cm-rhizome-tooltip-hint', text: `Fix: ${diag.hint}` });
-	}
-
-	return item;
+	return renderRhizomeLintTooltipDom(diag);
 }
 
 /**
@@ -182,17 +172,25 @@ export function buildRhizomeLintDiagnostics(
 		}
 	}
 
+	for (const diag of collectActiveProseInlineLintDiagnostics(
+		doc,
+		hostOptions?.selectionRanges,
+		hostOptions?.proseLintEnabled ?? true,
+	)) {
+		diagnostics.push(diag);
+	}
+
 	diagnostics.sort((a, b) => a.from - b.from || a.to - b.to);
 	return diagnostics;
 }
 
 /**
  * Creates the lint extension that underlines and explains diagnostics inside fenced `rhizome`
- * codeblocks.
+ * codeblocks, inline `◊` expressions, and prose inline properties / comments / PositionMarkers.
  *
  * @remarks
  * `needsRefresh` watches `configRefreshEffect` so diagnostics re-run when property types finish
- * loading after startup; lint already re-runs on every document change.
+ * loading after startup, plus selection changes that enter or leave suppressed prose inline ranges.
  */
 export function createRhizomeLintExtension(
 	getAnalysis: (source: string, view: EditorView, fromPath?: string | null) => CodeBlockAnalysis,
@@ -207,17 +205,33 @@ export function createRhizomeLintExtension(
 				view.state.doc,
 				(source, fromPath) => getAnalysis(source, view, fromPath),
 				configDir,
-				resolveHostOptions?.(view),
+				{
+					...resolveHostOptions?.(view),
+					selectionRanges: view.state.selection.ranges,
+				},
 			),
 		{
-			needsRefresh: (update) =>
-				update.transactions.some((tr) =>
-					tr.effects.some(
-						(effect) =>
-							effect.is(configRefreshEffect) ||
-							extraRefreshEffects.some((extra) => effect.is(extra)),
-					),
-				),
+			needsRefresh: (update) => {
+				if (
+					update.transactions.some((tr) =>
+						tr.effects.some(
+							(effect) =>
+								effect.is(configRefreshEffect) ||
+								extraRefreshEffects.some((extra) => effect.is(extra)),
+						),
+					)
+				) {
+					return true;
+				}
+				if (update.selectionSet && !update.docChanged) {
+					return didProseLintSuppressionChange(
+						update.state.doc,
+						update.startState.selection.ranges,
+						update.state.selection.ranges,
+					);
+				}
+				return false;
+			},
 		},
 	);
 }

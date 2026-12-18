@@ -182,6 +182,23 @@ Then(
 		).toBe(true);
 	},
 );
+Then('the editor should report a Rhizome lint info with code {string}', async (w, code: string) => {
+	const diags = (await editor(w)).cm6.diagnostics;
+	expect(
+		diags.some((d) => d.severity === 'info' && d.code === code),
+		JSON.stringify(diags),
+	).toBe(true);
+});
+Then(
+	'the editor should report a Rhizome lint quick-fix {string}',
+	async (w, actionLabel: string) => {
+		const diags = (await editor(w)).cm6.diagnostics;
+		expect(
+			diags.some((d) => d.actions.includes(actionLabel)),
+			JSON.stringify(diags),
+		).toBe(true);
+	},
+);
 Then('the editor should have no Rhizome lint diagnostics', async (w) => {
 	expect((await editor(w)).cm6.diagnostics.filter((d) => d.source === 'rhizome')).toEqual([]);
 });

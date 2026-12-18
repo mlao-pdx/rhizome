@@ -2,6 +2,7 @@ import { MarkdownView, type TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import { isPathInTemplateFolders } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { registerProseInlineCommands } from './prose-inline-commands';
 import { insertInlineExpressionAtSelection } from './rhizome-inline-suggest';
 import {
 	executeCollectTemplateInputs,
@@ -101,6 +102,7 @@ export function registerRhizomeCommands(plugin: RhizomePlugin): void {
 		name: 'Insert inline expression',
 		editorCallback: (ed) => insertInlineExpressionAtSelection(ed),
 	});
+	registerProseInlineCommands(plugin);
 	plugin.addCommand({
 		id: 'collect-template-inputs',
 		name: 'Collect template inputs',

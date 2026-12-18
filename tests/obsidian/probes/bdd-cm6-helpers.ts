@@ -34,6 +34,7 @@ export interface BddLintDiagnosticSnapshot {
 	readonly code: string | null;
 	readonly badge: string | null;
 	readonly hint: string | null;
+	readonly actions: readonly string[];
 }
 
 /** Mounted Live Preview `InlineRhizomeWidget` replacement decoration inside CM6 state. */
@@ -179,6 +180,7 @@ export async function inspectCmLintDiagnostics(
 				code,
 				badge,
 				hint,
+				actions: (diag.actions ?? []).map((a) => a.name),
 			});
 		});
 	}

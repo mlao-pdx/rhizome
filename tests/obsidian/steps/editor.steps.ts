@@ -1,4 +1,5 @@
 import {
+	inspectScenarioEditor,
 	invokeBddCdpInput,
 	invokeBddEditorSettings,
 	invokeBddUiOverlays,
@@ -266,4 +267,30 @@ When('I click the quarantine Retry button', async (world) => {
 
 When('I run command {string}', async (_world, commandId: string) => {
 	await invokeObsidianCommand(commandId);
+});
+
+When('I hover the active lint underline', async (world) => {
+	const path = requireActiveNotePath(world);
+	await inspectScenarioEditor(path);
+	const res = await invokeBddCdpInput({
+		action: 'hover',
+		path,
+		scope: 'leaf',
+		selector: '.cm-lintRange-info, .cm-lintRange-warning, .cm-lintRange-error',
+		index: 0,
+		waitMs: 380,
+	});
+	world.scratch.lastCdpOutput = res;
+});
+
+When('I click the lint quick-fix {string}', async (world, label: string) => {
+	const path = requireActiveNotePath(world);
+	const res = await invokeBddCdpInput({
+		action: 'click',
+		path,
+		scope: 'auto',
+		selector: '.cm-diagnosticAction',
+		text: label,
+	});
+	world.scratch.lastCdpOutput = res;
 });

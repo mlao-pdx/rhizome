@@ -84,6 +84,11 @@
 	color: var(--background-primary);
 }
 
+.cm-rhizome-tooltip-badge-info {
+	background-color: var(--color-blue, var(--interactive-accent));
+	color: var(--text-on-accent, #ffffff);
+}
+
 .cm-rhizome-tooltip-badge-hint {
 	background-color: var(--interactive-accent);
 	color: var(--text-on-accent, #ffffff);
@@ -103,6 +108,21 @@
 	font-style: italic;
 	line-height: 1.35;
 	margin-top: 4px;
+}
+
+.cm-tooltip-lint .cm-diagnosticAction {
+	background-color: var(--interactive-normal);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s, 4px);
+	color: var(--text-normal);
+	cursor: pointer;
+	font-size: var(--font-ui-smaller, 12px);
+	margin-top: 6px;
+	padding: 2px 8px;
+}
+
+.cm-tooltip-lint .cm-diagnosticAction:hover {
+	background-color: var(--interactive-hover);
 }
 
 .rhizome-quarantine-actions {

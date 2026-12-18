@@ -26,6 +26,7 @@ export interface CdpTargetOptions {
 	readonly scope?: CdpSelectorScope | undefined;
 	readonly x?: number | undefined;
 	readonly y?: number | undefined;
+	readonly waitMs?: number | undefined;
 	readonly settle?: boolean | undefined;
 }
 
@@ -161,7 +162,12 @@ function resolvePointerCoords(
 		suggest: queryEls('.suggestion-container'),
 		modal: queryEls('.modal-container'),
 		leaf: leafRoots,
-		auto: [...queryEls('.suggestion-container'), ...queryEls('.modal-container'), ...leafRoots],
+		auto: [
+			...queryEls('.cm-tooltip'),
+			...queryEls('.suggestion-container'),
+			...queryEls('.modal-container'),
+			...leafRoots,
+		],
 	};
 
 	const rawMatches = [
@@ -294,9 +300,13 @@ export default defineProbe<BddCdpInput, BddCdpInputOutput>(async ({ app, input, 
 		);
 	}
 
-	const settleDelayMs = input.action === 'click' ? 180 : input.action === 'typeText' ? 80 : 32;
+	const defaultDelayMs = input.action === 'click' ? 180 : input.action === 'typeText' ? 80 : 32;
+	const rawWaitMs =
+		'waitMs' in input && typeof input.waitMs === 'number'
+			? Math.max(0, Math.min(2000, Math.round(input.waitMs)))
+			: defaultDelayMs;
 	if (typeof window !== 'undefined')
-		await new Promise<void>((r) => window.setTimeout(r, settleDelayMs));
+		await new Promise<void>((r) => window.setTimeout(r, rawWaitMs));
 	if (input.settle !== false) await plugin.devFlushAndSettle();
 	app.workspace.iterateAllLeaves((l) => {
 		const p = (l.view as { file?: { path?: string } | null })?.file?.path;
