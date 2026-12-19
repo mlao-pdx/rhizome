@@ -98,7 +98,7 @@ UncertainLiteral ::= "~" PercentLiteral "~"
 SearchClause   ::= "search" "(" SearchItem ( "," SearchItem )* ( "," SearchKwarg )* ")"
 SearchItem     ::= QuotedString | TagLiteral
 SearchKwarg    ::= "near" ":" PositiveInt
-                 | "fuzzy" ":" ( "0" | "1" | "2" )
+                 | "fuzzy" ":" ( "true" | "false" )
 
 Subject        ::= "." ( Identifier | QuotedString | "(" Classifier ")" )
                  | "properties." ( Identifier | QuotedString | "(" Classifier ")" )
@@ -295,17 +295,22 @@ In query and template selectors (`.(<Classifier>)`, `properties.(<Classifier>)`,
 
 ```liquid
 {% query notes %}
-  search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 12, fuzzy: 1)
+  search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 12, fuzzy: true)
 {% endquery %}
 ```
 
 1. **Co-locality:** All quoted phrases and inline `#tag` items inside a single `search(...)` call must co-occur within the **same logical prose block** (`blockId`, aligned via UTF-16 `blockSpans` from `MetadataCache.sections` + `listItems` and `span-table.ts` tag spans). Separate `search(...) and search(...)` clauses match anywhere across the note.
 2. **Symmetric tokenization & stopword gaps:** Unicode lowercase word tokenization drops `< 2` / `> 32`-char tokens, pure numbers, hex/high-entropy noise, and closed-class English stopwords (retaining `will`, `can`, `may`, `well`, `right`, `back`, `still`) while advancing `offsetInBlock` on every raw word so `"state of the art"` requires exact `+3` offset spacing.
 3. **Pre-masking:** YAML frontmatter, fenced code blocks (including `rhizome` and `rhizome-sample`), indented code, math (`$$...$$`, `$...$`), inline code, `%%...%%` and `<!--...-->` comments, `data:` URIs, `[label](url)` link destinations, piped WikiLink target prefixes `[[target|label]]` (keeping visible `label`), and `![[...]]` embeds are masked prior to tokenization while preserving visible prose text.
-4. **Wildcards & `fuzzy:`:**
-   - `"stem*"` ($\ge 2$ word characters + trailing `*`): exact-stem radix-trie prefix walk (`fuzzy:` applies only to unstarred whole words; all-starred queries with `fuzzy > 0` emit `WARN_FUZZY_ON_PREFIX_ONLY`).
+4. **Wildcards & `fuzzy: true | false` (`I003`):**
+   - `"stem*"` ($\ge 2$ word characters + trailing `*`): exact-stem radix-trie prefix walk (`fuzzy: true` applies only to unstarred whole words; all-starred queries with `fuzzy: true` emit `WARN_FUZZY_ON_PREFIX_ONLY`).
    - `"stem**+"`: collapses to `"stem*"` and emits `HINT_REDUNDANT_PREFIX_WILDCARD`.
-   - Leading `"*..."`, interior `"con*solidat"`, `< 2`-char stems (`"*"`, `"c*"`), or empty strings emit Pass-1 `SYNTAX_ERROR`.
+   - Leading `"*..."`, interior `"con*solidat"`, `< 2`-char stems (`"*"`, `"c*"`), bare `fuzzy` without `: true | false`, or empty strings emit Pass-1 `SYNTAX_ERROR`.
+   - **`fuzzy: true` (default `false`):** Applies **Optimal String Alignment (OSA) Damerau-Levenshtein distance** (insertions, deletions, substitutions, and adjacent-character transpositions each cost `1` edit) per unstarred query word using a length-scaled edit budget:
+     - `2–3` chars: `0` edits (exact whole-word match; preserves short words and acronyms).
+     - `4–5` chars: `<= 1` edit.
+     - `6–11` chars: `<= 2` edits.
+     - `12+` chars: `<= 3` edits with a mandatory leading-character match (`term[0] === candidate[0]`) to bound root radix-trie fan-out and prevent unranked boolean precision collapse.
    - `near: N`: requires `maxEndOffset - minStartOffset <= N` across matched items in the candidate block.
 5. **Two-plane lazy persistence (shared with `prose.*` & `mentions`):** Stored in a dedicated `'prose_index_cache'` IndexedDB object store (alongside `sentenceWords` and `paragraphSentenceCounts` `Uint16Array` hierarchy slices; see [`Prose Hierarchy and Mentions.md`](./Prose%20Hierarchy%20and%20Mentions.md) §4), hydrated lazily on first `search(...)`, `prose.*`, or `mentions` execution, and isolated from metadata-only edits via a 1000 ms idle debounce and separate `proseRevision`.
 
@@ -441,6 +446,60 @@ flowchart TD
   pro003@{ animate: true }
   pro004@{ animate: true }
   con004@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+```
+
+### `I003` — Length-Scaled `fuzzy: true | false` & Damerau-Levenshtein Transpositions in `search(...)`
+
+```mermaid
+flowchart TD
+  I003{{"(Rev 1.4)<br/>Issue: How should authors opt into typo tolerance in search(...)<br/>without guessing numeric edit distances or collapsing boolean precision?"}}
+
+  I003 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Author-chosen numeric Levenshtein budget<br/>fuzzy: 0 | 1 | 2"])
+  I003 ip002@==> P002(["REJECTED<br/>(Rev 1.4)<br/>Flat clause-wide fuzzy: 3 or bare<br/>unvalued fuzzy keyword flag"])
+  I003 ip003@==> P003(["ACCEPTED<br/>(Rev 1.4)<br/>Boolean fuzzy: true | false with length-scaled 0..3<br/>OSA Damerau-Levenshtein & 12+-char first-letter lock"])
+
+  P003 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Simple constant maxEdits cap across<br/>the radix-trie walk"]
+  P001 con001@-. "-" .-> P005["(Rev 1.4 - cost)<br/>Forces authors to guess how many characters<br/>were mistyped and breaks mixed-length phrases"]
+  P001 con002@-. "-" .-> P006["(Rev 1.4 - cost)<br/>Pure Levenshtein charges 2 edits for adjacent<br/>finger swaps (e.g. ending -> neidng costs 2)"]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.4 - benefit)<br/>Forgives 3-edit typos on long technical<br/>and worldbuilding terms"]
+  P002 con003@-. "-" .-> P008["(Rev 1.4 - cost)<br/>Flat d=3 matches unrelated short/medium words in<br/>unranked 2VL search and blows up top-level trie fan-out"]
+  P002 con004@-. "-" .-> P009["(Rev 1.4 - cost)<br/>Bare fuzzy breaks key: value option uniformity<br/>(exact: true, direct: true, multiple: true)"]
+
+  P003 pro003@-- "+" --> P010["(Rev 1.4 - benefit)<br/>Key: value fuzzy: true matches Rhizome's<br/>option grammar and removes author guesswork"]
+  P003 pro004@-- "+" --> P011["(Rev 1.4 - benefit)<br/>OSA transpositions handle adjacent finger swaps<br/>as 1 edit with zero stored-index changes"]
+  P003 pro005@-- "+" --> P012["(Rev 1.4 - benefit)<br/>0/1/2/3 length curve + 12+-char first-letter lock<br/>preserves short-word precision and trie pruning"]
+  P003 con005@-. "-" .-> P013["(Rev 1.4 - cost)<br/>First-letter typo on a 12+-char word with 3 total<br/>edits is excluded when d > 2"]
+
+  P010 thus001@---> C001("(Rev 1.4)<br/>SearchKwarg uses fuzzy: true | false (default false); bare fuzzy rejected with fix-it hint")
+  P011 thus002@---> C002("(Rev 1.4)<br/>ProseRadixTrie.collectFuzzy uses two-row OSA Damerau-Levenshtein DP")
+  P012 thus003@---> C003("(Rev 1.4)<br/>Per-word budget: <=3 -> 0, 4..5 -> 1, 6..11 -> 2, 12+ -> 3 with leading-char match")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I003 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004,con005 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con005@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
   thus003@{ animate: true }

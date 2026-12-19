@@ -288,7 +288,7 @@ export const printableSearchProseArb: fc.Arbitrary<SearchProseNode> = fc
 		}),
 		fc.option(fc.constantFrom('work', 'sprint'), { nil: null }),
 		fc.constantFrom<number | null>(null, 4, 8),
-		fc.constantFrom<0 | 1 | 2>(0, 1, 2),
+		fc.boolean(),
 	)
 	.map(([phrases, optTag, near, fuzzy]) => ({
 		type: 'SEARCH_PROSE',

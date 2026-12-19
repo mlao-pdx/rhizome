@@ -269,7 +269,7 @@ export interface SearchProseNode {
 	readonly type: 'SEARCH_PROSE';
 	readonly items: readonly SearchProseItemAST[];
 	readonly near: number | null;
-	readonly fuzzy: 0 | 1 | 2;
+	readonly fuzzy: boolean;
 	readonly span?: SourceSpan;
 }
 

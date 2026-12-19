@@ -184,7 +184,7 @@ export function printAST(ast: SearchAST): string {
 				it.kind === 'phrase' ? encodeDoubleQuoted(it.value) : `#${it.tag}`,
 			);
 			if (ast.near !== null) parts.push(`near: ${ast.near}`);
-			if (ast.fuzzy > 0) parts.push(`fuzzy: ${ast.fuzzy}`);
+			if (ast.fuzzy) parts.push('fuzzy: true');
 			return `search(${parts.join(', ')})`;
 		}
 		case 'PREDICATE': {

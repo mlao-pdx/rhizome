@@ -215,9 +215,9 @@ const RULE_METADATA = {
 			'Positional block-aligned prose search requiring all quoted phrases and inline `#tag` items in a single `search(...)` call to co-occur within the same logical prose block.',
 	},
 	searchArg: {
-		ebnf: 'SearchArg ::= Identifier ":" ( "-"? NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral',
+		ebnf: 'SearchArg ::= Identifier ( ":" ( BooleanLiteral | "-"? NumberLiteral | QuotedString | Identifier | "null" ) )? | QuotedString | TagLiteral',
 		description:
-			'Single argument inside `search(...)`: a quoted word/phrase (supporting trailing `"stem*"` prefix wildcards), an inline `#tag`, or keyword options `near: <PositiveInt>` and `fuzzy: <0 | 1 | 2>`.',
+			'Single argument inside `search(...)`: a quoted word/phrase (supporting trailing `"stem*"` prefix wildcards), an inline `#tag`, or keyword options `near: <PositiveInt>` and `fuzzy: <true | false>`.',
 	},
 	clauseExpression: {
 		ebnf: 'ClauseExpression ::= AdditiveExpr ( GraphArrow GraphTarget | Subquery | EpistemicTail | ComparisonTail )?',
@@ -297,7 +297,7 @@ const SECTIONS = [
 	},
 	{
 		title: '2. Positional Prose & Co-Located Tag Search (`search(...)`)',
-		intro: '`search(...)` matches phrases, `"stem*"` prefixes, bounded `fuzzy: 1 | 2` Levenshtein whole words, `near: N` proximity windows, and inline `#tag` spans within the same logical prose block.',
+		intro: '`search(...)` matches phrases, `"stem*"` prefixes, length-scaled `fuzzy: true` OSA Damerau-Levenshtein whole words, `near: N` proximity windows, and inline `#tag` spans within the same logical prose block.',
 		rules: ['searchClause', 'searchArg'],
 	},
 	{

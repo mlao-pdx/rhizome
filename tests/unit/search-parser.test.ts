@@ -97,26 +97,48 @@ describe('Liquid-Harmonized Query Parser', () => {
 
 	it('parses search(...) phrases, inline #tags, near:, fuzzy:, and wildcard diagnostics', () => {
 		const ok = parseQuery(
-			'search("synaptic plasticity", "neuro*", #brain/ltp, near: 8, fuzzy: 1)',
+			'search("synaptic plasticity", "neuro*", #brain/ltp, near: 8, fuzzy: true)',
 		);
 		expect(ok.diagnostics).toEqual([]);
 		const node = ok.ast as SearchProseNode;
 		expect(node.type).toBe('SEARCH_PROSE');
 		expect(node.near).toBe(8);
-		expect(node.fuzzy).toBe(1);
+		expect(node.fuzzy).toBe(true);
 		expect(node.items).toHaveLength(3);
+
+		const explicitFalse = parseQuery('search("neuro*", fuzzy: false)');
+		expect(explicitFalse.diagnostics).toEqual([]);
+		expect((explicitFalse.ast as SearchProseNode).fuzzy).toBe(false);
 
 		// Redundant `**` collapses with HINT_REDUNDANT_PREFIX_WILDCARD
 		const hintRes = parseQuery('search("neuro**")');
 		expect(hintRes.ast).not.toBeNull();
 		expect(hintRes.diagnostics.map((d) => d.code)).toEqual(['HINT_REDUNDANT_PREFIX_WILDCARD']);
 
-		// Prefix-only with fuzzy > 0 emits WARN_FUZZY_ON_PREFIX_ONLY
-		const warnRes = parseQuery('search("neuro*", fuzzy: 2)');
+		// Prefix-only with fuzzy: true emits WARN_FUZZY_ON_PREFIX_ONLY
+		const warnRes = parseQuery('search("neuro*", fuzzy: true)');
 		expect(warnRes.ast).not.toBeNull();
 		expect(warnRes.diagnostics.map((d) => d.code)).toEqual(['WARN_FUZZY_ON_PREFIX_ONLY']);
 
-		// Leading `*`, interior `*`, short `<2` stem, and missing phrase emit SYNTAX_ERROR
+		// Bare `fuzzy` and `fuzzy: null` emit targeted fix-it hints
+		const bareFuzzyRes = parseQuery('search("ending", fuzzy)');
+		expect(bareFuzzyRes.ast).toBeNull();
+		expect(bareFuzzyRes.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
+		expect(bareFuzzyRes.diagnostics[0]?.hint).toContain('fuzzy: true');
+
+		const nullFuzzyRes = parseQuery('search("ending", fuzzy: null)');
+		expect(nullFuzzyRes.ast).toBeNull();
+		expect(nullFuzzyRes.diagnostics[0]?.issue).toContain(
+			'"fuzzy:" expects true or false (got "null")',
+		);
+
+		const nullNearRes = parseQuery('search("ending", near: null)');
+		expect(nullNearRes.ast).toBeNull();
+		expect(nullNearRes.diagnostics[0]?.issue).toContain(
+			'"near:" expects an integer >= 1 (got "null")',
+		);
+
+		// Leading `*`, interior `*`, short `<2` stem, numeric `fuzzy:`, and missing phrase emit SYNTAX_ERROR
 		for (const bad of [
 			'search("*italics*")',
 			'search("**bold**")',
@@ -125,7 +147,13 @@ describe('Liquid-Harmonized Query Parser', () => {
 			'search("c*")',
 			'search(#onlytag)',
 			'search("ok", near: 0)',
+			'search("ok", near)',
+			'search("ok", fuzzy: 0)',
+			'search("ok", fuzzy: 1)',
+			'search("ok", fuzzy: 2)',
 			'search("ok", fuzzy: 3)',
+			'search("ok", fuzzy)',
+			'search(unquoted)',
 		]) {
 			const r = parseQuery(bad);
 			expect(r.ast, bad).toBeNull();

@@ -195,7 +195,18 @@ You can also point a link arrow directly at `this` (`links -> this`) or at an ea
 
 ## Searching note prose (`search(...)`)
 
-Use `search(...)` to match words, phrases, prefix stems (`"stem*"` with at least 2 stem characters), and co-located `#tags` within the **same paragraph, heading, or list item**, with optional word proximity (`near: N`) and typo tolerance (`fuzzy: 0 | 1 | 2`). Frontmatter, code blocks, inline code, math blocks, `%%...%%` comments, and raw link URLs are excluded.
+Use `search(...)` to match words, phrases, prefix stems (`"stem*"` with at least 2 stem characters), and co-located `#tags` within the **same paragraph, heading, or list item**, with optional word proximity (`near: N`) and typo tolerance (`fuzzy: true`). Frontmatter, code blocks, inline code, math blocks, `%%...%%` comments, and raw link URLs are excluded.
+
+With `fuzzy: true` (default `false`), Rhizome scales typo tolerance automatically by word length on unstarred words—counting character insertions, deletions, substitutions, and adjacent-letter swaps (such as `"neidng"` for `"ending"`) as `1` edit each:
+
+- **2–3 letters:** exact whole-word match only (`0` edits).
+- **4–5 letters:** up to `1` edit.
+- **6–11 letters:** up to `2` edits.
+- **12+ letters:** up to `3` edits when the first letter matches.
+
+!!! important "Migration from earlier versions"
+
+    Earlier pre-releases accepted numeric `fuzzy: 0 | 1 | 2`. Replace `fuzzy: 1` or `fuzzy: 2` with `fuzzy: true`, and remove `fuzzy: 0`.
 
 **Note: `Research/Synaptic Plasticity.md`**
 
@@ -208,7 +219,7 @@ Long-term synaptic plasticity strengthens memory consolidation during sleep. #ne
 ````markdown
 ```rhizome
 {%- query plasticity_notes -%}
-  search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 15, fuzzy: 1)
+  search("synaptic plasticity", "consolidat*", #neuroscience/ltp, near: 15, fuzzy: true)
 {%- endquery -%}
 {{ query.plasticity_notes | list: (@item | wikilink) }}
 ```
@@ -237,3 +248,4 @@ Long-term synaptic plasticity strengthens memory consolidation during sleep. #ne
 | `\| compact`                              | `\| where: (@item is not null)`                   |
 | `@today-7d` or `@today..@today+7d`        | `@today - 7d` and `@today..(@today + 7d)`         |
 | `file.created == @today`                  | `file.created in @today`                          |
+| `search("term", fuzzy: 1)` or `fuzzy`     | `search("term", fuzzy: true)`                     |

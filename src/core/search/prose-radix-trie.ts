@@ -19,9 +19,29 @@ function commonPrefixLength(a: string, aOffset: number, b: string): number {
 	return i;
 }
 
+export interface FuzzyEditPolicy {
+	readonly maxEdits: 0 | 1 | 2 | 3;
+	readonly requireFirstCharMatch: boolean;
+}
+
+/**
+ * Computes the length-scaled Damerau-Levenshtein edit budget for a normalized prose term:
+ * - `length <= 3`: `0` edits (exact whole-word match; acronyms and short words stay crisp)
+ * - `4 <= length <= 5`: `1` edit
+ * - `6 <= length <= 11`: `2` edits
+ * - `length >= 12`: `3` edits with a mandatory leading-character match (`term[0] === candidate[0]`)
+ */
+export function resolveFuzzyEditPolicy(term: string): FuzzyEditPolicy {
+	const len = term.length;
+	if (len <= 3) return { maxEdits: 0, requireFirstCharMatch: false };
+	if (len <= 5) return { maxEdits: 1, requireFirstCharMatch: false };
+	if (len <= 11) return { maxEdits: 2, requireFirstCharMatch: false };
+	return { maxEdits: 3, requireFirstCharMatch: true };
+}
+
 /**
  * Compressed radix trie dictionary mapping normalized prose terms to `shortDocId` posting maps,
- * supporting exact lookup, prefix walks, bounded row-vector Levenshtein traversal, and compaction.
+ * supporting exact lookup, prefix walks, bounded OSA Damerau-Levenshtein traversal, and compaction.
  */
 export class ProseRadixTrie {
 	private readonly root: RadixNode = { prefix: '', postings: null, children: null };
@@ -151,11 +171,19 @@ export class ProseRadixTrie {
 	}
 
 	/**
-	 * Appends posting maps of every indexed term within Levenshtein edit distance `<= maxEdits`
-	 * (`1` or `2`) of `term` using branch-and-bound row-vector DP pruning.
+	 * Appends posting maps of every indexed term within Optimal String Alignment (OSA)
+	 * Damerau-Levenshtein distance `<= maxEdits` (`0..3`, counting adjacent transpositions as `1`
+	 * edit) of `term` using two-row branch-and-bound DP pruning. When `requireFirstCharMatch` is
+	 * `true` (e.g. `maxEdits === 3` on `12+`-char words), restricts traversal to the root child
+	 * matching `term[0]`.
 	 */
-	collectFuzzy(term: string, maxEdits: 0 | 1 | 2, out: ReadonlyTermPostingMap[]): void {
-		if (maxEdits === 0) {
+	collectFuzzy(
+		term: string,
+		maxEdits: 0 | 1 | 2 | 3,
+		out: ReadonlyTermPostingMap[],
+		requireFirstCharMatch = false,
+	): void {
+		if (maxEdits === 0 || term.length === 0) {
 			const exact = this.lookupExact(term);
 			if (exact !== null) out.push(exact);
 			return;
@@ -166,9 +194,17 @@ export class ProseRadixTrie {
 		const initRow = new Uint16Array(m + 1);
 		for (let j = 0; j <= m; j++) initRow[j] = j;
 
-		const walk = (node: RadixNode, parentRow: Uint16Array): void => {
+		const walk = (
+			node: RadixNode,
+			parentRow: Uint16Array,
+			parentPrevRow: Uint16Array | null,
+			parentLastChCode: number,
+		): void => {
 			let curRow = parentRow;
+			let prevRow = parentPrevRow;
+			let prevChCode = parentLastChCode;
 			const label = node.prefix;
+
 			for (let k = 0; k < label.length; k++) {
 				const chCode = label.charCodeAt(k);
 				const nextRow = new Uint16Array(m + 1);
@@ -180,14 +216,33 @@ export class ProseRadixTrie {
 					const del = curRow[j]! + 1;
 					const ins = nextRow[j - 1]! + 1;
 					const sub = curRow[j - 1]! + cost;
-					const best = del < ins ? (del < sub ? del : sub) : ins < sub ? ins : sub;
+					let best = del < ins ? (del < sub ? del : sub) : ins < sub ? ins : sub;
+					if (
+						prevRow !== null &&
+						j >= 2 &&
+						chCode === term.charCodeAt(j - 2) &&
+						prevChCode === term.charCodeAt(j - 1)
+					) {
+						const trans = prevRow[j - 2]! + 1;
+						if (trans < best) best = trans;
+					}
 					nextRow[j] = best;
 					if (best < rowMin) rowMin = best;
 				}
-				if (rowMin > maxEdits) {
+				// Even if a future step uses an adjacent transposition with `chCode`, that step ends
+				// with cost `prevRow[j - 2] + 1 >= curRowMin + 1`, so `Math.min(rowMin, curRowMin + 1) > maxEdits`
+				// is an exact lower bound on every descendant row.
+				let curRowMin = curRow[0]!;
+				for (let j = 1; j <= m; j++) {
+					const v = curRow[j]!;
+					if (v < curRowMin) curRowMin = v;
+				}
+				if (rowMin > maxEdits && curRowMin + 1 > maxEdits) {
 					return;
 				}
+				prevRow = curRow;
 				curRow = nextRow;
+				prevChCode = chCode;
 			}
 
 			if (node.postings !== null && node.postings.size > 0 && curRow[m]! <= maxEdits) {
@@ -195,13 +250,21 @@ export class ProseRadixTrie {
 			}
 			if (node.children !== null) {
 				for (const child of node.children.values()) {
-					walk(child, curRow);
+					walk(child, curRow, prevRow, prevChCode);
 				}
 			}
 		};
 
+		if (requireFirstCharMatch) {
+			const firstChild = this.root.children.get(term.charCodeAt(0));
+			if (firstChild !== undefined) {
+				walk(firstChild, initRow, null, -1);
+			}
+			return;
+		}
+
 		for (const child of this.root.children.values()) {
-			walk(child, initRow);
+			walk(child, initRow, null, -1);
 		}
 	}
 

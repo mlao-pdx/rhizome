@@ -60,7 +60,7 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/search/literals.ts': 363,
 	'src/core/search/property-assessment.ts': 405,
 	'src/core/search/property-coercion.ts': 447,
-	'src/core/search/prose-index.ts': 505,
+	'src/core/search/prose-index.ts': 374,
 	'src/core/search/query-coercion-diagnostics.ts': 595,
 	'src/core/search/scalar-expr-lowering.ts': 399,
 	'src/core/search/stage0-digests.ts': 426,

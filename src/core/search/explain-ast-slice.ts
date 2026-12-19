@@ -28,7 +28,7 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 		case 'SEARCH_PROSE': {
 			const args = node.items.map((it) => it.raw);
 			if (node.near !== null) args.push(`near: ${node.near}`);
-			if (node.fuzzy > 0) args.push(`fuzzy: ${node.fuzzy}`);
+			if (node.fuzzy) args.push('fuzzy: true');
 			return `search(${args.join(', ')})`;
 		}
 		case 'PREDICATE': {

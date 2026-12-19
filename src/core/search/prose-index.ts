@@ -1,19 +1,30 @@
 import type { ObsidianBodyScannerCacheInput } from '../scanner/body-scanner';
 import {
 	extractNoteProse,
-	packProsePosting,
 	unpackProseBlockId,
 	unpackProseOffsetInBlock,
 	type ExtractedNoteProse,
 } from '../scanner/prose-extractor';
 import type { ParsedSearchPhraseToken } from '../scanner/prose-stopwords';
 import {
+	collectDocPostings,
+	findBlockIdForUtf16Span,
+	hierarchicalTagMatchesLower,
+	intersectAnchors,
+	satisfiesNearWindow,
+	shiftPostingsToAnchor,
+	type PhraseSpan,
+} from './prose-index-helpers';
+import {
 	ProseRadixTrie,
+	resolveFuzzyEditPolicy,
 	type DocPostingValue,
 	type ReadonlyTermPostingMap,
 } from './prose-radix-trie';
 import { getDocumentSpanTable, NO_SPAN_OFFSET } from './span-table';
 import type { NormalizedDocument } from './types';
+
+export { findBlockIdForUtf16Span };
 
 const AUTO_VACUUM_MIN_TOMBSTONES = 64;
 const AUTO_VACUUM_MAX_TOMBSTONES = 512;
@@ -35,154 +46,13 @@ export interface CompiledProseSearchClause {
 	/** Lowercase tag strings without leading `#`. */
 	readonly tags: readonly string[];
 	readonly near: number | null;
-	readonly fuzzy: 0 | 1 | 2;
+	readonly fuzzy: boolean;
 }
 
 interface IndexedDocMeta {
 	readonly docId: number;
 	readonly proseDigest: string;
 	readonly blockSpans: Uint32Array;
-}
-
-interface PhraseSpan {
-	readonly start: number;
-	readonly end: number;
-}
-
-/**
- * Binary-searches sorted non-overlapping `blockSpans` (`[startOffset, endOffset)`)
- * to map a positioned inline item `[startOffset, endOffset)` to its `blockId`, or `-1`.
- */
-export function findBlockIdForUtf16Span(
-	blockSpans: Uint32Array,
-	startOffset: number,
-	endOffset: number,
-): number {
-	const blockCount = blockSpans.length >>> 1;
-	if (blockCount === 0 || startOffset < 0 || endOffset < startOffset) return -1;
-
-	let lo = 0;
-	let hi = blockCount - 1;
-	let candidate = -1;
-	while (lo <= hi) {
-		const mid = (lo + hi) >>> 1;
-		if (blockSpans[mid * 2]! <= startOffset) {
-			candidate = mid;
-			lo = mid + 1;
-		} else {
-			hi = mid - 1;
-		}
-	}
-	if (candidate === -1) return -1;
-	const bEnd = blockSpans[candidate * 2 + 1]!;
-	return startOffset < bEnd && endOffset <= bEnd ? candidate : -1;
-}
-
-function hierarchicalTagMatchesLower(docTag: string, lowerReq: string): boolean {
-	const lowerDoc = docTag.toLowerCase();
-	return (
-		lowerDoc === lowerReq ||
-		(lowerDoc.length > lowerReq.length &&
-			lowerDoc.startsWith(lowerReq) &&
-			lowerDoc.charCodeAt(lowerReq.length) === 47)
-	);
-}
-
-function collectDocPostings(
-	maps: readonly ReadonlyTermPostingMap[],
-	docId: number,
-	allowedBlocks: ReadonlySet<number> | null,
-): number[] {
-	const raw: number[] = [];
-	for (let i = 0; i < maps.length; i++) {
-		const entry = maps[i]!.get(docId);
-		if (entry === undefined) continue;
-		if (typeof entry === 'number') {
-			if (allowedBlocks === null || allowedBlocks.has(unpackProseBlockId(entry))) {
-				raw.push(entry);
-			}
-		} else {
-			for (let k = 0; k < entry.length; k++) {
-				const p = entry[k]!;
-				if (allowedBlocks === null || allowedBlocks.has(unpackProseBlockId(p))) {
-					raw.push(p);
-				}
-			}
-		}
-	}
-	if (raw.length <= 1) return raw;
-	raw.sort((a, b) => a - b);
-	let write = 1;
-	for (let r = 1; r < raw.length; r++) {
-		if (raw[r] !== raw[write - 1]) {
-			raw[write++] = raw[r]!;
-		}
-	}
-	raw.length = write;
-	return raw;
-}
-
-function intersectAnchors(a: readonly number[], b: readonly number[]): number[] {
-	const out: number[] = [];
-	let i = 0;
-	let j = 0;
-	while (i < a.length && j < b.length) {
-		const va = a[i]!;
-		const vb = b[j]!;
-		if (va === vb) {
-			out.push(va);
-			i++;
-			j++;
-		} else if (va < vb) {
-			i++;
-		} else {
-			j++;
-		}
-	}
-	return out;
-}
-
-function satisfiesNearWindow(
-	itemSpansInBlock: ReadonlyArray<readonly PhraseSpan[]>,
-	near: number,
-): boolean {
-	const k = itemSpansInBlock.length;
-	if (k === 0) return false;
-	if (k === 1) {
-		const first = itemSpansInBlock[0]!;
-		return first.some((s) => s.end - s.start <= near);
-	}
-
-	const ptrs = new Int32Array(k);
-	for (;;) {
-		let minStart = 0x3fffffff;
-		let minEndAtMinStart = 0x3fffffff;
-		let minIdx = 0;
-		let maxEnd = -1;
-
-		for (let i = 0; i < k; i++) {
-			const list = itemSpansInBlock[i]!;
-			const cur = list[ptrs[i]!]!;
-			if (cur.start < minStart || (cur.start === minStart && cur.end < minEndAtMinStart)) {
-				minStart = cur.start;
-				minEndAtMinStart = cur.end;
-				minIdx = i;
-			}
-			if (cur.end > maxEnd) {
-				maxEnd = cur.end;
-			}
-		}
-
-		if (maxEnd - minStart <= near) {
-			return true;
-		}
-
-		const nextPtr = ptrs[minIdx]! + 1;
-		if (nextPtr >= itemSpansInBlock[minIdx]!.length) {
-			return false;
-		}
-		ptrs[minIdx] = nextPtr;
-	}
 }
 
 /**
@@ -357,8 +227,14 @@ export class ProseIndex {
 				const maps: ReadonlyTermPostingMap[] = [];
 				if (tok.prefix) {
 					this.trie.collectPrefix(tok.term, maps);
-				} else if (clause.fuzzy > 0) {
-					this.trie.collectFuzzy(tok.term, clause.fuzzy, maps);
+				} else if (clause.fuzzy) {
+					const policy = resolveFuzzyEditPolicy(tok.term);
+					this.trie.collectFuzzy(
+						tok.term,
+						policy.maxEdits,
+						maps,
+						policy.requireFirstCharMatch,
+					);
 				} else {
 					const exact = this.trie.lookupExact(tok.term);
 					if (exact !== null) maps.push(exact);
@@ -455,14 +331,7 @@ export class ProseIndex {
 				if (docPostings.length === 0) return false;
 
 				const delta = tok.relOffset - firstRel;
-				const shifted: number[] = [];
-				for (let m = 0; m < docPostings.length; m++) {
-					const p = docPostings[m]!;
-					const off = unpackProseOffsetInBlock(p);
-					if (off >= delta) {
-						shifted.push(packProsePosting(unpackProseBlockId(p), off - delta));
-					}
-				}
+				const shifted = shiftPostingsToAnchor(docPostings, delta);
 				if (shifted.length === 0) return false;
 
 				anchorPacked =

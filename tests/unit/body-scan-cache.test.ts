@@ -845,7 +845,7 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('dendritic spines').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 		await bodyCache1.flushToIndexedDB();
@@ -868,7 +868,7 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('dendritic spines').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 	});

@@ -89,7 +89,7 @@ TagShorthand ::= TagLiteral
 
 ## 2. Positional Prose & Co-Located Tag Search (`search(...)`)
 
-`search(...)` matches phrases, `"stem*"` prefixes, bounded `fuzzy: 1 | 2` Levenshtein whole words, `near: N` proximity windows, and inline `#tag` spans within the same logical prose block.
+`search(...)` matches phrases, `"stem*"` prefixes, length-scaled `fuzzy: true` OSA Damerau-Levenshtein whole words, `near: N` proximity windows, and inline `#tag` spans within the same logical prose block.
 
 ### `searchClause`
 
@@ -103,10 +103,10 @@ SearchClause ::= "search" "(" ( SearchArg ( "," SearchArg )* )? ")"
 
 ### `searchArg`
 
-Single argument inside `search(...)`: a quoted word/phrase (supporting trailing `"stem*"` prefix wildcards), an inline `#tag`, or keyword options `near: <PositiveInt>` and `fuzzy: <0 | 1 | 2>`.
+Single argument inside `search(...)`: a quoted word/phrase (supporting trailing `"stem*"` prefix wildcards), an inline `#tag`, or keyword options `near: <PositiveInt>` and `fuzzy: <true | false>`.
 
 ```ebnf
-SearchArg ::= Identifier ":" ( "-"? NumberLiteral | QuotedString | Identifier | BooleanLiteral ) | QuotedString | TagLiteral
+SearchArg ::= Identifier ( ":" ( BooleanLiteral | "-"? NumberLiteral | QuotedString | Identifier | "null" ) )? | QuotedString | TagLiteral
 ```
 
 ![searchArg](./assets/searchArg.svg)

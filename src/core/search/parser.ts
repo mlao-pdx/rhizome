@@ -77,9 +77,7 @@ export class SearchParser extends CstParser {
 	}
 
 	public query = this.RULE('query', () => {
-		this.OPTION(() => {
-			this.SUBRULE(this.orExpression);
-		});
+		this.OPTION(() => this.SUBRULE(this.orExpression));
 	});
 
 	public orExpression = this.RULE('orExpression', () => {
@@ -154,20 +152,21 @@ export class SearchParser extends CstParser {
 			{
 				ALT: () => {
 					this.CONSUME(Identifier, { LABEL: 'kwName' });
-					this.CONSUME(Colon);
-					this.OR2([
-						{
-							ALT: () => {
-								this.OPTION(() => {
-									this.CONSUME(Minus, { LABEL: 'kwMinus' });
-								});
-								this.CONSUME(NumberLiteral, { LABEL: 'kwNumber' });
+					this.OPTION(() => {
+						this.CONSUME(Colon);
+						this.OR2([
+							{ ALT: () => this.CONSUME(BooleanLiteral, { LABEL: 'kwBool' }) },
+							{
+								ALT: () => {
+									this.OPTION2(() => this.CONSUME(Minus, { LABEL: 'kwMinus' }));
+									this.CONSUME(NumberLiteral, { LABEL: 'kwNumber' });
+								},
 							},
-						},
-						{ ALT: () => this.CONSUME(QuotedString, { LABEL: 'kwInvalidVal' }) },
-						{ ALT: () => this.CONSUME2(Identifier, { LABEL: 'kwInvalidVal' }) },
-						{ ALT: () => this.CONSUME(BooleanLiteral, { LABEL: 'kwInvalidVal' }) },
-					]);
+							{ ALT: () => this.CONSUME(QuotedString, { LABEL: 'kwInvalidVal' }) },
+							{ ALT: () => this.CONSUME2(Identifier, { LABEL: 'kwInvalidVal' }) },
+							{ ALT: () => this.CONSUME(NullKw, { LABEL: 'kwInvalidVal' }) },
+						]);
+					});
 				},
 			},
 			{ ALT: () => this.CONSUME2(QuotedString, { LABEL: 'phrase' }) },

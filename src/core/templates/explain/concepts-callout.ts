@@ -49,7 +49,7 @@ function buildConceptTopicCard(
 					'`search(...)` matches whole words and inline `#tags` inside a single note block without scanning raw Markdown syntax:',
 					'',
 					'- **Same-block scope**: Every term in `search(...)` must appear inside the same paragraph or list item (never bridging across separate paragraphs or headings).',
-					'- **Exact whole words & `*` prefixes**: Unstarred words match exact whole words only (so `"deal"` does not match `"deals"`); add a trailing `*` (such as `"deal*"`) to match prefix variations, or `fuzzy: 1..2` for typo tolerance on unstarred words.',
+					'- **Exact whole words & `*` prefixes**: Unstarred words match exact whole words only (so `"deal"` does not match `"deals"`); add a trailing `*` (such as `"deal*"`) to match prefix variations, or `fuzzy: true` for length-scaled typo and adjacent-letter swap tolerance on unstarred words.',
 					'- **Ignored filler-word slots**: Common English filler words (such as `"the"` or `"of"`), single-character words, and pure numbers are not indexed as search terms, but each still reserves `1` word-position slot when checking phrase order and `near: N` word spans.',
 				],
 			};

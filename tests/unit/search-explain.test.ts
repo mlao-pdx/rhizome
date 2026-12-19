@@ -144,7 +144,7 @@ describe('Query Explain Analysis, Plain-Language Phrasing & Nested Concepts', ()
 			'and .custom_fm >= 10',
 			'and tasks { status == "open" and priority == "high" }',
 			'and search("the art of the deal", near: 8)',
-			'and search("synaptic*", #neuro, near: 6, fuzzy: 1)',
+			'and search("synaptic*", #neuro, near: 6, fuzzy: true)',
 			'and @today == .due',
 			'and links ->1..2 query.goals',
 		].join('\n');
@@ -171,7 +171,7 @@ describe('Query Explain Analysis, Plain-Language Phrasing & Nested Concepts', ()
 		expect(bulletsText).toContain(
 			'Matches `1` ignored filler-word slot (`"the"`), followed by whole word `"art"`, followed `3` words later (after `2` ignored filler-word slots for `"of the"`) by whole word `"deal"`',
 		);
-		expect(bulletsText).toContain('within a `6`-word span; `fuzzy: 1` typo tolerance');
+		expect(bulletsText).toContain('within a `6`-word span; `fuzzy: true` typo tolerance');
 		expect(bulletsText).toContain('**Window containment `@today == .due`**');
 		expect(bulletsText).toContain('in `1` to `2` steps (along cycle-free links)');
 

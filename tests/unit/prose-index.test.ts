@@ -148,7 +148,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parsed.tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			});
 		};
 
@@ -198,7 +198,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('state of the art').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 		expect(
@@ -206,7 +206,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('state art').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
 
@@ -216,7 +216,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('synaptic plasticity').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 
@@ -229,7 +229,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
 	});
@@ -257,7 +257,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('consolidat*').tokens }],
 				tags: ['neuro'],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 
@@ -267,7 +267,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('hippocampal').tokens }],
 				tags: ['chore'],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
 
@@ -277,7 +277,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('hippocampal').tokens }],
 				tags: ['frontmatteronly'],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
 
@@ -290,7 +290,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				],
 				tags: [],
 				near: 3,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 		expect(
@@ -301,17 +301,17 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				],
 				tags: [],
 				near: 3,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
 
-		// Fuzzy Levenshtein distance 1 & 2 on unstarred words, NOT on starred prefix stems
+		// Fuzzy OSA Damerau-Levenshtein on unstarred words, NOT on starred prefix stems
 		expect(
 			index.matchesDocument(doc, {
 				phrases: [{ tokens: parseSearchQueryPhrase('hippocampl').tokens }], // 1 deletion
 				tags: [],
 				near: null,
-				fuzzy: 1,
+				fuzzy: true,
 			}),
 		).toBe(true);
 		expect(
@@ -319,18 +319,58 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('hippocmpal').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
-		// Starred prefix stem `hippx*` must NOT fuzzy-expand even when fuzzy: 2
+		// Starred prefix stem `hippx*` must NOT fuzzy-expand even when fuzzy: true
 		expect(
 			index.matchesDocument(doc, {
 				phrases: [{ tokens: parseSearchQueryPhrase('hippx*').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 2,
+				fuzzy: true,
 			}),
 		).toBe(false);
+	});
+
+	it('applies length-scaled 0..3 OSA Damerau-Levenshtein transpositions and 12+-char first-letter lock', () => {
+		const index = new ProseIndex();
+		index.upsertNote('Typos.md', 'Map stone ending synaptic consolidation.');
+		const doc = makeDoc('Typos.md');
+
+		const check = (phrase: string, fuzzy = true): boolean =>
+			index.matchesDocument(doc, {
+				phrases: [{ tokens: parseSearchQueryPhrase(phrase).tokens }],
+				tags: [],
+				near: null,
+				fuzzy,
+			});
+
+		// <= 3 chars ("map"): 0 edits even with fuzzy: true
+		expect(check('map')).toBe(true);
+		expect(check('nap')).toBe(false);
+		expect(check('pam')).toBe(false);
+
+		// 4..5 chars ("stone"): up to 1 OSA edit (including adjacent swap)
+		expect(check('stnoe')).toBe(true); // 1 transposition on 5-char word
+		expect(check('stne')).toBe(true); // 1 deletion on 4-char query
+		expect(check('tsnoe')).toBe(false); // 2 transpositions on 5-char query -> rejected
+
+		// 6..11 chars ("ending", 6 chars; "synaptic", 8 chars): up to 2 OSA edits
+		expect(check('endnig')).toBe(true); // 1 transposition on 6-char word
+		expect(check('neidng')).toBe(true); // 2 transpositions (e-n + d-i) on 6-char "ending"!
+		expect(check('neidngs')).toBe(false); // 3 edits from "ending" -> rejected
+		expect(check('ysnatpic')).toBe(true); // 2 transpositions on 8-char "synaptic"
+		expect(check('synatpci')).toBe(true); // 2 transpositions
+		expect(check('synatpix')).toBe(true); // 1 transposition (t-p) + 1 substitution (c->x) = 2 edits
+		expect(check('synxxtxx')).toBe(false); // 4 edits -> false
+
+		// 12+ chars ("consolidation", 13 chars): up to 3 OSA edits WHEN first character matches
+		expect(check('cnosloidatoin')).toBe(true); // 3 transpositions, length 13, same leading 'c'
+		expect(check('consolxdytion')).toBe(true); // 2 substitutions ('i'->'x', 'a'->'y') + 1 deletion = 3 edits, length 13
+		expect(check('consolxdyzion')).toBe(true); // 3 substitutions ('i'->'x', 'a'->'y', 't'->'z'), length 13
+		expect(check('xnosolidation')).toBe(false); // 2 edits on 13-char query, but leading 'x' != 'c' -> rejected by 12+-char first-letter lock!
+		expect(check('cnsldtn')).toBe(false); // > 3 edits -> rejected
 	});
 
 	it('supports O(1) rename, delete tombstones, vacuum compaction, and 30-bit clamping', () => {
@@ -348,7 +388,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('alpha beta').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(true);
 
@@ -359,7 +399,7 @@ describe('Prose Extractor & Positional ProseIndex', () => {
 				phrases: [{ tokens: parseSearchQueryPhrase('alpha beta').tokens }],
 				tags: [],
 				near: null,
-				fuzzy: 0,
+				fuzzy: false,
 			}),
 		).toBe(false);
 

@@ -1,6 +1,7 @@
 import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
 import type { ExplainListItem } from '../templates/explain/list-formatter';
 import { encodeDoubleQuoted, extractAstSlice, formatInlineCode } from './explain-helpers';
+import { resolveFuzzyEditPolicy } from './prose-radix-trie';
 import type { SearchProseNode } from './types';
 
 const RAW_SEGMENT_RE = /[\p{L}\p{N}*]+/gu;
@@ -28,7 +29,27 @@ function indefiniteArticleForInt(n: number): 'a' | 'an' {
 	return 'a';
 }
 
-function explainPhraseItem(phraseValue: string, fuzzy: 0 | 1 | 2): ExplainListItem {
+function describeFuzzyUnstarredTokens(unstarredTerms: readonly string[]): string {
+	let minEdits = 4;
+	let maxEdits = -1;
+	let anyFirstCharLock = false;
+	for (const term of unstarredTerms) {
+		const p = resolveFuzzyEditPolicy(term);
+		if (p.maxEdits < minEdits) minEdits = p.maxEdits;
+		if (p.maxEdits > maxEdits) maxEdits = p.maxEdits;
+		if (p.requireFirstCharMatch) anyFirstCharLock = true;
+	}
+	if (maxEdits === 0) {
+		return ' — 2–3-letter unstarred words still match exact whole words only under `fuzzy: true`';
+	}
+	const lockSuffix = anyFirstCharLock ? ' (preserving the first letter on 12+-letter words)' : '';
+	if (minEdits === maxEdits) {
+		return ` — allows up to \`${maxEdits}\` character ${maxEdits === 1 ? 'edit' : 'edits'} or adjacent-letter ${maxEdits === 1 ? 'swap' : 'swaps'}${lockSuffix} on unstarred whole words`;
+	}
+	return ` — allows length-scaled typo tolerance (\`${minEdits}\`–\`${maxEdits}\` character edits or adjacent-letter swaps${lockSuffix}) on unstarred whole words`;
+}
+
+function explainPhraseItem(phraseValue: string, fuzzy: boolean): ExplainListItem {
 	const quotedPhrase = formatInlineCode(encodeDoubleQuoted(phraseValue));
 	const parsed = parseSearchQueryPhrase(phraseValue);
 	const segments = extractRawQuerySegments(phraseValue);
@@ -87,8 +108,8 @@ function explainPhraseItem(phraseValue: string, fuzzy: 0 | 1 | 2): ExplainListIt
 	const unstarredTokens = parsed.tokens.filter((t) => !t.prefix);
 	let tailNote = '';
 	if (unstarredTokens.length > 0) {
-		if (fuzzy > 0) {
-			tailNote = ` — allows up to \`${fuzzy}\` character ${fuzzy === 1 ? 'edit' : 'edits'} (typo tolerance) on unstarred whole words`;
+		if (fuzzy) {
+			tailNote = describeFuzzyUnstarredTokens(unstarredTokens.map((t) => t.term));
 		} else {
 			const sampleWord = unstarredTokens[unstarredTokens.length - 1]!.term;
 			const pluralEx = sampleWord.endsWith('s')
@@ -96,9 +117,9 @@ function explainPhraseItem(phraseValue: string, fuzzy: 0 | 1 | 2): ExplainListIt
 				: ` like ${formatInlineCode(encodeDoubleQuoted(`${sampleWord}s`))}`;
 			tailNote = ` — unstarred words match exact whole words only, not plurals${pluralEx}`;
 		}
-	} else if (fuzzy > 0) {
+	} else if (fuzzy) {
 		tailNote =
-			' — prefix wildcards match any whole word starting with that stem (`fuzzy:` applies only to unstarred words)';
+			' — prefix wildcards match any whole word starting with that stem (`fuzzy: true` applies only to unstarred words)';
 	} else {
 		tailNote = ' — prefix wildcards match any whole word starting with that stem';
 	}
@@ -123,8 +144,8 @@ export function buildProseSearchExplainItem(
 		const art = indefiniteArticleForInt(node.near);
 		opts.push(`within ${art} \`${node.near}\`-word span`);
 	}
-	if (node.fuzzy > 0) {
-		opts.push(`\`fuzzy: ${node.fuzzy}\` typo tolerance on unstarred words`);
+	if (node.fuzzy) {
+		opts.push('`fuzzy: true` typo tolerance on unstarred words');
 	}
 	const optsParen = opts.length > 0 ? ` (${opts.join('; ')})` : '';
 

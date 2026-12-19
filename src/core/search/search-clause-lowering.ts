@@ -26,7 +26,7 @@ export function lowerSearchClauseCst(
 	const argNodes = [...asCstNodes(node.children.firstArg), ...asCstNodes(node.children.restArgs)];
 	const items: SearchProseItemAST[] = [];
 	let near: number | null = null;
-	let fuzzy: 0 | 1 | 2 = 0;
+	let fuzzy = false;
 	let sawNear = false;
 	let sawFuzzy = false;
 	let sawKwarg = false;
@@ -38,12 +38,46 @@ export function lowerSearchClauseCst(
 		const ach = arg.children;
 		const kwNameTok = asCstTokens(ach.kwName)[0];
 		if (kwNameTok) {
+			const colonTok = asCstTokens(ach.Colon)[0];
+			const kw = kwNameTok.image;
+			if (!colonTok) {
+				const bareSpan = tokenToSpan(kwNameTok);
+				if (kw === 'fuzzy') {
+					sawKwarg = true;
+					diagnostics.push({
+						code: 'SYNTAX_ERROR',
+						severity: 'error',
+						issue: 'Bare "fuzzy" flag is not supported in "search(...)".',
+						hint: 'Write "fuzzy: true" to enable typo tolerance.',
+						span: bareSpan,
+					});
+				} else if (kw === 'near') {
+					sawKwarg = true;
+					diagnostics.push({
+						code: 'SYNTAX_ERROR',
+						severity: 'error',
+						issue: 'Option "near:" in "search(...)" requires a positive word distance.',
+						hint: 'Use a positive word distance such as "near: 8".',
+						span: bareSpan,
+					});
+				} else {
+					diagnostics.push({
+						code: 'SYNTAX_ERROR',
+						severity: 'error',
+						issue: `Unquoted word "${kw}" in "search(...)" must be quoted.`,
+						hint: `Wrap search terms in quotes (e.g. 'search("${kw}")'), or use options "near: <PositiveInt>" and "fuzzy: true".`,
+						span: bareSpan,
+					});
+				}
+				continue;
+			}
+
 			sawKwarg = true;
+			const kwBoolTok = asCstTokens(ach.kwBool)[0];
 			const kwMinusTok = asCstTokens(ach.kwMinus)[0];
 			const kwNumTok = asCstTokens(ach.kwNumber)[0];
-			const kwValTok = kwNumTok ?? asCstTokens(ach.kwInvalidVal)[0]!;
+			const kwValTok = kwBoolTok ?? kwNumTok ?? asCstTokens(ach.kwInvalidVal)[0]!;
 			const kwSpan = mergeSpans(tokenToSpan(kwNameTok), tokenToSpan(kwValTok));
-			const kw = kwNameTok.image;
 			const rawValStr = kwNumTok
 				? `${kwMinusTok ? '-' : ''}${kwNumTok.image}`
 				: kwValTok.image;
@@ -82,23 +116,23 @@ export function lowerSearchClauseCst(
 					});
 				}
 				sawFuzzy = true;
-				if (numVal !== 0 && numVal !== 1 && numVal !== 2) {
+				if (!kwBoolTok) {
 					diagnostics.push({
 						code: 'SYNTAX_ERROR',
 						severity: 'error',
-						issue: `"fuzzy:" expects 0, 1, or 2 (got "${rawValStr}").`,
-						hint: 'Use "fuzzy: 1" or "fuzzy: 2" for bounded Levenshtein typo tolerance.',
+						issue: `"fuzzy:" expects true or false (got "${rawValStr}").`,
+						hint: 'Use "fuzzy: true" for length-scaled typo tolerance, or omit "fuzzy:" for exact whole-word matching.',
 						span: kwSpan,
 					});
 				} else {
-					fuzzy = numVal;
+					fuzzy = kwBoolTok.image === 'true';
 				}
 			} else {
 				diagnostics.push({
 					code: 'SYNTAX_ERROR',
 					severity: 'error',
 					issue: `Unknown option "${kw}:" in "search(...)".`,
-					hint: 'Supported options are "near: <PositiveInt>" and "fuzzy: <0 | 1 | 2>".',
+					hint: 'Supported options are "near: <PositiveInt>" and "fuzzy: <true | false>".',
 					span: kwSpan,
 				});
 			}
@@ -199,12 +233,12 @@ export function lowerSearchClauseCst(
 			hint: 'Add a quoted word or phrase, e.g. \'search("synaptic plasticity")\'.',
 			span,
 		});
-	} else if (fuzzy > 0 && totalParsedTokens > 0 && allTokensPrefix) {
+	} else if (fuzzy && totalParsedTokens > 0 && allTokensPrefix) {
 		diagnostics.push({
 			code: 'WARN_FUZZY_ON_PREFIX_ONLY',
 			severity: 'warning',
-			issue: `"fuzzy: ${fuzzy}" has no effect because all prose search terms use trailing "*" prefix wildcards.`,
-			hint: 'Remove "fuzzy:" or remove trailing "*" to enable Levenshtein typo matching on whole words.',
+			issue: '"fuzzy: true" has no effect because all prose search terms use trailing "*" prefix wildcards.',
+			hint: 'Remove "fuzzy: true" or remove trailing "*" to enable typo matching on whole words.',
 			span,
 		});
 	}

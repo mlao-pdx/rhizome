@@ -7,13 +7,17 @@ import {
 	parseSearchQueryPhrase,
 	processProseTerm,
 	ProseIndex,
+	ProseRadixTrie,
+	resolveFuzzyEditPolicy,
 	unpackProseBlockId,
 	unpackProseOffsetInBlock,
 	type CompiledProseSearchClause,
+	type ReadonlyTermPostingMap,
 } from '../../src/core/search';
 import { assertProperty } from '../support/assertProperty';
 
-function levenshtein(a: string, b: string): number {
+/** Optimal String Alignment (OSA) Damerau-Levenshtein distance matching `ProseRadixTrie.collectFuzzy`. */
+function osaDamerauLevenshtein(a: string, b: string): number {
 	const m = a.length;
 	const n = b.length;
 	const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
@@ -22,10 +26,26 @@ function levenshtein(a: string, b: string): number {
 	for (let i = 1; i <= m; i++) {
 		for (let j = 1; j <= n; j++) {
 			const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
-			dp[i]![j] = Math.min(dp[i - 1]![j]! + 1, dp[i]![j - 1]! + 1, dp[i - 1]![j - 1]! + cost);
+			let best = Math.min(dp[i - 1]![j]! + 1, dp[i]![j - 1]! + 1, dp[i - 1]![j - 1]! + cost);
+			if (
+				i >= 2 &&
+				j >= 2 &&
+				a.charCodeAt(i - 1) === b.charCodeAt(j - 2) &&
+				a.charCodeAt(i - 2) === b.charCodeAt(j - 1)
+			) {
+				best = Math.min(best, dp[i - 2]![j - 2]! + 1);
+			}
+			dp[i]![j] = best;
 		}
 	}
 	return dp[m]![n]!;
+}
+
+function bruteForceFuzzyMatches(cand: string, queryTerm: string): boolean {
+	const policy = resolveFuzzyEditPolicy(queryTerm);
+	if (policy.maxEdits === 0) return cand === queryTerm;
+	if (policy.requireFirstCharMatch && cand[0] !== queryTerm[0]) return false;
+	return osaDamerauLevenshtein(cand, queryTerm) <= policy.maxEdits;
 }
 
 function bruteForceBlockMatch(
@@ -56,9 +76,9 @@ function bruteForceBlockMatch(
 					}
 					const matched = tok.prefix
 						? cand.startsWith(tok.term)
-						: clause.fuzzy === 0
+						: !clause.fuzzy
 							? cand === tok.term
-							: levenshtein(cand, tok.term) <= clause.fuzzy;
+							: bruteForceFuzzyMatches(cand, tok.term);
 					if (!matched) {
 						allTokOk = false;
 						break;
@@ -127,10 +147,19 @@ describe('Prose Index Properties', () => {
 		);
 
 		const vocab = [
+			'map',
+			'nap',
+			'stone',
+			'stnoe',
+			'ending',
+			'neidng',
 			'synaptic',
 			'plasticity',
 			'memory',
 			'hippocampal',
+			'consolidation',
+			'cnosloidatoin',
+			'xnosloidaton',
 			'receptor',
 			'neuron',
 			'the',
@@ -144,11 +173,16 @@ describe('Prose Index Properties', () => {
 		const noteBlocksArb = fc.array(blockArb, { minLength: 1, maxLength: 4 });
 
 		const queryPhraseArb = fc.constantFrom(
+			'map',
+			'stone',
+			'neidng',
 			'synaptic',
 			'plasticity',
 			'synaptic of plasticity',
 			'hippo*',
 			'memry',
+			'consolidation',
+			'cnosloidatoin',
 			'will still',
 			'neuron',
 		);
@@ -156,7 +190,7 @@ describe('Prose Index Properties', () => {
 		const clauseSpecArb = fc.record({
 			rawPhrases: fc.array(queryPhraseArb, { minLength: 1, maxLength: 3 }),
 			near: fc.constantFrom<number | null>(null, 1, 2, 4, 8),
-			fuzzy: fc.constantFrom<0 | 1 | 2>(0, 1, 2),
+			fuzzy: fc.boolean(),
 		});
 
 		await assertProperty(
@@ -190,6 +224,50 @@ describe('Prose Index Properties', () => {
 					bruteForceBlockMatch(processedBlocks, clause),
 				);
 			}),
+		);
+	});
+
+	it('collectFuzzy matches exhaustive OSA Damerau-Levenshtein across compressed radix splits and 0..3 budgets', async () => {
+		const alpha = ['a', 'b', 'c', 'd', 'e', 'i', 'n', 'g', 's', 't'] as const;
+		const wordArb = fc
+			.array(fc.constantFrom(...alpha), { minLength: 2, maxLength: 15 })
+			.map((chars) => chars.join(''));
+		const dictArb = fc.uniqueArray(wordArb, { minLength: 1, maxLength: 40 });
+		const maxEditsArb = fc.constantFrom<0 | 1 | 2 | 3>(0, 1, 2, 3);
+
+		await assertProperty(
+			'search/prose-radix-trie__osa-damerau-levenshtein-oracle',
+			fc.property(
+				dictArb,
+				wordArb,
+				maxEditsArb,
+				fc.boolean(),
+				(dict, query, maxEdits, lockFirst) => {
+					const trie = new ProseRadixTrie();
+					dict.forEach((term, idx) => {
+						trie.setPosting(term, idx + 1, 1);
+					});
+
+					const out: ReadonlyTermPostingMap[] = [];
+					trie.collectFuzzy(query, maxEdits, out, lockFirst);
+					const actualDocIds = new Set<number>();
+					for (const m of out) {
+						for (const docId of m.keys()) actualDocIds.add(docId);
+					}
+
+					const expectedDocIds = new Set<number>();
+					dict.forEach((term, idx) => {
+						const matches =
+							maxEdits === 0
+								? term === query
+								: (!lockFirst || term[0] === query[0]) &&
+									osaDamerauLevenshtein(term, query) <= maxEdits;
+						if (matches) expectedDocIds.add(idx + 1);
+					});
+
+					expect(actualDocIds).toEqual(expectedDocIds);
+				},
+			),
 		);
 	});
 });
