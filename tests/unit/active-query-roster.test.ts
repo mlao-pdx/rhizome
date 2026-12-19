@@ -981,7 +981,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				path: 'notes/project.md',
 				cache: { tags: [{ tag: '#project', position: {} as never }] },
 			},
-			// Note: '◊Rhizome/partials/summary.md' initially does NOT exist
+			// Note: 'Rhizome/partials/summary.md' initially does NOT exist
 		]);
 		const plugin = new RhizomePlugin(harness.app, createMockManifest() as PluginManifest);
 		await plugin.onload();
@@ -1005,7 +1005,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		const source = "{% render 'summary' %}";
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
 
-		// Initially fails in Pass 1 because '◊Rhizome/partials/summary.md' is missing,
+		// Initially fails in Pass 1 because 'Rhizome/partials/summary.md' is missing,
 		// but still registers a reset-only subscription on activeQueryRoster!
 		expect(plugin.activeQueryRoster.size).toBe(1);
 		expect(renderedMarkdowns).toHaveLength(1);
@@ -1013,7 +1013,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			'> [!danger] Template Error: `TEMPLATE_RENDER_ERROR`',
 		);
 
-		// 1. Create '◊Rhizome/partials/summary.md' with a {% query tasks %} block and trigger resetAll()
+		// 1. Create 'Rhizome/partials/summary.md' with a {% query tasks %} block and trigger resetAll()
 		harness.setNotes([
 			{
 				path: 'notes/alpha.md',
@@ -1024,7 +1024,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				cache: { tags: [{ tag: '#project', position: {} as never }] },
 			},
 			{
-				path: '◊Rhizome/partials/summary.md',
+				path: 'Rhizome/partials/summary.md',
 				content:
 					'```rhizome\n{% query tasks %}#task{% endquery %}Tasks={{ query.tasks.first.file.basename }}\n```',
 				cache: {},
@@ -1038,7 +1038,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(renderedMarkdowns[1]).toContain('Tasks=alpha');
 		expect(plugin.activeQueryRoster.size).toBe(1);
 
-		// 2. Edit '◊Rhizome/partials/summary.md' to add a second query `#project` and emit metadataCache 'changed'
+		// 2. Edit 'Rhizome/partials/summary.md' to add a second query `#project` and emit metadataCache 'changed'
 		vi.useFakeTimers();
 		try {
 			harness.setNotes([
@@ -1051,13 +1051,13 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 					cache: { tags: [{ tag: '#project', position: {} as never }] },
 				},
 				{
-					path: '◊Rhizome/partials/summary.md',
+					path: 'Rhizome/partials/summary.md',
 					content:
 						'```rhizome\n{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}\n```',
 					cache: {},
 				},
 			]);
-			harness.emitMetadataChanged('◊Rhizome/partials/summary.md');
+			harness.emitMetadataChanged('Rhizome/partials/summary.md');
 			await vi.advanceTimersByTimeAsync(600);
 		} finally {
 			vi.useRealTimers();
@@ -3190,7 +3190,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			});
 
 		const source = [
-			'{%- query matching -%}#task and tags == this.tags{%- endquery -%}',
+			'{%- query matching -%}#task and tags contains this.tags{%- endquery -%}',
 			'From={{ this.file.basename | default: "MISSING" }}|Status={{ this.properties.status | default: "NONE" }}|Tasks={{ query.matching | map: file.basename | join: "," }}',
 		].join('\n');
 		const fullDoc = `\`\`\`rhizome from "Projects/Alpha"\n${source}\n\`\`\``;

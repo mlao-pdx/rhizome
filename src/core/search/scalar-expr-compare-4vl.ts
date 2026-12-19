@@ -1,4 +1,5 @@
-import { compareDurationSpans } from './duration-algebra';
+import { OBJECT_COLLECTION_SCHEMAS } from './collection-schema';
+import { parseComparisonOperator } from './comparison-operator';
 import { fromBoolean2VL, not4VL, reduceElementTruths4VL, type Truth4VL } from './epistemic-4vl';
 import { isFastDurationCandidate } from './scalar-expr-domain';
 import { compareFastDurRegs, evalFastDurationInto } from './scalar-expr-fast-duration';
@@ -6,11 +7,11 @@ import { evalFastNumericInto } from './scalar-expr-fast-numeric';
 import { evalFastTemporalInto } from './scalar-expr-fast-temporal';
 import { tryEvalOrderingExtrema4VL } from './scalar-expr-ordering-extrema';
 import { evalScalarExprOutcomes } from './scalar-expr-outcomes';
-import type { CompiledScalarExpr } from './scalar-expr-plan';
+import type { CompiledScalarExpr, CompiledSubjectPlan, ScalarOutcome } from './scalar-expr-plan';
 import { getOrCreateEvaluationScratch } from './scalar-expr-scratch';
+import { evaluateUnifiedComparison4VL, type SetIntervalOperandShape } from './set-interval-algebra';
 import {
 	compareNumbers,
-	compareRuntimeOperands4VL,
 	stringifyRuntimeOperand,
 	type TemporalCoercionContext,
 } from './target-coercion';
@@ -24,6 +25,50 @@ import type {
 
 export { tryEvalOrderingExtrema4VL };
 
+function isCollectionSubjectPlan(subj: CompiledSubjectPlan): boolean {
+	switch (subj.kind) {
+		case 'string_collection':
+		case 'object_collection':
+			return true;
+		case 'collection_field':
+			return Boolean(OBJECT_COLLECTION_SCHEMAS[subj.collection][subj.field]?.isArray);
+		case 'item_field':
+			return subj.isArray;
+		case 'property':
+		case 'classifier':
+			return subj.propType === 'multitext';
+		case 'file_field':
+			return false;
+	}
+}
+
+function buildOperandShape(
+	expr: CompiledScalarExpr,
+	outcomes: readonly ScalarOutcome[],
+): SetIntervalOperandShape {
+	const isExplicitSet = Boolean(
+		(expr.tier === 1 && expr.isExplicitSet) ||
+		expr.kind === 'tier2_array' ||
+		expr.kind === 'tier3_array',
+	);
+	const isHeterogeneousArrayLiteral = Boolean(
+		(expr.tier === 1 && expr.isHeterogeneousArrayLiteral) ||
+		((expr.kind === 'tier2_array' || expr.kind === 'tier3_array') &&
+			expr.isHeterogeneousArrayLiteral),
+	);
+	const isCollection = Boolean(
+		(expr.tier === 1 && expr.isCollection) ||
+		(expr.kind === 'subject' && isCollectionSubjectPlan(expr.subject)),
+	);
+	return {
+		outcomes,
+		closedWorld: expr.closedWorldSubject,
+		isExplicitSet,
+		isCollection,
+		isHeterogeneousArrayLiteral,
+	};
+}
+
 export function evalGeneralCompare4VL(
 	lhsExpr: CompiledScalarExpr,
 	operator: QueryComparisonOperator,
@@ -36,9 +81,19 @@ export function evalGeneralCompare4VL(
 	temporalCtx: TemporalCoercionContext,
 	memo?: CalendarShiftMemo,
 ): Truth4VL {
-	const baseOp: Exclude<QueryComparisonOperator, '!='> = operator === '!=' ? '==' : operator;
+	const parsedOp = parseComparisonOperator(operator);
+	if (!parsedOp) return 'INVALID';
 
-	if (fastKind !== 'none' && baseOp !== 'contains' && baseOp !== 'matches') {
+	if (
+		fastKind !== 'none' &&
+		!parsedOp.lhsNullable &&
+		!parsedOp.rhsNullable &&
+		parsedOp.baseOp !== 'in' &&
+		parsedOp.baseOp !== 'contains' &&
+		parsedOp.baseOp !== 'overlaps' &&
+		parsedOp.baseOp !== 'matches'
+	) {
+		const coreOp = parsedOp.baseOp === '!=' ? '==' : parsedOp.baseOp;
 		const scratch = getOrCreateEvaluationScratch(memo);
 		if (fastKind === 'numeric') {
 			evalFastNumericInto(lhsExpr, doc, scratch.numL, temporalCtx.timeZone, memo, scratch);
@@ -65,9 +120,9 @@ export function evalGeneralCompare4VL(
 						return 'VACUOUS';
 					}
 					const res = fromBoolean2VL(
-						compareNumbers(scratch.numL.num, baseOp, scratch.numR.num),
+						compareNumbers(scratch.numL.num, coreOp, scratch.numR.num),
 					);
-					return operator === '!=' ? not4VL(res) : res;
+					return parsedOp.baseOp === '!=' ? not4VL(res) : res;
 				}
 			}
 		} else if (fastKind === 'temporal') {
@@ -97,11 +152,11 @@ export function evalGeneralCompare4VL(
 					const res = fromBoolean2VL(
 						compareDateIntervals(
 							scratch.tempL.interval!,
-							baseOp,
+							coreOp,
 							scratch.tempR.interval!,
 						),
 					);
-					return operator === '!=' ? not4VL(res) : res;
+					return parsedOp.baseOp === '!=' ? not4VL(res) : res;
 				}
 			}
 		} else {
@@ -141,26 +196,44 @@ export function evalGeneralCompare4VL(
 					if (scratch.durL.tag === 'vacuous' || scratch.durR.tag === 'vacuous') {
 						return 'VACUOUS';
 					}
-					const cmp = compareFastDurRegs(scratch.durL, baseOp, scratch.durR, memo);
+					const cmp = compareFastDurRegs(scratch.durL, coreOp, scratch.durR, memo);
 					if (cmp === null) return 'VACUOUS';
 					const res = fromBoolean2VL(cmp);
-					return operator === '!=' ? not4VL(res) : res;
+					return parsedOp.baseOp === '!=' ? not4VL(res) : res;
 				}
 			}
 		}
 	}
 
-	if (baseOp === 'matches') {
+	if (parsedOp.baseOp === 'matches') {
 		const lhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);
-		if (lhsOutcomes.some((o) => o.state === 'host_vacuous')) return 'VACUOUS';
-		if (lhsOutcomes.some((o) => o.state === 'query_empty')) {
-			return lhsExpr.closedWorldSubject ? 'FALSE' : 'VACUOUS';
+		const hasValue = lhsOutcomes.some((o) => o.state === 'value');
+		const hasInvalid = lhsOutcomes.some(
+			(o) =>
+				o.state === 'invalid' ||
+				(o.state === 'value' &&
+					(o.value.kind === 'duration' || o.value.kind === 'numeric_interval')),
+		);
+		if (!hasValue) {
+			if (hasInvalid) return 'INVALID';
+			if (
+				lhsExpr.closedWorldSubject &&
+				!lhsOutcomes.some((o) => o.state === 'host_vacuous')
+			) {
+				return 'FALSE';
+			}
+			return parsedOp.lhsNullable ? 'TRUE' : 'VACUOUS';
 		}
-		if (lhsOutcomes.length === 0) return 'FALSE';
 		const truths: Truth4VL[] = [];
 		for (const o of lhsOutcomes) {
-			if (o.state === 'vacuous') truths.push('VACUOUS');
-			else if (o.state === 'invalid' || o.state !== 'value' || o.value.kind === 'duration') {
+			if (o.state === 'vacuous' || o.state === 'host_vacuous' || o.state === 'query_empty') {
+				truths.push('VACUOUS');
+			} else if (
+				o.state === 'invalid' ||
+				o.state !== 'value' ||
+				o.value.kind === 'duration' ||
+				o.value.kind === 'numeric_interval'
+			) {
 				truths.push('INVALID');
 			} else {
 				const hit =
@@ -175,80 +248,32 @@ export function evalGeneralCompare4VL(
 	const lhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);
 	const rhsOutcomes = evalScalarExprOutcomes(rhsExpr, doc, ctx, activeItem, memo);
 
-	if (
-		lhsOutcomes.some((o) => o.state === 'host_vacuous') ||
-		rhsOutcomes.some((o) => o.state === 'host_vacuous')
-	) {
-		return 'VACUOUS';
-	}
-	if (lhsOutcomes.some((o) => o.state === 'query_empty')) {
-		return rhsExpr.closedWorldSubject ? 'FALSE' : 'VACUOUS';
-	}
-	if (rhsOutcomes.some((o) => o.state === 'query_empty')) {
-		return lhsExpr.closedWorldSubject ? 'FALSE' : 'VACUOUS';
-	}
-
-	if (lhsOutcomes.length === 0 || rhsOutcomes.length === 0) {
-		const nonEmpty = lhsOutcomes.length === 0 ? rhsOutcomes : lhsOutcomes;
-		if (nonEmpty.length > 0 && nonEmpty.every((o) => o.state === 'vacuous')) {
-			return 'VACUOUS';
-		}
-		if (
-			nonEmpty.length > 0 &&
-			nonEmpty.every((o) => o.state === 'invalid' || o.state === 'vacuous')
-		) {
-			return 'INVALID';
-		}
-		return operator === '!=' ? 'TRUE' : 'FALSE';
-	}
+	const lhsShape = buildOperandShape(lhsExpr, lhsOutcomes);
+	const rhsShape = buildOperandShape(rhsExpr, rhsOutcomes);
 
 	if (
-		(baseOp === '<' || baseOp === '<=' || baseOp === '>' || baseOp === '>=') &&
-		lhsOutcomes.length + rhsOutcomes.length > 4
+		!parsedOp.lhsNullable &&
+		!parsedOp.rhsNullable &&
+		!lhsShape.isExplicitSet &&
+		!rhsShape.isExplicitSet &&
+		(parsedOp.baseOp === '<' ||
+			parsedOp.baseOp === '<=' ||
+			parsedOp.baseOp === '>' ||
+			parsedOp.baseOp === '>=') &&
+		lhsOutcomes.length + rhsOutcomes.length > 4 &&
+		lhsOutcomes.every((o) => o.state !== 'value' || o.value.kind !== 'numeric_interval') &&
+		rhsOutcomes.every((o) => o.state !== 'value' || o.value.kind !== 'numeric_interval')
 	) {
-		const fastOrd = tryEvalOrderingExtrema4VL(lhsOutcomes, baseOp, rhsOutcomes, temporalCtx);
+		const fastOrd = tryEvalOrderingExtrema4VL(
+			lhsOutcomes,
+			parsedOp.baseOp,
+			rhsOutcomes,
+			temporalCtx,
+		);
 		if (fastOrd !== null) return fastOrd;
 	}
 
-	const pairTruths: Truth4VL[] = [];
-	for (let i = 0; i < lhsOutcomes.length; i++) {
-		const lo = lhsOutcomes[i]!;
-		for (let j = 0; j < rhsOutcomes.length; j++) {
-			const ro = rhsOutcomes[j]!;
-			if (lo.state === 'invalid' || ro.state === 'invalid') {
-				pairTruths.push('INVALID');
-			} else if (lo.state === 'vacuous' || ro.state === 'vacuous') {
-				pairTruths.push('VACUOUS');
-			} else if (lo.state !== 'value' || ro.state !== 'value') {
-				pairTruths.push('INVALID');
-			} else if (lo.value.kind === 'duration' || ro.value.kind === 'duration') {
-				if (
-					baseOp === 'contains' ||
-					lo.value.kind !== 'duration' ||
-					ro.value.kind !== 'duration'
-				) {
-					pairTruths.push('INVALID');
-				} else {
-					const cmp = compareDurationSpans(lo.value.span, baseOp, ro.value.span, memo);
-					if (cmp === null) {
-						pairTruths.push('VACUOUS');
-					} else if (cmp) {
-						return operator === '!=' ? 'FALSE' : 'TRUE';
-					} else {
-						pairTruths.push('FALSE');
-					}
-				}
-			} else {
-				const t = compareRuntimeOperands4VL(baseOp, lo.value, ro.value, temporalCtx);
-				if (t === 'TRUE') {
-					return operator === '!=' ? 'FALSE' : 'TRUE';
-				}
-				pairTruths.push(t);
-			}
-		}
-	}
-	const reduced = reduceElementTruths4VL(pairTruths);
-	return operator === '!=' ? not4VL(reduced) : reduced;
+	return evaluateUnifiedComparison4VL(parsedOp, lhsShape, rhsShape, temporalCtx);
 }
 
 export function evalGeneralNullCheck2VL(

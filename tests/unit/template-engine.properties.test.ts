@@ -128,7 +128,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 						'HOST={{ this.file.basename }}',
 						'HIDDEN_HOST={{ query["◊host"] | default: "NONE" }}',
 						'RANGE={{ @yesterday..@tomorrow }}',
-						'CMP={% if @today == @thisyear and @yesterday < @today and @tomorrow > @today %}OK{% endif %}',
+						'CMP={% if @today in @thisyear and @yesterday < @today and @tomorrow > @today %}OK{% endif %}',
 					])
 					.join('\n');
 
@@ -254,7 +254,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 		);
 	});
 
-	it('Vault FS Sandbox Containment Invariant: createVaultLiquidFs never invokes readTemplateFile for paths outside configured folders, dot-directories, or ◊Rhizome/logs', async () => {
+	it('Vault FS Sandbox Containment Invariant: createVaultLiquidFs never invokes readTemplateFile for paths outside configured folders, dot-directories, or Rhizome/logs', async () => {
 		const pathCandidateArb = fc.oneof(
 			fc.string({ maxLength: 60 }),
 			fc.constantFrom(
@@ -265,9 +265,9 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 				'https://example.com/a.md',
 				'file:///etc/passwd',
 				'.config-dir/plugins/rhizome/data.json',
-				'◊Rhizome/logs/123.md',
-				'◊Rhizome/partials/../logs/123.md',
-				'◊Rhizome/partials/valid-card',
+				'Rhizome/logs/123.md',
+				'Rhizome/partials/../logs/123.md',
+				'Rhizome/partials/valid-card',
 				'sub/item.md',
 			),
 		);
@@ -275,6 +275,7 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 		const folderConfigArb = fc.record({
 			rhizomeFolder: fc.oneof(
 				fc.constant(undefined),
+				fc.constant('Rhizome'),
 				fc.constant('◊Rhizome'),
 				fc.constant(''),
 				fc.constant('/'),
@@ -565,15 +566,15 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					const parsedA = await parseRhizomeTemplatePass1Async(
 						caller,
 						undefined,
-						async (p) => (p === '◊Rhizome/partials/card.md' ? builtA.markdown : null),
+						async (p) => (p === 'Rhizome/partials/card.md' ? builtA.markdown : null),
 					);
 					const parsedB = await parseRhizomeTemplatePass1Async(
 						caller,
 						undefined,
-						async (p) => (p === '◊Rhizome/partials/card.md' ? builtB.markdown : null),
+						async (p) => (p === 'Rhizome/partials/card.md' ? builtB.markdown : null),
 					);
 
-					expect(parsedA.env.fileLineOffsets.get('◊Rhizome/partials/card.md')).toBe(
+					expect(parsedA.env.fileLineOffsets.get('Rhizome/partials/card.md')).toBe(
 						builtA.expectedBodyStartLine - 1,
 					);
 					expect(
@@ -585,12 +586,12 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					const res = await renderRhizomeTemplate(caller, {
 						runQueries: async () => ({ q: [1, 2] }),
 						readTemplateFile: async (p) =>
-							p === '◊Rhizome/partials/card.md' ? builtA.markdown : null,
+							p === 'Rhizome/partials/card.md' ? builtA.markdown : null,
 					});
 					expect(res.ok).toBe(true);
 					const expectedQueryMdLine = builtA.expectedBodyStartLine + innerPadLines;
 					expect(res.markdown).toContain(
-						`> Defined in [[◊Rhizome/partials/card.md]] (line ${expectedQueryMdLine}).`,
+						`> Defined in [[Rhizome/partials/card.md]] (line ${expectedQueryMdLine}).`,
 					);
 					expect(res.markdown.trimEnd().endsWith(`OUT=${payloadVal}:1`)).toBe(true);
 
@@ -600,11 +601,11 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					const errRes = await renderRhizomeTemplate('{% render "card" %}', {
 						runQueries: async () => ({}),
 						readTemplateFile: async (p) =>
-							p === '◊Rhizome/partials/card.md' ? builtErr.markdown : null,
+							p === 'Rhizome/partials/card.md' ? builtErr.markdown : null,
 					});
 					expect(errRes.ok).toBe(false);
 					expect(errRes.markdown).toContain(
-						`(in '◊Rhizome/partials/card.md', line ${builtErr.expectedBodyStartLine + innerPadLines}, column 4)`,
+						`(in 'Rhizome/partials/card.md', line ${builtErr.expectedBodyStartLine + innerPadLines}, column 4)`,
 					);
 				},
 			),

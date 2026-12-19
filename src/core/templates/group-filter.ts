@@ -401,14 +401,14 @@ function groupEntriesAtLevel(
 				const g = grainList[b]!;
 				if (!g.active || !g.interval) continue;
 
-				if (compareDateIntervals(candInterval, '=', g.interval)) {
+				if (compareDateIntervals(candInterval, 'in', g.interval)) {
 					g.entries.push(entry);
 					exactTemporalMap.set(exactKey, g);
 					matchedBucket = g;
 					break;
 				}
 
-				if (compareDateIntervals(g.interval, '=', candInterval)) {
+				if (compareDateIntervals(g.interval, 'in', candInterval)) {
 					g.name = temporalDrop;
 					g.interval = candInterval;
 					g.entries.push(entry);
@@ -419,7 +419,7 @@ function groupEntriesAtLevel(
 					for (let j = 0; j < grainList.length; j++) {
 						const other = grainList[j]!;
 						if (other === g || !other.active || !other.interval) continue;
-						if (compareDateIntervals(other.interval, '=', candInterval)) {
+						if (compareDateIntervals(other.interval, 'in', candInterval)) {
 							other.active = false;
 							other.subsumedInto = g;
 							g.entries.push(...other.entries);

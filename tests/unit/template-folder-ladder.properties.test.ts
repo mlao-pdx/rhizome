@@ -13,7 +13,7 @@ import {
 import { assertProperty } from '../support/assertProperty';
 
 const FOLDER_CFG: TemplateFolderConfig = {
-	rhizomeFolder: '◊Rhizome',
+	rhizomeFolder: 'Rhizome',
 	configDir: 'mock-config',
 };
 
@@ -38,11 +38,11 @@ const adversarialFolderArb = fc.oneof(
 		'.hidden/sub',
 		'mock-config',
 		'mock-config/plugins',
-		'◊Rhizome',
-		'◊Rhizome/templates',
-		'◊Rhizome/partials',
-		'◊Rhizome/layouts',
-		'◊Rhizome/logs',
+		'Rhizome',
+		'Rhizome/templates',
+		'Rhizome/partials',
+		'Rhizome/layouts',
+		'Rhizome/logs',
 		'bad:folder',
 	),
 );
@@ -79,7 +79,7 @@ describe('template-folder-ladder property invariants (I001)', () => {
 						: s.activeNoteState === 'rootNote'
 							? 'Home.md'
 							: s.activeNoteState === 'rhizomeNote'
-								? '◊Rhizome/templates/Daily.md'
+								? 'Rhizome/templates/Daily.md'
 								: `${s.activeSubFolder}/Note.md`;
 
 				const enabledPlugins = new Set<string>();

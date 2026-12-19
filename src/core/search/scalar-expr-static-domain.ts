@@ -41,6 +41,22 @@ export function classifyStaticScalarExprDomain(
 			return 'temporal';
 		case 'duration':
 			return 'duration';
+		case 'range': {
+			const L = classifyStaticScalarExprDomain(expr.lhs, resolvedConfig, collectionCtx);
+			const R = classifyStaticScalarExprDomain(expr.rhs, resolvedConfig, collectionCtx);
+			if (L === 'temporal' || R === 'temporal') return 'temporal';
+			if (L === 'number' && R === 'number') return 'number';
+			return null;
+		}
+		case 'array': {
+			const doms = new Set<StaticExprDomainHint>();
+			for (const el of expr.elements) {
+				const d = classifyStaticScalarExprDomain(el, resolvedConfig, collectionCtx);
+				if (d === null) return null;
+				doms.add(d);
+			}
+			return doms.size === 1 ? [...doms][0]! : null;
+		}
 		case 'subject': {
 			const s = expr.subject;
 			let pt: ObsidianPropertyType | null = null;

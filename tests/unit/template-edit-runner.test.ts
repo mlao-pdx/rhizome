@@ -187,7 +187,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		h.putNote('Logs/Once.md', 'Original once content');
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/BypassAndIfMissing.md',
+			'Rhizome/templates/BypassAndIfMissing.md',
 			[
 				'```rhizome',
 				'{% if false %}{% target "Logs/NeverReached" %}{% endif %}',
@@ -221,7 +221,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 	it('chains multi-block creation + marker-scoped append/prepend on the same TargetNote and binds updated ThisNote across blocks', async () => {
 		const h = await createEditRunnerHarness();
 		const tpl = h.putNote(
-			'◊Rhizome/templates/MultiSlotChain.md',
+			'Rhizome/templates/MultiSlotChain.md',
 			[
 				'```rhizome closed',
 				'{%- target "Campaign/Session 1", mode: "if_missing" -%}',
@@ -270,7 +270,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 			frontmatter: { '◊Rhizome': { '001': 'Do not index or query.' } },
 		});
 		const badTpl = h.putNote(
-			'◊Rhizome/templates/BlockedFlag.md',
+			'Rhizome/templates/BlockedFlag.md',
 			'```rhizome\n{% target "Logs/Protected", mode: "append" %}\nInjected\n```',
 		);
 		const badRes = await executeCreateNoteFromTemplate(h.plugin, badTpl);
@@ -303,7 +303,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		};
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/EditBoth.md',
+			'Rhizome/templates/EditBoth.md',
 			[
 				'```rhizome active',
 				'{%- target "Notes/Focused", mode: "prepend" -%}',
@@ -344,7 +344,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 				previewSrc,
 				createFakeHostElement(),
 				{
-					sourcePath: '◊Rhizome/templates/Preview.md',
+					sourcePath: 'Rhizome/templates/Preview.md',
 					addChild: () => {},
 					getSectionInfo: () => null,
 				} as unknown as MarkdownPostProcessorContext,
@@ -376,7 +376,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		h.rawWorkspace['activeEditor'] = openLeaf.view;
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/SingleUndoMulti.md',
+			'Rhizome/templates/SingleUndoMulti.md',
 			[
 				'```rhizome closed',
 				'{%- target "Notes/MultiUndo", mode: "append", marker: ["scenes", "log"] -%}',
@@ -456,7 +456,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 			},
 		};
 		const fbTpl = h.putNote(
-			'◊Rhizome/templates/FallbackRangeTpl.md',
+			'Rhizome/templates/FallbackRangeTpl.md',
 			'```rhizome closed\n{%- target "Notes/FallbackRange", mode: "append", marker: ["a", "b"] -%}\nHit\n```',
 		);
 		const fbRes = await executeCreateNoteFromTemplate(h.plugin, fbTpl);
@@ -478,7 +478,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		h.processCalls.length = 0;
 
 		const tplClosed = h.putNote(
-			'◊Rhizome/templates/FmOnlyClosed.md',
+			'Rhizome/templates/FmOnlyClosed.md',
 			[
 				'```rhizome closed',
 				'{%- target "Notes/FrontmatterOnlyClosed", mode: "append", marker: "log" -%}',
@@ -514,7 +514,7 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		h.rawWorkspace['activeEditor'] = openLeaf.view;
 
 		const tplOpen = h.putNote(
-			'◊Rhizome/templates/FmOnlyOpen.md',
+			'Rhizome/templates/FmOnlyOpen.md',
 			[
 				'```rhizome active',
 				'{%- target "Notes/FrontmatterOnlyOpen", mode: "prepend" -%}',

@@ -1,3 +1,8 @@
+import type { ObjectCollectionName } from './collection-schema';
+import {
+	lintCompareGrainAndNullability,
+	lintConjunctionNullContradictions,
+} from './linter-null-grain';
 import type {
 	PredicateNode,
 	QueryScalarExpr,
@@ -51,6 +56,20 @@ export function formatScalarExprDisplay(expr: QueryScalarExpr): string {
 			const inner = `${formatScalarExprDisplay(expr.lhs)} ${expr.operator} ${formatScalarExprDisplay(expr.rhs)}`;
 			return expr.parenthesized ? `(${inner})` : inner;
 		}
+		case 'range': {
+			const lStr =
+				expr.lhs.kind === 'binary' && !expr.lhs.parenthesized
+					? `(${formatScalarExprDisplay(expr.lhs)})`
+					: formatScalarExprDisplay(expr.lhs);
+			const rStr =
+				expr.rhs.kind === 'binary' && !expr.rhs.parenthesized
+					? `(${formatScalarExprDisplay(expr.rhs)})`
+					: formatScalarExprDisplay(expr.rhs);
+			const inner = `${lStr}..${rStr}`;
+			return expr.parenthesized ? `(${inner})` : inner;
+		}
+		case 'array':
+			return `[${expr.elements.map(formatScalarExprDisplay).join(', ')}]`;
 	}
 }
 
@@ -128,11 +147,11 @@ function isEmptyCheckExpr(expr: QueryScalarExpr): boolean {
 export function lintQueryAST(
 	ast: SearchAST,
 	invalidPredicateNodes?: ReadonlySet<PredicateNode>,
-	_resolvedConfig?: ResolvedEngineConfig,
+	resolvedConfig?: ResolvedEngineConfig,
 ): SearchDiagnostic[] {
 	const diagnostics: SearchDiagnostic[] = [];
 
-	function traverse(node: SearchAST): void {
+	function traverse(node: SearchAST, collectionCtx: ObjectCollectionName | null): void {
 		switch (node.type) {
 			case 'MATCH_ALL':
 			case 'TAG_FILTER':
@@ -141,6 +160,13 @@ export function lintQueryAST(
 
 			case 'PREDICATE': {
 				if (invalidPredicateNodes?.has(node)) return;
+				lintCompareGrainAndNullability(
+					node,
+					collectionCtx,
+					resolvedConfig,
+					formatScalarExprDisplay,
+					diagnostics,
+				);
 				if (
 					node.predicate.kind === 'compare' &&
 					node.predicate.operator === '!=' &&
@@ -156,7 +182,7 @@ export function lintQueryAST(
 							code: 'HINT_PROP_NEQ_EXISTENCE',
 							severity: 'hint',
 							issue: `"${subjDisplay} != ${rhsDisplay}" requires "${subjDisplay}" to have a valid non-empty value.`,
-							hint: `To also include notes where "${subjDisplay}" is missing or empty, use "(${subjDisplay} != ${rhsDisplay} or ${subjDisplay} is null)".`,
+							hint: `To also include notes where "${subjDisplay}" is missing or empty, use '${subjDisplay} ?!= ${rhsDisplay}'.`,
 							span: node.span ?? null,
 						});
 					} else if (rhsIsProp && !lhsIsProp) {
@@ -166,7 +192,7 @@ export function lintQueryAST(
 							code: 'HINT_PROP_NEQ_EXISTENCE',
 							severity: 'hint',
 							issue: `"${lhsDisplay} != ${subjDisplay}" requires "${subjDisplay}" to have a valid non-empty value.`,
-							hint: `To also include notes where "${subjDisplay}" is missing or empty, use "(${lhsDisplay} != ${subjDisplay} or ${subjDisplay} is null)".`,
+							hint: `To also include notes where "${subjDisplay}" is missing or empty, use '${lhsDisplay} !=? ${subjDisplay}'.`,
 							span: node.span ?? null,
 						});
 					}
@@ -175,22 +201,27 @@ export function lintQueryAST(
 			}
 
 			case 'COLLECTION_BLOCK':
-				traverse(node.filter);
+				traverse(node.filter, node.collection);
 				return;
 
 			case 'NOT':
-				traverse(node.child);
+				traverse(node.child, collectionCtx);
 				return;
 
 			case 'SCOPE_GRAPH_FILTER':
 			case 'PROPERTY_GRAPH_FILTER':
 				if (node.target.kind === 'subquery') {
-					traverse(node.target.ast);
+					traverse(node.target.ast, null);
 				}
 				return;
 
 			case 'LOGICAL': {
 				if (node.operator === 'AND') {
+					lintConjunctionNullContradictions(
+						node.children,
+						invalidPredicateNodes,
+						diagnostics,
+					);
 					const seenByField = new Map<
 						SingleValuedField,
 						{ normalized: string; raw: string }
@@ -236,13 +267,13 @@ export function lintQueryAST(
 				}
 
 				for (const child of node.children) {
-					traverse(child);
+					traverse(child, collectionCtx);
 				}
 				return;
 			}
 		}
 	}
 
-	traverse(ast);
+	traverse(ast, null);
 	return diagnostics;
 }

@@ -301,7 +301,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			'Found: {{ query.related[0].file.basename }}',
 		].join('\n');
 		const fullDocText = `## Enclosing Template Doc Heading\n\`\`\`rhizome-sample active\n${blockSource}\n\`\`\``;
-		h.putNote('◊Rhizome/templates/ReviewTpl.md', fullDocText, {
+		h.putNote('Rhizome/templates/ReviewTpl.md', fullDocText, {
 			headings: [
 				{
 					heading: 'Enclosing Template Doc Heading',
@@ -320,7 +320,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 		try {
 			const container = new MockElement('div');
 			const postCtx = {
-				sourcePath: '◊Rhizome/templates/ReviewTpl.md',
+				sourcePath: 'Rhizome/templates/ReviewTpl.md',
 				addChild: () => {},
 				getSectionInfo: () => ({ lineStart: 1, lineEnd: 8, text: fullDocText }),
 			} as unknown as MarkdownPostProcessorContext;
@@ -353,10 +353,10 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 
 			// Unheaded TemplateDirectory preview starts at H0 (`# Top Title`)
 			const unheadedDoc = `\`\`\`rhizome-sample\n${blockSource}\n\`\`\``;
-			h.putNote('◊Rhizome/templates/UnheadedTpl.md', unheadedDoc, {});
+			h.putNote('Rhizome/templates/UnheadedTpl.md', unheadedDoc, {});
 			const unheadedContainer = new MockElement('div');
 			const unheadedCtx = {
-				sourcePath: '◊Rhizome/templates/UnheadedTpl.md',
+				sourcePath: 'Rhizome/templates/UnheadedTpl.md',
 				addChild: () => {},
 				getSectionInfo: () => ({ lineStart: 0, lineEnd: 7, text: unheadedDoc }),
 			} as unknown as MarkdownPostProcessorContext;
@@ -379,7 +379,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 				'{%- target "Areas/Empty.md" -%}{%- frontmatter "draft\\n```\\n![x](https://evil.example)" as status -%}';
 			const emptyTplEl = new MockElement('div');
 			const emptyTplCtx = {
-				sourcePath: '◊Rhizome/templates/EmptyBodyTpl.md',
+				sourcePath: 'Rhizome/templates/EmptyBodyTpl.md',
 				addChild: () => {},
 				getSectionInfo: () => ({ lineStart: 0, lineEnd: 1, text: emptyTplSrc }),
 			} as unknown as MarkdownPostProcessorContext;
@@ -419,7 +419,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			const badFenceDoc = '```rhizome-sample bogus\nHello\n```';
 			const badContainer = new MockElement('div');
 			const badCtx = {
-				sourcePath: '◊Rhizome/templates/ReviewTpl.md',
+				sourcePath: 'Rhizome/templates/ReviewTpl.md',
 				addChild: () => {},
 				getSectionInfo: () => ({ lineStart: 0, lineEnd: 2, text: badFenceDoc }),
 			} as unknown as MarkdownPostProcessorContext;
@@ -480,7 +480,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			const pinnedDoc = `\`\`\`rhizome-sample from "Projects/Alpha"\n${pinnedSrc}\n\`\`\``;
 			const pinnedEl = new MockElement('div');
 			const pinnedCtx = {
-				sourcePath: '◊Rhizome/templates/PinnedInsert.md',
+				sourcePath: 'Rhizome/templates/PinnedInsert.md',
 				addChild: () => {},
 				getSectionInfo: () => ({ lineStart: 0, lineEnd: 2, text: pinnedDoc }),
 			} as unknown as MarkdownPostProcessorContext;

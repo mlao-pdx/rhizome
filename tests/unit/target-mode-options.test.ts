@@ -107,7 +107,7 @@ describe('{% target %} mode: and marker: Pass-1/Pass-2 validation & registry mod
 			'{% render "choose_target" %}Body',
 			undefined,
 			async (p) =>
-				p === '◊Rhizome/partials/choose_target.md'
+				p === 'Rhizome/partials/choose_target.md'
 					? '```rhizome\n{% target "Notes/FromPartial", mode: "if_missing" %}\n```'
 					: null,
 		);

@@ -113,6 +113,7 @@ Last updated: 2026-12-17
 ```
 
 - Inline `◊` expressions can read `this.*`, `@*` values, and synchronous formatting and collection filters.
+- Inside Markdown tables, write `\|` inside `` `◊ ...` `` spans you type by hand so the table column does not split; when a one-time template outputs a table row containing `` `◊ ...` ``, Rhizome escapes unescaped `|` pipes automatically.
 - Vault-wide `{% query %}` blocks and `| content` are codeblock-only; `query` is empty (`{}`) inside inline spans.
 
 ---

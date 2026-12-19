@@ -26,11 +26,51 @@ export interface OperatorTokenShape extends Token {
 export type DurationOffsetUnit = DurationUnit;
 
 const DURATION_LITERAL_RE = /^([+-]?\d+)(ms|min|mo|y|q|w|d|h|m|s)(?![a-zA-Z0-9_-])/i;
-const COMPACT_OFFSET_PART = String.raw`[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s)`;
-const ISO_DATE_LITERAL_RE = new RegExp(
-	String.raw`^(\d{4}-(?:Q\d+|W\d+|\d{2}(?:-\d{2}(?:${COMPACT_OFFSET_PART}(?![a-zA-Z0-9_])|(?:T| (?=\d{2}:\d{2}))\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))(?![a-zA-Z0-9_:])`,
-	'i',
-);
+const COMPACT_ISO_OFFSET_ERR_RE =
+	/^(\d{4}-\d{2}-\d{2})([+-])(\d+(?:ms|min|mo|y|q|w|d|h|m|s))(?![a-zA-Z0-9_])/i;
+const ISO_DATE_LITERAL_RE =
+	/^(\d{4}-(?:Q\d+|W\d+|\d{2}(?:-\d{2}(?:(?:T| (?=\d{2}:\d{2}))\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))(?![a-zA-Z0-9_:])/i;
+
+export const COMPARISON_OPERATORS_LIST = Object.freeze([
+	'==',
+	'!=',
+	'>',
+	'<',
+	'>=',
+	'<=',
+	'in',
+	'contains',
+	'overlaps',
+	'matches',
+	'?==',
+	'==?',
+	'?==?',
+	'?!=',
+	'!=?',
+	'?!=?',
+	'?>',
+	'>?',
+	'?>?',
+	'?<',
+	'<?',
+	'?<?',
+	'?>=',
+	'>=?',
+	'?>=?',
+	'?<=',
+	'<=?',
+	'?<=?',
+	'?in',
+	'in?',
+	'?in?',
+	'?contains',
+	'contains?',
+	'?contains?',
+	'?overlaps',
+	'overlaps?',
+	'?overlaps?',
+	'?matches',
+] as const);
 
 export const RHIZOME_OPERATOR_PRECEDENCES: Readonly<Record<string, number>> = Object.freeze({
 	'*': 5,
@@ -38,14 +78,7 @@ export const RHIZOME_OPERATOR_PRECEDENCES: Readonly<Record<string, number>> = Ob
 	'%': 5,
 	'+': 4,
 	'-': 4,
-	'==': 3,
-	'!=': 3,
-	'>': 3,
-	'<': 3,
-	'>=': 3,
-	'<=': 3,
-	contains: 3,
-	matches: 3,
+	...Object.fromEntries(COMPARISON_OPERATORS_LIST.map((op) => [op, 3])),
 	is: 3,
 	not: 2,
 	and: 1,
@@ -53,18 +86,10 @@ export const RHIZOME_OPERATOR_PRECEDENCES: Readonly<Record<string, number>> = Ob
 });
 
 export const BINARY_NON_HYPHEN_OP_TRIE = createTrie({
-	'==': true,
-	'!=': true,
-	'>=': true,
-	'<=': true,
-	'>': true,
-	'<': true,
-	'+': true,
+	...Object.fromEntries(COMPARISON_OPERATORS_LIST.map((op) => [op, true])),
 	'*': true,
 	'/': true,
 	'%': true,
-	contains: true,
-	matches: true,
 	and: true,
 	or: true,
 });
@@ -170,6 +195,15 @@ export function readDurationLiteralToken(tokenizer: Tokenizer): DurationLiteralT
 export function readIsoDateLiteralToken(tokenizer: Tokenizer): IsoDateLiteralToken | undefined {
 	tokenizer.skipBlank();
 	const rem = tokenizer.remaining();
+	const compactErr = COMPACT_ISO_OFFSET_ERR_RE.exec(rem);
+	if (compactErr) {
+		const err = tokenizer.error(
+			`Binary '${compactErr[2]!}' requires surrounding spaces (got '${compactErr[0]}').`,
+			tokenizer.p,
+		) as Error & { hint?: string };
+		err.hint = `Surround binary '${compactErr[2]!}' with spaces (e.g. '${compactErr[1]!} ${compactErr[2]!} ${compactErr[3]!}').`;
+		throw err;
+	}
 	const match = ISO_DATE_LITERAL_RE.exec(rem);
 	if (!match) return undefined;
 	const rawIso = match[1]!;

@@ -2,7 +2,7 @@ import type { CompiledScalarExpr } from './scalar-expr-plan';
 
 export function hasKnownDurationDomain(expr: CompiledScalarExpr): boolean {
 	if (expr.tier === 1) return expr.singleDurationSpan !== null;
-	if (expr.tier === 2 || expr.kind === 'subject') return false;
+	if (expr.tier === 2 || expr.kind !== 'tier3_binary') return false;
 	const op = expr.operator;
 	if (op === '%') return false;
 	if (op === '*') return hasKnownDurationDomain(expr.lhs) || hasKnownDurationDomain(expr.rhs);
@@ -28,6 +28,7 @@ export function hasKnownNumericDomain(expr: CompiledScalarExpr): boolean {
 			(expr.subject.kind === 'file_field' && expr.subject.field === 'size')
 		);
 	}
+	if (expr.kind !== 'tier3_binary') return false;
 	if (expr.operator === '%') return true;
 	if (expr.operator === '/') {
 		if (hasKnownDurationDomain(expr.lhs) && hasKnownDurationDomain(expr.rhs)) return true;
@@ -47,6 +48,10 @@ export function hasKnownTemporalDomain(expr: CompiledScalarExpr): boolean {
 				(expr.subject.field === 'created' || expr.subject.field === 'modified'))
 		);
 	}
+	if (expr.kind === 'tier3_range') {
+		return hasKnownTemporalDomain(expr.lhs) || hasKnownTemporalDomain(expr.rhs);
+	}
+	if (expr.kind !== 'tier3_binary') return false;
 	if (expr.operator !== '+' && expr.operator !== '-') return false;
 	if (hasKnownDurationDomain(expr.rhs) && !hasKnownDurationDomain(expr.lhs)) return true;
 	if (
@@ -69,7 +74,7 @@ export function isFastDurationCandidate(expr: CompiledScalarExpr): boolean {
 				expr.outcomes[0]!.state === 'host_vacuous')
 		);
 	}
-	if (expr.tier === 2 || expr.kind === 'subject') return false;
+	if (expr.tier === 2 || expr.kind !== 'tier3_binary') return false;
 	const op = expr.operator;
 	if (op === '%') return false;
 	if (op === '+') {
@@ -114,6 +119,7 @@ export function isFastNumericCandidate(expr: CompiledScalarExpr): boolean {
 			(expr.subject.kind === 'file_field' && expr.subject.field === 'size')
 		);
 	}
+	if (expr.kind !== 'tier3_binary') return false;
 	if (
 		expr.operator === '/' &&
 		isFastDurationCandidate(expr.lhs) &&
@@ -152,6 +158,7 @@ export function isFastTemporalCandidate(expr: CompiledScalarExpr): boolean {
 				(expr.subject.field === 'created' || expr.subject.field === 'modified'))
 		);
 	}
+	if (expr.kind !== 'tier3_binary') return false;
 	if (expr.operator !== '+' && expr.operator !== '-') return false;
 	if (expr.rhs.tier === 1 && expr.rhs.singleDurationSteps !== null) {
 		return isFastTemporalCandidate(expr.lhs);

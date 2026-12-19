@@ -1,12 +1,9 @@
 import { compileClassifierSelector } from '@core/scanner';
 import { scanBalancedParenSegment } from '@core/search';
 import {
-	evalToken,
 	Expression,
-	Filter,
 	Liquid,
 	Tokenizer,
-	toValue,
 	TypeGuards,
 	type Context,
 	type PropertyAccessToken,
@@ -24,14 +21,9 @@ import {
 	readArrayLiteralToken,
 } from './rhizome-array-literal';
 import {
-	assertNoAsClauses,
-	assertNoDirectionModifiers,
 	getFilterPass1Validator,
 	parseArgListFromTokenizer,
-	RHIZOME_LAZY_FILTER_SYMBOL,
 	RHIZOME_PARSED_ARGS_SYMBOL,
-	RHIZOME_STRUCTURED_EAGER_FILTER_SYMBOL,
-	type EvaluatedArgList,
 	type ParsedArgList,
 } from './rhizome-arg-parser';
 import {
@@ -41,13 +33,19 @@ import {
 	registerCompiledTemplateSelector,
 	SentinelPropertySubToken,
 	tryReadEpistemicPostfix,
-	unwrapPredicateCarrier,
+	withOperatorCarrierReadModeSync,
 } from './liquid-4vl-tokens';
 import {
 	hoistIdentifierTokenConstructor,
 	installContextAtScopePatch,
 	readRhizomeIdentifier,
 } from './rhizome-context-scope';
+import {
+	assertNotInvalidMatchesNullable,
+	throwTrailingExpressionSyntaxError,
+	validateRawExpressionTokensNullability,
+} from './rhizome-expr-token-guards';
+import { installFilterRenderDispatchPatch } from './rhizome-filter-dispatch';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
 	IsoDateLiteralToken,
@@ -62,7 +60,6 @@ import {
 	createRhizomeLiquidOperators,
 	readContextLiquidInstance,
 } from './temporal-liquid-extensions';
-import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 import { createRangeEvaluationToken, getRangeEvaluationCarrier } from './temporal-range-tokenizer';
 
 const KERNEL_PATCHES_INSTALLED = Symbol.for('rhizome.kernelPatchesInstalled');
@@ -110,11 +107,6 @@ const SYNC_ARG_FILTER_NAMES: ReadonlySet<string> = new Set([
 export function markInlineSyncTokenizer(tokenizer: Tokenizer): void {
 	(tokenizer as SyncTrackedTokenizer)[INLINE_SYNC_TOKENIZER_SYMBOL] = true;
 }
-
-const EMPTY_PARSED_ARGS: ParsedArgList = Object.freeze({
-	positional: Object.freeze([]),
-	named: Object.freeze([]),
-});
 
 let fallbackStandaloneLiquid: Liquid | null = null;
 let fallbackFilterInitializer: ((liquid: Liquid) => void) | null = null;
@@ -292,6 +284,11 @@ export function installRhizomeKernelPatches(): void {
 	): unknown {
 		if (token instanceof IsoDateLiteralToken || token instanceof ArrayLiteralToken) {
 			return token.initial.evaluate(ctx, lenient);
+		}
+		if (!TypeGuards.isOperatorToken(token) && ctx) {
+			return withOperatorCarrierReadModeSync(ctx, () =>
+				origExprStep.call(this, token, operands, ctx, lenient),
+			);
 		}
 		return origExprStep.call(this, token, operands, ctx, lenient);
 	};
@@ -495,7 +492,7 @@ export function installRhizomeKernelPatches(): void {
 				return;
 			}
 
-			if (this.peek() === '-') {
+			if (this.peek() === '-' || this.peek() === '+') {
 				if (hadLeadingBlank && isBlankChar(this.peek(1))) {
 					const opBegin = this.p;
 					this.advance(1);
@@ -506,6 +503,8 @@ export function installRhizomeKernelPatches(): void {
 				}
 				return;
 			}
+
+			assertNotInvalidMatchesNullable(this);
 
 			const epistemicPostfix = tryReadEpistemicPostfix(this);
 			if (epistemicPostfix !== null) {
@@ -523,12 +522,26 @@ export function installRhizomeKernelPatches(): void {
 
 			const binEnd = this.matchTrie(BINARY_NON_HYPHEN_OP_TRIE);
 			if (binEnd !== -1) {
-				const opBegin = this.p;
-				this.p = binEnd;
-				expectOperand = true;
-				sawOperator = true;
-				yield new OperatorTokenCtor(this.input, opBegin, binEnd, this.file);
-				continue;
+				const matchedOp = this.input.slice(this.p, binEnd);
+				const lastChar = matchedOp[matchedOp.length - 1]!;
+				const nextChar = this.input[binEnd];
+				const wordTailConflict =
+					(/[a-zA-Z]/.test(lastChar) &&
+						nextChar !== undefined &&
+						/[a-zA-Z0-9_?-]/.test(nextChar)) ||
+					(lastChar === '?' &&
+						matchedOp.length > 2 &&
+						/[a-zA-Z]/.test(matchedOp[matchedOp.length - 2]!) &&
+						nextChar !== undefined &&
+						/[a-zA-Z0-9_-]/.test(nextChar));
+				if (!wordTailConflict) {
+					const opBegin = this.p;
+					this.p = binEnd;
+					expectOperand = true;
+					sawOperator = true;
+					yield new OperatorTokenCtor(this.input, opBegin, binEnd, this.file);
+					continue;
+				}
 			}
 
 			return;
@@ -539,8 +552,12 @@ export function installRhizomeKernelPatches(): void {
 		}
 	};
 
+	const LAST_RAW_TOKENS_SYMBOL = Symbol.for('rhizome.lastRawExpressionTokens');
+
 	tokenizerProto.readExpression = function patchedReadExpression(this: Tokenizer): Expression {
 		const rawTokens = [...this.readExpressionTokens()];
+		validateRawExpressionTokensNullability(rawTokens, this);
+		(this as unknown as Record<symbol, readonly Token[]>)[LAST_RAW_TOKENS_SYMBOL] = rawTokens;
 		const expr = new Expression([]);
 		(expr as unknown as { postfix: Token[] }).postfix = toRhizomePostfix(rawTokens);
 		return expr;
@@ -551,16 +568,15 @@ export function installRhizomeKernelPatches(): void {
 	): ReturnType<Tokenizer['readFilteredValue']> {
 		const begin = this.p;
 		const initial = this.readExpression();
+		const lastRawTokens =
+			(this as unknown as Record<symbol, readonly Token[] | undefined>)[
+				LAST_RAW_TOKENS_SYMBOL
+			] ?? [];
 		this.assert(initial.valid(), () => `invalid value expression: ${this.snapshot()}`);
 		const filters = this.readFilters();
 		this.skipBlank();
 		if (!this.end()) {
-			if (this.peek() === '-') {
-				throw this.error(
-					`Unexpected '${this.remaining().trim()}': surround binary '-' with spaces (e.g. 'a - b').`,
-				);
-			}
-			throw this.error(`Unexpected trailing syntax ${this.snapshot()} in expression.`);
+			throwTrailingExpressionSyntaxError(this, lastRawTokens, false);
 		}
 		return new FilteredValueTokenCtor(
 			initial,
@@ -592,6 +608,7 @@ export function installRhizomeKernelPatches(): void {
 
 			// Probe for standalone parenthesized range `(lhs .. rhs)`
 			let rangeToken: Token | undefined;
+			let rangeStaticErr: Error | undefined;
 			try {
 				const maybeVal = this.readValue();
 				const carrier = getRangeEvaluationCarrier(maybeVal);
@@ -608,8 +625,18 @@ export function installRhizomeKernelPatches(): void {
 						true,
 					);
 				}
-			} catch {
+			} catch (err: unknown) {
+				if (
+					err instanceof Error &&
+					(err.message.startsWith('Reversed numeric range') ||
+						err.message.includes('starts on or after'))
+				) {
+					rangeStaticErr = err;
+				}
 				rangeToken = undefined;
+			}
+			if (rangeStaticErr) {
+				throw rangeStaticErr;
 			}
 			if (rangeToken) {
 				return rangeToken as unknown as ReturnType<Tokenizer['readGroupOrRange']>;
@@ -618,16 +645,15 @@ export function installRhizomeKernelPatches(): void {
 			// Rewind and parse as general grouped `(<FilteredExpr>)`
 			this.p = contentBegin;
 			const initial = this.readExpression();
+			const lastRawTokens =
+				(this as unknown as Record<symbol, readonly Token[] | undefined>)[
+					LAST_RAW_TOKENS_SYMBOL
+				] ?? [];
 			this.assert(initial.valid(), () => `invalid value expression: ${this.snapshot()}`);
 			const filters = this.readFilters();
 			this.skipBlank();
 			if (this.peek() !== ')') {
-				if (this.peek() === '-') {
-					throw this.error(
-						`Unexpected '${this.remaining().trim()}': surround binary '-' with spaces (e.g. 'a - b').`,
-					);
-				}
-				throw this.error(`unbalanced parentheses: expected ")", got ${this.snapshot()}`);
+				throwTrailingExpressionSyntaxError(this, lastRawTokens, true);
 			}
 			this.advance(1);
 			return new FilteredValueTokenCtor(
@@ -706,10 +732,10 @@ export function installRhizomeKernelPatches(): void {
 		this: Tokenizer,
 	): LiquidFilterToken | null {
 		this.skipBlank();
-		if (this.end() || this.peek() === ')') {
+		if (this.end() || this.peek() === ')' || this.peek() !== '|') {
 			return null;
 		}
-		this.assert(this.read() === '|', 'expected "|" before filter');
+		this.advance(1);
 		const nameToken = this.readIdentifier();
 		if (!nameToken.size()) {
 			this.assert(this.end(), 'expected filter name');
@@ -809,167 +835,7 @@ export function installRhizomeKernelPatches(): void {
 	};
 
 	// 8. `Filter.prototype.render` lazy vs. structured-eager vs. legacy-eager dispatch
-	interface InternalFilterProto {
-		name: string;
-		handler: ((...args: unknown[]) => unknown) & {
-			[RHIZOME_LAZY_FILTER_SYMBOL]?: boolean;
-			[RHIZOME_STRUCTURED_EAGER_FILTER_SYMBOL]?: boolean;
-		};
-		token: EnrichedFilterToken;
-		liquid: unknown;
-		render: (this: InternalFilterProto, value: unknown, context: Context) => unknown;
-	}
-
-	function evalStructuredArgSyncOrPending(expr: ValueToken, context: Context): unknown {
-		const raw: unknown = evalToken(expr, context, false);
-		if (isPromiseLike(raw) || isIteratorLike(raw)) {
-			return resumeEvalTokenValue(raw);
-		}
-		return toValue(raw);
-	}
-
-	function* resumeEvalTokenValue(pendingRaw: unknown): Generator<unknown, unknown, unknown> {
-		const resolved: unknown = yield pendingRaw;
-		return yield toValue(resolved);
-	}
-
-	function* resumeStructuredEagerPositional(
-		filterSelf: InternalFilterProto,
-		value: unknown,
-		context: Context,
-		parsedArgs: ParsedArgList,
-		positional: unknown[],
-		pendingVal: unknown,
-		nextPosIdx: number,
-	): Generator<unknown, unknown, unknown> {
-		positional.push(yield pendingVal);
-		for (let i = nextPosIdx; i < parsedArgs.positional.length; i++) {
-			positional.push(
-				yield evalStructuredArgSyncOrPending(parsedArgs.positional[i]!.expr, context),
-			);
-		}
-		const named = new Map<string, unknown>();
-		const duplicateNamedKeys: string[] = [];
-		for (let j = 0; j < parsedArgs.named.length; j++) {
-			const n = parsedArgs.named[j]!;
-			if (named.has(n.key)) {
-				duplicateNamedKeys.push(n.key);
-			}
-			named.set(n.key, yield evalStructuredArgSyncOrPending(n.expr, context));
-		}
-		const evaled: EvaluatedArgList = { positional, named, duplicateNamedKeys };
-		return yield filterSelf.handler.call(
-			{ context, token: filterSelf.token, liquid: filterSelf.liquid },
-			value,
-			evaled,
-		);
-	}
-
-	function* resumeStructuredEagerNamed(
-		filterSelf: InternalFilterProto,
-		value: unknown,
-		context: Context,
-		parsedArgs: ParsedArgList,
-		positional: unknown[],
-		named: Map<string, unknown>,
-		duplicateNamedKeys: string[],
-		pendingKey: string,
-		pendingVal: unknown,
-		nextNamedIdx: number,
-	): Generator<unknown, unknown, unknown> {
-		named.set(pendingKey, yield pendingVal);
-		for (let j = nextNamedIdx; j < parsedArgs.named.length; j++) {
-			const n = parsedArgs.named[j]!;
-			if (named.has(n.key)) {
-				duplicateNamedKeys.push(n.key);
-			}
-			named.set(n.key, yield evalStructuredArgSyncOrPending(n.expr, context));
-		}
-		const evaled: EvaluatedArgList = { positional, named, duplicateNamedKeys };
-		return yield filterSelf.handler.call(
-			{ context, token: filterSelf.token, liquid: filterSelf.liquid },
-			value,
-			evaled,
-		);
-	}
-
-	const filterProto = Filter.prototype as unknown as InternalFilterProto;
-	const originalFilterRender = filterProto.render;
-	filterProto.render = function patchedFilterRender(
-		this: InternalFilterProto,
-		rawValue: unknown,
-		context: Context,
-	): unknown {
-		ensureRhizomeContextReady(context);
-		const value = unwrapPredicateCarrier(rawValue);
-		const parsedArgs: ParsedArgList =
-			this.token?.[RHIZOME_PARSED_ARGS_SYMBOL] ?? EMPTY_PARSED_ARGS;
-
-		if (this.handler?.[RHIZOME_LAZY_FILTER_SYMBOL] === true) {
-			return this.handler.call(
-				{ context, token: this.token, liquid: this.liquid },
-				value,
-				parsedArgs,
-			);
-		}
-
-		assertNoDirectionModifiers(parsedArgs, `filter '${this.name}'`, (msg) => new Error(msg));
-		assertNoAsClauses(parsedArgs, `filter '${this.name}'`, (msg) => new Error(msg));
-
-		if (this.handler?.[RHIZOME_STRUCTURED_EAGER_FILTER_SYMBOL] === true) {
-			const positional: unknown[] = [];
-			for (let i = 0; i < parsedArgs.positional.length; i++) {
-				const argVal: unknown = evalStructuredArgSyncOrPending(
-					parsedArgs.positional[i]!.expr,
-					context,
-				);
-				if (isPromiseLike(argVal) || isIteratorLike(argVal)) {
-					return resumeStructuredEagerPositional(
-						this,
-						value,
-						context,
-						parsedArgs,
-						positional,
-						argVal,
-						i + 1,
-					);
-				}
-				positional.push(argVal);
-			}
-			const named = new Map<string, unknown>();
-			const duplicateNamedKeys: string[] = [];
-			for (let j = 0; j < parsedArgs.named.length; j++) {
-				const n = parsedArgs.named[j]!;
-				if (named.has(n.key)) {
-					duplicateNamedKeys.push(n.key);
-				}
-				const argVal: unknown = evalStructuredArgSyncOrPending(n.expr, context);
-				if (isPromiseLike(argVal) || isIteratorLike(argVal)) {
-					return resumeStructuredEagerNamed(
-						this,
-						value,
-						context,
-						parsedArgs,
-						positional,
-						named,
-						duplicateNamedKeys,
-						n.key,
-						argVal,
-						j + 1,
-					);
-				}
-				named.set(n.key, argVal);
-			}
-			const evaled: EvaluatedArgList = { positional, named, duplicateNamedKeys };
-			return this.handler.call(
-				{ context, token: this.token, liquid: this.liquid },
-				value,
-				evaled,
-			);
-		}
-
-		return originalFilterRender.call(this, value, context);
-	};
+	installFilterRenderDispatchPatch(ensureRhizomeContextReady);
 
 	Object.defineProperty(tokenizerProto, KERNEL_PATCHES_INSTALLED, {
 		value: true,

@@ -46,6 +46,10 @@ The state of a user property whose written text cannot be converted to its expec
 
 A reusable wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with `{% layout "name" %}` and `{% block %}` while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
 
+### Nullable operator
+
+A comparison operator with `?` placed on its left side (`?<=`, `?!=`, `?in`, `?matches`), right side (`<=?`, `in?`), or both sides (`?<=?`, `?==?`) so a missing or blank value on the `?` side passes as `true` while mistyped values remain excluded. See [Nullable comparison operators](nullable-operators.md).
+
 ### Partial
 
 A reusable snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with `{% render "name" %}` in its own isolated variable scope while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
@@ -56,7 +60,7 @@ A standalone Obsidian comment line beginning with `◊prepend` or `◊append` (f
 
 ### Rhizome folder
 
-The vault folder configured in **Settings → Rhizome → Rhizome folder** (`◊Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
+The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
 
 ### Sample workbench
 

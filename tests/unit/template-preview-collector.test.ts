@@ -184,13 +184,13 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 			expect(cmd.hotkeys).toBeUndefined();
 		}
 
-		const tpl = h.putNote('◊Rhizome/templates/Scene.md', '```rhizome\nHi\n```');
-		const partial = h.putNote('◊Rhizome/partials/Card.md', '```rhizome\nCard\n```');
+		const tpl = h.putNote('Rhizome/templates/Scene.md', '```rhizome\nHi\n```');
+		const partial = h.putNote('Rhizome/partials/Card.md', '```rhizome\nCard\n```');
 		const layout = h.putNote(
-			'◊Rhizome/layouts/Shell.md',
+			'Rhizome/layouts/Shell.md',
 			'```rhizome\n{% block body %}{% endblock %}\n```',
 		);
-		const excluded = h.putNote('◊Rhizome/templates/Docs.md', '```rhizome\nHi\n```', {
+		const excluded = h.putNote('Rhizome/templates/Docs.md', '```rhizome\nHi\n```', {
 			frontmatter: { '◊Rhizome': { '001': 'Do not index or query.' } },
 		});
 		const regular = h.putNote('Notes/Regular.md', '# Regular');
@@ -226,13 +226,13 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 			m2,
 		]);
 
-		// Rename inside ◊Rhizome/partials/ migrates snapshot
+		// Rename inside Rhizome/partials/ migrates snapshot
 		const oldPath = tpl.path;
-		tpl.path = '◊Rhizome/partials/Renamed.md';
+		tpl.path = 'Rhizome/partials/Renamed.md';
 		h.setActivePath(tpl.path);
 		h.rawApp.vault.trigger('rename', tpl, oldPath);
 		expect(h.plugin.previewInputStore.has(oldPath)).toBe(false);
-		expect(h.plugin.previewInputStore.has('◊Rhizome/partials/Renamed.md')).toBe(true);
+		expect(h.plugin.previewInputStore.has('Rhizome/partials/Renamed.md')).toBe(true);
 
 		// Keep open leaf -> layout-change preserves snapshot; close all leaves -> evicts snapshot
 		h.openLeaves.push({ view: { file: tpl } });
@@ -271,7 +271,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 		].join('\n');
 
 		// Start with stale disk content and flush updated buffer on view.save()
-		const tplFile = h.putNote('◊Rhizome/templates/Multi.md', '```rhizome\nStale\n```');
+		const tplFile = h.putNote('Rhizome/templates/Multi.md', '```rhizome\nStale\n```');
 		h.openLeaves.push({
 			view: {
 				file: tplFile,
@@ -368,7 +368,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 
 		// 1. 2-block partial fails CollectTemplateInputs with TemplateErrorModal
 		const badPartial = h.putNote(
-			'◊Rhizome/partials/TwoBlocks.md',
+			'Rhizome/partials/TwoBlocks.md',
 			'```rhizome\nA\n```\n\n```rhizome\nB\n```',
 		);
 		const badRes = await executeCollectTemplateInputs(h.plugin, badPartial);
@@ -377,7 +377,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 
 		// 2. Pass-1 loop rejection in NewNoteFromTemplate opens TemplateErrorModal with zero modals & zero writes
 		const loopTpl = h.putNote(
-			'◊Rhizome/templates/LoopErr.md',
+			'Rhizome/templates/LoopErr.md',
 			'```rhizome\n{% for x in [1, 2] %}{% prompt "x" as bad %}{% endfor %}\n```',
 		);
 		openedModals.length = 0;
@@ -389,7 +389,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 
 		// 3. Interactive NewNoteFromTemplate with touched-field skipping across blocks + Escape vs Submit
 		const createTpl = h.putNote(
-			'◊Rhizome/templates/CastScene.md',
+			'Rhizome/templates/CastScene.md',
 			[
 				'```rhizome',
 				'{%- prompt "Episode 1" as ep -%}',
@@ -444,7 +444,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 		openedModals.length = 0;
 		const hostFile = h.putNote('Notes/InsertHost.md', '# Host\n');
 		const mixedInsertTpl = h.putNote(
-			'◊Rhizome/templates/EpisodeInsert.md',
+			'Rhizome/templates/EpisodeInsert.md',
 			[
 				'```rhizome closed',
 				'{% prompt ep %}',

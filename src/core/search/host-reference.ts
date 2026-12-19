@@ -32,6 +32,18 @@ export interface ResolvedThisReference {
 	readonly values: readonly ResolvedHostScalar[];
 }
 
+export function isClosedWorldStringCollectionSegments(segments: readonly string[]): boolean {
+	if (segments.length === 1) {
+		const root = segments[0]!.toLowerCase();
+		return root === 'tags' || root === 'aliases' || root === 'cssclasses';
+	}
+	return (
+		segments.length === 2 &&
+		segments[0]!.toLowerCase() === 'tasks' &&
+		segments[1]!.toLowerCase() === 'tags'
+	);
+}
+
 const ARRAY_INDEX_RE = /^(?:0|[1-9]\d*)$/;
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {

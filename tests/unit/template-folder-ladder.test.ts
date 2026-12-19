@@ -384,8 +384,8 @@ describe('RhizomeSettingTab — Fallback new-note folder UI, suggest filtering, 
 		const folders = [
 			makeFolder('Inbox'),
 			makeFolder('Projects/2026'),
-			makeFolder('◊Rhizome'),
-			makeFolder('◊Rhizome/templates'),
+			makeFolder('Rhizome'),
+			makeFolder('Rhizome/templates'),
 			makeFolder('mock-config'),
 			makeFolder('mock-config/plugins'),
 		];
@@ -428,8 +428,8 @@ describe('RhizomeSettingTab — Fallback new-note folder UI, suggest filtering, 
 		expect(textComp.placeholder).toBe('Vault root (/)');
 
 		// Invalid input shows inline error and does NOT persist
-		textComp.setValue('◊Rhizome/templates');
-		await textComp.changeHandler?.('◊Rhizome/templates');
+		textComp.setValue('Rhizome/templates');
+		await textComp.changeHandler?.('Rhizome/templates');
 		expect(fallbackSetting.settingEl.classList.contains('is-invalid')).toBe(true);
 		expect(plugin.settings.newNoteFallbackFolder).toBe('');
 

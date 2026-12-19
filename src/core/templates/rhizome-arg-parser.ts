@@ -170,7 +170,7 @@ export function markStructuredEagerFilter<
 const PLAIN_OPTION_KEY_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*/;
 const PLAIN_KEYWORD_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*/;
 const BINARY_OP_START_RE =
-	/^(?:==|!=|>=|<=|[+\-*/%><]|(?:and|or|contains|matches|is)(?![a-zA-Z0-9_-]))/;
+	/^(?:\?(?:==|!=|>=|<=|>|<|in|contains|overlaps|matches)\??|(?:==|!=|>=|<=|>|<)\??|[+\-*/%]|(?:and|or|in\??|contains\??|overlaps\??|matches|is)(?![a-zA-Z0-9_-]))/;
 
 function isBlankChar(ch: string | undefined): boolean {
 	return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';

@@ -139,7 +139,7 @@ describe('buildRhizomeLintDiagnostics', () => {
 			emptyDoc,
 			() => analysisWith([]),
 			'.obsidian',
-			{ hostPath: '◊Rhizome/partials/empty.md' },
+			{ hostPath: 'Rhizome/partials/empty.md' },
 		);
 		expect(emptyDiags).toHaveLength(1);
 		expect(emptyDiags[0]).toMatchObject({
@@ -185,7 +185,7 @@ describe('buildRhizomeLintDiagnostics', () => {
 			Text.of(twoBlocksText.split('\n')),
 			() => analysisWith([]),
 			'.obsidian',
-			{ hostPath: '◊Rhizome/partials/multi.md' },
+			{ hostPath: 'Rhizome/partials/multi.md' },
 		);
 		expect(twoDiags).toHaveLength(1);
 		expect(twoBlocksText.slice(twoDiags[0]!.from, twoDiags[0]!.to)).toBe('```rhizome-sample');
@@ -196,7 +196,7 @@ describe('buildRhizomeLintDiagnostics', () => {
 			Text.of(unclosedText.split('\n')),
 			() => analysisWith([]),
 			'.obsidian',
-			{ hostPath: '◊Rhizome/partials/unclosed.md' },
+			{ hostPath: 'Rhizome/partials/unclosed.md' },
 		);
 		expect(unclosedDiags).toHaveLength(1);
 		expect(unclosedText.slice(unclosedDiags[0]!.from, unclosedDiags[0]!.to)).toBe('```rhizome');
@@ -207,7 +207,7 @@ describe('buildRhizomeLintDiagnostics', () => {
 			Text.of(badFenceText.split('\n')),
 			() => analysisWith([]),
 			'.obsidian',
-			{ hostPath: '◊Rhizome/partials/bad-opt.md' },
+			{ hostPath: 'Rhizome/partials/bad-opt.md' },
 		);
 		expect(badFenceDiags).toHaveLength(1);
 		expect(badFenceText.slice(badFenceDiags[0]!.from, badFenceDiags[0]!.to)).toBe('bogus');
@@ -224,14 +224,14 @@ describe('buildRhizomeLintDiagnostics', () => {
 			Text.of(optOutText.split('\n')),
 			() => analysisWith([]),
 			'.obsidian',
-			{ hostPath: '◊Rhizome/partials/archived.md' },
+			{ hostPath: 'Rhizome/partials/archived.md' },
 		);
 		expect(optOutDiags).toEqual([]);
 
 		// 7. templates/ allows both 0 blocks and 2+ blocks without partial/layout errors
 		expect(
 			buildRhizomeLintDiagnostics(emptyDoc, () => analysisWith([]), '.obsidian', {
-				hostPath: '◊Rhizome/templates/empty-tpl.md',
+				hostPath: 'Rhizome/templates/empty-tpl.md',
 			}),
 		).toEqual([]);
 		expect(
@@ -239,7 +239,7 @@ describe('buildRhizomeLintDiagnostics', () => {
 				Text.of(twoBlocksText.split('\n')),
 				() => analysisWith([]),
 				'.obsidian',
-				{ hostPath: '◊Rhizome/templates/multi-tpl.md' },
+				{ hostPath: 'Rhizome/templates/multi-tpl.md' },
 			),
 		).toEqual([]);
 	});

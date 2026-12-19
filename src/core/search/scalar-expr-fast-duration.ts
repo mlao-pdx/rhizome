@@ -74,7 +74,7 @@ export function evalFastDurationInto(
 		out.tag = 'multi';
 		return;
 	}
-	if (expr.tier === 2 || expr.kind === 'subject' || depth >= MAX_FAST_DUR_DEPTH) {
+	if (expr.tier === 2 || expr.kind !== 'tier3_binary' || depth >= MAX_FAST_DUR_DEPTH) {
 		out.tag = 'multi';
 		return;
 	}

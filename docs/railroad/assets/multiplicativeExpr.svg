@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="img" class="railroad-diagram" width="549" height="140" viewBox="0 0 549 140" aria-label="multiplicativeExpr railroad diagram">
+<svg xmlns="http://www.w3.org/2000/svg" role="img" class="railroad-diagram" width="453" height="140" viewBox="0 0 453 140" aria-label="multiplicativeExpr railroad diagram">
 <style>
   :root {
     --rr-bg: #f8fafc;
@@ -64,100 +64,100 @@
     fill: var(--rr-comment-text);
   }
 </style>
-<rect class="railroad-card" x="1" y="1" width="547" height="138" rx="8" ry="8"></rect>
+<rect class="railroad-card" x="1" y="1" width="451" height="138" rx="8" ry="8"></rect>
 <g transform="translate(.5 .5)">
 <path d="M 20 31 v 20 m 10 -20 v 20 m -10 -10 h 20.5"></path>
 <path d="M40 41h10"></path>
 <g class="non-terminal">
 <path d="M50 41h0"></path>
-<path d="M190 41h0"></path>
-<rect x="50" y="30" width="140" height="22"></rect>
-<text x="120" y="45" topRuleName="multiplicativeExpr" ruleName="unaryScalarExpr">unaryScalarExpr</text>
+<path d="M142 41h0"></path>
+<rect x="50" y="30" width="92" height="22"></rect>
+<text x="96" y="45" topRuleName="multiplicativeExpr" ruleName="rangeAtom">rangeAtom</text>
 </g>
-<path d="M190 41h10"></path>
+<path d="M142 41h10"></path>
 <g>
-<path d="M200 41h0"></path>
-<path d="M508 41h0"></path>
-<path d="M200 41a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"></path>
+<path d="M152 41h0"></path>
+<path d="M412 41h0"></path>
+<path d="M152 41a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"></path>
 <g>
-<path d="M220 21h268"></path>
+<path d="M172 21h220"></path>
 </g>
-<path d="M488 21a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"></path>
-<path d="M200 41h20"></path>
+<path d="M392 21a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"></path>
+<path d="M152 41h20"></path>
 <g>
-<path d="M220 41h0"></path>
-<path d="M488 41h0"></path>
-<path d="M220 41h10"></path>
+<path d="M172 41h0"></path>
+<path d="M392 41h0"></path>
+<path d="M172 41h10"></path>
 <g>
-<path d="M230 41h0"></path>
-<path d="M478 41h0"></path>
+<path d="M182 41h0"></path>
+<path d="M382 41h0"></path>
 <g>
-<path d="M230 41h0"></path>
-<path d="M318 41h0"></path>
-<path d="M230 41h20"></path>
+<path d="M182 41h0"></path>
+<path d="M270 41h0"></path>
+<path d="M182 41h20"></path>
 <g>
+<path d="M202 41h0"></path>
 <path d="M250 41h0"></path>
-<path d="M298 41h0"></path>
-<path d="M250 41h10"></path>
+<path d="M202 41h10"></path>
 <g class="terminal">
-<path d="M260 41h0"></path>
-<path d="M288 41h0"></path>
-<rect x="260" y="30" width="28" height="22" rx="10" ry="10"></rect>
-<text x="274" y="45" topRuleName="multiplicativeExpr" dslRuleName="consume" tokenName="Star" label="*">*</text>
+<path d="M212 41h0"></path>
+<path d="M240 41h0"></path>
+<rect x="212" y="30" width="28" height="22" rx="10" ry="10"></rect>
+<text x="226" y="45" topRuleName="multiplicativeExpr" dslRuleName="consume" tokenName="Star" label="*">*</text>
 <title>\*</title>
 </g>
-<path d="M288 41h10"></path>
+<path d="M240 41h10"></path>
 </g>
-<path d="M298 41h20"></path>
-<path d="M230 41a10 10 0 0 1 10 10v10a10 10 0 0 0 10 10"></path>
+<path d="M250 41h20"></path>
+<path d="M182 41a10 10 0 0 1 10 10v10a10 10 0 0 0 10 10"></path>
 <g>
+<path d="M202 71h0"></path>
 <path d="M250 71h0"></path>
-<path d="M298 71h0"></path>
-<path d="M250 71h10"></path>
+<path d="M202 71h10"></path>
 <g class="terminal">
-<path d="M260 71h0"></path>
-<path d="M288 71h0"></path>
-<rect x="260" y="60" width="28" height="22" rx="10" ry="10"></rect>
-<text x="274" y="75" topRuleName="multiplicativeExpr" dslRuleName="consume" tokenName="Slash" label="/">/</text>
+<path d="M212 71h0"></path>
+<path d="M240 71h0"></path>
+<rect x="212" y="60" width="28" height="22" rx="10" ry="10"></rect>
+<text x="226" y="75" topRuleName="multiplicativeExpr" dslRuleName="consume" tokenName="Slash" label="/">/</text>
 <title>\/</title>
 </g>
-<path d="M288 71h10"></path>
+<path d="M240 71h10"></path>
 </g>
-<path d="M298 71a10 10 0 0 0 10 -10v-10a10 10 0 0 1 10 -10"></path>
-<path d="M230 41a10 10 0 0 1 10 10v40a10 10 0 0 0 10 10"></path>
+<path d="M250 71a10 10 0 0 0 10 -10v-10a10 10 0 0 1 10 -10"></path>
+<path d="M182 41a10 10 0 0 1 10 10v40a10 10 0 0 0 10 10"></path>
 <g>
+<path d="M202 101h0"></path>
 <path d="M250 101h0"></path>
-<path d="M298 101h0"></path>
-<path d="M250 101h10"></path>
+<path d="M202 101h10"></path>
 <g class="terminal">
-<path d="M260 101h0"></path>
-<path d="M288 101h0"></path>
-<rect x="260" y="90" width="28" height="22" rx="10" ry="10"></rect>
-<text x="274" y="105" topRuleName="multiplicativeExpr" dslRuleName="consume" tokenName="Percent" label="%">%</text>
+<path d="M212 101h0"></path>
+<path d="M240 101h0"></path>
+<rect x="212" y="90" width="28" height="22" rx="10" ry="10"></rect>
+<text x="226" y="105" topRuleName="multiplicativeExpr" dslRuleName="consume" tokenName="Percent" label="%">%</text>
 <title>%</title>
 </g>
-<path d="M288 101h10"></path>
+<path d="M240 101h10"></path>
 </g>
-<path d="M298 101a10 10 0 0 0 10 -10v-40a10 10 0 0 1 10 -10"></path>
+<path d="M250 101a10 10 0 0 0 10 -10v-40a10 10 0 0 1 10 -10"></path>
 </g>
-<path d="M318 41h10"></path>
+<path d="M270 41h10"></path>
 <g class="non-terminal">
-<path d="M328 41h0"></path>
-<path d="M468 41h0"></path>
-<rect x="328" y="30" width="140" height="22"></rect>
-<text x="398" y="45" topRuleName="multiplicativeExpr" ruleName="unaryScalarExpr">unaryScalarExpr</text>
+<path d="M280 41h0"></path>
+<path d="M372 41h0"></path>
+<rect x="280" y="30" width="92" height="22"></rect>
+<text x="326" y="45" topRuleName="multiplicativeExpr" ruleName="rangeAtom">rangeAtom</text>
 </g>
-<path d="M468 41h10"></path>
+<path d="M372 41h10"></path>
 </g>
-<path d="M478 41h10"></path>
-<path d="M230 41a10 10 0 0 0 -10 10v59a10 10 0 0 0 10 10"></path>
+<path d="M382 41h10"></path>
+<path d="M182 41a10 10 0 0 0 -10 10v59a10 10 0 0 0 10 10"></path>
 <g>
-<path d="M230 120h248"></path>
+<path d="M182 120h200"></path>
 </g>
-<path d="M478 120a10 10 0 0 0 10 -10v-59a10 10 0 0 0 -10 -10"></path>
+<path d="M382 120a10 10 0 0 0 10 -10v-59a10 10 0 0 0 -10 -10"></path>
 </g>
-<path d="M488 41h20"></path>
+<path d="M392 41h20"></path>
 </g>
-<path d="M 508 41 h 20 m -10 -10 v 20 m 10 -20 v 20"></path>
+<path d="M 412 41 h 20 m -10 -10 v 20 m 10 -20 v 20"></path>
 </g>
 </svg>

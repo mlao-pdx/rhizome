@@ -20,7 +20,13 @@ export function tryEvalOrderingExtrema4VL(
 			if (o.state !== 'value') continue;
 			if (o.value.kind === 'number') sawNum = true;
 			else if (o.value.kind === 'temporal') sawTemp = true;
-			else if (o.value.kind === 'checkbox' || o.value.kind === 'duration') return null;
+			else if (
+				o.value.kind === 'checkbox' ||
+				o.value.kind === 'duration' ||
+				o.value.kind === 'numeric_interval'
+			) {
+				return null;
+			}
 		}
 	}
 	if (sawNum && !sawTemp) {

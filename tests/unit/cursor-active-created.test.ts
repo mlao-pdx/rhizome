@@ -272,12 +272,12 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 
 	it('records UTF-16 ranges for bare {% cursor %}, scalars, TemporalDrop, loops, partials, and layouts while ignoring {% capture %} and orphaned layout prose', async () => {
 		const fsMap = new Map<string, string>([
-			['◊Rhizome/partials/badge.md', '```rhizome\n[{% cursor label %}]\n```'],
+			['Rhizome/partials/badge.md', '```rhizome\n[{% cursor label %}]\n```'],
 			[
-				'◊Rhizome/layouts/named.md',
+				'Rhizome/layouts/named.md',
 				'```rhizome\nHEAD:{% block body %}{% endblock %}:TAIL\n```',
 			],
-			['◊Rhizome/layouts/anon.md', '```rhizome\nWRAP({% block %}{% endblock %})\n```'],
+			['Rhizome/layouts/anon.md', '```rhizome\nWRAP({% block %}{% endblock %})\n```'],
 		]);
 		const readTpl = async (p: string) => fsMap.get(p) ?? null;
 
@@ -503,7 +503,7 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 			frontmatter: { area: 'Ops' },
 		});
 		h.putNote(
-			'◊Rhizome/templates/FromActive.md',
+			'Rhizome/templates/FromActive.md',
 			[
 				'```rhizome closed',
 				'{% target "Out/Child" -%}',
@@ -537,7 +537,7 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 		const { cm: hubCm } = h.openPreexistingTab(hubFile);
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/MultiBatch.md',
+			'Rhizome/templates/MultiBatch.md',
 			[
 				'```rhizome closed',
 				'{% target "Projects/Hub", mode: "append", marker: "log" %}',
@@ -591,7 +591,7 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 		cm.dispatchedSpecs.length = 0;
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/InsertSnippet.md',
+			'Rhizome/templates/InsertSnippet.md',
 			[
 				'```rhizome',
 				'Owner: {% cursor @active.file.basename %}',
@@ -642,7 +642,7 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 		});
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/AppendToDirty.md',
+			'Rhizome/templates/AppendToDirty.md',
 			[
 				'```rhizome active',
 				'{%- target "Notes/DirtyOpen.md", mode: "append", marker: "entries" -%}',

@@ -22,7 +22,9 @@ export const unquotedIdentifierArb: fc.Arbitrary<string> = fc
 				'or',
 				'not',
 				'is',
+				'in',
 				'contains',
+				'overlaps',
 				'matches',
 				'search',
 				'null',
@@ -86,15 +88,11 @@ export function printableTemporalLiteralArb(
 			'2027-03-14',
 			'2028-12-31',
 			'2026-10-22T14:00:00Z',
-			'2024-01-01..2028-12-31',
-			'2026-01-01..2026-10-22',
 			'@now',
 			'@today',
 			'@yesterday',
 			'@thisweek',
 			'@thismonth',
-			'@thisyear..@today',
-			'@today-7d..@today',
 		)
 		.filter(
 			(literal) =>

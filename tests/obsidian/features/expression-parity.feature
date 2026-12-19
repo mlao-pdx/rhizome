@@ -90,8 +90,8 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         | query=proj-alpha,proj-bravo |
         | where=proj-alpha,proj-bravo |
 
-  Rule: Directional temporal containment and unquoted ISO quarters, weeks, and datetimes work across Reading and Live Preview
-    Scenario: Directional LHS in RHS containment and ISO quarter/week iteration render identically in Reading and Live Preview
+  Rule: Interval containment via in and unquoted ISO quarters, weeks, and datetimes work across Reading and Live Preview
+    Scenario: Interval containment via in vs exact == and ISO quarter/week iteration render identically in Reading and Live Preview
       Given a note "Test/ep/win-quarter.md" with content:
         """markdown
         ---
@@ -116,7 +116,7 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
 
         ```rhizome
         {%- query day_in_win -%}
-          .bddSuite == "ep-temporal" and 2026-10-22 == .window
+          .bddSuite == "ep-temporal" and 2026-10-22 in .window
         {%- endquery -%}
         {%- query win_in_day -%}
           .bddSuite == "ep-temporal" and .window == 2026-10-22

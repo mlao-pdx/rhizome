@@ -5,7 +5,9 @@ import {
 	parseTemporalExpr,
 	type QueryArithmeticOperator,
 	type RuntimeCoercibleOperand,
+	type ScalarExprValue,
 	type ScalarOutcome,
+	type SetIntervalOperandShape,
 } from '@core/search';
 import type { Context } from 'liquidjs';
 import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
@@ -14,6 +16,8 @@ import {
 	Computed4VLCarrier,
 	OpenWorldPropertyCarrier,
 } from './liquid-4vl-tokens';
+import { NumericIntervalDrop } from './numeric-interval-drop';
+import { isExplicitArrayLiteralValue } from './rhizome-array-literal';
 import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 
@@ -58,16 +62,37 @@ export function plainScalarTo4VLRuntimeOperand(
 	return null;
 }
 
-export function liquidOperandTo4VLOutcomes(
+export function plainScalarTo4VLValue(val: unknown, ctx?: Context): ScalarExprValue | null {
+	if (val instanceof NumericIntervalDrop) {
+		return { kind: 'numeric_interval', interval: val.toNumericInterval(), raw: val.raw };
+	}
+	if (isDurationDropInstance(val)) {
+		const span = coerceToDurationSpan(val);
+		return span ? { kind: 'duration', span, raw: val.toString() } : null;
+	}
+	return plainScalarTo4VLRuntimeOperand(val, ctx);
+}
+
+export function liquidOperandToSetIntervalShape(
 	val: unknown,
 	ctx?: Context,
-): { readonly outcomes: readonly ScalarOutcome[]; readonly closedWorld: boolean } {
+): SetIntervalOperandShape {
 	if (val instanceof Computed4VLCarrier) {
-		return { outcomes: val.outcomes, closedWorld: val.closedWorld };
+		return {
+			outcomes: val.outcomes,
+			closedWorld: val.closedWorld,
+			isExplicitSet: false,
+			isCollection: false,
+		};
 	}
 	if (val instanceof OpenWorldPropertyCarrier) {
 		if (!val.hasOccurrence || val.entries.length === 0) {
-			return { outcomes: [{ state: 'vacuous' }], closedWorld: false };
+			return {
+				outcomes: [{ state: 'vacuous' }],
+				closedWorld: false,
+				isExplicitSet: false,
+				isCollection: false,
+			};
 		}
 		const out: ScalarOutcome[] = [];
 		for (const e of val.entries) {
@@ -78,6 +103,8 @@ export function liquidOperandTo4VLOutcomes(
 		return {
 			outcomes: out.length > 0 ? out : [{ state: 'vacuous' }],
 			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: val.propType === 'multitext' || Array.isArray(val.rawValue),
 		};
 	}
 	if (val instanceof ClosedWorldValueCarrier) {
@@ -87,10 +114,32 @@ export function liquidOperandTo4VLOutcomes(
 		for (const el of arr) {
 			const rawEl = unwrapLiquidValue(el);
 			if (rawEl === null || rawEl === undefined || rawEl === '') continue;
-			const opnd = plainScalarTo4VLRuntimeOperand(rawEl, ctx);
+			const opnd = plainScalarTo4VLValue(rawEl, ctx);
 			if (opnd) out.push({ state: 'value', value: opnd });
 		}
-		return { outcomes: out, closedWorld: true };
+		return {
+			outcomes: out,
+			closedWorld: val.isCollection || val.keyPresent,
+			isExplicitSet: false,
+			isCollection: val.isCollection || Array.isArray(u),
+		};
+	}
+	if (val instanceof NumericIntervalDrop) {
+		return {
+			outcomes: [
+				{
+					state: 'value',
+					value: {
+						kind: 'numeric_interval',
+						interval: val.toNumericInterval(),
+						raw: val.raw,
+					},
+				},
+			],
+			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
+		};
 	}
 	if (isDurationDropInstance(val)) {
 		const span = coerceToDurationSpan(val);
@@ -99,9 +148,28 @@ export function liquidOperandTo4VLOutcomes(
 				? [{ state: 'value', value: { kind: 'duration', span, raw: val.toString() } }]
 				: [{ state: 'vacuous' }],
 			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
 		};
 	}
 	const u = unwrapLiquidValue(val);
+	if (u instanceof NumericIntervalDrop) {
+		return {
+			outcomes: [
+				{
+					state: 'value',
+					value: {
+						kind: 'numeric_interval',
+						interval: u.toNumericInterval(),
+						raw: u.raw,
+					},
+				},
+			],
+			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
+		};
+	}
 	if (u instanceof TemporalDrop) {
 		return {
 			outcomes: [
@@ -111,6 +179,8 @@ export function liquidOperandTo4VLOutcomes(
 				},
 			],
 			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
 		};
 	}
 	if (isDurationDropInstance(u)) {
@@ -120,30 +190,59 @@ export function liquidOperandTo4VLOutcomes(
 				? [{ state: 'value', value: { kind: 'duration', span, raw: u.toString() } }]
 				: [{ state: 'vacuous' }],
 			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
 		};
 	}
 	if (u === null || u === undefined || u === '') {
-		return { outcomes: [{ state: 'vacuous' }], closedWorld: false };
+		return {
+			outcomes: [{ state: 'vacuous' }],
+			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
+		};
 	}
 	if (Array.isArray(u)) {
-		if (u.length === 0) return { outcomes: [{ state: 'vacuous' }], closedWorld: false };
+		const explicit = isExplicitArrayLiteralValue(u) || isExplicitArrayLiteralValue(val);
 		const out: ScalarOutcome[] = [];
+		const kinds = new Set<string>();
 		for (const el of u) {
 			const rawEl = unwrapLiquidValue(el);
-			if (rawEl === null || rawEl === undefined || rawEl === '') {
-				out.push({ state: 'vacuous' });
+			if (rawEl === null || rawEl === undefined || rawEl === '') continue;
+			const opnd = plainScalarTo4VLValue(rawEl, ctx);
+			if (opnd) {
+				kinds.add(opnd.kind === 'numeric_interval' ? 'number' : opnd.kind);
+				out.push({ state: 'value', value: opnd });
 			} else {
-				const opnd = plainScalarTo4VLRuntimeOperand(rawEl, ctx);
-				out.push(opnd ? { state: 'value', value: opnd } : { state: 'invalid' });
+				out.push({ state: 'invalid' });
 			}
 		}
-		return { outcomes: out, closedWorld: false };
+		return {
+			outcomes: out,
+			closedWorld: true,
+			isExplicitSet: explicit,
+			isCollection: true,
+			isHeterogeneousArrayLiteral: explicit && kinds.size > 1,
+		};
 	}
-	const opnd = plainScalarTo4VLRuntimeOperand(u, ctx);
+	const opnd = plainScalarTo4VLValue(u, ctx);
 	return {
 		outcomes: opnd ? [{ state: 'value', value: opnd }] : [{ state: 'invalid' }],
 		closedWorld: false,
+		isExplicitSet: false,
+		isCollection: false,
 	};
+}
+
+export function liquidOperandTo4VLOutcomes(
+	val: unknown,
+	ctx?: Context,
+): { readonly outcomes: readonly ScalarOutcome[]; readonly closedWorld: boolean } {
+	const shape = liquidOperandToSetIntervalShape(val, ctx);
+	if (shape.isExplicitSet && shape.outcomes.length === 0) {
+		return { outcomes: [{ state: 'vacuous' }], closedWorld: false };
+	}
+	return { outcomes: shape.outcomes, closedWorld: shape.closedWorld };
 }
 
 export function evalLiquid4VLArithmetic(

@@ -89,6 +89,10 @@ export function evalFastNumericInto(
 		out.tag = 'invalid';
 		return;
 	}
+	if (expr.kind !== 'tier3_binary') {
+		out.tag = 'multi';
+		return;
+	}
 
 	if (
 		expr.operator === '/' &&

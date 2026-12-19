@@ -34,14 +34,14 @@ const safeTargetPathArb = fc
 	.map(([leadingSlash, segs, ext]) => `${leadingSlash ? '/' : ''}${segs.join('/')}${ext}`);
 
 describe('target-path property invariants', () => {
-	it('no traversal, leading slash, dot-segment, control/illegal char, configDir, or ◊Rhizome/logs path ever survives normalizeAndValidateTargetPath', async () => {
+	it('no traversal, leading slash, dot-segment, control/illegal char, configDir, or Rhizome/logs path ever survives normalizeAndValidateTargetPath', async () => {
 		const adversarialArb = fc.oneof(
 			fc.string({ maxLength: 60 }),
 			safeTargetPathArb,
 			fc.tuple(safeSegmentArb, safeSegmentArb).map(([a, b]) => `${a}/../${b}`),
 			fc.tuple(safeSegmentArb, safeSegmentArb).map(([a, b]) => `mock-config/${a}/${b}`),
 			fc.tuple(safeSegmentArb, safeSegmentArb).map(([a, b]) => `.dotdir/${a}/${b}`),
-			fc.tuple(safeSegmentArb).map(([a]) => `◊Rhizome/logs/${a}`),
+			fc.tuple(safeSegmentArb).map(([a]) => `Rhizome/logs/${a}`),
 			fc
 				.tuple(
 					safeSegmentArb,
@@ -67,7 +67,7 @@ describe('target-path property invariants', () => {
 				expect(hasAnyControlChar(p)).toBe(false);
 				const lower = p.toLowerCase();
 				expect(lower.startsWith('mock-config/')).toBe(false);
-				expect(lower.startsWith('◊rhizome/logs/')).toBe(false);
+				expect(lower.startsWith('rhizome/logs/')).toBe(false);
 				for (const seg of p.split('/')) {
 					expect(seg.length).toBeGreaterThan(0);
 					expect(seg === '.' || seg === '..').toBe(false);

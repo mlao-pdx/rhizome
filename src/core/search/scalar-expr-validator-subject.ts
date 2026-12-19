@@ -20,7 +20,16 @@ import type {
 } from './types';
 
 export type ScalarStaticDomain =
-	'null' | 'checkbox' | 'number' | 'temporal' | 'duration' | 'text' | 'regex' | 'open' | 'error';
+	| 'null'
+	| 'checkbox'
+	| 'number'
+	| 'temporal'
+	| 'duration'
+	| 'text'
+	| 'regex'
+	| 'array'
+	| 'open'
+	| 'error';
 
 export interface InferredExprInfo {
 	readonly domain: ScalarStaticDomain;
@@ -28,6 +37,11 @@ export interface InferredExprInfo {
 	readonly isFourDigitYear: boolean;
 	readonly isEmptyString: boolean;
 	readonly canBeDuration: boolean;
+	readonly isInterval?: boolean;
+	readonly isArrayLiteral?: boolean;
+	readonly isHeterogeneousArray?: boolean;
+	readonly arrayElementDomain?: ScalarStaticDomain | null;
+	readonly isClosedWorldNonNullable?: boolean;
 	readonly label: string;
 	readonly span: SourceSpan | null;
 	readonly hostExpr: Extract<QueryScalarExpr, { kind: 'this' }> | null;

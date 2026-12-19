@@ -56,10 +56,10 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(plugin.loggerAdapter).toBeDefined();
 	});
 
-	it('derives the log folder path from the manifest name with the ◊ system prefix', async () => {
+	it('derives the pure-ASCII default log folder path from the manifest name', async () => {
 		const plugin = createPlugin();
 		await plugin.onload();
-		expect(plugin.loggerAdapter.logsFolderPath).toBe('◊Rhizome/logs');
+		expect(plugin.loggerAdapter.logsFolderPath).toBe('Rhizome/logs');
 	});
 
 	it('opens DiagnosticsLoggingModal on layout ready when loggingEnabled is true with no level dropdown and allows turning off logging', async () => {
@@ -79,7 +79,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(openedModals).toHaveLength(1);
 		const modal = openedModals[0]!;
 		expect(modal.title).toBe('Diagnostic logging is enabled');
-		expect(modal.paragraphs[0]).toContain('◊Rhizome/logs/');
+		expect(modal.paragraphs[0]).toContain('Rhizome/logs/');
 		expect(createdSettings.flatMap((s) => s.dropdowns)).toHaveLength(0);
 
 		const buttons = createdSettings.flatMap((s) => s.buttons);
@@ -168,7 +168,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		]);
 
 		// Folder path normalization, live logsFolderPath update, and PluginDataStore persistence
-		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
+		expect(settingTab.getControlValue('rhizomeFolder')).toBe('Rhizome');
 		await settingTab.setControlValue('rhizomeFolder', '  /Custom/Rhizome/ ');
 		expect(settingTab.getControlValue('rhizomeFolder')).toBe('Custom/Rhizome');
 		expect(plugin.loggerAdapter.logsFolderPath).toBe('Custom/Rhizome/logs');
@@ -177,10 +177,16 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		};
 		expect(lastSaved.settings.rhizomeFolder).toBe('Custom/Rhizome');
 
-		// Empty/vault-root folder input falls back to default ◊Rhizome
+		// Empty/vault-root folder input falls back to default Rhizome
 		await settingTab.setControlValue('rhizomeFolder', ' / ');
+		expect(settingTab.getControlValue('rhizomeFolder')).toBe('Rhizome');
+		expect(plugin.loggerAdapter.logsFolderPath).toBe('Rhizome/logs');
+
+		// Explicit user-configured '◊Rhizome' is preserved cleanly
+		await settingTab.setControlValue('rhizomeFolder', '◊Rhizome');
 		expect(settingTab.getControlValue('rhizomeFolder')).toBe('◊Rhizome');
 		expect(plugin.loggerAdapter.logsFolderPath).toBe('◊Rhizome/logs');
+		await settingTab.setControlValue('rhizomeFolder', 'Rhizome');
 
 		// Toggling collapsePlainComments persists and notifies editor appearance refresh
 		const appearanceSpy = vi.spyOn(plugin, 'handleEditorAppearanceSettingsChanged');
@@ -643,8 +649,8 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			const hostNote = makeTFile('notes/host.md');
 			const customNote = makeTFile('Custom/Rhizome/README.md');
 			const customLog = makeTFile('Custom/Rhizome/logs/1700000000000.md');
-			const logNote = makeTFile('◊Rhizome/logs/1700000000001.md');
-			const rootRhizomeNote = makeTFile('◊Rhizome/scratch.md');
+			const logNote = makeTFile('Rhizome/logs/1700000000001.md');
+			const rootRhizomeNote = makeTFile('Rhizome/scratch.md');
 			const files = [hostNote, customNote, customLog, logNote, rootRhizomeNote];
 
 			// Simulate MetadataCache worker race: getFileCache returns null for logNote & rootRhizomeNote
@@ -688,8 +694,8 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 				onChange: () => {},
 			});
 
-			// ◊Rhizome/logs and ◊Rhizome/scratch.md are excluded even with getFileCache === null;
-			// Custom/Rhizome/* is initially indexed while rhizomeFolder is still "◊Rhizome".
+			// Rhizome/logs and Rhizome/scratch.md are excluded even with getFileCache === null;
+			// Custom/Rhizome/* is initially indexed while rhizomeFolder is still "Rhizome".
 			expect((initial['all'] ?? []).map((m) => m.file.path).sort()).toEqual([
 				'Custom/Rhizome/README.md',
 				'Custom/Rhizome/logs/1700000000000.md',

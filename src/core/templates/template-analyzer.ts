@@ -11,13 +11,16 @@ import {
 	ContainsKw,
 	DateTimeLiteral,
 	type DiagnosticCode,
+	DotDot,
 	DotSelector,
 	DottedPath,
 	DurationLiteral,
 	GraphArrow,
 	Identifier,
+	InKw,
 	IsKw,
 	LBrace,
+	LBracket,
 	LIQUID_INLINE_COMMENT_PATTERN,
 	LParen,
 	MatchesKw,
@@ -27,11 +30,13 @@ import {
 	NullKw,
 	NumberLiteral,
 	Or,
+	OverlapsKw,
 	Percent,
 	Plus,
 	QueryReference,
 	QuotedString,
 	RBrace,
+	RBracket,
 	RegexLiteral,
 	type ResolvedEngineConfig,
 	RParen,
@@ -57,6 +62,7 @@ import {
 } from './query-tag';
 import { scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import { parseRhizomeTemplatePass1ForAnalysis } from './template-engine';
+import { collectOuterTemplateExpressionLints } from './template-expr-linter';
 import type { ExtractedQueryBlock, TemplateDiagnosticCode } from './types';
 
 /**
@@ -154,6 +160,7 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'or',
 	'not',
 	'contains',
+	'overlaps',
 	'matches',
 	'is',
 	'present',
@@ -274,7 +281,7 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 	}
 
 	const tokenRe =
-		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*(?:\+\d+(?:ms|min|mo|y|q|w|d|h|m|s)?)?|\.[a-zA-Z_][a-zA-Z0-9_-]*)|([a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
+		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*|\.(?!\.)[a-zA-Z_][a-zA-Z0-9_-]*)|(\?(?:in|contains|overlaps)\??(?![a-zA-Z0-9_-])|\?matches(?![a-zA-Z0-9_-])|(?:in|contains|overlaps)\?(?![a-zA-Z0-9_-])|[a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
 	let match: RegExpExecArray | null;
 	while ((match = tokenRe.exec(inner)) !== null) {
 		if (match[1] !== undefined) {
@@ -310,9 +317,16 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
 		} else if (match[8] !== undefined) {
 			const word = match[8];
-			const kind: CodeBlockTokenKind = LIQUID_KEYWORDS.has(word)
-				? 'liquid-keyword'
-				: 'liquid-variable';
+			const stripped = word.replace(/^\?|\?$/g, '');
+			const kind: CodeBlockTokenKind =
+				LIQUID_KEYWORDS.has(word) ||
+				(word !== stripped &&
+					(stripped === 'in' ||
+						stripped === 'contains' ||
+						stripped === 'overlaps' ||
+						stripped === 'matches'))
+					? 'liquid-keyword'
+					: 'liquid-variable';
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind });
 		}
 	}
@@ -526,6 +540,8 @@ function analyzeQueryBody(
 		if (
 			type === LBrace ||
 			type === RBrace ||
+			type === LBracket ||
+			type === RBracket ||
 			type === LParen ||
 			type === RParen ||
 			type === Comma
@@ -536,7 +552,9 @@ function analyzeQueryBody(
 			type === And ||
 			type === Not ||
 			type === IsKw ||
+			type === InKw ||
 			type === ContainsKw ||
+			type === OverlapsKw ||
 			type === MatchesKw ||
 			type === SearchKw ||
 			type === NullKw ||
@@ -545,6 +563,7 @@ function analyzeQueryBody(
 			tokensOut.push({ startOffset, endOffset, kind: 'query-keyword' });
 		} else if (
 			type === CompOp ||
+			type === DotDot ||
 			type === Colon ||
 			type === GraphArrow ||
 			type === Star ||
@@ -597,15 +616,10 @@ function analyzeQueryBody(
 
 	const compileRes = compileQuery(body, config, referenceTimeMs, hostDoc);
 	for (const d of compileRes.diagnostics) {
-		let startOffset: number;
-		let endOffset: number;
-		if (d.span) {
-			startOffset = baseOffset + d.span.startOffset;
-			endOffset = baseOffset + Math.max(d.span.startOffset + 1, d.span.endOffset);
-		} else {
-			startOffset = block.headerSpan.startOffset;
-			endOffset = block.headerSpan.endOffset;
-		}
+		const startOffset = d.span ? baseOffset + d.span.startOffset : block.headerSpan.startOffset;
+		const endOffset = d.span
+			? baseOffset + Math.max(d.span.startOffset + 1, d.span.endOffset)
+			: block.headerSpan.endOffset;
 		const span = offsetRangeToSourceSpan(fullSource, startOffset, endOffset);
 		diagsOut.push(
 			Object.freeze({
@@ -626,40 +640,25 @@ const EXTERNAL_TEMPLATE_TAG_RE = /\{%-?\s*(?:render\b|layout\s+(?!none\s*-?%\}))
 
 function templatesContainExternalInclude(templates: readonly Template[]): boolean {
 	for (const tpl of templates) {
-		if (!(tpl instanceof Tag)) {
-			continue;
-		}
+		if (!(tpl instanceof Tag)) continue;
 		const tag = tpl as unknown as {
 			readonly name: string;
 			readonly file?: unknown;
 			readonly templates?: Template[];
-			readonly branches?: unknown;
+			readonly branches?: Array<{ templates?: Template[] }>;
 			readonly elseTemplates?: Template[];
 		};
-		if (tag.name === 'render') {
-			return true;
-		}
-		if (tag.name === 'layout') {
-			if (tag.file !== undefined) {
-				return true;
-			}
-			if (Array.isArray(tag.templates) && templatesContainExternalInclude(tag.templates)) {
-				return true;
-			}
-			continue;
-		}
+		if (tag.name === 'render' || (tag.name === 'layout' && tag.file !== undefined)) return true;
 		if (Array.isArray(tag.templates) && templatesContainExternalInclude(tag.templates)) {
 			return true;
 		}
-		if (Array.isArray(tag.branches)) {
-			for (const b of tag.branches as unknown[]) {
-				if (b && typeof b === 'object') {
-					const bt = (b as { templates?: unknown }).templates;
-					if (Array.isArray(bt) && templatesContainExternalInclude(bt as Template[])) {
-						return true;
-					}
-				}
-			}
+		if (
+			Array.isArray(tag.branches) &&
+			tag.branches.some(
+				(b) => Array.isArray(b?.templates) && templatesContainExternalInclude(b.templates),
+			)
+		) {
+			return true;
 		}
 		if (
 			Array.isArray(tag.elseTemplates) &&
@@ -794,6 +793,8 @@ export function analyzeRhizomeCodeBlock(
 	if (outerCursor < source.length) {
 		scanOuterLiquidRegion(source, outerCursor, source.length, rawTokens, inOpenScript);
 	}
+
+	collectOuterTemplateExpressionLints(templates, source, config, rawDiags);
 
 	if (dagInputs.length > 0) {
 		const hasExternalTemplates =

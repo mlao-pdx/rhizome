@@ -1,15 +1,15 @@
 import type { CstNode } from 'chevrotain';
-import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
 import { OBJECT_COLLECTION_SCHEMAS, type ObjectCollectionName } from './collection-schema';
 import { isEpistemicStateKeyword } from './epistemic-4vl';
 import { isGraphScopeCanonicalName, parseGraphArrow } from './graph-dag';
-import { decodeQueryReference, decodeQuotedString } from './literals';
+import { decodeQueryReference } from './literals';
 import {
 	coerceLoweredToScalar,
 	lowerAdditiveExpr,
 	type LoweredExprValue,
 	type ScalarLoweringContext,
 } from './scalar-expr-lowering';
+import { lowerSearchClauseCst } from './search-clause-lowering';
 import {
 	asCstNodes,
 	asCstTokens,
@@ -24,7 +24,6 @@ import type {
 	QueryComparisonOperator,
 	SearchAST,
 	SearchDiagnostic,
-	SearchProseItemAST,
 	SourceSpan,
 } from './types';
 
@@ -80,7 +79,7 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 								);
 								if (inner.form === 'scalar') {
 									const wrappedExpr =
-										inner.expr.kind === 'binary'
+										inner.expr.kind === 'binary' || inner.expr.kind === 'range'
 											? {
 													...inner.expr,
 													parenthesized: true,
@@ -187,211 +186,6 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 			});
 		}
 		return { target: { kind: 'this_ref', raw: thisTok.image, span }, span };
-	}
-
-	function lowerSearchClause(node: CstNode): SearchAST {
-		const searchTok = asCstTokens(node.children.SearchKw)[0]!;
-		const rparenTok = asCstTokens(node.children.RParen)[0]!;
-		const span = mergeSpans(tokenToSpan(searchTok), tokenToSpan(rparenTok));
-		if (activeCollection !== null) {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: `"search(...)" cannot be used inside "${activeCollection} { ... }".`,
-				hint: 'Place "search(...)" at the note level outside the collection block.',
-				span,
-			});
-		}
-
-		const argNodes = [
-			...asCstNodes(node.children.firstArg),
-			...asCstNodes(node.children.restArgs),
-		];
-		const items: SearchProseItemAST[] = [];
-		let near: number | null = null;
-		let fuzzy: 0 | 1 | 2 = 0;
-		let sawNear = false;
-		let sawFuzzy = false;
-		let sawKwarg = false;
-		let phraseCount = 0;
-		let totalParsedTokens = 0;
-		let allTokensPrefix = true;
-
-		for (const arg of argNodes) {
-			const ach = arg.children;
-			const kwNameTok = asCstTokens(ach.kwName)[0];
-			if (kwNameTok) {
-				sawKwarg = true;
-				const kwMinusTok = asCstTokens(ach.kwMinus)[0];
-				const kwNumTok = asCstTokens(ach.kwNumber)[0];
-				const kwValTok = kwNumTok ?? asCstTokens(ach.kwInvalidVal)[0]!;
-				const kwSpan = mergeSpans(tokenToSpan(kwNameTok), tokenToSpan(kwValTok));
-				const kw = kwNameTok.image;
-				const rawValStr = kwNumTok
-					? `${kwMinusTok ? '-' : ''}${kwNumTok.image}`
-					: kwValTok.image;
-				const numVal = kwNumTok ? Number(rawValStr) : NaN;
-
-				if (kw === 'near') {
-					if (sawNear) {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: 'Duplicate "near:" option in "search(...)".',
-							hint: null,
-							span: kwSpan,
-						});
-					}
-					sawNear = true;
-					if (!Number.isSafeInteger(numVal) || numVal < 1 || numVal > 65535) {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: `"near:" expects an integer >= 1 (got "${rawValStr}").`,
-							hint: 'Use a positive word distance such as "near: 8".',
-							span: kwSpan,
-						});
-					} else {
-						near = numVal;
-					}
-				} else if (kw === 'fuzzy') {
-					if (sawFuzzy) {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: 'Duplicate "fuzzy:" option in "search(...)".',
-							hint: null,
-							span: kwSpan,
-						});
-					}
-					sawFuzzy = true;
-					if (numVal !== 0 && numVal !== 1 && numVal !== 2) {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: `"fuzzy:" expects 0, 1, or 2 (got "${rawValStr}").`,
-							hint: 'Use "fuzzy: 1" or "fuzzy: 2" for bounded Levenshtein typo tolerance.',
-							span: kwSpan,
-						});
-					} else {
-						fuzzy = numVal;
-					}
-				} else {
-					diagnostics.push({
-						code: 'SYNTAX_ERROR',
-						severity: 'error',
-						issue: `Unknown option "${kw}:" in "search(...)".`,
-						hint: 'Supported options are "near: <PositiveInt>" and "fuzzy: <0 | 1 | 2>".',
-						span: kwSpan,
-					});
-				}
-				continue;
-			}
-
-			if (sawKwarg) {
-				const posTok = (asCstTokens(ach.phrase)[0] ?? asCstTokens(ach.tag)[0])!;
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: 'Positional search items must appear before keyword options ("near:", "fuzzy:").',
-					hint: null,
-					span: tokenToSpan(posTok),
-				});
-			}
-
-			const phraseTok = asCstTokens(ach.phrase)[0];
-			if (phraseTok) {
-				phraseCount++;
-				const pSpan = tokenToSpan(phraseTok);
-				const decoded = decodeQuotedString(phraseTok.image);
-				const parsedPhrase = parseSearchQueryPhrase(decoded);
-				for (const d of parsedPhrase.diagnostics) {
-					if (d.kind === 'REDUNDANT_PREFIX_WILDCARD') {
-						diagnostics.push({
-							code: 'HINT_REDUNDANT_PREFIX_WILDCARD',
-							severity: 'hint',
-							issue: `Redundant "*" in "${d.rawFragment}" collapsed to "${d.collapsedStem}".`,
-							hint: 'A single trailing "*" matches any prefix; also check for pasted Markdown "**bold**".',
-							span: pSpan,
-						});
-					} else if (d.kind === 'LEADING_WILDCARD') {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: `Leading "*" wildcard in "${d.rawFragment}" is not supported.`,
-							hint: 'Only trailing prefix wildcards (e.g. "stem*") are supported; if pasting Markdown "*italics*" or "**bold**", remove the asterisks.',
-							span: pSpan,
-						});
-					} else if (d.kind === 'INTERIOR_WILDCARD') {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: `Interior "*" wildcard in "${d.rawFragment}" is not supported.`,
-							hint: 'Move "*" to the end of a stem of 2+ characters (e.g. "consolidat*").',
-							span: pSpan,
-						});
-					} else if (d.kind === 'SHORT_PREFIX_STEM') {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: `Prefix wildcard "${d.rawFragment}" requires at least 2 word characters before "*".`,
-							hint: 'Provide at least 2 characters before "*" (e.g. "co*").',
-							span: pSpan,
-						});
-					} else if (d.kind === 'LONG_PREFIX_STEM') {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: `Prefix stem "${d.rawFragment}" exceeds the 32-character token limit.`,
-							hint: 'Shorten the prefix stem to 32 characters or fewer.',
-							span: pSpan,
-						});
-					} else if (d.kind === 'EMPTY_PHRASE') {
-						diagnostics.push({
-							code: 'SYNTAX_ERROR',
-							severity: 'error',
-							issue: 'Search string in "search(...)" cannot be empty.',
-							hint: 'Provide at least one search word inside quotes.',
-							span: pSpan,
-						});
-					}
-				}
-				for (const tok of parsedPhrase.tokens) {
-					totalParsedTokens++;
-					if (!tok.prefix) allTokensPrefix = false;
-				}
-				items.push({ kind: 'phrase', value: decoded, raw: phraseTok.image, span: pSpan });
-				continue;
-			}
-
-			const tagTok = asCstTokens(ach.tag)[0]!;
-			const tSpan = tokenToSpan(tagTok);
-			items.push({
-				kind: 'tag',
-				tag: tagTok.image.slice(1).toLowerCase(),
-				raw: tagTok.image,
-				span: tSpan,
-			});
-		}
-
-		if (phraseCount === 0) {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: '"search(...)" requires at least one quoted search string.',
-				hint: 'Add a quoted word or phrase, e.g. \'search("synaptic plasticity")\'.',
-				span,
-			});
-		} else if (fuzzy > 0 && totalParsedTokens > 0 && allTokensPrefix) {
-			diagnostics.push({
-				code: 'WARN_FUZZY_ON_PREFIX_ONLY',
-				severity: 'warning',
-				issue: `"fuzzy: ${fuzzy}" has no effect because all prose search terms use trailing "*" prefix wildcards.`,
-				hint: 'Remove "fuzzy:" or remove trailing "*" to enable Levenshtein typo matching on whole words.',
-				span,
-			});
-		}
-		return { type: 'SEARCH_PROSE', items, near, fuzzy, span };
 	}
 
 	function lowerClauseExpression(node: CstNode): SearchAST {
@@ -586,7 +380,9 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 		if (compNode) {
 			const cch = compNode.children;
 			const opTok = (asCstTokens(cch.CompOp)[0] ??
+				asCstTokens(cch.InKw)[0] ??
 				asCstTokens(cch.ContainsKw)[0] ??
+				asCstTokens(cch.OverlapsKw)[0] ??
 				asCstTokens(cch.MatchesKw)[0])!;
 			const operator = opTok.image as QueryComparisonOperator;
 			const opSpan = tokenToSpan(opTok);
@@ -598,6 +394,25 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 			);
 			const rhsScalar = coerceLoweredToScalar(rhsLowered, scalarCtx);
 			const span = mergeSpans(lhsScalar.span, rhsScalar.span);
+
+			const isNullableOp = operator.startsWith('?') || operator.endsWith('?');
+			if (
+				isNullableOp &&
+				(lhsScalar.expr.kind === 'null' || rhsScalar.expr.kind === 'null')
+			) {
+				const otherSide = lhsScalar.expr.kind === 'null' ? rhsScalar.expr : lhsScalar.expr;
+				const otherSlice = otherSide.span
+					? input.slice(otherSide.span.startOffset, otherSide.span.endOffset).trim()
+					: '.prop';
+				const useNotNull = operator.includes('!=');
+				diagnostics.push({
+					code: 'SYNTAX_ERROR',
+					severity: 'error',
+					issue: `Nullable comparison operator "${operator}" cannot be paired with "null".`,
+					hint: `Use '${otherSlice} is ${useNotNull ? 'not ' : ''}null' instead.`,
+					span,
+				});
+			}
 
 			for (const exprSide of [lhsScalar.expr, rhsScalar.expr]) {
 				if (exprSide.kind === 'subject' && exprSide.subject.kind === 'object_collection') {
@@ -685,7 +500,7 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 		}
 		const searchNode = asCstNodes(ch.searchClause)[0];
 		if (searchNode) {
-			return lowerSearchClause(searchNode);
+			return lowerSearchClauseCst(searchNode, activeCollection, diagnostics);
 		}
 		return lowerClauseExpression(asCstNodes(ch.clauseExpression)[0]!);
 	}

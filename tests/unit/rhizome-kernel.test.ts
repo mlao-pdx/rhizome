@@ -169,23 +169,13 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			expect(out).toBe('[][][]NULLS');
 		});
 
-		it('evaluates @today + 7d, properties.due - 2w, compact @today+7d, and unquoted ISO dates', async () => {
+		it('evaluates @today + 7d, properties.due - 2w, unquoted ISO dates, and rejects unspaced @today+7d / 2026-11-28+3d', async () => {
 			const liquid = createTestEngine();
 			const globals = createPinnedGlobals();
-			globals['@today+7d'] = new TemporalDrop({
-				start: Date.UTC(2026, 11, 5, 0, 0, 0),
-				end: Date.UTC(2026, 11, 6, 0, 0, 0),
-				grain: 'day',
-				isRange: false,
-				timeZone: 'UTC',
-				referenceTimeMs: REF_MS,
-				raw: '2026-12-05',
-			});
 			const ctx = new Context({ due: '2026-11-28' }, liquid.options, { globals }, { liquid });
 			const out = (await liquid.parseAndRender(
 				[
 					'plus7={{ @today + 7d }}',
-					'compact7={{ @today+7d }}',
 					'minus2w={{ due - 2w }}',
 					'iso={{ 2026-11-28 + 3d }}',
 					'isoRange={{ 2026-01..2026-03 }}',
@@ -196,11 +186,23 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 			expect(out).toBe(
 				[
 					'plus7=2026-12-05',
-					'compact7=2026-12-05',
 					'minus2w=2026-11-14',
 					'iso=2026-12-01',
 					'isoRange=2026-01..2026-03',
 				].join('\n'),
+			);
+
+			expect(() => liquid.parse('{{ @today+7d }}')).toThrow(
+				/surround binary '\+' with spaces|requires surrounding spaces/i,
+			);
+			expect(() => liquid.parse('{{ @today-7d }}')).toThrow(
+				/surround binary '-' with spaces|requires surrounding spaces/i,
+			);
+			expect(() => liquid.parse('{{ 2026-11-28+3d }}')).toThrow(
+				/surround binary '\+' with spaces|requires surrounding spaces/i,
+			);
+			expect(() => liquid.parse('{{ @today..@today+7d }}')).toThrow(
+				/parentheses|requires surrounding spaces/i,
 			);
 		});
 	});

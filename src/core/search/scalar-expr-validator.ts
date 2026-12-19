@@ -1,7 +1,9 @@
+import { parseComparisonOperator } from './comparison-operator';
 import { classifyEmptyComparisonLowering } from './epistemic-4vl';
 import { resolveThisReference } from './host-reference';
 import { validateRegexLiteral } from './literals';
 import { inferScalarExprInfo } from './scalar-expr-validator-infer';
+import { validateSetOrIntervalPredicateOps } from './scalar-expr-validator-sets';
 import {
 	checkHostCoercionWarning,
 	checkKnownQueryRef,
@@ -27,17 +29,30 @@ export {
 export function validateComparePredicateNode(node: PredicateNode, env: ScalarValidationEnv): void {
 	if (node.predicate.kind !== 'compare') return;
 	const { lhs, operator, rhs } = node.predicate;
+	const parsedOp = parseComparisonOperator(operator);
+	if (!parsedOp) {
+		env.diagnostics.push({
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: `Unsupported comparison operator "${operator}".`,
+			hint: null,
+			span: node.predicate.opSpan ?? node.span ?? null,
+		});
+		env.invalidPredicateNodes.add(node);
+		return;
+	}
+	const baseOp = parsedOp.baseOp;
 	const checkClassifierMix = lhs.kind !== 'null' && rhs.kind !== 'null';
 	const L = inferScalarExprInfo(lhs, node, checkClassifierMix, env);
 	const R = inferScalarExprInfo(rhs, node, checkClassifierMix, env);
 	if (L.domain === 'error' || R.domain === 'error') return;
 
-	if (operator === 'matches') {
+	if (baseOp === 'matches') {
 		if (rhs.kind !== 'regex') {
 			env.diagnostics.push({
 				code: 'SYNTAX_ERROR',
 				severity: 'error',
-				issue: `Operator "matches" requires a regular expression "/pattern/flags" (got "${R.label}").`,
+				issue: `Operator "${operator}" requires a regular expression "/pattern/flags" (got "${R.label}").`,
 				hint: 'Use "matches /pattern/i" or use "contains" / "==" for plain strings.',
 				span: R.span ?? node.span ?? null,
 			});
@@ -59,7 +74,7 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 			env.diagnostics.push({
 				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
 				severity: 'error',
-				issue: `Operator "matches" cannot be applied to ${L.propType ?? L.domain} expression "${L.label}".`,
+				issue: `Operator "${operator}" cannot be applied to ${L.propType ?? L.domain} expression "${L.label}".`,
 				hint: null,
 				span: node.span ?? L.span,
 			});
@@ -82,44 +97,14 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 		return;
 	}
 
-	if (operator === 'contains') {
-		if (L.domain !== 'text' && L.domain !== 'open') {
-			env.diagnostics.push({
-				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-				severity: 'error',
-				issue: `Operator "contains" is not valid for ${L.propType ?? L.domain} expression "${L.label}".`,
-				hint: 'Use "==" for existential equality.',
-				span: node.span ?? L.span,
-			});
-			env.invalidPredicateNodes.add(node);
-			return;
-		}
-		if (R.domain === 'duration') {
-			env.diagnostics.push({
-				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-				severity: 'error',
-				issue: `Duration "${R.label}" cannot be used with "contains" on "${L.label}".`,
-				hint: `Wrap "${R.label}" in quotes to search for literal text.`,
-				span: R.span ?? node.span ?? null,
-			});
-			env.invalidPredicateNodes.add(node);
-			return;
-		}
-		if (R.domain !== 'text' && R.domain !== 'open') {
-			env.diagnostics.push({
-				code: 'ERROR_TYPE_MISMATCH',
-				severity: 'error',
-				issue: `Unquoted ${R.domain} "${R.label}" cannot be used with "contains" on "${L.label}".`,
-				hint: `Wrap "${R.label}" in quotes or use "==" for equality.`,
-				span: R.span ?? node.span ?? null,
-			});
-			env.invalidPredicateNodes.add(node);
-		}
+	const isOrdering = baseOp === '<' || baseOp === '<=' || baseOp === '>' || baseOp === '>=';
+
+	if (
+		validateSetOrIntervalPredicateOps(node, operator, baseOp, lhs, rhs, L, R, isOrdering, env)
+	) {
 		return;
 	}
 
-	const isOrdering =
-		operator === '<' || operator === '<=' || operator === '>' || operator === '>=';
 	if (L.domain === 'null' || R.domain === 'null') {
 		if (isOrdering) {
 			const nullSide = L.domain === 'null' ? L : R;
@@ -174,7 +159,7 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 		return;
 	}
 
-	if (operator === '==' || operator === '!=') {
+	if (baseOp === '==' || baseOp === '!=') {
 		for (const [emptyCandidate, rawExpr, typedPeer] of [
 			[R, rhs, L] as const,
 			[L, lhs, R] as const,
@@ -184,13 +169,13 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 				rawExpr.kind === 'string' &&
 				typedPeer.propType !== null
 			) {
-				const low = classifyEmptyComparisonLowering(operator, rawExpr, typedPeer.propType);
+				const low = classifyEmptyComparisonLowering(baseOp, rawExpr, typedPeer.propType);
 				if (low.kind === 'type_mismatch') {
 					env.diagnostics.push({
 						code: 'ERROR_TYPE_MISMATCH',
 						severity: 'error',
 						issue: `Empty string "" is not a valid ${typedPeer.propType} for "${typedPeer.label}".`,
-						hint: `Use "${typedPeer.label} ${operator === '==' ? 'is null' : 'is not null'}" to test for empty or missing values.`,
+						hint: `Use "${typedPeer.label} ${baseOp === '==' ? 'is null' : 'is not null'}" to test for empty or missing values.`,
 						span: emptyCandidate.span ?? node.span ?? null,
 					});
 					env.invalidPredicateNodes.add(node);

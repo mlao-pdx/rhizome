@@ -174,7 +174,7 @@ describe('CodeBlockMountController shared lifecycle invariants', () => {
 
 	it('recovers from fatal Pass-1 syntax diagnostics on template change and evicts old sourcePath cache on rename across both flavors', async () => {
 		const { plugin, putVaultNote, makeCtx } = await createControllerHarness();
-		putVaultNote('◊Rhizome/partials/card.md', '```rhizome\n{% if unclosed %}\n```');
+		putVaultNote('Rhizome/partials/card.md', '```rhizome\n{% if unclosed %}\n```');
 		const source = '{% render "card" %}';
 
 		const rhizomeEl = createFakeHostElement();
@@ -199,7 +199,7 @@ describe('CodeBlockMountController shared lifecycle invariants', () => {
 		expect(plugin.activeQueryRoster.size).toBe(2);
 
 		// Fix the partial syntax error and reset roster -> both flavors recover
-		putVaultNote('◊Rhizome/partials/card.md', '```rhizome\nRecoveredCard={{ 2 + 3 }}\n```');
+		putVaultNote('Rhizome/partials/card.md', '```rhizome\nRecoveredCard={{ 2 + 3 }}\n```');
 		plugin.activeQueryRoster.resetAll();
 		await flushAsyncCycles();
 
@@ -304,11 +304,11 @@ describe('CodeBlockMountController shared lifecycle invariants', () => {
 	it('mounts standalone previews inside partials/ and layouts/ with simulated newNote context (and honors explicit from "<path>" pins)', async () => {
 		const { plugin, putVaultNote, makeCtx } = await createControllerHarness();
 		putVaultNote(
-			'◊Rhizome/partials/preview-card.md',
+			'Rhizome/partials/preview-card.md',
 			'```rhizome\ntrigger={{ @trigger }}|self={{ this.file.basename }}|tpl={{ @template.file.basename }}\n```',
 		);
 		putVaultNote(
-			'◊Rhizome/layouts/preview-layout.md',
+			'Rhizome/layouts/preview-layout.md',
 			'```rhizome-sample\nlayoutTrigger={{ @trigger }}|self={{ this.file.basename }}|tpl={{ @template.file.basename }}\n```',
 		);
 
@@ -316,7 +316,7 @@ describe('CodeBlockMountController shared lifecycle invariants', () => {
 		await processRhizomeCodeBlock(
 			'{% target "Out/SimulatedTarget" %}trigger={{ @trigger }}|self={{ this.file.basename }}|tpl={{ @template.file.basename }}',
 			partialEl,
-			makeCtx('◊Rhizome/partials/preview-card.md').ctx,
+			makeCtx('Rhizome/partials/preview-card.md').ctx,
 			plugin,
 			'rhizome',
 		);
@@ -328,7 +328,7 @@ describe('CodeBlockMountController shared lifecycle invariants', () => {
 		await processRhizomeCodeBlock(
 			'layoutTrigger={{ @trigger }}|self={{ this.file.basename }}|tpl={{ @template.file.basename }}',
 			layoutSampleEl,
-			makeCtx('◊Rhizome/layouts/preview-layout.md').ctx,
+			makeCtx('Rhizome/layouts/preview-layout.md').ctx,
 			plugin,
 			'rhizome-sample',
 		);
@@ -339,7 +339,7 @@ describe('CodeBlockMountController shared lifecycle invariants', () => {
 		// Explicit from "Notes/Host.md" on the opening fence resolves against Host.md instead of simulated newNote
 		const pinnedEl = createFakeHostElement();
 		const pinnedCtx = {
-			sourcePath: '◊Rhizome/partials/preview-card.md',
+			sourcePath: 'Rhizome/partials/preview-card.md',
 			addChild: () => {},
 			getSectionInfo: () => ({
 				text: '```rhizome from "Notes/Host.md"\nself={{ this.file.basename }}\n```',

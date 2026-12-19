@@ -83,11 +83,29 @@ export const temporalLiteralArb = fc.constantFrom(
 	'@lastyear',
 	'@thisyear',
 	'@nextyear',
-	'@today-7d..@today',
 	'@thisyear..@today',
 );
 
-const comparisonOperatorArb = fc.constantFrom('==', '!=', '<', '>', '<=', '>=');
+const temporalExprRhsArb = fc.oneof(
+	{ weight: 5, arbitrary: temporalLiteralArb },
+	fc.constant('(@today - 7d)..@today'),
+);
+
+const scalarComparisonOperatorArb = fc.constantFrom('==', '!=', '<', '>', '<=', '>=', '?==', '?<=');
+
+const temporalComparisonOperatorArb = fc.constantFrom(
+	'==',
+	'!=',
+	'<',
+	'>',
+	'<=',
+	'>=',
+	'in',
+	'overlaps',
+	'?==',
+	'?<=',
+	'?in',
+);
 
 function formatSubject(key: string): string {
 	if (key.startsWith('file.') || key === 'tags' || key === 'aliases' || key === 'cssclasses') {
@@ -96,23 +114,40 @@ function formatSubject(key: string): string {
 	return key.startsWith('"') ? `.${key}` : `.${key}`;
 }
 
-const numberComparisonArb = fc
-	.tuple(
-		fc.constantFrom('score', 'priority', '"SCORE"', 'file.size'),
-		comparisonOperatorArb,
-		fc.integer({ min: -300, max: 300 }),
-	)
-	.map(([key, op, tenths]) => `${formatSubject(key)} ${op} ${tenths / 10}`);
+const numberComparisonArb = fc.oneof(
+	fc
+		.tuple(
+			fc.constantFrom('score', 'priority', '"SCORE"', 'file.size'),
+			scalarComparisonOperatorArb,
+			fc.integer({ min: -300, max: 300 }),
+		)
+		.map(([key, op, tenths]) => `${formatSubject(key)} ${op} ${tenths / 10}`),
+	fc
+		.tuple(
+			fc.constantFrom('score', 'priority', '"SCORE"', 'file.size'),
+			fc.constantFrom('in', '?in', '=='),
+			fc.integer({ min: -30, max: 30 }),
+			fc.integer({ min: 0, max: 30 }),
+		)
+		.map(([key, op, low, span]) => `${formatSubject(key)} ${op} ${low}..${low + span}`),
+	fc
+		.tuple(
+			fc.constantFrom('score', 'priority'),
+			fc.constantFrom('in', '?in', 'overlaps'),
+			fc.array(fc.integer({ min: -20, max: 20 }), { minLength: 1, maxLength: 3 }),
+		)
+		.map(([key, op, nums]) => `${formatSubject(key)} ${op} [${nums.join(', ')}]`),
+);
 
 const checkboxComparisonArb = fc
-	.tuple(fc.constantFrom('==', '!='), fc.boolean())
+	.tuple(fc.constantFrom('==', '!=', '?==', '?!='), fc.boolean())
 	.map(([op, value]) => `.done ${op} ${value}`);
 
 const temporalComparisonArb = fc
 	.tuple(
 		fc.constantFrom('due', 'meeting', 'sprint', 'file.modified', 'file.created'),
-		comparisonOperatorArb,
-		temporalLiteralArb,
+		temporalComparisonOperatorArb,
+		temporalExprRhsArb,
 	)
 	.map(([key, op, value]) => `${formatSubject(key)} ${op} ${value}`);
 
@@ -167,7 +202,7 @@ const closedWorldAtomArb = fc.oneof(
 	fc
 		.tuple(
 			fc.constantFrom('file.modified', 'file.created'),
-			comparisonOperatorArb,
+			fc.constantFrom('==', '!=', '<', '>', '<=', '>=', 'in', 'overlaps'),
 			temporalLiteralArb,
 		)
 		.map(([f, op, v]) => `${f} ${op} ${v}`),

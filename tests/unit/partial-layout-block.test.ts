@@ -33,12 +33,12 @@ const resolvedEngineConfig = cfgRes.config;
 
 describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 	it('classifies partial and layout paths while respecting traversal, dot-dirs, configDir, and logsFolder', () => {
-		expect(resolvePartialOrLayoutKind('◊Rhizome/partials/card.md')).toBe('partial');
-		expect(resolvePartialOrLayoutKind('◊Rhizome/layouts/frame.md')).toBe('layout');
-		expect(resolvePartialOrLayoutKind('◊Rhizome/templates/daily.md')).toBeNull();
-		expect(resolvePartialOrLayoutKind('◊Rhizome/logs/debug.md')).toBeNull();
-		expect(resolvePartialOrLayoutKind('◊Rhizome/partials/../logs/debug.md')).toBeNull();
-		expect(resolvePartialOrLayoutKind('◊Rhizome/partials/.hidden/card.md')).toBeNull();
+		expect(resolvePartialOrLayoutKind('Rhizome/partials/card.md')).toBe('partial');
+		expect(resolvePartialOrLayoutKind('Rhizome/layouts/frame.md')).toBe('layout');
+		expect(resolvePartialOrLayoutKind('Rhizome/templates/daily.md')).toBeNull();
+		expect(resolvePartialOrLayoutKind('Rhizome/logs/debug.md')).toBeNull();
+		expect(resolvePartialOrLayoutKind('Rhizome/partials/../logs/debug.md')).toBeNull();
+		expect(resolvePartialOrLayoutKind('Rhizome/partials/.hidden/card.md')).toBeNull();
 		expect(
 			isPathInPartialsOrLayoutsFolder('Test/_rhizome/partials/sub/row.md', {
 				rhizomeFolder: 'Test/_rhizome',
@@ -96,8 +96,8 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		].join('\n');
 
 		const files: Record<string, string> = {
-			'◊Rhizome/layouts/shell.md': layoutMdV1,
-			'◊Rhizome/partials/card.md': partialMdV1,
+			'Rhizome/layouts/shell.md': layoutMdV1,
+			'Rhizome/partials/card.md': partialMdV1,
 		};
 
 		const callerSource = [
@@ -146,7 +146,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			'',
 			'Rewritten footer paragraph.',
 		].join('\n');
-		files['◊Rhizome/partials/card.md'] = partialMdV2;
+		files['Rhizome/partials/card.md'] = partialMdV2;
 
 		const parsed2 = await parseRhizomeTemplatePass1Async(
 			callerSource,
@@ -170,10 +170,10 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 
 	it('keeps VaultLiquidFs.exists() true while failing readFile() / Pass 1 with anti-jargon TEMPLATE_SYNTAX_ERROR on 0 blocks, 2+ blocks, unclosed fences, and fenceInfoError', async () => {
 		const badFiles: Record<string, string> = {
-			'◊Rhizome/partials/empty.md': '',
-			'◊Rhizome/partials/prose-only.md':
+			'Rhizome/partials/empty.md': '',
+			'Rhizome/partials/prose-only.md':
 				'---\ntitle: Card\n---\n\n# Only Prose Here\nNo fence.',
-			'◊Rhizome/partials/two-blocks.md': [
+			'Rhizome/partials/two-blocks.md': [
 				'# Two Blocks',
 				'```rhizome',
 				'First={{ 1 }}',
@@ -183,12 +183,12 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 				'Second={{ 2 }}',
 				'```',
 			].join('\n'),
-			'◊Rhizome/layouts/unclosed.md': [
+			'Rhizome/layouts/unclosed.md': [
 				'# Layout',
 				'```rhizome',
 				'{% block %}{% endblock %}',
 			].join('\n'),
-			'◊Rhizome/partials/bad-fence-opt.md': [
+			'Rhizome/partials/bad-fence-opt.md': [
 				'# Partial',
 				'```rhizome bogus-flag',
 				'Hello',
@@ -201,7 +201,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		for (const filepath of Object.keys(badFiles)) {
 			expect(await fs.exists(filepath)).toBe(true);
 		}
-		expect(await fs.exists('◊Rhizome/partials/does-not-exist.md')).toBe(false);
+		expect(await fs.exists('Rhizome/partials/does-not-exist.md')).toBe(false);
 
 		const bannedJargon = [
 			'VaultLiquidFs',
@@ -223,9 +223,9 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		expect(emptyRes.ok).toBe(false);
 		expect(emptyRes.diagnostics).toHaveLength(1);
 		expect(emptyRes.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
-		expect(emptyRes.diagnostics[0]?.file).toBe('◊Rhizome/partials/empty.md');
+		expect(emptyRes.diagnostics[0]?.file).toBe('Rhizome/partials/empty.md');
 		expect(emptyRes.diagnostics[0]?.span).toBeNull();
-		expect(emptyRes.markdown).toContain("(in '◊Rhizome/partials/empty.md')");
+		expect(emptyRes.markdown).toContain("(in 'Rhizome/partials/empty.md')");
 		expect(emptyRes.markdown).not.toContain('Caller prefix');
 
 		// 2. Non-empty 0-block partial after YAML frontmatter -> points to line 5 (# Only Prose Here)
@@ -236,7 +236,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		expect(proseRes.ok).toBe(false);
 		expect(proseRes.diagnostics[0]?.span?.startLine).toBe(5);
 		expect(proseRes.markdown).toContain(
-			"(in '◊Rhizome/partials/prose-only.md', line 5, column 1)",
+			"(in 'Rhizome/partials/prose-only.md', line 5, column 1)",
 		);
 		expect(proseRes.markdown).toContain('5 | ‼️# Only Prose Here‼️');
 
@@ -248,7 +248,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		expect(twoRes.ok).toBe(false);
 		expect(twoRes.diagnostics[0]?.span?.startLine).toBe(6);
 		expect(twoRes.markdown).toContain(
-			"(in '◊Rhizome/partials/two-blocks.md', line 6, column 1)",
+			"(in 'Rhizome/partials/two-blocks.md', line 6, column 1)",
 		);
 		expect(twoRes.markdown).toContain('6 | ‼️```rhizome-sample‼️');
 
@@ -258,10 +258,10 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			readTemplateFile: async (p) => badFiles[p] ?? null,
 		});
 		expect(unclosedRes.ok).toBe(false);
-		expect(unclosedRes.diagnostics[0]?.file).toBe('◊Rhizome/layouts/unclosed.md');
+		expect(unclosedRes.diagnostics[0]?.file).toBe('Rhizome/layouts/unclosed.md');
 		expect(unclosedRes.diagnostics[0]?.span?.startLine).toBe(2);
 		expect(unclosedRes.markdown).toContain(
-			"(in '◊Rhizome/layouts/unclosed.md', line 2, column 1)",
+			"(in 'Rhizome/layouts/unclosed.md', line 2, column 1)",
 		);
 
 		// 5. Invalid fence option -> points to 'bogus-flag' on line 2
@@ -282,7 +282,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 
 		// Direct unit edge case: frontmatter-only partial with trailing newline falls back to line 1 ('---')
 		const fmOnly = extractSinglePartialOrLayoutBlock('---\ntitle: Only FM\n---\n', {
-			filepath: '◊Rhizome/partials/fm-only.md',
+			filepath: 'Rhizome/partials/fm-only.md',
 			kind: 'partial',
 		});
 		expect(fmOnly.ok).toBe(false);
@@ -316,7 +316,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		].join('\n');
 
 		const files: Record<string, string> = {
-			'◊Rhizome/partials/documented.md': partialMd,
+			'Rhizome/partials/documented.md': partialMd,
 		};
 
 		// A. Valid render with cutoff triggered -> cutoff provenance reports line 12!
@@ -326,7 +326,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			undefined,
 			async (p) => files[p] ?? null,
 		);
-		expect(parsedOk.env.fileLineOffsets.get('◊Rhizome/partials/documented.md')).toBe(10);
+		expect(parsedOk.env.fileLineOffsets.get('Rhizome/partials/documented.md')).toBe(10);
 
 		const okRes = await renderRhizomeTemplate(okCaller, {
 			runQueries: async () => ({ items: [{}, {}] }),
@@ -335,7 +335,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		});
 		expect(okRes.ok).toBe(true);
 		expect(okRes.markdown).toContain(
-			'> Defined in [[◊Rhizome/partials/documented.md]] (line 12).',
+			'> Defined in [[Rhizome/partials/documented.md]] (line 12).',
 		);
 
 		const sampled = sampleStaticQueryBatch(
@@ -345,7 +345,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			parsedOk.env.fileLineOffsets,
 		);
 		expect(sampled.calloutsMarkdown).toContain(
-			'> Defined in [[◊Rhizome/partials/documented.md]] (line 12).',
+			'> Defined in [[Rhizome/partials/documented.md]] (line 12).',
 		);
 
 		// Query Explain callout Defined provenance also reports line 12!
@@ -358,7 +358,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			fileLineOffsets: parsedOk.env.fileLineOffsets,
 		});
 		expect(queryExplain.callouts.join('\n\n')).toContain(
-			'- **Defined**: [[◊Rhizome/partials/documented.md]] (line 12)',
+			'- **Defined**: [[Rhizome/partials/documented.md]] (line 12)',
 		);
 
 		// B. Runtime error on block line 3 -> reports .md line 13 across every surface!
@@ -376,7 +376,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		);
 		expect(failRes.ok).toBe(false);
 		expect(failRes.markdown).toContain(
-			"(in '◊Rhizome/partials/documented.md', line 13, column 4)",
+			"(in 'Rhizome/partials/documented.md', line 13, column 4)",
 		);
 		expect(failRes.markdown).toContain('13 | {{ ‼️start_d..end_d‼️ }}');
 
@@ -389,7 +389,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			lazyQueryNames: new Set(),
 		});
 		expect(walkthrough.calloutMarkdown).toContain(
-			'in [[◊Rhizome/partials/documented.md]] (line 13, column 4)',
+			'in [[Rhizome/partials/documented.md]] (line 13, column 4)',
 		);
 		expect(walkthrough.calloutMarkdown).toContain('13 | {{ ‼️start_d..end_d‼️ }}');
 
@@ -398,16 +398,16 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			parsedFail.env.fileLineOffsets,
 		);
 		expect(sampleFailCallout).toContain(
-			'in [[◊Rhizome/partials/documented.md]] (line 13, column 4)',
+			'in [[Rhizome/partials/documented.md]] (line 13, column 4)',
 		);
 		expect(composeSamplePreviewMarkdown(failRes, '', parsedFail.env.fileLineOffsets)).toContain(
-			'in [[◊Rhizome/partials/documented.md]] (line 13, column 4)',
+			'in [[Rhizome/partials/documented.md]] (line 13, column 4)',
 		);
 
 		// TemplateErrorModal also displays (line 13)
 		const app = createMockApp() as App;
 		const tplFile = Object.assign(new TFile(), {
-			path: '◊Rhizome/templates/Report.md',
+			path: 'Rhizome/templates/Report.md',
 			basename: 'Report',
 		});
 		const modal = new TemplateErrorModal(app, {
@@ -427,11 +427,11 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		});
 		modal.onOpen();
 		expect(modal.contentEl.textContent).toContain(
-			'in ◊Rhizome/partials/documented.md (line 13)',
+			'in Rhizome/partials/documented.md (line 13)',
 		);
 
 		// C. DUPLICATE_QUERY_NAME across two partials references previousDef's true .md line 12!
-		files['◊Rhizome/partials/dup-second.md'] =
+		files['Rhizome/partials/dup-second.md'] =
 			'# Second Partial\n```rhizome\n{% query items %}#dup{% endquery %}\n```';
 		const dupRes = await renderRhizomeTemplate(
 			'{% render "documented", start_d: "2026-10-01", end_d: "2026-10-05" %}\n{% render "dup-second" %}',
@@ -443,10 +443,10 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		expect(dupRes.ok).toBe(false);
 		expect(dupRes.diagnostics[0]?.code).toBe('DUPLICATE_QUERY_NAME');
 		expect(dupRes.diagnostics[0]?.issue).toContain(
-			"already defined in '◊Rhizome/partials/documented.md', on line 12, column 1",
+			"already defined in 'Rhizome/partials/documented.md', on line 12, column 1",
 		);
 		expect(dupRes.markdown).toContain(
-			"(in '◊Rhizome/partials/dup-second.md', line 3, column 1)",
+			"(in 'Rhizome/partials/dup-second.md', line 3, column 1)",
 		);
 	});
 
@@ -463,15 +463,15 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		};
 		const app = createMockApp({
 			markdownFiles: [
-				mkFile('◊Rhizome/templates/Daily.md'),
-				mkFile('◊Rhizome/partials/Card.md'),
-				mkFile('◊Rhizome/layouts/Base.md'),
+				mkFile('Rhizome/templates/Daily.md'),
+				mkFile('Rhizome/partials/Card.md'),
+				mkFile('Rhizome/layouts/Base.md'),
 			],
 		}) as App;
 		Object.assign(app.vault, {
 			cachedRead: async () => '```rhizome\nHello\n```',
 		});
-		const items = await discoverExecutableTemplates(app, { rhizomeFolder: '◊Rhizome' });
-		expect(items.map((i) => i.file.path)).toEqual(['◊Rhizome/templates/Daily.md']);
+		const items = await discoverExecutableTemplates(app, { rhizomeFolder: 'Rhizome' });
+		expect(items.map((i) => i.file.path)).toEqual(['Rhizome/templates/Daily.md']);
 	});
 });

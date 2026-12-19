@@ -166,18 +166,18 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 
 		it('rejects indirect partial/layout loops, diamond partial reuse, and loop-nested layout {% block %} overrides', async () => {
 			const files: Record<string, string> = {
-				'◊Rhizome/partials/leaf-prompt.md':
+				'Rhizome/partials/leaf-prompt.md':
 					'```rhizome\n{% prompt text: "Hi" as msg %}\n```',
-				'◊Rhizome/partials/mid.md': '```rhizome\n{% render "leaf-prompt" %}\n```',
-				'◊Rhizome/partials/direct-loop.md':
+				'Rhizome/partials/mid.md': '```rhizome\n{% render "leaf-prompt" %}\n```',
+				'Rhizome/partials/direct-loop.md':
 					'```rhizome\n{% for x in [1, 2] %}{% suggest ["a"] as s %}{% endfor %}\n```',
-				'◊Rhizome/layouts/loop-slot.md':
+				'Rhizome/layouts/loop-slot.md':
 					'```rhizome\n{% for x in [1, 2] %}{% block item_body %}{% endblock %}{% endfor %}\n```',
-				'◊Rhizome/layouts/chained-child.md':
+				'Rhizome/layouts/chained-child.md':
 					'```rhizome\n{% layout "loop-slot" %}{% block item_body %}{% block inner_slot %}{% endblock %}{% endblock %}\n```',
-				'◊Rhizome/layouts/anon-loop.md':
+				'Rhizome/layouts/anon-loop.md':
 					'```rhizome\n{% for x in [1, 2] %}{% block %}{% endblock %}{% endfor %}\n```',
-				'◊Rhizome/layouts/safe-slot.md':
+				'Rhizome/layouts/safe-slot.md':
 					'```rhizome\nHeader\n{% block body %}{% endblock %}\n```',
 			};
 
@@ -185,17 +185,17 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 				{
 					label: 'direct loop inside partial',
 					src: '{% render "direct-loop" %}',
-					expectedFile: '◊Rhizome/partials/direct-loop.md',
+					expectedFile: 'Rhizome/partials/direct-loop.md',
 				},
 				{
 					label: '2-hop transitive render inside loop',
 					src: '{% for x in [1, 2] %}{% render "mid" %}{% endfor %}',
-					expectedFile: '◊Rhizome/partials/leaf-prompt.md',
+					expectedFile: 'Rhizome/partials/leaf-prompt.md',
 				},
 				{
 					label: 'diamond partial: first outside loop, second inside loop',
 					src: '{% render "mid" %}\n{% for x in [1, 2] %}{% render "mid" %}{% endfor %}',
-					expectedFile: '◊Rhizome/partials/leaf-prompt.md',
+					expectedFile: 'Rhizome/partials/leaf-prompt.md',
 				},
 				{
 					label: 'child {% block %} whose layout slot is inside a loop',
@@ -210,7 +210,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 				{
 					label: 'partial rendered inside loop-nested child {% block %}',
 					src: '{% layout "loop-slot" %}{% block item_body %}{% render "leaf-prompt" %}{% endblock %}',
-					expectedFile: '◊Rhizome/partials/leaf-prompt.md',
+					expectedFile: 'Rhizome/partials/leaf-prompt.md',
 				},
 				{
 					label: 'anonymous layout {% block %} inside loop',
@@ -480,7 +480,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 	describe('Cross-scope sharing, reactive previews, Esc cancellation, and modal clock pausing', () => {
 		it('shares @input across isolated {% render %} partials and sibling RhizomeCodeBlocks, and keeps reactive renders silent', async () => {
 			const files: Record<string, string> = {
-				'◊Rhizome/partials/ask-author.md':
+				'Rhizome/partials/ask-author.md':
 					'```rhizome\n{% prompt text: "Ada" as meta.author, text: "v1" as a."b.c" %}\n```',
 			};
 			const sharedInput = new TemplateInputState();
@@ -585,7 +585,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 		it('returns { ok: false, cancelled: true, markdown: "", diagnostics: [] } on Esc cancellation and releases tentative target claims', async () => {
 			const registry = new TargetPathClaimRegistry([]);
 			const files: Record<string, string> = {
-				'◊Rhizome/partials/cancel-me.md':
+				'Rhizome/partials/cancel-me.md':
 					'```rhizome\n{% suggest ["a", "b"] as pick %}\n```',
 			};
 

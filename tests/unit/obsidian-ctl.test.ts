@@ -314,7 +314,7 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 			const simulatedPlugin = {
 				manifest: { id: 'rhizome', version: '0.2.0' },
 				settings: {
-					rhizomeFolder: '◊Rhizome',
+					rhizomeFolder: 'Rhizome',
 					newNoteDefaultFolderRung: 'notebookNavigator',
 					newNoteFallbackFolder: '',
 					excludedFolders: [],

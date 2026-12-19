@@ -78,7 +78,7 @@ These tags work across live `rhizome` codeblocks, `rhizome-sample` workbenches, 
 
 ### Multi-note partial example
 
-**Note: `◊Rhizome/partials/project-card.md`**
+**Note: `Rhizome/partials/project-card.md`**
 
 ````markdown
 ---

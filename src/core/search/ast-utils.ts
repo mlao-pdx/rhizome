@@ -22,9 +22,12 @@ function deepFreezeScalarExpr(expr: QueryScalarExpr): QueryScalarExpr {
 		Object.freeze(expr.segments);
 	} else if (expr.kind === 'subject') {
 		deepFreezeSubject(expr.subject);
-	} else if (expr.kind === 'binary') {
+	} else if (expr.kind === 'binary' || expr.kind === 'range') {
 		deepFreezeScalarExpr(expr.lhs);
 		deepFreezeScalarExpr(expr.rhs);
+	} else if (expr.kind === 'array') {
+		for (const el of expr.elements) deepFreezeScalarExpr(el);
+		Object.freeze(expr.elements);
 	}
 	return Object.freeze(expr);
 }
@@ -42,9 +45,11 @@ function deepFreezeGraphTarget(target: GraphTargetAST): GraphTargetAST {
  */
 export function walkScalarExpr(expr: QueryScalarExpr, fn: (node: QueryScalarExpr) => void): void {
 	fn(expr);
-	if (expr.kind === 'binary') {
+	if (expr.kind === 'binary' || expr.kind === 'range') {
 		walkScalarExpr(expr.lhs, fn);
 		walkScalarExpr(expr.rhs, fn);
+	} else if (expr.kind === 'array') {
+		for (const el of expr.elements) walkScalarExpr(el, fn);
 	}
 }
 
@@ -132,25 +137,20 @@ export function collectReferencedPropertyKeys(
 			return out;
 		}
 		case 'PROPERTY_GRAPH_FILTER': {
-			if (ast.selector.kind === 'key') {
-				const k = ast.selector.key.trim().toLowerCase();
-				if (k.length > 0) out.add(k);
-			} else {
+			const k = ast.selector.kind === 'key' ? ast.selector.key.trim().toLowerCase() : '';
+			if (k.length > 0) out.add(k);
+			if (ast.selector.kind === 'classifier') {
 				const compiled = compileClassifierSelector(ast.selector.rawClassifier);
 				if (compiled.ok) {
 					if (compiled.selector.hasWildcardKey) out.add('*');
 					for (const lk of compiled.selector.literalKeys) out.add(lk.lowerKey);
 				}
 			}
-			if (ast.target.kind === 'subquery') {
-				collectReferencedPropertyKeys(ast.target.ast, out);
-			}
+			if (ast.target.kind === 'subquery') collectReferencedPropertyKeys(ast.target.ast, out);
 			return out;
 		}
 		case 'SCOPE_GRAPH_FILTER':
-			if (ast.target.kind === 'subquery') {
-				collectReferencedPropertyKeys(ast.target.ast, out);
-			}
+			if (ast.target.kind === 'subquery') collectReferencedPropertyKeys(ast.target.ast, out);
 			return out;
 		case 'COLLECTION_BLOCK':
 			return collectReferencedPropertyKeys(ast.filter, out);
@@ -271,6 +271,19 @@ function normalizeScalarExpr(expr: QueryScalarExpr): QueryScalarExpr {
 				lhs: normalizeScalarExpr(expr.lhs),
 				rhs: normalizeScalarExpr(expr.rhs),
 			};
+		case 'range':
+			return {
+				kind: 'range',
+				lhs: normalizeScalarExpr(expr.lhs),
+				rhs: normalizeScalarExpr(expr.rhs),
+				raw: expr.raw.trim(),
+			};
+		case 'array':
+			return {
+				kind: 'array',
+				elements: expr.elements.map(normalizeScalarExpr),
+				raw: expr.raw.trim(),
+			};
 	}
 }
 
@@ -295,15 +308,9 @@ function normalizePredicateOp(op: QueryPredicateOpAST): QueryPredicateOpAST {
 }
 
 function normalizeGraphTarget(target: GraphTargetAST): GraphTargetAST {
-	if (target.kind === 'subquery') {
-		return { kind: 'subquery', ast: normalizeAST(target.ast) };
-	}
+	if (target.kind === 'subquery') return { kind: 'subquery', ast: normalizeAST(target.ast) };
 	if (target.kind === 'query_ref') {
-		return {
-			kind: 'query_ref',
-			raw: `query.${target.queryName}`,
-			queryName: target.queryName,
-		};
+		return { kind: 'query_ref', raw: `query.${target.queryName}`, queryName: target.queryName };
 	}
 	return { kind: 'this_ref', raw: 'this' };
 }
@@ -349,12 +356,7 @@ export function normalizeAST(ast: SearchAST): SearchAST {
 				scope: ast.scope,
 				rawScope: ast.scope,
 				direction: ast.direction,
-				hops: {
-					minHops: ast.hops.minHops,
-					maxHops: ast.hops.maxHops,
-					unbounded: ast.hops.unbounded,
-					raw: ast.hops.raw,
-				},
+				hops: { ...ast.hops },
 				target: normalizeGraphTarget(ast.target),
 			};
 		case 'PROPERTY_GRAPH_FILTER':
@@ -374,12 +376,7 @@ export function normalizeAST(ast: SearchAST): SearchAST {
 								).trim(),
 							},
 				direction: ast.direction,
-				hops: {
-					minHops: ast.hops.minHops,
-					maxHops: ast.hops.maxHops,
-					unbounded: ast.hops.unbounded,
-					raw: ast.hops.raw,
-				},
+				hops: { ...ast.hops },
 				target: normalizeGraphTarget(ast.target),
 			};
 		case 'LOGICAL': {

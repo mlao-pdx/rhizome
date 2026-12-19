@@ -28,6 +28,18 @@ export function inferBinaryScalarExprInfo(
 	make: MakeInfoFn,
 ): InferredExprInfo {
 	if (op === '%') {
+		if (L.isInterval || R.isInterval || L.domain === 'array' || R.domain === 'array') {
+			const bad = L.isInterval || L.domain === 'array' ? L : R;
+			env.diagnostics.push({
+				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+				severity: 'error',
+				issue: `Arithmetic operator "%" requires scalar numeric operands (cannot apply to "${bad.label}").`,
+				hint: null,
+				span: bad.span ?? span,
+			});
+			env.invalidPredicateNodes.add(node);
+			return make('error');
+		}
 		const lOk = L.domain === 'number' || (L.domain === 'open' && !L.canBeDuration);
 		const rOk = R.domain === 'number' || (R.domain === 'open' && !R.canBeDuration);
 		if (L.domain === 'duration' || R.domain === 'duration' || !lOk || !rOk) {
@@ -50,6 +62,8 @@ export function inferBinaryScalarExprInfo(
 	if (op === '*' || op === '/') {
 		for (const side of [L, R]) {
 			if (
+				side.isInterval ||
+				side.domain === 'array' ||
 				side.domain === 'null' ||
 				side.domain === 'checkbox' ||
 				side.domain === 'temporal' ||
@@ -129,6 +143,8 @@ export function inferBinaryScalarExprInfo(
 
 	for (const side of [L, R]) {
 		if (
+			(side.isInterval && side.domain === 'number') ||
+			side.domain === 'array' ||
 			side.domain === 'null' ||
 			side.domain === 'checkbox' ||
 			side.domain === 'text' ||

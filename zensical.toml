@@ -17,6 +17,8 @@ nav = [
     { "Classifier syntax" = "reference/classifier-syntax.md" },
     { "Property types and coercion" = "reference/property-types-and-coercion.md" },
     { "Filter syntax" = "reference/filter-syntax.md" },
+    { "Sets, ranges, and intervals" = "reference/sets-and-intervals.md" },
+    { "Nullable comparison operators" = "reference/nullable-operators.md" },
     { "Codeblocks and inline expressions" = "reference/codeblocks-and-inline-expressions.md" },
     { "Variables and system values" = "reference/variables-and-system-values.md" },
     { "Template tags" = "reference/template-tags.md" },
@@ -26,6 +28,7 @@ nav = [
   ] },
   { "Concept explanations" = [
     { "How missing and invalid properties behave" = "explanation/missing-and-invalid-values.md" },
+    { "Why intervals and sets separate ==, in, and overlaps" = "explanation/intervals-and-containment.md" },
     { "Why inline properties use comments" = "explanation/why-inline-properties-use-comments.md" },
     { "Reading sample walkthroughs" = "explanation/reading-sample-walkthroughs.md" },
   ] },

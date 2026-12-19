@@ -68,7 +68,7 @@ Run `node scripts/obsidian-ctl.mjs help` (or `obsidian help`) to inspect all ava
 - **File targeting:** `path=<vault-relative-path>` targets an exact path from the vault root; `file=<name>` resolves wikilink-style.
 
 ```bash
-obsidian vault=obsidian-narradin read path="◊Rhizome/templates/Daily.md"
+obsidian vault=obsidian-narradin read path="Rhizome/templates/Daily.md"
 obsidian vault=obsidian-narradin search query="search term" limit=10
 obsidian vault=obsidian-narradin tags sort=count counts
 obsidian vault=obsidian-narradin backlinks path="Note.md"

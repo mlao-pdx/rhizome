@@ -12,7 +12,7 @@ import { noticeMessages } from '../support/mock-obsidian-app';
 import { createInMemoryDataAdapter, type InMemoryDataAdapter } from '../support/mock-vault-adapter';
 
 const TEST_PLUGIN_NAME = 'Rhizome';
-const LOGS_FOLDER = '◊Rhizome/logs';
+const LOGS_FOLDER = 'Rhizome/logs';
 
 function createApp(adapter: InMemoryDataAdapter): App {
 	return {
@@ -32,7 +32,7 @@ describe('ObsidianLoggerAdapter', () => {
 		noticeMessages.length = 0;
 	});
 
-	it('derives systemRootPath as ◊Rhizome and logsFolderPath as ◊Rhizome/logs', () => {
+	it('derives systemRootPath as Rhizome and logsFolderPath as Rhizome/logs', () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
@@ -40,7 +40,7 @@ describe('ObsidianLoggerAdapter', () => {
 			TEST_PLUGIN_NAME,
 			0,
 		);
-		expect(logger.systemRootPath).toBe('◊Rhizome');
+		expect(logger.systemRootPath).toBe('Rhizome');
 		expect(logger.logsFolderPath).toBe(LOGS_FOLDER);
 	});
 
@@ -99,13 +99,13 @@ describe('ObsidianLoggerAdapter', () => {
 		await logger.ensureLogsDirectory();
 		expect(adapter.dirs.size).toBe(0);
 
-		// Turning logging ON immediately creates ◊Rhizome/logs/<epoch>.md with a turned-on entry
+		// Turning logging ON immediately creates Rhizome/logs/<epoch>.md with a turned-on entry
 		enabled = true;
 		await logger.recordLoggingStateChange(true);
-		expect(adapter.dirs.has('◊Rhizome')).toBe(true);
+		expect(adapter.dirs.has('Rhizome')).toBe(true);
 		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(true);
 		const logPath = logger.currentLogPath!;
-		expect(logPath).toMatch(/^◊Rhizome\/logs\/\d+\.md$/);
+		expect(logPath).toMatch(/^Rhizome\/logs\/\d+\.md$/);
 		expect(adapter.files.get(logPath)).toContain(
 			'| DEBUG | lifecycle |  |  | Diagnostic logging turned on | Diagnostic logging turned on |',
 		);
@@ -117,7 +117,7 @@ describe('ObsidianLoggerAdapter', () => {
 			'| DEBUG | lifecycle |  |  | Diagnostic logging turned off | Diagnostic logging turned off |',
 		);
 
-		// If the user cleared logs (removing ◊Rhizome/logs) before turning logging OFF, disk stays clean
+		// If the user cleared logs (removing Rhizome/logs) before turning logging OFF, disk stays clean
 		await logger.clearLogs();
 		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(false);
 		expect(adapter.files.size).toBe(0);
@@ -141,7 +141,7 @@ describe('ObsidianLoggerAdapter', () => {
 		}
 	});
 
-	it('writes a Markdown table file with ◊Rhizome frontmatter under ◊Rhizome/logs/<epoch>.md', async () => {
+	it('writes a Markdown table file with ◊Rhizome frontmatter under Rhizome/logs/<epoch>.md', async () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
@@ -159,10 +159,10 @@ describe('ObsidianLoggerAdapter', () => {
 		});
 		await logger.flush();
 
-		expect(adapter.dirs.has('◊Rhizome')).toBe(true);
+		expect(adapter.dirs.has('Rhizome')).toBe(true);
 		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(true);
 		const logPath = logger.currentLogPath;
-		expect(logPath).toMatch(/^◊Rhizome\/logs\/\d+\.md$/);
+		expect(logPath).toMatch(/^Rhizome\/logs\/\d+\.md$/);
 
 		const content = adapter.files.get(logPath!) ?? '';
 		expect(content.startsWith(LOG_FILE_HEADER)).toBe(true);
@@ -300,7 +300,7 @@ describe('ObsidianLoggerAdapter', () => {
 
 		await logger.clearLogs();
 		expect(adapter.dirs.has(LOGS_FOLDER)).toBe(false);
-		expect(adapter.dirs.has('◊Rhizome')).toBe(true);
+		expect(adapter.dirs.has('Rhizome')).toBe(true);
 	});
 
 	it('tracks custom rhizomeFolder live and rolls active segments when rhizomeFolder changes', async () => {

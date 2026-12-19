@@ -41,7 +41,7 @@ endpoint) so a non-technical user can find and attach it to a bug report,
 and so nothing is transmitted over a network.
 
 The log files are segmented Markdown notes (`<rhizomeFolder>/logs/<epoch>.md`,
-defaulting to `◊Rhizome/logs/<epoch>.md`) carrying
+defaulting to `Rhizome/logs/<epoch>.md`) carrying
 `◊Rhizome: { "001": "Do not index or query." }` frontmatter
 so Rhizome's query and indexing processes skip them while users can inspect
 the Markdown table directly in Obsidian.

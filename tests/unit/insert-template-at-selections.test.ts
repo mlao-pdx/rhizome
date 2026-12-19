@@ -340,11 +340,11 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 
 	it('scans @clipboard accurately across partials/layouts while ignoring strings, raw blocks, and comments, and surfaces live explain notices', async () => {
 		const files: Record<string, string> = {
-			'◊Rhizome/partials/clip-part.md': '```rhizome\nFrom partial: {{ @clipboard }}\n```',
-			'◊Rhizome/partials/inert-part.md':
+			'Rhizome/partials/clip-part.md': '```rhizome\nFrom partial: {{ @clipboard }}\n```',
+			'Rhizome/partials/inert-part.md':
 				'```rhizome\n{% raw %}{{ @clipboard }}{% endraw %}{% # @clipboard %}{{ "a }} @clipboard" }}\n```',
 		};
-		const folderCfg = { rhizomeFolder: '◊Rhizome' };
+		const folderCfg = { rhizomeFolder: 'Rhizome' };
 		const reader = async (p: string) => files[p] ?? null;
 
 		const inertSrc =
@@ -375,7 +375,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		// Explain walkthrough notices outside vs inside templatesFolder
 		const explainFiles: Record<string, string> = {
 			...files,
-			'◊Rhizome/partials/use-sel.md': '```rhizome\n{{ @selection }}\n```',
+			'Rhizome/partials/use-sel.md': '```rhizome\n{{ @selection }}\n```',
 		};
 		const sampleSrc =
 			'{{ @selection }}|{{ @selections | size }}|{{ @clipboard }}{% render "use-sel" %}';
@@ -415,7 +415,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		expect(outsideMd).toContain('Empty `@selection` Read');
 		expect(outsideMd).toContain('Empty `@selections` Read');
 		expect(outsideMd).toContain('Empty `@clipboard` Read');
-		expect(outsideMd).toContain('Partial [[◊Rhizome/partials/use-sel.md]] reads `@selection`');
+		expect(outsideMd).toContain('Partial [[Rhizome/partials/use-sel.md]] reads `@selection`');
 
 		const insideMd = buildTemplateExplainPlanCallout({
 			source: sampleSrc,
@@ -437,25 +437,25 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 	it('filters pure-CreateBlock templates out of Insert TemplatePicker while keeping pure-Insert and mixed templates', async () => {
 		const h = await createInsertHarness('Notes/Host.md');
 		h.putNote(
-			'◊Rhizome/partials/target-helper.md',
+			'Rhizome/partials/target-helper.md',
 			'```rhizome\n{% target "Notes/ViaPartial" %}\n```',
 		);
-		h.putNote('◊Rhizome/templates/PureCreate.md', '```rhizome\n{% target "Notes/Out" %}\n```');
+		h.putNote('Rhizome/templates/PureCreate.md', '```rhizome\n{% target "Notes/Out" %}\n```');
 		h.putNote(
-			'◊Rhizome/templates/PartialCreate.md',
+			'Rhizome/templates/PartialCreate.md',
 			'```rhizome\n{% render "target-helper" %}\n```',
 		);
 		h.putNote(
-			'◊Rhizome/templates/BrokenCreate.md',
+			'Rhizome/templates/BrokenCreate.md',
 			'```rhizome\n{% target "Notes/Broken" %}\n{% if unclosed %}\n```',
 		);
-		h.putNote('◊Rhizome/templates/PureInsert.md', '```rhizome\nHello {{ @selection }}\n```');
+		h.putNote('Rhizome/templates/PureInsert.md', '```rhizome\nHello {{ @selection }}\n```');
 		h.putNote(
-			'◊Rhizome/templates/MixedBoth.md',
+			'Rhizome/templates/MixedBoth.md',
 			'```rhizome closed\n{% target "Notes/Child" %}\n```\n\n```rhizome\nLink\n```',
 		);
 
-		const folderCfg = { rhizomeFolder: '◊Rhizome', configDir: '.obsidian' };
+		const folderCfg = { rhizomeFolder: 'Rhizome', configDir: '.obsidian' };
 		const createItems = await discoverExecutableTemplates(h.app, folderCfg);
 		expect(createItems.map((i) => i.displayPath)).toEqual([
 			'BrokenCreate',
@@ -505,7 +505,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		]);
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/MultiSpawn.md',
+			'Rhizome/templates/MultiSpawn.md',
 			[
 				'```rhizome closed',
 				'{%- prompt label -%}',
@@ -601,7 +601,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 
 		// Second selection triggers illegal path "../bad/path" error in CreateBlock!
 		const failSecondTpl = h.putNote(
-			'◊Rhizome/templates/FailOnSecond.md',
+			'Rhizome/templates/FailOnSecond.md',
 			[
 				'```rhizome closed',
 				'{% if @selection contains "/" %}{% target "../EscapeVault" %}{% else %}{% target ("Valid/" | append: @selection) %}{% endif %}',
@@ -631,7 +631,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		// Active TabMode on CreateBlock focuses the newly created note after inserting into ActiveNote
 		openedModals.length = 0;
 		const activeCreateTpl = h.putNote(
-			'◊Rhizome/templates/ActiveSpawn.md',
+			'Rhizome/templates/ActiveSpawn.md',
 			[
 				'```rhizome active',
 				'{% target ("Spawned/" | append: @selection) %}',
@@ -655,7 +655,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 
 		// Also verify NewNoteFromTemplate exposes @clipboard when referenced
 		const clipCreateTpl = h.putNote(
-			'◊Rhizome/templates/ClipNote.md',
+			'Rhizome/templates/ClipNote.md',
 			'```rhizome closed\n{% target "Clipped/Note" %}\nClip={{ @clipboard }}\n```',
 		);
 		const createClipRes = await executeCreateNoteFromTemplate(
@@ -679,7 +679,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		const cm = createCmBackedEditor(liveBuffer, [{ anchor: selFrom, head: selTo }]);
 
 		const selfMixedTpl = h.putNote(
-			'◊Rhizome/templates/SelfMixed.md',
+			'Rhizome/templates/SelfMixed.md',
 			[
 				'```rhizome closed',
 				'{%- target @active.file.path, mode: "prepend" -%}',
@@ -714,17 +714,17 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 
 		// Unindexed on-disk partial fallback via vault.adapter.read in discoverExecutableTemplates without explicit readTemplateFile
 		h.contents.set(
-			'◊Rhizome/partials/unindexed-target.md',
+			'Rhizome/partials/unindexed-target.md',
 			'```rhizome\n{% target "Notes/ViaUnindexed" %}\n```',
 		);
 		const unindexedOnlyTpl = h.putNote(
-			'◊Rhizome/templates/UnindexedPureTarget.md',
+			'Rhizome/templates/UnindexedPureTarget.md',
 			'```rhizome\n{% render "unindexed-target" %}\n```',
 		);
-		expect(unindexedOnlyTpl.path).toBe('◊Rhizome/templates/UnindexedPureTarget.md');
+		expect(unindexedOnlyTpl.path).toBe('Rhizome/templates/UnindexedPureTarget.md');
 		const insertItemsWithFallback = await discoverExecutableTemplates(
 			h.app,
-			{ rhizomeFolder: '◊Rhizome', configDir: '.obsidian' },
+			{ rhizomeFolder: 'Rhizome', configDir: '.obsidian' },
 			{ requireInsertBlock: true },
 		);
 		expect(insertItemsWithFallback.map((i) => i.displayPath)).toEqual(['SelfMixed']);
@@ -749,7 +749,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 			'```',
 		].join('\n');
 		const budgetTpl = h.putNote(
-			'◊Rhizome/templates/CumulativeCreateBudget.md',
+			'Rhizome/templates/CumulativeCreateBudget.md',
 			create2MiBPerSel,
 		);
 		const budgetRes = await executeInsertFromTemplate(

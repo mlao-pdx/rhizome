@@ -54,19 +54,22 @@ An empty `{% query %}` body matches every indexed note in the vault. Non-empty q
 1. `or` — matches when either side matches.
 2. `and` (or whitespace between adjacent clauses) — matches when both sides match (`#project .status == "active"` is equivalent to `#project and .status == "active"`).
 3. `not` — flips `true` and `false` while keeping missing and invalid user properties unselected.
-4. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches`) and `is [not] ...` state checks.
-5. `+`, `-` — numeric addition/subtraction, date/time duration shifts, and subtracting two dates to measure an elapsed duration (put spaces around `-`, such as `.score - 5 > 0` or `.due - .start >= 2w`).
+4. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `contains`, `overlaps`, `matches`, plus [nullable `?` variants](nullable-operators.md)) and `is [not] ...` state checks.
+5. `+`, `-` — numeric addition/subtraction, date/time duration shifts, and subtracting two dates to measure an elapsed duration (always put spaces around binary `+` and `-`, such as `.score - 5 > 0`, `@today + 7d`, or `.due - .start >= 2w`).
 6. `*`, `/`, `%` — numeric multiplication, division, and remainder, scaling durations by numbers (`3w * 2`), and dividing two durations to cancel units into a number (`(this.properties.storyDate - .born) / 1y >= 25`). Division or remainder by `0` (or `0d`) leaves the condition unselected rather than failing.
+7. `..` — tight unspaced numeric or date ranges (`1..10`, `2026-01..2026-03`, `(@today - 7d)..@today`).
 
 ### Comparison operators
 
-| Operator                | Supported values                                                            | Behavior                                                                                                                                                   |
-| :---------------------- | :-------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `==`, `!=`              | `null`, `boolean`, `number`, dates/times, durations, `text`, `[[wikilink]]` | Typed equality, date interval containment (`left` falls within `right`), duration equality, and negation (`a != b` means `not (a == b)`).                  |
-| `<`, `<=`, `>`, `>=`    | `number`, dates/times, durations, `text`                                    | Numeric, chronological, duration, or alphabetical ordering (not allowed on `null` or checkboxes).                                                          |
-| `contains`              | `text` or `[[wikilink]]`                                                    | Case-sensitive substring match on text, or item match on multi-value lists.                                                                                |
-| `matches`               | `/pattern/imsu`                                                             | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                                                            |
-| `+`, `-`, `*`, `/`, `%` | `number`, `date ± duration`, `date - date`, or duration scaling/ratios      | Compare computed values across fields, such as `(.done / .total) * 100 >= 80`, `.due - .start >= 2w`, or `(this.properties.storyDate - .born) / 1y >= 25`. |
+| Operator                | Supported values                                                                                                 | Behavior                                                                                                                                                   |
+| :---------------------- | :--------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `==`, `!=`              | `null`, `boolean`, `number`, dates/times, durations, `text`, `[[wikilink]]`, `[...]`                             | Exact value, interval-bound, or set equality, and negation (`a != b` means `not (a == b)`).                                                                |
+| `<`, `<=`, `>`, `>=`    | `number`, dates/times, durations, `text`                                                                         | Numeric, chronological, duration, or alphabetical ordering (not allowed on `null`, checkboxes, or `[...]` lists).                                          |
+| `in`, `contains`        | `[...]` lists, collections, `a..b` ranges, date windows, or `text`                                               | Set membership or subset (`in` / `contains`), numeric or date-window containment (`file.created in @today`, `.priority in 1..3`), or substring match.      |
+| `overlaps`              | `[...]` lists, collections, `a..b` ranges, or date windows                                                       | Matches when two sets share at least one item or two numeric/date intervals share at least one point.                                                      |
+| `?==`, `?!=`, `?<=`, …  | Any comparison above (`28` side-placed `?` variants; see [Nullable comparison operators](nullable-operators.md)) | Lets missing or blank values on the `?`-marked side pass as `true` while keeping mistyped values excluded.                                                 |
+| `matches`, `?matches`   | `/pattern/imsu`                                                                                                  | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                                                            |
+| `+`, `-`, `*`, `/`, `%` | `number`, `date ± duration`, `date - date`, or duration scaling/ratios                                           | Compare computed values across fields, such as `(.done / .total) * 100 >= 80`, `.due - .start >= 2w`, or `(this.properties.storyDate - .born) / 1y >= 25`. |
 
 ### Multi-note filter example
 
@@ -119,12 +122,12 @@ Write dates and periods directly without quotes:
 
 - **Calendar literals:** years (`2026`), months (`2026-12`), quarters (`2026-Q4`), ISO weeks (`2026-W49`), dates (`2026-12-15`), and timestamps (`2026-11-28T09:30`).
 - **Relative `@` anchors:** `@now`, `@today`, `@yesterday`, `@tomorrow`, `@thisweek`, `@lastweek`, `@nextweek`, `@thismonth`, `@lastmonth`, `@nextmonth`, `@thisquarter`, `@thisyear`, and weekday anchors.
-- **Duration offsets:** Shift any `@` anchor or `YYYY-MM-DD` date with `y` (years), `q` (quarters), `mo` (months), `w` (weeks), `d` (days), `h` (hours), `min` or `m` (minutes), `s` (seconds), or `ms` (milliseconds)—either compact (`@today+7d`, `2026-12-06-14d`) or spaced (`@now - 30min`).
+- **Duration offsets:** Shift any `@` anchor or `YYYY-MM-DD` date using spaced `+` or `-` with `y` (years), `q` (quarters), `mo` (months), `w` (weeks), `d` (days), `h` (hours), `min` or `m` (minutes), `s` (seconds), or `ms` (milliseconds)—for example `@today + 7d`, `2026-12-06 - 14d`, or `@now - 30min`. When building a `..` range with shifted endpoints, wrap the arithmetic in parentheses (`(@today - 7d)..@today`).
 - **Elapsed durations (`date - date`) and unit ratios:** Subtract two dates or timestamps (`@today - .created > 30d`, `.due - .start >= 1mo`), scale durations (`(.due - .start) * 2`), or divide by a duration unit (`(this.properties.storyDate - .born) / 1y >= 25`). Calendar-only dates measure whole calendar days without daylight-saving distortion, and `(.due - .start) >= 1mo` honors exact calendar month and leap-year lengths.
 
-!!! note "Directional date equality (`==`)"
+!!! note "Exact date equality (`==`) vs. containment (`in`) and `overlaps`"
 
-    `A == B` checks whether `A` falls completely inside `B`. For example, `2026-12-15 == 2026-Q4` is `true` (December 15 is inside Q4 2026), whereas `2026-Q4 == 2026-12-15` is `false` (an entire quarter does not fit inside one day).
+    `A in B` checks whether `A` fits completely inside `B` (`2026-12-15 in 2026-Q4` and `file.created in @today` are `true`), `A overlaps B` checks whether two windows share any time, and `A == B` checks exact boundary equality (see [Sets, ranges, and intervals](sets-and-intervals.md)).
 
 ---
 
@@ -232,3 +235,5 @@ Long-term synaptic plasticity strengthens memory consolidation during sleep. #ne
 | `\| where: .status, "open"`               | `\| where: (.status == "open")`                   |
 | `\| find: (.status == "open")`            | `\| where: (.status == "open") \| first`          |
 | `\| compact`                              | `\| where: (@item is not null)`                   |
+| `@today-7d` or `@today..@today+7d`        | `@today - 7d` and `@today..(@today + 7d)`         |
+| `file.created == @today`                  | `file.created in @today`                          |

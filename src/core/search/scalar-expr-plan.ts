@@ -3,9 +3,13 @@ import { durationSpanFromStep } from './duration-algebra';
 import {
 	coerceHostScalarForProperty,
 	coerceHostScalarForUnassignedProperty,
+	isClosedWorldStringCollectionSegments,
 	resolveThisReference,
 } from './host-reference';
+import { isExplicitlyTypedQueryProperty } from './property-assessment';
+import { resolveQueryPropertyType } from './property-coercion';
 import { combineScalarOutcomes, makeTier1Constant } from './scalar-expr-combine';
+import { compileArrayScalarExpr, compileRangeScalarExpr } from './scalar-expr-range-array';
 import {
 	type CompiledScalarExpr,
 	type CompiledSubjectPlan,
@@ -138,10 +142,32 @@ export function compileScalarExpr(
 			throw new Error(`Regex literal "${expr.raw}" must be compiled as matches pattern.`);
 		case 'this': {
 			if (!hostDoc) return makeTier1Constant([{ state: 'host_vacuous' }]);
+			const closedSet = isClosedWorldStringCollectionSegments(expr.segments);
+			const isHostMultitext =
+				expr.segments.length === 2 &&
+				expr.segments[0]!.toLowerCase() === 'properties' &&
+				isExplicitlyTypedQueryProperty(
+					expr.segments[1]!.toLowerCase(),
+					resolvedConfig.propertyTypes,
+				) &&
+				resolveQueryPropertyType(
+					expr.segments[1]!.toLowerCase(),
+					resolvedConfig.propertyTypes,
+				) === 'multitext';
 			const res = resolveThisReference(hostDoc, expr.segments);
 			if (!res.resolved || res.values.length === 0) {
+				if (closedSet) {
+					return makeTier1Constant([], {
+						isCollection: true,
+						closedWorldSubject: true,
+					});
+				}
 				return makeTier1Constant([{ state: 'host_vacuous' }]);
 			}
+			const hostOpts = {
+				isCollection: closedSet || isHostMultitext,
+				closedWorldSubject: closedSet,
+			};
 			if (expectedPropType === null) {
 				const outcomes: ScalarOutcome[] = res.values.map((v) => ({
 					state: 'value',
@@ -149,7 +175,7 @@ export function compileScalarExpr(
 						coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
 					),
 				}));
-				return makeTier1Constant(outcomes);
+				return makeTier1Constant(outcomes, hostOpts);
 			}
 			const validOutcomes: ScalarOutcome[] = [];
 			for (const v of res.values) {
@@ -167,9 +193,12 @@ export function compileScalarExpr(
 				}
 			}
 			if (validOutcomes.length === 0) {
+				if (closedSet) {
+					return makeTier1Constant([], hostOpts);
+				}
 				return makeTier1Constant([{ state: 'host_vacuous' }]);
 			}
-			return makeTier1Constant(validOutcomes);
+			return makeTier1Constant(validOutcomes, hostOpts);
 		}
 		case 'query':
 			return {
@@ -262,5 +291,26 @@ export function compileScalarExpr(
 					(compiledL.closedWorldSubject && compiledR.closedWorldSubject),
 			};
 		}
+		case 'range':
+			return compileRangeScalarExpr(
+				expr,
+				expectedPropType,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				collectionCtx,
+				activeDomain,
+				compileScalarExpr,
+			);
+		case 'array':
+			return compileArrayScalarExpr(
+				expr,
+				expectedPropType,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				collectionCtx,
+				compileScalarExpr,
+			);
 	}
 }

@@ -235,12 +235,25 @@ export function combineScalarOutcomes(
 	return out;
 }
 
-export function makeTier1Constant(outcomes: readonly ScalarOutcome[]): CompiledScalarExpr {
+export function makeTier1Constant(
+	outcomes: readonly ScalarOutcome[],
+	options?: {
+		readonly isExplicitSet?: boolean;
+		readonly isCollection?: boolean;
+		readonly closedWorldSubject?: boolean;
+		readonly isHeterogeneousArrayLiteral?: boolean;
+	},
+): CompiledScalarExpr {
 	let singleNumber: number | null = null;
 	let singleInterval: DateInterval | null = null;
 	let singleDurationSpan: DurationSpanValue | null = null;
 	let singleDurationSteps: readonly DurationStep[] | null = null;
-	if (outcomes.length === 1 && outcomes[0]!.state === 'value') {
+	if (
+		!options?.isExplicitSet &&
+		!options?.isCollection &&
+		outcomes.length === 1 &&
+		outcomes[0]!.state === 'value'
+	) {
 		const v = outcomes[0]!.value;
 		if (v.kind === 'number') singleNumber = v.value;
 		else if (v.kind === 'temporal') singleInterval = v.interval;
@@ -257,6 +270,9 @@ export function makeTier1Constant(outcomes: readonly ScalarOutcome[]): CompiledS
 		singleInterval,
 		singleDurationSpan,
 		singleDurationSteps,
-		closedWorldSubject: false,
+		closedWorldSubject: Boolean(options?.closedWorldSubject),
+		...(options?.isExplicitSet ? { isExplicitSet: true } : {}),
+		...(options?.isCollection ? { isCollection: true } : {}),
+		...(options?.isHeterogeneousArrayLiteral ? { isHeterogeneousArrayLiteral: true } : {}),
 	};
 }

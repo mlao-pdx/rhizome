@@ -84,12 +84,40 @@ export function printScalarExpr(
 				(isRightChild && myPrec === parentPrec);
 			return needParens ? `(${inner})` : inner;
 		}
+		case 'range': {
+			const myPrec = 6;
+			const lhsStr = printScalarExpr(expr.lhs, myPrec, false);
+			const rhsStr = printScalarExpr(expr.rhs, myPrec, true);
+			const inner = `${lhsStr}..${rhsStr}`;
+			const needParens = Boolean(expr.parenthesized) || myPrec < parentPrec;
+			return needParens ? `(${inner})` : inner;
+		}
+		case 'array': {
+			return `[${expr.elements.map((el) => printScalarExpr(el, 0, false)).join(', ')}]`;
+		}
 	}
 }
 
 export const printRhs = printScalarExpr;
 
 function computeScalarDepth(expr: QueryScalarExpr, parentPrec = 0, isRightChild = false): number {
+	if (expr.kind === 'array') {
+		let maxEl = 0;
+		for (const el of expr.elements) {
+			const d = computeScalarDepth(el, 0, false);
+			if (d > maxEl) maxEl = d;
+		}
+		return 1 + maxEl;
+	}
+	if (expr.kind === 'range') {
+		const myPrec = 6;
+		const needParens = Boolean(expr.parenthesized) || myPrec < parentPrec;
+		const childMax = Math.max(
+			computeScalarDepth(expr.lhs, myPrec, false),
+			computeScalarDepth(expr.rhs, myPrec, true),
+		);
+		return childMax + (needParens ? 1 : 0);
+	}
 	if (expr.kind !== 'binary') return 0;
 	const myPrec = binaryOpPrec(expr.operator);
 	const needParens =

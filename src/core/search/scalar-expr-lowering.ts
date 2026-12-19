@@ -7,6 +7,7 @@ import {
 	decodeThisReference,
 	decodeWikiLinkValue,
 } from './literals';
+import { lowerAdditiveExprCst, lowerArrayLiteralCst } from './scalar-expr-precedence-lowering';
 import {
 	asCstNodes,
 	asCstTokens,
@@ -17,7 +18,6 @@ import {
 } from './subject-lowering';
 import { parseDurationLiteral } from './temporal-shift';
 import type {
-	QueryArithmeticOperator,
 	QueryScalarExpr,
 	QuerySubjectAST,
 	SearchAST,
@@ -76,6 +76,11 @@ function lowerScalarAtom(
 		const rparen = asCstTokens(parenNode.children.RParen)[0]!;
 		const span = mergeSpans(tokenToSpan(lparen), tokenToSpan(rparen));
 		return ctx.lowerParenthesizedOr(asCstNodes(parenNode.children.orExpression)[0]!, span);
+	}
+
+	const arrayNode = asCstNodes(ch.arrayLiteral)[0];
+	if (arrayNode) {
+		return lowerArrayLiteralCst(arrayNode, ctx, lowerAdditiveExpr);
 	}
 
 	const subjNode = asCstNodes(ch.subject)[0];
@@ -385,83 +390,10 @@ function lowerUnaryScalarExpr(
 	};
 }
 
-function lowerMultiplicativeExpr(
-	mulNode: CstNode,
-	role: SubjectUsageRole,
-	ctx: ScalarLoweringContext,
-): LoweredExprValue {
-	const opTokens = asCstTokens(mulNode.children.ops);
-	const firstRole: SubjectUsageRole = opTokens.length > 0 ? 'scalar_operand' : role;
-	const firstLowered = lowerUnaryScalarExpr(
-		asCstNodes(mulNode.children.first)[0]!,
-		firstRole,
-		ctx,
-	);
-	if (opTokens.length === 0) return firstLowered;
-
-	const restNodes = asCstNodes(mulNode.children.rest);
-	let { expr: accExpr, span: accSpan } = coerceLoweredToScalar(firstLowered, ctx);
-	for (let i = 0; i < opTokens.length; i++) {
-		const rhsLowered = lowerUnaryScalarExpr(restNodes[i]!, 'scalar_operand', ctx);
-		const { expr: rhsExpr, span: rhsSpan } = coerceLoweredToScalar(rhsLowered, ctx);
-		accSpan = mergeSpans(accSpan, rhsSpan);
-		accExpr = {
-			kind: 'binary',
-			operator: opTokens[i]!.image as QueryArithmeticOperator,
-			lhs: accExpr,
-			rhs: rhsExpr,
-			span: accSpan,
-		};
-	}
-	return { form: 'scalar', expr: accExpr, bareSubject: null, span: accSpan };
-}
-
 export function lowerAdditiveExpr(
 	addNode: CstNode,
 	role: SubjectUsageRole,
 	ctx: ScalarLoweringContext,
 ): LoweredExprValue {
-	const opTokens = asCstTokens(addNode.children.ops);
-	const firstRole: SubjectUsageRole = opTokens.length > 0 ? 'scalar_operand' : role;
-	const firstLowered = lowerMultiplicativeExpr(
-		asCstNodes(addNode.children.first)[0]!,
-		firstRole,
-		ctx,
-	);
-	if (opTokens.length === 0) return firstLowered;
-
-	const restNodes = asCstNodes(addNode.children.rest);
-	let { expr: accExpr, span: accSpan } = coerceLoweredToScalar(firstLowered, ctx);
-	for (let i = 0; i < opTokens.length; i++) {
-		const opTok = opTokens[i]!;
-		const opSpan = tokenToSpan(opTok);
-		const rhsLowered = lowerMultiplicativeExpr(restNodes[i]!, 'scalar_operand', ctx);
-		const { expr: rhsExpr, span: rhsSpan } = coerceLoweredToScalar(rhsLowered, ctx);
-
-		if (opTok.image === '-') {
-			const hasSpaceBefore = opSpan.startOffset > accSpan.endOffset;
-			const hasSpaceAfter = rhsSpan.startOffset > opSpan.endOffset;
-			if (!hasSpaceBefore || !hasSpaceAfter) {
-				const lhsSlice = ctx.input.slice(accSpan.startOffset, accSpan.endOffset).trim();
-				const rhsSlice = ctx.input.slice(rhsSpan.startOffset, rhsSpan.endOffset).trim();
-				ctx.diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: 'Binary "-" requires surrounding spaces.',
-					hint: `Surround binary "-" with spaces (e.g. "${lhsSlice} - ${rhsSlice}").`,
-					span: mergeSpans(accSpan, rhsSpan),
-				});
-			}
-		}
-
-		accSpan = mergeSpans(accSpan, rhsSpan);
-		accExpr = {
-			kind: 'binary',
-			operator: opTok.image as QueryArithmeticOperator,
-			lhs: accExpr,
-			rhs: rhsExpr,
-			span: accSpan,
-		};
-	}
-	return { form: 'scalar', expr: accExpr, bareSubject: null, span: accSpan };
+	return lowerAdditiveExprCst(addNode, role, ctx, lowerUnaryScalarExpr);
 }

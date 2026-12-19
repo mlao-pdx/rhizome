@@ -56,13 +56,21 @@ describe('redactQuerySyntax', () => {
 		);
 	});
 
-	it('masks numeric day offsets on relative date anchors while preserving the anchor keyword', () => {
-		expect(redactQuerySyntax('file.created == @today-7d..@today+14d')).toBe(
-			'file.created == @today-9d..@today+99d',
+	it('masks numeric duration offsets on relative date anchors while preserving the anchor keyword and range/set/nullable operators', () => {
+		expect(redactQuerySyntax('file.created in (@today - 7d)..(@today + 14d)')).toBe(
+			'file.created in (@today - 9d)..(@today + 99d)',
 		);
 		expect(
-			redactQuerySyntax('(.done / .total) * 100 >= 80 and .due <= @thisquarter-1q + 30min'),
-		).toBe('(.xxxx / .xxxxx) * 999 >= 99 and .xxx <= @thisquarter-9q + 99min');
+			redactQuerySyntax(
+				'(.done / .total) * 100 >= 80 and .due ?<= (@thisquarter - 1q) + 30min and .role in ["lead", "qa"] and tags overlaps ["work"]',
+			),
+		).toBe(
+			'(.xxxx / .xxxxx) * 999 >= 99 and .xxx ?<= (@thisquarter - 9q) + 99min and .xxxx in ["xxxx", "xx"] and tags overlaps ["xxxx"]',
+		);
+		// Unspaced @today-7d is now a SYNTAX_ERROR and falls back to full character-class redaction
+		expect(redactQuerySyntax('file.created == @today-7d..@today+14d')).toBe(
+			'xxxx.xxxxxxx == @xxxxx-9x..@xxxxx+99x',
+		);
 	});
 
 	it('redacts sensitive letters and digits inside skipped Liquid inline comments and preserves bare this/query keywords while redacting user query names and custom properties', () => {

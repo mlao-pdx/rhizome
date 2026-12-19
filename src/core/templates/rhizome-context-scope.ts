@@ -17,7 +17,7 @@ import {
 	ClosedWorldValueCarrier,
 	Computed4VLCarrier,
 	getCompiledTemplateSelector,
-	is4VLPredicateMode,
+	isOperatorCarrierReadMode,
 	LEADING_DOT_ITEM_SENTINEL,
 	LEADING_DOT_PROPS_SENTINEL,
 	OpenWorldPropertyCarrier,
@@ -27,6 +27,7 @@ import {
 } from './liquid-4vl-tokens';
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
 import { DurationDrop, DurationOffsetDrop } from './duration-drop';
+import { NumericIntervalDrop } from './numeric-interval-drop';
 import { isBareRelativeTemporalAtom, TemporalDrop } from './temporal-drop';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 import { getWindowNeighbors, type WindowNeighbors } from './window-neighbors';
@@ -54,11 +55,8 @@ export function hoistIdentifierTokenConstructor(
 	return hoistedIdentCtor;
 }
 
-const AT_TEMPORAL_ANCHOR_RE =
-	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))$/i;
 const AT_TEMPORAL_ANCHOR_PREFIX_RE =
-	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:[+-]|$)/i;
-const POSITIVE_COMPACT_OFFSET_SUFFIX_RE = /^\+\d+(?:ms|min|mo|y|q|w|d|h|m|s)?(?![a-zA-Z0-9_-])/i;
+	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:-|$)/i;
 const AT_IDENT_START_RE = /^[a-zA-Z_]/;
 const IDENT_WORD_CHAR_RE = /^[a-zA-Z0-9_-]/;
 
@@ -128,13 +126,6 @@ export function readRhizomeIdentifier(
 		while (!tokenizer.end() && IDENT_WORD_CHAR_RE.test(tokenizer.peek())) {
 			tokenizer.advance(1);
 		}
-		const baseIdent = tokenizer.input.slice(begin, tokenizer.p);
-		if (AT_TEMPORAL_ANCHOR_RE.test(baseIdent) && tokenizer.peek() === '+') {
-			const suffixMatch = POSITIVE_COMPACT_OFFSET_SUFFIX_RE.exec(tokenizer.remaining());
-			if (suffixMatch) {
-				tokenizer.advance(suffixMatch[0].length);
-			}
-		}
 		const fullIdent = tokenizer.input.slice(begin, tokenizer.p);
 		if (fullIdent === '@this') {
 			const err = tokenizer.error(
@@ -156,6 +147,17 @@ export function readRhizomeIdentifier(
 			AT_TEMPORAL_ANCHOR_PREFIX_RE.test(fullIdent) &&
 			!isBareRelativeTemporalAtom(fullIdent.slice(1))
 		) {
+			const hyphenIdx = fullIdent.indexOf('-');
+			if (hyphenIdx !== -1 && /^-\d/.test(fullIdent.slice(hyphenIdx))) {
+				const base = fullIdent.slice(0, hyphenIdx);
+				const tail = fullIdent.slice(hyphenIdx + 1);
+				const err = tokenizer.error(
+					`Binary '-' requires surrounding spaces (got '${fullIdent}').`,
+					begin,
+				) as Error & { hint?: string };
+				err.hint = `Surround binary '-' with spaces (e.g. '${base} - ${tail}').`;
+				throw err;
+			}
 			throw tokenizer.error(`Invalid temporal anchor '${fullIdent}'.`, begin);
 		}
 		return new IdentCtor(tokenizer.input, begin, tokenizer.p, tokenizer.file);
@@ -253,7 +255,7 @@ export function installContextAtScopePatch(): void {
 		obj: unknown,
 		key: unknown,
 	): unknown {
-		const in4VL = is4VLPredicateMode(this as unknown as Context);
+		const in4VL = isOperatorCarrierReadMode(this as unknown as Context);
 		const unwrappedObj = unwrapPredicateCarrier(obj);
 		const unwrappedKey: unknown = key instanceof Drop ? (toValue(key) as unknown) : key;
 
@@ -409,7 +411,6 @@ export function installContextAtScopePatch(): void {
 
 		const result = originalReadProperty.call(this, unwrappedObj, key);
 		if (
-			in4VL &&
 			typeof unwrappedKey === 'string' &&
 			unwrappedObj !== null &&
 			typeof unwrappedObj === 'object'
@@ -419,9 +420,11 @@ export function installContextAtScopePatch(): void {
 					isRawNormalizedDocument(unwrappedObj)) &&
 				CLOSED_WORLD_DOC_KEYS.has(unwrappedKey)
 			) {
-				return new ClosedWorldValueCarrier(result, Array.isArray(result), true);
+				if (in4VL) {
+					return new ClosedWorldValueCarrier(result, Array.isArray(result), true);
+				}
 			}
-			if (obj instanceof ClosedWorldValueCarrier && !Array.isArray(unwrappedObj)) {
+			if (in4VL && obj instanceof ClosedWorldValueCarrier && !Array.isArray(unwrappedObj)) {
 				return new ClosedWorldValueCarrier(
 					result,
 					Array.isArray(result),
@@ -518,7 +521,8 @@ function unwrapNonTemporalDrop(val: unknown): unknown {
 	if (
 		val instanceof TemporalDrop ||
 		val instanceof DurationOffsetDrop ||
-		val instanceof DurationDrop
+		val instanceof DurationDrop ||
+		val instanceof NumericIntervalDrop
 	) {
 		return val;
 	}
@@ -569,18 +573,14 @@ export function evalExprWithItem4VLSync(
 	}
 }
 
-/**
- * Synchronous evaluation of `exprToken` with `item` pushed onto `ctx` (preserving {@link TemporalDrop}s
- * while unwrapping Liquid sentinel drops like `NilDrop` to `null`).
- */
+/** Synchronous evaluation of `exprToken` with `item` pushed onto `ctx`. */
 export function evalExprWithItemSync(
 	exprToken: ValueToken,
 	ctx: Context,
 	item: unknown,
 	neighbors?: WindowNeighbors,
 ): unknown {
-	const scopeFrame = createItemScopeRecord(item, neighbors);
-	ctx.push(scopeFrame);
+	ctx.push(createItemScopeRecord(item, neighbors));
 	try {
 		const raw: unknown = resolveSyncValueNoPromise(
 			evalToken(exprToken, ctx, true),
@@ -592,17 +592,14 @@ export function evalExprWithItemSync(
 	}
 }
 
-/**
- * Generator evaluation of `exprToken` with `item` pushed onto `ctx` (preserving {@link TemporalDrop}s).
- */
+/** Generator evaluation of `exprToken` with `item` pushed onto `ctx`. */
 export function* evalExprWithItemGenerator(
 	exprToken: ValueToken,
 	ctx: Context,
 	item: unknown,
 	neighbors?: WindowNeighbors,
 ): Generator<unknown, unknown, unknown> {
-	const scopeFrame = createItemScopeRecord(item, neighbors);
-	ctx.push(scopeFrame);
+	ctx.push(createItemScopeRecord(item, neighbors));
 	try {
 		const raw: unknown = yield evalToken(exprToken, ctx, true);
 		return unwrapNonTemporalDrop(raw);
@@ -611,10 +608,7 @@ export function* evalExprWithItemGenerator(
 	}
 }
 
-/**
- * Synchronous evaluation of `exprToken` in the outer `ctx` (without pushing an item scope),
- * preserving {@link TemporalDrop}s.
- */
+/** Synchronous evaluation of `exprToken` in the outer `ctx`. */
 export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient = true): unknown {
 	const raw: unknown = resolveSyncValueNoPromise(
 		evalToken(exprToken, ctx, lenient),
@@ -623,9 +617,7 @@ export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient =
 	return resolveSyncValueNoPromise(unwrapNonTemporalDrop(raw), SYNC_OPTION_ASYNC_ERROR_MSG);
 }
 
-/**
- * Generator evaluation of `exprToken` in the outer `ctx`, preserving {@link TemporalDrop}s.
- */
+/** Generator evaluation of `exprToken` in the outer `ctx`. */
 export function* evalExprOuterGenerator(
 	exprToken: ValueToken,
 	ctx: Context,

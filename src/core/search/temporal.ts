@@ -1,24 +1,18 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { BoundedLruMap } from '../cache/bounded-lru-map';
-import {
-	isValidIntervalBounds,
-	MAX_SAFE_EPOCH_MS,
-	normalizeDurationUnit,
-	shiftDateIntervalDetailed,
-	wallClockToUtcMs,
-} from './temporal-shift';
+import { isValidIntervalBounds, MAX_SAFE_EPOCH_MS, wallClockToUtcMs } from './temporal-shift';
 import type { DateInterval, DateParseResult, PropertyOperator } from './types';
 
 export { MAX_SAFE_EPOCH_MS, wallClockToUtcMs };
 
 const STRICT_ISO_ATOM_RE =
-	/^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:([+-]\d+)([mM][sS]|[mM][iI][nN]|[mM][oO]|[yYqQwWdDhHmMsS])|[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?)?)?$/;
+	/^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?)?)?$/;
 
 const ISO_QUARTER_RE = /^(\d{4})-Q([1-4])$/;
 const ISO_WEEK_RE = /^(\d{4})-W(\d{2})$/;
 
 const RELATIVE_AT_RE =
-	/^@(now|today|yesterday|tomorrow|(?:last|this|next)day|(?:last|this|next)(?:week|month|quarter|year))(?:([+-]\d+)(ms|min|mo|y|q|w|d|h|m|s)?)?$/i;
+	/^@(now|today|yesterday|tomorrow|(?:last|this|next)day|(?:last|this|next)(?:week|month|quarter|year))$/i;
 const DAY_ANCHOR_NAMES: ReadonlySet<string> = new Set([
 	'today',
 	'yesterday',
@@ -27,8 +21,6 @@ const DAY_ANCHOR_NAMES: ReadonlySet<string> = new Set([
 	'thisday',
 	'nextday',
 ]);
-
-const MAX_DAY_OFFSET = 36_525;
 const MAX_4DIGIT_YEAR_EPOCH_MS = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
 const MIN_MODERN_INTL_EPOCH_MS = 94_694_400_000; // 1973-01-01T00:00:00.000Z (after sub-minute LMT offsets ended)
 const MAX_MODERN_INTL_EPOCH_MS = 4_102_444_800_000; // 2100-01-01T00:00:00.000Z
@@ -239,13 +231,7 @@ export function parseSingleTemporalAtom(
 			return { ok: false, reason: 'INVALID_FORMAT' };
 		}
 		const anchor = relMatch[1].toLowerCase();
-		const offsetAmountStr = relMatch[2];
-		const offsetUnitStr = relMatch[3];
 		const isDayAnchor = DAY_ANCHOR_NAMES.has(anchor);
-
-		if (offsetAmountStr !== undefined && offsetUnitStr === undefined && !isDayAnchor) {
-			return { ok: false, reason: 'INVALID_FORMAT' };
-		}
 
 		let baseInterval: DateInterval;
 		if (anchor === 'now') {
@@ -384,35 +370,7 @@ export function parseSingleTemporalAtom(
 		if (!isValidIntervalBounds(baseInterval.start, baseInterval.end)) {
 			return { ok: false, reason: 'INVALID_FORMAT' };
 		}
-
-		if (offsetAmountStr === undefined) {
-			return { ok: true, interval: baseInterval };
-		}
-
-		const offsetAmount = Number(offsetAmountStr);
-		const offsetUnit = offsetUnitStr ? normalizeDurationUnit(offsetUnitStr) : 'd';
-		if (
-			!Number.isSafeInteger(offsetAmount) ||
-			offsetUnit === null ||
-			(offsetUnit === 'd' && Math.abs(offsetAmount) > MAX_DAY_OFFSET)
-		) {
-			return { ok: false, reason: 'INVALID_FORMAT' };
-		}
-		const shifted = shiftDateIntervalDetailed(
-			baseInterval,
-			offsetAmount,
-			offsetUnit,
-			timeZone,
-			undefined,
-			str,
-		);
-		if (!shifted.ok) {
-			return {
-				ok: false,
-				reason: shifted.reason === 'SKIPPED_DATE' ? 'SKIPPED_DATE' : 'INVALID_FORMAT',
-			};
-		}
-		return { ok: true, interval: shifted.interval };
+		return { ok: true, interval: baseInterval };
 	}
 
 	const quarterMatch = ISO_QUARTER_RE.exec(str);
@@ -492,22 +450,7 @@ export function parseSingleTemporalAtom(
 	const m = STRICT_ISO_ATOM_RE.exec(str);
 	if (!m) return { ok: false, reason: 'INVALID_FORMAT' };
 
-	const [
-		,
-		yStr,
-		moStr,
-		dStr,
-		isoOffsetAmountStr,
-		isoOffsetUnitStr,
-		hStr,
-		miStr,
-		sStr,
-		fracStr,
-		tzFull,
-		tzSign,
-		tzHStr,
-		tzMStr,
-	] = m;
+	const [, yStr, moStr, dStr, hStr, miStr, sStr, fracStr, tzFull, tzSign, tzHStr, tzMStr] = m;
 	if (!moStr && !allowYearOnly) return { ok: false, reason: 'INVALID_FORMAT' };
 	if (str.includes(' ') && !hStr) return { ok: false, reason: 'INVALID_FORMAT' };
 
@@ -566,35 +509,7 @@ export function parseSingleTemporalAtom(
 			if (baseInterval.start >= baseInterval.end) {
 				return { ok: false, reason: 'SKIPPED_DATE' };
 			}
-			if (isoOffsetAmountStr !== undefined && isoOffsetUnitStr !== undefined) {
-				const delta = Number(isoOffsetAmountStr);
-				const unit = normalizeDurationUnit(isoOffsetUnitStr);
-				if (
-					!Number.isSafeInteger(delta) ||
-					unit === null ||
-					(unit === 'd' && Math.abs(delta) > MAX_DAY_OFFSET)
-				) {
-					return { ok: false, reason: 'INVALID_FORMAT' };
-				}
-				const shifted = shiftDateIntervalDetailed(
-					baseInterval,
-					delta,
-					unit,
-					timeZone,
-					undefined,
-					str,
-				);
-				if (!shifted.ok) {
-					return {
-						ok: false,
-						reason:
-							shifted.reason === 'SKIPPED_DATE' ? 'SKIPPED_DATE' : 'INVALID_FORMAT',
-					};
-				}
-				interval = shifted.interval;
-			} else {
-				interval = baseInterval;
-			}
+			interval = baseInterval;
 		} else {
 			const start = wallClockToUtcMs(year, month, day, hour, minute, second, ms, timeZone);
 			if (!sStr) {
@@ -679,9 +594,16 @@ export function compareDateIntervals(
 	switch (op) {
 		case '=':
 		case '==':
-			return D.start >= Q.start && D.end <= Q.end;
+			return D.start === Q.start && D.end === Q.end;
 		case '!=':
-			return D.start < Q.start || D.end > Q.end;
+			return D.start !== Q.start || D.end !== Q.end;
+		case 'in':
+		case ':':
+			return D.start >= Q.start && D.end <= Q.end;
+		case 'contains':
+			return Q.start >= D.start && Q.end <= D.end;
+		case 'overlaps':
+			return D.start < Q.end && Q.start < D.end;
 		case '<':
 			return D.end <= Q.start;
 		case '>=':

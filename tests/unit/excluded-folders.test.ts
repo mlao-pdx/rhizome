@@ -523,7 +523,7 @@ describe('Chunk 0.1 — excludedFolders settings UI, indexing planes, and live e
 
 	it('leaves FolderLadder and Explain Plan folder-exclusion hints unchanged when excludedFolders is populated', async () => {
 		const docNote = makeFile('Documentation/Guide.md');
-		const tplNote = makeFile('◊Rhizome/templates/Daily.md');
+		const tplNote = makeFile('Rhizome/templates/Daily.md');
 		const app = createMockApp({
 			files: [docNote, tplNote],
 			markdownFiles: [docNote, tplNote],
@@ -558,7 +558,7 @@ describe('Chunk 0.1 — excludedFolders settings UI, indexing planes, and live e
 		const parsedTpl = parseRhizomeTemplatePass1(
 			[
 				'{% query docNotes %}file.parent == "Documentation"{% endquery %}',
-				'{% query tplNotes %}file.parent == "◊Rhizome/templates"{% endquery %}',
+				'{% query tplNotes %}file.parent == "Rhizome/templates"{% endquery %}',
 			].join('\n'),
 		);
 		const zeroMetric: QuerySampleMetrics = {
@@ -592,6 +592,6 @@ describe('Chunk 0.1 — excludedFolders settings UI, indexing planes, and live e
 		expect(docCallout).not.toContain('Template folder exclusion');
 		expect(docCallout).not.toContain('excluded from the query index');
 		expect(tplCallout).toContain('tplNotes');
-		expect(tplCallout).toContain('◊Rhizome/templates');
+		expect(tplCallout).toContain('Rhizome/templates');
 	});
 });

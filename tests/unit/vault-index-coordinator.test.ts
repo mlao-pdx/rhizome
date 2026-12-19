@@ -72,13 +72,13 @@ describe('VaultIndexCoordinator', () => {
 		const noteEligible = makeMarkdownFile('Notes/Eligible.md');
 		const noteExcludedFolder = makeMarkdownFile('Sandbox/Ignored.md');
 		const noteOptOut = makeMarkdownFile('Notes/OptOut.md');
-		const noteRhizome = makeMarkdownFile('◊Rhizome/logs/2026.md');
+		const noteRhizome = makeMarkdownFile('Rhizome/logs/2026.md');
 
 		const fileCache = new Map<string, unknown>([
 			['Notes/Eligible.md', { frontmatter: { status: 'open' } }],
 			['Sandbox/Ignored.md', { frontmatter: { status: 'open' } }],
 			['Notes/OptOut.md', { frontmatter: { '◊Rhizome': { '001': 'Do not index' } } }],
-			['◊Rhizome/logs/2026.md', { frontmatter: {} }],
+			['Rhizome/logs/2026.md', { frontmatter: {} }],
 		]);
 		const fakeAdapter = createFakeVaultAdapter({
 			'mock-config/types.json': JSON.stringify({ types: { score: 'number' } }),
@@ -104,7 +104,7 @@ describe('VaultIndexCoordinator', () => {
 		expect(plugin.indexCoordinator.isIndexExcluded('Notes/Eligible.md')).toBe(false);
 		expect(plugin.indexCoordinator.isIndexExcluded('Sandbox/Ignored.md')).toBe(true);
 		expect(plugin.indexCoordinator.isIndexExcluded('Notes/OptOut.md')).toBe(true);
-		expect(plugin.indexCoordinator.isIndexExcluded('◊Rhizome/logs/2026.md')).toBe(true);
+		expect(plugin.indexCoordinator.isIndexExcluded('Rhizome/logs/2026.md')).toBe(true);
 		expect(plugin.indexCoordinator.isIndexExcluded('mock-config/plugins/x.md')).toBe(true);
 
 		// 2. Untracked excluded notes are ignored symmetrically across changed, deleted, rename, and resolve

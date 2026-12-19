@@ -50,7 +50,7 @@ Because `tags` is a built-in collection on every note, `not #project/active` mat
 
 ## Combining conditions with `not`, `and`, and `or`
 
-- **`not` and `!=`:** Flip `true` ↔ `false`, while leaving **vacuous** and **invalid** unchanged (`a != b` means `not (a == b)`).
+- **`not` and `!=`:** Flip `true` ↔ `false`, while leaving **vacuous** and **invalid** unchanged (`a != b` means `not (a == b)`). When you want missing or blank properties to pass a comparison directly, attach `?` to the nullable side—such as `.priority ?!= 1` or `.due ?<= @today` (see [Nullable comparison operators](../reference/nullable-operators.md)).
 - **`and`:** Requires both sides to match. A definitive `false` rules the note out immediately (`false and invalid` is `false`); otherwise, **invalid** takes precedence over **vacuous** so mistyped data stays visible in diagnostics.
 - **`or`:** Matches as soon as either side is `true` (`true or invalid` is `true`); if neither side matches, **invalid** again takes precedence over **vacuous**.
 - **Notes with multiple values for the same property:** Empty occurrences are ignored when at least one non-empty value exists, and remaining values combine with `or`. On a note with `"rating > clarity": 4.8` and `"rating > pacing": 4.5`, `.(rating) != 4.8` matches because `4.5 != 4.8` is `true`.

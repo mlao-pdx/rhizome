@@ -5,6 +5,7 @@ import {
 import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
 import { astUsesProseSearch, collectReferencedPropertyKeys } from './ast-utils';
 import type { ObjectCollectionName } from './collection-schema';
+import { parseComparisonOperator } from './comparison-operator';
 import { classifyEmptyComparisonLowering, type EpistemicStateKeyword } from './epistemic-4vl';
 import { astUsesGraphFeatures } from './graph-dag';
 import { validateRegexLiteral } from './literals';
@@ -131,10 +132,9 @@ function compileGraphTarget(
 			root: compileSearchNode(target.ast, resolvedConfig, referenceTimeMs, hostDoc, null),
 		};
 	}
-	if (target.kind === 'query_ref') {
-		return { kind: 'query_ref', queryName: target.queryName };
-	}
-	return { kind: 'this_ref', hostPath: hostDoc ? hostDoc.file.path : null };
+	return target.kind === 'query_ref'
+		? { kind: 'query_ref', queryName: target.queryName }
+		: { kind: 'this_ref', hostPath: hostDoc ? hostDoc.file.path : null };
 }
 
 function compileSearchNode(
@@ -228,33 +228,23 @@ function compileSearchNode(
 			};
 		}
 		case 'PREDICATE': {
-			if (ast.predicate.kind === 'bare') {
-				return {
-					type: 'PREDICATE',
-					kind: 'bare',
-					subject: compileSubjectPlan(
-						ast.predicate.subject,
-						null,
-						resolvedConfig,
-						referenceTimeMs,
-						collectionCtx,
-					).subject,
-				};
-			}
-			if (ast.predicate.kind === 'epistemic') {
-				return {
-					type: 'PREDICATE',
-					kind: 'epistemic',
-					subject: compileSubjectPlan(
-						ast.predicate.subject,
-						null,
-						resolvedConfig,
-						referenceTimeMs,
-						collectionCtx,
-					).subject,
-					state: ast.predicate.state,
-					negated: ast.predicate.negated,
-				};
+			if (ast.predicate.kind === 'bare' || ast.predicate.kind === 'epistemic') {
+				const subject = compileSubjectPlan(
+					ast.predicate.subject,
+					null,
+					resolvedConfig,
+					referenceTimeMs,
+					collectionCtx,
+				).subject;
+				return ast.predicate.kind === 'bare'
+					? { type: 'PREDICATE', kind: 'bare', subject }
+					: {
+							type: 'PREDICATE',
+							kind: 'epistemic',
+							subject,
+							state: ast.predicate.state,
+							negated: ast.predicate.negated,
+						};
 			}
 
 			const { lhs, operator, rhs } = ast.predicate;
@@ -325,14 +315,11 @@ function compileSearchNode(
 				lhsDom,
 			);
 
-			if (operator === 'matches') {
-				if (rhs.kind !== 'regex') {
-					throw new Error('Non-regex RHS reached matches execution plan.');
-				}
+			const parsedOp = parseComparisonOperator(operator);
+			if (parsedOp?.baseOp === 'matches') {
+				if (rhs.kind !== 'regex') throw new Error('Non-regex RHS reached matches plan.');
 				const rx = validateRegexLiteral(rhs.pattern, rhs.flags);
-				if (rx === null) {
-					throw new Error(`Invalid regex literal "${rhs.raw}" reached execution plan.`);
-				}
+				if (rx === null) throw new Error(`Invalid regex literal "${rhs.raw}" in plan.`);
 				return {
 					type: 'PREDICATE',
 					kind: 'compare',
@@ -355,7 +342,15 @@ function compileSearchNode(
 			);
 
 			let fastKind: 'numeric' | 'temporal' | 'duration' | 'none' = 'none';
-			if (collectionCtx === null && operator !== 'contains') {
+			if (
+				collectionCtx === null &&
+				parsedOp &&
+				!parsedOp.lhsNullable &&
+				!parsedOp.rhsNullable &&
+				parsedOp.baseOp !== 'in' &&
+				parsedOp.baseOp !== 'contains' &&
+				parsedOp.baseOp !== 'overlaps'
+			) {
 				if (
 					(hasKnownNumericDomain(compiledLhs) || hasKnownNumericDomain(compiledRhs)) &&
 					isFastNumericCandidate(compiledLhs) &&

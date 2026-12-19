@@ -1,6 +1,7 @@
 import { compileClassifierSelector } from '../scanner/classifier-selector';
 import type { ObjectCollectionName } from './collection-schema';
 import { FILE_SCALAR_FIELD_TYPES, OBJECT_COLLECTION_SCHEMAS } from './collection-schema';
+import { parseComparisonOperator } from './comparison-operator';
 import {
 	describeClassifierPhrase,
 	type ExplainConceptKey,
@@ -60,7 +61,7 @@ export function inferOperandExpectedType(
 		});
 		return p.ok ? grainToTemporalPropType(p.interval.grain) : 'date';
 	}
-	if (expr.kind === 'binary' && ctx.validRefTime) {
+	if ((expr.kind === 'binary' || expr.kind === 'range') && ctx.validRefTime) {
 		try {
 			const c = compileScalarExpr(
 				expr,
@@ -71,12 +72,25 @@ export function inferOperandExpectedType(
 				null,
 			);
 			if (c.tier === 1 && c.singleNumber !== null) return 'number';
+			if (
+				c.tier === 1 &&
+				c.outcomes.length === 1 &&
+				c.outcomes[0]?.state === 'value' &&
+				c.outcomes[0].value.kind === 'numeric_interval'
+			)
+				return 'number';
 			if (c.tier === 1 && c.singleInterval !== null) {
 				return grainToTemporalPropType(c.singleInterval.grain);
 			}
 		} catch {
 			return undefined;
 		}
+	}
+	if (expr.kind === 'array' && expr.elements.length > 0) {
+		const ts = new Set(
+			expr.elements.map((e) => inferOperandExpectedType(e, ctx)).filter(Boolean),
+		);
+		if (ts.size === 1) return [...ts][0];
 	}
 	return undefined;
 }
@@ -189,12 +203,11 @@ export function tryFoldStaticInterval(
 	ctx: AstExplainTreeContext,
 ): DateInterval | null {
 	if (!ctx.validRefTime) return null;
-	if (
-		expr.kind === 'temporal' ||
-		((propType === 'date' || propType === 'datetime') &&
-			expr.kind === 'number' &&
-			/^\d{4}$/.test(expr.raw))
-	) {
+	const isYearNum =
+		(propType === 'date' || propType === 'datetime') &&
+		expr.kind === 'number' &&
+		/^\d{4}$/.test(expr.raw);
+	if (expr.kind === 'temporal' || isYearNum) {
 		const p = parseTemporalExpr(expr.raw, {
 			allowYearOnly: true,
 			allowRelative: true,
@@ -203,7 +216,7 @@ export function tryFoldStaticInterval(
 		});
 		if (p.ok) return p.interval;
 	}
-	if (expr.kind === 'binary' || expr.kind === 'this') {
+	if (expr.kind === 'binary' || expr.kind === 'range' || expr.kind === 'this') {
 		try {
 			const c = compileScalarExpr(
 				expr,
@@ -217,7 +230,7 @@ export function tryFoldStaticInterval(
 				return { ...c.singleInterval, raw: formatRhsOperandDisplay(expr) };
 			}
 		} catch {
-			return null;
+			/* ignore */
 		}
 	}
 	return null;
@@ -283,7 +296,7 @@ export function describeScalarExpr(
 					return `${rawCode} (\`= ${String(c.singleNumber)}\`)`;
 				}
 			} catch {
-				// Ignore fold failure
+				/* ignore */
 			}
 		}
 		return rawCode;
@@ -298,29 +311,40 @@ export function describeRhsCondition(
 	collectionCtx: ObjectCollectionName | null,
 	ctx: AstExplainTreeContext,
 ): string {
+	const parsedOp = parseComparisonOperator(operator);
+	const baseOp = parsedOp?.baseOp ?? '==';
+	if (parsedOp && (parsedOp.lhsNullable || parsedOp.rhsNullable))
+		ctx.concepts.add('epistemic-4vl');
+	const rhsNullNote = parsedOp?.rhsNullable
+		? ' (or passes when right-hand is missing/empty)'
+		: '';
 	if (rhs.kind === 'regex') {
 		return `matches pattern [${formatInlineCode(rhs.raw)}](${buildRegex101Url(rhs.pattern, rhs.flags)})`;
 	}
 	const foldedInterval = tryFoldStaticInterval(rhs, lhsPropType, ctx);
-	if (foldedInterval !== null && operator !== 'contains' && operator !== 'matches') {
+	if (foldedInterval !== null && baseOp !== 'matches') {
 		ctx.concepts.add('temporal-intervals');
-		return formatDateIntervalWindow(foldedInterval, operator, ctx.effectiveConfig.timeZone)
-			.plainEnglish;
+		const win = formatDateIntervalWindow(foldedInterval, baseOp, ctx.effectiveConfig.timeZone);
+		return win.plainEnglish + rhsNullNote;
 	}
 	if (rhs.kind === 'this' && ctx.hostDoc !== undefined) {
 		const res = resolveThisReference(ctx.hostDoc, rhs.segments);
 		if (!res.resolved) {
-			return `cannot match because ${formatInlineCode(rhs.raw)} is missing or empty on \`this\``;
+			return parsedOp?.rhsNullable
+				? `passes because ${formatInlineCode(rhs.raw)} is missing or empty on \`this\` (guarded by \`?\`)`
+				: `cannot match because ${formatInlineCode(rhs.raw)} is missing or empty on \`this\``;
 		}
 	}
 	const rhsInline = describeScalarExpr(rhs, collectionCtx, ctx);
-	if (operator === 'contains') return `contains ${rhsInline} (case-sensitive)`;
-	if (operator === '==') return `equals ${rhsInline}`;
-	if (operator === '!=') return `does not equal ${rhsInline}`;
+	if (baseOp === 'in') return `is in ${rhsInline}${rhsNullNote}`;
+	if (baseOp === 'contains') return `contains ${rhsInline}${rhsNullNote}`;
+	if (baseOp === 'overlaps') return `overlaps ${rhsInline}${rhsNullNote}`;
+	if (baseOp === '==') return `equals ${rhsInline}${rhsNullNote}`;
+	if (baseOp === '!=') return `does not equal ${rhsInline}${rhsNullNote}`;
 	const rawRhs = rhs.kind === 'string' ? JSON.stringify(rhs.value) : formatRhsOperandDisplay(rhs);
 	const extra =
-		rhs.kind === 'binary' || rhs.kind === 'this' || rhs.kind === 'query'
+		rhs.kind === 'binary' || rhs.kind === 'range' || rhs.kind === 'this' || rhs.kind === 'query'
 			? ` (${rhsInline})`
 			: '';
-	return `is ${formatInlineCode(`${operator} ${rawRhs}`)}${extra}`;
+	return `is ${formatInlineCode(`${baseOp} ${rawRhs}`)}${extra}${rhsNullNote}`;
 }

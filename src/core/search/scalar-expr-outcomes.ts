@@ -6,10 +6,12 @@ import {
 	resolveQueryScalarValues,
 } from './graph-evaluator';
 import { getInternalFileEpochMs } from './metadata-normalizer';
+import { combineRangeOutcomes } from './scalar-expr-range-array';
 import {
 	combineScalarOutcomes,
 	type CompiledScalarExpr,
 	type CompiledSubjectPlan,
+	MAX_COMBINED_OUTCOMES,
 	type ScalarOutcome,
 } from './scalar-expr-plan';
 import { entryToRuntimeOperand, hostTargetToRuntimeOperand } from './target-coercion';
@@ -220,7 +222,7 @@ export function evalScalarExprOutcomes(
 							state: 'value',
 							value: hostTargetToRuntimeOperand(c),
 						}));
-		} else {
+		} else if (expr.kind === 'tier2_binary') {
 			computed = combineScalarOutcomes(
 				evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),
 				expr.operator,
@@ -228,6 +230,37 @@ export function evalScalarExprOutcomes(
 				expr.timeZone,
 				memo,
 			);
+		} else if (expr.kind === 'tier2_range') {
+			computed = combineRangeOutcomes(
+				evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),
+				evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
+				expr.timeZone,
+				expr.raw,
+			);
+		} else {
+			const out: ScalarOutcome[] = [];
+			for (let i = 0; i < expr.elements.length; i++) {
+				const elemOutcomes = evalScalarExprOutcomes(
+					expr.elements[i]!,
+					doc,
+					ctx,
+					activeItem,
+					memo,
+				);
+				for (let j = 0; j < elemOutcomes.length; j++) {
+					const o = elemOutcomes[j]!;
+					if (
+						o.state !== 'vacuous' &&
+						o.state !== 'host_vacuous' &&
+						o.state !== 'query_empty'
+					) {
+						out.push(o);
+						if (out.length >= MAX_COMBINED_OUTCOMES) break;
+					}
+				}
+				if (out.length >= MAX_COMBINED_OUTCOMES) break;
+			}
+			computed = out;
 		}
 		graphCtx.queryScalarCache.set(expr, computed);
 		return computed;
@@ -235,6 +268,39 @@ export function evalScalarExprOutcomes(
 
 	if (expr.kind === 'subject') {
 		return evalSubjectOutcomes(expr.subject, doc, ctx, activeItem);
+	}
+	if (expr.kind === 'tier3_range') {
+		return combineRangeOutcomes(
+			evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),
+			evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
+			expr.timeZone,
+			expr.raw,
+		);
+	}
+	if (expr.kind === 'tier3_array') {
+		const out: ScalarOutcome[] = [];
+		for (let i = 0; i < expr.elements.length; i++) {
+			const elemOutcomes = evalScalarExprOutcomes(
+				expr.elements[i]!,
+				doc,
+				ctx,
+				activeItem,
+				memo,
+			);
+			for (let j = 0; j < elemOutcomes.length; j++) {
+				const o = elemOutcomes[j]!;
+				if (
+					o.state !== 'vacuous' &&
+					o.state !== 'host_vacuous' &&
+					o.state !== 'query_empty'
+				) {
+					out.push(o);
+					if (out.length >= MAX_COMBINED_OUTCOMES) break;
+				}
+			}
+			if (out.length >= MAX_COMBINED_OUTCOMES) break;
+		}
+		return out;
 	}
 	return combineScalarOutcomes(
 		evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),

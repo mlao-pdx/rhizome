@@ -110,10 +110,11 @@ describe('Conformance Tests 5, 6, 7 & 14: Temporal Engine', () => {
 			grain: 'ms',
 			raw: '2026-10-22T12:00:00.000Z',
 		};
-		expect(compareDateIntervals(storedPoint, '=', res.interval)).toBe(true);
+		expect(compareDateIntervals(storedPoint, 'in', res.interval)).toBe(true);
+		expect(compareDateIntervals(storedPoint, '==', res.interval)).toBe(false);
 	});
 
-	it('Conformance Test 6: rejects invalid calendar dates and skipped calendar dates (direct and via relative offset)', () => {
+	it('Conformance Test 6: rejects invalid calendar dates, skipped calendar dates, and retired compact offsets', () => {
 		const feb31 = parseTemporalExpr('2026-02-31', NY_QUERY_OPTS);
 		expect(feb31).toEqual({ ok: false, reason: 'INVALID_FORMAT' });
 
@@ -127,11 +128,21 @@ describe('Conformance Tests 5, 6, 7 & 14: Temporal Engine', () => {
 		const directSkipped = parseTemporalExpr('2011-12-30', apiaOpts);
 		expect(directSkipped).toEqual({ ok: false, reason: 'SKIPPED_DATE' });
 
-		const relativeSkipped = parseTemporalExpr('@today+1d', apiaOpts);
-		expect(relativeSkipped).toEqual({ ok: false, reason: 'SKIPPED_DATE' });
+		const todayApia = parseTemporalExpr('@today', apiaOpts);
+		expect(todayApia.ok).toBe(true);
+		if (todayApia.ok) {
+			expect(shiftDateInterval(todayApia.interval, 1, 'd', 'Pacific/Apia')).toBeNull();
+		}
 
-		const isoOffsetSkipped = parseTemporalExpr('2011-12-29+1d', apiaOpts);
-		expect(isoOffsetSkipped).toEqual({ ok: false, reason: 'SKIPPED_DATE' });
+		// Retired compact offsets are rejected by parseTemporalExpr as INVALID_FORMAT
+		expect(parseTemporalExpr('@today+1d', apiaOpts)).toEqual({
+			ok: false,
+			reason: 'INVALID_FORMAT',
+		});
+		expect(parseTemporalExpr('2011-12-29+1d', apiaOpts)).toEqual({
+			ok: false,
+			reason: 'INVALID_FORMAT',
+		});
 	});
 
 	it('Conformance Test 7: resolves IANA DST fall-back day to exact 25-hour interval in America/New_York', () => {
@@ -207,28 +218,18 @@ describe('Conformance Tests 5, 6, 7 & 14: Temporal Engine', () => {
 			expect(nextdayRes.interval.end).toBe(tomorrowRes.interval.end);
 		}
 
-		// @today-6d..@today (7 calendar days: Oct 16 00:00 EDT to Oct 23 00:00 EDT)
-		const sevenDays = parseTemporalExpr('@today-6d..@today', NY_QUERY_OPTS);
-		expect(sevenDays).toEqual({
-			ok: true,
-			interval: {
-				start: Date.parse('2026-10-16T04:00:00.000Z'),
-				end: Date.parse('2026-10-23T04:00:00.000Z'),
-				grain: 'range',
-				raw: '@today-6d..@today',
-			},
-		});
+		// (@today - 6d)..@today via shiftDateInterval (7 calendar days: Oct 16 00:00 EDT to Oct 23 00:00 EDT)
+		if (todayRes.ok) {
+			const minus6 = shiftDateInterval(todayRes.interval, -6, 'd', 'America/New_York')!;
+			expect(minus6.start).toBe(Date.parse('2026-10-16T04:00:00.000Z'));
+			expect(todayRes.interval.end).toBe(Date.parse('2026-10-23T04:00:00.000Z'));
 
-		// @today-7d..@today (8 calendar days: Oct 15 00:00 EDT to Oct 23 00:00 EDT)
-		const eightDays = parseTemporalExpr('@today-7d..@today', NY_QUERY_OPTS);
-		expect(eightDays).toEqual({
-			ok: true,
-			interval: {
-				start: Date.parse('2026-10-15T04:00:00.000Z'),
-				end: Date.parse('2026-10-23T04:00:00.000Z'),
-				grain: 'range',
-				raw: '@today-7d..@today',
-			},
+			const minus7 = shiftDateInterval(todayRes.interval, -7, 'd', 'America/New_York')!;
+			expect(minus7.start).toBe(Date.parse('2026-10-15T04:00:00.000Z'));
+		}
+		expect(parseTemporalExpr('@today-7d..@today', NY_QUERY_OPTS)).toEqual({
+			ok: false,
+			reason: 'INVALID_FORMAT',
 		});
 	});
 
@@ -382,13 +383,13 @@ describe('Conformance Tests 5, 6, 7 & 14: Temporal Engine', () => {
 			},
 		});
 
-		const revRel = parseTemporalExpr('@today..@today-7d', NY_QUERY_OPTS);
+		const revRel = parseTemporalExpr('@today..@yesterday', NY_QUERY_OPTS);
 		expect(revRel).toEqual({
 			ok: false,
 			reason: 'REVERSED_RANGE',
 			leftRaw: '@today',
-			rightRaw: '@today-7d',
-			hint: 'Use @today-7d..@today',
+			rightRaw: '@yesterday',
+			hint: 'Use @yesterday..@today',
 		});
 
 		const revIso = parseTemporalExpr('2026-10-15..2026-10-01', NY_QUERY_OPTS);
@@ -461,28 +462,25 @@ describe('ISO grains, options gating & boundary cases', () => {
 			},
 		});
 
-		expect(parseTemporalExpr('2026-10-22+10d', UTC_QUERY_OPTS)).toEqual({
-			ok: true,
-			interval: {
-				start: Date.parse('2026-11-01T00:00:00.000Z'),
-				end: Date.parse('2026-11-02T00:00:00.000Z'),
-				grain: 'day',
-				raw: '2026-10-22+10d',
-			},
-		});
+		const oct22 = parseTemporalExpr('2026-10-22', UTC_QUERY_OPTS);
+		expect(oct22.ok).toBe(true);
+		if (oct22.ok) {
+			const plus10 = shiftDateInterval(oct22.interval, 10, 'd', 'UTC')!;
+			expect(plus10.start).toBe(Date.parse('2026-11-01T00:00:00.000Z'));
+			expect(plus10.end).toBe(Date.parse('2026-11-02T00:00:00.000Z'));
+		}
 
-		// Full Julian century (36,525 days, including leap days) is accepted at the boundary
-		expect(parseTemporalExpr('2000-01-01+36525d', UTC_QUERY_OPTS)).toEqual({
-			ok: true,
-			interval: {
-				start: Date.parse('2100-01-01T00:00:00.000Z'),
-				end: Date.parse('2100-01-02T00:00:00.000Z'),
-				grain: 'day',
-				raw: '2000-01-01+36525d',
-			},
-		});
-		expect(parseTemporalExpr('@today+36525d', UTC_QUERY_OPTS).ok).toBe(true);
-		expect(parseTemporalExpr('@today-36525d', UTC_QUERY_OPTS).ok).toBe(true);
+		// Full Julian century (36,525 days, including leap days) via shiftDateInterval
+		const y2k = parseTemporalExpr('2000-01-01', UTC_QUERY_OPTS);
+		expect(y2k.ok).toBe(true);
+		if (y2k.ok) {
+			const century = shiftDateInterval(y2k.interval, 36525, 'd', 'UTC')!;
+			expect(century.start).toBe(Date.parse('2100-01-01T00:00:00.000Z'));
+			expect(century.end).toBe(Date.parse('2100-01-02T00:00:00.000Z'));
+		}
+		expect(parseTemporalExpr('2026-10-22+10d', UTC_QUERY_OPTS).ok).toBe(false);
+		expect(parseTemporalExpr('@today+36525d', UTC_QUERY_OPTS).ok).toBe(false);
+		expect(parseTemporalExpr('@today-36525d', UTC_QUERY_OPTS).ok).toBe(false);
 
 		expect(parseTemporalExpr('2026-10-22 14:05', UTC_QUERY_OPTS)).toEqual({
 			ok: true,
@@ -599,14 +597,33 @@ describe('compareDateIntervals', () => {
 		};
 		const wider: DateInterval = { start: 500, end: 2500, grain: 'month', raw: 'wider' };
 
-		expect(compareDateIntervals(inside, '=', Q)).toBe(true);
+		// Crisp bound equality (`=` / `==`) vs containment (`in` / `contains`) vs `overlaps`
+		expect(compareDateIntervals(inside, '=', Q)).toBe(false);
 		expect(compareDateIntervals(exact, '=', Q)).toBe(true);
+		expect(compareDateIntervals(exact, '==', Q)).toBe(true);
 		expect(compareDateIntervals(overlapLeft, '=', Q)).toBe(false);
 		expect(compareDateIntervals(wider, '=', Q)).toBe(false);
 
-		expect(compareDateIntervals(inside, '!=', Q)).toBe(false);
+		expect(compareDateIntervals(inside, '!=', Q)).toBe(true);
+		expect(compareDateIntervals(exact, '!=', Q)).toBe(false);
 		expect(compareDateIntervals(overlapLeft, '!=', Q)).toBe(true);
 		expect(compareDateIntervals(wider, '!=', Q)).toBe(true);
+
+		expect(compareDateIntervals(inside, 'in', Q)).toBe(true);
+		expect(compareDateIntervals(exact, 'in', Q)).toBe(true);
+		expect(compareDateIntervals(overlapLeft, 'in', Q)).toBe(false);
+		expect(compareDateIntervals(wider, 'in', Q)).toBe(false);
+
+		expect(compareDateIntervals(wider, 'contains', Q)).toBe(true);
+		expect(compareDateIntervals(exact, 'contains', Q)).toBe(true);
+		expect(compareDateIntervals(inside, 'contains', Q)).toBe(false);
+
+		expect(compareDateIntervals(inside, 'overlaps', Q)).toBe(true);
+		expect(compareDateIntervals(overlapLeft, 'overlaps', Q)).toBe(true);
+		expect(compareDateIntervals(overlapRight, 'overlaps', Q)).toBe(true);
+		expect(compareDateIntervals(wider, 'overlaps', Q)).toBe(true);
+		expect(compareDateIntervals(before, 'overlaps', Q)).toBe(false);
+		expect(compareDateIntervals(after, 'overlaps', Q)).toBe(false);
 
 		expect(compareDateIntervals(before, '<', Q)).toBe(true);
 		expect(compareDateIntervals(overlapLeft, '<', Q)).toBe(false);
@@ -623,7 +640,7 @@ describe('compareDateIntervals', () => {
 		expect(compareDateIntervals(overlapRight, '<=', Q)).toBe(false);
 
 		expect(compareDateIntervals(inside, 'EXISTS', Q)).toBe(false);
-		expect(compareDateIntervals(inside, ':', Q)).toBe(false);
+		expect(compareDateIntervals(inside, ':', Q)).toBe(true);
 	});
 
 	it('parses YYYY-Q1..Q4 and YYYY-W01..W53 (52- vs 53-week ISO years) and rejects malformed quarters/weeks', () => {
@@ -711,10 +728,11 @@ describe('compareDateIntervals', () => {
 		expect(parseDurationLiteral('-250ms')).toEqual({ amount: -250, unit: 'ms', raw: '-250ms' });
 
 		// Spring-forward 2026-03-08 in America/Los_Angeles is a 23-hour local day
-		const springDay = parseTemporalExpr('@today+1d', laOpts);
-		expect(springDay.ok).toBe(true);
-		if (springDay.ok) {
-			expect(springDay.interval.end - springDay.interval.start).toBe(23 * 3_600_000);
+		const laToday = parseTemporalExpr('@today', laOpts);
+		expect(laToday.ok).toBe(true);
+		if (laToday.ok) {
+			const springDay = shiftDateInterval(laToday.interval, 1, 'd', 'America/Los_Angeles')!;
+			expect(springDay.end - springDay.start).toBe(23 * 3_600_000);
 		}
 
 		// Fall-back 2026-11-01 in America/Los_Angeles is a 25-hour local day
@@ -722,13 +740,14 @@ describe('compareDateIntervals', () => {
 			...laOpts,
 			referenceTimeMs: Date.parse('2026-10-31T20:00:00Z'),
 		};
-		const fallDay = parseTemporalExpr('@today+1d', fallOpts);
-		expect(fallDay.ok).toBe(true);
-		if (fallDay.ok) {
-			expect(fallDay.interval.end - fallDay.interval.start).toBe(25 * 3_600_000);
+		const fallToday = parseTemporalExpr('@today', fallOpts);
+		expect(fallToday.ok).toBe(true);
+		if (fallToday.ok) {
+			const fallDay = shiftDateInterval(fallToday.interval, 1, 'd', 'America/Los_Angeles')!;
+			expect(fallDay.end - fallDay.start).toBe(25 * 3_600_000);
 		}
 
-		// Compact 9-unit offsets on non-day `@` anchors and YYYY-MM-DD literals
+		// Retired compact 9-unit offsets on `@` anchors and YYYY-MM-DD literals are all rejected
 		for (const expr of [
 			'@now-30min',
 			'@now+5s',
@@ -742,7 +761,7 @@ describe('compareDateIntervals', () => {
 			'2026-12-06+2w',
 			'2026-12-06+6h',
 		]) {
-			expect(parseTemporalExpr(expr, laOpts).ok, expr).toBe(true);
+			expect(parseTemporalExpr(expr, laOpts).ok, expr).toBe(false);
 		}
 		expect(parseTemporalExpr('@thisweek+1', laOpts).ok).toBe(false);
 		expect(parseTemporalExpr('@now-5', laOpts).ok).toBe(false);

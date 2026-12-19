@@ -365,23 +365,23 @@ describe('unresolved-link-runner & target verification', () => {
 	it('filters TemplatePicker discovery with singleNoteOnly to 0-Create or 1-Create+0-Insert templates', async () => {
 		const h = await createUnresolvedHarness();
 		h.putFile(
-			'◊Rhizome/templates/InsertSingle.md',
+			'Rhizome/templates/InsertSingle.md',
 			'```rhizome\nHello {{ this.file.basename }}\n```',
 		);
 		h.putFile(
-			'◊Rhizome/templates/InsertMulti.md',
+			'Rhizome/templates/InsertMulti.md',
 			'```rhizome\nPart 1\n```\n\n```rhizome\nPart 2\n```',
 		);
 		h.putFile(
-			'◊Rhizome/templates/CreateSingle.md',
+			'Rhizome/templates/CreateSingle.md',
 			'```rhizome\n{% target "Other/Path" %}\nBody\n```',
 		);
 		h.putFile(
-			'◊Rhizome/templates/CreateTwo.md',
+			'Rhizome/templates/CreateTwo.md',
 			'```rhizome\n{% target "A" %}\n```\n\n```rhizome\n{% target "B" %}\n```',
 		);
 		h.putFile(
-			'◊Rhizome/templates/MixedPack.md',
+			'Rhizome/templates/MixedPack.md',
 			'```rhizome\n{% target "Companion" %}\n```\n\n```rhizome\nInserted\n```',
 		);
 
@@ -412,7 +412,7 @@ describe('unresolved-link-runner & target verification', () => {
 
 		// Only a multi-note template exists -> click still delegates transparently, command explains why
 		h.putFile(
-			'◊Rhizome/templates/MultiOnly.md',
+			'Rhizome/templates/MultiOnly.md',
 			'```rhizome\n{% target "A" %}\n```\n\n```rhizome\n{% target "B" %}\n```',
 		);
 		const clickMultiOnly = await triggerNewNoteFromUnresolvedLink(h.plugin, {
@@ -435,7 +435,7 @@ describe('unresolved-link-runner & target verification', () => {
 	it('auto-runs mapped single-CreateBlock template with locked TargetNote, @active, and staged frontmatter, and falls back to picker on ineligible mapping', async () => {
 		const h = await createUnresolvedHarness('Projects/Hub.md');
 		h.putFile(
-			'◊Rhizome/templates/ProjectNote.md',
+			'Rhizome/templates/ProjectNote.md',
 			[
 				'```rhizome',
 				'{%- target "Wrong/IgnoredTarget", mode: "if_missing" -%}',
@@ -469,7 +469,7 @@ describe('unresolved-link-runner & target verification', () => {
 
 		// Mapping pointing to a multi-note template warns, preserves mapping, and falls back to picker
 		h.putFile(
-			'◊Rhizome/templates/MultiPack.md',
+			'Rhizome/templates/MultiPack.md',
 			'```rhizome\n{% target "A" %}\n```\n\n```rhizome\n{% target "B" %}\n```',
 		);
 		h.plugin.settings.templateMappings = [{ folder: 'Areas', template: 'MultiPack' }];
@@ -493,7 +493,7 @@ describe('unresolved-link-runner & target verification', () => {
 		h.plugin.settings.newNoteFallbackFolder = 'Inbox/Untriaged';
 
 		h.putFile(
-			'◊Rhizome/templates/ConcatNote.md',
+			'Rhizome/templates/ConcatNote.md',
 			[
 				'```rhizome closed',
 				'{%- frontmatter "note" as kind -%}',
@@ -616,7 +616,7 @@ describe('unresolved-link-runner & target verification', () => {
 
 	it('opens TemplateErrorModal with zero vault writes when a template fails preflight', async () => {
 		const h = await createUnresolvedHarness('Projects/Hub.md');
-		h.putFile('◊Rhizome/templates/Broken.md', '```rhizome\n{% if unclosed %}\n```');
+		h.putFile('Rhizome/templates/Broken.md', '```rhizome\n{% if unclosed %}\n```');
 		h.plugin.settings.templateMappings = [{ folder: 'Projects', template: 'Broken' }];
 
 		const res = await triggerNewNoteFromUnresolvedLink(h.plugin, {

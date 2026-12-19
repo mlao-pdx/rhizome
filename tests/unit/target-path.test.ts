@@ -27,7 +27,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		});
 	});
 
-	it('rejects traversal, dot-directories, configDir, ◊Rhizome/logs, empty names, control chars, and OS-illegal filename chars', () => {
+	it('rejects traversal, dot-directories, configDir, Rhizome/logs, empty names, control chars, and OS-illegal filename chars', () => {
 		const badInputs = [
 			'',
 			'   ',
@@ -40,8 +40,8 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 			'Projects/.secret.md',
 			'Projects/trailingdot./note.md',
 			'Projects/note..md',
-			'◊Rhizome/logs/2026-11-23.md',
-			'◊rhizome/logs/nested/entry',
+			'Rhizome/logs/2026-11-23.md',
+			'rhizome/logs/nested/entry',
 			'Notes/Back\\Slash',
 			'Notes/Colon:Title',
 			'Notes/Star*Title',
@@ -245,14 +245,14 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		const partialCombo = await renderRhizomeTemplate('{% render "set_target" %}', {
 			fromPath: 'Projects/Alpha.md',
 			readTemplateFile: async (p) =>
-				p === '◊Rhizome/partials/set_target.md'
+				p === 'Rhizome/partials/set_target.md'
 					? '```rhizome\n{% target "Out/Note" %}\n```'
 					: null,
 			runQueries: async () => ({}),
 		});
 		expect(partialCombo.ok).toBe(false);
 		expect(partialCombo.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
-		expect(partialCombo.diagnostics[0]?.file).toBe('◊Rhizome/partials/set_target.md');
+		expect(partialCombo.diagnostics[0]?.file).toBe('Rhizome/partials/set_target.md');
 		expect(partialCombo.diagnostics[0]?.issue).toContain('from "Projects/Alpha.md"');
 	});
 
@@ -324,7 +324,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		// 2. {% target %} in a partial surfaces INVALID_TARGET_PATH with partial file + span and no jargon
 		const obstructedRender = await renderRhizomeTemplate('{% render "bad_target" %}', {
 			readTemplateFile: async (p) =>
-				p === '◊Rhizome/partials/bad_target.md'
+				p === 'Rhizome/partials/bad_target.md'
 					? '```rhizome\n{% target "test/blocker.md/Child" %}\n```'
 					: null,
 			runQueries: async () => ({}),
@@ -337,7 +337,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		});
 		expect(obstructedRender.ok).toBe(false);
 		expect(obstructedRender.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH');
-		expect(obstructedRender.diagnostics[0]?.file).toBe('◊Rhizome/partials/bad_target.md');
+		expect(obstructedRender.diagnostics[0]?.file).toBe('Rhizome/partials/bad_target.md');
 		expect(obstructedRender.diagnostics[0]?.issue).toContain('Test/Blocker.md');
 		expect(obstructedRender.diagnostics[0]?.issue).not.toMatch(/TFile|TFolder|Pass 2/);
 

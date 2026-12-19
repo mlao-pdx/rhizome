@@ -130,7 +130,8 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 			'.day == 2026-10-15',
 			'.day < 2026-10-20',
 			'.day <= 2026-10-15',
-			'.stamp == 2026-10-15',
+			'.stamp in 2026-10-15',
+			'.stamp == 2026-10-15T10:00:00Z',
 			'.stamp < 2026-10-20T10:00:00Z',
 			'.stamp <= 2026-10-15T10:00:00Z',
 			'.flag == true',
@@ -146,7 +147,8 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 			'.day != 2026-10-15',
 			'.day > 2026-10-15',
 			'.day >= 2026-10-20',
-			'.stamp != 2026-10-15',
+			'not (.stamp in 2026-10-15)',
+			'.stamp != 2026-10-15T10:00:00Z',
 			'.stamp > 2026-10-15T10:00:00Z',
 			'.stamp >= 2026-10-20T10:00:00Z',
 			'.flag != true',
@@ -222,8 +224,8 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		};
 		const docs = [makeDoc(config, 'Archive/2026/Report.md', { frontmatter: shadowFm })];
 		for (const q of [
-			'file.modified == 2026-06-15',
-			'file.created == 2026-03-01',
+			'file.modified in 2026-06-15',
+			'file.created in 2026-03-01',
 			'file.size == 4096',
 			'file.extension == "md"',
 			'file.name == "Report.md"',
@@ -339,8 +341,10 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		assertHostQuery('.day == this.properties.day and .flag == this.properties.flag', [
 			'Notes/Match.md',
 		]);
-		assertHostQuery('tags == this.tags', ['Notes/Match.md']);
-		assertHostQuery('tags != this.tags', ['Notes/Other.md']);
+		assertHostQuery('tags overlaps this.tags', ['Notes/Match.md']);
+		assertHostQuery('not (tags overlaps this.tags)', ['Notes/Other.md']);
+		assertHostQuery('tags == ["project/alpha", "other"]', ['Notes/Match.md']);
+		assertHostQuery('tags != this.tags', ['Notes/Match.md', 'Notes/Other.md']);
 
 		const linkCandidate = makeDoc(config, 'Notes/TargetA.md', {});
 		const linkCompiled = compileQuery(
@@ -460,8 +464,10 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		checkBoth('.due <= .start + 3w', ['Pass.md']);
 		checkBoth('.due <= query.sprint.properties.end + 1w', ['Pass.md']);
 
-		// Directional `@today == .window`: 2026-10-22 ⊆ 2026-10 AND 2026-10-22 ⊆ 2026-10-22, while `.window == @today` only matches exact day!
-		checkBoth('@today == .window', ['Pass.md', 'ZeroDiv.md']);
+		// Containment `@today in .window` vs crisp exact-bounds `.window == @today`!
+		checkBoth('@today in .window', ['Pass.md', 'ZeroDiv.md']);
+		checkBoth('.window contains @today', ['Pass.md', 'ZeroDiv.md']);
+		checkBoth('@today == .window', ['ZeroDiv.md']);
 		checkBoth('.window == @today', ['ZeroDiv.md']);
 
 		// Unassigned mistyped `"TBD"` inside arithmetic evaluates to INVALID and emits DOC_INVALID_PROPERTY_VALUE

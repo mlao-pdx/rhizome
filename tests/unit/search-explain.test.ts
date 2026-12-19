@@ -85,7 +85,19 @@ describe('Query Explain Analysis, Plain-Language Phrasing & Nested Concepts', ()
 			'==',
 			'America/New_York',
 		);
-		expect(eqWin.inequality).toBe('D.start >= Q.start && D.end <= Q.end');
+		expect(eqWin.inequality).toBe('D.start === Q.start && D.end === Q.end');
+
+		const inWin = formatDateIntervalWindow(
+			{
+				start: Date.parse('2026-10-22T04:00:00.000Z'),
+				end: Date.parse('2026-10-23T04:00:00.000Z'),
+				grain: 'day',
+				raw: '@today',
+			},
+			'in',
+			'America/New_York',
+		);
+		expect(inWin.inequality).toBe('D.start >= Q.start && D.end <= Q.end');
 
 		expect(formatSourceCaretSnippet('.status == nil', SPAN)).toBe('1 | ‼️.status‼️ == nil');
 		expect(escapeExplainProse('![img](https://evil.example)')).toBe(

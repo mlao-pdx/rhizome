@@ -186,7 +186,7 @@ describe('Phase 6 evaluator invariants', () => {
 						throw new Error(`Generated invalid temporal literal: ${literal}`);
 					const { start, end } = parsed.interval;
 					const times = [start - 1, start, end - 1, end, referenceTimeMs];
-					const operators = ['<', '==', '>', '>=', '<=', '!='] as const;
+					const operators = ['<', 'in', '>', '>=', '<=', '==', '!='] as const;
 					for (const [inputKey, virtualKey] of [
 						['mtime', 'modified'],
 						['ctime', 'created'],
@@ -214,21 +214,21 @@ describe('Phase 6 evaluator invariants', () => {
 							);
 							for (let i = 0; i < docs.length; i++) {
 								const doc = docs[i]!;
-								const t = times[i]!;
 								const matches = (op: (typeof operators)[number]) =>
 									results.get(op)!.has(doc);
-								expect([matches('<'), matches('=='), matches('>')]).toEqual([
-									t < start,
-									t >= start && t < end,
-									t >= end,
-								]);
-								expect(
-									Number(matches('<')) +
-										Number(matches('==')) +
-										Number(matches('>')),
-								).toBe(1);
-								expect(matches('==')).toBe(matches('>=') && matches('<='));
+								// Note: file.created / file.modified are stored at minute grain [mStart, mStart + 60_000).
+								// When `literal` is finer than minute grain (e.g. `@now` = 1 ms), the 1-minute file interval
+								// overlaps `@now` rather than fitting inside it; when `end - start >= 60_000` and aligned to
+								// minutes, `<`, `in`, `>` partition the candidates!
+								expect(matches('in')).toBe(matches('>=') && matches('<='));
 								expect(matches('!=')).toBe(!matches('=='));
+								if (end - start >= 60_000) {
+									expect(
+										Number(matches('<')) +
+											Number(matches('in')) +
+											Number(matches('>')),
+									).toBe(1);
+								}
 							}
 						}
 					}

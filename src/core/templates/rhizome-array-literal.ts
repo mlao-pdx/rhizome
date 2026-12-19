@@ -18,6 +18,23 @@ type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
  */
 export const MAX_SYNTAX_NESTING_DEPTH = 32;
 
+const EXPLICIT_ARRAY_LITERAL_SYMBOL = Symbol.for('rhizome.explicitArrayLiteral');
+
+function markExplicitArray<T extends unknown[]>(arr: T): T {
+	Object.defineProperty(arr, EXPLICIT_ARRAY_LITERAL_SYMBOL, {
+		value: true,
+		enumerable: false,
+	});
+	return arr;
+}
+
+export function isExplicitArrayLiteralValue(val: unknown): val is unknown[] {
+	return (
+		Array.isArray(val) &&
+		(val as unknown as Record<PropertyKey, unknown>)[EXPLICIT_ARRAY_LITERAL_SYMBOL] === true
+	);
+}
+
 const SYNTAX_DEPTH_SYMBOL = Symbol.for('rhizome.tokenizerSyntaxDepth');
 
 type DepthTrackedTokenizer = Tokenizer & {
@@ -86,7 +103,7 @@ export class ArrayLiteralExpression extends Expression {
 			}
 			resolved.push(val);
 		}
-		return resolved;
+		return markExplicitArray(resolved);
 	}
 
 	private *resumeArrayElements(
@@ -106,7 +123,7 @@ export class ArrayLiteralExpression extends Expression {
 					: yield evalToken(elem, ctx, lenient),
 			);
 		}
-		return resolved;
+		return markExplicitArray(resolved);
 	}
 
 	override valid(): boolean {

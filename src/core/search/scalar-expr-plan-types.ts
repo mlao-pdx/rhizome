@@ -7,11 +7,21 @@ import type {
 import type { DurationSpanValue } from './duration-algebra';
 import type { RuntimeCoercibleOperand } from './target-coercion';
 import type { DurationStep } from './temporal-shift';
-import type { DateInterval, ObsidianPropertyType, QueryArithmeticOperator } from './types';
+import type {
+	DateInterval,
+	NumericInterval,
+	ObsidianPropertyType,
+	QueryArithmeticOperator,
+} from './types';
 
 export type ScalarExprValue =
 	| RuntimeCoercibleOperand
-	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string };
+	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string }
+	| {
+			readonly kind: 'numeric_interval';
+			readonly interval: NumericInterval;
+			readonly raw: string;
+	  };
 
 export type ScalarOutcome =
 	| { readonly state: 'value'; readonly value: ScalarExprValue }
@@ -71,7 +81,10 @@ export type CompiledScalarExpr =
 			readonly singleInterval: DateInterval | null;
 			readonly singleDurationSpan: DurationSpanValue | null;
 			readonly singleDurationSteps: readonly DurationStep[] | null;
-			readonly closedWorldSubject: false;
+			readonly closedWorldSubject: boolean;
+			readonly isExplicitSet?: boolean;
+			readonly isCollection?: boolean;
+			readonly isHeterogeneousArrayLiteral?: boolean;
 	  }
 	| {
 			readonly tier: 2;
@@ -93,6 +106,23 @@ export type CompiledScalarExpr =
 			readonly closedWorldSubject: false;
 	  }
 	| {
+			readonly tier: 2;
+			readonly kind: 'tier2_range';
+			readonly lhs: CompiledScalarExpr;
+			readonly rhs: CompiledScalarExpr;
+			readonly raw: string;
+			readonly timeZone: string;
+			readonly closedWorldSubject: false;
+	  }
+	| {
+			readonly tier: 2;
+			readonly kind: 'tier2_array';
+			readonly elements: readonly CompiledScalarExpr[];
+			readonly closedWorldSubject: false;
+			readonly isExplicitSet: true;
+			readonly isHeterogeneousArrayLiteral: boolean;
+	  }
+	| {
 			readonly tier: 3;
 			readonly kind: 'subject';
 			readonly subject: CompiledSubjectPlan;
@@ -106,6 +136,23 @@ export type CompiledScalarExpr =
 			readonly rhs: CompiledScalarExpr;
 			readonly timeZone: string;
 			readonly closedWorldSubject: boolean;
+	  }
+	| {
+			readonly tier: 3;
+			readonly kind: 'tier3_range';
+			readonly lhs: CompiledScalarExpr;
+			readonly rhs: CompiledScalarExpr;
+			readonly raw: string;
+			readonly timeZone: string;
+			readonly closedWorldSubject: boolean;
+	  }
+	| {
+			readonly tier: 3;
+			readonly kind: 'tier3_array';
+			readonly elements: readonly CompiledScalarExpr[];
+			readonly closedWorldSubject: boolean;
+			readonly isExplicitSet: true;
+			readonly isHeterogeneousArrayLiteral: boolean;
 	  };
 
 export type StaticExprDomainHint = 'number' | 'temporal' | 'duration' | 'checkbox' | 'text' | null;

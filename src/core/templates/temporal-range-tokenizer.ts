@@ -1,13 +1,13 @@
 import { MAX_SAFE_EPOCH_MS, parseSingleTemporalAtom } from '@core/search';
 import { type Context, Drop, Token, TokenKind } from 'liquidjs';
+import { NumericIntervalDrop } from './numeric-interval-drop';
+import { installRhizomeKernelPatches } from './rhizome-kernel-patches';
 import {
 	combineTemporalRange,
-	MAX_RANGE_STEPS,
 	normalizeRelativeTemporalString,
 	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
-import { installRhizomeKernelPatches } from './rhizome-kernel-patches';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 
 const FINITE_NUMBER_STRING_RE = /^[+-]?\d+(?:\.\d+)?$/;
@@ -158,16 +158,7 @@ class RangeRhsDrop extends Drop {
 			!(lhsUnwrapped instanceof TemporalDrop) &&
 			!(rhsUnwrapped instanceof TemporalDrop)
 		) {
-			if (rhsNum < lhsNum) return [];
-			const length = Math.max(0, Math.floor(rhsNum) - Math.floor(lhsNum) + 1);
-			if (length > MAX_RANGE_STEPS) {
-				throw new Error(
-					`Range '${lhsRaw}..${rhsRaw}' exceeds maximum length (${MAX_RANGE_STEPS})`,
-				);
-			}
-			const arr: number[] = [];
-			for (let i = 0; i < length; i++) arr.push(Math.floor(lhsNum) + i);
-			return arr;
+			return new NumericIntervalDrop(lhsNum, rhsNum, `${lhsRaw}..${rhsRaw}`);
 		}
 
 		const { timeZone, referenceTimeMs } = readContextTemporalMeta(effectiveCtx);
@@ -261,6 +252,38 @@ export function getRangeEvaluationCarrier(token: unknown): RangeEvalTokenCarrier
  * so both numeric (`1..10`) and temporal (`@today..@today+7d`, `2026-01..2026-03`) ranges evaluate
  * at render time while `analyzeSync` still inspects `lhsToken` and `rhsToken` variables.
  */
+function validateStaticRangeEndpoints(lhsToken: Token, rhsToken: Token): void {
+	const lhsRaw = lhsToken.getText().trim();
+	const rhsRaw = rhsToken.getText().trim();
+	if (lhsToken.kind === TokenKind.Number && rhsToken.kind === TokenKind.Number) {
+		const lNum = Number(lhsRaw);
+		const rNum = Number(rhsRaw);
+		if (Number.isFinite(lNum) && Number.isFinite(rNum) && lNum > rNum) {
+			const err = new Error(
+				`Reversed numeric range '${lhsRaw}..${rhsRaw}' (start exceeds end). Use ${rhsRaw}..${lhsRaw}`,
+			) as Error & { hint?: string };
+			err.hint = `Use ${rhsRaw}..${lhsRaw}`;
+			throw err;
+		}
+	}
+	const looksTemporal = (raw: string): boolean =>
+		raw.startsWith('@') || /^\d{4}-(?:Q\d|W\d|\d{2})/i.test(raw);
+	const looksFourDigitYear = (tok: Token, raw: string): boolean =>
+		tok.kind === TokenKind.Number && /^\d{4}$/.test(raw);
+	if (
+		(looksTemporal(lhsRaw) || looksFourDigitYear(lhsToken, lhsRaw)) &&
+		(looksTemporal(rhsRaw) || looksFourDigitYear(rhsToken, rhsRaw)) &&
+		(looksTemporal(lhsRaw) || looksTemporal(rhsRaw))
+	) {
+		const refMs = 1_798_545_600_000;
+		const lDrop = coerceNonNumericEndpointToTemporalDrop(lhsRaw, 'UTC', refMs);
+		const rDrop = coerceNonNumericEndpointToTemporalDrop(rhsRaw, 'UTC', refMs);
+		if (lDrop && rDrop && !lhsRaw.startsWith('@') && !rhsRaw.startsWith('@')) {
+			combineTemporalRange(lDrop, rDrop, lhsRaw, rhsRaw);
+		}
+	}
+}
+
 export function createRangeEvaluationToken(
 	input: string,
 	begin: number,
@@ -270,6 +293,7 @@ export function createRangeEvaluationToken(
 	file: string | undefined,
 	isParenthesized: boolean,
 ): Token {
+	validateStaticRangeEndpoints(lhsToken, rhsToken);
 	const meta: RangeTokenMetadata = Object.freeze({
 		lhsRaw: lhsToken.getText().trim(),
 		rhsRaw: rhsToken.getText().trim(),

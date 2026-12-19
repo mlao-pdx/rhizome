@@ -3,6 +3,7 @@ export * from '../scanner/classifier-selector';
 export * from '../scanner/prose-stopwords';
 export * from '../scanner/prose-extractor';
 export * from './collection-schema';
+export * from './comparison-operator';
 export * from './types';
 export * from './epistemic-4vl';
 export * from './prose-radix-trie';
@@ -24,6 +25,7 @@ export {
 	type ScalarExprValue,
 	type ScalarOutcome,
 } from './scalar-expr-plan';
+export * from './set-interval-algebra';
 export * from './query-coercion-diagnostics';
 export { buildVaultFrontmatterEvalOverlay } from './vault-frontmatter-overlay';
 export * from './host-reference';

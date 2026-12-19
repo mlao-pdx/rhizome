@@ -40,13 +40,14 @@ When generating or reviewing Rhizome code, follow these six rules strictly:
 4. **Respect missing and invalid property behavior on `!=` and `not`:**
    - Optional user properties (`.status`, `.(rating > clarity)`) evaluate to four possible outcomes: match (`true`), no match (`false`), vacuous (missing or empty), or invalid (type mismatch).
    - `.status != "done"` and `not (.status == "done")` match **only** notes that define a valid `status` value other than `"done"`. Notes without `status` stay unselected.
-   - To include notes where `status` is missing or blank, write `(.status != "done" or .status is null)`. In Liquid pipelines, `| reject: (.status == "done")` keeps `false`, missing, and invalid items together.
+   - To include notes where `status` is missing or blank, attach `?` on the nullable side (`.status ?!= "done"`, `.due ?<= @today`) or write `(.status != "done" or .status is null)`. In Liquid pipelines, `| reject: (.status == "done")` keeps `false`, missing, and invalid items together.
+   - Use `in` for date-window, range, and set containment (`file.created in @today`, `.priority in 1..3`, `.status in ["active", "review"]`), `overlaps` for shared spans or items, and `==` for exact equality.
 5. **Wrap complex filter arguments in parentheses:** Inside comma-separated filter arguments, surround expressions that use operators or inner `|` pipes in `(...)`, such as `| where: (.due >= @today)` or `| pick: (@item | wikilink) as Note, .due as Due`.
 6. **Never invent syntax from other plugins or retired Liquid forms:**
    - **Never emit Dataview DQL:** No `TABLE`, `LIST`, `TASK`, `FROM`, `WHERE`, `FLATTEN`, `SORT`, or `GROUP BY` keywords.
    - **Never emit Templater or QuickAdd JavaScript:** No `<% tp.* %>`, `app.*`, or `dv.*` scripts.
    - **Never emit retired Liquid tags or filters:** Do not use `{% unless %}` (use `{% if not (...) %}`), `{% comment %}` (use `{% # ... %}`), `{% include %}` (use `{% render %}`), `{% liquid %}` (use `{% rhizome %}`), two-argument `where: "k", "v"` (use `where: (.k == "v")`), `| compact` (use `| where: (@item is not null)`), `| find:` (use `| where: (...) | first`), or `| wikilink: embed: true` (use `| embed`).
-   - **Never emit uppercase boolean operators or `=`:** Use lowercase `and`, `or`, `not`, and double-equals `==`. Put spaces around binary `-` (`.score - 5 > 0`, `@now - 30min`).
+   - **Never emit uppercase boolean operators, `=`, or unspaced `+`/`-`:** Use lowercase `and`, `or`, `not`, and double-equals `==`. Put spaces around binary `+` and `-` (`.score - 5 > 0`, `@today + 7d`, `@now - 30min`), and parenthesize shifted range endpoints (`(@today - 7d)..@today`).
 
 ---
 
@@ -97,6 +98,8 @@ Fetch only the pages relevant to the user's question (every page has a clean Mar
 ### Reference pages
 
 - [`reference/filter-syntax.md`](reference/filter-syntax.md) — `file.*` fields, built-in collections (`tags`, `tasks`, `headings`, `links`, `backlinks`), `.prop` and `.(...)` selectors, comparisons, date/duration math, `is missing` / `is null` / `is invalid`, `{ ... }` collection filters, `->` / `<-` link hops, and `search(...)`.
+- [`reference/sets-and-intervals.md`](reference/sets-and-intervals.md) — `[...]` list literals, `a..b` numeric and date ranges, and `in`, `contains`, `overlaps`, and `==` rules.
+- [`reference/nullable-operators.md`](reference/nullable-operators.md) — Side-placed `?` operators (`?<=`, `?!=`, `?in`, `<=?`, `?==?`) that let missing or empty properties pass cleanly.
 - [`reference/codeblocks-and-inline-expressions.md`](reference/codeblocks-and-inline-expressions.md) — `rhizome` vs. `rhizome-sample`, `from "<path>"` host pinning, `active` / `closed` tab modes, inline `` `◊ ...` `` spans, and editor autocomplete.
 - [`reference/variables-and-system-values.md`](reference/variables-and-system-values.md) — `this`, `query`, `@today` / `@now` anchors, `@active`, `@created`, `@selection`, `@selections`, `@clipboard`, `@loop`, `@item`, `@prev` / `@next`, `@input`, and `@template.folders.*`.
 - [`reference/template-tags.md`](reference/template-tags.md) — `{% query %}`, `{% if %}`, `{% case %}`, `{% for %}`, `{% assign %}`, `{% capture %}`, `{% echo %}`, `{% heading %}`, `{% callout %}`, `{% raw %}`, `{% # ... %}`, `{% rhizome %}`, reusable `partials/` (`{% render %}`), and `layouts/` (`{% layout %}` / `{% block %}`).
@@ -111,6 +114,7 @@ Fetch only the pages relevant to the user's question (every page has a clean Mar
 
 ### Concept explanations
 
-- [`explanation/missing-and-invalid-values.md`](explanation/missing-and-invalid-values.md) — Why `!=` and `not` skip missing and mistyped user properties and how `is` checks opt them in.
+- [`explanation/missing-and-invalid-values.md`](explanation/missing-and-invalid-values.md) — Why `!=` and `not` skip missing and mistyped user properties and how `?` and `is` checks opt them in.
+- [`explanation/intervals-and-containment.md`](explanation/intervals-and-containment.md) — Why `==`, `in`, and `overlaps` have separate meanings on dates, numeric ranges, and lists.
 - [`explanation/why-inline-properties-use-comments.md`](explanation/why-inline-properties-use-comments.md) — How Obsidian `%%...%%` comments keep Reading view and exports clean.
 - [`explanation/reading-sample-walkthroughs.md`](explanation/reading-sample-walkthroughs.md) — How to read and troubleshoot `rhizome-sample` output.

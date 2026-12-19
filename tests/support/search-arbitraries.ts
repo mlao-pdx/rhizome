@@ -52,47 +52,172 @@ function rhsForPropertyTypeArb(
 	propType: ObsidianPropertyType,
 	resolvedConfig: ResolvedEngineConfig,
 	refMs: number,
+	allowNullable = true,
 ): fc.Arbitrary<{ readonly operator: QueryComparisonOperator; readonly rhs: QueryRhsOperandAST }> {
 	if (propType === 'checkbox') {
 		return fc
-			.tuple(fc.constantFrom<'==' | '!='>('==', '!='), fc.boolean())
+			.tuple(
+				allowNullable
+					? fc.constantFrom<QueryComparisonOperator>('==', '!=', '?==', '?!=')
+					: fc.constantFrom<QueryComparisonOperator>('==', '!='),
+				fc.boolean(),
+			)
 			.map(([operator, value]) => ({
 				operator,
 				rhs: { kind: 'boolean', value, raw: String(value) },
 			}));
 	}
 	if (propType === 'number') {
-		return fc
+		const scalarNumArb = fc
 			.tuple(
-				fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
+				allowNullable
+					? fc.constantFrom<QueryComparisonOperator>(
+							'==',
+							'!=',
+							'<',
+							'<=',
+							'>',
+							'>=',
+							'?==',
+							'?!=',
+							'?<=',
+							'?>=',
+						)
+					: fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
 				signedNumberArb,
 			)
 			.map(([operator, value]) => ({
 				operator,
 				rhs: {
-					kind: 'number',
+					kind: 'number' as const,
 					value: value === 0 ? 0 : value,
 					raw: String(value === 0 ? 0 : value),
 				},
 			}));
+		const numRangeArb = fc
+			.tuple(
+				allowNullable
+					? fc.constantFrom<QueryComparisonOperator>('==', '!=', 'in', '?in', '<=', '>=')
+					: fc.constantFrom<QueryComparisonOperator>('==', '!=', 'in', '<=', '>='),
+				fc.integer({ min: -50, max: 50 }),
+				fc.integer({ min: 0, max: 50 }),
+			)
+			.map(([operator, low, span]) => {
+				const high = low + span;
+				const lowRaw = String(low === 0 ? 0 : low);
+				const highRaw = String(high === 0 ? 0 : high);
+				return {
+					operator,
+					rhs: {
+						kind: 'range' as const,
+						lhs: { kind: 'number' as const, value: low === 0 ? 0 : low, raw: lowRaw },
+						rhs: {
+							kind: 'number' as const,
+							value: high === 0 ? 0 : high,
+							raw: highRaw,
+						},
+						raw: `${lowRaw}..${highRaw}`,
+					},
+				};
+			});
+		const numSetArb = fc
+			.tuple(
+				allowNullable
+					? fc.constantFrom<QueryComparisonOperator>('in', '?in', '==', '!=', 'overlaps')
+					: fc.constantFrom<QueryComparisonOperator>('in', '==', '!=', 'overlaps'),
+				fc.array(fc.integer({ min: -20, max: 20 }), { minLength: 1, maxLength: 3 }),
+			)
+			.map(([operator, nums]) => ({
+				operator,
+				rhs: {
+					kind: 'array' as const,
+					elements: nums.map((n) => ({
+						kind: 'number' as const,
+						value: n === 0 ? 0 : n,
+						raw: String(n === 0 ? 0 : n),
+					})),
+					raw: `[${nums.map((n) => String(n === 0 ? 0 : n)).join(', ')}]`,
+				},
+			}));
+		return fc.oneof({ weight: 4, arbitrary: scalarNumArb }, numRangeArb, numSetArb);
 	}
 	if (propType === 'date' || propType === 'datetime') {
-		return fc
+		const singleTempArb = fc
 			.tuple(
-				fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>='),
+				allowNullable
+					? fc.constantFrom<QueryComparisonOperator>(
+							'==',
+							'!=',
+							'<',
+							'<=',
+							'>',
+							'>=',
+							'in',
+							'contains',
+							'overlaps',
+							'?in',
+							'?<=',
+						)
+					: fc.constantFrom<QueryComparisonOperator>(
+							'==',
+							'!=',
+							'<',
+							'<=',
+							'>',
+							'>=',
+							'in',
+							'contains',
+							'overlaps',
+						),
 				printableTemporalLiteralArb(resolvedConfig, refMs),
 			)
 			.map(([operator, raw]) => ({
 				operator,
 				rhs: /^\d{4}$/.test(raw)
-					? { kind: 'number', value: Number(raw), raw }
-					: { kind: 'temporal', raw },
+					? { kind: 'number' as const, value: Number(raw), raw }
+					: { kind: 'temporal' as const, raw },
 			}));
+		const tempRangeArb = (
+			allowNullable
+				? fc.constantFrom<QueryComparisonOperator>('in', 'overlaps', '==', '!=', '?in')
+				: fc.constantFrom<QueryComparisonOperator>('in', 'overlaps', '==', '!=')
+		).map((operator) => ({
+			operator,
+			rhs: {
+				kind: 'range' as const,
+				lhs: { kind: 'temporal' as const, raw: '2026-01-01' },
+				rhs: { kind: 'temporal' as const, raw: '2026-10-22' },
+				raw: '2026-01-01..2026-10-22',
+			},
+		}));
+		return fc.oneof({ weight: 4, arbitrary: singleTempArb }, tempRangeArb);
 	}
 	// text / multitext
 	const strCompareArb = fc
 		.tuple(
-			fc.constantFrom<QueryComparisonOperator>('==', '!=', '<', '<=', '>', '>=', 'contains'),
+			allowNullable
+				? fc.constantFrom<QueryComparisonOperator>(
+						'==',
+						'!=',
+						'<',
+						'<=',
+						'>',
+						'>=',
+						'in',
+						'contains',
+						'?==',
+						'?contains',
+					)
+				: fc.constantFrom<QueryComparisonOperator>(
+						'==',
+						'!=',
+						'<',
+						'<=',
+						'>',
+						'>=',
+						'in',
+						'contains',
+					),
 			quotedValueArb,
 		)
 		.map(([operator, value]) => ({
@@ -104,15 +229,51 @@ function rhsForPropertyTypeArb(
 				raw: encodeDoubleQuoted(value),
 			},
 		}));
-	const regexCompareArb = structuralRegexRhsArb.map((rhs) => ({
-		operator: 'matches' as const,
-		rhs,
-	}));
+	const strSetArb = fc
+		.tuple(
+			allowNullable
+				? fc.constantFrom<QueryComparisonOperator>(
+						'in',
+						'contains',
+						'overlaps',
+						'==',
+						'?in',
+					)
+				: fc.constantFrom<QueryComparisonOperator>('in', 'contains', 'overlaps', '=='),
+			fc.array(fc.constantFrom('done', 'open', 'work', 'sprint'), {
+				minLength: 1,
+				maxLength: 3,
+			}),
+		)
+		.map(([operator, vals]) => ({
+			operator,
+			rhs: {
+				kind: 'array' as const,
+				elements: vals.map((v) => ({
+					kind: 'string' as const,
+					value: v,
+					quoted: true as const,
+					raw: encodeDoubleQuoted(v),
+				})),
+				raw: `[${vals.map(encodeDoubleQuoted).join(', ')}]`,
+			},
+		}));
+	const regexCompareArb = fc
+		.tuple(
+			allowNullable
+				? fc.constantFrom<QueryComparisonOperator>('matches', '?matches')
+				: fc.constant<QueryComparisonOperator>('matches'),
+			structuralRegexRhsArb,
+		)
+		.map(([operator, rhs]) => ({
+			operator,
+			rhs,
+		}));
 	const nullEqArb = fc.constantFrom<'==' | '!='>('==', '!=').map((operator) => ({
 		operator,
 		rhs: { kind: 'null' as const },
 	}));
-	return fc.oneof({ weight: 4, arbitrary: strCompareArb }, regexCompareArb, nullEqArb);
+	return fc.oneof({ weight: 4, arbitrary: strCompareArb }, strSetArb, regexCompareArb, nullEqArb);
 }
 
 export const printableTagFilterArb: fc.Arbitrary<TagFilterNode> = fc
@@ -158,7 +319,7 @@ export function printableClosedWorldAtomArb(
 				rawPath: `file.${field}`,
 			};
 			return fc.oneof(
-				rhsForPropertyTypeArb(propType, resolvedConfig, refMs).map(
+				rhsForPropertyTypeArb(propType, resolvedConfig, refMs, false).map(
 					({ operator, rhs }): PredicateNode => ({
 						type: 'PREDICATE',
 						predicate: {
@@ -187,7 +348,7 @@ export function printableClosedWorldAtomArb(
 					type: 'PREDICATE',
 					predicate: { kind: 'bare', subject: subj },
 				}),
-				rhsForPropertyTypeArb('multitext', resolvedConfig, refMs).map(
+				rhsForPropertyTypeArb('multitext', resolvedConfig, refMs, false).map(
 					({ operator, rhs }): PredicateNode => ({
 						type: 'PREDICATE',
 						predicate: {

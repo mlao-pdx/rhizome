@@ -1,7 +1,7 @@
 import { compareFolderPathsNaturally } from './folder-sort';
 import type { TemplateFolderConfig } from './types';
 
-export const DEFAULT_RHIZOME_FOLDER = '◊Rhizome';
+export const DEFAULT_RHIZOME_FOLDER = 'Rhizome';
 export const BLOCKED_PATH_SENTINEL = '__rhizome_blocked_path__';
 
 const DEFAULT_LOGS_FOLDER = `${DEFAULT_RHIZOME_FOLDER}/logs`;

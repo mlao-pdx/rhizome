@@ -1,12 +1,52 @@
-import type { Digest64 } from '../hash/xxhash64';
 import type {
 	FileScalarFieldName,
 	ObjectCollectionName,
 	StringCollectionName,
 } from './collection-schema';
 import type { EpistemicStateKeyword } from './epistemic-4vl';
+import {
+	TASK_PRIORITY_RANK,
+	type BacklinkRef,
+	type DocumentDiagnostic,
+	type DocumentDiagnosticCode,
+	type NormalizedAliasLocation,
+	type NormalizedBlock,
+	type NormalizedDocument,
+	type NormalizedFileInfo,
+	type NormalizedHeading,
+	type NormalizedLink,
+	type NormalizedLocations,
+	type NormalizedPropertyLocation,
+	type NormalizedTagLocation,
+	type NormalizedTask,
+	type ObsidianPosInput,
+	type PropertyOccurrence,
+	type TaskPriority,
+	type TaskStatus,
+} from './normalized-document-types';
 import type { ProseIndex } from './prose-index';
 import type { DurationUnit } from './temporal-shift';
+
+export {
+	TASK_PRIORITY_RANK,
+	type BacklinkRef,
+	type DocumentDiagnostic,
+	type DocumentDiagnosticCode,
+	type NormalizedAliasLocation,
+	type NormalizedBlock,
+	type NormalizedDocument,
+	type NormalizedFileInfo,
+	type NormalizedHeading,
+	type NormalizedLink,
+	type NormalizedLocations,
+	type NormalizedPropertyLocation,
+	type NormalizedTagLocation,
+	type NormalizedTask,
+	type ObsidianPosInput,
+	type PropertyOccurrence,
+	type TaskPriority,
+	type TaskStatus,
+};
 
 /** Shared zero-allocation frozen empty array singleton across all `@core` and `@adapters` collections. */
 export const EMPTY_FROZEN_ARRAY: readonly never[] = Object.freeze([]);
@@ -158,179 +198,6 @@ export type PropertySource = 'frontmatter' | 'dataview' | 'rhizome';
 
 export type TagSource = PropertySource | 'inline';
 
-export interface ObsidianPosInput {
-	readonly start: {
-		readonly line: number;
-		readonly col: number;
-		readonly offset: number;
-	};
-	readonly end: {
-		readonly line: number;
-		readonly col: number;
-		readonly offset: number;
-	};
-}
-
-export interface PropertyOccurrence {
-	key: string; // Normalized: rawKey.trim().toLowerCase()
-	rawKey: string; // Key casing as provided in cache/inline
-	contexts: readonly string[]; // Classifier contexts (EMPTY_FROZEN_ARRAY when none)
-	tags: readonly string[]; // Attributed '#'-stripped tags (EMPTY_FROZEN_ARRAY when none)
-	source: PropertySource;
-	origin: string; // Canonical target: "Folder/Note.md" | "Folder/Note.md#Heading" | "Folder/Note.md#^blockId"
-	line: number | null; // Positive safe integer (1-based) when available; null otherwise
-	propertyType: ObsidianPropertyType;
-	rawValue: SanitizedScalar | SanitizedScalar[];
-	typedValues: TypedPropertyValue[];
-}
-
-export type DocumentDiagnosticCode =
-	'DOC_REVERSED_DATE_RANGE' | 'DOC_SKIPPED_DATE' | 'DOC_INVALID_PROPERTY_VALUE';
-
-/**
- * Pure POJO diagnostic for a malformed property value on a `NormalizedDocument`.
- * Emitted in occurrence order and array-element order (one diagnostic per invalid scalar element).
- * Uses `null` instead of `undefined` for strict LiquidJS template compatibility.
- */
-export interface DocumentDiagnostic {
-	code: DocumentDiagnosticCode;
-	filePath: string;
-	fileBasename: string;
-	propertyKey: string;
-	rawKey: string;
-	rawValue: string;
-	expectedType: ObsidianPropertyType;
-	source: PropertySource;
-	line: number | null;
-	occurrenceIndex: number;
-	valueIndex: number;
-	issue: string;
-	hint: string | null;
-}
-
-export interface NormalizedFileInfo {
-	path: string;
-	parent: string; // "" for vault root
-	name: string; // Full filename including extension (e.g. "Design.md")
-	basename: string;
-	extension: string; // Lowercase dot-stripped extension (e.g. "md", "" when none)
-	created: string; // Minute-grain ISO-8601 datetime ("YYYY-MM-DDTHH:mm") in normalization timeZone
-	modified: string; // Minute-grain ISO-8601 datetime ("YYYY-MM-DDTHH:mm") in normalization timeZone
-	size: number; // Safe integer >= 0 (bytes)
-}
-
-export interface NormalizedHeading {
-	text: string;
-	level: 1 | 2 | 3 | 4 | 5 | 6;
-	origin: string; // Canonical target: "Folder/Note.md#Heading" | "Folder/Note.md"
-}
-
-export interface NormalizedBlock {
-	id: string;
-	origin: string; // Canonical target: "Folder/Note.md#^id" | "Folder/Note.md"
-}
-
-export interface NormalizedLink {
-	target: string; // Canonical destination: (path ?? rawTarget) + subpath
-	path: string | null; // Vault path via resolveLinkPath(), or null if unresolved
-	subpath: string; // "#Heading" or "^block", or ""
-	label: string | null; // Explicit authored alias ("Alias" in [[Note|Alias]]), or null when unaliased
-	source: 'frontmatter' | 'inline' | 'embed';
-	readonly property: string | null; // Trimmed authored-case property key, or null for prose links and embeds
-	origin: string; // Canonical target: "Folder/Note.md#^BlockId" | "Folder/Note.md#Heading" | "Folder/Note.md"
-}
-
-export interface NormalizedTagLocation {
-	readonly tag: string; // Authored-case tag with leading '#' stripped
-	readonly source: TagSource;
-	readonly origin: string; // Canonical target string
-}
-
-export interface NormalizedAliasLocation {
-	readonly alias: string; // Authored-case alias string
-	readonly source: PropertySource;
-	readonly origin: string; // Canonical target string
-}
-
-export interface NormalizedPropertyLocation {
-	readonly property: string; // Trimmed authored-case property key
-	readonly contexts: readonly string[]; // Classifier contexts (EMPTY_FROZEN_ARRAY when none)
-	readonly tags: readonly string[]; // Attributed '#'-stripped tags (EMPTY_FROZEN_ARRAY when none)
-	readonly value: SanitizedScalar | SanitizedScalar[]; // Sanitized per-occurrence value (vacuous scalar -> null)
-	readonly source: PropertySource;
-	readonly origin: string; // Canonical target string
-}
-
-export interface NormalizedLocations {
-	readonly aliases: readonly NormalizedAliasLocation[];
-	readonly tags: readonly NormalizedTagLocation[];
-	readonly properties: readonly NormalizedPropertyLocation[];
-}
-
-export type TaskStatus = 'todo' | 'in_progress' | 'on_hold' | 'done' | 'cancelled' | 'non_task';
-
-export type TaskPriority = 'highest' | 'high' | 'medium' | 'normal' | 'low' | 'lowest';
-
-export const TASK_PRIORITY_RANK: Readonly<Record<TaskPriority, number>> = Object.freeze({
-	highest: 0,
-	high: 1,
-	medium: 2,
-	normal: 3,
-	low: 4,
-	lowest: 5,
-});
-
-export interface NormalizedTask {
-	readonly text: string; // Description with 11 signifiers + trailing ^block-id stripped
-	readonly status: TaskStatus;
-	readonly symbol: string; // Raw 1-char checkbox symbol inside [...]
-	readonly done: boolean; // status === 'done' || status === 'cancelled' || status === 'non_task'
-	readonly priority: TaskPriority;
-	readonly due: string | null; // YYYY-MM-DD
-	readonly scheduled: string | null; // YYYY-MM-DD
-	readonly start: string | null; // YYYY-MM-DD
-	readonly created: string | null; // YYYY-MM-DD
-	readonly completed: string | null; // YYYY-MM-DD (from ✅ or [completion::])
-	readonly cancelled: string | null; // YYYY-MM-DD (from ❌ or [cancelled::])
-	readonly repeat: string | null;
-	readonly id: string | null; // 🆔 or [id::]
-	readonly dependsOn: readonly string[]; // ⛔ or [dependsOn::], EMPTY_FROZEN_ARRAY default
-	readonly tags: readonly string[]; // Authored-case, '#'-stripped, deduplicated tags on task line (EMPTY_FROZEN_ARRAY default)
-	readonly origin: string; // Canonical target string
-}
-
-/**
- * A single resolved backlink: a source note that links to the document it is attached to.
- */
-export interface BacklinkRef {
-	readonly path: string;
-	readonly count: number;
-	readonly origin: string;
-}
-
-export interface NormalizedDocument {
-	/** Fingerprint of the `ResolvedEngineConfig` (`timeZone` + `propertyTypes`) used to normalize this document */
-	normalizationFingerprint: string;
-	file: NormalizedFileInfo;
-	aliases: readonly string[]; // Authored-case, deduplicated aliases in first-seen order across all occurrences
-	tags: readonly string[]; // Authored-case, '#'-stripped, deduplicated, sorted set of tags across all occurrences
-	cssclasses: readonly string[];
-	headings: readonly NormalizedHeading[];
-	links: readonly NormalizedLink[]; // Outgoing links (frontmatterLinks + inline links, excluding embeds)
-	embeds: readonly NormalizedLink[]; // Outgoing embeds
-	blocks: readonly NormalizedBlock[];
-	tasks: readonly NormalizedTask[]; // Tasks extracted from the note body in line order
-	propertyOccurrences: readonly PropertyOccurrence[]; // Cache-level occurrence stream
-	aliasLocationTuples: readonly string[]; // Flat 3-tuples: [alias0, source0, origin0, ...]
-	tagLocationTuples: readonly string[]; // Flat 3-tuples: [tag0, source0, origin0, ...]
-	coreDigest: Digest64; // Precomputed Stage-0/1 intrinsic note-state digest
-	locationsDigest: Digest64; // Precomputed Stage-2 provenance occurrences digest
-	topologyDigest: Digest64; // Precomputed sweep-line interval boundary topology digest
-	diagnostics: readonly DocumentDiagnostic[]; // Non-fatal document property diagnostics
-	/** Resolved backlinks attached downstream by the adapter; optional for pure test fixtures. */
-	backlinks?: readonly BacklinkRef[];
-}
-
 // ============================================================================
 // AST, CONFIG, PREPARED QUERY & EVALUATION REPORT TYPES
 // ============================================================================
@@ -449,8 +316,19 @@ export type QuerySubjectAST =
 			readonly span?: SourceSpan;
 	  };
 
-export type QueryComparisonOperator =
-	'==' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'matches';
+import type {
+	NumericInterval,
+	ParsedComparisonOperator,
+	QueryBaseComparisonOperator,
+	QueryComparisonOperator,
+} from './comparison-operator';
+
+export type {
+	NumericInterval,
+	ParsedComparisonOperator,
+	QueryBaseComparisonOperator,
+	QueryComparisonOperator,
+};
 
 export type QueryArithmeticOperator = '*' | '/' | '%' | '+' | '-';
 
@@ -520,6 +398,20 @@ export type QueryScalarExpr =
 			readonly lhs: QueryScalarExpr;
 			readonly rhs: QueryScalarExpr;
 			readonly parenthesized?: boolean;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'range';
+			readonly lhs: QueryScalarExpr;
+			readonly rhs: QueryScalarExpr;
+			readonly raw: string;
+			readonly parenthesized?: boolean;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'array';
+			readonly elements: readonly QueryScalarExpr[];
+			readonly raw: string;
 			readonly span?: SourceSpan;
 	  };
 
@@ -602,7 +494,19 @@ export interface PropertyGraphFilterNode {
 export type ScopeOperator = ':' | '=' | '==' | '!=' | '<' | '>' | '<=' | '>=';
 
 export type PropertyOperator =
-	'EXISTS' | 'EMPTY' | ':' | '=' | '==' | '!=' | '<' | '>' | '<=' | '>=';
+	| 'EXISTS'
+	| 'EMPTY'
+	| ':'
+	| '='
+	| '=='
+	| '!='
+	| '<'
+	| '>'
+	| '<='
+	| '>='
+	| 'in'
+	| 'contains'
+	| 'overlaps';
 
 export type DiagnosticSeverity = 'error' | 'warning' | 'hint';
 
@@ -619,6 +523,9 @@ export type DiagnosticCode =
 	| 'WARN_MISSING_THIS_VALUE'
 	| 'WARN_THIS_TYPE_MISMATCH'
 	| 'WARN_FUZZY_ON_PREFIX_ONLY'
+	| 'WARN_GRAIN_MISMATCH_EQ'
+	| 'WARN_CONTRADICTORY_NULL_CHECK'
+	| 'WARN_REDUNDANT_NULL_CHECK'
 	| 'HINT_PROP_NEQ_EXISTENCE'
 	| 'HINT_PROPERTY_MATCHES_SCOPE'
 	| 'HINT_AMBIGUOUS_PRECEDENCE'

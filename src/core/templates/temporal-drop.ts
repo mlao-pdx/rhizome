@@ -29,10 +29,9 @@ const GRAIN_RANK: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 });
 
 const BARE_RELATIVE_ATOM_RE =
-	/^(?:(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:[+-]\d+(?:ms|min|mo|y|q|w|d|h|m|s))?|(?:today|yesterday|tomorrow|(?:last|this|next)day)[+-]\d+)$/i;
+	/^(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))$/i;
 
-const NOW_COARSE_RAW_RE = /^@?now(?:[+-]\d+(?:h|min|m|d|w|mo|q|y))?$/i;
-const COMPACT_OFFSET_TAIL_RE = /[+-]\d+(ms|min|mo|y|q|w|d|h|m|s)$/i;
+const NOW_COARSE_RAW_RE = /^@?now$/i;
 
 /**
  * Maximum number of elements materialized by a temporal or numeric range in Liquid templates.
@@ -134,9 +133,6 @@ function inferIntervalDisplayMeta(
 		if (NOW_COARSE_RAW_RE.test(raw)) {
 			return { displayGrain: 'minute', isRange: false };
 		}
-		if (/^@?now[+-]\d+s$/i.test(raw)) {
-			return { displayGrain: 'second', isRange: false };
-		}
 		return { displayGrain: 'ms', isRange: false };
 	}
 	if (interval.grain === 'range') {
@@ -172,17 +168,6 @@ function inferIntervalDisplayMeta(
 					};
 				}
 			}
-		}
-		const tailMatch = COMPACT_OFFSET_TAIL_RE.exec(raw);
-		if (tailMatch) {
-			const u = tailMatch[1]!.toLowerCase();
-			if (u === 'ms') return { displayGrain: 'ms', isRange: true };
-			if (u === 's') return { displayGrain: 'second', isRange: true };
-			if (u === 'h' || u === 'min' || u === 'm') {
-				return { displayGrain: 'minute', isRange: true };
-			}
-			if (u === 'mo') return { displayGrain: 'month', isRange: true };
-			if (u === 'q') return { displayGrain: 'quarter', isRange: true };
 		}
 		return { displayGrain: 'day', isRange: true };
 	}

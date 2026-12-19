@@ -42,6 +42,7 @@ One-time templates live inside `<Rhizome folder>/templates/` and create or updat
   - **Without `{% target %}`:** All `rhizome` and `rhizome-sample` codeblocks combine into one new note (`untitled.md`, `untitled 1.md`, …) separated by blank lines, sharing `@input`, `{% heading %}` depth, staged `{% frontmatter %}`, and `{% cursor %}` selections.
 - **Insert from template:** Templates appear in the **Insert from template** picker only when they contain at least one codeblock without `{% target %}`. For each editor selection in top-to-bottom order, Rhizome resets `@input` and `@created`, stages any `{% target %}` companion notes, merges any non-target `{% frontmatter %}` onto the active note, and applies all replacements in one undo step (`Cmd+Z` / `Ctrl+Z`).
 - **Frontmatter-only `"prepend"` and `"append"` updates:** When an update block outputs empty body text (updating only YAML via `{% frontmatter %}`), Rhizome updates the YAML frontmatter without adding blank lines to the note body.
+- **Automatic table-pipe escaping on inline `◊` spans:** When a one-time template outputs a single-line `` `◊ ...` `` inline expression inside a Markdown table row, Rhizome escapes unescaped `|` filter pipes as `\|` automatically so the table column stays intact (leaving already escaped `\|`, non-`◊` code spans, fenced code blocks, and `{% raw %}` blocks unchanged).
 - **Pre-flight conflict check:** Before writing any files, Rhizome verifies that no parent folder segment is occupied by an existing file and that paths never escape into `<Rhizome folder>/logs/`, `.obsidian`, or `..`. Existing parent folder capitalization on disk is preserved automatically.
 
 ### Append-to-marker example
@@ -54,7 +55,7 @@ One-time templates live inside `<Rhizome folder>/templates/` and create or updat
 %% ◊append — entries %%
 ```
 
-**Template: `◊Rhizome/templates/Quick Log.md`**
+**Template: `Rhizome/templates/Quick Log.md`**
 
 ````markdown
 ```rhizome active

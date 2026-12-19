@@ -49,7 +49,7 @@ function byteLength(str: string): number {
  *
  * @remarks
  * (design, 2026-11-29) Writes Markdown table segments under
- * `<rhizomeFolder>/logs/<epochMs>.md` (defaulting to `◊Rhizome/logs/<epochMs>.md`)
+ * `<rhizomeFolder>/logs/<epochMs>.md` (defaulting to `Rhizome/logs/<epochMs>.md`)
  * with `◊Rhizome: \{ "001": ... \}` frontmatter, coalescing burst writes via a
  * short debounce, opening a new `<epochMs>.md` segment whenever the active file
  * would exceed 512 KB, and lazily creating/removing `<rhizomeFolder>/logs`.
@@ -86,10 +86,10 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 	) {
 		const trimmed = pluginName.trim() || 'Rhizome';
 		const normalizedTitle = `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}`;
-		this.defaultRootPath = normalizePath(`◊${normalizedTitle}`);
+		this.defaultRootPath = normalizePath(normalizedTitle);
 	}
 
-	/** Live normalized Rhizome root folder path (defaults to `◊Rhizome`). */
+	/** Live normalized Rhizome root folder path (defaults to `Rhizome`). */
 	get systemRootPath(): string {
 		const settings = this.getSettings();
 		const configDir = (this.app.vault as { configDir?: string }).configDir;

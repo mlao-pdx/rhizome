@@ -23,11 +23,11 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 	it('renders Summary + 1.-numbered Steps + Things to Check, summarizes loops once, expands Simple partials on 1st call & collapses 2nd+, expands Complex partials on 2nd+ calls, and checks caller scope, shadowing, & null @template.*', async () => {
 		const files = new Map<string, string>([
 			[
-				'◊Rhizome/partials/card.md',
+				'Rhizome/partials/card.md',
 				'```rhizome\n- {{ item.file.basename }} (leak={{ outer_secret }} typo={{ non_existent_global }})\n{% assign shadow_var = "shadow" %}\n{% frontmatter "touched" as status %}\n```',
 			],
 			[
-				'◊Rhizome/partials/complex.md',
+				'Rhizome/partials/complex.md',
 				'```rhizome\n{% if flag %}{{ @template.file.basename }}{% endif %}\n```',
 			],
 		]);
@@ -104,7 +104,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		);
 		// Nested isolated scope callout indented at childIndent under 1. Render partial
 		expect(plan.calloutMarkdown).toContain(
-			'[!abstract]- Partial [[◊Rhizome/partials/card.md]] (isolated scope)',
+			'[!abstract]- Partial [[Rhizome/partials/card.md]] (isolated scope)',
 		);
 		expect(plan.calloutMarkdown).toContain(
 			'References caller variable(s) `outer_secret` without passing them via `{% render %}`; they evaluate to `null` inside this partial.',
@@ -117,7 +117,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		// Complex partial expands on BOTH 1st and 2nd static occurrences and flags null `@template.*`
 		expect(
 			plan.calloutMarkdown.match(
-				/\[!abstract\]- Partial \[\[◊Rhizome\/partials\/complex\.md\]\] \(isolated scope\)/g,
+				/\[!abstract\]- Partial \[\[Rhizome\/partials\/complex\.md\]\] \(isolated scope\)/g,
 			),
 		).toHaveLength(2);
 		expect(plan.calloutMarkdown).toContain('**Null `@template` Read**');
@@ -126,11 +126,11 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 	it('inverts {% layout %} frames, supports anonymous {% block %} child content & non-orphan {% capture %}, flags orphaned named-only layout content, floats Things to Check first on failure, and force-expands failing 2nd+ {% render %} call sites', async () => {
 		const files = new Map<string, string>([
 			[
-				'◊Rhizome/layouts/named-only.md',
+				'Rhizome/layouts/named-only.md',
 				'```rhizome\n# Frame\n{% block header %}Default Header{% endblock %}\n{% block body %}{% endblock %}\n```',
 			],
 			[
-				'◊Rhizome/layouts/anon-slot.md',
+				'Rhizome/layouts/anon-slot.md',
 				'```rhizome\n# Wrapper\n{% block %}{% endblock %}\n```',
 			],
 		]);
@@ -205,7 +205,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 
 		// Force-expand 2nd Simple {% render %} call site when runtime error occurs inside it, with Things to Check floated first
 		const simpleBoomFiles = new Map<string, string>([
-			['◊Rhizome/partials/simple-boom.md', '```rhizome\n{{ start_d..end_d }}\n```'],
+			['Rhizome/partials/simple-boom.md', '```rhizome\n{{ start_d..end_d }}\n```'],
 		]);
 		const fail2Source = [
 			"{% render 'simple-boom', start_d: '2026-10-01', end_d: '2026-10-05' %}",
@@ -249,7 +249,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		// Missing pinned `fromPath`, static query inside `{% if %}`, and `LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING`
 		const interactiveFiles = new Map<string, string>([
 			[
-				'◊Rhizome/layouts/prompted.md',
+				'Rhizome/layouts/prompted.md',
 				'```rhizome\n{% prompt text: "" as name %}{% block b %}{% endblock %}\n```',
 			],
 		]);
@@ -281,7 +281,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 	it('explains flatten, avg, min, max, group, cumulative, window, and content without flagging item-scoped expressions as outer caller leaks', async () => {
 		const files = new Map<string, string>([
 			[
-				'◊Rhizome/partials/summary.md',
+				'Rhizome/partials/summary.md',
 				[
 					'```rhizome',
 					'{{ rows | group: status, sum: hours, avg: hours as mean | table }}',

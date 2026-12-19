@@ -122,7 +122,7 @@
 <path d="M424 41h0"></path>
 <rect x="356" y="30" width="68" height="22" rx="10" ry="10"></rect>
 <text x="390" y="45" topRuleName="searchArg" dslRuleName="consume" tokenName="NumberLiteral" label="number">number</text>
-<title>(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])</title>
+<title>(?:0|[1-9]\d*)(?:\.(?!\.)\d+)?(?:[eE][+-]?\d+)?(?![a-zA-Z0-9_])</title>
 </g>
 <path d="M424 41h10"></path>
 </g>

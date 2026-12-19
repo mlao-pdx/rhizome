@@ -154,9 +154,30 @@ export function formatDateIntervalWindow(
 	const rawCode = formatInlineCode(interval.raw);
 
 	switch (operator) {
-		case ':':
 		case '=':
 		case '==':
+			return {
+				grain: interval.grain,
+				utcWindow,
+				localWindow,
+				inequality: 'D.start === Q.start && D.end === Q.end',
+				description: 'note interval D has identical start and end bounds to query window Q',
+				plainEnglish:
+					interval.grain === 'ms'
+						? `is exactly ${startReadable}`
+						: `matches the exact ${interval.grain} window ${startReadable} to ${endReadable} (${rawCode})`,
+			};
+		case '!=':
+			return {
+				grain: interval.grain,
+				utcWindow,
+				localWindow,
+				inequality: 'D.start !== Q.start || D.end !== Q.end',
+				description: 'note interval D does not have identical bounds to query window Q',
+				plainEnglish: `does not match the exact ${interval.grain} window ${startReadable} to ${endReadable} (${rawCode})`,
+			};
+		case ':':
+		case 'in':
 			return {
 				grain: interval.grain,
 				utcWindow,
@@ -168,14 +189,23 @@ export function formatDateIntervalWindow(
 						? `is exactly ${startReadable}`
 						: `falls within ${startReadable} to ${endReadable} (${interval.grain} window for ${rawCode})`,
 			};
-		case '!=':
+		case 'contains':
 			return {
 				grain: interval.grain,
 				utcWindow,
 				localWindow,
-				inequality: 'D.start < Q.start || D.end > Q.end',
-				description: 'note interval D is not contained within query window Q',
-				plainEnglish: `falls outside ${startReadable} to ${endReadable} (${interval.grain} window for ${rawCode})`,
+				inequality: 'Q.start >= D.start && Q.end <= D.end',
+				description: 'note interval D contains query window Q',
+				plainEnglish: `covers ${startReadable} to ${endReadable} (${interval.grain} window for ${rawCode})`,
+			};
+		case 'overlaps':
+			return {
+				grain: interval.grain,
+				utcWindow,
+				localWindow,
+				inequality: 'D.start < Q.end && Q.start < D.end',
+				description: 'note interval D overlaps query window Q',
+				plainEnglish: `overlaps ${startReadable} to ${endReadable} (${interval.grain} window for ${rawCode})`,
 			};
 		case '<':
 			return {

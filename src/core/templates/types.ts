@@ -72,18 +72,13 @@ export type {
  */
 export const GROUP_BY_BUCKET_SYMBOL = Symbol.for('rhizome.groupByBucket');
 
-/**
- * Shared frozen null-prototype base for `VaultQueryMatch` and `TemplateMetadataObject`,
- * providing a non-enumerable Stage-2 `locations` getter while blocking `Object.prototype` access.
- */
+/** Shared frozen null-prototype base for `VaultQueryMatch` and `TemplateMetadataObject`. */
 export const NULL_MATCH_PROTO: object = Object.freeze(
 	Object.defineProperty(Object.create(null) as object, 'locations', {
 		enumerable: false,
 		configurable: false,
 		get(this: unknown): NormalizedLocations {
-			if (typeof this !== 'object' || this === null) {
-				return EMPTY_FROZEN_LOCATIONS;
-			}
+			if (typeof this !== 'object' || this === null) return EMPTY_FROZEN_LOCATIONS;
 			const doc = getMatchDocument(this);
 			return doc !== undefined ? getOrBuildFrozenLocations(doc) : EMPTY_FROZEN_LOCATIONS;
 		},
@@ -319,7 +314,11 @@ export type TemplateDiagnosticCode =
 	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING'
 	| 'ICON_FALLBACK_WARNING'
 	| 'CONTENT_TRANSCLUSION_WARNING'
-	| 'CONTENT_INLINE_WARNING';
+	| 'CONTENT_INLINE_WARNING'
+	| 'WARN_GRAIN_MISMATCH_EQ'
+	| 'WARN_CONTRADICTORY_NULL_CHECK'
+	| 'WARN_REDUNDANT_NULL_CHECK'
+	| 'HINT_PROP_NEQ_EXISTENCE';
 
 /**
  * Pure POJO diagnostic describing a template-level or query-level syntax, argument, duplicate-name,

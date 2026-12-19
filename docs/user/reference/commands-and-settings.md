@@ -46,7 +46,7 @@ Open the Obsidian Command Palette (`Ctrl+P` / `Cmd+P`) and search for **Rhizome*
 
 ### Example
 
-**Template: `◊Rhizome/templates/Project.md`**
+**Template: `Rhizome/templates/Project.md`**
 
 ````markdown
 ```rhizome active
@@ -81,7 +81,7 @@ Configure Rhizome under **Settings → Rhizome**:
 
 | Setting                                          | Default                          | Description                                                                                                                                                                                                                                                |
 | :----------------------------------------------- | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Rhizome folder**                               | `◊Rhizome`                       | Vault-relative root folder holding `templates/`, `partials/`, `layouts/`, and `logs/`. Notes inside this folder are excluded from vault queries.                                                                                                           |
+| **Rhizome folder**                               | `Rhizome`                        | Vault-relative root folder holding `templates/`, `partials/`, `layouts/`, and `logs/`. Notes inside this folder are excluded from vault queries.                                                                                                           |
 | **Default new-note folder**                      | **Notebook Navigator selection** | Highest-priority location used when creating new notes from templates (**Notebook Navigator selection**, **Obsidian Files setting**, **Active note folder**, or **Fallback folder**, falling back down the list in order).                                 |
 | **Fallback new-note folder**                     | `Vault root (/)`                 | Vault-relative folder used when higher-priority folder sources do not resolve to a location (leave empty or enter `/` for the vault root; non-existent subfolders are created when a template saves a note).                                               |
 | **Folder templates**                             | _(empty)_                        | Maps non-root vault folders (sorted naturally) to templates in `<Rhizome folder>/templates/`. Subfolders inherit their deepest mapped parent folder; if a mapped template is later moved or deleted, Rhizome shows a notice and opens the template picker. |

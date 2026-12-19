@@ -1,6 +1,7 @@
 import type { ExplainListItem } from '../templates/explain/list-formatter';
 import { walkScalarExpr } from './ast-utils';
 import type { ObjectCollectionName } from './collection-schema';
+import { parseComparisonOperator } from './comparison-operator';
 import { describeClassifierPhrase } from './explain-concepts';
 import {
 	describeHopBounds,
@@ -145,6 +146,8 @@ function buildPredicateExplainItem(
 
 	const divSkipNote = hasDivOrMod ? ' (division or modulo by `0` also skips matching)' : '';
 
+	const parsedOp = parseComparisonOperator(predicate.operator);
+
 	if (predicate.lhs.kind === 'subject' && !rhsHasSubj) {
 		const inferred = inferOperandExpectedType(predicate.rhs, ctx);
 		const info = resolveSubjectDetails(predicate.lhs.subject, collectionCtx, ctx, inferred);
@@ -155,28 +158,44 @@ function buildPredicateExplainItem(
 			collectionCtx,
 			ctx,
 		);
+		const missingSentence = parsedOp?.lhsNullable
+			? `Notes where this property is missing or empty also match because of left-side \`?\` (unusable values${divSkipNote} still do not match).`
+			: `Notes where this property is missing or unusable${divSkipNote} do not match.`;
 		return {
 			lead: info.isUserProperty
-				? `**${info.kindTitle} ${sliceCode}**: Reads ${info.phrase} (${info.originNote}) and matches when at least one value ${cond}. Notes where this property is missing or unusable${divSkipNote} do not match.${diagBadge}`
+				? `**${info.kindTitle} ${sliceCode}**: Reads ${info.phrase} (${info.originNote}) and matches when at least one value ${cond}. ${missingSentence}${diagBadge}`
 				: `**${info.kindTitle} ${sliceCode}**: Checks ${info.phrase} (${info.originNote}) and matches when it ${cond}.${diagBadge}`,
 		};
 	}
 
-	if (!lhsHasSubj && rhsHasSubj && (predicate.operator === '==' || predicate.operator === '!=')) {
+	if (
+		!lhsHasSubj &&
+		rhsHasSubj &&
+		(parsedOp?.baseOp === 'in' || parsedOp?.baseOp === '==' || parsedOp?.baseOp === '!=')
+	) {
 		const lhsInterval = tryFoldStaticInterval(predicate.lhs, 'date', ctx);
 		let lhsDesc = describeScalarExpr(predicate.lhs, collectionCtx, ctx);
 		if (lhsInterval !== null) {
 			ctx.concepts.add('temporal-intervals');
 			const win = formatDateIntervalWindow(
 				lhsInterval,
-				'==',
+				parsedOp.baseOp === 'in' ? 'in' : '==',
 				ctx.effectiveConfig.timeZone,
 			).localWindow;
 			lhsDesc = `${formatInlineCode(formatRhsOperandDisplay(predicate.lhs))} (${win})`;
 		}
 		const rhsDesc = describeScalarExpr(predicate.rhs, collectionCtx, ctx);
-		const verb = predicate.operator === '==' ? 'falls inside' : 'falls outside';
-		const tail = hasUserProp ? ' Notes with missing or unusable values do not match.' : '';
+		const verb =
+			parsedOp.baseOp === 'in'
+				? 'falls inside'
+				: parsedOp.baseOp === '=='
+					? 'matches'
+					: 'does not match';
+		const tail = hasUserProp
+			? parsedOp.rhsNullable
+				? ' Notes where the right-hand property is missing or empty also match because of right-side `?`.'
+				: ' Notes with missing or unusable values do not match.'
+			: '';
 		return {
 			lead: `**Window containment ${sliceCode}**: Matches when ${lhsDesc} ${verb} ${rhsDesc}.${tail}${diagBadge}`,
 		};

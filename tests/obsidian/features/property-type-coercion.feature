@@ -92,7 +92,7 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
       Then the query matches should be:
         | path                        |
         | Test/coerce/book-inline.md  |
-      When I query notes matching '.bddSuite == "coerce-1-5" and .bddRead == true and .bddDue == 2026'
+      When I query notes matching '.bddSuite == "coerce-1-5" and .bddRead == true and .bddDue in 2026'
       Then the query matches should be:
         | path                        |
         | Test/coerce/book-high.md    |

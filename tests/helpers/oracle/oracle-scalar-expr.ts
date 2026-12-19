@@ -5,9 +5,9 @@ import {
 	OBJECT_COLLECTION_SCHEMAS,
 	type ObjectCollectionName,
 } from '@core/search/collection-schema';
+import { createNumericInterval, parseComparisonOperator } from '@core/search/comparison-operator';
 import {
 	addOrSubtractDurationSpans,
-	compareDurationSpans,
 	divideDurationByNumber,
 	divideDurationSpans,
 	durationSpanFromStep,
@@ -25,7 +25,6 @@ import {
 	filterOccurrencesByKey,
 	filterOccurrencesBySelector,
 	fromBoolean2VL,
-	not4VL,
 	reduceElementTruths4VL,
 	reduceOpenWorldEntries4VL,
 	type Truth4VL,
@@ -37,6 +36,7 @@ import {
 import {
 	coerceHostScalarForProperty,
 	coerceHostScalarForUnassignedProperty,
+	isClosedWorldStringCollectionSegments,
 	resolveThisReference,
 } from '@core/search/host-reference';
 import { getInternalFileEpochMs } from '@core/search/metadata-normalizer';
@@ -53,7 +53,10 @@ import {
 	type StaticExprDomainHint,
 } from '@core/search/scalar-expr-plan';
 import {
-	compareRuntimeOperands4VL,
+	evaluateUnifiedComparison4VL,
+	type SetIntervalOperandShape,
+} from '@core/search/set-interval-algebra';
+import {
 	entryToRuntimeOperand,
 	hostTargetToRuntimeOperand,
 	stringifyRuntimeOperand,
@@ -64,6 +67,7 @@ import { shiftDateIntervalBySteps } from '@core/search/temporal-shift';
 import type {
 	DateInterval,
 	NormalizedDocument,
+	NumericInterval,
 	ObsidianPropertyType,
 	PredicateNode,
 	QueryScalarExpr,
@@ -74,7 +78,12 @@ import type {
 
 type OracleValue =
 	| RuntimeCoercibleOperand
-	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string };
+	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string }
+	| {
+			readonly kind: 'numeric_interval';
+			readonly interval: NumericInterval;
+			readonly raw: string;
+	  };
 
 type OracleOutcome =
 	| { readonly state: 'value'; readonly value: OracleValue }
@@ -285,7 +294,13 @@ function oracleEvalScalarExpr(
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
 	expectedDomainOverride?: StaticExprDomainHint,
-): { readonly outcomes: readonly OracleOutcome[]; readonly closedWorld: boolean } {
+): {
+	readonly outcomes: readonly OracleOutcome[];
+	readonly closedWorld: boolean;
+	readonly isExplicitSet?: boolean;
+	readonly isCollection?: boolean;
+	readonly isHeterogeneousArrayLiteral?: boolean;
+} {
 	const activeDom: StaticExprDomainHint =
 		expectedDomainOverride !== undefined
 			? expectedDomainOverride
@@ -379,8 +394,23 @@ function oracleEvalScalarExpr(
 			return { outcomes: [{ state: 'invalid' }], closedWorld: false };
 		case 'this': {
 			if (!hostDoc) return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
+			const closedSet = isClosedWorldStringCollectionSegments(expr.segments);
+			const isHostMultitext =
+				expr.segments.length === 2 &&
+				expr.segments[0]!.toLowerCase() === 'properties' &&
+				isExplicitlyTypedQueryProperty(
+					expr.segments[1]!.toLowerCase(),
+					resolvedConfig.propertyTypes,
+				) &&
+				resolveQueryPropertyType(
+					expr.segments[1]!.toLowerCase(),
+					resolvedConfig.propertyTypes,
+				) === 'multitext';
 			const res = resolveThisReference(hostDoc, expr.segments);
 			if (!res.resolved || res.values.length === 0) {
+				if (closedSet) {
+					return { outcomes: [], closedWorld: true, isCollection: true };
+				}
 				return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
 			}
 			if (expectedType === null) {
@@ -391,7 +421,8 @@ function oracleEvalScalarExpr(
 							coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
 						),
 					})),
-					closedWorld: false,
+					closedWorld: closedSet,
+					isCollection: closedSet || isHostMultitext,
 				};
 			}
 			const valid: OracleOutcome[] = [];
@@ -404,9 +435,13 @@ function oracleEvalScalarExpr(
 				);
 				if (c.ok) valid.push({ state: 'value', value: hostTargetToRuntimeOperand(c) });
 			}
+			if (valid.length === 0 && closedSet) {
+				return { outcomes: [], closedWorld: true, isCollection: true };
+			}
 			return {
 				outcomes: valid.length > 0 ? valid : [{ state: 'host_vacuous' }],
-				closedWorld: false,
+				closedWorld: closedSet,
+				isCollection: closedSet || isHostMultitext,
 			};
 		}
 		case 'query': {
@@ -453,7 +488,123 @@ function oracleEvalScalarExpr(
 				}
 			}
 			if (!sub.closedWorld && out.length === 0) out.push({ state: 'vacuous' });
-			return { outcomes: out, closedWorld: sub.closedWorld };
+			const isCol =
+				expr.subject.kind === 'string_collection' ||
+				expr.subject.kind === 'object_collection' ||
+				(expr.subject.kind === 'collection_field' &&
+					Boolean(
+						OBJECT_COLLECTION_SCHEMAS[expr.subject.collection][expr.subject.field]
+							?.isArray,
+					)) ||
+				(expr.subject.kind === 'item_field' &&
+					Boolean(
+						OBJECT_COLLECTION_SCHEMAS[collectionCtx!]?.[expr.subject.field]?.isArray,
+					)) ||
+				sub.propType === 'multitext';
+			return {
+				outcomes: out,
+				closedWorld: sub.closedWorld,
+				isCollection: isCol,
+			};
+		}
+		case 'range': {
+			const lDom = classifyStaticScalarExprDomain(expr.lhs, resolvedConfig, collectionCtx);
+			const rDom = classifyStaticScalarExprDomain(expr.rhs, resolvedConfig, collectionCtx);
+			const isTemp = lDom === 'temporal' || rDom === 'temporal';
+			const childHint: ObsidianPropertyType | null = isTemp
+				? 'datetime'
+				: lDom === 'number' && rDom === 'number'
+					? 'number'
+					: expectedType;
+			const childDom: StaticExprDomainHint = isTemp
+				? 'temporal'
+				: childHint === 'number'
+					? 'number'
+					: activeDom;
+			const L = oracleEvalScalarExpr(
+				expr.lhs,
+				childHint,
+				doc,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				priorQueryDocs,
+				collectionCtx,
+				activeItem,
+				childDom,
+			);
+			const R = oracleEvalScalarExpr(
+				expr.rhs,
+				childHint,
+				doc,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				priorQueryDocs,
+				collectionCtx,
+				activeItem,
+				childDom,
+			);
+			const combined: OracleOutcome[] = [];
+			for (const lo of L.outcomes) {
+				for (const ro of R.outcomes) {
+					combined.push(
+						oracleCombineRangePair(lo, ro, resolvedConfig.timeZone, expr.raw),
+					);
+					if (combined.length >= 256) break;
+				}
+				if (combined.length >= 256) break;
+			}
+			return {
+				outcomes: combined,
+				closedWorld: L.closedWorld && R.closedWorld,
+			};
+		}
+		case 'array': {
+			const elemDomains = new Set<StaticExprDomainHint>();
+			let allKnown = expr.elements.length > 0;
+			for (const el of expr.elements) {
+				const d = classifyStaticScalarExprDomain(el, resolvedConfig, collectionCtx);
+				if (d === null) allKnown = false;
+				else elemDomains.add(d);
+			}
+			const isHeterogeneousArrayLiteral = elemDomains.size > 1;
+			const elemHint =
+				allKnown && elemDomains.size === 1
+					? domainHintToPropType([...elemDomains][0]!)
+					: expectedType;
+			const out: OracleOutcome[] = [];
+			for (const el of expr.elements) {
+				const evaled = oracleEvalScalarExpr(
+					el,
+					isHeterogeneousArrayLiteral ? null : elemHint,
+					doc,
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					priorQueryDocs,
+					collectionCtx,
+					activeItem,
+				);
+				for (const o of evaled.outcomes) {
+					if (
+						o.state !== 'vacuous' &&
+						o.state !== 'host_vacuous' &&
+						o.state !== 'query_empty'
+					) {
+						out.push(o);
+						if (out.length >= 256) break;
+					}
+				}
+				if (out.length >= 256) break;
+			}
+			return {
+				outcomes: out,
+				closedWorld: false,
+				isExplicitSet: true,
+				isCollection: true,
+				isHeterogeneousArrayLiteral,
+			};
 		}
 		case 'binary': {
 			const op = expr.operator;
@@ -536,6 +687,62 @@ function oracleToInterval(val: OracleValue, timeZone: string): DateInterval | nu
 	return null;
 }
 
+function oracleCombineRangePair(
+	l: OracleOutcome,
+	r: OracleOutcome,
+	timeZone: string,
+	raw: string,
+): OracleOutcome {
+	if (l.state === 'host_vacuous' || r.state === 'host_vacuous') return { state: 'host_vacuous' };
+	if (l.state === 'query_empty' || r.state === 'query_empty') return { state: 'query_empty' };
+	if (l.state === 'invalid' || r.state === 'invalid') return { state: 'invalid' };
+	if (l.state === 'vacuous' || r.state === 'vacuous') return { state: 'vacuous' };
+	if (
+		l.value.kind === 'duration' ||
+		r.value.kind === 'duration' ||
+		l.value.kind === 'numeric_interval' ||
+		r.value.kind === 'numeric_interval'
+	) {
+		return { state: 'invalid' };
+	}
+	if (l.value.kind === 'temporal' || r.value.kind === 'temporal') {
+		const lInt = oracleToInterval(l.value, timeZone);
+		const rInt = oracleToInterval(r.value, timeZone);
+		if (!lInt || !rInt || lInt.start >= rInt.end) return { state: 'invalid' };
+		return {
+			state: 'value',
+			value: {
+				kind: 'temporal',
+				interval: Object.freeze({ start: lInt.start, end: rInt.end, grain: 'range', raw }),
+				raw,
+			},
+		};
+	}
+	const toNum = (v: OracleValue): number | null =>
+		v.kind === 'number' ? v.value : v.kind === 'text' ? parseFiniteJsonNumber(v.value) : null;
+	const ln = toNum(l.value);
+	const rn = toNum(r.value);
+	if (ln !== null && rn !== null) {
+		const numInt = createNumericInterval(ln, rn, raw);
+		return numInt
+			? { state: 'value', value: { kind: 'numeric_interval', interval: numInt, raw } }
+			: { state: 'invalid' };
+	}
+	const lInt = oracleToInterval(l.value, timeZone);
+	const rInt = oracleToInterval(r.value, timeZone);
+	if (lInt && rInt && lInt.start < rInt.end) {
+		return {
+			state: 'value',
+			value: {
+				kind: 'temporal',
+				interval: Object.freeze({ start: lInt.start, end: rInt.end, grain: 'range', raw }),
+				raw,
+			},
+		};
+	}
+	return { state: 'invalid' };
+}
+
 function oracleCombinePair(
 	l: OracleOutcome,
 	op: '*' | '/' | '%' | '+' | '-',
@@ -546,6 +753,9 @@ function oracleCombinePair(
 	if (l.state === 'query_empty' || r.state === 'query_empty') return { state: 'query_empty' };
 	if (l.state === 'invalid' || r.state === 'invalid') return { state: 'invalid' };
 	if (l.state === 'vacuous' || r.state === 'vacuous') return { state: 'vacuous' };
+	if (l.value.kind === 'numeric_interval' || r.value.kind === 'numeric_interval') {
+		return { state: 'invalid' };
+	}
 
 	const toNum = (v: OracleValue): number | null =>
 		v.kind === 'number' ? v.value : v.kind === 'text' ? parseFiniteJsonNumber(v.value) : null;
@@ -873,18 +1083,35 @@ export function oracleEvalPredicateNode4VL(
 		lhsDom,
 	);
 
-	if (operator === 'matches') {
+	const parsedOp = parseComparisonOperator(operator);
+	if (!parsedOp) return 'INVALID';
+
+	if (parsedOp.baseOp === 'matches') {
 		if (rhs.kind !== 'regex') return 'FALSE';
-		if (L.outcomes.some((o) => o.state === 'host_vacuous')) return 'VACUOUS';
-		if (L.outcomes.some((o) => o.state === 'query_empty')) {
-			return L.closedWorld ? 'FALSE' : 'VACUOUS';
+		const hasValue = L.outcomes.some((o) => o.state === 'value');
+		const hasInvalid = L.outcomes.some(
+			(o) =>
+				o.state === 'invalid' ||
+				(o.state === 'value' &&
+					(o.value.kind === 'duration' || o.value.kind === 'numeric_interval')),
+		);
+		if (!hasValue) {
+			if (hasInvalid) return 'INVALID';
+			if (L.closedWorld && !L.outcomes.some((o) => o.state === 'host_vacuous'))
+				return 'FALSE';
+			return parsedOp.lhsNullable ? 'TRUE' : 'VACUOUS';
 		}
-		if (L.outcomes.length === 0) return 'FALSE';
 		const truths: Truth4VL[] = [];
 		for (const o of L.outcomes) {
-			if (o.state === 'vacuous') truths.push('VACUOUS');
-			else if (o.state !== 'value' || o.value.kind === 'duration') truths.push('INVALID');
-			else {
+			if (o.state === 'vacuous' || o.state === 'host_vacuous' || o.state === 'query_empty') {
+				truths.push('VACUOUS');
+			} else if (
+				o.state !== 'value' ||
+				o.value.kind === 'duration' ||
+				o.value.kind === 'numeric_interval'
+			) {
+				truths.push('INVALID');
+			} else {
 				const hit =
 					evalRegexMatch(stringifyRuntimeOperand(o.value), rhs.pattern, rhs.flags) ===
 					true;
@@ -908,60 +1135,23 @@ export function oracleEvalPredicateNode4VL(
 		rhsDom,
 	);
 
-	if (
-		L.outcomes.some((o) => o.state === 'host_vacuous') ||
-		R.outcomes.some((o) => o.state === 'host_vacuous')
-	) {
-		return 'VACUOUS';
-	}
-	if (L.outcomes.some((o) => o.state === 'query_empty')) {
-		return R.closedWorld ? 'FALSE' : 'VACUOUS';
-	}
-	if (R.outcomes.some((o) => o.state === 'query_empty')) {
-		return L.closedWorld ? 'FALSE' : 'VACUOUS';
-	}
+	const lhsShape: SetIntervalOperandShape = {
+		outcomes: L.outcomes,
+		closedWorld: L.closedWorld,
+		isExplicitSet: Boolean(L.isExplicitSet),
+		isCollection: Boolean(L.isCollection),
+		isHeterogeneousArrayLiteral: Boolean(L.isHeterogeneousArrayLiteral),
+	};
+	const rhsShape: SetIntervalOperandShape = {
+		outcomes: R.outcomes,
+		closedWorld: R.closedWorld,
+		isExplicitSet: Boolean(R.isExplicitSet),
+		isCollection: Boolean(R.isCollection),
+		isHeterogeneousArrayLiteral: Boolean(R.isHeterogeneousArrayLiteral),
+	};
 
-	if (L.outcomes.length === 0 || R.outcomes.length === 0) {
-		const nonEmpty = L.outcomes.length === 0 ? R.outcomes : L.outcomes;
-		if (nonEmpty.length > 0 && nonEmpty.every((o) => o.state === 'vacuous')) return 'VACUOUS';
-		if (
-			nonEmpty.length > 0 &&
-			nonEmpty.every((o) => o.state === 'invalid' || o.state === 'vacuous')
-		) {
-			return 'INVALID';
-		}
-		return operator === '!=' ? 'TRUE' : 'FALSE';
-	}
-
-	const baseOp = operator === '!=' ? '==' : operator;
-	const temporalCtx = { timeZone: resolvedConfig.timeZone, referenceTimeMs };
-	const pairTruths: Truth4VL[] = [];
-	for (const lo of L.outcomes) {
-		for (const ro of R.outcomes) {
-			if (lo.state === 'invalid' || ro.state === 'invalid') pairTruths.push('INVALID');
-			else if (lo.state === 'vacuous' || ro.state === 'vacuous') pairTruths.push('VACUOUS');
-			else if (lo.state !== 'value' || ro.state !== 'value') {
-				pairTruths.push('INVALID');
-			} else if (lo.value.kind === 'duration' || ro.value.kind === 'duration') {
-				if (
-					baseOp === 'contains' ||
-					lo.value.kind !== 'duration' ||
-					ro.value.kind !== 'duration'
-				) {
-					pairTruths.push('INVALID');
-				} else {
-					const cmp = compareDurationSpans(lo.value.span, baseOp, ro.value.span);
-					if (cmp === null) pairTruths.push('VACUOUS');
-					else if (cmp) return operator === '!=' ? 'FALSE' : 'TRUE';
-					else pairTruths.push('FALSE');
-				}
-			} else {
-				const t = compareRuntimeOperands4VL(baseOp, lo.value, ro.value, temporalCtx);
-				if (t === 'TRUE') return operator === '!=' ? 'FALSE' : 'TRUE';
-				pairTruths.push(t);
-			}
-		}
-	}
-	const reduced = reduceElementTruths4VL(pairTruths);
-	return operator === '!=' ? not4VL(reduced) : reduced;
+	return evaluateUnifiedComparison4VL(parsedOp, lhsShape, rhsShape, {
+		timeZone: resolvedConfig.timeZone,
+		referenceTimeMs,
+	});
 }

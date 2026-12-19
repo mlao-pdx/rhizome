@@ -126,7 +126,7 @@ function evalTemporalPair(
 
 /**
  * Shared commutative target-coerced 4VL comparison across `@core/search` and Liquid 4VL predicates.
- * Temporal `==` is strictly directional containment (`lhs ⊆ rhs`).
+ * Temporal `==` checks exact start-and-end interval bound equality (`D.start === Q.start && D.end === Q.end`).
  */
 export function compareRuntimeOperands4VL(
 	op: '==' | '<' | '<=' | '>' | '>=' | 'contains',

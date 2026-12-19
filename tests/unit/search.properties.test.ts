@@ -4,6 +4,7 @@ import {
 	compileQuery,
 	evaluateVault,
 	normalizeAST,
+	parseTemporalExpr,
 	type QueryComparisonOperator,
 	type ResolvedEngineConfig,
 	type SearchAST,
@@ -103,7 +104,7 @@ describe('Liquid-harmonized AST-driven search invariants', () => {
 		);
 	});
 
-	it('partitions Closed-World file timestamps across <, ==, > and conjunctive >= / <= bounds', async () => {
+	it('partitions Closed-World file timestamps across <, in, > and conjunctive >= / <= bounds', async () => {
 		await assertProperty(
 			'search/phase7__virtual-timestamp-partitioning',
 			fc.property(timestampCaseArb, ({ config, docs, literal, field, referenceTimeMs }) => {
@@ -123,34 +124,45 @@ describe('Liquid-harmonized AST-driven search invariants', () => {
 					},
 				});
 				const less = prepare(filter('<'), config, referenceTimeMs);
-				const equal = prepare(filter('=='), config, referenceTimeMs);
+				const inside = prepare(filter('in'), config, referenceTimeMs);
 				const greater = prepare(filter('>'), config, referenceTimeMs);
 				const greaterEqual = prepare(filter('>='), config, referenceTimeMs);
 				const lessEqual = prepare(filter('<='), config, referenceTimeMs);
-				const equalViaBounds = prepare(
+				const insideViaBounds = prepare(
 					logical('AND', [filter('>='), filter('<=')]),
 					config,
 					referenceTimeMs,
 				);
+				const parsedLit = parseTemporalExpr(literal, {
+					allowYearOnly: true,
+					allowRelative: true,
+					timeZone: config.timeZone,
+					referenceTimeMs,
+				});
 				for (const evaluate of evaluators) {
 					const lessMatches = new Set(evaluate(docs, less).matches);
-					const equalMatches = evaluate(docs, equal).matches;
-					const equalSet = new Set(equalMatches);
+					const inMatches = evaluate(docs, inside).matches;
+					const inSet = new Set(inMatches);
 					const greaterMatches = new Set(evaluate(docs, greater).matches);
-					expect(lessMatches.size + equalSet.size + greaterMatches.size).toBe(
-						docs.length,
-					);
-					for (const doc of docs) {
-						expect(
-							Number(lessMatches.has(doc)) +
-								Number(equalSet.has(doc)) +
-								Number(greaterMatches.has(doc)),
-						).toBe(1);
+					if (
+						parsedLit.ok &&
+						parsedLit.interval.end - parsedLit.interval.start >= 60_000
+					) {
+						expect(lessMatches.size + inSet.size + greaterMatches.size).toBe(
+							docs.length,
+						);
+						for (const doc of docs) {
+							expect(
+								Number(lessMatches.has(doc)) +
+									Number(inSet.has(doc)) +
+									Number(greaterMatches.has(doc)),
+							).toBe(1);
+						}
 					}
-					expect(equalMatches).toEqual(evaluate(docs, equalViaBounds).matches);
+					expect(inMatches).toEqual(evaluate(docs, insideViaBounds).matches);
 					const greaterEqualMatches = new Set(evaluate(docs, greaterEqual).matches);
 					const lessEqualMatches = new Set(evaluate(docs, lessEqual).matches);
-					expect(equalMatches).toEqual(
+					expect(inMatches).toEqual(
 						docs.filter(
 							(doc) => greaterEqualMatches.has(doc) && lessEqualMatches.has(doc),
 						),

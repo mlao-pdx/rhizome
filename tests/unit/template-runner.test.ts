@@ -206,7 +206,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		h.putNote('Projects/Current/Alpha.md', 'already exists');
 
 		const tpl = h.putNote(
-			'◊Rhizome/templates/Project Pack.md',
+			'Rhizome/templates/Project Pack.md',
 			[
 				'---',
 				'tags:',
@@ -271,7 +271,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const h = await createRunnerHarness('Projects/Current/Context.md');
 		h.putNote('Projects/Current/Context.md', 'active context');
 		const tpl = h.putNote(
-			'◊Rhizome/templates/Background Pack.md',
+			'Rhizome/templates/Background Pack.md',
 			[
 				'```rhizome',
 				'{%- target "Projects/Current/BgOne" -%}',
@@ -294,7 +294,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 	it('aborts all-or-nothing during preflight when a later block fails, writing zero files and opening TemplateErrorModal', async () => {
 		const h = await createRunnerHarness();
 		const tpl = h.putNote(
-			'◊Rhizome/templates/Broken Multi.md',
+			'Rhizome/templates/Broken Multi.md',
 			[
 				'```rhizome',
 				'{% target "NewFolder/ShouldNotBeCreated" %}',
@@ -327,7 +327,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			frontmatter: { status: 'pinned-live' },
 		});
 		const tpl = h.putNote(
-			'◊Rhizome/templates/Snippet.md',
+			'Rhizome/templates/Snippet.md',
 			[
 				'```rhizome closed',
 				'{%- target "Companions/SideNote" -%}',
@@ -365,11 +365,8 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 
 	it('discovers only templates with >= 1 top-level rhizome block in TemplatePickerModal', async () => {
 		const h = await createRunnerHarness();
-		h.putNote(
-			'◊Rhizome/templates/DocsOnly.md',
-			'# Just docs\n````md\n```rhizome\nx\n```\n````',
-		);
-		h.putNote('◊Rhizome/templates/Sub/Executable.md', '```rhizome\nHi\n```');
+		h.putNote('Rhizome/templates/DocsOnly.md', '# Just docs\n````md\n```rhizome\nx\n```\n````');
+		h.putNote('Rhizome/templates/Sub/Executable.md', '```rhizome\nHi\n```');
 
 		await openCreateNoteFromTemplatePicker(h.plugin);
 		expect(openedModals).toHaveLength(1);
@@ -392,7 +389,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			'{% query q %}tags == this.tags{% endquery %}',
 			'{{ @trigger }}|{{ this.file.path }}|{{ query.q[0].file.basename }}',
 		].join('\n');
-		h.putNote('◊Rhizome/templates/LiveSim.md', `\`\`\`rhizome\n${blockSource}\n\`\`\``);
+		h.putNote('Rhizome/templates/LiveSim.md', `\`\`\`rhizome\n${blockSource}\n\`\`\``);
 
 		let renderedMarkdown = '';
 		const renderSpy = vi
@@ -404,7 +401,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		try {
 			const container = new MockElement('div') as unknown as HTMLElement;
 			const postCtx = {
-				sourcePath: '◊Rhizome/templates/LiveSim.md',
+				sourcePath: 'Rhizome/templates/LiveSim.md',
 				addChild: () => {},
 				getSectionInfo: () => null,
 			} as unknown as MarkdownPostProcessorContext;
@@ -424,16 +421,16 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		h.putNote('Notes/Normal.md', '- [ ] normal task', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
-		h.putNote('◊Rhizome/templates/Tpl.md', '- [ ] tpl task', {
+		h.putNote('Rhizome/templates/Tpl.md', '- [ ] tpl task', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
-		h.putNote('◊Rhizome/partials/Part.md', '- [ ] part task', {
+		h.putNote('Rhizome/partials/Part.md', '- [ ] part task', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
-		h.putNote('◊Rhizome/layouts/Lay.md', '- [ ] lay task', {
+		h.putNote('Rhizome/layouts/Lay.md', '- [ ] lay task', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
-		h.putNote('◊Rhizome/Templates/Sub/MixedCase.md', '```rhizome\nok\n```', {
+		h.putNote('Rhizome/Templates/Sub/MixedCase.md', '```rhizome\nok\n```', {
 			tags: [{ tag: '#shared', position: {} }],
 		});
 		h.putNote('CustomRhizome/templates/FutureTpl.md', '- [ ] future tpl', {
@@ -449,8 +446,8 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			'CustomRhizome/templates/FutureTpl.md',
 			'Notes/Normal.md',
 		]);
-		expect(h.plugin.documentCache.get('◊Rhizome/templates/Tpl.md')).toBeUndefined();
-		expect(h.plugin.documentCache.get('◊Rhizome/Templates/Sub/MixedCase.md')).toBeUndefined();
+		expect(h.plugin.documentCache.get('Rhizome/templates/Tpl.md')).toBeUndefined();
+		expect(h.plugin.documentCache.get('Rhizome/Templates/Sub/MixedCase.md')).toBeUndefined();
 		expect(h.plugin.documentCache.get('CustomRhizome/templates/FutureTpl.md')).toBeDefined();
 
 		const discoveredBefore = await discoverExecutableTemplates(
@@ -460,7 +457,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(discoveredBefore.map((d) => d.displayPath)).toContain('Sub/MixedCase');
 
 		// Change rhizomeFolder in Settings -> CustomRhizome/{templates,partials,layouts} evicted immediately,
-		// and ◊Rhizome/* notes become regular indexed notes!
+		// and Rhizome/* notes become regular indexed notes!
 		const settingTab = (h.plugin as unknown as { settingTabs: RhizomeSettingTab[] })
 			.settingTabs[0]!;
 		await settingTab.setControlValue('rhizomeFolder', 'CustomRhizome');
@@ -471,10 +468,10 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const afterChange = await h.plugin.query({ shared: '#shared' }, { timeZone: 'UTC' });
 		expect(afterChange['shared']?.map((m) => m.file.path).sort()).toEqual([
 			'Notes/Normal.md',
-			'◊Rhizome/Templates/Sub/MixedCase.md',
-			'◊Rhizome/layouts/Lay.md',
-			'◊Rhizome/partials/Part.md',
-			'◊Rhizome/templates/Tpl.md',
+			'Rhizome/Templates/Sub/MixedCase.md',
+			'Rhizome/layouts/Lay.md',
+			'Rhizome/partials/Part.md',
+			'Rhizome/templates/Tpl.md',
 		]);
 	});
 
@@ -495,11 +492,11 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		latestPaths = initial['q']?.map((m) => m.file.path) ?? [];
 		expect(latestPaths).toEqual(['Notes/Standalone.md']);
 
-		// Rename 'Notes/Standalone.md' -> '◊Rhizome/templates/Standalone.md'
+		// Rename 'Notes/Standalone.md' -> 'Rhizome/templates/Standalone.md'
 		const oldPath = movingFile.path;
-		movingFile.path = '◊Rhizome/templates/Standalone.md';
+		movingFile.path = 'Rhizome/templates/Standalone.md';
 		(movingFile as unknown as { parent: { path: string } }).parent = {
-			path: '◊Rhizome/templates',
+			path: 'Rhizome/templates',
 		};
 		const cbs = h.fileCaches.get(oldPath) ?? {};
 		h.fileCaches.set(movingFile.path, cbs);
@@ -518,7 +515,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const h = await createRunnerHarness('Notes/Host.md');
 		const hostFile = h.putNote('Notes/Host.md', 'Host body\n');
 		const sampleTpl = h.putNote(
-			'◊Rhizome/templates/SampleAuthored.md',
+			'Rhizome/templates/SampleAuthored.md',
 			[
 				'```rhizome-sample',
 				'{% target "Created/FromSample" %}',
@@ -544,7 +541,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 
 		// Query error in newNote aborts with 0 disk mutations and opens TemplateErrorModal
 		const brokenQueryTpl = h.putNote(
-			'◊Rhizome/templates/BrokenQuery.md',
+			'Rhizome/templates/BrokenQuery.md',
 			[
 				'```rhizome-sample',
 				'{% target "Created/NeverWritten" %}',
@@ -563,7 +560,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 
 		// atCursor with a valid block + broken block aborts all-or-nothing in preflight and opens TemplateErrorModal
 		const mixedAtCursorTpl = h.putNote(
-			'◊Rhizome/templates/MixedInsert.md',
+			'Rhizome/templates/MixedInsert.md',
 			[
 				'```rhizome',
 				'Healthy Block 1',
@@ -609,7 +606,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		//    - One-time newNote succeeds under LongFormRenderBudget
 		const block4M = buildSizedBlock('Created/FourMiB', 64);
 		const tpl4M = h.putNote(
-			'◊Rhizome/templates/FourMiB.md',
+			'Rhizome/templates/FourMiB.md',
 			`\`\`\`rhizome closed\n${block4M}\n\`\`\``,
 		);
 
@@ -622,7 +619,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		try {
 			const container = new MockElement('div') as unknown as HTMLElement;
 			const postCtx = {
-				sourcePath: '◊Rhizome/templates/FourMiB.md',
+				sourcePath: 'Rhizome/templates/FourMiB.md',
 				addChild: () => {},
 				getSectionInfo: () => null,
 			} as unknown as MarkdownPostProcessorContext;
@@ -640,7 +637,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			'{%- for i in (1..64) -%}{{ chunk }}{%- endfor -%}',
 		].join('\n');
 		const insertTpl4M = h.putNote(
-			'◊Rhizome/templates/InsertFourMiB.md',
+			'Rhizome/templates/InsertFourMiB.md',
 			`\`\`\`rhizome\n${insertBlock4M}\n\`\`\``,
 		);
 		const fakeEditor = new MockEditor('Host body\n');
@@ -668,7 +665,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		//    with zero vault writes across multi-block templates and cites `8.00 MiB`
 		(h.app as unknown as { isMobile: boolean }).isMobile = true;
 		const tpl9M = h.putNote(
-			'◊Rhizome/templates/NineMiB.md',
+			'Rhizome/templates/NineMiB.md',
 			[
 				'```rhizome closed',
 				'{% target "Created/MobileSiblingNeverWritten" %}',
@@ -704,7 +701,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(h.contents.get('Created/MobileOverflow.md')?.startsWith('mobile=false|')).toBe(true);
 
 		const tpl17M = h.putNote(
-			'◊Rhizome/templates/SeventeenMiB.md',
+			'Rhizome/templates/SeventeenMiB.md',
 			[
 				'```rhizome closed',
 				'{% target "Created/DesktopSiblingNeverWritten" %}',
@@ -740,7 +737,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		};
 
 		const tplCaseMismatch = h.putNote(
-			'◊Rhizome/templates/CaseMismatch.md',
+			'Rhizome/templates/CaseMismatch.md',
 			[
 				'```rhizome closed',
 				'{% target "projects/sub/deep/Kickoff" %}',
@@ -770,7 +767,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		};
 
 		const tplDiskFail = h.putNote(
-			'◊Rhizome/templates/DiskFail.md',
+			'Rhizome/templates/DiskFail.md',
 			['```rhizome closed', '{% target "Projects/Sub/OutOfSpace" %}', 'Body', '```'].join(
 				'\n',
 			),
@@ -796,7 +793,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 
 		// 1. Multi-InsertBlock concatenation: block 0 (closed) + block 1 (from "Projects/Ref.md") + block 2 (active)
 		const multiInsertTpl = h.putNote(
-			'◊Rhizome/templates/MultiInsert.md',
+			'Rhizome/templates/MultiInsert.md',
 			[
 				'```rhizome closed',
 				'{%- frontmatter "Draft" as status, ["#alpha"] as tags -%}',
@@ -837,7 +834,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		// 2. Second run collides against untitled.md -> claims untitled 1.md once across all InsertBlocks!
 		//    Also test closed + closed => closed (no tab opened)
 		const allClosedTpl = h.putNote(
-			'◊Rhizome/templates/AllClosedInsert.md',
+			'Rhizome/templates/AllClosedInsert.md',
 			[
 				'```rhizome closed',
 				'A={{ this.file.basename }}',
@@ -857,7 +854,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 
 		// 3. Mixed CreateBlock + InsertBlock: InsertBlock is ignored even when CreateBlock skips via if_missing
 		const mixedTpl = h.putNote(
-			'◊Rhizome/templates/MixedCreateInsert.md',
+			'Rhizome/templates/MixedCreateInsert.md',
 			[
 				'```rhizome closed',
 				'{% target "untitled", mode: "if_missing" %}',
@@ -879,11 +876,11 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const h = await createRunnerHarness('Projects/2026/Q4/Kickoff.md');
 		h.putNote('Projects/2026/Q4/Kickoff.md', '# Kickoff');
 		h.putNote(
-			'◊Rhizome/templates/ProjectNote.md',
+			'Rhizome/templates/ProjectNote.md',
 			'```rhizome closed\nParent={{ this.file.path }}\n```',
 		);
 		h.putNote(
-			'◊Rhizome/templates/AnnualNote.md',
+			'Rhizome/templates/AnnualNote.md',
 			'```rhizome closed\nDeep={{ this.file.path }}\n```',
 		);
 

@@ -51,8 +51,6 @@ const ALL_RELATIVE_ANCHORS = [
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 const pad3 = (n: number): string => String(n).padStart(3, '0');
 const pad4 = (n: number): string => String(n).padStart(4, '0');
-const fmtOffset = (delta: number, withD: boolean): string =>
-	`${delta >= 0 ? '+' : ''}${delta}${withD ? 'd' : ''}`;
 
 const isoDateAtomArb: fc.Arbitrary<string> = fc.oneof(
 	fc.integer({ min: 1970, max: 2100 }).map(pad4),
@@ -81,23 +79,7 @@ const isoDateAtomArb: fc.Arbitrary<string> = fc.oneof(
 		),
 );
 
-const relativeAtomArb: fc.Arbitrary<string> = fc.oneof(
-	fc.constantFrom(...ALL_RELATIVE_ANCHORS),
-	fc
-		.tuple(
-			fc.constantFrom(
-				'@today',
-				'@yesterday',
-				'@tomorrow',
-				'@thisday',
-				'@lastday',
-				'@nextday',
-			),
-			fc.integer({ min: -365, max: 365 }),
-			fc.boolean(),
-		)
-		.map(([base, delta, withD]) => `${base}${fmtOffset(delta, withD)}`),
-);
+const relativeAtomArb: fc.Arbitrary<string> = fc.constantFrom(...ALL_RELATIVE_ANCHORS);
 
 const temporalAtomArb: fc.Arbitrary<string> = fc.oneof(isoDateAtomArb, relativeAtomArb);
 
@@ -219,7 +201,7 @@ describe('search temporal property invariants', () => {
 		);
 	});
 
-	it('Invariant 6b: relative day aliases and arbitrary day-offset shifts (@yesterday+(k+1)d, @today+kd, @tomorrow+(k-1)d) agree and abut across timezones', async () => {
+	it('Invariant 6b: relative day aliases and arbitrary day-offset shifts (@yesterday + (k+1)d, @today + kd, @tomorrow + (k-1)d) agree and abut across timezones', async () => {
 		const refArb = fc.integer({
 			min: Date.parse('1970-01-01T00:00:00.000Z'),
 			max: Date.parse('2100-12-31T23:59:59.999Z'),
@@ -231,8 +213,7 @@ describe('search temporal property invariants', () => {
 				fc.constantFrom(...TIME_ZONES),
 				refArb,
 				fc.integer({ min: -36524, max: 36524 }),
-				fc.boolean(),
-				(timeZone, referenceTimeMs, k, withD) => {
+				(timeZone, referenceTimeMs, k) => {
 					const opts = {
 						allowYearOnly: true,
 						allowRelative: true,
@@ -240,41 +221,50 @@ describe('search temporal property invariants', () => {
 						referenceTimeMs,
 					};
 
-					const shiftedFamily: string[] = [
-						`@today${fmtOffset(k, withD)}`,
-						`@thisday${fmtOffset(k, withD)}`,
-						`@yesterday${fmtOffset(k + 1, withD)}`,
-						`@lastday${fmtOffset(k + 1, withD)}`,
-						`@tomorrow${fmtOffset(k - 1, withD)}`,
-						`@nextday${fmtOffset(k - 1, withD)}`,
-					];
-					if (k === -1) shiftedFamily.push('@yesterday', '@lastday');
-					if (k === 0) shiftedFamily.push('@today', '@thisday', '@today-0d', '@today+0d');
-					if (k === 1) shiftedFamily.push('@tomorrow', '@nextday');
+					const todayBase = parseTemporalExpr('@today', opts);
+					const thisdayBase = parseTemporalExpr('@thisday', opts);
+					const yesterdayBase = parseTemporalExpr('@yesterday', opts);
+					const lastdayBase = parseTemporalExpr('@lastday', opts);
+					const tomorrowBase = parseTemporalExpr('@tomorrow', opts);
+					const nextdayBase = parseTemporalExpr('@nextday', opts);
 
-					const first = parseTemporalExpr(shiftedFamily[0]!, opts);
-					for (const expr of shiftedFamily.slice(1)) {
-						const current = parseTemporalExpr(expr, opts);
-						expect(current.ok).toBe(first.ok);
-						if (first.ok && current.ok) {
-							expect(current.interval.start).toBe(first.interval.start);
-							expect(current.interval.end).toBe(first.interval.end);
-							expect(current.interval.grain).toBe(first.interval.grain);
-						} else if (!first.ok && !current.ok) {
-							expect(current.reason).toBe(first.reason);
+					if (
+						!todayBase.ok ||
+						!thisdayBase.ok ||
+						!yesterdayBase.ok ||
+						!lastdayBase.ok ||
+						!tomorrowBase.ok ||
+						!nextdayBase.ok
+					) {
+						return;
+					}
+
+					const shiftedFamily = [
+						shiftDateInterval(todayBase.interval, k, 'd', timeZone),
+						shiftDateInterval(thisdayBase.interval, k, 'd', timeZone),
+						shiftDateInterval(yesterdayBase.interval, k + 1, 'd', timeZone),
+						shiftDateInterval(lastdayBase.interval, k + 1, 'd', timeZone),
+						shiftDateInterval(tomorrowBase.interval, k - 1, 'd', timeZone),
+						shiftDateInterval(nextdayBase.interval, k - 1, 'd', timeZone),
+					];
+
+					const first = shiftedFamily[0]!;
+					for (const current of shiftedFamily.slice(1)) {
+						if (first === null) {
+							expect(current).toBeNull();
+						} else {
+							expect(current).not.toBeNull();
+							expect(current!.start).toBe(first.start);
+							expect(current!.end).toBe(first.end);
 						}
 					}
 
 					// Consecutive day offsets k and k+1 abut when neither day is skipped
-					const nextDayRes = parseTemporalExpr(`@today${fmtOffset(k + 1, true)}`, opts);
-					if (first.ok && nextDayRes.ok) {
-						expect(first.interval.end).toBe(nextDayRes.interval.start);
-						expect(compareDateIntervals(first.interval, '<', nextDayRes.interval)).toBe(
-							true,
-						);
-						expect(compareDateIntervals(nextDayRes.interval, '>', first.interval)).toBe(
-							true,
-						);
+					const nextDay = shiftDateInterval(todayBase.interval, k + 1, 'd', timeZone);
+					if (first !== null && nextDay !== null) {
+						expect(first.end).toBe(nextDay.start);
+						expect(compareDateIntervals(first, '<', nextDay)).toBe(true);
+						expect(compareDateIntervals(nextDay, '>', first)).toBe(true);
 					}
 				},
 			),
@@ -315,7 +305,7 @@ describe('search temporal property invariants', () => {
 					if (!nowRes.ok || !todayRes.ok) return;
 
 					// @now is contained in @today
-					expect(compareDateIntervals(nowRes.interval, '=', todayRes.interval)).toBe(
+					expect(compareDateIntervals(nowRes.interval, 'in', todayRes.interval)).toBe(
 						true,
 					);
 
@@ -336,11 +326,11 @@ describe('search temporal property invariants', () => {
 							expect(referenceTimeMs).toBeLessThan(thisRes.interval.end);
 
 							// Cross-grain containment & ordering for @today against @this<unit>, @next<unit>, and @last<unit>:
-							// - @today = @this(day|week|month|quarter|year)
+							// - @today in @this(day|week|month|quarter|year)
 							// - @today < @next(day|week|month|quarter|year)
 							// - @today > @last(day|week|month|quarter|year)
 							expect(
-								compareDateIntervals(todayRes.interval, '=', thisRes.interval),
+								compareDateIntervals(todayRes.interval, 'in', thisRes.interval),
 							).toBe(true);
 							expect(
 								compareDateIntervals(todayRes.interval, '<', nextRes.interval),
@@ -367,10 +357,10 @@ describe('search temporal property invariants', () => {
 					const thisYear = parseTemporalExpr('@thisyear', opts);
 					if (thisMonth.ok && thisQuarter.ok && thisYear.ok) {
 						expect(
-							compareDateIntervals(thisMonth.interval, '=', thisQuarter.interval),
+							compareDateIntervals(thisMonth.interval, 'in', thisQuarter.interval),
 						).toBe(true);
 						expect(
-							compareDateIntervals(thisQuarter.interval, '=', thisYear.interval),
+							compareDateIntervals(thisQuarter.interval, 'in', thisYear.interval),
 						).toBe(true);
 					}
 				},
@@ -378,7 +368,7 @@ describe('search temporal property invariants', () => {
 		);
 	});
 
-	it('Invariant 6d: point timestamp interval D = [t, t+1) partitions {<, =, >} and satisfies (= iff >= && <=) against any valid DateInterval Q', async () => {
+	it('Invariant 6d: point timestamp interval D = [t, t+1) partitions {<, in, >} and satisfies (in iff >= && <=) against any valid DateInterval Q', async () => {
 		const pointTimeArb = fc.integer({
 			min: -10_000_000_000_000,
 			max: 10_000_000_000_000,
@@ -408,15 +398,16 @@ describe('search temporal property invariants', () => {
 				});
 
 				const isLt = compareDateIntervals(D, '<', Q);
-				const isEq = compareDateIntervals(D, '=', Q);
+				const isIn = compareDateIntervals(D, 'in', Q);
 				const isGt = compareDateIntervals(D, '>', Q);
 				const isGte = compareDateIntervals(D, '>=', Q);
 				const isLte = compareDateIntervals(D, '<=', Q);
+				const isEq = compareDateIntervals(D, '==', Q);
 				const isNeq = compareDateIntervals(D, '!=', Q);
 
-				const trueCount = Number(isLt) + Number(isEq) + Number(isGt);
+				const trueCount = Number(isLt) + Number(isIn) + Number(isGt);
 				expect(trueCount).toBe(1);
-				expect(isEq).toBe(isGte && isLte);
+				expect(isIn).toBe(isGte && isLte);
 				expect(isNeq).toBe(!isEq);
 			}),
 		);
@@ -460,28 +451,36 @@ describe('search temporal property invariants', () => {
 				nullOrInvalidInputArb,
 				fc.constantFrom('date' as const, 'datetime' as const),
 				(D, Q, R, badRaw, propType) => {
-					const isEq = compareDateIntervals(D, '=', Q);
+					const isEq = compareDateIntervals(D, '==', Q);
 					const isNeq = compareDateIntervals(D, '!=', Q);
+					const isIn = compareDateIntervals(D, 'in', Q);
+					const isContains = compareDateIntervals(D, 'contains', Q);
+					const isOverlaps = compareDateIntervals(D, 'overlaps', Q);
 					const isLt = compareDateIntervals(D, '<', Q);
 					const isGt = compareDateIntervals(D, '>', Q);
 					const isLte = compareDateIntervals(D, '<=', Q);
 					const isGte = compareDateIntervals(D, '>=', Q);
 
 					// 1. Pure valid DateInterval laws:
-					// Containment (=) is equivalent to (>= && <=), and (!=) is !(D = Q) on valid intervals
-					expect(isEq).toBe(isGte && isLte);
+					// Containment (`in`) is equivalent to (`>= && <=`), `contains` is converse `Q in D`,
+					// `==` is `(D in Q) && (Q in D)` (exact bound equality), and `!=` is `!(D == Q)`
+					expect(isIn).toBe(isGte && isLte);
+					expect(isContains).toBe(compareDateIntervals(Q, 'in', D));
+					expect(isEq).toBe(isIn && isContains);
 					expect(isNeq).toBe(!isEq);
+					expect(isOverlaps).toBe(!isLt && !isGt);
 
-					// Reflexivity & antisymmetry of containment (=)
-					expect(compareDateIntervals(D, '=', D)).toBe(true);
-					if (isEq && compareDateIntervals(Q, '=', D)) {
+					// Reflexivity & antisymmetry of containment (`in`)
+					expect(compareDateIntervals(D, 'in', D)).toBe(true);
+					expect(compareDateIntervals(D, '==', D)).toBe(true);
+					if (isIn && compareDateIntervals(Q, 'in', D)) {
 						expect(D.start).toBe(Q.start);
 						expect(D.end).toBe(Q.end);
 					}
 
-					// Transitivity of containment (=)
-					if (isEq && compareDateIntervals(Q, '=', R)) {
-						expect(compareDateIntervals(D, '=', R)).toBe(true);
+					// Transitivity of containment (`in`)
+					if (isIn && compareDateIntervals(Q, 'in', R)) {
+						expect(compareDateIntervals(D, 'in', R)).toBe(true);
 					}
 
 					// Converse duality of strict before/after: (D < Q) iff (Q > D)
@@ -492,18 +491,18 @@ describe('search temporal property invariants', () => {
 					if (isLt) {
 						expect(isLte).toBe(true);
 						expect(isGte).toBe(false);
-						expect(isEq).toBe(false);
+						expect(isIn).toBe(false);
 						expect(isGt).toBe(false);
 					}
 					if (isGt) {
 						expect(isGte).toBe(true);
 						expect(isLte).toBe(false);
-						expect(isEq).toBe(false);
+						expect(isIn).toBe(false);
 						expect(isLt).toBe(false);
 					}
 
-					// At most one of <, =, > can hold (wider or overlapping intervals satisfy 0 of the 3)
-					expect(Number(isLt) + Number(isEq) + Number(isGt)).toBeLessThanOrEqual(1);
+					// At most one of <, in, > can hold (wider or overlapping intervals satisfy 0 of the 3)
+					expect(Number(isLt) + Number(isIn) + Number(isGt)).toBeLessThanOrEqual(1);
 
 					// 2. Null / undefined / invalid property entry semantics vs document-level NOT:
 					// Per Section 2.5 ("Null & Invalid Entry Rule"), null/undefined/invalid entries
@@ -583,18 +582,20 @@ describe('search temporal property invariants', () => {
 					) {
 						// Prefix containment chain: ms ⊆ second ⊆ minute ⊆ day ⊆ month ⊆ year
 						expect(
-							compareDateIntervals(ymdHmsMsRes.interval, '=', ymdHmsRes.interval),
+							compareDateIntervals(ymdHmsMsRes.interval, 'in', ymdHmsRes.interval),
 						).toBe(true);
 						expect(
-							compareDateIntervals(ymdHmsRes.interval, '=', ymdHmRes.interval),
+							compareDateIntervals(ymdHmsRes.interval, 'in', ymdHmRes.interval),
 						).toBe(true);
-						expect(compareDateIntervals(ymdHmRes.interval, '=', ymdRes.interval)).toBe(
+						expect(compareDateIntervals(ymdHmRes.interval, 'in', ymdRes.interval)).toBe(
 							true,
 						);
-						expect(compareDateIntervals(ymdRes.interval, '=', ymRes.interval)).toBe(
+						expect(compareDateIntervals(ymdRes.interval, 'in', ymRes.interval)).toBe(
 							true,
 						);
-						expect(compareDateIntervals(ymRes.interval, '=', yRes.interval)).toBe(true);
+						expect(compareDateIntervals(ymRes.interval, 'in', yRes.interval)).toBe(
+							true,
+						);
 
 						// First day and last day of month align with month boundaries
 						const firstDayRes = parseSingleTemporalAtom(`${ymStr}-01`, opts);
@@ -690,7 +691,7 @@ describe('search temporal property invariants', () => {
 		);
 	});
 
-	it('satisfies compact vs spaced 9-unit shift identity on all 19 @ anchors and YYYY-MM-DD literals', async () => {
+	it('rejects all retired compact 9-unit offsets on @ anchors and YYYY-MM-DD literals while shiftDateInterval preserves valid bounds', async () => {
 		const unitArb = fc.constantFrom<DurationUnit>(
 			'y',
 			'q',
@@ -717,7 +718,7 @@ describe('search temporal property invariants', () => {
 		);
 
 		await assertProperty(
-			'search/temporal__compact-vs-spaced-shift-identity',
+			'search/temporal__compact-offset-rejection-and-spaced-shift-validity',
 			fc.property(
 				baseArb,
 				deltaArb,
@@ -739,17 +740,11 @@ describe('search temporal property invariants', () => {
 						`${base}${signStr}${String(delta)}${unit}`,
 						opts,
 					);
-					const spaced = shiftDateInterval(baseParsed.interval, delta, unit, tz);
+					expect(compact.ok).toBe(false);
 
-					if (spaced === null) {
-						expect(compact.ok).toBe(false);
-					} else {
-						expect(compact.ok).toBe(true);
-						if (compact.ok) {
-							expect(compact.interval.start).toBe(spaced.start);
-							expect(compact.interval.end).toBe(spaced.end);
-							expect(compact.interval.grain).toBe(spaced.grain);
-						}
+					const spaced = shiftDateInterval(baseParsed.interval, delta, unit, tz);
+					if (spaced !== null) {
+						expect(spaced.start).toBeLessThan(spaced.end);
 					}
 				},
 			),

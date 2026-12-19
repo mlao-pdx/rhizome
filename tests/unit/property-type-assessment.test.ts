@@ -305,7 +305,8 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 		await checkParity('.age contains "3"', ['High']);
 		await checkParity('.age matches /^34$/', ['High']);
 		await checkParity('.due <= @today', ['High']);
-		await checkParity('.due == 2026', ['High', 'QuotedHigh', 'Low']);
+		await checkParity('.due in 2026', ['High', 'QuotedHigh', 'Low']);
+		await checkParity('.due == 2026', []);
 		await checkParity(
 			'.neverDefined > 10',
 			[],

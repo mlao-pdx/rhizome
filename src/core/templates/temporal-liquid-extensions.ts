@@ -10,6 +10,7 @@ import {
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
 import { evalLiquidBinaryOperator, evalLiquidUnaryNot } from './liquid-4vl-predicates';
+import { COMPARISON_OPERATORS_LIST } from './rhizome-operator-tokens';
 import { buildRhizomeOperators } from './rhizome-operators';
 import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { installTemporalTokenizerExtensions } from './temporal-range-tokenizer';
@@ -225,18 +226,15 @@ export function readContextHeadingLevel(ctx: Context | undefined): number {
  */
 export function createRhizomeLiquidOperators(): typeof defaultOperators {
 	const withArithmetic = buildRhizomeOperators(defaultOperators);
+	const comparisonEntries: Array<
+		readonly [string, (l: unknown, r: unknown, ctx: Context) => unknown]
+	> = COMPARISON_OPERATORS_LIST.map((op) => [
+		op,
+		(l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator(op, l, r, ctx),
+	]);
 	return {
 		...withArithmetic,
-		'==': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('==', l, r, ctx),
-		'!=': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('!=', l, r, ctx),
-		'>': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('>', l, r, ctx),
-		'<': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('<', l, r, ctx),
-		'>=': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('>=', l, r, ctx),
-		'<=': (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('<=', l, r, ctx),
-		contains: (l: unknown, r: unknown, ctx: Context) =>
-			evalLiquidBinaryOperator('contains', l, r, ctx),
-		matches: (l: unknown, r: unknown, ctx: Context) =>
-			evalLiquidBinaryOperator('matches', l, r, ctx),
+		...(Object.fromEntries(comparisonEntries) as Record<string, unknown>),
 		is: (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('is', l, r, ctx),
 		not: (operand: unknown, ctx: Context) => evalLiquidUnaryNot(operand, ctx),
 		and: (l: unknown, r: unknown, ctx: Context) => evalLiquidBinaryOperator('and', l, r, ctx),

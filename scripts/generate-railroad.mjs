@@ -235,29 +235,39 @@ const RULE_METADATA = {
 			'Crisp 2-valued epistemic state test (`is [not] null | present | missing | valid | invalid`), always evaluating to `TRUE` or `FALSE`.',
 	},
 	comparisonTail: {
-		ebnf: 'ComparisonTail ::= ( CompOp | "contains" | "matches" ) AdditiveExpr',
+		ebnf: 'ComparisonTail ::= ( CompOp | "in" | "contains" | "overlaps" | "matches" ) AdditiveExpr',
 		description:
-			'Non-chaining infix value comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), substring/element check (`contains`), or regular expression test (`matches /pattern/imsu`) over scalar/temporal expressions.',
+			'Non-chaining infix comparison supporting strict and side-placed nullable `?` operators (`==`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `contains`, `overlaps`, `matches /pattern/imsu`, plus 28 `[?]<op>[?]` nullable forms excluding `matches?` / `?matches?`).',
 	},
 	additiveExpr: {
 		ebnf: 'AdditiveExpr ::= MultiplicativeExpr ( ( "+" | "-" ) MultiplicativeExpr )*',
 		description:
-			'Left-associative numeric addition/subtraction and 9-unit temporal duration shifting (`Temporal ± Duration`, `Duration + Temporal`). Binary `-` requires surrounding whitespace.',
+			'Left-associative numeric addition/subtraction and 9-unit temporal duration shifting (`Temporal ± Duration`, `Duration + Temporal`, `Temporal - Temporal`). Binary `+` and `-` both require surrounding whitespace.',
 	},
 	multiplicativeExpr: {
-		ebnf: 'MultiplicativeExpr ::= UnaryScalarExpr ( ( "*" | "/" | "%" ) UnaryScalarExpr )*',
+		ebnf: 'MultiplicativeExpr ::= RangeAtom ( ( "*" | "/" | "%" ) RangeAtom )*',
 		description:
-			'Tightest binary precedence level: left-associative floating-point multiplication (`*`), division (`/`), and modulo (`%`), propagating `VACUOUS` on `/ 0` and `% 0`.',
+			'Left-associative floating-point multiplication (`*`), division (`/`), and modulo (`%`), propagating `VACUOUS` on `/ 0` and `% 0`.',
+	},
+	rangeAtom: {
+		ebnf: 'RangeAtom ::= UnaryScalarExpr ( ".." UnaryScalarExpr )?',
+		description:
+			'Tight unspaced range construction (`a..b`, tighter than `* / %` and `+ -`) producing a crisp numeric `[low, high]` interval or temporal `[start, end)` interval. Shifted endpoints require parentheses (`(@today - 7d)..@today`).',
 	},
 	unaryScalarExpr: {
 		ebnf: 'UnaryScalarExpr ::= ( "-" | "+" ) UnaryScalarExpr | ScalarAtom',
 		description:
 			'Unary numeric/duration sign prefix (`-`, `+`) or an atomic `ScalarAtom` operand.',
 	},
-	scalarAtom: {
-		ebnf: 'ScalarAtom ::= Parenthesized | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
+	arrayLiteral: {
+		ebnf: 'ArrayLiteral ::= "[" ( AdditiveExpr ( "," AdditiveExpr )* ","? )? "]"',
 		description:
-			'Atomic scalar or parenthesized expression: `(...)`, `Subject`, `null`, boolean, 9-unit `DurationLiteral`, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`, `..` range), string, contextual `/regex/imsu`, `[[wikilink]]`, `this.<path>`, or `query.<name>.<path>`.',
+			'Bracketed 1D set literal (`["lead", "qa"]`, `[1, 2, 3]`, `[[[Ada]], [[Grace]]]`) with optional trailing comma. Increments syntactic nesting depth by `+1`; nested `[...]` literals are rejected.',
+	},
+	scalarAtom: {
+		ebnf: 'ScalarAtom ::= Parenthesized | ArrayLiteral | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
+		description:
+			'Atomic scalar, `[...]` set literal, or parenthesized expression: `(...)`, `[...]`, `Subject`, `null`, boolean, 9-unit `DurationLiteral`, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`), string, contextual `/regex/imsu`, `[[wikilink]]`, `this.<path>`, or `query.<name>.<path>`.',
 	},
 	graphTarget: {
 		ebnf: 'GraphTarget ::= Subquery | QueryReference | ThisReference',
@@ -300,7 +310,9 @@ const SECTIONS = [
 			'comparisonTail',
 			'additiveExpr',
 			'multiplicativeExpr',
+			'rangeAtom',
 			'unaryScalarExpr',
+			'arrayLiteral',
 			'scalarAtom',
 		],
 	},

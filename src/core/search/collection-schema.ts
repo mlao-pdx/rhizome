@@ -143,8 +143,8 @@ export function getObjectCollectionItems(
 
 /** Suggests the Liquid-harmonized replacement for retired colon-scope names. */
 export const LEGACY_SCOPE_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.freeze({
-	tag: 'Use "#tag" for hierarchical tag matching or \'tags == "tag"\' for exact tag equality.',
-	tags: 'Use "#tag" for hierarchical tag matching or \'tags == "tag"\' for exact tag equality.',
+	tag: 'Use "#tag" for hierarchical tag matching or \'tags contains "tag"\' for exact tag membership.',
+	tags: 'Use "#tag" for hierarchical tag matching or \'tags contains "tag"\' for exact tag membership.',
 	file: 'Use \'file.basename contains "..."\' or \'file.name == "..."\'.',
 	path: 'Use \'file.path contains "..."\' or \'file.parent == "..."\'.',
 	folder: 'Use \'file.parent == "..."\' or \'file.path contains "..."\'.',
@@ -171,6 +171,6 @@ export const LEGACY_SCOPE_MIGRATION_HINTS: Readonly<Record<string, string>> = Ob
 	tasks: 'Use \'tasks { status == "todo" and text contains "..." }\' or \'tasks.text contains "..."\'.',
 	'task-todo': 'Use \'tasks { status == "todo" and text contains "..." }\'.',
 	'task-done': 'Use \'tasks { status == "done" and text contains "..." }\'.',
-	cssclass: 'Use \'cssclasses == "..."\'.',
-	cssclasses: 'Use \'cssclasses == "..."\'.',
+	cssclass: 'Use \'cssclasses contains "..."\'.',
+	cssclasses: 'Use \'cssclasses contains "..."\'.',
 });

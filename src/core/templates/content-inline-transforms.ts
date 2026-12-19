@@ -15,12 +15,12 @@ import {
 	evaluateInlineRhizomeExpression,
 	extractInlineRhizomeExpression,
 } from './inline-expression';
-import { scanLiquidRawBlockEnd } from './liquid-raw-scanner';
+import { collectLiquidRawRanges } from './liquid-raw-scanner';
 import { transformProseSliceInlineTokens, unwrapWikilinkDisplayText } from './content-prose-tokens';
 import { recordTemplateRuntimeDiagnostic, type TemplateTargetState } from './template-target-state';
 import type { TemplateRuntimeContext } from './types';
 
-export { unwrapWikilinkDisplayText };
+export { collectLiquidRawRanges, unwrapWikilinkDisplayText };
 
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 
@@ -67,34 +67,6 @@ function mergeSortedRanges(ranges: TextRange[]): readonly TextRange[] {
 		}
 	}
 	return merged;
-}
-
-/**
- * Collects `{% raw %}...{% endraw %}` spans outside code/comments so embedded inline `◊`
- * evaluation and transclusions respect Liquid raw blocks.
- */
-export function collectLiquidRawRanges(
-	text: string,
-	protectedRanges: readonly TextRange[],
-): readonly TextRange[] {
-	const rawRanges: TextRange[] = [];
-	let pos = 0;
-	while (pos < text.length) {
-		const idx = text.indexOf('{%', pos);
-		if (idx === -1) break;
-		if (overlapsAny(idx, idx + 2, protectedRanges)) {
-			pos = idx + 2;
-			continue;
-		}
-		const rawEnd = scanLiquidRawBlockEnd(text, idx);
-		if (rawEnd !== null) {
-			rawRanges.push({ from: idx, to: rawEnd });
-			pos = rawEnd;
-		} else {
-			pos = idx + 2;
-		}
-	}
-	return rawRanges;
 }
 
 function stripMetadataAndComments(stage2Text: string, exclude: ParsedExcludeSet): string {

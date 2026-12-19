@@ -344,6 +344,9 @@ function expectWord<T extends string>(raw: string, allowed: readonly T[]): T {
 Then('the Rhizome folder setting should show a validation error', async () => {
 	expect((await inspectScenarioOverlays()).settings.rhizomeFolderValidationError).toBeTruthy();
 });
+Then('the Rhizome folder setting placeholder should be {string}', async (_w, expected: string) => {
+	expect((await inspectScenarioOverlays()).settings.rhizomeFolderPlaceholder).toBe(expected);
+});
 Then('the saved Rhizome folder should be {string}', async (_w, expected: string) => {
 	expect((await inspectPluginStatus()).settings.rhizomeFolder).toBe(expected);
 });

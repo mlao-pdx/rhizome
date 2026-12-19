@@ -1,3 +1,42 @@
+import type { TextRange } from '@core/scanner';
+
+function overlapsAnyRange(from: number, to: number, ranges: readonly TextRange[]): boolean {
+	for (const r of ranges) {
+		if (r.to <= from) continue;
+		if (r.from >= to) break;
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Collects `{% raw %}...{% endraw %}` spans outside `protectedRanges` so embedded inline `◊`
+ * evaluation, transclusions, and one-time table-pipe finalization respect Liquid raw blocks.
+ */
+export function collectLiquidRawRanges(
+	text: string,
+	protectedRanges: readonly TextRange[],
+): readonly TextRange[] {
+	const rawRanges: TextRange[] = [];
+	let pos = 0;
+	while (pos < text.length) {
+		const idx = text.indexOf('{%', pos);
+		if (idx === -1) break;
+		if (overlapsAnyRange(idx, idx + 2, protectedRanges)) {
+			pos = idx + 2;
+			continue;
+		}
+		const rawEnd = scanLiquidRawBlockEnd(text, idx);
+		if (rawEnd !== null) {
+			rawRanges.push({ from: idx, to: rawEnd });
+			pos = rawEnd;
+		} else {
+			pos = idx + 2;
+		}
+	}
+	return rawRanges;
+}
+
 function isLiquidBlankCode(code: number): boolean {
 	if (code < 128) return code === 32 || (code >= 9 && code <= 13);
 	return (

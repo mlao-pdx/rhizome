@@ -20,6 +20,7 @@ export interface BddSettingsModalSnapshot {
 	readonly activeTabId: string | null;
 	readonly activeSubPageTitle: string | null;
 	readonly rhizomeFolderInputValue: string | null;
+	readonly rhizomeFolderPlaceholder: string | null;
 	readonly rhizomeFolderSavedValue: string;
 	readonly rhizomeFolderValidationError: string | null;
 	readonly defaultFolderRungValue: string | null;
@@ -174,6 +175,7 @@ export function captureSettingsUiSnapshot(
 		activeTabId: settingsOpen ? (setting?.activeTab?.id ?? null) : null,
 		activeSubPageTitle: hasSubPage ? norm(setting?.titleTextEl?.textContent) || null : null,
 		rhizomeFolderInputValue: rawFolderVal,
+		rhizomeFolderPlaceholder: folderInput ? folderInput.placeholder : null,
 		rhizomeFolderSavedValue: savedRhizomeFolder,
 		rhizomeFolderValidationError: domFolderErr || computedFolderErr,
 		defaultFolderRungValue: rungSelect ? rungSelect.value : null,

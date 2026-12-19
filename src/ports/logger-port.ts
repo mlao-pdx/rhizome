@@ -22,7 +22,7 @@
  * @remarks
  * (design, 2026-11-29) Switched from plain-text `.log` files with guillemet
  * (`«...»`) markers to size-segmented Markdown tables (`<rhizomeFolder>/logs/<epoch>.md`,
- * defaulting to `◊Rhizome/logs/<epoch>.md`) tagged with
+ * defaulting to `Rhizome/logs/<epoch>.md`) tagged with
  * `◊Rhizome: \{ "001": "Do not index or query." \}` frontmatter
  * and `‼️...‼️` sensitivity markers. Each log entry renders both a shape-redacted
  * `Description` column (with `‼️` markers stripped and sensitive characters
