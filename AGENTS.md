@@ -162,8 +162,8 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
 - Example file structure, common task code snippets, UI copy/UX
   guidelines: `obsidian-plugin-patterns` skill.
 - Authoring, editing, or reviewing end-user documentation (`README.md`,
-  `docs/user/**`, Diátaxis structure, anti-jargon rules, and release notes):
-  load the `user-documentation` skill.
+  `docs/user/**`, 3-pillar structure & sizing, anti-jargon rules, and release
+  notes): load the `user-documentation` skill.
 - Architecture boundaries, Vitest + `fast-check` testing tiers, and linting:
   `docs/dev/architecture-and-testing.md`.
 - Architectural contracts (`IdbConnection`, `VaultPropertyTypeStore`,

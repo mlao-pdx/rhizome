@@ -12,13 +12,13 @@ Obsidian terms such as note, frontmatter, callout, and vault are assumed to be u
 
 All published end-user documentation is authored in `docs/user/` inside the repository and built statically by **Zensical** (`zensical==0.1.6`) to **GitHub Pages** (`https://mlao-pdx.github.io/rhizome/`). Filenames in `docs/user/` use **kebab-case** (`[a-z0-9-]+\.md`) for clean, unencoded HTTP and `/llms.txt` URLs; page titles and headings (`#`, `##`, `###`) use **sentence case** (preserving proper nouns). Never create a subfolder named `docs/user/templates/` (Zensical's default `exclude_docs` ignores top-level `templates/` directories).
 
-| Repository Path          | Pillar / Role            | Rhizome Content Coverage                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| :----------------------- | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs/user/index.md`     | Landing hub              | Concise plain-language overview of Rhizome's index and template model with direct signposts into **Reference**, **Concept explanations**, and **Build with AI**.                                                                                                                                                                                                                                                                                                                     |
-| `docs/user/ai-guide.md`  | **Build with AI**        | Single version-stamped AI authoring and conversion guide (`<!-- ai-guide-release:start/end -->`), preloaded Duck.ai links + vendor-agnostic copyable prompt, `Select vs. Shape` & missing/invalid evaluation rules, hard negative constraints, `rhizome-sample`-first rule, and `.md#anchor` routing map.                                                                                                                                                                            |
-| `docs/user/reference/`   | **Reference**            | Modular (`< 300`-line target, `<= 350`-line hard test cap) complete catalogs where every command, tag, filter, operator, selector, inline carrier, and setting includes a **self-contained single-note or multi-note copyable example** with rendered output and zero internal TypeScript/AST symbols or EBNF/SVGs.                                                                                                                                                                  |
-| `docs/user/explanation/` | **Concept explanations** | Modular (`< 300`-line target, `<= 350`-line hard test cap) user-question-titled mental-model pages covering `Select vs. Shape`, missing/invalid properties & `?`-operators, dates/pinned clocks/half-open intervals, comment-carried inline properties, live views vs. one-time templates, `rhizome-sample` walkthroughs, Hubbard 90% range calibration, Domino Check, `\| plot` & the 5 `\| drivers` visual patterns, read-only `export`/`import`, and language over configuration. |
-| `docs/user/assets/`      | Static visual media      | Deterministic element-clipped PNGs (`obsidian dev:screenshot`) of rendered outputs where visuals communicate information text cannot (`README.md` hero, `\| plot` curves, `\| drivers` Tornado / Decision-Flip cards, inline sparklines/micro-bars, Live Preview badges/Sidebar, and `rhizome-sample`).                                                                                                                                                                              |
+| Repository Path          | Pillar / Role            | Rhizome Content Coverage & Sizing                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :----------------------- | :----------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/user/index.md`     | Landing hub              | Short (`40–100`-line target, `<= 150`-line / `<= 8 KB` cap) plain-language overview of Rhizome's index and template model with direct signposts into **Reference**, **Concept explanations**, and **Build with AI**.                                                                                                                                                                                                                                                                                |
+| `docs/user/ai-guide.md`  | **Build with AI**        | Compact (`150–250`-line target, `<= 350`-line / `<= 20 KB` cap) version-stamped AI authoring and conversion guide (`<!-- ai-guide-release:start/end -->`), preloaded Duck.ai links + vendor-agnostic copyable prompt, `Select vs. Shape` & missing/invalid evaluation rules, hard negative constraints, `rhizome-sample`-first rule, and `.md#anchor` routing map.                                                                                                                                  |
+| `docs/user/reference/`   | **Reference**            | Domain-cohesive (`250–500`-line target, `<= 700`-line / `<= 32 KB` hard test cap) complete catalogs where every command, tag, filter, operator, selector, inline carrier, and setting includes a **self-contained single-note or multi-note copyable example** with rendered output and zero internal TypeScript/AST symbols or EBNF/SVGs.                                                                                                                                                          |
+| `docs/user/explanation/` | **Concept explanations** | Focused (`120–250`-line target, `<= 400`-line / `<= 20 KB` hard test cap) user-question-titled mental-model pages covering `Select vs. Shape`, missing/invalid properties & `?`-operators, dates/pinned clocks/half-open intervals, comment-carried inline properties, live views vs. one-time templates, `rhizome-sample` walkthroughs, Hubbard 90% range calibration, Domino Check, `\| plot` & the 5 `\| drivers` visual patterns, read-only `export`/`import`, and language over configuration. |
+| `docs/user/assets/`      | Static visual media      | Deterministic element-clipped PNGs (`obsidian dev:screenshot`) of rendered outputs where visuals communicate information text cannot (`README.md` hero, `\| plot` curves, `\| drivers` Tornado / Decision-Flip cards, inline sparklines/micro-bars, Live Preview badges/Sidebar, and `rhizome-sample`).                                                                                                                                                                                             |
 
 **Retired and explicitly out of scope (see Decision Records `I001`–`I003`):**
 
@@ -71,7 +71,11 @@ Every Reference entry and Explanation walkthrough is self-contained—never depe
 
 - **Generated artifacts:** Under Zensical's default `use_directory_urls = true`, every `zensical build --clean --strict` emits `/llms.txt` (curated Markdown index), `/llms-full.txt` (single-file concatenation for large-context tools), `/index.md`, and clean `.md` twin files alongside each page's directory URL (`https://mlao-pdx.github.io/rhizome/ai-guide/index.md`, `.../reference/<slug>/index.md`, `.../explanation/<slug>/index.md`), rewriting relative page links inside those `.md` twins automatically.
 - **Python `fnmatch` glob rule:** `[project.plugins.llmstxt.sections]` **must** use single-star `reference/*.md` and `explanation/*.md` patterns (or explicit `{ "file.md" = "summary" }` entries)—never `reference/**/*.md`, because Python's `fnmatch` requires a literal `/` match and silently skips direct children.
-- **Modularity cap (`< 300` lines target, `<= 350` lines enforced):** Every page in `docs/user/` stays compact so web-browsing LLMs following links from `ai-guide.md` or `/llms.txt` fetch complete topic files without mid-page truncation.
+- **Pillar-specific sizing budgets (lines + UTF-8 bytes):** Pages are sized to match human reading/scanning patterns and real LLM web-fetch byte windows rather than source-code LoC ratchets (see Decision Record `I002` Rev 2.1):
+  - `docs/user/index.md`: `40–100` lines target (`<= 150` lines and `<= 8 KB` enforced).
+  - `docs/user/ai-guide.md`: `150–250` lines target (`<= 350` lines and `<= 20 KB` enforced), keeping initial AI session prompt context lean before Reference `.md` twins are fetched.
+  - `docs/user/explanation/*.md`: `120–250` lines target (`<= 400` lines and `<= 20 KB` enforced), scoped to one top-to-bottom conceptual mental model per page.
+  - `docs/user/reference/*.md`: `250–500` lines target (`<= 700` lines and `<= 32 KB` enforced), accommodating vertical multi-note fenced examples without squeezing multi-option items into dense tables or forcing arbitrary mid-domain page splits while remaining well inside single-fetch LLM windows.
 
 ### 3.2 `docs/user/ai-guide.md` Authoring & Version-Stamping Contract
 
@@ -109,11 +113,11 @@ Until `Chunk 6.2`, planned visual slots use `<!-- ◊doc-screenshot: <asset-name
 
 ### 4.2 Target Modular Catalogs Across Phases (`Chunks 5.4–6.2`, `P.1`, `T.4`)
 
-Pages grow incrementally with each shipped stage while respecting the `< 300`-line target (`<= 350`-line hard cap):
+Pages grow incrementally with each shipped stage while respecting the pillar-specific line and byte budgets (`250–500` target / `<= 700` lines & `<= 32 KB` for Reference; `120–250` target / `<= 400` lines & `<= 20 KB` for Explanation), splitting Reference catalogs strictly along natural user-domain boundaries:
 
 - **Reference (`docs/user/reference/`):**
   - Baseline (migrated pre-`5.1`): `glossary.md`, `inline-properties.md`, `classifier-syntax.md`, `property-types-and-coercion.md`, `filter-syntax.md`, `codeblocks-and-inline-expressions.md`, `variables-and-system-values.md`, `template-tags.md`, `one-time-template-tags.md`, `template-filters.md`, `commands-and-settings.md`.
-  - Stage `5.4`–`5.6c` & `6.2` expansions/splits as needed to stay `< 300` lines: `dates-times-and-durations.md`, `query-operators-and-expressions.md`, `note-and-collection-fields.md` (including `file.nnOrder`, `prose.*` word/sentence/paragraph hierarchy, and unlinked `mentions`), `uncertain-ranges-and-filters.md`, `exports-and-imports.md`, `formatting-and-typography.md` (covering inline text marks, 6-emoji `| highlight`, mode-aware `| smallcaps`, `| nowrap`, `| banner`, CMoS `| typography`, and `rhizome.typography.*`), `commands-and-typing-aids.md`, `settings-and-sidebar.md`.
+  - Stage `5.4`–`5.6c` & `6.2` domain expansions/splits: `dates-times-and-durations.md`, `query-operators-and-expressions.md`, `note-and-collection-fields.md` (including `file.nnOrder`, `prose.*` word/sentence/paragraph hierarchy, and unlinked `mentions`), `uncertain-ranges-and-filters.md`, `exports-and-imports.md`, `formatting-and-typography.md` (covering inline text marks, 6-emoji `| highlight`, mode-aware `| smallcaps`, `| nowrap`, `| banner`, CMoS `| typography`, and `rhizome.typography.*`), `commands-and-typing-aids.md`, `settings-and-sidebar.md`.
   - Track `P` / Track `T`: visualization filter reference (`| visualize`) and `task-syntax-and-fields.md`.
 - **Concept explanations (`docs/user/explanation/`):**
   - Baseline (migrated pre-`5.1`): `missing-and-invalid-values.md`, `why-inline-properties-use-comments.md`, `reading-sample-walkthroughs.md`.
@@ -127,7 +131,7 @@ Pages grow incrementally with each shipped stage while respecting the `< 300`-li
 
 Local development requires **zero Python installation** and **zero extra npm dependencies**. `npm test` (and `preversion` during `npm run release`) runs `tests/unit/user-docs.test.ts` directly in Vitest against `@core` parsers:
 
-1. **Inventory, `zensical.toml` `nav` parity, & modularity:** Every `.md` file under `docs/user/` uses kebab-case (`[a-z0-9-]+\.md`), appears in `zensical.toml`'s `nav` (and vice versa), and contains `<= 350` lines.
+1. **Inventory, `zensical.toml` `nav` parity, & pillar sizing budgets:** Every `.md` file under `docs/user/` uses kebab-case (`[a-z0-9-]+\.md`), lives in one canonical pillar (`index.md`, `ai-guide.md`, `explanation/*.md`, or `reference/*.md`), appears in `zensical.toml`'s `nav` (and vice versa), and stays within its pillar line and UTF-8 byte cap (`index.md` `<= 150` lines / `8 KB`, `ai-guide.md` `<= 350` lines / `20 KB`, `explanation/*.md` `<= 400` lines / `20 KB`, `reference/*.md` `<= 700` lines / `32 KB`).
 2. **Dialect & anti-jargon hygiene:** Zero unescaped `[[WikiLinks]]` outside code spans/fences, zero `◊Rhizome` `"001"` frontmatter, zero `Documentation/Examples` references, zero unescaped `%%...%%` comments in prose, zero lowercase/foldable `> [!note]` / `> [!tip]-` callouts in prose, and zero banned internal TypeScript/AST/spec symbols from `.kilo/skill/user-documentation/SKILL.md`.
 3. **Link, anchor, & asset resolution:** Every relative Markdown link (`[label](target.md#slug)`) and image embed resolves to an existing file in `docs/user/` and a matching Python-Markdown heading slug.
 4. **Live parser conformance on every example:** Every authored ` ```rhizome `, ` ```rhizome-sample `, and inline `` `◊ ...` `` example across `docs/user/**` and `README.md` (unless explicitly marked as an intentional error illustration) passes Rhizome's Chevrotain query validator and Pass-1 template/inline analyzer with zero syntax diagnostics.
@@ -208,10 +212,12 @@ flowchart TD
 
   I002 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>4-quadrant Diátaxis site + docs/user/examples/<br/>vault fixtures + Gifox .gif screencasts"])
   I002 ip002@==> P002(["REJECTED<br/>(Rev 2.0)<br/>Separate downloadable sample vault<br/>paired with prose guides"])
-  I002 ip003@==> P003(["ACCEPTED<br/>(Rev 2.0)<br/>3-pillar modular Reference, Explanation, & AI Guide<br/>with inline multi-note examples and clipped PNGs"])
+  I002 ip003@==> P003(["REJECTED<br/>(Rev 2.0)<br/>3-pillar Reference, Explanation, & AI Guide with<br/>uniform <300-line / <=350-line cap across all pages"])
+  I002 ip004@==> P013(["ACCEPTED<br/>(Rev 2.1)<br/>3-pillar Reference, Explanation, & AI Guide with<br/>pillar-specific line + UTF-8 byte budgets"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
+  P013 win003@-- "wins over" --> P003
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Hand-held tutorials and recipes<br/>for every common workflow"]
   P001 con001@-. "-" .-> P005["(Rev 2.0 - cost)<br/>High single-maintainer rot across tutorials,<br/>migration matrices, and .gif recordings"]
@@ -221,12 +227,18 @@ flowchart TD
   P002 con003@-. "-" .-> P008["(Rev 2.0 - cost)<br/>Requires zip packaging, version sync,<br/>and manual vault switching by readers"]
 
   P003 pro003@-- "+" --> P009["(Rev 2.0 - benefit)<br/>Inline single- and multi-note blocks show inputs<br/>and output together on one copyable page"]
-  P003 pro004@-- "+" --> P010["(Rev 2.0 - benefit)<br/>Modular <300-line pages prevent LLM<br/>context truncation when following links"]
+  P003 pro004@-- "+" --> P010["(Rev 2.0 - benefit)<br/>Compact pages prevent LLM context<br/>truncation when following links"]
   P003 pro005@-- "+" --> P011["(Rev 2.0 - benefit)<br/>Automated dev:screenshot PNGs cover visual<br/>charts and badges without manual video edits"]
   P003 con004@-. "-" .-> P012["(Rev 2.0 - cost)<br/>Drops step-by-step beginner tutorials<br/>and dedicated plugin migration pages"]
+  P003 con005@-. "-" .-> P014["(Rev 2.1 - cost)<br/>Uniform 350-line code ratchet starves vertical<br/>multi-note Reference examples and forces dense tables"]
+
+  P013 pro006@-- "+" --> P009
+  P013 pro007@-- "+" --> P011
+  P013 pro008@-- "+" --> P015["(Rev 2.1 - benefit)<br/>Pillar line + byte caps (Reference <=700L/32KB, Explanation<br/><=400L/20KB, AI Guide <=350L/20KB, Index <=150L/8KB)<br/>fit multi-note examples inside single LLM fetches"]
+  P013 con006@-. "-" .-> P012
 
   P009 thus001@---> C001("(Rev 2.0)<br/>docs/user/examples/, tutorials/, how-to/, and Gifox .gif captures retired")
-  P010 thus002@---> C002("(Rev 2.0)<br/>tests/unit/user-docs.test.ts enforces <= 350 lines per docs/user/*.md file")
+  P015 thus003@---> C003("(Rev 2.1)<br/>tests/unit/user-docs.test.ts enforces pillar-specific line and UTF-8 byte caps")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -236,20 +248,20 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I002 issue
-  class P001,P002 rejected
-  class P003 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011,P012 argument
-  class C001,C002 consequence
-  class pro001,pro002,pro003,pro004,pro005 linkPro
-  class con001,con002,con003,con004 linkCon
+  class P001,P002,P003 rejected
+  class P013 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P014,P015 argument
+  class C001,C003 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008 linkPro
+  class con001,con002,con003,con004,con005,con006 linkCon
 
-  ip003@{ animate: true }
-  pro003@{ animate: true }
-  pro004@{ animate: true }
-  pro005@{ animate: true }
-  con004@{ animate: true }
+  ip004@{ animate: true }
+  pro006@{ animate: true }
+  pro007@{ animate: true }
+  pro008@{ animate: true }
+  con006@{ animate: true }
   thus001@{ animate: true }
-  thus002@{ animate: true }
+  thus003@{ animate: true }
 ```
 
 ### `I003` — AI Authoring Guidance & Zero-Setup Assistant Entry Points

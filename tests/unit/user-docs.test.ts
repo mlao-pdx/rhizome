@@ -19,8 +19,32 @@ const DOCS_DIR = path.join(REPO_ROOT, 'docs', 'user');
 const ZENSICAL_TOML_PATH = path.join(REPO_ROOT, 'zensical.toml');
 const README_PATH = path.join(REPO_ROOT, 'README.md');
 const PACKAGE_JSON_PATH = path.join(REPO_ROOT, 'package.json');
-const MAX_DOC_LINES = 350;
 const REF_TIME_MS = Date.UTC(2026, 11, 17, 12, 0, 0);
+
+interface DocPillarBudget {
+	readonly pillar: string;
+	readonly maxLines: number;
+	readonly maxBytes: number;
+}
+
+const DOC_PILLAR_BUDGETS = {
+	index: { pillar: 'Landing hub', maxLines: 150, maxBytes: 8 * 1024 },
+	aiGuide: { pillar: 'Build with AI', maxLines: 350, maxBytes: 20 * 1024 },
+	explanation: { pillar: 'Concept explanations', maxLines: 400, maxBytes: 20 * 1024 },
+	reference: { pillar: 'Reference', maxLines: 700, maxBytes: 32 * 1024 },
+} as const satisfies Record<string, DocPillarBudget>;
+
+function resolveDocBudget(rel: string): DocPillarBudget | null {
+	if (rel === 'index.md') return DOC_PILLAR_BUDGETS.index;
+	if (rel === 'ai-guide.md') return DOC_PILLAR_BUDGETS.aiGuide;
+	if (rel.startsWith('explanation/') && rel.indexOf('/', 'explanation/'.length) === -1) {
+		return DOC_PILLAR_BUDGETS.explanation;
+	}
+	if (rel.startsWith('reference/') && rel.indexOf('/', 'reference/'.length) === -1) {
+		return DOC_PILLAR_BUDGETS.reference;
+	}
+	return null;
+}
 
 const BANNED_JARGON_RE =
 	/\b(?:VaultQueryMatch|InlineHostResolver|NULL_MATCH_PROTO|TemporalDrop|DurationDrop|UncertainSpec|ExportGraph|ExportValueCache|or4VL|DocumentCache|RhizomeCodeBlock|PositionMarkers|TemplateDirectory|FolderLadder|Kleene|Belnap|4VL|2VL|ERROR_TYPE_MISMATCH|TEMPLATE_SYNTAX_ERROR|DOC_INVALID_PROPERTY_VALUE)\b|FileManager\.processFrontMatter|\bclassify\(\)|UTF-16/g;
@@ -155,7 +179,7 @@ function extractConcreteInlineExpressions(markdown: string): string[] {
 describe('Zensical user documentation pipeline & content hygiene', () => {
 	const docFiles = collectMarkdownFiles(DOCS_DIR);
 
-	it('enforces kebab-case filenames, <= 350-line modularity, and zensical.toml nav parity', () => {
+	it('enforces kebab-case filenames, pillar-specific line/byte budgets, and zensical.toml nav parity', () => {
 		expect(docFiles.length).toBeGreaterThanOrEqual(16);
 
 		for (const rel of docFiles) {
@@ -165,14 +189,25 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 					'templates',
 				);
 			}
+			const budget = resolveDocBudget(rel);
+			expect(
+				budget,
+				`docs/user/${rel} must live at index.md, ai-guide.md, explanation/<slug>.md, or reference/<slug>.md`,
+			).not.toBeNull();
+
 			const content = fs
 				.readFileSync(path.join(DOCS_DIR, rel), 'utf8')
 				.replace(/\r\n/g, '\n');
 			const lineCount = content.split('\n').length;
+			const byteCount = Buffer.byteLength(content, 'utf8');
 			expect(
 				lineCount,
-				`docs/user/${rel} (${lineCount} lines) exceeds ${MAX_DOC_LINES}-line modularity cap`,
-			).toBeLessThanOrEqual(MAX_DOC_LINES);
+				`docs/user/${rel} (${lineCount} lines) exceeds ${budget!.pillar} ${budget!.maxLines}-line cap`,
+			).toBeLessThanOrEqual(budget!.maxLines);
+			expect(
+				byteCount,
+				`docs/user/${rel} (${byteCount} bytes) exceeds ${budget!.pillar} ${budget!.maxBytes}-byte cap`,
+			).toBeLessThanOrEqual(budget!.maxBytes);
 		}
 
 		const tomlRaw = fs.readFileSync(ZENSICAL_TOML_PATH, 'utf8');
