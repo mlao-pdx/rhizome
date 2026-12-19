@@ -72,6 +72,16 @@ export interface CachedInlineEditorDoc {
 const inlineEditorDocCache = new WeakMap<Text, CachedInlineEditorDoc>();
 
 /**
+ * Parses `rawText` into a fresh {@link CachedInlineEditorDoc} without memoizing on a CodeMirror
+ * `Text` reference (used when reading from an `Editor` instance that does not expose `editor.cm`).
+ */
+export function parseUncachedInlineEditorDoc(rawText: string): CachedInlineEditorDoc {
+	const inlineDoc = parseInlineDocument(rawText);
+	const htmlAndMathRanges = scanHtmlAndMathRanges(rawText, inlineDoc.scan.excludedRanges);
+	return { rawText, inlineDoc, htmlAndMathRanges };
+}
+
+/**
  * Returns the memoized {@link CachedInlineEditorDoc} for `doc`, parsing at most once per
  * immutable CodeMirror `Text` state.
  */
@@ -80,10 +90,7 @@ export function getCachedInlineEditorDoc(doc: Text): CachedInlineEditorDoc {
 	if (cached !== undefined) {
 		return cached;
 	}
-	const rawText = doc.toString();
-	const inlineDoc = parseInlineDocument(rawText);
-	const htmlAndMathRanges = scanHtmlAndMathRanges(rawText, inlineDoc.scan.excludedRanges);
-	const built: CachedInlineEditorDoc = { rawText, inlineDoc, htmlAndMathRanges };
+	const built = parseUncachedInlineEditorDoc(doc.toString());
 	inlineEditorDocCache.set(doc, built);
 	return built;
 }

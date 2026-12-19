@@ -5,6 +5,7 @@ import {
 	resolveTemplateFolders,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
 import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
@@ -35,6 +36,7 @@ export interface TriggerNewNoteFromUnresolvedLinkRequest {
 }
 
 export type TriggerUnresolvedLinkOutcome =
+	| { readonly kind: 'aborted' }
 	| { readonly kind: 'obstructed'; readonly reason: UnresolvedLinkObstructionReason }
 	| { readonly kind: 'openedExistingNote'; readonly path: string }
 	| { readonly kind: 'delegatedToObsidian' }
@@ -46,6 +48,9 @@ async function runTriggerUnresolvedLinkImpl(
 	plugin: RhizomePlugin,
 	request: TriggerNewNoteFromUnresolvedLinkRequest,
 ): Promise<TriggerUnresolvedLinkOutcome> {
+	if (plugin.isUnloaded) {
+		return { kind: 'aborted' };
+	}
 	const { folderConfig, resolution } = resolveUnresolvedLinkTargetForFile(
 		plugin,
 		request.sourceFile,
@@ -98,6 +103,7 @@ async function runTriggerUnresolvedLinkImpl(
 				mapped.template,
 				folderConfig,
 			);
+			if (plugin.isUnloaded) return { kind: 'aborted' };
 			if (lookup.ok) {
 				const elig = await evaluateTemplateSingleNoteEligibility(
 					plugin.app,
@@ -105,6 +111,7 @@ async function runTriggerUnresolvedLinkImpl(
 					folderConfig,
 					readTemplateFile,
 				);
+				if (plugin.isUnloaded) return { kind: 'aborted' };
 				if (elig.eligible) {
 					const outcome = await executeNewNoteFromUnresolvedLinkTemplate(
 						plugin,
@@ -150,6 +157,7 @@ async function runTriggerUnresolvedLinkImpl(
 		singleNoteOnly: true,
 		readTemplateFile,
 	});
+	if (plugin.isUnloaded) return { kind: 'aborted' };
 	if (items.length === 0) {
 		if (request.invocation === 'click' && !matchedMapping) {
 			await plugin.app.workspace.openLinkText(
@@ -163,6 +171,7 @@ async function runTriggerUnresolvedLinkImpl(
 		const anyExecutable = await discoverExecutableTemplates(plugin.app, folderConfig, {
 			readTemplateFile,
 		});
+		if (plugin.isUnloaded) return { kind: 'aborted' };
 		const msg =
 			anyExecutable.length > 0
 				? `No single-note templates found in "${resolved.templatesFolder}" — templates that create multiple notes cannot be used for an unresolved link.`
@@ -180,9 +189,13 @@ async function runTriggerUnresolvedLinkImpl(
 		return { kind: 'noEligibleTemplates' };
 	}
 
-	new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
-		void executeNewNoteFromUnresolvedLinkTemplate(plugin, chosen.file, execCtx);
-	}).open();
+	openModalWithUnloadSignal(
+		new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
+			if (plugin.isUnloaded) return;
+			void executeNewNoteFromUnresolvedLinkTemplate(plugin, chosen.file, execCtx);
+		}),
+		plugin.unloadSignal,
+	);
 	return { kind: 'pickerOpened', itemCount: items.length };
 }
 

@@ -22,6 +22,7 @@ import {
 	createMockApp,
 	createMockManifest,
 	MarkdownRenderer,
+	MockEditor,
 	noticeMessages,
 	openedModals,
 	TFolder,
@@ -290,19 +291,14 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 			frontmatter: { owner: 'Beppie' },
 		});
 
-		let buffer = h.contents.get('Notes/Focused.md')!;
+		const focusedEditor = new MockEditor(h.contents.get('Notes/Focused.md'));
 		let saveCalled = false;
 		h.rawWorkspace['activeEditor'] = {
 			file: focusedFile,
-			editor: {
-				getValue: () => buffer,
-				setValue: (next: string) => {
-					buffer = next;
-				},
-			} as unknown as Editor,
+			editor: focusedEditor,
 			save: async () => {
 				saveCalled = true;
-				h.contents.set('Notes/Focused.md', buffer);
+				h.contents.set('Notes/Focused.md', focusedEditor.getValue());
 			},
 		};
 

@@ -22,6 +22,7 @@ import {
 	createMockApp,
 	createMockManifest,
 	MarkdownView,
+	MockEditor,
 	noticeMessages,
 	openedModals,
 	TFile,
@@ -540,35 +541,31 @@ describe('unresolved-link-runner & target verification', () => {
 
 		const doc =
 			'Plain text [[Existing]] and ![[EmbedMissing]] and [[BrandNew]] and [Ext](https://obsidian.md)';
-		let cursorOffset = 0;
-		const fakeEditor = {
-			getValue: () => doc,
-			getCursor: () => ({ line: 0, ch: cursorOffset }),
-			posToOffset: (pos: { ch: number }) => pos.ch,
-		} as unknown as Editor;
+		const mockEditor = new MockEditor(doc);
+		const fakeEditor = mockEditor as unknown as Editor;
 
 		const cmd = h.registeredCommands['create-note-from-unresolved-link']!;
 		const fileCtx = h.sourceView as unknown as MarkdownFileInfo;
 		expect(cmd).toBeDefined();
 
 		// Plain text -> unavailable
-		cursorOffset = 2;
+		mockEditor.setCursor({ line: 0, ch: 2 });
 		expect(cmd.editorCheckCallback?.(true, fakeEditor, fileCtx)).toBe(false);
 
 		// Resolved link [[Existing]] -> unavailable
-		cursorOffset = doc.indexOf('Existing');
+		mockEditor.setCursor({ line: 0, ch: doc.indexOf('Existing') });
 		expect(cmd.editorCheckCallback?.(true, fakeEditor, fileCtx)).toBe(false);
 
 		// Embed ![[EmbedMissing]] -> unavailable
-		cursorOffset = doc.indexOf('EmbedMissing');
+		mockEditor.setCursor({ line: 0, ch: doc.indexOf('EmbedMissing') });
 		expect(cmd.editorCheckCallback?.(true, fakeEditor, fileCtx)).toBe(false);
 
 		// External link -> unavailable
-		cursorOffset = doc.indexOf('Ext');
+		mockEditor.setCursor({ line: 0, ch: doc.indexOf('Ext') });
 		expect(cmd.editorCheckCallback?.(true, fakeEditor, fileCtx)).toBe(false);
 
 		// Unresolved [[BrandNew]] -> available + populates both editor-menu items because `Projects` is mapped
-		cursorOffset = doc.indexOf('BrandNew');
+		mockEditor.setCursor({ line: 0, ch: doc.indexOf('BrandNew') });
 		expect(cmd.editorCheckCallback?.(true, fakeEditor, fileCtx)).toBe(true);
 
 		const menuTitles: string[] = [];

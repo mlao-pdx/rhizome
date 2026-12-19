@@ -35,6 +35,7 @@ import {
 	createMockApp,
 	createMockManifest,
 	MarkdownRenderer,
+	MockEditor,
 	type Modal as MockModal,
 	noticeMessages,
 	openedModals,
@@ -456,16 +457,10 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 				'```',
 			].join('\n'),
 		);
-		let editorReplaced = false;
-		const fakeEditor = {
-			getCursor: () => ({ line: 0, ch: 0 }),
-			replaceSelection: () => {
-				editorReplaced = true;
-			},
-		} as unknown as Editor;
+		const fakeEditor = new MockEditor('Initial');
 		const insertCancelRun = executeInsertFromTemplate(
 			h.plugin,
-			fakeEditor,
+			fakeEditor as unknown as Editor,
 			hostFile,
 			mixedInsertTpl,
 		);
@@ -473,7 +468,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 		openedModals.at(-1)?.close();
 		const insertCancelRes = await insertCancelRun;
 		expect(insertCancelRes.cancelled).toBe(true);
-		expect(editorReplaced).toBe(false);
+		expect(fakeEditor.getValue()).toBe('Initial');
 		expect(h.contents.has('Episodes/Untitled.md')).toBe(false);
 	});
 });

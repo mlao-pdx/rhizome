@@ -379,6 +379,8 @@ export class PluginSettingTab {
 
 	update(): void {}
 
+	refreshDomState(): void {}
+
 	getControlValue(_key: string): unknown {
 		return undefined;
 	}
@@ -1104,12 +1106,194 @@ export class ItemView {
 	}
 }
 
+export interface MockEditorSelectionRange {
+	anchor: { line: number; ch: number };
+	head?: { line: number; ch: number };
+}
+
+export class MockEditor {
+	private docText = '';
+	private selections: Array<{
+		anchor: { line: number; ch: number };
+		head: { line: number; ch: number };
+	}> = [{ anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 0 } }];
+	focused = false;
+	cm?: unknown;
+
+	constructor(initialText = '') {
+		this.docText = initialText;
+	}
+
+	getValue(): string {
+		return this.docText;
+	}
+
+	setValue(value: string): void {
+		this.docText = value;
+		const maxOff = this.docText.length;
+		this.selections = this.selections.map((s) => ({
+			anchor: this.offsetToPos(Math.min(maxOff, this.posToOffset(s.anchor))),
+			head: this.offsetToPos(Math.min(maxOff, this.posToOffset(s.head))),
+		}));
+	}
+
+	lineCount(): number {
+		return this.docText.split('\n').length;
+	}
+
+	getLine(line: number): string {
+		const lines = this.docText.split('\n');
+		return line >= 0 && line < lines.length ? lines[line]! : '';
+	}
+
+	posToOffset(pos: { line: number; ch: number }): number {
+		const lines = this.docText.split('\n');
+		const clampedLine = Math.max(0, Math.min(pos.line, lines.length - 1));
+		let offset = 0;
+		for (let i = 0; i < clampedLine; i++) {
+			offset += lines[i]!.length + 1;
+		}
+		const lineLen = lines[clampedLine]?.length ?? 0;
+		return offset + Math.max(0, Math.min(pos.ch, lineLen));
+	}
+
+	offsetToPos(offset: number): { line: number; ch: number } {
+		const clamped = Math.max(0, Math.min(Math.trunc(offset), this.docText.length));
+		let line = 0;
+		let lineStart = 0;
+		for (let i = 0; i < clamped; i++) {
+			if (this.docText.charCodeAt(i) === 0x0a) {
+				line++;
+				lineStart = i + 1;
+			}
+		}
+		return { line, ch: clamped - lineStart };
+	}
+
+	getCursor(side?: string): { line: number; ch: number } {
+		const main = this.selections[0] ?? { anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 0 } };
+		const anchorOff = this.posToOffset(main.anchor);
+		const headOff = this.posToOffset(main.head);
+		if (side === 'from') {
+			return anchorOff <= headOff ? { ...main.anchor } : { ...main.head };
+		}
+		if (side === 'to') {
+			return anchorOff <= headOff ? { ...main.head } : { ...main.anchor };
+		}
+		if (side === 'anchor') {
+			return { ...main.anchor };
+		}
+		return { ...main.head };
+	}
+
+	setCursor(pos: { line: number; ch: number } | number, ch?: number): void {
+		const target =
+			typeof pos === 'number' ? { line: pos, ch: ch ?? 0 } : { line: pos.line, ch: pos.ch };
+		const clamped = this.offsetToPos(this.posToOffset(target));
+		this.selections = [{ anchor: clamped, head: clamped }];
+	}
+
+	setSelection(anchor: { line: number; ch: number }, head?: { line: number; ch: number }): void {
+		const a = this.offsetToPos(this.posToOffset(anchor));
+		const h = head ? this.offsetToPos(this.posToOffset(head)) : a;
+		this.selections = [{ anchor: a, head: h }];
+	}
+
+	setSelections(ranges: readonly MockEditorSelectionRange[], main?: number): void {
+		if (ranges.length === 0) return;
+		const mapped = ranges.map((r) => {
+			const a = this.offsetToPos(this.posToOffset(r.anchor));
+			const h = r.head ? this.offsetToPos(this.posToOffset(r.head)) : a;
+			return { anchor: a, head: h };
+		});
+		if (typeof main === 'number' && main > 0 && main < mapped.length) {
+			const primary = mapped[main]!;
+			this.selections = [primary, ...mapped.filter((_, idx) => idx !== main)];
+		} else {
+			this.selections = mapped;
+		}
+	}
+
+	listSelections(): Array<{
+		anchor: { line: number; ch: number };
+		head: { line: number; ch: number };
+	}> {
+		return this.selections.map((s) => ({ anchor: { ...s.anchor }, head: { ...s.head } }));
+	}
+
+	getSelection(): string {
+		const fromOff = this.posToOffset(this.getCursor('from'));
+		const toOff = this.posToOffset(this.getCursor('to'));
+		return this.docText.slice(fromOff, toOff);
+	}
+
+	replaceRange(
+		replacement: string,
+		from: { line: number; ch: number },
+		to?: { line: number; ch: number },
+	): void {
+		const f = this.posToOffset(from);
+		const t = to ? this.posToOffset(to) : f;
+		const start = Math.min(f, t);
+		const end = Math.max(f, t);
+		this.docText = this.docText.slice(0, start) + replacement + this.docText.slice(end);
+	}
+
+	replaceSelection(replacement: string): void {
+		const fromOff = this.posToOffset(this.getCursor('from'));
+		const toOff = this.posToOffset(this.getCursor('to'));
+		this.docText = this.docText.slice(0, fromOff) + replacement + this.docText.slice(toOff);
+		const caret = this.offsetToPos(fromOff + replacement.length);
+		this.selections = [{ anchor: caret, head: caret }];
+	}
+
+	transaction(tx: {
+		changes?: Array<{
+			from: { line: number; ch: number };
+			to?: { line: number; ch: number };
+			text: string;
+		}>;
+		selections?: Array<{
+			from: { line: number; ch: number };
+			to?: { line: number; ch: number };
+		}>;
+		selection?: { from: { line: number; ch: number }; to?: { line: number; ch: number } };
+	}): void {
+		if (tx.changes && tx.changes.length > 0) {
+			const sorted = tx.changes
+				.map((c) => {
+					const f = this.posToOffset(c.from);
+					const t = c.to ? this.posToOffset(c.to) : f;
+					return { from: Math.min(f, t), to: Math.max(f, t), text: c.text };
+				})
+				.sort((a, b) => b.from - a.from);
+			let nextText = this.docText;
+			for (const c of sorted) {
+				nextText = nextText.slice(0, c.from) + c.text + nextText.slice(c.to);
+			}
+			this.docText = nextText;
+		}
+		if (tx.selections && tx.selections.length > 0) {
+			this.setSelections(
+				tx.selections.map((s) => ({ anchor: s.from, head: s.to ?? s.from })),
+			);
+		} else if (tx.selection) {
+			this.setSelection(tx.selection.from, tx.selection.to ?? tx.selection.from);
+		}
+	}
+
+	focus(): void {
+		this.focused = true;
+	}
+}
+
 export class MarkdownView {
 	file: TFile | null = null;
 	leaf: unknown = null;
-	containerEl: unknown = null;
+	containerEl: MockElement = new MockElement('div', { cls: 'view-content' });
 	mode: 'source' | 'preview' = 'source';
 	data = '';
+	editor: MockEditor = new MockEditor();
 	getViewType(): string {
 		return 'markdown';
 	}
@@ -1119,16 +1303,6 @@ export class MarkdownView {
 	getViewData(): string {
 		return this.data.length > 0 ? this.data : (this.editor.getValue?.() ?? '');
 	}
-	editor: {
-		setCursor?: (pos: { line: number; ch: number }) => void;
-		getCursor?: (pos?: string) => { line: number; ch: number };
-		getValue?: () => string;
-		posToOffset?: (pos: { line: number; ch: number }) => number;
-		offsetToPos?: (offset: number) => { line: number; ch: number };
-		replaceSelection?: (text: string) => void;
-		focus?: () => void;
-		cm?: unknown;
-	} = {};
 }
 
 /**
@@ -1373,10 +1547,36 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		getAllLoadedFiles: () => [...files, ...folders],
 		getFileByPath: (path: string) =>
 			files.find((file) => (file as { path?: string }).path === path) ?? null,
+		getFolderByPath: (path: string) => {
+			const clean = path.replace(/^\/+|\/+$/g, '');
+			const rootGetter = vault['getRoot'] as (() => TFolder) | undefined;
+			const root = typeof rootGetter === 'function' ? rootGetter() : null;
+			if (clean.length === 0) {
+				return root;
+			}
+			const direct = folders.find((folder) => (folder as { path?: string }).path === clean);
+			if (direct) {
+				return direct;
+			}
+			if (!root) {
+				return null;
+			}
+			let cur: TFolder = root;
+			for (const seg of clean.split('/')) {
+				const found = cur.children.find(
+					(child): child is TFolder => child instanceof TFolder && child.name === seg,
+				);
+				if (!found) {
+					return null;
+				}
+				cur = found;
+			}
+			return cur;
+		},
 		getAbstractFileByPath: (path: string) =>
 			files.find((file) => (file as { path?: string }).path === path) ??
 			folders.find((folder) => (folder as { path?: string }).path === path) ??
-			null,
+			(path === '/' ? ((vault['getRoot'] as (() => TFolder) | undefined)?.() ?? null) : null),
 		getAllFolders: (includeRoot?: boolean) => {
 			if (includeRoot) {
 				const root = new TFolder();

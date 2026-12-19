@@ -111,6 +111,7 @@ function createMutableVaultApp(initialNotes: MutableNote[]) {
 		vault: {
 			configDir: 'mock-config',
 			adapter,
+			getFiles: () => notes.map(makeFile),
 			getMarkdownFiles: () => {
 				getMarkdownFilesCalls++;
 				return notes.map(makeFile);
@@ -643,6 +644,31 @@ describe('ActiveQueryRoster & reactive plugin.query()', () => {
 		expect(resetCount1).toBe(1);
 		expect(resetCount2).toBe(1);
 		expect(abortedResetCalls).toBe(0);
+	});
+
+	it('notifies extraHash-only subscribers (zero queries and no sourcePath) when extraHash changes', async () => {
+		const harness = createMutableVaultApp([{ path: 'notes/alpha.md', cache: {} }]);
+		const roster = new ActiveQueryRoster(harness.app);
+		let currentExtra = 'hash-v1';
+		let updateCalls = 0;
+
+		const unregister = roster.register({}, { extraHash: () => currentExtra }, {}, () => {
+			updateCalls++;
+		});
+		expect(roster.size).toBe(1);
+		expect(roster.hasExtraHashSubscriber()).toBe(true);
+
+		// Unchanged extraHash -> no callback
+		await roster.nudge(1700000000000, { onlyIfChanged: true });
+		expect(updateCalls).toBe(0);
+
+		// Mutated extraHash -> callback fires even without queries or sourcePath
+		currentExtra = 'hash-v2';
+		await roster.nudge(1700000001000, { onlyIfChanged: true });
+		expect(updateCalls).toBe(1);
+
+		unregister();
+		expect(roster.size).toBe(0);
 	});
 });
 

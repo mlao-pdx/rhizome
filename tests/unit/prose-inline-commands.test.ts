@@ -184,18 +184,13 @@ describe('Prose inline property authoring commands', () => {
 			handleEditorAppearanceSettingsChanged: () => {
 				callOrder.push('refresh');
 			},
-			settingTab: {
-				refreshDomState: () => {
-					callOrder.push('refreshDomState');
-				},
-			},
 		} as unknown as RhizomePlugin;
 
 		await runTogglePlainCommentCollapse(plugin);
 		expect(plugin.settings.collapsePlainComments).toBe(true);
-		expect(callOrder).toEqual(['save', 'refresh', 'refreshDomState']);
+		expect(callOrder).toEqual(['save', 'refresh']);
 
-		// Also delegates to settingTab.setControlValue when available
+		// Delegates to settingTab.setControlValue + refreshDomState when settingTab is mounted
 		const delegatedKeys: Array<[string, unknown]> = [];
 		const withTabSetControl = {
 			settings: { ...DEFAULT_SETTINGS, collapsePlainComments: true },

@@ -328,14 +328,7 @@ export class BacklinkIndex {
 	}
 
 	private readFiles(): TFile[] {
-		const vault = this.app.vault as {
-			getFiles?: () => TFile[];
-			getMarkdownFiles?: () => TFile[];
-		};
-		if (typeof vault.getFiles === 'function') {
-			return vault.getFiles();
-		}
-		return typeof vault.getMarkdownFiles === 'function' ? vault.getMarkdownFiles() : [];
+		return this.app.vault.getFiles();
 	}
 
 	private readResolvedLinks(): Record<string, Record<string, number>> {

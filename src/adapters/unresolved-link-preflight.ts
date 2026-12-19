@@ -6,12 +6,9 @@ import {
 	type CursorSelectionRange,
 	extractLiquidErrorDiagnostic,
 	type HeadingContextState,
-	isParsedBlockCreateBlock,
 	joinRenderedBlocksWithCursors,
 	measureSerializedFrontmatterCharsBounded,
-	type ParsedRhizomeTemplate,
 	parsedTemplateReferencesClipboard,
-	parseRhizomeTemplatePass1Async,
 	resolveTemplateRenderBudget,
 	serializeFrontmatterValue,
 	TargetPathClaimRegistry,
@@ -28,6 +25,7 @@ import { markSensitive } from './logger-format';
 import { createObsidianContentPort } from './obsidian-content-adapter';
 import { readSystemClipboardText } from './template-editor-selections';
 import type { TemplatePreflightOptions, TemplatePreflightSessionInput } from './template-preflight';
+import { parsePreflightBlockEntries } from './template-preflight-blocks';
 import { renderPreflightTemplateBlock } from './template-preflight-render';
 import {
 	buildFenceInfoDiagnostic,
@@ -55,9 +53,22 @@ async function runUnresolvedLinkTemplateImpl(
 	execCtx: UnresolvedLinkExecutionContext,
 	devCycle: DevTrackedCycle | null,
 ): Promise<UnresolvedLinkTemplateOutcome> {
+	if (plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: true,
+			createdFile: null,
+			errorGroups: EMPTY_FROZEN_ARRAY,
+		};
+	}
 	const rawSession = await prepareTemplateSession(plugin, templateFile, execCtx.sourceFile);
-	if (!rawSession) {
-		return { ok: false, createdFile: null, errorGroups: EMPTY_FROZEN_ARRAY };
+	if (!rawSession || plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: plugin.isUnloaded,
+			createdFile: null,
+			errorGroups: EMPTY_FROZEN_ARRAY,
+		};
 	}
 
 	const session: TemplatePreflightSessionInput = {
@@ -65,6 +76,19 @@ async function runUnresolvedLinkTemplateImpl(
 		readPartialOrLayoutFile: (relPath) => readPartialOrLayoutFile(plugin.app, relPath),
 		buildFenceInfoDiagnostic,
 	};
+	const { parsedEntries, errorGroups: initialErrorGroups } =
+		await parsePreflightBlockEntries(session);
+	if (plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: true,
+			createdFile: null,
+			errorGroups: EMPTY_FROZEN_ARRAY,
+		};
+	}
+	if (initialErrorGroups.length > 0) {
+		return showPreflightErrorModal(plugin, templateFile, initialErrorGroups);
+	}
 	const errorGroups: TemplateBlockErrorGroup[] = [];
 	const pushErrorGroup = (
 		i: number,
@@ -82,46 +106,6 @@ async function runUnresolvedLinkTemplateImpl(
 			fileLineOffsets,
 		});
 	};
-
-	const parsedEntries: Array<{
-		readonly blockIndex: number;
-		readonly block: TopLevelRhizomeBlock;
-		readonly parsed: ParsedRhizomeTemplate;
-		readonly isCreateBlock: boolean;
-	}> = [];
-
-	for (let i = 0; i < session.blocks.length; i++) {
-		const block = session.blocks[i]!;
-		const fenceDiag = session.buildFenceInfoDiagnostic(block);
-		if (fenceDiag !== null) {
-			pushErrorGroup(i, block, Object.freeze([fenceDiag]));
-			continue;
-		}
-		const parsed = await parseRhizomeTemplatePass1Async(
-			block.source,
-			session.folderConfig,
-			(relPath) => session.readPartialOrLayoutFile(relPath),
-			block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
-		);
-		const isCreateBlock = isParsedBlockCreateBlock(parsed, block.source);
-		if (
-			parsed.templates === null ||
-			parsed.env.diagnostics.some((d) => d.severity === 'error')
-		) {
-			pushErrorGroup(
-				i,
-				block,
-				Object.freeze([...parsed.env.diagnostics]),
-				parsed.env.fileLineOffsets,
-			);
-			continue;
-		}
-		parsedEntries.push({ blockIndex: i, block, parsed, isCreateBlock });
-	}
-
-	if (errorGroups.length > 0) {
-		return showPreflightErrorModal(plugin, templateFile, errorGroups);
-	}
 
 	const eligibility = classifyUnresolvedLinkTemplateBlocks(
 		parsedEntries.map((e) => e.isCreateBlock),
@@ -142,6 +126,14 @@ async function runUnresolvedLinkTemplateImpl(
 		parsedTemplateReferencesClipboard(e.parsed, e.block.source),
 	);
 	const clipboard = needsClipboard ? await readSystemClipboardText(plugin) : '';
+	if (plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: true,
+			createdFile: null,
+			errorGroups: EMPTY_FROZEN_ARRAY,
+		};
+	}
 	const claimRegistry = new TargetPathClaimRegistry(
 		createVaultDirectoryChildrenLookup(plugin.app),
 		{ inspectVaultPath: createVaultTargetPathInspector(plugin.app) },
@@ -189,7 +181,7 @@ async function runUnresolvedLinkTemplateImpl(
 			hasPriorErrors: false,
 			lockTargetPath: true,
 		});
-		if (res.cancelled === true) {
+		if (plugin.isUnloaded || res.cancelled === true) {
 			return {
 				ok: false,
 				cancelled: true,
@@ -233,7 +225,7 @@ async function runUnresolvedLinkTemplateImpl(
 				initialFrontmatter: mergedFrontmatter,
 				hasInitialFrontmatterMutations: hasMergedFrontmatter,
 			});
-			if (res.cancelled === true) {
+			if (plugin.isUnloaded || res.cancelled === true) {
 				return {
 					ok: false,
 					cancelled: true,

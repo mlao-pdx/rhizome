@@ -216,9 +216,7 @@ export function registerUnresolvedLinkAdapter(plugin: RhizomePlugin): void {
 			attachToDocument(activeDocument);
 		}
 		for (const leaf of plugin.app.workspace.getLeavesOfType('markdown')) {
-			const viewContainer = (leaf.view as { containerEl?: Element | null } | undefined)
-				?.containerEl;
-			attachToDocument(viewContainer?.ownerDocument);
+			attachToDocument(leaf.view?.containerEl?.ownerDocument);
 		}
 	};
 

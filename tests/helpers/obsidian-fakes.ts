@@ -245,6 +245,56 @@ export function createFakeEditorWithCm6(initialDoc: string): FakeEditorWithCm6 {
 				typeof pos === 'number' ? { line: pos, ch: ch ?? 0 } : pos;
 			cm.dispatch({ selection: EditorSelection.cursor(posToOffset(target)) });
 		},
+		setSelection: (anchor: EditorPosition, head?: EditorPosition) => {
+			const a = posToOffset(anchor);
+			const h = head ? posToOffset(head) : a;
+			cm.dispatch({ selection: EditorSelection.range(a, h) });
+		},
+		setSelections: (
+			ranges: Array<{ anchor: EditorPosition; head?: EditorPosition }>,
+			main?: number,
+		) => {
+			if (ranges.length === 0) return;
+			const cmRanges = ranges.map((r) =>
+				EditorSelection.range(posToOffset(r.anchor), posToOffset(r.head ?? r.anchor)),
+			);
+			cm.dispatch({ selection: EditorSelection.create(cmRanges, main ?? 0) });
+		},
+		listSelections: () =>
+			state.selection.ranges.map((r) => ({
+				anchor: offsetToPos(r.anchor),
+				head: offsetToPos(r.head),
+			})),
+		transaction: (tx: {
+			changes?: Array<{ from: EditorPosition; to?: EditorPosition; text: string }>;
+			selections?: Array<{ from: EditorPosition; to?: EditorPosition }>;
+			selection?: { from: EditorPosition; to?: EditorPosition };
+		}) => {
+			const changes = tx.changes?.map((c) => ({
+				from: posToOffset(c.from),
+				to: c.to ? posToOffset(c.to) : posToOffset(c.from),
+				insert: c.text,
+			}));
+			const selection = tx.selections?.length
+				? EditorSelection.create(
+						tx.selections.map((s) =>
+							EditorSelection.range(posToOffset(s.from), posToOffset(s.to ?? s.from)),
+						),
+					)
+				: tx.selection
+					? EditorSelection.range(
+							posToOffset(tx.selection.from),
+							posToOffset(tx.selection.to ?? tx.selection.from),
+						)
+					: undefined;
+			cm.dispatch({
+				...(changes !== undefined ? { changes } : {}),
+				...(selection !== undefined ? { selection } : {}),
+			});
+		},
+		focus: () => {
+			cm.focus();
+		},
 		getLine: (line: number): string => {
 			if (line < 0 || line >= state.doc.lines) return '';
 			return state.doc.line(line + 1).text;
@@ -282,13 +332,30 @@ export function createFakeMarkdownLeaf(
 	if (options?.save !== undefined) {
 		view.save = options.save;
 	}
+	let currentType = 'markdown';
+	let currentState: Record<string, unknown> = {
+		mode: 'source',
+		source: false,
+		...(file ? { file: file.path } : {}),
+	};
 	const leaf = {
 		view,
 		openFile: async (nextFile: ObsidianTFile, openState?: { active?: boolean }) => {
 			view.file = nextFile;
+			currentType = 'markdown';
+			currentState = { ...currentState, file: nextFile.path };
 			await options?.onOpenFile?.(nextFile, openState);
 		},
+		getViewState: () => ({ type: currentType, state: { ...currentState } }),
+		setViewState: async (vs: { type: string; state?: Record<string, unknown> }) => {
+			currentType = vs.type;
+			currentState = { ...(vs.state ?? {}) };
+			if (vs.type === 'markdown') {
+				view.mode = currentState.mode === 'preview' ? 'preview' : 'source';
+			}
+		},
 	};
+	view.leaf = leaf;
 	return leaf as unknown as WorkspaceLeaf & {
 		view: MarkdownView & { save?: () => Promise<void> | void };
 	};

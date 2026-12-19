@@ -327,35 +327,20 @@ export async function commitEditsToExistingTargetFile(
 		}
 
 		// Secondary fallback when `editor.cm` is unavailable: single atomic Obsidian `editor.transaction`
-		const canRunEditorTransaction =
-			typeof editor.getValue === 'function' &&
-			typeof editor.transaction === 'function' &&
-			typeof editor.offsetToPos === 'function';
-		if (canRunEditorTransaction) {
-			const { flatChanges } = composeFlatEdits(editor.getValue());
-			if (flatChanges.length > 0) {
-				editor.transaction({
-					changes: flatChanges.map((e) => ({
-						from: editor.offsetToPos(e.from),
-						to: editor.offsetToPos(e.to),
-						text: e.insert,
-					})),
-				});
-			}
-			if (typeof openLeafOwner.save === 'function') {
-				await openLeafOwner.save();
-			}
-			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
+		const { flatChanges } = composeFlatEdits(editor.getValue());
+		if (flatChanges.length > 0) {
+			editor.transaction({
+				changes: flatChanges.map((e) => ({
+					from: editor.offsetToPos(e.from),
+					to: editor.offsetToPos(e.to),
+					text: e.insert,
+				})),
+			});
 		}
-
-		if (typeof editor.getValue === 'function' && typeof editor.setValue === 'function') {
-			const { finalText } = composeFlatEdits(editor.getValue());
-			editor.setValue(finalText);
-			if (typeof openLeafOwner.save === 'function') {
-				await openLeafOwner.save();
-			}
-			return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
+		if (typeof openLeafOwner.save === 'function') {
+			await openLeafOwner.save();
 		}
+		return { bodyCursorSelections, defaultCaretBodyOffset: defaultCaretBodyOffset ?? 0 };
 	}
 
 	await app.vault.process(file, (liveData) => {

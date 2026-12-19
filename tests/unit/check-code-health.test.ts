@@ -201,9 +201,11 @@ describe('scripts/check-code-health.mjs (Spec §4.1)', () => {
 	it('flags mockPath/optional-method leaks, eslint.config.mts ordering inversion, .npmrc save-exact, and package/manifest/versions drift', () => {
 		const repo = makeTempRepo({
 			'src/adapters/leak.ts': [
-				'export const readLeaf = (l: { mockPath?: string }, v: unknown) => [',
+				'export const readLeaf = (l: { mockPath?: string }, v: unknown, ed: unknown, leaf: unknown) => [',
 				'  l.mockPath,',
-				'  (v as { getAllFolders?: () => unknown[] }).getAllFolders,',
+				'  (v as { getAllFolders?: () => unknown[]; getFileByPath?: (p: string) => unknown; getRoot?: () => unknown }).getAllFolders,',
+				'  (ed as { posToOffset?: (p: unknown) => number; transaction?: (t: unknown) => void; getLine?: (n: number) => string }).posToOffset,',
+				'  (leaf as { getViewState?: () => unknown }).getViewState,',
 				'];',
 				'',
 			].join('\n'),
@@ -240,6 +242,12 @@ describe('scripts/check-code-health.mjs (Spec §4.1)', () => {
 
 		expect(res.ok).toBe(false);
 		expect(res.violations.map((v) => `${v.rule}:${v.file}`)).toEqual([
+			'mock-leak:src/adapters/leak.ts',
+			'mock-leak:src/adapters/leak.ts',
+			'mock-leak:src/adapters/leak.ts',
+			'mock-leak:src/adapters/leak.ts',
+			'mock-leak:src/adapters/leak.ts',
+			'mock-leak:src/adapters/leak.ts',
 			'mock-leak:src/adapters/leak.ts',
 			'mock-leak:src/adapters/leak.ts',
 			'mock-leak:src/adapters/leak.ts',

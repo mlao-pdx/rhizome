@@ -8,6 +8,7 @@ import {
 	type TemplateTargetTabMode,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
 import { markSensitive } from './logger-format';
 import { applyCommittedLeafCursorSelections } from './template-cursor-selections';
@@ -225,12 +226,15 @@ export async function commitStagedTargetNotes(
 			committedFiles.length === 0
 				? `"${templateFile.path}" could not save notes. No changes were made to your vault.`
 				: `"${templateFile.path}" encountered an error after saving ${committedFiles.length} note(s).`;
-		new TemplateErrorModal(plugin.app, {
-			title: options?.errorModalTitle ?? 'Cannot create note from template',
-			templateFile,
-			errorGroups,
-			summaryText,
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplateErrorModal(plugin.app, {
+				title: options?.errorModalTitle ?? 'Cannot create note from template',
+				templateFile,
+				errorGroups,
+				summaryText,
+			}),
+			plugin.unloadSignal,
+		);
 		return { ok: false, createdFiles: committedFiles, errorGroups };
 	}
 

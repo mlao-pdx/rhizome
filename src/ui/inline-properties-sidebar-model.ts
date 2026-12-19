@@ -1,6 +1,7 @@
 import {
 	type InlineParseResult,
 	maskInlineCodeAndMath,
+	offsetToLineChPosition,
 	overlapsAnyTextRange,
 	parseDataviewSignifier,
 	type ParsedDataviewProperty,
@@ -11,6 +12,8 @@ import {
 	type TextRange,
 } from '@core/scanner';
 import { hasDoNotIndexFrontmatterText } from '@core/templates';
+
+export { offsetToLineChPosition };
 
 /** Carrier form of a row rendered in the read-only Inline Properties Sidebar. */
 export type InlinePropertySidebarCarrier = 'single' | 'pair' | 'bare' | 'dataview';
@@ -210,23 +213,4 @@ export function findActiveSidebarRowIndices(
 		}
 	}
 	return indices.length === 0 ? EMPTY_INDICES : indices;
-}
-
-/**
- * Converts a UTF-16 character `offset` in `rawText` into a 0-based `{ line, ch }` editor position.
- */
-export function offsetToLineChPosition(
-	rawText: string,
-	offset: number,
-): { readonly line: number; readonly ch: number } {
-	const clamped = Math.max(0, Math.min(rawText.length, offset));
-	let line = 0;
-	let lineStart = 0;
-	for (let i = 0; i < clamped; i++) {
-		if (rawText.charCodeAt(i) === 0x0a) {
-			line++;
-			lineStart = i + 1;
-		}
-	}
-	return { line, ch: clamped - lineStart };
 }

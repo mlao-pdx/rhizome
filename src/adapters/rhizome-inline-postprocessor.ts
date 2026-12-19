@@ -122,15 +122,7 @@ function resolveSectionHeadingLevel(
 		return 0;
 	}
 	const normalized = normalizePath(sourcePath);
-	const vaultWithLookup = plugin.app.vault as {
-		getFileByPath?: (
-			path: string,
-		) => ReturnType<typeof plugin.app.vault.getMarkdownFiles>[number] | null;
-	};
-	const matchedFile =
-		typeof vaultWithLookup.getFileByPath === 'function'
-			? (vaultWithLookup.getFileByPath(normalized) ?? undefined)
-			: plugin.app.vault.getMarkdownFiles().find((f) => f.path === normalized);
+	const matchedFile = plugin.app.vault.getFileByPath(normalized);
 	if (!matchedFile) {
 		return 0;
 	}

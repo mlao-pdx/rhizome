@@ -4,21 +4,15 @@ import { ActiveQueryRoster } from './adapters/active-query-roster';
 import { BacklinkIndex } from './adapters/backlink-index';
 import { BodyScanCache } from './adapters/body-scan-cache';
 import { CodeBlockRenderCache } from './adapters/codeblock-render-cache';
-import { createRhizomeEditorExtension } from './adapters/codemirror/rhizome-editor-extension';
 import { type FlushAndSettleOptions, trackDevPromise } from './adapters/dev-quiescence';
 import { InlineHostResolver } from './adapters/inline-host-resolver';
 import { NormalizedDocumentCache } from './adapters/normalized-document-cache';
 import { ObsidianIconAdapter } from './adapters/obsidian-icon-adapter';
 import { ObsidianLoggerAdapter } from './adapters/obsidian-logger-adapter';
 import { PluginDataStore } from './adapters/plugin-data-store';
+import { registerRhizomeSurfaceHandlers } from './adapters/plugin-surface-registrar';
 import { RenderSentinelStore } from './adapters/render-sentinel-store';
-import { processRhizomeCodeBlock } from './adapters/rhizome-codeblock';
-import { RhizomeIconSuggest } from './adapters/rhizome-icon-suggest';
-import { processRhizomeInlineSpans } from './adapters/rhizome-inline-postprocessor';
-import { RhizomeInlineSuggest } from './adapters/rhizome-inline-suggest';
-import { registerRhizomeCommands } from './adapters/template-commands';
 import { TemplatePreviewInputStore } from './adapters/template-preview-input-store';
-import { registerUnresolvedLinkAdapter } from './adapters/unresolved-link-adapter';
 import { VaultIndexCoordinator } from './adapters/vault-index-coordinator';
 import { VaultPropertyTypeStore } from './adapters/vault-property-type-store';
 import {
@@ -31,9 +25,9 @@ import {
 	DEFAULT_SETTINGS,
 	DiagnosticsLoggingModal,
 	type RhizomeSettings,
-	RhizomeSettingTab,
+	type RhizomeSettingTab,
 } from './settings';
-import { registerInlinePropertiesSidebar } from './ui/inline-properties-sidebar-view';
+import { openModalWithUnloadSignal } from './ui/modal-lifecycle';
 
 export default class RhizomePlugin extends Plugin {
 	declare settings: RhizomeSettings;
@@ -57,6 +51,14 @@ export default class RhizomePlugin extends Plugin {
 	previewInputStore!: TemplatePreviewInputStore;
 	private unloadAbortController: AbortController | null = null;
 	private refreshEditorAppearance: (() => void) | null = null;
+
+	get unloadSignal(): AbortSignal | null {
+		return this.unloadAbortController?.signal ?? null;
+	}
+
+	get isUnloaded(): boolean {
+		return this.unloadAbortController?.signal.aborted === true;
+	}
 
 	override async onload() {
 		this.unloadAbortController?.abort();
@@ -142,44 +144,22 @@ export default class RhizomePlugin extends Plugin {
 		});
 		this.indexCoordinator.register(unloadAbortController.signal);
 
-		this.settingTab = new RhizomeSettingTab(this.app, this);
-		this.addSettingTab(this.settingTab);
-		this.registerMarkdownCodeBlockProcessor('rhizome', (s, el, ctx) =>
-			processRhizomeCodeBlock(s, el, ctx, this, 'rhizome'),
-		);
-		this.registerMarkdownCodeBlockProcessor('rhizome-sample', (s, el, ctx) =>
-			processRhizomeCodeBlock(s, el, ctx, this, 'rhizome-sample'),
-		);
-		this.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, this));
-		this.registerEditorSuggest(new RhizomeInlineSuggest(this.app));
-		this.registerEditorSuggest(new RhizomeIconSuggest(this.app));
-		const onEditorUpdate = registerInlinePropertiesSidebar(this);
-		registerRhizomeCommands(this);
-		registerUnresolvedLinkAdapter(this);
-		this.registerEditorExtension(
-			createRhizomeEditorExtension(
-				this.app,
-				this.loggerAdapter,
-				this.backlinkIndex,
-				this.documentCache,
-				this.inlineHostResolver,
-				(sig) => this.waitForVaultReady(sig),
-				isIgnored,
-				this.propertyTypeStore,
-				unloadAbortController.signal,
-				() => this.getTemplateFolderConfig(),
-				{
-					getCollapsePlainComments: () => this.settings.collapsePlainComments,
-					onRegisterRefresh: (fn) => {
-						this.refreshEditorAppearance = fn;
-					},
-					onEditorUpdate,
-				},
-			),
-		);
+		registerRhizomeSurfaceHandlers(this, {
+			isIgnored,
+			unloadSignal: unloadAbortController.signal,
+			onRegisterEditorAppearanceRefresh: (fn) => {
+				this.refreshEditorAppearance = fn;
+			},
+		});
 		this.app.workspace.onLayoutReady(() => {
+			if (this.isUnloaded) return;
 			void this.indexCoordinator.requestMarkVaultReady();
-			if (this.settings.loggingEnabled) new DiagnosticsLoggingModal(this.app, this).open();
+			if (this.settings.loggingEnabled) {
+				openModalWithUnloadSignal(
+					new DiagnosticsLoggingModal(this.app, this),
+					this.unloadSignal,
+				);
+			}
 		});
 	}
 

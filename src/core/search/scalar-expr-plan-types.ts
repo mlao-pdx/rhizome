@@ -1,0 +1,113 @@
+import type { CompiledClassifierSelector } from '../scanner/classifier-selector';
+import type {
+	FileScalarFieldName,
+	ObjectCollectionName,
+	StringCollectionName,
+} from './collection-schema';
+import type { DurationSpanValue } from './duration-algebra';
+import type { RuntimeCoercibleOperand } from './target-coercion';
+import type { DurationStep } from './temporal-shift';
+import type { DateInterval, ObsidianPropertyType, QueryArithmeticOperator } from './types';
+
+export type ScalarExprValue =
+	| RuntimeCoercibleOperand
+	| { readonly kind: 'duration'; readonly span: DurationSpanValue; readonly raw: string };
+
+export type ScalarOutcome =
+	| { readonly state: 'value'; readonly value: ScalarExprValue }
+	| { readonly state: 'vacuous' }
+	| { readonly state: 'invalid' }
+	| { readonly state: 'host_vacuous' }
+	| { readonly state: 'query_empty' };
+
+export type CompiledSubjectPlan =
+	| {
+			readonly kind: 'property';
+			readonly key: string;
+			readonly propType: ObsidianPropertyType;
+			readonly unassigned: boolean;
+	  }
+	| {
+			readonly kind: 'classifier';
+			readonly selector: CompiledClassifierSelector;
+			readonly propType: ObsidianPropertyType;
+			readonly wildcardKey: boolean;
+			readonly unassigned: boolean;
+	  }
+	| {
+			readonly kind: 'file_field';
+			readonly field: FileScalarFieldName;
+			readonly propType: ObsidianPropertyType;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+	  }
+	| { readonly kind: 'string_collection'; readonly collection: StringCollectionName }
+	| { readonly kind: 'object_collection'; readonly collection: ObjectCollectionName }
+	| {
+			readonly kind: 'collection_field';
+			readonly collection: ObjectCollectionName;
+			readonly field: string;
+			readonly propType: ObsidianPropertyType;
+			readonly isArray: boolean;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+	  }
+	| {
+			readonly kind: 'item_field';
+			readonly field: string;
+			readonly propType: ObsidianPropertyType;
+			readonly nullable: boolean;
+			readonly isArray: boolean;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+	  };
+
+export type CompiledScalarExpr =
+	| {
+			readonly tier: 1;
+			readonly kind: 'constant';
+			readonly outcomes: readonly ScalarOutcome[];
+			readonly singleNumber: number | null;
+			readonly singleInterval: DateInterval | null;
+			readonly singleDurationSpan: DurationSpanValue | null;
+			readonly singleDurationSteps: readonly DurationStep[] | null;
+			readonly closedWorldSubject: false;
+	  }
+	| {
+			readonly tier: 2;
+			readonly kind: 'query_ref';
+			readonly queryName: string;
+			readonly segments: readonly string[];
+			readonly expectedPropType: ObsidianPropertyType | null;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+			readonly closedWorldSubject: false;
+	  }
+	| {
+			readonly tier: 2;
+			readonly kind: 'tier2_binary';
+			readonly operator: QueryArithmeticOperator;
+			readonly lhs: CompiledScalarExpr;
+			readonly rhs: CompiledScalarExpr;
+			readonly timeZone: string;
+			readonly closedWorldSubject: false;
+	  }
+	| {
+			readonly tier: 3;
+			readonly kind: 'subject';
+			readonly subject: CompiledSubjectPlan;
+			readonly closedWorldSubject: boolean;
+	  }
+	| {
+			readonly tier: 3;
+			readonly kind: 'tier3_binary';
+			readonly operator: QueryArithmeticOperator;
+			readonly lhs: CompiledScalarExpr;
+			readonly rhs: CompiledScalarExpr;
+			readonly timeZone: string;
+			readonly closedWorldSubject: boolean;
+	  };
+
+export type StaticExprDomainHint = 'number' | 'temporal' | 'duration' | 'checkbox' | 'text' | null;
+
+export const MAX_COMBINED_OUTCOMES = 256;

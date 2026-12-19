@@ -162,7 +162,6 @@ export function hasBacklinkSourceChanged(
 	}
 
 	const rec = raw as Record<string, unknown>;
-	const vaultWithLookup = app.vault as { getFileByPath?: (p: string) => TFile | null };
 	let matchedEdges = 0;
 
 	for (const targetPath in rec) {
@@ -176,7 +175,7 @@ export function hasBacklinkSourceChanged(
 		const targetFile = state.liveByPath.get(targetPath);
 		if (targetFile === undefined) {
 			if (isMarkdownPath(targetPath) && !state.ignoredPathSet.has(targetPath)) {
-				const liveCandidate = vaultWithLookup.getFileByPath?.(targetPath);
+				const liveCandidate = app.vault.getFileByPath(targetPath);
 				if (liveCandidate && isLiveTFile(liveCandidate)) {
 					return true;
 				}

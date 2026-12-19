@@ -1,0 +1,252 @@
+import { type Digest64, XxHash64Accumulator } from '@core/hash/xxhash64';
+import {
+	computeCoreDigestFromResolvedProperties,
+	getMatchDocument,
+	type NormalizedDocument,
+	type PropertyTypeRegistry,
+} from '@core/search';
+import { HOST_QUERY_KEY } from '@core/templates';
+import {
+	resolveDefaultTimeZone,
+	type VaultQueryCallback,
+	type VaultQueryMatch,
+	type VaultQueryResult,
+} from './vault-query-runner';
+
+function computeMatchDigestFromCore(
+	coreDigest: Digest64,
+	match: VaultQueryMatch,
+	includeLocations: boolean,
+	includeTopology: boolean,
+	doc: NormalizedDocument | undefined,
+): Digest64 {
+	const acc = new XxHash64Accumulator();
+	acc.updateTag(0x30, (includeLocations ? 1 : 0) | (includeTopology ? 2 : 0));
+	acc.updateU32(coreDigest.hi);
+	acc.updateU32(coreDigest.lo);
+
+	const backlinks = match.backlinks;
+	acc.updateTag(0x29, backlinks.length);
+	for (let i = 0; i < backlinks.length; i++) {
+		const backlink = backlinks[i]!;
+		acc.updateString(backlink.path);
+		acc.updateNumber(backlink.count);
+	}
+
+	if (includeLocations) {
+		if (doc !== undefined) {
+			acc.updateU32(doc.locationsDigest.hi);
+			acc.updateU32(doc.locationsDigest.lo);
+		} else {
+			acc.updateValue(match.locations);
+		}
+	}
+	if (includeTopology && doc !== undefined) {
+		acc.updateU32(doc.topologyDigest.hi);
+		acc.updateU32(doc.topologyDigest.lo);
+	}
+	return acc.digest();
+}
+
+type MatchDigestSlotArray = [
+	Digest64 | undefined,
+	Digest64 | undefined,
+	Digest64 | undefined,
+	Digest64 | undefined,
+];
+
+const matchDigestCache = new WeakMap<VaultQueryMatch, MatchDigestSlotArray>();
+
+export function getMatchDigest(
+	match: VaultQueryMatch,
+	includeLocations: boolean = false,
+	includeTopology: boolean = false,
+): Digest64 {
+	const slotIdx = ((includeLocations ? 1 : 0) | (includeTopology ? 2 : 0)) as 0 | 1 | 2 | 3;
+	let slots = matchDigestCache.get(match);
+	if (slots !== undefined) {
+		const hit = slots[slotIdx];
+		if (hit !== undefined) return hit;
+	} else {
+		slots = [undefined, undefined, undefined, undefined];
+		matchDigestCache.set(match, slots);
+	}
+
+	const doc = getMatchDocument(match);
+	const coreDigest =
+		doc !== undefined
+			? doc.coreDigest
+			: computeCoreDigestFromResolvedProperties({
+					file: match.file,
+					aliases: match.aliases,
+					tags: match.tags,
+					cssclasses: match.cssclasses,
+					headings: match.headings,
+					links: match.links,
+					embeds: match.embeds,
+					blocks: match.blocks,
+					tasks: match.tasks,
+					properties: match.properties,
+				});
+	const digest = computeMatchDigestFromCore(
+		coreDigest,
+		match,
+		includeLocations,
+		includeTopology,
+		doc,
+	);
+	slots[slotIdx] = digest;
+	return digest;
+}
+
+export interface HashVaultQueryMatchOptions {
+	readonly includeLocations?: boolean | undefined;
+	readonly includeTopology?: boolean | undefined;
+}
+
+/**
+ * Computes a deterministic 64-bit xxHash hex digest for a single `VaultQueryMatch`.
+ */
+export function hashVaultQueryMatch(
+	match: VaultQueryMatch,
+	options?: HashVaultQueryMatchOptions,
+): string {
+	return getMatchDigest(
+		match,
+		options?.includeLocations === true,
+		options?.includeTopology === true,
+	).hex;
+}
+
+/** Options for `hashVaultQueryResult`. */
+export interface HashVaultQueryResultOptions {
+	readonly includeHost?: boolean | undefined;
+	readonly includeLocations?: boolean | undefined;
+	readonly includeTopology?: boolean | undefined;
+	readonly headingLevel?: number | undefined;
+}
+
+/**
+ * Computes a deterministic 64-bit xxHash hex digest for a `VaultQueryResult` payload.
+ */
+export function hashVaultQueryResult(
+	result: VaultQueryResult,
+	options?: HashVaultQueryResultOptions,
+): string {
+	const includeHost = options?.includeHost ?? true;
+	const includeLocations = options?.includeLocations === true;
+	const includeTopology = options?.includeTopology === true;
+	const acc = new XxHash64Accumulator();
+	const keys = Object.keys(result)
+		.filter((k) => includeHost || k !== HOST_QUERY_KEY)
+		.sort();
+	acc.updateTag(0x40, keys.length);
+	for (let i = 0; i < keys.length; i++) {
+		const key = keys[i]!;
+		acc.updateString(key);
+		const matches = result[key];
+		if (!Array.isArray(matches)) {
+			acc.updateU32(0x41000000);
+			continue;
+		}
+		acc.updateTag(0x42, matches.length);
+		for (let j = 0; j < matches.length; j++) {
+			const d = getMatchDigest(matches[j]!, includeLocations, includeTopology);
+			acc.updateU32(d.hi);
+			acc.updateU32(d.lo);
+		}
+	}
+	if (typeof options?.headingLevel === 'number' && Number.isFinite(options.headingLevel)) {
+		acc.updateTag(0x43, Math.max(0, Math.trunc(options.headingLevel)));
+	}
+	return acc.digest().hex;
+}
+
+export function resolveHeadingLevelOption(
+	headingLevel: number | (() => number) | undefined,
+): number | undefined {
+	if (typeof headingLevel === 'function') {
+		try {
+			const val = headingLevel();
+			return typeof val === 'number' && Number.isFinite(val) ? val : 0;
+		} catch {
+			return 0;
+		}
+	}
+	return typeof headingLevel === 'number' && Number.isFinite(headingLevel)
+		? headingLevel
+		: undefined;
+}
+
+export function resolveExtraHashOption(
+	extraHash: string | (() => string | undefined) | undefined,
+): string | undefined {
+	if (typeof extraHash === 'function') {
+		try {
+			const val = extraHash();
+			return typeof val === 'string' && val.length > 0 ? val : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+	return typeof extraHash === 'string' && extraHash.length > 0 ? extraHash : undefined;
+}
+
+export interface ActiveSubscription {
+	readonly id: number;
+	readonly groupKey: string;
+	readonly usesProseSearch: boolean;
+	readonly entries: ReadonlyArray<readonly [string, string]>;
+	readonly timeZone: string | undefined;
+	readonly propertyTypes: PropertyTypeRegistry | undefined;
+	readonly signal: AbortSignal | undefined;
+	readonly onAbort: () => void;
+	readonly onUpdate: VaultQueryCallback | undefined;
+	readonly onReset: (() => void) | undefined;
+	readonly onSourcePathRename: ((newPath: string) => void) | undefined;
+	readonly onUnchangedPayload: ((stateRevision: number, payloadHash: string) => void) | undefined;
+	readonly includeHostInHash: boolean;
+	readonly includeLocationsInHash: boolean;
+	readonly includeTopologyInHash: boolean;
+	readonly headingLevel: number | (() => number) | undefined;
+	lastHeadingLevel: number | undefined;
+	readonly extraHash: string | (() => string | undefined) | undefined;
+	lastExtraHash: string | undefined;
+	sourcePath: string | undefined;
+	mountSourcePath: string | undefined;
+	readonly pinnedFromPath: string | null;
+	lastPayloadHash: string | null;
+}
+
+export interface GroupObservedRevisions {
+	readonly docMutationRev: number;
+	readonly backlinkProjectionRev: number;
+	readonly renameRevision: number;
+	readonly proseBodyRev: number;
+}
+
+const PROSE_SEARCH_MENTION_RE = /\bsearch\s*\(/;
+
+export function entriesReferenceProseSearch(
+	entries: ReadonlyArray<readonly [string, string]>,
+): boolean {
+	for (let i = 0; i < entries.length; i++) {
+		if (PROSE_SEARCH_MENTION_RE.test(entries[i]![1])) {
+			return true;
+		}
+	}
+	return false;
+}
+
+export function buildConfigGroupKey(
+	timeZone: string | undefined,
+	propertyTypes: PropertyTypeRegistry | undefined,
+	usesProseSearch: boolean,
+): string {
+	const resolvedTz = timeZone !== undefined ? timeZone : resolveDefaultTimeZone();
+	const acc = new XxHash64Accumulator();
+	acc.updateString(resolvedTz);
+	acc.updateValue(propertyTypes ?? null);
+	acc.updateU32(usesProseSearch ? 1 : 0);
+	return acc.digest().hex;
+}

@@ -45,19 +45,14 @@ function isDoNotIndexFile(app: App, file: TFile): boolean {
 }
 
 function lookupAnyVaultFile(app: App, normalizedPath: string): TFile | null {
-	const vaultWithLookup = app.vault as {
-		getFileByPath?: (path: string) => TFile | null;
-		getAbstractFileByPath?: (path: string) => unknown;
-	};
-	if (typeof vaultWithLookup.getFileByPath === 'function') {
-		return vaultWithLookup.getFileByPath(normalizedPath);
+	const direct = app.vault.getFileByPath(normalizedPath);
+	if (direct) {
+		return direct;
 	}
-	if (typeof vaultWithLookup.getAbstractFileByPath === 'function') {
-		const candidate = vaultWithLookup.getAbstractFileByPath(normalizedPath) as
-			(TFile & { readonly extension?: unknown; readonly stat?: unknown }) | null;
-		if (candidate && typeof candidate.extension === 'string' && candidate.stat) {
-			return candidate;
-		}
+	const candidate = app.vault.getAbstractFileByPath(normalizedPath) as
+		(TFile & { readonly extension?: unknown; readonly stat?: unknown }) | null;
+	if (candidate && typeof candidate.extension === 'string' && candidate.stat) {
+		return candidate;
 	}
 	return app.vault.getMarkdownFiles().find((f) => f.path === normalizedPath) ?? null;
 }

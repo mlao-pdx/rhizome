@@ -645,7 +645,7 @@ Chunk `5.0` aligns carrier-scoped classifier parsing (`pair` `~` + `.(...)` full
   - Update modular kebab-case `docs/user/reference/` (`inline-properties.md`, `commands-and-settings.md` / `settings-and-sidebar.md`), `docs/user/explanation/`, `docs/user/ai-guide.md` routing links, and `zensical.toml` `nav` for Live Preview decorations, linter quick-fixes, settings toggles, and the Inline Properties Sidebar view.
 - **Done Gate:** `npm test` (including `tests/unit/user-docs.test.ts`), `npm run check:health`, and `npm run test:obsidian` (live sidebar caret-sync and click-to-jump `.feature` scenarios) pass.
 
-### `[ ]` Chunk 5.4r — Stage 4–5 Smell Re-Assessment Gate & Search/Index/Operator God-Module Decomposition
+### `[x]` Chunk 5.4r — Stage 4–5 Smell Re-Assessment Gate & Search/Index/Operator God-Module Decomposition
 
 - **Depends on:** `4.5`, `5.4`
 - **Authoritative Specs:** `docs/spec/Architecture and Code Health Specification.md` (§4, §5)

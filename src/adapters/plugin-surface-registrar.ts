@@ -1,0 +1,61 @@
+import type { TFile } from 'obsidian';
+import type RhizomePlugin from '../main';
+import { RhizomeSettingTab } from '../settings';
+import { registerInlinePropertiesSidebar } from '../ui/inline-properties-sidebar-view';
+import { createRhizomeEditorExtension } from './codemirror/rhizome-editor-extension';
+import { processRhizomeCodeBlock } from './rhizome-codeblock';
+import { RhizomeIconSuggest } from './rhizome-icon-suggest';
+import { processRhizomeInlineSpans } from './rhizome-inline-postprocessor';
+import { RhizomeInlineSuggest } from './rhizome-inline-suggest';
+import { registerRhizomeCommands } from './template-commands';
+import { registerUnresolvedLinkAdapter } from './unresolved-link-adapter';
+
+export interface RegisterPluginSurfacesOptions {
+	readonly isIgnored: (file: TFile) => boolean;
+	readonly unloadSignal: AbortSignal;
+	readonly onRegisterEditorAppearanceRefresh: (fn: () => void) => void;
+}
+
+/**
+ * Registers Rhizome's user-facing Obsidian surfaces (Settings tab, `rhizome` / `rhizome-sample`
+ * codeblock processors, Reading-mode `◊` inline post-processor, `EditorSuggest` providers,
+ * Inline Properties sidebar, commands, unresolved-link handlers, and CM6 editor extension).
+ */
+export function registerRhizomeSurfaceHandlers(
+	plugin: RhizomePlugin,
+	options: RegisterPluginSurfacesOptions,
+): void {
+	plugin.settingTab = new RhizomeSettingTab(plugin.app, plugin);
+	plugin.addSettingTab(plugin.settingTab);
+	plugin.registerMarkdownCodeBlockProcessor('rhizome', (s, el, ctx) =>
+		processRhizomeCodeBlock(s, el, ctx, plugin, 'rhizome'),
+	);
+	plugin.registerMarkdownCodeBlockProcessor('rhizome-sample', (s, el, ctx) =>
+		processRhizomeCodeBlock(s, el, ctx, plugin, 'rhizome-sample'),
+	);
+	plugin.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, plugin));
+	plugin.registerEditorSuggest(new RhizomeInlineSuggest(plugin.app));
+	plugin.registerEditorSuggest(new RhizomeIconSuggest(plugin.app));
+	const onEditorUpdate = registerInlinePropertiesSidebar(plugin);
+	registerRhizomeCommands(plugin);
+	registerUnresolvedLinkAdapter(plugin);
+	plugin.registerEditorExtension(
+		createRhizomeEditorExtension(
+			plugin.app,
+			plugin.loggerAdapter,
+			plugin.backlinkIndex,
+			plugin.documentCache,
+			plugin.inlineHostResolver,
+			(sig) => plugin.waitForVaultReady(sig),
+			options.isIgnored,
+			plugin.propertyTypeStore,
+			options.unloadSignal,
+			() => plugin.getTemplateFolderConfig(),
+			{
+				getCollapsePlainComments: () => plugin.settings.collapsePlainComments,
+				onRegisterRefresh: options.onRegisterEditorAppearanceRefresh,
+				onEditorUpdate,
+			},
+		),
+	);
+}

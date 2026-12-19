@@ -99,9 +99,9 @@ export function createRhizomeAnalysisCache(
 
 	const lookupVaultFile = (vaultPath: string): TFile | null => {
 		const normalized = normalizePath(vaultPath);
-		const vaultWithGet = app.vault as { getFileByPath?: (p: string) => TFile | null };
-		if (typeof vaultWithGet.getFileByPath === 'function') {
-			return vaultWithGet.getFileByPath(normalized);
+		const direct = app.vault.getFileByPath(normalized);
+		if (direct) {
+			return direct;
 		}
 		const found = app.vault.getAbstractFileByPath(normalized);
 		return found instanceof TFile ? found : null;

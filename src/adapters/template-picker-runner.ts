@@ -5,6 +5,7 @@ import {
 	type TemplateFolderConfig,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { discoverExecutableTemplates, TemplatePickerModal } from '../ui/template-picker-modal';
 import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
@@ -23,11 +24,13 @@ export function openCreateNoteFromTemplatePicker(
 			? activeFileOverride
 			: plugin.app.workspace.getActiveFile();
 	const run = async (): Promise<void> => {
+		if (plugin.isUnloaded) return;
 		const folderConfig: TemplateFolderConfig = {
 			rhizomeFolder: plugin.settings.rhizomeFolder,
 			configDir: plugin.app.vault.configDir,
 		};
 		const items = await discoverExecutableTemplates(plugin.app, folderConfig);
+		if (plugin.isUnloaded) return;
 		if (items.length === 0) {
 			const resolved = resolveTemplateFolders(folderConfig);
 			new Notice(
@@ -35,9 +38,13 @@ export function openCreateNoteFromTemplatePicker(
 			);
 			return;
 		}
-		new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
-			void executeCreateNoteFromTemplate(plugin, chosen.file, activeFileAtTrigger);
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplatePickerModal(plugin.app, items, 'newNote', (chosen) => {
+				if (plugin.isUnloaded) return;
+				void executeCreateNoteFromTemplate(plugin, chosen.file, activeFileAtTrigger);
+			}),
+			plugin.unloadSignal,
+		);
 	};
 	const promise = run();
 	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openCreatePicker') : promise;
@@ -79,6 +86,7 @@ export function runNewNoteFromTemplateCommand(
 				mapped.template,
 				folderConfig,
 			);
+			if (plugin.isUnloaded) return;
 			if (lookup.ok) {
 				await executeCreateNoteFromTemplate(plugin, lookup.file, activeFileAtTrigger);
 				return;
@@ -127,11 +135,13 @@ export function openInsertFromTemplatePicker(
 			requireInsertBlock: true,
 			readTemplateFile,
 		});
+		if (plugin.isUnloaded) return;
 		if (items.length === 0) {
 			const resolved = resolveTemplateFolders(folderConfig);
 			const anyExecutable = await discoverExecutableTemplates(plugin.app, folderConfig, {
 				readTemplateFile,
 			});
+			if (plugin.isUnloaded) return;
 			if (anyExecutable.length > 0) {
 				new Notice(
 					`No insertable templates found in "${resolved.templatesFolder}" — templates where every codeblock uses {% target %} only create notes.`,
@@ -143,9 +153,13 @@ export function openInsertFromTemplatePicker(
 			}
 			return;
 		}
-		new TemplatePickerModal(plugin.app, items, 'atCursor', (chosen) => {
-			void executeInsertFromTemplate(plugin, editor, hostFile, chosen.file);
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplatePickerModal(plugin.app, items, 'atCursor', (chosen) => {
+				if (plugin.isUnloaded) return;
+				void executeInsertFromTemplate(plugin, editor, hostFile, chosen.file);
+			}),
+			plugin.unloadSignal,
+		);
 	};
 	const promise = run();
 	return __DEV__ ? trackDevPromise(plugin.app, promise, 'template.openInsertPicker') : promise;

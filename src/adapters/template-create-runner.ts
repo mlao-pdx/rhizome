@@ -1,6 +1,7 @@
 import type { TFile } from 'obsidian';
 import { type InteractiveInputPort, TemplateInputState } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { TemplateErrorModal } from '../ui/template-error-modal';
 import { markSensitive } from './logger-format';
 import { commitStagedTargetNotes, type CreateRunnerOutcome } from './template-create-committer';
@@ -33,7 +34,7 @@ export async function runCreateNoteFromTemplateSession(
 		inputState: options?.inputState ?? new TemplateInputState(),
 	});
 
-	if (preflight.cancelled) {
+	if (plugin.isUnloaded || preflight.cancelled) {
 		return { ok: false, cancelled: true, createdFiles: [], errorGroups: [] };
 	}
 
@@ -47,11 +48,14 @@ export async function runCreateNoteFromTemplateSession(
 				errorBlocks: preflight.errorGroups.length,
 			},
 		);
-		new TemplateErrorModal(plugin.app, {
-			title: 'Cannot create note from template',
-			templateFile,
-			errorGroups: preflight.errorGroups,
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplateErrorModal(plugin.app, {
+				title: 'Cannot create note from template',
+				templateFile,
+				errorGroups: preflight.errorGroups,
+			}),
+			plugin.unloadSignal,
+		);
 		return { ok: false, createdFiles: [], errorGroups: preflight.errorGroups };
 	}
 

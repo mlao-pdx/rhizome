@@ -173,8 +173,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 			const folderExists =
 				this.activeSegmentPath !== undefined ||
 				(typeof adapter?.exists === 'function' && (await adapter.exists(logsFolder))) ||
-				(typeof this.app.vault.getAbstractFileByPath === 'function' &&
-					this.app.vault.getAbstractFileByPath(logsFolder) !== null);
+				this.app.vault.getAbstractFileByPath(logsFolder) !== null;
 			if (folderExists) {
 				await this.writeBatch([offLine]);
 			}
@@ -274,7 +273,6 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 			| undefined;
 		const vaultWithCreate = this.app.vault as {
 			createFolder?: (path: string) => Promise<unknown>;
-			getAbstractFileByPath?: (path: string) => TAbstractFile | null;
 		};
 		const segments = logsFolder.split('/').filter((seg) => seg.length > 0);
 		let currentPrefix = '';
@@ -284,10 +282,7 @@ export class ObsidianLoggerAdapter implements LoggerPort {
 			if (typeof adapter?.exists === 'function' && (await adapter.exists(normPrefix))) {
 				continue;
 			}
-			if (
-				typeof vaultWithCreate.getAbstractFileByPath === 'function' &&
-				vaultWithCreate.getAbstractFileByPath(normPrefix) !== null
-			) {
+			if (this.app.vault.getAbstractFileByPath(normPrefix) !== null) {
 				continue;
 			}
 			if (typeof vaultWithCreate.createFolder === 'function') {

@@ -24,10 +24,7 @@ export function collectMarkdownFilesInTemplatesFolder(
 	folderConfig: TemplateFolderConfig,
 ): readonly TFile[] {
 	const resolved = resolveTemplateFolders(folderConfig);
-	const directFolder =
-		typeof app.vault.getFolderByPath === 'function'
-			? app.vault.getFolderByPath(resolved.templatesFolder)
-			: null;
+	const directFolder = app.vault.getFolderByPath(resolved.templatesFolder);
 	let folderNode: { children?: unknown[] } | null =
 		directFolder && Array.isArray(directFolder.children) ? directFolder : null;
 
@@ -35,15 +32,13 @@ export function collectMarkdownFilesInTemplatesFolder(
 		const inspected = inspectVaultTargetPath(app, resolved.templatesFolder);
 		if (inspected?.kind === 'folder') {
 			const candidate =
-				(typeof app.vault.getFolderByPath === 'function'
-					? app.vault.getFolderByPath(inspected.canonicalPath)
-					: null) ?? app.vault.getAbstractFileByPath(inspected.canonicalPath);
+				app.vault.getFolderByPath(inspected.canonicalPath) ??
+				app.vault.getAbstractFileByPath(inspected.canonicalPath);
 			if (candidate && Array.isArray((candidate as { children?: unknown }).children)) {
 				folderNode = candidate as unknown as { children: unknown[] };
 			}
 		} else if (inspected === null) {
-			const rootChildren = (app.vault.getRoot?.() as { children?: unknown } | undefined)
-				?.children;
+			const rootChildren = app.vault.getRoot().children;
 			if (Array.isArray(rootChildren) && rootChildren.length > 0) {
 				return [];
 			}

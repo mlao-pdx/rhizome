@@ -12,18 +12,22 @@ import type {
 import { getDevQuiescenceController } from '../../src/adapters/dev-quiescence';
 import { toVaultQueryMatch } from '../../src/adapters/vault-query-runner';
 import { ObsidianInteractiveInputAdapter } from '../../src/ui/obsidian-interactive-input-adapter';
+import { openModalWithUnloadSignal } from '../../src/ui/modal-lifecycle';
 import { PromptModal } from '../../src/ui/prompt-modal';
 import {
 	formatSuggestCandidate,
 	SuggestMultipleModal,
 	SuggestSingleModal,
 } from '../../src/ui/suggest-modal';
+import { TemplateErrorModal } from '../../src/ui/template-error-modal';
+import { TemplatePickerModal } from '../../src/ui/template-picker-modal';
 import type { MockElement } from '../support/mock-dom';
 import {
 	createdSettings,
 	createMockApp,
 	type Modal as MockModal,
 	openedModals,
+	TFile,
 } from '../support/mock-obsidian-app';
 import { makeTestNote } from './template-input-state.arbitraries';
 
@@ -446,6 +450,101 @@ describe('Chunk 4.2 — PromptModal, SuggestModal, & ObsidianInteractiveInputAda
 			expect(qCtrl.hasPendingWork()).toBe(true);
 			cycle.finish();
 			expect(qCtrl.hasPendingWork()).toBe(false);
+		});
+
+		it('auto-closes open PromptModal, SuggestSingleModal, and SuggestMultipleModal on signal abort and cleans up abort listeners', async () => {
+			// 1. PromptModal open -> signal aborts -> closes modal and resolves cancelled: true
+			const ac1 = new AbortController();
+			const adapter1 = new ObsidianInteractiveInputAdapter(app, { signal: ac1.signal });
+			const pPrompt = adapter1.promptFields([
+				{
+					type: 'text',
+					segments: ['title'],
+					canonicalPath: 'title',
+					label: 'Title',
+					defaultValue: '',
+				},
+			]);
+			const mPrompt = openedModals.at(-1)!;
+			expect(mPrompt.isOpen).toBe(true);
+			ac1.abort();
+			expect(mPrompt.isOpen).toBe(false);
+			expect(await pPrompt).toEqual({ cancelled: true });
+
+			// Already-aborted signal returns cancelled: true without opening a modal
+			const priorModalCount = openedModals.length;
+			expect(await adapter1.promptFields([])).toEqual({ cancelled: true });
+			expect(openedModals.length).toBe(priorModalCount);
+
+			// 2. SuggestSingleModal open -> signal aborts -> closes modal and resolves cancelled: true
+			const ac2 = new AbortController();
+			const adapter2 = new ObsidianInteractiveInputAdapter(app, { signal: ac2.signal });
+			const pSingle = adapter2.suggestSingle({
+				segments: ['pick'],
+				canonicalPath: 'pick',
+				label: 'Pick',
+				candidates: ['alpha', 'beta'],
+			});
+			const mSingle = openedModals.at(-1)!;
+			expect(mSingle.isOpen).toBe(true);
+			ac2.abort();
+			expect(mSingle.isOpen).toBe(false);
+			expect(await pSingle).toEqual({ cancelled: true });
+
+			// 3. SuggestMultipleModal open -> signal aborts -> closes modal and resolves cancelled: true
+			const ac3 = new AbortController();
+			const adapter3 = new ObsidianInteractiveInputAdapter(app, { signal: ac3.signal });
+			const pMulti = adapter3.suggestMultiple({
+				segments: ['picks'],
+				canonicalPath: 'picks',
+				label: 'Picks',
+				candidates: ['alpha', 'beta'],
+			});
+			const mMulti = openedModals.at(-1)!;
+			expect(mMulti.isOpen).toBe(true);
+			ac3.abort();
+			expect(mMulti.isOpen).toBe(false);
+			expect(await pMulti).toEqual({ cancelled: true });
+
+			// 4. Normal close removes abort listener cleanly before abort fires later
+			const ac4 = new AbortController();
+			const removeSpy = vi.spyOn(ac4.signal, 'removeEventListener');
+			const adapter4 = new ObsidianInteractiveInputAdapter(app, { signal: ac4.signal });
+			const pNormal = adapter4.suggestSingle({
+				segments: ['pick'],
+				canonicalPath: 'pick',
+				label: 'Pick',
+				candidates: ['alpha'],
+			});
+			openedModals.at(-1)?.close();
+			expect(await pNormal).toEqual({ cancelled: true });
+			expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+			ac4.abort();
+
+			// 5. openModalWithUnloadSignal closes TemplatePickerModal & TemplateErrorModal on abort and cleans up on manual close
+			const acPicker = new AbortController();
+			const picker = new TemplatePickerModal(app, [], 'newNote', () => {});
+			openModalWithUnloadSignal(picker, acPicker.signal);
+			expect((picker as unknown as MockModal).isOpen).toBe(true);
+			acPicker.abort();
+			expect((picker as unknown as MockModal).isOpen).toBe(false);
+
+			const acErr = new AbortController();
+			const removeErrSpy = vi.spyOn(acErr.signal, 'removeEventListener');
+			const fakeTplFile = Object.assign(new TFile(), {
+				path: 'Templates/Broken.md',
+				basename: 'Broken',
+			}) as unknown as import('obsidian').TFile;
+			const errModal = new TemplateErrorModal(app, {
+				title: 'Cannot create note',
+				templateFile: fakeTplFile,
+				errorGroups: [],
+			});
+			openModalWithUnloadSignal(errModal, acErr.signal);
+			expect((errModal as unknown as MockModal).isOpen).toBe(true);
+			errModal.close();
+			expect((errModal as unknown as MockModal).isOpen).toBe(false);
+			expect(removeErrSpy).toHaveBeenCalledWith('abort', expect.any(Function));
 		});
 	});
 });

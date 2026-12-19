@@ -106,10 +106,11 @@ export function createSessionInputPort(
 	plugin: RhizomePlugin,
 	devCycle: DevTrackedCycle | null,
 ): InteractiveInputPort {
-	return new ObsidianInteractiveInputAdapter(
-		plugin.app,
-		devCycle ? { wrapModalWait: (fn) => devCycle.awaitUserModal(fn) } : undefined,
-	);
+	const signal = plugin.unloadSignal ?? undefined;
+	return new ObsidianInteractiveInputAdapter(plugin.app, {
+		...(devCycle ? { wrapModalWait: (fn) => devCycle.awaitUserModal(fn) } : {}),
+		...(signal ? { signal } : {}),
+	});
 }
 
 export function resolveVaultHostMatch(

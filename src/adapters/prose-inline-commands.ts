@@ -1,44 +1,20 @@
-import type { Text } from '@codemirror/state';
-import type { Editor, EditorPosition } from 'obsidian';
+import type { Editor } from 'obsidian';
 import {
 	computeVisibilityCycleEdit,
 	guardCloserBoundary,
+	offsetToLineChPosition,
 	type VisibilityCycleEdit,
 } from '@core/scanner';
 import type RhizomePlugin from '../main';
+import { revealInlinePropertiesSidebar } from '../ui/inline-properties-sidebar-view';
 import {
 	type CachedInlineEditorDoc,
 	getCachedInlineEditorDoc,
 	isRangeExcludedForProseInline,
+	parseUncachedInlineEditorDoc,
 } from './codemirror/rhizome-inline-doc-cache';
 import { trackDevPromise } from './dev-quiescence';
 import { getCmEditorView } from './template-cursor-selections';
-import { revealInlinePropertiesSidebar } from '../ui/inline-properties-sidebar-view';
-
-function offsetToEditorPos(markdown: string, offset: number): EditorPosition {
-	let line = 0;
-	let lineStart = 0;
-	const clamped = Math.max(0, Math.min(offset, markdown.length));
-	for (let i = 0; i < clamped; i++) {
-		if (markdown.charCodeAt(i) === 0x0a) {
-			line++;
-			lineStart = i + 1;
-		}
-	}
-	return { line, ch: clamped - lineStart };
-}
-
-function editorPosToOffset(markdown: string, pos: EditorPosition): number {
-	let line = 0;
-	let idx = 0;
-	while (idx < markdown.length && line < pos.line) {
-		if (markdown.charCodeAt(idx) === 0x0a) {
-			line++;
-		}
-		idx++;
-	}
-	return Math.min(markdown.length, idx + Math.max(0, pos.ch));
-}
 
 interface EditorSnapshotAndSelection {
 	readonly cached: CachedInlineEditorDoc;
@@ -52,26 +28,14 @@ function readSingleEditorSelection(editor: Editor): EditorSnapshotAndSelection |
 		const ranges = cmView.state.selection.ranges;
 		if (ranges && ranges.length !== 1) return null;
 		const main = cmView.state.selection.main;
-		const doc = cmView.state.doc as unknown as Text;
-		const cached = getCachedInlineEditorDoc(doc);
+		const cached = getCachedInlineEditorDoc(cmView.state.doc);
 		return { cached, selFrom: main.from, selTo: main.to };
 	}
 
 	const rawText = editor.getValue();
-	const fromPos = editor.getCursor('from');
-	const toPos = editor.getCursor('to');
-	const selFrom =
-		typeof editor.posToOffset === 'function'
-			? editor.posToOffset(fromPos)
-			: editorPosToOffset(rawText, fromPos);
-	const selTo =
-		typeof editor.posToOffset === 'function'
-			? editor.posToOffset(toPos)
-			: editorPosToOffset(rawText, toPos);
-	const fakeDoc = {
-		toString: () => rawText,
-	} as unknown as Text;
-	return { cached: getCachedInlineEditorDoc(fakeDoc), selFrom, selTo };
+	const selFrom = editor.posToOffset(editor.getCursor('from'));
+	const selTo = editor.posToOffset(editor.getCursor('to'));
+	return { cached: parseUncachedInlineEditorDoc(rawText), selFrom, selTo };
 }
 
 function dispatchSingleAtomicEditorEdit(editor: Editor, edit: VisibilityCycleEdit): void {
@@ -85,26 +49,14 @@ function dispatchSingleAtomicEditorEdit(editor: Editor, edit: VisibilityCycleEdi
 	}
 
 	const before = editor.getValue();
-	const fromPos =
-		typeof editor.offsetToPos === 'function'
-			? editor.offsetToPos(edit.from)
-			: offsetToEditorPos(before, edit.from);
-	const toPos =
-		typeof editor.offsetToPos === 'function'
-			? editor.offsetToPos(edit.to)
-			: offsetToEditorPos(before, edit.to);
+	const fromPos = editor.offsetToPos(edit.from);
+	const toPos = editor.offsetToPos(edit.to);
 	const updated = before.slice(0, edit.from) + edit.insert + before.slice(edit.to);
-	const cursorPos = offsetToEditorPos(updated, edit.cursorOffset);
-
-	if (typeof editor.transaction === 'function') {
-		editor.transaction({
-			changes: [{ from: fromPos, to: toPos, text: edit.insert }],
-			selection: { from: cursorPos },
-		});
-	} else {
-		editor.replaceRange(edit.insert, fromPos, toPos);
-		editor.setCursor(cursorPos);
-	}
+	const cursorPos = offsetToLineChPosition(updated, edit.cursorOffset);
+	editor.transaction({
+		changes: [{ from: fromPos, to: toPos, text: edit.insert }],
+		selection: { from: cursorPos },
+	});
 }
 
 function findLineBounds(
@@ -259,17 +211,13 @@ export function runTogglePlainCommentCollapse(plugin: RhizomePlugin): Promise<vo
 	const next = !plugin.settings.collapsePlainComments;
 	const tab = plugin.settingTab;
 	const run = async (): Promise<void> => {
-		if (tab && typeof tab.setControlValue === 'function') {
+		if (tab) {
 			await tab.setControlValue('collapsePlainComments', next);
+			tab.refreshDomState();
 		} else {
 			plugin.settings = { ...plugin.settings, collapsePlainComments: next };
 			await plugin.saveSettings();
-			plugin.handleEditorAppearanceSettingsChanged?.();
-		}
-		if (tab && typeof tab.refreshDomState === 'function') {
-			tab.refreshDomState();
-		} else {
-			tab?.update?.();
+			plugin.handleEditorAppearanceSettingsChanged();
 		}
 	};
 	const promise = run();

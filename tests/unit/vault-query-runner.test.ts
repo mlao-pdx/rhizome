@@ -103,6 +103,9 @@ function makeMockApp(options: {
 					throw new Error(`ENOENT: ${path}`);
 				}),
 			},
+			getFiles: () => files,
+			getFileByPath: (path: string) => files.find((f) => f.path === path) ?? null,
+			getAbstractFileByPath: (path: string) => files.find((f) => f.path === path) ?? null,
 			getMarkdownFiles: () => {
 				options.onGetMarkdownFiles?.();
 				return files;
@@ -939,7 +942,7 @@ describe('runVaultQuery', () => {
 				},
 			});
 
-			// 1. With this.* queries: resolves host note and scans vault once
+			// 1. With this.* queries: resolves host note in O(1) via getFileByPath and scans vault once
 			const res = await runVaultQuery(
 				app,
 				{
@@ -955,7 +958,7 @@ describe('runVaultQuery', () => {
 			expect(res['◊host']).toHaveLength(1);
 			expect(res['◊host']?.[0]?.file.basename).toBe('Apollo');
 			expect(res.matching?.map((m) => m.file.path)).toEqual(['Notes/Task1.md']);
-			expect(markdownFilesScanCount).toBe(2);
+			expect(markdownFilesScanCount).toBe(1);
 
 			// 1b. pinnedFromPath overrides sourcePath for `this` resolution and gracefully yields empty ◊host when missing
 			const pinnedRes = await runVaultQuery(
@@ -995,7 +998,7 @@ describe('runVaultQuery', () => {
 			);
 			expect(zeroQueryRes['◊host']).toHaveLength(1);
 			expect(zeroQueryRes['◊host']?.[0]?.file.basename).toBe('Apollo');
-			expect(markdownFilesScanCount).toBe(1);
+			expect(markdownFilesScanCount).toBe(0);
 		});
 
 		it('attaches snapshot backlinks to matches and host docs and filters by source path or basename', async () => {

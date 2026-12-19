@@ -1,4 +1,4 @@
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, type Text } from '@codemirror/state';
 import {
 	type App,
 	type Editor,
@@ -31,12 +31,7 @@ export interface CmSelectionLike {
 
 export interface CmEditorViewLike {
 	readonly state: {
-		readonly doc: {
-			readonly length: number;
-			toString(): string;
-			sliceString?(from: number, to?: number): string;
-			lineAt?(pos: number): { readonly number: number };
-		};
+		readonly doc: Text;
 		readonly selection: CmSelectionLike;
 		changeByRange?(
 			f: (range: CmSelectionRangeLike) => {
@@ -114,57 +109,19 @@ export function buildLineStarts(docText: string): readonly number[] {
 	return starts;
 }
 
-function offsetToLineCh(
-	lineStarts: readonly number[],
-	docLen: number,
-	rawOff: number,
-): EditorPosition {
-	const clamped = Math.max(0, Math.min(docLen, Math.trunc(rawOff)));
-	let lo = 0;
-	let hi = lineStarts.length - 1;
-	while (lo < hi) {
-		const mid = (lo + hi + 1) >> 1;
-		if (lineStarts[mid]! <= clamped) {
-			lo = mid;
-		} else {
-			hi = mid - 1;
-		}
-	}
-	return { line: lo, ch: clamped - lineStarts[lo]! };
-}
-
 export function applyMockEditorOffsets(
-	editor: unknown,
+	editor: Editor,
 	docText: string,
 	absRanges: readonly CursorSelectionRange[],
 ): void {
-	if (!editor || typeof editor !== 'object' || absRanges.length === 0) {
+	if (absRanges.length === 0) {
 		return;
 	}
-	const ed = editor as {
-		offsetToPos?: (offset: number) => EditorPosition;
-		setSelections?: (ranges: Array<{ anchor: EditorPosition; head?: EditorPosition }>) => void;
-		setSelection?: (anchor: EditorPosition, head?: EditorPosition) => void;
-		setCursor?: (pos: EditorPosition) => void;
-	};
-	const hasOffsetToPos = typeof ed.offsetToPos === 'function';
-	const lineStarts = hasOffsetToPos ? null : buildLineStarts(docText);
 	const toPos = (rawOff: number): EditorPosition => {
 		const clamped = Math.max(0, Math.min(docText.length, Math.trunc(rawOff)));
-		return hasOffsetToPos
-			? ed.offsetToPos!(clamped)
-			: offsetToLineCh(lineStarts!, docText.length, clamped);
+		return editor.offsetToPos(clamped);
 	};
-	if (typeof ed.setSelections === 'function') {
-		ed.setSelections(absRanges.map((r) => ({ anchor: toPos(r.anchor), head: toPos(r.head) })));
-	} else {
-		const first = absRanges[0]!;
-		if (first.anchor !== first.head && typeof ed.setSelection === 'function') {
-			ed.setSelection(toPos(first.anchor), toPos(first.head));
-		} else if (typeof ed.setCursor === 'function') {
-			ed.setCursor(toPos(first.head));
-		}
-	}
+	editor.setSelections(absRanges.map((r) => ({ anchor: toPos(r.anchor), head: toPos(r.head) })));
 }
 
 /**
@@ -198,12 +155,9 @@ export function replaceEditorSelectionWithCursors(
 		return;
 	}
 
-	const startOffset =
-		typeof editor.getCursor === 'function' && typeof editor.posToOffset === 'function'
-			? editor.posToOffset(editor.getCursor('from'))
-			: 0;
+	const startOffset = editor.posToOffset(editor.getCursor('from'));
 	editor.replaceSelection(markdown);
-	const postText = typeof editor.getValue === 'function' ? editor.getValue() : markdown;
+	const postText = editor.getValue();
 	applyMockEditorOffsets(
 		editor,
 		postText,
@@ -226,14 +180,12 @@ export async function applyCommittedLeafCursorSelections(
 	defaultCaretBodyOffset: number,
 	hasFrontmatterMutations: boolean,
 ): Promise<void> {
-	const editor = (leaf.view as { readonly editor?: unknown } | undefined)?.editor;
+	const editor = (leaf.view as { readonly editor?: Editor } | undefined)?.editor;
 	if (!editor) {
 		return;
 	}
 	const cm = getCmEditorView(editor);
-	const edWithVal = editor as { getValue?: () => string; setValue?: (v: string) => void };
-	const needsDiskRead =
-		hasFrontmatterMutations || (cm === null && typeof edWithVal.getValue !== 'function');
+	const needsDiskRead = hasFrontmatterMutations;
 
 	let diskText: string | null = null;
 	if (needsDiskRead) {
@@ -280,19 +232,13 @@ export async function applyCommittedLeafCursorSelections(
 		return;
 	}
 
-	const currentEditorText =
-		typeof edWithVal.getValue === 'function' ? edWithVal.getValue() : null;
-	let effectiveText = currentEditorText ?? diskText ?? '';
-	if (
-		diskText !== null &&
-		currentEditorText !== null &&
-		currentEditorText !== diskText &&
-		typeof edWithVal.setValue === 'function'
-	) {
+	const currentEditorText = editor.getValue();
+	let effectiveText = currentEditorText;
+	if (diskText !== null && currentEditorText !== diskText) {
 		const curBodyStart = computeDocumentBodyStartOffset(currentEditorText);
 		const dBodyStart = computeDocumentBodyStartOffset(diskText);
 		if (currentEditorText.slice(curBodyStart) === diskText.slice(dBodyStart)) {
-			edWithVal.setValue(diskText);
+			editor.setValue(diskText);
 			effectiveText = diskText;
 		}
 	}

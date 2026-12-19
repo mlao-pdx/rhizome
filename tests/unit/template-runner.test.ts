@@ -24,6 +24,7 @@ import {
 	createMockApp,
 	createMockManifest,
 	MarkdownRenderer,
+	MockEditor,
 	noticeMessages,
 	openedModals,
 	TFile,
@@ -344,19 +345,19 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			].join('\n'),
 		);
 
-		let replacedText: string | null = null;
-		const fakeEditor = {
-			getCursor: () => ({ line: 2, ch: 0 }),
-			replaceSelection: (txt: string) => {
-				replacedText = txt;
-			},
-		} as unknown as Editor;
+		const fakeEditor = new MockEditor('## Section\n\n');
+		fakeEditor.setCursor({ line: 2, ch: 0 });
 
-		const res = await executeInsertFromTemplate(h.plugin, fakeEditor, hostFile, tpl);
+		const res = await executeInsertFromTemplate(
+			h.plugin,
+			fakeEditor as unknown as Editor,
+			hostFile,
+			tpl,
+		);
 		expect(res.ok).toBe(true);
 		expect(h.contents.get('Companions/SideNote.md')?.trim()).toBe('Companion for Host');
-		expect(replacedText).toBe(
-			'\n### Part 1 for Host (mutated)\n\n\nPart 2 (atCursor from Snippet pinned=Pinned:pinned-live created=SideNote)',
+		expect(fakeEditor.getValue()).toBe(
+			'## Section\n\n\n### Part 1 for Host (mutated)\n\n\nPart 2 (atCursor from Snippet pinned=Pinned:pinned-live created=SideNote)',
 		);
 		expect(h.frontmatters.get('Notes/Host.md')).toEqual({ status: 'mutated', keep: 'yes' });
 		expect(h.frontmatters.get('Projects/Pinned.md')).toEqual({ status: 'pinned-live' });
@@ -573,22 +574,17 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 				'```',
 			].join('\n'),
 		);
-		let replaceCalls = 0;
-		const fakeEditor = {
-			getCursor: () => ({ line: 0, ch: 0 }),
-			replaceSelection: () => {
-				replaceCalls++;
-			},
-		} as unknown as Editor;
+		const fakeEditor = new MockEditor('Host body\n');
+		fakeEditor.setCursor({ line: 0, ch: 0 });
 
 		const insertRes = await executeInsertFromTemplate(
 			h.plugin,
-			fakeEditor,
+			fakeEditor as unknown as Editor,
 			hostFile,
 			mixedAtCursorTpl,
 		);
 		expect(insertRes.ok).toBe(false);
-		expect(replaceCalls).toBe(0);
+		expect(fakeEditor.getValue()).toBe('Host body\n');
 		expect(openedModals).toHaveLength(1);
 		expect(openedModals[0]?.title).toBe('Cannot insert from template');
 		expect(insertRes.errorGroups[0]?.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
@@ -647,22 +643,17 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 			'◊Rhizome/templates/InsertFourMiB.md',
 			`\`\`\`rhizome\n${insertBlock4M}\n\`\`\``,
 		);
-		let inserted4M = '';
-		const fakeEditor = {
-			getCursor: () => ({ line: 0, ch: 0 }),
-			replaceSelection: (txt: string) => {
-				inserted4M = txt;
-			},
-		} as unknown as Editor;
+		const fakeEditor = new MockEditor('Host body\n');
+		fakeEditor.setCursor({ line: 0, ch: 0 });
 		openedModals.length = 0;
 		const atCursorRes = await executeInsertFromTemplate(
 			h.plugin,
-			fakeEditor,
+			fakeEditor as unknown as Editor,
 			hostFile,
 			insertTpl4M,
 		);
 		expect(atCursorRes.ok).toBe(false);
-		expect(inserted4M).toBe('');
+		expect(fakeEditor.getValue()).toBe('Host body\n');
 		expect(openedModals).toHaveLength(1);
 		expect(openedModals[0]?.title).toBe('Cannot insert from template');
 		expect(atCursorRes.errorGroups[0]?.diagnostics[0]?.issue).toContain('3.25 MiB');

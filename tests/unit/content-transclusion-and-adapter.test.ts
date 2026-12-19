@@ -308,6 +308,7 @@ describe('| content filter — transclusions, per-source ◊, embedded fences, a
 			vault: {
 				configDir: '.obsidian',
 				getFileByPath: (p: string) => mockFiles.get(p)?.file ?? null,
+				getAbstractFileByPath: (p: string) => mockFiles.get(p)?.file ?? null,
 				getMarkdownFiles: () =>
 					[...mockFiles.values()]
 						.filter((e) => e.file.extension === 'md')

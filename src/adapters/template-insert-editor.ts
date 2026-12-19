@@ -12,7 +12,6 @@ import {
 	applyMockEditorOffsets,
 	buildCmEditorSelection,
 	getCmEditorView,
-	replaceEditorSelectionWithCursors,
 } from './template-cursor-selections';
 import { type CapturedEditorSelection, readEditorDocumentText } from './template-editor-selections';
 import { flushOpenMarkdownViewsForFile } from './template-session';
@@ -232,15 +231,7 @@ export function applyMultiSelectionInsertions(
 		return allFinalRanges;
 	}
 
-	if (replacements.length === 1 && typeof editor.getValue !== 'function') {
-		const single = replacements[0]!;
-		replaceEditorSelectionWithCursors(editor, single.markdown, single.cursorSelections);
-		return single.cursorSelections.length > 0
-			? single.cursorSelections
-			: [{ anchor: single.markdown.length, head: single.markdown.length }];
-	}
-
-	const baseText = typeof editor.getValue === 'function' ? editor.getValue() : '';
+	const baseText = editor.getValue();
 	const clamp = (n: number): number => Math.max(0, Math.min(baseText.length, n));
 	const allFinalRanges: CursorSelectionRange[] = [];
 	const ascendingSpecs: Array<{ from: number; to: number; insert: string }> = [];
@@ -268,19 +259,13 @@ export function applyMultiSelectionInsertions(
 	}
 	spliced += baseText.slice(readPos);
 
-	if (typeof editor.transaction === 'function' && typeof editor.offsetToPos === 'function') {
-		editor.transaction({
-			changes: ascendingSpecs.map((s) => ({
-				from: editor.offsetToPos(s.from),
-				to: editor.offsetToPos(s.to),
-				text: s.insert,
-			})),
-		});
-	} else if (typeof editor.setValue === 'function') {
-		editor.setValue(spliced);
-	} else if (typeof editor.replaceSelection === 'function') {
-		editor.replaceSelection(replacements.map((r) => r.markdown).join('\n\n'));
-	}
+	editor.transaction({
+		changes: ascendingSpecs.map((s) => ({
+			from: editor.offsetToPos(s.from),
+			to: editor.offsetToPos(s.to),
+			text: s.insert,
+		})),
+	});
 	applyMockEditorOffsets(editor, spliced, allFinalRanges);
 	return allFinalRanges;
 }

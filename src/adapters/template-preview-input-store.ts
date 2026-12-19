@@ -34,13 +34,7 @@ function collectOpenMarkdownPaths(plugin: RhizomePlugin): Set<string> {
 			openPaths.add(normalizeSnapshotKey(viewFile.path));
 			continue;
 		}
-		const leafWithState = leaf as {
-			readonly getViewState?: () => { readonly state?: Record<string, unknown> };
-		};
-		const stateFile =
-			typeof leafWithState.getViewState === 'function'
-				? leafWithState.getViewState()?.state?.['file']
-				: undefined;
+		const stateFile = leaf.getViewState().state?.['file'];
 		if (typeof stateFile === 'string' && stateFile.length > 0) {
 			openPaths.add(normalizeSnapshotKey(stateFile));
 		}

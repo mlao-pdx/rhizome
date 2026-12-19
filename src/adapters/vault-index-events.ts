@@ -35,7 +35,7 @@ export function getAbstractFileCache(
 
 export function lookupMetadataCacheByPath(app: App, path: string): CachedMetadata | null {
 	const norm = normalizePath(path);
-	const file = app.vault.getAbstractFileByPath?.(norm);
+	const file = app.vault.getAbstractFileByPath(norm);
 	if (file) {
 		return getAbstractFileCache(app, file);
 	}

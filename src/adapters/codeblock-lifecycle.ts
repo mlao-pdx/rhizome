@@ -64,14 +64,10 @@ export function lookupVaultMarkdownFile(
 	vaultRelativePath: string,
 ): ReturnType<typeof plugin.app.vault.getMarkdownFiles>[number] | undefined {
 	const normalized = normalizePath(vaultRelativePath);
-	const vaultWithLookup = plugin.app.vault as {
-		getFileByPath?: (
-			path: string,
-		) => ReturnType<typeof plugin.app.vault.getMarkdownFiles>[number] | null;
-	};
-	return typeof vaultWithLookup.getFileByPath === 'function'
-		? (vaultWithLookup.getFileByPath(normalized) ?? undefined)
-		: plugin.app.vault.getMarkdownFiles().find((f) => f.path === normalized);
+	return (
+		plugin.app.vault.getFileByPath(normalized) ??
+		plugin.app.vault.getMarkdownFiles().find((f) => f.path === normalized)
+	);
 }
 
 export function lookupHostHeadingLevel(

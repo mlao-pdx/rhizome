@@ -522,14 +522,9 @@ export class InlineHostResolver {
 	}
 
 	private lookupMarkdownFile(normalized: string, rawPath: string): TFile | null {
-		const vaultWithLookup = this.app.vault as {
-			getFileByPath?: (path: string) => TFile | null;
-		};
-		if (typeof vaultWithLookup.getFileByPath === 'function') {
-			const direct = vaultWithLookup.getFileByPath(normalized);
-			if (direct) {
-				return direct;
-			}
+		const direct = this.app.vault.getFileByPath(normalized);
+		if (direct) {
+			return direct;
 		}
 		return (
 			this.app.vault

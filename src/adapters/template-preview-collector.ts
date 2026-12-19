@@ -1,6 +1,7 @@
 import type { TFile } from 'obsidian';
 import { isPathInTemplateFolders, TemplateInputState } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
 import { type DevTrackedCycle, startDevTrackedCycle } from './dev-quiescence';
 import { markSensitive } from './logger-format';
@@ -36,15 +37,18 @@ async function executeCollectTemplateInputsImpl(
 		flushOpenEditors: true,
 		validatePartialOrLayoutSingleBlock: true,
 	});
-	if (prepared.kind === 'aborted') {
-		return { ok: false, cancelled: false, errorGroups: [] };
+	if (plugin.isUnloaded || prepared.kind === 'aborted') {
+		return { ok: false, cancelled: plugin.isUnloaded, errorGroups: [] };
 	}
 	if (prepared.kind === 'validationFailed') {
-		new TemplateErrorModal(plugin.app, {
-			title: 'Cannot collect template inputs',
-			templateFile: activeFile,
-			errorGroups: prepared.errorGroups,
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplateErrorModal(plugin.app, {
+				title: 'Cannot collect template inputs',
+				templateFile: activeFile,
+				errorGroups: prepared.errorGroups,
+			}),
+			plugin.unloadSignal,
+		);
 		return { ok: false, cancelled: false, errorGroups: prepared.errorGroups };
 	}
 
@@ -67,7 +71,7 @@ async function executeCollectTemplateInputsImpl(
 		},
 	);
 
-	if (preflight.cancelled) {
+	if (plugin.isUnloaded || preflight.cancelled) {
 		return { ok: false, cancelled: true, errorGroups: [] };
 	}
 	if (!preflight.ok || preflight.errorGroups.length > 0) {
@@ -79,11 +83,14 @@ async function executeCollectTemplateInputsImpl(
 				errorBlocks: preflight.errorGroups.length,
 			},
 		);
-		new TemplateErrorModal(plugin.app, {
-			title: 'Cannot collect template inputs',
-			templateFile: activeFile,
-			errorGroups: preflight.errorGroups,
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplateErrorModal(plugin.app, {
+				title: 'Cannot collect template inputs',
+				templateFile: activeFile,
+				errorGroups: preflight.errorGroups,
+			}),
+			plugin.unloadSignal,
+		);
 		return { ok: false, cancelled: false, errorGroups: preflight.errorGroups };
 	}
 

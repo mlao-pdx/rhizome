@@ -49,21 +49,7 @@ function extractChildPaths(children: ReadonlyArray<TreeLikeNode>): string[] {
 }
 
 function listLoadedVaultEntries(app: App): ReadonlyArray<unknown> {
-	const vaultWithLists = app.vault as {
-		getAllLoadedFiles?: () => ReadonlyArray<unknown>;
-		getFiles?: () => ReadonlyArray<unknown>;
-		getMarkdownFiles?: () => ReadonlyArray<unknown>;
-	};
-	if (typeof vaultWithLists.getAllLoadedFiles === 'function') {
-		return vaultWithLists.getAllLoadedFiles();
-	}
-	if (typeof vaultWithLists.getFiles === 'function') {
-		return vaultWithLists.getFiles();
-	}
-	if (typeof vaultWithLists.getMarkdownFiles === 'function') {
-		return vaultWithLists.getMarkdownFiles();
-	}
-	return [];
+	return app.vault.getAllLoadedFiles();
 }
 
 /**
@@ -79,15 +65,7 @@ export function inspectVaultTargetPath(
 		return { canonicalPath: '', kind: 'folder' };
 	}
 
-	const vaultWithTree = app.vault as {
-		getRoot?: () => unknown;
-		getAbstractFileByPath?: (path: string) => unknown;
-	};
-
-	const exact =
-		typeof vaultWithTree.getAbstractFileByPath === 'function'
-			? vaultWithTree.getAbstractFileByPath(norm)
-			: null;
+	const exact = app.vault.getAbstractFileByPath(norm);
 	if (exact) {
 		if (isFolderLikeWithChildren(exact)) {
 			const canonicalPath =
@@ -99,8 +77,7 @@ export function inspectVaultTargetPath(
 		}
 	}
 
-	const rootCandidate =
-		typeof vaultWithTree.getRoot === 'function' ? vaultWithTree.getRoot() : null;
+	const rootCandidate: unknown = app.vault.getRoot();
 	if (isFolderLikeWithChildren(rootCandidate) && rootCandidate.children.length > 0) {
 		const segments = norm.split('/');
 		let cursor: TreeLikeNode & { readonly children: ReadonlyArray<TreeLikeNode> } =
@@ -168,26 +145,13 @@ export function createVaultTargetPathInspector(app: App): InspectVaultPathFn {
  */
 export function createVaultDirectoryChildrenLookup(app: App): ReadDirectoryChildrenFn {
 	return (parentDir: string): Iterable<string> => {
-		const vaultWithTree = app.vault as {
-			getRoot?: () => unknown;
-			getAbstractFileByPath?: (path: string) => unknown;
-		};
-
-		const rootCandidate =
-			typeof vaultWithTree.getRoot === 'function'
-				? vaultWithTree.getRoot()
-				: typeof vaultWithTree.getAbstractFileByPath === 'function'
-					? vaultWithTree.getAbstractFileByPath('/')
-					: null;
+		const rootCandidate: unknown = app.vault.getRoot();
 
 		if (isFolderLikeWithChildren(rootCandidate) && rootCandidate.children.length > 0) {
 			if (parentDir === '') {
 				return extractChildPaths(rootCandidate.children);
 			}
-			const exactNode =
-				typeof vaultWithTree.getAbstractFileByPath === 'function'
-					? vaultWithTree.getAbstractFileByPath(parentDir)
-					: null;
+			const exactNode: unknown = app.vault.getAbstractFileByPath(parentDir);
 			if (isFolderLikeWithChildren(exactNode) && exactNode.children.length > 0) {
 				return extractChildPaths(exactNode.children);
 			}

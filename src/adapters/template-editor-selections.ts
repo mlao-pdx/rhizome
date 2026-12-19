@@ -85,73 +85,44 @@ export function captureEditorSelections(
 				]);
 	}
 
-	const docText = typeof editor.getValue === 'function' ? editor.getValue() : null;
-	const lineStarts = docText !== null ? buildLineStarts(docText) : null;
-	const posToOff = (pos: EditorPosition): number => {
-		if (typeof editor.posToOffset === 'function') return editor.posToOffset(pos);
-		if (lineStarts !== null && docText !== null) {
-			const idx = Math.max(0, Math.min(lineStarts.length - 1, pos.line));
-			return Math.max(0, Math.min(docText.length, lineStarts[idx]! + Math.max(0, pos.ch)));
-		}
-		return 0;
-	};
+	const docText = editor.getValue();
+	const posToOff = (pos: EditorPosition): number => editor.posToOffset(pos);
 
-	if (typeof editor.listSelections === 'function') {
-		const rawList = editor.listSelections();
-		if (Array.isArray(rawList) && rawList.length > 0) {
-			const mapped: CapturedEditorSelection[] = rawList.map((sel) => {
-				const headPos = sel.head ?? sel.anchor;
-				const anchor = posToOff(sel.anchor);
-				const head = posToOff(headPos);
-				const from = Math.min(anchor, head);
-				const to = Math.max(anchor, head);
-				const startPos = anchor <= head ? sel.anchor : headPos;
-				const text =
-					docText !== null
-						? docText.slice(from, to)
-						: rawList.length === 1 && typeof editor.getSelection === 'function'
-							? editor.getSelection()
-							: '';
-				return {
-					anchor,
-					head,
-					from,
-					to,
-					text,
-					startLineZeroBased: Math.max(0, startPos.line),
-				};
-			});
-			mapped.sort((a, b) => a.from - b.from || a.to - b.to);
-			return Object.freeze(mapped);
-		}
+	const rawList = editor.listSelections();
+	if (Array.isArray(rawList) && rawList.length > 0) {
+		const mapped: CapturedEditorSelection[] = rawList.map((sel) => {
+			const headPos = sel.head ?? sel.anchor;
+			const anchor = posToOff(sel.anchor);
+			const head = posToOff(headPos);
+			const from = Math.min(anchor, head);
+			const to = Math.max(anchor, head);
+			const startPos = anchor <= head ? sel.anchor : headPos;
+			return {
+				anchor,
+				head,
+				from,
+				to,
+				text: docText.slice(from, to),
+				startLineZeroBased: Math.max(0, startPos.line),
+			};
+		});
+		mapped.sort((a, b) => a.from - b.from || a.to - b.to);
+		return Object.freeze(mapped);
 	}
 
-	const fromPos =
-		typeof editor.getCursor === 'function'
-			? (editor.getCursor('from') ?? { line: 0, ch: 0 })
-			: { line: 0, ch: 0 };
-	const toPos =
-		typeof editor.getCursor === 'function' ? (editor.getCursor('to') ?? fromPos) : fromPos;
+	const fromPos = editor.getCursor('from');
+	const toPos = editor.getCursor('to');
 	const fromOff = posToOff(fromPos);
 	const toOff = posToOff(toPos);
 	const from = Math.min(fromOff, toOff);
-	let to = Math.max(fromOff, toOff);
-	const selText =
-		typeof editor.getSelection === 'function'
-			? editor.getSelection()
-			: docText !== null
-				? docText.slice(from, to)
-				: '';
-	if (docText === null && selText.length > 0 && to === from) {
-		to = from + selText.length;
-	}
+	const to = Math.max(fromOff, toOff);
 	return Object.freeze([
 		{
 			anchor: from,
 			head: to,
 			from,
 			to,
-			text: selText,
+			text: docText.slice(from, to),
 			startLineZeroBased: Math.max(0, Math.min(fromPos.line, toPos.line)),
 		},
 	]);
@@ -161,7 +132,7 @@ export function readEditorDocumentText(editor: Editor | null | undefined): strin
 	if (!editor) return null;
 	const cm = getCmEditorView(editor);
 	if (cm !== null) return cm.state.doc.toString();
-	return typeof editor.getValue === 'function' ? editor.getValue() : null;
+	return editor.getValue();
 }
 
 export function buildHostHeadingList(

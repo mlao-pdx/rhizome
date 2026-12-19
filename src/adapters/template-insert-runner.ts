@@ -1,6 +1,6 @@
 import { type Editor, normalizePath, Notice, type TFile } from 'obsidian';
-import { isParsedBlockCreateBlock, parseRhizomeTemplatePass1Async } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
 import type { DevTrackedCycle } from './dev-quiescence';
 import { markSensitive } from './logger-format';
@@ -12,11 +12,9 @@ import {
 	flushActiveEditorBufferToDisk,
 	syncHostEditorAndMapSelections,
 } from './template-insert-editor';
-import {
-	type ParsedInsertTemplateBlock,
-	preflightInsertTemplateAtSelections,
-} from './template-insert-preflight';
+import { preflightInsertTemplateAtSelections } from './template-insert-preflight';
 import type { TemplatePreflightSessionInput } from './template-preflight';
+import { parsePreflightBlockEntries } from './template-preflight-blocks';
 import {
 	buildFenceInfoDiagnostic,
 	prepareTemplateSessionOutcome,
@@ -46,79 +44,15 @@ function abortInsertWithErrorModal(
 			errorBlocks: errorGroups.length,
 		},
 	);
-	new TemplateErrorModal(plugin.app, {
-		title: 'Cannot insert from template',
-		templateFile,
-		errorGroups,
-	}).open();
+	openModalWithUnloadSignal(
+		new TemplateErrorModal(plugin.app, {
+			title: 'Cannot insert from template',
+			templateFile,
+			errorGroups,
+		}),
+		plugin.unloadSignal,
+	);
 	return { ok: false, insertedMarkdown: '', createdFiles: [], errorGroups };
-}
-
-async function parseInsertTemplateBlocks(session: TemplatePreflightSessionInput): Promise<{
-	readonly parsedEntries: readonly ParsedInsertTemplateBlock[];
-	readonly errorGroups: readonly TemplateBlockErrorGroup[];
-}> {
-	const errorGroups: TemplateBlockErrorGroup[] = [];
-	const parsedEntries: ParsedInsertTemplateBlock[] = [];
-	for (let i = 0; i < session.blocks.length; i++) {
-		const block = session.blocks[i]!;
-		const fenceDiag = buildFenceInfoDiagnostic(block);
-		if (fenceDiag !== null) {
-			errorGroups.push({
-				blockIndex: i,
-				blockCount: session.blocks.length,
-				fenceStartLine: block.fenceStartLine,
-				bodyStartLine: block.bodyStartLine,
-				source: block.source,
-				diagnostics: Object.freeze([fenceDiag]),
-			});
-			continue;
-		}
-		const parsed = await parseRhizomeTemplatePass1Async(
-			block.source,
-			session.folderConfig,
-			(relPath) => session.readPartialOrLayoutFile(relPath),
-			block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
-		);
-		const isCreateBlock = isParsedBlockCreateBlock(parsed, block.source);
-		if (
-			parsed.templates === null ||
-			parsed.env.diagnostics.some((d) => d.severity === 'error')
-		) {
-			errorGroups.push({
-				blockIndex: i,
-				blockCount: session.blocks.length,
-				fenceStartLine: block.fenceStartLine,
-				bodyStartLine: block.bodyStartLine,
-				source: block.source,
-				diagnostics: Object.freeze([...parsed.env.diagnostics]),
-				fileLineOffsets: parsed.env.fileLineOffsets,
-			});
-			continue;
-		}
-		parsedEntries.push({ blockIndex: i, block, parsed, isCreateBlock });
-	}
-	if (errorGroups.length === 0 && !parsedEntries.some((e) => !e.isCreateBlock)) {
-		const first = session.blocks[0]!;
-		errorGroups.push({
-			blockIndex: 0,
-			blockCount: session.blocks.length,
-			fenceStartLine: first.fenceStartLine,
-			bodyStartLine: first.bodyStartLine,
-			source: first.source,
-			diagnostics: Object.freeze([
-				Object.freeze({
-					code: 'TEMPLATE_SYNTAX_ERROR',
-					severity: 'error',
-					issue: 'Every codeblock in this template uses "{% target %}" to create notes; "Insert from template" requires at least one block without "{% target %}".',
-					hint: 'Run "Create new note from template" instead, or add a codeblock without "{% target %}" to insert text into the active note.',
-					span: null,
-					file: null,
-				}),
-			]),
-		});
-	}
-	return { parsedEntries, errorGroups };
 }
 
 /**
@@ -131,6 +65,15 @@ export async function runInsertTemplateAtSelections(
 	templateFile: TFile,
 	devCycle: DevTrackedCycle | null,
 ): Promise<InsertFromTemplateOutcome> {
+	if (plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: true,
+			insertedMarkdown: '',
+			createdFiles: [],
+			errorGroups: [],
+		};
+	}
 	if (!hostFile || hostFile.extension.toLowerCase() !== 'md') {
 		plugin.loggerAdapter?.log(
 			'warn',
@@ -148,6 +91,15 @@ export async function runInsertTemplateAtSelections(
 	const sessionOutcome = await prepareTemplateSessionOutcome(plugin, templateFile, {
 		activeFileOverride: hostFile,
 	});
+	if (plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: true,
+			insertedMarkdown: '',
+			createdFiles: [],
+			errorGroups: [],
+		};
+	}
 	if (sessionOutcome.kind !== 'ready') {
 		const groups = sessionOutcome.kind === 'validationFailed' ? sessionOutcome.errorGroups : [];
 		return groups.length > 0
@@ -161,7 +113,18 @@ export async function runInsertTemplateAtSelections(
 		buildFenceInfoDiagnostic,
 	};
 
-	const { parsedEntries, errorGroups: pass1Errors } = await parseInsertTemplateBlocks(session);
+	const { parsedEntries, errorGroups: pass1Errors } = await parsePreflightBlockEntries(session, {
+		requireInsertBlock: true,
+	});
+	if (plugin.isUnloaded) {
+		return {
+			ok: false,
+			cancelled: true,
+			insertedMarkdown: '',
+			createdFiles: [],
+			errorGroups: [],
+		};
+	}
 	if (pass1Errors.length > 0) {
 		return abortInsertWithErrorModal(plugin, templateFile, pass1Errors);
 	}
@@ -177,7 +140,7 @@ export async function runInsertTemplateAtSelections(
 		preCommitDocText,
 		devCycle,
 	);
-	if (preflight.kind === 'cancelled') {
+	if (plugin.isUnloaded || preflight.kind === 'cancelled') {
 		return {
 			ok: false,
 			cancelled: true,
@@ -265,11 +228,14 @@ export async function runInsertTemplateAtSelections(
 					]),
 				},
 			]);
-			new TemplateErrorModal(plugin.app, {
-				title: 'Cannot insert from template',
-				templateFile,
-				errorGroups: errGroups,
-			}).open();
+			openModalWithUnloadSignal(
+				new TemplateErrorModal(plugin.app, {
+					title: 'Cannot insert from template',
+					templateFile,
+					errorGroups: errGroups,
+				}),
+				plugin.unloadSignal,
+			);
 			return {
 				ok: false,
 				insertedMarkdown: '',

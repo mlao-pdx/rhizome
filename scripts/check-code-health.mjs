@@ -28,7 +28,6 @@ export const STRUCTURAL_EXEMPTIONS = Object.freeze({
 // in Chunks `4.1r2` and `4.1r3`. Ceilings may only ratchet downward or be deleted when a module
 // drops to `<= 350` lines (`<= 250` for `src/main.ts`); never increase an existing ceiling.
 export const LEGACY_FILE_CEILINGS = Object.freeze({
-	'src/adapters/active-query-roster.ts': 1280,
 	'src/adapters/backlink-index.ts': 362,
 	'src/adapters/backlink-reconcile.ts': 521,
 	'src/adapters/body-scan-cache.ts': 738,
@@ -38,13 +37,11 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/adapters/dev-quiescence.ts': 480,
 	'src/adapters/inline-host-resolver.ts': 544,
 	'src/adapters/logger-format.ts': 584,
-	'src/adapters/normalized-document-cache.ts': 1216,
 	'src/adapters/obsidian-logger-adapter.ts': 491,
 	'src/adapters/prose-scan-plane.ts': 535,
 	'src/adapters/render-sentinel-store.ts': 489,
 	'src/adapters/rhizome-icon-suggest-triggers.ts': 391,
-	'src/adapters/template-target-resolver.ts': 405,
-	'src/adapters/vault-query-runner.ts': 1196,
+	'src/adapters/template-target-resolver.ts': 390,
 	'src/core/scanner/body-scanner.ts': 400,
 	'src/core/scanner/classifier-dag.ts': 365,
 	'src/core/scanner/classifier.ts': 381,
@@ -62,16 +59,11 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/search/graph-dag.ts': 495,
 	'src/core/search/graph-evaluator.ts': 487,
 	'src/core/search/literals.ts': 363,
-	'src/core/search/metadata-normalizer.ts': 1143,
 	'src/core/search/property-assessment.ts': 405,
 	'src/core/search/property-coercion.ts': 447,
 	'src/core/search/prose-index.ts': 505,
 	'src/core/search/query-coercion-diagnostics.ts': 688,
-	'src/core/search/scalar-expr-eval.ts': 1141,
-	'src/core/search/scalar-expr-fast-duration.ts': 480,
 	'src/core/search/scalar-expr-lowering.ts': 467,
-	'src/core/search/scalar-expr-plan.ts': 911,
-	'src/core/search/scalar-expr-validator.ts': 842,
 	'src/core/search/stage0-digests.ts': 426,
 	'src/core/search/subject-lowering.ts': 404,
 	'src/core/search/temporal.ts': 696,
@@ -88,7 +80,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/group-filter.ts': 609,
 	'src/core/templates/heading-filter.ts': 406,
 	'src/core/templates/inline-expression.ts': 481,
-	'src/core/templates/liquid-4vl-predicates.ts': 398,
 	'src/core/templates/liquid-4vl-tokens.ts': 422,
 	'src/core/templates/list-filter.ts': 783,
 	'src/core/templates/moment-date-formatter.ts': 645,
@@ -103,7 +94,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/rhizome-context-scope.ts': 636,
 	'src/core/templates/rhizome-core-tags.ts': 474,
 	'src/core/templates/rhizome-kernel-patches.ts': 980,
-	'src/core/templates/rhizome-operators.ts': 541,
 	'src/core/templates/rhizome-tag.ts': 479,
 	'src/core/templates/sort-group-filters.ts': 453,
 	'src/core/templates/spatial-filters.ts': 431,
@@ -117,26 +107,10 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 
 /**
  * Explicit allowlist of intentional module-scoped mutable bindings (`<relPath>::<symbolName>`).
- * Note: `scalar-expr-eval.ts` and `scalar-expr-fast-duration.ts` scratch registers/pools are
- * scheduled for removal into per-invocation `EvaluationScratch` in Chunk `4.1r2`.
  */
 export const MODULE_STATE_ALLOWLIST = new Set([
 	'src/adapters/dev-quiescence.ts::controllers',
 	'src/adapters/render-sentinel-store.ts::runCounter',
-	'src/core/search/scalar-expr-eval.ts::NUM_REG_L',
-	'src/core/search/scalar-expr-eval.ts::NUM_REG_R',
-	'src/core/search/scalar-expr-eval.ts::NUM_REG_POOL_L',
-	'src/core/search/scalar-expr-eval.ts::NUM_REG_POOL_R',
-	'src/core/search/scalar-expr-eval.ts::TEMP_REG_L',
-	'src/core/search/scalar-expr-eval.ts::TEMP_REG_R',
-	'src/core/search/scalar-expr-eval.ts::TEMP_REG_POOL',
-	'src/core/search/scalar-expr-fast-duration.ts::DUR_REG_L',
-	'src/core/search/scalar-expr-fast-duration.ts::DUR_REG_R',
-	'src/core/search/scalar-expr-fast-duration.ts::DUR_POOL_L',
-	'src/core/search/scalar-expr-fast-duration.ts::DUR_POOL_R',
-	'src/core/search/scalar-expr-fast-duration.ts::INT_POOL_L',
-	'src/core/search/scalar-expr-fast-duration.ts::INT_POOL_R',
-	'src/core/search/scalar-expr-fast-duration.ts::NUM_SCALAR_POOL',
 	'src/core/templates/inline-expression.ts::inlineLiquidSingleton',
 	'src/core/templates/rhizome-arg-parser.ts::filterPass1Validators',
 	'src/core/templates/rhizome-context-scope.ts::hoistedIdentCtor',
@@ -151,12 +125,25 @@ const ORACLE_FILENAME_RE = /^oracle(?:[-.].*)?\.ts$/;
 const SEMVER_EXACT_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const SEMVER_CARET_RE = /^\^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const SEMVER_TILDE_RE = /^~\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-const BANNED_OPTIONAL_MOCK_METHODS = new Set([
+export const BANNED_OPTIONAL_MOCK_METHODS = new Set([
 	'getAllFolders',
+	'getAbstractFileByPath',
+	'getFileByPath',
+	'getFolderByPath',
+	'getRoot',
+	'getAllLoadedFiles',
+	'getFiles',
+	'getMarkdownFiles',
 	'getLeaf',
 	'getLeavesOfType',
 	'getMostRecentLeaf',
 	'setActiveLeaf',
+	'getViewState',
+	'posToOffset',
+	'offsetToPos',
+	'transaction',
+	'getLine',
+	'getCursor',
 	'createEl',
 	'createDiv',
 	'createSpan',

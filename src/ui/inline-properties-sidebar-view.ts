@@ -130,7 +130,7 @@ export class InlinePropertiesSidebarView extends ItemView {
 					this.pinTrackedLeaf(leaf);
 					return;
 				}
-				if (leaf?.getViewState?.().type === 'empty') {
+				if (leaf?.getViewState().type === 'empty') {
 					this.pausedOnEmptyTab = true;
 					this.trackedLeaf = null;
 					this.refreshFromTrackedLeaf();
@@ -182,7 +182,7 @@ export class InlinePropertiesSidebarView extends ItemView {
 		const activeMd = this.app.workspace.getActiveViewOfType(MarkdownView);
 		if (activeMd && isLiveMarkdownLeaf(this.plugin, activeMd.leaf)) return activeMd.leaf;
 		const recent = this.app.workspace.getMostRecentLeaf();
-		if (recent?.getViewState?.().type === 'empty') return null;
+		if (recent?.getViewState().type === 'empty') return null;
 		if (isLiveMarkdownLeaf(this.plugin, recent)) return recent;
 		for (const candidate of this.app.workspace.getLeavesOfType('markdown')) {
 			if (isLiveMarkdownLeaf(this.plugin, candidate)) return candidate;
@@ -240,6 +240,7 @@ export class InlinePropertiesSidebarView extends ItemView {
 
 	private activateRow(rowIndex: number): Promise<void> {
 		const run = async (): Promise<void> => {
+			if (this.plugin.isUnloaded) return;
 			const row = this.dom.getRows()[rowIndex];
 			const leaf = this.trackedLeaf;
 			if (!row || !isLiveMarkdownLeaf(this.plugin, leaf)) return;
@@ -247,6 +248,7 @@ export class InlinePropertiesSidebarView extends ItemView {
 			if (leaf.view.getMode() === 'preview') {
 				const vs = leaf.getViewState();
 				await leaf.setViewState({ ...vs, state: { ...(vs.state ?? {}), mode: 'source' } });
+				if (this.plugin.isUnloaded) return;
 			}
 			this.app.workspace.setActiveLeaf(leaf, { focus: true });
 			if (!(leaf.view instanceof MarkdownView)) return;
@@ -280,13 +282,16 @@ export function revealInlinePropertiesSidebar(plugin: RhizomePlugin): Promise<vo
 	const priorLeaf =
 		priorMdView && isLiveMarkdownLeaf(plugin, priorMdView.leaf) ? priorMdView.leaf : null;
 	const run = async (): Promise<void> => {
+		if (plugin.isUnloaded) return;
 		const existing = plugin.app.workspace.getLeavesOfType(INLINE_PROPERTIES_VIEW_TYPE)[0];
 		const leaf = existing ?? plugin.app.workspace.getRightLeaf(false);
 		if (!leaf) return;
 		if (!existing) {
 			await leaf.setViewState({ type: INLINE_PROPERTIES_VIEW_TYPE, active: true });
+			if (plugin.isUnloaded) return;
 		}
 		await plugin.app.workspace.revealLeaf(leaf);
+		if (plugin.isUnloaded) return;
 		if (priorLeaf && leaf.view instanceof InlinePropertiesSidebarView) {
 			leaf.view.pinTrackedLeaf(priorLeaf);
 		}

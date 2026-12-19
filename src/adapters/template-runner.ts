@@ -33,9 +33,12 @@ async function executeCreateNoteFromTemplateImpl(
 	activeFileOverride: TFile | null | undefined,
 	devCycle: DevTrackedCycle | null,
 ): Promise<CreateNoteFromTemplateResult> {
+	if (plugin.isUnloaded) {
+		return { ok: false, cancelled: true, createdFiles: [], errorGroups: [] };
+	}
 	const session = await prepareTemplateSession(plugin, templateFile, activeFileOverride);
-	if (!session) {
-		return { ok: false, createdFiles: [], errorGroups: [] };
+	if (!session || plugin.isUnloaded) {
+		return { ok: false, cancelled: plugin.isUnloaded, createdFiles: [], errorGroups: [] };
 	}
 	return runCreateNoteFromTemplateSession(
 		plugin,

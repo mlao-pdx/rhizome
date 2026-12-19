@@ -5,7 +5,6 @@ import {
 	Keymap,
 	MarkdownView,
 	type PaneType,
-	Platform,
 	type TFile,
 	type WorkspaceLeaf,
 } from 'obsidian';
@@ -73,12 +72,8 @@ export function rangesOverlap(
 
 export function resolveModNewLeaf(evt: MouseEvent): PaneType | boolean | null {
 	if (evt.button !== 0) return null;
-	if (typeof Keymap?.isModEvent === 'function') {
-		const mod = Keymap.isModEvent(evt);
-		if (mod !== false) return mod;
-	}
-	const fallbackMod = Platform?.isMacOS ? evt.metaKey : evt.ctrlKey;
-	return fallbackMod ? 'tab' : null;
+	const mod = Keymap.isModEvent(evt);
+	return mod !== false ? mod : null;
 }
 
 /** Returns `true` when Obsidian's `metadataCache` already resolves `target` from `sourcePath`. */
@@ -115,14 +110,7 @@ function activeLineMayContainLink(
 		const clamped = Math.max(0, Math.min(primaryOffset, cm.state.doc.length));
 		return cm.state.doc.lineAt(clamped).text.includes('[');
 	}
-	const edWithLine = editor as {
-		getCursor?: () => { line: number };
-		getLine?: (line: number) => string;
-	};
-	if (typeof edWithLine.getLine === 'function' && typeof edWithLine.getCursor === 'function') {
-		return edWithLine.getLine(edWithLine.getCursor().line).includes('[');
-	}
-	return true;
+	return editor.getLine(editor.getCursor().line).includes('[');
 }
 
 /**
@@ -174,8 +162,11 @@ export function findOwningMarkdownLeaf(
 	for (const leaf of plugin.app.workspace.getLeavesOfType('markdown')) {
 		const view = leaf.view;
 		if (!(view instanceof MarkdownView)) continue;
-		const containerEl = (view as { containerEl?: Element | null }).containerEl;
-		if (containerEl && containerEl.contains(targetEl) && isValidMarkdownFile(view.file)) {
+		if (
+			view.containerEl &&
+			view.containerEl.contains(targetEl) &&
+			isValidMarkdownFile(view.file)
+		) {
 			return { leaf, view, file: view.file };
 		}
 	}

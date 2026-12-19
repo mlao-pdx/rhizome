@@ -1,0 +1,246 @@
+import { getObjectCollectionItems } from './collection-schema';
+import { filterOccurrencesByKey, filterOccurrencesBySelector } from './epistemic-4vl';
+import {
+	coerceQueryScalarsForProperty,
+	type GraphEvaluationContext,
+	resolveQueryScalarValues,
+} from './graph-evaluator';
+import { getInternalFileEpochMs } from './metadata-normalizer';
+import {
+	combineScalarOutcomes,
+	type CompiledScalarExpr,
+	type CompiledSubjectPlan,
+	type ScalarOutcome,
+} from './scalar-expr-plan';
+import { entryToRuntimeOperand, hostTargetToRuntimeOperand } from './target-coercion';
+import { parseTemporalExpr } from './temporal';
+import type { CalendarShiftMemo } from './temporal-shift';
+import type {
+	DocumentEvaluationContext,
+	NormalizedDocument,
+	ObsidianPropertyType,
+	TypedPropertyValue,
+} from './types';
+
+export function rawScalarToTypedEntries(
+	rawVal: unknown,
+	propType: ObsidianPropertyType,
+	timeZone: string,
+	referenceTimeMs: number,
+): TypedPropertyValue[] {
+	if (rawVal === null || rawVal === undefined || rawVal === '') return [{ kind: 'null' }];
+	if (Array.isArray(rawVal)) {
+		if (rawVal.length === 0) return [{ kind: 'null' }];
+		const out: TypedPropertyValue[] = [];
+		for (const el of rawVal)
+			out.push(...rawScalarToTypedEntries(el, propType, timeZone, referenceTimeMs));
+		return out;
+	}
+	switch (propType) {
+		case 'checkbox':
+			return typeof rawVal === 'boolean'
+				? [{ kind: 'checkbox', value: rawVal, raw: String(rawVal) }]
+				: [{ kind: 'null' }];
+		case 'number':
+			return typeof rawVal === 'number' && Number.isFinite(rawVal)
+				? [{ kind: 'number', value: rawVal, raw: String(rawVal) }]
+				: [{ kind: 'null' }];
+		case 'date':
+		case 'datetime': {
+			if (typeof rawVal !== 'string') return [{ kind: 'null' }];
+			const parsed = parseTemporalExpr(rawVal, {
+				allowYearOnly: false,
+				allowRelative: false,
+				timeZone,
+				referenceTimeMs,
+			});
+			return parsed.ok
+				? [{ kind: propType, interval: parsed.interval, raw: rawVal }]
+				: [{ kind: 'null' }];
+		}
+		case 'text':
+		case 'multitext':
+			return typeof rawVal === 'string' ||
+				typeof rawVal === 'number' ||
+				typeof rawVal === 'boolean'
+				? [{ kind: 'text', value: String(rawVal) }]
+				: [{ kind: 'null' }];
+	}
+}
+
+export function entriesToOutcomes(
+	entries: readonly TypedPropertyValue[],
+	closedWorld: boolean,
+): ScalarOutcome[] {
+	const out: ScalarOutcome[] = [];
+	for (let i = 0; i < entries.length; i++) {
+		const e = entries[i]!;
+		if (e.kind === 'null') {
+			if (!closedWorld) out.push({ state: 'vacuous' });
+		} else if (e.kind === 'invalid') {
+			if (!closedWorld) out.push({ state: 'invalid' });
+		} else {
+			out.push({ state: 'value', value: entryToRuntimeOperand(e) });
+		}
+	}
+	if (!closedWorld && out.length === 0) out.push({ state: 'vacuous' });
+	return out;
+}
+
+export function evalSubjectOutcomes(
+	subj: CompiledSubjectPlan,
+	doc: NormalizedDocument,
+	ctx: DocumentEvaluationContext | undefined,
+	activeItem: Record<string, unknown> | null,
+): readonly ScalarOutcome[] {
+	switch (subj.kind) {
+		case 'property': {
+			const occs = filterOccurrencesByKey(doc.propertyOccurrences, subj.key);
+			if (occs.length === 0) return [{ state: 'vacuous' }];
+			const entries: TypedPropertyValue[] = [];
+			for (let i = 0; i < occs.length; i++) entries.push(...occs[i]!.typedValues);
+			return entriesToOutcomes(entries, false);
+		}
+		case 'classifier': {
+			const occs = filterOccurrencesBySelector(doc.propertyOccurrences, subj.selector);
+			if (occs.length === 0) return [{ state: 'vacuous' }];
+			const entries: TypedPropertyValue[] = [];
+			for (let i = 0; i < occs.length; i++) {
+				for (const tv of occs[i]!.typedValues) {
+					if (
+						subj.wildcardKey &&
+						tv.kind === 'invalid' &&
+						tv.expectedType !== subj.propType
+					) {
+						continue;
+					}
+					entries.push(tv);
+				}
+			}
+			return entriesToOutcomes(entries, false);
+		}
+		case 'string_collection':
+			return doc[subj.collection].map((s) => ({
+				state: 'value',
+				value: { kind: 'text', value: s },
+			}));
+		case 'object_collection':
+			return [];
+		case 'file_field': {
+			const rawVal = doc.file[subj.field];
+			const epochs =
+				subj.field === 'created' || subj.field === 'modified'
+					? getInternalFileEpochMs(doc.file)
+					: undefined;
+			if (epochs !== undefined) {
+				const ms = subj.field === 'created' ? epochs.ctime : epochs.mtime;
+				return [
+					{
+						state: 'value',
+						value: {
+							kind: 'temporal',
+							interval: { start: ms, end: ms + 1, grain: 'ms', raw: String(rawVal) },
+							raw: String(rawVal),
+						},
+					},
+				];
+			}
+			return entriesToOutcomes(
+				rawScalarToTypedEntries(rawVal, subj.propType, subj.timeZone, subj.referenceTimeMs),
+				true,
+			);
+		}
+		case 'collection_field': {
+			const items = getObjectCollectionItems(doc, subj.collection, ctx?.backlinks);
+			const out: ScalarOutcome[] = [];
+			for (let i = 0; i < items.length; i++) {
+				const v = items[i]![subj.field];
+				if (v === null || v === undefined || v === '') continue;
+				for (const tv of rawScalarToTypedEntries(
+					v,
+					subj.propType,
+					subj.timeZone,
+					subj.referenceTimeMs,
+				)) {
+					if (tv.kind !== 'null' && tv.kind !== 'invalid') {
+						out.push({ state: 'value', value: entryToRuntimeOperand(tv) });
+					}
+				}
+			}
+			return out;
+		}
+		case 'item_field': {
+			const itemVal = activeItem ? activeItem[subj.field] : undefined;
+			return entriesToOutcomes(
+				rawScalarToTypedEntries(
+					itemVal,
+					subj.propType,
+					subj.timeZone,
+					subj.referenceTimeMs,
+				),
+				!subj.nullable,
+			);
+		}
+	}
+}
+
+export function evalScalarExprOutcomes(
+	expr: CompiledScalarExpr,
+	doc: NormalizedDocument,
+	ctx: DocumentEvaluationContext | undefined,
+	activeItem: Record<string, unknown> | null,
+	memo?: CalendarShiftMemo,
+): readonly ScalarOutcome[] {
+	if (expr.tier === 1) return expr.outcomes;
+
+	if (expr.tier === 2) {
+		const graphCtx = ctx?.graphContext as GraphEvaluationContext | undefined;
+		if (!graphCtx) return [{ state: 'query_empty' }];
+		const cached = graphCtx.queryScalarCache.get(expr) as readonly ScalarOutcome[] | undefined;
+		if (cached !== undefined) return cached;
+
+		let computed: readonly ScalarOutcome[];
+		if (expr.kind === 'query_ref') {
+			const scalars = resolveQueryScalarValues(
+				graphCtx.priorQueryDocs?.get(expr.queryName),
+				expr.segments,
+				graphCtx.getBacklinksForDoc,
+			);
+			const coerced = coerceQueryScalarsForProperty(
+				scalars,
+				expr.expectedPropType ?? 'text',
+				expr.timeZone,
+				expr.referenceTimeMs,
+				expr.expectedPropType === null,
+			);
+			computed =
+				coerced.length === 0
+					? [{ state: 'query_empty' }]
+					: coerced.map((c) => ({
+							state: 'value',
+							value: hostTargetToRuntimeOperand(c),
+						}));
+		} else {
+			computed = combineScalarOutcomes(
+				evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),
+				expr.operator,
+				evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
+				expr.timeZone,
+				memo,
+			);
+		}
+		graphCtx.queryScalarCache.set(expr, computed);
+		return computed;
+	}
+
+	if (expr.kind === 'subject') {
+		return evalSubjectOutcomes(expr.subject, doc, ctx, activeItem);
+	}
+	return combineScalarOutcomes(
+		evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),
+		expr.operator,
+		evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
+		expr.timeZone,
+		memo,
+	);
+}

@@ -4,6 +4,7 @@ export const RATCHET_SHRINK_THRESHOLD: number;
 export const STRUCTURAL_EXEMPTIONS: Readonly<Record<string, number>>;
 export const LEGACY_FILE_CEILINGS: Readonly<Record<string, number>>;
 export const MODULE_STATE_ALLOWLIST: ReadonlySet<string>;
+export const BANNED_OPTIONAL_MOCK_METHODS: ReadonlySet<string>;
 
 export type CodeHealthRuleId =
 	| 'file-size-ceiling'

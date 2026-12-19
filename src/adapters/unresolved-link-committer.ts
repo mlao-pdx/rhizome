@@ -8,6 +8,7 @@ import {
 	type TemplateTargetTabMode,
 } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { type TemplateBlockErrorGroup, TemplateErrorModal } from '../ui/template-error-modal';
 import { markSensitive } from './logger-format';
 import { applyCommittedLeafCursorSelections } from './template-cursor-selections';
@@ -54,11 +55,14 @@ export function showUnresolvedLinkPreflightErrorModal(
 			errorBlocks: errorGroups.length,
 		},
 	);
-	new TemplateErrorModal(plugin.app, {
-		title: 'Cannot create note from template',
-		templateFile,
-		errorGroups,
-	}).open();
+	openModalWithUnloadSignal(
+		new TemplateErrorModal(plugin.app, {
+			title: 'Cannot create note from template',
+			templateFile,
+			errorGroups,
+		}),
+		plugin.unloadSignal,
+	);
 	return { ok: false, createdFile: null, errorGroups };
 }
 
@@ -198,12 +202,15 @@ export async function commitUnresolvedLinkNote(
 				diagnostics: Object.freeze([diag]),
 			},
 		]);
-		new TemplateErrorModal(plugin.app, {
-			title: 'Cannot create note from template',
-			templateFile,
-			errorGroups: commitErrGroups,
-			summaryText: `"${templateFile.path}" could not save "${recheck.targetPath}".`,
-		}).open();
+		openModalWithUnloadSignal(
+			new TemplateErrorModal(plugin.app, {
+				title: 'Cannot create note from template',
+				templateFile,
+				errorGroups: commitErrGroups,
+				summaryText: `"${templateFile.path}" could not save "${recheck.targetPath}".`,
+			}),
+			plugin.unloadSignal,
+		);
 		return { ok: false, createdFile: null, errorGroups: commitErrGroups };
 	}
 

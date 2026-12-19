@@ -1,145 +1,48 @@
 import {
-	type CachedInstantInfo,
-	civilFromEpochDays,
-	compareDurationSpans,
 	detectIntervalClockGrain,
-	divideDurationSpans,
-	type DurationCompareOp,
 	type DurationGrain,
-	type DurationSpanValue,
 	finerDurationGrain,
 	getInstantCalendarInfo,
-	MEAN_MONTH_MS,
 	MS_PER_DAY,
 	MS_PER_MINUTE,
 	MS_PER_SECOND,
 } from './duration-algebra';
+import {
+	compareFastDurRegs,
+	divideFastDurRegs,
+	durRegToSpan,
+	getPushedDownAnchor,
+} from './scalar-expr-duration-anchor';
 import type { CompiledScalarExpr } from './scalar-expr-plan';
 import {
-	type CalendarShiftMemo,
-	type DurationStep,
-	isValidIntervalBounds,
-	MAX_SAFE_EPOCH_MS,
-	shiftDateIntervalBySteps,
-	wallClockToUtcMs,
-} from './temporal-shift';
-import type { DateInterval, NormalizedDocument } from './types';
+	type DurReg,
+	type EvalFastNumFn,
+	type EvalFastTempFn,
+	type EvaluationScratch,
+	type FastNumReg,
+	type FastTempReg,
+	MAX_FAST_DUR_DEPTH,
+} from './scalar-expr-scratch';
+import { type CalendarShiftMemo, isValidIntervalBounds, MAX_SAFE_EPOCH_MS } from './temporal-shift';
+import type { NormalizedDocument } from './types';
 
-const MAX_FAST_DUR_DEPTH = 32;
-
-export interface FastTempReg {
-	tag: 'int' | 'vacuous' | 'invalid' | 'host_vacuous' | 'multi';
-	interval: DateInterval | null;
-}
-
-export interface FastNumReg {
-	tag: 'num' | 'vacuous' | 'invalid' | 'host_vacuous' | 'multi';
-	num: number;
-}
-
-export type EvalFastTempFn = (
-	expr: CompiledScalarExpr,
-	doc: NormalizedDocument,
-	timeZone: string,
-	memo: CalendarShiftMemo | undefined,
-	out: FastTempReg,
-	depth: number,
-	strictNormalizedOnly: boolean,
-) => void;
-
-export type EvalFastNumFn = (
-	expr: CompiledScalarExpr,
-	doc: NormalizedDocument,
-	out: FastNumReg,
-	timeZone: string,
-	memo: CalendarShiftMemo | undefined,
-	depth: number,
-) => void;
-
-export interface DurReg {
-	tag: 'dur' | 'vacuous' | 'invalid' | 'host_vacuous' | 'multi';
-	months: number;
-	days: number;
-	ms: number;
-	grain: DurationGrain;
-	steps: readonly DurationStep[] | null;
-	hasAnchor: boolean;
-	anchorStart: DateInterval | null;
-	anchorEnd: DateInterval | null;
-	anchorTz: string;
-}
-
-const makeDurReg = (): DurReg => ({
-	tag: 'vacuous',
-	months: 0,
-	days: 0,
-	ms: 0,
-	grain: 'day',
-	steps: null,
-	hasAnchor: false,
-	anchorStart: null,
-	anchorEnd: null,
-	anchorTz: 'UTC',
-});
-
-export const DUR_REG_L: DurReg = makeDurReg();
-export const DUR_REG_R: DurReg = makeDurReg();
-export const DUR_POOL_L: readonly DurReg[] = Array.from({ length: MAX_FAST_DUR_DEPTH }, makeDurReg);
-export const DUR_POOL_R: readonly DurReg[] = Array.from({ length: MAX_FAST_DUR_DEPTH }, makeDurReg);
-
-const INT_POOL_L: readonly FastTempReg[] = Array.from({ length: MAX_FAST_DUR_DEPTH }, () => ({
-	tag: 'vacuous',
-	interval: null,
-}));
-const INT_POOL_R: readonly FastTempReg[] = Array.from({ length: MAX_FAST_DUR_DEPTH }, () => ({
-	tag: 'vacuous',
-	interval: null,
-}));
-
-const NUM_SCALAR_POOL: readonly FastNumReg[] = Array.from({ length: MAX_FAST_DUR_DEPTH }, () => ({
-	tag: 'vacuous',
-	num: 0,
-}));
-
-const pushedDownDayMemo = new WeakMap<CalendarShiftMemo, Map<number, DateInterval>>();
-const anchorRatioMemo = new WeakMap<CalendarShiftMemo, Map<string, number | null>>();
-
-function getPushedDownAnchor(
-	interval: DateInterval,
-	grain: DurationGrain,
-	info: CachedInstantInfo,
-	timeZone: string,
-	memo?: CalendarShiftMemo,
-): DateInterval {
-	if (grain === 'day') {
-		if (interval.grain === 'day') return interval;
-		let cache: Map<number, DateInterval> | undefined;
-		if (memo !== undefined && memo.timeZone === timeZone) {
-			cache = pushedDownDayMemo.get(memo);
-			if (!cache) {
-				cache = new Map<number, DateInterval>();
-				pushedDownDayMemo.set(memo, cache);
-			}
-			const hit = cache.get(interval.start);
-			if (hit !== undefined) return hit;
-		}
-		const nc = civilFromEpochDays(info.epochDay + 1);
-		const start = wallClockToUtcMs(info.year, info.month, info.day, 0, 0, 0, 0, timeZone);
-		const end = wallClockToUtcMs(nc.year, nc.month, nc.day, 0, 0, 0, 0, timeZone);
-		const created = Object.freeze({ start, end, grain: 'day' as const, raw: interval.raw });
-		cache?.set(interval.start, created);
-		return created;
-	}
-	if (interval.grain === grain) return interval;
-	const width = grain === 'ms' ? 1 : grain === 'second' ? MS_PER_SECOND : MS_PER_MINUTE;
-	return Object.freeze({ start: interval.start, end: interval.start + width, grain, raw: '' });
-}
+export {
+	compareFastDurRegs,
+	divideFastDurRegs,
+	durRegToSpan,
+	type DurReg,
+	type EvalFastNumFn,
+	type EvalFastTempFn,
+	type FastNumReg,
+	type FastTempReg,
+};
 
 export function evalFastDurationInto(
 	expr: CompiledScalarExpr,
 	doc: NormalizedDocument,
 	timeZone: string,
 	memo: CalendarShiftMemo | undefined,
+	scratch: EvaluationScratch,
 	evalTemp: EvalFastTempFn,
 	evalNum: EvalFastNumFn,
 	isDurCand: (e: CompiledScalarExpr) => boolean,
@@ -180,12 +83,13 @@ export function evalFastDurationInto(
 		expr.operator === '+' ||
 		(expr.operator === '-' && isDurCand(expr.lhs) && isDurCand(expr.rhs))
 	) {
-		const dL = DUR_POOL_L[depth]!;
+		const dL = scratch.durPoolL[depth]!;
 		evalFastDurationInto(
 			expr.lhs,
 			doc,
 			timeZone,
 			memo,
+			scratch,
 			evalTemp,
 			evalNum,
 			isDurCand,
@@ -196,12 +100,13 @@ export function evalFastDurationInto(
 			out.tag = 'multi';
 			return;
 		}
-		const dR = DUR_POOL_R[depth]!;
+		const dR = scratch.durPoolR[depth]!;
 		evalFastDurationInto(
 			expr.rhs,
 			doc,
 			timeZone,
 			memo,
+			scratch,
 			evalTemp,
 			evalNum,
 			isDurCand,
@@ -262,12 +167,13 @@ export function evalFastDurationInto(
 		const lIsDur = isDurCand(expr.lhs);
 		const durSide = lIsDur ? expr.lhs : expr.rhs;
 		const numSide = lIsDur ? expr.rhs : expr.lhs;
-		const dSub = DUR_POOL_L[depth]!;
+		const dSub = scratch.durPoolL[depth]!;
 		evalFastDurationInto(
 			durSide,
 			doc,
 			timeZone,
 			memo,
+			scratch,
 			evalTemp,
 			evalNum,
 			isDurCand,
@@ -278,8 +184,8 @@ export function evalFastDurationInto(
 			out.tag = 'multi';
 			return;
 		}
-		const nReg = NUM_SCALAR_POOL[depth]!;
-		evalNum(numSide, doc, nReg, timeZone, memo, depth + 1);
+		const nReg = scratch.numScalarPool[depth]!;
+		evalNum(numSide, doc, nReg, timeZone, memo, scratch, depth + 1);
 		if (nReg.tag === 'multi') {
 			out.tag = 'multi';
 			return;
@@ -339,11 +245,11 @@ export function evalFastDurationInto(
 	}
 
 	if (expr.operator === '-') {
-		const lInt = INT_POOL_L[depth]!;
-		evalTemp(expr.lhs, doc, timeZone, memo, lInt, depth + 1, true);
+		const lInt = scratch.intPoolL[depth]!;
+		evalTemp(expr.lhs, doc, timeZone, memo, scratch, lInt, depth + 1, true);
 		if (lInt.tag !== 'multi') {
-			const rInt = INT_POOL_R[depth]!;
-			evalTemp(expr.rhs, doc, timeZone, memo, rInt, depth + 1, true);
+			const rInt = scratch.intPoolR[depth]!;
+			evalTemp(expr.rhs, doc, timeZone, memo, scratch, rInt, depth + 1, true);
 			if (rInt.tag !== 'multi') {
 				if (lInt.tag === 'host_vacuous' || rInt.tag === 'host_vacuous') {
 					out.tag = 'host_vacuous';
@@ -404,77 +310,4 @@ export function evalFastDurationInto(
 		}
 	}
 	out.tag = 'multi';
-}
-
-function durRegToSpan(r: DurReg): DurationSpanValue {
-	return {
-		months: r.months,
-		days: r.days,
-		ms: r.ms,
-		grain: r.grain,
-		steps: r.steps,
-		anchor: r.hasAnchor
-			? { startInterval: r.anchorStart!, endInterval: r.anchorEnd!, timeZone: r.anchorTz }
-			: null,
-	};
-}
-
-function fastCmpNum(a: number, op: DurationCompareOp, b: number): boolean {
-	if (op === '==') return a === b;
-	if (op === '!=') return a !== b;
-	if (op === '<') return a < b;
-	if (op === '<=') return a <= b;
-	return op === '>' ? a > b : a >= b;
-}
-
-export function compareFastDurRegs(
-	l: DurReg,
-	op: DurationCompareOp,
-	r: DurReg,
-	memo?: CalendarShiftMemo,
-): boolean | null {
-	if (l.months === 0 && r.months === 0) {
-		if (l.grain === 'day' && r.grain === 'day') return fastCmpNum(l.days, op, r.days);
-		return fastCmpNum(l.days * MS_PER_DAY + l.ms, op, r.days * MS_PER_DAY + r.ms);
-	}
-	if (l.hasAnchor && r.months !== 0 && r.steps !== null) {
-		const shifted = shiftDateIntervalBySteps(l.anchorStart!, r.steps, 1, l.anchorTz, memo);
-		if (!shifted) return null;
-		if (l.grain === 'day' && r.grain === 'day') {
-			const eDay = getInstantCalendarInfo(l.anchorEnd!.start, l.anchorTz, memo).epochDay;
-			const sDay = getInstantCalendarInfo(shifted.start, l.anchorTz, memo).epochDay;
-			return fastCmpNum(eDay, op, sDay);
-		}
-		return fastCmpNum(l.anchorEnd!.start, op, shifted.start);
-	}
-	return compareDurationSpans(durRegToSpan(l), op, durRegToSpan(r), memo);
-}
-
-export function divideFastDurRegs(l: DurReg, r: DurReg, memo?: CalendarShiftMemo): number | null {
-	if (l.months === 0 && r.months === 0) {
-		const num = l.grain === 'day' && r.grain === 'day' ? l.days : l.days * MS_PER_DAY + l.ms;
-		const den = l.grain === 'day' && r.grain === 'day' ? r.days : r.days * MS_PER_DAY + r.ms;
-		if (den === 0) return null;
-		const q = num / den;
-		return Number.isFinite(q) ? (q === 0 ? 0 : q) : null;
-	}
-	if (l.hasAnchor && r.months !== 0 && r.days === 0 && r.ms === 0) {
-		let cache: Map<string, number | null> | undefined;
-		const key = `${String(l.anchorStart!.start)}:${String(l.anchorEnd!.start)}:${l.grain}:${String(r.months)}`;
-		if (memo !== undefined && memo.timeZone === l.anchorTz) {
-			cache = anchorRatioMemo.get(memo);
-			if (!cache) {
-				cache = new Map<string, number | null>();
-				anchorRatioMemo.set(memo, cache);
-			}
-			if (cache.has(key)) return cache.get(key)!;
-		}
-		const computed = divideDurationSpans(durRegToSpan(l), durRegToSpan(r));
-		cache?.set(key, computed);
-		return computed;
-	}
-	const rMean = r.months * MEAN_MONTH_MS + r.days * MS_PER_DAY + r.ms;
-	if (rMean === 0) return null;
-	const q = (l.months * MEAN_MONTH_MS + l.days * MS_PER_DAY + l.ms) / rMean;
-	return Number.isFinite(q) ? (q === 0 ? 0 : q) : null;
 }
