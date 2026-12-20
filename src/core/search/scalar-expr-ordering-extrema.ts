@@ -23,7 +23,8 @@ export function tryEvalOrderingExtrema4VL(
 			else if (
 				o.value.kind === 'checkbox' ||
 				o.value.kind === 'duration' ||
-				o.value.kind === 'numeric_interval'
+				o.value.kind === 'numeric_interval' ||
+				o.value.kind === 'uncertain'
 			) {
 				return null;
 			}

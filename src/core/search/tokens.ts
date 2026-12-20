@@ -7,6 +7,7 @@ import {
 	matchDottedPath,
 	matchQuery,
 	matchThis,
+	matchUncertainLiteral,
 	matchWikiLinkValue,
 	unicodeStickyPattern,
 } from './token-matchers';
@@ -73,10 +74,23 @@ export const DateTimeLiteral = createToken({
 		/(?:@[a-zA-Z]+|\d{4}-(?:Q\d+|W\d+|\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))(?![a-zA-Z0-9_])/,
 });
 
+export const UncertainLiteral = createToken({
+	name: 'UncertainLiteral',
+	label: '~uncertain~',
+	pattern: matchUncertainLiteral,
+	line_breaks: false,
+});
+
 export const DurationLiteral = createToken({
 	name: 'DurationLiteral',
 	label: 'duration literal',
 	pattern: /\d+(?:ms|min|mo|y|q|w|d|h|m|s)(?![a-zA-Z0-9_])/i,
+});
+
+export const PercentLiteral = createToken({
+	name: 'PercentLiteral',
+	label: 'percent literal',
+	pattern: /(?:0|[1-9]\d*)(?:\.(?!\.)\d+)?(?:[eE][+-]?\d+)?%(?![a-zA-Z0-9_%])/,
 });
 
 export const NumberLiteral = createToken({
@@ -256,7 +270,9 @@ export const ALL_TOKENS = [
 	ThisReference,
 	QueryReference,
 	DateTimeLiteral,
+	UncertainLiteral,
 	DurationLiteral,
+	PercentLiteral,
 	NumberLiteral,
 	DotDot,
 	DotSelector,

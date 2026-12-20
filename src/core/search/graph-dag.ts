@@ -1,146 +1,22 @@
 import { walkScalarExpr } from './ast-utils';
-import type {
-	GraphDirection,
-	GraphScopeName,
-	HopBounds,
-	QueryScalarExpr,
-	SearchAST,
-	SearchDiagnostic,
-	SourceSpan,
-} from './types';
+import {
+	GRAPH_SCOPE_NAMES,
+	isGraphScopeCanonicalName,
+	MAX_GRAPH_HOPS,
+	type ParsedGraphArrowResult,
+	parseGraphArrow,
+} from './graph-arrow-parser';
+import type { HopBounds, QueryScalarExpr, SearchAST, SearchDiagnostic, SourceSpan } from './types';
 
-/** Maximum explicit or `*`-bounded hop count allowed in graph traversal quantifiers. */
-export const MAX_GRAPH_HOPS = 64;
-
-/** Canonical built-in scopes that support graph traversal arrows and targets. */
-export const GRAPH_SCOPE_NAMES: readonly GraphScopeName[] = Object.freeze([
-	'links',
-	'embeds',
-	'backlinks',
-]);
-
-const GRAPH_SCOPE_SET: ReadonlySet<string> = new Set<string>(GRAPH_SCOPE_NAMES);
-
-/**
- * Returns `true` when `canonicalScope` is one of the built-in note-graph scopes
- * (`links`, `embeds`, or `backlinks`).
- */
-export function isGraphScopeCanonicalName(
-	canonicalScope: string,
-): canonicalScope is GraphScopeName {
-	return GRAPH_SCOPE_SET.has(canonicalScope);
-}
-
-export type ParsedGraphArrowResult =
-	| {
-			readonly ok: true;
-			readonly direction: GraphDirection;
-			readonly hops: HopBounds;
-	  }
-	| {
-			readonly ok: false;
-			readonly direction: GraphDirection;
-			readonly hops: HopBounds;
-			readonly issue: string;
-			readonly hint: string | null;
-	  };
-
-const HOP_RANGE_RE = /^(\d*)\.\.(\d+|\*)$/;
-
-/**
- * Parses a `GraphArrow` token image (`->`, `->*`, `->..N`, `->M..N`, `<-`, etc.)
- * into its traversal direction and validated `[minHops, maxHops]` bounds.
- */
-export function parseGraphArrow(rawArrow: string): ParsedGraphArrowResult {
-	const direction: GraphDirection = rawArrow.startsWith('<-') ? 'incoming' : 'outgoing';
-	const arrowPrefix = direction === 'incoming' ? '<-' : '->';
-	const quant = rawArrow.slice(2);
-
-	if (quant === '') {
-		return {
-			ok: true,
-			direction,
-			hops: { minHops: 1, maxHops: 1, unbounded: false, raw: rawArrow },
-		};
-	}
-
-	if (quant === '*') {
-		return {
-			ok: true,
-			direction,
-			hops: { minHops: 1, maxHops: MAX_GRAPH_HOPS, unbounded: true, raw: rawArrow },
-		};
-	}
-
-	const rangeMatch = HOP_RANGE_RE.exec(quant);
-	if (!rangeMatch) {
-		const numHint =
-			/^\d+$/.test(quant) && Number(quant) >= 1
-				? `Use "${arrowPrefix}..${quant}" for up to ${quant} hops or "${arrowPrefix}${quant}..${quant}" for exact ${quant} hops.`
-				: `Use "${arrowPrefix}", "${arrowPrefix}*", "${arrowPrefix}..3", or "${arrowPrefix}1..3".`;
-		return {
-			ok: false,
-			direction,
-			hops: { minHops: 1, maxHops: 1, unbounded: false, raw: rawArrow },
-			issue: `Invalid graph hop quantifier "${rawArrow}".`,
-			hint: numHint,
-		};
-	}
-
-	const minStr = rangeMatch[1]!;
-	const maxStr = rangeMatch[2]!;
-	const minHops = minStr === '' ? 1 : Number(minStr);
-	const unbounded = maxStr === '*';
-	const maxHops = unbounded ? MAX_GRAPH_HOPS : Number(maxStr);
-	const fallbackHops: HopBounds = {
-		minHops: Number.isSafeInteger(minHops) ? minHops : 1,
-		maxHops: Number.isSafeInteger(maxHops) ? maxHops : 1,
-		unbounded,
-		raw: rawArrow,
-	};
-
-	if (
-		!Number.isSafeInteger(minHops) ||
-		minHops < 0 ||
-		(!unbounded && !Number.isSafeInteger(maxHops)) ||
-		minHops > MAX_GRAPH_HOPS ||
-		(!unbounded && maxHops > MAX_GRAPH_HOPS)
-	) {
-		return {
-			ok: false,
-			direction,
-			hops: fallbackHops,
-			issue: `Hop quantifier "${rawArrow}" exceeds the maximum allowed bound of ${MAX_GRAPH_HOPS} hops.`,
-			hint: `Use "${arrowPrefix}*" for unbounded reachability, or specify hop bounds <= ${MAX_GRAPH_HOPS}.`,
-		};
-	}
-
-	if (maxHops < 1) {
-		return {
-			ok: false,
-			direction,
-			hops: fallbackHops,
-			issue: `Hop quantifier "${rawArrow}" must allow at least 1 hop (got maxHops = ${maxHops}).`,
-			hint: `Use "${arrowPrefix}..1" or "${arrowPrefix}0..1".`,
-		};
-	}
-
-	if (minHops > maxHops) {
-		return {
-			ok: false,
-			direction,
-			hops: fallbackHops,
-			issue: `Hop quantifier "${rawArrow}" has minimum hops (${minHops}) greater than maximum hops (${maxHops}).`,
-			hint: `Use "${arrowPrefix}${maxHops}..${minHops}" instead.`,
-		};
-	}
-
-	return {
-		ok: true,
-		direction,
-		hops: { minHops, maxHops, unbounded, raw: rawArrow },
-	};
-}
+export {
+	GRAPH_SCOPE_NAMES,
+	type HopBounds,
+	isGraphScopeCanonicalName,
+	MAX_GRAPH_HOPS,
+	type ParsedGraphArrowResult,
+	parseGraphArrow,
+	type SearchDiagnostic,
+};
 
 function editDistance(a: string, b: string): number {
 	const m = a.length;
@@ -219,6 +95,19 @@ export function collectQueryReferences(
 			return out;
 		case 'COLLECTION_BLOCK':
 			return collectQueryReferences(ast.filter, out);
+		case 'THRESHOLD_COMPARE':
+			collectQueryReferences(ast.condition, out);
+			walkScalarExpr(ast.threshold, (node) => {
+				if (node.kind === 'query') {
+					out.push({
+						queryName: node.queryName,
+						raw: node.raw,
+						span: node.span ?? ast.span ?? null,
+						kind: 'scalar_projection',
+					});
+				}
+			});
+			return out;
 		case 'PREDICATE':
 			if (ast.predicate.kind === 'compare') {
 				const pushQueryRefs = (node: QueryScalarExpr): void => {
@@ -266,6 +155,14 @@ export function astUsesHostReference(ast: SearchAST): boolean {
 			return ast.children.some(astUsesHostReference);
 		case 'COLLECTION_BLOCK':
 			return astUsesHostReference(ast.filter);
+		case 'THRESHOLD_COMPARE': {
+			if (astUsesHostReference(ast.condition)) return true;
+			let foundThis = false;
+			walkScalarExpr(ast.threshold, (node) => {
+				if (node.kind === 'this') foundThis = true;
+			});
+			return foundThis;
+		}
 		case 'PREDICATE': {
 			if (ast.predicate.kind !== 'compare') return false;
 			let foundThis = false;
@@ -300,6 +197,14 @@ export function astUsesGraphFeatures(ast: SearchAST): boolean {
 			return ast.children.some(astUsesGraphFeatures);
 		case 'COLLECTION_BLOCK':
 			return astUsesGraphFeatures(ast.filter);
+		case 'THRESHOLD_COMPARE': {
+			if (astUsesGraphFeatures(ast.condition)) return true;
+			let foundQuery = false;
+			walkScalarExpr(ast.threshold, (node) => {
+				if (node.kind === 'query') foundQuery = true;
+			});
+			return foundQuery;
+		}
 		case 'PREDICATE': {
 			if (ast.predicate.kind !== 'compare') return false;
 			let foundQuery = false;

@@ -46,6 +46,10 @@ export class RenderTelemetryCollector {
 	public readonly layoutStoreNodeChars = new Map<string, number>();
 	public readonly activeRenderCallStack: string[] = [];
 	public failedRenderCallStack: readonly string[] | null = null;
+	public readonly estimateColdStarts: Array<{
+		readonly label: string;
+		readonly count: number;
+	}> = [];
 
 	public recordChars(kind: 'root' | 'layout', nodeKey: string, delta: number): void {
 		if (delta <= 0) {

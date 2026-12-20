@@ -10,11 +10,8 @@ import { evalScalarExprOutcomes } from './scalar-expr-outcomes';
 import type { CompiledScalarExpr, CompiledSubjectPlan, ScalarOutcome } from './scalar-expr-plan';
 import { getOrCreateEvaluationScratch } from './scalar-expr-scratch';
 import { evaluateUnifiedComparison4VL, type SetIntervalOperandShape } from './set-interval-algebra';
-import {
-	compareNumbers,
-	stringifyRuntimeOperand,
-	type TemporalCoercionContext,
-} from './target-coercion';
+import type { TemporalCoercionWithUncertainHook } from './set-interval-values';
+import { compareNumbers, stringifyRuntimeOperand } from './target-coercion';
 import { compareDateIntervals } from './temporal';
 import type { CalendarShiftMemo } from './temporal-shift';
 import type {
@@ -78,7 +75,9 @@ export function evalGeneralCompare4VL(
 	doc: NormalizedDocument,
 	ctx: DocumentEvaluationContext | undefined,
 	activeItem: Record<string, unknown> | null,
-	temporalCtx: TemporalCoercionContext,
+	timeZone: string,
+	referenceTimeMs: number,
+	strictUncertainTie = false,
 	memo?: CalendarShiftMemo,
 ): Truth4VL {
 	const parsedOp = parseComparisonOperator(operator);
@@ -96,16 +95,9 @@ export function evalGeneralCompare4VL(
 		const coreOp = parsedOp.baseOp === '!=' ? '==' : parsedOp.baseOp;
 		const scratch = getOrCreateEvaluationScratch(memo);
 		if (fastKind === 'numeric') {
-			evalFastNumericInto(lhsExpr, doc, scratch.numL, temporalCtx.timeZone, memo, scratch);
+			evalFastNumericInto(lhsExpr, doc, scratch.numL, timeZone, memo, scratch);
 			if (scratch.numL.tag !== 'multi') {
-				evalFastNumericInto(
-					rhsExpr,
-					doc,
-					scratch.numR,
-					temporalCtx.timeZone,
-					memo,
-					scratch,
-				);
+				evalFastNumericInto(rhsExpr, doc, scratch.numR, timeZone, memo, scratch);
 				if (scratch.numR.tag !== 'multi') {
 					if (
 						scratch.numL.tag === 'host_vacuous' ||
@@ -126,16 +118,9 @@ export function evalGeneralCompare4VL(
 				}
 			}
 		} else if (fastKind === 'temporal') {
-			evalFastTemporalInto(lhsExpr, doc, temporalCtx.timeZone, memo, scratch, scratch.tempL);
+			evalFastTemporalInto(lhsExpr, doc, timeZone, memo, scratch, scratch.tempL);
 			if (scratch.tempL.tag !== 'multi') {
-				evalFastTemporalInto(
-					rhsExpr,
-					doc,
-					temporalCtx.timeZone,
-					memo,
-					scratch,
-					scratch.tempR,
-				);
+				evalFastTemporalInto(rhsExpr, doc, timeZone, memo, scratch, scratch.tempR);
 				if (scratch.tempR.tag !== 'multi') {
 					if (
 						scratch.tempL.tag === 'host_vacuous' ||
@@ -163,7 +148,7 @@ export function evalGeneralCompare4VL(
 			evalFastDurationInto(
 				lhsExpr,
 				doc,
-				temporalCtx.timeZone,
+				timeZone,
 				memo,
 				scratch,
 				evalFastTemporalInto,
@@ -175,7 +160,7 @@ export function evalGeneralCompare4VL(
 				evalFastDurationInto(
 					rhsExpr,
 					doc,
-					temporalCtx.timeZone,
+					timeZone,
 					memo,
 					scratch,
 					evalFastTemporalInto,
@@ -248,6 +233,20 @@ export function evalGeneralCompare4VL(
 	const lhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);
 	const rhsOutcomes = evalScalarExprOutcomes(rhsExpr, doc, ctx, activeItem, memo);
 
+	const temporalCtx: TemporalCoercionWithUncertainHook = {
+		timeZone,
+		referenceTimeMs,
+		strictUncertainTie,
+		onUncertainProbability: ctx?.recordBorderlineUncertain
+			? (prob) =>
+					ctx.recordBorderlineUncertain!({
+						path: doc.file.path,
+						basename: doc.file.basename,
+						matchProbability: prob,
+					})
+			: undefined,
+	};
+
 	const lhsShape = buildOperandShape(lhsExpr, lhsOutcomes);
 	const rhsShape = buildOperandShape(rhsExpr, rhsOutcomes);
 
@@ -261,8 +260,16 @@ export function evalGeneralCompare4VL(
 			parsedOp.baseOp === '>' ||
 			parsedOp.baseOp === '>=') &&
 		lhsOutcomes.length + rhsOutcomes.length > 4 &&
-		lhsOutcomes.every((o) => o.state !== 'value' || o.value.kind !== 'numeric_interval') &&
-		rhsOutcomes.every((o) => o.state !== 'value' || o.value.kind !== 'numeric_interval')
+		lhsOutcomes.every(
+			(o) =>
+				o.state !== 'value' ||
+				(o.value.kind !== 'numeric_interval' && o.value.kind !== 'uncertain'),
+		) &&
+		rhsOutcomes.every(
+			(o) =>
+				o.state !== 'value' ||
+				(o.value.kind !== 'numeric_interval' && o.value.kind !== 'uncertain'),
+		)
 	) {
 		const fastOrd = tryEvalOrderingExtrema4VL(
 			lhsOutcomes,

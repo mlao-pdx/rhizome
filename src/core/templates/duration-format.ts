@@ -2,7 +2,6 @@ import {
 	DAYS_PER_QUARTER_MEAN,
 	DAYS_PER_YEAR_MEAN,
 	type DurationSpanValue,
-	type DurationUnit,
 	epochDaysFromCivil,
 	MEAN_MONTH_MS,
 	MS_PER_DAY,
@@ -11,7 +10,8 @@ import {
 	MS_PER_SECOND,
 	MS_PER_WEEK,
 	toMeanDurationMs,
-} from '@core/search';
+} from '../search/duration-algebra';
+import type { DurationUnit } from '../search/temporal-shift';
 import { Temporal } from '@js-temporal/polyfill';
 import {
 	type DurationFormatStyle,

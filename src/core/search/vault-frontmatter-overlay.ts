@@ -134,6 +134,8 @@ export function buildVaultFrontmatterEvalOverlay(
 					nextDiags.push(diag);
 				}
 			};
+			const allowUncertain = occ.source !== 'dataview';
+			const coerceOpts = { allowUncertain };
 			if (Array.isArray(occ.rawValue)) {
 				const rawList: SanitizedScalar[] = [];
 				const tvs: TypedPropertyValue[] = [];
@@ -150,12 +152,20 @@ export function buildVaultFrontmatterEvalOverlay(
 					const elemType =
 						propagated === 'multitext'
 							? occ.propertyType === 'text'
-								? (assessInlineValueType(rawItem, resolvedConfig.timeZone) ??
-									'text')
+								? (assessInlineValueType(
+										rawItem,
+										resolvedConfig.timeZone,
+										allowUncertain,
+									) ?? 'text')
 								: (assessFrontmatterScalarType(rawItem, resolvedConfig.timeZone) ??
 									'text')
 							: propagated;
-					const tv = coercePropertyValue(rawItem, elemType, resolvedConfig.timeZone);
+					const tv = coercePropertyValue(
+						rawItem,
+						elemType,
+						resolvedConfig.timeZone,
+						coerceOpts,
+					);
 					rawList.push(projectCoercedScalar(tv, rawItem, true));
 					tvs.push(tv);
 					pushInvalidDiag(tv, vIdx);
@@ -170,9 +180,18 @@ export function buildVaultFrontmatterEvalOverlay(
 				const rawItem = recoverOriginalScalar(occ.typedValues[0], occ.rawValue, false);
 				const scalarType =
 					propagated === 'multitext'
-						? (assessInlineValueType(rawItem, resolvedConfig.timeZone) ?? 'text')
+						? (assessInlineValueType(
+								rawItem,
+								resolvedConfig.timeZone,
+								allowUncertain,
+							) ?? 'text')
 						: propagated;
-				const tv = coercePropertyValue(rawItem, scalarType, resolvedConfig.timeZone);
+				const tv = coercePropertyValue(
+					rawItem,
+					scalarType,
+					resolvedConfig.timeZone,
+					coerceOpts,
+				);
 				pushInvalidDiag(tv, 0);
 				nextOccs.push({
 					...occ,

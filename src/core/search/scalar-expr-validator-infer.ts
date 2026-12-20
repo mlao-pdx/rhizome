@@ -11,6 +11,7 @@ import {
 } from './scalar-expr-validator-subject';
 import { parseTemporalExpr } from './temporal';
 import type { ObsidianPropertyType, PredicateNode, QueryScalarExpr } from './types';
+import { inferUncertainExprInfo } from './scalar-expr-validator-uncertain';
 
 export function inferScalarExprInfo(
 	expr: QueryScalarExpr,
@@ -270,5 +271,7 @@ export function inferScalarExprInfo(
 				isClosedWorldNonNullable: true,
 			});
 		}
+		case 'uncertain':
+			return inferUncertainExprInfo(expr, node, span, label, env, inferScalarExprInfo);
 	}
 }

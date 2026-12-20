@@ -658,6 +658,11 @@ function oracleEvalScalarExpr(
 				closedWorld: L.closedWorld || R.closedWorld,
 			};
 		}
+		case 'uncertain':
+			return {
+				outcomes: [{ state: 'invalid' }],
+				closedWorld: false,
+			};
 	}
 }
 

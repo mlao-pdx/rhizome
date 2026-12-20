@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
+import type { EpistemicStateKeyword } from './epistemic-4vl';
 import { extractAstSlice, formatGraphTargetDisplay } from './explain-ast-slice';
 import { encodeDoubleQuoted, formatRhsOperandDisplay } from './linter';
 import { resolveQueryPropertyType } from './property-coercion';
@@ -255,16 +256,10 @@ export function formatDateIntervalWindow(
 	}
 }
 
-/**
- * Constructs a zero-network `regex101.com` deep link for an ECMAScript regular expression.
- */
 export function buildRegex101Url(pattern: string, flags: string): string {
 	return `https://regex101.com/?flavor=javascript&regex=${encodeURIComponent(pattern)}&flags=${encodeURIComponent(flags)}`;
 }
 
-/**
- * Formats a plain-language hop-bound phrase (`1` step, `1` to `3` steps, `0` or more steps including the note itself).
- */
 export function describeHopBounds(hops: HopBounds): string {
 	if (hops.unbounded) {
 		if (hops.minHops === 0) {
@@ -321,4 +316,30 @@ export function formatSourceCaretSnippet(input: string, span: SourceSpan): strin
 		Math.max(0, displayLine.length - colZeroBased),
 	);
 	return `${span.startLine} | ${displayLine.slice(0, colZeroBased)}‼️${displayLine.slice(colZeroBased, colZeroBased + highlightLen)}‼️${displayLine.slice(colZeroBased + highlightLen)}`;
+}
+
+export function describeEpistemicState(state: EpistemicStateKeyword, negated: boolean): string {
+	const table: Record<EpistemicStateKeyword, readonly [string, string]> = {
+		missing: [
+			'has no value or only empty values (`null`, `""`, or `[]`)',
+			'has at least one non-empty value',
+		],
+		present: [
+			'has at least one non-empty value',
+			'has no value or only empty values (`null`, `""`, or `[]`)',
+		],
+		null: [
+			'is explicitly set to an empty value (`null`, `""`, or `[]`)',
+			'is absent or has a non-empty value',
+		],
+		valid: [
+			'has a value that can be read cleanly as its expected type',
+			'is missing, empty, or could not be read as its expected type',
+		],
+		invalid: [
+			'has a value that could not be read as its expected type',
+			'is missing, empty, or can be read cleanly as its expected type',
+		],
+	};
+	return table[state][negated ? 1 : 0];
 }

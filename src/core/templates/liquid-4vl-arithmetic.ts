@@ -9,6 +9,7 @@ import {
 	type ScalarOutcome,
 	type SetIntervalOperandShape,
 } from '@core/search';
+import { isAnyUncertainDrop } from '@core/uncertain';
 import type { Context } from 'liquidjs';
 import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
 import {
@@ -63,6 +64,15 @@ export function plainScalarTo4VLRuntimeOperand(
 }
 
 export function plainScalarTo4VLValue(val: unknown, ctx?: Context): ScalarExprValue | null {
+	if (isAnyUncertainDrop(val)) {
+		return {
+			kind: 'uncertain',
+			spec: null,
+			seedTuple: null,
+			drop: val,
+			raw: val.toString(),
+		};
+	}
 	if (val instanceof NumericIntervalDrop) {
 		return { kind: 'numeric_interval', interval: val.toNumericInterval(), raw: val.raw };
 	}
@@ -95,10 +105,32 @@ export function liquidOperandToSetIntervalShape(
 			};
 		}
 		const out: ScalarOutcome[] = [];
-		for (const e of val.entries) {
-			if (e.kind === 'null') out.push({ state: 'vacuous' });
-			else if (e.kind === 'invalid') out.push({ state: 'invalid' });
-			else out.push({ state: 'value', value: entryToRuntimeOperand(e) });
+		let idx = 0;
+		for (const occ of val.occurrences) {
+			for (let j = 0; j < occ.typedValues.length; j++) {
+				const e = occ.typedValues[j]!;
+				if (e.kind === 'null') out.push({ state: 'vacuous' });
+				else if (e.kind === 'invalid') out.push({ state: 'invalid' });
+				else {
+					out.push({
+						state: 'value',
+						value: entryToRuntimeOperand(e, {
+							kind: 'prop',
+							docPath: val.docPath,
+							lowerPropertyKey: occ.key,
+							occurrenceIndex: idx * 1024 + j,
+						}),
+					});
+				}
+			}
+			idx++;
+		}
+		if (val.occurrences.length === 0) {
+			for (const e of val.entries) {
+				if (e.kind === 'null') out.push({ state: 'vacuous' });
+				else if (e.kind === 'invalid') out.push({ state: 'invalid' });
+				else out.push({ state: 'value', value: entryToRuntimeOperand(e) });
+			}
 		}
 		return {
 			outcomes: out.length > 0 ? out : [{ state: 'vacuous' }],

@@ -17,6 +17,9 @@ import type {
 
 export function exprCanProduceDuration(expr: QueryScalarExpr): boolean {
 	if (expr.kind === 'duration') return true;
+	if (expr.kind === 'uncertain') {
+		return !expr.isPercentEvent && exprCanProduceDuration(expr.lowExpr);
+	}
 	if (expr.kind !== 'binary') return false;
 	if (expr.operator === '%') return false;
 	if (expr.operator === '-') return true;
@@ -41,6 +44,15 @@ export function classifyStaticScalarExprDomain(
 			return 'temporal';
 		case 'duration':
 			return 'duration';
+		case 'uncertain': {
+			if (expr.isPercentEvent) return 'checkbox';
+			const l = classifyStaticScalarExprDomain(expr.lowExpr, resolvedConfig, collectionCtx);
+			const h = classifyStaticScalarExprDomain(expr.highExpr, resolvedConfig, collectionCtx);
+			if (l === 'temporal' || h === 'temporal') return 'temporal';
+			if (l === 'duration' || h === 'duration') return 'duration';
+			if (l === 'number' && h === 'number') return 'number';
+			return null;
+		}
 		case 'range': {
 			const L = classifyStaticScalarExprDomain(expr.lhs, resolvedConfig, collectionCtx);
 			const R = classifyStaticScalarExprDomain(expr.rhs, resolvedConfig, collectionCtx);

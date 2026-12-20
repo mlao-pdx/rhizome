@@ -114,10 +114,11 @@ function computeLivePreviewDecorations(
 		if (selectionTouchesRange(state, span.spanFrom, span.spanTo)) {
 			continue;
 		}
-		const runtimeCtx =
-			span.headingLevel === 0
-				? baseRuntimeCtx
-				: { ...baseRuntimeCtx, headingLevel: span.headingLevel };
+		const runtimeCtx = {
+			...baseRuntimeCtx,
+			headingLevel: span.headingLevel,
+			inlineSpanOrdinal: i,
+		};
 		const evalResult = evaluateInlineRhizomeExpression(
 			span.expr,
 			resolvedHost.hostMatch,

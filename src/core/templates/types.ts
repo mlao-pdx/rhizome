@@ -387,6 +387,7 @@ export interface TemplateRuntimeContext {
 	readonly lockTargetPath?: boolean | undefined;
 	readonly initialTargetPath?: string | undefined;
 	readonly blockIndex?: number | undefined;
+	readonly inlineSpanOrdinal?: number | undefined;
 	readonly claimRegistry?: TargetPathClaimPort | undefined;
 	readonly resolvedConfig?: ResolvedEngineConfig | undefined;
 	readonly configDir?: string | null | undefined;

@@ -14,6 +14,7 @@ import {
 	MAX_COMBINED_OUTCOMES,
 	type ScalarOutcome,
 } from './scalar-expr-plan';
+import { evalTier3UncertainOutcomes } from './scalar-expr-uncertain-spec-builder';
 import { entryToRuntimeOperand, hostTargetToRuntimeOperand } from './target-coercion';
 import { parseTemporalExpr } from './temporal';
 import type { CalendarShiftMemo } from './temporal-shift';
@@ -99,27 +100,54 @@ export function evalSubjectOutcomes(
 		case 'property': {
 			const occs = filterOccurrencesByKey(doc.propertyOccurrences, subj.key);
 			if (occs.length === 0) return [{ state: 'vacuous' }];
-			const entries: TypedPropertyValue[] = [];
-			for (let i = 0; i < occs.length; i++) entries.push(...occs[i]!.typedValues);
-			return entriesToOutcomes(entries, false);
+			const out: ScalarOutcome[] = [];
+			for (let i = 0; i < occs.length; i++) {
+				const occ = occs[i]!;
+				for (let j = 0; j < occ.typedValues.length; j++) {
+					const tv = occ.typedValues[j]!;
+					if (tv.kind === 'null') continue;
+					if (tv.kind === 'invalid') out.push({ state: 'invalid' });
+					else {
+						const seed = {
+							kind: 'prop' as const,
+							docPath: doc.file.path,
+							lowerPropertyKey: occ.key,
+							occurrenceIndex: i * 1024 + j,
+						};
+						out.push({ state: 'value', value: entryToRuntimeOperand(tv, seed) });
+					}
+				}
+			}
+			return out.length === 0 ? [{ state: 'vacuous' }] : out;
 		}
 		case 'classifier': {
 			const occs = filterOccurrencesBySelector(doc.propertyOccurrences, subj.selector);
 			if (occs.length === 0) return [{ state: 'vacuous' }];
-			const entries: TypedPropertyValue[] = [];
+			const out: ScalarOutcome[] = [];
 			for (let i = 0; i < occs.length; i++) {
-				for (const tv of occs[i]!.typedValues) {
+				const occ = occs[i]!;
+				for (let j = 0; j < occ.typedValues.length; j++) {
+					const tv = occ.typedValues[j]!;
 					if (
 						subj.wildcardKey &&
 						tv.kind === 'invalid' &&
 						tv.expectedType !== subj.propType
-					) {
+					)
 						continue;
+					if (tv.kind === 'null') continue;
+					if (tv.kind === 'invalid') out.push({ state: 'invalid' });
+					else {
+						const seed = {
+							kind: 'prop' as const,
+							docPath: doc.file.path,
+							lowerPropertyKey: occ.key,
+							occurrenceIndex: i * 1024 + j,
+						};
+						out.push({ state: 'value', value: entryToRuntimeOperand(tv, seed) });
 					}
-					entries.push(tv);
 				}
 			}
-			return entriesToOutcomes(entries, false);
+			return out.length === 0 ? [{ state: 'vacuous' }] : out;
 		}
 		case 'string_collection':
 			return doc[subj.collection].map((s) => ({
@@ -229,6 +257,7 @@ export function evalScalarExprOutcomes(
 				evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
 				expr.timeZone,
 				memo,
+				expr.referenceTimeMs,
 			);
 		} else if (expr.kind === 'tier2_range') {
 			computed = combineRangeOutcomes(
@@ -236,6 +265,7 @@ export function evalScalarExprOutcomes(
 				evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
 				expr.timeZone,
 				expr.raw,
+				expr.referenceTimeMs,
 			);
 		} else {
 			const out: ScalarOutcome[] = [];
@@ -275,6 +305,7 @@ export function evalScalarExprOutcomes(
 			evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
 			expr.timeZone,
 			expr.raw,
+			expr.referenceTimeMs,
 		);
 	}
 	if (expr.kind === 'tier3_array') {
@@ -302,11 +333,15 @@ export function evalScalarExprOutcomes(
 		}
 		return out;
 	}
+	if (expr.kind === 'tier3_uncertain') {
+		return evalTier3UncertainOutcomes(expr, doc, ctx, activeItem, memo, evalScalarExprOutcomes);
+	}
 	return combineScalarOutcomes(
 		evalScalarExprOutcomes(expr.lhs, doc, ctx, activeItem, memo),
 		expr.operator,
 		evalScalarExprOutcomes(expr.rhs, doc, ctx, activeItem, memo),
 		expr.timeZone,
 		memo,
+		expr.referenceTimeMs,
 	);
 }

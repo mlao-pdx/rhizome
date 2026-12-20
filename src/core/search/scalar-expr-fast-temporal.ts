@@ -97,6 +97,11 @@ export function evalFastTemporalInto(
 			out.interval = single.interval;
 			return;
 		}
+		if (single.kind === 'uncertain') {
+			out.tag = 'multi';
+			out.interval = null;
+			return;
+		}
 		if (subj.unassigned) {
 			if (strictNormalizedOnly) {
 				out.tag = 'multi';

@@ -1,0 +1,240 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { not4VL } from '../../src/core/search';
+import {
+	buildConditionedNumericInterval,
+	calibratePert90,
+	calibrateUniform90,
+	compareUncertainNumeric,
+	divideUncertainNumbers,
+	evaluateSpecPairWithPreFilter,
+	hashUncertainSeedTuple,
+	inflateUncertainSpec,
+	inverseRegularizedIncompleteBeta,
+	lnBeta,
+	materializeSpecSamples,
+	regularizedIncompleteBeta,
+	UNCERTAIN_SCENARIO_COUNT,
+	UncertainBoolean,
+	UncertainNumber,
+	UncertainSpec,
+} from '../../src/core/uncertain';
+import { assertProperty } from '../support/assertProperty';
+
+const arbLowAndSpan = fc.tuple(
+	fc.double({ min: -500, max: 500, noNaN: true, noDefaultInfinity: true }),
+	fc.double({ min: 0.05, max: 500, noNaN: true, noDefaultInfinity: true }),
+);
+
+const arbUncertainSpec = fc
+	.tuple(arbLowAndSpan, fc.option(fc.double({ min: 0, max: 1, noNaN: true }), { nil: null }))
+	.map(([[low, width], modeFrac]) => {
+		const high = low + width;
+		const likely = modeFrac === null ? null : low + modeFrac * width;
+		return new UncertainSpec({
+			domain: 'number',
+			arity: likely === null ? 2 : 3,
+			min: null,
+			low,
+			likely,
+			high,
+			max: null,
+		});
+	});
+
+describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
+	it('uncertain/beta-pert__90pct-calibration-roundtrip', () => {
+		return assertProperty(
+			'uncertain/beta-pert__90pct-calibration-roundtrip',
+			fc.property(
+				arbLowAndSpan,
+				fc.double({ min: 0.01, max: 0.99, noNaN: true, noDefaultInfinity: true }),
+				([low, width], modeRatio) => {
+					const high = low + width;
+					const likely = low + modeRatio * width;
+
+					const uni = calibrateUniform90(low, high);
+					const uniSpan = uni.trueHigh - uni.trueLow;
+					expect(uni.trueLow + 0.05 * uniSpan).toBeCloseTo(low, 8);
+					expect(uni.trueLow + 0.95 * uniSpan).toBeCloseTo(high, 8);
+
+					const pert = calibratePert90(low, likely, high);
+					const lnb = lnBeta(pert.v, pert.w);
+					const pSpan = pert.trueHigh - pert.trueLow;
+					const q05 =
+						pert.trueLow +
+						inverseRegularizedIncompleteBeta(0.05, pert.v, pert.w, lnb) * pSpan;
+					const q95 =
+						pert.trueLow +
+						inverseRegularizedIncompleteBeta(0.95, pert.v, pert.w, lnb) * pSpan;
+					expect(Math.abs(q05 - low)).toBeLessThanOrEqual(Math.max(1e-6, width * 1e-5));
+					expect(Math.abs(q95 - high)).toBeLessThanOrEqual(Math.max(1e-6, width * 1e-5));
+					expect(regularizedIncompleteBeta(0.5, pert.v, pert.w)).toBeGreaterThan(0);
+				},
+			),
+		);
+	});
+
+	it('uncertain/cantelli-prefilter__zero-false-decisions', () => {
+		return assertProperty(
+			'uncertain/cantelli-prefilter__zero-false-decisions',
+			fc.property(
+				arbUncertainSpec,
+				arbUncertainSpec,
+				fc.constantFrom('<=' as const, '<' as const, '>=' as const, '>' as const),
+				fc.constantFrom(0.1, 0.25, 0.5, 0.75, 0.9, 0.95),
+				(specA, specB, op, threshold) => {
+					const seedA = {
+						kind: 'local' as const,
+						ownerName: 'pA',
+						exprOrdinal: 1,
+						hitCount: 0,
+					};
+					const seedB = {
+						kind: 'local' as const,
+						ownerName: 'pB',
+						exprOrdinal: 2,
+						hitCount: 0,
+					};
+					const decision = evaluateSpecPairWithPreFilter(
+						specA,
+						seedA,
+						specB,
+						seedB,
+						op,
+						threshold,
+					);
+
+					// Ground-truth QMC scenario match count
+					const sA = materializeSpecSamples(specA, hashUncertainSeedTuple(seedA));
+					const sB = materializeSpecSamples(specB, hashUncertainSeedTuple(seedB));
+					let count = 0;
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						const hit =
+							op === '<='
+								? sA[i]! <= sB[i]!
+								: op === '<'
+									? sA[i]! < sB[i]!
+									: op === '>='
+										? sA[i]! >= sB[i]!
+										: sA[i]! > sB[i]!;
+						if (hit) count++;
+					}
+					const exactProb = count / UNCERTAIN_SCENARIO_COUNT;
+					const exactPass = exactProb >= threshold;
+
+					if (decision.decidedBy === 'interval') {
+						expect(decision.result).toBe(exactPass);
+					} else if (decision.decidedBy === 'cantelli') {
+						// Theoretical Cantelli bound holds on continuous expectation; across N=2,000 QMC strata
+						// verify conservative direction (never accepts clearly low-prob or rejects clearly high-prob).
+						if (decision.result === true) {
+							expect(exactProb).toBeGreaterThanOrEqual(threshold - 0.02);
+						} else {
+							expect(exactProb).toBeLessThanOrEqual(threshold + 0.02);
+						}
+					} else {
+						expect(decision.result).toBe(exactPass);
+					}
+				},
+			),
+		);
+	});
+
+	it('uncertain/boolean__4bucket-conservation-and-exact-50pct-complement', () => {
+		// Exhaustive check across all 2,001 match counts 0..2000 for exact 50% `not` complement
+		for (let mc = 0; mc <= UNCERTAIN_SCENARIO_COUNT; mc++) {
+			const mask = new Uint8Array(UNCERTAIN_SCENARIO_COUNT);
+			mask.fill(1, 0, mc);
+			const ub = new UncertainBoolean({ mask, matchCount: mc });
+			expect(ub.not().collapseTo4VL()).toBe(not4VL(ub.collapseTo4VL()));
+			expect(ub.not().not().collapseTo4VL()).toBe(ub.collapseTo4VL());
+		}
+
+		return assertProperty(
+			'uncertain/boolean__4bucket-conservation-and-exact-50pct-complement',
+			fc.property(
+				arbUncertainSpec,
+				arbUncertainSpec,
+				fc.constantFrom(
+					'==' as const,
+					'!=' as const,
+					'<' as const,
+					'<=' as const,
+					'>' as const,
+					'>=' as const,
+					'in' as const,
+					'contains' as const,
+					'overlaps' as const,
+				),
+				(specA, specB, op) => {
+					expect(specA.byteLength).toBe(48);
+					const dropA = inflateUncertainSpec(
+						specA,
+						{ kind: 'local', ownerName: 'a', exprOrdinal: 1, hitCount: 0 },
+						{ timeZone: 'UTC' },
+					) as UncertainNumber;
+					const dropB = inflateUncertainSpec(
+						specB,
+						{ kind: 'local', ownerName: 'b', exprOrdinal: 2, hitCount: 0 },
+						{ timeZone: 'UTC' },
+					) as UncertainNumber;
+
+					const ub = compareUncertainNumeric(dropA, op, dropB);
+					const totalMass = ub.match + ub.early + ub.late + ub.both;
+					expect(totalMass).toBeCloseTo(1.0, 12);
+					expect(ub.not().collapseTo4VL()).toBe(not4VL(ub.collapseTo4VL()));
+				},
+			),
+		);
+	});
+
+	it('uncertain/total-functions__division-and-range-conditioning', () => {
+		return assertProperty(
+			'uncertain/total-functions__division-and-range-conditioning',
+			fc.property(arbUncertainSpec, arbUncertainSpec, (specA, specB) => {
+				const dropA = inflateUncertainSpec(
+					specA,
+					{ kind: 'local', ownerName: 'a', exprOrdinal: 10, hitCount: 0 },
+					{ timeZone: 'UTC' },
+				) as UncertainNumber;
+				const dropB = inflateUncertainSpec(
+					specB,
+					{ kind: 'local', ownerName: 'b', exprOrdinal: 11, hitCount: 0 },
+					{ timeZone: 'UTC' },
+				) as UncertainNumber;
+
+				const div = divideUncertainNumbers(dropA, dropB);
+				if (div !== null) {
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						expect(Number.isFinite(div.samples[i]!)).toBe(true);
+					}
+				}
+
+				const rng = buildConditionedNumericInterval(dropA, dropB);
+				if (rng !== null) {
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						expect(rng.lowSamples[i]!).toBeLessThanOrEqual(rng.highSamples[i]!);
+					}
+				} else {
+					expect(dropA.min).toBeGreaterThan(dropB.max);
+				}
+			}),
+		);
+	});
+
+	it('uncertain/where-reject__exact-partition-complement', async () => {
+		const { renderRhizomeTemplate } = await import('../../src/core/templates');
+		for (const pct of [0, 25, 49.95, 50, 50.05, 75, 100]) {
+			const tpl = [
+				`{%- assign items = [1, 2] -%}`,
+				`{%- assign w = items | where: ~${String(pct)}%~ -%}`,
+				`{%- assign r = items | reject: ~${String(pct)}%~ -%}`,
+				`{{ (w | size) + (r | size) }}`,
+			].join('\n');
+			const rendered = await renderRhizomeTemplate(tpl, { runQueries: async () => ({}) });
+			expect(rendered.ok).toBe(true);
+			expect(rendered.markdown.trim()).toBe('2');
+		}
+	});
+});

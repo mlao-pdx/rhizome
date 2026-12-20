@@ -1,6 +1,10 @@
 import { FORBIDDEN_KEYS } from '@core/search';
 import type { Context } from 'liquidjs';
-import { coerceToTemporalGroupDrop, isVacuousSortOrGroupValue } from './group-filter';
+import {
+	assertCrispCategoricalKey,
+	coerceToTemporalGroupDrop,
+	isVacuousSortOrGroupValue,
+} from './group-filter';
 import { coerceResultToTruth4VL } from './liquid-4vl-predicates';
 import {
 	getFilterContext,
@@ -73,9 +77,6 @@ interface PivotRowBucket {
 	readonly cells: Map<string, PivotCellState>;
 }
 
-/**
- * Pass-1 validator for `pivot: <RowExpr> [as <TargetPath>], <ColExpr> [, <Reducer>: <ValExpr>, empty: <Expr>]`.
- */
 export function validatePivotFilterArgs(
 	args: ParsedArgList,
 	_name: string,
@@ -87,14 +88,9 @@ export function validatePivotFilterArgs(
 			"'| pivot' expects 2 positional arguments: '<RowExpr> [as <TargetPath>], <ColExpr> [, <Reducer>: <ValExpr>, empty: <Expr>]'.",
 		);
 	}
-	const rowArg = args.positional[0]!;
-	const colArg = args.positional[1]!;
-
-	if (rowArg.targetPath === null) {
-		assertNotQuotedPropertyKey(rowArg.expr, '| pivot', createError);
-	}
+	const [rowArg, colArg] = [args.positional[0]!, args.positional[1]!];
+	if (rowArg.targetPath === null) assertNotQuotedPropertyKey(rowArg.expr, '| pivot', createError);
 	validateProjectionPositionalArgs([rowArg], '| pivot', createError);
-
 	if (colArg.targetPath !== null) {
 		throw createError(
 			`Unexpected 'as ${colArg.targetPath.raw}' on column expression in '| pivot' (only the first row expression accepts 'as <TargetPath>').`,
@@ -135,6 +131,7 @@ function formatColumnHeaderAndRep(
 	timeZone: string,
 	referenceTimeMs: number,
 ): { readonly headerKey: string; readonly sortRep: unknown } | null {
+	assertCrispCategoricalKey(rawCol, '| pivot');
 	if (isVacuousSortOrGroupValue(rawCol)) return null;
 	const u = unwrapLiquidValue(rawCol);
 	if (typeof u === 'string') {
@@ -217,7 +214,7 @@ function resolveRowHeaderInfo(
 	}
 	return {
 		isNull: false,
-		key: canonicalRhizomeValueKey(u, timeZone, referenceTimeMs),
+		key: canonicalRhizomeValueKey(u, timeZone, referenceTimeMs, '| pivot'),
 		rowValue: u,
 	};
 }

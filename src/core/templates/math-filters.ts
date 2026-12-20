@@ -1,11 +1,12 @@
+import { UNCERTAIN_SCENARIO_COUNT, UncertainNumber } from '@core/uncertain';
 import type { Context, Liquid } from 'liquidjs';
-import type { DurationDrop } from './duration-drop';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import {
 	createReducerAccumulator,
 	feedValueIntoReducerAccumulator,
 	finalizeReducerAccumulator,
 	type ReducerKind,
+	type ReducerOutputValue,
 } from './reducer-utils';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
@@ -29,7 +30,6 @@ import {
 import {
 	parseFiniteRangeNumber,
 	readContextTemporalMeta,
-	type TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
 import { getWindowNeighborsFromCollection } from './window-filter';
@@ -93,86 +93,85 @@ for (const reducerName of ['sum', 'avg', 'min', 'max'] as const) {
 	});
 }
 
+function mapUncertainSamples(u: UncertainNumber, fn: (x: number) => number): UncertainNumber {
+	const out = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+		const v = fn(u.samples[i]!);
+		out[i] = v === 0 ? 0 : v;
+	}
+	return new UncertainNumber(out, { isPercent: u.isPercent, sources: u.sources });
+}
+
 /**
  * `round [: <PrecisionExpr>]` filter with `null` propagation on non-numeric inputs.
  */
 export const roundFilter = markStructuredEagerFilter(function roundFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
-): number | null {
-	const num = parseFiniteRangeNumber(unwrapLiquidValue(value));
-	if (num === null) return null;
+): number | UncertainNumber | null {
+	const u = unwrapLiquidValue(value);
 	const rawPrec = args.positional.length > 0 ? parseFiniteRangeNumber(args.positional[0]) : 0;
 	const prec = rawPrec !== null ? Math.max(-100, Math.min(100, Math.trunc(rawPrec))) : 0;
-	if (prec === 0) {
-		return normalizeMathZero(Math.round(num));
-	}
-	if (prec > 0) {
-		const factor = 10 ** prec;
-		return normalizeMathZero(Math.round(num * factor) / factor);
-	}
-	const divisor = 10 ** -prec;
-	return normalizeMathZero(Math.round(num / divisor) * divisor);
+	const applyRound = (n: number): number => {
+		if (prec === 0) return Math.round(n);
+		if (prec > 0) {
+			const factor = 10 ** prec;
+			return Math.round(n * factor) / factor;
+		}
+		const divisor = 10 ** -prec;
+		return Math.round(n / divisor) * divisor;
+	};
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, applyRound);
+	const num = parseFiniteRangeNumber(u);
+	return num === null ? null : normalizeMathZero(applyRound(num));
 });
 
-/**
- * `floor` filter with `null` propagation on non-numeric inputs.
- */
 export const floorFilter = markStructuredEagerFilter(function floorFilterImpl(
 	value: unknown,
-): number | null {
-	const num = parseFiniteRangeNumber(unwrapLiquidValue(value));
-	if (num === null) return null;
-	return normalizeMathZero(Math.floor(num));
+): number | UncertainNumber | null {
+	const u = unwrapLiquidValue(value);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.floor);
+	const num = parseFiniteRangeNumber(u);
+	return num === null ? null : normalizeMathZero(Math.floor(num));
 });
 
-/**
- * `ceil` filter with `null` propagation on non-numeric inputs.
- */
 export const ceilFilter = markStructuredEagerFilter(function ceilFilterImpl(
 	value: unknown,
-): number | null {
-	const num = parseFiniteRangeNumber(unwrapLiquidValue(value));
-	if (num === null) return null;
-	return normalizeMathZero(Math.ceil(num));
+): number | UncertainNumber | null {
+	const u = unwrapLiquidValue(value);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.ceil);
+	const num = parseFiniteRangeNumber(u);
+	return num === null ? null : normalizeMathZero(Math.ceil(num));
 });
 
-/**
- * `abs` filter with `null` propagation on non-numeric inputs.
- */
 export const absFilter = markStructuredEagerFilter(function absFilterImpl(
 	value: unknown,
-): number | null {
-	const num = parseFiniteRangeNumber(unwrapLiquidValue(value));
-	if (num === null) return null;
-	return normalizeMathZero(Math.abs(num));
+): number | UncertainNumber | null {
+	const u = unwrapLiquidValue(value);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.abs);
+	const num = parseFiniteRangeNumber(u);
+	return num === null ? null : normalizeMathZero(Math.abs(num));
 });
 
-/**
- * `clamp [: min: <Expr>, max: <Expr>]` filter (replaces `at_least` and `at_most`).
- */
 export const clampFilter = markStructuredEagerFilter(function clampFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
-): number | null {
-	let num = parseFiniteRangeNumber(unwrapLiquidValue(value));
-	if (num === null) return null;
-
+): number | UncertainNumber | null {
 	const rawMin = args.named.get('min');
 	const rawMax = args.named.get('max');
 	const minVal = rawMin !== undefined ? parseFiniteRangeNumber(rawMin) : null;
 	const maxVal = rawMax !== undefined ? parseFiniteRangeNumber(rawMax) : null;
-
-	if (minVal !== null && num < minVal) {
-		num = minVal;
-	}
-	if (maxVal !== null && num > maxVal) {
-		num = maxVal;
-	}
-	if (minVal !== null && maxVal !== null && minVal > maxVal) {
-		num = minVal;
-	}
-	return normalizeMathZero(num);
+	const applyClamp = (x: number): number => {
+		let n = x;
+		if (minVal !== null && n < minVal) n = minVal;
+		if (maxVal !== null && n > maxVal) n = maxVal;
+		if (minVal !== null && maxVal !== null && minVal > maxVal) n = minVal;
+		return n;
+	};
+	const u = unwrapLiquidValue(value);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, applyClamp);
+	const num = parseFiniteRangeNumber(u);
+	return num === null ? null : normalizeMathZero(applyClamp(num));
 });
 
 function runScalarReducerFilter(
@@ -180,7 +179,7 @@ function runScalarReducerFilter(
 	input: unknown,
 	args: ParsedArgList,
 	kind: Exclude<ReducerKind, 'count'>,
-): number | TemporalDrop | DurationDrop | null {
+): ReducerOutputValue {
 	const unwrapped = unwrapLiquidValue(input);
 	const acc = createReducerAccumulator();
 	if (!Array.isArray(unwrapped)) {
@@ -211,40 +210,31 @@ export const sumFilter = markLazyFilter(function sumFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | DurationDrop | null {
+): ReducerOutputValue {
 	return runScalarReducerFilter(this, input, args, 'sum');
 });
 
-/**
- * Liquid `avg` filter: `items | avg [: <Expr>]` (arithmetic mean; `null` when empty, temporal, or conflicted).
- */
 export const avgFilter = markLazyFilter(function avgFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | DurationDrop | null {
+): ReducerOutputValue {
 	return runScalarReducerFilter(this, input, args, 'avg');
 });
 
-/**
- * Liquid `min` filter: `items | min [: <Expr>]` (minimum finite number, earliest `TemporalDrop`, or shortest `DurationDrop`; `null` when empty or conflicted).
- */
 export const minFilter = markLazyFilter(function minFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | DurationDrop | null {
+): ReducerOutputValue {
 	return runScalarReducerFilter(this, input, args, 'min');
 });
 
-/**
- * Liquid `max` filter: `items | max [: <Expr>]` (maximum finite number, latest `TemporalDrop`, or longest `DurationDrop`; `null` when empty or conflicted).
- */
 export const maxFilter = markLazyFilter(function maxFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
-): number | TemporalDrop | DurationDrop | null {
+): ReducerOutputValue {
 	return runScalarReducerFilter(this, input, args, 'max');
 });
 

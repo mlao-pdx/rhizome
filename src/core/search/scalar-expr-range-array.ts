@@ -11,6 +11,7 @@ import {
 	type StaticExprDomainHint,
 } from './scalar-expr-plan-types';
 import { classifyStaticScalarExprDomain, domainHintToPropType } from './scalar-expr-static-domain';
+import { evalUncertainRangePair } from './scalar-expr-uncertain-ops';
 import type {
 	NormalizedDocument,
 	ObsidianPropertyType,
@@ -24,6 +25,7 @@ export function evalRangeScalarPair(
 	r: ScalarOutcome,
 	timeZone: string,
 	raw: string,
+	referenceTimeMs = 0,
 ): ScalarOutcome {
 	if (l.state === 'host_vacuous' || r.state === 'host_vacuous') {
 		return { state: 'host_vacuous' };
@@ -40,6 +42,9 @@ export function evalRangeScalarPair(
 
 	const lv = l.value;
 	const rv = r.value;
+	if (lv.kind === 'uncertain' || rv.kind === 'uncertain') {
+		return evalUncertainRangePair(lv, rv, timeZone, raw, undefined, referenceTimeMs);
+	}
 	if (
 		lv.kind === 'duration' ||
 		rv.kind === 'duration' ||
@@ -105,12 +110,13 @@ export function combineRangeOutcomes(
 	right: readonly ScalarOutcome[],
 	timeZone: string,
 	raw: string,
+	referenceTimeMs = 0,
 ): readonly ScalarOutcome[] {
 	if (left.length === 0 || right.length === 0) return [];
 	const out: ScalarOutcome[] = [];
 	for (let i = 0; i < left.length; i++) {
 		for (let j = 0; j < right.length; j++) {
-			out.push(evalRangeScalarPair(left[i]!, right[j]!, timeZone, raw));
+			out.push(evalRangeScalarPair(left[i]!, right[j]!, timeZone, raw, referenceTimeMs));
 			if (out.length >= MAX_COMBINED_OUTCOMES) return out;
 		}
 	}
@@ -175,6 +181,7 @@ export function compileRangeScalarExpr(
 				compiledR.outcomes,
 				resolvedConfig.timeZone,
 				expr.raw,
+				referenceTimeMs,
 			),
 		);
 	}
@@ -186,6 +193,7 @@ export function compileRangeScalarExpr(
 			rhs: compiledR,
 			raw: expr.raw,
 			timeZone: resolvedConfig.timeZone,
+			referenceTimeMs,
 			closedWorldSubject: false,
 		};
 	}
@@ -196,6 +204,7 @@ export function compileRangeScalarExpr(
 		rhs: compiledR,
 		raw: expr.raw,
 		timeZone: resolvedConfig.timeZone,
+		referenceTimeMs,
 		closedWorldSubject: compiledL.closedWorldSubject && compiledR.closedWorldSubject,
 	};
 }

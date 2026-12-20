@@ -95,6 +95,8 @@ export function printScalarExpr(
 		case 'array': {
 			return `[${expr.elements.map((el) => printScalarExpr(el, 0, false)).join(', ')}]`;
 		}
+		case 'uncertain':
+			return expr.raw;
 	}
 }
 
@@ -146,6 +148,11 @@ export function computeSyntacticDepth(ast: SearchAST): number {
 				: 0;
 		case 'COLLECTION_BLOCK':
 			return 1 + computeSyntacticDepth(ast.filter);
+		case 'THRESHOLD_COMPARE':
+			return Math.max(
+				1 + computeSyntacticDepth(ast.condition),
+				computeScalarDepth(ast.threshold),
+			);
 		case 'SCOPE_GRAPH_FILTER':
 		case 'PROPERTY_GRAPH_FILTER':
 			return ast.target.kind === 'subquery' ? 1 + computeSyntacticDepth(ast.target.ast) : 0;
@@ -199,6 +206,13 @@ export function printAST(ast: SearchAST): string {
 		}
 		case 'COLLECTION_BLOCK':
 			return `${ast.collection} { ${printAST(ast.filter)} }`;
+		case 'THRESHOLD_COMPARE': {
+			const cond = `(${printAST(ast.condition)})`;
+			const thresh = printScalarExpr(ast.threshold);
+			return ast.conditionOnLeft
+				? `${cond} ${ast.operator} ${thresh}`
+				: `${thresh} ${ast.operator} ${cond}`;
+		}
 		case 'SCOPE_GRAPH_FILTER': {
 			const arrow = `${ast.direction === 'outgoing' ? '->' : '<-'}${ast.hops.raw}`;
 			const tgt =

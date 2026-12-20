@@ -5,6 +5,7 @@ import {
 	scaleDurationSpan,
 	subtractDateIntervals,
 } from '@core/search';
+import { type AnyUncertainDrop, isAnyUncertainDrop } from '@core/uncertain';
 import { toValue, type Context, type Operators } from 'liquidjs';
 import {
 	coerceToDurationSpan,
@@ -14,6 +15,7 @@ import {
 } from './duration-drop';
 import { evalLiquid4VLArithmetic } from './liquid-4vl-arithmetic';
 import { is4VLPredicateMode } from './liquid-4vl-tokens';
+import { evalUncertainLiquidArith } from './liquid-uncertain-eval';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
 	DurationLiteralToken,
@@ -77,7 +79,8 @@ function normalizeZero(n: number): number | null {
 	return n === 0 ? 0 : n;
 }
 
-type ResolvedArithResult = number | TemporalDrop | DurationDrop | DurationOffsetDrop | null;
+type ResolvedArithResult =
+	number | TemporalDrop | DurationDrop | DurationOffsetDrop | AnyUncertainDrop | null;
 
 function evalBinaryArithSync(
 	op: '*' | '/' | '%' | '+' | '-',
@@ -85,6 +88,9 @@ function evalBinaryArithSync(
 	rVal: unknown,
 	ctx: Context,
 ): ResolvedArithResult {
+	if (isAnyUncertainDrop(lVal) || isAnyUncertainDrop(rVal)) {
+		return evalUncertainLiquidArith(op, lVal, rVal, ctx);
+	}
 	const lDur = isDurationDropInstance(lVal);
 	const rDur = isDurationDropInstance(rVal);
 

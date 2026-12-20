@@ -1,5 +1,7 @@
 import { MAX_SAFE_EPOCH_MS, parseSingleTemporalAtom } from '@core/search';
+import { isAnyUncertainDrop } from '@core/uncertain';
 import { type Context, Drop, Token, TokenKind } from 'liquidjs';
+import { evaluateUncertainDotDotRange } from './uncertain-range-drop-eval';
 import { NumericIntervalDrop } from './numeric-interval-drop';
 import { installRhizomeKernelPatches } from './rhizome-kernel-patches';
 import {
@@ -13,9 +15,6 @@ import { readContextTemporalMeta } from './temporal-liquid-extensions';
 const FINITE_NUMBER_STRING_RE = /^[+-]?\d+(?:\.\d+)?$/;
 const RANGE_EVAL_META_SYMBOL = Symbol.for('rhizome.rangeEvalTokenMeta');
 
-/**
- * Metadata captured at tokenize time for a `lhs..rhs` or `(lhs..rhs)` range expression.
- */
 export interface RangeTokenMetadata {
 	readonly lhsRaw: string;
 	readonly rhsRaw: string;
@@ -24,16 +23,9 @@ export interface RangeTokenMetadata {
 	readonly isParenthesized: boolean;
 }
 
-/**
- * Parses `val` as a finite number only when `val` is an actual `number` or a non-empty
- * decimal numeric string. Returns `null` for `null`, `undefined`, booleans, `""`, objects,
- * `TemporalDrop`, and non-numeric strings.
- */
 export function parseFiniteRangeNumber(val: unknown): number | null {
 	const unwrapped = unwrapLiquidValue(val);
-	if (typeof unwrapped === 'number') {
-		return Number.isFinite(unwrapped) ? unwrapped : null;
-	}
+	if (typeof unwrapped === 'number') return Number.isFinite(unwrapped) ? unwrapped : null;
 	if (typeof unwrapped === 'string') {
 		const trimmed = unwrapped.trim();
 		if (trimmed.length > 0 && FINITE_NUMBER_STRING_RE.test(trimmed)) {
@@ -44,10 +36,6 @@ export function parseFiniteRangeNumber(val: unknown): number | null {
 	return null;
 }
 
-/**
- * Coerces a non-numeric range endpoint (`TemporalDrop` or non-empty temporal string)
- * into a `TemporalDrop`, returning `null` if it is not a valid temporal atom.
- */
 export function coerceNonNumericEndpointToTemporalDrop(
 	val: unknown,
 	timeZone: string,
@@ -149,6 +137,19 @@ class RangeRhsDrop extends Drop {
 
 		const lhsUnwrapped = unwrapLiquidValue(this.lhsVal);
 		const rhsUnwrapped = unwrapLiquidValue(effectiveRhsVal);
+		if (isAnyUncertainDrop(lhsUnwrapped) || isAnyUncertainDrop(rhsUnwrapped)) {
+			const { timeZone, referenceTimeMs, language } = readContextTemporalMeta(effectiveCtx);
+			return evaluateUncertainDotDotRange({
+				lhsUnwrapped,
+				rhsUnwrapped,
+				lhsRaw,
+				rhsRaw,
+				timeZone,
+				referenceTimeMs,
+				...(language ? { language } : {}),
+				coerceTemporal: coerceNonNumericEndpointToTemporalDrop,
+			});
+		}
 		const lhsNum = parseFiniteRangeNumber(lhsUnwrapped);
 		const rhsNum = parseFiniteRangeNumber(rhsUnwrapped);
 
@@ -308,7 +309,9 @@ export function createRangeEvaluationToken(
 		begin,
 		begin,
 		file,
-	) as Token & { content: unknown };
+	) as Token & {
+		content: unknown;
+	};
 	starterToken.content = new RangeLhsDrop(meta);
 
 	const propAccessToken = new ConcreteToken(

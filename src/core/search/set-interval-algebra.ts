@@ -4,8 +4,8 @@ import {
 	compareNumericIntervals,
 	compareScalarExprValues4VL,
 	type SetIntervalOperandShape,
+	type TemporalCoercionWithUncertainHook,
 } from './set-interval-values';
-import type { TemporalCoercionContext } from './target-coercion';
 import type { ParsedComparisonOperator, QueryBaseComparisonOperator } from './types';
 
 export { compareNumericIntervals, compareScalarExprValues4VL, type SetIntervalOperandShape };
@@ -86,7 +86,7 @@ function partitionOutcomes(opnd: SetIntervalOperandShape): PartitionedOutcomes {
 function evalScalarMemberOfSet(
 	needle: ScalarExprValue,
 	haystack: PartitionedOutcomes,
-	temporalCtx: TemporalCoercionContext,
+	temporalCtx: TemporalCoercionWithUncertainHook,
 	suppressCrossFamilyInvalid: boolean,
 ): Truth4VL {
 	if (haystack.values.length === 0) {
@@ -111,7 +111,7 @@ function evalSubset4VL(
 	pA: PartitionedOutcomes,
 	B: SetIntervalOperandShape,
 	pB: PartitionedOutcomes,
-	temporalCtx: TemporalCoercionContext,
+	temporalCtx: TemporalCoercionWithUncertainHook,
 ): Truth4VL {
 	const suppressCrossFamily = Boolean(
 		A.isHeterogeneousArrayLiteral || B.isHeterogeneousArrayLiteral,
@@ -142,7 +142,7 @@ function evalExistentialPairwise4VL(
 	coreOp: Exclude<QueryBaseComparisonOperator, '!=' | 'matches'>,
 	pL: PartitionedOutcomes,
 	pR: PartitionedOutcomes,
-	temporalCtx: TemporalCoercionContext,
+	temporalCtx: TemporalCoercionWithUncertainHook,
 	suppressCrossFamily: boolean,
 ): Truth4VL {
 	if (pL.values.length === 0 || pR.values.length === 0) {
@@ -177,7 +177,7 @@ export function evaluateUnifiedComparison4VL(
 	parsedOp: ParsedComparisonOperator,
 	lhs: SetIntervalOperandShape,
 	rhs: SetIntervalOperandShape,
-	temporalCtx: TemporalCoercionContext,
+	temporalCtx: TemporalCoercionWithUncertainHook,
 ): Truth4VL {
 	const pL = partitionOutcomes(lhs);
 	const pR = partitionOutcomes(rhs);
@@ -215,6 +215,11 @@ export function evaluateUnifiedComparison4VL(
 	const baseOp = parsedOp.baseOp;
 	if (baseOp === 'matches') return 'INVALID';
 
+	const effectiveTemporalCtx: TemporalCoercionWithUncertainHook =
+		baseOp === '!='
+			? { ...temporalCtx, strictUncertainTie: !temporalCtx.strictUncertainTie }
+			: temporalCtx;
+
 	const coreOp: Exclude<QueryBaseComparisonOperator, '!=' | 'matches'> =
 		baseOp === '!=' ? '==' : baseOp;
 	const suppressCrossFamily = Boolean(
@@ -229,20 +234,20 @@ export function evaluateUnifiedComparison4VL(
 		coreOp === '==' &&
 		(lhs.isExplicitSet || rhs.isExplicitSet || (lhs.isCollection && rhs.isCollection))
 	) {
-		const subAB = evalSubset4VL(lhs, pL, rhs, pR, temporalCtx);
-		const subBA = evalSubset4VL(rhs, pR, lhs, pL, temporalCtx);
+		const subAB = evalSubset4VL(lhs, pL, rhs, pR, effectiveTemporalCtx);
+		const subBA = evalSubset4VL(rhs, pR, lhs, pL, effectiveTemporalCtx);
 		truth = and4VL(subAB, subBA);
 	} else if (coreOp === 'in' && (rhs.isExplicitSet || lhs.isExplicitSet)) {
-		truth = evalSubset4VL(lhs, pL, rhs, pR, temporalCtx);
+		truth = evalSubset4VL(lhs, pL, rhs, pR, effectiveTemporalCtx);
 	} else if (coreOp === 'contains' && (lhs.isExplicitSet || rhs.isExplicitSet)) {
-		truth = evalSubset4VL(rhs, pR, lhs, pL, temporalCtx);
+		truth = evalSubset4VL(rhs, pR, lhs, pL, effectiveTemporalCtx);
 	} else if (coreOp === 'in' && rhs.isCollection) {
-		truth = evalSubset4VL(lhs, pL, rhs, pR, temporalCtx);
+		truth = evalSubset4VL(lhs, pL, rhs, pR, effectiveTemporalCtx);
 		if (truth === 'FALSE' && !lhs.isExplicitSet && isStringCollectionShape(rhs, pR)) {
 			truth = pL.values.every((lv) =>
 				pR.values.some(
 					(rv) =>
-						compareScalarExprValues4VL('in', lv, rv, temporalCtx, {
+						compareScalarExprValues4VL('in', lv, rv, effectiveTemporalCtx, {
 							suppressCrossFamilyInvalid: suppressCrossFamily,
 						}) === 'TRUE',
 				),
@@ -251,12 +256,12 @@ export function evaluateUnifiedComparison4VL(
 				: 'FALSE';
 		}
 	} else if (coreOp === 'contains' && lhs.isCollection) {
-		truth = evalSubset4VL(rhs, pR, lhs, pL, temporalCtx);
+		truth = evalSubset4VL(rhs, pR, lhs, pL, effectiveTemporalCtx);
 		if (truth === 'FALSE' && !rhs.isExplicitSet && isStringCollectionShape(lhs, pL)) {
 			truth = pR.values.every((rv) =>
 				pL.values.some(
 					(lv) =>
-						compareScalarExprValues4VL('contains', lv, rv, temporalCtx, {
+						compareScalarExprValues4VL('contains', lv, rv, effectiveTemporalCtx, {
 							suppressCrossFamilyInvalid: suppressCrossFamily,
 						}) === 'TRUE',
 				),
@@ -270,12 +275,34 @@ export function evaluateUnifiedComparison4VL(
 			!rhs.isExplicitSet &&
 			!lhs.isCollection &&
 			!rhs.isCollection &&
-			pL.values.every((v) => v.kind === 'temporal' || v.kind === 'numeric_interval') &&
-			pR.values.every((v) => v.kind === 'temporal' || v.kind === 'numeric_interval');
+			pL.values.every(
+				(v) =>
+					v.kind === 'temporal' ||
+					v.kind === 'numeric_interval' ||
+					v.kind === 'uncertain',
+			) &&
+			pR.values.every(
+				(v) =>
+					v.kind === 'temporal' ||
+					v.kind === 'numeric_interval' ||
+					v.kind === 'uncertain',
+			);
 		if (bothIntervalCapable && pL.values.length > 0 && pR.values.length > 0) {
-			truth = evalExistentialPairwise4VL(coreOp, pL, pR, temporalCtx, suppressCrossFamily);
+			truth = evalExistentialPairwise4VL(
+				coreOp,
+				pL,
+				pR,
+				effectiveTemporalCtx,
+				suppressCrossFamily,
+			);
 		} else if (!lhsIsSet && !rhsIsSet && pL.values.length <= 1 && pR.values.length <= 1) {
-			truth = evalExistentialPairwise4VL(coreOp, pL, pR, temporalCtx, suppressCrossFamily);
+			truth = evalExistentialPairwise4VL(
+				coreOp,
+				pL,
+				pR,
+				effectiveTemporalCtx,
+				suppressCrossFamily,
+			);
 		} else if (pL.values.length === 0 || pR.values.length === 0) {
 			truth = pL.hasInvalid || pR.hasInvalid ? 'INVALID' : 'FALSE';
 		} else {
@@ -287,7 +314,7 @@ export function evaluateUnifiedComparison4VL(
 						'==',
 						pL.values[i]!,
 						pR.values[j]!,
-						temporalCtx,
+						effectiveTemporalCtx,
 						{ suppressCrossFamilyInvalid: suppressCrossFamily },
 					);
 					if (t === 'TRUE') {
@@ -305,7 +332,13 @@ export function evaluateUnifiedComparison4VL(
 		}
 	} else {
 		if (lhs.isExplicitSet || rhs.isExplicitSet) return 'INVALID';
-		truth = evalExistentialPairwise4VL(coreOp, pL, pR, temporalCtx, suppressCrossFamily);
+		truth = evalExistentialPairwise4VL(
+			coreOp,
+			pL,
+			pR,
+			effectiveTemporalCtx,
+			suppressCrossFamily,
+		);
 	}
 
 	return baseOp === '!=' ? not4VL(truth) : truth;

@@ -1,7 +1,7 @@
+import { isAnyUncertainDrop } from '@core/uncertain';
 import {
 	AssignTag,
 	CaptureTag,
-	Drop,
 	evalToken,
 	Tag,
 	type Context,
@@ -20,85 +20,12 @@ import {
 	stripRawProtectionSentinels,
 } from './one-time-table-pipe-finalizer';
 import { assertWritableUserIdentifier } from './rhizome-context-scope';
+import { RhizomeIfTag } from './rhizome-if-tag';
+import { RhizomeLoopDrop, toLoopArray } from './rhizome-loop-drop';
 import { RhizomeRenderTag } from './rhizome-render-tag';
+import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
 
-/**
- * Read-only loop metadata Drop bound to `@loop` inside `{% for %}` blocks.
- */
-export class RhizomeLoopDrop extends Drop {
-	private idx = 0;
-	readonly #items: readonly unknown[];
-	public readonly length: number;
-	public readonly name: string;
-	public readonly parentloop: RhizomeLoopDrop | undefined;
-
-	public constructor(
-		length: number,
-		collectionName: string,
-		variableName: string,
-		parentloop?: RhizomeLoopDrop,
-		items: readonly unknown[] = [],
-	) {
-		super();
-		this.length = length;
-		this.name = `${variableName}-${collectionName}`;
-		this.parentloop = parentloop;
-		this.#items = items;
-	}
-
-	public advanceLoopIndex(): void {
-		this.idx++;
-	}
-
-	public prev(): unknown {
-		const val = this.idx > 0 ? this.#items[this.idx - 1] : undefined;
-		return val === undefined ? null : val;
-	}
-
-	public next(): unknown {
-		const val = this.idx + 1 < this.#items.length ? this.#items[this.idx + 1] : undefined;
-		return val === undefined ? null : val;
-	}
-
-	public index0(): number {
-		return this.idx;
-	}
-	public index(): number {
-		return this.idx + 1;
-	}
-	public first(): boolean {
-		return this.idx === 0;
-	}
-	public last(): boolean {
-		return this.idx === this.length - 1;
-	}
-	public rindex(): number {
-		return this.length - this.idx;
-	}
-	public rindex0(): number {
-		return this.length - this.idx - 1;
-	}
-	public override valueOf(): string {
-		return JSON.stringify(this);
-	}
-}
-
-function toLoopArray(val: unknown): unknown[] {
-	if (Array.isArray(val)) return val;
-	if (val === null || val === undefined || val === false || val === '') return [];
-	if (typeof val === 'object') {
-		if (
-			Symbol.iterator in val &&
-			typeof (val as Iterable<unknown>)[Symbol.iterator] === 'function'
-		) {
-			return [...(val as Iterable<unknown>)];
-		}
-		if (!(val instanceof Drop)) {
-			return Object.entries(val as Record<string, unknown>);
-		}
-	}
-	return [];
-}
+export { RhizomeLoopDrop };
 
 interface InternalLoopContext {
 	continueCalled?: boolean;
@@ -112,6 +39,16 @@ class RhizomeAssignTag extends AssignTag {
 		assertWritableUserIdentifier(key, "'{% assign %}' tag", (msg) =>
 			this.tokenizer.error(msg, token.begin),
 		);
+	}
+
+	public override *render(ctx: Context): Generator<unknown, void, unknown> {
+		const key = (this as unknown as { key: string }).key;
+		const popOwner = pushUncertainSeedOwner(ctx, `assign:${key}`);
+		try {
+			yield* super.render(ctx);
+		} finally {
+			popOwner();
+		}
 	}
 }
 
@@ -146,6 +83,14 @@ class RhizomeCaptureTag extends CaptureTag {
 	}
 }
 
+function exprLooksStaticallyUncertain(rawExpr: string): boolean {
+	// Strip quoted strings before checking for `~...~`, `| estimate`, or `| choose`
+	const stripped = rawExpr.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+	if (/(?:^|[^~])~[^~\r\n]+~(?![~])/.test(stripped)) return true;
+	if (/\|\s*(?:estimate|choose)\b/.test(stripped)) return true;
+	return false;
+}
+
 class RhizomeForTag extends Tag {
 	public readonly variable: string;
 	public readonly collection: ValueToken;
@@ -176,6 +121,15 @@ class RhizomeForTag extends Tag {
 			throw this.tokenizer.error(
 				`Missing collection expression after 'in' in '${token.getText()}'.`,
 			);
+		}
+		if (exprLooksStaticallyUncertain(collection.getText())) {
+			const err = this.tokenizer.error(
+				`Cannot iterate over an uncertain range '${collection.getText().trim()}' in '{% for %}'.`,
+				collection.begin,
+			) as Error & { hint?: string };
+			err.hint =
+				"Loops require deterministic bounds; summarize or filter uncertain values instead of looping over '~...~'.";
+			throw err;
 		}
 		this.collection = collection;
 
@@ -222,6 +176,14 @@ class RhizomeForTag extends Tag {
 	public *render(ctx: Context, emitter: Emitter): Generator<unknown, void, unknown> {
 		const renderer = this.liquid.renderer;
 		const rawCollection: unknown = yield evalToken(this.collection, ctx);
+		if (isAnyUncertainDrop(rawCollection)) {
+			const err = new Error(
+				`Cannot iterate over an uncertain range or probability '${this.collection.getText().trim()}' in '{% for %}'.`,
+			) as Error & { hint?: string };
+			err.hint =
+				"Loops require deterministic bounds; summarize or filter uncertain values instead of looping over '~...~'.";
+			throw err;
+		}
 		const items = toLoopArray(rawCollection);
 
 		if (items.length === 0) {
@@ -293,6 +255,7 @@ export function registerRhizomeCoreTagsAndPurge(liquid: Liquid): void {
 	liquid.registerTag('assign', RhizomeAssignTag);
 	liquid.registerTag('capture', RhizomeCaptureTag);
 	liquid.registerTag('for', RhizomeForTag);
+	liquid.registerTag('if', RhizomeIfTag);
 	liquid.registerTag('render', RhizomeRenderTag);
 	const tagMap = liquid.tags as unknown as Record<string, unknown>;
 	const BuiltinRawTag = tagMap['raw'] as

@@ -1,6 +1,7 @@
 import type { CstNode, ILexingError, IRecognitionException, IToken } from 'chevrotain';
 import { endOfInputSpan, mergeSpans, tokenToSpan } from './ast-lowering';
 import { LEGACY_SCOPE_MIGRATION_HINTS } from './collection-schema';
+import { formatTildeLexError } from './parser-tilde-diagnostics';
 import {
 	AtQuery,
 	AtThis,
@@ -93,6 +94,9 @@ export function formatLexError(input: string, err: ILexingError): SearchDiagnost
 			hint: `Add a matching closing ${ch} before the end of the line.`,
 			span,
 		};
+	}
+	if (ch === '~') {
+		return formatTildeLexError(input, err.offset, offsetToSpan);
 	}
 	return {
 		code: 'SYNTAX_ERROR',
@@ -254,22 +258,16 @@ export function detectTokenStreamMigrationErrors(
 
 export function measureSyntacticDepth(cst: CstNode): number {
 	const visit = (node: CstNode, depth: number): number => {
-		let nextDepth = depth;
-		if (
+		const isDepthStep =
 			node.name === 'parenthesized' ||
 			node.name === 'arrayLiteral' ||
 			node.name === 'subquery' ||
-			(node.name === 'notExpression' && (node.children.Not?.length ?? 0) > 0)
-		) {
-			nextDepth = depth + 1;
-		}
+			(node.name === 'notExpression' && (node.children.Not?.length ?? 0) > 0);
+		const nextDepth = isDepthStep ? depth + 1 : depth;
 		let max = nextDepth;
 		for (const elems of Object.values(node.children)) {
 			for (const elem of elems) {
-				if ('children' in elem) {
-					const d = visit(elem, nextDepth);
-					if (d > max) max = d;
-				}
+				if ('children' in elem) max = Math.max(max, visit(elem, nextDepth));
 			}
 		}
 		return max;

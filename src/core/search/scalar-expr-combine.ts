@@ -17,6 +17,7 @@ import {
 import { parseTemporalExpr } from './temporal';
 import { type DurationStep, shiftDateIntervalBySteps } from './temporal-shift';
 import type { DateInterval, QueryArithmeticOperator } from './types';
+import { evalUncertainBinaryPair } from './scalar-expr-uncertain-ops';
 
 export function coerceOutcomeValueToNumber(val: ScalarExprValue): number | null {
 	if (val.kind === 'number') return val.value;
@@ -59,6 +60,7 @@ export function evalBinaryScalarPair(
 	r: ScalarOutcome,
 	timeZone: string,
 	memo?: Parameters<typeof shiftDateIntervalBySteps>[4],
+	referenceTimeMs = 0,
 ): ScalarOutcome {
 	if (l.state === 'host_vacuous' || r.state === 'host_vacuous') {
 		return { state: 'host_vacuous' };
@@ -75,6 +77,10 @@ export function evalBinaryScalarPair(
 
 	const lv = l.value;
 	const rv = r.value;
+
+	if (lv.kind === 'uncertain' || rv.kind === 'uncertain') {
+		return evalUncertainBinaryPair(lv, op, rv, timeZone, memo, referenceTimeMs);
+	}
 
 	if (op === '%') {
 		if (lv.kind === 'duration' || rv.kind === 'duration') {
@@ -223,12 +229,15 @@ export function combineScalarOutcomes(
 	right: readonly ScalarOutcome[],
 	timeZone: string,
 	memo?: Parameters<typeof shiftDateIntervalBySteps>[4],
+	referenceTimeMs = 0,
 ): readonly ScalarOutcome[] {
 	if (left.length === 0 || right.length === 0) return [];
 	const out: ScalarOutcome[] = [];
 	for (let i = 0; i < left.length; i++) {
 		for (let j = 0; j < right.length; j++) {
-			out.push(evalBinaryScalarPair(left[i]!, op, right[j]!, timeZone, memo));
+			out.push(
+				evalBinaryScalarPair(left[i]!, op, right[j]!, timeZone, memo, referenceTimeMs),
+			);
 			if (out.length >= MAX_COMBINED_OUTCOMES) return out;
 		}
 	}

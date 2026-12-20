@@ -1,9 +1,3 @@
-import type {
-	FileScalarFieldName,
-	ObjectCollectionName,
-	StringCollectionName,
-} from './collection-schema';
-import type { EpistemicStateKeyword } from './epistemic-4vl';
 import {
 	TASK_PRIORITY_RANK,
 	type BacklinkRef,
@@ -25,8 +19,11 @@ import {
 	type TaskStatus,
 } from './normalized-document-types';
 import type { ProseIndex } from './prose-index';
-import type { DurationUnit } from './temporal-shift';
+import type { UncertainSpec } from '../uncertain/uncertain-spec';
+import type { SearchAST, SourceSpan } from './ast-types';
 
+export * from './ast-types';
+export type { UncertainSpec };
 export {
 	TASK_PRIORITY_RANK,
 	type BacklinkRef,
@@ -163,7 +160,7 @@ export type DateParseResult =
 			reason: 'REVERSED_RANGE';
 			leftRaw: string;
 			rightRaw: string;
-			hint: string | null; // e.g., "Use 2026-01-01..2026-10-01"
+			hint: string | null;
 	  };
 
 /**
@@ -171,6 +168,7 @@ export type DateParseResult =
  * Coercing a value for target type `T` MUST ONLY produce:
  * - `{ kind: 'null' }` (when input is `null` or `undefined`)
  * - `{ kind: 'invalid', raw, expectedType: T, reason, hint }` (when input is incompatible with `T`)
+ * - `{ kind: 'uncertain', spec, raw }` (when input is a valid domain-compatible static `~...~` uncertain range/event)
  * - `{ kind: 'text' }` (when `T` is `'text' | 'multitext'`)
  * - `{ kind: T }` (when `T` is `'number' | 'checkbox' | 'date' | 'datetime'`)
  */
@@ -179,6 +177,7 @@ export type TypedPropertyValue =
 	| { kind: 'number'; value: number; raw: string }
 	| { kind: 'checkbox'; value: boolean; raw: string }
 	| { kind: 'date' | 'datetime'; interval: DateInterval; raw: string }
+	| { kind: 'uncertain'; spec: UncertainSpec; raw: string }
 	| { kind: 'null' }
 	| {
 			kind: 'invalid';
@@ -192,304 +191,11 @@ export type TypedPropertyValue =
 			hint: string | null;
 	  };
 
-export type SanitizedScalar = string | number | boolean | null;
+export type SanitizedScalar = string | number | boolean | UncertainSpec | null;
 
 export type PropertySource = 'frontmatter' | 'dataview' | 'rhizome';
 
 export type TagSource = PropertySource | 'inline';
-
-// ============================================================================
-// AST, CONFIG, PREPARED QUERY & EVALUATION REPORT TYPES
-// ============================================================================
-
-/**
- * UTF-16 code-unit offsets and 1-based line/column coordinates.
- * `startOffset` is inclusive (0-based); `endOffset` is exclusive (0-based, `endOffset >= startOffset`).
- */
-export interface SourceSpan {
-	readonly startOffset: number;
-	readonly endOffset: number;
-	readonly startLine: number; // 1-based
-	readonly startColumn: number; // 1-based
-}
-
-export type SearchAST =
-	| MatchAllNode
-	| LogicalNode
-	| NotNode
-	| TagFilterNode
-	| SearchProseNode
-	| PredicateNode
-	| CollectionBlockNode
-	| ScopeGraphFilterNode
-	| PropertyGraphFilterNode;
-
-export interface MatchAllNode {
-	readonly type: 'MATCH_ALL';
-}
-
-export interface LogicalNode {
-	readonly type: 'LOGICAL';
-	readonly operator: 'AND' | 'OR';
-	readonly implicit?: boolean;
-	readonly parenthesized?: boolean;
-	readonly children: readonly SearchAST[];
-	readonly span?: SourceSpan;
-}
-
-export interface NotNode {
-	readonly type: 'NOT';
-	readonly child: SearchAST;
-	readonly span?: SourceSpan;
-}
-
-export interface TagFilterNode {
-	readonly type: 'TAG_FILTER';
-	/** Lowercased tag body without leading `#`. */
-	readonly tag: string;
-	readonly rawTag: string;
-	readonly span?: SourceSpan;
-}
-
-export type SearchProseItemAST =
-	| {
-			readonly kind: 'phrase';
-			readonly value: string;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'tag';
-			readonly tag: string;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  };
-
-export interface SearchProseNode {
-	readonly type: 'SEARCH_PROSE';
-	readonly items: readonly SearchProseItemAST[];
-	readonly near: number | null;
-	readonly fuzzy: boolean;
-	readonly span?: SourceSpan;
-}
-
-export type QuerySubjectAST =
-	| {
-			readonly kind: 'property';
-			readonly key: string;
-			readonly rawKey: string;
-			readonly explicitNamespace: boolean;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'classifier';
-			readonly rawClassifier: string;
-			readonly explicitNamespace: boolean;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'file_field';
-			readonly field: FileScalarFieldName;
-			readonly rawPath: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'string_collection';
-			readonly collection: StringCollectionName;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'object_collection';
-			readonly collection: ObjectCollectionName;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'collection_field';
-			readonly collection: ObjectCollectionName;
-			readonly field: string;
-			readonly rawPath: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'item_field';
-			readonly field: string;
-			readonly span?: SourceSpan;
-	  };
-
-import type {
-	NumericInterval,
-	ParsedComparisonOperator,
-	QueryBaseComparisonOperator,
-	QueryComparisonOperator,
-} from './comparison-operator';
-
-export type {
-	NumericInterval,
-	ParsedComparisonOperator,
-	QueryBaseComparisonOperator,
-	QueryComparisonOperator,
-};
-
-export type QueryArithmeticOperator = '*' | '/' | '%' | '+' | '-';
-
-export type QueryScalarExpr =
-	| { readonly kind: 'null'; readonly span?: SourceSpan }
-	| {
-			readonly kind: 'boolean';
-			readonly value: boolean;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'number';
-			readonly value: number;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'string';
-			readonly value: string;
-			readonly quoted: true;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'wikilink';
-			readonly target: string;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| { readonly kind: 'temporal'; readonly raw: string; readonly span?: SourceSpan }
-	| {
-			readonly kind: 'duration';
-			readonly amount: number;
-			readonly unit: DurationUnit;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'regex';
-			readonly pattern: string;
-			readonly flags: string;
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'subject';
-			readonly subject: QuerySubjectAST;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'this';
-			readonly raw: string;
-			readonly segments: readonly string[];
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'query';
-			readonly raw: string;
-			readonly queryName: string;
-			readonly segments: readonly string[];
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'binary';
-			readonly operator: QueryArithmeticOperator;
-			readonly lhs: QueryScalarExpr;
-			readonly rhs: QueryScalarExpr;
-			readonly parenthesized?: boolean;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'range';
-			readonly lhs: QueryScalarExpr;
-			readonly rhs: QueryScalarExpr;
-			readonly raw: string;
-			readonly parenthesized?: boolean;
-			readonly span?: SourceSpan;
-	  }
-	| {
-			readonly kind: 'array';
-			readonly elements: readonly QueryScalarExpr[];
-			readonly raw: string;
-			readonly span?: SourceSpan;
-	  };
-
-export type QueryRhsOperandAST = QueryScalarExpr;
-
-export type QueryPredicateOpAST =
-	| { readonly kind: 'bare'; readonly subject: QuerySubjectAST }
-	| {
-			readonly kind: 'epistemic';
-			readonly subject: QuerySubjectAST;
-			readonly state: EpistemicStateKeyword;
-			readonly negated: boolean;
-	  }
-	| {
-			readonly kind: 'compare';
-			readonly lhs: QueryScalarExpr;
-			readonly operator: QueryComparisonOperator;
-			readonly rhs: QueryScalarExpr;
-			readonly opSpan?: SourceSpan;
-	  };
-
-export interface PredicateNode {
-	readonly type: 'PREDICATE';
-	readonly predicate: QueryPredicateOpAST;
-	readonly span?: SourceSpan;
-}
-
-export interface CollectionBlockNode {
-	readonly type: 'COLLECTION_BLOCK';
-	readonly collection: ObjectCollectionName;
-	readonly rawCollection: string;
-	readonly filter: SearchAST;
-	readonly span?: SourceSpan;
-}
-
-export type GraphScopeName = 'links' | 'embeds' | 'backlinks';
-
-export type GraphDirection = 'outgoing' | 'incoming';
-
-export interface HopBounds {
-	readonly minHops: number;
-	readonly maxHops: number;
-	readonly unbounded: boolean;
-	readonly raw: string;
-}
-
-export type GraphTargetAST =
-	| { readonly kind: 'subquery'; readonly ast: SearchAST; readonly span?: SourceSpan }
-	| {
-			readonly kind: 'query_ref';
-			readonly raw: string;
-			readonly queryName: string;
-			readonly span?: SourceSpan;
-	  }
-	| { readonly kind: 'this_ref'; readonly raw: string; readonly span?: SourceSpan };
-
-export interface ScopeGraphFilterNode {
-	readonly type: 'SCOPE_GRAPH_FILTER';
-	readonly scope: GraphScopeName;
-	readonly rawScope: string;
-	readonly direction: GraphDirection;
-	readonly hops: HopBounds;
-	readonly target: GraphTargetAST;
-	readonly span?: SourceSpan;
-}
-
-export type PropertyGraphSelectorAST =
-	| { readonly kind: 'key'; readonly key: string; readonly rawKey: string }
-	| { readonly kind: 'classifier'; readonly rawClassifier: string };
-
-export interface PropertyGraphFilterNode {
-	readonly type: 'PROPERTY_GRAPH_FILTER';
-	readonly selector: PropertyGraphSelectorAST;
-	readonly direction: GraphDirection;
-	readonly hops: HopBounds;
-	readonly target: GraphTargetAST;
-	readonly span?: SourceSpan;
-}
 
 export type ScopeOperator = ':' | '=' | '==' | '!=' | '<' | '>' | '<=' | '>=';
 
@@ -541,18 +247,17 @@ export interface SearchDiagnostic {
 	span: SourceSpan | null;
 }
 
-/**
- * Per-pass evaluation context supplied by the adapter.
- *
- * @remarks
- * (design, 2026-11-18) Cached documents never carry backlinks, so evaluation reads a document's
- * backlinks through this context instead of from `doc.backlinks`. The accessor is lazy and
- * memoized by the adapter, so a pass that never references `backlinks` never projects anything.
- */
+export interface BorderlineUncertainNoteEntry {
+	readonly path: string;
+	readonly basename: string;
+	readonly matchProbability: number;
+}
+
 export interface DocumentEvaluationContext {
 	readonly backlinks: () => readonly BacklinkRef[];
 	readonly graphContext?: unknown;
 	readonly proseIndex?: ProseIndex | undefined;
+	readonly recordBorderlineUncertain?: (entry: BorderlineUncertainNoteEntry) => void;
 }
 
 export interface ScopeDefinition {
@@ -575,7 +280,6 @@ export interface ResolvedEngineConfig {
 	readonly __brand: 'ResolvedEngineConfig';
 	readonly timeZone: string;
 	readonly propertyTypes: Readonly<PropertyTypeRegistry>;
-	/** Deterministic fingerprint of `timeZone` + `propertyTypes` for verifying document normalization compatibility */
 	readonly normalizationFingerprint: string;
 	readonly getScope: (nameOrAlias: string) => ScopeDefinition | undefined;
 	readonly getAllScopeNames: () => readonly string[];
@@ -585,9 +289,6 @@ export type ConfigResult =
 	| { ok: true; config: ResolvedEngineConfig; diagnostics: readonly [] }
 	| { ok: false; config: null; diagnostics: readonly SearchDiagnostic[] };
 
-/**
- * Deeply frozen prepared query produced by `compileQuery`.
- */
 export interface PreparedQuery {
 	readonly __brand: 'PreparedQuery';
 	readonly ast: SearchAST;
@@ -604,11 +305,7 @@ export interface CompileResult {
 }
 
 export interface VaultEvaluationReport {
-	/** Matched documents in exact input vault order */
 	matches: NormalizedDocument[];
-	/**
-	 * All `DocumentDiagnostic` items from vault documents whose `propertyKey` was referenced
-	 * by at least one non-virtual `PropertyFilterNode` in `ast` (in document, occurrence, and value order).
-	 */
 	propertyDiagnostics: DocumentDiagnostic[];
+	borderlineUncertain?: readonly BorderlineUncertainNoteEntry[];
 }

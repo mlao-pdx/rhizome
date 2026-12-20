@@ -265,9 +265,9 @@ const RULE_METADATA = {
 			'Bracketed 1D set literal (`["lead", "qa"]`, `[1, 2, 3]`, `[[[Ada]], [[Grace]]]`) with optional trailing comma. Increments syntactic nesting depth by `+1`; nested `[...]` literals are rejected.',
 	},
 	scalarAtom: {
-		ebnf: 'ScalarAtom ::= Parenthesized | ArrayLiteral | Subject | "null" | BooleanLiteral | DurationLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
+		ebnf: 'ScalarAtom ::= Parenthesized | ArrayLiteral | Subject | "null" | BooleanLiteral | UncertainLiteral | DurationLiteral | PercentLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
 		description:
-			'Atomic scalar, `[...]` set literal, or parenthesized expression: `(...)`, `[...]`, `Subject`, `null`, boolean, 9-unit `DurationLiteral`, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`), string, contextual `/regex/imsu`, `[[wikilink]]`, `this.<path>`, or `query.<name>.<path>`.',
+			'Atomic scalar, `~...~` uncertain range/event, `[...]` set literal, or parenthesized expression: `(...)`, `[...]`, `Subject`, `null`, boolean, `~...~`, 9-unit `DurationLiteral`, postfix `<number>%` proportion, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`), string, contextual `/regex/imsu`, `[[wikilink]]`, `this.<path>`, or `query.<name>.<path>`.',
 	},
 	graphTarget: {
 		ebnf: 'GraphTarget ::= Subquery | QueryReference | ThisReference',
@@ -363,7 +363,15 @@ export function formatTokenPatternCell(pattern) {
 }
 
 export async function generateRailroadDocs() {
-	const jiti = createJiti(import.meta.url, { moduleCache: false });
+	const jiti = createJiti(import.meta.url, {
+		moduleCache: false,
+		alias: {
+			'@core': path.join(ROOT_DIR, 'src', 'core'),
+			'@ports': path.join(ROOT_DIR, 'src', 'ports'),
+			'@adapters': path.join(ROOT_DIR, 'src', 'adapters'),
+			'@ui': path.join(ROOT_DIR, 'src', 'ui'),
+		},
+	});
 	const { SearchParser, ALL_TOKENS, MAX_QUERY_LENGTH, MAX_SYNTACTIC_DEPTH } = await jiti.import(
 		path.join(ROOT_DIR, 'src', 'core', 'search', 'index.ts'),
 	);

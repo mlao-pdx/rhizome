@@ -258,7 +258,9 @@ describe('Query Explain Analysis, Plain-Language Phrasing & Nested Concepts', ()
 			REF_TIME_MS,
 			cfg.timeZone,
 		);
-		expect(conceptsCallout).toContain('> [!abstract]- Concepts Reference (11 topics)');
+		expect(conceptsCallout).toContain(
+			`> [!abstract]- Concepts Reference (${String(EXPLAIN_CONCEPT_ORDER.length)} topics)`,
+		);
 		expect(conceptsCallout).toContain('> > [!info]- Missing, Empty & Unusable Property Values');
 		expect(conceptsCallout).toContain(
 			'> > [!info]- Contextual Properties (`.(Key > Context)`)',

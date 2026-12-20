@@ -1,4 +1,5 @@
 import { BoundedLruMap } from '../cache/bounded-lru-map';
+import { isUncertainSpec, tryCoerceUncertainPropertyValue } from './property-uncertain-coercion';
 import { parseTemporalExpr } from './temporal';
 import {
 	type DateParseResult,
@@ -108,10 +109,6 @@ function invalidValue(
 	return { kind: 'invalid', raw, expectedType, reason, hint };
 }
 
-/**
- * Builds a `DocumentDiagnostic` from an `'invalid'` `TypedPropertyValue`, returning `null`
- * when `tv.kind !== 'invalid'`.
- */
 export function buildInvalidPropertyDiagnostic(
 	tv: TypedPropertyValue,
 	params: {
@@ -165,6 +162,9 @@ export function sanitizeScalar(item: unknown): { valid: boolean; scalar: Sanitiz
 	if (typeof item === 'number') {
 		return { valid: true, scalar: Number.isFinite(item) ? (item === 0 ? 0 : item) : null };
 	}
+	if (isUncertainSpec(item)) {
+		return { valid: true, scalar: item };
+	}
 	if (item instanceof Date) {
 		return { valid: true, scalar: Number.isNaN(item.getTime()) ? null : item.toISOString() };
 	}
@@ -178,6 +178,11 @@ export function sanitizeLineNumber(line: number | null | undefined): number | nu
 	return typeof line === 'number' && Number.isSafeInteger(line) && line >= 1 ? line : null;
 }
 
+export interface CoercePropertyOptions {
+	readonly allowUncertain?: boolean;
+	readonly explicitTextType?: boolean;
+}
+
 /**
  * Coerces a raw scalar value to a `TypedPropertyValue` for the given `ObsidianPropertyType`.
  * Non-throwing for JSON primitives, `undefined`, and standard `Date` instances.
@@ -186,8 +191,11 @@ export function coercePropertyValue(
 	val: unknown,
 	propType: ObsidianPropertyType,
 	timeZone: string,
+	options?: CoercePropertyOptions,
 ): TypedPropertyValue {
 	if (val === null || val === undefined || val === '') return NULL_TYPED_VALUE;
+	const uncertainTv = tryCoerceUncertainPropertyValue(val, propType, timeZone, options);
+	if (uncertainTv !== null) return uncertainTv;
 
 	switch (propType) {
 		case 'number': {
@@ -311,10 +319,6 @@ export function coercePropertyValue(
 	}
 }
 
-/**
- * Resolves the property type for a stored user property during document normalization.
- * Does not apply virtual `file.*` types to user-authored properties.
- */
 export function resolveUserPropertyType(
 	lowerKey: string,
 	normalizedRegistry: Readonly<PropertyTypeRegistry>,
@@ -326,10 +330,6 @@ export function resolveUserPropertyType(
 	return 'text';
 }
 
-/**
- * Resolves the property type for a query `PropertyFilterNode` (`[key op val]`).
- * Virtual `file.*` keys take precedence over user properties.
- */
 export function resolveQueryPropertyType(
 	lowerKey: string,
 	normalizedRegistry: Readonly<PropertyTypeRegistry>,
@@ -340,21 +340,10 @@ export function resolveQueryPropertyType(
 	return resolveUserPropertyType(lowerKey, normalizedRegistry);
 }
 
-/**
- * Returns `true` when a top-level property occurrence value is vacuous (`null`, `undefined`, or `""`).
- */
 export function isVacuousOccurrence(val: unknown): boolean {
 	return val === null || val === undefined || val === '';
 }
 
-/**
- * Merges a key-value pair onto `out` using the shared Collision Resolution Rule:
- * - Vacuous top-level values (`null`, `undefined`, `""`) normalize to `null` and act as
- *   identity elements on collision (`null ⊕ "a" = "a"`, `"a" ⊕ null = "a"`, `null ⊕ null = null`).
- * - Array values are shallow-copied and immediately mark `key` in `promotedKeys`, preserving
- *   any internal `null` or `""` elements verbatim.
- * - Two non-vacuous occurrences for the same `key` promote the target value to an array and append.
- */
 export function mergeKeyValue(
 	out: Record<string, unknown>,
 	promotedKeys: Set<string>,

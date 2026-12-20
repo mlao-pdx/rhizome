@@ -1,13 +1,12 @@
 import { Temporal } from '@js-temporal/polyfill';
 import {
 	compareDateIntervals,
-	type DateInterval,
 	formatEpochMsToMinuteIso,
-	MAX_SAFE_EPOCH_MS,
 	parseSingleTemporalAtom,
 	parseTemporalExpr,
-	wallClockToUtcMs,
-} from '@core/search';
+} from '../search/temporal';
+import { MAX_SAFE_EPOCH_MS, wallClockToUtcMs } from '../search/temporal-shift';
+import type { DateInterval } from '../search/types';
 import { Drop, toValue } from 'liquidjs';
 
 /**
@@ -349,7 +348,16 @@ export class TemporalDrop extends Drop implements Iterable<TemporalDrop> {
 	}
 }
 
+const UNCERTAIN_DROP_BRAND_SYMBOL = Symbol.for('rhizome.uncertainDropBrand');
+
 export function unwrapLiquidValue(val: unknown): unknown {
+	if (
+		typeof val === 'object' &&
+		val !== null &&
+		(val as Record<PropertyKey, unknown>)[UNCERTAIN_DROP_BRAND_SYMBOL] === true
+	) {
+		return val;
+	}
 	return toValue(val) as unknown;
 }
 

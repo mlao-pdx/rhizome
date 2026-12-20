@@ -1,5 +1,9 @@
 import { decodeQuotedString } from './literals';
 import {
+	isSingleTildeFramedCandidate,
+	parseStaticUncertainLiteral,
+} from '../uncertain/static-uncertain-parser';
+import {
 	assessIsoTemporalString,
 	parseFiniteJsonNumber,
 	resolveFrontmatterClassifierEntry,
@@ -79,6 +83,32 @@ export function parseFlatInlineArrayLiteral(
 				return null;
 			}
 			elements.push(decodeQuotedString(trimmed.slice(pos, closedAt + 1)));
+			pos = closedAt + 1;
+		} else if (firstCode === 0x7e /* ~ */) {
+			let q = pos + 1;
+			let closedAt = -1;
+			while (q < end) {
+				const c = trimmed.charCodeAt(q);
+				if (c === 0x7e /* ~ */) {
+					closedAt = q;
+					break;
+				}
+				if (c === 0x0a || c === 0x0d) {
+					return null;
+				}
+				q++;
+			}
+			if (closedAt === -1) {
+				return null;
+			}
+			const rawTilde = trimmed.slice(pos, closedAt + 1);
+			if (
+				!isSingleTildeFramedCandidate(rawTilde) ||
+				!parseStaticUncertainLiteral(rawTilde, { timeZone }).ok
+			) {
+				return null;
+			}
+			elements.push(rawTilde);
 			pos = closedAt + 1;
 		} else {
 			let q = pos;

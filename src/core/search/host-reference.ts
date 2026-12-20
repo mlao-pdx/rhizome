@@ -1,4 +1,6 @@
 import { compileClassifierSelector } from '../scanner/classifier-selector';
+import type { UncertainSeedTuple } from '../uncertain/qmc-shuffle';
+import { isUncertainSpec, type UncertainSpec } from '../uncertain/uncertain-spec';
 import { filterOccurrencesBySelector, mergeOccurrencesCollisionValue } from './epistemic-4vl';
 import { isClassifierSegment, unwrapClassifierSegment } from './literals';
 import { extractExtensionFromPath, extractFileNameFromPath } from './origin-resolver';
@@ -13,7 +15,11 @@ import {
 	type ObsidianPropertyType,
 } from './types';
 
-export type ResolvedHostScalar = string | number | boolean;
+export type ResolvedHostScalar =
+	| string
+	| number
+	| boolean
+	| { readonly spec: UncertainSpec; readonly seedTuple: UncertainSeedTuple };
 
 export type CoercedHostPropertyTarget =
 	| { readonly ok: true; readonly kind: 'number'; readonly rhsNum: number }
@@ -24,6 +30,12 @@ export type CoercedHostPropertyTarget =
 			readonly kind: 'text';
 			readonly rhsRaw: string;
 			readonly rhsLower: string;
+	  }
+	| {
+			readonly ok: true;
+			readonly kind: 'uncertain';
+			readonly spec: UncertainSpec;
+			readonly seedTuple: UncertainSeedTuple;
 	  }
 	| { readonly ok: false; readonly raw: string };
 
@@ -81,64 +93,59 @@ function lookupFileSegment(fileObj: Record<string, unknown>, segment: string): u
 }
 
 function lookupRootSegment(hostDoc: NormalizedDocument, segment: string): unknown {
-	switch (segment.toLowerCase()) {
-		case 'file':
-			return hostDoc.file;
-		case 'aliases':
-			return hostDoc.aliases;
-		case 'tags':
-			return hostDoc.tags;
-		case 'cssclasses':
-			return hostDoc.cssclasses;
-		case 'headings':
-			return hostDoc.headings;
-		case 'links':
-			return hostDoc.links;
-		case 'embeds':
-			return hostDoc.embeds;
-		case 'blocks':
-			return hostDoc.blocks;
-		case 'tasks':
-			return hostDoc.tasks;
-		case 'properties':
-			return getOrBuildFrozenProperties(hostDoc);
-		case 'locations':
-			return getOrBuildFrozenLocations(hostDoc);
-		case 'backlinks':
-			return hostDoc.backlinks ?? EMPTY_FROZEN_ARRAY;
-		default:
-			return undefined;
+	const key = segment.toLowerCase();
+	if (key === 'properties') return getOrBuildFrozenProperties(hostDoc);
+	if (key === 'locations') return getOrBuildFrozenLocations(hostDoc);
+	if (key === 'backlinks') return hostDoc.backlinks ?? EMPTY_FROZEN_ARRAY;
+	if (
+		key === 'file' ||
+		key === 'aliases' ||
+		key === 'tags' ||
+		key === 'cssclasses' ||
+		key === 'headings' ||
+		key === 'links' ||
+		key === 'embeds' ||
+		key === 'blocks' ||
+		key === 'tasks'
+	) {
+		return hostDoc[key];
 	}
+	return undefined;
 }
 
-function collectScalars(val: unknown, out: ResolvedHostScalar[]): boolean {
-	if (val === null || val === undefined || val === '') {
-		return true;
-	}
-	if (typeof val === 'string') {
-		out.push(val);
-		return true;
-	}
-	if (typeof val === 'boolean') {
+function collectScalars(
+	val: unknown,
+	out: ResolvedHostScalar[],
+	docPath: string,
+	propKey: string,
+): boolean {
+	if (val === null || val === undefined || val === '') return true;
+	if (typeof val === 'string' || typeof val === 'boolean') {
 		out.push(val);
 		return true;
 	}
 	if (typeof val === 'number') {
-		if (Number.isFinite(val)) {
-			out.push(val === 0 ? 0 : val);
-		}
+		if (Number.isFinite(val)) out.push(val === 0 ? 0 : val);
+		return true;
+	}
+	if (isUncertainSpec(val)) {
+		out.push({
+			spec: val,
+			seedTuple: {
+				kind: 'prop',
+				docPath,
+				lowerPropertyKey: propKey,
+				occurrenceIndex: out.length,
+			},
+		});
 		return true;
 	}
 	if (Array.isArray(val)) {
-		if (val.length === 0) return true;
 		for (const item of val) {
-			if (!collectScalars(item, out)) {
-				return false;
-			}
+			if (!collectScalars(item, out, docPath, propKey)) return false;
 		}
 		return true;
 	}
-	// Stopping on a plain object (e.g. `@this.file`, `@this.properties`, `@this.links.0`) is non-scalar
 	return false;
 }
 
@@ -227,7 +234,8 @@ export function resolveThisReference(
 	}
 
 	const values: ResolvedHostScalar[] = [];
-	const ok = collectScalars(current, values);
+	const leafKey = segments[segments.length - 1]?.toLowerCase() ?? 'value';
+	const ok = collectScalars(current, values, hostDoc.file.path, leafKey);
 	if (!ok || values.length === 0) {
 		return { resolved: false, values: [] };
 	}
@@ -244,6 +252,19 @@ export function coerceHostScalarForProperty(
 	timeZone: string,
 	referenceTimeMs: number,
 ): CoercedHostPropertyTarget {
+	if (typeof val === 'object') {
+		const dom = val.spec.domain;
+		const compatible =
+			(propType === 'number' && dom === 'number') ||
+			(propType === 'checkbox' && dom === 'boolean') ||
+			((propType === 'date' || propType === 'datetime') &&
+				(dom === 'date' || dom === 'datetime')) ||
+			propType === 'text' ||
+			propType === 'multitext';
+		return compatible
+			? { ok: true, kind: 'uncertain', spec: val.spec, seedTuple: val.seedTuple }
+			: { ok: false, raw: '~...~' };
+	}
 	const raw = String(val);
 	switch (propType) {
 		case 'number': {
@@ -299,36 +320,22 @@ export function coerceHostScalarForProperty(
 	}
 }
 
-/**
- * Preserves a resolved `@this.*` / `@query.*` scalar's own runtime domain (`number`,
- * `checkbox`, day-precision ISO `temporal`, or `text`) when compared against an unassigned
- * Open-World property.
- */
 export function coerceHostScalarForUnassignedProperty(
 	val: ResolvedHostScalar,
 	timeZone: string,
 ): Exclude<CoercedHostPropertyTarget, { readonly ok: false }> {
-	if (typeof val === 'number') {
-		const clean = val === 0 ? 0 : val;
-		return { ok: true, kind: 'number', rhsNum: clean };
+	if (typeof val === 'object') {
+		return { ok: true, kind: 'uncertain', spec: val.spec, seedTuple: val.seedTuple };
 	}
-	if (typeof val === 'boolean') {
-		return { ok: true, kind: 'checkbox', rhsBool: val };
-	}
+	if (typeof val === 'number') return { ok: true, kind: 'number', rhsNum: val === 0 ? 0 : val };
+	if (typeof val === 'boolean') return { ok: true, kind: 'checkbox', rhsBool: val };
 	if (assessIsoTemporalString(val, timeZone) !== null) {
 		const res = parseTemporalExpr(val, {
 			allowYearOnly: false,
 			allowRelative: false,
 			timeZone,
 		});
-		if (res.ok) {
-			return { ok: true, kind: 'temporal', rhsInterval: res.interval };
-		}
+		if (res.ok) return { ok: true, kind: 'temporal', rhsInterval: res.interval };
 	}
-	return {
-		ok: true,
-		kind: 'text',
-		rhsRaw: val,
-		rhsLower: val.toLowerCase(),
-	};
+	return { ok: true, kind: 'text', rhsRaw: val, rhsLower: val.toLowerCase() };
 }

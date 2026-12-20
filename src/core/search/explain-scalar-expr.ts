@@ -1,6 +1,9 @@
 import { compileClassifierSelector } from '../scanner/classifier-selector';
-import type { ObjectCollectionName } from './collection-schema';
-import { FILE_SCALAR_FIELD_TYPES, OBJECT_COLLECTION_SCHEMAS } from './collection-schema';
+import {
+	FILE_SCALAR_FIELD_TYPES,
+	OBJECT_COLLECTION_SCHEMAS,
+	type ObjectCollectionName,
+} from './collection-schema';
 import { parseComparisonOperator } from './comparison-operator';
 import {
 	describeClassifierPhrase,
@@ -9,13 +12,15 @@ import {
 } from './explain-concepts';
 import {
 	buildRegex101Url,
+	describeEpistemicState,
 	formatDateIntervalWindow,
 	formatInlineCode,
 	formatRhsOperandDisplay,
 	resolvePropertyTypeWithOrigin,
 } from './explain-helpers';
-import type { EpistemicStateKeyword } from './epistemic-4vl';
 import { resolveThisReference } from './host-reference';
+
+export { describeEpistemicState };
 import { compileScalarExpr } from './scalar-expr-plan';
 import { parseTemporalExpr } from './temporal';
 import type {
@@ -226,40 +231,13 @@ export function tryFoldStaticInterval(
 				ctx.hostDoc,
 				null,
 			);
-			if (c.tier === 1 && c.singleInterval !== null) {
+			if (c.tier === 1 && c.singleInterval !== null)
 				return { ...c.singleInterval, raw: formatRhsOperandDisplay(expr) };
-			}
 		} catch {
 			/* ignore */
 		}
 	}
 	return null;
-}
-
-export function describeEpistemicState(state: EpistemicStateKeyword, negated: boolean): string {
-	const table: Record<EpistemicStateKeyword, readonly [string, string]> = {
-		missing: [
-			'has no value or only empty values (`null`, `""`, or `[]`)',
-			'has at least one non-empty value',
-		],
-		present: [
-			'has at least one non-empty value',
-			'has no value or only empty values (`null`, `""`, or `[]`)',
-		],
-		null: [
-			'is explicitly set to an empty value (`null`, `""`, or `[]`)',
-			'is absent or has a non-empty value',
-		],
-		valid: [
-			'has a value that can be read cleanly as its expected type',
-			'is missing, empty, or could not be read as its expected type',
-		],
-		invalid: [
-			'has a value that could not be read as its expected type',
-			'is missing, empty, or can be read cleanly as its expected type',
-		],
-	};
-	return table[state][negated ? 1 : 0];
 }
 
 export function describeScalarExpr(
@@ -274,7 +252,11 @@ export function describeScalarExpr(
 		if (ctx.hostDoc === undefined) return `host value ${code}`;
 		const res = resolveThisReference(ctx.hostDoc, expr.segments);
 		if (!res.resolved) return `${code} (currently missing or empty on \`this\`)`;
-		return `${res.values.map((v) => formatInlineCode(String(v))).join(' | ')} (from ${code})`;
+		return `${res.values.map((v) => formatInlineCode(typeof v === 'object' ? '~...~' : String(v))).join(' | ')} (from ${code})`;
+	}
+	if (expr.kind === 'uncertain') {
+		ctx.concepts.add('uncertain-ranges');
+		return `uncertain range ${formatInlineCode(expr.raw)}`;
 	}
 	if (expr.kind === 'query') {
 		ctx.concepts.add('cross-query-waves');
@@ -292,9 +274,8 @@ export function describeScalarExpr(
 					ctx.hostDoc,
 					null,
 				);
-				if (c.tier === 1 && c.singleNumber !== null) {
+				if (c.tier === 1 && c.singleNumber !== null)
 					return `${rawCode} (\`= ${String(c.singleNumber)}\`)`;
-				}
 			} catch {
 				/* ignore */
 			}

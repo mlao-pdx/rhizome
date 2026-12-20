@@ -281,7 +281,7 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 	}
 
 	const tokenRe =
-		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?)|(@[a-zA-Z_][a-zA-Z0-9_.-]*|\.(?!\.)[a-zA-Z_][a-zA-Z0-9_-]*)|(\?(?:in|contains|overlaps)\??(?![a-zA-Z0-9_-])|\?matches(?![a-zA-Z0-9_-])|(?:in|contains|overlaps)\?(?![a-zA-Z0-9_-])|[a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
+		/(^[ \t]*#[^\r\n]*)|((?:@[a-zA-Z_][a-zA-Z0-9_.-]*|[a-zA-Z_][a-zA-Z0-9_.-]*)?\.\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\))|(\/(?:\\.|[^/\\\r\n])+\/[a-zA-Z]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(~[^~\r\n]+~(?![~]))|(\|\s*[a-zA-Z_][a-zA-Z0-9_-]*)|(\d{4}-(?:Q[1-4]|W\d{2}|\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?)(?![a-zA-Z0-9_:])|[+-]?\d+(?:ms|min|mo|y|q|w|d|h|m|s)\b|[+-]?\d+(?:\.\d+)?%?(?![a-zA-Z0-9_%}]))|(@[a-zA-Z_][a-zA-Z0-9_.-]*|\.(?!\.)[a-zA-Z_][a-zA-Z0-9_-]*)|(\?(?:in|contains|overlaps)\??(?![a-zA-Z0-9_-])|\?matches(?![a-zA-Z0-9_-])|(?:in|contains|overlaps)\?(?![a-zA-Z0-9_-])|[a-zA-Z_][a-zA-Z0-9_.-]*)/gim;
 	let match: RegExpExecArray | null;
 	while ((match = tokenRe.exec(inner)) !== null) {
 		if (match[1] !== undefined) {
@@ -302,21 +302,20 @@ function scanLiquidTagInner(inner: string, baseOffset: number, out: CodeBlockTok
 				tokenRe.lastIndex = match.index + 1;
 				continue;
 			}
-			out.push({
-				startOffset: tokStart,
-				endOffset: tokEnd,
-				kind: 'liquid-string',
-			});
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-string' });
 		} else if (match[4] !== undefined) {
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-string' });
 		} else if (match[5] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-filter' });
-		} else if (match[6] !== undefined) {
+			if (match.index > 0 && inner[match.index - 1] === '~') continue;
 			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-number' });
 		} else if (match[7] !== undefined) {
-			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-number' });
+		} else if (match[6] !== undefined) {
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-filter' });
 		} else if (match[8] !== undefined) {
-			const word = match[8];
+			out.push({ startOffset: tokStart, endOffset: tokEnd, kind: 'liquid-variable' });
+		} else if (match[9] !== undefined) {
+			const word = match[9];
 			const stripped = word.replace(/^\?|\?$/g, '');
 			const kind: CodeBlockTokenKind =
 				LIQUID_KEYWORDS.has(word) ||

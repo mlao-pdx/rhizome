@@ -16,31 +16,18 @@ import { NULL_MATCH_PROTO } from './types';
 const LINEAR_CLASSIFIER_META_RE = /[>\\]/;
 const INTERNAL_RHIZOME_LOWER = INTERNAL_RHIZOME_PROPERTY_KEY.toLowerCase();
 
-/**
- * Escapes linear context-path reserved characters (`\`, `>`) and boundary `U+0020`
- * spaces so a single `key` or `context` atom round-trips through `splitLinearContextPath()`.
- */
 export function escapeClassifierAtom(atom: string): string {
 	let out = '';
 	const lastIdx = atom.length - 1;
 	for (let i = 0; i <= lastIdx; i++) {
 		const ch = atom[i]!;
-		if (ch === '\\' || ch === '>') {
-			out += `\\${ch}`;
-		} else if (ch === ' ' && (i === 0 || i === lastIdx)) {
-			out += '\\ ';
-		} else {
-			out += ch;
-		}
+		if (ch === '\\' || ch === '>') out += `\\${ch}`;
+		else if (ch === ' ' && (i === 0 || i === lastIdx)) out += '\\ ';
+		else out += ch;
 	}
 	return out;
 }
 
-/**
- * Reconstructs a YAML frontmatter key string from a normalized property occurrence's
- * `(rawKey, contexts)` so re-normalizing the staged YAML reproduces the exact contextual,
- * verbatim (`propertyTypes`), or escaped occurrence without collapsing contexts.
- */
 export function formatFrontmatterClassifierKey(
 	rawKey: string,
 	contexts: readonly string[],
@@ -200,7 +187,15 @@ export function mergeFrontmatterOnlyFromDocument(
 		}
 		const yamlKey = formatFrontmatterClassifierKey(occ.rawKey, occ.contexts, propertyTypes);
 		if (isExcludedUserPropertyKey(yamlKey)) continue;
-		mergeKeyValue(fmProperties, promotedKeys, yamlKey, occ.rawValue);
+		const fmRawValue = Array.isArray(occ.rawValue)
+			? occ.rawValue.map((item, idx) => {
+					const tv = occ.typedValues[idx];
+					return tv?.kind === 'uncertain' ? tv.raw : item;
+				})
+			: occ.typedValues[0]?.kind === 'uncertain'
+				? occ.typedValues[0].raw
+				: occ.rawValue;
+		mergeKeyValue(fmProperties, promotedKeys, yamlKey, fmRawValue);
 		hasProps = true;
 	}
 	if (hasProps) {
@@ -208,14 +203,8 @@ export function mergeFrontmatterOnlyFromDocument(
 	}
 }
 
-/**
- * Returns `true` when `obj` is a structural `VaultQueryMatch` / host note object not backed
- * by `matchDocRegistry` (e.g., `NULL_MATCH_PROTO` hosts or structural test fixtures).
- */
 export function isStructuralNoteObject(obj: Readonly<Record<string, unknown>>): boolean {
-	if (Object.getPrototypeOf(obj) === NULL_MATCH_PROTO) {
-		return true;
-	}
+	if (Object.getPrototypeOf(obj) === NULL_MATCH_PROTO) return true;
 	return (
 		isPlainRecord(obj.file) &&
 		isPlainRecord(obj.properties) &&
@@ -227,11 +216,6 @@ export function isStructuralNoteObject(obj: Readonly<Record<string, unknown>>): 
 	);
 }
 
-/**
- * Copies strictly `source === 'frontmatter'` metadata from a structural `VaultQueryMatch`
- * note object (`locations.*` / `*Locations` + `cssclasses`), falling back to filtered
- * `obj.properties` + `obj.cssclasses` only for minimal mock note stubs with zero provenance carriers.
- */
 export function mergeFrontmatterOnlyFromStructuralNote(
 	nextFrontmatter: Record<string, unknown>,
 	clonedContainers: Set<Record<string, unknown>>,

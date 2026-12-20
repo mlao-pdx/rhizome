@@ -103,6 +103,7 @@ export type CompiledScalarExpr =
 			readonly lhs: CompiledScalarExpr;
 			readonly rhs: CompiledScalarExpr;
 			readonly timeZone: string;
+			readonly referenceTimeMs: number;
 			readonly closedWorldSubject: false;
 	  }
 	| {
@@ -112,6 +113,7 @@ export type CompiledScalarExpr =
 			readonly rhs: CompiledScalarExpr;
 			readonly raw: string;
 			readonly timeZone: string;
+			readonly referenceTimeMs: number;
 			readonly closedWorldSubject: false;
 	  }
 	| {
@@ -135,6 +137,7 @@ export type CompiledScalarExpr =
 			readonly lhs: CompiledScalarExpr;
 			readonly rhs: CompiledScalarExpr;
 			readonly timeZone: string;
+			readonly referenceTimeMs: number;
 			readonly closedWorldSubject: boolean;
 	  }
 	| {
@@ -144,6 +147,7 @@ export type CompiledScalarExpr =
 			readonly rhs: CompiledScalarExpr;
 			readonly raw: string;
 			readonly timeZone: string;
+			readonly referenceTimeMs: number;
 			readonly closedWorldSubject: boolean;
 	  }
 	| {
@@ -153,6 +157,21 @@ export type CompiledScalarExpr =
 			readonly closedWorldSubject: boolean;
 			readonly isExplicitSet: true;
 			readonly isHeterogeneousArrayLiteral: boolean;
+	  }
+	| {
+			readonly tier: 3;
+			readonly kind: 'tier3_uncertain';
+			readonly arity: 1 | 2 | 3;
+			readonly isPercentEvent: boolean;
+			readonly minExpr: CompiledScalarExpr | null;
+			readonly lowExpr: CompiledScalarExpr;
+			readonly likelyExpr: CompiledScalarExpr | null;
+			readonly highExpr: CompiledScalarExpr;
+			readonly maxExpr: CompiledScalarExpr | null;
+			readonly exprOrdinal: number;
+			readonly raw: string;
+			readonly timeZone: string;
+			readonly closedWorldSubject: false;
 	  };
 
 export type StaticExprDomainHint = 'number' | 'temporal' | 'duration' | 'checkbox' | 'text' | null;

@@ -7,6 +7,7 @@ import {
 	parseSingleTemporalAtom,
 } from '@core/search';
 import { attachTemplateTargetState } from './template-target-state';
+import { attachUncertainSeedState } from './uncertain-liquid-tokens';
 import {
 	type HeadingContextState,
 	isBareRelativeTemporalAtom,
@@ -239,6 +240,10 @@ export function buildRhizomeTemplateContext(
 	});
 
 	attachTemplateTargetState(root, referenceTimeMs, timeZone, runtimeContext);
+	attachUncertainSeedState(root, {
+		inlineSpanOrdinal: runtimeContext?.inlineSpanOrdinal ?? null,
+		ownerName: runtimeContext?.sourcePath ?? `block:${String(runtimeContext?.blockIndex ?? 0)}`,
+	});
 
 	const ensureDynamicTemporalKey = (target: Record<string, unknown>, prop: PropertyKey): void => {
 		if (

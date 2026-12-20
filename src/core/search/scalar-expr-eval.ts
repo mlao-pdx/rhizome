@@ -4,6 +4,7 @@ export {
 	tryEvalOrderingExtrema4VL,
 } from './scalar-expr-compare-4vl';
 export {
+	exprHasUncertainLiteral,
 	hasKnownDurationDomain,
 	hasKnownNumericDomain,
 	hasKnownTemporalDomain,

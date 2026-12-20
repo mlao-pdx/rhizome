@@ -1,0 +1,523 @@
+import { describe, expect, it } from 'vitest';
+import { scanNoteBody } from '../../src/core/scanner';
+import {
+	compileQuery,
+	evaluateVault,
+	EXPLAIN_CONCEPT_ORDER,
+	getOrBuildFrozenProperties,
+	initEngineConfig,
+	normalizeObsidianMetadata,
+	parseQuery,
+	type NormalizedDocument,
+} from '../../src/core/search';
+import {
+	buildConceptsReferenceCallout,
+	buildQueryExplainCallouts,
+	evaluateInlineRhizomeExpression,
+	projectVaultQueryMatch,
+	renderRhizomeTemplate,
+} from '../../src/core/templates';
+import {
+	calibratePert90,
+	calibrateUniform90,
+	countSpecVsScalarMatches,
+	evaluateSpecPairWithPreFilter,
+	hashUncertainSeedTuple,
+	inflateUncertainSpec,
+	inverseRegularizedIncompleteBeta,
+	isUncertainSpec,
+	lnBeta,
+	materializeSpecSamples,
+	parseStaticUncertainLiteral,
+	regularizedIncompleteBeta,
+	UNCERTAIN_SCENARIO_COUNT,
+	UncertainNumber,
+	UncertainSpec,
+} from '../../src/core/uncertain';
+
+const REF_MS = Date.parse('2027-03-01T12:00:00.000Z');
+
+const cfgRes = initEngineConfig({
+	timeZone: 'UTC',
+	propertyTypes: {
+		effort: 'number',
+		finish: 'date',
+		confident: 'checkbox',
+		summary: 'text',
+		tags_list: 'multitext',
+	},
+});
+if (!cfgRes.ok) throw new Error('Expected valid config');
+const CFG = cfgRes.config;
+
+function makeDoc(
+	basename: string,
+	fm: Record<string, unknown> = {},
+	body = '',
+): NormalizedDocument {
+	const scanned = scanNoteBody(body);
+	return normalizeObsidianMetadata(
+		{
+			path: `Projects/${basename}.md`,
+			name: `${basename}.md`,
+			basename,
+			extension: 'md',
+			parent: { path: 'Projects' },
+			stat: { ctime: REF_MS, mtime: REF_MS, size: body.length + 64 },
+		},
+		{ frontmatter: fm },
+		CFG,
+		scanned.inlineProperties,
+		undefined,
+		scanned.tasks,
+	);
+}
+
+describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
+	it('calibrates 90% uniform and Beta-PERT ranges accurately to < 1e-12 and packs 48-byte UncertainSpec', () => {
+		// Lentz & Newton-bisection round-trip accuracy
+		for (const [v, w] of [
+			[1, 1],
+			[3, 3],
+			[1.2, 4.8],
+			[4.9, 1.1],
+			[1.0001, 4.9999],
+		] as const) {
+			const lnb = lnBeta(v, w);
+			for (const p of [0.001, 0.05, 0.25, 0.5, 0.75, 0.95, 0.999]) {
+				const q = inverseRegularizedIncompleteBeta(p, v, w, lnb);
+				const back = regularizedIncompleteBeta(q, v, w);
+				expect(Math.abs(back - p)).toBeLessThan(1e-12);
+			}
+		}
+
+		// Uniform 90% calibration: ~10, 28~ has tail = 18/18 = 1 -> [9, 29]
+		const uni = calibrateUniform90(10, 28);
+		expect(uni.trueLow).toBeCloseTo(9, 12);
+		expect(uni.trueHigh).toBeCloseTo(29, 12);
+
+		// Asymmetric Beta-PERT calibration: ~8, 12, 20~ recovers P5 = 8 and P95 = 20
+		const pert = calibratePert90(8, 12, 20);
+		expect(pert.v + pert.w).toBeCloseTo(6, 12);
+		const lnb = lnBeta(pert.v, pert.w);
+		const span = pert.trueHigh - pert.trueLow;
+		const p5 =
+			pert.trueLow + inverseRegularizedIncompleteBeta(0.05, pert.v, pert.w, lnb) * span;
+		const p95 =
+			pert.trueLow + inverseRegularizedIncompleteBeta(0.95, pert.v, pert.w, lnb) * span;
+		expect(p5).toBeCloseTo(8, 9);
+		expect(p95).toBeCloseTo(20, 9);
+
+		// 48-byte UncertainSpec binary footprint & wall clipping
+		const parsed = parseStaticUncertainLiteral('~10|12, 15, 30|32~');
+		expect(parsed.ok).toBe(true);
+		if (!parsed.ok) return;
+		expect(parsed.spec.byteLength).toBe(48);
+		expect(parsed.spec.buffer.byteLength).toBe(48);
+		expect(parsed.spec.domain).toBe('number');
+		expect(parsed.spec.arity).toBe(3);
+		expect(parsed.spec.min).toBeCloseTo(10, 4);
+		expect(parsed.spec.max).toBeCloseTo(32, 4);
+
+		const samples = materializeSpecSamples(
+			parsed.spec,
+			hashUncertainSeedTuple({
+				kind: 'local',
+				ownerName: 'test',
+				exprOrdinal: 0,
+				hitCount: 0,
+			}),
+		);
+		expect(samples.length).toBe(UNCERTAIN_SCENARIO_COUNT);
+		for (let i = 0; i < samples.length; i++) {
+			expect(samples[i]!).toBeGreaterThanOrEqual(10);
+			expect(samples[i]!).toBeLessThanOrEqual(32);
+		}
+	});
+
+	it('indexes compact 48-byte UncertainSpec across YAML, Rhizome inline carriers, and [...] arrays while keeping Dataview and explicit text literal', () => {
+		const doc = makeDoc(
+			'Carriers',
+			{
+				effort: '~8, 12, 20~',
+				finish: '~2027-03-05, 2027-03-10, 2027-03-20~',
+				confident: '~75%~',
+				summary: '~8, 12, 20~',
+				inferred_num: '~10, 30~',
+			},
+			[
+				'%%.inline_est:: ~5, 15~%%',
+				'%%!inline_arr:: [~1, 3~, ~4, 8~]%%',
+				'%%~pair_est::%%~2d, 5d~%%%%',
+				'- bare_est:: ~10%, 25%~',
+				'[dv_est:: ~10, 20~]',
+			].join('\n'),
+		);
+
+		const props = getOrBuildFrozenProperties(doc);
+		expect(isUncertainSpec(props['effort'])).toBe(true);
+		expect((props['effort'] as UncertainSpec).byteLength).toBe(48);
+		expect(isUncertainSpec(props['finish'])).toBe(true);
+		expect(isUncertainSpec(props['confident'])).toBe(true);
+		// Explicit text property stays literal string
+		expect(props['summary']).toBe('~8, 12, 20~');
+		// Unassigned Rung-2 / Rung-3 carriers parse into 48-byte UncertainSpec
+		expect(isUncertainSpec(props['inferred_num'])).toBe(true);
+		expect(isUncertainSpec(props['inline_est'])).toBe(true);
+		expect(Array.isArray(props['inline_arr'])).toBe(true);
+		expect((props['inline_arr'] as unknown[]).every((el) => isUncertainSpec(el))).toBe(true);
+		expect(isUncertainSpec(props['pair_est'])).toBe(true);
+		expect(isUncertainSpec(props['bare_est'])).toBe(true);
+		// Legacy Dataview `[k:: ~10, 20~]` remains plain text
+		expect(props['dv_est']).toBe('~10, 20~');
+	});
+
+	it('preserves statistical independence for identical ranges across distinct notes/exprs while keeping same-variable algebra exact', async () => {
+		const spec = new UncertainSpec({
+			domain: 'number',
+			arity: 2,
+			min: null,
+			low: 10,
+			likely: null,
+			high: 30,
+			max: null,
+		});
+		const a = inflateUncertainSpec(
+			spec,
+			{ kind: 'prop', docPath: 'Notes/A.md', lowerPropertyKey: 'effort', occurrenceIndex: 0 },
+			{ timeZone: 'UTC' },
+		) as UncertainNumber;
+		const b = inflateUncertainSpec(
+			spec,
+			{ kind: 'prop', docPath: 'Notes/B.md', lowerPropertyKey: 'effort', occurrenceIndex: 0 },
+			{ timeZone: 'UTC' },
+		) as UncertainNumber;
+
+		// Independent variance addition: Var(A + B) ≈ Var(A) + Var(B), whereas Var(A + A) = 4 * Var(A)
+		const sumIndep = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+		const diffSelf = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+			sumIndep[i] = a.samples[i]! + b.samples[i]!;
+			diffSelf[i] = a.samples[i]! - a.samples[i]!;
+		}
+		const sumDrop = new UncertainNumber(sumIndep);
+		const doubleADrop = new UncertainNumber(a.samples.map((x) => x * 2));
+		// Independent 90% spread is narrower (~sqrt(2)) than perfectly correlated 2*A
+		expect(sumDrop.p95 - sumDrop.p5).toBeLessThan((doubleADrop.p95 - doubleADrop.p5) * 0.8);
+		expect(diffSelf.every((v) => v === 0)).toBe(true);
+
+		// Template check: `x - x` has zero spread, whereas `~10, 30~ - ~10, 30~` has positive spread
+		const tpl = [
+			'{%- assign x = ~10, 30~ -%}',
+			'{%- assign self_diff = x - x -%}',
+			'{%- assign two_diff = ~10, 30~ - ~10, 30~ -%}',
+			'self={{ self_diff.min }},{{ self_diff.max }}|indep={{ (two_diff.p95 - two_diff.p5) > 10 }}',
+		].join('\n');
+		const rendered = await renderRhizomeTemplate(tpl, { runQueries: async () => ({}) });
+		expect(rendered.ok, JSON.stringify(rendered.diagnostics)).toBe(true);
+		expect(rendered.markdown.trim()).toBe('self=0,0|indep=true');
+	});
+
+	it('evaluates Cantelli pre-filter, >= 50% collapse, exact 50% not complement, explicit (cond) >= 90% thresholds, and borderline notices', async () => {
+		const docs = [
+			makeDoc('Fast', {
+				effort: '~2, 5~',
+				finish: '~2027-03-02, 2027-03-08~',
+				confident: '~85%~',
+			}),
+			makeDoc('CoinFlip', {
+				effort: '~10, 20~',
+				finish: '~2027-03-10, 2027-03-20~',
+				confident: '~50%~',
+			}),
+			makeDoc('Slow', {
+				effort: '~25, 40~',
+				finish: '~2027-04-01, 2027-04-15~',
+				confident: '~15%~',
+			}),
+			makeDoc('Missing', {}),
+		];
+
+		// Bare `>= 50%` collapse: CoinFlip (~10, 20~ <= 15) has exact 50.0% (1000/2000) match -> TRUE
+		const bareQ = compileQuery('.effort <= 15', CFG, REF_MS);
+		expect(bareQ.executable).toBe(true);
+		const bareEval = evaluateVault(docs, bareQ.prepared!);
+		expect(bareEval.matches.map((d) => d.file.basename)).toEqual(['Fast', 'CoinFlip']);
+		// CoinFlip sits in 40%–60% borderline zone
+		expect(bareEval.borderlineUncertain?.map((b) => b.basename)).toEqual(['CoinFlip']);
+
+		// Negated `not (.effort <= 15)`: Missing is VACUOUS -> not VACUOUS is VACUOUS -> excluded by WHERE;
+		// CoinFlip (50.0% = 1000/2000) flips cleanly to FALSE under `not`!
+		const notBareQ = compileQuery('not (.effort <= 15)', CFG, REF_MS);
+		const notBareEval = evaluateVault(docs, notBareQ.prepared!);
+		expect(notBareEval.matches.map((d) => d.file.basename)).toEqual(['Slow']);
+
+		// Explicit confidence threshold: `(.effort <= 15) >= 90%` keeps only Fast (100% >= 90%) and emits NO borderline notice
+		const threshQ = compileQuery('(.effort <= 15) >= 90%', CFG, REF_MS);
+		expect(threshQ.executable, JSON.stringify(threshQ.diagnostics)).toBe(true);
+		const threshEval = evaluateVault(docs, threshQ.prepared!);
+		expect(threshEval.matches.map((d) => d.file.basename)).toEqual(['Fast']);
+		expect(threshEval.borderlineUncertain).toBeUndefined();
+
+		// Bare UncertainBoolean property `.confident`: Fast (85%) and CoinFlip (50%) match; `not .confident` matches Slow (15%)
+		const confQ = compileQuery('.confident', CFG, REF_MS);
+		expect(evaluateVault(docs, confQ.prepared!).matches.map((d) => d.file.basename)).toEqual([
+			'Fast',
+			'CoinFlip',
+		]);
+		const notConfQ = compileQuery('not .confident', CFG, REF_MS);
+		expect(evaluateVault(docs, notConfQ.prepared!).matches.map((d) => d.file.basename)).toEqual(
+			['Slow'],
+		);
+
+		// Explain callout surfaces borderline uncertain notice on bare query, and omits it on explicit threshold query
+		const dummySpan = { startOffset: 0, endOffset: 1, startLine: 1, startColumn: 1 };
+		const explainCallouts = buildQueryExplainCallouts({
+			queries: [
+				{
+					name: 'bare_q',
+					query: '.effort <= 15',
+					cutoff: 5_000,
+					explicitCutoff: false,
+					headerSpan: dummySpan,
+					bodySpan: dummySpan,
+					fullSpan: dummySpan,
+					file: null,
+				},
+				{
+					name: 'strict_q',
+					query: '(.effort <= 15) >= 90%',
+					cutoff: 5_000,
+					explicitCutoff: false,
+					headerSpan: dummySpan,
+					bodySpan: dummySpan,
+					fullSpan: dummySpan,
+					file: null,
+				},
+			],
+			resolvedConfig: CFG,
+			referenceTimeMs: REF_MS,
+			isNewNoteMode: false,
+			metricsByName: new Map(),
+			coercionDocuments: docs,
+		});
+		expect(explainCallouts.callouts[0]).toContain('borderline uncertain match');
+		expect(explainCallouts.callouts[0]).toContain('Borderline Uncertain Matches');
+		expect(explainCallouts.callouts[1]).not.toContain('Borderline Uncertain Matches');
+		expect(explainCallouts.triggeredConcepts.has('uncertain-ranges')).toBe(true);
+		expect(explainCallouts.triggeredConcepts.has('uncertain-thresholds')).toBe(true);
+
+		// Verify O(log N) scalar count and Cantelli short-circuit
+		const specLow = parseStaticUncertainLiteral('~2, 5~');
+		const specHigh = parseStaticUncertainLiteral('~50, 80~');
+		if (specLow.ok && specHigh.ok) {
+			expect(countSpecVsScalarMatches(specLow.spec, '<=', 10)).toBe(2000);
+			const pre = evaluateSpecPairWithPreFilter(
+				specLow.spec,
+				{ kind: 'local', ownerName: 'q', exprOrdinal: 0, hitCount: 0 },
+				specHigh.spec,
+				{ kind: 'local', ownerName: 'q', exprOrdinal: 1, hitCount: 0 },
+				'<=',
+				0.9,
+			);
+			expect(pre.decidedBy).toBe('interval');
+			expect(pre.result).toBe(true);
+		}
+	});
+
+	it('evaluates 4-bucket UncertainBoolean, total-function A / B zero resampling, lhs..rhs triangle conditioning, and {% for %} loop rejection', async () => {
+		const tpl = [
+			'{%- assign win = ~10, 30~ in 15..25 -%}',
+			'sum4={{ (win.match + win.early + win.late + win.both) | round: 4 }}',
+			'buckets={{ win.match > 0 and win.early > 0 and win.late > 0 }}',
+			'{%- assign denom_with_zero = ~-10, 10~ | round: 0 -%}',
+			'{%- assign ratio = 100 / ~-5, 15~ -%}',
+			'ratio_finite={{ ratio.p50 != null }}',
+			'{%- assign zero_div = 100 / (~0|0, 1~ * 0) -%}',
+			'zero_div_null={{ zero_div == null }}',
+			'{%- assign overlap_rng = ~10, 25~..~20, 35~ -%}',
+			'rng_valid={{ overlap_rng.min <= overlap_rng.max and overlap_rng.width.min >= 0 }}',
+		].join('\n');
+		const res = await renderRhizomeTemplate(tpl, { runQueries: async () => ({}) });
+		expect(res.ok, JSON.stringify(res.diagnostics)).toBe(true);
+		expect(res.markdown).toContain('sum4=1');
+		expect(res.markdown).toContain('buckets=true');
+		expect(res.markdown).toContain('ratio_finite=true');
+		expect(res.markdown).toContain('zero_div_null=true');
+		expect(res.markdown).toContain('rng_valid=true');
+
+		// Pass-1 `{% for x in ~1, 5~ %}` fails cleanly with TEMPLATE_SYNTAX_ERROR and actionable hint
+		const badFor = await renderRhizomeTemplate('{% for x in ~1, 5~ %}{{ x }}{% endfor %}', {
+			runQueries: async () => ({}),
+		});
+		expect(badFor.ok).toBe(false);
+		expect(badFor.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect(badFor.diagnostics[0]?.hint).toContain('Loops require deterministic bounds');
+
+		// Pass-2 dynamic `{% for x in dyn_unc %}` fails cleanly with TEMPLATE_RENDER_ERROR
+		const badDynFor = await renderRhizomeTemplate(
+			'{% assign dyn_unc = ~1, 5~ %}{% for x in dyn_unc %}{{ x }}{% endfor %}',
+			{ runQueries: async () => ({}) },
+		);
+		expect(badDynFor.ok).toBe(false);
+		expect(badDynFor.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+		expect(badDynFor.diagnostics[0]?.hint).toContain('Loops require deterministic bounds');
+
+		// Rename, whitespace, & new-assign-above seed invariance
+		const tplSeedA =
+			'{% assign target = ~10, 30~ %}{{ target.samples[0] }}|{{ (~5, 15~).p50 }}';
+		const tplSeedB = [
+			'{% assign newly_inserted = ~1, 100~ %}',
+			'   {% assign   target = ~10, 30~ %}   ',
+			'{{ target.samples[0] }}|{{ (~5, 15~).p50 }}',
+		].join('\n');
+		const seedRenderA = await renderRhizomeTemplate(tplSeedA, {
+			runQueries: async () => ({}),
+			runtimeContext: { sourcePath: 'FolderA/Note1.md', timeZone: 'UTC' },
+		});
+		const seedRenderB = await renderRhizomeTemplate(tplSeedB, {
+			runQueries: async () => ({}),
+			runtimeContext: { sourcePath: 'MovedFolder/RenamedNote.md', timeZone: 'UTC' },
+		});
+		expect(seedRenderA.ok).toBe(true);
+		expect(seedRenderB.ok).toBe(true);
+		expect(seedRenderA.markdown.trim()).toBe(seedRenderB.markdown.trim());
+
+		// Inline `◊` expression evaluates uncertain ranges, percentage literals, bare ~...~ / ~75%~, and ternary `| choose:`
+		const inlineRes = evaluateInlineRhizomeExpression(
+			'((~10, 20~ <= 15) | choose: ~2, 4~, ~10, 20~).p50 | round',
+			null,
+			{ inlineSpanOrdinal: 0, referenceTimeMs: REF_MS, timeZone: 'UTC' },
+		);
+		expect(inlineRes.ok).toBe(true);
+		expect(Number(inlineRes.ok ? inlineRes.markdown : 'NaN')).toBeGreaterThanOrEqual(2);
+
+		const inlineBareBool = evaluateInlineRhizomeExpression('~75%~', null, {
+			inlineSpanOrdinal: 1,
+			referenceTimeMs: REF_MS,
+			timeZone: 'UTC',
+		});
+		expect(inlineBareBool).toEqual({ ok: true, markdown: '75%' });
+
+		const inlineBareRange = evaluateInlineRhizomeExpression('~10, 30~', null, {
+			inlineSpanOrdinal: 2,
+			referenceTimeMs: REF_MS,
+			timeZone: 'UTC',
+		});
+		expect(inlineBareRange.ok).toBe(true);
+		expect(inlineBareRange.ok ? inlineBareRange.markdown : '').toContain('..');
+	});
+
+	it('streams lifted reducers (sum, avg, min, max, group, cumulative, pivot), sorts deterministically, and evaluates | estimate and | choose:', async () => {
+		const docs = [
+			makeDoc('A', { effort: '~8, 12, 20~' }),
+			makeDoc('B', { effort: '~8, 12, 20~' }),
+			makeDoc('C', { effort: 10 }),
+			makeDoc('D', { effort: '~5, 10~' }),
+			makeDoc('E', { effort: '~15, 25~' }),
+		];
+		const matches = docs.map((d) => projectVaultQueryMatch(d));
+
+		const tpl = [
+			'{%- query tasks -%}{%- endquery -%}',
+			'{%- assign total = query.tasks | sum: .effort -%}',
+			'{%- assign mean_eff = query.tasks | avg: .effort -%}',
+			'{%- assign sorted = query.tasks | sort: .effort -%}',
+			'{%- assign history = [3d, 5d, 8d] | estimate -%}',
+			'{%- assign cold_start = [3d, 5d] | estimate -%}',
+			'{%- assign fallback = [3d, 5d] | estimate | default: ~2d, 4d, 8d~ -%}',
+			'{%- assign branched = (~75%~) | choose: ~2, 4~, ~20, 30~ -%}',
+			'{%- assign crisp_branch = false | choose: 100, 42 -%}',
+			'total_ok={{ total.p50 > 40 and total.p95 > total.p5 }}',
+			'avg_ok={{ mean_eff.p50 > 8 }}',
+			'sorted={{ sorted | map: file.basename | join: "," }}',
+			'hist_single_scale={{ history.p50 >= 3d and history.p50 <= 9d }}|cold={{ cold_start == null }}|fb={{ fallback.p50 == 4d or fallback.p50 == 5d }}',
+			'branched_ok={{ branched.p50 < 10 and branched.p95 >= 20 }}|crisp={{ crisp_branch }}',
+		].join('\n');
+
+		const res = await renderRhizomeTemplate(tpl, {
+			runQueries: async () => ({ tasks: matches }),
+			runtimeContext: { referenceTimeMs: REF_MS, timeZone: 'UTC', resolvedConfig: CFG },
+		});
+		expect(res.ok, JSON.stringify(res.diagnostics)).toBe(true);
+		expect(res.markdown).toContain('total_ok=true');
+		expect(res.markdown).toContain('avg_ok=true');
+		expect(res.markdown).toContain('sorted=D,C,A,B,E');
+		expect(res.markdown).toContain('hist_single_scale=true|cold=true|fb=true');
+		expect(res.markdown).toContain('branched_ok=true|crisp=42');
+
+		// Discrete categorical filters (`| group:`, `| unique:`, `| pivot:` row/col) reject uncertain keys with actionable hint,
+		// while `| group: .owner, sum: .effort` with a crisp key and uncertain rollup succeeds!
+		for (const discreteTpl of [
+			'{% query tasks %}{% endquery %}{{ query.tasks | group: .effort }}',
+			'{% query tasks %}{% endquery %}{{ query.tasks | unique: .effort }}',
+			'{% query tasks %}{% endquery %}{{ query.tasks | pivot: .effort, file.basename }}',
+			'{% query tasks %}{% endquery %}{{ query.tasks | pivot: file.basename, .effort }}',
+		]) {
+			const discreteFail = await renderRhizomeTemplate(discreteTpl, {
+				runQueries: async () => ({ tasks: matches }),
+				runtimeContext: { referenceTimeMs: REF_MS, timeZone: 'UTC', resolvedConfig: CFG },
+			});
+			expect(discreteFail.ok, discreteTpl).toBe(false);
+			expect(discreteFail.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+			expect(discreteFail.diagnostics[0]?.hint).toContain(
+				'Group/pivot keys must be crisp values; summarize with .p50 or .mean first.',
+			);
+		}
+		const validCrispGroupRollup = await renderRhizomeTemplate(
+			'{%- query tasks -%}{%- endquery -%}{%- assign g = query.tasks | group: file.parent, sum: .effort -%}{{ g[0].effort.p50 > 40 }}',
+			{
+				runQueries: async () => ({ tasks: matches }),
+				runtimeContext: { referenceTimeMs: REF_MS, timeZone: 'UTC', resolvedConfig: CFG },
+			},
+		);
+		expect(validCrispGroupRollup.ok).toBe(true);
+		expect(validCrispGroupRollup.markdown.trim()).toBe('true');
+
+		// Concept cards contain zero forbidden internal implementation jargon
+		const allCards = buildConceptsReferenceCallout(
+			new Set(EXPLAIN_CONCEPT_ORDER),
+			REF_MS,
+			'UTC',
+		);
+		expect(allCards).not.toMatch(
+			/\b(?:UncertainSpec|QMC|Cantelli|Vose|4VL|RhizomeIfTag|TemporalDrop|DurationDrop|UncertainNumber)\b/,
+		);
+	});
+
+	it('rejects malformed tildes, bare single non-percent, mixed domains, and inverted bounds with clear diagnostics', () => {
+		for (const badQuery of [
+			'.effort <= ~42~',
+			'.effort <= ~120%~',
+			'.effort <= ~20, 10~',
+			'.effort <= ~10, 25, 20~',
+			'.effort <= ~15|10, 20~',
+			'.effort <= ~10, 20|18~',
+			'.effort <= ~2%, 8~',
+			'.effort <= ~10, 3d~',
+			'.finish <= ~2027, 2026-06-01~',
+			'(.effort <= 15) >= 90',
+		]) {
+			const compiled = compileQuery(badQuery, CFG, REF_MS);
+			expect(compiled.executable, badQuery).toBe(false);
+			expect(compiled.diagnostics.length, badQuery).toBeGreaterThan(0);
+		}
+		expect(parseQuery('(.effort <= 15) >= 90%').ast).not.toBeNull();
+
+		// Correlated & independent masks inside THRESHOLD_COMPARE + mixed crisp/uncertain multi-value property
+		const corrDoc = makeDoc(
+			'Correlated',
+			{ effort: '~10, 20~' },
+			'%%.other:: ~10, 20~%%\n%%.mixed_num:: 5%%\n%%.mixed_num:: ~20, 30~%%',
+		);
+		// Same property `.effort`: P(10 <= effort <= 20) == 90.0%, so `>= 89%` is TRUE
+		const sameVarBand = compileQuery('(.effort >= 10 and .effort <= 20) >= 89%', CFG, REF_MS);
+		expect(evaluateVault([corrDoc], sameVarBand.prepared!).matches).toHaveLength(1);
+		// Independent `.effort <= 15` (50%) and `.other <= 15` (50%): joint odds ~25%, NOT comonotonic 50%!
+		const indepJoint = compileQuery('(.effort <= 15 and .other <= 15) >= 40%', CFG, REF_MS);
+		expect(evaluateVault([corrDoc], indepJoint.prepared!).matches).toHaveLength(0);
+		// Mixed crisp + uncertain occurrences on `.mixed_num`: crisp `5 <= 10` makes existential match 100%
+		const mixedMulti = compileQuery('(.mixed_num <= 10) >= 95%', CFG, REF_MS);
+		expect(evaluateVault([corrDoc], mixedMulti.prepared!).matches).toHaveLength(1);
+	});
+});

@@ -13,6 +13,10 @@ import { resolveFileLineOffset } from '../template-error-formatting';
 import type { ExtractedQueryBlock, TemplateFolderConfig } from '../types';
 import { isPathInTemplateFolders, resolveTemplateFolders } from '../vault-liquid-fs';
 import {
+	collectBorderlineUncertainMatches,
+	formatBorderlineUncertainExplainItem,
+} from './borderline-uncertain-diagnostics';
+import {
 	type CoercionIndexByKey,
 	type CoercionInspectableDocument,
 	formatCoercionExplainItem,
@@ -41,6 +45,7 @@ export interface EnrichedQueryEntry {
 	readonly skippedInSample: boolean;
 	readonly analysis: QueryExplainAnalysis;
 	readonly lazyHostDoc: NormalizedDocument | null | undefined;
+	readonly effectiveHostDoc?: NormalizedDocument | null | undefined;
 	readonly expectations: readonly UnassignedTargetExpectation[];
 }
 
@@ -157,6 +162,21 @@ export function renderSingleQueryCallout(
 		referenceTimeMs,
 	);
 	if (coercionGroups.length > 0) conceptsOut.add('property-coercion');
+	const borderlineMatches =
+		!entry.blockedByCycleOrError && !entry.skippedInSample && analysis.executable
+			? collectBorderlineUncertainMatches(
+					displayQuery,
+					analysis.ast,
+					coercionDocs,
+					resolvedConfig,
+					referenceTimeMs,
+					entry.effectiveHostDoc,
+				)
+			: [];
+	if (borderlineMatches.length > 0) {
+		conceptsOut.add('uncertain-ranges');
+		conceptsOut.add('uncertain-thresholds');
+	}
 
 	const qCode = formatInlineCode(block.name);
 	let headerLine: string;
@@ -180,6 +200,11 @@ export function renderSingleQueryCallout(
 			const totalFails = coercionGroups.reduce((s, g) => s + g.totalFailures, 0);
 			warns.push(
 				`${EXPLAIN_NUM_FMT.format(totalFails)} unusable property ${totalFails === 1 ? 'value' : 'values'}`,
+			);
+		}
+		if (borderlineMatches.length > 0) {
+			warns.push(
+				`${EXPLAIN_NUM_FMT.format(borderlineMatches.length)} borderline uncertain ${borderlineMatches.length === 1 ? 'match' : 'matches'}`,
 			);
 		}
 		if (excludedLiterals.length > 0) warns.push('targets excluded template folder');
@@ -306,6 +331,9 @@ export function renderSingleQueryCallout(
 		});
 	}
 	for (const group of coercionGroups) checkItems.push(formatCoercionExplainItem(group));
+	if (borderlineMatches.length > 0) {
+		checkItems.push(formatBorderlineUncertainExplainItem(borderlineMatches));
+	}
 
 	if (checkItems.length > 0) {
 		appendStandaloneBoldHeading(body, 'Things to Check');

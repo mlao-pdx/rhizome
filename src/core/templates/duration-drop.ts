@@ -1,13 +1,15 @@
 import {
-	compareDurationSpans,
 	durationSpanFromStep,
 	durationSpanFromSteps,
 	durationSpanToShiftSteps,
 	type DurationSpanValue,
+} from '../search/duration-algebra';
+import { compareDurationSpans } from '../search/duration-ops';
+import {
 	type DurationStep,
 	type DurationUnit,
 	parseDurationLiteral,
-} from '@core/search';
+} from '../search/temporal-shift';
 import { Drop } from 'liquidjs';
 import { formatDurationSpan } from './duration-format';
 import { unwrapLiquidValue } from './temporal-drop';

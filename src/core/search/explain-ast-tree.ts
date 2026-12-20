@@ -41,15 +41,7 @@ function formatDiagBadges(
 			d.span.endOffset === span.endOffset,
 	);
 	if (hits.length === 0) return '';
-	return (
-		' ' +
-		hits
-			.map(
-				(d) =>
-					`*(${d.severity === 'error' ? 'error' : d.severity === 'warning' ? 'warning' : 'hint'} \`${d.code}\`)*`,
-			)
-			.join(' ')
-	);
+	return ' ' + hits.map((d) => `*(${d.severity} \`${d.code}\`)*`).join(' ');
 }
 
 function subtreeHasNonEpistemicUserProperty(node: SearchAST): boolean {
@@ -135,6 +127,9 @@ function buildPredicateExplainItem(
 				}
 			} else if (e.kind === 'temporal' || e.kind === 'duration') {
 				ctx.concepts.add('temporal-intervals');
+			} else if (e.kind === 'uncertain') {
+				ctx.concepts.add('uncertain-ranges');
+				ctx.concepts.add('uncertain-thresholds');
 			} else if (e.kind === 'query') {
 				ctx.concepts.add('cross-query-waves');
 			} else if (e.kind === 'binary' && (e.operator === '/' || e.operator === '%')) {
@@ -231,9 +226,6 @@ function describeGraphTargetProse(target: GraphTargetAST): string {
 	return 'a note matching:';
 }
 
-/**
- * Translates a validated `SearchAST` into plain-language {@link ExplainListItem} steps for `How Notes Match`.
- */
 export function buildQueryAstExplainItems(
 	rootAst: SearchAST,
 	ctx: AstExplainTreeContext,
@@ -336,6 +328,19 @@ export function buildQueryAstExplainItems(
 			}
 			case 'PREDICATE':
 				return buildPredicateExplainItem(node, collectionCtx, ctx, badges);
+			case 'THRESHOLD_COMPARE': {
+				ctx.concepts.add('uncertain-thresholds');
+				const threshStr = formatInlineCode(formatRhsOperandDisplay(node.threshold));
+				return {
+					lead: `**Confidence threshold ${sliceCode}**: Evaluates the inner condition across scenarios and matches notes whose odds satisfy ${formatInlineCode(node.operator)} ${threshStr}:${badges}`,
+					blocks: [
+						{
+							kind: 'ordered-list',
+							items: [renderNode(node.condition, collectionCtx)],
+						},
+					],
+				};
+			}
 		}
 	};
 

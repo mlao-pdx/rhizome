@@ -2,6 +2,8 @@ import { fromBoolean2VL, type Truth4VL } from './epistemic-4vl';
 import { compareDurationSpans } from './duration-algebra';
 import { parseFiniteJsonNumber } from './property-assessment';
 import type { ScalarExprValue, ScalarOutcome } from './scalar-expr-plan-types';
+import { parseStaticUncertainLiteral } from '../uncertain/static-uncertain-parser';
+import { evaluateUncertainPairProbability } from './scalar-expr-uncertain';
 import {
 	compareNumbers,
 	compareRuntimeOperands4VL,
@@ -101,6 +103,11 @@ function stringifyScalarExprValue(val: ScalarExprValue): string | null {
 	return stringifyRuntimeOperand(val);
 }
 
+export interface TemporalCoercionWithUncertainHook extends TemporalCoercionContext {
+	readonly onUncertainProbability?: ((prob: number) => void) | undefined;
+	readonly strictUncertainTie?: boolean | undefined;
+}
+
 /**
  * Compares two non-null `ScalarExprValue` items under a non-negated base operator
  * (`==`, `<`, `<=`, `>`, `>=`, `in`, `contains`, `overlaps`).
@@ -109,7 +116,7 @@ export function compareScalarExprValues4VL(
 	op: Exclude<QueryBaseComparisonOperator, '!=' | 'matches'>,
 	lhs: ScalarExprValue,
 	rhs: ScalarExprValue,
-	temporalCtx: TemporalCoercionContext,
+	temporalCtx: TemporalCoercionWithUncertainHook,
 	options?: {
 		readonly suppressCrossFamilyInvalid?: boolean;
 		readonly preferSubstringForText?: boolean;
@@ -117,6 +124,57 @@ export function compareScalarExprValues4VL(
 ): Truth4VL {
 	const coerceInvalid = (t: Truth4VL): Truth4VL =>
 		t === 'INVALID' && options?.suppressCrossFamilyInvalid ? 'FALSE' : t;
+
+	if (lhs.kind === 'uncertain' || rhs.kind === 'uncertain') {
+		let effLhs = lhs;
+		let effRhs = rhs;
+		if (effLhs.kind === 'text') {
+			const parsed = parseStaticUncertainLiteral(effLhs.value, {
+				timeZone: temporalCtx.timeZone,
+			});
+			if (parsed.ok) {
+				effLhs = {
+					kind: 'uncertain',
+					spec: parsed.spec,
+					seedTuple: null,
+					drop: null,
+					raw: effLhs.value,
+				};
+			}
+		}
+		if (effRhs.kind === 'text') {
+			const parsed = parseStaticUncertainLiteral(effRhs.value, {
+				timeZone: temporalCtx.timeZone,
+			});
+			if (parsed.ok) {
+				effRhs = {
+					kind: 'uncertain',
+					spec: parsed.spec,
+					seedTuple: null,
+					drop: null,
+					raw: effRhs.value,
+				};
+			}
+		}
+		const isOddNot = Boolean(temporalCtx.strictUncertainTie);
+		const res = evaluateUncertainPairProbability(op, effLhs, effRhs, temporalCtx, 0.5, false);
+		if (!res.ok) return res.state === 'INVALID' ? coerceInvalid('INVALID') : 'VACUOUS';
+		const prob = res.matchProbability ?? (res.passed ? 1 : 0);
+		// Positive comparison `E` collapses at `prob >= 0.5`; outer `not` / `!=` applies `not4VL(...)`,
+		// preserving `eval4VL(not E) === not4VL(eval4VL(E))` at exact `prob === 0.5`.
+		const passed = prob >= 0.5;
+		const outerPassed = isOddNot ? !passed : passed;
+		if (
+			outerPassed &&
+			res.matchProbability !== null &&
+			res.matchProbability >= 0.4 &&
+			res.matchProbability <= 0.6 &&
+			temporalCtx.onUncertainProbability
+		) {
+			temporalCtx.onUncertainProbability(isOddNot ? 1 - prob : prob);
+		}
+		return fromBoolean2VL(passed);
+	}
 
 	if (lhs.kind === 'duration' || rhs.kind === 'duration') {
 		if (
@@ -200,6 +258,42 @@ export function compareScalarExprValues4VL(
 
 	if (lhs.kind === 'number' && rhs.kind === 'number') {
 		return fromBoolean2VL(compareNumbers(lhs.value, op, rhs.value));
+	}
+	if (lhs.kind === 'text' && rhs.kind !== 'text') {
+		const parsed = parseStaticUncertainLiteral(lhs.value, { timeZone: temporalCtx.timeZone });
+		if (parsed.ok) {
+			return compareScalarExprValues4VL(
+				op,
+				{
+					kind: 'uncertain',
+					spec: parsed.spec,
+					seedTuple: null,
+					drop: null,
+					raw: lhs.value,
+				},
+				rhs,
+				temporalCtx,
+				options,
+			);
+		}
+	}
+	if (rhs.kind === 'text' && lhs.kind !== 'text') {
+		const parsed = parseStaticUncertainLiteral(rhs.value, { timeZone: temporalCtx.timeZone });
+		if (parsed.ok) {
+			return compareScalarExprValues4VL(
+				op,
+				lhs,
+				{
+					kind: 'uncertain',
+					spec: parsed.spec,
+					seedTuple: null,
+					drop: null,
+					raw: rhs.value,
+				},
+				temporalCtx,
+				options,
+			);
+		}
 	}
 	return coerceInvalid(compareRuntimeOperands4VL(op, lhs, rhs, temporalCtx));
 }

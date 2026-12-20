@@ -15,6 +15,9 @@ export type ExplainConceptKey =
 	| 'classifier-selectors'
 	| 'prose-search'
 	| 'temporal-intervals'
+	| 'uncertain-ranges'
+	| 'uncertain-thresholds'
+	| 'uncertain-estimate'
 	| 'graph-traversal'
 	| 'cross-query-waves'
 	| 'property-coercion'
@@ -31,6 +34,9 @@ export const EXPLAIN_CONCEPT_ORDER: readonly ExplainConceptKey[] = Object.freeze
 	'classifier-selectors',
 	'prose-search',
 	'temporal-intervals',
+	'uncertain-ranges',
+	'uncertain-thresholds',
+	'uncertain-estimate',
 	'graph-traversal',
 	'cross-query-waves',
 	'property-coercion',

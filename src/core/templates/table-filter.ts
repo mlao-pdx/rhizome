@@ -1,5 +1,6 @@
 import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { FORBIDDEN_KEYS } from '@core/search';
+import { isAnyUncertainDrop } from '@core/uncertain';
 import { isDurationDropInstance } from './duration-drop';
 import { isGroupByBucket } from './group-filter';
 import {
@@ -114,7 +115,7 @@ export function formatTableScalar(val: unknown): string | null {
 	if (typeof u === 'boolean') {
 		return u ? 'true' : 'false';
 	}
-	if (u instanceof TemporalDrop || isDurationDropInstance(u)) {
+	if (u instanceof TemporalDrop || isDurationDropInstance(u) || isAnyUncertainDrop(u)) {
 		const rendered = u.toString();
 		return rendered.length > 0 ? rendered : null;
 	}

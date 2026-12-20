@@ -73,20 +73,21 @@ export interface UnassignedTargetExpectation {
 }
 
 function expectedTypeForOperand(operand: RuntimeCoercibleOperand): ObsidianPropertyType {
-	switch (operand.kind) {
-		case 'number':
-			return 'number';
-		case 'checkbox':
-			return 'checkbox';
-		case 'temporal':
-			return operand.interval.grain === 'minute' ||
-				operand.interval.grain === 'second' ||
-				operand.interval.grain === 'ms'
-				? 'datetime'
-				: 'date';
-		case 'text':
-			return 'text';
+	if (operand.kind === 'number') return 'number';
+	if (operand.kind === 'checkbox') return 'checkbox';
+	if (operand.kind === 'text') return 'text';
+	if (operand.kind === 'temporal') {
+		const g = operand.interval.grain;
+		return g === 'minute' || g === 'second' || g === 'ms' ? 'datetime' : 'date';
 	}
+	const dom = operand.spec?.domain;
+	return dom === 'boolean'
+		? 'checkbox'
+		: dom === 'date'
+			? 'date'
+			: dom === 'datetime'
+				? 'datetime'
+				: 'number';
 }
 
 function flipBaseOp(op: '==' | '<' | '<=' | '>' | '>='): '==' | '<' | '<=' | '>' | '>=' {
@@ -142,16 +143,11 @@ export function extractUnassignedTargetExpectations(
 			},
 		});
 	};
-
 	const pushTemporalExpectation = (subject: UnassignedExpectationSubject): void => {
 		out.push({
 			subject,
 			baseOp: '==',
-			target: {
-				kind: 'scalar',
-				operand: SYNTHETIC_DAY_OPERAND,
-				expectedType: 'date',
-			},
+			target: { kind: 'scalar', operand: SYNTHETIC_DAY_OPERAND, expectedType: 'date' },
 		});
 	};
 
@@ -394,6 +390,7 @@ export function extractUnassignedTargetExpectations(
 			case 'duration':
 			case 'regex':
 			case 'subject':
+			case 'uncertain':
 				return;
 		}
 	};
@@ -412,6 +409,9 @@ export function extractUnassignedTargetExpectations(
 				return;
 			case 'COLLECTION_BLOCK':
 				visit(node.filter, true);
+				return;
+			case 'THRESHOLD_COMPARE':
+				visit(node.condition, inCollection);
 				return;
 			case 'SCOPE_GRAPH_FILTER':
 			case 'PROPERTY_GRAPH_FILTER':
@@ -505,11 +505,9 @@ export function collectQueryTargetCoercionDiagnostics(
 			readonly expectedType: ObsidianPropertyType;
 		}>;
 
-		if (exp.target.kind === 'scalar') {
-			targetItems = [exp.target];
-		} else if (exp.target.kind === 'this') {
-			targetItems = exp.target.operands;
-		} else {
+		if (exp.target.kind === 'scalar') targetItems = [exp.target];
+		else if (exp.target.kind === 'this') targetItems = exp.target.operands;
+		else {
 			if (!graphCtx) continue;
 			const scalars = resolveQueryScalarValues(
 				graphCtx.priorQueryDocs?.get(exp.target.queryName),

@@ -842,4 +842,101 @@ describe('§8 Index Tag Attribution & \\# Unescaping Conformance Suite (T01–T0
 			expect.objectContaining({ key: 'status', value: 'active', source: 'dataview' }),
 		]);
 	});
+
+	it('enforces P6 scanner isolation and U01–U04 uncertain tilde delimiter error spans', async () => {
+		// P6: Single-tilde `~...~` inside prose, inline properties, or fenced blocks never alters scanner segments
+		const docWithTildes = [
+			'Plain prose ~10, 20~ and ~~strikethrough~~ here.',
+			'%%.effort:: ~8, 12, 20~%%',
+			'- [ ] Task with ~2d, 5d~ estimate %%!due:: ~2027-03-01, 2027-03-15~%%',
+			'```rhizome',
+			'{{ ~10, 20~ }}',
+			'```',
+		].join('\n');
+		const docWithoutTildes = docWithTildes
+			.replace('~8, 12, 20~', '00000000000')
+			.replace('~2027-03-01, 2027-03-15~', '000000000000000000000000')
+			.replace('~10, 20~', '00000000')
+			.replace('~2d, 5d~', '00000000')
+			.replace('~10, 20~', '00000000');
+		const scanA = scanNoteBody(docWithTildes);
+		const scanB = scanNoteBody(docWithoutTildes);
+		expect(scanA.inlineProperties.map((p) => [p.key, p.position])).toEqual(
+			scanB.inlineProperties.map((p) => [p.key, p.position]),
+		);
+		expect(scanA.tasks.map((t) => t.position)).toEqual(scanB.tasks.map((t) => t.position));
+
+		// Static import/call-graph check: src/core/scanner/** never imports @core/uncertain
+		const fs = await import('node:fs');
+		const path = await import('node:path');
+		const scannerDir = path.resolve(process.cwd(), 'src/core/scanner');
+		for (const entry of fs.readdirSync(scannerDir)) {
+			if (!entry.endsWith('.ts')) continue;
+			const srcText = fs.readFileSync(path.join(scannerDir, entry), 'utf8');
+			expect(srcText, `scanner file ${entry} must not import uncertain`).not.toMatch(
+				/uncertain/,
+			);
+		}
+
+		// Coexistence of pair carrier %%~k::%%~10,20,30~%%%% and inline `◊ ~10,20,30~` on the same line
+		const coexistLine = '%%~k::%%~10,20,30~%%%% and `◊ ~10,20,30~`';
+		const coexistScan = scanNoteBody(coexistLine);
+		expect(coexistScan.inlineProperties).toHaveLength(1);
+		expect(coexistScan.inlineProperties[0]?.key).toBe('k');
+		expect(coexistScan.inlineProperties[0]?.value).toBe('~10,20,30~');
+
+		const { parseQuery } = await import('../../src/core/search');
+		const {
+			analyzeInlineRhizomeSpan,
+			analyzeRhizomeCodeBlock,
+			evaluateInlineRhizomeExpression,
+			extractInlineRhizomeExpression,
+		} = await import('../../src/core/templates');
+
+		// GFM table cell `◊ ~0\|10, 20~` pipe unescaping
+		const gfmExtracted = extractInlineRhizomeExpression('◊ ~0\\|10, 20~.min', {
+			unescapeTablePipes: true,
+		});
+		expect(gfmExtracted).not.toBeNull();
+		expect(gfmExtracted?.expr).toBe('~0|10, 20~.min');
+		const gfmEval = evaluateInlineRhizomeExpression(gfmExtracted!.expr, null, {
+			inlineSpanOrdinal: 0,
+			timeZone: 'UTC',
+		});
+		expect(gfmEval.ok).toBe(true);
+		expect(Number(gfmEval.ok ? gfmEval.markdown : 'NaN')).toBeGreaterThanOrEqual(0);
+
+		// U01: `{% assign x = ~~10,20~~ %}` -> TEMPLATE_SYNTAX_ERROR at [14, 16]
+		const u01 = analyzeRhizomeCodeBlock('{% assign x = ~~10,20~~ %}', textConfig, 0);
+		const u01Err = u01.diagnostics.find((d) => d.severity === 'error');
+		expect(u01Err).toBeDefined();
+		expect(u01Err?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect([u01Err?.startOffset, u01Err?.endOffset]).toEqual([14, 16]);
+
+		// U02: `{% query q %}.effort <= ~10,20~~{% endquery %}` -> SYNTAX_ERROR at [30, 32]
+		const u02RawBlock = '{% query q %}.effort <= ~10,20~~{% endquery %}';
+		const u02Block = analyzeRhizomeCodeBlock(u02RawBlock, textConfig, 0);
+		const u02Err = u02Block.diagnostics.find((d) => d.severity === 'error');
+		expect(u02Err).toBeDefined();
+		expect(u02Err?.code).toBe('SYNTAX_ERROR');
+		expect([u02Err?.startOffset, u02Err?.endOffset]).toEqual([30, 32]);
+		// Direct query parser span check as well (`13` chars in `{% query q %}`)
+		const u02Direct = parseQuery('.effort <= ~10,20~~');
+		expect([
+			u02Direct.diagnostics[0]?.span?.startOffset,
+			u02Direct.diagnostics[0]?.span?.endOffset,
+		]).toEqual([17, 19]);
+
+		// U03: `` `◊ ~~10,20~` `` -> TEMPLATE_SYNTAX_ERROR at [2, 4]
+		const u03 = analyzeInlineRhizomeSpan('◊ ~~10,20~');
+		expect(u03?.diagnostics).toHaveLength(1);
+		expect(u03?.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect([u03?.diagnostics[0]?.startOffset, u03?.diagnostics[0]?.endOffset]).toEqual([2, 4]);
+
+		// U04: `` `◊ ~10,20` `` -> TEMPLATE_SYNTAX_ERROR at [2, 8]
+		const u04 = analyzeInlineRhizomeSpan('◊ ~10,20');
+		expect(u04?.diagnostics).toHaveLength(1);
+		expect(u04?.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
+		expect([u04?.diagnostics[0]?.startOffset, u04?.diagnostics[0]?.endOffset]).toEqual([2, 8]);
+	});
 });

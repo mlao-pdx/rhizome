@@ -119,6 +119,36 @@ export class XxHash64Accumulator {
 		this.totalBytes = (this.totalBytes + (len << 1)) | 0;
 	}
 
+	updateBytes(bytes: Uint8Array): void {
+		const len = bytes.byteLength;
+		this.updateTag(0x16, len);
+		let s1 = this.s1;
+		let s2 = this.s2;
+		let i = 0;
+		const limit = len - 3;
+		while (i < limit) {
+			const w =
+				bytes[i]! | (bytes[i + 1]! << 8) | (bytes[i + 2]! << 16) | (bytes[i + 3]! << 24);
+			s1 = xxh32Round(s1, w);
+			s2 = xxh32Round(s2, (w ^ PRIME32_2) | 0);
+			i += 4;
+		}
+		if (i < len) {
+			let w = 0;
+			let shift = 0;
+			while (i < len) {
+				w |= bytes[i]! << shift;
+				shift += 8;
+				i++;
+			}
+			s1 = xxh32Round(s1, w);
+			s2 = xxh32Round(s2, (w ^ PRIME32_2) | 0);
+		}
+		this.s1 = s1;
+		this.s2 = s2;
+		this.totalBytes = (this.totalBytes + len) | 0;
+	}
+
 	updateStringArray(arr: readonly string[]): void {
 		const len = arr.length;
 		this.updateTag(0x22, len);
@@ -157,7 +187,21 @@ export class XxHash64Accumulator {
 			this.updateU32(0x21000000);
 			return;
 		}
+		if (ArrayBuffer.isView(val)) {
+			const view = new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
+			this.updateBytes(view);
+			return;
+		}
+		if (val instanceof ArrayBuffer) {
+			this.updateBytes(new Uint8Array(val));
+			return;
+		}
 		if (typeof val === 'object') {
+			const maybeBuffer = (val as { buffer?: unknown }).buffer;
+			if (maybeBuffer instanceof ArrayBuffer) {
+				this.updateBytes(new Uint8Array(maybeBuffer));
+				return;
+			}
 			const record = val as Record<string, unknown>;
 			const keys = Object.keys(record).sort();
 			const len = keys.length;

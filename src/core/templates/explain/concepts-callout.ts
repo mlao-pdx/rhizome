@@ -67,6 +67,40 @@ function buildConceptTopicCard(
 					...renderIntervalComparisonDiagram(referenceTimeMs, timeZone).split('\n'),
 				],
 			};
+		case 'uncertain-ranges':
+			return {
+				title: 'Calibrated 90% Uncertain Ranges (`~low, high~` & `~low, likely, high~`)',
+				bodyLines: [
+					'',
+					'Single-tilde `~...~` values represent calibrated 90% confidence ranges rather than hard cutoffs:',
+					'',
+					'- **90% bounds (`P5` to `P95`)**: `~10, 30~` places `10` at the 5th percentile and `30` at the 95th percentile (`10%` of plausible outcomes naturally fall outside `[10, 30]`).',
+					'- **3-point most-likely mode & hard walls**: `~8, 12, 20~` peaks at `12`, while optional `|` walls (`~0|8, 12, 20|30~`) clamp physical minimums or maximums.',
+					'- **Range summaries**: Read `.mean`, `.p5`, `.p50` (median), `.p80`, `.p95`, `.min`, or `.max` on any uncertain number, duration, or date range.',
+				],
+			};
+		case 'uncertain-thresholds':
+			return {
+				title: 'Matching Odds & Confidence Thresholds (`>= 90%`)',
+				bodyLines: [
+					'',
+					'Comparing an uncertain range evaluates the share of scenarios that satisfy the condition:',
+					'',
+					'- **Default `>= 50%` rule**: A bare uncertain filter such as `.effort <= 15` keeps notes that match in at least half (`>= 50%`) of scenarios, and `not` flips that cleanly.',
+					'- **Explicit confidence thresholds**: Wrap a condition in parentheses — `(.finish <= 2027-03-15) >= 90%` — to require `90%` confidence, or inspect `.match`, `.early`, `.late`, and `.both` in templates.',
+				],
+			};
+		case 'uncertain-estimate':
+			return {
+				title: 'Historical Estimation & Scenario Branching (`| estimate` & `| choose:`)',
+				bodyLines: [
+					'',
+					'Template filters build uncertain forecasts from vault history or conditional branches:',
+					'',
+					'- **`| estimate`**: Fits a single-item uncertain forecast from `3+` historical numbers or durations, returning `null` when `n < 3` so `| default: ~low, likely, high~` supplies an initial range on Day 1.',
+					'- **`| choose: whenTrue, whenFalse`**: Selects `whenTrue` or `whenFalse` per scenario across an uncertain condition (or picks the winning branch directly when the condition is crisp).',
+				],
+			};
 		case 'graph-traversal':
 			return {
 				title: 'Following Note & Property Links (`->` and `<-`)',

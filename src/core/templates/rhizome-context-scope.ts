@@ -6,171 +6,74 @@ import {
 	getOrBuildFrozenLocations,
 	getOrBuildFrozenProperties,
 	getPropertiesObjectOccurrences,
-	mergeOccurrencesCollisionValue,
-	registerMatchDocument,
 	type PropertyOccurrence,
 } from '@core/search';
-import { RESERVED_TARGET_ROOT_KEYWORDS } from '@ports/interactive-input-port';
-import { Context, Drop, evalToken, Tokenizer, toValue, type ValueToken } from 'liquidjs';
+import { isAnyUncertainDrop } from '@core/uncertain';
+import { Context, Drop, toValue } from 'liquidjs';
 import {
 	CLASSIFIER_PROP_SENTINEL_PREFIX,
 	ClosedWorldValueCarrier,
-	Computed4VLCarrier,
 	getCompiledTemplateSelector,
 	isOperatorCarrierReadMode,
 	LEADING_DOT_ITEM_SENTINEL,
 	LEADING_DOT_PROPS_SENTINEL,
 	OpenWorldPropertyCarrier,
-	Truth4VLDrop,
 	unwrapPredicateCarrier,
-	with4VLPredicateModeSync,
 } from './liquid-4vl-tokens';
-import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
-import { DurationDrop, DurationOffsetDrop } from './duration-drop';
-import { NumericIntervalDrop } from './numeric-interval-drop';
-import { isBareRelativeTemporalAtom, TemporalDrop } from './temporal-drop';
+import {
+	hoistIdentifierTokenConstructor,
+	readRhizomeIdentifier,
+} from './rhizome-identifier-tokenizer';
+import {
+	assertWritableUserIdentifier,
+	createItemScopeRecord,
+	evalExprOuterGenerator,
+	evalExprOuterSync,
+	evalExprWithItem4VLSync,
+	evalExprWithItemGenerator,
+	evalExprWithItemSync,
+	isAtPrefixedIdentifier,
+	RESERVED_UNQUOTED_KEYWORDS,
+	UNSAFE_PROTOTYPE_KEYS,
+} from './rhizome-item-eval';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
-import { getWindowNeighbors, type WindowNeighbors } from './window-neighbors';
+import {
+	inflateStandaloneLocationValue,
+	mergeAndInflateOccurrences,
+	resolveOwnerDocPath,
+} from './uncertain-property-inflation';
 
-type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
-type IdentifierTokenConstructor = new (
-	input: string,
-	begin: number,
-	end: number,
-	file?: string,
-) => LiquidIdentifierToken;
-
-let hoistedIdentCtor: IdentifierTokenConstructor | null = null;
-
-/**
- * Resolves and caches LiquidJS's internal `IdentifierToken` constructor once from
- * `originalReadIdentifier` so `@`-prefixed identifier lexing never allocates a sample
- * `Tokenizer` per token.
- */
-export function hoistIdentifierTokenConstructor(
-	originalReadIdentifier: (this: Tokenizer) => LiquidIdentifierToken,
-): IdentifierTokenConstructor {
-	hoistedIdentCtor ??= originalReadIdentifier.call(new Tokenizer('a'))
-		.constructor as IdentifierTokenConstructor;
-	return hoistedIdentCtor;
-}
-
-const AT_TEMPORAL_ANCHOR_PREFIX_RE =
-	/^@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))(?:-|$)/i;
-const AT_IDENT_START_RE = /^[a-zA-Z_]/;
-const IDENT_WORD_CHAR_RE = /^[a-zA-Z0-9_-]/;
-
-/**
- * Prototype-pollution keys forbidden across all user bindings and `as <TargetPath>` segments.
- */
-export const UNSAFE_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
-	'__proto__',
-	'constructor',
-	'prototype',
-]);
-
-/**
- * Reserved language keywords that cannot be bound as unquoted user variable or target names.
- */
-export const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = RESERVED_TARGET_ROOT_KEYWORDS;
+export {
+	assertWritableUserIdentifier,
+	createItemScopeRecord,
+	evalExprOuterGenerator,
+	evalExprOuterSync,
+	evalExprWithItem4VLSync,
+	evalExprWithItemGenerator,
+	evalExprWithItemSync,
+	hoistIdentifierTokenConstructor,
+	isAtPrefixedIdentifier,
+	readRhizomeIdentifier,
+	RESERVED_UNQUOTED_KEYWORDS,
+	UNSAFE_PROTOTYPE_KEYS,
+};
 
 const CONTEXT_SCOPE_PATCH_INSTALLED = Symbol.for('rhizome.contextScopePatchInstalled');
 
-/**
- * Returns `true` when `name` starts with Rhizome's read-only `'@'` runtime prefix.
- */
-export function isAtPrefixedIdentifier(name: string): boolean {
-	return name.startsWith('@');
+function resolveNonOwnLocations(targetObj: object): unknown {
+	const doc = getMatchDocument(targetObj);
+	if (doc !== undefined) {
+		return getOrBuildFrozenLocations(doc);
+	}
+	if (isRawNormalizedDocument(targetObj)) {
+		return getOrBuildFrozenLocations(targetObj);
+	}
+	if (Object.getPrototypeOf(targetObj) === NULL_MATCH_PROTO) {
+		return EMPTY_FROZEN_LOCATIONS;
+	}
+	return undefined;
 }
 
-/**
- * Validates that `name` is a legal writable user identifier (for `assign`, `capture`, `for` item
- * variable, `render` parameter keys, `query` block names, and unquoted `as <TargetPath>` segments).
- * Throws an error constructed via `createError` (or `new Error`) on violation.
- */
-export function assertWritableUserIdentifier(
-	name: string,
-	constructLabel: string,
-	createError: (message: string) => Error = (msg) => new Error(msg),
-): void {
-	if (name.length === 0) {
-		throw createError(`Missing identifier in ${constructLabel}.`);
-	}
-	if (name.startsWith('@')) {
-		throw createError(
-			`Cannot bind read-only '@' variable '${name}' in ${constructLabel}. Prefix '@' is reserved for Rhizome runtime globals, '@item', '@loop', and temporal anchors.`,
-		);
-	}
-	if (UNSAFE_PROTOTYPE_KEYS.has(name)) {
-		throw createError(`Unsafe identifier '${name}' is not allowed in ${constructLabel}.`);
-	}
-	if (RESERVED_UNQUOTED_KEYWORDS.has(name)) {
-		throw createError(`Cannot bind reserved keyword '${name}' in ${constructLabel}.`);
-	}
-}
-
-/**
- * Reads an identifier from `tokenizer` (supporting `@`-prefixed names such as `@this`,
- * `@query`, `@item`, `@loop`, and compact positive day offsets like `@today+7d`).
- */
-export function readRhizomeIdentifier(
-	tokenizer: Tokenizer,
-	originalReadIdentifier: (this: Tokenizer) => LiquidIdentifierToken,
-): LiquidIdentifierToken {
-	tokenizer.skipBlank();
-	const begin = tokenizer.p;
-	if (tokenizer.peek() === '@' && AT_IDENT_START_RE.test(tokenizer.peek(1))) {
-		const IdentCtor = hoistIdentifierTokenConstructor(originalReadIdentifier);
-
-		tokenizer.advance(2); // '@' + first [a-zA-Z_]
-		while (!tokenizer.end() && IDENT_WORD_CHAR_RE.test(tokenizer.peek())) {
-			tokenizer.advance(1);
-		}
-		const fullIdent = tokenizer.input.slice(begin, tokenizer.p);
-		if (fullIdent === '@this') {
-			const err = tokenizer.error(
-				"Retired '@this' syntax; host-note references now use bare 'this'",
-				begin,
-			) as Error & { hint?: string };
-			err.hint = "Use 'this' instead of '@this'.";
-			throw err;
-		}
-		if (fullIdent === '@query') {
-			const err = tokenizer.error(
-				"Retired '@query' syntax; query results now use bare 'query'",
-				begin,
-			) as Error & { hint?: string };
-			err.hint = "Use 'query.<name>' instead of '@query.<name>'.";
-			throw err;
-		}
-		if (
-			AT_TEMPORAL_ANCHOR_PREFIX_RE.test(fullIdent) &&
-			!isBareRelativeTemporalAtom(fullIdent.slice(1))
-		) {
-			const hyphenIdx = fullIdent.indexOf('-');
-			if (hyphenIdx !== -1 && /^-\d/.test(fullIdent.slice(hyphenIdx))) {
-				const base = fullIdent.slice(0, hyphenIdx);
-				const tail = fullIdent.slice(hyphenIdx + 1);
-				const err = tokenizer.error(
-					`Binary '-' requires surrounding spaces (got '${fullIdent}').`,
-					begin,
-				) as Error & { hint?: string };
-				err.hint = `Surround binary '-' with spaces (e.g. '${base} - ${tail}').`;
-				throw err;
-			}
-			throw tokenizer.error(`Invalid temporal anchor '${fullIdent}'.`, begin);
-		}
-		return new IdentCtor(tokenizer.input, begin, tokenizer.p, tokenizer.file);
-	}
-	return originalReadIdentifier.call(tokenizer);
-}
-
-/**
- * Installs the idempotent `Context.prototype.findScope` guard so:
- * - `@item` and `@loop` resolve from the innermost pushed scope defining them;
- * - all other `@*` runtime globals and temporal anchors resolve strictly from
- *   `this.environments` or `this.globals` and can never be shadowed by item records or scopes.
- */
 export function installContextAtScopePatch(): void {
 	interface InternalContextProto {
 		[CONTEXT_SCOPE_PATCH_INSTALLED]?: boolean;
@@ -255,7 +158,8 @@ export function installContextAtScopePatch(): void {
 		obj: unknown,
 		key: unknown,
 	): unknown {
-		const in4VL = isOperatorCarrierReadMode(this as unknown as Context);
+		const ctxSelf = this as unknown as Context;
+		const in4VL = isOperatorCarrierReadMode(ctxSelf);
 		const unwrappedObj = unwrapPredicateCarrier(obj);
 		const unwrappedKey: unknown = key instanceof Drop ? (toValue(key) as unknown) : key;
 
@@ -282,12 +186,15 @@ export function installContextAtScopePatch(): void {
 				if (isRawNormalizedDocument(itemVal)) {
 					return getOrBuildFrozenProperties(itemVal);
 				}
+				const ownerDoc = getMatchDocument(itemVal);
+				if (ownerDoc !== undefined) {
+					return getOrBuildFrozenProperties(ownerDoc);
+				}
 				if (
-					getMatchDocument(itemVal) !== undefined ||
-					(Object.prototype.hasOwnProperty.call(itemVal, 'properties') &&
-						typeof (itemVal as Record<string, unknown>).properties === 'object' &&
-						(itemVal as Record<string, unknown>).properties !== null &&
-						!Array.isArray((itemVal as Record<string, unknown>).properties))
+					Object.prototype.hasOwnProperty.call(itemVal, 'properties') &&
+					typeof (itemVal as Record<string, unknown>).properties === 'object' &&
+					(itemVal as Record<string, unknown>).properties !== null &&
+					!Array.isArray((itemVal as Record<string, unknown>).properties)
 				) {
 					return (itemVal as Record<string, unknown>).properties;
 				}
@@ -306,7 +213,12 @@ export function installContextAtScopePatch(): void {
 							const occs = resolveTargetOccurrences(el);
 							if (occs) {
 								const m = filterOccurrencesBySelector(occs, selector);
-								const v = mergeOccurrencesCollisionValue(m);
+								const v = mergeAndInflateOccurrences(
+									ctxSelf,
+									m,
+									occs,
+									resolveOwnerDocPath(el),
+								);
 								if (v !== null && v !== undefined) {
 									if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
 									else mapped.push(v);
@@ -321,12 +233,14 @@ export function installContextAtScopePatch(): void {
 					return in4VL ? new OpenWorldPropertyCarrier(null, [], 'text') : null;
 				}
 				const matched = filterOccurrencesBySelector(occs, selector);
-				const merged = mergeOccurrencesCollisionValue(matched);
+				const docPath = resolveOwnerDocPath(unwrappedObj);
+				const merged = mergeAndInflateOccurrences(ctxSelf, matched, occs, docPath);
 				return in4VL
 					? new OpenWorldPropertyCarrier(
 							merged,
 							matched,
 							matched[0]?.propertyType ?? 'text',
+							docPath,
 						)
 					: merged;
 			}
@@ -359,20 +273,34 @@ export function installContextAtScopePatch(): void {
 				if (propOccs !== undefined) {
 					const lowerKey = unwrappedKey.trim().toLowerCase();
 					const matchedOccs = filterOccurrencesByKey(propOccs, lowerKey);
+					const scopeActiveItem =
+						this.scopes.length > 0
+							? (this.scopes[this.scopes.length - 1] as Record<string, unknown>)[
+									'@item'
+								]
+							: undefined;
+					const docPath =
+						resolveOwnerDocPath(scopeActiveItem) || resolveOwnerDocPath(unwrappedObj);
 					const directHas = Object.prototype.hasOwnProperty.call(
 						unwrappedObj,
 						unwrappedKey,
 					);
-					const rawVal = directHas
-						? (unwrappedObj as Record<string, unknown>)[unwrappedKey]
-						: matchedOccs.length > 0
-							? mergeOccurrencesCollisionValue(matchedOccs)
-							: undefined;
+					const rawVal =
+						matchedOccs.length > 0
+							? mergeAndInflateOccurrences(ctxSelf, matchedOccs, propOccs, docPath)
+							: directHas
+								? inflateStandaloneLocationValue(
+										ctxSelf,
+										unwrappedObj,
+										(unwrappedObj as Record<string, unknown>)[unwrappedKey],
+									)
+								: undefined;
 					if (in4VL) {
 						return new OpenWorldPropertyCarrier(
 							rawVal,
 							matchedOccs,
 							matchedOccs[0]?.propertyType ?? 'text',
+							docPath,
 						);
 					}
 					return rawVal;
@@ -399,8 +327,10 @@ export function installContextAtScopePatch(): void {
 								v = resolveNonOwnLocations(item);
 							}
 							if (v !== undefined && v !== null && v !== '') {
-								if (Array.isArray(v)) mapped.push(...(v as readonly unknown[]));
-								else mapped.push(v);
+								const inflated = inflateStandaloneLocationValue(ctxSelf, item, v);
+								if (Array.isArray(inflated))
+									mapped.push(...(inflated as readonly unknown[]));
+								else mapped.push(inflated);
 							}
 						}
 					}
@@ -409,7 +339,13 @@ export function installContextAtScopePatch(): void {
 			}
 		}
 
-		const result = originalReadProperty.call(this, unwrappedObj, key);
+		const rawResult = originalReadProperty.call(this, unwrappedObj, key);
+		const result =
+			typeof unwrappedKey === 'string' &&
+			unwrappedObj !== null &&
+			typeof unwrappedObj === 'object'
+				? inflateStandaloneLocationValue(ctxSelf, unwrappedObj, rawResult)
+				: rawResult;
 		if (
 			typeof unwrappedKey === 'string' &&
 			unwrappedObj !== null &&
@@ -424,13 +360,21 @@ export function installContextAtScopePatch(): void {
 					return new ClosedWorldValueCarrier(result, Array.isArray(result), true);
 				}
 			}
-			if (in4VL && obj instanceof ClosedWorldValueCarrier && !Array.isArray(unwrappedObj)) {
+			if (
+				in4VL &&
+				obj instanceof ClosedWorldValueCarrier &&
+				!Array.isArray(unwrappedObj) &&
+				!(unwrappedObj instanceof Drop)
+			) {
 				return new ClosedWorldValueCarrier(
 					result,
 					Array.isArray(result),
 					Object.prototype.hasOwnProperty.call(unwrappedObj, unwrappedKey),
 				);
 			}
+		}
+		if (in4VL && isAnyUncertainDrop(unwrappedObj)) {
+			return result;
 		}
 		return result;
 	};
@@ -440,189 +384,4 @@ export function installContextAtScopePatch(): void {
 		configurable: false,
 		writable: false,
 	});
-}
-
-function resolveNonOwnLocations(targetObj: object): unknown {
-	const doc = getMatchDocument(targetObj);
-	if (doc !== undefined) {
-		return getOrBuildFrozenLocations(doc);
-	}
-	if (isRawNormalizedDocument(targetObj)) {
-		return getOrBuildFrozenLocations(targetObj);
-	}
-	if (Object.getPrototypeOf(targetObj) === NULL_MATCH_PROTO) {
-		return EMPTY_FROZEN_LOCATIONS;
-	}
-	return undefined;
-}
-
-function isPlainItemRecord(val: unknown): val is Record<string, unknown> {
-	return typeof val === 'object' && val !== null && !Array.isArray(val) && !(val instanceof Drop);
-}
-
-/**
- * Builds a `null`-prototype scope frame for evaluating a collection filter expression against `item`:
- * - Exposes `@item` bound to `item` (including scalar, array, or `null` items).
- * - Copies top-level own properties of record items (excluding any `'@*'` or prototype-pollution keys)
- *   so bare `file.basename`, `properties.status`, `name`, `size`, etc. resolve against `item` first,
- *   falling through to outer `assign` / `for` variables and `@*` globals when absent on `item`.
- */
-export function createItemScopeRecord(
-	item: unknown,
-	neighbors?: WindowNeighbors,
-): Record<string, unknown> {
-	const scope = Object.create(null) as Record<string, unknown>;
-	if (isPlainItemRecord(item)) {
-		const keys = Object.keys(item);
-		for (let i = 0; i < keys.length; i++) {
-			const k = keys[i]!;
-			if (
-				!k.startsWith('@') &&
-				k !== 'this' &&
-				k !== 'query' &&
-				!UNSAFE_PROTOTYPE_KEYS.has(k)
-			) {
-				scope[k] = item[k];
-			}
-		}
-		if (!Object.prototype.hasOwnProperty.call(scope, 'locations')) {
-			const doc = getMatchDocument(item);
-			if (doc !== undefined) {
-				registerMatchDocument(scope, doc);
-				Object.defineProperty(scope, 'locations', {
-					enumerable: false,
-					configurable: true,
-					get: () => getOrBuildFrozenLocations(doc),
-				});
-			} else if (isRawNormalizedDocument(item)) {
-				registerMatchDocument(scope, item);
-				Object.defineProperty(scope, 'locations', {
-					enumerable: false,
-					configurable: true,
-					get: () => getOrBuildFrozenLocations(item),
-				});
-			} else if (Object.getPrototypeOf(item) === NULL_MATCH_PROTO) {
-				Object.defineProperty(scope, 'locations', {
-					enumerable: false,
-					configurable: true,
-					get: () => EMPTY_FROZEN_LOCATIONS,
-				});
-			}
-		}
-	}
-	const resolvedNeighbors = neighbors ?? getWindowNeighbors(item);
-	scope['@item'] = item;
-	scope['@prev'] = resolvedNeighbors.prev;
-	scope['@next'] = resolvedNeighbors.next;
-	return scope;
-}
-
-function unwrapNonTemporalDrop(val: unknown): unknown {
-	if (
-		val instanceof TemporalDrop ||
-		val instanceof DurationOffsetDrop ||
-		val instanceof DurationDrop ||
-		val instanceof NumericIntervalDrop
-	) {
-		return val;
-	}
-	if (val instanceof Drop) {
-		return toValue(val);
-	}
-	return val;
-}
-
-const SYNC_SELECTOR_ASYNC_ERROR_MSG =
-	'Asynchronous filters cannot be evaluated inside a synchronous collection selector.';
-const SYNC_OPTION_ASYNC_ERROR_MSG =
-	'Asynchronous filters cannot be evaluated inside a synchronous filter option.';
-
-/**
- * Evaluates `exprToken` with `item` pushed onto `ctx` in 4VL predicate mode,
- * preserving `Truth4VLDrop`, `OpenWorldPropertyCarrier`, and `ClosedWorldValueCarrier` instances.
- */
-export function evalExprWithItem4VLSync(
-	exprToken: ValueToken,
-	ctx: Context,
-	item: unknown,
-	neighbors?: WindowNeighbors,
-): unknown {
-	const scopeFrame = createItemScopeRecord(item, neighbors);
-	ctx.push(scopeFrame);
-	try {
-		return with4VLPredicateModeSync(ctx, () => {
-			const raw: unknown = resolveSyncValueNoPromise(
-				evalToken(exprToken, ctx, true),
-				SYNC_SELECTOR_ASYNC_ERROR_MSG,
-			);
-			if (
-				raw instanceof Truth4VLDrop ||
-				raw instanceof OpenWorldPropertyCarrier ||
-				raw instanceof ClosedWorldValueCarrier ||
-				raw instanceof Computed4VLCarrier
-			) {
-				return raw;
-			}
-			return resolveSyncValueNoPromise(
-				unwrapNonTemporalDrop(raw),
-				SYNC_SELECTOR_ASYNC_ERROR_MSG,
-			);
-		});
-	} finally {
-		ctx.pop();
-	}
-}
-
-/** Synchronous evaluation of `exprToken` with `item` pushed onto `ctx`. */
-export function evalExprWithItemSync(
-	exprToken: ValueToken,
-	ctx: Context,
-	item: unknown,
-	neighbors?: WindowNeighbors,
-): unknown {
-	ctx.push(createItemScopeRecord(item, neighbors));
-	try {
-		const raw: unknown = resolveSyncValueNoPromise(
-			evalToken(exprToken, ctx, true),
-			SYNC_SELECTOR_ASYNC_ERROR_MSG,
-		);
-		return resolveSyncValueNoPromise(unwrapNonTemporalDrop(raw), SYNC_SELECTOR_ASYNC_ERROR_MSG);
-	} finally {
-		ctx.pop();
-	}
-}
-
-/** Generator evaluation of `exprToken` with `item` pushed onto `ctx`. */
-export function* evalExprWithItemGenerator(
-	exprToken: ValueToken,
-	ctx: Context,
-	item: unknown,
-	neighbors?: WindowNeighbors,
-): Generator<unknown, unknown, unknown> {
-	ctx.push(createItemScopeRecord(item, neighbors));
-	try {
-		const raw: unknown = yield evalToken(exprToken, ctx, true);
-		return unwrapNonTemporalDrop(raw);
-	} finally {
-		ctx.pop();
-	}
-}
-
-/** Synchronous evaluation of `exprToken` in the outer `ctx`. */
-export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient = true): unknown {
-	const raw: unknown = resolveSyncValueNoPromise(
-		evalToken(exprToken, ctx, lenient),
-		SYNC_OPTION_ASYNC_ERROR_MSG,
-	);
-	return resolveSyncValueNoPromise(unwrapNonTemporalDrop(raw), SYNC_OPTION_ASYNC_ERROR_MSG);
-}
-
-/** Generator evaluation of `exprToken` in the outer `ctx`. */
-export function* evalExprOuterGenerator(
-	exprToken: ValueToken,
-	ctx: Context,
-	lenient = true,
-): Generator<unknown, unknown, unknown> {
-	const raw: unknown = yield evalToken(exprToken, ctx, lenient);
-	return unwrapNonTemporalDrop(raw);
 }

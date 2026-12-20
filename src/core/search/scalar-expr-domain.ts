@@ -1,5 +1,23 @@
 import type { CompiledScalarExpr } from './scalar-expr-plan';
 
+export function exprHasUncertainLiteral(expr: CompiledScalarExpr): boolean {
+	if (expr.tier === 1) {
+		return expr.outcomes.some((o) => o.state === 'value' && o.value.kind === 'uncertain');
+	}
+	if (expr.tier === 2) return true;
+	switch (expr.kind) {
+		case 'subject':
+			return false;
+		case 'tier3_uncertain':
+			return true;
+		case 'tier3_binary':
+		case 'tier3_range':
+			return exprHasUncertainLiteral(expr.lhs) || exprHasUncertainLiteral(expr.rhs);
+		case 'tier3_array':
+			return expr.elements.some(exprHasUncertainLiteral);
+	}
+}
+
 export function hasKnownDurationDomain(expr: CompiledScalarExpr): boolean {
 	if (expr.tier === 1) return expr.singleDurationSpan !== null;
 	if (expr.tier === 2 || expr.kind !== 'tier3_binary') return false;

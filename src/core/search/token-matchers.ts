@@ -226,3 +226,35 @@ export function createContextualRegexMatcher(
 		return STICKY_REGEX_LITERAL_RE.exec(text);
 	};
 }
+
+/**
+ * Matches a single-line `~...~` uncertain literal (`length >= 4`, never starting or ending
+ * with `~~`, zero inner `~`, `\r`, `\n`, `}}`, or `%}`).
+ */
+export const matchUncertainLiteral: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (
+		startOffset + 2 >= text.length ||
+		text.charCodeAt(startOffset) !== 126 /* '~' */ ||
+		text.charCodeAt(startOffset + 1) === 126 /* '~~' */
+	) {
+		return null;
+	}
+	let closeIdx = -1;
+	for (let i = startOffset + 1; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		if (c === 10 || c === 13) return null;
+		if (c === 125 && i > startOffset + 1) {
+			const prev = text.charCodeAt(i - 1);
+			if (prev === 125 || prev === 37) return null;
+		}
+		if (c === 126 /* '~' */) {
+			closeIdx = i;
+			break;
+		}
+	}
+	if (closeIdx === -1) return null;
+	if (closeIdx + 1 < text.length && text.charCodeAt(closeIdx + 1) === 126 /* '~~' */) {
+		return null;
+	}
+	return [text.slice(startOffset, closeIdx + 1)] as RegExpExecArray;
+};

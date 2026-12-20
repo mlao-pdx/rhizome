@@ -82,11 +82,13 @@ export class OpenWorldPropertyCarrier extends Drop {
 	readonly entries: readonly TypedPropertyValue[];
 	readonly propType: ObsidianPropertyType;
 	readonly occurrences: readonly PropertyOccurrence[];
+	readonly docPath: string;
 
 	constructor(
 		rawValue: unknown,
 		occurrences: readonly PropertyOccurrence[],
 		propType: ObsidianPropertyType,
+		docPath = '',
 	) {
 		super();
 		this.rawValue = rawValue;
@@ -94,6 +96,7 @@ export class OpenWorldPropertyCarrier extends Drop {
 		this.hasOccurrence = occurrences.length > 0;
 		this.entries = occurrences.flatMap((o) => o.typedValues);
 		this.propType = propType;
+		this.docPath = docPath;
 	}
 
 	override valueOf(): unknown {

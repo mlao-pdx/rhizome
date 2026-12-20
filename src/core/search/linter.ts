@@ -70,6 +70,8 @@ export function formatScalarExprDisplay(expr: QueryScalarExpr): string {
 		}
 		case 'array':
 			return `[${expr.elements.map(formatScalarExprDisplay).join(', ')}]`;
+		case 'uncertain':
+			return expr.raw;
 	}
 }
 
@@ -202,6 +204,10 @@ export function lintQueryAST(
 
 			case 'COLLECTION_BLOCK':
 				traverse(node.filter, node.collection);
+				return;
+
+			case 'THRESHOLD_COMPARE':
+				traverse(node.condition, collectionCtx);
 				return;
 
 			case 'NOT':

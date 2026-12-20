@@ -206,6 +206,20 @@ export function buildTemplateExplainPlanCallout(
 			});
 		}
 	}
+	if (telemetry && telemetry.estimateColdStarts.length > 0) {
+		const cs = telemetry.estimateColdStarts[0]!;
+		warningTitlePhrases.push('estimate cold start (< 3 items)');
+		checkItems.push({
+			lead: `**Cold-Start Estimate (${formatInlineCode(cs.label)})**: Found only \`${String(cs.count)}\` usable historical ${cs.count === 1 ? 'value' : 'values'} (\`n < 3\`), so \`| estimate\` returned \`null\`.`,
+			blocks: [
+				{
+					kind: 'paragraph',
+					text: '**Tip**: Chain `| default: ~low, likely, high~` right after `| estimate` so an explicit range fills in automatically until at least `3` historical items exist.',
+				},
+			],
+		});
+		concepts.add('uncertain-estimate');
+	}
 	if (cutoffExceededNames.length > 0) {
 		warningTitlePhrases.push(
 			`${cutoffExceededNames.length} ${cutoffExceededNames.length === 1 ? 'query exceeds' : 'queries exceed'} production cutoff`,

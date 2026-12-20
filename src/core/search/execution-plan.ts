@@ -5,28 +5,17 @@ import {
 import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
 import { astUsesProseSearch, collectReferencedPropertyKeys } from './ast-utils';
 import type { ObjectCollectionName } from './collection-schema';
-import { parseComparisonOperator } from './comparison-operator';
-import { classifyEmptyComparisonLowering, type EpistemicStateKeyword } from './epistemic-4vl';
+import type { EpistemicStateKeyword } from './epistemic-4vl';
+import { compileComparePredicatePlan } from './execution-plan-compare';
 import { astUsesGraphFeatures } from './graph-dag';
-import { validateRegexLiteral } from './literals';
 import type { CompiledProseSearchClause } from './prose-index';
 import {
 	extractUnassignedTargetExpectations,
 	type UnassignedTargetExpectation,
 } from './query-coercion-diagnostics';
 import {
-	hasKnownDurationDomain,
-	hasKnownNumericDomain,
-	hasKnownTemporalDomain,
-	isFastDurationCandidate,
-	isFastNumericCandidate,
-	isFastTemporalCandidate,
-} from './scalar-expr-eval';
-import {
-	classifyStaticScalarExprDomain,
 	compileScalarExpr,
 	compileSubjectPlan,
-	domainHintToPropType,
 	type CompiledScalarExpr,
 	type CompiledSubjectPlan,
 } from './scalar-expr-plan';
@@ -37,6 +26,7 @@ import type {
 	NormalizedDocument,
 	PreparedQuery,
 	QueryComparisonOperator,
+	QueryThresholdOperator,
 	ResolvedEngineConfig,
 	SearchAST,
 } from './types';
@@ -84,6 +74,13 @@ export type CompiledSearchNode =
 			readonly rhs: CompiledScalarExpr;
 			readonly compiledRegex: RegExp | null;
 			readonly fastKind: 'numeric' | 'temporal' | 'duration' | 'none';
+	  }
+	| {
+			readonly type: 'THRESHOLD_COMPARE';
+			readonly condition: CompiledSearchNode;
+			readonly operator: QueryThresholdOperator;
+			readonly threshold: CompiledScalarExpr;
+			readonly conditionOnLeft: boolean;
 	  }
 	| {
 			readonly type: 'COLLECTION_BLOCK';
@@ -192,6 +189,28 @@ function compileSearchNode(
 					ast.collection,
 				),
 			};
+		case 'THRESHOLD_COMPARE':
+			return {
+				type: 'THRESHOLD_COMPARE',
+				condition: compileSearchNode(
+					ast.condition,
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					collectionCtx,
+				),
+				operator: ast.operator,
+				threshold: compileScalarExpr(
+					ast.threshold,
+					'number',
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					collectionCtx,
+					'number',
+				),
+				conditionOnLeft: ast.conditionOnLeft,
+			};
 		case 'SCOPE_GRAPH_FILTER':
 			return {
 				type: 'SCOPE_GRAPH_FILTER',
@@ -248,139 +267,15 @@ function compileSearchNode(
 			}
 
 			const { lhs, operator, rhs } = ast.predicate;
-
-			if (operator === '==' || operator === '!=') {
-				for (const [subjSide, otherSide] of [[lhs, rhs] as const, [rhs, lhs] as const]) {
-					if (
-						subjSide.kind === 'subject' &&
-						(otherSide.kind === 'null' ||
-							(otherSide.kind === 'string' && otherSide.value === ''))
-					) {
-						const compiledSubj = compileSubjectPlan(
-							subjSide.subject,
-							null,
-							resolvedConfig,
-							referenceTimeMs,
-							collectionCtx,
-						).subject;
-						const effType =
-							(compiledSubj.kind === 'property' ||
-								compiledSubj.kind === 'classifier') &&
-							compiledSubj.unassigned
-								? 'text'
-								: 'propType' in compiledSubj
-									? compiledSubj.propType
-									: 'multitext';
-						const low = classifyEmptyComparisonLowering(operator, otherSide, effType);
-						if (low.kind === 'epistemic_null') {
-							return {
-								type: 'PREDICATE',
-								kind: 'epistemic',
-								subject: compiledSubj,
-								state: 'null',
-								negated: low.negated,
-							};
-						}
-					}
-				}
-				if (lhs.kind === 'null' || rhs.kind === 'null') {
-					const nonNullSide = lhs.kind === 'null' ? rhs : lhs;
-					return {
-						type: 'PREDICATE',
-						kind: 'null_expr',
-						expr: compileScalarExpr(
-							nonNullSide,
-							null,
-							resolvedConfig,
-							referenceTimeMs,
-							hostDoc,
-							collectionCtx,
-						),
-						negated: operator === '!=',
-					};
-				}
-			}
-
-			const lhsDom = classifyStaticScalarExprDomain(rhs, resolvedConfig, collectionCtx);
-			const rhsDom = classifyStaticScalarExprDomain(lhs, resolvedConfig, collectionCtx);
-			const lhsHint = domainHintToPropType(lhsDom);
-			const rhsHint = domainHintToPropType(rhsDom);
-			const compiledLhs = compileScalarExpr(
+			return compileComparePredicatePlan(
 				lhs,
-				lhsHint,
-				resolvedConfig,
-				referenceTimeMs,
-				hostDoc,
-				collectionCtx,
-				lhsDom,
-			);
-
-			const parsedOp = parseComparisonOperator(operator);
-			if (parsedOp?.baseOp === 'matches') {
-				if (rhs.kind !== 'regex') throw new Error('Non-regex RHS reached matches plan.');
-				const rx = validateRegexLiteral(rhs.pattern, rhs.flags);
-				if (rx === null) throw new Error(`Invalid regex literal "${rhs.raw}" in plan.`);
-				return {
-					type: 'PREDICATE',
-					kind: 'compare',
-					lhs: compiledLhs,
-					operator,
-					rhs: compiledLhs,
-					compiledRegex: rx,
-					fastKind: 'none',
-				};
-			}
-
-			const compiledRhs = compileScalarExpr(
-				rhs,
-				rhsHint,
-				resolvedConfig,
-				referenceTimeMs,
-				hostDoc,
-				collectionCtx,
-				rhsDom,
-			);
-
-			let fastKind: 'numeric' | 'temporal' | 'duration' | 'none' = 'none';
-			if (
-				collectionCtx === null &&
-				parsedOp &&
-				!parsedOp.lhsNullable &&
-				!parsedOp.rhsNullable &&
-				parsedOp.baseOp !== 'in' &&
-				parsedOp.baseOp !== 'contains' &&
-				parsedOp.baseOp !== 'overlaps'
-			) {
-				if (
-					(hasKnownNumericDomain(compiledLhs) || hasKnownNumericDomain(compiledRhs)) &&
-					isFastNumericCandidate(compiledLhs) &&
-					isFastNumericCandidate(compiledRhs)
-				) {
-					fastKind = 'numeric';
-				} else if (
-					(hasKnownTemporalDomain(compiledLhs) || hasKnownTemporalDomain(compiledRhs)) &&
-					isFastTemporalCandidate(compiledLhs) &&
-					isFastTemporalCandidate(compiledRhs)
-				) {
-					fastKind = 'temporal';
-				} else if (
-					(hasKnownDurationDomain(compiledLhs) || hasKnownDurationDomain(compiledRhs)) &&
-					isFastDurationCandidate(compiledLhs) &&
-					isFastDurationCandidate(compiledRhs)
-				) {
-					fastKind = 'duration';
-				}
-			}
-
-			return {
-				type: 'PREDICATE',
-				kind: 'compare',
-				lhs: compiledLhs,
 				operator,
-				rhs: compiledRhs,
-				compiledRegex: null,
-				fastKind,
-			};
+				rhs,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				collectionCtx,
+			);
 		}
 	}
 }

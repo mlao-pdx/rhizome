@@ -236,6 +236,7 @@ export function buildQueryExplainCallouts(
 			skippedInSample,
 			analysis,
 			lazyHostDoc,
+			effectiveHostDoc,
 			expectations,
 		});
 	});

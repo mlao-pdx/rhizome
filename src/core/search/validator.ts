@@ -4,10 +4,12 @@ import { FORBIDDEN_KEYS } from './property-coercion';
 import {
 	checkKnownQueryRef,
 	formatSubjectLabel,
+	inferScalarExprInfo,
 	validateComparePredicateNode,
 	validateSubjectType,
 	type ScalarValidationEnv,
 } from './scalar-expr-validator';
+import { validateThresholdCompareNode } from './scalar-expr-validator-uncertain';
 import type {
 	NormalizedDocument,
 	PredicateNode,
@@ -112,6 +114,10 @@ export function validateQueryAST(
 				return;
 			case 'COLLECTION_BLOCK':
 				visit(node.filter, node.collection);
+				return;
+			case 'THRESHOLD_COMPARE':
+				visit(node.condition, collectionCtx);
+				validateThresholdCompareNode(node, env, inferScalarExprInfo);
 				return;
 			case 'PREDICATE':
 				if (invalidPredicateNodes.has(node)) return;

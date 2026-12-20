@@ -114,6 +114,7 @@ function isStaticallyNonNullableExpr(
 		case 'null':
 		case 'this':
 		case 'query':
+		case 'uncertain':
 			return false;
 	}
 }

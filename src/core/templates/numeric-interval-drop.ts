@@ -47,6 +47,31 @@ export class NumericIntervalDrop extends Drop {
 		return `${String(this.low)}..${String(this.high)}`;
 	}
 
+	get start(): number {
+		return this.low;
+	}
+
+	get end(): number {
+		return this.high;
+	}
+
+	get duration(): number {
+		const d = this.high - this.low;
+		return d === 0 ? 0 : d;
+	}
+
+	get width(): number {
+		return this.duration;
+	}
+
+	get min(): number {
+		return this.low;
+	}
+
+	get max(): number {
+		return this.high;
+	}
+
 	get size(): number {
 		if (!Number.isSafeInteger(this.low) || !Number.isSafeInteger(this.high)) {
 			return 0;

@@ -185,6 +185,7 @@ export function normalizeOccurrencesAndScopes(
 
 		const line = sanitizeLineNumber(rawLine);
 		const isExplicit = isExplicitlyTypedUserProperty(key, propertyTypes);
+		const allowUncertain = source !== 'dataview';
 		let propertyType: ObsidianPropertyType;
 
 		if (isExplicit) {
@@ -209,7 +210,7 @@ export function normalizeOccurrencesAndScopes(
 			);
 			propertyType =
 				propagated ??
-				assessInlineValueType(val, timeZone) ??
+				assessInlineValueType(val, timeZone, allowUncertain) ??
 				(Array.isArray(val) ? 'multitext' : 'text');
 		}
 
@@ -225,6 +226,11 @@ export function normalizeOccurrencesAndScopes(
 			rawContexts && rawContexts.length > 0 ? [...rawContexts] : EMPTY_FROZEN_ARRAY;
 		const occTags: readonly string[] =
 			rawTags && rawTags.length > 0 ? [...rawTags] : EMPTY_FROZEN_ARRAY;
+		const coerceOpts = {
+			allowUncertain,
+			explicitTextType:
+				isExplicit && (propertyType === 'text' || propertyType === 'multitext'),
+		};
 
 		if (Array.isArray(val)) {
 			const sanitizedList: SanitizedScalar[] = [];
@@ -237,7 +243,7 @@ export function normalizeOccurrencesAndScopes(
 				const elemType = assessEachMultitextElement
 					? (assessFrontmatterScalarType(item, timeZone) ?? 'text')
 					: propertyType;
-				const tv = coercePropertyValue(item, elemType, timeZone);
+				const tv = coercePropertyValue(item, elemType, timeZone, coerceOpts);
 				sanitizedList.push(projectCoercedScalar(tv, s.scalar, true));
 				typedValues.push(tv);
 				recordDocDiagnosticIfInvalid(
@@ -268,9 +274,9 @@ export function normalizeOccurrencesAndScopes(
 			if (!s.valid) return;
 			const scalarCoerceType =
 				!isExplicit && propertyType === 'multitext'
-					? (assessInlineValueType(val, timeZone) ?? 'text')
+					? (assessInlineValueType(val, timeZone, allowUncertain) ?? 'text')
 					: propertyType;
-			const tv = coercePropertyValue(val, scalarCoerceType, timeZone);
+			const tv = coercePropertyValue(val, scalarCoerceType, timeZone, coerceOpts);
 			recordDocDiagnosticIfInvalid(tv, key, rawKey, source, line, occurrenceIndex, 0);
 			const rawValue =
 				isExplicit && propertyType === 'multitext'

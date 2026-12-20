@@ -72,6 +72,10 @@ export function evalFastNumericInto(
 			out.num = single.value;
 			return;
 		}
+		if (single.kind === 'uncertain') {
+			out.tag = 'multi';
+			return;
+		}
 		if (subj.unassigned && (single.kind === 'date' || single.kind === 'datetime')) {
 			out.tag = 'multi';
 			return;

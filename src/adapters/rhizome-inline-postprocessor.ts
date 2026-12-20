@@ -213,7 +213,10 @@ export function processRhizomeInlineSpans(
 				return;
 			}
 			const slot = slots[i]!;
-			const result = evaluateInlineRhizomeExpression(slot.expr, hostMatch, runtimeCtx);
+			const result = evaluateInlineRhizomeExpression(slot.expr, hostMatch, {
+				...runtimeCtx,
+				inlineSpanOrdinal: i,
+			});
 			const renderKey = result.ok
 				? `ok:${result.markdown}`
 				: `err:${result.diagnostic.code}:${result.diagnostic.issue}:${result.diagnostic.hint ?? ''}`;

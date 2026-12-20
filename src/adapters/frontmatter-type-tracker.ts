@@ -330,7 +330,12 @@ export class FrontmatterTypeTracker {
 				} else {
 					const scalarRaw =
 						occ.typedValues.length > 0 ? recoverRaw(occ.typedValues[0]!) : '';
-					expectedRung3 = assessInlineStringType(scalarRaw, config.timeZone) ?? 'text';
+					expectedRung3 =
+						assessInlineStringType(
+							scalarRaw,
+							config.timeZone,
+							occ.source !== 'dataview',
+						) ?? 'text';
 				}
 				if (occ.propertyType !== expectedRung3) {
 					return true;

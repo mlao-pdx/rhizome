@@ -1,4 +1,5 @@
 import { BoundedLruMap } from '@core/cache/bounded-lru-map';
+import { UncertainNumber } from '@core/uncertain';
 import { evalQuotedToken, TypeGuards } from 'liquidjs';
 import { resolveSafeLocale } from './duration-intl';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
@@ -172,11 +173,13 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
 ): string | null {
 	checkFilterRenderLimit(this);
-	const num = parseFiniteRangeNumber(unwrapLiquidValue(value));
-	if (num === null) {
+	const uVal = unwrapLiquidValue(value);
+	const isUnc = uVal instanceof UncertainNumber;
+	const num = isUnc ? 0 : parseFiniteRangeNumber(uVal);
+	if (!isUnc && num === null) {
 		return null;
 	}
-	const normalizedNum = num === 0 ? 0 : num;
+	const normalizedNum = num === 0 ? 0 : (num ?? 0);
 
 	let decimals: number | undefined;
 	if (args.positional.length > 0) {
@@ -245,14 +248,17 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 		currency !== undefined ? 'currency' : style === 'percent' ? 'percent' : 'decimal';
 	const notation: 'standard' | 'compact' = style === 'compact' ? 'compact' : 'standard';
 	const locale = resolveSafeLocale(readContextLanguage(getFilterContext(this)));
-	const formatted = getCachedNumberFormatter(
+	const formatter = getCachedNumberFormatter(
 		locale,
 		intlStyle,
 		currency,
 		notation,
 		signDisplay,
 		decimals,
-	).format(normalizedNum);
+	);
+	const formatted = isUnc
+		? `${formatter.format(uVal.p5 === 0 ? 0 : uVal.p5)} .. ${formatter.format(uVal.p95 === 0 ? 0 : uVal.p95)}`
+		: formatter.format(normalizedNum);
 	checkFilterOutputSize(formatted.length, this);
 	return formatted;
 });

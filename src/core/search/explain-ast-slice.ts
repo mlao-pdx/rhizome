@@ -43,6 +43,13 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 			const inner = extractAstSlice('', node.filter);
 			return inner ? `${node.collection} { ${inner} }` : `${node.collection} {}`;
 		}
+		case 'THRESHOLD_COMPARE': {
+			const condStr = `(${extractAstSlice('', node.condition)})`;
+			const threshStr = formatRhsOperandDisplay(node.threshold);
+			return node.conditionOnLeft
+				? `${condStr} ${node.operator} ${threshStr}`
+				: `${threshStr} ${node.operator} ${condStr}`;
+		}
 		case 'SCOPE_GRAPH_FILTER':
 			return `${node.scope} ${node.hops.raw} ${formatGraphTargetDisplay(node.target)}`;
 		case 'PROPERTY_GRAPH_FILTER': {

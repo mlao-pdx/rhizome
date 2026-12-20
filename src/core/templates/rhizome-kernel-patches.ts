@@ -1,5 +1,3 @@
-import { compileClassifierSelector } from '@core/scanner';
-import { scanBalancedParenSegment } from '@core/search';
 import {
 	Expression,
 	Liquid,
@@ -27,14 +25,17 @@ import {
 	type ParsedArgList,
 } from './rhizome-arg-parser';
 import {
-	LEADING_DOT_ITEM_SENTINEL,
-	LEADING_DOT_PROPS_SENTINEL,
 	readRegexLiteralValueToken,
-	registerCompiledTemplateSelector,
-	SentinelPropertySubToken,
 	tryReadEpistemicPostfix,
 	withOperatorCarrierReadModeSync,
 } from './liquid-4vl-tokens';
+import { readRhizomeProperties } from './rhizome-property-tokenizer';
+import { readUncertainLiteralToken } from './uncertain-liquid-tokenizer';
+import {
+	PercentLiteralToken,
+	readPercentLiteralToken,
+	UncertainLiteralToken,
+} from './uncertain-liquid-tokens';
 import {
 	hoistIdentifierTokenConstructor,
 	installContextAtScopePatch,
@@ -90,6 +91,8 @@ const SYNC_ARG_FILTER_NAMES: ReadonlySet<string> = new Set([
 	'avg',
 	'min',
 	'max',
+	'estimate',
+	'choose',
 	'wikilink',
 	'embed',
 	'lookup',
@@ -268,7 +271,12 @@ export function installRhizomeKernelPatches(): void {
 		}
 		if (this.postfix.length === 1) {
 			const single = this.postfix[0];
-			if (single instanceof IsoDateLiteralToken || single instanceof ArrayLiteralToken) {
+			if (
+				single instanceof IsoDateLiteralToken ||
+				single instanceof ArrayLiteralToken ||
+				single instanceof PercentLiteralToken ||
+				single instanceof UncertainLiteralToken
+			) {
 				return single.initial.evaluate(ctx, lenient);
 			}
 		}
@@ -282,7 +290,12 @@ export function installRhizomeKernelPatches(): void {
 		ctx: Context,
 		lenient?: boolean,
 	): unknown {
-		if (token instanceof IsoDateLiteralToken || token instanceof ArrayLiteralToken) {
+		if (
+			token instanceof IsoDateLiteralToken ||
+			token instanceof ArrayLiteralToken ||
+			token instanceof PercentLiteralToken ||
+			token instanceof UncertainLiteralToken
+		) {
 			return token.initial.evaluate(ctx, lenient);
 		}
 		if (!TypeGuards.isOperatorToken(token) && ctx) {
@@ -321,135 +334,11 @@ export function installRhizomeKernelPatches(): void {
 		return tok;
 	};
 
-	const readClassifierSegmentSubToken = (
-		tokenizer: Tokenizer,
-		dotPos: number,
-	): SentinelPropertySubToken => {
-		const group = scanBalancedParenSegment(tokenizer.input, tokenizer.p);
-		if (!group) {
-			throw tokenizer.error('Unclosed ".(" classifier selector: add a matching ")".', dotPos);
-		}
-		const compiled = compileClassifierSelector(group.inner);
-		if (!compiled.ok) {
-			throw tokenizer.error(compiled.message, dotPos);
-		}
-		const segBegin = tokenizer.p;
-		tokenizer.p = group.nextPos;
-		const sentinelKey = registerCompiledTemplateSelector(group.inner, compiled.selector);
-		return new SentinelPropertySubToken(
-			sentinelKey,
-			true,
-			tokenizer.input,
-			segBegin,
-			tokenizer.p,
-			tokenizer.file,
-		);
-	};
-
 	identProto.readProperties = function patchedReadProperties(
 		this: Tokenizer,
 		isBegin = true,
 	): Array<ValueToken | LiquidIdentifierToken> {
-		const props: Array<ValueToken | LiquidIdentifierToken> = [];
-
-		if (isBegin) {
-			if (this.peek() === '.' && this.peek(1) !== '.') {
-				const dotPos = this.p;
-				this.advance(1);
-				const next = this.peek();
-				if (next === '(') {
-					props.push(
-						new SentinelPropertySubToken(
-							LEADING_DOT_ITEM_SENTINEL,
-							false,
-							this.input,
-							dotPos,
-							dotPos + 1,
-							this.file,
-						),
-					);
-					props.push(readClassifierSegmentSubToken(this, dotPos));
-				} else if (next === '"' || next === "'") {
-					const q = this.readQuoted();
-					if (!q) {
-						throw this.error('Unclosed quoted property key after ".".', dotPos);
-					}
-					props.push(
-						new SentinelPropertySubToken(
-							LEADING_DOT_PROPS_SENTINEL,
-							false,
-							this.input,
-							dotPos,
-							dotPos + 1,
-							this.file,
-						),
-					);
-					props.push(q);
-				} else {
-					const idTok = this.readIdentifier();
-					if (!idTok.size()) {
-						return props;
-					}
-					props.push(
-						new SentinelPropertySubToken(
-							LEADING_DOT_PROPS_SENTINEL,
-							false,
-							this.input,
-							dotPos,
-							dotPos + 1,
-							this.file,
-						),
-					);
-					props.push(idTok);
-				}
-			} else {
-				const firstId = this.readIdentifier();
-				if (!firstId.size()) {
-					return props;
-				}
-				props.push(firstId);
-			}
-		}
-
-		while (!this.end()) {
-			if (this.peek() === '[') {
-				this.advance(1);
-				const bracketVal = this.readValue();
-				if (!bracketVal) {
-					throw this.error(`expected value inside "[]", got ${this.snapshot()}`);
-				}
-				if (this.read() !== ']') {
-					throw this.error('unclosed "[" in property access');
-				}
-				props.push(bracketVal);
-			} else if (this.peek() === '.' && this.peek(1) !== '.') {
-				const dotPos = this.p;
-				this.advance(1);
-				const ch = this.peek();
-				if (ch === '(') {
-					props.push(readClassifierSegmentSubToken(this, dotPos));
-				} else if (ch === '"' || ch === "'") {
-					const q = this.readQuoted();
-					if (!q) {
-						throw this.error('Unclosed quoted property key after ".".', dotPos);
-					}
-					props.push(q);
-				} else {
-					const idTok = this.readIdentifier();
-					if (!idTok.size()) {
-						throw this.error(
-							`expected property name after ".", got ${this.snapshot()}`,
-							dotPos,
-						);
-					}
-					props.push(idTok);
-				}
-			} else {
-				break;
-			}
-		}
-
-		return props;
+		return readRhizomeProperties(this, isBegin);
 	};
 
 	// 4. Unified `readExpressionTokens` + left-associative `readExpression` + strict `readFilteredValue`
@@ -677,11 +566,15 @@ export function installRhizomeKernelPatches(): void {
 		}
 		const begin = this.p;
 
-		let variable: ValueToken | undefined = this.readLiteral() || this.readQuoted();
+		let variable: ValueToken | undefined =
+			(this.peek() === '~' ? readUncertainLiteralToken(this) : undefined) ||
+			this.readLiteral() ||
+			this.readQuoted();
 		if (!variable) {
 			variable =
 				readDurationLiteralToken(this) ||
 				readIsoDateLiteralToken(this) ||
+				readPercentLiteralToken(this) ||
 				this.readNumber();
 		}
 		if (!variable && this.peek() === '[') {

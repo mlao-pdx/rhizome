@@ -1,4 +1,5 @@
 import type { DurationUnit } from '@core/search';
+import { UncertainDuration } from '@core/uncertain';
 import { evalQuotedToken, type Liquid, TypeGuards } from 'liquidjs';
 import { coerceToDurationSpan } from './duration-drop';
 import {
@@ -152,11 +153,16 @@ export const durationFilter = markStructuredEagerFilter(function durationFilterI
 		patternUnits = parseDurationPatternUnits(rawPattern, style);
 	}
 
-	const span = coerceToDurationSpan(value, true);
-	if (span === null) return null;
-
 	const ctx = getFilterContext(this);
 	const language = readContextLanguage(ctx);
+	const uVal = unwrapLiquidValue(value);
+	if (uVal instanceof UncertainDuration) {
+		const f5 = formatDurationSpan(uVal.p5.span, { patternUnits, style, language });
+		const f95 = formatDurationSpan(uVal.p95.span, { patternUnits, style, language });
+		return `${f5} .. ${f95}`;
+	}
+	const span = coerceToDurationSpan(value, true);
+	if (span === null) return null;
 	return formatDurationSpan(span, { patternUnits, style, language });
 });
 

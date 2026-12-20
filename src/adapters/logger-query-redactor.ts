@@ -31,6 +31,7 @@ import {
 	OverlapsKw,
 	parseQuery,
 	Percent,
+	PercentLiteral,
 	Plus,
 	QueryReference,
 	QuotedString,
@@ -44,6 +45,7 @@ import {
 	Star,
 	TagLiteral,
 	ThisReference,
+	UncertainLiteral,
 	WikiLinkValue,
 } from '@core/search';
 
@@ -236,6 +238,10 @@ export function redactQuerySyntaxWith(
 		} else if (type === DurationLiteral) {
 			const dm = DURATION_TOKEN_REDACT_RE.exec(tok.image);
 			out += dm ? `${'9'.repeat(dm[1]!.length)}${dm[2]!}` : redactSensitiveText(tok.image);
+		} else if (type === PercentLiteral) {
+			out += `${redactSensitiveText(tok.image.slice(0, -1))}%`;
+		} else if (type === UncertainLiteral) {
+			out += `~${redactSensitiveText(tok.image.slice(1, -1))}~`;
 		} else if (type === NumberLiteral) {
 			out += redactSensitiveText(tok.image);
 		} else if (type === DotSelector) {

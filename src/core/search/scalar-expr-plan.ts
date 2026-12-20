@@ -10,6 +10,7 @@ import { isExplicitlyTypedQueryProperty } from './property-assessment';
 import { resolveQueryPropertyType } from './property-coercion';
 import { combineScalarOutcomes, makeTier1Constant } from './scalar-expr-combine';
 import { compileArrayScalarExpr, compileRangeScalarExpr } from './scalar-expr-range-array';
+import { compileUncertainScalarExpr } from './scalar-expr-uncertain-spec-builder';
 import {
 	type CompiledScalarExpr,
 	type CompiledSubjectPlan,
@@ -97,7 +98,14 @@ export function compileScalarExpr(
 				]);
 			}
 			return makeTier1Constant([
-				{ state: 'value', value: { kind: 'number', value: expr.value } },
+				{
+					state: 'value',
+					value: {
+						kind: 'number',
+						value: expr.value,
+						...(expr.isPercent ? { isPercent: true } : {}),
+					},
+				},
 			]);
 		case 'string':
 			return makeTier1Constant([
@@ -264,6 +272,8 @@ export function compileScalarExpr(
 					op,
 					compiledR.outcomes,
 					resolvedConfig.timeZone,
+					undefined,
+					referenceTimeMs,
 				);
 				return makeTier1Constant(folded);
 			}
@@ -275,6 +285,7 @@ export function compileScalarExpr(
 					lhs: compiledL,
 					rhs: compiledR,
 					timeZone: resolvedConfig.timeZone,
+					referenceTimeMs,
 					closedWorldSubject: false,
 				};
 			}
@@ -285,6 +296,7 @@ export function compileScalarExpr(
 				lhs: compiledL,
 				rhs: compiledR,
 				timeZone: resolvedConfig.timeZone,
+				referenceTimeMs,
 				closedWorldSubject:
 					(compiledL.closedWorldSubject && compiledR.tier === 1) ||
 					(compiledR.closedWorldSubject && compiledL.tier === 1) ||
@@ -310,6 +322,17 @@ export function compileScalarExpr(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
+				compileScalarExpr,
+			);
+		case 'uncertain':
+			return compileUncertainScalarExpr(
+				expr,
+				expectedPropType,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				collectionCtx,
+				activeDomain,
 				compileScalarExpr,
 			);
 	}

@@ -1,24 +1,18 @@
 import { getObjectCollectionItems } from './collection-schema';
 import {
 	and4VL,
-	evalClosedWorldCollectionEpistemic,
-	evalOpenWorldEpistemic,
-	evalRuntimeValueEpistemic,
-	filterOccurrencesByKey,
-	filterOccurrencesBySelector,
 	fromBoolean2VL,
 	matchesWhereBoundary,
 	not4VL,
 	or4VL,
-	reduceOpenWorldEntries4VL,
-	type EpistemicStateKeyword,
 	type Truth4VL,
 } from './epistemic-4vl';
+import { evalBareOrEpistemicSubject4VL } from './evaluator-subject';
+import { evalThresholdCompareNode4VL } from './evaluator-threshold';
 import {
 	getExecutionPlan,
 	type CompiledGraphTarget,
 	type CompiledSearchNode,
-	type CompiledSubjectSpec,
 	type ExecutionPlan,
 } from './execution-plan';
 import {
@@ -32,20 +26,15 @@ import {
 	buildVaultFrontmatterEvalOverlay,
 	collectQueryTargetCoercionDiagnostics,
 } from './query-coercion-diagnostics';
-import {
-	evalGeneralCompare4VL,
-	evalGeneralNullCheck2VL,
-	rawScalarToTypedEntries,
-} from './scalar-expr-eval';
-import type { TemporalCoercionContext } from './target-coercion';
+import { evalGeneralCompare4VL, evalGeneralNullCheck2VL } from './scalar-expr-eval';
 import { CalendarShiftMemo } from './temporal-shift';
 import type {
+	BorderlineUncertainNoteEntry,
 	DocumentDiagnostic,
 	DocumentEvaluationContext,
 	HopBounds,
 	NormalizedDocument,
 	PreparedQuery,
-	TypedPropertyValue,
 	VaultEvaluationReport,
 } from './types';
 
@@ -111,117 +100,6 @@ function evaluateGraphMatchedSet(
 	return matched;
 }
 
-function evalBareOrEpistemicSubject4VL(
-	doc: NormalizedDocument,
-	subject: CompiledSubjectSpec,
-	mode:
-		| { readonly kind: 'bare' }
-		| {
-				readonly kind: 'epistemic';
-				readonly state: EpistemicStateKeyword;
-				readonly negated: boolean;
-		  },
-	ctx: DocumentEvaluationContext | undefined,
-	activeItem: Record<string, unknown> | null,
-): Truth4VL {
-	if (subject.kind === 'property' || subject.kind === 'classifier') {
-		const occs =
-			subject.kind === 'property'
-				? filterOccurrencesByKey(doc.propertyOccurrences, subject.key)
-				: filterOccurrencesBySelector(doc.propertyOccurrences, subject.selector);
-		const entries: TypedPropertyValue[] = [];
-		for (let i = 0; i < occs.length; i++) {
-			const occ = occs[i]!;
-			for (let j = 0; j < occ.typedValues.length; j++) {
-				const tv = occ.typedValues[j]!;
-				if (
-					subject.kind === 'classifier' &&
-					subject.wildcardKey &&
-					tv.kind === 'invalid' &&
-					tv.expectedType !== subject.propType
-				) {
-					continue;
-				}
-				entries.push(tv);
-			}
-		}
-		if (mode.kind === 'bare') {
-			return reduceOpenWorldEntries4VL(entries, (e) =>
-				e.kind === 'checkbox' ? e.value === true : true,
-			);
-		}
-		return evalOpenWorldEpistemic(occs.length > 0, entries, mode.state, mode.negated);
-	}
-
-	if (subject.kind === 'object_collection') {
-		const items = getObjectCollectionItems(doc, subject.collection, ctx?.backlinks);
-		if (mode.kind === 'bare') return fromBoolean2VL(items.length > 0);
-		return evalClosedWorldCollectionEpistemic(items.length, mode.state, mode.negated);
-	}
-
-	if (subject.kind === 'string_collection') {
-		const arr = doc[subject.collection];
-		if (mode.kind === 'bare') return fromBoolean2VL(arr.length > 0);
-		return evalClosedWorldCollectionEpistemic(arr.length, mode.state, mode.negated);
-	}
-
-	if (subject.kind === 'file_field') {
-		const rawVal = doc.file[subject.field];
-		if (mode.kind === 'bare') return fromBoolean2VL(rawVal !== '' && rawVal !== 0);
-		return evalRuntimeValueEpistemic(rawVal, true, mode.state, mode.negated);
-	}
-
-	if (subject.kind === 'collection_field') {
-		const items = getObjectCollectionItems(doc, subject.collection, ctx?.backlinks);
-		const nonNullEntries: TypedPropertyValue[] = [];
-		for (let i = 0; i < items.length; i++) {
-			const v = items[i]![subject.field];
-			if (v === null || v === undefined || v === '') continue;
-			for (const tv of rawScalarToTypedEntries(
-				v,
-				subject.propType,
-				subject.timeZone,
-				subject.referenceTimeMs,
-			)) {
-				if (tv.kind !== 'null') nonNullEntries.push(tv);
-			}
-		}
-		if (mode.kind === 'bare') {
-			return fromBoolean2VL(
-				nonNullEntries.some((e) => (e.kind === 'checkbox' ? e.value === true : true)),
-			);
-		}
-		return evalClosedWorldCollectionEpistemic(nonNullEntries.length, mode.state, mode.negated);
-	}
-
-	const itemVal = activeItem ? activeItem[subject.field] : undefined;
-	if (mode.kind === 'epistemic') {
-		if (subject.isArray && Array.isArray(itemVal)) {
-			return evalClosedWorldCollectionEpistemic(itemVal.length, mode.state, mode.negated);
-		}
-		return evalRuntimeValueEpistemic(itemVal, true, mode.state, mode.negated);
-	}
-	const entries = rawScalarToTypedEntries(
-		itemVal,
-		subject.propType,
-		subject.timeZone,
-		subject.referenceTimeMs,
-	);
-	if (!subject.nullable) {
-		return fromBoolean2VL(
-			entries.some(
-				(e) =>
-					e.kind !== 'null' &&
-					e.kind !== 'invalid' &&
-					(e.kind === 'checkbox' ? e.value === true : true),
-			),
-		);
-	}
-	return reduceOpenWorldEntries4VL(entries, (e) =>
-		e.kind === 'checkbox' ? e.value === true : true,
-	);
-}
-
 function evalNode4VL(
 	doc: NormalizedDocument,
 	node: CompiledSearchNode,
@@ -229,23 +107,30 @@ function evalNode4VL(
 	ctx: DocumentEvaluationContext | undefined,
 	activeItem: Record<string, unknown> | null,
 	memo?: CalendarShiftMemo,
+	strictUncertainTie = false,
 ): Truth4VL {
-	const temporalCtx: TemporalCoercionContext = {
-		timeZone: plan.resolvedConfig.timeZone,
-		referenceTimeMs: plan.referenceTimeMs,
-	};
 	switch (node.type) {
 		case 'MATCH_ALL':
 			return 'TRUE';
 		case 'NOT':
-			return not4VL(evalNode4VL(doc, node.child, plan, ctx, activeItem, memo));
+			return not4VL(
+				evalNode4VL(doc, node.child, plan, ctx, activeItem, memo, !strictUncertainTie),
+			);
 		case 'LOGICAL': {
 			if (node.operator === 'AND') {
 				let acc: Truth4VL = 'TRUE';
 				for (let i = 0; i < node.children.length; i++) {
 					acc = and4VL(
 						acc,
-						evalNode4VL(doc, node.children[i]!, plan, ctx, activeItem, memo),
+						evalNode4VL(
+							doc,
+							node.children[i]!,
+							plan,
+							ctx,
+							activeItem,
+							memo,
+							strictUncertainTie,
+						),
 					);
 					if (acc === 'FALSE') return 'FALSE';
 				}
@@ -253,7 +138,18 @@ function evalNode4VL(
 			}
 			let acc: Truth4VL = 'FALSE';
 			for (let i = 0; i < node.children.length; i++) {
-				acc = or4VL(acc, evalNode4VL(doc, node.children[i]!, plan, ctx, activeItem, memo));
+				acc = or4VL(
+					acc,
+					evalNode4VL(
+						doc,
+						node.children[i]!,
+						plan,
+						ctx,
+						activeItem,
+						memo,
+						strictUncertainTie,
+					),
+				);
 				if (acc === 'TRUE') return 'TRUE';
 			}
 			return acc;
@@ -308,6 +204,16 @@ function evalNode4VL(
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}
+		case 'THRESHOLD_COMPARE':
+			return evalThresholdCompareNode4VL(
+				doc,
+				node,
+				plan,
+				ctx,
+				activeItem,
+				memo,
+				(d, n, p, c, a, m) => evalNode4VL(d, n, p, c, a, m),
+			);
 		case 'PREDICATE': {
 			if (node.kind === 'bare') {
 				return evalBareOrEpistemicSubject4VL(
@@ -316,6 +222,7 @@ function evalNode4VL(
 					{ kind: 'bare' },
 					ctx,
 					activeItem,
+					strictUncertainTie,
 				);
 			}
 			if (node.kind === 'epistemic') {
@@ -339,16 +246,15 @@ function evalNode4VL(
 				doc,
 				ctx,
 				activeItem,
-				temporalCtx,
+				plan.resolvedConfig.timeZone,
+				plan.referenceTimeMs,
+				strictUncertainTie,
 				memo,
 			);
 		}
 	}
 }
 
-/**
- * Evaluates a single document against `prepared` and returns `true` iff the 4VL outcome is `'TRUE'`.
- */
 export function evaluateDoc(
 	doc: NormalizedDocument,
 	prepared: PreparedQuery,
@@ -373,16 +279,15 @@ export function evaluateDoc(
 			backlinks: ctx ? ctx.backlinks : () => doc.backlinks ?? [],
 			graphContext: graphCtx,
 			...(ctx?.proseIndex !== undefined ? { proseIndex: ctx.proseIndex } : {}),
+			...(ctx?.recordBorderlineUncertain !== undefined
+				? { recordBorderlineUncertain: ctx.recordBorderlineUncertain }
+				: {}),
 		};
 		return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, mergedCtx, null, activeMemo));
 	}
 	return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, ctx, null, activeMemo));
 }
 
-/**
- * Evaluates all documents in `docs` against `prepared`, preserving vault order and
- * aggregating `propertyDiagnostics` for referenced property keys.
- */
 export function evaluateVault(
 	docs: readonly NormalizedDocument[],
 	prepared: PreparedQuery,
@@ -401,6 +306,7 @@ export function evaluateVault(
 	} = plan;
 	const matches: NormalizedDocument[] = [];
 	const propertyDiagnostics: DocumentDiagnostic[] = [];
+	const borderlineUncertain: BorderlineUncertainNoteEntry[] = [];
 
 	for (const doc of docs) {
 		if (doc.normalizationFingerprint !== expectedFingerprint) {
@@ -419,19 +325,24 @@ export function evaluateVault(
 	const memo = new CalendarShiftMemo(resolvedConfig.timeZone);
 
 	const matchAllKeys = queriedKeys.has('*');
+	let activeEvalDoc: NormalizedDocument = evalDocs[0]!;
+	let docBorderline: BorderlineUncertainNoteEntry | null = null;
+	const sharedLoopCtx: DocumentEvaluationContext = {
+		backlinks: () => activeEvalDoc.backlinks ?? [],
+		...(graphCtx !== undefined ? { graphContext: graphCtx } : {}),
+		...(proseIndex !== undefined ? { proseIndex } : {}),
+		recordBorderlineUncertain: (entry) => {
+			if (!docBorderline) docBorderline = entry;
+		},
+	};
 	for (let i = 0; i < docs.length; i++) {
 		const doc = docs[i]!;
 		const evalDoc = evalDocs[i]!;
-		const ctx: DocumentEvaluationContext | undefined =
-			graphCtx !== undefined || proseIndex !== undefined
-				? {
-						backlinks: () => evalDoc.backlinks ?? [],
-						...(graphCtx !== undefined ? { graphContext: graphCtx } : {}),
-						...(proseIndex !== undefined ? { proseIndex } : {}),
-					}
-				: undefined;
-		if (matchesWhereBoundary(evalNode4VL(evalDoc, root, plan, ctx, null, memo))) {
+		activeEvalDoc = evalDoc;
+		docBorderline = null;
+		if (matchesWhereBoundary(evalNode4VL(evalDoc, root, plan, sharedLoopCtx, null, memo))) {
 			matches.push(doc);
+			if (docBorderline) borderlineUncertain.push(docBorderline);
 		}
 		if (queriedKeys.size > 0 && evalDoc.diagnostics.length > 0) {
 			for (const diag of evalDoc.diagnostics) {
@@ -447,11 +358,15 @@ export function evaluateVault(
 					unassignedTargetExpectations,
 					resolvedConfig,
 					referenceTimeMs,
-					ctx,
+					sharedLoopCtx,
 				),
 			);
 		}
 	}
 
-	return { matches, propertyDiagnostics };
+	return {
+		matches,
+		propertyDiagnostics,
+		...(borderlineUncertain.length > 0 ? { borderlineUncertain } : {}),
+	};
 }

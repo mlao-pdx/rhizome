@@ -7,6 +7,7 @@ import {
 	type ObsidianFileInput,
 	type ResolvedEngineConfig,
 } from '@core/search';
+import { isAnyUncertainDrop, isUncertainSpec } from '@core/uncertain';
 import { isDurationDropInstance } from './duration-drop';
 import { isPlainRecord } from './projection-evaluator';
 import { overlayFrontmatterOnExistingDocument } from './target-existing-doc';
@@ -25,8 +26,11 @@ export function serializeFrontmatterValue(val: unknown): unknown {
 	if (u === null || u === undefined) {
 		return null;
 	}
-	if (u instanceof TemporalDrop || isDurationDropInstance(u)) {
+	if (u instanceof TemporalDrop || isDurationDropInstance(u) || isAnyUncertainDrop(u)) {
 		return u.toString();
+	}
+	if (isUncertainSpec(u)) {
+		return `~${String(u.low)}, ${String(u.high)}~`;
 	}
 	if (u instanceof Date) {
 		return Number.isNaN(u.getTime()) ? null : u.toISOString();

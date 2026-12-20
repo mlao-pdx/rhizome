@@ -251,7 +251,7 @@ export const uniqueFilter = markLazyFilter(function uniqueFilterImpl(
 		const targetVal = keyExpr
 			? evalExprWithItemSync(keyExpr, ctx, item, neighbors)
 			: unwrapLiquidValue(item);
-		const key = canonicalRhizomeValueKey(targetVal, timeZone, referenceTimeMs);
+		const key = canonicalRhizomeValueKey(targetVal, timeZone, referenceTimeMs, '| unique');
 		if (!seen.has(key)) {
 			seen.add(key);
 			out.push(item);

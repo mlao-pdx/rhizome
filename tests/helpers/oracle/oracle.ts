@@ -302,6 +302,17 @@ function oracleEvalAst4VL(
 			}
 			return 'FALSE';
 		}
+		case 'THRESHOLD_COMPARE':
+			return oracleEvalAst4VL(
+				doc,
+				ast.condition,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				state,
+				collectionCtx,
+				activeItem,
+			);
 		case 'SCOPE_GRAPH_FILTER': {
 			const targets = oracleResolveTargetPaths(
 				ast.target,

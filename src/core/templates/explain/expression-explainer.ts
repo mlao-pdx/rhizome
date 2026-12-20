@@ -20,6 +20,8 @@ const SHAPING_EXTRACTION_FILTERS: ReadonlySet<string> = new Set([
 	'pick',
 	'inside',
 	'encloses',
+	'estimate',
+	'choose',
 ]);
 
 const PARAMETERIZED_FORMATTER_FILTERS: ReadonlySet<string> = new Set([
@@ -114,6 +116,12 @@ export function scanExpressionConcepts(rawText: string, concepts: Set<ExplainCon
 	if (/\bis\s+(?:not\s+)?(?:null|present|missing|valid|invalid)\b/.test(trimmed)) {
 		concepts.add('epistemic-4vl');
 	}
+	if (/(?:^|[^~])~[^~\r\n]+~(?![~])/.test(trimmed)) {
+		concepts.add('uncertain-ranges');
+	}
+	if (/\)\s*(?:==|!=|<=|>=|<|>)\s*[+-]?\d+(?:\.\d+)?%/.test(trimmed)) {
+		concepts.add('uncertain-thresholds');
+	}
 }
 
 export function describeInitialExprProse(
@@ -137,6 +145,7 @@ export function describeInitialExprProse(
 function extractTopLevelInitialSegment(raw: string): string {
 	let parenDepth = 0;
 	let bracketDepth = 0;
+	let inTilde = false;
 	let quote: '"' | "'" | null = null;
 	for (let i = 0; i < raw.length; i++) {
 		const ch = raw[i]!;
@@ -150,6 +159,8 @@ function extractTopLevelInitialSegment(raw: string): string {
 		}
 		if (ch === '"' || ch === "'") {
 			quote = ch;
+		} else if (ch === '~' && raw[i + 1] !== '~') {
+			inTilde = !inTilde;
 		} else if (ch === '(') {
 			parenDepth++;
 		} else if (ch === ')' && parenDepth > 0) {
@@ -158,7 +169,7 @@ function extractTopLevelInitialSegment(raw: string): string {
 			bracketDepth++;
 		} else if (ch === ']' && bracketDepth > 0) {
 			bracketDepth--;
-		} else if (ch === '|' && parenDepth === 0 && bracketDepth === 0) {
+		} else if (ch === '|' && !inTilde && parenDepth === 0 && bracketDepth === 0) {
 			if (raw[i + 1] === '|') {
 				i++;
 				continue;

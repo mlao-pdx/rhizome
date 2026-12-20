@@ -13,6 +13,7 @@ import {
 } from 'liquidjs';
 import { parseArgListFromTokenizer, type ParsedNamedArg } from './rhizome-arg-parser';
 import { assertWritableUserIdentifier } from './rhizome-context-scope';
+import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
 
 export class RhizomeRenderTag extends Tag {
 	public readonly file: string | ValueToken | undefined;
@@ -147,7 +148,12 @@ export class RhizomeRenderTag extends Tag {
 		for (const [k, v] of evaluatedNamed) {
 			bottom[k] = v;
 		}
-		yield this.liquid.renderer.renderTemplates(templates, childCtx, emitter);
+		const popOwner = pushUncertainSeedOwner(childCtx, `partial:${this.file.trim()}`);
+		try {
+			yield this.liquid.renderer.renderTemplates(templates, childCtx, emitter);
+		} finally {
+			popOwner();
+		}
 	}
 
 	public *children(partials: boolean, sync: boolean): Generator<unknown, Template[], unknown> {

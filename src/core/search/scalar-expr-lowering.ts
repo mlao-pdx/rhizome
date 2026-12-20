@@ -1,13 +1,8 @@
 import type { CstNode } from 'chevrotain';
 import type { ObjectCollectionName } from './collection-schema';
-import {
-	decodeQueryReference,
-	decodeQuotedString,
-	decodeRegexLiteral,
-	decodeThisReference,
-	decodeWikiLinkValue,
-} from './literals';
+import { decodeQuotedString, decodeRegexLiteral } from './literals';
 import { lowerAdditiveExprCst, lowerArrayLiteralCst } from './scalar-expr-precedence-lowering';
+import { lowerQueryRefAtom, lowerThisRefAtom, lowerWikiLinkAtom } from './scalar-ref-lowering';
 import {
 	asCstNodes,
 	asCstTokens,
@@ -24,6 +19,7 @@ import type {
 	SearchDiagnostic,
 	SourceSpan,
 } from './types';
+import { lowerUncertainLiteralToken } from './uncertain-literal-lowering';
 
 export type LoweredExprValue =
 	| {
@@ -42,6 +38,7 @@ export interface ScalarLoweringContext {
 	readonly input: string;
 	readonly diagnostics: SearchDiagnostic[];
 	getActiveCollection(): ObjectCollectionName | null;
+	nextUncertainOrdinal(): number;
 	lowerParenthesizedOr(orNode: CstNode, parenSpan: SourceSpan): LoweredExprValue;
 }
 
@@ -123,6 +120,11 @@ function lowerScalarAtom(
 		};
 	}
 
+	const uncTok = asCstTokens(ch.UncertainLiteral)[0];
+	if (uncTok) {
+		return lowerUncertainLiteralToken(uncTok, tokenToSpan(uncTok), ctx);
+	}
+
 	const durTok = asCstTokens(ch.DurationLiteral)[0];
 	if (durTok) {
 		const span = tokenToSpan(durTok);
@@ -149,6 +151,34 @@ function lowerScalarAtom(
 				amount: parsed.amount,
 				unit: parsed.unit,
 				raw: durTok.image,
+				span,
+			},
+			bareSubject: null,
+			span,
+		};
+	}
+
+	const pctTok = asCstTokens(ch.PercentLiteral)[0];
+	if (pctTok) {
+		const span = tokenToSpan(pctTok);
+		const numPart = Number(pctTok.image.slice(0, -1));
+		if (!Number.isFinite(numPart)) {
+			diagnostics.push({
+				code: 'ERROR_TYPE_MISMATCH',
+				severity: 'error',
+				issue: `Percent literal "${pctTok.image}" is out of range.`,
+				hint: null,
+				span,
+			});
+		}
+		const scaled = Number.isFinite(numPart) ? numPart / 100 : 0;
+		return {
+			form: 'scalar',
+			expr: {
+				kind: 'number',
+				value: scaled === 0 ? 0 : scaled,
+				isPercent: true,
+				raw: pctTok.image,
 				span,
 			},
 			bareSubject: null,
@@ -223,100 +253,12 @@ function lowerScalarAtom(
 	}
 
 	const wikiTok = asCstTokens(ch.WikiLinkValue)[0];
-	if (wikiTok) {
-		const span = tokenToSpan(wikiTok);
-		const target = decodeWikiLinkValue(wikiTok.image);
-		if (target.length === 0) {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: 'Wikilink value cannot have an empty target.',
-				hint: null,
-				span,
-			});
-		} else {
-			diagnostics.push({
-				code: 'HINT_WIKILINK_BRACKETS_IN_SCOPE',
-				severity: 'hint',
-				issue: 'Wikilink brackets "[[...]]" are not needed.',
-				hint: 'Stripped "[[...]]" automatically.',
-				span,
-			});
-		}
-		return {
-			form: 'scalar',
-			expr: { kind: 'wikilink', target, raw: wikiTok.image, span },
-			bareSubject: null,
-			span,
-		};
-	}
+	if (wikiTok) return lowerWikiLinkAtom(wikiTok, ctx);
 
 	const thisTok = asCstTokens(ch.ThisReference)[0];
-	if (thisTok) {
-		const span = tokenToSpan(thisTok);
-		const decoded = decodeThisReference(thisTok.image);
-		if (!decoded.ok) {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: decoded.issue,
-				hint: decoded.hint,
-				span,
-			});
-			return {
-				form: 'scalar',
-				expr: { kind: 'this', raw: thisTok.image, segments: [], span },
-				bareSubject: null,
-				span,
-			};
-		}
-		return {
-			form: 'scalar',
-			expr: { kind: 'this', raw: thisTok.image, segments: decoded.segments, span },
-			bareSubject: null,
-			span,
-		};
-	}
+	if (thisTok) return lowerThisRefAtom(thisTok, ctx);
 
-	const queryTok = asCstTokens(ch.QueryReference)[0]!;
-	const span = tokenToSpan(queryTok);
-	const decoded = decodeQueryReference(queryTok.image);
-	if (!decoded.ok) {
-		diagnostics.push({
-			code: 'SYNTAX_ERROR',
-			severity: 'error',
-			issue: decoded.issue,
-			hint: decoded.hint,
-			span,
-		});
-		return {
-			form: 'scalar',
-			expr: { kind: 'query', raw: queryTok.image, queryName: '', segments: [], span },
-			bareSubject: null,
-			span,
-		};
-	}
-	if (decoded.segments.length === 0) {
-		diagnostics.push({
-			code: 'SYNTAX_ERROR',
-			severity: 'error',
-			issue: `Query reference "${queryTok.image}" requires a field path when used as a scalar value (e.g. "${queryTok.image}.file.basename").`,
-			hint: `Specify a field path such as "${queryTok.image}.file.basename", or use a graph arrow ("links -> ${queryTok.image}").`,
-			span,
-		});
-	}
-	return {
-		form: 'scalar',
-		expr: {
-			kind: 'query',
-			raw: queryTok.image,
-			queryName: decoded.queryName,
-			segments: decoded.segments,
-			span,
-		},
-		bareSubject: null,
-		span,
-	};
+	return lowerQueryRefAtom(asCstTokens(ch.QueryReference)[0]!, ctx);
 }
 
 function lowerUnaryScalarExpr(
@@ -345,6 +287,7 @@ function lowerUnaryScalarExpr(
 			expr: {
 				kind: 'number',
 				value: signed === 0 ? 0 : signed,
+				...(innerExpr.isPercent ? { isPercent: true } : {}),
 				raw: `${signTok.image}${innerExpr.raw}`,
 				span: fullSpan,
 			},

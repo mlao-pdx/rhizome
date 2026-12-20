@@ -1,4 +1,5 @@
 import type { Context, Liquid } from 'liquidjs';
+import { chooseFilter } from './choose-filter';
 import {
 	defaultFilter,
 	flattenFilter,
@@ -11,6 +12,7 @@ import {
 import { registerContentLiquidFilter } from './content-filter';
 import { cumulativeFilter } from './cumulative-filter';
 import { registerDurationLiquidFilter } from './duration-filter';
+import { estimateFilter } from './estimate-filter';
 import { lookupFilter, targetsFilter } from './graph-filters';
 import { headingFilter } from './heading-filter';
 import { registerIconLiquidFilter } from './icon-filter';
@@ -172,6 +174,8 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	liquid.registerFilter('targets', targetsFilter);
 	liquid.registerFilter('lookup', bindLazy(lookupFilter));
 	liquid.registerFilter('tree', bindLazy(treeFilter));
+	liquid.registerFilter('estimate', bindLazy(estimateFilter));
+	liquid.registerFilter('choose', bindLazy(chooseFilter));
 
 	registerTextAndUriFilters(liquid);
 	registerSegmenterFilters(liquid);

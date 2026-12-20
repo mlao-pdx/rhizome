@@ -1,8 +1,7 @@
 import type { CstNode } from 'chevrotain';
 import { OBJECT_COLLECTION_SCHEMAS, type ObjectCollectionName } from './collection-schema';
 import { isEpistemicStateKeyword } from './epistemic-4vl';
-import { isGraphScopeCanonicalName, parseGraphArrow } from './graph-dag';
-import { decodeQueryReference } from './literals';
+import { lowerGraphArrowClause } from './graph-clause-lowering';
 import {
 	coerceLoweredToScalar,
 	lowerAdditiveExpr,
@@ -19,9 +18,9 @@ import {
 	type SubjectUsageRole,
 } from './subject-lowering';
 import type {
-	GraphTargetAST,
 	PredicateNode,
 	QueryComparisonOperator,
+	QueryThresholdOperator,
 	SearchAST,
 	SearchDiagnostic,
 	SourceSpan,
@@ -35,18 +34,19 @@ export interface LoweredQueryResult {
 	readonly invalidPredicateNodes: ReadonlySet<PredicateNode>;
 }
 
-/**
- * Lowers a Chevrotain `query` CST into a `SearchAST` and collects lowering-time diagnostics.
- */
+const THRESHOLD_OPS: ReadonlySet<string> = new Set(['==', '!=', '<', '<=', '>', '>=']);
+
 export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 	const diagnostics: SearchDiagnostic[] = [];
 	const invalidPredicateNodes = new Set<PredicateNode>();
 	let activeCollection: ObjectCollectionName | null = null;
+	let nextUncertainOrdinal = 0;
 
 	const scalarCtx: ScalarLoweringContext = {
 		input,
 		diagnostics,
 		getActiveCollection: () => activeCollection,
+		nextUncertainOrdinal: () => nextUncertainOrdinal++,
 		lowerParenthesizedOr(orNode: CstNode, parenSpan: SourceSpan): LoweredExprValue {
 			const andNodes = [
 				...asCstNodes(orNode.children.lhs),
@@ -129,65 +129,6 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 		}
 	}
 
-	function lowerGraphTarget(gtNode: CstNode): { target: GraphTargetAST; span: SourceSpan } {
-		const subNode = asCstNodes(gtNode.children.subquery)[0];
-		if (subNode) {
-			const lowered = lowerSubquery(subNode, null);
-			return {
-				target: { kind: 'subquery', ast: lowered.ast, span: lowered.span },
-				span: lowered.span,
-			};
-		}
-		const queryTok = asCstTokens(gtNode.children.QueryReference)[0];
-		if (queryTok) {
-			const span = tokenToSpan(queryTok);
-			const decoded = decodeQueryReference(queryTok.image);
-			if (!decoded.ok) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: decoded.issue,
-					hint: decoded.hint,
-					span,
-				});
-				return {
-					target: { kind: 'query_ref', raw: queryTok.image, queryName: '', span },
-					span,
-				};
-			}
-			if (decoded.segments.length > 0) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Graph target "${queryTok.image}" must reference "query.${decoded.queryName}" without a field path.`,
-					hint: `Use "query.${decoded.queryName}" to traverse links to matched notes.`,
-					span,
-				});
-			}
-			return {
-				target: {
-					kind: 'query_ref',
-					raw: queryTok.image,
-					queryName: decoded.queryName,
-					span,
-				},
-				span,
-			};
-		}
-		const thisTok = asCstTokens(gtNode.children.ThisReference)[0]!;
-		const span = tokenToSpan(thisTok);
-		if (thisTok.image !== 'this') {
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: `Graph target "${thisTok.image}" must be bare "this" without a field path.`,
-				hint: 'Use "this" to traverse links to the hosting note.',
-				span,
-			});
-		}
-		return { target: { kind: 'this_ref', raw: thisTok.image, span }, span };
-	}
-
 	function lowerClauseExpression(node: CstNode): SearchAST {
 		const ch = node.children;
 		const diagBefore = diagnostics.length;
@@ -205,76 +146,15 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 		const loweredLhs = lowerAdditiveExpr(asCstNodes(ch.lhs)[0]!, lhsRole, scalarCtx);
 
 		if (graphArrowTok) {
-			const parsedArrow = parseGraphArrow(graphArrowTok.image);
-			if (!parsedArrow.ok) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: parsedArrow.issue,
-					hint: parsedArrow.hint,
-					span: tokenToSpan(graphArrowTok),
-				});
-			}
-			const gt = lowerGraphTarget(asCstNodes(ch.graphTarget)[0]!);
-			const span = mergeSpans(loweredLhs.span, gt.span);
-
-			if (activeCollection !== null) {
-				diagnostics.push({
-					code: 'SYNTAX_ERROR',
-					severity: 'error',
-					issue: `Graph arrow "${graphArrowTok.image}" is not valid inside "${activeCollection} { ... }".`,
-					hint: 'Move graph traversal to the note level.',
-					span,
-				});
-			}
-			const subj = loweredLhs.form === 'scalar' ? loweredLhs.bareSubject : null;
-			if (subj?.kind === 'object_collection' && isGraphScopeCanonicalName(subj.collection)) {
-				return {
-					type: 'SCOPE_GRAPH_FILTER',
-					scope: subj.collection,
-					rawScope: subj.collection,
-					direction: parsedArrow.direction,
-					hops: parsedArrow.hops,
-					target: gt.target,
-					span,
-				};
-			}
-			if (subj?.kind === 'property') {
-				return {
-					type: 'PROPERTY_GRAPH_FILTER',
-					selector: { kind: 'key', key: subj.key, rawKey: subj.rawKey },
-					direction: parsedArrow.direction,
-					hops: parsedArrow.hops,
-					target: gt.target,
-					span,
-				};
-			}
-			if (subj?.kind === 'classifier') {
-				return {
-					type: 'PROPERTY_GRAPH_FILTER',
-					selector: { kind: 'classifier', rawClassifier: subj.rawClassifier },
-					direction: parsedArrow.direction,
-					hops: parsedArrow.hops,
-					target: gt.target,
-					span,
-				};
-			}
-			diagnostics.push({
-				code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
-				severity: 'error',
-				issue: `Graph arrow "${graphArrowTok.image}" applies only to "links", "embeds", "backlinks", or property selectors (".prop", ".(Classifier)").`,
-				hint: null,
-				span,
+			return lowerGraphArrowClause({
+				graphArrowImage: graphArrowTok.image,
+				graphArrowSpan: tokenToSpan(graphArrowTok),
+				gtNode: asCstNodes(ch.graphTarget)[0]!,
+				loweredLhs,
+				activeCollection,
+				lowerSubquery,
+				diagnostics,
 			});
-			return {
-				type: 'SCOPE_GRAPH_FILTER',
-				scope: 'links',
-				rawScope: 'links',
-				direction: parsedArrow.direction,
-				hops: parsedArrow.hops,
-				target: gt.target,
-				span,
-			};
 		}
 
 		if (collBlockNode) {
@@ -386,12 +266,52 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 				asCstTokens(cch.MatchesKw)[0])!;
 			const operator = opTok.image as QueryComparisonOperator;
 			const opSpan = tokenToSpan(opTok);
-			const lhsScalar = coerceLoweredToScalar(loweredLhs, scalarCtx);
 			const rhsLowered = lowerAdditiveExpr(
 				asCstNodes(cch.rhs)[0]!,
 				'scalar_operand',
 				scalarCtx,
 			);
+
+			// Confidence threshold comparison: `(.finish <= 2027-03-15) >= 90%` or `90% <= (.finish <= 2027-03-15)`
+			if (loweredLhs.form === 'boolean' || rhsLowered.form === 'boolean') {
+				const span = mergeSpans(loweredLhs.span, rhsLowered.span);
+				if (loweredLhs.form === 'boolean' && rhsLowered.form === 'boolean') {
+					diagnostics.push({
+						code: 'SYNTAX_ERROR',
+						severity: 'error',
+						issue: `Cannot compare two boolean filter clauses with "${operator}".`,
+						hint: 'Compare one parenthesized condition against a percentage threshold (e.g. "(.finish <= 2027-03-15) >= 90%").',
+						span,
+					});
+					return loweredLhs.ast;
+				}
+				if (!THRESHOLD_OPS.has(operator)) {
+					diagnostics.push({
+						code: 'ERROR_INVALID_OPERATOR_FOR_TYPE',
+						severity: 'error',
+						issue: `Confidence threshold operator "${operator}" is not supported on a boolean condition.`,
+						hint: 'Use ">=", ">", "<=", "<", "==", or "!=" with a percentage threshold such as "90%".',
+						span: opSpan,
+					});
+					return loweredLhs.form === 'boolean'
+						? loweredLhs.ast
+						: (rhsLowered as Extract<LoweredExprValue, { form: 'boolean' }>).ast;
+				}
+				const condSide = loweredLhs.form === 'boolean' ? loweredLhs : rhsLowered;
+				const scalarSide = loweredLhs.form === 'boolean' ? rhsLowered : loweredLhs;
+				const threshScalar = coerceLoweredToScalar(scalarSide, scalarCtx);
+				return {
+					type: 'THRESHOLD_COMPARE',
+					condition: (condSide as Extract<LoweredExprValue, { form: 'boolean' }>).ast,
+					operator: operator as QueryThresholdOperator,
+					threshold: threshScalar.expr,
+					conditionOnLeft: loweredLhs.form === 'boolean',
+					opSpan,
+					span,
+				};
+			}
+
+			const lhsScalar = coerceLoweredToScalar(loweredLhs, scalarCtx);
 			const rhsScalar = coerceLoweredToScalar(rhsLowered, scalarCtx);
 			const span = mergeSpans(lhsScalar.span, rhsScalar.span);
 
@@ -453,6 +373,21 @@ export function lowerQueryCst(cst: CstNode, input = ''): LoweredQueryResult {
 				span: loweredLhs.span,
 			};
 			if (diagnostics.length > diagBefore) invalidPredicateNodes.add(predNode);
+			return predNode;
+		}
+
+		if (loweredLhs.expr.kind === 'uncertain' && loweredLhs.expr.isPercentEvent) {
+			const predNode: PredicateNode = {
+				type: 'PREDICATE',
+				predicate: {
+					kind: 'compare',
+					lhs: loweredLhs.expr,
+					operator: '==',
+					rhs: { kind: 'boolean', value: true, raw: 'true', span: loweredLhs.span },
+					opSpan: loweredLhs.span,
+				},
+				span: loweredLhs.span,
+			};
 			return predNode;
 		}
 

@@ -1,3 +1,6 @@
+import type { AnyUncertainDrop } from '../uncertain/uncertain-drops';
+import type { UncertainSeedTuple } from '../uncertain/qmc-shuffle';
+import type { UncertainSpec } from '../uncertain/uncertain-spec';
 import {
 	fromBoolean2VL,
 	reduceElementTruths4VL,
@@ -15,10 +18,17 @@ export interface TemporalCoercionContext {
 }
 
 export type RuntimeCoercibleOperand =
-	| { readonly kind: 'number'; readonly value: number }
+	| { readonly kind: 'number'; readonly value: number; readonly isPercent?: boolean }
 	| { readonly kind: 'checkbox'; readonly value: boolean }
 	| { readonly kind: 'temporal'; readonly interval: DateInterval; readonly raw: string }
-	| { readonly kind: 'text'; readonly value: string };
+	| { readonly kind: 'text'; readonly value: string }
+	| {
+			readonly kind: 'uncertain';
+			readonly spec: UncertainSpec | null;
+			readonly seedTuple: UncertainSeedTuple | null;
+			readonly drop: AnyUncertainDrop | null;
+			readonly raw: string;
+	  };
 
 export function compareNumbers(
 	actual: number,
@@ -70,6 +80,7 @@ export function stringifyValidEntryForTextOp(entry: ValidTypedPropertyEntry): st
 			return entry.value ? 'true' : 'false';
 		case 'date':
 		case 'datetime':
+		case 'uncertain':
 			return entry.raw.trim();
 	}
 }
@@ -83,11 +94,15 @@ export function stringifyRuntimeOperand(opnd: RuntimeCoercibleOperand): string {
 		case 'checkbox':
 			return opnd.value ? 'true' : 'false';
 		case 'temporal':
+		case 'uncertain':
 			return opnd.raw.trim();
 	}
 }
 
-export function entryToRuntimeOperand(entry: ValidTypedPropertyEntry): RuntimeCoercibleOperand {
+export function entryToRuntimeOperand(
+	entry: ValidTypedPropertyEntry,
+	seedTuple: UncertainSeedTuple | null = null,
+): RuntimeCoercibleOperand {
 	switch (entry.kind) {
 		case 'number':
 			return { kind: 'number', value: entry.value };
@@ -98,6 +113,14 @@ export function entryToRuntimeOperand(entry: ValidTypedPropertyEntry): RuntimeCo
 			return { kind: 'temporal', interval: entry.interval, raw: entry.raw };
 		case 'text':
 			return { kind: 'text', value: entry.value };
+		case 'uncertain':
+			return {
+				kind: 'uncertain',
+				spec: entry.spec,
+				seedTuple,
+				drop: null,
+				raw: entry.raw,
+			};
 	}
 }
 
@@ -113,6 +136,14 @@ export function hostTargetToRuntimeOperand(
 			return { kind: 'temporal', interval: target.rhsInterval, raw: target.rhsInterval.raw };
 		case 'text':
 			return { kind: 'text', value: target.rhsRaw };
+		case 'uncertain':
+			return {
+				kind: 'uncertain',
+				spec: target.spec,
+				seedTuple: target.seedTuple,
+				drop: null,
+				raw: '~...~',
+			};
 	}
 }
 

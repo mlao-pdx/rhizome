@@ -14,6 +14,7 @@ import {
 	type QueryComparisonOperator,
 	type Truth4VL,
 } from '@core/search';
+import { isAnyUncertainDrop, UncertainBoolean } from '@core/uncertain';
 import { Drop, type Context } from 'liquidjs';
 import { isDurationDropInstance } from './duration-drop';
 import { liquidOperandToSetIntervalShape } from './liquid-4vl-arithmetic';
@@ -31,6 +32,7 @@ import {
 	Truth4VLDrop,
 	unwrapPredicateCarrier,
 } from './liquid-4vl-tokens';
+import { tryEvalUncertainLiquidComparison } from './liquid-uncertain-eval';
 import { NumericIntervalDrop } from './numeric-interval-drop';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
@@ -39,9 +41,17 @@ export * from './liquid-4vl-tokens';
 
 export function coerceResultToTruth4VL(val: unknown): Truth4VL {
 	if (val instanceof Truth4VLDrop) return val.truth;
+	if (val instanceof UncertainBoolean) return val.collapseTo4VL();
 	if (val instanceof OpenWorldPropertyCarrier) {
+		if (val.rawValue instanceof UncertainBoolean) {
+			return val.rawValue.collapseTo4VL();
+		}
 		return reduceOpenWorldEntries4VL(val.entries, (e) =>
-			e.kind === 'checkbox' ? e.value === true : true,
+			e.kind === 'checkbox'
+				? e.value === true
+				: e.kind === 'uncertain' && e.spec.domain === 'boolean'
+					? e.spec.low >= 0.5
+					: true,
 		);
 	}
 	if (val instanceof ClosedWorldValueCarrier) {
@@ -74,13 +84,28 @@ function wrapTruthResult(truth: Truth4VL, ctx?: Context): Truth4VLDrop | boolean
 	return is4VLPredicateMode(ctx) ? new Truth4VLDrop(truth) : truth === 'TRUE';
 }
 
+function extractUncertainBooleanOrNull(val: unknown): UncertainBoolean | null {
+	if (val instanceof UncertainBoolean) return val;
+	if (val instanceof OpenWorldPropertyCarrier && val.rawValue instanceof UncertainBoolean) {
+		return val.rawValue;
+	}
+	return null;
+}
+
 function isStandardLiquidTruthy(val: unknown): boolean {
 	if (val instanceof Truth4VLDrop) return val.truth === 'TRUE';
+	const ub = extractUncertainBooleanOrNull(val);
+	if (ub) return ub.collapseTo4VL() === 'TRUE';
 	const u = unwrapLiquidValue(unwrapPredicateCarrier(val));
 	return u !== false && u !== null && u !== undefined;
 }
 
-export function evalLiquidUnaryNot(val: unknown, ctx?: Context): Truth4VLDrop | boolean {
+export function evalLiquidUnaryNot(
+	val: unknown,
+	ctx?: Context,
+): Truth4VLDrop | UncertainBoolean | boolean {
+	const ub = extractUncertainBooleanOrNull(val);
+	if (ub) return ub.not();
 	if (!is4VLPredicateMode(ctx)) {
 		return !isStandardLiquidTruthy(val);
 	}
@@ -92,14 +117,46 @@ export function evalLiquidBinaryOperator(
 	lhs: unknown,
 	rhs: unknown,
 	ctx?: Context,
-): Truth4VLDrop | boolean {
+): Truth4VLDrop | UncertainBoolean | boolean {
 	if (op === 'and') {
+		const lUb = extractUncertainBooleanOrNull(lhs);
+		const rUb = extractUncertainBooleanOrNull(rhs);
+		if (lUb || rUb) {
+			if (!is4VLPredicateMode(ctx)) {
+				const lB = lUb ?? UncertainBoolean.constant(isStandardLiquidTruthy(lhs));
+				const rB = rUb ?? UncertainBoolean.constant(isStandardLiquidTruthy(rhs));
+				return lB.and(rB);
+			}
+			const lT = lUb ? null : coerceResultToTruth4VL(lhs);
+			const rT = rUb ? null : coerceResultToTruth4VL(rhs);
+			if (lT === 'FALSE' || rT === 'FALSE') return new Truth4VLDrop('FALSE');
+			if (lT === 'INVALID' || rT === 'INVALID' || lT === 'VACUOUS' || rT === 'VACUOUS') {
+				return new Truth4VLDrop(and4VL(lT ?? 'TRUE', rT ?? 'TRUE'));
+			}
+			return (lUb ?? UncertainBoolean.constant(true)).and(
+				rUb ?? UncertainBoolean.constant(true),
+			);
+		}
 		if (!is4VLPredicateMode(ctx)) {
 			return isStandardLiquidTruthy(lhs) && isStandardLiquidTruthy(rhs);
 		}
 		return new Truth4VLDrop(and4VL(coerceResultToTruth4VL(lhs), coerceResultToTruth4VL(rhs)));
 	}
 	if (op === 'or') {
+		const lUb = extractUncertainBooleanOrNull(lhs);
+		const rUb = extractUncertainBooleanOrNull(rhs);
+		if (lUb || rUb) {
+			if (!is4VLPredicateMode(ctx)) {
+				const lB = lUb ?? UncertainBoolean.constant(isStandardLiquidTruthy(lhs));
+				const rB = rUb ?? UncertainBoolean.constant(isStandardLiquidTruthy(rhs));
+				return lB.or(rB);
+			}
+			const lT = lUb ? null : coerceResultToTruth4VL(lhs);
+			const rT = rUb ? null : coerceResultToTruth4VL(rhs);
+			if (lT === 'TRUE' || rT === 'TRUE') return new Truth4VLDrop('TRUE');
+			if (lUb && rUb) return lUb.or(rUb);
+			return (lUb ?? rUb)!;
+		}
 		if (!is4VLPredicateMode(ctx)) {
 			return isStandardLiquidTruthy(lhs) || isStandardLiquidTruthy(rhs);
 		}
@@ -120,6 +177,26 @@ export function evalLiquidBinaryOperator(
 
 	const uRhs = rhs instanceof RegExp ? rhs : unwrapLiquidValue(unwrapPredicateCarrier(rhs));
 	const uLhs = unwrapLiquidValue(unwrapPredicateCarrier(lhs));
+	const lIsDrop = isAnyUncertainDrop(uLhs);
+	const rIsDrop = isAnyUncertainDrop(uRhs);
+
+	if ((lIsDrop || rIsDrop) && parsedOp.baseOp !== 'matches') {
+		// Still let `x == null` / `x != null` run epistemic null checks first
+		const isNullCheck =
+			(op === '==' || op === '!=') &&
+			((rhs !== undefined && uRhs === null && !has4VLCarrier(rhs)) ||
+				(lhs !== undefined && uLhs === null && !has4VLCarrier(lhs)));
+		if (!isNullCheck) {
+			const finalBaseOp = parsedOp.baseOp === '!=' ? '!=' : parsedOp.baseOp;
+			const lifted = tryEvalUncertainLiquidComparison(finalBaseOp, uLhs, uRhs, ctx);
+			if (lifted !== undefined) {
+				if (lifted === 'INVALID') return wrapTruthResult('INVALID', ctx);
+				if (typeof lifted === 'boolean')
+					return wrapTruthResult(fromBoolean2VL(lifted), ctx);
+				return lifted;
+			}
+		}
+	}
 
 	if (parsedOp.baseOp === 'matches') {
 		const rx = uRhs instanceof RegExp ? uRhs : null;
