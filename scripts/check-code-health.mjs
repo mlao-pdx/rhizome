@@ -52,7 +52,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/search/ast-lowering.ts': 498,
 	'src/core/search/document-rebinder.ts': 423,
 	'src/core/search/epistemic-4vl.ts': 397,
-	'src/core/search/evaluator.ts': 381,
 	'src/core/search/graph-dag.ts': 413,
 	'src/core/search/graph-evaluator.ts': 487,
 	'src/core/search/literals.ts': 363,

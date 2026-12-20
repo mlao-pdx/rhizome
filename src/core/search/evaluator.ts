@@ -7,16 +7,10 @@ import {
 	or4VL,
 	type Truth4VL,
 } from './epistemic-4vl';
-import { evalBareOrEpistemicSubject4VL } from './evaluator-subject';
+import { evalBareOrEpistemicSubject4VL, evaluateGraphMatchedSet } from './evaluator-subject';
 import { evalThresholdCompareNode4VL } from './evaluator-threshold';
+import { getExecutionPlan, type CompiledSearchNode, type ExecutionPlan } from './execution-plan';
 import {
-	getExecutionPlan,
-	type CompiledGraphTarget,
-	type CompiledSearchNode,
-	type ExecutionPlan,
-} from './execution-plan';
-import {
-	computeReachablePaths,
 	createGraphEvaluationContext,
 	VaultGraphSnapshot,
 	type GraphEvaluationContext,
@@ -32,7 +26,6 @@ import type {
 	BorderlineUncertainNoteEntry,
 	DocumentDiagnostic,
 	DocumentEvaluationContext,
-	HopBounds,
 	NormalizedDocument,
 	PreparedQuery,
 	VaultEvaluationReport,
@@ -50,54 +43,6 @@ function hierarchicalTagMatches(docTag: string, lowerTarget: string): boolean {
 			d.startsWith(lowerTarget) &&
 			d.charCodeAt(lowerTarget.length) === 47)
 	);
-}
-
-function evaluateGraphMatchedSet(
-	cacheNode: object,
-	adjacencyResolver: (
-		graph: VaultGraphSnapshot,
-	) => ReturnType<VaultGraphSnapshot['getScopeAdjacency']>,
-	hops: HopBounds,
-	target: CompiledGraphTarget,
-	graphCtx: GraphEvaluationContext,
-	plan: ExecutionPlan,
-	memo?: CalendarShiftMemo,
-): ReadonlySet<string> {
-	const cached = graphCtx.graphNodeCache.get(cacheNode);
-	if (cached !== undefined) return cached;
-
-	const { graph } = graphCtx;
-	const targetIndices: number[] = [];
-
-	if (target.kind === 'this_ref') {
-		if (target.hostPath !== null) {
-			const idx = graph.docIndexByPath.get(target.hostPath);
-			if (idx !== undefined) targetIndices.push(idx);
-		}
-	} else if (target.kind === 'query_ref') {
-		for (const qDoc of graphCtx.priorQueryDocs?.get(target.queryName) ?? []) {
-			const idx = graph.docIndexByPath.get(qDoc.file.path);
-			if (idx !== undefined) targetIndices.push(idx);
-		}
-	} else {
-		for (let i = 0; i < graph.docsByIndex.length; i++) {
-			const cand = graph.docsByIndex[i]!;
-			const candCtx: DocumentEvaluationContext = {
-				backlinks: () =>
-					graphCtx.getBacklinksForDoc
-						? graphCtx.getBacklinksForDoc(cand)
-						: (cand.backlinks ?? []),
-				graphContext: graphCtx,
-			};
-			if (matchesWhereBoundary(evalNode4VL(cand, target.root, plan, candCtx, null, memo))) {
-				targetIndices.push(i);
-			}
-		}
-	}
-
-	const matched = computeReachablePaths(graph, adjacencyResolver(graph), hops, targetIndices);
-	graphCtx.graphNodeCache.set(cacheNode, matched);
-	return matched;
 }
 
 function evalNode4VL(
@@ -183,6 +128,7 @@ function evalNode4VL(
 				graphCtx,
 				plan,
 				memo,
+				evalNode4VL,
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}
@@ -201,6 +147,7 @@ function evalNode4VL(
 				graphCtx,
 				plan,
 				memo,
+				evalNode4VL,
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}

@@ -11,10 +11,83 @@ import {
 	type Truth4VL,
 } from './epistemic-4vl';
 import { evalBareSubjectUncertainBoolean } from './evaluator-threshold';
-import type { CompiledSubjectSpec } from './execution-plan';
+import type {
+	CompiledGraphTarget,
+	CompiledSearchNode,
+	CompiledSubjectSpec,
+	ExecutionPlan,
+} from './execution-plan';
+import {
+	computeReachablePaths,
+	type GraphEvaluationContext,
+	type VaultGraphSnapshot,
+} from './graph-evaluator';
+import { matchesWhereBoundary } from './epistemic-4vl';
 import { rawScalarToTypedEntries } from './scalar-expr-eval';
-import type { DocumentEvaluationContext, NormalizedDocument, TypedPropertyValue } from './types';
+import type { CalendarShiftMemo } from './temporal-shift';
+import type {
+	DocumentEvaluationContext,
+	HopBounds,
+	NormalizedDocument,
+	TypedPropertyValue,
+} from './types';
 import { UncertainBoolean } from '../uncertain/uncertain-drops';
+
+export function evaluateGraphMatchedSet(
+	cacheNode: object,
+	adjacencyResolver: (
+		graph: VaultGraphSnapshot,
+	) => ReturnType<VaultGraphSnapshot['getScopeAdjacency']>,
+	hops: HopBounds,
+	target: CompiledGraphTarget,
+	graphCtx: GraphEvaluationContext,
+	plan: ExecutionPlan,
+	memo: CalendarShiftMemo | undefined,
+	evalNode: (
+		doc: NormalizedDocument,
+		node: CompiledSearchNode,
+		plan: ExecutionPlan,
+		ctx: DocumentEvaluationContext | undefined,
+		activeItem: Record<string, unknown> | null,
+		memo?: CalendarShiftMemo,
+	) => Truth4VL,
+): ReadonlySet<string> {
+	const cached = graphCtx.graphNodeCache.get(cacheNode);
+	if (cached !== undefined) return cached;
+
+	const { graph } = graphCtx;
+	const targetIndices: number[] = [];
+
+	if (target.kind === 'this_ref') {
+		if (target.hostPath !== null) {
+			const idx = graph.docIndexByPath.get(target.hostPath);
+			if (idx !== undefined) targetIndices.push(idx);
+		}
+	} else if (target.kind === 'query_ref') {
+		for (const qDoc of graphCtx.priorQueryDocs?.get(target.queryName) ?? []) {
+			const idx = graph.docIndexByPath.get(qDoc.file.path);
+			if (idx !== undefined) targetIndices.push(idx);
+		}
+	} else {
+		for (let i = 0; i < graph.docsByIndex.length; i++) {
+			const cand = graph.docsByIndex[i]!;
+			const candCtx: DocumentEvaluationContext = {
+				backlinks: () =>
+					graphCtx.getBacklinksForDoc
+						? graphCtx.getBacklinksForDoc(cand)
+						: (cand.backlinks ?? []),
+				graphContext: graphCtx,
+			};
+			if (matchesWhereBoundary(evalNode(cand, target.root, plan, candCtx, null, memo))) {
+				targetIndices.push(i);
+			}
+		}
+	}
+
+	const matched = computeReachablePaths(graph, adjacencyResolver(graph), hops, targetIndices);
+	graphCtx.graphNodeCache.set(cacheNode, matched);
+	return matched;
+}
 
 export function evalBareOrEpistemicSubject4VL(
 	doc: NormalizedDocument,
