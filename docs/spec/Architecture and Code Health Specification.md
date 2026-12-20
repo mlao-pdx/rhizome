@@ -12,7 +12,7 @@ Obsidian terms such as note, frontmatter, workspace leaf, editor, and vault are 
 - **VaultIndexCoordinator** is the dedicated lifecycle and reconciliation adapter (`src/adapters/vault-index-coordinator.ts`) extracted from `src/main.ts` to own vault boot hydration, symmetric file-event invalidation/eviction (`create`, `modify`, `delete`, `rename`, `MetadataCache` `changed`/`resolve`), and `__DEV__` quiescence tracking while keeping `src/main.ts <= 250` lines.
 - **CodeBlockMountController** is the shared reactive fence lifecycle controller (`src/adapters/codeblock-mount-controller.ts`) unifying `rhizome` and `rhizome-sample` codeblock orchestration behind typed flavor strategies so mount, abort, Pass-1 caching, crash-sentinel probation, preview partitioning, and `ActiveQueryRoster` subscriptions exist in exactly one implementation.
 - **BoundedLruMap** is the zero-dependency capacity-bounded least-recently-used map (`src/core/cache/bounded-lru-map.ts`) required for every module- or instance-scoped memoization cache keyed by dynamic vault content, user expressions, or formatting options.
-- **SmellAuditGate** is the mandatory stage-boundary architectural review (`5.4r`, `5.6r`, `P.1`, `T.4`, and `/release`, backed by `.kilo/command/audit-architecture.md` and `npm run check:health`) verifying that recent feature work introduced zero boundary leaks, lifecycle leaks, AST mutability hazards, or anti-jargon regressions before advancing.
+- **SmellAuditGate** is the mandatory stage-boundary architectural review (`5.4r`, `5.6r`, `P.1`, `T.4`, `D.2`, and `/release`, backed by `.kilo/command/audit-architecture.md` and `npm run check:health`) verifying that recent feature work introduced zero boundary leaks, lifecycle leaks, AST mutability hazards, or anti-jargon regressions before advancing.
 
 ### Baseline Audit Traceability (`M1`–`M6`, `S1`–`S5`)
 
@@ -187,7 +187,7 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
 
 ## 5. Stage-Boundary Smell Re-Assessment Protocol (`/audit-architecture`)
 
-At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk T.4`, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric:
+At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk T.4`, `Chunk D.2`, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric (including `< 350` LOC per `src/core/docx/*.ts` module, zero `obsidian` / DOM `Image`/`Canvas` / `node:*` imports in `src/core/docx/**`, and `0` runtime npm dependencies for Track `D`; see [`Docx Export.md`](./Docx%20Export.md) §3.1):
 
 | #   | Dimension                              | Pass Criteria (Zero Must-Fix Violations)                                                                                                                                                                                                       |
 | :-- | :------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
