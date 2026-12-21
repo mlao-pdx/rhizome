@@ -168,8 +168,9 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   `docs/dev/architecture-and-testing.md`.
 - Architectural contracts (`IdbConnection`, `VaultPropertyTypeStore`,
   `VaultIndexCoordinator`, `CodeBlockMountController`, `BoundedLruMap`),
-  `npm run check:health` module-size/state ratchets, and stage-boundary smell
-  re-assessments: `docs/spec/Architecture and Code Health Specification.md` and
+  `npm run check:health` module-size/state/CSS ratchets, Knip dead-code
+  hygiene (`knip` skill), and stage-boundary smell re-assessments:
+  `docs/spec/Architecture and Code Health Specification.md` and
   `.kilo/command/audit-architecture.md`.
 - Diagnostic logging contract for routines (`LoggerPort`, mandatory vs
   optional table columns, `meta.source` naming, `‼️...‼️` sensitivity

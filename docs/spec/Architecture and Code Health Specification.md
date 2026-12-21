@@ -12,7 +12,7 @@ Obsidian terms such as note, frontmatter, workspace leaf, editor, and vault are 
 - **VaultIndexCoordinator** is the dedicated lifecycle and reconciliation adapter (`src/adapters/vault-index-coordinator.ts`) extracted from `src/main.ts` to own vault boot hydration, symmetric file-event invalidation/eviction (`create`, `modify`, `delete`, `rename`, `MetadataCache` `changed`/`resolve`), and `__DEV__` quiescence tracking while keeping `src/main.ts <= 250` lines.
 - **CodeBlockMountController** is the shared reactive fence lifecycle controller (`src/adapters/codeblock-mount-controller.ts`) unifying `rhizome` and `rhizome-sample` codeblock orchestration behind typed flavor strategies so mount, abort, Pass-1 caching, crash-sentinel probation, preview partitioning, and `ActiveQueryRoster` subscriptions exist in exactly one implementation.
 - **BoundedLruMap** is the zero-dependency capacity-bounded least-recently-used map (`src/core/cache/bounded-lru-map.ts`) required for every module- or instance-scoped memoization cache keyed by dynamic vault content, user expressions, or formatting options.
-- **SmellAuditGate** is the mandatory stage-boundary architectural review (`5.4r`, `5.6r`, `P.1`, `T.4`, `D.2`, and `/release`, backed by `.kilo/command/audit-architecture.md` and `npm run check:health`) verifying that recent feature work introduced zero boundary leaks, lifecycle leaks, AST mutability hazards, or anti-jargon regressions before advancing.
+- **SmellAuditGate** is the mandatory stage-boundary architectural review (`5.4r`, `5.6r`, `P.1`, `A.1`, `T.4`, `D.2`, and `/release`, backed by `.kilo/command/audit-architecture.md`, `npm run check:health`, and from `5.6r` onward `npm run check:knip`) verifying that recent feature work introduced zero boundary leaks, lifecycle leaks, AST mutability hazards, dead exports, CSS theme violations, or anti-jargon regressions before advancing.
 
 ### Baseline Audit Traceability (`M1`–`M6`, `S1`–`S5`)
 
@@ -108,6 +108,12 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
    - `NormalizedDocumentCache`, `BodyScanCache` (including Plane-2 `ProseScanPlane`), `BacklinkIndex`, and (from Stage `5.5c`/`5.5d`/`5.5e`/`5.5f`) `ExportGraph`, `TaskBlockIndex`, `VaultTreeOrderIndex`, and `MentionIndex` update in deterministic topological order before notifying consumers (`NotebookNavigatorOrderAdapter` also unregisters `'rhizome-tree-order'` idempotently on unbind and `onunload()`; see [`Tree Order.md`](./Tree%20Order.md) §3.4, §4.2 and [`Prose Hierarchy and Mentions.md`](./Prose%20Hierarchy%20and%20Mentions.md) §4.2).
    - Consumer wakeups MUST check **both** `activeQueryRoster.hasExtraHashSubscriber()` (including `contentReadPaths` and `from "<path>"` host pins) and `inlineHostResolver.hasActivePath(...)` symmetrically on `rename` and `resolve`, matching `modify`/`changed`, while gating `VaultTreeOrderIndex`-triggered consumer wakeups and `ExportValueCache` evictions strictly by `usesFileNnOrder` and `orderDigest` change (with `VaultTreeOrderIndex` itself recomputed on every relevant event) and gating Plane-2 `ProseScanPlane` / `MentionIndex` consumer wakeups and cold-boot IDB hydration strictly by `usesProse` / `usesMentions`.
 
+### 2.6 Multi-Device Sync Safety (`PluginDataStore` & `onExternalSettingsChange`) & Vault-Scoped Local Storage (`Chunk 5.6r`)
+
+1. **Corrupt or half-synced `data.json` clobber guard:** When cloud sync providers (Obsidian Sync, iCloud Drive, Dropbox) deliver a truncated/unreadable `data.json` or `loadData()` throws/returns a non-null non-object corrupted payload, `PluginDataStore` MUST log through `LoggerPort` (`source: 'datastore'`) and refuse to overwrite `data.json` with `defaultSettings`—preserving the user's synced settings file until a valid payload arrives or the user explicitly changes a setting after recovery.
+2. **Live external settings reload (`Plugin.onExternalSettingsChange`):** `RhizomePlugin` MUST implement `onExternalSettingsChange()` (serialized against `PluginDataStore`'s write queue and guarded against `disposed` / unload) to reload `data.json`, diff `RhizomeSettings` (`rhizomeFolder`, `excludedFolders`, `collapsePlainComments`, `newNoteDefaultFolderRung`, `newNoteFallbackFolder`, `templateMappings`, and diagnostic flags), evict/reconcile affected caches (`NormalizedDocumentCache`, `BodyScanCache`, `ExportGraph`, `InlineHostResolver`, `ActiveQueryRoster`), and keep `PluginDataStore.cached` fresh so late-arriving Obsidian Sync updates are never overwritten by stale in-memory state.
+3. **Prohibition on cross-vault `window.localStorage`:** Browser `window.localStorage` and `globalThis.localStorage` share one origin across **every** Obsidian vault on the device. Any future device-local state MUST use Obsidian's vault-scoped `app.loadLocalStorage(key)` / `app.saveLocalStorage(key, value)` APIs; direct `localStorage` property/global access in `src/**` is banned by `eslint.config.mts` and `scripts/check-code-health.mjs`.
+
 ---
 
 ## 3. Template State Isolation, Editor Atomicity, Codeblock Controller, & Memory Bounds
@@ -159,11 +165,11 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
 
 ---
 
-## 4. Automated Code-Health Ratchet (`scripts/check-code-health.mjs`)
+## 4. Automated Code-Health Ratchet (`scripts/check-code-health.mjs`) & Dead-Code Gate (`knip`)
 
-`npm run check:health` executes `node scripts/check-code-health.mjs` (zero third-party dependencies; added to `package.json` `scripts`, chained into `preversion`, and added to `.github/workflows/lint.yml` and `.github/workflows/release.yml` in `Chunk 4.1r1`). It exits `1` on any violation across four deterministic checks:
+`npm run check:health` executes `node scripts/check-code-health.mjs` (zero third-party dependencies; added to `package.json` `scripts`, chained into `preversion`, and added to `.github/workflows/lint.yml` and `.github/workflows/release.yml` in `Chunk 4.1r1`, and extended in `Chunk 5.6r`). It exits `1` on any violation across five deterministic checks:
 
-### 4.1 The Four Mechanical Checks
+### 4.1 The Five Mechanical Checks (`check:health`)
 
 1. **Module line-count budget & downward ratchet:**
    - **Default cap:** Every `.ts` file under `src/**` not listed in `LEGACY_FILE_CEILINGS` or `STRUCTURAL_EXEMPTIONS` MUST be **`<= 350` lines** (physical `\n`-split line count). Authors should target `200–300` lines per `AGENTS.md`; `350` is the hard mechanical ceiling preventing creeping growth.
@@ -176,29 +182,41 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
    - Scans top-level (depth-0) declarations in `src/**/*.ts` for `new Map(` and `new Set(`.
    - Permits immutable lookup tables typed as `ReadonlyMap` / `ReadonlySet` initialized with static array literals and `new BoundedLruMap(`.
    - Rejects any unapproved module-global mutable `Map` or `Set` that could accumulate vault/session state across plugin unload/reload cycles.
-3. **Hexagonal boundary & mock-leak scan:**
+3. **Hexagonal boundary, ambient-global, & mock-leak scan:**
    - Rejects any `*oracle*` file inside `src/**` or re-export from `src/**/index.ts`.
-   - Rejects banned mock-accommodation tokens (`mockPath`, `as { getAllFolders`, `as { getLeaf`, `*ForTesting` outside `if (__DEV__)` or explicit pure-accessor allowlist) and ambient V8 `Temporal` tokens (`globalThis.Temporal`, `window.Temporal`) across `src/**/*.ts`.
-   - Verifies `eslint.config.mts` places the `src/core/**/*.ts` + `src/ports/**/*.ts` `no-restricted-imports` block _after_ `src/**/*.ts` with all required banned patterns and ambient `Temporal` restrictions present.
+   - Rejects banned mock-accommodation tokens (`mockPath`, `as { getAllFolders`, `as { getLeaf`, `*ForTesting` outside `if (__DEV__)` or explicit pure-accessor allowlist), ambient V8 `Temporal` tokens (`globalThis.Temporal`, `window.Temporal`), and cross-vault browser `localStorage` tokens (`localStorage`, `window.localStorage`, `globalThis.localStorage`; added in `Chunk 5.6r`) across `src/**/*.ts`.
+   - Verifies `eslint.config.mts` places the `src/core/**/*.ts` + `src/ports/**/*.ts` `no-restricted-imports` block _after_ `src/**/*.ts` with all required banned patterns and ambient `Temporal` / `localStorage` restrictions present.
 4. **Manifest, `package.json`, & `versions.json` invariants:**
    - Verifies `manifest.json` `version === package.json` `version`, valid SemVer syntax on all keys/values, exact `x.y.z` pins (no `^` or `~`) on `package.json` `dependencies`, `^` carets (`~` on `typescript`) on `devDependencies`, absence of `save-exact=true` in `.npmrc`, and intact historical release entries (`"0.2.0": "1.14.0"`) in `versions.json`.
+5. **Zero-dependency `styles.css` theme & selector hygiene (`Chunk 5.6r`):**
+   - Strips CSS `/* ... */` comments and scans `styles.css` without adding external CSS linter dependencies, rejecting:
+     - Hardcoded color literals (`#hex`, `rgb(...)`, `hsl(...)`; allowing `rgba(var(--color-*-rgb), <alpha>)` Obsidian theme-alpha compositions) so every Rhizome surface honors active Light/Dark and community themes natively.
+     - `!important` declarations.
+     - `:has(...)` relational pseudo-classes that trigger expensive layout recalculations inside CodeMirror 6 Live Preview and large virtualized/rendered DOM subtrees.
+
+### 4.2 Cross-Module Dead-Code & Dependency Gate (`knip`, `Chunk 5.6r`)
+
+Because `<350`-line GodModule decompositions frequently leave behind orphaned helper exports, unreferenced files, or unlisted transitive imports that intra-file `noUnusedLocals` cannot see, `Chunk 5.6r` installs `knip` (`^` in `devDependencies`, `0` runtime bytes in `main.js`) governed by `.kilo/skill/knip/SKILL.md` and `knip.json`:
+
+1. **Complete graph configuration (`knip.json`):** Explicitly teaches Knip about Rhizome's entry frontier (`src/main.ts`, `esbuild.config.mjs`, `version-bump.mjs`, `scripts/*.mjs`, `tests/obsidian/probes/**/*.ts`, and `tests/obsidian/steps/**/*.ts`—appending `tests/obsidian/soak/**/*.ts` in `Chunk 6.1` once that directory exists so Knip emits zero empty-glob configuration hints) and all three Vitest configs (`vitest.config.ts`, `vitest.properties.config.ts`, `vitest.obsidian.config.ts`) while leveraging Knip's built-in TypeScript, Vitest, ESLint, Prettier, Husky, `lint-staged`, and GitHub Actions plugins with zero extra plugin packages.
+2. **CI & release enforcement:** `npm run check:knip` (`knip --no-progress`) enforces `"error"` on unused `files`, `dependencies`, `unlisted` dependencies, `binaries`, `unresolved` imports, value `exports`, cross-file `types`, and `duplicates`, running in `preversion`, `.github/workflows/lint.yml`, `.github/workflows/release.yml`, and Step 2 of `/audit-architecture`.
 
 ---
 
 ## 5. Stage-Boundary Smell Re-Assessment Protocol (`/audit-architecture`)
 
-At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk T.4`, `Chunk D.2`, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric (including `< 350` LOC per `src/core/docx/*.ts` module, zero `obsidian` / DOM `Image`/`Canvas` / `node:*` imports in `src/core/docx/**`, and `0` runtime npm dependencies for Track `D`; see [`Docx Export.md`](./Docx%20Export.md) §3.1):
+At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk A.1`, `Chunk T.4`, `Chunk D.2`, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric (including `< 350` LOC per `src/core/docx/*.ts` module, zero `obsidian` / DOM `Image`/`Canvas` / `node:*` imports in `src/core/docx/**`, and `0` runtime npm dependencies for Track `D`; see [`Docx Export.md`](./Docx%20Export.md) §3.1, and 1:1 `docs/api/rhizome.d.ts` signature parity for Track `A`; see [`Public API.md`](./Public%20API.md) §2.1):
 
-| #   | Dimension                              | Pass Criteria (Zero Must-Fix Violations)                                                                                                                                                                                                       |
-| :-- | :------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `1` | **Hexagonal & Fake Hygiene**           | Zero `obsidian`, `@codemirror/*`, DOM, or `fake-indexeddb` imports in `src/core/**` and `src/ports/**`; zero test oracles or mock-accommodating casts in `src/**`; unit tests use typed fakes from `tests/helpers/`.                           |
-| `2` | **Lifecycle & Unload Symmetry**        | `Plugin.onload()` remains non-blocking; every event listener, DOM handler, `MutationObserver`/`ResizeObserver`, timer, `AbortController`, CM6 view plugin, and `IdbConnection` cleans up idempotently across child and plugin unloads.         |
-| `3` | **Single Source of Truth & Coherence** | Zero duplicate `.obsidian/types.json` readers outside `VaultPropertyTypeStore`; zero ad-hoc fence/comment regex scanners bypassing Unified Scanner or `resolveEditorZone`; symmetric exclusion & subscriber predicates across `rename`.        |
-| `4` | **Concurrency & AST Immutability**     | Cached Pass-1 ASTs, compiled query plans, and `CompletionRegistry` tables carry zero per-render mutable fields; async operations validate generation tokens / `AbortSignal` after every `await` before mutating DOM or caches.                 |
-| `5` | **Memory & Hot-Path Bounds**           | Every dynamic memoization map uses `BoundedLruMap` or is strictly bounded by live vault-file count with delete/rename eviction; zero synchronous or asynchronous disk reads (`Vault.read` / `adapter.read`) on CM6 / `EditorSuggest` input.    |
-| `6` | **Editor Undo & Vault Safety**         | Multi-range / multi-marker edits on open Markdown editors execute in a single Undo transaction (`editor.transaction` / `changeByRange`); closed-file edits use `Vault.process()` / `FileManager.processFrontMatter()`; zero outside-vault I/O. |
-| `7` | **User-Facing Anti-Jargon Compliance** | Modals, callouts, notices, settings descriptions, and lint diagnostics follow sentence case and `.kilo/skill/user-documentation/SKILL.md` anti-jargon rules—zero leaked port, class, Drop, symbol, or internal AST names.                      |
-| `8` | **Module Cohesion & Zero Copy-Paste**  | `npm run check:health` passes with ratcheted ceilings; new modules stay `<= 350` lines (`200–300` target) with one clear responsibility; shared lifecycles use strategy/controller composition rather than parallel copy-pasted closures.      |
+| #   | Dimension                               | Pass Criteria (Zero Must-Fix Violations)                                                                                                                                                                                                                             |
+| :-- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `1` | **Hexagonal & Fake Hygiene**            | Zero `obsidian`, `@codemirror/*`, DOM, or `fake-indexeddb` imports in `src/core/**` and `src/ports/**`; zero test oracles or mock-accommodating casts in `src/**`; unit tests use typed fakes from `tests/helpers/`.                                                 |
+| `2` | **Lifecycle, Sync, & Unload Symmetry**  | `Plugin.onload()` remains non-blocking; `onExternalSettingsChange()` reconciles synced `data.json` edits without clobbering corrupt files; zero `window.localStorage`; every listener, observer, timer, `AbortController`, API lease, and `IdbConnection` cleans up. |
+| `3` | **Single Source of Truth & Coherence**  | Zero duplicate `.obsidian/types.json` readers outside `VaultPropertyTypeStore`; zero ad-hoc fence/comment regex scanners bypassing Unified Scanner or `resolveEditorZone`; symmetric exclusion & subscriber predicates across `rename`.                              |
+| `4` | **Concurrency & AST Immutability**      | Cached Pass-1 ASTs, compiled query plans, and `CompletionRegistry` tables carry zero per-render mutable fields; async operations validate generation tokens / `AbortSignal` after every `await` before mutating DOM or caches.                                       |
+| `5` | **Memory, Canvas, & Hot-Path Bounds**   | Every dynamic memoization map uses `BoundedLruMap` or is strictly bounded by live vault-file count with delete/rename eviction; zero disk reads on CM6 / `EditorSuggest` input; offscreen `<canvas>` rasterizers enforce `<= 16.7 MP` pixel-area & timeout guards.   |
+| `6` | **Editor Undo & Vault Safety**          | Multi-range / multi-marker edits on open Markdown editors execute in a single Undo transaction (`editor.transaction` / `changeByRange`); closed-file edits use `Vault.process()` / `FileManager.processFrontMatter()`; zero outside-vault I/O.                       |
+| `7` | **Anti-Jargon & CSS Theme Compliance**  | Modals, callouts, notices, settings descriptions, and lint diagnostics follow sentence case and `.kilo/skill/user-documentation/SKILL.md` anti-jargon rules; `styles.css` contains zero `#hex`, `!important`, or `:has()` selectors.                                 |
+| `8` | **Module Cohesion & Dead-Code Hygiene** | `npm run check:health` and (from `5.6r`+) `npm run check:knip` pass with zero dead files/exports/unlisted deps; new modules stay `<= 350` lines (`200–300` target) with one clear responsibility and zero copy-pasted lifecycles.                                    |
 
 Any **Must-Fix Blocker** uncovered by a `SmellAuditGate` MUST be resolved at its architectural root cause and covered by a regression test before the gate's chunk (or release) can be marked complete.
 

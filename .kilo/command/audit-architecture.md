@@ -23,10 +23,14 @@ Steps:
    - Read `docs/spec/Architecture and Code Health Specification.md` (§1–§5) so
      every check is evaluated against the current normative contracts.
 
-2. **Run mechanical health, type, lint, and bundle gates:**
+2. **Run mechanical health, dead-code, type, lint, and bundle gates:**
    - If `scripts/check-code-health.mjs` is present (`Chunk 4.1r1`+), run:
      ```sh
      npm run check:health
+     ```
+   - If `knip.json` / `check:knip` is present (`Chunk 5.6r`+), run (and load the `knip` skill if triaging findings):
+     ```sh
+     npm run check:knip
      ```
    - Run static and bundle verification:
      ```sh
@@ -50,15 +54,18 @@ Steps:
         mock-accommodating casts (`mockPath`, optional-method casts on standard
         `App` / `Vault` / `Workspace` / `HTMLElement` APIs, or unguarded
         `*ForTesting` hooks) in `src/adapters/**` and `src/ui/**`.
-   2. **Lifecycle & Unload Symmetry (§2.1–§2.3):**
+   2. **Lifecycle, Sync, & Unload Symmetry (§2.1–§2.3, §2.6):**
       - Confirm `RhizomePlugin.onload()` stays non-blocking (never awaiting
         vault-wide reconciliation or IndexedDB scans; async boot work tracked
-        via `trackDevPromise` under `if (__DEV__)`).
+        via `trackDevPromise` under `if (__DEV__)`), `onExternalSettingsChange()`
+        reconciles synced `data.json` edits without clobbering corrupt payloads,
+        and zero cross-vault `window.localStorage` calls exist in `src/**`.
       - Check every added/modified `addEventListener`, `registerDomEvent`,
         `registerEvent`, `MutationObserver`, `ResizeObserver`, `HoverPopover`,
         `setTimeout` / `setInterval`, `AbortController`, `MarkdownRenderChild`,
-        and IndexedDB store (`IdbConnection` + `dispose()` / `close()`) for
-        idempotent cleanup across both child unloads and `Plugin.onunload()`.
+        Public API `AckOnNudgeLease`, and IndexedDB store (`IdbConnection` +
+        `dispose()` / `close()`) for idempotent cleanup across both child
+        unloads and `Plugin.onunload()`.
    3. **Single Source of Truth & Cache Coherence (§2.4, §2.5):**
       - Confirm `${configDir}/types.json` is read solely by
         `VaultPropertyTypeStore` (`Vault.adapter.stat` `mtime` + `size`, zero
@@ -89,16 +96,18 @@ Steps:
       - Confirm closed-file mutations use `Vault.process()` /
         `FileManager.processFrontMatter()`, and zero file access escapes the
         active vault.
-   7. **User-Facing Anti-Jargon Compliance (§3.4):**
+   7. **Anti-Jargon & CSS Theme Compliance (§3.4, §4.1):**
       - Inspect user-visible strings in `src/ui/**`, `src/settings.ts`,
         `src/adapters/**`, and `src/core/templates/**` diagnostics/callouts to
         verify sentence case and zero leaked internal identifiers (`*Port`,
         `TemplateRuntimeContext`, `TemplateTargetState`, `*Drop`, symbol names,
-        or AST node names).
-   8. **Module Cohesion & Zero Copy-Paste (§3.3, §4.1):**
+        or AST node names), and verify `styles.css` contains zero hardcoded
+        `#hex`/`rgb()`/`hsl()` colors, `!important`, or `:has()` selectors.
+   8. **Module Cohesion & Dead-Code Hygiene (§3.3, §4.1, §4.2):**
       - Check line counts of touched `src/**/*.ts` files (`<= 350` lines for new
-        files, `200–300` target; downward ratchet respected on legacy files) and
-        flag any duplicated orchestration closures or mixed-concern growth.
+        files, `200–300` target; downward ratchet respected on legacy files),
+        confirm zero Knip dead files/exports/unlisted dependencies (`5.6r`+),
+        and flag any duplicated orchestration closures or mixed-concern growth.
 
 4. **Emit the structured Audit Report:**
    Present a concise, actionable Markdown report containing:
