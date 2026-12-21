@@ -11,7 +11,7 @@ function deepFreezeSubject(subject: QuerySubjectAST): QuerySubjectAST {
 
 function deepFreezeScalarExpr(expr: QueryScalarExpr): QueryScalarExpr {
 	if (expr.span) Object.freeze(expr.span);
-	if (expr.kind === 'this' || expr.kind === 'query') {
+	if (expr.kind === 'this' || expr.kind === 'query' || expr.kind === 'import') {
 		Object.freeze(expr.segments);
 	} else if (expr.kind === 'subject') {
 		deepFreezeSubject(expr.subject);

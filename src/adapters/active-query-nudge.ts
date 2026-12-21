@@ -10,6 +10,7 @@ import {
 } from './active-query-hashing';
 import { notifyEvaluatedGroup, notifyShortCircuitedGroup } from './active-query-notify';
 import type { BacklinkIndex } from './backlink-index';
+import type { ExportValueCache } from './export-value-cache';
 import { createMemoizedLinkResolver } from './link-resolver-memo';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
@@ -22,6 +23,7 @@ export interface NudgePassHost {
 	readonly documentCache: NormalizedDocumentCache | undefined;
 	readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
 	readonly propertyTypeStore: VaultPropertyTypeStore | undefined;
+	readonly exportValueCache?: ExportValueCache | undefined;
 	readonly subscriptions: Map<number, ActiveSubscription>;
 	readonly groupObservedRevisions: Map<string, GroupObservedRevisions>;
 	readonly getRenameRevision: () => number;
@@ -302,6 +304,9 @@ export async function executeRosterNudgePass(
 							...(host.isIgnoredFile ? { isIgnoredFile: host.isIgnoredFile } : {}),
 							...(host.propertyTypeStore
 								? { propertyTypeStore: host.propertyTypeStore }
+								: {}),
+							...(host.exportValueCache
+								? { exportValueCache: host.exportValueCache }
 								: {}),
 						},
 						host.logger,

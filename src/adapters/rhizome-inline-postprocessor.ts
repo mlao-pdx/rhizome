@@ -20,6 +20,7 @@ import {
 	readAncestorInlineDepth,
 	unwrapStagingToReadingElement,
 } from './inline-dom';
+import { collectInlineExpressionsImportSegments } from './inline-import-coordinator';
 import { hydrateUncertainInteractiveElements } from './uncertain-plot-hydration';
 
 interface InlineSlotState {
@@ -190,12 +191,15 @@ export function processRhizomeInlineSpans(
 	});
 
 	let renderGeneration = 0;
+	const slotImportSegments = collectInlineExpressionsImportSegments(slots.map((s) => s.expr));
 
 	const renderAllSlotsImpl = async (): Promise<void> => {
-		if (signal.aborted) {
-			return;
-		}
+		if (signal.aborted) return;
 		const generation = ++renderGeneration;
+		if (slotImportSegments.length > 0) {
+			await plugin.exportValueCache?.ensureForImportSegments(slotImportSegments, Date.now());
+			if (signal.aborted || generation !== renderGeneration) return;
+		}
 		const { hostMatch } = plugin.inlineHostResolver.resolveSync(currentSourcePath);
 		const headingLevel = resolveSectionHeadingLevel(
 			plugin,
@@ -204,10 +208,15 @@ export function processRhizomeInlineSpans(
 			el,
 			initialLineStart,
 		);
-		const runtimeCtx = plugin.inlineHostResolver.buildRuntimeContext(
+		const baseCtx = plugin.inlineHostResolver.buildRuntimeContext(
 			currentSourcePath,
 			headingLevel,
 		);
+		const importSnapshot =
+			slotImportSegments.length > 0
+				? plugin.exportValueCache?.buildTemplateImportSnapshot()
+				: undefined;
+		const runtimeCtx = importSnapshot ? { ...baseCtx, importSnapshot } : baseCtx;
 
 		for (let i = 0; i < slots.length; i++) {
 			if (signal.aborted || generation !== renderGeneration) {
@@ -305,6 +314,13 @@ export function processRhizomeInlineSpans(
 			if (signal.aborted) {
 				return;
 			}
+		}
+		if (slotImportSegments.length > 0) {
+			plugin.inlineImportCoordinator?.subscribe(
+				slotImportSegments,
+				() => void renderAllSlots(),
+				signal,
+			);
 		}
 		if (currentSourcePath.length > 0) {
 			plugin.inlineHostResolver.subscribe(

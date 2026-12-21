@@ -5,6 +5,7 @@ import {
 	fromBoolean2VL,
 	type EpistemicStateKeyword,
 } from '@core/search';
+import { isExportInvalidSentinel } from './export-conflict-sentinel';
 import {
 	ClosedWorldValueCarrier,
 	Computed4VLCarrier,
@@ -30,7 +31,8 @@ export function has4VLCarrier(val: unknown): boolean {
 	return (
 		val instanceof OpenWorldPropertyCarrier ||
 		val instanceof ClosedWorldValueCarrier ||
-		val instanceof Computed4VLCarrier
+		val instanceof Computed4VLCarrier ||
+		isExportInvalidSentinel(val)
 	);
 }
 
@@ -39,6 +41,10 @@ export function evalEpistemicCheck4VL(
 	state: EpistemicStateKeyword,
 	negated: boolean,
 ): 'TRUE' | 'FALSE' {
+	if (isExportInvalidSentinel(lhs)) {
+		const res = state === 'present' || state === 'invalid';
+		return fromBoolean2VL(negated ? !res : res);
+	}
 	if (lhs instanceof OpenWorldPropertyCarrier) {
 		return evalOpenWorldEpistemic(lhs.hasOccurrence, lhs.entries, state, negated);
 	}

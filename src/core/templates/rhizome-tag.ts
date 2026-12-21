@@ -34,7 +34,7 @@ function getLiquidTagTokenCtor(): LiquidTagTokenConstructor {
 }
 
 const BARE_NEEDS_ARGS_TAG_RE =
-	/^(?:frontmatter|target|prompt|suggest|echo|assign|heading|if|elsif|case|when|for|render|layout)$/i;
+	/^(?:frontmatter|target|prompt|suggest|export|import|echo|assign|heading|if|elsif|case|when|for|render|layout)$/i;
 const TRAILING_CONTINUATION_RE = /(?:[,|:=]|\b(?:and|or))$/i;
 const QUERY_STATEMENT_START_RE = /^query(?:\s|$)/;
 const ENDQUERY_LINE_RE = /^[ \t]*endquery(?:[ \t]+[\s\S]*?)?[ \t]*$/;

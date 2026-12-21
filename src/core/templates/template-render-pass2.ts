@@ -1,4 +1,5 @@
 import { LiquidError } from 'liquidjs';
+import { extractRootExportSeedKey } from './export-pass1-validators';
 import { isTemplateInteractiveCancelledError } from './interactive-tags';
 import type { ParsedRhizomeTemplate } from './liquid-factory';
 import { MultiTemplateDiagnosticError } from './query-diagnostics';
@@ -80,12 +81,24 @@ export async function renderParsedRhizomeTemplate(
 			return prepared.failure;
 		}
 
-		rootScope = buildRhizomeTemplateContext(prepared.effectivePayload, runtimeContext);
+		const exportSeedKey =
+			runtimeContext?.exportSeedKey !== undefined
+				? runtimeContext.exportSeedKey
+				: extractRootExportSeedKey(templates);
+		const effectiveRuntimeContext: TemplateRuntimeContext | undefined =
+			exportSeedKey !== null && runtimeContext?.exportSeedKey === undefined
+				? { ...runtimeContext, exportSeedKey }
+				: runtimeContext;
+
+		rootScope = buildRhizomeTemplateContext(prepared.effectivePayload, effectiveRuntimeContext);
 		if (options?.telemetry) {
 			attachRenderTelemetryCollector(rootScope, options.telemetry);
 		}
 		const targetState = readTemplateTargetState(rootScope);
 		if (targetState !== null) {
+			if (options?.silentOutput === true) {
+				targetState.silentRootOutput = true;
+			}
 			targetState.queryPayload = extractUserQueryMap(prepared.effectivePayload);
 			for (const [k, v] of prepared.uncutQueryPaths) {
 				targetState.uncutQueryPaths.set(k, v);
@@ -101,11 +114,20 @@ export async function renderParsedRhizomeTemplate(
 			renderLimit: activeBudget.renderLimitMs,
 			memoryLimit: activeBudget.memoryLimit,
 		});
-		const renderedMarkdown = typeof renderedRaw === 'string' ? renderedRaw : '';
-		const lazyCallouts = targetState?.lazyCutoffCallouts ?? [];
-		const allCallouts = [prepared.calloutsMarkdown, ...lazyCallouts]
-			.filter((s) => s.length > 0)
-			.join('\n\n');
+		const renderedMarkdown =
+			options?.silentOutput === true
+				? ''
+				: typeof renderedRaw === 'string'
+					? renderedRaw
+					: '';
+		const lazyCallouts =
+			options?.silentOutput === true ? [] : (targetState?.lazyCutoffCallouts ?? []);
+		const allCallouts =
+			options?.silentOutput === true
+				? ''
+				: [prepared.calloutsMarkdown, ...lazyCallouts]
+						.filter((s) => s.length > 0)
+						.join('\n\n');
 		const finalMarkdown =
 			allCallouts.length === 0
 				? renderedMarkdown
@@ -179,6 +201,21 @@ export async function renderParsedRhizomeTemplate(
 				: {};
 		const cursorSelectionsField =
 			finalCursorSelections !== undefined ? { cursorSelections: finalCursorSelections } : {};
+		const exportedValuesField =
+			targetState && targetState.exportedValues.size > 0
+				? {
+						exportedValues: Object.freeze(
+							Object.assign(
+								Object.create(null) as Record<string, unknown>,
+								Object.fromEntries(targetState.exportedValues),
+							),
+						),
+					}
+				: {};
+		const unresolvedImportPathsField =
+			targetState && targetState.unresolvedImportPaths.size > 0
+				? { unresolvedImportPaths: Object.freeze([...targetState.unresolvedImportPaths]) }
+				: {};
 
 		return Object.freeze({
 			ok: true,
@@ -189,6 +226,8 @@ export async function renderParsedRhizomeTemplate(
 			...frontmatterFields,
 			...contentReadPathsField,
 			...cursorSelectionsField,
+			...exportedValuesField,
+			...unresolvedImportPathsField,
 		});
 	} catch (err: unknown) {
 		if (isTemplateInteractiveCancelledError(err)) {

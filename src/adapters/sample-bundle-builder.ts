@@ -34,8 +34,8 @@ export async function resolveSampleRuntimeContext(
 	isTemplatePreview: boolean,
 	folderConfig: TemplateFolderConfig,
 ): Promise<TemplateRuntimeContext> {
-	return isTemplatePreview
-		? buildNewNotePreviewRuntimeContext(
+	const base = isTemplatePreview
+		? await buildNewNotePreviewRuntimeContext(
 				mount.plugin,
 				referenceTimeMs,
 				mount.getSourcePath(),
@@ -52,6 +52,8 @@ export async function resolveSampleRuntimeContext(
 					mount.el,
 				)
 			).runtimeContext;
+	const importSnapshot = mount.plugin.exportValueCache?.buildTemplateImportSnapshot();
+	return importSnapshot !== undefined ? { ...base, importSnapshot } : base;
 }
 
 function countTemplateErrors(result: TemplateRenderResult): number {

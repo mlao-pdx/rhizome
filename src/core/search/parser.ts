@@ -19,6 +19,7 @@ import {
 	DurationLiteral,
 	GraphArrow,
 	Identifier,
+	ImportReference,
 	InKw,
 	IsKw,
 	LBrace,
@@ -289,6 +290,7 @@ export class SearchParser extends CstParser {
 			{ ALT: () => this.CONSUME(WikiLinkValue) },
 			{ ALT: () => this.CONSUME(ThisReference) },
 			{ ALT: () => this.CONSUME(QueryReference) },
+			{ ALT: () => this.CONSUME(ImportReference) },
 		]);
 	});
 

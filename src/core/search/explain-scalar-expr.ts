@@ -18,13 +18,18 @@ import {
 	formatRhsOperandDisplay,
 	resolvePropertyTypeWithOrigin,
 } from './explain-helpers';
+import {
+	describeImportScalarExpr,
+	lookupImportBindingOrConflict,
+	tryFoldStaticInterval,
+} from './explain-import-helper';
 import { resolveThisReference } from './host-reference';
+import type { QueryImportsMap } from './import-reference';
 
-export { describeEpistemicState };
+export { describeEpistemicState, tryFoldStaticInterval };
 import { compileScalarExpr } from './scalar-expr-plan';
 import { parseTemporalExpr } from './temporal';
 import type {
-	DateInterval,
 	NormalizedDocument,
 	ObsidianPropertyType,
 	PropertyTypeRegistry,
@@ -42,6 +47,7 @@ export interface AstExplainTreeContext {
 	readonly referenceTimeMs: number;
 	readonly validRefTime: boolean;
 	readonly hostDoc?: NormalizedDocument | null | undefined;
+	readonly imports?: QueryImportsMap | undefined;
 	readonly diagnostics: readonly SearchDiagnostic[];
 	readonly concepts: Set<ExplainConceptKey>;
 	readonly pathFilterLiterals: string[];
@@ -202,44 +208,6 @@ export function resolveSubjectDetails(
 	}
 }
 
-export function tryFoldStaticInterval(
-	expr: QueryScalarExpr,
-	propType: ObsidianPropertyType,
-	ctx: AstExplainTreeContext,
-): DateInterval | null {
-	if (!ctx.validRefTime) return null;
-	const isYearNum =
-		(propType === 'date' || propType === 'datetime') &&
-		expr.kind === 'number' &&
-		/^\d{4}$/.test(expr.raw);
-	if (expr.kind === 'temporal' || isYearNum) {
-		const p = parseTemporalExpr(expr.raw, {
-			allowYearOnly: true,
-			allowRelative: true,
-			timeZone: ctx.effectiveConfig.timeZone,
-			referenceTimeMs: ctx.referenceTimeMs,
-		});
-		if (p.ok) return p.interval;
-	}
-	if (expr.kind === 'binary' || expr.kind === 'range' || expr.kind === 'this') {
-		try {
-			const c = compileScalarExpr(
-				expr,
-				null,
-				ctx.effectiveConfig,
-				ctx.referenceTimeMs,
-				ctx.hostDoc,
-				null,
-			);
-			if (c.tier === 1 && c.singleInterval !== null)
-				return { ...c.singleInterval, raw: formatRhsOperandDisplay(expr) };
-		} catch {
-			/* ignore */
-		}
-	}
-	return null;
-}
-
 export function describeScalarExpr(
 	expr: QueryScalarExpr,
 	collectionCtx: ObjectCollectionName | null,
@@ -262,6 +230,10 @@ export function describeScalarExpr(
 		ctx.concepts.add('cross-query-waves');
 		return `values from ${formatInlineCode(expr.raw)}`;
 	}
+	if (expr.kind === 'import') {
+		ctx.concepts.add('cross-codeblock-exports');
+		return describeImportScalarExpr(expr.raw, expr.segments, ctx.imports);
+	}
 	if (expr.kind === 'binary') {
 		const rawCode = formatInlineCode(formatRhsOperandDisplay(expr));
 		if (ctx.validRefTime) {
@@ -273,6 +245,8 @@ export function describeScalarExpr(
 					ctx.referenceTimeMs,
 					ctx.hostDoc,
 					null,
+					undefined,
+					ctx.imports,
 				);
 				if (c.tier === 1 && c.singleNumber !== null)
 					return `${rawCode} (\`= ${String(c.singleNumber)}\`)`;
@@ -316,6 +290,18 @@ export function describeRhsCondition(
 				: `cannot match because ${formatInlineCode(rhs.raw)} is missing or empty on \`this\``;
 		}
 	}
+	if (rhs.kind === 'import' && ctx.imports !== undefined) {
+		ctx.concepts.add('cross-codeblock-exports');
+		const impStat = lookupImportBindingOrConflict(rhs.segments, ctx.imports);
+		if (impStat.kind === 'conflict') {
+			return `cannot match because ${formatInlineCode(rhs.raw)} is unusable (${impStat.issue})`;
+		}
+		if (impStat.kind === 'missing') {
+			return parsedOp?.rhsNullable
+				? `passes because ${formatInlineCode(rhs.raw)} is unresolved (guarded by \`?\`)`
+				: `cannot match because ${formatInlineCode(rhs.raw)} has no owner in the vault`;
+		}
+	}
 	const rhsInline = describeScalarExpr(rhs, collectionCtx, ctx);
 	if (baseOp === 'in') return `is in ${rhsInline}${rhsNullNote}`;
 	if (baseOp === 'contains') return `contains ${rhsInline}${rhsNullNote}`;
@@ -324,7 +310,11 @@ export function describeRhsCondition(
 	if (baseOp === '!=') return `does not equal ${rhsInline}${rhsNullNote}`;
 	const rawRhs = rhs.kind === 'string' ? JSON.stringify(rhs.value) : formatRhsOperandDisplay(rhs);
 	const extra =
-		rhs.kind === 'binary' || rhs.kind === 'range' || rhs.kind === 'this' || rhs.kind === 'query'
+		rhs.kind === 'binary' ||
+		rhs.kind === 'range' ||
+		rhs.kind === 'this' ||
+		rhs.kind === 'query' ||
+		rhs.kind === 'import'
 			? ` (${rhsInline})`
 			: '';
 	return `is ${formatInlineCode(`${baseOp} ${rawRhs}`)}${extra}${rhsNullNote}`;

@@ -23,6 +23,7 @@ const REACTIVE_QUERY_DEBOUNCE_MS = 500;
  */
 export class VaultIndexCoordinator {
 	private vaultReady = false;
+	private hydratingBodyCache = false;
 	private readonly vaultReadyWaiters = new Set<() => void>();
 	private markReadyPromise: Promise<void> | null = null;
 	private signal: AbortSignal | null = null;
@@ -88,10 +89,52 @@ export class VaultIndexCoordinator {
 		const p = this.plugin;
 		this.signal = signal;
 		p.bodyScanCache.setOnProseChanged(() => this.scheduleRefresh());
+		p.bodyScanCache.setOnExportsChanged((evt) => {
+			if (evt.kind === 'clear') {
+				p.exportGraph?.clear();
+				p.exportValueCache?.clear();
+				p.handleEditorAppearanceSettingsChanged();
+				return;
+			}
+			if (evt.kind === 'rename') {
+				const moved = p.exportGraph?.renameNote(evt.oldPath, evt.newPath);
+				if (moved) {
+					p.exportValueCache?.renameNote(
+						evt.oldPath,
+						evt.newPath,
+						moved.movedProducers,
+						moved.overwrittenEvictedIds,
+					);
+				}
+				p.inlineImportCoordinator?.notifyAll();
+				p.handleEditorAppearanceSettingsChanged();
+				if (p.activeQueryRoster.size > 0) this.scheduleRefresh();
+				return;
+			}
+			if (!this.vaultReady || this.hydratingBodyCache) {
+				p.exportGraph?.seedNoteFromHydration(
+					evt.path,
+					evt.kind === 'delete' ? [] : evt.codeblocks,
+				);
+				return;
+			}
+			const delta =
+				evt.kind === 'delete'
+					? p.exportGraph?.deleteNote(evt.path)
+					: p.exportGraph?.upsertNote(evt.path, evt.codeblocks);
+			if (delta?.changed) {
+				p.exportValueCache?.applyGraphDelta(delta);
+				p.inlineImportCoordinator?.notifyChangedPaths(delta.affectedCanonicalPaths);
+				p.handleEditorAppearanceSettingsChanged();
+				if (p.activeQueryRoster.size > 0) this.scheduleRefresh();
+			}
+		});
 		p.propertyTypeStore.subscribe(() => {
 			p.documentCache.clear();
 			p.codeBlockRenderCache.clear();
+			p.exportValueCache?.clear();
 			p.inlineHostResolver.notifyPropertyTypesChanged();
+			p.inlineImportCoordinator?.notifyAll();
 			p.activeQueryRoster.markVaultDirty();
 			p.activeQueryRoster.resetAll();
 		}, signal);
@@ -231,11 +274,19 @@ export class VaultIndexCoordinator {
 		const p = this.plugin;
 		try {
 			if (this.signal?.aborted) return;
-			const hydrated = await p.bodyScanCache.hydrateFromIndexedDB();
+			this.hydratingBodyCache = true;
+			let hydrated = 0;
+			try {
+				hydrated = await p.bodyScanCache.hydrateFromIndexedDB();
+			} finally {
+				this.hydratingBodyCache = false;
+			}
 			if (this.signal?.aborted) return;
 			if (hydrated > 0) {
 				p.activeQueryRoster.markVaultDirty();
 				p.inlineHostResolver.notifyIndexRebuilt();
+				p.inlineImportCoordinator?.notifyAll();
+				p.handleEditorAppearanceSettingsChanged();
 				if (p.activeQueryRoster.size > 0) this.scheduleRefresh();
 			}
 			let bodiesReconciled = false;

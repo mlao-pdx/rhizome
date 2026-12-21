@@ -2,7 +2,12 @@ import type { CstNode } from 'chevrotain';
 import type { ObjectCollectionName } from './collection-schema';
 import { decodeQuotedString, decodeRegexLiteral } from './literals';
 import { lowerAdditiveExprCst, lowerArrayLiteralCst } from './scalar-expr-precedence-lowering';
-import { lowerQueryRefAtom, lowerThisRefAtom, lowerWikiLinkAtom } from './scalar-ref-lowering';
+import {
+	lowerImportRefAtom,
+	lowerQueryRefAtom,
+	lowerThisRefAtom,
+	lowerWikiLinkAtom,
+} from './scalar-ref-lowering';
 import {
 	asCstNodes,
 	asCstTokens,
@@ -257,6 +262,9 @@ function lowerScalarAtom(
 
 	const thisTok = asCstTokens(ch.ThisReference)[0];
 	if (thisTok) return lowerThisRefAtom(thisTok, ctx);
+
+	const importTok = asCstTokens(ch.ImportReference)[0];
+	if (importTok) return lowerImportRefAtom(importTok, ctx);
 
 	return lowerQueryRefAtom(asCstTokens(ch.QueryReference)[0]!, ctx);
 }

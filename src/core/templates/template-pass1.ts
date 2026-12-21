@@ -1,4 +1,5 @@
 import { Tag, type Template, toPromise } from 'liquidjs';
+import { validateExportImportAcrossTreePass1 } from './export-pass1-validators';
 import { collectLayoutInputOutsideBlockWarnings } from './interactive-layout-warnings';
 import { validateInteractiveTagsAcrossTreePass1 } from './interactive-loop-validator';
 import {
@@ -300,6 +301,7 @@ export async function parseRhizomeTemplatePass1Async(
 			visitedFiles,
 			normalizeLookupCacheKey,
 		);
+		validateExportImportAcrossTreePass1(source, parsed.env, parsed.templates, visitedFiles);
 		if (indirectLoopFiles.size > 0 && parsed.env.queries.length > 0) {
 			const { lazyQueryNames } = partitionNewNoteQueries(parsed.env.queries);
 			if (lazyQueryNames.size > 0) {

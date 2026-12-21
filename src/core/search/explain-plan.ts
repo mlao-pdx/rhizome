@@ -6,6 +6,7 @@ import { buildQueryAstExplainItems } from './explain-ast-tree';
 import type { ExplainConceptKey } from './explain-concepts';
 import { formatDateIntervalWindow, formatLocalTimestampReference } from './explain-helpers';
 import { astUsesHostReference, collectQueryReferences } from './graph-dag';
+import type { QueryImportsMap } from './import-reference';
 import { lintQueryAST } from './linter';
 import { parseAndLowerQuery } from './parser';
 import { FORBIDDEN_KEYS } from './property-coercion';
@@ -26,6 +27,7 @@ export interface AnalyzeQueryExplainOptions {
 	readonly extraDiagnostics?: readonly SearchDiagnostic[] | undefined;
 	readonly hostDoc?: NormalizedDocument | null | undefined;
 	readonly frontmatterTypes?: Readonly<PropertyTypeRegistry> | undefined;
+	readonly imports?: QueryImportsMap | undefined;
 }
 
 export interface QueryExplainAnalysis {
@@ -213,6 +215,7 @@ export function analyzeQueryExplain(
 				referenceTimeMs: effectiveRefTimeMs,
 				validRefTime,
 				hostDoc,
+				imports: options?.imports,
 				diagnostics: allDiagnostics,
 				concepts,
 				pathFilterLiterals,

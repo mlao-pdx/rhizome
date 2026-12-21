@@ -1,8 +1,9 @@
 import type { CstNode, ILexingError, IRecognitionException, IToken } from 'chevrotain';
 import { endOfInputSpan, mergeSpans, tokenToSpan } from './ast-lowering';
 import { LEGACY_SCOPE_MIGRATION_HINTS } from './collection-schema';
-import { formatTildeLexError } from './parser-tilde-diagnostics';
+import { formatAtScopeOrExportDiag, formatTildeLexError } from './parser-tilde-diagnostics';
 import {
+	AtExport,
 	AtQuery,
 	AtThis,
 	Colon,
@@ -175,22 +176,12 @@ export function detectTokenStreamMigrationErrors(
 			continue;
 		}
 
-		if (tok.tokenType === AtThis || tok.tokenType === AtQuery) {
-			const isThis = tok.tokenType === AtThis;
-			const rest = tok.image.slice(isThis ? 5 : 6);
-			diagnostics.push({
-				code: 'SYNTAX_ERROR',
-				severity: 'error',
-				issue: `Retired '${tok.image}' syntax; ${isThis ? "host-note references now use bare 'this'" : "prior-query references now use bare 'query'"}.`,
-				hint: isThis
-					? rest.length > 0
-						? `Use 'this' instead of '@this' (e.g. 'this${rest}').`
-						: "Use 'this' instead of '@this'."
-					: rest.startsWith('.') && rest.length > 1
-						? `Use 'query.<name>' instead of '@query.<name>' (e.g. 'query${rest}').`
-						: "Use 'query.<name>' instead of '@query.<name>'.",
-				span: tokenToSpan(tok, undefined, input),
-			});
+		if (tok.tokenType === AtExport || tok.tokenType === AtThis || tok.tokenType === AtQuery) {
+			const kind =
+				tok.tokenType === AtExport ? 'export' : tok.tokenType === AtThis ? 'this' : 'query';
+			diagnostics.push(
+				formatAtScopeOrExportDiag(tok.image, kind, tokenToSpan(tok, undefined, input)),
+			);
 			continue;
 		}
 

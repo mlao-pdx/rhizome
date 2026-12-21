@@ -5,7 +5,10 @@ import { BacklinkIndex } from './adapters/backlink-index';
 import { BodyScanCache } from './adapters/body-scan-cache';
 import { CodeBlockRenderCache } from './adapters/codeblock-render-cache';
 import { type FlushAndSettleOptions, trackDevPromise } from './adapters/dev-quiescence';
+import { ExportGraph } from './adapters/export-graph';
+import { ExportValueCache } from './adapters/export-value-cache';
 import { InlineHostResolver } from './adapters/inline-host-resolver';
+import { InlineImportCoordinator } from './adapters/inline-import-coordinator';
 import { NormalizedDocumentCache } from './adapters/normalized-document-cache';
 import { ObsidianIconAdapter } from './adapters/obsidian-icon-adapter';
 import { ObsidianLoggerAdapter } from './adapters/obsidian-logger-adapter';
@@ -47,6 +50,9 @@ export default class RhizomePlugin extends Plugin {
 	bodyScanCache!: BodyScanCache;
 	documentCache!: NormalizedDocumentCache;
 	codeBlockRenderCache!: CodeBlockRenderCache;
+	exportGraph!: ExportGraph;
+	exportValueCache!: ExportValueCache;
+	inlineImportCoordinator!: InlineImportCoordinator;
 	renderSentinelStore!: RenderSentinelStore;
 	previewInputStore!: TemplatePreviewInputStore;
 	private unloadAbortController: AbortController | null = null;
@@ -107,6 +113,9 @@ export default class RhizomePlugin extends Plugin {
 		);
 		this.documentCache.setReady(false);
 		this.codeBlockRenderCache = new CodeBlockRenderCache();
+		this.exportGraph = new ExportGraph();
+		this.exportValueCache = new ExportValueCache(this, this.exportGraph);
+		this.inlineImportCoordinator = new InlineImportCoordinator(this.exportGraph);
 		this.renderSentinelStore = new RenderSentinelStore(this.app, this.loggerAdapter);
 		this.previewInputStore = new TemplatePreviewInputStore();
 		this.previewInputStore.register(this);
@@ -118,6 +127,7 @@ export default class RhizomePlugin extends Plugin {
 			this.documentCache,
 			isIgnored,
 			this.propertyTypeStore,
+			this.exportValueCache,
 		);
 		this.inlineHostResolver = new InlineHostResolver(
 			this.app,
@@ -135,6 +145,9 @@ export default class RhizomePlugin extends Plugin {
 			this.iconAdapter.clear();
 			this.activeQueryRoster.clear();
 			this.inlineHostResolver.dispose();
+			this.inlineImportCoordinator.dispose();
+			this.exportValueCache.dispose();
+			this.exportGraph.clear();
 			this.backlinkIndex.dispose();
 			this.bodyScanCache.dispose();
 			this.documentCache.clear();
@@ -216,6 +229,7 @@ export default class RhizomePlugin extends Plugin {
 				cache: this.documentCache,
 				backlinkIndex: this.backlinkIndex,
 				propertyTypeStore: this.propertyTypeStore,
+				exportValueCache: this.exportValueCache,
 				isIgnoredFile: (file) => this.isIgnoredNote(file),
 			},
 			this.loggerAdapter,

@@ -4,6 +4,13 @@ import type { UncertainSpec } from './uncertain-spec';
 
 export type UncertainSeedTuple =
 	| {
+			readonly kind: 'export';
+			readonly canonicalSortedExportPaths: string;
+			readonly ownerName: string;
+			readonly exprOrdinal: number;
+			readonly hitCount: number;
+	  }
+	| {
 			readonly kind: 'local';
 			readonly ownerName: string;
 			readonly exprOrdinal: number;
@@ -29,6 +36,9 @@ const seedHashAcc = new XxHash64Accumulator();
  * independence checks and bounded leaf provenance deduplication).
  */
 export function formatUncertainSeedKey(tuple: UncertainSeedTuple): string {
+	if (tuple.kind === 'export') {
+		return `export\0${tuple.canonicalSortedExportPaths}\0${tuple.ownerName}\0${String(tuple.exprOrdinal)}\0${String(tuple.hitCount)}`;
+	}
 	if (tuple.kind === 'local') {
 		return `local\0${tuple.ownerName}\0${String(tuple.exprOrdinal)}\0${String(tuple.hitCount)}`;
 	}
@@ -45,7 +55,12 @@ export function formatUncertainSeedKey(tuple: UncertainSeedTuple): string {
 export function hashUncertainSeedTuple(tuple: UncertainSeedTuple): bigint {
 	seedHashAcc.reset();
 	seedHashAcc.updateString(tuple.kind);
-	if (tuple.kind === 'local') {
+	if (tuple.kind === 'export') {
+		seedHashAcc.updateString(tuple.canonicalSortedExportPaths);
+		seedHashAcc.updateString(tuple.ownerName);
+		seedHashAcc.updateNumber(tuple.exprOrdinal);
+		seedHashAcc.updateNumber(tuple.hitCount);
+	} else if (tuple.kind === 'local') {
 		seedHashAcc.updateString(tuple.ownerName);
 		seedHashAcc.updateNumber(tuple.exprOrdinal);
 		seedHashAcc.updateNumber(tuple.hitCount);

@@ -256,6 +256,7 @@ export function assembleExplainStackMarkdown(params: {
 		coercionDocuments: params.parsed.env.queries.length > 0 ? coercionDocs : undefined,
 		frontmatterTypes: params.plugin.documentCache?.getFrontmatterTypes(),
 		fileLineOffsets: params.parsed.env.fileLineOffsets,
+		imports: params.plugin.exportValueCache?.buildQueryImportsMap(),
 	});
 
 	const templateExplainRes = buildTemplateExplainPlanCallout({
@@ -272,6 +273,7 @@ export function assembleExplainStackMarkdown(params: {
 		fileLineOffsets: params.parsed.env.fileLineOffsets,
 		pinnedFromPath: fromPath,
 		pinnedFromMissing,
+		exportOwnersByPath: params.plugin.exportGraph?.getAllHealthyOwners(),
 	});
 
 	const mergedConcepts = new Set<ExplainConceptKey>([

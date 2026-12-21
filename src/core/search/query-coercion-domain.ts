@@ -28,7 +28,7 @@ export function selectorHasUnassignedKey(
 }
 
 export function diagExprCanProduceDuration(expr: QueryScalarExpr): boolean {
-	if (expr.kind === 'duration') return true;
+	if (expr.kind === 'duration' || expr.kind === 'import') return true;
 	if (expr.kind !== 'binary') return false;
 	if (expr.operator === '%') return false;
 	if (expr.operator === '-') return true;

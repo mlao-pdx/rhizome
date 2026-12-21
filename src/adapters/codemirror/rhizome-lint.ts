@@ -10,7 +10,9 @@ import {
 	resolvePartialOrLayoutKind,
 	type TemplateFolderConfig,
 } from '@core/templates';
+import type { ExportGraph } from '../export-graph';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
+import { collectLiveExportGraphLintDiagnostics } from './rhizome-export-lint';
 import {
 	collectActiveProseInlineLintDiagnostics,
 	didProseLintSuppressionChange,
@@ -22,6 +24,22 @@ export interface RhizomeLintHostOptions {
 	readonly hostPath?: string | null | undefined;
 	readonly folderConfig?: TemplateFolderConfig | undefined;
 	readonly selectionRanges?: readonly SelectionRange[] | undefined;
+	readonly exportGraph?: ExportGraph | undefined;
+	readonly isIgnoredHost?: boolean | undefined;
+}
+
+function buildQuickFixActions(
+	suggestedCanonicalPath: string | null | undefined,
+): Diagnostic['actions'] | undefined {
+	if (!suggestedCanonicalPath) return undefined;
+	return [
+		{
+			name: `Change to '${suggestedCanonicalPath}'`,
+			apply: (view: EditorView, from: number, to: number) => {
+				view.dispatch({ changes: { from, to, insert: suggestedCanonicalPath } });
+			},
+		},
+	];
 }
 
 function renderDiagnosticItemDom(diag: CodeBlockDiagnosticSpan): HTMLElement {
@@ -139,6 +157,7 @@ export function buildRhizomeLintDiagnostics(
 			if (to <= from) {
 				continue;
 			}
+			const actions = buildQuickFixActions(diag.suggestedCanonicalPath);
 			diagnostics.push({
 				from,
 				to,
@@ -146,8 +165,22 @@ export function buildRhizomeLintDiagnostics(
 				source: 'rhizome',
 				message: diag.issue,
 				renderMessage: () => renderDiagnosticItemDom(diag),
+				...(actions ? { actions } : {}),
 			});
 		}
+	}
+
+	for (const exportWarn of collectLiveExportGraphLintDiagnostics(
+		doc,
+		blocks,
+		hostPath,
+		hostOptions?.exportGraph,
+		{
+			folderConfig: hostOptions?.folderConfig,
+			isIgnoredHost: hostOptions?.isIgnoredHost,
+		},
+	)) {
+		diagnostics.push(exportWarn);
 	}
 
 	for (const span of findRhizomeInlineSpans(doc)) {
@@ -160,6 +193,7 @@ export function buildRhizomeLintDiagnostics(
 			if (to <= from) {
 				continue;
 			}
+			const actions = buildQuickFixActions(diag.suggestedCanonicalPath);
 			diagnostics.push({
 				from,
 				to,
@@ -167,6 +201,7 @@ export function buildRhizomeLintDiagnostics(
 				source: 'rhizome',
 				message: diag.issue,
 				renderMessage: () => renderDiagnosticItemDom(diag),
+				...(actions ? { actions } : {}),
 			});
 		}
 	}

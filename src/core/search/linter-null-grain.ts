@@ -90,8 +90,6 @@ function isStaticallyNonNullableExpr(
 				isStaticallyNonNullableExpr(expr.lhs, collectionCtx) &&
 				isStaticallyNonNullableExpr(expr.rhs, collectionCtx)
 			);
-		case 'binary':
-			return false;
 		case 'subject': {
 			const s = expr.subject;
 			if (
@@ -114,6 +112,8 @@ function isStaticallyNonNullableExpr(
 		case 'null':
 		case 'this':
 		case 'query':
+		case 'import':
+		case 'binary':
 		case 'uncertain':
 			return false;
 	}

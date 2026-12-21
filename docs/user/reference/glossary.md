@@ -22,6 +22,10 @@ An explicit percentage requirement placed on a parenthesized uncertain compariso
 
 An ordered qualifier attached to a property key with `>`—for example, `Chapter 1` in `highlight > Chapter 1`—allowing you to filter either all `.(highlight)` entries or specific `.(highlight > Chapter 1)` entries.
 
+### Exported value
+
+A derived value or uncertain range published in memory at the top level of a `rhizome` codeblock via `{% export <expr> [as <path>] %}` and read across codeblocks, inline `◊` expressions, and `{% query %}` filters via `{% import <path> %}` or `@import.<path>`. See [Exports and imports](exports-and-imports.md).
+
 ### Folder template
 
 A mapping configured in **Settings → Rhizome → Folder templates** that associates a vault folder (and its subfolders, unless overridden by a deeper subfolder mapping) with a template in `<Rhizome folder>/templates/` for **Create new note from template** and **Create new note from unresolved link**. See [Commands and settings](commands-and-settings.md#settings).
@@ -44,7 +48,7 @@ The read-only **Inline properties** pane opened in Obsidian's right sidebar via 
 
 ### Invalid
 
-The state of a user property whose written text cannot be converted to its expected type—such as `%%.priority:: TBD%%` when `priority` is a number. Invalid values do not match `==` or `!=`; match them explicitly with `is invalid`. See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).
+The state of a user property whose written text cannot be converted to its expected type—such as `%%.priority:: TBD%%` when `priority` is a number—or an `@import.<path>` reference with clashing owners or an import cycle. Invalid values do not match `==` or `!=`; match them explicitly with `is invalid`. See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).
 
 ### Layout
 

@@ -265,9 +265,9 @@ const RULE_METADATA = {
 			'Bracketed 1D set literal (`["lead", "qa"]`, `[1, 2, 3]`, `[[[Ada]], [[Grace]]]`) with optional trailing comma. Increments syntactic nesting depth by `+1`; nested `[...]` literals are rejected.',
 	},
 	scalarAtom: {
-		ebnf: 'ScalarAtom ::= Parenthesized | ArrayLiteral | Subject | "null" | BooleanLiteral | UncertainLiteral | DurationLiteral | PercentLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference',
+		ebnf: 'scalarAtom ::= parenthesized | arrayLiteral | subject | "null" | BooleanLiteral | UncertainLiteral | DurationLiteral | PercentLiteral | NumberLiteral | DateTimeLiteral | QuotedString | RegexLiteral | WikiLinkValue | ThisReference | QueryReference | ImportReference',
 		description:
-			'Atomic scalar, `~...~` uncertain range/event, `[...]` set literal, or parenthesized expression: `(...)`, `[...]`, `Subject`, `null`, boolean, `~...~`, 9-unit `DurationLiteral`, postfix `<number>%` proportion, number, ISO/relative temporal literal (`YYYY-Q[1-4]`, `YYYY-W01..W53`), string, contextual `/regex/imsu`, `[[wikilink]]`, `this.<path>`, or `query.<name>.<path>`.',
+			'Atomic scalar value: parenthesized expression, explicit array (`[...]`), subject, `null`, boolean, `~uncertain~` literal, duration, percent/number, date/time, quoted string, `/regex/flags`, `[[wikilink]]`, `this.*`, `query.*`, or `@import.*`.',
 	},
 	graphTarget: {
 		ebnf: 'GraphTarget ::= Subquery | QueryReference | ThisReference',

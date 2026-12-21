@@ -168,6 +168,10 @@ export function handleVaultMetadataChanged(
 	if (excluded && !isTrackedByIndexOrConsumers(ctx, file.path)) {
 		return;
 	}
+	const staleExportPaths = plugin.exportValueCache?.invalidateStaleEvaluatedProducers();
+	if (staleExportPaths && staleExportPaths.size > 0) {
+		plugin.inlineImportCoordinator?.notifyChangedPaths(staleExportPaths);
+	}
 	plugin.inlineHostResolver.notifyMetadataChanged(file.path);
 	ctx.scheduleRefresh();
 }
@@ -197,6 +201,10 @@ export function handleVaultMetadataDeleted(
 	const lastCache = prevCache ?? plugin.app.metadataCache.getFileCache(file);
 	if (ctx.isIndexExcluded(file.path, lastCache) && !wasTracked) {
 		return;
+	}
+	const staleDeletedExportPaths = plugin.exportValueCache?.invalidateStaleEvaluatedProducers();
+	if (staleDeletedExportPaths && staleDeletedExportPaths.size > 0) {
+		plugin.inlineImportCoordinator?.notifyChangedPaths(staleDeletedExportPaths);
 	}
 	plugin.inlineHostResolver.notifyMetadataChanged(file.path);
 	ctx.scheduleRefresh();

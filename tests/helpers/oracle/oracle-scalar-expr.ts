@@ -33,6 +33,7 @@ import {
 	coerceQueryScalarsForProperty,
 	resolveQueryScalarValues,
 } from '@core/search/graph-evaluator';
+import { type QueryImportsMap, resolveQueryImportOutcomes } from '@core/search/import-reference';
 import {
 	coerceHostScalarForProperty,
 	coerceHostScalarForUnassignedProperty,
@@ -294,6 +295,7 @@ function oracleEvalScalarExpr(
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
 	expectedDomainOverride?: StaticExprDomainHint,
+	imports?: QueryImportsMap,
 ): {
 	readonly outcomes: readonly OracleOutcome[];
 	readonly closedWorld: boolean;
@@ -467,6 +469,21 @@ function oracleEvalScalarExpr(
 				closedWorld: false,
 			};
 		}
+		case 'import': {
+			const res = resolveQueryImportOutcomes(
+				expr.segments,
+				expectedType,
+				imports,
+				resolvedConfig,
+				referenceTimeMs,
+			);
+			return {
+				outcomes: res.outcomes,
+				closedWorld: res.closedWorldSubject,
+				isCollection: res.isCollection,
+				isExplicitSet: res.isExplicitSet,
+			};
+		}
 		case 'subject': {
 			const sub = resolveOracleSubjectEntries(
 				expr.subject,
@@ -532,6 +549,7 @@ function oracleEvalScalarExpr(
 				collectionCtx,
 				activeItem,
 				childDom,
+				imports,
 			);
 			const R = oracleEvalScalarExpr(
 				expr.rhs,
@@ -544,6 +562,7 @@ function oracleEvalScalarExpr(
 				collectionCtx,
 				activeItem,
 				childDom,
+				imports,
 			);
 			const combined: OracleOutcome[] = [];
 			for (const lo of L.outcomes) {
@@ -585,6 +604,8 @@ function oracleEvalScalarExpr(
 					priorQueryDocs,
 					collectionCtx,
 					activeItem,
+					undefined,
+					imports,
 				);
 				for (const o of evaled.outcomes) {
 					if (
@@ -629,6 +650,7 @@ function oracleEvalScalarExpr(
 				collectionCtx,
 				activeItem,
 				lDom,
+				imports,
 			);
 			const R = oracleEvalScalarExpr(
 				expr.rhs,
@@ -641,6 +663,7 @@ function oracleEvalScalarExpr(
 				collectionCtx,
 				activeItem,
 				rDom,
+				imports,
 			);
 			if (L.outcomes.length === 0 || R.outcomes.length === 0) {
 				return { outcomes: [], closedWorld: L.closedWorld || R.closedWorld };
@@ -914,6 +937,7 @@ export function oracleEvalPredicateNode4VL(
 	priorQueryDocs: ReadonlyMap<string, readonly NormalizedDocument[]> | undefined,
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
+	imports?: QueryImportsMap,
 ): Truth4VL {
 	const { predicate } = node;
 
@@ -1058,6 +1082,8 @@ export function oracleEvalPredicateNode4VL(
 				priorQueryDocs,
 				collectionCtx,
 				activeItem,
+				undefined,
+				imports,
 			);
 			const isNull =
 				evaled.outcomes.length === 0 ||
@@ -1086,6 +1112,7 @@ export function oracleEvalPredicateNode4VL(
 		collectionCtx,
 		activeItem,
 		lhsDom,
+		imports,
 	);
 
 	const parsedOp = parseComparisonOperator(operator);
@@ -1138,6 +1165,7 @@ export function oracleEvalPredicateNode4VL(
 		collectionCtx,
 		activeItem,
 		rhsDom,
+		imports,
 	);
 
 	const lhsShape: SetIntervalOperandShape = {

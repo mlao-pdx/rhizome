@@ -245,6 +245,7 @@ export interface SearchDiagnostic {
 	issue: string;
 	hint: string | null;
 	span: SourceSpan | null;
+	suggestedCanonicalPath?: string | null | undefined;
 }
 
 export interface BorderlineUncertainNoteEntry {
@@ -295,6 +296,7 @@ export interface PreparedQuery {
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly referenceTimeMs: number;
 	readonly hostDoc?: NormalizedDocument | null | undefined;
+	readonly imports?: import('./import-reference').QueryImportsMap | undefined;
 }
 
 export interface CompileResult {

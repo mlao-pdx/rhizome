@@ -1,54 +1,13 @@
 import {
 	analyzeQueryDependencyDag,
-	And,
-	AtQuery,
-	AtThis,
-	BooleanLiteral,
-	Colon,
-	Comma,
 	compileQuery,
-	CompOp,
-	ContainsKw,
-	DateTimeLiteral,
 	type DiagnosticCode,
-	DotDot,
-	DotSelector,
-	DottedPath,
-	DurationLiteral,
-	GraphArrow,
-	Identifier,
-	InKw,
-	IsKw,
-	LBrace,
-	LBracket,
 	LIQUID_INLINE_COMMENT_PATTERN,
-	LParen,
-	MatchesKw,
-	Minus,
 	type NormalizedDocument,
-	Not,
-	NullKw,
-	NumberLiteral,
-	Or,
-	OverlapsKw,
-	Percent,
-	Plus,
-	QueryReference,
-	QuotedString,
-	RBrace,
-	RBracket,
-	RegexLiteral,
 	type ResolvedEngineConfig,
-	RParen,
 	type SearchAST,
-	SearchKw,
 	SearchLexer,
-	Slash,
 	type SourceSpan,
-	Star,
-	TagLiteral,
-	ThisReference,
-	WikiLinkValue,
 } from '@core/search';
 import { Tag, type Template } from 'liquidjs';
 import { isExpressionStartSlash, matchExpressionStartRegexLength } from './liquid-4vl-tokens';
@@ -62,6 +21,7 @@ import {
 } from './query-tag';
 import { scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import { parseRhizomeTemplatePass1ForAnalysis } from './template-engine';
+import { classifyQuerySyntaxTokenKind } from './query-syntax-tokens';
 import { collectOuterTemplateExpressionLints } from './template-expr-linter';
 import type { ExtractedQueryBlock, TemplateDiagnosticCode } from './types';
 
@@ -108,6 +68,7 @@ export interface CodeBlockDiagnosticSpan {
 	readonly issue: string;
 	readonly hint: string | null;
 	readonly span: SourceSpan;
+	readonly suggestedCanonicalPath?: string | null | undefined;
 }
 
 /**
@@ -133,6 +94,8 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'frontmatter',
 	'prompt',
 	'suggest',
+	'export',
+	'import',
 	'render',
 	'layout',
 	'block',
@@ -534,82 +497,14 @@ function analyzeQueryBody(
 		const nextTok = i + 1 < lexTokens.length ? lexTokens[i + 1] : undefined;
 		const startOffset = baseOffset + tok.startOffset;
 		const endOffset = startOffset + tok.image.length;
-		const type = tok.tokenType;
-
-		if (
-			type === LBrace ||
-			type === RBrace ||
-			type === LBracket ||
-			type === RBracket ||
-			type === LParen ||
-			type === RParen ||
-			type === Comma
-		) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-paren' });
-		} else if (
-			type === Or ||
-			type === And ||
-			type === Not ||
-			type === IsKw ||
-			type === InKw ||
-			type === ContainsKw ||
-			type === OverlapsKw ||
-			type === MatchesKw ||
-			type === SearchKw ||
-			type === NullKw ||
-			type === BooleanLiteral
-		) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-keyword' });
-		} else if (
-			type === CompOp ||
-			type === DotDot ||
-			type === Colon ||
-			type === GraphArrow ||
-			type === Star ||
-			type === Slash ||
-			type === Percent ||
-			type === Plus ||
-			type === Minus
-		) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-operator' });
-		} else if (type === DotSelector) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-property' });
-		} else if (type === DottedPath) {
-			tokensOut.push({
-				startOffset,
-				endOffset,
-				kind: tok.image.startsWith('properties.') ? 'query-property' : 'query-scope',
-			});
-		} else if (
-			type === DateTimeLiteral ||
-			type === DurationLiteral ||
-			type === NumberLiteral ||
-			type === ThisReference ||
-			type === QueryReference ||
-			type === AtThis ||
-			type === AtQuery
-		) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-date' });
-		} else if (type === RegexLiteral) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-regex' });
-		} else if (type === QuotedString) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-string' });
-		} else if (type === TagLiteral) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-tag' });
-		} else if (type === WikiLinkValue) {
-			tokensOut.push({ startOffset, endOffset, kind: 'query-wikilink' });
-		} else if (type === Identifier) {
-			if (prevTok?.tokenType === IsKw || prevTok?.tokenType === Not) {
-				tokensOut.push({ startOffset, endOffset, kind: 'query-keyword' });
-			} else if (
-				nextTok?.tokenType === LBrace ||
-				nextTok?.tokenType === GraphArrow ||
-				nextTok?.tokenType === Colon
-			) {
-				tokensOut.push({ startOffset, endOffset, kind: 'query-scope' });
-			} else {
-				tokensOut.push({ startOffset, endOffset, kind: 'query-identifier' });
-			}
+		const kind = classifyQuerySyntaxTokenKind(
+			tok.tokenType.name,
+			tok.image,
+			prevTok?.tokenType.name,
+			nextTok?.tokenType.name,
+		);
+		if (kind !== null) {
+			tokensOut.push({ startOffset, endOffset, kind });
 		}
 	}
 
@@ -752,6 +647,9 @@ export function analyzeRhizomeCodeBlock(
 				issue: d.issue,
 				hint: d.hint,
 				span: clampedSpan,
+				...(d.suggestedCanonicalPath
+					? { suggestedCanonicalPath: d.suggestedCanonicalPath }
+					: {}),
 			}),
 		);
 	}
@@ -842,6 +740,10 @@ export function analyzeRhizomeCodeBlock(
 							issue: d.issue,
 							hint: d.hint,
 							span,
+							...('suggestedCanonicalPath' in d &&
+							typeof d.suggestedCanonicalPath === 'string'
+								? { suggestedCanonicalPath: d.suggestedCanonicalPath }
+								: {}),
 						}),
 					);
 				}

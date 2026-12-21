@@ -212,6 +212,12 @@ export type QueryScalarExpr =
 			readonly span?: SourceSpan;
 	  }
 	| {
+			readonly kind: 'import';
+			readonly raw: string;
+			readonly segments: readonly string[];
+			readonly span?: SourceSpan;
+	  }
+	| {
 			readonly kind: 'binary';
 			readonly operator: QueryArithmeticOperator;
 			readonly lhs: QueryScalarExpr;

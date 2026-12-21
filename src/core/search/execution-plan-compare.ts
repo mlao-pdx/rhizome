@@ -2,6 +2,7 @@ import type { CompiledSearchNode } from './execution-plan';
 import type { ObjectCollectionName } from './collection-schema';
 import { parseComparisonOperator } from './comparison-operator';
 import { classifyEmptyComparisonLowering } from './epistemic-4vl';
+import type { QueryImportsMap } from './import-reference';
 import { validateRegexLiteral } from './literals';
 import {
 	exprHasUncertainLiteral,
@@ -33,6 +34,7 @@ export function compileComparePredicatePlan(
 	referenceTimeMs: number,
 	hostDoc: NormalizedDocument | null | undefined,
 	collectionCtx: ObjectCollectionName | null,
+	imports?: QueryImportsMap,
 ): CompiledSearchNode {
 	if (operator === '==' || operator === '!=') {
 		for (const [subjSide, otherSide] of [[lhs, rhs] as const, [rhs, lhs] as const]) {
@@ -79,6 +81,8 @@ export function compileComparePredicatePlan(
 					referenceTimeMs,
 					hostDoc,
 					collectionCtx,
+					undefined,
+					imports,
 				),
 				negated: operator === '!=',
 			};
@@ -97,6 +101,7 @@ export function compileComparePredicatePlan(
 		hostDoc,
 		collectionCtx,
 		lhsDom,
+		imports,
 	);
 
 	const parsedOp = parseComparisonOperator(operator);
@@ -123,6 +128,7 @@ export function compileComparePredicatePlan(
 		hostDoc,
 		collectionCtx,
 		rhsDom,
+		imports,
 	);
 
 	let fastKind: 'numeric' | 'temporal' | 'duration' | 'none' = 'none';

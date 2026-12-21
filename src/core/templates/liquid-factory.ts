@@ -1,6 +1,7 @@
 import { Liquid, type Template } from 'liquidjs';
 import { registerCalloutTag } from './callout-tag';
 import { registerCursorTag } from './cursor-tag';
+import { registerExportImportTags } from './export-import-tags';
 import { registerFrontmatterTag } from './frontmatter-tag';
 import { registerHeadingTag } from './heading-filter';
 import { registerInteractiveTags } from './interactive-tags';
@@ -74,6 +75,7 @@ export function buildRhizomeLiquidInstance(
 	});
 	installBoundedTemplateRenderer(liquid);
 	registerRhizomeCoreTagsAndPurge(liquid);
+	registerExportImportTags(liquid);
 	registerRhizomeScriptTag(liquid);
 	registerQueryTag(liquid, getBinding);
 	registerHeadingTag(liquid, getBinding);

@@ -1,10 +1,12 @@
 import { createToken, Lexer, type TokenType } from 'chevrotain';
 import {
 	createContextualRegexMatcher,
+	matchAtExport,
 	matchAtQuery,
 	matchAtThis,
 	matchDotSelector,
 	matchDottedPath,
+	matchImportReference,
 	matchQuery,
 	matchThis,
 	matchUncertainLiteral,
@@ -53,6 +55,13 @@ export const AtQuery = createToken({
 	line_breaks: true,
 });
 
+export const AtExport = createToken({
+	name: 'AtExport',
+	label: 'invalid @export',
+	pattern: matchAtExport,
+	line_breaks: true,
+});
+
 export const ThisReference = createToken({
 	name: 'ThisReference',
 	label: 'this reference',
@@ -65,6 +74,14 @@ export const QueryReference = createToken({
 	label: 'query reference',
 	pattern: matchQuery,
 	line_breaks: true,
+});
+
+export const ImportReference = createToken({
+	name: 'ImportReference',
+	label: '@import reference',
+	pattern: matchImportReference,
+	line_breaks: false,
+	start_chars_hint: ['@'],
 });
 
 export const DateTimeLiteral = createToken({
@@ -267,8 +284,10 @@ export const ALL_TOKENS = [
 	WikiLinkValue,
 	AtThis,
 	AtQuery,
+	AtExport,
 	ThisReference,
 	QueryReference,
+	ImportReference,
 	DateTimeLiteral,
 	UncertainLiteral,
 	DurationLiteral,

@@ -55,6 +55,15 @@ export function registerRhizomeSurfaceHandlers(
 				getCollapsePlainComments: () => plugin.settings.collapsePlainComments,
 				onRegisterRefresh: options.onRegisterEditorAppearanceRefresh,
 				onEditorUpdate,
+				exportGraph: plugin.exportGraph,
+				exportValueCache: plugin.exportValueCache,
+				inlineImportCoordinator: plugin.inlineImportCoordinator,
+				isIgnoredHostFile: (path) => {
+					const f = plugin.app.vault.getAbstractFileByPath(path);
+					return f !== null && 'extension' in f
+						? plugin.isIgnoredNote(f as import('obsidian').TFile)
+						: false;
+				},
 			},
 		),
 	);

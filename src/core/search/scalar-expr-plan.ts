@@ -1,15 +1,12 @@
 import type { ObjectCollectionName } from './collection-schema';
 import { durationSpanFromStep } from './duration-algebra';
-import {
-	coerceHostScalarForProperty,
-	coerceHostScalarForUnassignedProperty,
-	isClosedWorldStringCollectionSegments,
-	resolveThisReference,
-} from './host-reference';
-import { isExplicitlyTypedQueryProperty } from './property-assessment';
-import { resolveQueryPropertyType } from './property-coercion';
+import { type QueryImportsMap, resolveQueryImportOutcomes } from './import-reference';
 import { combineScalarOutcomes, makeTier1Constant } from './scalar-expr-combine';
-import { compileArrayScalarExpr, compileRangeScalarExpr } from './scalar-expr-range-array';
+import {
+	compileArrayScalarExpr,
+	compileRangeScalarExpr,
+	compileThisReferenceScalarPlan,
+} from './scalar-expr-range-array';
 import { compileUncertainScalarExpr } from './scalar-expr-uncertain-spec-builder';
 import {
 	type CompiledScalarExpr,
@@ -27,7 +24,6 @@ import {
 	resolveBinaryChildDomainHints,
 } from './scalar-expr-static-domain';
 import { compileSubjectPlan } from './scalar-expr-subject-plan';
-import { hostTargetToRuntimeOperand } from './target-coercion';
 import { parseTemporalExpr } from './temporal';
 import type {
 	NormalizedDocument,
@@ -60,7 +56,17 @@ export function compileScalarExpr(
 	hostDoc: NormalizedDocument | null | undefined,
 	collectionCtx: ObjectCollectionName | null,
 	expectedDomainOverride?: StaticExprDomainHint,
+	imports?: QueryImportsMap,
 ): CompiledScalarExpr {
+	const compileChild: typeof compileScalarExpr = (
+		childExpr,
+		childType,
+		cfg,
+		refMs,
+		hd,
+		colCtx,
+		dom,
+	) => compileScalarExpr(childExpr, childType, cfg, refMs, hd, colCtx, dom, imports);
 	const activeDomain: StaticExprDomainHint =
 		expectedDomainOverride !== undefined
 			? expectedDomainOverride
@@ -148,66 +154,14 @@ export function compileScalarExpr(
 		}
 		case 'regex':
 			throw new Error(`Regex literal "${expr.raw}" must be compiled as matches pattern.`);
-		case 'this': {
-			if (!hostDoc) return makeTier1Constant([{ state: 'host_vacuous' }]);
-			const closedSet = isClosedWorldStringCollectionSegments(expr.segments);
-			const isHostMultitext =
-				expr.segments.length === 2 &&
-				expr.segments[0]!.toLowerCase() === 'properties' &&
-				isExplicitlyTypedQueryProperty(
-					expr.segments[1]!.toLowerCase(),
-					resolvedConfig.propertyTypes,
-				) &&
-				resolveQueryPropertyType(
-					expr.segments[1]!.toLowerCase(),
-					resolvedConfig.propertyTypes,
-				) === 'multitext';
-			const res = resolveThisReference(hostDoc, expr.segments);
-			if (!res.resolved || res.values.length === 0) {
-				if (closedSet) {
-					return makeTier1Constant([], {
-						isCollection: true,
-						closedWorldSubject: true,
-					});
-				}
-				return makeTier1Constant([{ state: 'host_vacuous' }]);
-			}
-			const hostOpts = {
-				isCollection: closedSet || isHostMultitext,
-				closedWorldSubject: closedSet,
-			};
-			if (expectedPropType === null) {
-				const outcomes: ScalarOutcome[] = res.values.map((v) => ({
-					state: 'value',
-					value: hostTargetToRuntimeOperand(
-						coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
-					),
-				}));
-				return makeTier1Constant(outcomes, hostOpts);
-			}
-			const validOutcomes: ScalarOutcome[] = [];
-			for (const v of res.values) {
-				const coerced = coerceHostScalarForProperty(
-					v,
-					expectedPropType,
-					resolvedConfig.timeZone,
-					referenceTimeMs,
-				);
-				if (coerced.ok) {
-					validOutcomes.push({
-						state: 'value',
-						value: hostTargetToRuntimeOperand(coerced),
-					});
-				}
-			}
-			if (validOutcomes.length === 0) {
-				if (closedSet) {
-					return makeTier1Constant([], hostOpts);
-				}
-				return makeTier1Constant([{ state: 'host_vacuous' }]);
-			}
-			return makeTier1Constant(validOutcomes, hostOpts);
-		}
+		case 'this':
+			return compileThisReferenceScalarPlan(
+				expr.segments,
+				expectedPropType,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+			);
 		case 'query':
 			return {
 				tier: 2,
@@ -219,6 +173,20 @@ export function compileScalarExpr(
 				referenceTimeMs,
 				closedWorldSubject: false,
 			};
+		case 'import': {
+			const res = resolveQueryImportOutcomes(
+				expr.segments,
+				expectedPropType,
+				imports,
+				resolvedConfig,
+				referenceTimeMs,
+			);
+			return makeTier1Constant(res.outcomes, {
+				isCollection: res.isCollection,
+				closedWorldSubject: res.closedWorldSubject,
+				isExplicitSet: res.isExplicitSet,
+			});
+		}
 		case 'subject': {
 			const compiled = compileSubjectPlan(
 				expr.subject,
@@ -247,7 +215,7 @@ export function compileScalarExpr(
 			const lhsHint = domainHintToPropType(lDom);
 			const rhsHint = domainHintToPropType(rDom);
 
-			const compiledL = compileScalarExpr(
+			const compiledL = compileChild(
 				expr.lhs,
 				lhsHint,
 				resolvedConfig,
@@ -256,7 +224,7 @@ export function compileScalarExpr(
 				collectionCtx,
 				lDom,
 			);
-			const compiledR = compileScalarExpr(
+			const compiledR = compileChild(
 				expr.rhs,
 				rhsHint,
 				resolvedConfig,
@@ -312,7 +280,7 @@ export function compileScalarExpr(
 				hostDoc,
 				collectionCtx,
 				activeDomain,
-				compileScalarExpr,
+				compileChild,
 			);
 		case 'array':
 			return compileArrayScalarExpr(
@@ -322,7 +290,7 @@ export function compileScalarExpr(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
-				compileScalarExpr,
+				compileChild,
 			);
 		case 'uncertain':
 			return compileUncertainScalarExpr(
@@ -333,7 +301,7 @@ export function compileScalarExpr(
 				hostDoc,
 				collectionCtx,
 				activeDomain,
-				compileScalarExpr,
+				compileChild,
 			);
 	}
 }

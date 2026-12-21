@@ -14,6 +14,7 @@ import {
 	type SuggestRequestDescriptor,
 	type SuggestSingleResult,
 } from '@ports/interactive-input-port';
+import type { TemplateImportSnapshot } from './export-conflict-sentinel';
 import type { NormalizedTargetMode } from './target-mode-options';
 import type {
 	ClaimIfMissingResult,
@@ -25,6 +26,14 @@ import type {
 	VaultPathInspection,
 } from './target-path';
 import type { TemplateInputState } from './template-input-state';
+import {
+	isNewNoteDefaultFolderRung,
+	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
+	type NewNoteDefaultFolderRung,
+	type TemplateFolderLadder,
+	type TemplateMetadataObject,
+	type TemplatePlatformFlags,
+} from './template-platform-types';
 import type { HeadingContextState } from './temporal-liquid-extensions';
 import {
 	EMPTY_FROZEN_ARRAY,
@@ -50,13 +59,16 @@ import {
 export {
 	formatCanonicalTargetPath,
 	humanizeTargetPathLabel,
+	isNewNoteDefaultFolderRung,
 	isPromptFieldType,
+	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
 	PROMPT_FIELD_TYPES,
 };
 export type {
 	ContentPort,
 	IconPort,
 	InteractiveInputPort,
+	NewNoteDefaultFolderRung,
 	PromptFieldDescriptor,
 	PromptFieldType,
 	PromptModalResult,
@@ -64,6 +76,10 @@ export type {
 	SuggestMultipleResult,
 	SuggestRequestDescriptor,
 	SuggestSingleResult,
+	TemplateFolderLadder,
+	TemplateImportSnapshot,
+	TemplateMetadataObject,
+	TemplatePlatformFlags,
 };
 
 /**
@@ -200,58 +216,6 @@ export interface CursorSelectionRange {
 	readonly head: number;
 }
 
-/**
- * Configurable starting rung on the graceful-degradation folder ladder for `template.folders.default`.
- */
-export type NewNoteDefaultFolderRung =
-	'notebookNavigator' | 'obsidianFiles' | 'activeNote' | 'fallback';
-
-export const NEW_NOTE_DEFAULT_FOLDER_RUNGS: readonly NewNoteDefaultFolderRung[] = Object.freeze([
-	'notebookNavigator',
-	'obsidianFiles',
-	'activeNote',
-	'fallback',
-]);
-
-export function isNewNoteDefaultFolderRung(value: unknown): value is NewNoteDefaultFolderRung {
-	return (
-		typeof value === 'string' &&
-		(NEW_NOTE_DEFAULT_FOLDER_RUNGS as readonly string[]).includes(value)
-	);
-}
-
-/**
- * Graceful-degradation folder ladder rungs exposed at `template.folders.*`.
- * Each rung resolves to a vault-relative folder path (no leading/trailing `/`) or `""` for vault root.
- */
-export interface TemplateFolderLadder {
-	readonly notebookNavigator: string;
-	readonly obsidianFiles: string;
-	readonly activeNote: string;
-	readonly fallback: string;
-	readonly default: string;
-}
-
-/**
- * Normalized metadata snapshot of the source template note exposed under `template` in `"newNote"`
- * and `"atCursor"` modes (`null` in `"dynamicCodeblock"` outside `templatesFolder`).
- */
-export interface TemplateMetadataObject {
-	readonly file: NormalizedFileInfo;
-	readonly aliases: readonly string[];
-	readonly tags: readonly string[];
-	readonly cssclasses: readonly string[];
-	readonly headings: readonly NormalizedHeading[];
-	readonly links: readonly NormalizedLink[];
-	readonly embeds: readonly NormalizedLink[];
-	readonly blocks: readonly NormalizedBlock[];
-	readonly tasks: readonly NormalizedTask[];
-	readonly properties: Readonly<Record<string, unknown>>;
-	readonly backlinks: readonly BacklinkRef[];
-	readonly folders: TemplateFolderLadder;
-	readonly locations: NormalizedLocations;
-}
-
 export type {
 	ClaimIfMissingResult,
 	InspectVaultPathFn,
@@ -313,6 +277,7 @@ export type TemplateDiagnosticCode =
 	| 'CONTENT_INLINE_WARNING'
 	| 'DIST_HYDRATION_WARNING'
 	| 'CMP_HYDRATION_WARNING'
+	| 'EXPORT_CONFLICT_WARNING'
 	| 'WARN_GRAIN_MISMATCH_EQ'
 	| 'WARN_CONTRADICTORY_NULL_CHECK'
 	| 'WARN_REDUNDANT_NULL_CHECK'
@@ -329,6 +294,7 @@ export interface TemplateDiagnostic {
 	readonly hint: string | null;
 	readonly span: SourceSpan | null;
 	readonly file?: string | null;
+	readonly suggestedCanonicalPath?: string | null;
 }
 
 /**
@@ -338,24 +304,6 @@ export interface TemplateDiagnostic {
 export interface TemplateFolderConfig {
 	readonly rhizomeFolder?: string | undefined;
 	readonly configDir?: string | undefined;
-}
-
-/**
- * Pure boolean platform flags exposed under `platform.*` in the root Liquid template context.
- */
-export interface TemplatePlatformFlags {
-	readonly isDesktop: boolean;
-	readonly isMobile: boolean;
-	readonly isDesktopApp: boolean;
-	readonly isMobileApp: boolean;
-	readonly isIosApp: boolean;
-	readonly isAndroidApp: boolean;
-	readonly isPhone: boolean;
-	readonly isTablet: boolean;
-	readonly isMacOS: boolean;
-	readonly isWin: boolean;
-	readonly isLinux: boolean;
-	readonly isSafari: boolean;
 }
 
 /** Runtime environment metadata injected into Pass 2 template rendering. */
@@ -395,6 +343,8 @@ export interface TemplateRuntimeContext {
 	readonly contentPort?: ContentPort | undefined;
 	readonly inputPort?: InteractiveInputPort | undefined;
 	readonly inputState?: TemplateInputState | undefined;
+	readonly importSnapshot?: TemplateImportSnapshot | undefined;
+	readonly exportSeedKey?: string | null | undefined;
 	readonly resolveLinkPath?: ResolveLinkPathFn | undefined;
 	readonly resolveTargetDocument?:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
@@ -433,4 +383,6 @@ export interface TemplateRenderResult {
 	readonly hasFrontmatterMutations?: boolean | undefined;
 	readonly contentReadPaths?: readonly string[] | undefined;
 	readonly cursorSelections?: readonly CursorSelectionRange[] | undefined;
+	readonly exportedValues?: Readonly<Record<string, unknown>> | undefined;
+	readonly unresolvedImportPaths?: readonly string[] | undefined;
 }

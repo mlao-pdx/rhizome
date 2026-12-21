@@ -93,6 +93,12 @@ function normalizeScalarExpr(expr: QueryScalarExpr): QueryScalarExpr {
 				queryName: expr.queryName,
 				segments: [...expr.segments],
 			};
+		case 'import':
+			return {
+				kind: 'import',
+				raw: expr.raw,
+				segments: [...expr.segments],
+			};
 		case 'binary':
 			return {
 				kind: 'binary',

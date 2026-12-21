@@ -42,7 +42,7 @@ Prerequisites: Obsidian `1.15.1` or newer with **Rhizome** enabled under **Setti
 
 - **Keep Reading view clean with comment-based inline properties:** Record mid-paragraph metadata (`%%.owner:: Ada%%`, `%%!milestone:: Beta%%`) or annotate full sentences (`%%~highlight::%%Key finding%%%%`) inside standard Obsidian `%%...%%` comments so Reading view, PDF exports, and Obsidian Publish stay free of bracket clutter.
 - **Query organic vaults without false positives:** Filter by properties, `#tags`, tasks, links, multi-hop backlinks, and block-scoped phrases (`search(...)`). Notes with missing or mistyped properties stay out of `!=` and `not` results until you explicitly ask for `is missing` or `is invalid`.
-- **Shape reports and generate notes with one language:** Use the same expressions and filters across inline `` `◊ ...` `` values, live ` ```rhizome ` blocks, and reusable templates that create or update notes.
+- **Shape reports and generate notes with one language:** Use the same expressions and filters across inline `` `◊ ...` `` values, live ` ```rhizome ` blocks, cross-note `{% export %}` / `@import.*` values, and reusable templates that create or update notes.
 
 ## Documentation
 
@@ -60,7 +60,7 @@ Full end-user documentation is published on the [Rhizome documentation site](htt
 ## Privacy, network, and vault safety
 
 - **100% local and offline:** Rhizome makes zero network requests, connects to zero external services, and collects zero telemetry or analytics.
-- **Read-only indexing and live views:** Indexing stores derived metadata locally in browser IndexedDB. Live `` `◊ ...` `` expressions and ` ```rhizome ` codeblocks never modify files on disk.
+- **Read-only indexing and live views:** Indexing stores derived metadata and exported path declarations locally in browser IndexedDB. Live `` `◊ ...` `` expressions, ` ```rhizome ` codeblocks, and `{% export %}` / `{% import %}` evaluations run in memory on demand (with reserved `rhizome.*` settings as the sole implicit-read exception) and never modify files on disk.
 - **Opt-in file edits only:** Rhizome creates or edits vault notes only when you explicitly run a template command (such as **Create new note from template** or **Insert from template**). All frontmatter updates use Obsidian's atomic frontmatter API, and deleting or disabling Rhizome leaves your notes as standard Markdown.
 - **Local diagnostic logs (off by default):** Optional troubleshooting logs under **Settings → Rhizome → Diagnostics** stay inside `<Rhizome folder>/logs/` in your vault and redact vault text unless you review the marked column before sharing a bug report.
 

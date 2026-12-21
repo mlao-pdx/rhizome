@@ -131,6 +131,8 @@ export function inferScalarExprInfo(
 		case 'query':
 			checkKnownQueryRef(expr.queryName, span, env);
 			return make('open');
+		case 'import':
+			return make('open');
 		case 'binary': {
 			const L = inferScalarExprInfo(expr.lhs, node, true, env);
 			const R = inferScalarExprInfo(expr.rhs, node, true, env);

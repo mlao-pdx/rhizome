@@ -118,6 +118,89 @@ export const matchAtQuery: CustomPatternMatcherFunc = (text, startOffset) => {
 	return [text.slice(startOffset, end)] as RegExpExecArray;
 };
 
+export const matchAtExport: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (!text.startsWith('@export', startOffset)) return null;
+	const after = startOffset + 7;
+	if (after < text.length && matchStickyAt(UNICODE_IDENT_CONT_RE, text, after) !== after) {
+		return null;
+	}
+	const end =
+		after < text.length && text[after] === '.' && text[after + 1] !== '.'
+			? consumeDotPathTail(text, after)
+			: after;
+	return [text.slice(startOffset, end)] as RegExpExecArray;
+};
+
+function scanImportQuotedEnd(text: string, quotePos: number): number {
+	const quote = text[quotePos]!;
+	let i = quotePos + 1;
+	while (i < text.length) {
+		const c = text[i]!;
+		if (c === '\r' || c === '\n') return -1;
+		if (c === '\\') {
+			i += 2;
+			continue;
+		}
+		if (c === quote) return i + 1;
+		i++;
+	}
+	return -1;
+}
+
+export const matchImportReference: CustomPatternMatcherFunc = (text, startOffset) => {
+	if (!text.startsWith('@import', startOffset)) return null;
+	const prev = startOffset > 0 ? text[startOffset - 1]! : '';
+	if (
+		prev === '.' ||
+		matchStickyAt(UNICODE_IDENT_CONT_RE, text, startOffset - 1) > startOffset - 1
+	) {
+		return null;
+	}
+	const after = startOffset + 7;
+	if (after < text.length && matchStickyAt(UNICODE_IDENT_CONT_RE, text, after) !== after) {
+		return null;
+	}
+	let cursor = after;
+	while (cursor < text.length) {
+		const ch = text[cursor]!;
+		if (ch === '.' && text[cursor + 1] !== '.') {
+			const dotAfter = cursor + 1;
+			if (dotAfter >= text.length) {
+				cursor = dotAfter;
+				break;
+			}
+			const q = text[dotAfter]!;
+			if (q === '"' || q === "'") {
+				const qEnd = scanImportQuotedEnd(text, dotAfter);
+				if (qEnd === -1) break;
+				cursor = qEnd;
+				continue;
+			}
+			const segEnd = matchStickyAt(UNICODE_SEGMENT_RE, text, dotAfter);
+			if (segEnd === dotAfter) {
+				if (cursor === after) cursor = dotAfter;
+				break;
+			}
+			cursor = segEnd;
+			continue;
+		}
+		if (ch === '[') {
+			let p = cursor + 1;
+			while (p < text.length && (text[p] === ' ' || text[p] === '\t')) p++;
+			if (p >= text.length || (text[p] !== '"' && text[p] !== "'")) break;
+			const qEnd = scanImportQuotedEnd(text, p);
+			if (qEnd === -1) break;
+			let close = qEnd;
+			while (close < text.length && (text[close] === ' ' || text[close] === '\t')) close++;
+			if (text[close] !== ']') break;
+			cursor = close + 1;
+			continue;
+		}
+		break;
+	}
+	return [text.slice(startOffset, cursor)] as RegExpExecArray;
+};
+
 export const matchDotSelector: CustomPatternMatcherFunc = (text, startOffset) => {
 	if (text.charCodeAt(startOffset) !== 46 /* '.' */) return null;
 	if (startOffset + 1 >= text.length) return null;

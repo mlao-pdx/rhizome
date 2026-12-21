@@ -1,8 +1,8 @@
-import type { ExtractedTaskInput } from '@core/scanner';
+import type { ExtractedTaskInput, ScannedExportedCodeblock } from '@core/scanner';
 import type { InlinePropertyInput } from '@core/search';
 import { getDefaultIdbFactory, IdbConnection } from './idb-connection';
 
-export const SCANNER_SCHEMA_VERSION = 5;
+export const SCANNER_SCHEMA_VERSION = 6;
 export const BODY_SCAN_STORE_NAME = 'body_text_cache';
 export const PROSE_INDEX_STORE_NAME = 'prose_index_cache';
 
@@ -13,6 +13,7 @@ export interface PersistedBodyScanRecord {
 	readonly bodyDigest: string;
 	readonly inlineProperties: readonly InlinePropertyInput[];
 	readonly tasks: readonly ExtractedTaskInput[];
+	readonly exportedCodeblocks?: readonly ScannedExportedCodeblock[] | undefined;
 }
 
 export interface PersistedProseRecord {

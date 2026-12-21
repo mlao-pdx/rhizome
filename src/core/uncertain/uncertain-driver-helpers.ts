@@ -104,7 +104,10 @@ export function stampAssignedVariableProvenance<T extends AnyUncertainDrop>(
 	let nextSources = drop.sources;
 	if (drop.sources.length === 1) {
 		const only = drop.sources[0]!;
-		if (only.seedTuple.kind === 'local' && only.seedTuple.ownerName === `assign:${varName}`) {
+		if (
+			(only.seedTuple.kind === 'local' || only.seedTuple.kind === 'export') &&
+			only.seedTuple.ownerName === `assign:${varName}`
+		) {
 			nextSources = Object.freeze([
 				Object.freeze({
 					...only,

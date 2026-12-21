@@ -35,6 +35,7 @@ import {
 	measureMarkdownOutput,
 } from './codeblock-render-cache';
 import type { DevTrackedCycle } from './dev-quiescence';
+import { recordVisualCodeblockExports } from './export-consumer-helpers';
 import { processRhizomeSampleCodeBlock } from './rhizome-sample-workbench';
 import { hydrateUncertainInteractiveElements } from './uncertain-plot-hydration';
 
@@ -59,9 +60,7 @@ function createRhizomeFlavorStrategy(
 	let lastCommittedMarkdown: string | null = null;
 
 	const resetContainerAndAttachChild = (): MarkdownRenderChild => {
-		if (activeRenderChild !== null) {
-			mount.outerChild.removeChild(activeRenderChild);
-		}
+		if (activeRenderChild !== null) mount.outerChild.removeChild(activeRenderChild);
 		mount.el.removeAttribute(RHIZOME_STANDBY_ATTR);
 		mount.el.empty();
 		const renderChild = new MarkdownRenderChild(mount.el);
@@ -74,10 +73,7 @@ function createRhizomeFlavorStrategy(
 		markdown: string,
 		generation: number,
 		cycleSignal: AbortSignal,
-	): Promise<{
-		readonly markdownRenderMs: number;
-		readonly renderChild: MarkdownRenderChild;
-	} | null> => {
+	) => {
 		if (!mount.isCurrent(generation, cycleSignal)) return null;
 		const renderChild = resetContainerAndAttachChild();
 		const srcPath = mount.getSourcePath();
@@ -102,9 +98,7 @@ function createRhizomeFlavorStrategy(
 		if (rendered === null) return false;
 		mount.el.setAttribute(RHIZOME_STANDBY_ATTR, 'true');
 		await yieldForBrowserPaint(mount.outerSignal, cycleSignal);
-		if (__DEV__ && devCycle) {
-			await devCycle.awaitStandbyIfHeld(mount.outerSignal, cycleSignal);
-		}
+		if (__DEV__ && devCycle) await devCycle.awaitStandbyIfHeld(mount.outerSignal, cycleSignal);
 		return mount.isCurrent(generation, cycleSignal);
 	};
 
@@ -163,7 +157,7 @@ function createRhizomeFlavorStrategy(
 			const allExecutable =
 				!spec.isTemplatePreview && allExtractedQueriesExecutable(spec.parsed, run.payload);
 			const sourcePath = mount.getSourcePath();
-			const runtimeCtx = spec.isTemplatePreview
+			const baseCtx = spec.isTemplatePreview
 				? await buildNewNotePreviewRuntimeContext(
 						mount.plugin,
 						run.referenceTimeMs,
@@ -189,6 +183,9 @@ function createRhizomeFlavorStrategy(
 								mount.el,
 							)
 						).runtimeContext;
+			const importSnapshot = mount.plugin.exportValueCache?.buildTemplateImportSnapshot();
+			const runtimeCtx =
+				importSnapshot !== undefined ? { ...baseCtx, importSnapshot } : baseCtx;
 			const headingLevel = runtimeCtx.headingLevel ?? 0;
 
 			let standbyShownOnLeader = false;
@@ -239,6 +236,16 @@ function createRhizomeFlavorStrategy(
 							})
 					: undefined,
 				allExecutable ? { staticQueriesPrevalidated: true } : undefined,
+			);
+			recordVisualCodeblockExports(
+				mount.plugin,
+				sourcePath,
+				mount.source,
+				mount.ctx,
+				mount.el,
+				spec.parsed,
+				result,
+				spec.isTemplatePreview,
 			);
 			return {
 				result,

@@ -87,6 +87,10 @@ export interface TemplateTargetState {
 		| undefined;
 	readonly contentReadPaths: Set<string>;
 	readonly runtimeDiagnostics: TemplateDiagnostic[];
+	readonly exportedValues: Map<string, unknown>;
+	readonly unresolvedImportPaths: Set<string>;
+	readonly emittedConflictWarnings: Set<string>;
+	silentRootOutput: boolean;
 	readonly uncutQueryPaths: Map<string, readonly string[]>;
 	readonly lazyCutoffCallouts: string[];
 	readonly rootRecord: Record<string, unknown>;
@@ -217,6 +221,10 @@ export function attachTemplateTargetState(
 		resolveTargetDocument: runtimeContext?.resolveTargetDocument,
 		contentReadPaths: new Set<string>(),
 		runtimeDiagnostics: [],
+		exportedValues: new Map<string, unknown>(),
+		unresolvedImportPaths: new Set<string>(),
+		emittedConflictWarnings: new Set<string>(),
+		silentRootOutput: false,
 		uncutQueryPaths: new Map<string, readonly string[]>(),
 		lazyCutoffCallouts: [],
 		rootRecord,

@@ -47,6 +47,7 @@ export function formatScalarExprDisplay(expr: QueryScalarExpr): string {
 		case 'wikilink':
 		case 'this':
 		case 'query':
+		case 'import':
 			return expr.raw;
 		case 'string':
 			return encodeDoubleQuoted(expr.value);

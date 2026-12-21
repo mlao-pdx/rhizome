@@ -18,6 +18,7 @@ import {
 	OpenWorldPropertyCarrier,
 } from './liquid-4vl-tokens';
 import { NumericIntervalDrop } from './numeric-interval-drop';
+import { isExportInvalidSentinel } from './export-conflict-sentinel';
 import { isExplicitArrayLiteralValue } from './rhizome-array-literal';
 import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
@@ -87,6 +88,14 @@ export function liquidOperandToSetIntervalShape(
 	val: unknown,
 	ctx?: Context,
 ): SetIntervalOperandShape {
+	if (isExportInvalidSentinel(val)) {
+		return {
+			outcomes: [{ state: 'invalid' }],
+			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
+		};
+	}
 	if (val instanceof Computed4VLCarrier) {
 		return {
 			outcomes: val.outcomes,

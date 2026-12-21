@@ -58,6 +58,17 @@ export function classifyOperandStaticInfo(
 	if (rangeCarrier) {
 		const lRaw = rangeCarrier.lhsToken.getText().trim();
 		const rRaw = rangeCarrier.rhsToken.getText().trim();
+		const isDynamicEndpoint = (t: string): boolean =>
+			t.startsWith('@import') || t.startsWith('@input');
+		if (isDynamicEndpoint(lRaw) || isDynamicEndpoint(rRaw)) {
+			return {
+				nonNullable: false,
+				temporalGrain: null,
+				isNumericRange: false,
+				userPropSubject: null,
+				raw,
+			};
+		}
 		const looksTemp =
 			lRaw.startsWith('@') ||
 			rRaw.startsWith('@') ||

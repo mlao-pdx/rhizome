@@ -1,5 +1,8 @@
 import type { IToken } from 'chevrotain';
+import { validateExportPath } from './export-path-schema';
+import { decodeImportReference } from './import-reference';
 import { decodeQueryReference, decodeThisReference, decodeWikiLinkValue } from './literals';
+import { offsetToSpan } from './parser-diagnostics';
 import type { LoweredExprValue, ScalarLoweringContext } from './scalar-expr-lowering';
 import { tokenToSpan } from './subject-lowering';
 
@@ -90,6 +93,58 @@ export function lowerQueryRefAtom(queryTok: IToken, ctx: ScalarLoweringContext):
 			kind: 'query',
 			raw: queryTok.image,
 			queryName: decoded.queryName,
+			segments: decoded.segments,
+			span,
+		},
+		bareSubject: null,
+		span,
+	};
+}
+
+export function lowerImportRefAtom(
+	importTok: IToken,
+	ctx: ScalarLoweringContext,
+): LoweredExprValue {
+	const span = tokenToSpan(importTok);
+	const decoded = decodeImportReference(importTok.image);
+	if (!decoded.ok) {
+		ctx.diagnostics.push({
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: decoded.issue,
+			hint: decoded.hint,
+			span,
+		});
+		return {
+			form: 'scalar',
+			expr: { kind: 'import', raw: importTok.image, segments: [], span },
+			bareSubject: null,
+			span,
+		};
+	}
+
+	const checked = validateExportPath(decoded.segments, 'import');
+	if (!checked.ok) {
+		const pathStart = importTok.startOffset + decoded.pathOffset;
+		const pathLen = Math.max(1, importTok.image.length - decoded.pathOffset);
+		const pathSpan = ctx.input.length > 0 ? offsetToSpan(ctx.input, pathStart, pathLen) : span;
+		ctx.diagnostics.push({
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: checked.issue ?? `Invalid import path in "${importTok.image}".`,
+			hint: checked.hint,
+			span: pathSpan,
+			...(checked.suggestedCanonicalPath
+				? { suggestedCanonicalPath: checked.suggestedCanonicalPath }
+				: {}),
+		});
+	}
+
+	return {
+		form: 'scalar',
+		expr: {
+			kind: 'import',
+			raw: importTok.image,
 			segments: decoded.segments,
 			span,
 		},

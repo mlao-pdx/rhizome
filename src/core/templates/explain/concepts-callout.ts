@@ -230,6 +230,19 @@ function buildConceptTopicCard(
 					'- **Simulated new-note mode**: Inside `templates/` (when no `from` note is pinned), `{% target %}` and `{% frontmatter %}` update a staged in-memory `this` note, queries that read `this.*` wait until that step before running, and `{% cursor %}` previews emitted text without moving your editor caret.',
 				],
 			};
+		case 'cross-codeblock-exports':
+			return {
+				title: 'Sharing Values Across Codeblocks & Notes (`{% export %}`, `{% import %}`, `@import.*`)',
+				bodyLines: [
+					'',
+					'Codeblocks can publish live, derived values in memory for other codeblocks, inline `◊` spans, and queries without modifying vault files:',
+					'',
+					'- **Top-level `{% export %}`**: `{% export expr as project.finish %}` (or `{% export finish %}`) silently publishes a value from a `rhizome` codeblock (`rhizome-sample` previews exports locally without registering them vault-wide).',
+					'- **Reading via `{% import %}` & `@import.*`**: Bring an exported value or namespace subtree into scope with `{% import project.finish as deadline %}`, or read `@import.project.finish` directly inside expressions, inline `` `◊ @import.*` `` spans, and `{% query %}` filters.',
+					'- **Single-owner & cycle safety**: Each exported path has a single owner across the vault — duplicate owners, scalar/namespace prefix collisions, or import cycles become unusable (`is invalid`, never `null`) and surface clickable warnings naming the conflicting notes.',
+					'- **Correlated uncertainty**: Exported `~...~` ranges share aligned scenarios across every downstream consumer and trace cross-note root causes in `| drivers` (`[[Note|path]]`).',
+				],
+			};
 	}
 }
 

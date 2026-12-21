@@ -23,6 +23,7 @@ nav = [
     { "Uncertain visualizations and sensitivity drivers" = "reference/uncertain-visualizations-and-drivers.md" },
     { "Codeblocks and inline expressions" = "reference/codeblocks-and-inline-expressions.md" },
     { "Variables and system values" = "reference/variables-and-system-values.md" },
+    { "Exports and imports" = "reference/exports-and-imports.md" },
     { "Template tags" = "reference/template-tags.md" },
     { "One-time template tags" = "reference/one-time-template-tags.md" },
     { "Template filters" = "reference/template-filters.md" },
@@ -35,6 +36,7 @@ nav = [
     { "Reading sample walkthroughs" = "explanation/reading-sample-walkthroughs.md" },
     { "Estimating with calibrated ranges" = "explanation/estimating-with-ranges.md" },
     { "Reading forecast charts and sensitivity drivers" = "explanation/reading-forecast-charts-and-drivers.md" },
+    { "Sharing values across notes without hidden coupling" = "explanation/sharing-values-across-notes.md" },
   ] },
 ]
 

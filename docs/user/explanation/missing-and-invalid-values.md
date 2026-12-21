@@ -35,12 +35,12 @@ Because `tags` is a built-in collection on every note, `not #project/active` mat
 
 ## How the four outcomes filter notes
 
-| Outcome                | When it happens                                                                                                                                  | Kept by `{% query %}` and `\| where:` | Kept by `\| reject:` |
-| :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- | :-----------------------------------: | :------------------: |
-| **Match (`true`)**     | At least one valid value satisfies the condition.                                                                                                |                **Yes**                |          No          |
-| **No match (`false`)** | Valid value(s) exist (or a built-in list is empty) and none satisfy the condition.                                                               |                  No                   |       **Yes**        |
-| **Vacuous**            | The user property is missing on the note, or every occurrence is empty (`null`, `""`, `[]`).                                                     |                  No                   |       **Yes**        |
-| **Invalid**            | A property value could not be converted to the expected type (such as `"TBD"` compared as a number) and no other occurrence on the note matched. |                  No                   |       **Yes**        |
+| Outcome                | When it happens                                                                                                                                                                             | Kept by `{% query %}` and `\| where:` | Kept by `\| reject:` |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-----------------------------------: | :------------------: |
+| **Match (`true`)**     | At least one valid value satisfies the condition.                                                                                                                                           |                **Yes**                |          No          |
+| **No match (`false`)** | Valid value(s) exist (or a built-in list is empty) and none satisfy the condition.                                                                                                          |                  No                   |       **Yes**        |
+| **Vacuous**            | The user property is missing on the note, every occurrence is empty (`null`, `""`, `[]`), or an `@import.<path>` has no exporting codeblock in the vault.                                   |                  No                   |       **Yes**        |
+| **Invalid**            | A property value could not be converted to the expected type (such as `"TBD"` compared as a number) and no other occurrence matched, or an `@import.<path>` has clashing owners or a cycle. |                  No                   |       **Yes**        |
 
 !!! tip "Splitting a list cleanly without losing notes"
 

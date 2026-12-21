@@ -13,6 +13,10 @@ import { formatOffsetCaretSnippet, resolveFileLineOffset } from '../template-err
 import type { TemplateDiagnostic, TemplateRenderResult, TemplateRuntimeContext } from '../types';
 import { formatSafeExplainFileLink } from './coercion-diagnostics';
 import {
+	collectSampleExportImportCheckItems,
+	type SampleExportOwnerSummary,
+} from './export-import-explain';
+import {
 	appendStandaloneBoldHeading,
 	escapeExplainProse,
 	type ExplainChildBlock,
@@ -38,6 +42,7 @@ export interface BuildTemplateExplainPlanOptions {
 	readonly fileLineOffsets?: ReadonlyMap<string, number> | undefined;
 	readonly pinnedFromPath?: string | null | undefined;
 	readonly pinnedFromMissing?: boolean | undefined;
+	readonly exportOwnersByPath?: ReadonlyMap<string, SampleExportOwnerSummary> | undefined;
 }
 
 export interface TemplateExplainPlanResult {
@@ -124,6 +129,9 @@ export function buildTemplateExplainPlanCallout(
 		activeFileChain: new Set(),
 		notices: [],
 		attributedSampleCharsByQuery: new Map(),
+		renderResult,
+		runtimeContext,
+		exportOwnersByPath: options.exportOwnersByPath,
 		totalComplexExpansions: 0,
 	};
 
@@ -205,6 +213,21 @@ export function buildTemplateExplainPlanCallout(
 				blocks: [{ kind: 'paragraph', text: `**Fix**: ${notice.fix}` }],
 			});
 		}
+	}
+	const exportCheck = collectSampleExportImportCheckItems({
+		source,
+		parsed,
+		renderResult,
+		runtimeContext,
+		exportOwnersByPath: options.exportOwnersByPath,
+		sourcePath: runtimeContext?.sourcePath,
+		concepts,
+	});
+	if (exportCheck.items.length > 0) {
+		warningTitlePhrases.push(
+			`${exportCheck.items.length} export/import ${exportCheck.items.length === 1 ? 'notice' : 'notices'}`,
+		);
+		checkItems.push(...exportCheck.items);
 	}
 	if (telemetry && telemetry.estimateColdStarts.length > 0) {
 		const cs = telemetry.estimateColdStarts[0]!;

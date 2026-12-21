@@ -1,4 +1,5 @@
 import { deepFreezeAST } from './ast-utils';
+import type { QueryImportsMap } from './import-reference';
 import { lintQueryAST } from './linter';
 import { parseAndLowerQuery } from './parser';
 import { isValidReferenceTimeMs } from './temporal';
@@ -19,6 +20,7 @@ export function compileQuery(
 	referenceTimeMs: number,
 	hostDoc?: NormalizedDocument | null,
 	knownQueryNames?: ReadonlySet<string>,
+	imports?: QueryImportsMap,
 ): CompileResult {
 	// Step 0: Validate referenceTimeMs
 	if (!isValidReferenceTimeMs(referenceTimeMs)) {
@@ -85,6 +87,7 @@ export function compileQuery(
 		resolvedConfig,
 		referenceTimeMs,
 		...(hostDoc !== undefined ? { hostDoc } : {}),
+		...(imports !== undefined ? { imports } : {}),
 	});
 	return {
 		ast: frozenAst,

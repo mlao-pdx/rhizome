@@ -73,6 +73,8 @@ export function printScalarExpr(
 			return expr.raw;
 		case 'query':
 			return expr.raw;
+		case 'import':
+			return expr.raw;
 		case 'binary': {
 			const myPrec = binaryOpPrec(expr.operator);
 			const lhsStr = printScalarExpr(expr.lhs, myPrec, false);

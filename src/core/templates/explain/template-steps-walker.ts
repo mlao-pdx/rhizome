@@ -4,6 +4,11 @@ import { clampHeadingLevel } from '../heading-filter';
 import type { QuerySampleMetrics } from '../query-sampler';
 import type { RenderTelemetryCollector } from '../render-limits';
 import type { ParsedRhizomeTemplate } from '../template-engine';
+import type { TemplateRenderResult, TemplateRuntimeContext } from '../types';
+import {
+	buildExportOrImportStepItem,
+	type SampleExportOwnerSummary,
+} from './export-import-explain';
 import { explainLiquidPipelineStages } from './expression-explainer';
 import type { ExplainListItem } from './list-formatter';
 import {
@@ -41,6 +46,9 @@ export interface OutlineWalkContext {
 	readonly activeFileChain: Set<string>;
 	readonly notices: TemplateCheckNotice[];
 	readonly attributedSampleCharsByQuery: Map<string, number>;
+	readonly renderResult?: TemplateRenderResult | undefined;
+	readonly runtimeContext?: TemplateRuntimeContext | undefined;
+	readonly exportOwnersByPath?: ReadonlyMap<string, SampleExportOwnerSummary> | undefined;
 	totalComplexExpansions: number;
 }
 
@@ -65,7 +73,9 @@ export function isNonEmittingMetaTag(tpl: Template): boolean {
 		n === 'suggest' ||
 		n === '#' ||
 		n === 'assign' ||
-		n === 'capture'
+		n === 'capture' ||
+		n === 'export' ||
+		n === 'import'
 	);
 }
 
@@ -222,6 +232,20 @@ export function walkTemplatesSteps(
 					lead: `**Interactive input ${headerCode}**: Skipped in sample preview.`,
 				});
 				break;
+			case 'export':
+			case 'import': {
+				const expItem = buildExportOrImportStepItem(
+					tpl,
+					headerCode,
+					ctx,
+					scopeState,
+					ctx.renderResult,
+					ctx.runtimeContext,
+					ctx.exportOwnersByPath,
+				);
+				if (expItem) out.push(expItem);
+				break;
+			}
 			case 'raw':
 				out.push({
 					lead: `**Emit raw block**: Outputs verbatim \`{% raw %}\` text${defaultBadge}.`,

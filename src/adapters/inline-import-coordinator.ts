@@ -1,0 +1,146 @@
+import { collectAtImportRefsInSlice, type ScannedImportPathRef } from '@core/scanner';
+import type { ExportGraph } from './export-graph';
+import type { ExportValueCache } from './export-value-cache';
+
+interface InlineImportSubscription {
+	readonly id: number;
+	readonly importSegmentsList: ReadonlyArray<readonly string[]>;
+	readonly onUpdate: () => void;
+	readonly signal: AbortSignal | undefined;
+	readonly onAbort: () => void;
+}
+
+/**
+ * Extracts all static `@import.<ExportPath>` segment arrays from a list of inline `◊` expressions.
+ */
+export function collectInlineExpressionsImportSegments(
+	expressions: readonly string[],
+): ReadonlyArray<readonly string[]> {
+	const outMap = new Map<string, ScannedImportPathRef>();
+	for (const expr of expressions) {
+		if (expr.includes('@import')) {
+			collectAtImportRefsInSlice(expr, 1, outMap);
+		}
+	}
+	if (outMap.size === 0) return [];
+	return Object.freeze([...outMap.values()].map((r) => r.segments));
+}
+
+/**
+ * Selective fan-out coordinator for inline `◊ ... @import.*` spans across Reading mode and
+ * CodeMirror 6 Live Preview (`Exports and Imports.md` §2.3 & §3), completely decoupled from
+ * `ActiveQueryRoster` and `InlineHostResolver` host-note buckets.
+ */
+export class InlineImportCoordinator {
+	private readonly subscriptions = new Map<number, InlineImportSubscription>();
+	private nextId = 1;
+
+	public constructor(private readonly exportGraph: ExportGraph) {}
+
+	public get size(): number {
+		return this.subscriptions.size;
+	}
+
+	public subscribe(
+		importSegmentsList: ReadonlyArray<readonly string[]>,
+		onUpdate: () => void,
+		signal?: AbortSignal,
+	): () => void {
+		if (importSegmentsList.length === 0 || signal?.aborted === true) {
+			return () => {};
+		}
+		const id = this.nextId++;
+		const cleanup = (): void => {
+			this.subscriptions.delete(id);
+		};
+		const onAbort = (): void => {
+			cleanup();
+		};
+		const sub: InlineImportSubscription = {
+			id,
+			importSegmentsList,
+			onUpdate,
+			signal,
+			onAbort,
+		};
+		this.subscriptions.set(id, sub);
+		signal?.addEventListener('abort', onAbort, { once: true });
+		return () => {
+			signal?.removeEventListener('abort', onAbort);
+			cleanup();
+		};
+	}
+
+	/**
+	 * Notifies ONLY inline subscribers whose `@import.<ExportPath>` paths match (exact, ancestor,
+	 * or descendant prefix) `changedCanonicalPaths`.
+	 */
+	public notifyChangedPaths(changedCanonicalPaths: ReadonlySet<string>): void {
+		if (changedCanonicalPaths.size === 0 || this.subscriptions.size === 0) return;
+		for (const sub of [...this.subscriptions.values()]) {
+			if (sub.signal?.aborted) {
+				this.subscriptions.delete(sub.id);
+				continue;
+			}
+			if (
+				this.exportGraph.consumerMatchesChangedPaths(
+					sub.importSegmentsList,
+					changedCanonicalPaths,
+				)
+			) {
+				try {
+					sub.onUpdate();
+				} catch {
+					// Ignore subscriber error
+				}
+			}
+		}
+	}
+
+	public notifyAll(): void {
+		for (const sub of [...this.subscriptions.values()]) {
+			if (sub.signal?.aborted) {
+				this.subscriptions.delete(sub.id);
+				continue;
+			}
+			try {
+				sub.onUpdate();
+			} catch {
+				// Ignore subscriber error
+			}
+		}
+	}
+
+	public dispose(): void {
+		for (const sub of this.subscriptions.values()) {
+			sub.signal?.removeEventListener('abort', sub.onAbort);
+		}
+		this.subscriptions.clear();
+	}
+}
+
+export function bindLivePreviewInlineImports(
+	importSegs: ReadonlyArray<readonly string[]>,
+	exportValueCache: ExportValueCache | undefined,
+	coordinator: InlineImportCoordinator | undefined,
+	signal: AbortSignal,
+	onRefresh: () => void,
+): (() => void) | null {
+	if (importSegs.length === 0) return null;
+	const unsub =
+		coordinator?.subscribe(
+			importSegs,
+			() => {
+				if (!signal.aborted) {
+					void exportValueCache?.ensureForImportSegments(importSegs).then(() => {
+						if (!signal.aborted) onRefresh();
+					});
+				}
+			},
+			signal,
+		) ?? null;
+	void exportValueCache?.ensureForImportSegments(importSegs).then((didEval) => {
+		if (didEval && !signal.aborted) onRefresh();
+	});
+	return unsub;
+}

@@ -7,6 +7,7 @@ export const UNCERTAIN_CONTEXT_STATE_SYMBOL = Symbol.for('rhizome.uncertainConte
 
 export interface UncertainRenderSeedState {
 	readonly inlineSpanOrdinal: number | null;
+	readonly exportSeedKey: string | null;
 	ownerStack: string[];
 	readonly nextOrdByOwner: Map<string, number>;
 	readonly assignedOrdByNode: WeakMap<
@@ -20,9 +21,11 @@ const seedStateByContext = new WeakMap<Context, UncertainRenderSeedState>();
 
 function createFreshSeedState(init?: {
 	readonly inlineSpanOrdinal?: number | null;
+	readonly exportSeedKey?: string | null;
 }): UncertainRenderSeedState {
 	return {
 		inlineSpanOrdinal: init?.inlineSpanOrdinal ?? null,
+		exportSeedKey: init?.exportSeedKey ?? null,
 		ownerStack: ['root'],
 		nextOrdByOwner: new Map<string, number>(),
 		assignedOrdByNode: new WeakMap(),
@@ -32,10 +35,15 @@ function createFreshSeedState(init?: {
 
 export function attachUncertainSeedState(
 	rootScope: Record<PropertyKey, unknown>,
-	init: { readonly inlineSpanOrdinal?: number | null; readonly ownerName?: string },
+	init: {
+		readonly inlineSpanOrdinal?: number | null;
+		readonly ownerName?: string;
+		readonly exportSeedKey?: string | null;
+	},
 ): void {
 	const state: UncertainRenderSeedState = {
 		inlineSpanOrdinal: init.inlineSpanOrdinal ?? null,
+		exportSeedKey: init.exportSeedKey ?? null,
 		ownerStack: ['root'],
 		nextOrdByOwner: new Map<string, number>(),
 		assignedOrdByNode: new WeakMap(),
@@ -104,6 +112,15 @@ export function nextUncertainLocalOrInlineSeed(
 		return {
 			kind: 'inline',
 			spanOrdinal: state.inlineSpanOrdinal,
+			exprOrdinal: bound.ord,
+			hitCount,
+		};
+	}
+	if (state.exportSeedKey !== null) {
+		return {
+			kind: 'export',
+			canonicalSortedExportPaths: state.exportSeedKey,
+			ownerName: bound.ownerName,
 			exprOrdinal: bound.ord,
 			hitCount,
 		};

@@ -16,7 +16,7 @@ import type {
 } from './types';
 
 export function exprCanProduceDuration(expr: QueryScalarExpr): boolean {
-	if (expr.kind === 'duration') return true;
+	if (expr.kind === 'duration' || expr.kind === 'import') return true;
 	if (expr.kind === 'uncertain') {
 		return !expr.isPercentEvent && exprCanProduceDuration(expr.lowExpr);
 	}

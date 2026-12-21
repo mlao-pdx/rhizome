@@ -1,0 +1,143 @@
+import type { ExtractedTaskInput, ScannedExportedCodeblock } from '@core/scanner';
+import type { InlinePropertyInput } from '@core/search';
+
+export interface BodyScanCacheEntry {
+	readonly path: string;
+	readonly mtime: number;
+	readonly size: number;
+	readonly bodyDigest: string;
+	readonly bodyRev: number;
+	readonly inlineProperties: readonly InlinePropertyInput[];
+	readonly tasks: readonly ExtractedTaskInput[];
+	readonly exportedCodeblocks: readonly ScannedExportedCodeblock[];
+	readonly exportDigest: string;
+}
+
+export type BodyExportsChangeEvent =
+	| {
+			readonly kind: 'set';
+			readonly path: string;
+			readonly codeblocks: readonly ScannedExportedCodeblock[];
+	  }
+	| { readonly kind: 'delete'; readonly path: string }
+	| { readonly kind: 'rename'; readonly oldPath: string; readonly newPath: string }
+	| { readonly kind: 'clear' };
+
+/**
+ * Tracks pre-hydration deletes and rename chains while `BodyScanIdbStore.getAll()` is in flight,
+ * ensuring live `vault` events arriving before IndexedDB hydration completes are never overwritten
+ * or resurrected by stale persisted records.
+ */
+export class BodyScanPreHydrationTracker {
+	private readonly pendingRenames = new Map<string, string>();
+	private readonly pendingRenameOrigins = new Map<string, string>();
+	private readonly preHydrationDeletes = new Set<string>();
+	private completed = false;
+
+	public get isCompleted(): boolean {
+		return this.completed;
+	}
+
+	public snapshotAndComplete(): {
+		readonly pendingRenames: Map<string, string>;
+		readonly preHydrationDeletes: Set<string>;
+	} {
+		const pendingRenames = new Map(this.pendingRenames);
+		const preHydrationDeletes = new Set(this.preHydrationDeletes);
+		this.completed = true;
+		this.clear();
+		return { pendingRenames, preHydrationDeletes };
+	}
+
+	public markCompleted(): void {
+		this.completed = true;
+		this.clear();
+	}
+
+	public recordIngest(livePath: string): string | null {
+		if (this.completed) return null;
+		const origin = this.resolveOrigin(livePath);
+		if (origin !== null && origin !== livePath) {
+			this.deletePendingRename(origin);
+			this.preHydrationDeletes.add(origin);
+			return origin;
+		}
+		return null;
+	}
+
+	public recordDelete(livePath: string): string | null {
+		if (this.completed) return null;
+		const origin = this.resolveOrigin(livePath);
+		if (origin !== null) {
+			this.deletePendingRename(origin);
+			this.preHydrationDeletes.add(origin);
+			return origin;
+		}
+		return null;
+	}
+
+	public recordRename(
+		oldPath: string,
+		newPath: string,
+		hasInMemoryOldPath: boolean,
+	): string | null {
+		if (this.completed) return null;
+		const overwrittenOrigin = this.resolveOrigin(newPath);
+		const sourceOrigin = this.resolveOrigin(oldPath);
+		let retiredOverwrite: string | null = null;
+		if (overwrittenOrigin !== null && overwrittenOrigin !== sourceOrigin) {
+			this.deletePendingRename(overwrittenOrigin);
+			this.preHydrationDeletes.add(overwrittenOrigin);
+			retiredOverwrite = overwrittenOrigin;
+		}
+		if (hasInMemoryOldPath) {
+			if (sourceOrigin !== null) {
+				this.deletePendingRename(sourceOrigin);
+				this.preHydrationDeletes.add(sourceOrigin);
+			}
+		} else if (sourceOrigin !== null) {
+			if (sourceOrigin === newPath) {
+				this.deletePendingRename(sourceOrigin);
+			} else {
+				this.setPendingRename(sourceOrigin, newPath);
+			}
+		}
+		return retiredOverwrite;
+	}
+
+	public clear(): void {
+		this.pendingRenames.clear();
+		this.pendingRenameOrigins.clear();
+		this.preHydrationDeletes.clear();
+	}
+
+	private setPendingRename(origin: string, target: string): void {
+		const prevTarget = this.pendingRenames.get(origin);
+		if (prevTarget !== undefined && this.pendingRenameOrigins.get(prevTarget) === origin) {
+			this.pendingRenameOrigins.delete(prevTarget);
+		}
+		this.pendingRenames.set(origin, target);
+		this.pendingRenameOrigins.set(target, origin);
+	}
+
+	private deletePendingRename(origin: string): void {
+		const prevTarget = this.pendingRenames.get(origin);
+		if (prevTarget !== undefined) {
+			this.pendingRenames.delete(origin);
+			if (this.pendingRenameOrigins.get(prevTarget) === origin) {
+				this.pendingRenameOrigins.delete(prevTarget);
+			}
+		}
+	}
+
+	private resolveOrigin(livePath: string): string | null {
+		const mappedOrigin = this.pendingRenameOrigins.get(livePath);
+		if (mappedOrigin !== undefined) {
+			return mappedOrigin;
+		}
+		if (!this.preHydrationDeletes.has(livePath) && !this.pendingRenames.has(livePath)) {
+			return livePath;
+		}
+		return null;
+	}
+}

@@ -1,5 +1,6 @@
 import type { SourceSpan } from '@core/search';
 import { type Liquid, LiquidError, Tag, type Template } from 'liquidjs';
+import { validateExportImportRootPass1 } from './export-pass1-validators';
 import { validateDirectInteractiveTagsNotInLoop } from './interactive-loop-validator';
 import {
 	createRhizomeLiquidInstance,
@@ -188,6 +189,7 @@ export function parseAndValidateRoot(
 		validateQueriesNotInLoop(source, env, templates, null, false);
 		validateDirectInteractiveTagsNotInLoop(source, env, templates, null, false);
 		validateNoTargetTagWithPinnedFrom(source, env, templates, null, options?.fromPath);
+		validateExportImportRootPass1(source, env, templates);
 	} catch (err: unknown) {
 		env.diagnostics.push(
 			extractLiquidErrorDiagnostic(

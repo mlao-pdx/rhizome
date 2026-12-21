@@ -45,3 +45,34 @@ export function formatTildeLexError(
 		span: offsetToSpan(input, offset, Math.max(1, lineEnd - offset)),
 	};
 }
+
+export function formatAtScopeOrExportDiag(
+	image: string,
+	kind: 'export' | 'this' | 'query',
+	span: SourceSpan,
+): SearchDiagnostic {
+	if (kind === 'export') {
+		return {
+			code: 'SYNTAX_ERROR',
+			severity: 'error',
+			issue: `'${image}' is not allowed inside '{% query %}': queries are read-only.`,
+			hint: "Declare exports at the top level of a codeblock with '{% export ... %}' and read them with '@import.<ExportPath>'.",
+			span,
+		};
+	}
+	const isThis = kind === 'this';
+	const rest = image.slice(isThis ? 5 : 6);
+	return {
+		code: 'SYNTAX_ERROR',
+		severity: 'error',
+		issue: `Retired '${image}' syntax; ${isThis ? "host-note references now use bare 'this'" : "prior-query references now use bare 'query'"}.`,
+		hint: isThis
+			? rest.length > 0
+				? `Use 'this' instead of '@this' (e.g. 'this${rest}').`
+				: "Use 'this' instead of '@this'."
+			: rest.startsWith('.') && rest.length > 1
+				? `Use 'query.<name>' instead of '@query.<name>' (e.g. 'query${rest}').`
+				: "Use 'query.<name>' instead of '@query.<name>'.",
+		span,
+	};
+}

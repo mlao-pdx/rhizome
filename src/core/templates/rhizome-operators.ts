@@ -14,7 +14,8 @@ import {
 	isDurationDropInstance,
 } from './duration-drop';
 import { evalLiquid4VLArithmetic } from './liquid-4vl-arithmetic';
-import { is4VLPredicateMode } from './liquid-4vl-tokens';
+import { isExportInvalidSentinel } from './export-conflict-sentinel';
+import { Computed4VLCarrier, is4VLPredicateMode } from './liquid-4vl-tokens';
 import { evalUncertainLiquidArith } from './liquid-uncertain-eval';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
@@ -199,7 +200,13 @@ function* resumeArithOp(
 ): Generator<unknown, unknown, unknown> {
 	const lStep: unknown = isPromiseLike(lhs) || isIteratorLike(lhs) ? yield lhs : lhs;
 	const rStep: unknown = isPromiseLike(rhs) || isIteratorLike(rhs) ? yield rhs : rhs;
-	if (is4VLPredicateMode(ctx)) {
+	if (
+		is4VLPredicateMode(ctx) ||
+		isExportInvalidSentinel(lStep) ||
+		isExportInvalidSentinel(rStep) ||
+		lStep instanceof Computed4VLCarrier ||
+		rStep instanceof Computed4VLCarrier
+	) {
 		return evalLiquid4VLArithmetic(op, lStep, rStep, ctx);
 	}
 	const lVal: unknown = yield toValue(lStep);
@@ -218,7 +225,13 @@ export function buildRhizomeOperators(baseOperators: Operators): Operators {
 			) {
 				return resumeArithOp(op, lhs, rhs, ctx);
 			}
-			if (is4VLPredicateMode(ctx)) {
+			if (
+				is4VLPredicateMode(ctx) ||
+				isExportInvalidSentinel(lhs) ||
+				isExportInvalidSentinel(rhs) ||
+				lhs instanceof Computed4VLCarrier ||
+				rhs instanceof Computed4VLCarrier
+			) {
 				return evalLiquid4VLArithmetic(op, lhs, rhs, ctx);
 			}
 			const lVal: unknown = toValue(lhs);

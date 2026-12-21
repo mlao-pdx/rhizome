@@ -34,12 +34,14 @@ import {
 } from './liquid-4vl-tokens';
 import { tryEvalUncertainLiquidComparison } from './liquid-uncertain-eval';
 import { NumericIntervalDrop } from './numeric-interval-drop';
+import { isExportInvalidSentinel } from './export-conflict-sentinel';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 
 export * from './liquid-4vl-tokens';
 
 export function coerceResultToTruth4VL(val: unknown): Truth4VL {
+	if (isExportInvalidSentinel(val)) return 'INVALID';
 	if (val instanceof Truth4VLDrop) return val.truth;
 	if (val instanceof UncertainBoolean) return val.collapseTo4VL();
 	if (val instanceof OpenWorldPropertyCarrier) {
@@ -93,6 +95,7 @@ function extractUncertainBooleanOrNull(val: unknown): UncertainBoolean | null {
 }
 
 function isStandardLiquidTruthy(val: unknown): boolean {
+	if (isExportInvalidSentinel(val)) return false;
 	if (val instanceof Truth4VLDrop) return val.truth === 'TRUE';
 	const ub = extractUncertainBooleanOrNull(val);
 	if (ub) return ub.collapseTo4VL() === 'TRUE';
@@ -172,6 +175,9 @@ export function evalLiquidBinaryOperator(
 
 	const parsedOp = parseComparisonOperator(op);
 	if (!parsedOp) {
+		return wrapTruthResult('INVALID', ctx);
+	}
+	if (isExportInvalidSentinel(lhs) || isExportInvalidSentinel(rhs)) {
 		return wrapTruthResult('INVALID', ctx);
 	}
 

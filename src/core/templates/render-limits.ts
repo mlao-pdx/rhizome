@@ -135,6 +135,7 @@ const BLOCK_MODE_STORE = 1;
 interface RenderOutputBudget {
 	readonly maxOutputChars: number;
 	readonly isReactive: boolean;
+	readonly silentRoot: boolean;
 	hasRootEmitter: boolean;
 	inLayoutStore: boolean;
 	rootChars: number;
@@ -370,6 +371,9 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 	}
 
 	write(html: unknown): void {
+		if (this.budget.silentRoot && (this.kind === 'root' || this.kind === 'layout')) {
+			return;
+		}
 		const capChars = this.budget.maxOutputChars;
 		const bucketUsed =
 			this.kind === 'root'
@@ -403,40 +407,17 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 	}
 }
 
-function readContextMaxOutputChars(ctxOrRoot: object | undefined): number {
-	if (!ctxOrRoot || typeof ctxOrRoot !== 'object') {
-		return MAX_TEMPLATE_OUTPUT_CHARS;
-	}
-	const extractCap = (candidate: unknown): number | null => {
-		if (!candidate || typeof candidate !== 'object') {
-			return null;
-		}
-		const rb = (candidate as { renderBudget?: { maxOutputChars?: unknown } }).renderBudget;
-		return typeof rb?.maxOutputChars === 'number' ? rb.maxOutputChars : null;
+function readContextBudgetMeta(ctxOrRoot: object | undefined): {
+	readonly maxOutputChars: number;
+	readonly isReactive: boolean;
+	readonly silentRoot: boolean;
+} {
+	const defaults = {
+		maxOutputChars: MAX_TEMPLATE_OUTPUT_CHARS,
+		isReactive: true,
+		silentRoot: false,
 	};
-	if (TEMPLATE_TARGET_STATE_SYMBOL in ctxOrRoot) {
-		const direct = extractCap(Reflect.get(ctxOrRoot, TEMPLATE_TARGET_STATE_SYMBOL));
-		if (direct !== null) {
-			return direct;
-		}
-	}
-	const ctxInternal = ctxOrRoot as unknown as {
-		globals?: Record<PropertyKey, unknown>;
-		environments?: Record<PropertyKey, unknown>;
-	};
-	const fromGlobals = extractCap(ctxInternal.globals?.[TEMPLATE_TARGET_STATE_SYMBOL]);
-	if (fromGlobals !== null) {
-		return fromGlobals;
-	}
-	const fromEnvs = extractCap(ctxInternal.environments?.[TEMPLATE_TARGET_STATE_SYMBOL]);
-	if (fromEnvs !== null) {
-		return fromEnvs;
-	}
-	return MAX_TEMPLATE_OUTPUT_CHARS;
-}
-
-function readContextIsReactive(ctxOrRoot: object | undefined): boolean {
-	if (!ctxOrRoot || typeof ctxOrRoot !== 'object') return true;
+	if (!ctxOrRoot || typeof ctxOrRoot !== 'object') return defaults;
 	const ctxInternal = ctxOrRoot as unknown as {
 		globals?: Record<PropertyKey, unknown>;
 		environments?: Record<PropertyKey, unknown>;
@@ -447,9 +428,20 @@ function readContextIsReactive(ctxOrRoot: object | undefined): boolean {
 			: undefined) ??
 		ctxInternal.globals?.[TEMPLATE_TARGET_STATE_SYMBOL] ??
 		ctxInternal.environments?.[TEMPLATE_TARGET_STATE_SYMBOL];
-	return cand && typeof cand === 'object' && 'isReactive' in cand
-		? Boolean((cand as { isReactive?: unknown }).isReactive)
-		: true;
+	if (!cand || typeof cand !== 'object') return defaults;
+	const st = cand as {
+		renderBudget?: { maxOutputChars?: unknown };
+		isReactive?: unknown;
+		silentRootOutput?: unknown;
+	};
+	return {
+		maxOutputChars:
+			typeof st.renderBudget?.maxOutputChars === 'number'
+				? st.renderBudget.maxOutputChars
+				: MAX_TEMPLATE_OUTPUT_CHARS,
+		isReactive: 'isReactive' in st ? Boolean(st.isReactive) : true,
+		silentRoot: Boolean(st.silentRootOutput),
+	};
 }
 
 function getOrCreateOutputBudget(ctx: Context): RenderOutputBudget {
@@ -459,9 +451,11 @@ function getOrCreateOutputBudget(ctx: Context): RenderOutputBudget {
 			: ctx;
 	let budget = renderOutputBudgets.get(keyObj);
 	if (!budget) {
+		const meta = readContextBudgetMeta(ctx);
 		budget = {
-			maxOutputChars: readContextMaxOutputChars(ctx),
-			isReactive: readContextIsReactive(ctx),
+			maxOutputChars: meta.maxOutputChars,
+			isReactive: meta.isReactive,
+			silentRoot: meta.silentRoot,
 			hasRootEmitter: false,
 			inLayoutStore: false,
 			rootChars: 0,
@@ -634,9 +628,9 @@ function resolveFilterMaxOutputChars(
 		limitOrContext.context &&
 		typeof limitOrContext.context === 'object'
 	) {
-		return readContextMaxOutputChars(limitOrContext.context);
+		return readContextBudgetMeta(limitOrContext.context).maxOutputChars;
 	}
-	return readContextMaxOutputChars(limitOrContext);
+	return readContextBudgetMeta(limitOrContext).maxOutputChars;
 }
 
 /**

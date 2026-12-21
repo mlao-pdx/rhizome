@@ -6,6 +6,10 @@ import {
 	isValidReferenceTimeMs,
 	parseSingleTemporalAtom,
 } from '@core/search';
+import {
+	buildImportNamespaceTree,
+	makeExportConflictWarningDiagnostic,
+} from './export-conflict-sentinel';
 import { attachTemplateTargetState } from './template-target-state';
 import { attachUncertainSeedState } from './uncertain-liquid-tokens';
 import {
@@ -239,10 +243,17 @@ export function buildRhizomeTemplateContext(
 		writable: false,
 	});
 
-	attachTemplateTargetState(root, referenceTimeMs, timeZone, runtimeContext);
+	const targetState = attachTemplateTargetState(root, referenceTimeMs, timeZone, runtimeContext);
+	root['@import'] = buildImportNamespaceTree(runtimeContext?.importSnapshot, (conflict) => {
+		if (!targetState.emittedConflictWarnings.has(conflict.canonicalPath)) {
+			targetState.emittedConflictWarnings.add(conflict.canonicalPath);
+			targetState.runtimeDiagnostics.push(makeExportConflictWarningDiagnostic(conflict));
+		}
+	});
 	attachUncertainSeedState(root, {
 		inlineSpanOrdinal: runtimeContext?.inlineSpanOrdinal ?? null,
 		ownerName: runtimeContext?.sourcePath ?? `block:${String(runtimeContext?.blockIndex ?? 0)}`,
+		exportSeedKey: runtimeContext?.exportSeedKey ?? null,
 	});
 
 	const ensureDynamicTemporalKey = (target: Record<string, unknown>, prop: PropertyKey): void => {

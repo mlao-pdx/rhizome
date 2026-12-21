@@ -234,6 +234,9 @@ export function analyzeInlineRhizomeSpan(
 				issue: d.issue,
 				hint: d.hint,
 				span: clampedSpan,
+				...(d.suggestedCanonicalPath
+					? { suggestedCanonicalPath: d.suggestedCanonicalPath }
+					: {}),
 			}),
 		);
 	}

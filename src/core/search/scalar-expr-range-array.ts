@@ -1,5 +1,13 @@
 import { createNumericInterval } from './comparison-operator';
 import {
+	coerceHostScalarForProperty,
+	coerceHostScalarForUnassignedProperty,
+	isClosedWorldStringCollectionSegments,
+	resolveThisReference,
+} from './host-reference';
+import { isExplicitlyTypedQueryProperty } from './property-assessment';
+import { resolveQueryPropertyType } from './property-coercion';
+import {
 	coerceOutcomeValueToInterval,
 	coerceOutcomeValueToNumber,
 	makeTier1Constant,
@@ -12,6 +20,7 @@ import {
 } from './scalar-expr-plan-types';
 import { classifyStaticScalarExprDomain, domainHintToPropType } from './scalar-expr-static-domain';
 import { evalUncertainRangePair } from './scalar-expr-uncertain-ops';
+import { hostTargetToRuntimeOperand } from './target-coercion';
 import type {
 	NormalizedDocument,
 	ObsidianPropertyType,
@@ -274,4 +283,54 @@ export function compileArrayScalarExpr(
 		isExplicitSet: true,
 		isHeterogeneousArrayLiteral,
 	};
+}
+
+export function compileThisReferenceScalarPlan(
+	segments: readonly string[],
+	expectedPropType: ObsidianPropertyType | null,
+	resolvedConfig: ResolvedEngineConfig,
+	referenceTimeMs: number,
+	hostDoc: NormalizedDocument | null | undefined,
+): CompiledScalarExpr {
+	if (!hostDoc) return makeTier1Constant([{ state: 'host_vacuous' }]);
+	const closedSet = isClosedWorldStringCollectionSegments(segments);
+	const isHostMultitext =
+		segments.length === 2 &&
+		segments[0]!.toLowerCase() === 'properties' &&
+		isExplicitlyTypedQueryProperty(segments[1]!.toLowerCase(), resolvedConfig.propertyTypes) &&
+		resolveQueryPropertyType(segments[1]!.toLowerCase(), resolvedConfig.propertyTypes) ===
+			'multitext';
+	const res = resolveThisReference(hostDoc, segments);
+	if (!res.resolved || res.values.length === 0) {
+		return closedSet
+			? makeTier1Constant([], { isCollection: true, closedWorldSubject: true })
+			: makeTier1Constant([{ state: 'host_vacuous' }]);
+	}
+	const hostOpts = { isCollection: closedSet || isHostMultitext, closedWorldSubject: closedSet };
+	if (expectedPropType === null) {
+		const outcomes: ScalarOutcome[] = res.values.map((v) => ({
+			state: 'value',
+			value: hostTargetToRuntimeOperand(
+				coerceHostScalarForUnassignedProperty(v, resolvedConfig.timeZone),
+			),
+		}));
+		return makeTier1Constant(outcomes, hostOpts);
+	}
+	const validOutcomes: ScalarOutcome[] = [];
+	for (const v of res.values) {
+		const coerced = coerceHostScalarForProperty(
+			v,
+			expectedPropType,
+			resolvedConfig.timeZone,
+			referenceTimeMs,
+		);
+		if (coerced.ok)
+			validOutcomes.push({ state: 'value', value: hostTargetToRuntimeOperand(coerced) });
+	}
+	if (validOutcomes.length === 0) {
+		return closedSet
+			? makeTier1Constant([], hostOpts)
+			: makeTier1Constant([{ state: 'host_vacuous' }]);
+	}
+	return makeTier1Constant(validOutcomes, hostOpts);
 }

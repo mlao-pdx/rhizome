@@ -40,6 +40,7 @@ interface OracleGraphState {
 	readonly allDocs: readonly NormalizedDocument[];
 	readonly priorQueryDocs?: ReadonlyMap<string, readonly NormalizedDocument[]> | undefined;
 	readonly proseIndex?: ProseIndex | undefined;
+	readonly imports?: import('@core/search/import-reference').QueryImportsMap | undefined;
 }
 
 function tagMatchesHierarchical(docTag: string, lowerTarget: string): boolean {
@@ -358,6 +359,7 @@ function oracleEvalAst4VL(
 				state.priorQueryDocs,
 				collectionCtx,
 				activeItem,
+				state.imports,
 			);
 	}
 }
@@ -383,7 +385,7 @@ export function oracleEvaluateDoc(
 			prepared.resolvedConfig,
 			prepared.referenceTimeMs,
 			prepared.hostDoc,
-			{ docsByPath, allDocs, proseIndex },
+			{ docsByPath, allDocs, proseIndex, imports: prepared.imports },
 			null,
 			null,
 		),
@@ -420,7 +422,13 @@ export function oracleEvaluateVault(
 	const evalDocs = overlay ? docs.map((d) => overlay.get(d) ?? d) : docs;
 	const docsByPath = new Map<string, NormalizedDocument>();
 	for (const evalDoc of evalDocs) docsByPath.set(evalDoc.file.path, evalDoc);
-	const state: OracleGraphState = { docsByPath, allDocs: evalDocs, priorQueryDocs, proseIndex };
+	const state: OracleGraphState = {
+		docsByPath,
+		allDocs: evalDocs,
+		priorQueryDocs,
+		proseIndex,
+		imports: prepared.imports,
+	};
 	const matchAllKeys = queriedKeys.has('*');
 	const diagGraphCtx = expectations.some((e) => e.target.kind === 'query')
 		? createGraphEvaluationContext(new VaultGraphSnapshot(evalDocs), priorQueryDocs)

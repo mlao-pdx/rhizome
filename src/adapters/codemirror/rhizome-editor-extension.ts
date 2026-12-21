@@ -15,7 +15,10 @@ import {
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BacklinkIndex } from '../backlink-index';
+import type { ExportGraph } from '../export-graph';
+import type { ExportValueCache } from '../export-value-cache';
 import type { InlineHostResolver } from '../inline-host-resolver';
+import type { InlineImportCoordinator } from '../inline-import-coordinator';
 import type { NormalizedDocumentCache } from '../normalized-document-cache';
 import type { VaultPropertyTypeStore } from '../vault-property-type-store';
 import { createRhizomeAnalysisCache, resolveEditorHostFile } from './rhizome-analysis-cache';
@@ -61,6 +64,10 @@ export interface RhizomeEditorAppearanceOptions {
 	readonly onRegisterRefresh?: ((refresh: () => void) => void) | undefined;
 	readonly onEditorUpdate?:
 		((view: EditorView, docChanged: boolean, selectionSet: boolean) => void) | undefined;
+	readonly exportGraph?: ExportGraph | undefined;
+	readonly exportValueCache?: ExportValueCache | undefined;
+	readonly inlineImportCoordinator?: InlineImportCoordinator | undefined;
+	readonly isIgnoredHostFile?: ((path: string) => boolean) | undefined;
 }
 
 const TOKEN_DECORATIONS: Readonly<Record<CodeBlockTokenKind, Decoration>> = {
@@ -267,6 +274,8 @@ export function createRhizomeEditorExtension(
 				inlineHostResolver,
 				configRefreshEffect,
 				waitForVaultReady,
+				appearanceOptions?.exportValueCache,
+				appearanceOptions?.inlineImportCoordinator,
 			),
 		);
 	}
@@ -281,10 +290,17 @@ export function createRhizomeEditorExtension(
 			(source, view, fromPath) => analysisCache.getCachedAnalysis(source, view, fromPath),
 			configRefreshEffect,
 			app.vault.configDir,
-			(view) => ({
-				hostPath: resolveEditorHostFile(view)?.path ?? null,
-				folderConfig: getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
-			}),
+			(view) => {
+				const hostFile = resolveEditorHostFile(view);
+				return {
+					hostPath: hostFile?.path ?? null,
+					folderConfig: getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
+					exportGraph: appearanceOptions?.exportGraph,
+					isIgnoredHost: hostFile
+						? (appearanceOptions?.isIgnoredHostFile?.(hostFile.path) ?? false)
+						: false,
+				};
+			},
 			[hostInlineRefreshEffect],
 		),
 	);

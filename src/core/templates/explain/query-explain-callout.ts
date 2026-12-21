@@ -6,6 +6,7 @@ import {
 	type NormalizedDocument,
 	type PropertyTypeRegistry,
 	type QueryExplainAnalysis,
+	type QueryImportsMap,
 	type ResolvedEngineConfig,
 	type SearchAST,
 	type SearchDiagnostic,
@@ -44,6 +45,7 @@ export interface BuildQueryExplainCalloutsOptions {
 	readonly coercionDocuments?: Iterable<CoercionInspectableDocument> | undefined;
 	readonly frontmatterTypes?: Readonly<PropertyTypeRegistry> | undefined;
 	readonly fileLineOffsets?: ReadonlyMap<string, number> | undefined;
+	readonly imports?: QueryImportsMap | undefined;
 }
 
 export interface QueryExplainCalloutsResult {
@@ -133,6 +135,7 @@ export function buildQueryExplainCallouts(
 			knownQueryNames,
 			hostDoc: effectiveHostDoc,
 			frontmatterTypes,
+			imports: options.imports,
 		});
 		initialAnalyses.set(block.name, analysis);
 		preliminaryAsts.push({ name: block.name, ast: analysis.ast });

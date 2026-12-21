@@ -8,6 +8,7 @@ import type { ObjectCollectionName } from './collection-schema';
 import type { EpistemicStateKeyword } from './epistemic-4vl';
 import { compileComparePredicatePlan } from './execution-plan-compare';
 import { astUsesGraphFeatures } from './graph-dag';
+import type { QueryImportsMap } from './import-reference';
 import type { CompiledProseSearchClause } from './prose-index';
 import {
 	extractUnassignedTargetExpectations,
@@ -122,11 +123,19 @@ function compileGraphTarget(
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	hostDoc: NormalizedDocument | null | undefined,
+	imports?: QueryImportsMap,
 ): CompiledGraphTarget {
 	if (target.kind === 'subquery') {
 		return {
 			kind: 'subquery',
-			root: compileSearchNode(target.ast, resolvedConfig, referenceTimeMs, hostDoc, null),
+			root: compileSearchNode(
+				target.ast,
+				resolvedConfig,
+				referenceTimeMs,
+				hostDoc,
+				null,
+				imports,
+			),
 		};
 	}
 	return target.kind === 'query_ref'
@@ -140,6 +149,7 @@ function compileSearchNode(
 	referenceTimeMs: number,
 	hostDoc: NormalizedDocument | null | undefined,
 	collectionCtx: ObjectCollectionName | null,
+	imports?: QueryImportsMap,
 ): CompiledSearchNode {
 	switch (ast.type) {
 		case 'MATCH_ALL':
@@ -153,6 +163,7 @@ function compileSearchNode(
 					referenceTimeMs,
 					hostDoc,
 					collectionCtx,
+					imports,
 				),
 			};
 		case 'LOGICAL':
@@ -160,7 +171,14 @@ function compileSearchNode(
 				type: 'LOGICAL',
 				operator: ast.operator,
 				children: ast.children.map((c) =>
-					compileSearchNode(c, resolvedConfig, referenceTimeMs, hostDoc, collectionCtx),
+					compileSearchNode(
+						c,
+						resolvedConfig,
+						referenceTimeMs,
+						hostDoc,
+						collectionCtx,
+						imports,
+					),
 				),
 			};
 		case 'TAG_FILTER':
@@ -187,6 +205,7 @@ function compileSearchNode(
 					referenceTimeMs,
 					hostDoc,
 					ast.collection,
+					imports,
 				),
 			};
 		case 'THRESHOLD_COMPARE':
@@ -198,6 +217,7 @@ function compileSearchNode(
 					referenceTimeMs,
 					hostDoc,
 					collectionCtx,
+					imports,
 				),
 				operator: ast.operator,
 				threshold: compileScalarExpr(
@@ -208,6 +228,7 @@ function compileSearchNode(
 					hostDoc,
 					collectionCtx,
 					'number',
+					imports,
 				),
 				conditionOnLeft: ast.conditionOnLeft,
 			};
@@ -217,7 +238,13 @@ function compileSearchNode(
 				scope: ast.scope,
 				direction: ast.direction,
 				hops: ast.hops,
-				target: compileGraphTarget(ast.target, resolvedConfig, referenceTimeMs, hostDoc),
+				target: compileGraphTarget(
+					ast.target,
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					imports,
+				),
 			};
 		case 'PROPERTY_GRAPH_FILTER': {
 			if (ast.selector.kind === 'key') {
@@ -231,6 +258,7 @@ function compileSearchNode(
 						resolvedConfig,
 						referenceTimeMs,
 						hostDoc,
+						imports,
 					),
 				};
 			}
@@ -243,7 +271,13 @@ function compileSearchNode(
 				selector: { kind: 'classifier', compiled: sel.selector },
 				direction: ast.direction,
 				hops: ast.hops,
-				target: compileGraphTarget(ast.target, resolvedConfig, referenceTimeMs, hostDoc),
+				target: compileGraphTarget(
+					ast.target,
+					resolvedConfig,
+					referenceTimeMs,
+					hostDoc,
+					imports,
+				),
 			};
 		}
 		case 'PREDICATE': {
@@ -275,6 +309,7 @@ function compileSearchNode(
 				referenceTimeMs,
 				hostDoc,
 				collectionCtx,
+				imports,
 			);
 		}
 	}
@@ -288,9 +323,9 @@ export function getExecutionPlan(prepared: PreparedQuery): ExecutionPlan {
 	if (cached !== undefined) {
 		return cached;
 	}
-	const { ast, resolvedConfig, referenceTimeMs, hostDoc } = prepared;
+	const { ast, resolvedConfig, referenceTimeMs, hostDoc, imports } = prepared;
 	const plan: ExecutionPlan = {
-		root: compileSearchNode(ast, resolvedConfig, referenceTimeMs, hostDoc, null),
+		root: compileSearchNode(ast, resolvedConfig, referenceTimeMs, hostDoc, null, imports),
 		queriedKeys: collectReferencedPropertyKeys(ast),
 		expectedFingerprint: resolvedConfig.normalizationFingerprint,
 		usesGraph: astUsesGraphFeatures(ast),

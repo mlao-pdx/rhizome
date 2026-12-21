@@ -50,6 +50,9 @@ export interface ComputedDriversAnalysis {
 
 function astSiteGroupKey(src: UncertainLeafSource): string {
 	const t = src.seedTuple;
+	if (t.kind === 'export') {
+		return `export\0${t.canonicalSortedExportPaths}\0${t.ownerName}\0${String(t.exprOrdinal)}`;
+	}
 	if (t.kind === 'local') {
 		return `local\0${t.ownerName}\0${String(t.exprOrdinal)}`;
 	}

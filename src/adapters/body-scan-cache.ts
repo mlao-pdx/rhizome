@@ -1,9 +1,13 @@
 import type { App, CachedMetadata, TFile } from 'obsidian';
 import {
 	digestBodyScanResult,
+	digestExportedCodeblocks,
+	EMPTY_EXPORTED_CODEBLOCKS,
 	scanNoteBody,
+	scanNoteExportedCodeblocks,
 	type ExtractedTaskInput,
 	type ObsidianBodyScannerCacheInput,
+	type ScannedExportedCodeblock,
 } from '@core/scanner';
 import {
 	hasInternalRhizomeFlag,
@@ -13,6 +17,13 @@ import {
 } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import { BodyScanIdbStore, type PersistedBodyScanRecord } from './body-scan-idb';
+import {
+	type BodyExportsChangeEvent,
+	type BodyScanCacheEntry,
+	BodyScanPreHydrationTracker,
+} from './body-scan-prehydration';
+
+export type { BodyExportsChangeEvent, BodyScanCacheEntry };
 import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import { ProseScanPlane } from './prose-scan-plane';
@@ -26,16 +37,6 @@ const EMPTY_INLINE_PROPERTIES: readonly InlinePropertyInput[] = Object.freeze([]
 const EMPTY_TASKS: readonly ExtractedTaskInput[] = Object.freeze([]);
 const RECONCILE_BATCH_SIZE = 25;
 const IDB_FLUSH_DEBOUNCE_MS = 250;
-
-export interface BodyScanCacheEntry {
-	readonly path: string;
-	readonly mtime: number;
-	readonly size: number;
-	readonly bodyDigest: string;
-	readonly bodyRev: number;
-	readonly inlineProperties: readonly InlinePropertyInput[];
-	readonly tasks: readonly ExtractedTaskInput[];
-}
 
 function isIgnoredMetadata(cache: CachedMetadata | null | undefined): boolean {
 	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
@@ -69,10 +70,8 @@ export class BodyScanCache {
 	private readonly store = new Map<string, BodyScanCacheEntry>();
 	private readonly pendingPuts = new Map<string, PersistedBodyScanRecord>();
 	private readonly pendingDeletes = new Set<string>();
-	private readonly pendingRenames = new Map<string, string>();
-	private readonly pendingRenameOrigins = new Map<string, string>();
-	private readonly preHydrationDeletes = new Set<string>();
-	private hydrationCompleted = false;
+	private readonly preHydration = new BodyScanPreHydrationTracker();
+	private onExportsChanged: ((event: BodyExportsChangeEvent) => void) | null = null;
 	private flushTimer: number | null = null;
 	private nextRev = 1;
 	private reconcileToken = 0;
@@ -175,6 +174,14 @@ export class BodyScanCache {
 		return this.store.get(path)?.tasks ?? EMPTY_TASKS;
 	}
 
+	getExportedCodeblocks(path: string): readonly ScannedExportedCodeblock[] {
+		return this.store.get(path)?.exportedCodeblocks ?? EMPTY_EXPORTED_CODEBLOCKS;
+	}
+
+	setOnExportsChanged(listener: ((event: BodyExportsChangeEvent) => void) | null): void {
+		this.onExportsChanged = listener;
+	}
+
 	/**
 	 * Hydrates the in-memory map from IndexedDB on startup without overwriting any
 	 * entry that was already populated by a newer live event.
@@ -192,10 +199,7 @@ export class BodyScanCache {
 		if (this.disposed) {
 			return 0;
 		}
-		const pendingRenames = new Map(this.pendingRenames);
-		const preHydrationDeletes = new Set(this.preHydrationDeletes);
-		this.hydrationCompleted = true;
-		this.clearPreHydrationTracking();
+		const { pendingRenames, preHydrationDeletes } = this.preHydration.snapshotAndComplete();
 
 		if (records.length === 0) {
 			return 0;
@@ -233,6 +237,7 @@ export class BodyScanCache {
 					: rec.bodyDigest === EMPTY_BODY_DIGEST
 						? 0
 						: ++this.nextRev;
+			const exportedCodeblocks = rec.exportedCodeblocks ?? EMPTY_EXPORTED_CODEBLOCKS;
 			const entry: BodyScanCacheEntry = {
 				path: targetPath,
 				mtime: clampedMtime,
@@ -241,8 +246,17 @@ export class BodyScanCache {
 				bodyRev,
 				inlineProperties: rec.inlineProperties ?? EMPTY_INLINE_PROPERTIES,
 				tasks: rec.tasks ?? EMPTY_TASKS,
+				exportedCodeblocks,
+				exportDigest: digestExportedCodeblocks(exportedCodeblocks),
 			};
 			this.store.set(targetPath, entry);
+			if (exportedCodeblocks.length > 0 || existing?.exportedCodeblocks.length) {
+				this.onExportsChanged?.({
+					kind: 'set',
+					path: targetPath,
+					codeblocks: exportedCodeblocks,
+				});
+			}
 			if (wasRenamed) {
 				this.queuePut(entry);
 			}
@@ -273,15 +287,14 @@ export class BodyScanCache {
 			return this.delete(file.path);
 		}
 
-		if (!this.hydrationCompleted) {
-			const origin = this.resolvePreHydrationOrigin(file.path);
-			if (origin !== null && origin !== file.path) {
-				this.deletePendingRename(origin);
-				this.preHydrationDeletes.add(origin);
-				if (!this.store.has(origin) && !this.pendingPuts.has(origin)) {
-					this.pendingDeletes.add(origin);
-					this.scheduleFlush();
-				}
+		const retiredIngestOrigin = this.preHydration.recordIngest(file.path);
+		if (retiredIngestOrigin !== null) {
+			if (
+				!this.store.has(retiredIngestOrigin) &&
+				!this.pendingPuts.has(retiredIngestOrigin)
+			) {
+				this.pendingDeletes.add(retiredIngestOrigin);
+				this.scheduleFlush();
 			}
 		}
 
@@ -291,6 +304,8 @@ export class BodyScanCache {
 		const size = file.stat?.size ?? 0;
 
 		const scanned = scanNoteBody(text, cache);
+		const exportedCodeblocks = scanNoteExportedCodeblocks(text);
+		const nextExportDigest = digestExportedCodeblocks(exportedCodeblocks);
 		const nextDigest =
 			scanned.inlineProperties.length === 0 && scanned.tasks.length === 0
 				? EMPTY_BODY_DIGEST
@@ -299,6 +314,7 @@ export class BodyScanCache {
 		const prev = this.store.get(file.path);
 		const digestChanged =
 			prev === undefined ? nextDigest !== EMPTY_BODY_DIGEST : prev.bodyDigest !== nextDigest;
+		const exportChanged = (prev?.exportDigest ?? '0') !== nextExportDigest;
 
 		const bodyRev = digestChanged ? ++this.nextRev : prev !== undefined ? prev.bodyRev : 0;
 
@@ -313,6 +329,8 @@ export class BodyScanCache {
 					? EMPTY_INLINE_PROPERTIES
 					: scanned.inlineProperties,
 			tasks: scanned.tasks.length === 0 ? EMPTY_TASKS : scanned.tasks,
+			exportedCodeblocks,
+			exportDigest: nextExportDigest,
 		};
 		this.store.set(file.path, nextEntry);
 
@@ -320,9 +338,18 @@ export class BodyScanCache {
 			prev === undefined ||
 			prev.mtime !== clampedMtime ||
 			prev.size !== size ||
-			prev.bodyDigest !== nextDigest
+			prev.bodyDigest !== nextDigest ||
+			exportChanged
 		) {
 			this.queuePut(nextEntry);
+		}
+
+		if (exportChanged) {
+			this.onExportsChanged?.({
+				kind: 'set',
+				path: file.path,
+				codeblocks: exportedCodeblocks,
+			});
 		}
 
 		this.prosePlane.queueLiveEdit(file, text, cache);
@@ -339,15 +366,14 @@ export class BodyScanCache {
 			return false;
 		}
 		this.prosePlane.delete(path);
-		if (!this.hydrationCompleted) {
-			const origin = this.resolvePreHydrationOrigin(path);
-			if (origin !== null) {
-				this.deletePendingRename(origin);
-				this.preHydrationDeletes.add(origin);
-				if (!this.store.has(origin) && !this.pendingPuts.has(origin)) {
-					this.pendingDeletes.add(origin);
-					this.scheduleFlush();
-				}
+		const retiredDeleteOrigin = this.preHydration.recordDelete(path);
+		if (retiredDeleteOrigin !== null) {
+			if (
+				!this.store.has(retiredDeleteOrigin) &&
+				!this.pendingPuts.has(retiredDeleteOrigin)
+			) {
+				this.pendingDeletes.add(retiredDeleteOrigin);
+				this.scheduleFlush();
 			}
 		}
 		const prev = this.store.get(path);
@@ -358,6 +384,9 @@ export class BodyScanCache {
 		this.pendingPuts.delete(path);
 		this.pendingDeletes.add(path);
 		this.scheduleFlush();
+		if (prev.exportedCodeblocks.length > 0) {
+			this.onExportsChanged?.({ kind: 'delete', path });
+		}
 		return prev.bodyDigest !== EMPTY_BODY_DIGEST;
 	}
 
@@ -372,32 +401,18 @@ export class BodyScanCache {
 		}
 		this.prosePlane.rename(oldPath, newPath);
 
-		if (!this.hydrationCompleted) {
-			const overwrittenOrigin = this.resolvePreHydrationOrigin(newPath);
-			const sourceOrigin = this.resolvePreHydrationOrigin(oldPath);
-			if (overwrittenOrigin !== null && overwrittenOrigin !== sourceOrigin) {
-				this.deletePendingRename(overwrittenOrigin);
-				this.preHydrationDeletes.add(overwrittenOrigin);
-				if (
-					!this.store.has(overwrittenOrigin) &&
-					!this.pendingPuts.has(overwrittenOrigin)
-				) {
-					this.pendingDeletes.add(overwrittenOrigin);
-					this.scheduleFlush();
-				}
-			}
-			if (this.store.has(oldPath)) {
-				if (sourceOrigin !== null) {
-					this.deletePendingRename(sourceOrigin);
-					this.preHydrationDeletes.add(sourceOrigin);
-				}
-			} else if (sourceOrigin !== null) {
-				if (sourceOrigin === newPath) {
-					this.deletePendingRename(sourceOrigin);
-				} else {
-					this.setPendingRename(sourceOrigin, newPath);
-				}
-			}
+		const retiredOverwrite = this.preHydration.recordRename(
+			oldPath,
+			newPath,
+			this.store.has(oldPath),
+		);
+		if (
+			retiredOverwrite !== null &&
+			!this.store.has(retiredOverwrite) &&
+			!this.pendingPuts.has(retiredOverwrite)
+		) {
+			this.pendingDeletes.add(retiredOverwrite);
+			this.scheduleFlush();
 		}
 
 		if (this.isIgnoredPath?.(newPath) === true) {
@@ -415,6 +430,9 @@ export class BodyScanCache {
 				this.pendingPuts.delete(newPath);
 				this.pendingDeletes.add(newPath);
 				this.scheduleFlush();
+				if (existingTarget.exportedCodeblocks.length > 0) {
+					this.onExportsChanged?.({ kind: 'delete', path: newPath });
+				}
 				return existingTarget.bodyDigest !== EMPTY_BODY_DIGEST;
 			}
 			return false;
@@ -437,9 +455,17 @@ export class BodyScanCache {
 			bodyRev,
 			inlineProperties: prev.inlineProperties,
 			tasks: prev.tasks,
+			exportedCodeblocks: prev.exportedCodeblocks,
+			exportDigest: prev.exportDigest,
 		};
 		this.store.set(newPath, rekeyed);
 		this.queuePut(rekeyed);
+		if (
+			prev.exportedCodeblocks.length > 0 ||
+			(existingTarget !== undefined && existingTarget.exportedCodeblocks.length > 0)
+		) {
+			this.onExportsChanged?.({ kind: 'rename', oldPath, newPath });
+		}
 
 		return (
 			prev.bodyDigest !== EMPTY_BODY_DIGEST ||
@@ -595,8 +621,7 @@ export class BodyScanCache {
 		}
 
 		if (!this.disposed && token === this.reconcileToken) {
-			this.hydrationCompleted = true;
-			this.clearPreHydrationTracking();
+			this.preHydration.markCompleted();
 		}
 
 		if (this.prosePlane.isHydrated) {
@@ -617,11 +642,11 @@ export class BodyScanCache {
 		this.reconcileToken++;
 		this.clearFlushTimer();
 		this.prosePlane.clearInMemory();
-		this.hydrationCompleted = true;
-		this.clearPreHydrationTracking();
+		this.preHydration.markCompleted();
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.store.clear();
+		this.onExportsChanged?.({ kind: 'clear' });
 		const p = this.idb.clear();
 		return __DEV__ ? trackDevPromise(this.app, p, 'bodyScanCache.clearAll') : p;
 	}
@@ -653,10 +678,11 @@ export class BodyScanCache {
 		this.prosePlane.dispose();
 		const puts = [...this.pendingPuts.values()];
 		const deletes = [...this.pendingDeletes];
-		this.clearPreHydrationTracking();
+		this.preHydration.clear();
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.store.clear();
+		this.onExportsChanged = null;
 		if (puts.length > 0 || deletes.length > 0) {
 			const p = this.idb.flushBatch(puts, deletes).finally(() => this.idb.close());
 			if (__DEV__) {
@@ -670,42 +696,6 @@ export class BodyScanCache {
 		this.disposed = true;
 	}
 
-	private setPendingRename(origin: string, target: string): void {
-		const prevTarget = this.pendingRenames.get(origin);
-		if (prevTarget !== undefined && this.pendingRenameOrigins.get(prevTarget) === origin) {
-			this.pendingRenameOrigins.delete(prevTarget);
-		}
-		this.pendingRenames.set(origin, target);
-		this.pendingRenameOrigins.set(target, origin);
-	}
-
-	private deletePendingRename(origin: string): void {
-		const prevTarget = this.pendingRenames.get(origin);
-		if (prevTarget !== undefined) {
-			this.pendingRenames.delete(origin);
-			if (this.pendingRenameOrigins.get(prevTarget) === origin) {
-				this.pendingRenameOrigins.delete(prevTarget);
-			}
-		}
-	}
-
-	private clearPreHydrationTracking(): void {
-		this.pendingRenames.clear();
-		this.pendingRenameOrigins.clear();
-		this.preHydrationDeletes.clear();
-	}
-
-	private resolvePreHydrationOrigin(livePath: string): string | null {
-		const mappedOrigin = this.pendingRenameOrigins.get(livePath);
-		if (mappedOrigin !== undefined) {
-			return mappedOrigin;
-		}
-		if (!this.preHydrationDeletes.has(livePath) && !this.pendingRenames.has(livePath)) {
-			return livePath;
-		}
-		return null;
-	}
-
 	private queuePut(entry: BodyScanCacheEntry): void {
 		this.pendingDeletes.delete(entry.path);
 		this.pendingPuts.set(entry.path, {
@@ -715,6 +705,9 @@ export class BodyScanCache {
 			bodyDigest: entry.bodyDigest,
 			inlineProperties: entry.inlineProperties,
 			tasks: entry.tasks,
+			...(entry.exportedCodeblocks.length > 0
+				? { exportedCodeblocks: entry.exportedCodeblocks }
+				: {}),
 		});
 		this.scheduleFlush();
 	}

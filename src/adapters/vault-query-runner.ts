@@ -13,6 +13,7 @@ import {
 } from '@core/search';
 import { HOST_QUERY_KEY, type VaultQueryMatch } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
+import { resolveQueryBatchImports } from './export-consumer-helpers';
 import { createMemoizedLinkResolver } from './link-resolver-memo';
 import { markSensitive } from './logger-format';
 import { runGraphMultiWavePass } from './vault-query-graph-waves';
@@ -130,6 +131,13 @@ export async function runVaultQuery(
 		if (!priorName.startsWith('◊')) userKnownQueryNames.add(priorName);
 	}
 
+	const resolvedImports = await resolveQueryBatchImports(
+		sanitizedEntries,
+		options?.imports,
+		options?.exportValueCache,
+		rawRefTimeMs,
+	);
+
 	const prelimCompiled: Array<{
 		readonly name: string;
 		readonly rawInput: string;
@@ -153,6 +161,7 @@ export async function runVaultQuery(
 				rawRefTimeMs,
 				queryHostDoc,
 				isInternal ? undefined : userKnownQueryNames,
+				resolvedImports,
 			),
 		});
 	}

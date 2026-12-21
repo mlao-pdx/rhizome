@@ -189,7 +189,7 @@ Open task host: Atlas
 Linked upstream: Borealis
 ```
 
-You can also point a link arrow directly at `this` (`links -> this`) or at an earlier query (`links -> query.open_backlink_tasks`).
+You can also point a link arrow directly at `this` (`links -> this`) or at an earlier query (`links -> query.open_backlink_tasks`), and compare fields against exported values from other codeblocks via `@import.<path>` (`.due <= @import.project.cutoff`; see [Exports and imports](exports-and-imports.md)).
 
 ---
 
@@ -242,6 +242,7 @@ Long-term synaptic plasticity strengthens memory consolidation during sleep. #ne
 | `.status == active` (unquoted text)       | Quoted text: `.status == "active"`                |
 | `tag:project`                             | `#project`                                        |
 | `@this` or `@query.tasks`                 | Bare `this` and `query.tasks`                     |
+| `@export.cutoff`                          | Top-level `{% export ... %}` and `@import.cutoff` |
 | `file.ext`, `file.ctime`, `file.mtime`    | `file.extension`, `file.created`, `file.modified` |
 | `\| where: .status, "open"`               | `\| where: (.status == "open")`                   |
 | `\| find: (.status == "open")`            | `\| where: (.status == "open") \| first`          |

@@ -19,6 +19,7 @@ import {
 import { executeRosterNudgePass } from './active-query-nudge';
 import type { BacklinkIndex } from './backlink-index';
 import { trackDevPromise } from './dev-quiescence';
+import type { ExportValueCache } from './export-value-cache';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import {
@@ -60,19 +61,17 @@ export class ActiveQueryRoster {
 		private readonly documentCache?: NormalizedDocumentCache,
 		private readonly isIgnoredFile?: (file: TFile) => boolean,
 		private readonly propertyTypeStore?: VaultPropertyTypeStore,
+		private readonly exportValueCache?: ExportValueCache,
 	) {}
 
-	/** Number of currently active reactive query subscriptions. */
 	get size(): number {
 		return this.subscriptions.size;
 	}
 
-	/** Monotonic revision counter bumped whenever vault/metadata state or a nudge/reset pass runs. */
 	get stateRevision(): number {
 		return this.vaultRevision;
 	}
 
-	/** Monotonic revision counter bumped whenever `resetAll()` or `clear()` runs. */
 	get templateRevision(): number {
 		return this.resetRevision;
 	}
@@ -288,6 +287,7 @@ export class ActiveQueryRoster {
 						documentCache: this.documentCache,
 						isIgnoredFile: this.isIgnoredFile,
 						propertyTypeStore: this.propertyTypeStore,
+						exportValueCache: this.exportValueCache,
 						subscriptions: this.subscriptions,
 						groupObservedRevisions: this.groupObservedRevisions,
 						getRenameRevision: () => this.renameRevision,

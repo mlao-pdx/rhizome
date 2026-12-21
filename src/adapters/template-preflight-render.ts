@@ -15,6 +15,7 @@ import {
 } from '@core/templates';
 import type { ContentPort } from '@ports/content-port';
 import type RhizomePlugin from '../main';
+import { collectParsedTemplateImportSegments } from './export-consumer-helpers';
 import type { TemplatePreflightOptions, TemplatePreflightSessionInput } from './template-preflight';
 import { resolveVaultHostMatch } from './template-session';
 
@@ -62,6 +63,12 @@ export async function renderPreflightTemplateBlock(
 		(effectiveTrigger === 'atCursor' &&
 			params.enableTargetStaging !== true &&
 			params.activeBaseDoc == null);
+	const importSegs = collectParsedTemplateImportSegments(block.source, parsed);
+	if (importSegs.length > 0) {
+		await plugin.exportValueCache?.ensureForImportSegments(importSegs, session.referenceTimeMs);
+	}
+	const importSnapshot =
+		importSegs.length > 0 ? plugin.exportValueCache?.buildTemplateImportSnapshot() : undefined;
 	return renderPreparsedRhizomeTemplate(block.source, parsed, {
 		folders: session.folderConfig,
 		fromPath: block.fromPath,
@@ -124,6 +131,7 @@ export async function renderPreflightTemplateBlock(
 			blockIndex: params.blockIndex,
 			claimRegistry: params.claimRegistry,
 			resolvedConfig: session.resolvedConfig,
+			...(importSnapshot !== undefined ? { importSnapshot } : {}),
 			resolveLinkPath: (rawTarget, linkSourcePath) =>
 				plugin.app.metadataCache.getFirstLinkpathDest?.(rawTarget, linkSourcePath)?.path ??
 				null,

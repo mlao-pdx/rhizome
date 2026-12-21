@@ -391,6 +391,7 @@ export function extractUnassignedTargetExpectations(
 			case 'regex':
 			case 'subject':
 			case 'uncertain':
+			case 'import':
 				return;
 		}
 	};

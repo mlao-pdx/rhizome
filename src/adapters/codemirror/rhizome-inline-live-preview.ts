@@ -18,7 +18,13 @@ import {
 } from '@codemirror/view';
 import { type App, editorInfoField, editorLivePreviewField } from 'obsidian';
 import { evaluateInlineRhizomeExpression } from '@core/templates';
+import type { ExportValueCache } from '../export-value-cache';
 import type { InlineHostResolver } from '../inline-host-resolver';
+import {
+	bindLivePreviewInlineImports,
+	collectInlineExpressionsImportSegments,
+	type InlineImportCoordinator,
+} from '../inline-import-coordinator';
 import { resolveEditorHostFile } from './rhizome-analysis-cache';
 import {
 	attachIdempotentCompositionListeners,
@@ -95,29 +101,29 @@ function computeLivePreviewDecorations(
 	state: EditorState,
 	app: App,
 	inlineHostResolver: InlineHostResolver,
+	exportValueCache?: ExportValueCache,
 ): DecorationSet {
-	if (!isLivePreviewActive(state)) {
-		return Decoration.none;
-	}
+	if (!isLivePreviewActive(state)) return Decoration.none;
 	const spans = getCachedRhizomeInlineSpans(state.doc);
-	if (spans.length === 0) {
-		return Decoration.none;
-	}
+	if (spans.length === 0) return Decoration.none;
 
 	const sourcePath = resolveStateSourcePath(state);
 	const resolvedHost = inlineHostResolver.resolveSync(sourcePath);
 	const baseRuntimeCtx = inlineHostResolver.buildRuntimeContext(sourcePath, 0);
+	const hasAnyAtImport = spans.some((s) => s.expr.includes('@import'));
+	const importSnapshot = hasAnyAtImport
+		? exportValueCache?.buildTemplateImportSnapshot()
+		: undefined;
 	const items: Array<Range<Decoration>> = [];
 
 	for (let i = 0; i < spans.length; i++) {
 		const span = spans[i]!;
-		if (selectionTouchesRange(state, span.spanFrom, span.spanTo)) {
-			continue;
-		}
+		if (selectionTouchesRange(state, span.spanFrom, span.spanTo)) continue;
 		const runtimeCtx = {
 			...baseRuntimeCtx,
 			headingLevel: span.headingLevel,
 			inlineSpanOrdinal: i,
+			...(importSnapshot !== undefined ? { importSnapshot } : {}),
 		};
 		const evalResult = evaluateInlineRhizomeExpression(
 			span.expr,
@@ -162,11 +168,18 @@ export function createInlineLivePreviewExtension(
 	inlineHostResolver: InlineHostResolver,
 	configRefreshEffect?: StateEffectType<void>,
 	waitForVaultReady?: (signal?: AbortSignal) => Promise<void>,
+	exportValueCache?: ExportValueCache,
+	inlineImportCoordinator?: InlineImportCoordinator,
 ): Extension {
 	const inlineLivePreviewField = StateField.define<InlineLivePreviewFieldValue>({
 		create(state) {
 			return {
-				decorations: computeLivePreviewDecorations(state, app, inlineHostResolver),
+				decorations: computeLivePreviewDecorations(
+					state,
+					app,
+					inlineHostResolver,
+					exportValueCache,
+				),
 				compositionFrozen: false,
 			};
 		},
@@ -226,7 +239,12 @@ export function createInlineLivePreviewExtension(
 			}
 
 			return {
-				decorations: computeLivePreviewDecorations(tr.state, app, inlineHostResolver),
+				decorations: computeLivePreviewDecorations(
+					tr.state,
+					app,
+					inlineHostResolver,
+					exportValueCache,
+				),
 				compositionFrozen,
 			};
 		},
@@ -241,7 +259,9 @@ export function createInlineLivePreviewExtension(
 			private readonly view: EditorView;
 			private readonly abortController = new AbortController();
 			private subscribedPath = '';
+			private subscribedImportsKey = '';
 			private unsubscribeHost: (() => void) | null = null;
+			private unsubscribeImports: (() => void) | null = null;
 			private cleanupComposition: (() => void) | null = null;
 
 			constructor(view: EditorView) {
@@ -270,12 +290,31 @@ export function createInlineLivePreviewExtension(
 				this.abortController.abort();
 				this.unsubscribeHost?.();
 				this.unsubscribeHost = null;
+				this.unsubscribeImports?.();
+				this.unsubscribeImports = null;
 				this.cleanupComposition?.();
 				this.cleanupComposition = null;
 			}
 
 			private syncSubscription(): void {
-				const hasInlineSpans = getCachedRhizomeInlineSpans(this.view.state.doc).length > 0;
+				const spans = getCachedRhizomeInlineSpans(this.view.state.doc);
+				const hasInlineSpans = spans.length > 0;
+				const importSegs = hasInlineSpans
+					? collectInlineExpressionsImportSegments(spans.map((s) => s.expr))
+					: [];
+				const nextImportsKey = importSegs.map((s) => s.join('\0')).join('\n');
+				if (nextImportsKey !== this.subscribedImportsKey) {
+					this.unsubscribeImports?.();
+					this.unsubscribeImports = bindLivePreviewInlineImports(
+						importSegs,
+						exportValueCache,
+						inlineImportCoordinator,
+						this.abortController.signal,
+						() =>
+							this.view.dispatch({ effects: hostInlineRefreshEffect.of(undefined) }),
+					);
+					this.subscribedImportsKey = nextImportsKey;
+				}
 				const nextPath = hasInlineSpans
 					? (resolveEditorHostFile(this.view)?.path ?? '')
 					: '';

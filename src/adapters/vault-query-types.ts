@@ -1,8 +1,14 @@
 import type { App, TFile } from 'obsidian';
-import type { NormalizedDocument, PropertyTypeRegistry, ResolvedEngineConfig } from '@core/search';
+import type {
+	NormalizedDocument,
+	PropertyTypeRegistry,
+	QueryImportsMap,
+	ResolvedEngineConfig,
+} from '@core/search';
 import type { VaultQueryMatch } from '@core/templates';
 import type { BacklinkIndex, BacklinkSnapshot } from './backlink-index';
 import type { BodyScanCache } from './body-scan-cache';
+import type { ExportValueCache } from './export-value-cache';
 import type { DocumentCacheStats, NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 
@@ -33,6 +39,8 @@ export interface VaultQueryOptions {
 	readonly bodyScanCache?: BodyScanCache | undefined;
 	readonly backlinkIndex?: BacklinkIndex | undefined;
 	readonly propertyTypeStore?: VaultPropertyTypeStore | undefined;
+	readonly exportValueCache?: ExportValueCache | undefined;
+	readonly imports?: QueryImportsMap | undefined;
 	readonly reconciledStats?: DocumentCacheStats | undefined;
 	readonly reconcileDurationMs?: number | undefined;
 	readonly onUnchangedPayload?:

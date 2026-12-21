@@ -41,6 +41,7 @@ export interface RenderParsedTemplateOptions {
 		| undefined;
 	readonly staticQueriesPrevalidated?: boolean | undefined;
 	readonly telemetry?: RenderTelemetryCollector | undefined;
+	readonly silentOutput?: boolean | undefined;
 }
 
 export interface PreparedPass2Queries {
