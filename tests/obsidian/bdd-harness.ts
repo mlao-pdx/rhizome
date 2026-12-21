@@ -20,6 +20,7 @@ import type {
 	BddEditorInspectionOutput,
 	BddInlinePropertiesSidebarReport,
 	BddNoteDomSnapshot,
+	BddPlotScrubOutput,
 	BddQuerySnapshot,
 } from './probes/bdd-assertions';
 import type { BddCdpInput, BddCdpInputOutput } from './probes/bdd-cdp-input';
@@ -151,6 +152,40 @@ export async function inspectInlinePropertiesSidebarDom(): Promise<BddInlineProp
 		);
 	}
 	return env.data.sidebar;
+}
+
+export async function scrubScenarioPlot(
+	notePath: string,
+	ratio: number,
+): Promise<BddPlotScrubOutput> {
+	const env = await runProbe<BddAssertionsOutput>('bdd-assertions', {
+		action: 'scrubPlot',
+		path: notePath,
+		ratio,
+	} satisfies BddAssertionsInput);
+	if (!env.ok || env.data.action !== 'scrubPlot') {
+		throw new Error(
+			!env.ok
+				? `bdd-assertions failed [${env.error.code}]: ${env.error.message}`
+				: 'Unexpected bdd-assertions response variant.',
+		);
+	}
+	return env.data;
+}
+
+export async function clickScenarioDriverLink(notePath: string, href: string): Promise<void> {
+	const env = await runProbe<BddAssertionsOutput>('bdd-assertions', {
+		action: 'clickDriverLink',
+		path: notePath,
+		href,
+	} satisfies BddAssertionsInput);
+	if (!env.ok || env.data.action !== 'clickDriverLink') {
+		throw new Error(
+			!env.ok
+				? `bdd-assertions failed [${env.error.code}]: ${env.error.message}`
+				: 'Unexpected bdd-assertions response variant.',
+		);
+	}
 }
 
 /** Triggers an Obsidian command by ID via `obsidian-ctl` and settles the plugin. */

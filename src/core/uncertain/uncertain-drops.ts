@@ -316,6 +316,8 @@ export function createSampleProvenanceSource(params: {
 	readonly label: string;
 	readonly docPath?: string | null;
 	readonly propOrVar?: string | null;
+	readonly sketchBase64?: string | null;
+	readonly bernoulliProb?: number | null;
 	readonly itemCount?: number;
 }): UncertainLeafSource {
 	return Object.freeze({
@@ -326,6 +328,8 @@ export function createSampleProvenanceSource(params: {
 		propOrVar: params.propOrVar ?? null,
 		approxVariance: Math.max(1e-12, computeSampleVariance(params.samples)),
 		spec: null,
+		sketchBase64: params.sketchBase64 ?? null,
+		bernoulliProb: params.bernoulliProb ?? null,
 		itemCount: params.itemCount ?? 1,
 	});
 }

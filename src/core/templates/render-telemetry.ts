@@ -41,6 +41,11 @@ function isRenderTagTemplate(tpl: Template): boolean {
  * character deltas emitted per AST node onto `'root'` and `'layout'` `BoundedEmitter`s and
  * capture the active `{% render %}` call-site chain if a runtime error is thrown inside a partial.
  */
+export interface UncertainIfBranchTelemetry {
+	readonly label: string;
+	readonly share: number;
+}
+
 export class RenderTelemetryCollector {
 	public readonly rootNodeChars = new Map<string, number>();
 	public readonly layoutStoreNodeChars = new Map<string, number>();
@@ -50,6 +55,15 @@ export class RenderTelemetryCollector {
 		readonly label: string;
 		readonly count: number;
 	}> = [];
+	public readonly uncertainIfByNodeKey = new Map<string, readonly UncertainIfBranchTelemetry[]>();
+
+	public recordUncertainIfBranches(
+		nodeKey: string,
+		branches: readonly UncertainIfBranchTelemetry[],
+	): void {
+		if (!nodeKey || branches.length === 0) return;
+		this.uncertainIfByNodeKey.set(nodeKey, Object.freeze([...branches]));
+	}
 
 	public recordChars(kind: 'root' | 'layout', nodeKey: string, delta: number): void {
 		if (delta <= 0) {

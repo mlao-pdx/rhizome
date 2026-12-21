@@ -17,6 +17,8 @@ export interface UncertainLeafSource {
 	readonly propOrVar: string | null;
 	readonly approxVariance: number;
 	readonly spec: UncertainSpec | null;
+	readonly sketchBase64?: string | null;
+	readonly bernoulliProb?: number | null;
 	readonly itemCount: number;
 }
 

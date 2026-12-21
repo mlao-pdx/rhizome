@@ -1,5 +1,6 @@
 import type { NormalizedDocument } from '@core/search';
 import {
+	buildUncertainSampleSkewBanner,
 	type ExtractedQueryBlock,
 	isQueryDiagnosticCode,
 	type ParsedRhizomeTemplate,
@@ -212,10 +213,14 @@ export async function evaluateSamplePass2Workbench(
 			pass2Res,
 			params.isTemplatePreview,
 		);
+	const skewBanner = effectiveResult.ok
+		? buildUncertainSampleSkewBanner(mount.source, effectiveResult.markdown, combinedMetrics)
+		: '';
 	const previewMarkdown = composeSamplePreviewMarkdown(
 		effectiveResult,
 		frontmatterCalloutMarkdown,
 		params.parsed.env.fileLineOffsets,
+		skewBanner,
 	);
 	const assembled = assembleExplainStackMarkdown({
 		plugin: mount.plugin,

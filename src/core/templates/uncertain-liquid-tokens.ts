@@ -25,6 +25,18 @@ import {
 import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
 import { isPromiseLike } from './rhizome-sync-eval';
 import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
+import { TEMPLATE_TARGET_STATE_SYMBOL } from './types';
+
+function readContextSourcePath(ctx: Context): string | null {
+	const cand = (ctx as unknown as { globals?: Record<PropertyKey, unknown> }).globals?.[
+		TEMPLATE_TARGET_STATE_SYMBOL
+	];
+	if (cand && typeof cand === 'object' && 'sourcePath' in cand) {
+		const sp = (cand as { sourcePath?: unknown }).sourcePath;
+		return typeof sp === 'string' && sp.length > 0 ? sp : null;
+	}
+	return null;
+}
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 import {
 	attachUncertainSeedState,
@@ -157,6 +169,7 @@ export class UncertainLiteralExpression extends Expression {
 		}
 
 		const { timeZone, referenceTimeMs, language } = readContextTemporalMeta(ctx);
+		const hostDocPath = readContextSourcePath(ctx);
 		const seedTuple = nextUncertainLocalOrInlineSeed(ctx, this);
 
 		if (this.arity === 1 && this.isPercentEvent) {
@@ -181,6 +194,7 @@ export class UncertainLiteralExpression extends Expression {
 				referenceTimeMs,
 				...(language ? { language } : {}),
 				label: this.raw,
+				docPath: hostDocPath,
 			});
 		}
 
@@ -282,6 +296,7 @@ export class UncertainLiteralExpression extends Expression {
 			referenceTimeMs,
 			...(language ? { language } : {}),
 			label: this.raw,
+			docPath: hostDocPath,
 		});
 	}
 }

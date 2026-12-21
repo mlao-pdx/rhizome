@@ -1,6 +1,7 @@
 import { formatInlineCode } from '@core/search';
 import type { Tag, Template } from 'liquidjs';
 import type { QuerySampleMetrics } from '../query-sampler';
+import { formatAstNodeKey } from '../render-limits';
 import { explainLiquidPipelineStages } from './expression-explainer';
 import type { ExplainListItem } from './list-formatter';
 import { formatNodeSizeBadge, resolveQueryScaleFactor } from './size-badge';
@@ -79,6 +80,13 @@ export function buildControlFlowStepItem(
 			}[];
 			readonly elseTemplates?: Template[];
 		};
+		const nodeKey = formatAstNodeKey(tpl);
+		const uncertainTele =
+			nodeKey && ctx.telemetry ? ctx.telemetry.uncertainIfByNodeKey.get(nodeKey) : undefined;
+		if (uncertainTele && uncertainTele.length > 0) {
+			ctx.concepts.add('uncertain-ranges');
+			ctx.concepts.add('uncertain-thresholds');
+		}
 		const branchItems: ExplainListItem[] = (condTag.branches ?? []).map((b, bIdx) => {
 			const pipe = explainLiquidPipelineStages(
 				b.value,
@@ -93,10 +101,15 @@ export function buildControlFlowStepItem(
 				condScope,
 				childBlockOverrides,
 			);
+			const teleShare = uncertainTele?.[bIdx];
+			const shareBadge =
+				teleShare !== undefined
+					? ` (\`${String(Math.round(teleShare.share * 1000) / 10)}%\` of scenarios)`
+					: '';
 			const label =
 				bIdx === 0
-					? `**When ${pipe.sourceCode} matches**:`
-					: `**Otherwise when ${pipe.sourceCode} matches (\`{% elsif %}\`)**:`;
+					? `**When ${pipe.sourceCode} matches${shareBadge}**:`
+					: `**Otherwise when ${pipe.sourceCode} matches (\`{% elsif %}\`)${shareBadge}**:`;
 			return {
 				lead: label,
 				...(inner.length > 0 ? { blocks: [{ kind: 'ordered-list', items: inner }] } : {}),
@@ -111,12 +124,25 @@ export function buildControlFlowStepItem(
 				condScope,
 				childBlockOverrides,
 			);
+			const elseTele = uncertainTele?.[(condTag.branches ?? []).length];
+			const elseBadge =
+				elseTele !== undefined
+					? ` (\`${String(Math.round(elseTele.share * 1000) / 10)}%\` of scenarios)`
+					: '';
 			branchItems.push({
-				lead: '**Otherwise (`{% else %}`)**:',
+				lead: `**Otherwise (\`{% else %}\`)${elseBadge}**:`,
 				...(elseInner.length > 0
 					? { blocks: [{ kind: 'ordered-list', items: elseInner }] }
 					: {}),
 			});
+		}
+		if (uncertainTele && uncertainTele.length > 0) {
+			return {
+				lead: `**Scenario-muxed branch on ${headerCode}**${defaultBadge} (splits \`2,000\` scenarios across active outcomes):`,
+				...(branchItems.length > 0
+					? { blocks: [{ kind: 'ordered-list', items: branchItems }] }
+					: {}),
+			};
 		}
 		const noElseNote = hasElse ? '' : ' (emits nothing when false)';
 		return {

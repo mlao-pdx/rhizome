@@ -397,7 +397,9 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 			referenceTimeMs: REF_MS,
 			timeZone: 'UTC',
 		});
-		expect(inlineBareBool).toEqual({ ok: true, markdown: '75%' });
+		expect(inlineBareBool.ok).toBe(true);
+		expect(inlineBareBool.ok ? inlineBareBool.markdown : '').toContain('rhizome-cmp');
+		expect(inlineBareBool.ok ? inlineBareBool.markdown : '').toContain('75%');
 
 		const inlineBareRange = evaluateInlineRhizomeExpression('~10, 30~', null, {
 			inlineSpanOrdinal: 2,

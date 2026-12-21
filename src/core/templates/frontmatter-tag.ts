@@ -336,6 +336,7 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 					nextFrontmatter,
 					state.renderBudget.maxOutputChars,
 				);
+				applyFrontmatterMutation(state, nextFrontmatter);
 			} catch (err: unknown) {
 				const msg = err instanceof Error ? err.message : String(err);
 				const customHint = (err as { hint?: unknown }).hint;
@@ -353,8 +354,6 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 					}),
 				);
 			}
-
-			applyFrontmatterMutation(state, nextFrontmatter);
 		}
 
 		public *arguments(): IterableIterator<ValueToken> {

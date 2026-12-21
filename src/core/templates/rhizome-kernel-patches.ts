@@ -57,6 +57,7 @@ import {
 	toRhizomePostfix,
 	UNARY_OP_TRIE,
 } from './rhizome-operators';
+import { SYNC_ARG_FILTER_NAMES } from './rhizome-sync-eval';
 import {
 	createRhizomeLiquidOperators,
 	readContextLiquidInstance,
@@ -71,37 +72,6 @@ type SyncTrackedTokenizer = Tokenizer & {
 	[INLINE_SYNC_TOKENIZER_SYMBOL]?: boolean;
 	[ACTIVE_SYNC_FILTER_STACK_SYMBOL]?: string[];
 };
-
-const SYNC_ARG_FILTER_NAMES: ReadonlySet<string> = new Set([
-	'where',
-	'reject',
-	'has',
-	'map',
-	'unique',
-	'pick',
-	'sort',
-	'group',
-	'window',
-	'table',
-	'list',
-	'heading',
-	'cumulative',
-	'pivot',
-	'sum',
-	'avg',
-	'min',
-	'max',
-	'estimate',
-	'choose',
-	'wikilink',
-	'embed',
-	'lookup',
-	'targets',
-	'tree',
-	'inside',
-	'encloses',
-	'content',
-]);
 
 /**
  * Marks `tokenizer` as compiling a synchronous inline `◊ ...` expression so Pass 1 immediately

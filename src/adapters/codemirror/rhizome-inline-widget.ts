@@ -9,6 +9,7 @@ import {
 	createInlineStagingElement,
 	populateLivePreviewFromStaging,
 } from '../inline-dom';
+import { hydrateUncertainInteractiveElements } from '../uncertain-plot-hydration';
 
 /**
  * Constructor options for `InlineRhizomeWidget`.
@@ -40,7 +41,7 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 	}
 	return (
 		(target as HTMLElement).closest(
-			'a, button, input, select, textarea, .internal-link, .external-link, .tag',
+			'a, button, input, select, textarea, .internal-link, .external-link, .tag, .rhizome-plot-svg',
 		) !== null
 	);
 }
@@ -174,6 +175,7 @@ export class InlineRhizomeWidget extends WidgetType {
 			}
 			renderChild.containerEl = container;
 			populateLivePreviewFromStaging(container, stagingEl);
+			hydrateUncertainInteractiveElements(container, renderChild, this.app, this.sourcePath);
 			if (typeof view.requestMeasure === 'function') {
 				view.requestMeasure();
 			}

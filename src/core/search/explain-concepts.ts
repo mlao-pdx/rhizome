@@ -18,6 +18,7 @@ export type ExplainConceptKey =
 	| 'uncertain-ranges'
 	| 'uncertain-thresholds'
 	| 'uncertain-estimate'
+	| 'uncertain-drivers'
 	| 'graph-traversal'
 	| 'cross-query-waves'
 	| 'property-coercion'
@@ -37,6 +38,7 @@ export const EXPLAIN_CONCEPT_ORDER: readonly ExplainConceptKey[] = Object.freeze
 	'uncertain-ranges',
 	'uncertain-thresholds',
 	'uncertain-estimate',
+	'uncertain-drivers',
 	'graph-traversal',
 	'cross-query-waves',
 	'property-coercion',

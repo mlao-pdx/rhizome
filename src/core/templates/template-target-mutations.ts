@@ -220,6 +220,14 @@ export function applyFrontmatterMutation(
 	state: TemplateTargetState,
 	nextFrontmatterRaw: Record<string, unknown>,
 ): void {
+	if (state.uncertainBranchDepth > 0) {
+		const err = new Error(
+			"'{% frontmatter %}' cannot execute inside an uncertain '{% if %}' branch.",
+		) as Error & { hint?: string };
+		err.hint =
+			"Collapse the condition with an explicit threshold (e.g. '>= 80%') or assign an uncertain value to a variable and stage it via '{% frontmatter %}' outside the '{% if %}' block.";
+		throw err;
+	}
 	const snapshot = cloneFrozenFrontmatterSnapshot(nextFrontmatterRaw);
 	state.frontmatterRaw = nextFrontmatterRaw;
 	state.frontmatterSnapshot = snapshot;

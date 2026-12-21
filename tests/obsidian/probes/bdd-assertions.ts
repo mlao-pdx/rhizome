@@ -24,6 +24,12 @@ import {
 	inspectInlinePropertiesSidebar,
 } from './bdd-sidebar-helpers';
 import {
+	type BddUncertainVisualsSnapshot,
+	clickDriverLinkByHref,
+	extractUncertainVisualsSnapshot,
+	scrubFirstPlotAtRatio,
+} from './bdd-uncertain-helpers';
+import {
 	assertTestMutationPath,
 	defineProbe,
 	ProbeError,
@@ -33,6 +39,7 @@ import {
 export type {
 	BddCm6Snapshot,
 	BddInlinePropertiesSidebarReport,
+	BddUncertainVisualsSnapshot,
 	InertNestedCodeblockSnapshot,
 	RenderedCodeblockSnapshot,
 	RenderedWorkbenchSnapshot,
@@ -50,6 +57,16 @@ export type BddAssertionsInput =
 	  }
 	| {
 			readonly action: 'inspectInlinePropertiesSidebar';
+	  }
+	| {
+			readonly action: 'scrubPlot';
+			readonly path: string;
+			readonly ratio: number;
+	  }
+	| {
+			readonly action: 'clickDriverLink';
+			readonly path: string;
+			readonly href: string;
 	  }
 	| {
 			readonly action: 'runQuery';
@@ -82,6 +99,7 @@ export interface BddNoteDomSnapshot {
 	readonly inlineBadges: readonly BddRenderedInlineBadgeSnapshot[];
 	readonly activeTooltips: readonly string[];
 	readonly renderedIcons: readonly BddRenderedIconSnapshot[];
+	readonly uncertainVisuals: BddUncertainVisualsSnapshot;
 	readonly leakedRawInlineExpressions: readonly string[];
 	readonly leakedReadingCommentSyntax: readonly string[];
 	readonly cm6: BddCm6Snapshot | null;
@@ -107,11 +125,23 @@ export interface BddInlinePropertiesSidebarSnapshot {
 	readonly sidebar: BddInlinePropertiesSidebarReport;
 }
 
+export interface BddPlotScrubOutput {
+	readonly action: 'scrubPlot';
+	readonly isScrubbing: boolean;
+	readonly readout: string;
+}
+
+export interface BddDriverLinkClickOutput {
+	readonly action: 'clickDriverLink';
+}
+
 /** Union of outputs returned by `bdd-assertions`. */
 export type BddAssertionsOutput =
 	| BddNoteDomSnapshot
 	| BddEditorInspectionOutput
 	| BddInlinePropertiesSidebarSnapshot
+	| BddPlotScrubOutput
+	| BddDriverLinkClickOutput
 	| BddQuerySnapshot;
 
 function resolveModeRootElement(leaf: WorkspaceLeaf, mode: BddViewMode): HTMLElement {
@@ -182,6 +212,28 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			activeMode,
 			cm6: await inspectCm6Snapshot(cmView, cm),
 		};
+	}
+
+	if (input.action === 'scrubPlot' || input.action === 'clickDriverLink') {
+		const safePath = assertTestMutationPath(input.path, app.vault.configDir);
+		const leaf = findScenarioLeafForPath(app, safePath);
+		if (!leaf) {
+			throw new ProbeError('INVALID_INPUT', `No open scenario tab found for "${safePath}".`);
+		}
+		const activeMode = resolveLeafViewMode(leaf);
+		if (activeMode === 'Reading') {
+			await awaitLeafReadingPreviewReady(leaf);
+			await plugin.devFlushAndSettle();
+		}
+		const modeRoot = resolveModeRootElement(leaf, activeMode);
+		if (input.action === 'scrubPlot') {
+			const res = scrubFirstPlotAtRatio(modeRoot, input.ratio);
+			return { action: 'scrubPlot', ...res };
+		}
+		clickDriverLinkByHref(modeRoot, input.href);
+		await new Promise<void>((r) => window.setTimeout(r, 120));
+		await plugin.devFlushAndSettle();
+		return { action: 'clickDriverLink' };
 	}
 
 	if (input.action === 'inspectNoteDom') {
@@ -299,6 +351,7 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineBadges: extractRenderedInlineBadges(modeRoot),
 			activeTooltips: readActiveObsidianTooltips(),
 			renderedIcons,
+			uncertainVisuals: extractUncertainVisualsSnapshot(modeRoot),
 			leakedRawInlineExpressions,
 			leakedReadingCommentSyntax,
 			cm6,

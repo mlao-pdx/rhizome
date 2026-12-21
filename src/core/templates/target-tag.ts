@@ -211,6 +211,18 @@ export function registerTargetTag(liquid: Liquid, getBinding: () => QueryTagBind
 				return;
 			}
 			const state = readTemplateTargetState(ctx);
+			if (state && state.uncertainBranchDepth > 0) {
+				throw new TaggedTemplateDiagnosticError(
+					Object.freeze({
+						code: 'TEMPLATE_RENDER_ERROR',
+						severity: 'error',
+						issue: "'{% target %}' cannot execute inside an uncertain '{% if %}' branch.",
+						hint: "Collapse the condition with an explicit threshold (e.g. '>= 80%') before choosing a deterministic target note.",
+						span: this.headerSpan,
+						file: this.externalFile,
+					}),
+				);
+			}
 			if (state?.lockTargetPath === true) {
 				state.targetReached = true;
 				return;

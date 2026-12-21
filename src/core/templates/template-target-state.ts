@@ -107,6 +107,7 @@ export interface TemplateTargetState {
 	targetMode: NormalizedTargetMode;
 	targetMarkers: readonly string[] | null;
 	targetSkipped: boolean;
+	uncertainBranchDepth: number;
 	existingBaseDoc: NormalizedDocument | null;
 	frontmatterRaw: Record<string, unknown>;
 	frontmatterSnapshot: Readonly<Record<string, unknown>>;
@@ -230,6 +231,7 @@ export function attachTemplateTargetState(
 		targetMode: DEFAULT_TARGET_MODE,
 		targetMarkers: null,
 		targetSkipped: false,
+		uncertainBranchDepth: 0,
 		existingBaseDoc,
 		frontmatterRaw,
 		frontmatterSnapshot,

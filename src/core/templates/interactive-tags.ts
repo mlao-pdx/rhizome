@@ -258,8 +258,20 @@ export function registerInteractiveTags(liquid: Liquid, getBinding: () => QueryT
 		}
 
 		public render(ctx: Context): Promise<void> | void {
-			const state = this.fields.length > 0 ? readTemplateTargetState(ctx) : null;
-			if (state === null || state.isReactive) return;
+			const state = readTemplateTargetState(ctx);
+			if (state && state.uncertainBranchDepth > 0) {
+				throw new TaggedTemplateDiagnosticError(
+					Object.freeze({
+						code: 'TEMPLATE_RENDER_ERROR',
+						severity: 'error',
+						issue: "'{% prompt %}' cannot execute inside an uncertain '{% if %}' branch.",
+						hint: "Move '{% prompt %}' outside the uncertain '{% if %}' block or collapse the condition with an explicit threshold (e.g. '>= 80%').",
+						span: this.loc.span,
+						file: this.loc.file,
+					}),
+				);
+			}
+			if (this.fields.length === 0 || state === null || state.isReactive) return;
 			return executePromptTagPass2(this.fields, ctx, state, this.loc);
 		}
 
@@ -281,8 +293,20 @@ export function registerInteractiveTags(liquid: Liquid, getBinding: () => QueryT
 		}
 
 		public render(ctx: Context): Promise<void> | void {
-			const state = this.items.length > 0 ? readTemplateTargetState(ctx) : null;
-			if (state === null || state.isReactive) return;
+			const state = readTemplateTargetState(ctx);
+			if (state && state.uncertainBranchDepth > 0) {
+				throw new TaggedTemplateDiagnosticError(
+					Object.freeze({
+						code: 'TEMPLATE_RENDER_ERROR',
+						severity: 'error',
+						issue: "'{% suggest %}' cannot execute inside an uncertain '{% if %}' branch.",
+						hint: "Move '{% suggest %}' outside the uncertain '{% if %}' block or collapse the condition with an explicit threshold (e.g. '>= 80%').",
+						span: this.loc.span,
+						file: this.loc.file,
+					}),
+				);
+			}
+			if (this.items.length === 0 || state === null || state.isReactive) return;
 			return executeSuggestTagPass2(this.items, this.multipleExpr, ctx, state, this.loc);
 		}
 

@@ -36,6 +36,7 @@ import {
 } from './codeblock-render-cache';
 import type { DevTrackedCycle } from './dev-quiescence';
 import { processRhizomeSampleCodeBlock } from './rhizome-sample-workbench';
+import { hydrateUncertainInteractiveElements } from './uncertain-plot-hydration';
 
 export {
 	countExtractedQueryRecords,
@@ -79,14 +80,10 @@ function createRhizomeFlavorStrategy(
 	} | null> => {
 		if (!mount.isCurrent(generation, cycleSignal)) return null;
 		const renderChild = resetContainerAndAttachChild();
+		const srcPath = mount.getSourcePath();
 		const startedAt = Date.now();
-		await MarkdownRenderer.render(
-			mount.plugin.app,
-			markdown,
-			mount.el,
-			mount.getSourcePath(),
-			renderChild,
-		);
+		await MarkdownRenderer.render(mount.plugin.app, markdown, mount.el, srcPath, renderChild);
+		hydrateUncertainInteractiveElements(mount.el, renderChild, mount.plugin.app, srcPath);
 		const markdownRenderMs = Math.max(0, Date.now() - startedAt);
 		return mount.isCurrent(generation, cycleSignal) ? { markdownRenderMs, renderChild } : null;
 	};

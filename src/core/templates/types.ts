@@ -155,15 +155,10 @@ export type TemplateTrigger = 'newNote' | 'atCursor' | 'dynamicCodeblock';
  */
 export type RenderBudgetKind = 'interactive' | 'longForm';
 
-/**
- * Resolved Pass 2 render budget tier after platform scaling (`'interactive'`, `'mobile'`, or `'desktop'`).
- */
+/** Resolved Pass 2 render budget tier (`'interactive'`, `'mobile'`, or `'desktop'`). */
 export type RenderBudgetTier = 'interactive' | 'mobile' | 'desktop';
 
-/**
- * Frozen Pass 2 execution ceilings governing wall-clock render time, LiquidJS filter
- * memory allocation units, and UTF-16 output character count.
- */
+/** Frozen Pass 2 execution ceilings governing render time, filter memory, and output characters. */
 export interface RenderBudget {
 	readonly kind: RenderBudgetKind;
 	readonly tier: RenderBudgetTier;
@@ -188,6 +183,7 @@ export const CURSOR_TRACKING_EMITTER_SYMBOL = Symbol.for('rhizome.cursorTracking
  * Symbol branding anonymous `{% layout %}` store chunks that carry deferred `{% cursor %}` ranges.
  */
 export const CURSOR_ANNOTATED_CHUNK_SYMBOL = Symbol.for('rhizome.cursorAnnotatedChunk');
+export const CUSTOM_REACTIVE_OUTPUT_SYMBOL = Symbol.for('rhizome.customReactiveOutput');
 
 /**
  * Post-creation tab behavior for a `"newNote"` template block, controlled on the opening
@@ -315,6 +311,8 @@ export type TemplateDiagnosticCode =
 	| 'ICON_FALLBACK_WARNING'
 	| 'CONTENT_TRANSCLUSION_WARNING'
 	| 'CONTENT_INLINE_WARNING'
+	| 'DIST_HYDRATION_WARNING'
+	| 'CMP_HYDRATION_WARNING'
 	| 'WARN_GRAIN_MISMATCH_EQ'
 	| 'WARN_CONTRADICTORY_NULL_CHECK'
 	| 'WARN_REDUNDANT_NULL_CHECK'

@@ -1,3 +1,4 @@
+import type { ExplainConceptKey } from '@core/search';
 import type { FilterStageDescriptor } from './filter-descriptions';
 
 function mk(title: string, detail: string, inlineSummary: string): FilterStageDescriptor {
@@ -7,7 +8,57 @@ function mk(title: string, detail: string, inlineSummary: string): FilterStageDe
 export function describeSecondaryFilterStage(
 	name: string,
 	argsCode: string,
+	concepts?: Set<ExplainConceptKey>,
 ): FilterStageDescriptor {
+	if (name === 'plot') {
+		concepts?.add('uncertain-ranges');
+		return mk(
+			'Render probability distribution chart (`plot`)',
+			argsCode
+				? `Renders an interactive density & cumulative probability chart (${argsCode}).`
+				: 'Renders an interactive density & cumulative probability chart.',
+			argsCode
+				? `renders probability distribution chart (${argsCode})`
+				: 'renders probability distribution chart (`plot`)',
+		);
+	}
+	if (name === 'drivers') {
+		concepts?.add('uncertain-ranges');
+		concepts?.add('uncertain-drivers');
+		return mk(
+			'Analyze uncertainty drivers (`drivers`)',
+			argsCode
+				? `Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing (${argsCode}).`
+				: 'Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing.',
+			argsCode
+				? `ranks sensitivity drivers (${argsCode})`
+				: 'ranks sensitivity drivers (`drivers`)',
+		);
+	}
+	if (name === 'dist') {
+		concepts?.add('uncertain-ranges');
+		return mk(
+			'Hydrate distribution sketch (`dist`)',
+			argsCode
+				? `Reconstructs an uncertain distribution from a 32-byte Base64 quantile sketch (${argsCode}).`
+				: 'Reconstructs an uncertain distribution from a 32-byte Base64 quantile sketch.',
+			argsCode
+				? `hydrates Base64 distribution sketch (${argsCode})`
+				: 'hydrates Base64 distribution sketch (`dist`)',
+		);
+	}
+	if (name === 'cmp') {
+		concepts?.add('uncertain-thresholds');
+		return mk(
+			'Hydrate uncertain comparison (`cmp`)',
+			argsCode
+				? `Reconstructs a 4-bucket uncertain comparison result (${argsCode}).`
+				: 'Reconstructs a 4-bucket uncertain comparison result.',
+			argsCode
+				? `hydrates uncertain comparison (${argsCode})`
+				: 'hydrates uncertain comparison (`cmp`)',
+		);
+	}
 	const simpleMap: Readonly<Record<string, readonly [string, string, string]>> = {
 		number: [
 			'Format number (`number`)',

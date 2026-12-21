@@ -19,6 +19,8 @@ nav = [
     { "Filter syntax" = "reference/filter-syntax.md" },
     { "Sets, ranges, and intervals" = "reference/sets-and-intervals.md" },
     { "Nullable comparison operators" = "reference/nullable-operators.md" },
+    { "Uncertain values and forecasting" = "reference/uncertain-values-and-forecasting.md" },
+    { "Uncertain visualizations and sensitivity drivers" = "reference/uncertain-visualizations-and-drivers.md" },
     { "Codeblocks and inline expressions" = "reference/codeblocks-and-inline-expressions.md" },
     { "Variables and system values" = "reference/variables-and-system-values.md" },
     { "Template tags" = "reference/template-tags.md" },
@@ -31,6 +33,8 @@ nav = [
     { "Why intervals and sets separate ==, in, and overlaps" = "explanation/intervals-and-containment.md" },
     { "Why inline properties use comments" = "explanation/why-inline-properties-use-comments.md" },
     { "Reading sample walkthroughs" = "explanation/reading-sample-walkthroughs.md" },
+    { "Estimating with calibrated ranges" = "explanation/estimating-with-ranges.md" },
+    { "Reading forecast charts and sensitivity drivers" = "explanation/reading-forecast-charts-and-drivers.md" },
   ] },
 ]
 

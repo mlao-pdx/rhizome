@@ -1,3 +1,38 @@
+export const SYNC_ARG_FILTER_NAMES: ReadonlySet<string> = new Set([
+	'where',
+	'reject',
+	'has',
+	'map',
+	'unique',
+	'pick',
+	'sort',
+	'group',
+	'window',
+	'table',
+	'list',
+	'heading',
+	'cumulative',
+	'pivot',
+	'sum',
+	'avg',
+	'min',
+	'max',
+	'estimate',
+	'choose',
+	'dist',
+	'cmp',
+	'plot',
+	'drivers',
+	'wikilink',
+	'embed',
+	'lookup',
+	'targets',
+	'tree',
+	'inside',
+	'encloses',
+	'content',
+]);
+
 const ASYNC_BOUNDARY_MARKER = Symbol.for('rhizome.syncEvalAsyncBoundary');
 
 /** Runtime type guard matching LiquidJS's internal `isPromise` check. */

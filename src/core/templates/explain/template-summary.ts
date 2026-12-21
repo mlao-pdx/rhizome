@@ -24,6 +24,8 @@ interface DiscoveredTemplateShapes {
 	readonly emitsEmbeds: boolean;
 	readonly emitsIcons: boolean;
 	readonly emitsContent: boolean;
+	readonly emitsPlots: boolean;
+	readonly emitsDrivers: boolean;
 	readonly stagesMetadata: boolean;
 	readonly placesCursor: boolean;
 }
@@ -38,6 +40,8 @@ function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateSh
 	let emitsEmbeds = false;
 	let emitsIcons = false;
 	let emitsContent = false;
+	let emitsPlots = false;
+	let emitsDrivers = false;
 	let stagesMetadata = false;
 	let placesCursor = false;
 	const visitedAstFiles = new Set<string>();
@@ -61,6 +65,8 @@ function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateSh
 			else if (n === 'embed') emitsEmbeds = true;
 			else if (n === 'icon') emitsIcons = true;
 			else if (n === 'content') emitsContent = true;
+			else if (n === 'plot') emitsPlots = true;
+			else if (n === 'drivers') emitsDrivers = true;
 		}
 	};
 
@@ -117,6 +123,8 @@ function scanTemplateShapes(parsed: ParsedRhizomeTemplate): DiscoveredTemplateSh
 		emitsEmbeds,
 		emitsIcons,
 		emitsContent,
+		emitsPlots,
+		emitsDrivers,
 		stagesMetadata,
 		placesCursor,
 	};
@@ -255,6 +263,8 @@ export function buildTemplateSummaryParagraph(params: BuildTemplateSummaryParams
 	if (shapes.emitsEmbeds) actions.push('embeds linked vault items');
 	if (shapes.emitsIcons) actions.push('renders theme-aware icons via `| icon`');
 	if (shapes.emitsContent) actions.push('extracts note content via `| content`');
+	if (shapes.emitsPlots) actions.push('renders probability charts via `| plot`');
+	if (shapes.emitsDrivers) actions.push('analyzes sensitivity drivers via `| drivers`');
 	if (shapes.placesCursor) actions.push('marks editor cursor/selection via `{% cursor %}`');
 	if (shapes.partialFiles.length > 0) {
 		actions.push(

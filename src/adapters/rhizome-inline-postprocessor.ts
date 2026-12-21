@@ -20,6 +20,7 @@ import {
 	readAncestorInlineDepth,
 	unwrapStagingToReadingElement,
 } from './inline-dom';
+import { hydrateUncertainInteractiveElements } from './uncertain-plot-hydration';
 
 interface InlineSlotState {
 	readonly expr: string;
@@ -283,6 +284,12 @@ export function processRhizomeInlineSpans(
 			sectionChild.addChild(nextChild);
 			slot.slotRenderChild = nextChild;
 			mountSlotElement(slot, mountedEl, isBlock);
+			hydrateUncertainInteractiveElements(
+				mountedEl,
+				nextChild,
+				plugin.app,
+				currentSourcePath,
+			);
 			slot.lastRenderKey = renderKey;
 		}
 	};

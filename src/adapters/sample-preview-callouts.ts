@@ -140,6 +140,7 @@ export function composeSamplePreviewMarkdown(
 	effectiveResult: TemplateRenderResult,
 	frontmatterCalloutMarkdown: string,
 	fileLineOffsets?: ReadonlyMap<string, number>,
+	uncertainSkewBannerMarkdown = '',
 ): string {
 	if (!effectiveResult.ok) {
 		return buildSamplePreviewFailureCallout(effectiveResult.diagnostics, fileLineOffsets);
@@ -170,7 +171,9 @@ export function composeSamplePreviewMarkdown(
 		bodyPart = effectiveResult.markdown;
 	}
 
-	return [frontmatterCalloutMarkdown, bodyPart].filter((s) => s.length > 0).join('\n\n');
+	return [uncertainSkewBannerMarkdown, frontmatterCalloutMarkdown, bodyPart]
+		.filter((s) => s.length > 0)
+		.join('\n\n');
 }
 
 export interface SampleHeaderSummaryParams {

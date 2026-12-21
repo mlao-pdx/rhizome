@@ -77,10 +77,13 @@ function extractTextInputs(input: unknown): readonly string[] {
 	return [];
 }
 
+const DECORATIVE_RHIZOME_SPAN_RE =
+	/\bclass\s*=\s*(?:"[^"]*\b(?:rhizome-icon|rhizome-dist|rhizome-cmp|rhizome-uncertain-inline)\b[^"]*"|'[^']*\b(?:rhizome-icon|rhizome-dist|rhizome-cmp|rhizome-uncertain-inline)\b[^']*')/i;
+
 function isSpanOpenAt(
 	text: string,
 	idx: number,
-): { readonly endOfTag: number; readonly isRhizomeIcon: boolean } | null {
+): { readonly endOfTag: number; readonly isDecorativeSpan: boolean } | null {
 	if (
 		text.charCodeAt(idx) !== 60 /* < */ ||
 		text.slice(idx + 1, idx + 5).toLowerCase() !== 'span'
@@ -110,22 +113,19 @@ function isSpanOpenAt(
 		}
 		if (ch === '>') {
 			const header = text.slice(idx + 5, p);
-			const isIcon =
-				/\bclass\s*=\s*(?:"[^"]*\brhizome-icon\b[^"]*"|'[^']*\brhizome-icon\b[^']*')/i.test(
-					header,
-				);
-			return { endOfTag: p + 1, isRhizomeIcon: isIcon };
+			return { endOfTag: p + 1, isDecorativeSpan: DECORATIVE_RHIZOME_SPAN_RE.test(header) };
 		}
 	}
 	return null;
 }
 
 /**
- * Strips `<span class="rhizome-icon ...">...</span>` decorative icon markup to `' '` in O(N) time
- * so rendered icons contribute `0` words without fusing adjacent words.
+ * Strips `<span class="rhizome-icon|rhizome-dist|rhizome-cmp|rhizome-uncertain-inline ...">...</span>`
+ * decorative markup to `' '` in O(N) time so rendered icons, sparklines, micro-bars, and inline
+ * uncertain split pills contribute `0` words without fusing adjacent words.
  */
-export function stripRhizomeIconSpans(text: string): string {
-	if (!text.includes('rhizome-icon')) {
+export function stripRhizomeDecorativeSpans(text: string): string {
+	if (!text.includes('rhizome-')) {
 		return text;
 	}
 	let out = '';
@@ -133,7 +133,7 @@ export function stripRhizomeIconSpans(text: string): string {
 	let i = 0;
 	while (i < text.length) {
 		const open = isSpanOpenAt(text, i);
-		if (open === null || !open.isRhizomeIcon) {
+		if (open === null || !open.isDecorativeSpan) {
 			i++;
 			continue;
 		}
@@ -175,6 +175,8 @@ export function stripRhizomeIconSpans(text: string): string {
 	}
 	return out;
 }
+
+export const stripRhizomeIconSpans = stripRhizomeDecorativeSpans;
 
 /**
  * Splits Markdown text (`string` or `string[]`) on blank-line paragraph boundaries into trimmed `string[]`.
@@ -256,7 +258,7 @@ export const wordsFilter = markStructuredEagerFilter(function wordsFilterImpl(
 	let totalChars = 0;
 
 	for (let t = 0; t < texts.length; t++) {
-		const cleaned = stripRhizomeIconSpans(texts[t]!);
+		const cleaned = stripRhizomeDecorativeSpans(texts[t]!);
 		const rawSegments: Iterable<{ readonly segment: string; readonly isWordLike?: boolean }> =
 			segmenter !== null
 				? segmenter.segment(cleaned)

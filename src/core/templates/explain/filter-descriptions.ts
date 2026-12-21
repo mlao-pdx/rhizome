@@ -313,7 +313,7 @@ export function describeFilterStage(
 					: 'extracts Markdown note content (`content`)',
 			);
 		default:
-			return describeSecondaryFilterStage(name, argsCode);
+			return describeSecondaryFilterStage(name, argsCode, concepts);
 	}
 }
 

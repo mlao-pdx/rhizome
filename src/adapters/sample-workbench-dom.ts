@@ -2,6 +2,7 @@ import { MarkdownRenderChild, MarkdownRenderer } from 'obsidian';
 import type { NormalizedDocument, UnassignedTargetExpectation } from '@core/search';
 import type { QuerySampleMetrics, RenderTelemetryCollector } from '@core/templates';
 import type { CodeBlockMountHandle } from './codeblock-mount-controller';
+import { hydrateUncertainInteractiveElements } from './uncertain-plot-hydration';
 
 export interface SampleWorkbenchRenderBundle {
 	readonly headerSummary: string;
@@ -164,6 +165,12 @@ export function createSampleWorkbenchDomView(mount: CodeBlockMountHandle): Sampl
 					bodyHostEl,
 					mount.getSourcePath(),
 					previewChild,
+				);
+				hydrateUncertainInteractiveElements(
+					bodyHostEl,
+					previewChild,
+					mount.plugin.app,
+					mount.getSourcePath(),
 				);
 			}
 

@@ -309,12 +309,11 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
      - `64`-bin boundary-safe density curve + shaded `[P5, P95]` 90% credible band + vertical dashed `P5`, `P50` (median), and `P95` guides + `>= 1%` wall lollipop spikes.
      - On `UncertainBoolean` (or when `target:` is passed), overlays the target acceptance zone in `--color-green-rgb` and shades out-of-bounds tail regions (`earlyOnly`, `lateOnly`) in `--color-orange-rgb` with a 4-bucket legend.
      - Moving the pointer/finger across the SVG displays a live vertical crosshair reading out exact value $x$ and cumulative probability $P(X \le x)$ (`%`) without mutating DOM layout outside the SVG overlay.
-   - Disallowed inside inline `` `◊ ...` `` spans (Pass-1 diagnostic directing to `{{ ... }}` sparklines or a fenced `rhizome` codeblock).
+   - Supported in fenced `rhizome` / `rhizome-sample` blocks and standalone `` `◊ ... | plot` `` spans (hydrating interactive crosshairs via `MarkdownRenderChild`, while keeping `.rhizome-plot-header` clickable to enter source editing in Live Preview).
 2. **One-time mode (`isReactive === false`):**
-   - Emits a clean, self-contained **3-line frozen ` ```rhizome ` codeblock** wrapping the Base64 sketch and human-readable summary comment so the generated note stays readable in Source mode while rendering the full interactive `| plot` chart in Reading and Live Preview:
+   - Emits a clean, self-contained **3-line frozen ` ```rhizome ` codeblock** wrapping the Base64 sketch so the generated note renders the full interactive `| plot` chart in Reading and Live Preview without vault lookups:
      ````markdown
      ```rhizome
-     {% # P5: 12d · P50: 18d · P95: 29d %}
      {{ "<44-char-base64>" | dist: "duration", unit: "d" | plot }}
      ```
      ````

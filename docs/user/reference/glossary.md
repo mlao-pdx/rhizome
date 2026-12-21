@@ -14,6 +14,10 @@ An unordered, non-task Markdown list item containing `::` (such as `- risk:: low
 
 The property header before `::` (or in a YAML frontmatter key) that names a property and optional contexts (`rating > clarity`), plus alternates (`highlight > (Chapter 1 | systems)`) on `~` paired properties and `.(...)` selectors. See [Classifier syntax](classifier-syntax.md).
 
+### Confidence threshold
+
+An explicit percentage requirement placed on a parenthesized uncertain comparison—such as `(.finish <= 2027-03-15) >= 85%`—overriding the default `>= 50%` match rule. See [Uncertain values and forecasting](uncertain-values-and-forecasting.md#querying-and-comparing-uncertain-values).
+
 ### Context
 
 An ordered qualifier attached to a property key with `>`—for example, `Chapter 1` in `highlight > Chapter 1`—allowing you to filter either all `.(highlight)` entries or specific `.(highlight > Chapter 1)` entries.
@@ -66,6 +70,10 @@ The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhi
 
 The interactive authoring view activated by changing a codeblock fence from `rhizome` to `rhizome-sample`, displaying a bounded `Sample preview` above `Template Walkthrough`, `Query` walkthroughs, `Things to Check` diagnostics, and nested `Concepts Reference` cards. See [Reading sample walkthroughs](../explanation/reading-sample-walkthroughs.md).
 
+### Sensitivity driver
+
+An upstream uncertain property, local variable, or `| estimate` forecast ranked by `| drivers` according to its rank-correlation share (`share`) and outcome shift (`when low` vs. `when high`). See [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md#sensitivity-analysis-drivers).
+
 ### Target note
 
 The vault note created or updated by a `{% target %}` block when you run **Create new note from template** or **Insert from template** (or the new note created when **Create new note from template** runs a template without `{% target %}`). See [One-time template tags](one-time-template-tags.md#target-paths-and-edit-modes).
@@ -73,6 +81,10 @@ The vault note created or updated by a `{% target %}` block when you run **Creat
 ### Temporal anchor
 
 A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or `@thisquarter`—pinned to a single timestamp for the duration of a render pass. See [Filter syntax](filter-syntax.md#dates-periods-and-relative-anchors).
+
+### Uncertain range
+
+An estimate written in `~...~`—such as `~4d, 6d, 15d~`, `~0|10, 25~`, or `~75%~`—representing a `90%` (`P5`–`P95`) range or scenario probability propagated across `2,000` paired scenarios. See [Uncertain values and forecasting](uncertain-values-and-forecasting.md).
 
 ### Vacuous
 

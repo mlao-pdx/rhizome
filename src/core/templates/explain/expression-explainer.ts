@@ -22,6 +22,7 @@ const SHAPING_EXTRACTION_FILTERS: ReadonlySet<string> = new Set([
 	'encloses',
 	'estimate',
 	'choose',
+	'drivers',
 ]);
 
 const PARAMETERIZED_FORMATTER_FILTERS: ReadonlySet<string> = new Set([
@@ -33,6 +34,9 @@ const PARAMETERIZED_FORMATTER_FILTERS: ReadonlySet<string> = new Set([
 	'list',
 	'wikilink',
 	'date',
+	'plot',
+	'dist',
+	'cmp',
 ]);
 
 const FILE_SHORTHAND_RE = /\bfile\.(ext|ctime|mtime)\b/;

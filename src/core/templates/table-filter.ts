@@ -26,7 +26,9 @@ import {
 } from './rhizome-arg-parser';
 import { evalExprOuterSync } from './rhizome-context-scope';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
+import { isReactiveTemplateContext } from './template-target-state';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
+import { renderUncertainDropForOutput } from './uncertain-inline-render';
 
 /**
  * Column alignment mode for the Liquid `table` filter.
@@ -103,7 +105,7 @@ export function resolveTableAlignments(options: {
  * Formats a scalar value (`string`, finite `number`, `boolean`, or `TemporalDrop`) for table/list
  * rendering without coercing strings, or returns `null` when the value is vacuous or non-scalar.
  */
-export function formatTableScalar(val: unknown): string | null {
+export function formatTableScalar(val: unknown, isReactive?: boolean): string | null {
 	const u = unwrapLiquidValue(val);
 	if (typeof u === 'string') {
 		return u.length > 0 ? u : null;
@@ -115,7 +117,14 @@ export function formatTableScalar(val: unknown): string | null {
 	if (typeof u === 'boolean') {
 		return u ? 'true' : 'false';
 	}
-	if (u instanceof TemporalDrop || isDurationDropInstance(u) || isAnyUncertainDrop(u)) {
+	if (isAnyUncertainDrop(u)) {
+		const rendered =
+			typeof isReactive === 'boolean'
+				? renderUncertainDropForOutput(u, isReactive)
+				: u.toString();
+		return rendered.length > 0 ? rendered : null;
+	}
+	if (u instanceof TemporalDrop || isDurationDropInstance(u)) {
 		const rendered = u.toString();
 		return rendered.length > 0 ? rendered : null;
 	}
@@ -150,13 +159,13 @@ export function formatEllipsizedObject(obj: Record<string, unknown>): string {
 /**
  * Formats a single raw cell value for a Markdown table according to its runtime shape.
  */
-export function formatTableCellValue(val: unknown, language = 'en'): string {
+export function formatTableCellValue(val: unknown, language = 'en', isReactive = true): string {
 	if (isVacuousSortOrGroupValue(val)) {
 		return '';
 	}
 	const u = unwrapLiquidValue(val);
 
-	const scalar = formatTableScalar(u);
+	const scalar = formatTableScalar(u, isReactive);
 	if (scalar !== null) {
 		return scalar;
 	}
@@ -170,7 +179,7 @@ export function formatTableCellValue(val: unknown, language = 'en'): string {
 		for (const rawEl of u as readonly unknown[]) {
 			if (isVacuousSortOrGroupValue(rawEl)) continue;
 			const el = unwrapLiquidValue(rawEl);
-			const elScalar = formatTableScalar(el);
+			const elScalar = formatTableScalar(el, isReactive);
 			if (elScalar !== null) {
 				renderedItems.push(elScalar);
 			} else if (isPlainRecord(el)) {
@@ -279,6 +288,7 @@ export const tableFilter = markLazyFilter(function tableFilterImpl(
 	}
 	const alignments = resolveTableAlignments(alignOpts);
 	const language = readContextLanguage(ctx);
+	const isReactive = isReactiveTemplateContext(ctx);
 
 	const headerCells = columns.map((col) => escapeTableCell(col));
 	const dividerCells = columns.map((col) => {
@@ -301,7 +311,7 @@ export const tableFilter = markLazyFilter(function tableFilterImpl(
 			if (!Object.prototype.hasOwnProperty.call(row, col)) {
 				return '';
 			}
-			const formatted = formatTableCellValue(row[col], language);
+			const formatted = formatTableCellValue(row[col], language, isReactive);
 			return escapeTableCell(formatted);
 		});
 		const rowLine = `| ${rowCells.join(' | ')} |`;

@@ -11,6 +11,8 @@ import {
 } from './collection-filters';
 import { registerContentLiquidFilter } from './content-filter';
 import { cumulativeFilter } from './cumulative-filter';
+import { registerDistCmpLiquidFilters } from './dist-cmp-filters';
+import { registerDriversLiquidFilter } from './drivers-filter';
 import { registerDurationLiquidFilter } from './duration-filter';
 import { estimateFilter } from './estimate-filter';
 import { lookupFilter, targetsFilter } from './graph-filters';
@@ -20,6 +22,7 @@ import { listFilter, sentenceFilter } from './list-filter';
 import { registerMathFilters } from './math-filters';
 import { registerPathAndWikilinkFilters } from './path-wikilink-filters';
 import { pivotFilter } from './pivot-filter';
+import { registerPlotLiquidFilter } from './plot-filter';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -185,6 +188,9 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	registerSpatialLiquidFilters(liquid);
 	registerIconLiquidFilter(liquid);
 	registerContentLiquidFilter(liquid);
+	registerDistCmpLiquidFilters(liquid);
+	registerPlotLiquidFilter(liquid);
+	registerDriversLiquidFilter(liquid);
 }
 
 setFallbackFilterInitializer((liquid) => {

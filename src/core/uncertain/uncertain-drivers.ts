@@ -1,0 +1,271 @@
+import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import {
+	attachUncertainSubjectMeta,
+	cloneUncertainDropWithSources,
+	computeAverageRanks,
+	extractOutcomeVector,
+	formatDriverWikiLink,
+	formatObsidianNoteLinkTarget,
+	readUncertainSubjectMeta,
+	rematerializeLeafVector,
+	stampAssignedVariableProvenance,
+	UNCERTAIN_SUBJECT_SYMBOL,
+	type UncertainSubjectMeta,
+} from './uncertain-driver-helpers';
+import type { AnyUncertainDrop } from './uncertain-drops';
+import type { UncertainLeafSource } from './uncertain-provenance';
+
+export {
+	attachUncertainSubjectMeta,
+	cloneUncertainDropWithSources,
+	formatDriverWikiLink,
+	formatObsidianNoteLinkTarget,
+	readUncertainSubjectMeta,
+	stampAssignedVariableProvenance,
+	UNCERTAIN_SUBJECT_SYMBOL,
+	type UncertainSubjectMeta,
+};
+
+export interface ComputedDriverEntry {
+	readonly driver: string;
+	readonly link: string;
+	readonly docPath: string | null;
+	readonly isBooleanDriver: boolean;
+	readonly share: number;
+	readonly rho: number;
+	readonly lowScalar: number;
+	readonly highScalar: number;
+	readonly swingScalar: number;
+	readonly polarity: 'positive' | 'negative';
+	readonly items: number;
+}
+
+export interface ComputedDriversAnalysis {
+	readonly isBooleanTarget: boolean;
+	readonly baselineScalar: number;
+	readonly minAxisScalar: number;
+	readonly maxAxisScalar: number;
+	readonly entries: readonly ComputedDriverEntry[];
+}
+
+function astSiteGroupKey(src: UncertainLeafSource): string {
+	const t = src.seedTuple;
+	if (t.kind === 'local') {
+		return `local\0${t.ownerName}\0${String(t.exprOrdinal)}`;
+	}
+	if (t.kind === 'inline') {
+		return `inline\0${String(t.spanOrdinal)}\0${String(t.exprOrdinal)}`;
+	}
+	return src.seedKey;
+}
+
+/**
+ * Single-pass Spearman rank correlation (`rho`, normalized `rho^2` share) and conditional
+ * `when low`/`when high` (`<= P10` vs `>= P90`) & `when false`/`when true` swing analyzer.
+ */
+export function computeUncertainDrivers(
+	target: AnyUncertainDrop,
+	topLimit = 10,
+	fallbackHostDocPath: string | null = null,
+): ComputedDriversAnalysis {
+	const { y, baselineScalar, isBooleanTarget } = extractOutcomeVector(target);
+	if (target.sources.length === 0) {
+		return {
+			isBooleanTarget,
+			baselineScalar,
+			minAxisScalar: baselineScalar,
+			maxAxisScalar: baselineScalar,
+			entries: Object.freeze([]),
+		};
+	}
+
+	const rankedY = computeAverageRanks(y);
+	if (rankedY.std <= 0) {
+		return {
+			isBooleanTarget,
+			baselineScalar,
+			minAxisScalar: baselineScalar,
+			maxAxisScalar: baselineScalar,
+			entries: Object.freeze([]),
+		};
+	}
+
+	const grouped = new Map<string, UncertainLeafSource[]>();
+	for (const src of target.sources) {
+		const gk = astSiteGroupKey(src);
+		let list = grouped.get(gk);
+		if (!list) {
+			list = [];
+			grouped.set(gk, list);
+		}
+		list.push(src);
+	}
+
+	interface RawComputed {
+		readonly driver: string;
+		readonly link: string;
+		readonly docPath: string | null;
+		readonly isBooleanDriver: boolean;
+		readonly rho: number;
+		readonly r2: number;
+		readonly lowScalar: number;
+		readonly highScalar: number;
+		readonly swingScalar: number;
+		readonly polarity: 'positive' | 'negative';
+		readonly items: number;
+	}
+
+	const rawList: RawComputed[] = [];
+	const n = UNCERTAIN_SCENARIO_COUNT;
+	const decileCount = Math.max(1, Math.floor(n * 0.1));
+
+	for (const group of grouped.values()) {
+		const sumVec = new Float64Array(n);
+		let rematCount = 0;
+		let allBoolean = true;
+		for (const leaf of group) {
+			const remat = rematerializeLeafVector(leaf);
+			if (!remat) continue;
+			rematCount++;
+			if (!remat.isBoolean) allBoolean = false;
+			for (let i = 0; i < n; i++) {
+				sumVec[i] = sumVec[i]! + remat.vec[i]!;
+			}
+		}
+		if (rematCount === 0) continue;
+
+		const rankedX = computeAverageRanks(sumVec);
+		if (rankedX.std <= 0) continue;
+
+		let cov = 0;
+		for (let i = 0; i < n; i++) {
+			cov += (rankedX.ranks[i]! - rankedX.mean) * (rankedY.ranks[i]! - rankedY.mean);
+		}
+		const rawRho = cov / (n * rankedX.std * rankedY.std);
+		const rho = Math.max(-1, Math.min(1, Number.isFinite(rawRho) ? rawRho : 0));
+		const normRho = rho === 0 ? 0 : rho;
+		const r2 = normRho * normRho;
+
+		const isBooleanDriver = allBoolean && rematCount === 1;
+		let lowScalar = baselineScalar;
+		let highScalar = baselineScalar;
+
+		if (isBooleanDriver) {
+			let sumFalse = 0;
+			let cntFalse = 0;
+			let sumTrue = 0;
+			let cntTrue = 0;
+			for (let i = 0; i < n; i++) {
+				if (sumVec[i]! > 0.5) {
+					sumTrue += y[i]!;
+					cntTrue++;
+				} else {
+					sumFalse += y[i]!;
+					cntFalse++;
+				}
+			}
+			if (cntFalse > 0) lowScalar = sumFalse / cntFalse;
+			if (cntTrue > 0) highScalar = sumTrue / cntTrue;
+		} else {
+			let sumLo = 0;
+			let sumHi = 0;
+			for (let k = 0; k < decileCount; k++) {
+				sumLo += y[rankedX.sortedIndices[k]!]!;
+				sumHi += y[rankedX.sortedIndices[n - 1 - k]!]!;
+			}
+			lowScalar = sumLo / decileCount;
+			highScalar = sumHi / decileCount;
+		}
+
+		const first = group[0]!;
+		const baseLabel = (first.propOrVar ?? first.label).trim() || '~...~';
+		const items = rematCount > 1 ? rematCount : 1;
+		const driver = items > 1 ? `${baseLabel} (${String(items)} independent items)` : baseLabel;
+		const docPath = first.docPath ?? fallbackHostDocPath;
+		const link = formatDriverWikiLink(docPath, driver);
+		const swingScalar = Math.abs(highScalar - lowScalar);
+		const polarity: 'positive' | 'negative' = normRho < 0 ? 'negative' : 'positive';
+
+		rawList.push({
+			driver,
+			link,
+			docPath,
+			isBooleanDriver,
+			rho: normRho,
+			r2,
+			lowScalar,
+			highScalar,
+			swingScalar,
+			polarity,
+			items,
+		});
+	}
+
+	if (rawList.length === 0) {
+		return {
+			isBooleanTarget,
+			baselineScalar,
+			minAxisScalar: baselineScalar,
+			maxAxisScalar: baselineScalar,
+			entries: Object.freeze([]),
+		};
+	}
+
+	let sumR2 = 0;
+	let sumSwing2 = 0;
+	for (const r of rawList) {
+		sumR2 += r.r2;
+		sumSwing2 += r.swingScalar * r.swingScalar;
+	}
+
+	const withShares: ComputedDriverEntry[] = rawList.map((r) => {
+		const share =
+			sumR2 > 0
+				? r.r2 / sumR2
+				: sumSwing2 > 0
+					? (r.swingScalar * r.swingScalar) / sumSwing2
+					: 1 / rawList.length;
+		return Object.freeze({
+			driver: r.driver,
+			link: r.link,
+			docPath: r.docPath,
+			isBooleanDriver: r.isBooleanDriver,
+			share,
+			rho: r.rho,
+			lowScalar: r.lowScalar,
+			highScalar: r.highScalar,
+			swingScalar: r.swingScalar,
+			polarity: r.polarity,
+			items: r.items,
+		});
+	});
+
+	withShares.sort(
+		(a, b) =>
+			b.share - a.share ||
+			b.swingScalar - a.swingScalar ||
+			(a.driver < b.driver ? -1 : a.driver > b.driver ? 1 : 0),
+	);
+
+	const clampedTop = Math.max(1, Math.min(64, Math.floor(topLimit)));
+	const sliced = withShares.slice(0, clampedTop);
+
+	let minAxis = isBooleanTarget ? 0 : baselineScalar;
+	let maxAxis = isBooleanTarget ? 1 : baselineScalar;
+	if (!isBooleanTarget) {
+		for (const e of sliced) {
+			if (e.lowScalar < minAxis) minAxis = e.lowScalar;
+			if (e.highScalar < minAxis) minAxis = e.highScalar;
+			if (e.lowScalar > maxAxis) maxAxis = e.lowScalar;
+			if (e.highScalar > maxAxis) maxAxis = e.highScalar;
+		}
+	}
+
+	return Object.freeze({
+		isBooleanTarget,
+		baselineScalar,
+		minAxisScalar: minAxis,
+		maxAxisScalar: maxAxis,
+		entries: Object.freeze(sliced),
+	});
+}

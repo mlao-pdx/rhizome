@@ -3,6 +3,13 @@ import { finalizeOneTimeRootMarkdownAndCursors } from './one-time-table-pipe-fin
 import type { LiquidFilterThis } from './projection-evaluator';
 import { measureSerializedFrontmatterCharsBounded } from './render-frontmatter-size';
 import {
+	checkFilterRenderLimit,
+	type MutableRenderTimeLimiter,
+	pauseRenderLimit,
+	readMonotonicNowMs,
+	withPausedRenderLimit,
+} from './render-limit-clock';
+import {
 	attachRenderTelemetryCollector,
 	type EmitterBucketKind,
 	formatAstNodeKey,
@@ -16,6 +23,7 @@ import {
 	CURSOR_ANNOTATED_CHUNK_SYMBOL,
 	CURSOR_TRACKING_EMITTER_SYMBOL,
 	type CursorSelectionRange,
+	CUSTOM_REACTIVE_OUTPUT_SYMBOL,
 	type RenderBudget,
 	type RenderBudgetKind,
 	type RenderBudgetTier,
@@ -24,14 +32,29 @@ import {
 	type TemplateRuntimeContext,
 } from './types';
 
+function invokeCustomReactiveOutput(val: unknown, isReactive: boolean): string | null {
+	if (val && typeof val === 'object') {
+		const hook = (val as Record<PropertyKey, unknown>)[CUSTOM_REACTIVE_OUTPUT_SYMBOL];
+		if (typeof hook === 'function') {
+			return (hook as (reactive: boolean) => string).call(val, isReactive);
+		}
+	}
+	return null;
+}
+
 export {
 	attachRenderTelemetryCollector,
+	checkFilterRenderLimit,
 	CURSOR_ANNOTATED_CHUNK_SYMBOL,
 	CURSOR_TRACKING_EMITTER_SYMBOL,
 	formatAstNodeKey,
 	measureSerializedFrontmatterCharsBounded,
+	type MutableRenderTimeLimiter,
+	pauseRenderLimit,
+	readMonotonicNowMs,
 	RENDER_TELEMETRY_SYMBOL,
 	RenderTelemetryCollector,
+	withPausedRenderLimit,
 };
 export type { RenderBudget, RenderBudgetKind, RenderBudgetTier };
 
@@ -111,6 +134,7 @@ const BLOCK_MODE_STORE = 1;
 
 interface RenderOutputBudget {
 	readonly maxOutputChars: number;
+	readonly isReactive: boolean;
 	hasRootEmitter: boolean;
 	inLayoutStore: boolean;
 	rootChars: number;
@@ -118,18 +142,7 @@ interface RenderOutputBudget {
 	captureChars: number;
 }
 
-export interface MutableRenderTimeLimiter {
-	limit?: number;
-	check?: (now?: number) => void;
-}
-
-interface RenderLimitPauseState {
-	depth: number;
-	pausedAtMs: number;
-}
-
 const renderOutputBudgets = new WeakMap<object, RenderOutputBudget>();
-const renderLimitPauseStates = new WeakMap<object, RenderLimitPauseState>();
 const installedRenderers = new WeakSet<object>();
 
 /**
@@ -188,21 +201,6 @@ export function formatMemoryLimitMessage(memoryLimit: number = TEMPLATE_MEMORY_L
 		? LIMIT_NUMBER_FORMATTER.format(mb)
 		: mb.toFixed(2).replace(/\.?0+$/, '');
 	return `Template render exceeded the ${formattedMb} MB memory allocation limit`;
-}
-
-/**
- * Reads a monotonic millisecond timestamp matching LiquidJS's internal `getPerformance().now()`
- * clock source, falling back to `Date.now()` if `performance.now` is unavailable.
- */
-export function readMonotonicNowMs(): number {
-	if (
-		typeof performance === 'object' &&
-		performance !== null &&
-		typeof performance.now === 'function'
-	) {
-		return performance.now();
-	}
-	return Date.now();
 }
 
 /**
@@ -285,6 +283,7 @@ export function stringifyChunkWithBudget(
 	raw: unknown,
 	maxAllowed: number,
 	budgetCapChars: number = MAX_TEMPLATE_OUTPUT_CHARS,
+	isReactive = true,
 ): string {
 	if (isCursorAnnotatedChunk(raw)) {
 		if (raw.text.length > maxAllowed) {
@@ -292,7 +291,21 @@ export function stringifyChunkWithBudget(
 		}
 		return raw.text;
 	}
+	const specialRaw = invokeCustomReactiveOutput(raw, isReactive);
+	if (specialRaw !== null) {
+		if (specialRaw.length > maxAllowed) {
+			throw createTemplateOutputLimitError(budgetCapChars);
+		}
+		return specialRaw;
+	}
 	const value: unknown = toValue(raw);
+	const specialVal = invokeCustomReactiveOutput(value, isReactive);
+	if (specialVal !== null) {
+		if (specialVal.length > maxAllowed) {
+			throw createTemplateOutputLimitError(budgetCapChars);
+		}
+		return specialVal;
+	}
 	if (typeof value === 'string') {
 		if (value.length > maxAllowed) {
 			throw createTemplateOutputLimitError(budgetCapChars);
@@ -306,7 +319,12 @@ export function stringifyChunkWithBudget(
 		const parts: string[] = [];
 		let used = 0;
 		for (let i = 0; i < value.length; i++) {
-			const part = stringifyChunkWithBudget(value[i], maxAllowed - used, budgetCapChars);
+			const part = stringifyChunkWithBudget(
+				value[i],
+				maxAllowed - used,
+				budgetCapChars,
+				isReactive,
+			);
 			if (part.length > 0) {
 				used += part.length;
 				if (used > maxAllowed) {
@@ -366,7 +384,7 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 			throw createTemplateOutputLimitError(capChars);
 		}
 
-		const chunk = stringifyChunkWithBudget(html, maxAllowed, capChars);
+		const chunk = stringifyChunkWithBudget(html, maxAllowed, capChars, this.budget.isReactive);
 		if (isCursorTrackingEmitter(this)) {
 			forwardChunkCursorsToEmitter(this, html);
 		}
@@ -417,6 +435,23 @@ function readContextMaxOutputChars(ctxOrRoot: object | undefined): number {
 	return MAX_TEMPLATE_OUTPUT_CHARS;
 }
 
+function readContextIsReactive(ctxOrRoot: object | undefined): boolean {
+	if (!ctxOrRoot || typeof ctxOrRoot !== 'object') return true;
+	const ctxInternal = ctxOrRoot as unknown as {
+		globals?: Record<PropertyKey, unknown>;
+		environments?: Record<PropertyKey, unknown>;
+	};
+	const cand =
+		(TEMPLATE_TARGET_STATE_SYMBOL in ctxOrRoot
+			? Reflect.get(ctxOrRoot, TEMPLATE_TARGET_STATE_SYMBOL)
+			: undefined) ??
+		ctxInternal.globals?.[TEMPLATE_TARGET_STATE_SYMBOL] ??
+		ctxInternal.environments?.[TEMPLATE_TARGET_STATE_SYMBOL];
+	return cand && typeof cand === 'object' && 'isReactive' in cand
+		? Boolean((cand as { isReactive?: unknown }).isReactive)
+		: true;
+}
+
 function getOrCreateOutputBudget(ctx: Context): RenderOutputBudget {
 	const keyObj: object =
 		ctx && typeof ctx === 'object' && ctx.renderLimit && typeof ctx.renderLimit === 'object'
@@ -426,6 +461,7 @@ function getOrCreateOutputBudget(ctx: Context): RenderOutputBudget {
 	if (!budget) {
 		budget = {
 			maxOutputChars: readContextMaxOutputChars(ctx),
+			isReactive: readContextIsReactive(ctx),
 			hasRootEmitter: false,
 			inLayoutStore: false,
 			rootChars: 0,
@@ -578,114 +614,6 @@ export function installBoundedTemplateRenderer(liquid: Liquid): void {
 		const captureEmitter = new BoundedEmitter(budget, 'capture');
 		return yield* originalRenderTemplates(templates, ctx, captureEmitter);
 	};
-}
-
-function extractMutableRenderLimiter(
-	ctxOrLimiter: Context | MutableRenderTimeLimiter | null | undefined,
-): (MutableRenderTimeLimiter & object) | null {
-	if (!ctxOrLimiter || typeof ctxOrLimiter !== 'object') {
-		return null;
-	}
-	if (
-		'renderLimit' in ctxOrLimiter &&
-		ctxOrLimiter.renderLimit &&
-		typeof ctxOrLimiter.renderLimit === 'object'
-	) {
-		const candidate = ctxOrLimiter.renderLimit as unknown as MutableRenderTimeLimiter & object;
-		return typeof candidate.check === 'function' ? candidate : null;
-	}
-	const direct = ctxOrLimiter as unknown as MutableRenderTimeLimiter & object;
-	return typeof direct.check === 'function' ? direct : null;
-}
-
-/**
- * Pauses `ctx.renderLimit` while an interactive modal (`{% prompt %}` / `{% suggest %}`) awaits
- * user input, returning an idempotent `resume()` callback.
- *
- * @see docs/spec/One-time Templates.md
- * @remarks
- * (design, 2026-12-12) Checks `limiter.check(now)` before transitioning `0 -> 1` so an already-expired
- * CPU budget aborts before opening any modal, refcounts nested pauses across `ctx.spawn()` child
- * contexts, and shifts finite `limiter.limit` forward by `elapsedMs` on `1 -> 0` resume so user
- * think-time never counts against `InteractiveRenderBudget` or `LongFormRenderBudget`.
- */
-export function pauseRenderLimit(
-	ctxOrLimiter: Context | MutableRenderTimeLimiter | null | undefined,
-): () => void {
-	const limiter = extractMutableRenderLimiter(ctxOrLimiter);
-	if (limiter === null || typeof limiter.check !== 'function') {
-		return () => {};
-	}
-
-	const existing = renderLimitPauseStates.get(limiter);
-	if (!existing || existing.depth === 0) {
-		const now = readMonotonicNowMs();
-		limiter.check(now);
-		renderLimitPauseStates.set(limiter, { depth: 1, pausedAtMs: now });
-	} else {
-		existing.depth += 1;
-	}
-
-	let resumed = false;
-	return () => {
-		if (resumed) {
-			return;
-		}
-		resumed = true;
-		const current = renderLimitPauseStates.get(limiter);
-		if (!current || current.depth <= 0) {
-			return;
-		}
-		current.depth -= 1;
-		if (current.depth === 0) {
-			const elapsedMs = Math.max(0, readMonotonicNowMs() - current.pausedAtMs);
-			if (
-				typeof limiter.limit === 'number' &&
-				Number.isFinite(limiter.limit) &&
-				elapsedMs > 0
-			) {
-				limiter.limit += elapsedMs;
-			}
-			renderLimitPauseStates.delete(limiter);
-		}
-	};
-}
-
-/**
- * Executes `fn` with `ctx.renderLimit` paused across async modal wait time, guaranteeing
- * idempotent clock resumption across normal resolution, modal `Escape` cancellation, and throws.
- */
-export async function withPausedRenderLimit<T>(
-	ctxOrLimiter: Context | MutableRenderTimeLimiter | null | undefined,
-	fn: () => Promise<T> | T,
-): Promise<T> {
-	const resume = pauseRenderLimit(ctxOrLimiter);
-	try {
-		return await fn();
-	} finally {
-		resume();
-	}
-}
-
-/**
- * Checks the active LiquidJS `ctx.renderLimit` deadline against `readMonotonicNowMs()`
- * (or the frozen `pausedAtMs` timestamp while a modal pause is active), throwing LiquidJS's
- * native `"template render limit exceeded"` error if the render has exceeded `renderLimitMs`.
- * No-op when invoked outside a LiquidJS `Context`.
- */
-export function checkFilterRenderLimit(filterThis: LiquidFilterThis | void): void {
-	if (!filterThis || typeof filterThis !== 'object') {
-		return;
-	}
-	const renderLimit = (
-		filterThis.context as { renderLimit?: MutableRenderTimeLimiter & object } | undefined
-	)?.renderLimit;
-	if (renderLimit && typeof renderLimit.check === 'function') {
-		const pauseState = renderLimitPauseStates.get(renderLimit);
-		const effectiveNow =
-			pauseState && pauseState.depth > 0 ? pauseState.pausedAtMs : readMonotonicNowMs();
-		renderLimit.check(effectiveNow);
-	}
 }
 
 /**

@@ -1,4 +1,4 @@
-import { isAnyUncertainDrop } from '@core/uncertain';
+import { isAnyUncertainDrop, stampAssignedVariableProvenance } from '@core/uncertain';
 import {
 	AssignTag,
 	CaptureTag,
@@ -23,6 +23,7 @@ import { assertWritableUserIdentifier } from './rhizome-context-scope';
 import { RhizomeIfTag } from './rhizome-if-tag';
 import { RhizomeLoopDrop, toLoopArray } from './rhizome-loop-drop';
 import { RhizomeRenderTag } from './rhizome-render-tag';
+import { readTemplateTargetState } from './template-target-state';
 import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
 
 export { RhizomeLoopDrop };
@@ -46,6 +47,12 @@ class RhizomeAssignTag extends AssignTag {
 		const popOwner = pushUncertainSeedOwner(ctx, `assign:${key}`);
 		try {
 			yield* super.render(ctx);
+			const bottom = ctx.bottom() as Record<string, unknown>;
+			const assigned = bottom[key];
+			if (isAnyUncertainDrop(assigned)) {
+				const hostPath = readTemplateTargetState(ctx)?.sourcePath || null;
+				bottom[key] = stampAssignedVariableProvenance(assigned, key, hostPath);
+			}
 		} finally {
 			popOwner();
 		}

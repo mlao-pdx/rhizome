@@ -3,7 +3,44 @@ import {
 	type ExplainConceptKey,
 	renderIntervalComparisonDiagram,
 } from '@core/search';
+import type { QuerySampleMetrics } from '../query-sampler';
 import { prefixNestedCalloutLines } from './list-formatter';
+
+const SAMPLE_SKEW_NUM_FMT = new Intl.NumberFormat('en-US');
+
+export function buildUncertainSampleSkewBanner(
+	source: string,
+	bodyMarkdown: string,
+	metricsByName: ReadonlyMap<string, QuerySampleMetrics>,
+): string {
+	const downsampled: Array<{ readonly name: string; readonly m: QuerySampleMetrics }> = [];
+	for (const [name, m] of metricsByName) {
+		if (m.downsampled) downsampled.push({ name, m });
+	}
+	if (downsampled.length === 0) return '';
+
+	const hasRollupOrEstimator =
+		/\|\s*(?:sum|avg|group|cumulative|pivot|estimate|plot|drivers)\b/.test(source);
+	if (!hasRollupOrEstimator) return '';
+
+	const hasUncertainty =
+		/\|\s*(?:estimate|plot|drivers|dist|cmp)\b/.test(source) ||
+		bodyMarkdown.includes('rhizome-dist') ||
+		bodyMarkdown.includes('rhizome-cmp') ||
+		bodyMarkdown.includes('rhizome-plot') ||
+		bodyMarkdown.includes('rhizome-drivers') ||
+		bodyMarkdown.includes('[!uncertain|');
+	if (!hasUncertainty) return '';
+
+	const summaryParts = downsampled.map(
+		({ name, m }) =>
+			`\`${name}\` (\`${SAMPLE_SKEW_NUM_FMT.format(m.sampledCount)}\` of \`${SAMPLE_SKEW_NUM_FMT.format(m.matchedCount)}\` matching notes)`,
+	);
+	return [
+		'> [!info] Sampled Forecast Preview',
+		`> Forecast rollups and \`| estimate\` distributions below ran on ${summaryParts.join(', ')} rather than all matching vault notes. Switch the fence to \`rhizome\` (or run the template) to evaluate full-vault totals.`,
+	].join('\n');
+}
 
 interface ConceptTopicCard {
 	readonly title: string;
@@ -99,6 +136,19 @@ function buildConceptTopicCard(
 					'',
 					'- **`| estimate`**: Fits a single-item uncertain forecast from `3+` historical numbers or durations, returning `null` when `n < 3` so `| default: ~low, likely, high~` supplies an initial range on Day 1.',
 					'- **`| choose: whenTrue, whenFalse`**: Selects `whenTrue` or `whenFalse` per scenario across an uncertain condition (or picks the winning branch directly when the condition is crisp).',
+				],
+			};
+		case 'uncertain-drivers':
+			return {
+				title: 'Reading Sensitivity Drivers (`| drivers`)',
+				bodyLines: [
+					'',
+					'`| drivers` ranks upstream uncertain inputs by Spearman rank-correlation share (`rho^2`) and conditional swing (`when low` vs `when high`):',
+					'',
+					'- **One dominant bar (`> 50%` share)**: Narrowing that single bottleneck note or assumption tightens the forecast far more than refining smaller inputs.',
+					'- **Many equal small bars**: Independent ranges diversify across items (`sqrt(N)` shrinkage), though systematic bias shared across every note does not cancel out.',
+					'- **Opposite-sign bar (`polarity == "negative"`)**: Higher values of that input pull the outcome down or earlier (for example, faster daily pace shortening completion time).',
+					'- **Decision-Flip crossing `50%`**: On a comparison (`<= deadline`), any bar spanning across the vertical `50%` line can flip the overall `>= 50%` call on its own.',
 				],
 			};
 		case 'graph-traversal':

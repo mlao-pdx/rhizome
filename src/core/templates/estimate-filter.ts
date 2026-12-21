@@ -8,6 +8,7 @@ import {
 import {
 	createSampleProvenanceSource,
 	hashUncertainSeedTuple,
+	packSamplesToSketchBase64,
 	shuffleFloat64InPlace,
 	UNCERTAIN_SCENARIO_COUNT,
 	UncertainDuration,
@@ -34,6 +35,7 @@ import {
 	readContextTemporalMeta,
 	unwrapLiquidValue,
 } from './temporal-drop';
+import { readTemplateTargetState } from './template-target-state';
 import { nextUncertainLocalOrInlineSeed } from './uncertain-liquid-tokens';
 import { getWindowNeighborsFromCollection } from './window-filter';
 
@@ -201,16 +203,20 @@ export const estimateFilter = markLazyFilter(function estimateFilterImpl(
 	const seedTuple = nextUncertainLocalOrInlineSeed(ctx, args);
 	const seed = hashUncertainSeedTuple(seedTuple);
 	const provLabel = `estimated from ${String(validItemCount)} items`;
+	const hostDocPath = readTemplateTargetState(ctx)?.sourcePath || null;
 
 	if (finalDomain === 'number') {
 		nums.sort((a, b) => a - b);
 		const samples = buildPredictiveEstimateQuantiles(nums);
+		const sketchBase64 = packSamplesToSketchBase64(samples);
 		shuffleFloat64InPlace(samples, seed);
 		const src = createSampleProvenanceSource({
 			seedTuple,
 			samples,
 			label: provLabel,
+			docPath: hostDocPath,
 			propOrVar: rawArgLabel || null,
+			sketchBase64,
 			itemCount: validItemCount,
 		});
 		return new UncertainNumber(samples, { sources: Object.freeze([src]) });
@@ -218,12 +224,17 @@ export const estimateFilter = markLazyFilter(function estimateFilterImpl(
 
 	durScalars.sort((a, b) => a - b);
 	const samples = buildPredictiveEstimateQuantiles(durScalars);
+	const sketchBase64 = packSamplesToSketchBase64(samples, {
+		subGrain: durGrain === 'day' ? 'day' : 'minute',
+	});
 	shuffleFloat64InPlace(samples, seed);
 	const src = createSampleProvenanceSource({
 		seedTuple,
 		samples,
 		label: provLabel,
+		docPath: hostDocPath,
 		propOrVar: rawArgLabel || null,
+		sketchBase64,
 		itemCount: validItemCount,
 	});
 	return new UncertainDuration(samples, durGrain, {

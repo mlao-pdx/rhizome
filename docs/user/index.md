@@ -20,6 +20,8 @@ Complete, copyable guides for every shipped command, setting, tag, filter, opera
 - [Filter syntax](reference/filter-syntax.md) — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
 - [Sets, ranges, and intervals](reference/sets-and-intervals.md) — `[...]` list literals, `a..b` numeric and date ranges, and `in`, `contains`, `overlaps`, and `==` rules.
 - [Nullable comparison operators](reference/nullable-operators.md) — Side-placed `?` operators (`?<=`, `?!=`, `?in`, `<=?`, `?==?`) that let missing or empty properties pass cleanly.
+- [Uncertain values and forecasting](reference/uncertain-values-and-forecasting.md) — `~low, high~` ranges, `~p%~` events, confidence thresholds, rollups, `| estimate`, `| choose:`, and uncertain `{% if %}` branches.
+- [Uncertain visualizations and sensitivity drivers](reference/uncertain-visualizations-and-drivers.md) — Automatic inline sparklines and micro-bars, interactive `| plot` charts, `| drivers` sensitivity cards, and `| dist` / `| cmp` sketches.
 - [Codeblocks and inline expressions](reference/codeblocks-and-inline-expressions.md) — Fence options (`rhizome`, `rhizome-sample`, `from`, `active`, `closed`), inline `◊` spans, and editor autocomplete.
 - [Variables and system values](reference/variables-and-system-values.md) — Reserved `this` and `query` keywords, `@` system values, and `@template.folders.*` fallback order.
 - [Template tags](reference/template-tags.md) — Queries, conditionals, loops, variables, headings, callouts, script blocks, partials (`{% render %}`), and layouts (`{% layout %}`).
@@ -35,3 +37,5 @@ Mental models and design rationale behind how Rhizome behaves in real vaults:
 - [Why intervals and sets separate `==`, `in`, and `overlaps`](explanation/intervals-and-containment.md) — Why exact bounds (`==`), containment (`in`), and shared intersection (`overlaps`) have distinct operators across dates, numbers, and lists.
 - [Why inline properties use comments](explanation/why-inline-properties-use-comments.md) — How wrapping inline metadata in `%%...%%` comments keeps Reading view, PDF exports, and published sites clean.
 - [Reading sample walkthroughs](explanation/reading-sample-walkthroughs.md) — How to inspect `Sample preview`, `Template Walkthrough`, `Query` walkthroughs, `Things to Check`, and `Concepts Reference` inside a `rhizome-sample` block.
+- [Estimating with calibrated ranges](explanation/estimating-with-ranges.md) — Why `90%` (`P5`–`P95`) ranges beat single-number padding, how independent items diversify, and how `| estimate` learns from your vault history.
+- [Reading forecast charts and sensitivity drivers](explanation/reading-forecast-charts-and-drivers.md) — How to read density curves, wall spikes, and the four diagnostic patterns in `| drivers` Tornado and Decision-Flip cards.

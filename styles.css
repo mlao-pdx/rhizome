@@ -802,3 +802,396 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	font-family: var(--font-monospace);
 	font-style: italic;
 }
+
+/* --- Uncertain Visuals: Inline Sparklines, Micro-Bars, Plots, Drivers, & Callouts --- */
+
+.rhizome-dist {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding: 1px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+	font-variant-numeric: tabular-nums;
+	vertical-align: baseline;
+	white-space: nowrap;
+}
+
+.rhizome-dist-range {
+	font-size: var(--font-smaller);
+	line-height: 1.2;
+}
+
+.rhizome-sparkline {
+	display: inline-block;
+	flex: 0 0 auto;
+	overflow: visible;
+	vertical-align: middle;
+}
+
+.rhizome-sparkline-axis {
+	color: var(--background-modifier-border);
+}
+
+.rhizome-sparkline-band {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.2;
+}
+
+.rhizome-sparkline-curve {
+	color: var(--interactive-accent);
+}
+
+.rhizome-sparkline-median {
+	color: var(--text-normal);
+}
+
+.rhizome-sparkline-spike,
+.rhizome-sparkline-spike-dot {
+	color: var(--text-accent);
+}
+
+.rhizome-cmp {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	padding: 1px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+	font-variant-numeric: tabular-nums;
+	vertical-align: baseline;
+	white-space: nowrap;
+}
+
+.rhizome-cmp-pct {
+	font-size: var(--font-smaller);
+	font-weight: var(--font-medium);
+	line-height: 1.2;
+}
+
+.rhizome-cmp-pass .rhizome-cmp-icon {
+	color: rgb(var(--color-green-rgb));
+}
+
+.rhizome-cmp-fail .rhizome-cmp-icon {
+	color: rgb(var(--color-orange-rgb));
+}
+
+.rhizome-microbar {
+	display: inline-block;
+	flex: 0 0 auto;
+	border-radius: 2px;
+	overflow: hidden;
+	vertical-align: middle;
+}
+
+.rhizome-microbar-match {
+	fill: rgb(var(--color-green-rgb));
+	fill-opacity: 0.85;
+}
+
+.rhizome-microbar-early {
+	fill: rgb(var(--color-orange-rgb));
+	fill-opacity: 0.45;
+}
+
+.rhizome-microbar-late {
+	fill: rgb(var(--color-orange-rgb));
+	fill-opacity: 0.78;
+}
+
+.rhizome-microbar-both {
+	fill: rgb(var(--color-orange-rgb));
+	fill-opacity: 0.95;
+}
+
+.rhizome-plot {
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-3);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+}
+
+.rhizome-plot-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-1);
+}
+
+.rhizome-plot-title {
+	font-weight: var(--font-semibold);
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+}
+
+.rhizome-plot-summary {
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+
+.rhizome-plot-clip-badge {
+	padding: 1px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	font-size: var(--font-smallest);
+	color: var(--text-muted);
+}
+
+.rhizome-plot-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	touch-action: pan-y;
+	user-select: none;
+}
+
+.rhizome-plot-axis {
+	color: var(--background-modifier-border);
+}
+
+.rhizome-plot-band-90 {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.14;
+}
+
+.rhizome-plot-band-50 {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.24;
+}
+
+.rhizome-plot-zone-accept {
+	fill: rgb(var(--color-green-rgb));
+	fill-opacity: 0.2;
+}
+
+.rhizome-plot-zone-tail {
+	fill: rgb(var(--color-orange-rgb));
+	fill-opacity: 0.2;
+}
+
+.rhizome-plot-curve {
+	color: var(--interactive-accent);
+}
+
+.rhizome-plot-guide-median {
+	color: var(--text-normal);
+}
+
+.rhizome-plot-guide-tail {
+	color: var(--text-muted);
+}
+
+.rhizome-plot-spike,
+.rhizome-plot-spike-dot {
+	color: var(--text-accent);
+}
+
+.rhizome-plot-target-line {
+	color: rgb(var(--color-orange-rgb));
+}
+
+.rhizome-plot-target-label,
+.rhizome-plot-axis-label,
+.rhizome-plot-clip-glyph {
+	fill: var(--text-muted);
+	font-size: 11px;
+	font-family: var(--font-interface);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-plot-bar-track {
+	fill: var(--background-modifier-hover);
+}
+
+.rhizome-plot-bar-match {
+	fill: rgb(var(--color-green-rgb));
+	fill-opacity: 0.85;
+}
+
+.rhizome-plot-bar-tail {
+	fill: rgb(var(--color-orange-rgb));
+	fill-opacity: 0.8;
+}
+
+.rhizome-plot-crosshair {
+	opacity: 0;
+	color: var(--text-normal);
+	pointer-events: none;
+	transition: opacity 80ms ease-out;
+}
+
+.rhizome-plot.is-scrubbing .rhizome-plot-crosshair {
+	opacity: 1;
+}
+
+.rhizome-plot-readout {
+	margin-top: var(--size-2-2);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+
+.rhizome-drivers {
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-3);
+	border: var(--border-width) solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+}
+
+.rhizome-drivers-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-2);
+}
+
+.rhizome-drivers-title {
+	font-weight: var(--font-semibold);
+	font-size: var(--font-ui-small);
+}
+
+.rhizome-drivers-subtitle {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-drivers-rows {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-3);
+}
+
+.rhizome-drivers-row {
+	display: grid;
+	grid-template-columns: minmax(120px, 1.1fr) minmax(140px, 1.5fr) minmax(130px, 1.1fr);
+	align-items: center;
+	gap: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+}
+
+@media (max-width: 560px) {
+	.rhizome-drivers-row {
+		grid-template-columns: 1fr;
+		gap: var(--size-2-1);
+	}
+}
+
+.rhizome-drivers-meta {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--size-2-2);
+	min-width: 0;
+}
+
+.rhizome-drivers-link,
+.rhizome-drivers-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.rhizome-drivers-share {
+	flex: 0 0 auto;
+	padding: 1px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-drivers-bar {
+	display: block;
+	width: 100%;
+	height: 22px;
+}
+
+.rhizome-drivers-track {
+	fill: var(--background-modifier-hover);
+}
+
+.rhizome-drivers-seg-low {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.45;
+}
+
+.rhizome-drivers-seg-high {
+	fill: var(--interactive-accent);
+	fill-opacity: 0.85;
+}
+
+.rhizome-drivers-decision .rhizome-drivers-seg-low {
+	fill: rgb(var(--color-orange-rgb));
+	fill-opacity: 0.65;
+}
+
+.rhizome-drivers-decision .rhizome-drivers-seg-high {
+	fill: rgb(var(--color-green-rgb));
+	fill-opacity: 0.8;
+}
+
+.rhizome-drivers-baseline {
+	color: var(--text-normal);
+}
+
+.rhizome-drivers-threshold {
+	color: var(--text-muted);
+}
+
+.rhizome-drivers-swing {
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+
+.callout[data-callout='uncertain'] {
+	--callout-icon: lucide-scale;
+	--callout-color: var(--color-green-rgb);
+}
+
+.callout[data-callout='uncertain'][data-callout-metadata='true'] {
+	--callout-color: var(--color-green-rgb);
+}
+
+.callout[data-callout='uncertain'][data-callout-metadata='false'] {
+	--callout-color: var(--color-orange-rgb);
+}
+
+.rhizome-uncertain-inline {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--size-2-1);
+	padding: 1px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+}
+
+.rhizome-uncertain-branch.is-likely .rhizome-uncertain-pct {
+	color: rgb(var(--color-green-rgb));
+	font-weight: var(--font-semibold);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-uncertain-branch.is-tail .rhizome-uncertain-pct {
+	color: rgb(var(--color-orange-rgb));
+	font-weight: var(--font-medium);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-uncertain-sep {
+	color: var(--text-faint);
+}
