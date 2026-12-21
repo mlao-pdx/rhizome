@@ -228,6 +228,24 @@ Wherever Pass-1 validation (`src/adapters/codemirror/rhizome-lint.ts` — which 
 5. **Rhizome task metadata canonicalization (`Zone 5`, Post-Core Track `T`, `docs/spec/Task Management.md` §5.4):**
    - Duplicate or out-of-order `(Key:Value)` parentheticals, or a hand-typed `'rhizome'` task line missing a trailing `^block-id` $\to$ **`Canonicalize task metadata`** (sorting keys into canonical 7-key order and appending a collision-free ` ^[a-z0-9]{6}` ID if absent; foreign `obsidian-tasks` / Dataview lines are never converted).
 
+### 4.3 Authoring Folder Codeblock Capability Pills (Live Preview & Source Mode)
+
+Inside `<rhizomeFolder>/{templates,partials,layouts}` (excluding `◊Rhizome` `"001"`-opted-out files and normal vault notes outside `<rhizomeFolder>`), Rhizome renders a compact, view-only `.rhizome-codeblock-capability-pill` carrying themed Lucide icons (`--text-success`, `--text-warning`, `--text-error`) and plain-English per-icon `setTooltip(...)` explanations across **both** Live Preview / Source mode surfaces:
+
+1. **Expanded fence / Source mode (`CodeBlockCapabilityFenceWidget`):** Attached as an end-of-line `Decoration.widget({ side: 1 })` on the opening `rhizome` / `rhizome-sample` fence line (`fenceLine.to`).
+2. **Collapsed Live Preview (`.cm-embed-block`):** Mounted in the top-right band of `.cm-embed-block` via `computeTopRightButtonPlacement` obstacle geometry alongside Obsidian's `.edit-block-button` and `.rhizome-copy-markdown-button` (omitted in Reading View where no `.cm-embed-block` ancestor exists).
+
+Let a note contain $N$ top-level `rhizome` / `rhizome-sample` codeblocks, with $C$ CreateBlocks (`hasTarget === true` directly or transitively across `{% render %}` / `{% layout %}` chains, resolved synchronously via `AuthoringCapabilityStore`'s hydrated in-memory mirror and live open-editor buffers) and $I = N - C$ InsertBlocks (indexed $i \in \{0 \dots I - 1\}$ in document order):
+
+| Icon (`setIcon`)                | Color     | Folder & Block Predicate                                           | Plain-English Hover Meaning                                                                                                                   |
+| :------------------------------ | :-------- | :----------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file-plus-2`                   | `success` | `templates/`: $b.\text{isCreateBlock}$ **or** $C = 0$              | Runs in **Create new note from template** (omitted on InsertBlocks when $C \ge 1$).                                                           |
+| `clipboard-paste`               | `success` | `templates/`: $I \ge 1$                                            | Runs in **Insert from template** (shown alongside `scissors-square-dashed-bottom` in mixed templates).                                        |
+| `link-2`                        | `success` | `templates/`: ($C = 0 \land I \ge 1$) **or** ($C = 1 \land I = 0$) | Runs in **Create new note from unresolved link** (single-note templates only).                                                                |
+| `scissors-square-dashed-bottom` | `success` | `templates/`: $C \ge 1 \land I \ge 1$                              | Companion extract workflow: target blocks extract/update notes into `@created` while non-target blocks leave text/links behind at the cursor. |
+| `file-stack`                    | `warning` | `templates/`: $\neg b.\text{isCreateBlock} \land i \ge 1$          | Concatenated onto the preceding non-target codeblock (`\n\n`) rather than creating a separate note.                                           |
+| `blocks`                        | `error`   | `partials/` or `layouts/`: $N \ge 2$ (shown on every block)        | Too many codeblocks: partials and layouts allow only one Rhizome codeblock per file.                                                          |
+
 ---
 
 ## 5. Decision Record

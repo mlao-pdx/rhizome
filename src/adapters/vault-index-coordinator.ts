@@ -1,5 +1,6 @@
 import type { CachedMetadata, TFile } from 'obsidian';
 import type RhizomePlugin from '../main';
+import { AuthoringCapabilityStore } from './codeblock-capability-store';
 import { wireDevPluginQuiescence } from './dev-plugin-quiescence';
 import { clearAllDevPendingMetadataParses, trackDevPromise } from './dev-quiescence';
 import {
@@ -41,8 +42,14 @@ export class VaultIndexCoordinator {
 		if (__DEV__) void trackDevPromise(this.plugin.app, check, 'propertyTypeStore.ensureFresh');
 	});
 	private readonly eventCtx: VaultIndexEventContext;
+	readonly capabilityStore: AuthoringCapabilityStore;
 
 	constructor(private readonly plugin: RhizomePlugin) {
+		this.capabilityStore = new AuthoringCapabilityStore(
+			plugin.app,
+			() => plugin.getTemplateFolderConfig(),
+			() => plugin.handleEditorAppearanceSettingsChanged(),
+		);
 		this.eventCtx = {
 			plugin,
 			isVaultReady: () => this.vaultReady,
@@ -224,6 +231,8 @@ export class VaultIndexCoordinator {
 			await p.propertyTypeStore.forceReload();
 			await p.bodyScanCache.clearAll();
 			await p.renderSentinelStore.clearAll();
+			this.capabilityStore.clear();
+			await this.capabilityStore.hydrateAll(this.signal ?? undefined);
 			p.codeBlockRenderCache.clear();
 			p.documentCache.clear();
 			p.backlinkIndex.dispose();
@@ -251,6 +260,7 @@ export class VaultIndexCoordinator {
 		this.plugin.previewInputStore?.pruneOutsideTemplateFolders(
 			this.plugin.getTemplateFolderConfig(),
 		);
+		this.capabilityStore.handleFolderConfigChanged(this.signal ?? undefined);
 		void runFolderExclusionReconcile(this.eventCtx, 'plugin.handleRhizomeFolderChanged');
 	}
 
@@ -273,6 +283,8 @@ export class VaultIndexCoordinator {
 	private async runStartupReconcile(): Promise<void> {
 		const p = this.plugin;
 		try {
+			if (this.signal?.aborted) return;
+			await this.capabilityStore.hydrateAll(this.signal ?? undefined);
 			if (this.signal?.aborted) return;
 			this.hydratingBodyCache = true;
 			let hydrated = 0;
@@ -324,6 +336,7 @@ export class VaultIndexCoordinator {
 		this.refreshDebounce.cancel();
 		this.resetDebounce.cancel();
 		this.propertyTypeDebounce.cancel();
+		this.capabilityStore.clear();
 		for (const wake of [...this.vaultReadyWaiters]) wake();
 		this.vaultReadyWaiters.clear();
 	}

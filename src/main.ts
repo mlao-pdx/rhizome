@@ -62,6 +62,10 @@ export default class RhizomePlugin extends Plugin {
 		return this.unloadAbortController?.signal ?? null;
 	}
 
+	get capabilityStore() {
+		return this.indexCoordinator?.capabilityStore;
+	}
+
 	get isUnloaded(): boolean {
 		return this.unloadAbortController?.signal.aborted === true;
 	}

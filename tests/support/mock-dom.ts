@@ -265,6 +265,12 @@ export class MockElement {
 		return node;
 	}
 
+	remove(): void {
+		if (this.parentElement) {
+			this.parentElement.removeChild(this);
+		}
+	}
+
 	replaceWith(nextNode: MockChildNode): void {
 		const parent = this.parentElement;
 		if (!parent) {

@@ -53,11 +53,9 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	const queryMap = Object.create(null) as Record<string, string>;
 	for (const q of spec.pass15Queries) queryMap[q.name] = q.query;
 	const frozenQueryMap = Object.freeze(queryMap);
-	const hasPass15Queries = Object.keys(queryMap).length > 0;
+	const hasPass15Queries = spec.pass15Queries.length > 0;
 	const hasAnyQueries = parsed.env.queries.length > 0;
-
-	const resolveHeading = (): number =>
-		lookupHostHeadingLevel(plugin, mount.getSourcePath(), ctx, el);
+	const resolveHeading = () => lookupHostHeadingLevel(plugin, mount.getSourcePath(), ctx, el);
 	const importSegments = collectParsedTemplateImportSegments(source, parsed);
 	const hasImportDeps = importSegments.length > 0;
 	let trackedContentReadPaths: readonly string[] | undefined;
@@ -80,10 +78,10 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		lastHashed = { payload, headingLevel, hash };
 		return hash;
 	};
-	const hasPreviewSnapshot = (): boolean =>
+	const hasPreviewSnapshot = () =>
 		mount.getSourcePath().length > 0 &&
 		(plugin.previewInputStore?.has(mount.getSourcePath()) ?? false);
-	const canCachePayload = (payload: VaultQueryResult): boolean =>
+	const canCachePayload = (payload: VaultQueryResult) =>
 		!isTemplatePreview &&
 		!hasPreviewSnapshot() &&
 		allExtractedQueriesExecutable(parsed, payload) &&
@@ -133,6 +131,10 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		}
 	};
 
+	const commitAndSyncPill = async (commit: Parameters<typeof strategy.commitEvaluated>[1]) => {
+		await strategy.commitEvaluated(spec, commit);
+		if (mount.isCurrent(commit.generation, cycleSignal)) mount.syncCapabilityPill();
+	};
 	const runOnUpdate = async (
 		newPayload: VaultQueryResult,
 		updateDevCycle: DevTrackedCycle | null,
@@ -155,7 +157,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		});
 		if (evalRes === null || !mount.isCurrent(generation, cycleSignal)) return;
 		syncContentAndCacheRender(newPayload, evalRes);
-		await strategy.commitEvaluated(spec, {
+		await commitAndSyncPill({
 			kind: 'update',
 			payload: newPayload,
 			result: evalRes.result,
@@ -245,7 +247,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		trackedContentReadPaths = rawRemountHit.result.contentReadPaths;
 		strategy.onRemountCacheHit?.(stateRevisionBeforeQuery);
 		registerWithRoster(rawRemountHit.payload);
-		await strategy.commitEvaluated(spec, {
+		await commitAndSyncPill({
 			kind: 'initial',
 			payload: rawRemountHit.payload,
 			result: rawRemountHit.result,
@@ -275,13 +277,10 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 				p.referenceTimeMs,
 			);
 		}
-		let initialPayload: VaultQueryResult;
-		if (!hasPass15Queries && !p.effectiveReferencesHost) {
-			initialPayload = Object.freeze({});
-			registerWithRoster(initialPayload);
-		} else {
-			initialPayload = await plugin.query(frozenQueryMap, subscriptionOptions, mountOnUpdate);
-		}
+		const initialPayload =
+			!hasPass15Queries && !p.effectiveReferencesHost
+				? (registerWithRoster(Object.freeze({})), Object.freeze({}))
+				: await plugin.query(frozenQueryMap, subscriptionOptions, mountOnUpdate);
 		if (!hasLiveSubscribers()) return null;
 		const totalRecords = countExtractedQueryRecords(parsed, initialPayload);
 		const evalRes = await strategy.evaluatePass2(spec, {
@@ -333,7 +332,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	} else {
 		plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
 	}
-	await strategy.commitEvaluated(spec, {
+	await commitAndSyncPill({
 		kind: 'initial',
 		payload: shared.payload,
 		result: shared.evalRes.result,

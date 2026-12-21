@@ -181,6 +181,40 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--text-success);
 }
 
+/* Template, partial, and layout codeblock capability pills */
+.rhizome-codeblock-capability-pill {
+	align-items: center;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	display: inline-flex;
+	gap: var(--size-2-2, 4px);
+	height: 24px;
+	padding: 0 var(--size-2-3, 6px);
+	user-select: none;
+}
+
+.cm-rhizome-codeblock-capability-pill {
+	margin-inline-start: var(--size-4-2, 8px);
+	vertical-align: middle;
+}
+
+.rhizome-codeblock-capability-pill-embed {
+	position: absolute;
+	right: var(--rhizome-cap-right, var(--size-2-2, 4px));
+	top: var(--rhizome-cap-top, var(--size-2-2, 4px));
+	z-index: 2;
+}
+
+.cm-embed-block .block-language-rhizome-sample[data-rhizome-block] {
+	position: static;
+}
+
+.rhizome-codeblock-capability-item {
+	cursor: help;
+	font-size: var(--font-ui-small, 13px);
+}
+
 /* Inline `◊ ...` expressions */
 .rhizome-inline-output {
 	display: inline;

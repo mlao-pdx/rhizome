@@ -15,6 +15,7 @@ import {
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { BacklinkIndex } from '../backlink-index';
+import type { AuthoringCapabilityStore } from '../codeblock-capability-store';
 import type { ExportGraph } from '../export-graph';
 import type { ExportValueCache } from '../export-value-cache';
 import type { InlineHostResolver } from '../inline-host-resolver';
@@ -23,6 +24,7 @@ import type { NormalizedDocumentCache } from '../normalized-document-cache';
 import type { VaultPropertyTypeStore } from '../vault-property-type-store';
 import { createRhizomeAnalysisCache, resolveEditorHostFile } from './rhizome-analysis-cache';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
+import { createCodeBlockCapabilityDecorationsExtension } from './rhizome-codeblock-capability-decorations';
 import {
 	createInlineLivePreviewExtension,
 	getInlineLivePreviewDecorations,
@@ -67,6 +69,7 @@ export interface RhizomeEditorAppearanceOptions {
 	readonly exportGraph?: ExportGraph | undefined;
 	readonly exportValueCache?: ExportValueCache | undefined;
 	readonly inlineImportCoordinator?: InlineImportCoordinator | undefined;
+	readonly capabilityStore?: AuthoringCapabilityStore | undefined;
 	readonly isIgnoredHostFile?: ((path: string) => boolean) | undefined;
 }
 
@@ -285,6 +288,13 @@ export function createRhizomeEditorExtension(
 			configRefreshEffect,
 		}),
 		createRhizomeProseTypingAidsExtension(),
+		createCodeBlockCapabilityDecorationsExtension({
+			configRefreshEffect,
+			getTemplateFolderConfig: () =>
+				getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
+			capabilityStore: appearanceOptions?.capabilityStore,
+			isIgnoredHostFile: appearanceOptions?.isIgnoredHostFile,
+		}),
 		highlighterPlugin,
 		createRhizomeLintExtension(
 			(source, view, fromPath) => analysisCache.getCachedAnalysis(source, view, fromPath),

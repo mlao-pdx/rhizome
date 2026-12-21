@@ -25,6 +25,9 @@ export {
 	type TopRightButtonPlacement,
 };
 
+/** Custom DOM event name dispatched on hover hosts to re-run top-right control obstacle placement. */
+export const RHIZOME_TOP_RIGHT_LAYOUT_EVENT = 'rhizome:top-right-layout';
+
 function hasRhizomeBlockAncestor(el: HTMLElement): boolean {
 	const parent = (el as { parentElement?: HTMLElement | null }).parentElement ?? null;
 	if (!parent) return false;
@@ -178,7 +181,7 @@ export function appendCopyMarkdownButton(
 	};
 
 	const pointerEvents = ['pointerdown', 'mousedown', 'pointerup', 'mouseup'] as const;
-	const hoverEvents = ['pointerenter', 'focusin'] as const;
+	const hoverEvents = ['pointerenter', 'focusin', RHIZOME_TOP_RIGHT_LAYOUT_EVENT] as const;
 	if (typeof hoverHost.addEventListener === 'function') {
 		for (const ev of hoverEvents) hoverHost.addEventListener(ev, syncPlacement);
 	}

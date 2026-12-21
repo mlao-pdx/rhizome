@@ -68,6 +68,11 @@ export interface PrepareTemplateSessionOptions {
 	readonly validatePartialOrLayoutSingleBlock?: boolean | undefined;
 }
 
+export function isDoNotIndexFile(app: App, file: TFile): boolean {
+	const cache = app.metadataCache.getFileCache(file);
+	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+}
+
 export async function readPartialOrLayoutFile(
 	app: App,
 	vaultRelativePath: string,
@@ -75,10 +80,7 @@ export async function readPartialOrLayoutFile(
 	const normalized = normalizePath(vaultRelativePath);
 	const matchedFile = app.vault.getFileByPath(normalized);
 	if (matchedFile) {
-		const cache = app.metadataCache.getFileCache(matchedFile);
-		if (
-			hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
-		) {
+		if (isDoNotIndexFile(app, matchedFile)) {
 			return null;
 		}
 		return app.vault.cachedRead(matchedFile);

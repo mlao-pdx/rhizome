@@ -2,6 +2,7 @@ import type { TFile } from 'obsidian';
 import type RhizomePlugin from '../main';
 import { RhizomeSettingTab } from '../settings';
 import { registerInlinePropertiesSidebar } from '../ui/inline-properties-sidebar-view';
+import { resolveEditorHostFile } from './codemirror/rhizome-analysis-cache';
 import { createRhizomeEditorExtension } from './codemirror/rhizome-editor-extension';
 import { processRhizomeCodeBlock } from './rhizome-codeblock';
 import { RhizomeIconSuggest } from './rhizome-icon-suggest';
@@ -36,7 +37,18 @@ export function registerRhizomeSurfaceHandlers(
 	plugin.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, plugin));
 	plugin.registerEditorSuggest(new RhizomeInlineSuggest(plugin.app));
 	plugin.registerEditorSuggest(new RhizomeIconSuggest(plugin.app));
-	const onEditorUpdate = registerInlinePropertiesSidebar(plugin);
+	const onSidebarEditorUpdate = registerInlinePropertiesSidebar(plugin);
+	const onEditorUpdate = (
+		view: import('@codemirror/view').EditorView,
+		docChanged: boolean,
+		selectionSet: boolean,
+	): void => {
+		onSidebarEditorUpdate(view, docChanged, selectionSet);
+		if (docChanged) {
+			const hostPath = resolveEditorHostFile(view)?.path ?? null;
+			if (hostPath) plugin.capabilityStore?.notifyHostEditorChanged(hostPath);
+		}
+	};
 	registerRhizomeCommands(plugin);
 	registerUnresolvedLinkAdapter(plugin);
 	plugin.registerEditorExtension(
@@ -58,6 +70,7 @@ export function registerRhizomeSurfaceHandlers(
 				exportGraph: plugin.exportGraph,
 				exportValueCache: plugin.exportValueCache,
 				inlineImportCoordinator: plugin.inlineImportCoordinator,
+				capabilityStore: plugin.capabilityStore,
 				isIgnoredHostFile: (path) => {
 					const f = plugin.app.vault.getAbstractFileByPath(path);
 					return f !== null && 'extension' in f

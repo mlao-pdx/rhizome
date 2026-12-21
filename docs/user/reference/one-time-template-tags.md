@@ -4,6 +4,49 @@ One-time templates live inside `<Rhizome folder>/templates/` and create or updat
 
 ---
 
+## Codeblocks by note location
+
+Where a note lives in your vault determines how many `rhizome` codeblocks it can hold, how surrounding text behaves, and what happens when you open the note directly:
+
+| Note location                                       | Allowed `rhizome` blocks                                | Surrounding Markdown and YAML                                        | Viewing the note directly                                                                                                                                                                                                       | Eligibility and indexing                                                                                      |
+| :-------------------------------------------------- | :------------------------------------------------------ | :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------ |
+| **Normal vault note**                               | Any number                                              | Part of the note; indexed normally unless excluded                   | Renders live output in place (`this` is the note itself, or the `from "<path>"` note). One-time tags (`{% target %}`, `{% frontmatter %}`, `{% prompt %}`, `{% cursor %}`) do nothing.                                          | Indexed for `{% query %}` and `{% export %}`; never shown in template pickers.                                |
+| **`<Rhizome folder>/templates/`**                   | 1 or more                                               | Ignored when the template runs (use freely to document the template) | Renders a simulated new-note preview (`this`, `@target`, and `@frontmatter` update in memory unless `from "<path>"` is set). Run **Collect template inputs** to test `{% prompt %}` and `{% suggest %}` without creating files. | Excluded from queries; listed in template pickers and **Folder templates**.                                   |
+| **`<Rhizome folder>/partials/`** and **`layouts/`** | **1 closed block** (`0` or `2+` blocks report an error) | Ignored when loaded by `{% render %}` or `{% layout %}`              | Same simulated preview and **Collect template inputs** support as `templates/`. Fence options (`rhizome-sample`, `from "<path>"`, `active`, `closed`) apply **only** when viewing the file directly—callers strip them.         | Excluded from queries and template pickers; loaded via `{% render %}` (isolated variables) or `{% layout %}`. |
+
+---
+
+## How template blocks behave when invoked
+
+Inside `<Rhizome folder>/templates/`, a codeblock is a **target block** if it uses `{% target %}` directly or loads a partial or layout that uses `{% target %}`. Note that `rhizome` and `rhizome-sample` behave identically during one-time runs—`-sample` only opens the [sample workbench](glossary.md#sample-workbench) while viewing a note directly.
+
+| Template structure                                                                  | **Create new note from template** _(or **…chosen template**)_                                                                                                                                   | **Insert from template** _(runs once per cursor or selection in one undo step)_                                                                                                                                               | **Create new note from unresolved link** _(click, `Cmd/Ctrl+Click`, menu, or command)_                                                                |
+| :---------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Only blocks without `{% target %}`**                                              | All blocks join (with a blank line) into **one new note** in your default new-note folder (`Untitled.md`), sharing `@input`, `{% heading %}` depth, `{% frontmatter %}`, and `{% cursor %}`.    | All blocks join and **replace each selection** in the active note (`this` is the active note unless `from` is set); `{% frontmatter %}` merges into the active note.                                                          | All blocks join into **one new note at the link's exact path** (`this` is the new note; `@active` is the note containing the link).                   |
+| **Only `{% target %}` blocks** _(direct or via partial/layout)_                     | Each block creates or updates its own target note in order (`this` is that target note; appends to `@created`). Untaken `{% if %}` targets and existing `mode: "if_missing"` notes are skipped. | **Not listed in picker** _(inserting requires at least one block without `{% target %}`)_.                                                                                                                                    | **1 block:** Creates the note at the **link's exact path** (`{% target %}` is ignored so the link resolves).<br/>**2+ blocks:** Not listed in picker. |
+| **Mixed template** _(both `{% target %}` blocks and blocks without `{% target %}`)_ | `{% target %}` blocks create or update their notes; **blocks without `{% target %}` are ignored**.                                                                                              | **Companion workflow:** Each `{% target %}` block creates or updates its note first (populating `@created`), then blocks without `{% target %}` replace the selection so you can link `{{ @created[0] \| wikilink }}` inline. | **Not listed in picker** _(unresolved links accept single-note templates only)_.                                                                      |
+
+!!! tip "Live output vs. written Markdown"
+
+    Filters that render rich interactive widgets in live views—such as `| icon`, uncertain ranges and `| cmp`, `| plot`, `| drivers`, and `| content`—write clean, portable Markdown or `` `◊ ...` `` inline expressions during one-time template runs. For example, `| content` strips nested `rhizome` blocks in live views to prevent cycles, while one-time runs preserve them with `from "<source-path>"`.
+
+### Codeblock capability badges in Live Preview and Source mode
+
+<!-- ◊doc-screenshot: template-capability-pills -->
+
+While authoring notes inside `<Rhizome folder>/templates/`, `partials/`, or `layouts/`, Rhizome displays a compact capability pill on each codeblock (at the end of the opening fence line while editing, and in the top-right corner of the collapsed block in Live Preview—including transitive `{% target %}` tags inside partials and layouts). Hover any icon in Obsidian for a plain-English explanation:
+
+| Icon                            | Color             | When it appears and what it means                                                                                                                                              |
+| :------------------------------ | :---------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file-plus-2`                   | Green (`success`) | Runs in **Create new note from template** (shown on `{% target %}` blocks, and on all blocks when the template has no `{% target %}` blocks).                                  |
+| `clipboard-paste`               | Green (`success`) | Runs in **Insert from template** (shown whenever the template includes at least one block without `{% target %}`).                                                             |
+| `link-2`                        | Green (`success`) | Eligible for **Create new note from unresolved link** (single-note templates only).                                                                                            |
+| `scissors-square-dashed-bottom` | Green (`success`) | **Companion extract workflow:** shown alongside `clipboard-paste` in mixed templates that create or update `{% target %}` notes and leave text or a link behind at the cursor. |
+| `file-stack`                    | Amber (`warning`) | **Combined block:** shown on the second and later blocks without `{% target %}` to remind you that they join onto the preceding block rather than creating a separate note.    |
+| `blocks`                        | Red (`error`)     | **Too many codeblocks:** shown on every codeblock in a partial or layout file when more than one Rhizome codeblock is present.                                                 |
+
+---
+
 ## Summary of one-time tags
 
 | Tag                                                            | Purpose                                                                                                                                                                                   |

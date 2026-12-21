@@ -148,6 +148,9 @@ export function handleVaultMetadataChanged(
 		clearDevPendingMetadataParse(plugin.app, file.path);
 	}
 	ctx.schedulePropertyTypeCheck();
+	if (typeof file?.path === 'string' && file.path.length > 0) {
+		plugin.capabilityStore?.ingestChangedFile(file, data);
+	}
 	if (isTemplateFolderNote(ctx, file?.path)) {
 		ctx.scheduleTemplateReset();
 	}
@@ -185,6 +188,9 @@ export function handleVaultMetadataDeleted(
 	if (__DEV__ && typeof file?.path === 'string') {
 		clearDevPendingMetadataParse(plugin.app, file.path);
 	}
+	if (typeof file?.path === 'string' && file.path.length > 0) {
+		plugin.capabilityStore?.deleteFile(file.path);
+	}
 	if (isTemplateFolderNote(ctx, file?.path)) {
 		ctx.scheduleTemplateReset();
 	}
@@ -221,6 +227,7 @@ export function handleVaultRename(
 		if (typeof file?.path === 'string') clearDevPendingMetadataParse(plugin.app, file.path);
 	}
 	if (typeof oldPath === 'string' && typeof file?.path === 'string') {
+		plugin.capabilityStore?.renameFile(oldPath, file.path, file);
 		const wasTrackedBeforeRename =
 			isTrackedByIndexOrConsumers(ctx, oldPath) ||
 			isTrackedByIndexOrConsumers(ctx, file.path);

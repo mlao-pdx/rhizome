@@ -60,6 +60,7 @@ due: 2027-01-15
   - Cannot be combined with `{% target %}` in the same codeblock.
   - If the referenced file does not exist yet, the block renders cleanly with `this.file == null` instead of failing, and `rhizome-sample` notes the missing target.
 - **`active` or `closed`:** Controls tab focus when a one-time template creates a note (`active` focuses the new note; `closed` writes the file without opening a tab; omitting both opens the note in a background tab).
+- **Authoring capability badges:** Inside `<Rhizome folder>/templates/`, `partials/`, and `layouts/`, Live Preview and Source mode show an icon capability pill on each codeblock indicating which template commands run that block (see [One-time template tags](one-time-template-tags.md#codeblock-capability-badges-in-live-preview-and-source-mode)).
 
 ### Host-pinning example (`from`)
 

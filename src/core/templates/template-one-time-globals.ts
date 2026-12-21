@@ -5,8 +5,8 @@ import {
 	type NormalizedDocument,
 	type ResolvedEngineConfig,
 } from '@core/search';
+import { sourceDirectlyContainsTargetTag } from './codeblock-capabilities';
 import type { ParsedRhizomeTemplate } from './liquid-factory';
-import { readUndelimitedLiquidTagName } from './liquid-raw-scanner';
 import { parsedTemplateHasTargetTag } from './template-pass1-validators';
 import { stripLiquidRawAndComments } from './template-source-inspection';
 import {
@@ -17,8 +17,6 @@ import {
 } from './types';
 
 const AT_CLIPBOARD_REF_RE = /(?:^|[^a-zA-Z0-9_@.-])@clipboard(?![a-zA-Z0-9_-])/;
-const TARGET_TAG_OPEN_RE = /\{%-?\s*target(?:\s|-?%\}|$)/;
-const RHIZOME_TARGET_STMT_RE = /(?:^|[\r\n;])\s*target(?:\s|$)/;
 
 function scanQuoteAwareExpressions(cleanedSource: string, pattern: RegExp): boolean {
 	let cursor = 0;
@@ -72,32 +70,6 @@ function scanQuoteAwareExpressions(cleanedSource: string, pattern: RegExp): bool
 	return false;
 }
 
-function sourceHasTargetTagFallback(rawSource: string): boolean {
-	if (!rawSource.includes('target')) {
-		return false;
-	}
-	const cleaned = stripLiquidRawAndComments(rawSource);
-	if (TARGET_TAG_OPEN_RE.test(cleaned)) {
-		return true;
-	}
-	let cursor = 0;
-	while (cursor < cleaned.length) {
-		const tagOpen = cleaned.indexOf('{%', cursor);
-		if (tagOpen === -1) break;
-		const tagClose = cleaned.indexOf('%}', tagOpen + 2);
-		const closeBound = tagClose === -1 ? cleaned.length : tagClose;
-		const tagName = readUndelimitedLiquidTagName(cleaned, tagOpen + 2, closeBound);
-		if (tagName === 'rhizome') {
-			const body = cleaned.slice(tagOpen + 2, closeBound);
-			if (RHIZOME_TARGET_STMT_RE.test(body)) {
-				return true;
-			}
-		}
-		cursor = tagClose === -1 ? cleaned.length : tagClose + 2;
-	}
-	return false;
-}
-
 /**
  * Returns `true` when `rawBlockSource` or any transitively loaded `{% render %}` / `{% layout %}`
  * file in `parsed.env.fileSources` references `@clipboard` outside `{% raw %}`, comments, and string literals.
@@ -138,11 +110,11 @@ export function isParsedBlockCreateBlock(
 		parsed.templates === null ||
 		parsed.env.diagnostics.some((diag) => diag.severity === 'error')
 	) {
-		if (sourceHasTargetTagFallback(rawBlockSource)) {
+		if (sourceDirectlyContainsTargetTag(rawBlockSource)) {
 			return true;
 		}
 		for (const fileSource of parsed.env.fileSources.values()) {
-			if (sourceHasTargetTagFallback(fileSource)) {
+			if (sourceDirectlyContainsTargetTag(fileSource)) {
 				return true;
 			}
 		}

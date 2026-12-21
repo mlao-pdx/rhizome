@@ -20,10 +20,12 @@ export const COPY_MARKDOWN_FEEDBACK_MS = 1_500;
 
 /** Selector matching top-right control candidates inside a codeblock hover container. */
 export const TOP_RIGHT_OBSTACLE_SELECTOR =
-	'.edit-block-button, .copy-code-button, button, .clickable-icon, [role="button"]';
+	'.edit-block-button, .copy-code-button, button, .clickable-icon, [role="button"], .rhizome-codeblock-capability-pill';
 
 export const DEFAULT_COPY_BUTTON_WIDTH = 28;
 export const DEFAULT_COPY_BUTTON_HEIGHT = 24;
+export const DEFAULT_CAPABILITY_ICON_SLOT_WIDTH = 20;
+export const DEFAULT_CAPABILITY_PILL_PADDING_X = 10;
 const DEFAULT_BASE_INSET = 4;
 const DEFAULT_ICON_GAP = 4;
 
@@ -48,7 +50,7 @@ export function isWithinTopBandObstacleBounds(rect: BoxRect, hostTop: number): b
 	return (
 		rect.width > 0 &&
 		rect.height > 0 &&
-		rect.width <= 120 &&
+		rect.width <= 220 &&
 		rect.height <= 44 &&
 		rect.top >= hostTop - 8 &&
 		rect.top - hostTop <= 20

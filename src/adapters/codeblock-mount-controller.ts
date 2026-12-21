@@ -11,6 +11,7 @@ import {
 } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { guardOrMarkRhizomeBlock } from './codeblock-dom-controls';
+import { createMountedCapabilityPillSyncer } from './codeblock-capability-pill';
 import {
 	commitWithRenderSentinel,
 	renderQuarantinedCodeBlock,
@@ -33,6 +34,7 @@ export interface CodeBlockMountHandle {
 	getSourcePath(): string;
 	getGeneration(): number;
 	isCurrent(generation: number, cycleSignal: AbortSignal): boolean;
+	syncCapabilityPill(): void;
 }
 
 export interface CodeBlockCycleSpec {
@@ -133,13 +135,6 @@ export async function mountReactiveCodeBlock<TExtra>(
 	if (guardOrMarkRhizomeBlock(el, source, flavor)) return;
 
 	let currentSourcePath = typeof ctx.sourcePath === 'string' ? ctx.sourcePath : '';
-	const onSourcePathRename = (newPath: string): void => {
-		if (currentSourcePath.length > 0 && currentSourcePath !== newPath) {
-			plugin.codeBlockRenderCache?.deleteForSourcePath(currentSourcePath);
-		}
-		currentSourcePath = newPath;
-	};
-
 	const outerChild = new MarkdownRenderChild(el);
 	ctx.addChild(outerChild);
 	const outerAbortController = new AbortController();
@@ -148,6 +143,21 @@ export async function mountReactiveCodeBlock<TExtra>(
 		outerAbortController.abort();
 		activeCycleController?.abort();
 	});
+	const syncPillForPath = createMountedCapabilityPillSyncer(
+		plugin,
+		el,
+		outerChild,
+		ctx,
+		outerAbortController.signal,
+	);
+	const syncCapabilityPill = (): void => syncPillForPath(currentSourcePath);
+	const onSourcePathRename = (newPath: string): void => {
+		if (currentSourcePath.length > 0 && currentSourcePath !== newPath) {
+			plugin.codeBlockRenderCache?.deleteForSourcePath(currentSourcePath);
+		}
+		currentSourcePath = newPath;
+		syncCapabilityPill();
+	};
 
 	let renderGeneration = 0;
 	const mount: CodeBlockMountHandle = {
@@ -163,6 +173,7 @@ export async function mountReactiveCodeBlock<TExtra>(
 			!outerAbortController.signal.aborted &&
 			!cycleSignal.aborted &&
 			generation === renderGeneration,
+		syncCapabilityPill,
 	};
 	const strategy = createStrategy(mount);
 
@@ -232,6 +243,7 @@ export async function mountReactiveCodeBlock<TExtra>(
 				generation,
 				cycleSignal,
 			});
+			if (mount.isCurrent(generation, cycleSignal)) syncCapabilityPill();
 			return;
 		}
 
@@ -269,7 +281,10 @@ export async function mountReactiveCodeBlock<TExtra>(
 					return runCycle();
 				},
 				prepareQuarantineContainer: () => strategy.prepareQuarantineContainer(),
-				onQuarantineCommitted: strategy.onQuarantineCommitted,
+				onQuarantineCommitted: () => {
+					strategy.onQuarantineCommitted?.();
+					syncCapabilityPill();
+				},
 			});
 			return;
 		}
