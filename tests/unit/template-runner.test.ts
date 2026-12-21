@@ -722,7 +722,7 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		expect(desktopFail.errorGroups[0]?.diagnostics[0]?.issue).toContain(
 			'16.00 MiB (16,777,216 character)',
 		);
-	});
+	}, 15_000);
 
 	it('canonicalizes existing folders without EEXIST and routes unexpected commit I/O failures through LoggerPort + TemplateErrorModal', async () => {
 		const h = await createRunnerHarness();

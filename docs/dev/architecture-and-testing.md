@@ -21,11 +21,12 @@ Unit tests run on [Vitest](https://vitest.dev/); exploratory property tests run 
 npm test               # run unit tests once
 npm run test:watch     # run unit tests in watch mode
 npm run test:coverage  # unit tests with a local coverage report (./coverage/)
+npm run verify:push    # local pre-push gate (format:check + typecheck + check:health + lint + test)
 ```
 
 There are three test tiers:
 
-- `*.test.ts` — fast, deterministic unit and regression tests. Enforced in CI (`lint.yml`) and by the `pre-push` git hook.
+- `*.test.ts` — fast, deterministic unit and regression tests. Enforced locally on every push by the `pre-push` git hook (`npm run verify:push`), during local releases (`preversion`), and on clean-room tag builds in `.github/workflows/release.yml` (`.github/workflows/lint.yml` stays lean on push—verifying clean-checkout Linux `build`, `check:health`, `check:licenses`, `audit:bundle`, and Zensical `docs` without V8 coverage overhead).
 - `*.properties.test.ts` — [fast-check](https://fast-check.dev/) property tests. **Local-only**: never run in CI or git hooks so CI stays fast and deterministic.
 - `tests/obsidian/features/*.feature` — live-Obsidian BDD scenarios executed via `npm run test:obsidian` when Obsidian desktop is open with the `obsidian-narradin` vault loaded.
 

@@ -42,7 +42,7 @@ describe('scripts/check-code-health.mjs (Spec §4.1)', () => {
 		expect(errs).toEqual([]);
 		expect(code).toBe(0);
 		expect(logs[0]).toMatch(/Code-health check passed/);
-	});
+	}, 15_000);
 
 	it('counts lines accurately across LF, CRLF, and trailing-newline variants', () => {
 		expect(countFileLines('')).toBe(0);

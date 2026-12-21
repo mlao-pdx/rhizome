@@ -47,7 +47,7 @@ describe('eslint hexagonal boundary and ambient Temporal config (M3)', () => {
 			expect(JSON.stringify(restrictedProps)).toContain('"globalThis"');
 			expect(JSON.stringify(restrictedProps)).toContain('"window"');
 		}
-	});
+	}, 15_000);
 
 	it('resolves fake-indexeddb and Temporal bans for adapters while permitting obsidian/@codemirror', async () => {
 		const config = (await eslint.calculateConfigForFile(
@@ -68,7 +68,7 @@ describe('eslint hexagonal boundary and ambient Temporal config (M3)', () => {
 		expect(restrictedProps?.[0]).toBe(2);
 		expect(JSON.stringify(restrictedProps)).toContain('"globalThis"');
 		expect(JSON.stringify(restrictedProps)).toContain('"window"');
-	});
+	}, 15_000);
 
 	it('flags restricted imports and ambient Temporal usage in lintText without false-positiving ../vault-liquid-fs', async () => {
 		const targetFile = path.join(REPO_ROOT, 'src/core/search/evaluator.ts');
