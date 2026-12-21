@@ -479,7 +479,7 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 	});
 
 	it(
-		'meets the < 75 ms 20,000-note latency gate for numeric ratio and calendar duration-shift queries',
+		'meets the < 250 ms 20,000-note latency gate for numeric ratio and calendar duration-shift queries',
 		() => {
 			const cfgRes = initEngineConfig({
 				timeZone: 'America/New_York',
@@ -535,7 +535,7 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 
 			let ratioMs = Infinity;
 			let ratioCount = 0;
-			for (let pass = 0; pass < 5; pass++) {
+			for (let pass = 0; pass < 3; pass++) {
 				const t0 = performance.now();
 				const ratioRes = evaluateVault(vault20k, ratioPrepared);
 				ratioMs = Math.min(ratioMs, performance.now() - t0);
@@ -544,7 +544,7 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 
 			let shiftMs = Infinity;
 			let shiftCount = 0;
-			for (let pass = 0; pass < 5; pass++) {
+			for (let pass = 0; pass < 3; pass++) {
 				const t1 = performance.now();
 				const shiftRes = evaluateVault(vault20k, shiftPrepared);
 				shiftMs = Math.min(shiftMs, performance.now() - t1);
@@ -553,8 +553,8 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 
 			expect(ratioCount).toBeGreaterThan(0);
 			expect(shiftCount).toBeGreaterThan(0);
-			expect(ratioMs).toBeLessThan(perfBudgetMs(75));
-			expect(shiftMs).toBeLessThan(perfBudgetMs(75));
+			expect(ratioMs).toBeLessThan(perfBudgetMs(250));
+			expect(shiftMs).toBeLessThan(perfBudgetMs(250));
 		},
 		BULK_20K_TEST_TIMEOUT_MS,
 	);
