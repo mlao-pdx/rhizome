@@ -6,7 +6,10 @@ Perform a read-only architectural and code-smell re-assessment governed by
 `docs/spec/Architecture and Code Health Specification.md` (§1–§5) and
 `AGENTS.md`. Do **not** modify repository files during this command unless the
 user (or an active `r`-chunk / stage-boundary gate workflow) explicitly instructs you
-to remediate the reported findings afterward.
+to remediate the reported findings afterward. When instructed to remediate any
+runtime or behavioral **Must-Fix Blockers**, load the `selective-tdd` skill
+(`.kilo/skill/selective-tdd/SKILL.md`) and reproduce each blocker with a failing
+`*.test.ts` regression test (`RED`) _before_ editing `src/**`.
 
 Optional argument: `$ARGUMENTS` — a git revision range (e.g. `v0.2.0..HEAD`,
 `HEAD~8..HEAD`), directory path, or roadmap stage label (e.g. `Stage 4–5`,

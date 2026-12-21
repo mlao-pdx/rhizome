@@ -56,6 +56,7 @@ Obsidian terms such as note, frontmatter, workspace leaf, editor, and vault are 
    - Synthetic test properties on production objects (e.g., `(file as { mockPath?: string }).mockPath`).
    - Optional-method structural casts working around incomplete unit-test stubs on standard APIs (e.g., `(vault as { getAllFolders?: ... })`, `(workspace as { getLeaf?: ... })`, `typeof el.createEl === 'function'`).
 4. **Shared realistic test fakes (`tests/helpers/`):** Unit tests requiring `App`, `Vault`, `MetadataCache`, `FileManager`, `Workspace`, `Editor`, or Obsidian DOM helpers (`createEl`, `createDiv`, `createSpan`, `addClass`, `empty`) MUST instantiate shared, typed, behaviorally faithful fakes from `tests/helpers/` rather than inline `{ ... } as unknown as App` casts.
+5. **Seam-level testability without visibility leakage (`I003`):** Contract-first unit tests (`.kilo/skill/selective-tdd/SKILL.md`) MUST target public `@core` entry points, `@ports` contracts, and shared `tests/helpers/` fakes rather than exporting module-internal helper functions solely for micro-tests, preventing fragile internal coupling across `< 350`-LOC module splits and dead-export churn under `knip` (§4.2).
 
 ### 1.3 Historical `versions.json` Compatibility Invariant (`M4`)
 
@@ -218,7 +219,7 @@ At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `C
 | `7` | **Anti-Jargon & CSS Theme Compliance**  | Modals, callouts, notices, settings descriptions, and lint diagnostics follow sentence case and `.kilo/skill/user-documentation/SKILL.md` anti-jargon rules; `styles.css` contains zero `#hex`, `!important`, or `:has()` selectors.                                 |
 | `8` | **Module Cohesion & Dead-Code Hygiene** | `npm run check:health` and (from `5.6r`+) `npm run check:knip` pass with zero dead files/exports/unlisted deps; new modules stay `<= 350` lines (`200–300` target) with one clear responsibility and zero copy-pasted lifecycles.                                    |
 
-Any **Must-Fix Blocker** uncovered by a `SmellAuditGate` MUST be resolved at its architectural root cause and covered by a regression test before the gate's chunk (or release) can be marked complete.
+Any **Must-Fix Blocker** uncovered by a `SmellAuditGate` MUST be reproduced by a failing regression test first (unless the violation is purely static or compile-time, such as dead exports, line-count ceilings, or hardcoded CSS literals) and resolved at its architectural root cause before the gate's chunk (or release) can be marked complete (§6 `I003`).
 
 ---
 
@@ -324,6 +325,59 @@ flowchart TD
   pro003@{ animate: true }
   pro004@{ animate: true }
   con003@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+```
+
+### `I003` — Selective Contract & Conformance TDD vs. Blanket TDD or Post-Hoc Testing
+
+```mermaid
+flowchart TD
+  I003{{"(Rev 1.0)<br/>Issue: How should Rhizome sequence unit, property, and live-Obsidian<br/>tests relative to production implementation across layers?"}}
+
+  I003 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Post-hoc regression tests written<br/>after implementation across all layers"])
+  I003 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Blanket micro-cycle Red-Green-Refactor<br/>TDD across all layers including UI & CM6"])
+  I003 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>Selective Contract & Conformance TDD<br/>(RED-first on @core, @ports, oracle, index seams & defects;<br/>test-after + fast-check + live BDD on UI/CM6 & r-splits)"])
+
+  P002 win001@-- "wins over" --> P001
+  P003 win002@-- "wins over" --> P002
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Zero upfront stubbing overhead during<br/>exploratory UI or grammar prototyping"]
+  P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Post-hoc tests mirror implementation<br/>shortcuts and confirmation bias in AI/solo flows"]
+  P001 con002@-. "-" .-> P006["(Rev 1.0 - cost)<br/>Updating tests/helpers/oracle after evaluators<br/>weakens independent differential parity"]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.0 - benefit)<br/>Forces executable assertions before every<br/>production line of code"]
+  P002 con003@-. "-" .-> P008["(Rev 1.0 - cost)<br/>Mocking CM6 decorations, Obsidian modals,<br/>and canvas APIs breeds brittle test doubles"]
+  P002 con004@-. "-" .-> P009["(Rev 1.0 - cost)<br/>Line-level micro-TDD tempts *ForTesting hooks<br/>and private helper exports that trip knip"]
+
+  P003 pro003@-- "+" --> P010["(Rev 1.0 - benefit)<br/>Eliminates confirmation bias on @core, @ports,<br/>independent oracle holdouts, and index symmetry"]
+  P003 pro004@-- "+" --> P011["(Rev 1.0 - benefit)<br/>Reproducing every bug, review fix, and promoted<br/>counterexample RED-first proves root-cause fixes"]
+  P003 pro005@-- "+" --> P012["(Rev 1.0 - benefit)<br/>Public-seam testing preserves <= 350 LOC splits,<br/>zero *ForTesting leaks, and fast live-Obsidian UX"]
+  P003 con005@-. "-" .-> P013["(Rev 1.0 - cost)<br/>Requires explicit Test-First vs. Test-After<br/>seam discipline per roadmap chunk"]
+
+  P010 thus001@---> C001("(Rev 1.0)<br/>Chunks from 5.5d onward lock types/oracle and confirm RED conformance suites on @core & stateful index seams before implementation")
+  P011 thus002@---> C002("(Rev 1.0)<br/>Every runtime bug fix, review finding, SmellAuditGate blocker, and promoted fast-check finding reproduces RED before src/ edits")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I003 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013 argument
+  class C001,C002 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004,con005 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con005@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
 ```

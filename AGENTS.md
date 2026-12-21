@@ -20,6 +20,14 @@ language rather than proliferating settings toggles. Deviations must be well-rea
 - TypeScript with `"strict": true`.
 - Diagnose issues to the architectural root cause before introducing new flags,
   gates, or state-tracking layers.
+- Follow selective Contract & Conformance TDD (load the `selective-tdd` skill):
+  write failing `*.test.ts` assertions (`RED`) _before_ editing `src/**` for all
+  bug fixes, review findings, and promoted counterexamples, and for pure `@core`
+  domain logic, `@ports` contracts, `tests/helpers/oracle/` reference evaluators,
+  and stateful index/cache adapters—while keeping interactive UI, CodeMirror 6
+  decorations/`EditorSuggest`, and live-Obsidian `.feature` BDD test-after, and
+  never adding unguarded `*ForTesting` hooks or exporting private module helpers
+  solely for micro-tests.
 - Keep `main.ts` minimal: only plugin lifecycle (`onload`, `onunload`,
   `addCommand` registration). Delegate feature logic to separate modules
   under `src/`.
@@ -164,8 +172,9 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
 - Authoring, editing, or reviewing end-user documentation (`README.md`,
   `docs/user/**`, 3-pillar structure & sizing, anti-jargon rules, and release
   notes): load the `user-documentation` skill.
-- Architecture boundaries, Vitest + `fast-check` testing tiers, and linting:
-  `docs/dev/architecture-and-testing.md`.
+- Architecture boundaries, Selective Contract & Conformance TDD (`selective-tdd`
+  skill), Vitest + `fast-check` testing tiers, and linting:
+  `docs/dev/architecture-and-testing.md` and `.kilo/skill/selective-tdd/SKILL.md`.
 - Architectural contracts (`IdbConnection`, `VaultPropertyTypeStore`,
   `VaultIndexCoordinator`, `CodeBlockMountController`, `BoundedLruMap`),
   `npm run check:health` module-size/state/CSS ratchets, Knip dead-code

@@ -26,7 +26,12 @@ Steps:
    - Write the actual regression test into the appropriate `*.test.ts`
      file near the code under test, replacing the `// TODO: call the
 function under test with args and assert the fix.` placeholder with
-     a real assertion that reproduces and fixes the bug.
+     a real assertion. Following `.kilo/skill/selective-tdd/SKILL.md`
+     (Defect-First `RED -> GREEN`), run `npx vitest run <test-file>`
+     **before** touching `src/**` to confirm the regression test reproduces
+     the failure (`RED`), then fix `src/**` at the architectural root cause
+     until both `npx vitest run <test-file>` and `npm run test:properties`
+     pass (`GREEN`).
    - When prompted "Promoted or dismissed?", answer `promoted` only if a
      regression test was actually written in this pass; answer
      `dismissed` if the finding was reviewed and intentionally not turned

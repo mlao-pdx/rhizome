@@ -37,6 +37,14 @@ npm run test:properties
 npm run test:properties:watch
 ```
 
+### Selective TDD: Test-First vs. Test-After by Layer
+
+Rhizome follows an architecture-tiered **Contract & Conformance First (Selective TDD)** workflow (governed by `.kilo/skill/selective-tdd/SKILL.md` and `docs/spec/Architecture and Code Health Specification.md` §1.2, §5, §6 `I003`):
+
+- **Test-First (`RED -> GREEN -> REFACTOR`):** Mandatory for (a) all bug fixes, code-review findings, runtime `/audit-architecture` Must-Fix blockers, and promoted `fast-check` / soak counterexamples across _any_ layer, and (b) pure `@core` domain logic, `@ports` interfaces, independent reference evaluators in `tests/helpers/oracle/`, and stateful index/cache/sync adapters (`TaskBlockIndex`, `VaultTreeOrderIndex`, `MentionIndex`, `ExportGraph`, `PluginDataStore`, `PublicApi`) tested against shared typed fakes in `tests/helpers/`.
+- **Test-After / Probe-Driven (`IMPLEMENT -> PROBE -> LOCK`):** Used for interactive Obsidian & CodeMirror 6 surfaces (`src/ui/**`, `RhizomeSettingTab`, CM6 `StateField`/`ViewPlugin` decorations, `EditorSuggest` DOM rendering, offscreen `.theme-light` `<canvas>` rasterizers), generative `*.properties.test.ts` amplification, and live-Obsidian `.feature` BDD scenarios—plus `r`-chunk `< 350`-LOC splits, which keep existing public-seam tests green rather than coupling micro-tests to private split helpers.
+- **4-step seam loop:** (1) Stub public signatures (`throw new Error('Not implemented')`) so `npm run typecheck` compiles, and update `tests/helpers/oracle/` directly from spec prose first; (2) write public-seam conformance & symmetric invalidation tests (`*.test.ts`) and run `npx vitest run <test-file>` once to confirm behavioral `RED`; (3) implement to `GREEN` and refactor under `npm run check:health` (`<= 350` LOC, `BoundedLruMap`) and `npm run lint` without `*ForTesting` leaks or private helper exports; (4) amplify with `fast-check` properties, probe UI/CM6 via `/verify-in-obsidian`, and lock end-to-end UX with `.feature` scenarios.
+
 ### Promoting a `fast-check` finding to a permanent regression
 
 When a property test fails, it writes a JSON counterexample artifact to `.fast-check-findings/<id>.json` (gitignored, local debugging artifact):
@@ -44,8 +52,8 @@ When a property test fails, it writes a JSON counterexample artifact to `.fast-c
 1. Run `npm run test:properties` locally.
 2. A failing property writes `.fast-check-findings/<id>.json`.
 3. Run `npm run test:promote` and select the finding. This appends a permanent entry to `docs/dev/fast-check-log.md` (tracked, append-only) so the counterexample is recorded even if the scratch JSON file is deleted.
-4. Copy the printed regression template into the matching `*.test.ts` file, fill in the assertion, and verify it fails against the current code.
-5. Fix the implementation until both the new regression test and the original property test pass.
+4. Copy the printed regression template into the matching `*.test.ts` file, fill in the assertion, and run `npx vitest run <test-file>` **before** editing `src/**` to confirm behavioral `RED` (per the Defect-First rule in `.kilo/skill/selective-tdd/SKILL.md`).
+5. Fix the implementation at its architectural root cause until both the new regression test and `npm run test:properties` pass (`GREEN`).
 6. Delete the scratch finding via the promote script prompt (or manually).
 
 Conventions:
