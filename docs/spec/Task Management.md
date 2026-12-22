@@ -192,7 +192,7 @@ Rhizome resolves built-in holidays in `@core` with **zero** third-party holiday 
 
 1. **Implicit system consumption (`B.2 ▷ B.1`) without local `B.3` overrides:**
    - Per `docs/spec/Exports and Imports.md` (§1.3), `rhizome.calendar.*` is implicitly read from `ExportGraph` / `ExportValueCache` (`B.2`, subscribing `'rhizome.calendar'` for reactive invalidation) with per-key fallback to hardcoded ISO defaults (`B.1`) + a `LoggerPort` warning if any exported key is malformed or in clash/cycle `'INVALID'` state.
-   - Local template variables (`{% assign calendar = ... %}`) or scoped `{% import ... as calendar %}` bindings (`B.3`) have **zero** implicit effect on Rhizome's workday, holiday, or recurrence routines.
+   - Local template variables (`{% assign ... as calendar %}`) or scoped `{% import ... as calendar %}` bindings (`B.3`) have **zero** implicit effect on Rhizome's workday, holiday, or recurrence routines.
 2. **Schema & workday-exclusion boundary:**
    - `rhizome.calendar.workdays`: `string[]` of weekdays (`B.1` default `["Mon", "Tue", "Wed", "Thu", "Fri"]`).
    - `rhizome.calendar.hemisphere`: `"northern" | "southern"` (`B.1` default `"northern"`).
@@ -252,8 +252,8 @@ When mutating a task in `sourcePath` from a reactive `| tasks` block (routing th
   #project/alpha and .status == "active"
 {% endquery %}
 
-{% assign open_roots = query.project.tasks | where: not .done | sort: .due, .priority desc %}
-{% assign work_cone = open_roots | dependencies: open: true %}
+{% assign (query.project.tasks | where: not .done | sort: .due, .priority desc) as open_roots %}
+{% assign (open_roots | dependencies: open: true) as work_cone %}
 
 **Remaining effort:** {{ work_cone | sum: .effort }}
 {{ work_cone | sum: .effort | drivers: top: 5 }}

@@ -102,7 +102,7 @@ Obsidian terms such as note, frontmatter, alias, backlink, callout, and vault ar
 
 ### 1.3 Template Pipelines, Shaping Filters, & Inline `` `◊` `` Expressions
 
-Across `{{ ... }}`, `{% if %}`, `{% assign %}`, `{% export %}`, collection filters, and `` `◊ ...` `` inline spans:
+Across `{{ ... }}`, `{% if %}`, `{% assign %}`, `{% mock %}`, `{% export %}`, collection filters, and `` `◊ ...` `` inline spans:
 
 1. **Hierarchical prose analytics & pacing idioms (zero imperative loops required):**
    - **Draft word/sentence/paragraph totals & rollups:**

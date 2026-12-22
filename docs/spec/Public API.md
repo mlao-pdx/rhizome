@@ -124,7 +124,7 @@ export interface RhizomePublicApi {
 
 1. **Raw template body only:** `source` is raw Rhizome template/query source (e.g., `{% query q %}tag == #project{% endquery %}{{ query.q | json }}`)—never an outer ` ```rhizome ` Markdown fence. Passing fenced Markdown fails Pass 1 or renders literal backticks, eliminating `rhizome-sample` or fence-mode ambiguity.
 2. **Host resolution (`options?.from`):**
-   - When `options?.from` is provided, it is normalized as a vault-relative path (`normalizePath`) and passed as `fromPath` / `sourcePath` so `this`, relative links, `| content` self-recursion detection, and spatial filters (`inside` / `encloses`) resolve against that note—matching reactive fenced ` ```rhizome from "<path>" ` semantics.
+   - When `options?.from` is provided, it is normalized as a vault-relative path (`normalizePath`) and passed as `fromPath` (and `TemplateTargetState.sourcePath` for `this`, relative links, `| content` self-recursion detection, and spatial filters `inside` / `encloses`—matching reactive fenced ` ```rhizome from "<path>" ` semantics), while the codeblock's own Pass-1 authoring file path remains `null` so folder-gated partial/layout rules (`{% mock %}` allowance and `{% query %}` rejection) never fire on `options?.from`.
    - When `options?.from` is omitted, `this` evaluates to `null` (`VACUOUS` in 4VL). One-time trigger globals (`@active`, `@created`, `@selection`, `@selections`, `@clipboard`) always evaluate to `null`/empty in `HeadlessApiRender`.
 3. **Zero preview-store leakage:** Even if `options?.from` points inside `Rhizome/templates/`, `Rhizome/partials/`, or `Rhizome/layouts/`, `HeadlessApiRender` forces `isTemplatePreview = false` and never reads `previewInputStore`.
 
@@ -139,6 +139,7 @@ export interface RhizomePublicApi {
 | `{% export %}`                                                                                              | **Pure no-op:** Emits `""`, registers zero declarations in `ExportGraph`, and emits zero clash diagnostics.                                                                            |
 | `{% render %}` (partials)                                                                                   | **Pure no-op:** Emits `""` and performs zero Pass-1/Pass-2 disk reads under `partials/`.                                                                                               |
 | `{% layout %}` / `{% block %}`                                                                              | **Pure no-op on layout:** Skips loading external `layouts/` files (zero disk reads, zero `ActiveQueryRoster.onReset` file-watch coupling) and renders inline template tokens directly. |
+| `{% mock %}`                                                                                                | **Rejected in Pass 1 (`TEMPLATE_SYNTAX_ERROR`):** Permitted strictly inside `.md` files authored in `partialsFolder` and `layoutsFolder` (regardless of `options?.from`).              |
 | `{% target %}`, `{% frontmatter %}`, `{% prompt %}`, `{% suggest %}`, `{% cursor %}`                        | **Pure no-op** via existing `state.isReactive === true` guards (`@active`, `@created`, `@selection`, `@selections`, `@clipboard` evaluate to empty/`null`).                            |
 
 ### 4.3 Structured Envelope Semantics (Principle #2: _Judge, Don't Sentence_)

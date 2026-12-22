@@ -28,7 +28,7 @@ Obsidian terms such as note, folder, frontmatter, callout, and vault are assumed
    - Default column discovery in `| table` and full serialization in `| json` over `VaultQueryMatch.file` include `nnOrder` automatically alongside the `8` intrinsic fields, while `{% frontmatter sourceNote %}` continues to copy only frontmatter-sourced user properties (`tags`, `aliases`, `cssclasses`, and user YAML keys), never `file.*`.
 3. **Orthogonal manuscript & neighbor composition:**
    - **Manuscript compilation:** `{{ query.scenes | sort: file.nnOrder | content: exclude: ["title", "comments", "properties"] }}` compiles matched scene/chapter notes in exact binder/tree order with zero special-case `| content` or `| sort` flags.
-   - **Sequence neighbor navigation:** `{% assign nav = query.scenes | sort: file.nnOrder | window %}` pins output-invisible `@prev` and `@next` scene neighbors (`null` at sequence boundaries) in exact tree order—and inside a chapter or scene note, `file.nnOrder < this.file.nnOrder` / `file.nnOrder > this.file.nnOrder` queries predecessor and successor notes directly.
+   - **Sequence neighbor navigation:** `{% assign (query.scenes | sort: file.nnOrder | window) as nav %}` pins output-invisible `@prev` and `@next` scene neighbors (`null` at sequence boundaries) in exact tree order—and inside a chapter or scene note, `file.nnOrder < this.file.nnOrder` / `file.nnOrder > this.file.nnOrder` queries predecessor and successor notes directly.
 
 ### 1.2 Value Domain: `1..N` Contiguous Bijection vs. `null` (`VACUOUS`)
 
