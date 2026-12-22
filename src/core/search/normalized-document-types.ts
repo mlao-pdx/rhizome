@@ -1,4 +1,6 @@
 import type { Digest64 } from '../hash/xxhash64';
+import type { UncertainSpec } from '../uncertain/uncertain-spec';
+import type { DurationSpanValue } from './duration-algebra';
 import type {
 	ObsidianPropertyType,
 	PropertySource,
@@ -103,34 +105,42 @@ export interface NormalizedLocations {
 	readonly properties: readonly NormalizedPropertyLocation[];
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'on_hold' | 'done' | 'cancelled' | 'non_task';
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'cancelled' | 'non_task';
 
 export type TaskPriority = 'highest' | 'high' | 'medium' | 'normal' | 'low' | 'lowest';
 
 export const TASK_PRIORITY_RANK: Readonly<Record<TaskPriority, number>> = Object.freeze({
-	highest: 0,
-	high: 1,
-	medium: 2,
-	normal: 3,
-	low: 4,
-	lowest: 5,
+	lowest: 0,
+	low: 1,
+	normal: 2,
+	medium: 3,
+	high: 4,
+	highest: 5,
 });
+
+export function isTaskPriority(val: unknown): val is TaskPriority {
+	return typeof val === 'string' && Object.prototype.hasOwnProperty.call(TASK_PRIORITY_RANK, val);
+}
 
 export interface NormalizedTask {
 	readonly text: string;
 	readonly status: TaskStatus;
 	readonly symbol: string;
 	readonly done: boolean;
+	readonly cancelled: boolean;
 	readonly priority: TaskPriority;
+	readonly planned: string | null;
+	readonly started: string | null;
 	readonly due: string | null;
-	readonly scheduled: string | null;
-	readonly start: string | null;
+	readonly ended: string | null;
+	readonly duration: number | null;
+	readonly effort: number | DurationSpanValue | UncertainSpec | null;
+	readonly recurrence: string | null;
 	readonly created: string | null;
-	readonly completed: string | null;
-	readonly cancelled: string | null;
-	readonly repeat: string | null;
+	readonly modified: string | null;
 	readonly id: string | null;
 	readonly dependsOn: readonly string[];
+	readonly blocked: boolean;
 	readonly tags: readonly string[];
 	readonly origin: string;
 }

@@ -220,16 +220,18 @@ export function validateSubjectType(
 			return { domain: 'open', propType: null };
 		case 'collection_field': {
 			const meta = OBJECT_COLLECTION_SCHEMAS[subj.collection][subj.field];
-			return meta
-				? { domain: propTypeToDomain(meta.propertyType), propType: meta.propertyType }
-				: { domain: 'error', propType: null };
+			if (!meta) return { domain: 'error', propType: null };
+			if (meta.exprDomain === 'duration') return { domain: 'duration', propType: null };
+			if (meta.exprDomain === 'effort') return { domain: 'open', propType: null };
+			return { domain: propTypeToDomain(meta.propertyType), propType: meta.propertyType };
 		}
 		case 'item_field': {
 			if (env.collectionCtx === null) return { domain: 'error', propType: null };
 			const meta = OBJECT_COLLECTION_SCHEMAS[env.collectionCtx][subj.field];
-			return meta
-				? { domain: propTypeToDomain(meta.propertyType), propType: meta.propertyType }
-				: { domain: 'error', propType: null };
+			if (!meta) return { domain: 'error', propType: null };
+			if (meta.exprDomain === 'duration') return { domain: 'duration', propType: null };
+			if (meta.exprDomain === 'effort') return { domain: 'open', propType: null };
+			return { domain: propTypeToDomain(meta.propertyType), propType: meta.propertyType };
 		}
 	}
 }

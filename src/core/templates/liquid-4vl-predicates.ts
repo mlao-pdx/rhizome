@@ -35,6 +35,7 @@ import {
 import { tryEvalUncertainLiquidComparison } from './liquid-uncertain-eval';
 import { NumericIntervalDrop } from './numeric-interval-drop';
 import { isExportInvalidSentinel } from './export-conflict-sentinel';
+import { tryEvalLiquidPriorityOrdering } from './task-projection';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 
@@ -179,6 +180,16 @@ export function evalLiquidBinaryOperator(
 	}
 	if (isExportInvalidSentinel(lhs) || isExportInvalidSentinel(rhs)) {
 		return wrapTruthResult('INVALID', ctx);
+	}
+	const prioTruth = tryEvalLiquidPriorityOrdering(
+		parsedOp.baseOp,
+		parsedOp.lhsNullable,
+		parsedOp.rhsNullable,
+		lhs,
+		rhs,
+	);
+	if (prioTruth !== null) {
+		return wrapTruthResult(prioTruth, ctx);
 	}
 
 	const uRhs = rhs instanceof RegExp ? rhs : unwrapLiquidValue(unwrapPredicateCarrier(rhs));

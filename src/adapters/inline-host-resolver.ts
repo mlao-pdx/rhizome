@@ -15,6 +15,7 @@ import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { buildFallbackConfig } from './codemirror/rhizome-analysis-cache';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
+import { computeHeadingStructureKey, InlineTaskDependencyTracker } from './task-reactive-helpers';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import {
 	resolveDefaultTimeZone,
@@ -61,28 +62,6 @@ interface MemoizedHostEntry {
 	readonly resolved: ResolvedInlineHost;
 }
 
-function computeHeadingStructureKey(
-	headings:
-		| ReadonlyArray<{
-				readonly level?: number;
-				readonly position?: { readonly start?: { readonly line?: number } };
-		  }>
-		| null
-		| undefined,
-): string {
-	if (!headings || headings.length === 0) {
-		return '';
-	}
-	const parts: string[] = [];
-	for (let i = 0; i < headings.length; i++) {
-		const h = headings[i]!;
-		const line = h.position?.start?.line ?? -1;
-		const level = h.level ?? 0;
-		parts.push(`${line}:${level}`);
-	}
-	return parts.join(',');
-}
-
 /**
  * O(1) host-note resolver and per-`sourcePath` change coordinator for inline `◊ ...`
  * expressions across Reading mode and CodeMirror 6 Live Preview, strictly decoupled from
@@ -96,6 +75,7 @@ export class InlineHostResolver {
 	private readonly bucketsByPath = new Map<string, PathSubscriberBucket>();
 	private readonly memoByPath = new Map<string, MemoizedHostEntry>();
 	private readonly loggedWarningsByPath = new Map<string, Set<string>>();
+	private readonly taskDeps = new InlineTaskDependencyTracker();
 	private readonly indexRebuiltListeners = new Set<() => void>();
 
 	constructor(
@@ -149,6 +129,7 @@ export class InlineHostResolver {
 			typeof vaultWithGetName.getName === 'function' ? vaultWithGetName.getName() : '';
 		const language = typeof getLanguage === 'function' ? getLanguage() : 'en';
 		const resolvedConfig = this.getEngineConfig();
+		const normalizedPath = sourcePath.trim().length > 0 ? normalizePath(sourcePath) : '';
 		return {
 			sourcePath,
 			referenceTimeMs,
@@ -160,6 +141,12 @@ export class InlineHostResolver {
 			isReactive: true,
 			resolvedConfig,
 			...(this.iconPort !== undefined ? { iconPort: this.iconPort } : {}),
+			...(this.documentCache !== undefined
+				? {
+						taskBlockIndex: this.documentCache.taskBlockIndex,
+						onTaskIdConsulted: (id: string) => this.taskDeps.record(normalizedPath, id),
+					}
+				: {}),
 		};
 	}
 
@@ -309,9 +296,7 @@ export class InlineHostResolver {
 
 	/** Notifies the resolver that `path`'s metadata cache entry changed or was deleted. */
 	notifyMetadataChanged(path: string): void {
-		if (typeof path !== 'string' || path.length === 0) {
-			return;
-		}
+		if (typeof path !== 'string' || path.length === 0) return;
 		const normalized = normalizePath(path);
 		const typesPath = normalizePath(`${this.app.vault.configDir}/types.json`);
 		if (normalized === typesPath) {
@@ -347,23 +332,31 @@ export class InlineHostResolver {
 		}
 	}
 
+	/** Notifies subscribed inline host buckets whose expressions consulted any of `affectedIds`. */
+	notifyTaskIdsChanged(affectedIds: ReadonlySet<string>): void {
+		for (const hostPath of this.taskDeps.matchingHostPaths(affectedIds)) {
+			const bucket = this.bucketsByPath.get(hostPath);
+			if (bucket) {
+				this.taskDeps.clearPath(hostPath);
+				this.fireBucketSubscribers(hostPath, bucket);
+			}
+		}
+	}
+
 	/** Notifies the resolver that link resolution completed for one or more files. */
 	notifyLinksResolved(): void {
 		this.backlinkDirty = true;
-		if (this.bucketsByPath.size === 0) {
-			return;
-		}
-		this.checkAllBucketsForChanges();
+		if (this.bucketsByPath.size > 0) this.checkAllBucketsForChanges();
 	}
 
 	/** Propagates a vault file rename across tracked inline host subscriptions. */
 	notifyFileRename(oldPath: string, newPath: string): void {
-		if (typeof oldPath !== 'string' || typeof newPath !== 'string' || !oldPath || !newPath) {
+		if (typeof oldPath !== 'string' || typeof newPath !== 'string' || !oldPath || !newPath)
 			return;
-		}
 		const normOld = normalizePath(oldPath);
 		const normNew = normalizePath(newPath);
 		this.loggedWarningsByPath.delete(normOld);
+		this.taskDeps.renamePath(normOld, normNew);
 		this.memoByPath.delete(normOld);
 		this.memoByPath.delete(normNew);
 		this.backlinkDirty = true;
@@ -470,26 +463,43 @@ export class InlineHostResolver {
 		this.bucketsByPath.clear();
 		this.memoByPath.clear();
 		this.loggedWarningsByPath.clear();
+		this.taskDeps.clearAll();
 		this.indexRebuiltListeners.clear();
 	}
 
 	private unsubscribeInternal(sub: ActiveInlineSubscriber): void {
 		const bucket = this.bucketsByPath.get(sub.path);
-		if (!bucket) {
-			return;
-		}
+		if (!bucket) return;
 		bucket.subs.delete(sub);
 		if (bucket.subs.size === 0) {
 			this.bucketsByPath.delete(sub.path);
 			this.loggedWarningsByPath.delete(sub.path);
+			this.taskDeps.clearPath(sub.path);
+		}
+	}
+
+	private fireBucketSubscribers(path: string, bucket: PathSubscriberBucket): void {
+		for (const sub of [...bucket.subs]) {
+			if (sub.signal?.aborted) bucket.subs.delete(sub);
+		}
+		if (bucket.subs.size === 0) {
+			this.bucketsByPath.delete(path);
+			this.taskDeps.clearPath(path);
+			return;
+		}
+		for (const sub of [...bucket.subs]) {
+			if (sub.signal?.aborted) continue;
+			try {
+				sub.onChange();
+			} catch {
+				// Ignore subscriber callback error
+			}
 		}
 	}
 
 	private checkBucketForChanges(path: string, bucket: PathSubscriberBucket): void {
 		for (const sub of [...bucket.subs]) {
-			if (sub.signal?.aborted) {
-				bucket.subs.delete(sub);
-			}
+			if (sub.signal?.aborted) bucket.subs.delete(sub);
 		}
 		if (bucket.subs.size === 0) {
 			this.bucketsByPath.delete(path);
@@ -502,16 +512,8 @@ export class InlineHostResolver {
 		) {
 			bucket.lastRevisionHash = next.revisionHash;
 			bucket.lastHeadingStructureKey = next.headingStructureKey;
-			for (const sub of [...bucket.subs]) {
-				if (sub.signal?.aborted) {
-					continue;
-				}
-				try {
-					sub.onChange();
-				} catch {
-					// Ignore subscriber callback error
-				}
-			}
+			this.taskDeps.clearPath(path);
+			this.fireBucketSubscribers(path, bucket);
 		}
 	}
 

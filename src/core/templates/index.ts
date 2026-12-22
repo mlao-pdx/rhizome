@@ -39,6 +39,7 @@ export * from './sort-group-filters';
 export * from './group-filter';
 export * from './pivot-filter';
 export * from './table-filter';
+export * from './task-projection';
 export * from './list-task-utils';
 export * from './list-filter';
 export * from './heading-filter';

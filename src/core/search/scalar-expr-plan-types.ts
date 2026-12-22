@@ -1,5 +1,6 @@
 import type { CompiledClassifierSelector } from '../scanner/classifier-selector';
 import type {
+	CollectionSubfieldExprDomain,
 	FileScalarFieldName,
 	ObjectCollectionName,
 	StringCollectionName,
@@ -61,6 +62,7 @@ export type CompiledSubjectPlan =
 			readonly isArray: boolean;
 			readonly timeZone: string;
 			readonly referenceTimeMs: number;
+			readonly exprDomain?: CollectionSubfieldExprDomain | undefined;
 	  }
 	| {
 			readonly kind: 'item_field';
@@ -70,6 +72,7 @@ export type CompiledSubjectPlan =
 			readonly isArray: boolean;
 			readonly timeZone: string;
 			readonly referenceTimeMs: number;
+			readonly exprDomain?: CollectionSubfieldExprDomain | undefined;
 	  };
 
 export type CompiledScalarExpr =

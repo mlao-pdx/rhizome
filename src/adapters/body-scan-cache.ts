@@ -21,9 +21,12 @@ import {
 	type BodyExportsChangeEvent,
 	type BodyScanCacheEntry,
 	BodyScanPreHydrationTracker,
+	type BodyTasksChangeEvent,
+	isLegacyPersistedTaskSlice,
+	toPersistedBodyScanRecord,
 } from './body-scan-prehydration';
 
-export type { BodyExportsChangeEvent, BodyScanCacheEntry };
+export type { BodyExportsChangeEvent, BodyScanCacheEntry, BodyTasksChangeEvent };
 import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import { ProseScanPlane } from './prose-scan-plane';
@@ -52,13 +55,6 @@ function resolveDbName(app: App): string {
 /**
  * In-memory cache of raw per-note body scan extracts (`inlineProperties` and `tasks`),
  * backed by native IndexedDB persistence and gated by 64-bit `bodyDigest` true-change checks.
- *
- * @remarks
- * (design, 2026-11-19) Decouples Markdown body scanning from `NormalizedDocumentCache`:
- * prose-only edits that do not alter any task or inline property keep the note's `bodyRev`
- * unchanged, preventing downstream document re-normalization and reactive query nudges.
- * Stored `mtime` values are clamped via `Math.min(stat.mtime, now)` so future-dated files
- * cannot permanently mask subsequent edits.
  */
 export class BodyScanCache {
 	private readonly app: App;
@@ -72,6 +68,7 @@ export class BodyScanCache {
 	private readonly pendingDeletes = new Set<string>();
 	private readonly preHydration = new BodyScanPreHydrationTracker();
 	private onExportsChanged: ((event: BodyExportsChangeEvent) => void) | null = null;
+	private onTasksChanged: ((event: BodyTasksChangeEvent) => void) | null = null;
 	private flushTimer: number | null = null;
 	private nextRev = 1;
 	private reconcileToken = 0;
@@ -182,6 +179,10 @@ export class BodyScanCache {
 		this.onExportsChanged = listener;
 	}
 
+	setOnTasksChanged(listener: ((event: BodyTasksChangeEvent) => void) | null): void {
+		this.onTasksChanged = listener;
+	}
+
 	/**
 	 * Hydrates the in-memory map from IndexedDB on startup without overwriting any
 	 * entry that was already populated by a newer live event.
@@ -224,6 +225,7 @@ export class BodyScanCache {
 				retiredOrigins.push(targetPath);
 				continue;
 			}
+			if (isLegacyPersistedTaskSlice(rec.tasks)) continue;
 			const existing = this.store.get(targetPath);
 			if (existing !== undefined && existing.mtime >= rec.mtime) {
 				continue;
@@ -250,6 +252,9 @@ export class BodyScanCache {
 				exportDigest: digestExportedCodeblocks(exportedCodeblocks),
 			};
 			this.store.set(targetPath, entry);
+			if (entry.tasks.length > 0 || existing?.tasks.length) {
+				this.onTasksChanged?.({ kind: 'set', path: targetPath, tasks: entry.tasks });
+			}
 			if (exportedCodeblocks.length > 0 || existing?.exportedCodeblocks.length) {
 				this.onExportsChanged?.({
 					kind: 'set',
@@ -344,6 +349,9 @@ export class BodyScanCache {
 			this.queuePut(nextEntry);
 		}
 
+		if (digestChanged || nextEntry.tasks.length > 0 || Boolean(prev?.tasks.length)) {
+			this.onTasksChanged?.({ kind: 'set', path: file.path, tasks: nextEntry.tasks });
+		}
 		if (exportChanged) {
 			this.onExportsChanged?.({
 				kind: 'set',
@@ -384,9 +392,8 @@ export class BodyScanCache {
 		this.pendingPuts.delete(path);
 		this.pendingDeletes.add(path);
 		this.scheduleFlush();
-		if (prev.exportedCodeblocks.length > 0) {
-			this.onExportsChanged?.({ kind: 'delete', path });
-		}
+		if (prev.tasks.length > 0) this.onTasksChanged?.({ kind: 'delete', path });
+		if (prev.exportedCodeblocks.length > 0) this.onExportsChanged?.({ kind: 'delete', path });
 		return prev.bodyDigest !== EMPTY_BODY_DIGEST;
 	}
 
@@ -430,6 +437,9 @@ export class BodyScanCache {
 				this.pendingPuts.delete(newPath);
 				this.pendingDeletes.add(newPath);
 				this.scheduleFlush();
+				if (existingTarget.tasks.length > 0) {
+					this.onTasksChanged?.({ kind: 'delete', path: newPath });
+				}
 				if (existingTarget.exportedCodeblocks.length > 0) {
 					this.onExportsChanged?.({ kind: 'delete', path: newPath });
 				}
@@ -460,6 +470,9 @@ export class BodyScanCache {
 		};
 		this.store.set(newPath, rekeyed);
 		this.queuePut(rekeyed);
+		if (prev.tasks.length > 0 || Boolean(existingTarget?.tasks.length)) {
+			this.onTasksChanged?.({ kind: 'rename', oldPath, newPath });
+		}
 		if (
 			prev.exportedCodeblocks.length > 0 ||
 			(existingTarget !== undefined && existingTarget.exportedCodeblocks.length > 0)
@@ -646,6 +659,7 @@ export class BodyScanCache {
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.store.clear();
+		this.onTasksChanged?.({ kind: 'clear' });
 		this.onExportsChanged?.({ kind: 'clear' });
 		const p = this.idb.clear();
 		return __DEV__ ? trackDevPromise(this.app, p, 'bodyScanCache.clearAll') : p;
@@ -682,14 +696,12 @@ export class BodyScanCache {
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.store.clear();
+		this.onTasksChanged = null;
 		this.onExportsChanged = null;
 		if (puts.length > 0 || deletes.length > 0) {
 			const p = this.idb.flushBatch(puts, deletes).finally(() => this.idb.close());
-			if (__DEV__) {
-				void trackDevPromise(this.app, p, 'bodyScanCache.disposeFlush');
-			} else {
-				void p;
-			}
+			if (__DEV__) void trackDevPromise(this.app, p, 'bodyScanCache.disposeFlush');
+			else void p;
 		} else {
 			this.idb.close();
 		}
@@ -698,17 +710,7 @@ export class BodyScanCache {
 
 	private queuePut(entry: BodyScanCacheEntry): void {
 		this.pendingDeletes.delete(entry.path);
-		this.pendingPuts.set(entry.path, {
-			path: entry.path,
-			mtime: entry.mtime,
-			size: entry.size,
-			bodyDigest: entry.bodyDigest,
-			inlineProperties: entry.inlineProperties,
-			tasks: entry.tasks,
-			...(entry.exportedCodeblocks.length > 0
-				? { exportedCodeblocks: entry.exportedCodeblocks }
-				: {}),
-		});
+		this.pendingPuts.set(entry.path, toPersistedBodyScanRecord(entry));
 		this.scheduleFlush();
 	}
 

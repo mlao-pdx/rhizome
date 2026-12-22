@@ -19,6 +19,7 @@ import {
 } from '@core/search';
 import type { VaultQueryMatch } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import type { BacklinkSnapshot } from './backlink-index';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
@@ -63,6 +64,8 @@ export interface MultiWaveScanEnv {
 	readonly propDiagnosticsAggregator: QueriedPropertyDiagnosticsAggregator;
 	readonly shiftMemo: CalendarShiftMemo;
 	readonly logger: LoggerPort | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 }
 
 export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
@@ -221,6 +224,10 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 				backlinks: item.getBacklinks,
 				graphContext: graphCtx,
 				...(env.proseIndex !== undefined ? { proseIndex: env.proseIndex } : {}),
+				...(env.taskBlockIndex !== undefined ? { taskBlockIndex: env.taskBlockIndex } : {}),
+				...(env.onTaskIdConsulted !== undefined
+					? { onTaskIdConsulted: env.onTaskIdConsulted }
+					: {}),
 			};
 			if (waveExpectations.length > 0) {
 				const waveDiags = collectQueryTargetCoercionDiagnostics(

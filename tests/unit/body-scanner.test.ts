@@ -107,7 +107,7 @@ describe('extractDataviewInlinePropertiesFromLine', () => {
 });
 
 describe('extractTaskFromLine & scanNoteBody', () => {
-	it('parses all 11 emoji task signifiers, interleaved tags, custom properties, and trailing blockId into the 16-key task diet', () => {
+	it('parses all 11 emoji task signifiers, interleaved tags, custom properties, and trailing blockId into the clean-break task schema', () => {
 		const line =
 			'- [x] Ship release #release/v1 [component:: core] (reviewer:: Bob) 🔺 ➕ 2026-01-01 🛫 2026-01-05 ⏳ 2026-01-10 📅 2026-01-15 ✅ 2026-01-14 ❌ 2026-01-16 🔁 every week 🏁 delete 🆔 rel-1 ⛔ dep-a, dep-b #urgent ^task-blk';
 		const masked = maskInlineCodeAndMath(line);
@@ -118,20 +118,26 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			status: 'done',
 			symbol: 'x',
 			done: true,
+			cancelled: false,
 			text: 'Ship release #release/v1 [component:: core] (reviewer:: Bob) #urgent',
 			priority: 'highest',
 			created: '2026-01-01',
-			start: '2026-01-05',
-			scheduled: '2026-01-10',
+			planned: '2026-01-05..2026-01-10',
+			started: null,
 			due: '2026-01-15',
-			completed: '2026-01-14',
-			cancelled: '2026-01-16',
-			repeat: 'every week',
-			id: 'rel-1',
+			ended: '2026-01-14',
+			effort: null,
+			modified: null,
+			recurrence: 'every week',
+			id: 'task-blk',
 			dependsOn: ['dep-a', 'dep-b'],
 			tags: ['release/v1', 'urgent'],
 			blockId: 'task-blk',
 		});
+		expect('completed' in (task ?? {})).toBe(false);
+		expect('scheduled' in (task ?? {})).toBe(false);
+		expect('start' in (task ?? {})).toBe(false);
+		expect('repeat' in (task ?? {})).toBe(false);
 		expect('cleanText' in (task ?? {})).toBe(false);
 		expect('statusType' in (task ?? {})).toBe(false);
 		expect('priorityNumber' in (task ?? {})).toBe(false);
@@ -139,7 +145,7 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect('properties' in (task ?? {})).toBe(false);
 	});
 
-	it('migrates all 11 Dataview task signifiers with optional trailing commas into the unified Tasks schema', () => {
+	it('migrates all 11 Dataview task signifiers with optional trailing commas into the clean-break 20-field Tasks schema', () => {
 		const dvLine =
 			'1. [/] Migrate schema [priority:: high], [created:: 2026-02-01] (start:: 2026-02-02) [scheduled:: 2026-02-03] [due:: 2026-02-10] [completion:: 2026-02-09] [cancelled:: 2026-02-11] [repeat:: every 2 weeks] [onCompletion:: keep] [id:: mig-1] [dependsOn:: init-1, init-2]';
 		const dvTask = extractTaskFromLine(dvLine, maskInlineCodeAndMath(dvLine), 3, 20);
@@ -148,39 +154,44 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			status: 'in_progress',
 			symbol: '/',
 			done: false,
+			cancelled: false,
 			text: 'Migrate schema',
 			priority: 'high',
 			created: '2026-02-01',
-			start: '2026-02-02',
-			scheduled: '2026-02-03',
+			planned: '2026-02-02..2026-02-03',
+			started: null,
 			due: '2026-02-10',
-			completed: '2026-02-09',
-			cancelled: '2026-02-11',
-			repeat: 'every 2 weeks',
+			ended: '2026-02-09',
+			recurrence: 'every 2 weeks',
 			id: 'mig-1',
 			dependsOn: ['init-1', 'init-2'],
 		});
 
-		const mixedLine = '> - [-] Audit logs ⏫ [due:: 2026-03-01]';
+		const mixedLine = '> - [-] Audit logs ⏫ [due:: 2026-03-01] ❌ 2026-02-28';
 		const mixedTask = extractTaskFromLine(mixedLine, maskInlineCodeAndMath(mixedLine), 4, 50);
 		expect(mixedTask).toMatchObject({
 			status: 'cancelled',
 			symbol: '-',
-			done: true,
+			done: false,
+			cancelled: true,
 			priority: 'high',
 			due: '2026-03-01',
+			ended: '2026-02-28',
 		});
 
-		const plainLine = '* [?] Investigate spike';
-		const plainTask = extractTaskFromLine(plainLine, maskInlineCodeAndMath(plainLine), 5, 80);
-		expect(plainTask).toMatchObject({
-			status: 'on_hold',
-			symbol: '?',
-			done: false,
-			priority: 'normal',
-		});
-		expect(plainTask?.dependsOn).toBe(EMPTY_FROZEN_ARRAY);
-		expect(plainTask?.tags).toBe(EMPTY_FROZEN_ARRAY);
+		for (const sym of ['?', 'h', 'H']) {
+			const holdLine = `* [${sym}] Investigate spike`;
+			const holdTask = extractTaskFromLine(holdLine, maskInlineCodeAndMath(holdLine), 5, 80);
+			expect(holdTask).toMatchObject({
+				status: 'todo',
+				symbol: sym,
+				done: false,
+				cancelled: false,
+				priority: 'normal',
+			});
+			expect(holdTask?.dependsOn).toBe(EMPTY_FROZEN_ARRAY);
+			expect(holdTask?.tags).toBe(EMPTY_FROZEN_ARRAY);
+		}
 
 		const nonTaskLine = '+ [~] Informational item 🗓️ 2026-04-01 ⌛ 2026-03-20';
 		const nonTask = extractTaskFromLine(
@@ -192,9 +203,107 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 		expect(nonTask).toMatchObject({
 			status: 'non_task',
 			symbol: '~',
-			done: true,
+			done: false,
+			cancelled: false,
 			due: '2026-04-01',
-			scheduled: '2026-03-20',
+			planned: '2026-03-20',
+		});
+	});
+
+	it('normalizes [!]/critical priority, legacy 🛫+⏳ planned intervals, unadorned [x]/[-], ^block-id vs 🆔 origin rebinding, and half-open integer-day duration', () => {
+		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
+		if (!cfgRes.ok) throw new Error('Expected valid config');
+		const config = cfgRes.config;
+
+		const lines = [
+			'- [!] Checkbox bang task',
+			'- [ ] Trailing bang marker [!]',
+			'- [ ] Critical DV task [priority:: Critical]',
+			'- [ ] Only start 🛫 2026-03-01 📅 2026-03-05',
+			'- [ ] Identical start+scheduled 🛫 2026-03-10 ⏳ 2026-03-10 📅 2026-03-10',
+			'- [ ] Inverted start+scheduled 🛫 2026-03-12 ⏳ 2026-03-08 📅 2026-03-10',
+			'- [x] Buy milk',
+			'- [-] Skip item',
+			'- [ ] Legacy ID only 🆔 leg-99',
+			'- [ ] Both IDs 🆔 leg-ignored ^real-blk',
+		];
+		const md = lines.join('\n');
+		const scanned = scanNoteBody(md);
+		const doc = normalizeObsidianMetadata(
+			{
+				path: 'Notes/Tasks.md',
+				basename: 'Tasks',
+				parent: { path: 'Notes' },
+				stat: { ctime: 1700000000000, mtime: 1700000000000, size: md.length },
+			},
+			{
+				blocks: {
+					'real-blk': {
+						id: 'real-blk',
+						position: {
+							start: { line: 9, col: 0, offset: 0 },
+							end: { line: 9, col: 40, offset: 40 },
+						},
+					},
+				},
+			},
+			config,
+			scanned.inlineProperties,
+			undefined,
+			scanned.tasks,
+		);
+
+		expect(doc.tasks[0]).toMatchObject({ status: 'todo', symbol: '!', priority: 'highest' });
+		expect(doc.tasks[1]).toMatchObject({
+			text: 'Trailing bang marker',
+			status: 'todo',
+			priority: 'highest',
+		});
+		expect(doc.tasks[2]).toMatchObject({
+			text: 'Critical DV task',
+			priority: 'highest',
+		});
+		// [2026-03-01, 2026-03-06) -> 5d
+		expect(doc.tasks[3]).toMatchObject({
+			planned: '2026-03-01',
+			started: null,
+			due: '2026-03-05',
+			duration: 5,
+		});
+		// Identical D1 == D2 deduplicates to '2026-03-10'; same-day due -> 1d
+		expect(doc.tasks[4]).toMatchObject({
+			planned: '2026-03-10',
+			due: '2026-03-10',
+			duration: 1,
+		});
+		// Inverted D1 > D2 -> 🛫 wins ('2026-03-12'); due '2026-03-10' <= start -> duration: null
+		expect(doc.tasks[5]).toMatchObject({
+			planned: '2026-03-12',
+			due: '2026-03-10',
+			duration: null,
+		});
+		// Unadorned [x] and [-] keep ended: null, duration: null
+		expect(doc.tasks[6]).toMatchObject({
+			done: true,
+			cancelled: false,
+			ended: null,
+			duration: null,
+		});
+		expect('completed' in doc.tasks[6]!).toBe(false);
+		expect(doc.tasks[7]).toMatchObject({
+			done: false,
+			cancelled: true,
+			ended: null,
+			duration: null,
+		});
+		// Legacy 🆔 sets id without synthesizing #^leg-99 in origin; trailing ^real-blk sets both
+		expect(doc.tasks[8]).toMatchObject({
+			id: 'leg-99',
+			origin: 'Notes/Tasks.md',
+		});
+		expect(doc.tasks[9]).toMatchObject({
+			id: 'real-blk',
+			origin: 'Notes/Tasks.md#^real-blk',
 		});
 	});
 
@@ -321,16 +430,20 @@ describe('extractTaskFromLine & scanNoteBody', () => {
 			'status',
 			'symbol',
 			'done',
-			'priority',
-			'due',
-			'scheduled',
-			'start',
-			'created',
-			'completed',
 			'cancelled',
-			'repeat',
+			'priority',
+			'planned',
+			'started',
+			'due',
+			'ended',
+			'duration',
+			'effort',
+			'recurrence',
+			'created',
+			'modified',
 			'id',
 			'dependsOn',
+			'blocked',
 			'tags',
 			'origin',
 		]);

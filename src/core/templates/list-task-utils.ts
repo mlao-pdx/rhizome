@@ -19,7 +19,6 @@ export const DEFAULT_LIST_STYLES: readonly ListStyleMarker[] = Object.freeze([
 const VALID_TASK_STATUSES: ReadonlySet<string> = new Set<TaskStatus>([
 	'todo',
 	'in_progress',
-	'on_hold',
 	'done',
 	'cancelled',
 	'non_task',

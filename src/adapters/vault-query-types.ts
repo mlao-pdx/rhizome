@@ -6,6 +6,7 @@ import type {
 	ResolvedEngineConfig,
 } from '@core/search';
 import type { VaultQueryMatch } from '@core/templates';
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import type { BacklinkIndex, BacklinkSnapshot } from './backlink-index';
 import type { BodyScanCache } from './body-scan-cache';
 import type { ExportValueCache } from './export-value-cache';
@@ -32,6 +33,7 @@ export interface VaultQueryOptions {
 	readonly includeTopologyInHash?: boolean | undefined;
 	readonly headingLevel?: number | (() => number) | undefined;
 	readonly extraHash?: string | (() => string | undefined) | undefined;
+	readonly watchesExcludedFiles?: boolean | undefined;
 	readonly resolvedConfig?: ResolvedEngineConfig | undefined;
 	readonly backlinks?: BacklinkSnapshot | undefined;
 	readonly isIgnoredFile?: ((file: TFile) => boolean) | undefined;
@@ -41,6 +43,8 @@ export interface VaultQueryOptions {
 	readonly propertyTypeStore?: VaultPropertyTypeStore | undefined;
 	readonly exportValueCache?: ExportValueCache | undefined;
 	readonly imports?: QueryImportsMap | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly reconciledStats?: DocumentCacheStats | undefined;
 	readonly reconcileDurationMs?: number | undefined;
 	readonly onUnchangedPayload?:

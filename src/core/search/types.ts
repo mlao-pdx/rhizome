@@ -1,8 +1,9 @@
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import {
-	TASK_PRIORITY_RANK,
 	type BacklinkRef,
 	type DocumentDiagnostic,
 	type DocumentDiagnosticCode,
+	isTaskPriority,
 	type NormalizedAliasLocation,
 	type NormalizedBlock,
 	type NormalizedDocument,
@@ -15,6 +16,7 @@ import {
 	type NormalizedTask,
 	type ObsidianPosInput,
 	type PropertyOccurrence,
+	TASK_PRIORITY_RANK,
 	type TaskPriority,
 	type TaskStatus,
 } from './normalized-document-types';
@@ -25,6 +27,7 @@ import type { SearchAST, SourceSpan } from './ast-types';
 export * from './ast-types';
 export type { UncertainSpec };
 export {
+	isTaskPriority,
 	TASK_PRIORITY_RANK,
 	type BacklinkRef,
 	type DocumentDiagnostic,
@@ -258,6 +261,8 @@ export interface DocumentEvaluationContext {
 	readonly backlinks: () => readonly BacklinkRef[];
 	readonly graphContext?: unknown;
 	readonly proseIndex?: ProseIndex | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly recordBorderlineUncertain?: (entry: BorderlineUncertainNoteEntry) => void;
 }
 

@@ -10,6 +10,7 @@ import {
 	buildImportNamespaceTree,
 	makeExportConflictWarningDiagnostic,
 } from './export-conflict-sentinel';
+import { attachTaskRuntimeState } from './task-projection';
 import { attachTemplateTargetState } from './template-target-state';
 import { attachUncertainSeedState } from './uncertain-liquid-tokens';
 import {
@@ -244,6 +245,7 @@ export function buildRhizomeTemplateContext(
 	});
 
 	const targetState = attachTemplateTargetState(root, referenceTimeMs, timeZone, runtimeContext);
+	attachTaskRuntimeState(root, runtimeContext);
 	root['@import'] = buildImportNamespaceTree(runtimeContext?.importSnapshot, (conflict) => {
 		if (!targetState.emittedConflictWarnings.has(conflict.canonicalPath)) {
 			targetState.emittedConflictWarnings.add(conflict.canonicalPath);

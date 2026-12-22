@@ -14,7 +14,7 @@ import {
 	validateSubjectType,
 } from './scalar-expr-validator-subject';
 import { parseTemporalExpr } from './temporal';
-import type { PredicateNode } from './types';
+import { isTaskPriority, type PredicateNode, type QueryScalarExpr } from './types';
 
 export {
 	checkKnownQueryRef,
@@ -98,6 +98,34 @@ export function validateComparePredicateNode(node: PredicateNode, env: ScalarVal
 	}
 
 	const isOrdering = baseOp === '<' || baseOp === '<=' || baseOp === '>' || baseOp === '>=';
+
+	if (isOrdering) {
+		const isPrioritySubj = (e: QueryScalarExpr): boolean =>
+			e.kind === 'subject' &&
+			((e.subject.kind === 'collection_field' &&
+				e.subject.collection === 'tasks' &&
+				e.subject.field === 'priority') ||
+				(e.subject.kind === 'item_field' &&
+					env.collectionCtx === 'tasks' &&
+					e.subject.field === 'priority'));
+		const lhsIsPrio = isPrioritySubj(lhs);
+		const rhsIsPrio = isPrioritySubj(rhs);
+		if (lhsIsPrio || rhsIsPrio) {
+			const peerExpr = lhsIsPrio ? rhs : lhs;
+			const peerInfo = lhsIsPrio ? R : L;
+			if (peerExpr.kind === 'string' && !isTaskPriority(peerExpr.value)) {
+				env.diagnostics.push({
+					code: 'ERROR_TYPE_MISMATCH',
+					severity: 'error',
+					issue: `Invalid task priority "${peerExpr.value}" in ordering comparison "${operator}".`,
+					hint: 'Valid task priorities (from highest to lowest) are: "highest", "high", "medium", "normal", "low", "lowest".',
+					span: peerInfo.span ?? node.span ?? null,
+				});
+				env.invalidPredicateNodes.add(node);
+				return;
+			}
+		}
+	}
 
 	if (
 		validateSetOrIntervalPredicateOps(node, operator, baseOp, lhs, rhs, L, R, isOrdering, env)

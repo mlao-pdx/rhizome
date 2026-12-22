@@ -25,17 +25,17 @@ Every indexed note provides these built-in `file.*` fields:
 
 ### Built-in note collections
 
-| Collection      | Item fields or matching behavior                                                                                                                                    |
-| :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tags` (`#tag`) | Lowercased tags without `#` from frontmatter and note prose. Writing `#project` matches `#project` and any nested tag such as `#project/active` (case-insensitive). |
-| `aliases`       | Frontmatter note aliases.                                                                                                                                           |
-| `cssclasses`    | Frontmatter CSS classes.                                                                                                                                            |
-| `headings`      | `{ text, level, origin }`                                                                                                                                           |
-| `tasks`         | `{ text, status, symbol, done, priority, due, scheduled, start, created, completed, cancelled, repeat, id, dependsOn, tags, origin }`                               |
-| `links`         | Outgoing links: `{ target, path, subpath, label, source, property, origin }`                                                                                        |
-| `embeds`        | Embedded files and notes: `{ target, path, subpath, label, source, property, origin }`                                                                              |
-| `blocks`        | Block IDs (`^id`): `{ id, origin }`                                                                                                                                 |
-| `backlinks`     | Incoming links from other indexed notes: `{ path, count, origin }`                                                                                                  |
+| Collection      | Item fields or matching behavior                                                                                                                                                                                       |
+| :-------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tags` (`#tag`) | Lowercased tags without `#` from frontmatter and note prose. Writing `#project` matches `#project` and any nested tag such as `#project/active` (case-insensitive).                                                    |
+| `aliases`       | Frontmatter note aliases.                                                                                                                                                                                              |
+| `cssclasses`    | Frontmatter CSS classes.                                                                                                                                                                                               |
+| `headings`      | `{ text, level, origin }`                                                                                                                                                                                              |
+| `tasks`         | `{ text, status, symbol, done, cancelled, priority, planned, started, due, ended, duration, effort, recurrence, created, modified, id, dependsOn, blocked, tags, origin }` (see [Task item fields](#task-item-fields)) |
+| `links`         | Outgoing links: `{ target, path, subpath, label, source, property, origin }`                                                                                                                                           |
+| `embeds`        | Embedded files and notes: `{ target, path, subpath, label, source, property, origin }`                                                                                                                                 |
+| `blocks`        | Block IDs (`^id`): `{ id, origin }`                                                                                                                                                                                    |
+| `backlinks`     | Incoming links from other indexed notes: `{ path, count, origin }`                                                                                                                                                     |
 
 ### User properties
 
@@ -150,6 +150,37 @@ Every `is` and `is not` check produces a definite `true` or `false`:
 
 ## Filtering tasks, headings, and linked notes
 
+### Task item fields
+
+Every Markdown task item (`- [ ] ...`) in an indexed note provides these 20 fields across `tasks.<field>`, `tasks { ... }`, and `this.tasks` / `query.<name>.tasks`:
+
+| Field        | Type                  | Description and matching behavior                                                                                                                                                                               |
+| :----------- | :-------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`       | `text`                | Trimmed task description with peeled task signifiers and trailing `^block-id` removed (keeping inline `#tags` and `[[links]]`).                                                                                 |
+| `status`     | `text`                | `"todo"` (`[ ]`, `[?]`, `[h]`, `[!]`), `"in_progress"` (`[/]`), `"done"` (`[x]`, `[X]`), `"cancelled"` (`[-]`), or `"non_task"` (`[~]`, `[Q]`).                                                                 |
+| `symbol`     | `text`                | Raw character inside `[<symbol>]`.                                                                                                                                                                              |
+| `done`       | `checkbox`            | `true` only when `status == "done"` (`false` on `"cancelled"` and `"non_task"`).                                                                                                                                |
+| `cancelled`  | `checkbox`            | `true` only when `status == "cancelled"` (`false` on `"done"` and `"non_task"`).                                                                                                                                |
+| `priority`   | `text`                | `"highest"`, `"high"`, `"medium"`, `"normal"`, `"low"`, or `"lowest"` (ranked `highest > high > medium > normal > low > lowest` in `<`, `<=`, `>`; `[!]` and `critical` read as `"highest"`).                   |
+| `planned`    | `date`                | Planned start date or `start..scheduled` window (reads `🛫` and `⏳`/`⌛`, or `[start::]` and `[scheduled::]`, combining ordered `start <= scheduled` dates into `start..scheduled`).                           |
+| `started`    | `date`                | Actual start date when recorded, or `null`.                                                                                                                                                                     |
+| `due`        | `date`                | Target due date or window (reads `📅`/`📆`/`🗓` or `[due::]`).                                                                                                                                                   |
+| `ended`      | `date`                | Completion or cancellation date when recorded (reads `✅`/`❌` or `[completion::]`/`[cancelled::]`; stays `null` on plain `- [x] Buy milk` tasks that have no recorded date).                                   |
+| `duration`   | `duration`            | Whole-day calendar span from `started` (falling back to `planned`) through the end of `ended` (falling back to `due`); same-day start and due dates measure `1d`, and missing or reversed bounds return `null`. |
+| `effort`     | `duration` / `number` | Active work estimate when recorded, or `null` (never defaults to `duration`).                                                                                                                                   |
+| `recurrence` | `text`                | Recurrence rule text (reads `🔁` or `[repeat::]`), or `null`.                                                                                                                                                   |
+| `created`    | `date`                | Task creation date (reads `➕` or `[created::]`), or `null`.                                                                                                                                                    |
+| `modified`   | `date`                | Task last-modified date when recorded, or `null`.                                                                                                                                                               |
+| `id`         | `text`                | Task identifier from trailing `^block-id` (falling back to `🆔` or `[id::]` when no `^block-id` is present), or `null`.                                                                                         |
+| `dependsOn`  | `list`                | Predecessor task IDs without leading `^` (reads `⛔` or `[dependsOn::]`).                                                                                                                                       |
+| `blocked`    | `checkbox`            | `true` when the task is `"todo"` or `"in_progress"` and at least one ID in `dependsOn` resolves uniquely in the vault to a `"todo"` or `"in_progress"` task (`false` when missing or duplicated).               |
+| `tags`       | `list`                | Lowercased `#`-stripped inline tags on the task line.                                                                                                                                                           |
+| `origin`     | `text`                | Obsidian link target (`"<file.path>#^<block-id>"` when a trailing `^block-id` is present, otherwise the enclosing heading or note path).                                                                        |
+
+!!! important "Migration from earlier versions"
+
+    Earlier pre-releases used `tasks.scheduled`, `tasks.start`, `tasks.repeat`, `tasks.completed`, and status `"on_hold"`, and marked `done` as `true` on cancelled tasks. Use `planned` / `started`, `recurrence`, boolean `done` (`status == "done"`), boolean `cancelled` (`status == "cancelled"`), `ended` for recorded completion or cancellation dates (`tasks { done and ended in @thisweek }`), and `"todo"` (with `symbol == "?"` if checking `[?]` specifically).
+
 ### Collection `{ ... }` blocks and link traversal (`->`, `<-`)
 
 Attach `{ ... }` to `tasks`, `headings`, `links`, `embeds`, `blocks`, or `backlinks` to require **one single item** to satisfy every condition inside the braces, or follow outgoing (`links ->`, `embeds ->`) and incoming (`backlinks <-`, `links <-`) links across `1` hop or a hop range (`*`, `..3`, `1..2`).
@@ -157,27 +188,33 @@ Attach `{ ... }` to `tasks`, `headings`, `links`, `embeds`, `blocks`, or `backli
 **Note: `Projects/Atlas.md`**
 
 ```markdown
-- [x] Ship backlink index
-- [ ] Audit multi-hop backlink bounds before release
+- [ ] Finalize API schema ⏫ 🛫 2026-11-01 📅 2026-11-05 ^api-schema
+- [x] Ship backlink index ✅ 2026-10-28
 ```
 
 **Note: `Projects/Borealis.md`**
 
 ```markdown
 Depends on [[Projects/Atlas|Project Atlas]].
+
+- [ ] Wire client adapter 🔼 ⛔ api-schema
 ```
 
 **Query block:**
 
 ````markdown
 ```rhizome
-{%- query open_backlink_tasks -%}
-  tasks { not done and text contains "backlink" }
+{%- query high_week_tasks -%}
+  tasks { not done and priority >= "high" and duration >= 5d }
+{%- endquery -%}
+{%- query blocked_notes -%}
+  tasks { blocked }
 {%- endquery -%}
 {%- query linked_to_atlas -%}
   links ->1..2 { file.basename == "Atlas" }
 {%- endquery -%}
-Open task host: {{ query.open_backlink_tasks | map: (@item | basename) | join: ", " }}
+High 5d+ task host: {{ query.high_week_tasks | map: (@item | basename) | join: ", " }}
+Blocked host: {{ query.blocked_notes | map: (@item | basename) | join: ", " }}
 Linked upstream: {{ query.linked_to_atlas | map: (@item | basename) | join: ", " }}
 ```
 ````
@@ -185,11 +222,12 @@ Linked upstream: {{ query.linked_to_atlas | map: (@item | basename) | join: ", "
 **Rendered output:**
 
 ```markdown
-Open task host: Atlas
+High 5d+ task host: Atlas
+Blocked host: Borealis
 Linked upstream: Borealis
 ```
 
-You can also point a link arrow directly at `this` (`links -> this`) or at an earlier query (`links -> query.open_backlink_tasks`), and compare fields against exported values from other codeblocks via `@import.<path>` (`.due <= @import.project.cutoff`; see [Exports and imports](exports-and-imports.md)).
+You can also point a link arrow directly at `this` (`links -> this`) or at an earlier query (`links -> query.high_week_tasks`), and compare fields against exported values from other codeblocks via `@import.<path>` (`.due <= @import.project.cutoff`; see [Exports and imports](exports-and-imports.md)).
 
 ---
 
@@ -244,6 +282,8 @@ Long-term synaptic plasticity strengthens memory consolidation during sleep. #ne
 | `@this` or `@query.tasks`                 | Bare `this` and `query.tasks`                     |
 | `@export.cutoff`                          | Top-level `{% export ... %}` and `@import.cutoff` |
 | `file.ext`, `file.ctime`, `file.mtime`    | `file.extension`, `file.created`, `file.modified` |
+| `tasks.scheduled`, `tasks.start`          | `tasks.planned` or `tasks.started`                |
+| `tasks.repeat`, `tasks.completed`         | `tasks.recurrence`, `tasks.done` / `tasks.ended`  |
 | `\| where: .status, "open"`               | `\| where: (.status == "open")`                   |
 | `\| find: (.status == "open")`            | `\| where: (.status == "open") \| first`          |
 | `\| compact`                              | `\| where: (@item is not null)`                   |

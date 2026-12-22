@@ -139,6 +139,7 @@ export async function renderPreflightTemplateBlock(
 			rhizomeFolder: plugin.settings.rhizomeFolder,
 			hostPinned: block.fromPath !== null,
 			...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+			taskBlockIndex: plugin.taskBlockIndex,
 			...(options.inputPort !== undefined && !params.hasPriorErrors
 				? { inputPort: options.inputPort }
 				: {}),

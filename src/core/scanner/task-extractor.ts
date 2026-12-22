@@ -5,6 +5,7 @@ import {
 	type TaskStatus,
 } from '../search/types';
 import { extractDataviewWrappedSpans } from './dataview-inline-extractor';
+import { combineLegacyPlannedDates, computeTaskHalfOpenDurationDays } from './task-date-duration';
 import {
 	createEmptySignifierState,
 	mapTaskStatusSymbol,
@@ -19,14 +20,17 @@ export interface ExtractedTaskInput {
 	readonly status: TaskStatus;
 	readonly symbol: string;
 	readonly done: boolean;
+	readonly cancelled: boolean;
 	readonly priority: TaskPriority;
+	readonly planned: string | null;
+	readonly started: string | null;
 	readonly due: string | null;
-	readonly scheduled: string | null;
-	readonly start: string | null;
+	readonly ended: string | null;
+	readonly duration: number | null;
+	readonly effort: null;
+	readonly recurrence: string | null;
 	readonly created: string | null;
-	readonly completed: string | null;
-	readonly cancelled: string | null;
-	readonly repeat: string | null;
+	readonly modified: null;
 	readonly id: string | null;
 	readonly dependsOn: readonly string[];
 	readonly tags: readonly string[];
@@ -43,8 +47,8 @@ const INLINE_TAG_GLOBAL_RE = /(?:^|[\s\t])#([^ !@#$%^&*(),.?":{}|<>[\]\\]+)/g;
 
 /**
  * Parses a single Markdown line as an `obsidian-tasks` / Dataview compatible task item,
- * migrating Dataview task signifiers into the unified Tasks schema, or returns `null`
- * if the line is not a task list item.
+ * migrating legacy task signifiers into the clean-break 20-field Tasks schema, or returns
+ * `null` if the line is not a task list item.
  */
 export function extractTaskFromLine(
 	line: string,
@@ -189,7 +193,17 @@ export function extractTaskFromLine(
 	}
 
 	const text = rawBody.trim();
-	const priority: TaskPriority = state.priority ?? 'normal';
+	const priority: TaskPriority = state.priority ?? (symbol === '!' ? 'highest' : 'normal');
+	const done = status === 'done';
+	const cancelled = status === 'cancelled';
+	const planned = combineLegacyPlannedDates(state.legacyStart, state.legacyScheduled);
+	const started: string | null = null;
+	const ended =
+		status === 'cancelled'
+			? (state.legacyCancelled ?? state.legacyCompletion)
+			: (state.legacyCompletion ?? state.legacyCancelled);
+	const duration = computeTaskHalfOpenDurationDays(planned, started, state.due, ended);
+
 	const zeroBasedLine = lineNumberOneBased - 1;
 	const endOffset = lineStartOffset + line.length;
 	const position: ObsidianPosInput = {
@@ -201,16 +215,19 @@ export function extractTaskFromLine(
 		text,
 		status,
 		symbol,
-		done: status === 'done' || status === 'cancelled' || status === 'non_task',
+		done,
+		cancelled,
 		priority,
+		planned,
+		started,
 		due: state.due,
-		scheduled: state.scheduled,
-		start: state.start,
+		ended,
+		duration,
+		effort: null,
+		recurrence: state.recurrence,
 		created: state.created,
-		completed: state.completed,
-		cancelled: state.cancelled,
-		repeat: state.repeat,
-		id: state.id,
+		modified: null,
+		id: blockId ?? state.legacyId,
 		dependsOn: state.dependsOn ?? EMPTY_FROZEN_ARRAY,
 		tags: tagSet.size === 0 ? EMPTY_FROZEN_ARRAY : Array.from(tagSet),
 		blockId,

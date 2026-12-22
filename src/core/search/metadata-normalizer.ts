@@ -1,3 +1,4 @@
+import { computeTaskHalfOpenDurationDays } from '../scanner/task-date-duration';
 import type { ExtractedTaskInput } from '../scanner/task-extractor';
 import {
 	createNormalizedFileInfo,
@@ -142,16 +143,21 @@ export function normalizeObsidianMetadata(
 			status: t.status,
 			symbol: t.symbol,
 			done: t.done,
-			priority: t.priority,
-			due: t.due,
-			scheduled: t.scheduled,
-			start: t.start,
-			created: t.created,
-			completed: t.completed,
 			cancelled: t.cancelled,
-			repeat: t.repeat,
+			priority: t.priority,
+			planned: t.planned,
+			started: t.started,
+			due: t.due,
+			ended: t.ended,
+			duration:
+				t.duration ?? computeTaskHalfOpenDurationDays(t.planned, t.started, t.due, t.ended),
+			effort: t.effort,
+			recurrence: t.recurrence,
+			created: t.created,
+			modified: t.modified,
 			id: t.id,
 			dependsOn: t.dependsOn.length === 0 ? EMPTY_FROZEN_ARRAY : [...t.dependsOn],
+			blocked: false,
 			tags: t.tags.length === 0 ? EMPTY_FROZEN_ARRAY : [...t.tags],
 			origin: taskOrigin,
 		});

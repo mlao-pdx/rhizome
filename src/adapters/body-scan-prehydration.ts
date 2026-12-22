@@ -1,5 +1,6 @@
 import type { ExtractedTaskInput, ScannedExportedCodeblock } from '@core/scanner';
 import type { InlinePropertyInput } from '@core/search';
+import type { PersistedBodyScanRecord } from './body-scan-idb';
 
 export interface BodyScanCacheEntry {
 	readonly path: string;
@@ -22,6 +23,38 @@ export type BodyExportsChangeEvent =
 	| { readonly kind: 'delete'; readonly path: string }
 	| { readonly kind: 'rename'; readonly oldPath: string; readonly newPath: string }
 	| { readonly kind: 'clear' };
+
+export type BodyTasksChangeEvent =
+	| {
+			readonly kind: 'set';
+			readonly path: string;
+			readonly tasks: readonly ExtractedTaskInput[];
+	  }
+	| { readonly kind: 'delete'; readonly path: string }
+	| { readonly kind: 'rename'; readonly oldPath: string; readonly newPath: string }
+	| { readonly kind: 'clear' };
+
+export function isLegacyPersistedTaskSlice(tasks: unknown): boolean {
+	return (
+		Array.isArray(tasks) &&
+		tasks.length > 0 &&
+		typeof (tasks[0] as { cancelled?: unknown }).cancelled !== 'boolean'
+	);
+}
+
+export function toPersistedBodyScanRecord(entry: BodyScanCacheEntry): PersistedBodyScanRecord {
+	return {
+		path: entry.path,
+		mtime: entry.mtime,
+		size: entry.size,
+		bodyDigest: entry.bodyDigest,
+		inlineProperties: entry.inlineProperties,
+		tasks: entry.tasks,
+		...(entry.exportedCodeblocks.length > 0
+			? { exportedCodeblocks: entry.exportedCodeblocks }
+			: {}),
+	};
+}
 
 /**
  * Tracks pre-hydration deletes and rename chains while `BodyScanIdbStore.getAll()` is in flight,

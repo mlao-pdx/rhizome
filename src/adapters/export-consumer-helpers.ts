@@ -16,6 +16,7 @@ import type RhizomePlugin from '../main';
 import { type DevTrackedCycle, startDevTrackedCycle } from './dev-quiescence';
 import type { ExportValueCache } from './export-value-cache';
 import { computeContentReadPathsHash } from './obsidian-content-adapter';
+import { computeTaskIdsStateHash } from './task-reactive-helpers';
 import type { VaultQueryResult } from './vault-query-runner';
 
 export function wrapDevTrackedPass2Update(
@@ -165,20 +166,36 @@ export function collectParsedTemplateImportSegments(
 	return Object.freeze([...byCanonical.values()]);
 }
 
+export function buildFrozenPass15QueryMap(
+	queries: ReadonlyArray<{ readonly name: string; readonly query: string }>,
+): Readonly<Record<string, string>> {
+	const map = Object.create(null) as Record<string, string>;
+	for (const q of queries) map[q.name] = q.query;
+	return Object.freeze(map);
+}
+
 export function createCodeBlockExtraHashResolver(
 	plugin: RhizomePlugin,
 	referencesContent: boolean,
 	importSegments: ReadonlyArray<readonly string[]>,
-): ((contentPaths: readonly string[] | undefined) => string | undefined) | undefined {
+	_source = '',
+): (
+	contentPaths: readonly string[] | undefined,
+	consultedTaskIds?: readonly string[],
+) => string | undefined {
 	const hasImports = importSegments.length > 0;
-	if (!referencesContent && !hasImports) return undefined;
-	return (contentPaths: readonly string[] | undefined): string | undefined => {
+	return (
+		contentPaths: readonly string[] | undefined,
+		consultedTaskIds?: readonly string[],
+	): string | undefined => {
 		const contentPart = referencesContent
 			? (computeContentReadPathsHash(plugin.app, contentPaths) ?? '')
 			: '';
 		const importPart = hasImports
 			? (plugin.exportValueCache?.computeConsumerImportSignature(importSegments) ?? '')
 			: '';
-		return hasImports ? `${contentPart}|imp:${importPart}` : contentPart || undefined;
+		const taskPart = computeTaskIdsStateHash(plugin.taskBlockIndex, consultedTaskIds) ?? '';
+		if (!hasImports && contentPart === '' && taskPart === '') return undefined;
+		return `${contentPart}${hasImports ? `|imp:${importPart}` : ''}${taskPart ? `|tsk:${taskPart}` : ''}`;
 	};
 }

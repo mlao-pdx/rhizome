@@ -37,6 +37,7 @@ import {
 	UNSAFE_PROTOTYPE_KEYS,
 } from './rhizome-item-eval';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
+import { inflateTaskPropertyOrLocationValue } from './task-projection';
 import {
 	inflateStandaloneLocationValue,
 	mergeAndInflateOccurrences,
@@ -85,21 +86,10 @@ export function installContextAtScopePatch(): void {
 		globals: Record<string, unknown>;
 	}
 	const proto = Context.prototype as unknown as InternalContextProto;
-	if (proto[CONTEXT_SCOPE_PATCH_INSTALLED]) {
-		return;
-	}
-	const CLOSED_WORLD_DOC_KEYS = new Set([
-		'file',
-		'aliases',
-		'tags',
-		'cssclasses',
-		'headings',
-		'links',
-		'embeds',
-		'blocks',
-		'tasks',
-		'backlinks',
-	]);
+	if (proto[CONTEXT_SCOPE_PATCH_INSTALLED]) return;
+	const CLOSED_WORLD_DOC_KEYS = new Set(
+		'file,aliases,tags,cssclasses,headings,links,embeds,blocks,tasks,backlinks'.split(','),
+	);
 
 	function resolveTargetOccurrences(
 		targetObj: object,
@@ -327,7 +317,12 @@ export function installContextAtScopePatch(): void {
 								v = resolveNonOwnLocations(item);
 							}
 							if (v !== undefined && v !== null && v !== '') {
-								const inflated = inflateStandaloneLocationValue(ctxSelf, item, v);
+								const inflated = inflateTaskPropertyOrLocationValue(
+									ctxSelf,
+									item,
+									unwrappedKey,
+									v,
+								);
 								if (Array.isArray(inflated))
 									mapped.push(...(inflated as readonly unknown[]));
 								else mapped.push(inflated);
@@ -344,7 +339,7 @@ export function installContextAtScopePatch(): void {
 			typeof unwrappedKey === 'string' &&
 			unwrappedObj !== null &&
 			typeof unwrappedObj === 'object'
-				? inflateStandaloneLocationValue(ctxSelf, unwrappedObj, rawResult)
+				? inflateTaskPropertyOrLocationValue(ctxSelf, unwrappedObj, unwrappedKey, rawResult)
 				: rawResult;
 		if (
 			typeof unwrappedKey === 'string' &&

@@ -226,6 +226,10 @@ export function evaluateDoc(
 			backlinks: ctx ? ctx.backlinks : () => doc.backlinks ?? [],
 			graphContext: graphCtx,
 			...(ctx?.proseIndex !== undefined ? { proseIndex: ctx.proseIndex } : {}),
+			...(ctx?.taskBlockIndex !== undefined ? { taskBlockIndex: ctx.taskBlockIndex } : {}),
+			...(ctx?.onTaskIdConsulted !== undefined
+				? { onTaskIdConsulted: ctx.onTaskIdConsulted }
+				: {}),
 			...(ctx?.recordBorderlineUncertain !== undefined
 				? { recordBorderlineUncertain: ctx.recordBorderlineUncertain }
 				: {}),

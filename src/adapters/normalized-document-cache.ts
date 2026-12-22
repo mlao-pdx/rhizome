@@ -13,6 +13,7 @@ import type { LoggerPort } from '@ports/logger-port';
 import type { BodyScanCache } from './body-scan-cache';
 import { runAsyncReconcilePass, runSyncReconcilePass } from './document-cache-reconcile';
 import { DocumentCacheState } from './document-cache-state';
+import type { TaskBlockIndex } from './task-block-index';
 import type {
 	AsyncCacheReconcileOptions,
 	AsyncCacheReconcileResult,
@@ -53,6 +54,11 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		return this.state.bodyScanCache;
 	}
 
+	/** Incremental cross-note task ID lookup index paired with this document cache. */
+	get taskBlockIndex(): TaskBlockIndex {
+		return this.state.taskBlockIndex;
+	}
+
 	/** Snapshot of vault-wide Rung-2 frontmatter property types. */
 	getFrontmatterTypes(): Readonly<PropertyTypeRegistry> {
 		return this.state.fmTracker.snapshot();
@@ -77,9 +83,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			return this.state.fmTracker.deletePath(path);
 		}
 		const cache = this.state.app.metadataCache.getFileCache(file);
-		if (this.state.isIgnoredNote(file, cache)) {
-			return this.state.fmTracker.deletePath(path);
-		}
+		if (this.state.isIgnoredNote(file, cache)) return this.state.fmTracker.deletePath(path);
 		return this.state.fmTracker.upsertFrontmatterFromRecord(path, cache?.frontmatter, config);
 	}
 
@@ -101,9 +105,7 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 	/** Gates cold builds on the vault's `resolved`/layout-ready signal. */
 	setReady(ready: boolean): void {
 		this.state.ready = ready;
-		if (!ready) {
-			this.clear();
-		}
+		if (!ready) this.clear();
 	}
 
 	/** Returns the cached document for `path`. */
@@ -116,13 +118,11 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 		return this.state.store.get(path)?.key;
 	}
 
-	/** Returns the cached document only when it was normalized with `fingerprint`. */
 	getForConfig(path: string, fingerprint: string): NormalizedDocument | undefined {
 		const entry = this.state.store.get(path);
 		return entry?.key.fingerprint === fingerprint ? entry.doc : undefined;
 	}
 
-	/** Inserts or replaces a document, freezing its payload. */
 	set(path: string, doc: NormalizedDocument, key: DocumentCacheKey): void {
 		const frozen = deepFreeze(doc);
 		this.state.store.set(path, {
@@ -130,21 +130,21 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			key: Object.freeze({ ...key }),
 			generation: this.state.cacheGeneration,
 		});
+		this.state.taskBlockIndex.upsertNote(path, frozen.tasks);
 		this.state.mutationCount++;
 	}
 
-	/** Removes an entry. */
 	delete(path: string): void {
 		this.state.fmTracker.deletePath(path);
 		this.state.deleteEntryOnly(path);
 	}
 
-	/** Removes the entry at `oldPath`; the renamed note is rebound or normalized under its new path. */
-	rename(oldPath: string, _newPath: string): void {
-		this.delete(oldPath);
+	rename(oldPath: string, newPath: string): void {
+		this.state.fmTracker.deletePath(oldPath);
+		this.state.taskBlockIndex.renameNote(oldPath, newPath);
+		this.state.deleteEntryOnly(oldPath, true);
 	}
 
-	/** Iterates `[path, document]` pairs. */
 	*entries(): IterableIterator<readonly [string, NormalizedDocument]> {
 		for (const [path, entry] of this.state.store) {
 			yield [path, entry.doc] as const;
@@ -165,6 +165,9 @@ export class NormalizedDocumentCache implements DocumentCachePort<
 			this.state.mutationCount++;
 		}
 		this.state.store.clear();
+		if (this.state.bodyScanCache === undefined) {
+			this.state.taskBlockIndex.clear();
+		}
 	}
 
 	/**

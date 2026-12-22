@@ -19,12 +19,14 @@ import {
 import { FrontmatterTypeTracker } from './frontmatter-type-tracker';
 import { type CachedLinkSnapshot, computeLinkSnapshotFromCache } from './link-snapshot-hash';
 import { markSensitive } from './logger-format';
+import { TaskBlockIndex } from './task-block-index';
 
 export class DocumentCacheState {
 	readonly app: App;
 	readonly logger: LoggerPort | undefined;
 	readonly bodyScanCache: BodyScanCache | undefined;
 	readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
+	readonly taskBlockIndex: TaskBlockIndex;
 	readonly store = new Map<string, CacheEntry>();
 	readonly entriesByFile = new WeakMap<TFile, CacheEntry>();
 	readonly metadataRevisions = new WeakMap<object, number>();
@@ -45,15 +47,22 @@ export class DocumentCacheState {
 		this.logger = logger;
 		this.bodyScanCache = bodyScanCache;
 		this.isIgnoredFile = isIgnoredFile;
+		this.taskBlockIndex = new TaskBlockIndex(logger);
 	}
 
 	isIgnoredNote(file: TFile, cache?: CachedMetadata | null): boolean {
 		return isIgnoredCache(cache) || this.isIgnoredFile?.(file) === true;
 	}
 
-	deleteEntryOnly(path: string): void {
+	deleteEntryOnly(path: string, preserveTaskBlockIndex = false): void {
 		if (this.store.delete(path)) {
 			this.mutationCount++;
+		}
+		if (
+			!preserveTaskBlockIndex &&
+			(this.bodyScanCache === undefined || this.bodyScanCache.getTasks(path).length === 0)
+		) {
+			this.taskBlockIndex.deleteNote(path);
 		}
 	}
 
@@ -288,6 +297,7 @@ export class DocumentCacheState {
 		};
 		this.store.set(path, entry);
 		this.entriesByFile.set(file, entry);
+		this.taskBlockIndex.upsertNote(path, frozen.tasks);
 		this.mutationCount++;
 	}
 }

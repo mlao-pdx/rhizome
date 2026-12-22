@@ -16,6 +16,7 @@ import {
 import type { DevTrackedCycle } from './dev-quiescence';
 import {
 	advanceCachedRenderOnUnchangedPayload,
+	buildFrozenPass15QueryMap,
 	collectParsedTemplateImportSegments,
 	createCodeBlockExtraHashResolver,
 	wrapDevTrackedPass2Update,
@@ -38,10 +39,7 @@ export interface CodeBlockPass2PhaseParams<TExtra> {
 	readonly restartCycle: () => Promise<void>;
 }
 
-/**
- * Coordinates Pass-2 `CodeBlockRenderCache` remount/in-flight coalescing, `contentReadPaths`
- * extra-hash tracking, and reactive `ActiveQueryRoster` `onUpdate` / `onUnchangedPayload` hooks.
- */
+/** Coordinates Pass-2 render caching, extra-hash tracking, and reactive ActiveQueryRoster hooks. */
 export async function runMountedCodeBlockPass2Phase<TExtra>(
 	p: CodeBlockPass2PhaseParams<TExtra>,
 ): Promise<void> {
@@ -49,26 +47,24 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	const { parsed, fromPath, folderConfig, isTemplatePreview, cycleSignal } = spec;
 	const { source, el, ctx, plugin } = mount;
 	const renderCache = plugin.codeBlockRenderCache;
-
-	const queryMap = Object.create(null) as Record<string, string>;
-	for (const q of spec.pass15Queries) queryMap[q.name] = q.query;
-	const frozenQueryMap = Object.freeze(queryMap);
+	const frozenQueryMap = buildFrozenPass15QueryMap(spec.pass15Queries);
 	const hasPass15Queries = spec.pass15Queries.length > 0;
 	const hasAnyQueries = parsed.env.queries.length > 0;
 	const resolveHeading = () => lookupHostHeadingLevel(plugin, mount.getSourcePath(), ctx, el);
 	const importSegments = collectParsedTemplateImportSegments(source, parsed);
 	const hasImportDeps = importSegments.length > 0;
 	let trackedContentReadPaths: readonly string[] | undefined;
+	let trackedConsultedTaskIds: readonly string[] | undefined;
 	const resolveExtraHash = createCodeBlockExtraHashResolver(
 		plugin,
 		pass1.referencesContent,
 		importSegments,
+		source,
 	);
 	let lastHashed: { payload: VaultQueryResult; headingLevel: number; hash: string } | null = null;
 	const computePayloadHash = (payload: VaultQueryResult, headingLevel: number): string => {
-		if (lastHashed?.payload === payload && lastHashed.headingLevel === headingLevel) {
+		if (lastHashed?.payload === payload && lastHashed.headingLevel === headingLevel)
 			return lastHashed.hash;
-		}
 		const hash = hashVaultQueryResult(payload, {
 			includeHost: p.effectiveReferencesHost,
 			includeLocations: pass1.referencesLocations,
@@ -78,15 +74,11 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		lastHashed = { payload, headingLevel, hash };
 		return hash;
 	};
-	const hasPreviewSnapshot = () =>
-		mount.getSourcePath().length > 0 &&
-		(plugin.previewInputStore?.has(mount.getSourcePath()) ?? false);
 	const canCachePayload = (payload: VaultQueryResult) =>
 		!isTemplatePreview &&
-		!hasPreviewSnapshot() &&
+		!(mount.getSourcePath() && plugin.previewInputStore?.has(mount.getSourcePath())) &&
 		allExtractedQueriesExecutable(parsed, payload) &&
 		(plugin.activeQueryRoster?.templateRevision ?? 0) === p.templateRevision;
-
 	const lookupCachedByPayloadHash = (
 		payload: VaultQueryResult,
 		headingLevel: number,
@@ -111,6 +103,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	): void => {
 		const { result, extra, headingLevel } = evalRes;
 		trackedContentReadPaths = result.contentReadPaths;
+		trackedConsultedTaskIds = result.consultedTaskIds;
 		plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
 		if (canCachePayload(payload) && (result.ok || isRuntimeRenderErrorResult(result))) {
 			renderCache?.setRender(
@@ -126,7 +119,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 				flavor,
 				extra,
 				fromPath,
-				resolveExtraHash?.(result.contentReadPaths),
+				resolveExtraHash(result.contentReadPaths, result.consultedTaskIds),
 			);
 		}
 	};
@@ -201,7 +194,8 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		includeLocationsInHash: pass1.referencesLocations,
 		includeTopologyInHash: pass1.referencesTopology,
 		headingLevel: resolveHeading,
-		...(resolveExtraHash ? { extraHash: () => resolveExtraHash(trackedContentReadPaths) } : {}),
+		extraHash: () => resolveExtraHash(trackedContentReadPaths, trackedConsultedTaskIds),
+		watchesExcludedFiles: pass1.referencesContent,
 		...(sourcePathAtSub.length > 0 ? { mountSourcePath: sourcePathAtSub } : {}),
 		...(!isTemplatePreview && sourcePathAtSub.length > 0
 			? { sourcePath: sourcePathAtSub }
@@ -227,7 +221,9 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 
 	const currentTemplateRevAtMount = plugin.activeQueryRoster?.templateRevision ?? 0;
 	const stateRevisionBeforeQuery = plugin.activeQueryRoster?.stateRevision ?? 0;
-	const skipRenderCache = isTemplatePreview || hasPreviewSnapshot();
+	const skipRenderCache =
+		isTemplatePreview ||
+		Boolean(mount.getSourcePath() && plugin.previewInputStore?.has(mount.getSourcePath()));
 	const rawRemountHit = !skipRenderCache
 		? renderCache?.getRemountHit(
 				sourcePathAtSub,
@@ -245,6 +241,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		rawRemountHit !== undefined ? strategy.extractRemountExtra(rawRemountHit.extra) : null;
 	if (rawRemountHit !== undefined && remountExtra !== null) {
 		trackedContentReadPaths = rawRemountHit.result.contentReadPaths;
+		trackedConsultedTaskIds = rawRemountHit.result.consultedTaskIds;
 		strategy.onRemountCacheHit?.(stateRevisionBeforeQuery);
 		registerWithRoster(rawRemountHit.payload);
 		await commitAndSyncPill({

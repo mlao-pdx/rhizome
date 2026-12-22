@@ -24,6 +24,7 @@ import {
 } from './graph-evaluator';
 import { matchesWhereBoundary } from './epistemic-4vl';
 import { rawScalarToTypedEntries } from './scalar-expr-eval';
+import { evaluateTaskBlocked1Hop } from './task-blocked-eval';
 import type { CalendarShiftMemo } from './temporal-shift';
 import type {
 	DocumentEvaluationContext,
@@ -173,8 +174,18 @@ export function evalBareOrEpistemicSubject4VL(
 		const items = getObjectCollectionItems(doc, subject.collection, ctx?.backlinks);
 		const nonNullEntries: TypedPropertyValue[] = [];
 		for (let i = 0; i < items.length; i++) {
-			const v = items[i]![subject.field];
+			const it = items[i]!;
+			if (subject.exprDomain === 'taskBlocked') {
+				const b = evaluateTaskBlocked1Hop(it, ctx?.taskBlockIndex, ctx?.onTaskIdConsulted);
+				nonNullEntries.push({ kind: 'checkbox', value: b, raw: String(b) });
+				continue;
+			}
+			const v = it[subject.field];
 			if (v === null || v === undefined || v === '') continue;
+			if (subject.exprDomain === 'duration' || subject.exprDomain === 'effort') {
+				nonNullEntries.push({ kind: 'text', value: 'present' });
+				continue;
+			}
 			for (const tv of rawScalarToTypedEntries(
 				v,
 				subject.propType,
@@ -192,12 +203,25 @@ export function evalBareOrEpistemicSubject4VL(
 		return evalClosedWorldCollectionEpistemic(nonNullEntries.length, mode.state, mode.negated);
 	}
 
+	if (subject.exprDomain === 'taskBlocked') {
+		const b = activeItem
+			? evaluateTaskBlocked1Hop(activeItem, ctx?.taskBlockIndex, ctx?.onTaskIdConsulted)
+			: false;
+		if (mode.kind === 'epistemic') {
+			return evalRuntimeValueEpistemic(b, true, mode.state, mode.negated);
+		}
+		return fromBoolean2VL(b);
+	}
+
 	const itemVal = activeItem ? activeItem[subject.field] : undefined;
 	if (mode.kind === 'epistemic') {
 		if (subject.isArray && Array.isArray(itemVal)) {
 			return evalClosedWorldCollectionEpistemic(itemVal.length, mode.state, mode.negated);
 		}
 		return evalRuntimeValueEpistemic(itemVal, true, mode.state, mode.negated);
+	}
+	if (subject.exprDomain === 'duration' || subject.exprDomain === 'effort') {
+		return itemVal === null || itemVal === undefined ? 'VACUOUS' : 'TRUE';
 	}
 	const entries = rawScalarToTypedEntries(
 		itemVal,

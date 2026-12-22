@@ -67,6 +67,36 @@ describe('Liquid-Harmonized Query Compiler, Validator & Linter', () => {
 		expect(compileQuery('.(score | due)', config, REF_MS).executable).toBe(true);
 	});
 
+	it('validates 20-field tasks subfields, duration arithmetic, boolean cancelled/blocked, and priority enum ordering in Pass 1', () => {
+		for (const validTaskQuery of [
+			'tasks { not done and not cancelled and blocked }',
+			'tasks.cancelled == true',
+			'tasks.blocked == false',
+			'tasks { planned overlaps @thisweek and started is null }',
+			'tasks { ended > due and modified is null }',
+			'tasks.duration >= 3d',
+			'tasks { duration / 1d > 3 }',
+			'tasks { effort >= 2d or effort > 3 }',
+			'tasks.recurrence contains "week"',
+			'tasks { priority >= "high" }',
+			'tasks.priority < "normal"',
+			'tasks.priority == "bogus-allowed-on-eq"',
+		]) {
+			const res = compileQuery(validTaskQuery, config, REF_MS);
+			expect(res.executable, validTaskQuery).toBe(true);
+		}
+
+		for (const invalidPriorityOrdering of [
+			'tasks.priority >= "urgent"',
+			'tasks { priority < "critical" }',
+			'"urgent" <= tasks.priority',
+		]) {
+			const bad = compileQuery(invalidPriorityOrdering, config, REF_MS);
+			expect(bad.executable, invalidPriorityOrdering).toBe(false);
+			expect(bad.diagnostics.map((d) => d.code)).toContain('ERROR_TYPE_MISMATCH');
+		}
+	});
+
 	it('validates this.(Classifier) and query.<name> references and emits linter warnings/hints', () => {
 		const hostDoc = normalizeObsidianMetadata(
 			{

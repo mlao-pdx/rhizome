@@ -27,6 +27,7 @@ import {
 } from './codeblock-lifecycle';
 import type { ExportGraph, ProducerCodeblockNode, ProducerId } from './export-graph';
 import { computeContentReadPathsHash, createObsidianContentPort } from './obsidian-content-adapter';
+import { computeTaskIdsStateHash } from './task-reactive-helpers';
 
 export interface CachedProducerEvaluation {
 	readonly producerId: ProducerId;
@@ -40,6 +41,9 @@ export interface CachedProducerEvaluation {
 	readonly referencesTopology: boolean;
 	readonly contentReadPaths: readonly string[];
 	readonly contentHash: string | undefined;
+	readonly consultedTaskIds: readonly string[];
+	readonly taskIdsHash: string | undefined;
+	readonly observedTaskBlockDigest: string;
 	readonly observedDocMutationRev: number;
 	readonly observedHostBodyRev: number;
 	readonly observedHostMtime: number;
@@ -71,8 +75,9 @@ export function buildProducerEvaluationRecord(params: {
 	readonly parsed: ParsedRhizomeTemplate;
 	readonly result: TemplateRenderResult;
 	readonly evaluationRevision: number;
+	readonly extraConsultedTaskIds?: Iterable<string> | undefined;
 }): CachedProducerEvaluation {
-	const { plugin, node, parsed, result, evaluationRevision } = params;
+	const { plugin, node, parsed, result, evaluationRevision, extraConsultedTaskIds } = params;
 	const values = new Map<string, unknown>();
 	if (result.ok && result.exportedValues) {
 		for (const decl of node.exports) {
@@ -93,6 +98,13 @@ export function buildProducerEvaluationRecord(params: {
 		contentReadPaths.length > 0
 			? computeContentReadPathsHash(plugin.app, contentReadPaths)
 			: undefined;
+	const mergedTaskIdSet = new Set<string>(result.consultedTaskIds ?? []);
+	if (extraConsultedTaskIds) {
+		for (const id of extraConsultedTaskIds) if (id) mergedTaskIdSet.add(id);
+	}
+	const consultedTaskIds =
+		mergedTaskIdSet.size > 0 ? Object.freeze([...mergedTaskIdSet].sort()) : [];
+	const taskIdsHash = computeTaskIdsStateHash(plugin.taskBlockIndex, consultedTaskIds);
 
 	const hostFile = lookupVaultMarkdownFile(plugin, node.notePath);
 	return Object.freeze({
@@ -107,6 +119,9 @@ export function buildProducerEvaluationRecord(params: {
 		referencesTopology,
 		contentReadPaths,
 		contentHash,
+		consultedTaskIds,
+		taskIdsHash,
+		observedTaskBlockDigest: plugin.taskBlockIndex?.digest() ?? '',
 		observedDocMutationRev: plugin.documentCache?.mutationRevision ?? 0,
 		observedHostBodyRev: plugin.bodyScanCache?.getBodyRevision(node.notePath) ?? 0,
 		observedHostMtime: hostFile?.stat?.mtime ?? 0,
@@ -130,6 +145,7 @@ export function isCachedProducerEvaluationFresh(
 	if (entry.hasAnyQueries) {
 		if (entry.observedDocMutationRev !== curDocRev) return false;
 		if (entry.observedBacklinkRev !== curBacklinkRev) return false;
+		if (entry.observedTaskBlockDigest !== (plugin.taskBlockIndex?.digest() ?? '')) return false;
 		if (
 			entry.usesProseSearch &&
 			entry.observedProseRev !== (plugin.bodyScanCache?.proseRevision ?? 0)
@@ -144,6 +160,15 @@ export function isCachedProducerEvaluationFresh(
 			return false;
 		}
 		if (entry.referencesTopology && entry.observedBacklinkRev !== curBacklinkRev) {
+			return false;
+		}
+	}
+
+	if (entry.consultedTaskIds.length > 0) {
+		if (
+			computeTaskIdsStateHash(plugin.taskBlockIndex, entry.consultedTaskIds) !==
+			entry.taskIdsHash
+		) {
 			return false;
 		}
 	}
@@ -196,10 +221,15 @@ export async function evaluateProducerHeadless(params: {
 	const queryMap = Object.create(null) as Record<string, string>;
 	for (const q of partitioned.staticQueries) queryMap[q.name] = q.query;
 
+	const queryConsultedTaskIds = new Set<string>();
+	const recordTaskId = (id: string): void => {
+		queryConsultedTaskIds.add(id);
+	};
 	const payload = await plugin.query(Object.freeze(queryMap), {
 		referenceTimeMs,
 		sourcePath: node.notePath,
 		timeZone,
+		onTaskIdConsulted: recordTaskId,
 	});
 
 	const vaultWithGetName = plugin.app.vault as { getName?: () => string };
@@ -222,6 +252,7 @@ export async function evaluateProducerHeadless(params: {
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+		taskBlockIndex: plugin.taskBlockIndex,
 		contentPort: createObsidianContentPort(plugin, resolvedConfig, timeZone),
 	};
 
@@ -235,6 +266,7 @@ export async function evaluateProducerHeadless(params: {
 				referenceTimeMs,
 				sourcePath: node.notePath,
 				timeZone,
+				onTaskIdConsulted: recordTaskId,
 				...(lazyOpts?.hostDoc !== undefined ? { hostDoc: lazyOpts.hostDoc } : {}),
 				...(lazyOpts?.priorQueryPaths !== undefined
 					? { priorQueryPaths: lazyOpts.priorQueryPaths }
@@ -249,6 +281,7 @@ export async function evaluateProducerHeadless(params: {
 		parsed,
 		result,
 		evaluationRevision,
+		extraConsultedTaskIds: queryConsultedTaskIds,
 	});
 }
 

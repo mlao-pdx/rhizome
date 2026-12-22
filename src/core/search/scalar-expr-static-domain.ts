@@ -17,6 +17,17 @@ import type {
 
 export function exprCanProduceDuration(expr: QueryScalarExpr): boolean {
 	if (expr.kind === 'duration' || expr.kind === 'import') return true;
+	if (expr.kind === 'subject') {
+		const s = expr.subject;
+		if (s.kind === 'collection_field') {
+			const ed = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.exprDomain;
+			return ed === 'duration' || ed === 'effort';
+		}
+		if (s.kind === 'item_field') {
+			return s.field === 'duration' || s.field === 'effort';
+		}
+		return false;
+	}
 	if (expr.kind === 'uncertain') {
 		return !expr.isPercentEvent && exprCanProduceDuration(expr.lowExpr);
 	}
@@ -94,10 +105,17 @@ export function classifyStaticScalarExprDomain(
 				}
 			} else if (s.kind === 'file_field') pt = FILE_SCALAR_FIELD_TYPES[s.field];
 			else if (s.kind === 'string_collection') pt = 'multitext';
-			else if (s.kind === 'collection_field')
-				pt = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.propertyType ?? null;
-			else if (s.kind === 'item_field' && collectionCtx !== null)
-				pt = OBJECT_COLLECTION_SCHEMAS[collectionCtx][s.field]?.propertyType ?? null;
+			else if (s.kind === 'collection_field') {
+				const meta = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field];
+				if (meta?.exprDomain === 'duration') return 'duration';
+				if (meta?.exprDomain === 'effort') return null;
+				pt = meta?.propertyType ?? null;
+			} else if (s.kind === 'item_field' && collectionCtx !== null) {
+				const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx][s.field];
+				if (meta?.exprDomain === 'duration') return 'duration';
+				if (meta?.exprDomain === 'effort') return null;
+				pt = meta?.propertyType ?? null;
+			}
 			if (pt === null) return null;
 			if (pt === 'date' || pt === 'datetime') return 'temporal';
 			if (pt === 'text' || pt === 'multitext') return 'text';

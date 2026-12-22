@@ -3,6 +3,7 @@ export * from '../scanner/classifier-selector';
 export * from '../scanner/prose-stopwords';
 export * from '../scanner/prose-extractor';
 export * from './collection-schema';
+export * from './task-blocked-eval';
 export * from './comparison-operator';
 export * from './export-path-schema';
 export * from './types';

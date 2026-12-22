@@ -40,6 +40,9 @@ export type BddVaultInput =
 	| {
 			readonly action: 'readNote';
 			readonly path: string;
+	  }
+	| {
+			readonly action: 'verifyRebuildIndexTaskDigest';
 	  };
 
 /** Output returned by `bdd-vault` operations. */
@@ -49,6 +52,8 @@ export interface BddVaultOutput {
 	readonly exists?: boolean | undefined;
 	readonly content?: string | null | undefined;
 	readonly frontmatter?: Readonly<Record<string, unknown>> | null | undefined;
+	readonly preDigest?: string | undefined;
+	readonly postDigest?: string | undefined;
 }
 
 async function ensureParentFoldersUnderTest(app: App, safeFilePath: string): Promise<void> {
@@ -178,6 +183,20 @@ export default defineProbe<BddVaultInput, BddVaultOutput>(async ({ app, input })
 			exists: true,
 			content,
 			frontmatter,
+		};
+	}
+
+	if (input.action === 'verifyRebuildIndexTaskDigest') {
+		await plugin.devFlushAndSettle();
+		const preDigest = plugin.taskBlockIndex.digest();
+		await plugin.rebuildIndex();
+		await plugin.devFlushAndSettle();
+		const postDigest = plugin.taskBlockIndex.digest();
+		return {
+			action: 'verifyRebuildIndexTaskDigest',
+			paths: [],
+			preDigest,
+			postDigest,
 		};
 	}
 

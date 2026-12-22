@@ -16,11 +16,14 @@ export type StringCollectionName = 'tags' | 'aliases' | 'cssclasses';
 export type ObjectCollectionName =
 	'headings' | 'tasks' | 'links' | 'embeds' | 'blocks' | 'backlinks';
 
+export type CollectionSubfieldExprDomain = 'duration' | 'effort' | 'taskPriority' | 'taskBlocked';
+
 export interface CollectionSubfieldMeta {
 	readonly name: string;
 	readonly propertyType: ObsidianPropertyType;
 	readonly nullable: boolean;
 	readonly isArray: boolean;
+	readonly exprDomain?: CollectionSubfieldExprDomain | undefined;
 }
 
 export const FILE_SCALAR_FIELD_TYPES: Readonly<Record<FileScalarFieldName, ObsidianPropertyType>> =
@@ -43,6 +46,70 @@ export const FILE_LEGACY_FIELD_HINTS: Readonly<Record<string, FileScalarFieldNam
 	},
 );
 
+export const TASKS_LEGACY_FIELD_HINTS: Readonly<
+	Record<string, { readonly dotted: string; readonly correlated: string }>
+> = Object.freeze({
+	scheduled: {
+		dotted: 'Use "tasks.planned" instead of retired "tasks.scheduled".',
+		correlated: 'Use "planned" instead of retired "scheduled" inside "tasks { ... }".',
+	},
+	start: {
+		dotted: 'Use "tasks.planned" or "tasks.started" instead of retired "tasks.start".',
+		correlated: 'Use "planned" or "started" instead of retired "start" inside "tasks { ... }".',
+	},
+	repeat: {
+		dotted: 'Use "tasks.recurrence" instead of retired "tasks.repeat".',
+		correlated: 'Use "recurrence" instead of retired "repeat" inside "tasks { ... }".',
+	},
+	completed: {
+		dotted: 'Use "tasks.done" (boolean) or "tasks.ended" (date) instead of retired "tasks.completed".',
+		correlated:
+			'Use "done" (boolean) or "ended" (date) instead of retired "completed" inside "tasks { ... }".',
+	},
+});
+
+export const SINGULAR_COLLECTION_HINTS: Readonly<Record<string, string>> = Object.freeze({
+	tag: 'tags',
+	alias: 'aliases',
+	cssclass: 'cssclasses',
+	heading: 'headings',
+	task: 'tasks',
+	link: 'links',
+	embed: 'embeds',
+	block: 'blocks',
+	backlink: 'backlinks',
+});
+
+export function resolveUnknownCollectionFieldHint(
+	collection: ObjectCollectionName,
+	field: string,
+): string {
+	const legacy =
+		collection === 'tasks' ? TASKS_LEGACY_FIELD_HINTS[field.toLowerCase()] : undefined;
+	return legacy
+		? legacy.dotted
+		: `Supported "${collection}" fields: ${Object.keys(OBJECT_COLLECTION_SCHEMAS[collection]).join(', ')}.`;
+}
+
+export function resolveUnknownCorrelatedFieldDiagnostic(
+	collection: ObjectCollectionName,
+	field: string,
+	isScalarOperand: boolean,
+): { readonly code: 'ERROR_UNKNOWN_FIELD' | 'SYNTAX_ERROR'; readonly hint: string } {
+	const legacy =
+		collection === 'tasks' ? TASKS_LEGACY_FIELD_HINTS[field.toLowerCase()] : undefined;
+	if (legacy !== undefined) {
+		return { code: 'ERROR_UNKNOWN_FIELD', hint: legacy.correlated };
+	}
+	const keys = Object.keys(OBJECT_COLLECTION_SCHEMAS[collection]).join(', ');
+	return isScalarOperand
+		? {
+				code: 'SYNTAX_ERROR',
+				hint: `Wrap string literals in quotes (e.g. "${field}"), or use a "${collection}" field: ${keys}.`,
+			}
+		: { code: 'ERROR_UNKNOWN_FIELD', hint: `Supported "${collection}" fields: ${keys}.` };
+}
+
 export function isFileScalarFieldName(name: string): name is FileScalarFieldName {
 	return Object.prototype.hasOwnProperty.call(FILE_SCALAR_FIELD_TYPES, name);
 }
@@ -63,21 +130,49 @@ const HEADINGS_FIELDS = Object.freeze({
 	origin: { name: 'origin', propertyType: 'text', nullable: false, isArray: false },
 } satisfies Record<keyof NormalizedHeading, CollectionSubfieldMeta>);
 
-const TASKS_FIELDS = Object.freeze({
+export const TASKS_FIELDS = Object.freeze({
 	text: { name: 'text', propertyType: 'text', nullable: false, isArray: false },
 	status: { name: 'status', propertyType: 'text', nullable: false, isArray: false },
 	symbol: { name: 'symbol', propertyType: 'text', nullable: false, isArray: false },
 	done: { name: 'done', propertyType: 'checkbox', nullable: false, isArray: false },
-	priority: { name: 'priority', propertyType: 'text', nullable: false, isArray: false },
+	cancelled: { name: 'cancelled', propertyType: 'checkbox', nullable: false, isArray: false },
+	priority: {
+		name: 'priority',
+		propertyType: 'text',
+		nullable: false,
+		isArray: false,
+		exprDomain: 'taskPriority',
+	},
+	planned: { name: 'planned', propertyType: 'date', nullable: true, isArray: false },
+	started: { name: 'started', propertyType: 'date', nullable: true, isArray: false },
 	due: { name: 'due', propertyType: 'date', nullable: true, isArray: false },
-	scheduled: { name: 'scheduled', propertyType: 'date', nullable: true, isArray: false },
-	start: { name: 'start', propertyType: 'date', nullable: true, isArray: false },
+	ended: { name: 'ended', propertyType: 'date', nullable: true, isArray: false },
+	duration: {
+		name: 'duration',
+		propertyType: 'number',
+		nullable: true,
+		isArray: false,
+		exprDomain: 'duration',
+	},
+	effort: {
+		name: 'effort',
+		propertyType: 'number',
+		nullable: true,
+		isArray: false,
+		exprDomain: 'effort',
+	},
+	recurrence: { name: 'recurrence', propertyType: 'text', nullable: true, isArray: false },
 	created: { name: 'created', propertyType: 'date', nullable: true, isArray: false },
-	completed: { name: 'completed', propertyType: 'date', nullable: true, isArray: false },
-	cancelled: { name: 'cancelled', propertyType: 'date', nullable: true, isArray: false },
-	repeat: { name: 'repeat', propertyType: 'text', nullable: true, isArray: false },
+	modified: { name: 'modified', propertyType: 'date', nullable: true, isArray: false },
 	id: { name: 'id', propertyType: 'text', nullable: true, isArray: false },
 	dependsOn: { name: 'dependsOn', propertyType: 'multitext', nullable: false, isArray: true },
+	blocked: {
+		name: 'blocked',
+		propertyType: 'checkbox',
+		nullable: false,
+		isArray: false,
+		exprDomain: 'taskBlocked',
+	},
 	tags: { name: 'tags', propertyType: 'multitext', nullable: false, isArray: true },
 	origin: { name: 'origin', propertyType: 'text', nullable: false, isArray: false },
 } satisfies Record<keyof NormalizedTask, CollectionSubfieldMeta>);

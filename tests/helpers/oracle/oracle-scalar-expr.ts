@@ -65,16 +65,20 @@ import {
 } from '@core/search/target-coercion';
 import { parseTemporalExpr } from '@core/search/temporal';
 import { shiftDateIntervalBySteps } from '@core/search/temporal-shift';
-import type {
-	DateInterval,
-	NormalizedDocument,
-	NumericInterval,
-	ObsidianPropertyType,
-	PredicateNode,
-	QueryScalarExpr,
-	QuerySubjectAST,
-	ResolvedEngineConfig,
-	TypedPropertyValue,
+import { isUncertainSpec } from '@core/uncertain/uncertain-spec';
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
+import {
+	isTaskPriority,
+	TASK_PRIORITY_RANK,
+	type DateInterval,
+	type NormalizedDocument,
+	type NumericInterval,
+	type ObsidianPropertyType,
+	type PredicateNode,
+	type QueryScalarExpr,
+	type QuerySubjectAST,
+	type ResolvedEngineConfig,
+	type TypedPropertyValue,
 } from '@core/search/types';
 
 type OracleValue =
@@ -92,6 +96,122 @@ type OracleOutcome =
 	| { readonly state: 'invalid' }
 	| { readonly state: 'host_vacuous' }
 	| { readonly state: 'query_empty' };
+
+interface OracleTaskEvalContext {
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
+	readonly activeItemIndex?: number | undefined;
+}
+
+function oracleEvalTaskBlocked(
+	task: Record<string, unknown>,
+	taskCtx?: OracleTaskEvalContext,
+): boolean {
+	const status = task.status;
+	if (status === 'done' || status === 'cancelled' || status === 'non_task') {
+		return false;
+	}
+	const dependsOn = Array.isArray(task.dependsOn) ? task.dependsOn : [];
+	if (dependsOn.length === 0) {
+		return false;
+	}
+	let blocked = false;
+	for (const rawId of dependsOn) {
+		if (typeof rawId !== 'string' || rawId.length === 0) continue;
+		taskCtx?.onTaskIdConsulted?.(rawId);
+		const entry = taskCtx?.taskBlockIndex?.get(rawId);
+		if (entry && (entry.status === 'todo' || entry.status === 'in_progress')) {
+			blocked = true;
+		}
+	}
+	return blocked;
+}
+
+function isDurationSpanRecord(val: unknown): val is DurationSpanValue {
+	return (
+		typeof val === 'object' &&
+		val !== null &&
+		'months' in val &&
+		'days' in val &&
+		'ms' in val &&
+		typeof (val as DurationSpanValue).days === 'number'
+	);
+}
+
+function oracleTaskSpecialOutcome(
+	exprDomain: 'duration' | 'effort' | 'taskBlocked',
+	item: Record<string, unknown>,
+	itemIndex: number,
+	docPath: string,
+	taskCtx?: OracleTaskEvalContext,
+): OracleOutcome {
+	if (exprDomain === 'taskBlocked') {
+		return {
+			state: 'value',
+			value: { kind: 'checkbox', value: oracleEvalTaskBlocked(item, taskCtx) },
+		};
+	}
+	if (exprDomain === 'duration') {
+		const raw = item.duration;
+		if (raw === null || raw === undefined) return { state: 'vacuous' };
+		if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) {
+			const span = durationSpanFromStep(raw, 'd');
+			return span
+				? { state: 'value', value: { kind: 'duration', span, raw: `${String(raw)}d` } }
+				: { state: 'vacuous' };
+		}
+		return { state: 'invalid' };
+	}
+	const raw = item.effort;
+	if (raw === null || raw === undefined) return { state: 'vacuous' };
+	if (typeof raw === 'number' && Number.isFinite(raw)) {
+		return { state: 'value', value: { kind: 'number', value: raw } };
+	}
+	if (isUncertainSpec(raw)) {
+		const idOrOrdinal = typeof item.id === 'string' && item.id.length > 0 ? item.id : itemIndex;
+		return {
+			state: 'value',
+			value: {
+				kind: 'uncertain',
+				spec: raw,
+				seedTuple: { kind: 'task-effort', docPath, idOrOrdinal },
+				drop: null,
+				raw: '~...~',
+			},
+		};
+	}
+	if (isDurationSpanRecord(raw)) {
+		return { state: 'value', value: { kind: 'duration', span: raw, raw: 'effort' } };
+	}
+	return { state: 'invalid' };
+}
+
+function isOracleTaskPrioritySubject(
+	expr: QueryScalarExpr,
+	collectionCtx: ObjectCollectionName | null,
+): boolean {
+	if (expr.kind !== 'subject') return false;
+	if (expr.subject.kind === 'collection_field') {
+		return expr.subject.collection === 'tasks' && expr.subject.field === 'priority';
+	}
+	if (expr.subject.kind === 'item_field') {
+		return collectionCtx === 'tasks' && expr.subject.field === 'priority';
+	}
+	return false;
+}
+
+function mapOutcomesToPriorityRank(outcomes: readonly OracleOutcome[]): readonly OracleOutcome[] {
+	return outcomes.map((o): OracleOutcome => {
+		if (o.state !== 'value') return o;
+		if (o.value.kind === 'text' && isTaskPriority(o.value.value)) {
+			return {
+				state: 'value',
+				value: { kind: 'number', value: TASK_PRIORITY_RANK[o.value.value] },
+			};
+		}
+		return { state: 'invalid' };
+	});
+}
 
 function toOracleTypedEntries(
 	raw: unknown,
@@ -117,7 +237,7 @@ function toOracleTypedEntries(
 	if (propType === 'date' || propType === 'datetime') {
 		if (typeof raw !== 'string') return [{ kind: 'null' }];
 		const p = parseTemporalExpr(raw, {
-			allowYearOnly: false,
+			allowYearOnly: propType === 'date',
 			allowRelative: false,
 			timeZone,
 			referenceTimeMs,
@@ -137,6 +257,7 @@ function resolveOracleSubjectEntries(
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
 	peerTypeHint: ObsidianPropertyType | null,
+	taskCtx?: OracleTaskEvalContext,
 ): {
 	readonly entries: TypedPropertyValue[];
 	readonly hasOcc: boolean;
@@ -249,8 +370,17 @@ function resolveOracleSubjectEntries(
 		const items = getObjectCollectionItems(doc, subject.collection);
 		const entries: TypedPropertyValue[] = [];
 		for (const it of items) {
+			if (meta.exprDomain === 'taskBlocked') {
+				const b = oracleEvalTaskBlocked(it, taskCtx);
+				entries.push({ kind: 'checkbox', value: b, raw: String(b) });
+				continue;
+			}
 			const v = it[subject.field];
 			if (v === null || v === undefined || v === '') continue;
+			if (meta.exprDomain === 'duration' || meta.exprDomain === 'effort') {
+				entries.push({ kind: 'text', value: 'present' });
+				continue;
+			}
 			for (const tv of toOracleTypedEntries(
 				v,
 				meta.propertyType,
@@ -269,6 +399,16 @@ function resolveOracleSubjectEntries(
 		};
 	}
 	const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx!][subject.field]!;
+	if (meta.exprDomain === 'taskBlocked' && activeItem) {
+		const b = oracleEvalTaskBlocked(activeItem, taskCtx);
+		return {
+			entries: [{ kind: 'checkbox', value: b, raw: String(b) }],
+			hasOcc: true,
+			closedWorld: true,
+			propType: 'checkbox',
+			unassigned: false,
+		};
+	}
 	const itemVal = activeItem ? activeItem[subject.field] : undefined;
 	return {
 		entries: toOracleTypedEntries(
@@ -296,6 +436,7 @@ function oracleEvalScalarExpr(
 	activeItem: Record<string, unknown> | null,
 	expectedDomainOverride?: StaticExprDomainHint,
 	imports?: QueryImportsMap,
+	taskCtx?: OracleTaskEvalContext,
 ): {
 	readonly outcomes: readonly OracleOutcome[];
 	readonly closedWorld: boolean;
@@ -485,6 +626,53 @@ function oracleEvalScalarExpr(
 			};
 		}
 		case 'subject': {
+			if (expr.subject.kind === 'collection_field') {
+				const meta = OBJECT_COLLECTION_SCHEMAS[expr.subject.collection][expr.subject.field];
+				if (
+					meta?.exprDomain === 'duration' ||
+					meta?.exprDomain === 'effort' ||
+					meta?.exprDomain === 'taskBlocked'
+				) {
+					const items = getObjectCollectionItems(doc, expr.subject.collection);
+					const out: OracleOutcome[] = [];
+					for (let i = 0; i < items.length; i++) {
+						const o = oracleTaskSpecialOutcome(
+							meta.exprDomain,
+							items[i]!,
+							i,
+							doc.file.path,
+							taskCtx,
+						);
+						if (o.state === 'value' || o.state === 'invalid') {
+							out.push(o);
+						}
+					}
+					return { outcomes: out, closedWorld: true, isCollection: false };
+				}
+			}
+			if (expr.subject.kind === 'item_field' && collectionCtx !== null) {
+				const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx][expr.subject.field];
+				if (
+					meta?.exprDomain === 'duration' ||
+					meta?.exprDomain === 'effort' ||
+					meta?.exprDomain === 'taskBlocked'
+				) {
+					const o = activeItem
+						? oracleTaskSpecialOutcome(
+								meta.exprDomain,
+								activeItem,
+								taskCtx?.activeItemIndex ?? 0,
+								doc.file.path,
+								taskCtx,
+							)
+						: ({ state: 'vacuous' } as const);
+					return {
+						outcomes: [o],
+						closedWorld: !meta.nullable,
+						isCollection: false,
+					};
+				}
+			}
 			const sub = resolveOracleSubjectEntries(
 				expr.subject,
 				doc,
@@ -493,6 +681,7 @@ function oracleEvalScalarExpr(
 				collectionCtx,
 				activeItem,
 				expectedType,
+				taskCtx,
 			);
 			const out: OracleOutcome[] = [];
 			for (const e of sub.entries) {
@@ -550,6 +739,7 @@ function oracleEvalScalarExpr(
 				activeItem,
 				childDom,
 				imports,
+				taskCtx,
 			);
 			const R = oracleEvalScalarExpr(
 				expr.rhs,
@@ -563,6 +753,7 @@ function oracleEvalScalarExpr(
 				activeItem,
 				childDom,
 				imports,
+				taskCtx,
 			);
 			const combined: OracleOutcome[] = [];
 			for (const lo of L.outcomes) {
@@ -606,6 +797,7 @@ function oracleEvalScalarExpr(
 					activeItem,
 					undefined,
 					imports,
+					taskCtx,
 				);
 				for (const o of evaled.outcomes) {
 					if (
@@ -651,6 +843,7 @@ function oracleEvalScalarExpr(
 				activeItem,
 				lDom,
 				imports,
+				taskCtx,
 			);
 			const R = oracleEvalScalarExpr(
 				expr.rhs,
@@ -664,6 +857,7 @@ function oracleEvalScalarExpr(
 				activeItem,
 				rDom,
 				imports,
+				taskCtx,
 			);
 			if (L.outcomes.length === 0 || R.outcomes.length === 0) {
 				return { outcomes: [], closedWorld: L.closedWorld || R.closedWorld };
@@ -938,6 +1132,7 @@ export function oracleEvalPredicateNode4VL(
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
 	imports?: QueryImportsMap,
+	taskCtx?: OracleTaskEvalContext,
 ): Truth4VL {
 	const { predicate } = node;
 
@@ -971,6 +1166,10 @@ export function oracleEvalPredicateNode4VL(
 		}
 		if (subj.kind === 'item_field' && predicate.kind === 'epistemic') {
 			const meta = OBJECT_COLLECTION_SCHEMAS[collectionCtx!][subj.field]!;
+			if (meta.exprDomain === 'taskBlocked' && activeItem) {
+				const b = oracleEvalTaskBlocked(activeItem, taskCtx);
+				return evalRuntimeValueEpistemic(b, true, predicate.state, predicate.negated);
+			}
 			const itemVal = activeItem ? activeItem[subj.field] : undefined;
 			if (meta.isArray && Array.isArray(itemVal)) {
 				return evalClosedWorldCollectionEpistemic(
@@ -989,6 +1188,7 @@ export function oracleEvalPredicateNode4VL(
 			collectionCtx,
 			activeItem,
 			null,
+			taskCtx,
 		);
 		if (subj.kind === 'collection_field') {
 			return predicate.kind === 'bare'
@@ -1042,6 +1242,7 @@ export function oracleEvalPredicateNode4VL(
 					collectionCtx,
 					activeItem,
 					null,
+					taskCtx,
 				);
 				const low = classifyEmptyComparisonLowering(
 					operator,
@@ -1066,6 +1267,8 @@ export function oracleEvalPredicateNode4VL(
 						priorQueryDocs,
 						collectionCtx,
 						activeItem,
+						imports,
+						taskCtx,
 					);
 				}
 			}
@@ -1084,6 +1287,7 @@ export function oracleEvalPredicateNode4VL(
 				activeItem,
 				undefined,
 				imports,
+				taskCtx,
 			);
 			const isNull =
 				evaled.outcomes.length === 0 ||
@@ -1113,6 +1317,7 @@ export function oracleEvalPredicateNode4VL(
 		activeItem,
 		lhsDom,
 		imports,
+		taskCtx,
 	);
 
 	const parsedOp = parseComparisonOperator(operator);
@@ -1166,17 +1371,29 @@ export function oracleEvalPredicateNode4VL(
 		activeItem,
 		rhsDom,
 		imports,
+		taskCtx,
 	);
 
+	const isPriorityOrdering =
+		(parsedOp.baseOp === '<' ||
+			parsedOp.baseOp === '<=' ||
+			parsedOp.baseOp === '>' ||
+			parsedOp.baseOp === '>=') &&
+		(isOracleTaskPrioritySubject(lhs, collectionCtx) ||
+			isOracleTaskPrioritySubject(rhs, collectionCtx));
+
+	const lhsOutcomes = isPriorityOrdering ? mapOutcomesToPriorityRank(L.outcomes) : L.outcomes;
+	const rhsOutcomes = isPriorityOrdering ? mapOutcomesToPriorityRank(R.outcomes) : R.outcomes;
+
 	const lhsShape: SetIntervalOperandShape = {
-		outcomes: L.outcomes,
+		outcomes: lhsOutcomes,
 		closedWorld: L.closedWorld,
 		isExplicitSet: Boolean(L.isExplicitSet),
 		isCollection: Boolean(L.isCollection),
 		isHeterogeneousArrayLiteral: Boolean(L.isHeterogeneousArrayLiteral),
 	};
 	const rhsShape: SetIntervalOperandShape = {
-		outcomes: R.outcomes,
+		outcomes: rhsOutcomes,
 		closedWorld: R.closedWorld,
 		isExplicitSet: Boolean(R.isExplicitSet),
 		isCollection: Boolean(R.isCollection),

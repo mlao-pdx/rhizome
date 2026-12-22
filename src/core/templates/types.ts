@@ -1,5 +1,6 @@
 import type { ContentPort } from '@ports/content-port';
 import type { IconPort } from '@ports/icon-port';
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import {
 	formatCanonicalTargetPath,
 	humanizeTargetPathLabel,
@@ -76,16 +77,14 @@ export type {
 	SuggestMultipleResult,
 	SuggestRequestDescriptor,
 	SuggestSingleResult,
+	TaskBlockIndexPort,
 	TemplateFolderLadder,
 	TemplateImportSnapshot,
 	TemplateMetadataObject,
 	TemplatePlatformFlags,
 };
 
-/**
- *Non-enumerable symbol branding `GroupByBucket` records created by `| group` (and preserved
- * across `shallowClonePlainRecord` in `| cumulative`) for downstream renderers.
- */
+/** Non-enumerable symbol branding `GroupByBucket` records created by `| group`. */
 export const GROUP_BY_BUCKET_SYMBOL = Symbol.for('rhizome.groupByBucket');
 
 /** Shared frozen null-prototype base for `VaultQueryMatch` and `TemplateMetadataObject`. */
@@ -101,10 +100,7 @@ export const NULL_MATCH_PROTO: object = Object.freeze(
 	}),
 );
 
-/**
- * Stage-1 matched note metadata exposed in `VaultQueryResult`, `query.<name>`, and `this`.
- * Contains 11 enumerable own properties plus the non-enumerable Stage-2 `locations` getter.
- */
+/** Stage-1 matched note metadata exposed in `VaultQueryResult`, `query.<name>`, and `this`. */
 export interface VaultQueryMatch {
 	readonly file: NormalizedFileInfo;
 	readonly aliases: readonly string[];
@@ -345,6 +341,8 @@ export interface TemplateRuntimeContext {
 	readonly inputState?: TemplateInputState | undefined;
 	readonly importSnapshot?: TemplateImportSnapshot | undefined;
 	readonly exportSeedKey?: string | null | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly resolveLinkPath?: ResolveLinkPathFn | undefined;
 	readonly resolveTargetDocument?:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
@@ -364,9 +362,7 @@ export interface TemplateExecutionCallbacks {
 	fromPath?: string | null | undefined;
 }
 
-/**
- * Result returned by `renderRhizomeTemplate`.
- */
+/** Result returned by `renderRhizomeTemplate`. */
 export interface TemplateRenderResult {
 	readonly ok: boolean;
 	readonly cancelled?: boolean | undefined;
@@ -382,6 +378,7 @@ export interface TemplateRenderResult {
 	readonly frontmatter?: Readonly<Record<string, unknown>> | undefined;
 	readonly hasFrontmatterMutations?: boolean | undefined;
 	readonly contentReadPaths?: readonly string[] | undefined;
+	readonly consultedTaskIds?: readonly string[] | undefined;
 	readonly cursorSelections?: readonly CursorSelectionRange[] | undefined;
 	readonly exportedValues?: Readonly<Record<string, unknown>> | undefined;
 	readonly unresolvedImportPaths?: readonly string[] | undefined;

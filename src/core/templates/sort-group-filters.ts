@@ -195,7 +195,7 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 		const neighbors = getWindowNeighborsFromCollection(items, index);
 		const classifiedKeys =
 			keySpecs.length === 0
-				? [classifySortKeyValue(unwrapLiquidValue(item), timeZone, referenceTimeMs)]
+				? [classifySortKeyValue(item, timeZone, referenceTimeMs)]
 				: keySpecs.map((spec) => {
 						const rawKey = evalExprWithItemSync(spec.expr, ctx, item, neighbors);
 						return classifySortKeyValue(rawKey, timeZone, referenceTimeMs);

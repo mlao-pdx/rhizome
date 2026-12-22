@@ -17,6 +17,7 @@ import {
 } from './liquid-4vl-tokens';
 import { NumericIntervalDrop } from './numeric-interval-drop';
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
+import { TaskPriorityDrop } from './task-projection';
 import { TemporalDrop } from './temporal-drop';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
 import { getWindowNeighbors, type WindowNeighbors } from './window-neighbors';
@@ -130,6 +131,7 @@ function unwrapNonTemporalDrop(val: unknown): unknown {
 		val instanceof TemporalDrop ||
 		val instanceof DurationOffsetDrop ||
 		val instanceof DurationDrop ||
+		val instanceof TaskPriorityDrop ||
 		val instanceof NumericIntervalDrop ||
 		isAnyUncertainDrop(val)
 	) {

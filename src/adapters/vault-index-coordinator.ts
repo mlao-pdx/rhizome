@@ -4,6 +4,10 @@ import { AuthoringCapabilityStore } from './codeblock-capability-store';
 import { wireDevPluginQuiescence } from './dev-plugin-quiescence';
 import { clearAllDevPendingMetadataParses, trackDevPromise } from './dev-quiescence';
 import {
+	propagateBodyExportsChangeEvent,
+	propagateBodyTasksChangeEvent,
+} from './task-reactive-helpers';
+import {
 	checkIndexExcluded,
 	checkPathIgnoredForIndexing,
 	createDebouncedTimer,
@@ -18,10 +22,7 @@ import {
 
 const REACTIVE_QUERY_DEBOUNCE_MS = 500;
 
-/**
- * Owns vault readiness pre-hydration, symmetric file/metadata event invalidation, folder-exclusion
- * predicates, and index rebuilds outside `src/main.ts` (Spec §2.4.3, §2.5).
- */
+/** Owns vault readiness pre-hydration, event invalidation, folder exclusions, and index rebuilds. */
 export class VaultIndexCoordinator {
 	private vaultReady = false;
 	private hydratingBodyCache = false;
@@ -96,46 +97,19 @@ export class VaultIndexCoordinator {
 		const p = this.plugin;
 		this.signal = signal;
 		p.bodyScanCache.setOnProseChanged(() => this.scheduleRefresh());
-		p.bodyScanCache.setOnExportsChanged((evt) => {
-			if (evt.kind === 'clear') {
-				p.exportGraph?.clear();
-				p.exportValueCache?.clear();
-				p.handleEditorAppearanceSettingsChanged();
-				return;
-			}
-			if (evt.kind === 'rename') {
-				const moved = p.exportGraph?.renameNote(evt.oldPath, evt.newPath);
-				if (moved) {
-					p.exportValueCache?.renameNote(
-						evt.oldPath,
-						evt.newPath,
-						moved.movedProducers,
-						moved.overwrittenEvictedIds,
-					);
-				}
-				p.inlineImportCoordinator?.notifyAll();
-				p.handleEditorAppearanceSettingsChanged();
-				if (p.activeQueryRoster.size > 0) this.scheduleRefresh();
-				return;
-			}
-			if (!this.vaultReady || this.hydratingBodyCache) {
-				p.exportGraph?.seedNoteFromHydration(
-					evt.path,
-					evt.kind === 'delete' ? [] : evt.codeblocks,
-				);
-				return;
-			}
-			const delta =
-				evt.kind === 'delete'
-					? p.exportGraph?.deleteNote(evt.path)
-					: p.exportGraph?.upsertNote(evt.path, evt.codeblocks);
-			if (delta?.changed) {
-				p.exportValueCache?.applyGraphDelta(delta);
-				p.inlineImportCoordinator?.notifyChangedPaths(delta.affectedCanonicalPaths);
-				p.handleEditorAppearanceSettingsChanged();
-				if (p.activeQueryRoster.size > 0) this.scheduleRefresh();
-			}
-		});
+		p.bodyScanCache.setOnTasksChanged((evt) =>
+			propagateBodyTasksChangeEvent(p, evt, this.vaultReady && !this.hydratingBodyCache, () =>
+				this.scheduleRefresh(),
+			),
+		);
+		p.bodyScanCache.setOnExportsChanged((evt) =>
+			propagateBodyExportsChangeEvent(
+				p,
+				evt,
+				this.vaultReady && !this.hydratingBodyCache,
+				() => this.scheduleRefresh(),
+			),
+		);
 		p.propertyTypeStore.subscribe(() => {
 			p.documentCache.clear();
 			p.codeBlockRenderCache.clear();
@@ -237,15 +211,24 @@ export class VaultIndexCoordinator {
 			p.documentCache.clear();
 			p.backlinkIndex.dispose();
 			p.activeQueryRoster.markVaultDirty();
-			const stats = await p.bodyScanCache.reconcileVaultBodies(() => {
-				p.activeQueryRoster.markVaultDirty();
-			});
+			this.hydratingBodyCache = true;
+			let scanned = 0;
+			try {
+				scanned = (
+					await p.bodyScanCache.reconcileVaultBodies(() =>
+						p.activeQueryRoster.markVaultDirty(),
+					)
+				).scanned;
+			} finally {
+				this.hydratingBodyCache = false;
+			}
+			this.refreshDebounce.cancel();
 			p.activeQueryRoster.resetAll();
 			p.inlineHostResolver.notifyIndexRebuilt();
 			p.loggerAdapter?.log('debug', 'Rebuilt metadata index', {
 				source: 'lifecycle',
 				durationMs: Math.round(performance.now() - startMs),
-				count: stats.scanned,
+				count: scanned,
 			});
 		};
 		const promise = run();

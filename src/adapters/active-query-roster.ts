@@ -37,11 +37,7 @@ export interface NudgeOptions {
 	readonly onlyIfChanged?: boolean | undefined;
 }
 
-/**
- * Tracks active reactive `plugin.query(..., onUpdate)` subscribers, coalesces vault
- * change nudges into single-pass deduplicated `runVaultQuery` runs, and invokes each
- * subscriber's `onUpdate` callback only when its reconstructed payload hash changes.
- */
+/** Tracks active reactive query subscribers and coalesces vault nudges into deduplicated runs. */
 export class ActiveQueryRoster {
 	private readonly subscriptions = new Map<number, ActiveSubscription>();
 	private readonly groupObservedRevisions = new Map<string, GroupObservedRevisions>();
@@ -141,6 +137,7 @@ export class ActiveQueryRoster {
 					proseBodyRev: usesProseSearch
 						? (this.documentCache.bodyScanner?.proseRevision ?? 0)
 						: 0,
+					taskBlockDigest: this.documentCache.taskBlockIndex.digest(),
 				});
 			} else {
 				this.groupObservedRevisions.delete(groupKey);
@@ -182,6 +179,7 @@ export class ActiveQueryRoster {
 			headingLevel,
 			lastHeadingLevel: resolvedHeadingLevel,
 			extraHash,
+			watchesExcludedFiles: options?.watchesExcludedFiles ?? extraHash !== undefined,
 			lastExtraHash: resolvedExtraHash,
 			sourcePath,
 			mountSourcePath,
@@ -209,10 +207,9 @@ export class ActiveQueryRoster {
 		return false;
 	}
 
-	/** Returns `true` when at least one active subscriber tracks an external `extraHash` resolver. */
 	hasExtraHashSubscriber(): boolean {
 		for (const sub of this.subscriptions.values()) {
-			if (!sub.signal?.aborted && sub.extraHash !== undefined) return true;
+			if (!sub.signal?.aborted && sub.watchesExcludedFiles) return true;
 		}
 		return false;
 	}

@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import { computeTaskHalfOpenDurationDays, type ExtractedTaskInput } from '../../src/core/scanner';
 import {
 	compileQuery,
 	extractFrontmatterKeyTypesFromRecord,
@@ -9,6 +10,8 @@ import {
 	type PreparedQuery,
 	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
+	type TaskPriority,
+	type TaskStatus,
 } from '../../src/core/search';
 import { textArb } from './search-evaluator-queries';
 
@@ -124,6 +127,81 @@ export const documentInputArb = fc.record({
 	links: fc.array(linkArb, { maxLength: 3 }),
 	embeds: fc.array(linkArb, { maxLength: 3 }),
 	blocks: fc.array(fc.record({ id: textArb, position: optionalPosArb }), { maxLength: 3 }),
+	tasks: fc.array(
+		fc
+			.record({
+				text: fc.constantFrom('Alpha task', 'Beta review', 'Ship release', ''),
+				status: fc.constantFrom<TaskStatus>(
+					'todo',
+					'in_progress',
+					'done',
+					'cancelled',
+					'non_task',
+				),
+				priority: fc.constantFrom<TaskPriority>(
+					'highest',
+					'high',
+					'medium',
+					'normal',
+					'low',
+					'lowest',
+				),
+				planned: fc.option(
+					fc.constantFrom('2026-10-01', '2026-10-01..2026-10-22', '2026-10', '2026'),
+					{ nil: null },
+				),
+				started: fc.option(fc.constantFrom('2026-10-05', '2026-10-22'), { nil: null }),
+				due: fc.option(fc.constantFrom('2026-10-10', '2026-10-22', '2026-11-01'), {
+					nil: null,
+				}),
+				ended: fc.option(fc.constantFrom('2026-10-15', '2026-10-22'), { nil: null }),
+				recurrence: fc.option(fc.constantFrom('every week', 'every 2 months'), {
+					nil: null,
+				}),
+				created: fc.option(fc.constantFrom('2026-10-01'), { nil: null }),
+				id: fc.option(fc.constantFrom('t-1', 't-2', 't-3'), { nil: null }),
+				dependsOn: fc.subarray(['t-1', 't-2', 'missing-id']),
+				tags: fc.subarray(['work', 'work/urgent']),
+				position: optionalPosArb,
+			})
+			.map((raw): ExtractedTaskInput => ({
+				text: raw.text,
+				status: raw.status,
+				symbol:
+					raw.status === 'done'
+						? 'x'
+						: raw.status === 'cancelled'
+							? '-'
+							: raw.status === 'in_progress'
+								? '/'
+								: raw.status === 'non_task'
+									? '~'
+									: ' ',
+				done: raw.status === 'done',
+				cancelled: raw.status === 'cancelled',
+				priority: raw.priority,
+				planned: raw.planned,
+				started: raw.started,
+				due: raw.due,
+				ended: raw.ended,
+				duration: computeTaskHalfOpenDurationDays(
+					raw.planned,
+					raw.started,
+					raw.due,
+					raw.ended,
+				),
+				effort: null,
+				recurrence: raw.recurrence,
+				created: raw.created,
+				modified: null,
+				id: raw.id,
+				dependsOn: raw.dependsOn,
+				tags: raw.tags,
+				blockId: raw.id,
+				position: raw.position ?? null,
+			})),
+		{ maxLength: 3 },
+	),
 });
 
 export type DocumentInput = typeof documentInputArb extends fc.Arbitrary<infer T> ? T : never;
@@ -225,7 +303,7 @@ export function evaluatorVault(
 			config,
 			input.inline,
 			(rawTarget) => (rawTarget === 'Missing' ? null : `Resolved/${rawTarget}.md`),
-			[],
+			input.cacheMissing ? [] : input.tasks,
 			fmTypes,
 		);
 	});

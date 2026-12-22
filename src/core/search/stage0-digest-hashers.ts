@@ -154,14 +154,22 @@ export function computeCoreDigestFromResolvedProperties(input: CoreDigestResolve
 		coreAcc.updateString(t.status);
 		coreAcc.updateString(t.symbol);
 		coreAcc.updateU32(t.done ? 1 : 0);
+		coreAcc.updateU32(t.cancelled ? 1 : 0);
 		coreAcc.updateString(t.priority);
+		updateNullableString(coreAcc, t.planned);
+		updateNullableString(coreAcc, t.started);
 		updateNullableString(coreAcc, t.due);
-		updateNullableString(coreAcc, t.scheduled);
-		updateNullableString(coreAcc, t.start);
+		updateNullableString(coreAcc, t.ended);
+		if (t.duration === null) {
+			coreAcc.updateU32(0);
+		} else {
+			coreAcc.updateU32(1);
+			coreAcc.updateNumber(t.duration);
+		}
+		coreAcc.updateValue(t.effort);
+		updateNullableString(coreAcc, t.recurrence);
 		updateNullableString(coreAcc, t.created);
-		updateNullableString(coreAcc, t.completed);
-		updateNullableString(coreAcc, t.cancelled);
-		updateNullableString(coreAcc, t.repeat);
+		updateNullableString(coreAcc, t.modified);
 		updateNullableString(coreAcc, t.id);
 		updateStringList(coreAcc, t.dependsOn);
 		updateStringList(coreAcc, t.tags);

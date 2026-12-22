@@ -16,6 +16,7 @@ import {
 } from '@core/search/epistemic-4vl';
 import { createGraphEvaluationContext, VaultGraphSnapshot } from '@core/search/graph-evaluator';
 import type { ProseIndex } from '@core/search/prose-index';
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import {
 	buildVaultFrontmatterEvalOverlay,
 	collectQueryTargetCoercionDiagnostics,
@@ -41,6 +42,8 @@ interface OracleGraphState {
 	readonly priorQueryDocs?: ReadonlyMap<string, readonly NormalizedDocument[]> | undefined;
 	readonly proseIndex?: ProseIndex | undefined;
 	readonly imports?: import('@core/search/import-reference').QueryImportsMap | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 }
 
 function tagMatchesHierarchical(docTag: string, lowerTarget: string): boolean {
@@ -204,6 +207,7 @@ function oracleEvalAst4VL(
 	state: OracleGraphState,
 	collectionCtx: ObjectCollectionName | null,
 	activeItem: Record<string, unknown> | null,
+	activeItemIndex = 0,
 ): Truth4VL {
 	switch (ast.type) {
 		case 'MATCH_ALL':
@@ -219,6 +223,7 @@ function oracleEvalAst4VL(
 					state,
 					collectionCtx,
 					activeItem,
+					activeItemIndex,
 				),
 			);
 		case 'LOGICAL': {
@@ -236,6 +241,7 @@ function oracleEvalAst4VL(
 							state,
 							collectionCtx,
 							activeItem,
+							activeItemIndex,
 						),
 					);
 				}
@@ -254,6 +260,7 @@ function oracleEvalAst4VL(
 						state,
 						collectionCtx,
 						activeItem,
+						activeItemIndex,
 					),
 				);
 			}
@@ -285,7 +292,8 @@ function oracleEvalAst4VL(
 		}
 		case 'COLLECTION_BLOCK': {
 			const items = getObjectCollectionItems(doc, ast.collection);
-			for (const item of items) {
+			for (let idx = 0; idx < items.length; idx++) {
+				const item = items[idx]!;
 				if (
 					oracleEvalAst4VL(
 						doc,
@@ -296,6 +304,7 @@ function oracleEvalAst4VL(
 						state,
 						ast.collection,
 						item,
+						idx,
 					) === 'TRUE'
 				) {
 					return 'TRUE';
@@ -313,6 +322,7 @@ function oracleEvalAst4VL(
 				state,
 				collectionCtx,
 				activeItem,
+				activeItemIndex,
 			);
 		case 'SCOPE_GRAPH_FILTER': {
 			const targets = oracleResolveTargetPaths(
@@ -360,6 +370,11 @@ function oracleEvalAst4VL(
 				collectionCtx,
 				activeItem,
 				state.imports,
+				{
+					taskBlockIndex: state.taskBlockIndex,
+					onTaskIdConsulted: state.onTaskIdConsulted,
+					activeItemIndex,
+				},
 			);
 	}
 }
@@ -368,6 +383,8 @@ export function oracleEvaluateDoc(
 	doc: NormalizedDocument,
 	prepared: PreparedQuery,
 	proseIndex?: ProseIndex,
+	taskBlockIndex?: TaskBlockIndexPort,
+	onTaskIdConsulted?: (id: string) => void,
 ): boolean {
 	if (doc.normalizationFingerprint !== prepared.resolvedConfig.normalizationFingerprint) {
 		throw new Error(`Document "${doc.file.path}" normalizationFingerprint mismatch.`);
@@ -385,7 +402,14 @@ export function oracleEvaluateDoc(
 			prepared.resolvedConfig,
 			prepared.referenceTimeMs,
 			prepared.hostDoc,
-			{ docsByPath, allDocs, proseIndex, imports: prepared.imports },
+			{
+				docsByPath,
+				allDocs,
+				proseIndex,
+				imports: prepared.imports,
+				taskBlockIndex,
+				onTaskIdConsulted,
+			},
 			null,
 			null,
 		),
@@ -397,6 +421,8 @@ export function oracleEvaluateVault(
 	prepared: PreparedQuery,
 	priorQueryDocs?: ReadonlyMap<string, readonly NormalizedDocument[]>,
 	proseIndex?: ProseIndex,
+	taskBlockIndex?: TaskBlockIndexPort,
+	onTaskIdConsulted?: (id: string) => void,
 ): VaultEvaluationReport {
 	const { ast, resolvedConfig, referenceTimeMs, hostDoc } = prepared;
 	const expectedFp = resolvedConfig.normalizationFingerprint;
@@ -428,6 +454,8 @@ export function oracleEvaluateVault(
 		priorQueryDocs,
 		proseIndex,
 		imports: prepared.imports,
+		taskBlockIndex,
+		onTaskIdConsulted,
 	};
 	const matchAllKeys = queriedKeys.has('*');
 	const diagGraphCtx = expectations.some((e) => e.target.kind === 'query')

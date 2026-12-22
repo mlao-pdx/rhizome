@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	CalendarShiftMemo,
 	compileQuery,
+	durationSpanFromStep,
 	evaluateDoc,
 	evaluateVault,
 	initEngineConfig,
@@ -399,16 +400,20 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 					status: 'done',
 					symbol: 'x',
 					done: true,
+					cancelled: false,
 					priority: 'normal',
+					planned: null,
+					started: null,
 					due: '2026-10-10',
-					scheduled: null,
-					start: null,
+					ended: '2026-10-15',
+					duration: null,
+					effort: null,
+					recurrence: null,
 					created: null,
-					completed: '2026-10-15',
-					cancelled: null,
-					repeat: null,
+					modified: null,
 					id: null,
 					dependsOn: [],
+					blocked: false,
 					tags: [],
 					origin: 'Pass.md#L2',
 				},
@@ -474,8 +479,8 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		checkBoth('.actual > .budget * 1.1', ['Pass.md'], 1);
 		checkBoth('not (.actual > .budget * 1.1)', ['ZeroDiv.md'], 1);
 
-		// Correlated task sub-field comparison `tasks { completed > due }`
-		checkBoth('tasks { completed > due }', ['Pass.md']);
+		// Correlated task sub-field comparison `tasks { ended > due }`
+		checkBoth('tasks { ended > due }', ['Pass.md']);
 	});
 
 	it(
@@ -617,5 +622,189 @@ describe('Liquid-Harmonized Evaluator Unit Tests', () => {
 		const mismatchedMemo = new CalendarShiftMemo('UTC');
 		expect(evaluateDoc(docMatch, prepared, undefined, mismatchedMemo)).toBe(true);
 		expect(mismatchedMemo.size).toBe(0);
+	});
+
+	it('evaluates 20-field NormalizedTask priority rank, half-open duration, crisp/vacuous effort, cancelled boolean, and lazy TaskBlockIndex blocked identically to the oracle', () => {
+		const cfgRes = initEngineConfig({
+			timeZone: 'UTC',
+			propertyTypes: {},
+		});
+		if (!cfgRes.ok) throw new Error('Config failed');
+		const cfg = cfgRes.config;
+		const ref = Date.parse('2026-10-22T12:00:00Z');
+
+		const baseTask = {
+			symbol: ' ',
+			done: false,
+			cancelled: false,
+			priority: 'normal' as const,
+			planned: null,
+			started: null,
+			due: null,
+			ended: null,
+			duration: null,
+			effort: null,
+			recurrence: null,
+			created: null,
+			modified: null,
+			id: null,
+			dependsOn: [] as readonly string[],
+			blocked: false,
+			tags: [] as readonly string[],
+		};
+
+		const docAlpha: NormalizedDocument = {
+			...makeDoc(cfg, 'Alpha.md'),
+			tasks: [
+				{
+					...baseTask,
+					text: 'Root open high',
+					status: 'todo' as const,
+					priority: 'high' as const,
+					planned: '2026-10-18..2026-10-25',
+					due: '2026-10-25',
+					duration: 8,
+					effort: durationSpanFromStep(3, 'd')!,
+					id: 'root-open',
+					origin: 'Alpha.md#^root-open',
+				},
+			],
+		};
+
+		const docBeta: NormalizedDocument = {
+			...makeDoc(cfg, 'Beta.md'),
+			tasks: [
+				{
+					...baseTask,
+					text: 'Blocked low child',
+					status: 'in_progress' as const,
+					symbol: '/',
+					priority: 'low' as const,
+					planned: '2026-10-20',
+					due: '2026-10-20',
+					duration: 1,
+					id: 'child-blocked',
+					dependsOn: ['root-open', 'missing-dep'],
+					origin: 'Beta.md#^child-blocked',
+				},
+				{
+					...baseTask,
+					text: 'Cancelled item',
+					status: 'cancelled' as const,
+					symbol: '-',
+					cancelled: true,
+					priority: 'lowest' as const,
+					ended: '2026-10-21',
+					dependsOn: ['root-open'],
+					origin: 'Beta.md#L5',
+				},
+			],
+		};
+
+		const docGamma: NormalizedDocument = {
+			...makeDoc(cfg, 'Gamma.md'),
+			tasks: [
+				{
+					...baseTask,
+					text: 'Done highest',
+					status: 'done' as const,
+					symbol: 'x',
+					done: true,
+					priority: 'highest' as const,
+					ended: '2026-10-22',
+					effort: 5,
+					id: 'done-dep',
+					dependsOn: ['root-open'],
+					origin: 'Gamma.md#^done-dep',
+				},
+				{
+					...baseTask,
+					text: 'Unblocked after done',
+					status: 'todo' as const,
+					priority: 'medium' as const,
+					dependsOn: ['done-dep', 'conflicted-id'],
+					origin: 'Gamma.md#L9',
+				},
+			],
+		};
+
+		const mockTaskIndex = {
+			get(id: string) {
+				if (id === 'root-open') {
+					return {
+						path: 'Alpha.md',
+						taskIndex: 0,
+						status: 'todo' as const,
+						text: 'Root open high',
+						recurrence: null,
+						dependsOn: [],
+					};
+				}
+				if (id === 'done-dep') {
+					return {
+						path: 'Gamma.md',
+						taskIndex: 0,
+						status: 'done' as const,
+						text: 'Done highest',
+						recurrence: null,
+						dependsOn: ['root-open'],
+					};
+				}
+				return undefined;
+			},
+			getDependents: () => new Set<string>(),
+			isConflicted: (id: string) => id === 'conflicted-id',
+			digest: () => '0000000000000000',
+		};
+
+		const docs = [docAlpha, docBeta, docGamma];
+		const consultedFast: string[] = [];
+		const consultedOracle: string[] = [];
+
+		const checkParity = (q: string, expected: string[]) => {
+			const compiled = compileQuery(q, cfg, ref);
+			expect(compiled.executable, q).toBe(true);
+			const fastMatches = docs
+				.filter((d) =>
+					evaluateDoc(d, compiled.prepared!, {
+						backlinks: () => [],
+						taskBlockIndex: mockTaskIndex,
+						onTaskIdConsulted: (id) => consultedFast.push(id),
+					}),
+				)
+				.map((d) => d.file.path);
+			const oracle = oracleEvaluateVault(
+				docs,
+				compiled.prepared!,
+				undefined,
+				undefined,
+				mockTaskIndex,
+				(id) => consultedOracle.push(id),
+			);
+			expect(fastMatches, q).toEqual(expected);
+			expect(
+				oracle.matches.map((d) => d.file.path),
+				q,
+			).toEqual(expected);
+		};
+
+		checkParity('tasks { priority >= "high" }', ['Alpha.md', 'Gamma.md']);
+		checkParity('tasks.priority < "normal"', ['Beta.md']);
+		checkParity('tasks { cancelled }', ['Beta.md']);
+		checkParity('tasks { done and ended == @today }', ['Gamma.md']);
+		checkParity('tasks { planned contains @today }', ['Alpha.md']);
+		checkParity('tasks.duration >= 5d', ['Alpha.md']);
+		checkParity('tasks { duration == 1d }', ['Beta.md']);
+		checkParity('tasks { (duration / 1d) == 8 }', ['Alpha.md']);
+		checkParity('tasks { effort >= 3d }', ['Alpha.md']);
+		checkParity('tasks { effort >= 4 }', ['Gamma.md']);
+		// effort is null on Beta.md -> vacuous inside tasks { effort > 0 }, so Beta.md does not match
+		checkParity('tasks { effort > 0 }', ['Gamma.md']);
+		// Lazy 1-hop blocked: Beta's 'child-blocked' is blocked by 'root-open'; Gamma's done task and unblocked task (done-dep + conflicted-id) are false!
+		consultedFast.length = 0;
+		consultedOracle.length = 0;
+		checkParity('tasks { blocked }', ['Beta.md']);
+		expect(consultedFast).toEqual(['root-open', 'missing-dep', 'done-dep', 'conflicted-id']);
+		expect(consultedOracle).toEqual(consultedFast);
 	});
 });

@@ -66,6 +66,10 @@ export default class RhizomePlugin extends Plugin {
 		return this.indexCoordinator?.capabilityStore;
 	}
 
+	get taskBlockIndex() {
+		return this.documentCache.taskBlockIndex;
+	}
+
 	get isUnloaded(): boolean {
 		return this.unloadAbortController?.signal.aborted === true;
 	}

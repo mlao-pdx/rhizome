@@ -91,6 +91,27 @@ export class ExportValueCache {
 	}
 
 	/**
+	 * Invalidates cached producers whose consulted `TaskBlockIndex` IDs intersect `affectedIds`
+	 * (or whose query batch observed a prior `TaskBlockIndex` digest), expanding downstream.
+	 */
+	public invalidateByTaskIds(affectedIds: ReadonlySet<string>): ReadonlySet<string> {
+		if (affectedIds.size === 0 || this.evaluated.size === 0) return new Set<string>();
+		const curDigest = this.plugin.taskBlockIndex?.digest() ?? '';
+		const staleSeeds: ProducerId[] = [];
+		for (const [id, entry] of this.evaluated.entries()) {
+			const hitConsulted = entry.consultedTaskIds.some((tid) => affectedIds.has(tid));
+			const hitQueryDigest =
+				entry.hasAnyQueries && entry.observedTaskBlockDigest !== curDigest;
+			if (hitConsulted || hitQueryDigest) staleSeeds.push(id);
+		}
+		if (staleSeeds.length === 0) return new Set<string>();
+		const expanded = this.exportGraph.expandDownstreamFromProducers(staleSeeds);
+		for (const id of staleSeeds) this.evaluated.delete(id);
+		for (const id of expanded.dirtiedProducerIds) this.evaluated.delete(id);
+		return expanded.affectedCanonicalPaths;
+	}
+
+	/**
 	 * Re-keys cached producer entries across `vault.on('rename')` (`oldPath -> newPath`) in $O(k)$
 	 * without recomputing `Float64Array(2000)` QMC buffers.
 	 */

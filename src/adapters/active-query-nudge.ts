@@ -195,12 +195,14 @@ export async function executeRosterNudgePass(
 		const evaluatedProseRev = group.usesProseSearch
 			? (host.documentCache?.bodyScanner?.proseRevision ?? 0)
 			: 0;
+		const evaluatedTaskDigest = host.documentCache?.taskBlockIndex.digest() ?? '';
 		const docUnchangedForGroup =
 			host.documentCache !== undefined &&
 			docReconciled !== undefined &&
 			!docReconciled.changed &&
 			prevObserved !== undefined &&
-			evaluatedDocMutationRev === prevObserved.docMutationRev;
+			evaluatedDocMutationRev === prevObserved.docMutationRev &&
+			evaluatedTaskDigest === prevObserved.taskBlockDigest;
 		const backlinksUnchangedForGroup =
 			!backlinkProjectionChanged &&
 			prevObserved !== undefined &&
@@ -333,6 +335,7 @@ export async function executeRosterNudgePass(
 				proseBodyRev: group.usesProseSearch
 					? (host.documentCache.bodyScanner?.proseRevision ?? evaluatedProseRev)
 					: 0,
+				taskBlockDigest: evaluatedTaskDigest,
 			});
 		}
 	}

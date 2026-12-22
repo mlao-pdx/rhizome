@@ -22,6 +22,8 @@ export interface PluginStatusOutput {
 	readonly settled: boolean;
 	readonly documentCacheSize: number;
 	readonly documentCacheDigest: string;
+	readonly taskBlockIndexSize: number;
+	readonly taskBlockIndexDigest: string;
 	readonly bodyScanCacheSize: number;
 	readonly activeQueryCount: number;
 	readonly activeFilePath: string | null;
@@ -88,6 +90,8 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 			settled: shouldSettle,
 			documentCacheSize: plugin.documentCache.size,
 			documentCacheDigest: plugin.documentCache.digest(),
+			taskBlockIndexSize: plugin.taskBlockIndex?.size ?? 0,
+			taskBlockIndexDigest: plugin.taskBlockIndex?.digest() ?? '0000000000000000',
 			bodyScanCacheSize: plugin.bodyScanCache.size,
 			activeQueryCount: plugin.activeQueryRoster.size,
 			activeFilePath,

@@ -20,7 +20,14 @@ export function exprHasUncertainLiteral(expr: CompiledScalarExpr): boolean {
 
 export function hasKnownDurationDomain(expr: CompiledScalarExpr): boolean {
 	if (expr.tier === 1) return expr.singleDurationSpan !== null;
-	if (expr.tier === 2 || expr.kind !== 'tier3_binary') return false;
+	if (expr.tier === 2) return false;
+	if (expr.kind === 'subject') {
+		return (
+			(expr.subject.kind === 'collection_field' || expr.subject.kind === 'item_field') &&
+			expr.subject.exprDomain === 'duration'
+		);
+	}
+	if (expr.kind !== 'tier3_binary') return false;
 	const op = expr.operator;
 	if (op === '%') return false;
 	if (op === '*') return hasKnownDurationDomain(expr.lhs) || hasKnownDurationDomain(expr.rhs);

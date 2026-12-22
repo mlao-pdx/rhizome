@@ -5,6 +5,9 @@ import {
 	isObjectCollectionName,
 	isStringCollectionName,
 	OBJECT_COLLECTION_SCHEMAS,
+	resolveUnknownCollectionFieldHint,
+	resolveUnknownCorrelatedFieldDiagnostic,
+	SINGULAR_COLLECTION_HINTS,
 	type ObjectCollectionName,
 } from './collection-schema';
 import { isClassifierSegment, parseDotSegments, unwrapClassifierSegment } from './literals';
@@ -16,19 +19,6 @@ import {
 } from './types';
 
 export type SubjectUsageRole = 'standalone' | 'lhs_tail' | 'scalar_operand';
-
-const SINGULAR_COLLECTION_HINTS: Readonly<Record<string, string>> = Object.freeze({
-	tag: 'tags',
-	alias: 'aliases',
-	cssclass: 'cssclasses',
-	heading: 'headings',
-	task: 'tasks',
-	link: 'links',
-	embed: 'embeds',
-	block: 'blocks',
-	backlink: 'backlinks',
-	property: 'properties',
-});
 
 export function asCstNodes(elems: CstElement[] | undefined): CstNode[] {
 	return (elems ?? []) as CstNode[];
@@ -294,7 +284,7 @@ export function lowerSubjectNode(
 				code: 'ERROR_UNKNOWN_FIELD',
 				severity: 'error',
 				issue: `Unknown "${head}" sub-field "${seg0}" in "${raw}".`,
-				hint: `Supported "${head}" fields: ${Object.keys(schema).join(', ')}.`,
+				hint: resolveUnknownCollectionFieldHint(head, seg0),
 				span,
 			});
 			return {
@@ -341,14 +331,16 @@ export function lowerSubjectNode(
 		if (Object.prototype.hasOwnProperty.call(schema, name)) {
 			return { subject: { kind: 'item_field', field: name, span }, span };
 		}
+		const diag = resolveUnknownCorrelatedFieldDiagnostic(
+			activeCollection,
+			name,
+			role === 'scalar_operand',
+		);
 		diagnostics.push({
-			code: role === 'scalar_operand' ? 'SYNTAX_ERROR' : 'ERROR_UNKNOWN_FIELD',
+			code: diag.code,
 			severity: 'error',
 			issue: `Unknown sub-field "${name}" inside "${activeCollection} { ... }".`,
-			hint:
-				role === 'scalar_operand'
-					? `Wrap string literals in quotes (e.g. "${name}"), or use a "${activeCollection}" field: ${Object.keys(schema).join(', ')}.`
-					: `Supported "${activeCollection}" fields: ${Object.keys(schema).join(', ')}.`,
+			hint: diag.hint,
 			span,
 		});
 		return { subject: { kind: 'item_field', field: name, span }, span };

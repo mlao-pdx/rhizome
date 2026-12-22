@@ -112,11 +112,33 @@ export function createRhizomeEditorExtension(
 	appearanceOptions?: RhizomeEditorAppearanceOptions,
 ): Extension {
 	void logger;
-	const activeViews = new Set<EditorView>();
+	const activeViewCounts = new Map<EditorView, number>();
 	const configRefreshEffect = StateEffect.define<void>();
+	const safeDispatchRefresh = (view: EditorView): void => {
+		if ((view as unknown as { destroyed?: boolean }).destroyed === true) {
+			activeViewCounts.delete(view);
+			return;
+		}
+		const run = (): void => {
+			if ((view as unknown as { destroyed?: boolean }).destroyed === true) {
+				activeViewCounts.delete(view);
+				return;
+			}
+			try {
+				view.dispatch({ effects: configRefreshEffect.of(undefined) });
+			} catch {
+				activeViewCounts.delete(view);
+			}
+		};
+		if (((view as unknown as { updateState?: number }).updateState ?? 0) !== 0) {
+			queueMicrotask(run);
+		} else {
+			run();
+		}
+	};
 	const dispatchConfigRefreshToActiveViews = (): void => {
-		for (const view of activeViews) {
-			view.dispatch({ effects: configRefreshEffect.of(undefined) });
+		for (const view of [...activeViewCounts.keys()]) {
+			safeDispatchRefresh(view);
 		}
 	};
 	appearanceOptions?.onRegisterRefresh?.(dispatchConfigRefreshToActiveViews);
@@ -138,7 +160,7 @@ export function createRhizomeEditorExtension(
 	if (typeof app.vault.on === 'function' && !abortSignal?.aborted) {
 		const renameRef = app.vault.on('rename', (file, oldPath) => {
 			const newPath = file?.path ?? '';
-			for (const view of activeViews) {
+			for (const view of [...activeViewCounts.keys()]) {
 				const viewPath = resolveEditorHostFile(view)?.path ?? '';
 				if (
 					viewPath.length > 0 &&
@@ -149,7 +171,7 @@ export function createRhizomeEditorExtension(
 							oldPath.length > 0 &&
 							viewPath.startsWith(`${oldPath}/`)))
 				) {
-					view.dispatch({ effects: configRefreshEffect.of(undefined) });
+					safeDispatchRefresh(view);
 				}
 			}
 		});
@@ -169,8 +191,14 @@ export function createRhizomeEditorExtension(
 
 			constructor(view: EditorView) {
 				this.view = view;
-				activeViews.add(view);
+				activeViewCounts.set(view, (activeViewCounts.get(view) ?? 0) + 1);
 				this.decorations = this.computeDecorations(view);
+			}
+
+			destroy(): void {
+				const next = (activeViewCounts.get(this.view) ?? 1) - 1;
+				if (next <= 0) activeViewCounts.delete(this.view);
+				else activeViewCounts.set(this.view, next);
 			}
 
 			update(update: ViewUpdate): void {
@@ -194,10 +222,6 @@ export function createRhizomeEditorExtension(
 						update.selectionSet,
 					);
 				}
-			}
-
-			destroy(): void {
-				activeViews.delete(this.view);
 			}
 
 			private computeDecorations(view: EditorView): DecorationSet {

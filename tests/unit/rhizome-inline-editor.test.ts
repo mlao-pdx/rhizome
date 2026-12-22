@@ -490,4 +490,67 @@ describe('CodeMirror 6 inline scanner, linter, Live Preview widget/field & autho
 		expect(widgets).toHaveLength(1);
 		expect(widgets[0]!.result).toEqual({ ok: true, markdown: 'VERIFIED' });
 	});
+
+	it('evicts destroyed EditorViews on plugin destroy and isolates dispatch errors during appearance refresh', () => {
+		const app = createMockApp() as App;
+		let triggerRefresh: (() => void) | undefined;
+		const ext = createRhizomeEditorExtension(
+			app,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{
+				onRegisterRefresh: (fn) => {
+					triggerRefresh = fn;
+				},
+			},
+		);
+		expect(triggerRefresh).toBeTypeOf('function');
+
+		const flat = (ext as unknown[]).flat(Infinity) as Array<{
+			extension?: unknown;
+			create?: (view: EditorView) => { destroy?: () => void };
+		}>;
+		const viewPlugins = flat.filter(
+			(item) => item && !(item instanceof StateField) && typeof item.create === 'function',
+		);
+		expect(viewPlugins.length).toBeGreaterThan(0);
+
+		const destroyedDispatches: unknown[] = [];
+		const destroyedView = {
+			state: EditorState.create({ doc: 'old' }),
+			visibleRanges: [{ from: 0, to: 3 }],
+			dispatch: () => {
+				destroyedDispatches.push('called');
+				throw new Error('Destroyed EditorView dispatch failure');
+			},
+		} as unknown as EditorView;
+
+		const liveDispatches: unknown[] = [];
+		const liveView = {
+			state: EditorState.create({ doc: 'live' }),
+			visibleRanges: [{ from: 0, to: 4 }],
+			dispatch: (tr: unknown) => {
+				liveDispatches.push(tr);
+			},
+		} as unknown as EditorView;
+
+		const destroyedInstances = viewPlugins.map((vp) => vp.create!(destroyedView));
+		// Simulate CodeMirror 6 setState overlap: new plugin instance created on liveView BEFORE old instance destroys
+		const firstLiveInstances = viewPlugins.map((vp) => vp.create!(liveView));
+		for (const vp of viewPlugins) vp.create!(liveView);
+		for (const inst of firstLiveInstances) inst.destroy?.();
+
+		// Destroying instances for destroyedView must remove it while preserving refcounted liveView
+		for (const inst of destroyedInstances) inst.destroy?.();
+		expect(() => triggerRefresh!()).not.toThrow();
+		expect(destroyedDispatches).toHaveLength(0);
+		expect(liveDispatches).toHaveLength(1);
+	});
 });

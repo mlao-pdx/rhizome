@@ -211,6 +211,7 @@ export interface ActiveSubscription {
 	readonly headingLevel: number | (() => number) | undefined;
 	lastHeadingLevel: number | undefined;
 	readonly extraHash: string | (() => string | undefined) | undefined;
+	readonly watchesExcludedFiles: boolean;
 	lastExtraHash: string | undefined;
 	sourcePath: string | undefined;
 	mountSourcePath: string | undefined;
@@ -223,6 +224,7 @@ export interface GroupObservedRevisions {
 	readonly backlinkProjectionRev: number;
 	readonly renameRevision: number;
 	readonly proseBodyRev: number;
+	readonly taskBlockDigest: string;
 }
 
 const PROSE_SEARCH_MENTION_RE = /\bsearch\s*\(/;

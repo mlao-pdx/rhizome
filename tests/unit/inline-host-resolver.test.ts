@@ -211,4 +211,48 @@ describe('InlineHostResolver (O(1) host resolution & per-note subscriptions)', (
 		abortController.abort();
 		expect(resolver.activePathCount).toBe(0);
 	});
+
+	it('preserves consulted task ID subscriptions across prose-only host edits and clears them only when host revision changes', () => {
+		const downstream = makeFile('Projects/Downstream.md', 100);
+		const fileCache = new Map<string, unknown>([
+			[downstream.path, { frontmatter: { status: 'active' } }],
+		]);
+		const app = createMockApp({
+			files: [downstream],
+			fileCache,
+			resolvedLinks: {},
+		}) as App;
+
+		const backlinkIndex = new BacklinkIndex(app, () => false);
+		const documentCache = new NormalizedDocumentCache(app);
+		documentCache.setReady(true);
+		const resolver = new InlineHostResolver(app, undefined, backlinkIndex, documentCache);
+
+		let changeCount = 0;
+		const abortController = new AbortController();
+		resolver.subscribe(
+			downstream.path,
+			{
+				onChange: () => {
+					changeCount++;
+				},
+			},
+			abortController.signal,
+		);
+
+		// Simulate inline `◊ this.tasks.first.blocked` consulting cross-note 'api-1'
+		const rtCtx = resolver.buildRuntimeContext(downstream.path, 1700000000000, 1);
+		rtCtx.onTaskIdConsulted?.('api-1');
+
+		// Prose-only edit in Downstream.md: mtime bumps, but revisionHash & headings stay identical -> 0 re-renders
+		downstream.stat.mtime = 200;
+		resolver.notifyMetadataChanged(downstream.path);
+		expect(changeCount).toBe(0);
+
+		// Completing 'api-1' in Upstream.md MUST still wake Downstream.md's inline subscriber!
+		resolver.notifyTaskIdsChanged(new Set(['api-1']));
+		expect(changeCount).toBe(1);
+
+		abortController.abort();
+	});
 });

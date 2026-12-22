@@ -6,6 +6,7 @@ export * from './prose-masker';
 export * from './prose-extractor';
 export * from './line-masker';
 export * from './dataview-inline-extractor';
+export * from './task-date-duration';
 export * from './task-signifiers';
 export * from './task-extractor';
 export * from './body-scanner';

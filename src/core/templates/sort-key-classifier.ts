@@ -7,6 +7,7 @@ import {
 	UncertainTemporalInterval,
 } from '@core/uncertain';
 import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
+import { TaskPriorityDrop } from './task-projection';
 import { coerceToTemporalGroupDrop, isVacuousSortOrGroupValue } from './group-filter';
 import { NumericIntervalDrop } from './numeric-interval-drop';
 import { isPlainRecord } from './projection-evaluator';
@@ -54,6 +55,7 @@ export type ClassifiedSortValue =
 			readonly tieP95: number;
 			readonly tieP5: number;
 	  }
+	| { readonly rank: 3.8; readonly prioRank: number }
 	| { readonly rank: 4; readonly str: string }
 	| { readonly rank: 5; readonly items: readonly ClassifiedSortValue[] }
 	| { readonly rank: 6; readonly entries: readonly [string, ClassifiedSortValue | null][] };
@@ -64,7 +66,9 @@ export function classifySortKeyValue(
 	referenceTimeMs: number,
 ): ClassifiedSortValue | null {
 	if (isVacuousSortOrGroupValue(val)) return null;
+	if (val instanceof TaskPriorityDrop) return { rank: 3.8, prioRank: val.rank };
 	const u = unwrapLiquidValue(val);
+	if (u instanceof TaskPriorityDrop) return { rank: 3.8, prioRank: u.rank };
 	if (u instanceof UncertainBoolean) {
 		const m = u.match;
 		return { rank: 1, bool: m >= 0.5 ? 1 : 0, matchTie: m };
@@ -239,6 +243,9 @@ export function comparePreclassifiedValues(
 			cmpTie(ca.tieP95, cb.tieP95) ||
 			cmpTie(ca.tieP5, cb.tieP5)
 		);
+	}
+	if (ca.rank === 3.8 && cb.rank === 3.8) {
+		return ca.prioRank < cb.prioRank ? -1 : ca.prioRank > cb.prioRank ? 1 : 0;
 	}
 	if (ca.rank === 4 && cb.rank === 4) {
 		if (natural && collator) {

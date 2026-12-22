@@ -128,18 +128,20 @@ interface CachedRenderEntry {
 	readonly extra?: unknown;
 }
 
+export type ResolveExtraRenderHashFn = (
+	paths: readonly string[] | undefined,
+	taskIds?: readonly string[],
+) => string | undefined;
+
 function buildFolderKey(folders: TemplateFolderConfig): string {
 	return `${folders.configDir ?? ''}\0${folders.rhizomeFolder ?? ''}`;
 }
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
-	if (map.has(key)) {
-		map.delete(key);
-	} else if (map.size >= MAX_CACHE_ENTRIES) {
+	if (map.has(key)) map.delete(key);
+	else if (map.size >= MAX_CACHE_ENTRIES) {
 		const oldestKey = map.keys().next().value;
-		if (oldestKey !== undefined) {
-			map.delete(oldestKey);
-		}
+		if (oldestKey !== undefined) map.delete(oldestKey);
 	}
 	map.set(key, value);
 }
@@ -295,7 +297,7 @@ export class CodeBlockRenderCache {
 		stateRevision: number,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		fromPath: string | null = null,
-		resolveContentHash?: (paths: readonly string[] | undefined) => string | undefined,
+		resolveContentHash?: ResolveExtraRenderHashFn,
 	):
 		| {
 				readonly payload: VaultQueryResult;
@@ -311,18 +313,15 @@ export class CodeBlockRenderCache {
 			hit.stateRevision === stateRevision &&
 			hit.folderKey === buildFolderKey(folders) &&
 			(resolveContentHash === undefined ||
-				resolveContentHash(hit.result.contentReadPaths) === hit.contentHash)
+				resolveContentHash(hit.result.contentReadPaths, hit.result.consultedTaskIds) ===
+					hit.contentHash)
 		) {
 			return { payload: hit.payload, result: hit.result, extra: hit.extra };
 		}
 		return undefined;
 	}
 
-	/**
-	 * Returns a cached `TemplateRenderResult` when a query run or reactive nudge produces
-	 * the exact same `payloadHash` (which already folds in `headingLevel`) for the same
-	 * `source`, `sourcePath`, `fromPath`, `flavor`, and `templateRevision`.
-	 */
+	/** Returns a cached `TemplateRenderResult` when `payloadHash` matches. */
 	getRenderByPayloadHash(
 		sourcePath: string,
 		source: string,
@@ -332,7 +331,7 @@ export class CodeBlockRenderCache {
 		payloadHash: string,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		fromPath: string | null = null,
-		resolveContentHash?: (paths: readonly string[] | undefined) => string | undefined,
+		resolveContentHash?: ResolveExtraRenderHashFn,
 	): TemplateRenderResult | undefined {
 		return this.getRenderEntryByPayloadHash(
 			sourcePath,
@@ -347,9 +346,7 @@ export class CodeBlockRenderCache {
 		)?.result;
 	}
 
-	/**
-	 * Returns a cached `{ result, extra }` entry by `payloadHash` and `flavor`.
-	 */
+	/** Returns a cached `{ result, extra }` entry by `payloadHash` and `flavor`. */
 	getRenderEntryByPayloadHash(
 		sourcePath: string,
 		source: string,
@@ -359,7 +356,7 @@ export class CodeBlockRenderCache {
 		payloadHash: string,
 		flavor: RhizomeCodeBlockFlavor = 'rhizome',
 		fromPath: string | null = null,
-		resolveContentHash?: (paths: readonly string[] | undefined) => string | undefined,
+		resolveContentHash?: ResolveExtraRenderHashFn,
 	): { readonly result: TemplateRenderResult; readonly extra?: unknown } | undefined {
 		const key = `${sourcePath}\0${fromPath ?? ''}\0${flavor}\0${headingLevel}\0${source}`;
 		const hit = this.renderCache.get(key);
@@ -369,7 +366,8 @@ export class CodeBlockRenderCache {
 			hit.payloadHash === payloadHash &&
 			hit.folderKey === buildFolderKey(folders) &&
 			(resolveContentHash === undefined ||
-				resolveContentHash(hit.result.contentReadPaths) === hit.contentHash)
+				resolveContentHash(hit.result.contentReadPaths, hit.result.consultedTaskIds) ===
+					hit.contentHash)
 		) {
 			return { result: hit.result, extra: hit.extra };
 		}

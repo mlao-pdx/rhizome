@@ -15,6 +15,7 @@ import {
 	type ScalarOutcome,
 } from './scalar-expr-plan';
 import { evalTier3UncertainOutcomes } from './scalar-expr-uncertain-spec-builder';
+import { evalTaskCollectionFieldOutcomes, evalTaskItemFieldOutcomes } from './task-blocked-eval';
 import { entryToRuntimeOperand, hostTargetToRuntimeOperand } from './target-coercion';
 import { parseTemporalExpr } from './temporal';
 import type { CalendarShiftMemo } from './temporal-shift';
@@ -33,42 +34,38 @@ export function rawScalarToTypedEntries(
 ): TypedPropertyValue[] {
 	if (rawVal === null || rawVal === undefined || rawVal === '') return [{ kind: 'null' }];
 	if (Array.isArray(rawVal)) {
-		if (rawVal.length === 0) return [{ kind: 'null' }];
-		const out: TypedPropertyValue[] = [];
-		for (const el of rawVal)
-			out.push(...rawScalarToTypedEntries(el, propType, timeZone, referenceTimeMs));
-		return out;
+		return rawVal.length === 0
+			? [{ kind: 'null' }]
+			: rawVal.flatMap((el) =>
+					rawScalarToTypedEntries(el, propType, timeZone, referenceTimeMs),
+				);
 	}
-	switch (propType) {
-		case 'checkbox':
-			return typeof rawVal === 'boolean'
-				? [{ kind: 'checkbox', value: rawVal, raw: String(rawVal) }]
-				: [{ kind: 'null' }];
-		case 'number':
-			return typeof rawVal === 'number' && Number.isFinite(rawVal)
-				? [{ kind: 'number', value: rawVal, raw: String(rawVal) }]
-				: [{ kind: 'null' }];
-		case 'date':
-		case 'datetime': {
-			if (typeof rawVal !== 'string') return [{ kind: 'null' }];
-			const parsed = parseTemporalExpr(rawVal, {
-				allowYearOnly: false,
-				allowRelative: false,
-				timeZone,
-				referenceTimeMs,
-			});
-			return parsed.ok
-				? [{ kind: propType, interval: parsed.interval, raw: rawVal }]
-				: [{ kind: 'null' }];
-		}
-		case 'text':
-		case 'multitext':
-			return typeof rawVal === 'string' ||
-				typeof rawVal === 'number' ||
-				typeof rawVal === 'boolean'
-				? [{ kind: 'text', value: String(rawVal) }]
-				: [{ kind: 'null' }];
+	if (propType === 'checkbox') {
+		return typeof rawVal === 'boolean'
+			? [{ kind: 'checkbox', value: rawVal, raw: String(rawVal) }]
+			: [{ kind: 'null' }];
 	}
+	if (propType === 'number') {
+		return typeof rawVal === 'number' && Number.isFinite(rawVal)
+			? [{ kind: 'number', value: rawVal, raw: String(rawVal) }]
+			: [{ kind: 'null' }];
+	}
+	if (propType === 'date' || propType === 'datetime') {
+		if (typeof rawVal !== 'string') return [{ kind: 'null' }];
+		const opts = {
+			allowYearOnly: propType === 'date',
+			allowRelative: false,
+			timeZone,
+			referenceTimeMs,
+		};
+		const parsed = parseTemporalExpr(rawVal, opts);
+		return parsed.ok
+			? [{ kind: propType, interval: parsed.interval, raw: rawVal }]
+			: [{ kind: 'null' }];
+	}
+	return typeof rawVal === 'string' || typeof rawVal === 'number' || typeof rawVal === 'boolean'
+		? [{ kind: 'text', value: String(rawVal) }]
+		: [{ kind: 'null' }];
 }
 
 export function entriesToOutcomes(
@@ -182,6 +179,9 @@ export function evalSubjectOutcomes(
 		}
 		case 'collection_field': {
 			const items = getObjectCollectionItems(doc, subj.collection, ctx?.backlinks);
+			if (subj.exprDomain && subj.exprDomain !== 'taskPriority') {
+				return evalTaskCollectionFieldOutcomes(subj.exprDomain, items, doc.file.path, ctx);
+			}
 			const out: ScalarOutcome[] = [];
 			for (let i = 0; i < items.length; i++) {
 				const v = items[i]![subj.field];
@@ -200,6 +200,9 @@ export function evalSubjectOutcomes(
 			return out;
 		}
 		case 'item_field': {
+			if (subj.exprDomain && subj.exprDomain !== 'taskPriority') {
+				return evalTaskItemFieldOutcomes(subj.exprDomain, doc, activeItem, ctx);
+			}
 			const itemVal = activeItem ? activeItem[subj.field] : undefined;
 			return entriesToOutcomes(
 				rawScalarToTypedEntries(

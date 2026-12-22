@@ -21,6 +21,7 @@ import {
 } from '@core/search';
 import type { VaultQueryMatch } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
+import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import type { BacklinkSnapshot } from './backlink-index';
 import { markSensitive } from './logger-format';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
@@ -100,6 +101,8 @@ export interface StreamingScanEnv {
 	readonly executableQueries: readonly ExecutableWaveEntry[];
 	readonly shiftMemo: CalendarShiftMemo;
 	readonly logger: LoggerPort | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 }
 
 export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise<{
@@ -120,7 +123,10 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 
 			let cachedProjection: CachedMatchProjection | undefined;
 			const ctx: DocumentEvaluationContext | undefined =
-				env.backlinks !== undefined || env.proseIndex !== undefined
+				env.backlinks !== undefined ||
+				env.proseIndex !== undefined ||
+				env.taskBlockIndex !== undefined ||
+				env.onTaskIdConsulted !== undefined
 					? {
 							backlinks:
 								env.backlinks !== undefined
@@ -135,6 +141,12 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 										}
 									: () => EMPTY_BACKLINKS,
 							...(env.proseIndex !== undefined ? { proseIndex: env.proseIndex } : {}),
+							...(env.taskBlockIndex !== undefined
+								? { taskBlockIndex: env.taskBlockIndex }
+								: {}),
+							...(env.onTaskIdConsulted !== undefined
+								? { onTaskIdConsulted: env.onTaskIdConsulted }
+								: {}),
 						}
 					: undefined;
 			const extraDiags =
@@ -209,12 +221,21 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 		await env.maybeHydrateStandaloneProse(file, cacheEntry);
 		const baseBacklinkCtx = createBacklinkContext(env.backlinks, file, env.isIgnoredFile);
 		const ctx: DocumentEvaluationContext | undefined =
-			baseBacklinkCtx !== undefined || env.proseIndex !== undefined
+			baseBacklinkCtx !== undefined ||
+			env.proseIndex !== undefined ||
+			env.taskBlockIndex !== undefined ||
+			env.onTaskIdConsulted !== undefined
 				? {
 						backlinks: baseBacklinkCtx
 							? baseBacklinkCtx.backlinks
 							: () => doc.backlinks ?? EMPTY_BACKLINKS,
 						...(env.proseIndex !== undefined ? { proseIndex: env.proseIndex } : {}),
+						...(env.taskBlockIndex !== undefined
+							? { taskBlockIndex: env.taskBlockIndex }
+							: {}),
+						...(env.onTaskIdConsulted !== undefined
+							? { onTaskIdConsulted: env.onTaskIdConsulted }
+							: {}),
 					}
 				: undefined;
 		const extraDiags =

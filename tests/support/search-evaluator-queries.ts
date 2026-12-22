@@ -227,6 +227,13 @@ const atomArb = fc.oneof(
 		'.status == this.properties.status',
 		'tags == this.tags',
 		'file.basename == this.file.basename',
+		'tasks { done and ended >= due }',
+		'tasks { cancelled }',
+		'tasks { not done and not cancelled }',
+		'tasks { priority >= "high" }',
+		'tasks.priority < "normal"',
+		'tasks.duration >= 3d',
+		'tasks { planned overlaps @thismonth }',
 	),
 );
 

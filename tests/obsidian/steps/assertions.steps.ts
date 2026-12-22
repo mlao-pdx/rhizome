@@ -94,6 +94,12 @@ Then('no raw inline expression syntax should leak in the view', async (w) => {
 	expect((await dom(w)).leakedRawInlineExpressions).toEqual([]);
 });
 
+Then('rebuilding the Rhizome index should preserve the task block index digest', async () => {
+	const res = await invokeBddVault({ action: 'verifyRebuildIndexTaskDigest' });
+	expect(res.preDigest).toBeDefined();
+	expect(res.postDigest).toBe(res.preDigest);
+});
+
 Then('no raw comment or inline property syntax should leak in Reading mode', async (w) => {
 	const s = await dom(w);
 	expect(s.activeMode).toBe('Reading');

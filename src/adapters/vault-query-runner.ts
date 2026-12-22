@@ -265,6 +265,8 @@ export async function runVaultQuery(
 
 	const scanStartedAt = Date.now();
 	const shiftMemo = new CalendarShiftMemo(resolvedConfig.timeZone);
+	const taskBlockIndex = cache?.taskBlockIndex ?? options?.taskBlockIndex;
+	const onTaskIdConsulted = options?.onTaskIdConsulted;
 	const scanStats =
 		!anyUsesGraph && executionWaves.length <= 1
 			? await runStreamingSingleWavePass({
@@ -284,6 +286,8 @@ export async function runVaultQuery(
 					executableQueries,
 					shiftMemo,
 					logger,
+					taskBlockIndex,
+					onTaskIdConsulted,
 				})
 			: await runGraphMultiWavePass({
 					app,
@@ -302,6 +306,8 @@ export async function runVaultQuery(
 					propDiagnosticsAggregator,
 					shiftMemo,
 					logger,
+					taskBlockIndex,
+					onTaskIdConsulted,
 				});
 
 	const notesScanned = scanStats.notesScanned;

@@ -17,11 +17,12 @@ implements that interface against the real Obsidian API or browser IndexedDB.
 
 ## Current ports
 
-| Port                | Wraps                                       | Notes                                                                                     |
-| ------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `LoggerPort`        | vault-file writes for developer diagnostics | Opt-in, silent by default — see below.                                                    |
-| `DocumentCachePort` | keyed in-memory normalized-document storage | Generic over document/key shapes, so it stays free of `obsidian` and search-domain types. |
-| `IconPort`          | synchronous Lucide `<svg>` resolution       | Resolves canonical icon names via Obsidian's `getIcon()` with `0` bundled catalog bytes.  |
+| Port                 | Wraps                                       | Notes                                                                                                              |
+| -------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `LoggerPort`         | vault-file writes for developer diagnostics | Opt-in, silent by default — see below.                                                                             |
+| `DocumentCachePort`  | keyed in-memory normalized-document storage | Generic over document/key shapes, so it stays free of `obsidian` and search-domain types.                          |
+| `IconPort`           | synchronous Lucide `<svg>` resolution       | Resolves canonical icon names via Obsidian's `getIcon()` with `0` bundled catalog bytes.                           |
+| `TaskBlockIndexPort` | $O(1)$ in-memory cross-note task ID lookup  | Resolves unique task `id`s, omits duplicate-ID clashes, tracks reverse dependents, and emits an Oracle-3 `digest`. |
 
 ## Current adapters
 

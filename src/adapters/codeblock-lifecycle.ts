@@ -145,6 +145,7 @@ export function buildBaseRuntimeContext(
 		configDir: plugin.app.vault.configDir,
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+		taskBlockIndex: plugin.taskBlockIndex,
 		contentPort: createObsidianContentPort(plugin, resolvedConfig, effectiveTimeZone),
 	};
 }

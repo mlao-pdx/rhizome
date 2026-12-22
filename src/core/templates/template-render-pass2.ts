@@ -16,6 +16,7 @@ import {
 	hasFatalTemplateDiagnostics,
 } from './template-error-formatting';
 import { preparePass2Queries, type RenderParsedTemplateOptions } from './template-pass2-queries';
+import { readTaskRuntimeState } from './task-projection';
 import { readTemplateTargetState } from './template-target-state';
 import type {
 	CursorSelectionRange,
@@ -199,6 +200,11 @@ export async function renderParsedRhizomeTemplate(
 			targetState && targetState.contentReadPaths.size > 0
 				? { contentReadPaths: Object.freeze([...targetState.contentReadPaths]) }
 				: {};
+		const taskRuntimeState = rootScope ? readTaskRuntimeState(rootScope) : null;
+		const consultedTaskIdsField =
+			taskRuntimeState && taskRuntimeState.consultedTaskIds.size > 0
+				? { consultedTaskIds: Object.freeze([...taskRuntimeState.consultedTaskIds]) }
+				: {};
 		const cursorSelectionsField =
 			finalCursorSelections !== undefined ? { cursorSelections: finalCursorSelections } : {};
 		const exportedValuesField =
@@ -225,6 +231,7 @@ export async function renderParsedRhizomeTemplate(
 			...targetFields,
 			...frontmatterFields,
 			...contentReadPathsField,
+			...consultedTaskIdsField,
 			...cursorSelectionsField,
 			...exportedValuesField,
 			...unresolvedImportPathsField,

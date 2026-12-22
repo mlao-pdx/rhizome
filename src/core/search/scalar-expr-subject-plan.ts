@@ -98,6 +98,7 @@ export function compileSubjectPlan(
 					isArray: meta.isArray,
 					timeZone: resolvedConfig.timeZone,
 					referenceTimeMs,
+					...(meta.exprDomain !== undefined ? { exprDomain: meta.exprDomain } : {}),
 				},
 				closedWorld: true,
 			};
@@ -113,6 +114,7 @@ export function compileSubjectPlan(
 					isArray: meta.isArray,
 					timeZone: resolvedConfig.timeZone,
 					referenceTimeMs,
+					...(meta.exprDomain !== undefined ? { exprDomain: meta.exprDomain } : {}),
 				},
 				closedWorld: !meta.nullable,
 			};

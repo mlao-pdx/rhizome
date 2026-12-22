@@ -14,11 +14,34 @@ import type { TemporalCoercionWithUncertainHook } from './set-interval-values';
 import { compareNumbers, stringifyRuntimeOperand } from './target-coercion';
 import { compareDateIntervals } from './temporal';
 import type { CalendarShiftMemo } from './temporal-shift';
-import type {
-	DocumentEvaluationContext,
-	NormalizedDocument,
-	QueryComparisonOperator,
+import {
+	isTaskPriority,
+	TASK_PRIORITY_RANK,
+	type DocumentEvaluationContext,
+	type NormalizedDocument,
+	type QueryComparisonOperator,
 } from './types';
+
+function isCompiledTaskPrioritySubject(expr: CompiledScalarExpr): boolean {
+	return (
+		expr.kind === 'subject' &&
+		(expr.subject.kind === 'collection_field' || expr.subject.kind === 'item_field') &&
+		expr.subject.exprDomain === 'taskPriority'
+	);
+}
+
+function mapOutcomesToPriorityRank(outcomes: readonly ScalarOutcome[]): readonly ScalarOutcome[] {
+	return outcomes.map((o): ScalarOutcome => {
+		if (o.state !== 'value') return o;
+		if (o.value.kind === 'text' && isTaskPriority(o.value.value)) {
+			return {
+				state: 'value',
+				value: { kind: 'number', value: TASK_PRIORITY_RANK[o.value.value] },
+			};
+		}
+		return { state: 'invalid' };
+	});
+}
 
 export { tryEvalOrderingExtrema4VL };
 
@@ -230,8 +253,16 @@ export function evalGeneralCompare4VL(
 		return reduceElementTruths4VL(truths);
 	}
 
-	const lhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);
-	const rhsOutcomes = evalScalarExprOutcomes(rhsExpr, doc, ctx, activeItem, memo);
+	const rawLhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);
+	const rawRhsOutcomes = evalScalarExprOutcomes(rhsExpr, doc, ctx, activeItem, memo);
+	const isPriorityOrd =
+		(parsedOp.baseOp === '<' ||
+			parsedOp.baseOp === '<=' ||
+			parsedOp.baseOp === '>' ||
+			parsedOp.baseOp === '>=') &&
+		(isCompiledTaskPrioritySubject(lhsExpr) || isCompiledTaskPrioritySubject(rhsExpr));
+	const lhsOutcomes = isPriorityOrd ? mapOutcomesToPriorityRank(rawLhsOutcomes) : rawLhsOutcomes;
+	const rhsOutcomes = isPriorityOrd ? mapOutcomesToPriorityRank(rawRhsOutcomes) : rawRhsOutcomes;
 
 	const temporalCtx: TemporalCoercionWithUncertainHook = {
 		timeZone,

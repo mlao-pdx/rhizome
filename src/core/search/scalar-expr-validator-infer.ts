@@ -91,6 +91,7 @@ export function inferScalarExprInfo(
 			const sub = validateSubjectType(expr.subject, node, checkClassifierDomainMix, env);
 			const s = expr.subject;
 			let isClosedWorldNonNullable = false;
+			let isEffort = false;
 			if (
 				s.kind === 'file_field' ||
 				s.kind === 'string_collection' ||
@@ -100,11 +101,16 @@ export function inferScalarExprInfo(
 			} else if (s.kind === 'collection_field') {
 				const meta = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field];
 				isClosedWorldNonNullable = Boolean(meta && !meta.nullable);
+				isEffort = meta?.exprDomain === 'effort';
 			} else if (s.kind === 'item_field' && env.collectionCtx !== null) {
 				const meta = OBJECT_COLLECTION_SCHEMAS[env.collectionCtx][s.field];
 				isClosedWorldNonNullable = Boolean(meta && !meta.nullable);
+				isEffort = meta?.exprDomain === 'effort';
 			}
-			return make(sub.domain, sub.propType, { isClosedWorldNonNullable });
+			return make(sub.domain, sub.propType, {
+				isClosedWorldNonNullable,
+				...(isEffort ? { canBeDuration: true } : {}),
+			});
 		}
 		case 'this': {
 			if (env.hostDoc !== undefined) {

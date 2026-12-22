@@ -27,6 +27,11 @@ export type UncertainSeedTuple =
 			readonly docPath: string;
 			readonly lowerPropertyKey: string;
 			readonly occurrenceIndex: number;
+	  }
+	| {
+			readonly kind: 'task-effort';
+			readonly docPath: string;
+			readonly idOrOrdinal: string | number;
 	  };
 
 const seedHashAcc = new XxHash64Accumulator();
@@ -44,6 +49,9 @@ export function formatUncertainSeedKey(tuple: UncertainSeedTuple): string {
 	}
 	if (tuple.kind === 'inline') {
 		return `inline\0${String(tuple.spanOrdinal)}\0${String(tuple.exprOrdinal)}\0${String(tuple.hitCount)}`;
+	}
+	if (tuple.kind === 'task-effort') {
+		return `task-effort\0${tuple.docPath}\0${String(tuple.idOrOrdinal)}`;
 	}
 	return `prop\0${tuple.docPath}\0${tuple.lowerPropertyKey}\0${String(tuple.occurrenceIndex)}`;
 }
@@ -68,6 +76,15 @@ export function hashUncertainSeedTuple(tuple: UncertainSeedTuple): bigint {
 		seedHashAcc.updateNumber(tuple.spanOrdinal);
 		seedHashAcc.updateNumber(tuple.exprOrdinal);
 		seedHashAcc.updateNumber(tuple.hitCount);
+	} else if (tuple.kind === 'task-effort') {
+		seedHashAcc.updateString(tuple.docPath);
+		if (typeof tuple.idOrOrdinal === 'string') {
+			seedHashAcc.updateU32(1);
+			seedHashAcc.updateString(tuple.idOrOrdinal);
+		} else {
+			seedHashAcc.updateU32(0);
+			seedHashAcc.updateNumber(tuple.idOrOrdinal);
+		}
 	} else {
 		seedHashAcc.updateString(tuple.docPath);
 		seedHashAcc.updateString(tuple.lowerPropertyKey);
