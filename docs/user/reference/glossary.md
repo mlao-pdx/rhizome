@@ -52,7 +52,11 @@ The state of a user property whose written text cannot be converted to its expec
 
 ### Layout
 
-A reusable wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with `{% layout "name" %}` and `{% block %}` while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+A reusable presentation wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with `{% layout "name" [, <expr> [as <var>], ...] %}` and `{% block %}` while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+
+### Mock value
+
+A preview-only variable binding declared with `{% mock <expr> [as <var>], ... %}` inside a partial (`partials/`) or layout (`layouts/`) note so the file renders realistic sample output when opened directly, while doing nothing when invoked by a caller via `{% render %}` or `{% layout %}`. See [Template tags](template-tags.md#reusable-partials-and-layouts).
 
 ### Nullable operator
 
@@ -60,7 +64,7 @@ A comparison operator with `?` placed on its left side (`?<=`, `?!=`, `?in`, `?m
 
 ### Partial
 
-A reusable snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with `{% render "name" %}` in its own isolated variable scope while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+A reusable presentation snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with `{% render "name" [, <expr> [as <var>], ...] %}` in its own isolated variable scope while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
 
 ### Position marker
 

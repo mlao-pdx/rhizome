@@ -9,7 +9,6 @@ import {
 	type UnassignedTargetExpectation,
 } from '@core/search';
 import type { QuerySampleMetrics } from '../query-sampler';
-import { resolveFileLineOffset } from '../template-error-formatting';
 import type { ExtractedQueryBlock, TemplateFolderConfig } from '../types';
 import { isPathInTemplateFolders, resolveTemplateFolders } from '../vault-liquid-fs';
 import {
@@ -20,7 +19,6 @@ import {
 	type CoercionIndexByKey,
 	type CoercionInspectableDocument,
 	formatCoercionExplainItem,
-	formatSafeExplainFileLink,
 	lookupCoercionGroupsForQuery,
 } from './coercion-diagnostics';
 import {
@@ -143,7 +141,6 @@ export function renderSingleQueryCallout(
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	conceptsOut: Set<ExplainConceptKey>,
-	fileLineOffsets?: ReadonlyMap<string, number>,
 ): string {
 	const { block, displayQuery, analysis } = entry;
 	for (const c of analysis.concepts) conceptsOut.add(c);
@@ -224,11 +221,7 @@ export function renderSingleQueryCallout(
 	}
 
 	const body: string[] = [];
-	const fileOffset = resolveFileLineOffset(block.file, fileLineOffsets);
-	const definedText = block.file
-		? `${formatSafeExplainFileLink(block.file)} (line ${block.headerSpan.startLine + fileOffset})`
-		: `Line ${block.headerSpan.startLine} of this codeblock`;
-	body.push(`- **Defined**: ${definedText}`);
+	body.push(`- **Defined**: Line ${block.headerSpan.startLine} of this codeblock`);
 
 	const depsList = analysis.queryDependencies
 		.map((d) => formatInlineCode(`query.${d}`))

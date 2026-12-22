@@ -121,7 +121,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 		).toBe(false);
 
 		// Tags do not respect quotes: the first `%}` closes the tag, even inside a string.
-		const tagCode = '{% assign x = "%}" %}';
+		const tagCode = '{% assign "%}" as x %}';
 		const tagAnalysis = analyzeRhizomeCodeBlock(tagCode, config, PINNED_REF_MS);
 		const firstCloseIdx = tagCode.indexOf('%}');
 		expect(
@@ -255,12 +255,10 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 
 		expect(analysis.diagnostics.map((d) => d.code)).toContain('ERROR_UNKNOWN_QUERY_REF');
 
-		// When external {% render %} is present, unknown query.* may come from a partial, so suppress ERROR_UNKNOWN_QUERY_REF
+		// Partials cannot declare queries, so external {% render %} no longer suppresses ERROR_UNKNOWN_QUERY_REF
 		const withPartial = `${standalone}\n{% render "shared-queries" %}`;
 		const partialAnalysis = analyzeRhizomeCodeBlock(withPartial, config, PINNED_REF_MS);
-		expect(partialAnalysis.diagnostics.map((d) => d.code)).not.toContain(
-			'ERROR_UNKNOWN_QUERY_REF',
-		);
+		expect(partialAnalysis.diagnostics.map((d) => d.code)).toContain('ERROR_UNKNOWN_QUERY_REF');
 
 		// Circular query.* references are always caught in-block with exact cycle chain
 		const cyclic = [
@@ -372,7 +370,7 @@ describe('analyzeRhizomeCodeBlock & findRhizomeCodeBlocks', () => {
 			'    #task',
 			'  endquery',
 			'  # post-query comment',
-			'  assign picked = query.tasks | map: file.basename',
+			'  assign (query.tasks | map: file.basename) as picked',
 			'  echo picked',
 			'%}',
 		].join('\n');

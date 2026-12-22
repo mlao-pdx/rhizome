@@ -22,7 +22,8 @@ export interface InspectableTag {
 	readonly name: string;
 	readonly token: Tag['token'];
 	readonly file?: unknown;
-	readonly forBinding?: unknown;
+	readonly fileSpan?: SourceSpan | null;
+	readonly bindings?: unknown;
 	readonly templates?: Template[];
 	readonly branches?: unknown;
 	readonly elseTemplates?: Template[];
@@ -132,9 +133,7 @@ export function recordChildTemplateLoadError(
 		(err.message.includes('ENOENT') ||
 			err.message.includes('Failed to lookup') ||
 			err.message.includes('illegal file path'));
-	const diagCode: TemplateDiagnosticCode = isMissingFile
-		? 'TEMPLATE_RENDER_ERROR'
-		: 'TEMPLATE_SYNTAX_ERROR';
+	const diagCode: TemplateDiagnosticCode = 'TEMPLATE_SYNTAX_ERROR';
 	const rawErrFile =
 		LiquidError.is(err) &&
 		err.token &&
@@ -146,7 +145,7 @@ export function recordChildTemplateLoadError(
 		rootSource,
 		err,
 		diagCode,
-		diagCode === 'TEMPLATE_RENDER_ERROR'
+		isMissingFile
 			? 'Verify the referenced template file exists inside the configured vault folder.'
 			: 'Check that all Liquid tags (`{% ... %}`) and output expressions (`{{ ... }}`) are balanced and closed.',
 		env.fileSources,
@@ -154,10 +153,13 @@ export function recordChildTemplateLoadError(
 	);
 	const resolvedFile = diag.file ?? currentFile;
 	const resolvedSpan =
-		diag.span ??
-		(resolvedFile === currentFile
-			? resolveTemplateNodeFileSpan(rootSource, env, currentFile, tag.token)
-			: null);
+		isMissingFile && currentFile === null && tag.fileSpan != null
+			? tag.fileSpan
+			: (diag.span ??
+				(resolvedFile === currentFile
+					? (tag.fileSpan ??
+						resolveTemplateNodeFileSpan(rootSource, env, currentFile, tag.token))
+					: null));
 	const alreadyRecorded = env.diagnostics.some(
 		(d) =>
 			d.file === resolvedFile &&
@@ -211,7 +213,13 @@ export function parseRootPass1Mutable(
 	options?: Pass1ParseOptions,
 ): MutableParsedRhizomeTemplate {
 	const env = createQueryTagEnvironment();
-	const liquid = createRhizomeLiquidInstance(env, source, folders, readTemplateFile);
+	const liquid = createRhizomeLiquidInstance(
+		env,
+		source,
+		folders,
+		readTemplateFile,
+		options?.sourcePath,
+	);
 	const templates = parseAndValidateRoot(liquid, source, env, options);
 	return { liquid, env, templates };
 }

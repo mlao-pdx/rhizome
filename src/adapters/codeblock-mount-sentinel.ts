@@ -71,7 +71,11 @@ export async function resolveCodeBlockPass1(params: {
 			source,
 			folderConfig,
 			(vaultRelativePath) => readVaultTemplateNote(plugin, vaultRelativePath),
-			fromPath !== null ? { fromPath } : undefined,
+			{
+				...(fromPath !== null ? { fromPath } : {}),
+				...(sourcePath.length > 0 ? { sourcePath } : {}),
+				folderConfig,
+			},
 		);
 		const refHost = parsedTemplateReferencesHost(source, p);
 		const loopTag = parsedTemplateHasLoopTag(source, p);

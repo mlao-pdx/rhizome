@@ -53,7 +53,7 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
         {% layout 'doc-shell' %}
         {% target "Test/c41r4/CreatedReport" %}
         {% block body %}
-        {% render 'doc-card', label: 'Alpha' %}
+        {% render 'doc-card', 'Alpha' as label %}
         {% endblock %}
         ```
         """
@@ -64,7 +64,7 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
         ```rhizome
         {% layout 'doc-shell' %}
         {% block body %}
-        {% render 'doc-card', label: 'LiveItem' %}
+        {% render 'doc-card', 'LiveItem' as label %}
         {% endblock %}
         ```
         """
@@ -167,7 +167,7 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
         # Offset Partial Docs
         Six lines precede the opening fence.
         ```rhizome
-        {% query items %}#c41r4{% endquery %}
+        {% mock "Seed" as label %}
         {{ @today..@yesterday }}
         ```
         """
@@ -183,6 +183,7 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
         # Workbench Caller
 
         ```rhizome-sample
+        {% query items %}#c41r4{% endquery %}
         {% render 'offset-partial' %}
         ```
         """
@@ -190,7 +191,7 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
       Then the sample workbench preview callout "Sample preview unavailable" should be expanded
       And the sample workbench preview callout "Sample preview unavailable" should contain "(line 9, column 4)"
       And the sample workbench explain callout "Template Walkthrough" should contain "(line 9, column 4)"
-      And the sample workbench explain callout "Query items" should contain "(line 8)"
+      And the sample workbench explain callout "Query items" should contain "Line 1 of this codeblock"
       When I run command "rhizome:create-note-from-template"
       And I choose template "broken-caller" in the template picker
       Then the template error modal should show code "TEMPLATE_RENDER_ERROR"
@@ -198,3 +199,75 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
       And the note "Test/c41r4/ShouldNotExist.md" should not exist on disk
       When I dismiss the active modal
       Then no modal should be open
+
+  Rule: {% mock %} powers standalone partial and layout previews while staying a 0-op for callers, and CM6 enforces root-only {% query %} and call-site parameter contracts
+    Scenario: Standalone {% mock %} preview, caller 0-op isolation, root-only {% query %}, and live CM6 call-site lints
+      Given a note "Test/c55d1/host-project.md" with content:
+        """markdown
+        ---
+        owner: Ada
+        ---
+        # Host Project
+        """
+      And a partial "mock-card" in "Test/_rhizome" with content:
+        """markdown
+        # Mocked Card Partial
+
+        ```rhizome from "Test/c55d1/host-project.md"
+        {%- mock "Mocked Heading" as item.title, "PreviewBadge" as badge, true as unusedFlag -%}
+        - {{ item.title }}|{{ badge | default: "NO_BADGE" }}|{{ this.properties.owner | default: "NO_OWNER" }}
+        ```
+        """
+      And a note "Test/c55d1/mock-caller.md" with content:
+        """markdown
+        # Caller Note
+
+        ```rhizome
+        {%- assign "Live Heading" as real.title -%}
+        {% render 'mock-card', real as item %}
+        ```
+        """
+      When I open "Test/_rhizome/partials/mock-card.md" in "Reading" mode
+      Then the rendered Rhizome block should have no error callouts
+      And the rendered Rhizome block should list:
+        | item                             |
+        | Mocked Heading\|PreviewBadge\|Ada |
+      When I open "Test/c55d1/mock-caller.md" in "Reading" mode
+      Then the rendered Rhizome block should have no error callouts
+      And the rendered Rhizome block should not contain "Mocked Heading"
+      And the rendered Rhizome block should not contain "PreviewBadge"
+      And the rendered Rhizome block should list:
+        | item                            |
+        | Live Heading\|NO_BADGE\|NO_OWNER |
+      When I open "Test/c55d1/mock-caller.md" in "Live Preview" mode
+      Then the editor should have no Rhizome lint diagnostics
+      When I replace the editor content of the active note with:
+        """markdown
+        ```rhizome
+        {% render 'mock-card' %}
+        ```
+        """
+      Then the editor should report a Rhizome lint error with code "TEMPLATE_SYNTAX_ERROR"
+      When I replace the editor content of the active note with:
+        """markdown
+        ```rhizome
+        {% assign "Live Heading" as real.title %}
+        {% render 'mock-card', real as item, 123 as typoParam %}
+        ```
+        """
+      Then the editor should report a Rhizome lint warning with code "UNEXPECTED_RENDER_PARAM_WARNING"
+      When I replace the editor content of the active note with:
+        """markdown
+        ```rhizome
+        {% mock "Illegal" as x %}
+        ```
+        """
+      Then the editor should report a Rhizome lint error with code "TEMPLATE_SYNTAX_ERROR"
+      When I open "Test/_rhizome/partials/mock-card.md" in "Live Preview" mode
+      And I replace the editor content of the active note with:
+        """markdown
+        ```rhizome
+        {% query forbidden %}#c55d1{% endquery %}
+        ```
+        """
+      Then the editor should report a Rhizome lint error with code "TEMPLATE_SYNTAX_ERROR"

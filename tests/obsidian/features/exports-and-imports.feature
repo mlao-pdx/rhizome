@@ -39,7 +39,7 @@ Feature: Cross-codeblock and cross-note exports & imports — {% export %}, {% i
         # Backend
 
         ```rhizome
-        {%- export @import.shared.pace + ~1d, 3d~ as backend.effort -%}
+        {%- export (@import.shared.pace + ~1d, 3d~) as backend.effort -%}
         ```
         """
       And a note "Test/exp55c/frontend.md" with content:
@@ -47,7 +47,7 @@ Feature: Cross-codeblock and cross-note exports & imports — {% export %}, {% i
         # Frontend
 
         ```rhizome
-        {%- export @import.shared.pace + ~2d, 4d~ as frontend.effort -%}
+        {%- export (@import.shared.pace + ~2d, 4d~) as frontend.effort -%}
         ```
         """
       And a note "Test/exp55c/dashboard.md" with content:

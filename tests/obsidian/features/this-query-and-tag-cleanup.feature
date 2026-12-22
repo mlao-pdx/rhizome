@@ -50,10 +50,10 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
           query linked
             .bddSuite == "c22c-scope" and links -> this and .this == "custom-this-a" and .due <= @thisyear + 1y
           endquery
-          assign shaped = query.linked | pick: file.basename, .this as propThis, properties.query as propQuery, .this as "this"
+          assign (query.linked | pick: file.basename, .this as propThis, properties.query as propQuery, .this as "this") as shaped
         -%}
         - hostProps={{ this.properties.this }}/{{ this.properties.query }}
-        {% for item in shaped %}- {% render 'item-line', row: item %} (quoted={{ item["this"] }}/{{ this.file.basename }})
+        {% for item in shaped %}- {% render 'item-line', item as row %} (quoted={{ item["this"] }}/{{ this.file.basename }})
         {% endfor %}
         {%- rhizome
           echo "- echoed=" | append: (query.linked | size)
@@ -146,7 +146,7 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
 
         ```rhizome
         {%- # Clean replacement using inline comment, if not, and explicit for -%}
-        {% if not false %}{% for n in (1..2) %}{% render 'mini-row', item: n %}
+        {% if not false %}{% for n in (1..2) %}{% render 'mini-row', n as item %}
         {% endfor %}{% endif %}
         ```
         """
@@ -173,7 +173,7 @@ Feature: Chunk 2.2c bare this and query keywords, retired tag cleanup, and inter
 
         ```rhizome-sample
         {% layout 'prompted-frame' %}
-        {% assign premature = @input.headingTitle %}
+        {% assign @input.headingTitle as premature %}
         {% block body %}
         - bodyTitle={{ @input.headingTitle | default: "SafeInsideBlock" }}
         {% endblock %}

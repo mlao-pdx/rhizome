@@ -40,6 +40,7 @@ export type HandledStateOrBindingTag =
 	| 'callout'
 	| 'cursor'
 	| 'assign'
+	| 'mock'
 	| 'capture'
 	| 'echo';
 
@@ -193,35 +194,90 @@ export function buildRhizomeStateTagStep(
 				lead: `**Select output in editor**: ${headerCode} (${pipe.summary}; ${modeDetail})${cursorBadge}.`,
 			};
 		}
-		case 'assign': {
-			const aTag = tpl as unknown as { readonly key?: string; readonly value?: unknown };
-			const varKey = aTag.key ?? 'var';
-			const rhsRaw = tagArgs.includes('=')
-				? tagArgs.slice(tagArgs.indexOf('=') + 1).trim()
-				: tagArgs;
-			checkLiveCodeblockOneTimeGlobalReads(rhsRaw, ctx);
-			scopeState.callerLocals.add(varKey);
-			const derivedQuery = extractDrivingQueryName(rhsRaw, scopeState.localQueryVarMap);
-			if (derivedQuery !== null) scopeState.localQueryVarMap.set(varKey, derivedQuery);
-			else scopeState.localQueryVarMap.delete(varKey);
-			const pipe = explainLiquidPipelineStages(aTag.value, rhsRaw, ctx.concepts);
-			if (pipe.shouldEmitCodeChunk('assign')) {
+		case 'assign':
+		case 'mock': {
+			const bTag = tpl as unknown as {
+				readonly entries?: ReadonlyArray<{
+					readonly expr: unknown;
+					readonly rawExpr: string;
+					readonly canonicalVarPath: string | null;
+					readonly staticSegments: readonly string[] | null;
+				}>;
+			};
+			const entries = bTag.entries ?? [];
+			const isMock = tagName === 'mock';
+			for (const entry of entries) {
+				checkLiveCodeblockOneTimeGlobalReads(entry.rawExpr, ctx);
+				const root = entry.staticSegments?.[0];
+				if (!isMock && root) {
+					scopeState.callerLocals.add(root);
+					const derivedQ = extractDrivingQueryName(
+						entry.rawExpr,
+						scopeState.localQueryVarMap,
+					);
+					if (derivedQ !== null && entry.staticSegments?.length === 1) {
+						scopeState.localQueryVarMap.set(root, derivedQ);
+					} else if (entry.staticSegments?.length === 1) {
+						scopeState.localQueryVarMap.delete(root);
+					}
+				}
+			}
+			if (entries.length === 1) {
+				const single = entries[0]!;
+				const varKey = single.canonicalVarPath ?? single.rawExpr;
+				const derivedQuery = extractDrivingQueryName(
+					single.rawExpr,
+					scopeState.localQueryVarMap,
+				);
+				const pipe = explainLiquidPipelineStages(single.expr, single.rawExpr, ctx.concepts);
+				const verbLead = isMock
+					? `**Mock preview input ${formatInlineCode(varKey)}**`
+					: `**Save into ${formatInlineCode(varKey)}**`;
+				const mockTail = isMock
+					? '; active only when previewing this partial or layout standalone (skipped during caller renders)'
+					: '';
+				if (pipe.shouldEmitCodeChunk('assign')) {
+					return {
+						lead: `${verbLead}${mockTail}:`,
+						blocks: [
+							{
+								kind: 'code',
+								snippet: `{% ${tagName} ${tagArgs} %}`,
+								language: 'liquid',
+							},
+							{
+								kind: 'ordered-list',
+								items: pipe.buildStageItems(
+									true,
+									formatQueryNotesHint(derivedQuery, ctx.metricsByName),
+								),
+							},
+						],
+					};
+				}
 				return {
-					lead: `**Save into ${formatInlineCode(varKey)}**:`,
-					blocks: [
-						{ kind: 'code', snippet: `{% assign ${tagArgs} %}`, language: 'liquid' },
-						{
-							kind: 'ordered-list',
-							items: pipe.buildStageItems(
-								true,
-								formatQueryNotesHint(derivedQuery, ctx.metricsByName),
-							),
-						},
-					],
+					lead: `${verbLead}: Sets ${formatInlineCode(varKey)} (${pipe.summary}${mockTail}).`,
 				};
 			}
+			const names = entries
+				.map((e) => formatInlineCode(e.canonicalVarPath ?? e.rawExpr))
+				.join(', ');
+			const multiLead = isMock
+				? `**Mock preview inputs (${names || headerCode})** (standalone preview only; skipped during caller renders):`
+				: `**Save into ${names || headerCode}**:`;
 			return {
-				lead: `**Save into ${formatInlineCode(varKey)}**: Sets ${formatInlineCode(varKey)} (${pipe.summary}).`,
+				lead: multiLead,
+				blocks: [
+					{ kind: 'code', snippet: `{% ${tagName} ${tagArgs} %}`, language: 'liquid' },
+					{
+						kind: 'ordered-list',
+						items: entries.map((e) => {
+							const p = explainLiquidPipelineStages(e.expr, e.rawExpr, ctx.concepts);
+							const k = formatInlineCode(e.canonicalVarPath ?? e.rawExpr);
+							return { lead: `Sets ${k} (${p.summary}).` };
+						}),
+					},
+				],
 			};
 		}
 		case 'capture': {

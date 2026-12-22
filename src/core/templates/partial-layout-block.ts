@@ -4,13 +4,94 @@ import {
 	type ResolvedTemplateFolders,
 	resolveTemplateFolders,
 } from './folder-paths';
-import { offsetRangeToSourceSpan } from './query-tag';
 import {
 	extractTopLevelRhizomeBlocks,
 	findYamlFrontmatterEndLine,
 	type TopLevelRhizomeBlock,
 } from './template-blocks';
 import type { TemplateDiagnostic, TemplateFolderConfig } from './types';
+
+/** Builds a 0-based line-start offset table for `O(log L)` span lookups across `source`. */
+export function buildSourceLineStarts(source: string): readonly number[] {
+	const starts = [0];
+	for (let i = 0; i < source.length; i++) {
+		const ch = source.charCodeAt(i);
+		if (ch === 13) {
+			if (i + 1 < source.length && source.charCodeAt(i + 1) === 10) i++;
+			starts.push(i + 1);
+		} else if (ch === 10) {
+			starts.push(i + 1);
+		}
+	}
+	return starts;
+}
+
+/** Resolves a 1-based `SourceSpan` in `O(log L)` using a prebuilt `lineStarts` table. */
+export function offsetRangeFromLineStarts(
+	sourceLength: number,
+	lineStarts: readonly number[],
+	startOffset: number,
+	endOffset: number,
+): SourceSpan {
+	const clampedStart = Math.max(0, Math.min(sourceLength, startOffset));
+	const clampedEnd = Math.max(clampedStart, Math.min(sourceLength, endOffset));
+	let lo = 0;
+	let hi = lineStarts.length - 1;
+	while (lo < hi) {
+		const mid = (lo + hi + 1) >> 1;
+		if (lineStarts[mid]! <= clampedStart) lo = mid;
+		else hi = mid - 1;
+	}
+	return Object.freeze({
+		startOffset: clampedStart,
+		endOffset: clampedEnd,
+		startLine: lo + 1,
+		startColumn: clampedStart - lineStarts[lo]! + 1,
+	});
+}
+
+/** Computes a 1-based `SourceSpan` from 0-based `[startOffset, endOffset)` character offsets in `source`. */
+export function offsetRangeToSourceSpan(
+	source: string,
+	startOffset: number,
+	endOffset: number,
+): SourceSpan {
+	const clampedStart = Math.max(0, Math.min(source.length, startOffset));
+	const clampedEnd = Math.max(clampedStart, Math.min(source.length, endOffset));
+	let line = 1;
+	let lastLineStart = 0;
+	for (let i = 0; i < clampedStart; i++) {
+		const ch = source.charCodeAt(i);
+		if (ch === 13) {
+			if (i + 1 < clampedStart && source.charCodeAt(i + 1) === 10) i++;
+			line++;
+			lastLineStart = i + 1;
+		} else if (ch === 10) {
+			line++;
+			lastLineStart = i + 1;
+		}
+	}
+	return Object.freeze({
+		startOffset: clampedStart,
+		endOffset: clampedEnd,
+		startLine: line,
+		startColumn: clampedStart - lastLineStart + 1,
+	});
+}
+
+export function disallowedPartialOrLayoutQueryDiagnostic(
+	headerSpan: SourceSpan,
+	file: string | null = null,
+): TemplateDiagnostic {
+	return Object.freeze({
+		code: 'TEMPLATE_SYNTAX_ERROR',
+		severity: 'error',
+		issue: "'{% query %}' is not allowed inside partials or layouts; partials and layouts are presentation-only.",
+		hint: "Declare '{% query <name> %}' in the root note or template and pass 'query.<name>' via '{% render %}' / '{% layout %}', or publish shared vault results with '{% export %}' and read '@import.<path>'.",
+		span: headerSpan,
+		file,
+	});
+}
 
 export type PartialOrLayoutKind = 'partial' | 'layout';
 export type PartialOrLayoutBlockFailureReason =

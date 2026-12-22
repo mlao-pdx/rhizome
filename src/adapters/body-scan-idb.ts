@@ -2,7 +2,7 @@ import type { ExtractedTaskInput, ScannedExportedCodeblock } from '@core/scanner
 import type { InlinePropertyInput } from '@core/search';
 import { getDefaultIdbFactory, IdbConnection } from './idb-connection';
 
-export const SCANNER_SCHEMA_VERSION = 6;
+export const SCANNER_SCHEMA_VERSION = 7;
 export const BODY_SCAN_STORE_NAME = 'body_text_cache';
 export const PROSE_INDEX_STORE_NAME = 'prose_index_cache';
 

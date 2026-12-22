@@ -72,50 +72,6 @@ export function splitTopLevelTagItems(
 	return items;
 }
 
-export function findTopLevelTrailingAsIndex(rawItem: string): number {
-	let quote: '"' | "'" | null = null;
-	let escaped = false;
-	let parenDepth = 0;
-	let bracketDepth = 0;
-	let inTilde = false;
-	let lastAsIdx = -1;
-
-	for (let i = 0; i < rawItem.length; i++) {
-		const ch = rawItem[i]!;
-		if (quote !== null) {
-			if (escaped) escaped = false;
-			else if (ch === '\\') escaped = true;
-			else if (ch === quote) quote = null;
-			continue;
-		}
-		if (ch === '"' || ch === "'") {
-			quote = ch;
-			continue;
-		}
-		if (ch === '~' && rawItem[i + 1] !== '~' && (i === 0 || rawItem[i - 1] !== '~')) {
-			inTilde = !inTilde;
-			continue;
-		}
-		if (inTilde) continue;
-		if (ch === '(') parenDepth++;
-		else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
-		else if (ch === '[') bracketDepth++;
-		else if (ch === ']') bracketDepth = Math.max(0, bracketDepth - 1);
-		else if (
-			parenDepth === 0 &&
-			bracketDepth === 0 &&
-			ch === 'a' &&
-			rawItem[i + 1] === 's' &&
-			(i === 0 || /\s/.test(rawItem[i - 1]!)) &&
-			i + 2 < rawItem.length &&
-			/\s/.test(rawItem[i + 2]!)
-		) {
-			lastAsIdx = i;
-		}
-	}
-	return lastAsIdx;
-}
-
 export function assignNestedVarPath(
 	bottom: Record<string, unknown>,
 	varSegments: readonly string[],

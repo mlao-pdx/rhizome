@@ -260,7 +260,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		const validTemplate = [
 			"{% layout 'frame' %}",
 			'{% query tasks %}#task{% endquery %}',
-			'{% render "row", label: "Tasks", count: query.tasks.size %}',
+			'{% render "row", "Tasks" as label, query.tasks.size as count %}',
 		].join('\n');
 
 		const okRes = await renderRhizomeTemplate(validTemplate, {
@@ -293,7 +293,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 				readTemplateFile,
 			});
 			expect(blockedRes.ok).toBe(false);
-			expect(blockedRes.diagnostics[0]?.code).toBe('TEMPLATE_RENDER_ERROR');
+			expect(blockedRes.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
 			expect(blockedRes.markdown).not.toContain('Should never be accessible');
 			expect(blockedRes.markdown).not.toContain('Secret log body');
 		}
@@ -302,37 +302,36 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			runQueries,
 			readTemplateFile,
 		});
-		expect(nestedQueryInPartial.ok).toBe(true);
-		expect(nestedQueryInPartial.queries).toHaveLength(1);
-		expect(nestedQueryInPartial.queries[0]?.name).toBe('inner');
-		expect(nestedQueryInPartial.queries[0]?.file).toBe('Rhizome/partials/nested-query.md');
-		expect(nestedQueryInPartial.markdown).toContain('Inner=1');
+		expect(nestedQueryInPartial.ok).toBe(false);
+		expect(
+			nestedQueryInPartial.diagnostics.some(
+				(d) =>
+					d.code === 'TEMPLATE_SYNTAX_ERROR' &&
+					d.file === 'Rhizome/partials/nested-query.md',
+			),
+		).toBe(true);
 	});
 
-	it('supports multi-level (3+ deep) partials and layouts with {% query %} blocks, query body masking, flat {{ query.<name> }} namespace, and file-accurate query error provenance', async () => {
+	it('supports multi-level (3+ deep) partials and layouts reading root {% query %} blocks, query body masking, flat {{ query.<name> }} namespace, and root-only query provenance', async () => {
 		const mockVaultFiles: Record<string, string> = {
 			'Rhizome/layouts/outer-layout.md': [
 				'```rhizome',
-				'{%- query layoutQ -%}#layout file.basename contains "{{masked"{%- endquery -%}',
 				'LAYOUT[{{ query.layoutQ.first.file.basename }}|{{ query.leafQ.first.file.basename }}]:',
 				'{% block %}{% endblock %}',
 				'```',
 			].join('\n'),
 			'Rhizome/partials/level1.md': [
 				'```rhizome',
-				'{%- query p1Q -%}#p1{%- endquery -%}',
-				'L1({{ query.p1Q.size }})->{% render "level2", passedFromRoot: rootVal %}',
+				'L1({{ query.p1Q.size }})->{% render "level2", rootVal as passedFromRoot %}',
 				'```',
 			].join('\n'),
 			'Rhizome/partials/level2.md': [
 				'```rhizome',
-				'{%- query p2Q, cutoff: 500 -%}#p2{%- endquery -%}',
 				'L2({{ passedFromRoot }},{{ query.p2Q.size }})->{% render "level3" %}',
 				'```',
 			].join('\n'),
 			'Rhizome/partials/level3.md': [
 				'```rhizome',
-				'{%- query leafQ -%}#leaf{%- endquery -%}',
 				'L3(root={{ query.rootQ.size }},layout={{ query.layoutQ.size }},p1={{ query.p1Q.size }})',
 				'```',
 			].join('\n'),
@@ -356,7 +355,11 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		const rootSource = [
 			"{% layout 'outer-layout' %}",
 			'{%- query rootQ -%}#root{%- endquery -%}',
-			'{% render "level1", rootVal: "hello" %}',
+			'{%- query layoutQ -%}#layout file.basename contains "{{masked"{%- endquery -%}',
+			'{%- query p1Q -%}#p1{%- endquery -%}',
+			'{%- query p2Q, cutoff: 500 -%}#p2{%- endquery -%}',
+			'{%- query leafQ -%}#leaf{%- endquery -%}',
+			'{% render "level1", "hello" as rootVal %}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(rootSource, {
@@ -368,17 +371,17 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(runQueries).toHaveBeenCalledTimes(1);
 		expect(capturedBatches[0]).toEqual({
 			rootQ: '#root',
+			layoutQ: '#layout file.basename contains "{{masked"',
 			p1Q: '#p1',
 			p2Q: '#p2',
 			leafQ: '#leaf',
-			layoutQ: '#layout file.basename contains "{{masked"',
 		});
 		expect(res.queries.map((q) => ({ name: q.name, file: q.file }))).toEqual([
 			{ name: 'rootQ', file: null },
-			{ name: 'p1Q', file: 'Rhizome/partials/level1.md' },
-			{ name: 'p2Q', file: 'Rhizome/partials/level2.md' },
-			{ name: 'leafQ', file: 'Rhizome/partials/level3.md' },
-			{ name: 'layoutQ', file: 'Rhizome/layouts/outer-layout.md' },
+			{ name: 'layoutQ', file: null },
+			{ name: 'p1Q', file: null },
+			{ name: 'p2Q', file: null },
+			{ name: 'leafQ', file: null },
 		]);
 		expect(res.markdown).toContain('LAYOUT[LayoutDoc|LeafDoc]:');
 		expect(res.markdown).toContain('L1(2)->');
@@ -392,9 +395,12 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			readTemplateFile,
 		});
 		expect(errRes.ok).toBe(false);
-		expect(errRes.diagnostics[0]?.code).toBe('SYNTAX_ERROR');
-		expect(errRes.diagnostics[0]?.file).toBe('Rhizome/partials/level3.md');
-		expect(errRes.markdown).toContain("in 'Rhizome/partials/level3.md'");
+		expect(
+			errRes.diagnostics.some(
+				(d) =>
+					d.code === 'TEMPLATE_SYNTAX_ERROR' && d.file === 'Rhizome/partials/level3.md',
+			),
+		).toBe(true);
 	});
 
 	it('handles diamond partial inclusion and {% render %} inside {% for %} loops without false DUPLICATE_QUERY_NAME errors', async () => {
@@ -402,7 +408,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			'Rhizome/partials/branch-a.md': '```rhizome\nA[{% render "shared-leaf" %}]\n```',
 			'Rhizome/partials/branch-b.md': '```rhizome\nB[{% render "shared-leaf.md" %}]\n```',
 			'Rhizome/partials/shared-leaf.md':
-				'```rhizome\n{%- query sharedQ -%}#shared{%- endquery -%}{{ label | default: "leaf" }}={{ query.sharedQ.size }}\n```',
+				'```rhizome\n{{ label | default: "leaf" }}={{ query.sharedQ.size }}\n```',
 		};
 
 		const readTemplateFile = vi.fn(
@@ -413,9 +419,10 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		}));
 
 		const template = [
+			'{% query sharedQ %}#shared{% endquery %}',
 			'{% render "branch-a" %}',
 			'{% render "branch-b" %}',
-			'{% for idx in (1..3) %}{% render "shared-leaf", label: idx %};{% endfor %}',
+			'{% for idx in (1..3) %}{% render "shared-leaf", idx as label %};{% endfor %}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(template, {
@@ -426,6 +433,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(res.ok).toBe(true);
 		expect(res.queries).toHaveLength(1);
 		expect(res.queries[0]?.name).toBe('sharedQ');
+		expect(res.queries[0]?.file).toBeNull();
 		expect(runQueries).toHaveBeenCalledTimes(1);
 		expect(readTemplateFile).toHaveBeenCalledTimes(3);
 		expect(res.markdown).toContain('A[leaf=2]');
@@ -433,7 +441,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(res.markdown).toContain('1=2;2=2;3=2;');
 	});
 
-	it('detects DUPLICATE_QUERY_NAME across root and partials or across two partials with file-accurate caret snippets', async () => {
+	it('detects DUPLICATE_QUERY_NAME across root codeblocks and rejects {% query %} inside partials with file-accurate diagnostics', async () => {
 		const mockVaultFiles: Record<string, string> = {
 			'Rhizome/partials/p-one.md':
 				'```rhizome\nLine 1\n{% query dup %}tag:one{% endquery %}\n```',
@@ -445,27 +453,34 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		);
 		const runQueries = vi.fn(async () => ({}));
 
-		const rootVsPartial = await renderRhizomeTemplate(
-			'{% query dup %}tag:root{% endquery %}\n{% render "p-one" %}',
+		const rootDup = await renderRhizomeTemplate(
+			'Root line 1\n{% query dup %}tag:a{% endquery %}\n{% query dup %}tag:b{% endquery %}',
 			{ runQueries, readTemplateFile },
 		);
-		expect(rootVsPartial.ok).toBe(false);
-		expect(rootVsPartial.diagnostics).toHaveLength(1);
-		expect(rootVsPartial.diagnostics[0]?.code).toBe('DUPLICATE_QUERY_NAME');
-		expect(rootVsPartial.diagnostics[0]?.file).toBe('Rhizome/partials/p-one.md');
-		expect(rootVsPartial.diagnostics[0]?.span?.startLine).toBe(2);
-		expect(rootVsPartial.markdown).toContain('‼️{% query dup %}‼️tag:one{% endquery %}');
+		expect(rootDup.ok).toBe(false);
+		expect(rootDup.diagnostics).toHaveLength(1);
+		expect(rootDup.diagnostics[0]?.code).toBe('DUPLICATE_QUERY_NAME');
+		expect(rootDup.diagnostics[0]?.file).toBeNull();
+		expect(rootDup.diagnostics[0]?.span?.startLine).toBe(3);
+		expect(rootDup.markdown).toContain('‼️{% query dup %}‼️tag:b{% endquery %}');
 		expect(runQueries).not.toHaveBeenCalled();
 
-		const partialVsPartial = await renderRhizomeTemplate(
-			'{% render "p-one" %}\n{% render "p-two" %}',
-			{ runQueries, readTemplateFile },
-		);
-		expect(partialVsPartial.ok).toBe(false);
-		expect(partialVsPartial.diagnostics).toHaveLength(1);
-		expect(partialVsPartial.diagnostics[0]?.code).toBe('DUPLICATE_QUERY_NAME');
-		expect(partialVsPartial.diagnostics[0]?.file).toBe('Rhizome/partials/p-two.md');
-		expect(partialVsPartial.diagnostics[0]?.span?.startLine).toBe(3);
+		for (const [partial, file] of [
+			['p-one', 'Rhizome/partials/p-one.md'],
+			['p-two', 'Rhizome/partials/p-two.md'],
+		] as const) {
+			const partialQueryRes = await renderRhizomeTemplate(`{% render "${partial}" %}`, {
+				runQueries,
+				readTemplateFile,
+			});
+			expect(partialQueryRes.ok).toBe(false);
+			expect(
+				partialQueryRes.diagnostics.some(
+					(d) => d.code === 'TEMPLATE_SYNTAX_ERROR' && d.file === file,
+				),
+			).toBe(true);
+			expect(runQueries).not.toHaveBeenCalled();
+		}
 	});
 
 	it('detects circular partial/layout references during Pass 1 and rejects dynamic filenames and retired tags', async () => {
@@ -490,7 +505,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		);
 
 		const dynamicRender = await renderRhizomeTemplate(
-			"{% assign p = 'row' %}\n{% render p %}",
+			"{% assign 'row' as p %}\n{% render p %}",
 			{ runQueries },
 		);
 		expect(dynamicRender.ok).toBe(false);
@@ -508,8 +523,8 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			['{% unless flag %}x{% endunless %}', '{% if not (...) %}'],
 			['{% comment %}hidden{% endcomment %}', '{% # ... %}'],
 			['{% rhizome\n  comment\n  hidden\n  endcomment\n%}', '{% # ... %}'],
-			['{% render "card", for: items as note %}', '{% for note in items %}'],
-			['{% render "card", x: 1 as alias %}', "Pass named parameters directly as 'x: 1'"],
+			['{% render "card" for items as note %}', '{% for item in items %}'],
+			['{% render "card", x: 1 as alias %}', '1 as x'],
 			['{{ @this.file.basename }}', "Use 'this' instead of '@this'"],
 			['{{ @query.tasks }}', "Use 'query.<name>' instead of '@query.<name>'"],
 			['{% tablerow x in (1..2) %}{{ x }}{% endtablerow %}', 'retired'],
@@ -521,7 +536,8 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			const retiredRes = await renderRhizomeTemplate(retiredTpl, { runQueries });
 			expect(retiredRes.ok, `Expected '${retiredTpl}' to fail`).toBe(false);
 			expect(retiredRes.diagnostics[0]?.code).toBe('TEMPLATE_SYNTAX_ERROR');
-			expect(retiredRes.diagnostics[0]?.hint ?? '').toContain(expectedHint);
+			const diag = retiredRes.diagnostics[0];
+			expect(`${diag?.issue ?? ''} ${diag?.hint ?? ''}`).toContain(expectedHint);
 		}
 	});
 
@@ -569,7 +585,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			'Block: {{ this.blocks.first }}',
 			'Backlinks: {% for b in this.backlinks %}{{ b.path }}={{ b.count }};{% endfor %}',
 			'Backlinks table: {{ this.backlinks | table }}',
-			'Query items: {% for note in query.myFirstQuery %}{% render "card", note: note, idx: @loop.index, len: @loop.length %}{% endfor %}',
+			'Query items: {% for note in query.myFirstQuery %}{% render "card", note as note, @loop.index as idx, @loop.length as len %}{% endfor %}',
 			'Hidden host in query: {{ query["◊host"] | default: "HIDDEN" }}',
 			'Env: {{ @vault }} | {{ @tz }} | {{ @language }} | mac={{ @platform.isMacOS }} | mobile={{ @platform.isMobile }}',
 		].join('\n');
@@ -627,10 +643,10 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 				'    cutoff: 2',
 				'    #task .status == "open"',
 				'  endquery',
-				'  assign activeItems = query.tasks',
+				'  assign (query.tasks',
 				'    # comment before leading pipe continuation',
 				'    | where: (properties.priority >= 2)',
-				'    | sort: file.basename asc',
+				'    | sort: file.basename asc) as activeItems',
 				'  frontmatter',
 				'    "Sprint Plan" as title,',
 				'    # comment after trailing comma continuation',
@@ -661,18 +677,18 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 
 	it('enforces @* and reserved this/query write protection on assign, capture, for, render, and query tags in Pass 1', async () => {
 		for (const bad of [
-			'{% assign this = "spoof" %}',
-			'{% assign query = "spoof" %}',
-			'{% assign @custom = 1 %}',
+			'{% assign "spoof" as this %}',
+			'{% assign "spoof" as query %}',
+			'{% assign 1 as @custom %}',
 			'{% capture this %}x{% endcapture %}',
 			'{% capture query %}x{% endcapture %}',
 			'{% capture @buf %}x{% endcapture %}',
 			'{% for this in (1..2) %}{{ this }}{% endfor %}',
 			'{% for query in (1..2) %}{{ query }}{% endfor %}',
 			'{% for @x in (1..2) %}{{ @x }}{% endfor %}',
-			'{% render "row", this: 1 %}',
-			'{% render "row", query: 1 %}',
-			'{% render "row", @x: 1 %}',
+			'{% render "row", 1 as this %}',
+			'{% render "row", 1 as query %}',
+			'{% render "row", 1 as @x %}',
 			'{% query this %}#work{% endquery %}',
 			'{% query query %}#work{% endquery %}',
 			'{% query @bad %}#work{% endquery %}',
@@ -739,7 +755,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			'fmt_today={{ @today | date: "YYYY/MM/DD" }}',
 			'fmt_str_now={{ "@now" | date: "YYYY-MM-DD HH:mm" }}',
 			'fmt_preset_med={{ @today | date: "medium" }}',
-			'where_today={% assign matching = query.notes | where: (file.created in @today) %}{% for m in matching %}{{ m.file.basename }}{% endfor %}',
+			'where_today={% assign (query.notes | where: (file.created in @today)) as matching %}{% for m in matching %}{{ m.file.basename }}{% endfor %}',
 			'cmp_created_today={% if this.file.created in @today %}YES{% else %}NO{% endif %}',
 			'cmp_created_yesterday={% if this.file.created > @yesterday %}YES{% else %}NO{% endif %}',
 			'cmp_created_tomorrow={% if this.file.created < @tomorrow %}YES{% else %}NO{% endif %}',
@@ -863,7 +879,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		}
 
 		const lenientRes = await renderRhizomeTemplate(
-			'{% assign emptyStr = "" %}[{% for x in (missingA..missingB) %}{{ x }}{% endfor %}][{% for x in (emptyStr..2) %}{{ x }}{% endfor %}][{% for x in (false..2) %}{{ x }}{% endfor %}]',
+			'{% assign "" as emptyStr %}[{% for x in (missingA..missingB) %}{{ x }}{% endfor %}][{% for x in (emptyStr..2) %}{{ x }}{% endfor %}][{% for x in (false..2) %}{{ x }}{% endfor %}]',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: {
@@ -959,8 +975,8 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		const refMs = Date.UTC(2026, 9, 31, 8, 39, 0, 0);
 		const res = await renderRhizomeTemplate(
 			[
-				'{% assign tz = "Not/AZone" %}',
-				'{% assign now = "custom-now" %}',
+				'{% assign "Not/AZone" as tz %}',
+				'{% assign "custom-now" as now %}',
 				'range={{ "@yesterday".."@tomorrow" }}',
 				'fmt={{ @today | date: "YYYY-MM-DD" }}',
 				'user_tz={{ tz }}',
@@ -1041,7 +1057,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 			[
 				'{%- query notes -%}#note{%- endquery -%}',
 				'append={{ "Note: " | append: (this.file.basename | upper) }}',
-				'{% assign a = 3 %}{% assign b = 5 %}',
+				'{% assign 3 as a %}{% assign 5 as b %}',
 				'nested={{ ((a + 1) * (b - 1)) }}',
 				'for_sorted={% for n in (query.notes | sort: file.basename) %}{{ n.file.basename }};{% endfor %}',
 				'if_cond={% if (this.file.basename | lower) == "readme" %}matched{% else %}nope{% endif %}',
@@ -1108,7 +1124,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 				'm_default={{ this.file.modified | date }}',
 				'invalid_m={{ "not-a-date" | date: "YYYY-MM-DD" }}',
 				'nil_m={{ this.properties.missing | date: "YYYY-MM-DD" }}',
-				'pick_m={% assign rows = query.notes | pick: file.basename as name, (file.modified | date: "YYYY-MM-DD") as mod %}{% for r in rows %}{{ r.name }}:{{ r.mod }};{% endfor %}',
+				'pick_m={% assign (query.notes | pick: file.basename as name, (file.modified | date: "YYYY-MM-DD") as mod) as rows %}{% for r in rows %}{{ r.name }}:{{ r.mod }};{% endfor %}',
 			].join('\n'),
 			{
 				runQueries: async () => ({
@@ -1333,18 +1349,19 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(betaIdx).toBeGreaterThan(alphaIdx);
 		expect(zebraIdx).toBeGreaterThan(betaIdx);
 
-		const partialSource = "{% render 'row-query' %}{{ query.shared.size }}";
+		const partialSource =
+			"{% query shared, cutoff: 2 %}#s{% endquery %}{% render 'row-query' %}{{ query.shared.size }}";
 		const partialRes = await renderRhizomeTemplate(partialSource, {
 			runQueries: async () => ({ shared: [1, 2, 3] }),
 			readTemplateFile: async (path) =>
 				path === 'Rhizome/partials/row-query.md'
-					? 'Prose doc line\n```rhizome\n{% query shared, cutoff: 2 %}#s{% endquery %}\n```'
+					? '```rhizome\n{{ query.shared.size }}\n```'
 					: null,
 			runtimeContext: { sourcePath: 'Host.md' },
 		});
 		expect(partialRes.ok).toBe(true);
 		expect(partialRes.markdown).toContain(
-			'> Defined in [[Rhizome/partials/row-query.md]] (line 3).',
+			'> Defined inline in this codeblock in [[Host.md]] (line 1).',
 		);
 
 		const nearLimitBody = 'a'.repeat(MAX_TEMPLATE_OUTPUT_CHARS - 50);
@@ -1552,7 +1569,7 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		// Reading `@input.*` outside `{% block %}` under an interactive layout emits non-fatal warning AND still renders ok: true in dynamicCodeblock!
 		const outsideBlockSrc = [
 			"{% layout 'interactive' %}",
-			'{% assign early = @input.title %}',
+			'{% assign @input.title as early %}',
 			'{% block body %}Body:{{ @input.title | default: "EmptyInDynamic" }}{% endblock %}',
 		].join('\n');
 		const warnRes = await renderRhizomeTemplate(outsideBlockSrc, {

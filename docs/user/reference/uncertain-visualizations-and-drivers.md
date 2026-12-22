@@ -17,7 +17,7 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 ````markdown
 ```rhizome
-{%- assign launch = 2027-03-01 + ~8d, 14d, 26d~ -%}
+{%- assign (2027-03-01 + ~8d, 14d, 26d~) as launch -%}
 - **Forecast window:** {{ launch }}
 - **Hits March 20 target:** {{ launch <= 2027-03-20 }}
 ```
@@ -50,9 +50,8 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 ````markdown
 ```rhizome
-{%- assign backend = ~4d, 7d, 14d~ -%}
-{%- assign qa = ~2d, 3d, 8d~ -%}
-{%- assign shipDate = 2027-03-01 + backend + qa -%}
+{%- assign ~4d, 7d, 14d~ as backend, ~2d, 3d, 8d~ as qa -%}
+{%- assign (2027-03-01 + backend + qa) as shipDate -%}
 {{ shipDate | plot: target: 2027-03-18, title: "Spring release forecast" }}
 ```
 ````
@@ -103,7 +102,7 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 {%- query items -%}
   #work
 {%- endquery -%}
-{%- assign totalDays = query.items | sum: .days -%}
+{%- assign (query.items | sum: .days) as totalDays -%}
 {{ (totalDays <= 18d) | drivers: top: 5 }}
 ```
 ````
@@ -135,7 +134,7 @@ Block-level `{% if %}` tags with uncertain conditions (`0% < odds < 100%`) emit 
 
 ````markdown
 ```rhizome
-{%- assign finish = 2027-03-01 + ~6d, 10d, 22d~ -%}
+{%- assign (2027-03-01 + ~6d, 10d, 22d~) as finish -%}
 {% if finish <= 2027-03-18 %}
 Ready for the March review window.
 {% else %}

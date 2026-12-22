@@ -245,7 +245,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 
 	it('preserves standard Liquid {% if %} truthiness on empty strings/arrays and bounds compiledSelectorCache LRU', async () => {
 		const ifTpl = [
-			'{% assign emptyStr = "" %}{% assign emptyArr = [] %}',
+			'{% assign "" as emptyStr %}{% assign [] as emptyArr %}',
 			'{% if emptyStr %}S1{% endif %}',
 			'{% if emptyStr and true %}S2{% endif %}',
 			'{% if emptyStr or false %}S3{% endif %}',

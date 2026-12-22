@@ -5,16 +5,22 @@ import {
 	resolveCodeBlockAuthoringFolderKind,
 	type ResolvedDocumentBlockCapabilityEntry,
 	resolveDocumentCodeBlockCapabilities,
+	type ResolveTargetContractFn,
+	type TargetContractLookupResult,
 	type TemplateFolderConfig,
 } from '@core/templates';
+import {
+	createSnapshotTargetContractResolver,
+	formatOpenEditorsContractSig,
+} from './codeblock-contract-mirror';
 import { isDoNotIndexFile } from './template-session';
 
 export type { ResolvedDocumentBlockCapabilityEntry };
 
 /**
  * Maintains an always-warm synchronous in-memory mirror of `.md` files inside
- * `<rhizomeFolder>/{partials,layouts}` so CodeMirror 6 fence decorations and collapsed Live Preview
- * embeds can evaluate transitive `{% target %}` capabilities without disk I/O on keystrokes.
+ * `<rhizomeFolder>/{partials,layouts}` so CodeMirror 6 fence decorations, call-site lints, and
+ * collapsed Live Preview embeds can evaluate partial/layout metadata without disk I/O on keystrokes.
  */
 export class AuthoringCapabilityStore {
 	private readonly fileTexts = new Map<string, string>();
@@ -22,6 +28,7 @@ export class AuthoringCapabilityStore {
 		string,
 		readonly ResolvedDocumentBlockCapabilityEntry[]
 	>(64);
+	private readonly contractCache = new BoundedLruMap<string, TargetContractLookupResult>(256);
 	private readonly embedListeners = new Set<(targetHostPath: string | null) => void>();
 	private fileRevision = 0;
 
@@ -36,10 +43,6 @@ export class AuthoringCapabilityStore {
 		return this.fileRevision;
 	}
 
-	/**
-	 * Subscribes a collapsed Live Preview embed listener to capability updates (`targetHostPath === null`
-	 * broadcasts to all mounted authoring embeds; a string path targets only that open note).
-	 */
 	subscribeEmbedRefresh(
 		listener: (targetHostPath: string | null) => void,
 		signal?: AbortSignal,
@@ -56,7 +59,6 @@ export class AuthoringCapabilityStore {
 		};
 	}
 
-	/** Notifies collapsed Live Preview embeds in `hostPath` (or all authoring embeds when `null`). */
 	notifyHostEditorChanged(hostPath: string | null): void {
 		if (hostPath !== null) {
 			const kind = resolveCodeBlockAuthoringFolderKind(hostPath, this.getFolderConfig());
@@ -80,6 +82,7 @@ export class AuthoringCapabilityStore {
 	private bumpRevision(): void {
 		this.fileRevision++;
 		this.docPlanCache.clear();
+		this.contractCache.clear();
 		this.onUpdate?.();
 		for (const listener of [...this.embedListeners]) {
 			listener(null);
@@ -100,7 +103,6 @@ export class AuthoringCapabilityStore {
 		return map;
 	}
 
-	/** Hydrates all existing partial and layout `.md` files in the vault in the background. */
 	async hydrateAll(signal?: AbortSignal): Promise<void> {
 		const files = this.app.vault
 			.getMarkdownFiles()
@@ -123,7 +125,6 @@ export class AuthoringCapabilityStore {
 		if (changed) this.bumpRevision();
 	}
 
-	/** Updates or evicts a cached partial/layout file entry on metadata change. */
 	ingestChangedFile(file: TFile, data?: string): void {
 		const norm = normalizePath(file.path);
 		if (!this.isPartialOrLayoutFile(norm)) {
@@ -149,14 +150,12 @@ export class AuthoringCapabilityStore {
 			.catch(() => {});
 	}
 
-	/** Evicts a deleted partial/layout file entry. */
 	deleteFile(path: string): void {
 		if (this.fileTexts.delete(normalizePath(path))) {
 			this.bumpRevision();
 		}
 	}
 
-	/** Rekeys or re-hydrates cached partial/layout entries across file or folder renames. */
 	renameFile(oldPath: string, newPath: string, file?: unknown): void {
 		const normOld = normalizePath(oldPath);
 		const normNew = normalizePath(newPath);
@@ -187,17 +186,16 @@ export class AuthoringCapabilityStore {
 		if (changed) this.bumpRevision();
 	}
 
-	/** Clears cached plans and re-hydrates when `rhizomeFolder` changes. */
 	handleFolderConfigChanged(signal?: AbortSignal): void {
 		this.fileTexts.clear();
 		this.bumpRevision();
 		void this.hydrateAll(signal);
 	}
 
-	/** Disposes cached file texts on plugin unload. */
 	clear(): void {
 		this.fileTexts.clear();
 		this.docPlanCache.clear();
+		this.contractCache.clear();
 		this.embedListeners.clear();
 	}
 
@@ -213,7 +211,6 @@ export class AuthoringCapabilityStore {
 		return openPartialEditors.get(norm) ?? this.fileTexts.get(norm) ?? null;
 	}
 
-	/** Reads a partial or layout file synchronously from open editors or the hydrated mirror. */
 	readPartialOrLayoutSync(vaultRelativePath: string): string | null {
 		return this.lookupPartialOrLayoutWithSnapshot(
 			vaultRelativePath,
@@ -221,16 +218,49 @@ export class AuthoringCapabilityStore {
 		);
 	}
 
-	/** Reads the live open editor text for `hostPath` when open, or `fallbackText` otherwise. */
+	/**
+	 * Snapshots open partial/layout editors once per analysis pass, returning the cache signature
+	 * and a lazy contract resolver that initializes only if `{% render %}` / `{% layout %}` is hit.
+	 */
+	prepareContractAnalysisPass(): {
+		readonly signature: string;
+		readonly resolveTargetContract: ResolveTargetContractFn;
+	} {
+		const openSnap = this.snapshotOpenEditorTexts(true);
+		const openSig = formatOpenEditorsContractSig(openSnap);
+		const signature =
+			openSig.length > 0 ? `${this.fileRevision}|${openSig}` : String(this.fileRevision);
+		let lazyResolver: ResolveTargetContractFn | null = null;
+		const resolveTargetContract: ResolveTargetContractFn = (kind, rawPath) => {
+			lazyResolver ??= createSnapshotTargetContractResolver({
+				revision: this.fileRevision,
+				folderCfg: this.getFolderConfig(),
+				openSnap,
+				precomputedOpenSig: openSig,
+				lookupText: (p) => this.lookupPartialOrLayoutWithSnapshot(p, openSnap),
+				cache: this.contractCache,
+			});
+			return lazyResolver(kind, rawPath);
+		};
+		return { signature, resolveTargetContract };
+	}
+
+	/** Creates a per-pass contract resolver sharing one open-editor snapshot across all call sites. */
+	createTargetContractResolver(): ResolveTargetContractFn {
+		return this.prepareContractAnalysisPass().resolveTargetContract;
+	}
+
+	/** Resolves the cached parameter contract for a target partial or layout synchronously with zero disk I/O. */
+	resolveTargetContract(kind: 'partial' | 'layout', rawPath: string): TargetContractLookupResult {
+		return this.prepareContractAnalysisPass().resolveTargetContract(kind, rawPath);
+	}
+
 	resolveLiveHostText(hostPath: string, fallbackText: string): string {
 		const norm = normalizePath(hostPath);
 		const openMap = this.snapshotOpenEditorTexts(false);
 		return openMap.get(norm) ?? fallbackText;
 	}
 
-	/**
-	 * Resolves the capability badge list for every top-level Rhizome block in `docText` at `hostPath`.
-	 */
 	resolveDocumentCapabilities(
 		hostPath: string | null | undefined,
 		docText: string,
@@ -266,9 +296,6 @@ export class AuthoringCapabilityStore {
 		return frozen;
 	}
 
-	/**
-	 * Resolves the capability badges for the codeblock whose opening fence sits at 0-based `fenceLineZeroBased`.
-	 */
 	resolveBlockCapabilitiesAtLine(
 		hostPath: string | null | undefined,
 		docText: string,

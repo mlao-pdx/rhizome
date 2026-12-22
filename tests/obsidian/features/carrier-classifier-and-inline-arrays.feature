@@ -22,7 +22,7 @@ Feature: Chunk 5.0 carrier-scoped classifiers, inline scalar arrays, and ordered
         {%- query notes -%}
           .bddSuite == "c50-carriers"
         {%- endquery -%}
-        {%- assign n = query.notes[0] -%}
+        {%- assign query.notes[0] as n -%}
         - fmCost={{ n.properties["bddCost (USD)"] }}|fmPipe={{ n.properties["bddChoice | Mode"] }}
         - dot={{ n.(bddDot \(USD\) > Q1) }}|bang={{ n.properties["bddBang | Flag"] }}|bare={{ n.(bddBare \(USD\) > Q2) }}
         - pair={{ n.((bddPairA | bddPairB) > review) | join: "," }}|dv={{ n.properties.bddDvFallback }}
@@ -151,7 +151,7 @@ Feature: Chunk 5.0 carrier-scoped classifiers, inline scalar arrays, and ordered
         {%- query docs -%}
           .bddSuite == "c50-concat"
         {%- endquery -%}
-        {%- assign ordered = query.docs | sort: file.basename -%}
+        {%- assign (query.docs | sort: file.basename) as ordered -%}
         {% for d in ordered %}- {{ d.file.basename }}: keys={% for pair in d.properties %}{% if pair[0] != "bddSuite" %}{{ pair[0] }}{% endif %}{% endfor %} vals={{ d.properties.bddcite | join: " -> " }}
         {% endfor %}
         ```

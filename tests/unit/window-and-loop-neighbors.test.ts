@@ -72,7 +72,7 @@ describe('| window, @prev / @next, and @loop.prev / @loop.next', () => {
 
 	it('exposes pure read-only @loop.prev and @loop.next in {% for %} and {% rhizome %} without advancing @loop.index or bloating JSON', async () => {
 		const source = [
-			'{% assign chapters = ["Ch 1", "Ch 2", "Ch 3"] %}',
+			'{% assign ["Ch 1", "Ch 2", "Ch 3"] as chapters %}',
 			'{%- for ch in chapters -%}',
 			'[{{ @loop.index }}:{{ @loop.prev | default: "NONE" }}->{{ ch }}->{{ @loop.next | default: "NONE" }}]',
 			'{%- endfor -%}',
@@ -97,12 +97,12 @@ describe('| window, @prev / @next, and @loop.prev / @loop.next', () => {
 		expect(res.markdown).toContain('+3 +5');
 	});
 
-	it('rejects arguments on | window and rejects {% assign @prev = ... %}', async () => {
+	it('rejects arguments on | window and rejects {% assign ... as @prev %}', async () => {
 		for (const bad of [
 			'{{ [1, 2] | window: 2 }}',
 			'{{ [1, 2] | window: size: 2 }}',
-			'{% assign @prev = 1 %}',
-			'{% assign @next = 1 %}',
+			'{% assign 1 as @prev %}',
+			'{% assign 1 as @next %}',
 		]) {
 			const res = await renderRhizomeTemplate(bad, { runQueries: async () => ({}) });
 			expect(res.ok, `Expected '${bad}' to fail`).toBe(false);

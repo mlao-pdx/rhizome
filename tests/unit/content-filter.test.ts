@@ -283,7 +283,7 @@ describe('| content filter — extraction, exclusions, re-leveling, enrichment, 
 		const res = await renderRhizomeTemplate(
 			[
 				'{% query scenes %}#scene{% endquery %}',
-				'{% assign enriched = query.scenes | content: "Prose" as extracted.prose, "Notes" as notes, exclude: ["title"] %}',
+				'{% assign (query.scenes | content: "Prose" as extracted.prose, "Notes" as notes, exclude: ["title"]) as enriched %}',
 				'{{ enriched | pick: file.basename as Scene, (extracted.prose | words | size) as Words, notes as Notes | table }}',
 			].join('\n'),
 			{

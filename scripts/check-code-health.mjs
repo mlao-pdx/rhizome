@@ -84,7 +84,7 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/rhizome-kernel-patches.ts': 710,
 	'src/core/templates/rhizome-tag.ts': 479,
 	'src/core/templates/spatial-filters.ts': 431,
-	'src/core/templates/template-analyzer.ts': 783,
+	'src/core/templates/template-analyzer.ts': 728,
 	'src/core/templates/template-blocks.ts': 648,
 	'src/core/templates/temporal-drop.ts': 466,
 	'src/core/templates/temporal-liquid-extensions.ts': 380,

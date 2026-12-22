@@ -171,7 +171,7 @@ describe('Exports and Imports property invariants (Chunk 5.5c)', () => {
 			.map((spec) => {
 				if (!spec) return '# Plain note\n';
 				const expr = spec.imp
-					? `@import.${spec.imp} + ${String(spec.salt)}`
+					? `(@import.${spec.imp} + ${String(spec.salt)})`
 					: String(spec.salt);
 				return `\`\`\`rhizome\n{% export ${expr} as ${spec.exp} %}\n\`\`\`\n`;
 			});

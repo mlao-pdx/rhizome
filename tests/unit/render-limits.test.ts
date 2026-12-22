@@ -73,7 +73,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			],
 		]);
 		const partialSource =
-			"{% query q %}#x{% endquery %}{% for item in query.q %}{% render 'row', val: item %}{% endfor %}";
+			"{% query q %}#x{% endquery %}{% for item in query.q %}{% render 'row', item as val %}{% endfor %}";
 		const partialRes = await renderRhizomeTemplate(partialSource, {
 			runQueries: async () => ({ q: items }),
 			readTemplateFile: async (p) => files.get(p) ?? null,
@@ -247,7 +247,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 	it('enforces active render budgets across staged frontmatter + Markdown and records AST telemetry & failing partial call stacks', async () => {
 		const bigText = 'm'.repeat(2_000_000);
 		const fmOverflowSource =
-			'{% query q %}#x{% endquery %}{% assign big = query.q[0] %}{% frontmatter big as body_copy %}{{ big }}';
+			'{% query q %}#x{% endquery %}{% assign query.q[0] as big %}{% frontmatter big as body_copy %}{{ big }}';
 
 		// Reactive template preview (`trigger: 'newNote', isReactive: true`) enforces 3.25 MiB
 		const reactivePreviewRes = await renderRhizomeTemplate(fmOverflowSource, {
@@ -320,8 +320,8 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 			'{% query q %}#x{% endquery %}',
 			'{% capture hidden %}{{ "ignored" }}{% endcapture %}',
 			'{% for x in query.q %}{{ x }}{% endfor %}',
-			"{% render 'row', val: 'ok', fail: false %}",
-			"{% render 'row', val: 'ok2', fail: false %}",
+			"{% render 'row', 'ok' as val, false as fail %}",
+			"{% render 'row', 'ok2' as val, false as fail %}",
 		].join('\n');
 		const parsed = await parseRhizomeTemplatePass1Async(
 			telemetrySource,
@@ -342,8 +342,8 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 
 		const fail2Source = [
 			'{% query q %}#x{% endquery %}',
-			"{% render 'row', val: 'ok', fail: false %}",
-			"{% render 'row', val: 'boom', fail: true %}",
+			"{% render 'row', 'ok' as val, false as fail %}",
+			"{% render 'row', 'boom' as val, true as fail %}",
 		].join('\n');
 		const parsed2 = await parseRhizomeTemplatePass1Async(
 			fail2Source,
@@ -452,15 +452,15 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		const files = new Map<string, string>([
 			[
 				'Rhizome/partials/probe.md',
-				'```rhizome\n{% assign isReactive = "shadowed-partial" %}{{ "p" | probe_reactive }}\n```',
+				'```rhizome\n{% assign "shadowed-partial" as isReactive %}{{ "p" | probe_reactive }}\n```',
 			],
 			[
 				'Rhizome/layouts/shell.md',
-				'```rhizome\n{% assign isReactive = "shadowed-layout" %}{{ "l" | probe_reactive }}:{% block %}{% endblock %}\n```',
+				'```rhizome\n{% assign "shadowed-layout" as isReactive %}{{ "l" | probe_reactive }}:{% block %}{% endblock %}\n```',
 			],
 		]);
 		const source =
-			"{% layout 'shell' %}{% assign isReactive = true %}{% capture isReactive %}cap{% endcapture %}{{ 'r' | probe_reactive }}:{% render 'probe' %}";
+			"{% layout 'shell' %}{% assign true as isReactive %}{% capture isReactive %}cap{% endcapture %}{{ 'r' | probe_reactive }}:{% render 'probe' %}";
 
 		for (const expectedReactive of [true, false]) {
 			const parsed = parseRhizomeTemplatePass1(
@@ -594,7 +594,7 @@ describe('LiquidJS Pass 2 Render Safeguards (5,000 ms & 3.25 MiB)', () => {
 		// Dynamic memory allocation limit diagnostics: 32 MB vs 64 MB vs 128 MB
 		// LiquidJS built-in `split` charges `ctx.memoryLimit` per allocated array element/string
 		const memSrc =
-			'{% assign s = "a,b" %}{% for i in (1..26) %}{% assign s = s | append: "," | append: s %}{% endfor %}{{ s | split: "," | size }}';
+			'{% assign "a,b" as s %}{% for i in (1..26) %}{% assign (s | append: "," | append: s) as s %}{% endfor %}{{ s | split: "," | size }}';
 		const interactiveMem = await renderRhizomeTemplate(memSrc, {
 			runQueries: async () => ({}),
 			runtimeContext: { trigger: 'dynamicCodeblock', isReactive: true },

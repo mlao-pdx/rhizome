@@ -315,7 +315,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		expect(reactiveRes.markdown).toBe('0||');
 
 		const scopedRes = await renderRhizomeTemplate(
-			'{% assign rows = "x" | split: "," %}{% for selection in rows %}{{ @selections | join: "+" }}|{{ @selection }}|{{ @clipboard }}{% endfor %}',
+			'{% assign ("x" | split: ",") as rows %}{% for selection in rows %}{{ @selections | join: "+" }}|{{ @selection }}|{{ @clipboard }}{% endfor %}',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: {
@@ -350,7 +350,7 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		const inertSrc =
 			'{% render "clip-part" %}{% raw %}{{ @clipboard }}{% endraw %}{{ "@clipboard" }}';
 		const inertOnlySrc =
-			'{% render "inert-part" %}{% rhizome\n# @clipboard comment\nassign x = "}} @clipboard"\n%}';
+			'{% render "inert-part" %}{% rhizome\n# @clipboard comment\nassign "}} @clipboard" as x\n%}';
 		const parsedWithPart = await parseRhizomeTemplatePass1Async(inertSrc, folderCfg, reader);
 		const parsedInert = await parseRhizomeTemplatePass1Async(inertOnlySrc, folderCfg, reader);
 		expect(parsedTemplateReferencesClipboard(parsedWithPart, inertSrc)).toBe(true);
@@ -739,8 +739,8 @@ describe('Chunk 4.4 — InsertTemplateAtSelections, @selections, @selection, and
 		const create2MiBPerSel = [
 			'```rhizome closed',
 			'{%- target ("Big/" | append: @selection) -%}',
-			'{%- assign chunk = "0123456789abcdef" -%}',
-			'{%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}',
+			'{%- assign "0123456789abcdef" as chunk -%}',
+			'{%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}',
 			'{%- for i in (1..30) -%}{{ chunk }}{%- endfor -%}',
 			'```',
 			'',

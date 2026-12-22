@@ -36,7 +36,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 
 		const source = [
 			'{% query seeds %}#seed{% endquery %}',
-			'{% assign title = "Kickoff" %}',
+			'{% assign "Kickoff" as title %}',
 			'{% frontmatter (query.seeds[0].properties | pick: author), title, (null | default: "in-progress") as status, "Ada" as meta.owner, @today as created, (@today + 7d) as due, 42 as priority, true as active %}',
 			'FM={{ @frontmatter | json }}',
 			'PROPS={{ this.properties | json }}',
@@ -84,7 +84,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			'{% layout "base" %}',
 			'{% block main %}',
 			'{% frontmatter ["#alpha", "#beta"] as tags, "child" as meta.layer %}',
-			'{% render "override", override_status: "final-status", partial_tags: ["gamma"] %}',
+			'{% render "override", "final-status" as override_status, ["gamma"] as partial_tags %}',
 			'status={{ @frontmatter.status }}|layer={{ @frontmatter.meta.layer }}|shared={{ @frontmatter.meta.shared }}|tags={{ this.tags | join: "," }}',
 			'{% endblock %}',
 		].join('\n');
@@ -684,7 +684,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		const res = await renderRhizomeTemplate(
 			[
 				'{% query scenes %}{% endquery %}',
-				'{% assign enriched = query.scenes[0] | content: "*" as prose %}',
+				'{% assign (query.scenes[0] | content: "*" as prose) as enriched %}',
 				'{%- frontmatter @template, enriched -%}',
 				'{{ enriched.prose }}',
 			].join('\n'),
@@ -716,7 +716,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 	it('rejects out-of-bounds static and dynamic numeric subscripts with INVALID_FRONTMATTER_TAG_ARGS and honors left-to-right note vs. field precedence', async () => {
 		for (const tpl of [
 			'{% query seeds %}#none{% endquery %}{% frontmatter query.seeds[0] %}',
-			'{% query seeds %}#none{% endquery %}{% assign idx = 0 %}{% frontmatter query.seeds[idx] %}',
+			'{% query seeds %}#none{% endquery %}{% assign 0 as idx %}{% frontmatter query.seeds[idx] %}',
 			'{% query seeds %}#none{% endquery %}{% for i in (0..1) %}{% frontmatter query.seeds[i] %}{% endfor %}',
 		]) {
 			const emptyIdxRes = await renderRhizomeTemplate(tpl, {
@@ -744,7 +744,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 
 		// Dynamic string property key subscript continues to resolve its implicit leaf
 		const dynPropRes = await renderRhizomeTemplate(
-			'{% query s %}{% endquery %}{% assign col = "status" %}{%- frontmatter query.s[0].properties[col] -%}',
+			'{% query s %}{% endquery %}{% assign "status" as col %}{%- frontmatter query.s[0].properties[col] -%}',
 			{
 				runQueries: async () => ({ s: [note] }),
 				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },

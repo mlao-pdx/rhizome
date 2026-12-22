@@ -906,12 +906,12 @@ describe('§8 Index Tag Attribution & \\# Unescaping Conformance Suite (T01–T0
 		expect(gfmEval.ok).toBe(true);
 		expect(Number(gfmEval.ok ? gfmEval.markdown : 'NaN')).toBeGreaterThanOrEqual(0);
 
-		// U01: `{% assign x = ~~10,20~~ %}` -> TEMPLATE_SYNTAX_ERROR at [14, 16]
-		const u01 = analyzeRhizomeCodeBlock('{% assign x = ~~10,20~~ %}', textConfig, 0);
+		// U01: `{% assign ~~10,20~~ as x %}` -> TEMPLATE_SYNTAX_ERROR at [10, 12]
+		const u01 = analyzeRhizomeCodeBlock('{% assign ~~10,20~~ as x %}', textConfig, 0);
 		const u01Err = u01.diagnostics.find((d) => d.severity === 'error');
 		expect(u01Err).toBeDefined();
 		expect(u01Err?.code).toBe('TEMPLATE_SYNTAX_ERROR');
-		expect([u01Err?.startOffset, u01Err?.endOffset]).toEqual([14, 16]);
+		expect([u01Err?.startOffset, u01Err?.endOffset]).toEqual([10, 12]);
 
 		// U02: `{% query q %}.effort <= ~10,20~~{% endquery %}` -> SYNTAX_ERROR at [30, 32]
 		const u02RawBlock = '{% query q %}.effort <= ~10,20~~{% endquery %}';

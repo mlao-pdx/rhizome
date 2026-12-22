@@ -39,14 +39,14 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
         {%- query work -%}
           .bddSuite == "unc55b"
         {%- endquery -%}
-        {%- assign totalDays = query.work | sum: .days -%}
+        {%- assign (query.work | sum: .days) as totalDays -%}
         {{ query.work | sort: file.basename asc | pick: file.basename as Task, .days as Effort, (.days <= 10d) as Fast | table }}
 
         {{ totalDays | plot: target: 22d, title: "Total Work Forecast" }}
 
         {{ (totalDays <= 22d) | drivers: top: 5 }}
 
-        {%- assign pipeRows = totalDays | drivers | where: (share >= 10%) -%}
+        {%- assign (totalDays | drivers | where: (share >= 10%)) as pipeRows -%}
         - topDriverCount={{ pipeRows | size }}
 
         | Row | Split |
@@ -54,10 +54,10 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
         | Gate | {% if ~75%~ %}Ship{% else %}Hold{% endif %} |
 
         {% if ~80%~ %}
-        {%- assign muxed = 10 -%}
+        {%- assign 10 as muxed -%}
         Primary launch track active.
         {% else %}
-        {%- assign muxed = 40 -%}
+        {%- assign 40 as muxed -%}
         Fallback buffer track.
         {% endif %}
 
@@ -92,7 +92,7 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
         {%- query work -%}
           .bddSuite == "unc55b"
         {%- endquery -%}
-        {%- assign totalDays = query.work | sum: .days -%}
+        {%- assign (query.work | sum: .days) as totalDays -%}
         {{ totalDays | drivers }}
         ```
         """
@@ -114,7 +114,7 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
         {%- query work -%}
           .bddSuite == "unc55b"
         {%- endquery -%}
-        {%- assign totalDays = query.work | sum: .days -%}
+        {%- assign (query.work | sum: .days) as totalDays -%}
         Summary range: {{ totalDays }}
         Hits 22d: {{ totalDays <= 22d }}
 
@@ -153,7 +153,7 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
         {%- query history -%}
           .bddSuite == "unc55b_many"
         {%- endquery -%}
-        {%- assign est = query.history | estimate: .days | default: ~2d, 5d, 9d~ -%}
+        {%- assign (query.history | estimate: .days | default: ~2d, 5d, 9d~) as est -%}
         {{ est | drivers }}
         ```
         """

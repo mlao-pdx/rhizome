@@ -217,7 +217,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 
 	it('renders | plot interactive charts, target overlays, crisp-input error hints, and 3-line frozen one-time blocks', async () => {
 		const reactivePlot = await evalTemplate(
-			'{%- assign finish = 2027-03-01 + ~6d, 10d, 20d~ -%}{{ finish | plot: target: 2027-03-16, title: "Launch <Window>" }}',
+			'{%- assign (2027-03-01 + ~6d, 10d, 20d~) as finish -%}{{ finish | plot: target: 2027-03-16, title: "Launch <Window>" }}',
 			{ isReactive: true },
 		);
 		expect(reactivePlot.ok).toBe(true);
@@ -231,7 +231,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 
 		// One-time mode emits an exact 3-line ```rhizome codeblock that re-renders cleanly in reactive mode!
 		const frozenPlot = await evalTemplate(
-			'{%- assign finish = 2027-03-01 + ~6d, 10d, 20d~ -%}{{ finish | plot: target: 2027-03-16, title: "Launch" }}',
+			'{%- assign (2027-03-01 + ~6d, 10d, 20d~) as finish -%}{{ finish | plot: target: 2027-03-16, title: "Launch" }}',
 			{ isReactive: false },
 		);
 		expect(frozenPlot.ok).toBe(true);
@@ -268,7 +268,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		const res = await evalTemplate(
 			[
 				'{%- query work -%}{%- endquery -%}',
-				'{%- assign totalDays = query.work | sum: .days -%}',
+				'{%- assign (query.work | sum: .days) as totalDays -%}',
 				'{{ (totalDays <= 18d) | drivers }}',
 				'---',
 				'{{ totalDays | drivers | where: (share >= 10%) | pick: link as Source, polarity as Polarity | table }}',
@@ -321,9 +321,9 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 
 		// 3. Loop AST-site grouping (`M independent items`) + one-time GFM table:
 		const loopTpl = [
-			'{%- assign acc = 0 -%}',
+			'{%- assign 0 as acc -%}',
 			'{%- for k in [1, 2, 3, 4] -%}',
-			'{%- assign acc = acc + ~2, 5, 10~ -%}',
+			'{%- assign (acc + ~2, 5, 10~) as acc -%}',
 			'{%- endfor -%}',
 			'{{ acc | drivers }}',
 		].join('\n');
@@ -352,12 +352,12 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		// 2. Block split + scope variable muxing + cursor offset tracking in one-time mode:
 		const splitOneTime = await evalTemplate(
 			[
-				'{%- assign p = ~80%~ -%}',
+				'{%- assign ~80%~ as p -%}',
 				'{% if p %}',
-				'{%- assign cost = 10 -%}',
+				'{%- assign 10 as cost -%}',
 				'On track {% cursor %}here.',
 				'{% else %}',
-				'{%- assign cost = 50 -%}',
+				'{%- assign 50 as cost -%}',
 				'Fallback plan.',
 				'{% endif %}',
 				'Muxed median={{ cost.p50 }}',
@@ -414,7 +414,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 	it('emits rhizome-sample downsampled forecast banner, uncertain {% if %} walkthrough shares, and uncertain-drivers concept card', async () => {
 		const src = [
 			'{%- query done -%}{%- endquery -%}',
-			'{%- assign est = query.done | estimate: .days | default: ~2d, 5d, 10d~ -%}',
+			'{%- assign (query.done | estimate: .days | default: ~2d, 5d, 10d~) as est -%}',
 			'{% if est <= 7d %}Fast{% else %}Slow{% endif %}',
 			'{{ est | drivers }}',
 		].join('\n');
@@ -493,11 +493,11 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 	});
 
 	it('preserves immutable Drop aliases, all 9 | dist duration units, temporal span widths, backtick-safe inline {% if %} spans, and | drivers title:', async () => {
-		// 1. Reassigning `{% assign b = a %}` never mutates `a`'s subject title:
+		// 1. Reassigning `{% assign alpha as beta %}` never mutates `a`'s subject title:
 		const aliasRes = await evalTemplate(
 			[
-				'{%- assign alpha = ~10, 20~ + ~1, 2~ -%}',
-				'{%- assign beta = alpha -%}',
+				'{%- assign (~10, 20~ + ~1, 2~) as alpha -%}',
+				'{%- assign alpha as beta -%}',
 				'{{ alpha | drivers }}',
 				'{{ beta | drivers: title: "Custom Beta Title" }}',
 			].join('\n'),
@@ -545,7 +545,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 
 		// 3. Multi-day UncertainTemporalInterval preserves span width across | dist round-trip:
 		const spanRes = await evalTemplate(
-			'{%- assign sp = ~2027-03-01, 2027-03-08~..~2027-03-10, 2027-03-20~ -%}{{ sp }}',
+			'{%- assign (~2027-03-01, 2027-03-08~..~2027-03-10, 2027-03-20~) as sp -%}{{ sp }}',
 			{
 				isReactive: false,
 			},

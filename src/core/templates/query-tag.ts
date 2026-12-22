@@ -14,6 +14,11 @@ import {
 } from 'liquidjs';
 import { DEFAULT_QUERY_CUTOFF } from './query-cutoff';
 import {
+	disallowedPartialOrLayoutQueryDiagnostic,
+	isPathInPartialsOrLayoutsFolder,
+	offsetRangeToSourceSpan,
+} from './partial-layout-block';
+import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
@@ -24,7 +29,14 @@ import { scanRhizomeScriptQuerySpansInRange } from './rhizome-tag';
 import { TaggedTemplateDiagnosticError } from './target-tag';
 import { readTemplateTargetState } from './template-target-state';
 import { installTemporalTokenizerExtensions, unwrapLiquidValue } from './temporal-drop';
-import type { ExtractedQueryBlock, TemplateDiagnostic, TemplateLazyQueryOptions } from './types';
+import type {
+	ExtractedQueryBlock,
+	TemplateDiagnostic,
+	TemplateFolderConfig,
+	TemplateLazyQueryOptions,
+} from './types';
+
+export { disallowedPartialOrLayoutQueryDiagnostic, offsetRangeToSourceSpan };
 
 /**
  * Valid `<name>` identifier pattern for `{% query <name> [, cutoff: <Expr>] %}`.
@@ -33,44 +45,6 @@ export const VALID_QUERY_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
 
 const CUTOFF_DIGITS_RE = /^\d+$/;
 const ALLOWED_QUERY_NAMED_KEYS: ReadonlySet<string> = new Set(['cutoff']);
-
-/**
- * Computes a 1-based `SourceSpan` from 0-based `[startOffset, endOffset)` character offsets in `source`.
- */
-export function offsetRangeToSourceSpan(
-	source: string,
-	startOffset: number,
-	endOffset: number,
-): SourceSpan {
-	const clampedStart = Math.max(0, Math.min(source.length, startOffset));
-	const clampedEnd = Math.max(clampedStart, Math.min(source.length, endOffset));
-
-	let line = 1;
-	let lastLineStart = 0;
-	for (let i = 0; i < clampedStart; i++) {
-		const ch = source.charCodeAt(i);
-		if (ch === 13) {
-			// \r or \r\n
-			if (i + 1 < clampedStart && source.charCodeAt(i + 1) === 10) {
-				i++;
-			}
-			line++;
-			lastLineStart = i + 1;
-		} else if (ch === 10) {
-			// \n
-			line++;
-			lastLineStart = i + 1;
-		}
-	}
-
-	const startColumn = clampedStart - lastLineStart + 1;
-	return Object.freeze({
-		startOffset: clampedStart,
-		endOffset: clampedEnd,
-		startLine: line,
-		startColumn,
-	});
-}
 
 /**
  * Parses and validates `<name> [, cutoff: <Expr>]` for a `{% query ... %}` opening tag.
@@ -523,6 +497,8 @@ export function unclosedQueryDiagnostic(
 export interface QueryTagBinding {
 	readonly env: QueryTagEnvironment;
 	readonly originalSource: string | undefined;
+	readonly sourcePath?: string | null | undefined;
+	readonly folders?: TemplateFolderConfig | undefined;
 }
 
 /**
@@ -546,7 +522,8 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 		) {
 			super(tagToken, remainTokens, liquidInstance);
 
-			const { env, originalSource } = getBinding();
+			const binding = getBinding();
+			const { env, originalSource } = binding;
 			this.env = env;
 
 			if (env.pass1Complete) {
@@ -566,7 +543,6 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 			this.headerSpan = headerSpan;
 			this.externalFile = externalFile;
 			this.cutoffExpr = null;
-			const parsedArgs = parseQueryTagArgs(tagToken.args, headerSpan, externalFile);
 
 			let endTagToken: TagToken | null = null;
 
@@ -577,6 +553,20 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 					break;
 				}
 			}
+
+			if (
+				externalFile !== null ||
+				isPathInPartialsOrLayoutsFolder(binding.sourcePath, binding.folders)
+			) {
+				this.queryName = null;
+				this.queryText = '';
+				env.diagnostics.push(
+					disallowedPartialOrLayoutQueryDiagnostic(headerSpan, externalFile),
+				);
+				return;
+			}
+
+			const parsedArgs = parseQueryTagArgs(tagToken.args, headerSpan, externalFile);
 
 			if (!endTagToken) {
 				this.queryName = null;
@@ -622,30 +612,20 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 
 			const previousDef = env.seenNames.get(name);
 			if (previousDef) {
-				const prevFileNote =
-					previousDef.file !== null
-						? `in '${previousDef.file}', `
-						: externalFile !== null
-							? 'in the root codeblock, '
-							: '';
-				const prevOffset =
-					previousDef.file !== null
-						? (env.fileLineOffsets.get(previousDef.file) ?? 0)
-						: 0;
 				env.diagnostics.push(
 					Object.freeze({
 						code: 'DUPLICATE_QUERY_NAME',
 						severity: 'error',
-						issue: `Duplicate query variable name '${name}' (already defined ${prevFileNote}on line ${previousDef.span.startLine + prevOffset}, column ${previousDef.span.startColumn}).`,
-						hint: `Rename one of the '{% query ${name} %}' blocks so every query in the codeblock and its partials/layouts binds a unique variable name.`,
+						issue: `Duplicate query variable name '${name}' (already defined on line ${previousDef.span.startLine}, column ${previousDef.span.startColumn}).`,
+						hint: `Rename one of the '{% query ${name} %}' blocks so every query in the codeblock binds a unique variable name.`,
 						span: headerSpan,
-						file: externalFile,
+						file: null,
 					}),
 				);
 				return;
 			}
 
-			env.seenNames.set(name, Object.freeze({ span: headerSpan, file: externalFile }));
+			env.seenNames.set(name, Object.freeze({ span: headerSpan, file: null }));
 			env.queries.push(
 				Object.freeze({
 					name,
@@ -655,7 +635,7 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 					headerSpan,
 					bodySpan,
 					fullSpan,
-					file: externalFile,
+					file: null,
 				}),
 			);
 		}

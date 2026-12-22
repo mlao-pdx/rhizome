@@ -1,6 +1,6 @@
 import { formatInlineCode } from '@core/search';
 import { analyzeSync, Tag, type Template } from 'liquidjs';
-import type { ParsedNamedArg } from '../rhizome-arg-parser';
+import type { ParsedVarPathBinding } from '../var-path-tag-args';
 import { collectNonItemGlobalsFromTemplates } from './scope-ast-collector';
 
 const BUILTIN_LITERAL_ROOTS: ReadonlySet<string> = new Set([
@@ -44,18 +44,13 @@ export interface PartialScopeSummary {
 
 interface InspectableRenderTag {
 	readonly file?: unknown;
-	readonly namedParams?: readonly ParsedNamedArg[];
-	readonly hash?: { readonly hash?: Record<string, { getText?: () => string } | undefined> };
+	readonly bindings?: readonly ParsedVarPathBinding[];
 }
 
 interface InspectableLayoutTag {
 	readonly file?: unknown;
-	readonly args?: { readonly hash?: Record<string, { getText?: () => string } | undefined> };
+	readonly bindings?: readonly ParsedVarPathBinding[];
 	readonly templates?: Template[];
-}
-
-function getValText(tok: { getText?: () => string } | undefined): string {
-	return tok && typeof tok.getText === 'function' ? tok.getText().trim() : '';
 }
 
 /**
@@ -66,7 +61,7 @@ export function isComplexPartialAst(templates: readonly Template[]): boolean {
 	for (const tpl of templates) {
 		if (!(tpl instanceof Tag)) continue;
 		const name = (tpl as { readonly name?: string }).name ?? '';
-		if (name === 'if' || name === 'case' || name === 'for' || name === 'render') return true;
+		if (name === 'if' || name === 'for' || name === 'render') return true;
 		const children = (tpl as unknown as { readonly templates?: Template[] }).templates;
 		if (Array.isArray(children) && isComplexPartialAst(children)) return true;
 	}
@@ -121,16 +116,12 @@ export function analyzeRenderPartialScope(
 	const bindings: CallSiteBindingInfo[] = [];
 	const passedNames = new Set<string>();
 
-	const namedParams = inspect.namedParams;
-	if (namedParams) {
-		for (const nam of namedParams) {
-			bindings.push({ name: nam.key, sourceExpr: nam.rawExpr || nam.key, kind: 'named' });
-			passedNames.add(nam.key);
-		}
-	} else if (inspect.hash?.hash && typeof inspect.hash.hash === 'object') {
-		for (const [k, v] of Object.entries(inspect.hash.hash)) {
-			bindings.push({ name: k, sourceExpr: getValText(v) || k, kind: 'named' });
-			passedNames.add(k);
+	if (inspect.bindings !== undefined) {
+		for (const b of inspect.bindings) {
+			const name = b.canonicalVarPath ?? b.rawExpr;
+			bindings.push({ name, sourceExpr: b.rawExpr || name, kind: 'named' });
+			const root = b.staticSegments?.[0];
+			if (root) passedNames.add(root);
 		}
 	}
 
@@ -236,9 +227,10 @@ export function extractLayoutArgsSummary(layoutTag: Tag): {
 	const inspect = layoutTag as unknown as InspectableLayoutTag;
 	const rawFile = typeof inspect.file === 'string' ? inspect.file.trim() : null;
 	const bindings: CallSiteBindingInfo[] = [];
-	if (inspect.args?.hash && typeof inspect.args.hash === 'object') {
-		for (const [k, v] of Object.entries(inspect.args.hash)) {
-			bindings.push({ name: k, sourceExpr: getValText(v) || k, kind: 'named' });
+	if (inspect.bindings !== undefined) {
+		for (const b of inspect.bindings) {
+			const name = b.canonicalVarPath ?? b.rawExpr;
+			bindings.push({ name, sourceExpr: b.rawExpr || name, kind: 'named' });
 		}
 	}
 	return { rawFile, bindings: Object.freeze(bindings) };

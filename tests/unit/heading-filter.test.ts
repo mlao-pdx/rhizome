@@ -303,7 +303,7 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 	describe('{% heading <Expr> %} ... {% endheading %} block tag', () => {
 		it('scopes heading level changes, supports nested "promote"/"demote" with post-H6 list fallback, and restores unclamped level on exit', async () => {
 			const template = [
-				'{%- assign base = 1 -%}',
+				'{%- assign 1 as base -%}',
 				'{{- "RootAt6" | heading -}}',
 				'{%- heading "demote" -%}',
 				'{{- "DemotedTo7List" | heading -}}',
@@ -351,11 +351,12 @@ describe('Liquid heading filter and {% heading <Expr> %} block tag', () => {
 				'Templates/layouts/wrapper.md':
 					'```rhizome\n{{ "LayoutHeader" | heading }}{% heading "demote" %}{% block %}{% endblock %}{% endheading %}{{ "LayoutFooter" | heading }}\n```',
 				'Templates/partials/section.md':
-					'```rhizome\n{% query items %}#item{% endquery %}{{ "PartialHeader" | heading }}{% heading "demote" %}{{ query.items | heading: file.basename }}{% endheading %}\n```',
+					'```rhizome\n{{ "PartialHeader" | heading }}{% heading "demote" %}{{ query.items | heading: file.basename }}{% endheading %}\n```',
 			};
 
 			const source = [
 				'{% layout "wrapper" %}',
+				'{% query items %}#item{% endquery %}',
 				'{{ "BodyHeader" | heading }}',
 				'{% heading "demote" %}',
 				'{% render "section" %}',

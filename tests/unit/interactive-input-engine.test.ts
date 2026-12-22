@@ -86,7 +86,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 
 		it('rejects dynamic Pass-2 colliding bracket keys in the same {% prompt %} tag', async () => {
 			const src = [
-				'{% assign k1 = "same" %}{% assign k2 = "same" %}',
+				'{% assign "same" as k1 %}{% assign "same" as k2 %}',
 				'{% prompt text: defaults[k1], number: defaults[k2] %}',
 			].join('\n');
 			const res = await renderRhizomeTemplate(src, {
@@ -126,7 +126,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 		});
 
 		it('rejects dynamic non-boolean multiple: expression at Pass 2 in {% suggest %}', async () => {
-			const src = '{% assign m = "yes" %}{% suggest ["a", "b"] as pick, multiple: m %}';
+			const src = '{% assign "yes" as m %}{% suggest ["a", "b"] as pick, multiple: m %}';
 			const res = await renderRhizomeTemplate(src, {
 				runQueries: async () => ({}),
 				runtimeContext: { trigger: 'newNote', inputPort: makeNoopPort() },
@@ -238,7 +238,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 				'{% layout "safe-slot" %}',
 				'{% block body %}',
 				'{% if true %}{% prompt text: "T" as title %}{% endif %}',
-				'{% case @input.title %}{% when "T" %}{% suggest ["ok"] as status %}{% endcase %}',
+				'{% if @input.title == "T" %}{% suggest ["ok"] as status %}{% endif %}',
 				'{% render "leaf-prompt" %}',
 				'{{ @input.title }}:{{ @input.status }}:{{ @input.msg }}',
 				'{% endblock %}',
@@ -276,7 +276,7 @@ describe('Chunk 4.1 — Interactive Input Engine ({% prompt %}, {% suggest %}, &
 
 			const inputState = new TemplateInputState();
 			const src = [
-				'{% assign defaultSubtitle = "Sub" %}',
+				'{% assign "Sub" as defaultSubtitle %}',
 				'{% prompt "Untitled" as title, multiline: defaultSubtitle, number: 5 as zeroNum, number: 9 as blankNum, checkbox: false as active, date: @today as dueDate, datetime: @now as scheduledAt %}',
 				'{{ @input.title }}|{{ @input.defaultSubtitle | json }}|{{ @input.zeroNum | json }}|{{ @input.blankNum | json }}|{{ @input.active | json }}|{{ @input.dueDate | json }}|{{ @input.scheduledAt | json }}',
 			].join('\n');

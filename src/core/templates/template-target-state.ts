@@ -69,6 +69,7 @@ export interface TemplateTargetState {
 	readonly targetStaging: boolean;
 	readonly lockTargetPath: boolean;
 	readonly isReactive: boolean;
+	readonly previewMode: boolean;
 	readonly renderBudget: RenderBudget;
 	readonly blockIndex: number;
 	readonly referenceTimeMs: number;
@@ -205,6 +206,7 @@ export function attachTemplateTargetState(
 		targetStaging,
 		lockTargetPath,
 		isReactive,
+		previewMode: runtimeContext?.previewMode === true,
 		renderBudget,
 		blockIndex,
 		referenceTimeMs,

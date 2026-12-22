@@ -103,7 +103,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 		const registry = new TargetPathClaimRegistry(['Projects/Sprint 1.md']);
 		const source = [
 			'Initial: {{ @target }} | {{ this.file.path }}',
-			'{% assign n = 1 %}',
+			'{% assign 1 as n %}',
 			'{% target ("Projects/Sprint " | append: n), mode: "create" %}',
 			'After: {{ @target }} | {{ this.file.path }} | {{ this.file.basename }} | {{ this.file.parent }} | {{ this.file.extension }}',
 		].join('\n');
@@ -131,7 +131,7 @@ describe('normalizeAndValidateTargetPath & TargetPathClaimRegistry', () => {
 
 	it('supports parenthesized filter pipelines in {% target %} and rejects retired trailing active/closed flags and invalid mode: values', async () => {
 		const resWithDefaultVar = await renderRhizomeTemplate(
-			'{% assign active = "Inbox/Fallback" %}{% target (missing_var | default: active) %}{{ @target }}',
+			'{% assign "Inbox/Fallback" as active %}{% target (missing_var | default: active) %}{{ @target }}',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: { trigger: 'newNote', tabMode: 'closed', timeZone: 'UTC' },

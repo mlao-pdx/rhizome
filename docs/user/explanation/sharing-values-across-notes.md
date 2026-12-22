@@ -25,8 +25,8 @@ Rhizome requires every `{% export %}` tag to sit at the root level of a `rhizome
 
 ````markdown
 ```rhizome
-{%- assign rawDays = ~4d, 7d, 12d~ -%}
-{%- assign buffered = (~30%~ | choose: (rawDays + 3d), rawDays) -%}
+{%- assign ~4d, 7d, 12d~ as rawDays -%}
+{%- assign (~30%~ | choose: (rawDays + 3d), rawDays) as buffered -%}
 {%- export buffered as release.eta -%}
 Estimated duration: {{ buffered }}
 ```
@@ -66,7 +66,7 @@ Exporting an [uncertain range](../reference/glossary.md#uncertain-range) from on
 
 ````markdown
 ```rhizome
-{%- export (10d / @import.team.pace) + ~2d, 5d~ as backend.days -%}
+{%- export ((10d / @import.team.pace) + ~2d, 5d~) as backend.days -%}
 ```
 ````
 
@@ -74,7 +74,7 @@ Exporting an [uncertain range](../reference/glossary.md#uncertain-range) from on
 
 ````markdown
 ```rhizome
-{%- export (8d / @import.team.pace) + ~1d, 3d~ as frontend.days -%}
+{%- export ((8d / @import.team.pace) + ~1d, 3d~) as frontend.days -%}
 ```
 ````
 
@@ -82,7 +82,7 @@ Exporting an [uncertain range](../reference/glossary.md#uncertain-range) from on
 
 ````markdown
 ```rhizome
-{%- assign total = @import.backend.days + @import.frontend.days -%}
+{%- assign (@import.backend.days + @import.frontend.days) as total -%}
 Total effort: {{ total }}
 {{ total | drivers }}
 ```

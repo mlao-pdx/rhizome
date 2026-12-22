@@ -69,7 +69,7 @@ describe('Liquid list and sentence filters', () => {
 
 			const deResult = await renderRhizomeTemplate(
 				[
-					'{%- assign tags = ["scifi", "classic", "desert"] -%}',
+					'{%- assign ["scifi", "classic", "desert"] as tags -%}',
 					'{{ tags | sentence }} / {{ tags | sentence: "oder" }}',
 				].join('\n'),
 				{
@@ -84,7 +84,7 @@ describe('Liquid list and sentence filters', () => {
 			);
 
 			const frResult = await renderRhizomeTemplate(
-				'{%- assign tags = ["un", "deux", "trois"] -%}{{ tags | sentence }}',
+				'{%- assign ["un", "deux", "trois"] as tags -%}{{ tags | sentence }}',
 				{
 					runQueries: async () => ({}),
 					runtimeContext: { language: 'fr' },

@@ -27,7 +27,7 @@ Adding ten `~3d, 5d, 12d~` tasks together does **not** mean all ten tasks hit th
 {%- query sprint -%}
   #sprint
 {%- endquery -%}
-{%- assign total = query.sprint | sum: .days -%}
+{%- assign (query.sprint | sum: .days) as total -%}
 Sum of medians vs. combined range: {{ total }}
 ```
 ````
@@ -48,7 +48,7 @@ Once you have completed `3` or more similar notes (chapters written, bugs resolv
 {%- query shipped -%}
   #deliverable and .actualDays is not null
 {%- endquery -%}
-{%- assign nextDeliverable = query.shipped | estimate: .actualDays | default: ~3d, 6d, 14d~ -%}
+{%- assign (query.shipped | estimate: .actualDays | default: ~3d, 6d, 14d~) as nextDeliverable -%}
 Forecast for next deliverable: {{ nextDeliverable }}
 ```
 ````

@@ -170,7 +170,7 @@ Feature: Chunk 1.5 automatic property type assessment, frontmatter propagation, 
         {%- endquery -%}
         {% for item in query.highScores %}- {{ item.file.basename }} ({{ item.properties.bddScore }})
         {% endfor %}
-        {%- assign sortedPeers = query.peers | sort: file.basename -%}
+        {%- assign (query.peers | sort: file.basename) as sortedPeers -%}
         {% for p in sortedPeers %}{% if p.file.basename == "fm-source" %}- fmQuoted={{ p.properties.bddOnlyInline | json }}{% endif %}{% if p.file.basename == "inline-peer" %}- peerNum={{ p.properties.bddPropNum | json }}{% endif %}
         {% endfor %}
         ```

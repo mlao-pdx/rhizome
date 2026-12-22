@@ -1,6 +1,5 @@
-import { isAnyUncertainDrop, stampAssignedVariableProvenance } from '@core/uncertain';
+import { isAnyUncertainDrop } from '@core/uncertain';
 import {
-	AssignTag,
 	CaptureTag,
 	evalToken,
 	Tag,
@@ -19,44 +18,19 @@ import {
 	RAW_PROTECT_START,
 	stripRawProtectionSentinels,
 } from './one-time-table-pipe-finalizer';
+import type { QueryTagBinding } from './query-tag';
+import { registerRhizomeAssignTag, registerRhizomeMockTag } from './rhizome-assign-mock-tags';
 import { assertWritableUserIdentifier } from './rhizome-context-scope';
 import { RhizomeIfTag } from './rhizome-if-tag';
+import { registerRhizomeLayoutTag } from './rhizome-layout-tag';
 import { RhizomeLoopDrop, toLoopArray } from './rhizome-loop-drop';
-import { RhizomeRenderTag } from './rhizome-render-tag';
-import { readTemplateTargetState } from './template-target-state';
-import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
+import { registerRhizomeRenderTag } from './rhizome-render-tag';
 
 export { RhizomeLoopDrop };
 
 interface InternalLoopContext {
 	continueCalled?: boolean;
 	breakCalled?: boolean;
-}
-
-class RhizomeAssignTag extends AssignTag {
-	public constructor(token: TagToken, remainTokens: TopLevelToken[], liquid: Liquid) {
-		super(token, remainTokens, liquid);
-		const key = (this as unknown as { key: string }).key;
-		assertWritableUserIdentifier(key, "'{% assign %}' tag", (msg) =>
-			this.tokenizer.error(msg, token.begin),
-		);
-	}
-
-	public override *render(ctx: Context): Generator<unknown, void, unknown> {
-		const key = (this as unknown as { key: string }).key;
-		const popOwner = pushUncertainSeedOwner(ctx, `assign:${key}`);
-		try {
-			yield* super.render(ctx);
-			const bottom = ctx.bottom() as Record<string, unknown>;
-			const assigned = bottom[key];
-			if (isAnyUncertainDrop(assigned)) {
-				const hostPath = readTemplateTargetState(ctx)?.sourcePath || null;
-				bottom[key] = stampAssignedVariableProvenance(assigned, key, hostPath);
-			}
-		} finally {
-			popOwner();
-		}
-	}
 }
 
 class RhizomeCaptureTag extends CaptureTag {
@@ -249,6 +223,9 @@ const RETIRED_LIQUID_TAG_NAMES: readonly string[] = Object.freeze([
 	'include',
 	'unless',
 	'endunless',
+	'case',
+	'when',
+	'endcase',
 	'comment',
 	'endcomment',
 	'tablerow',
@@ -258,12 +235,17 @@ const RETIRED_LIQUID_TAG_NAMES: readonly string[] = Object.freeze([
 ]);
 
 /** Registers Rhizome's core tags on `liquid` and purges retired built-in LiquidJS tags. */
-export function registerRhizomeCoreTagsAndPurge(liquid: Liquid): void {
-	liquid.registerTag('assign', RhizomeAssignTag);
+export function registerRhizomeCoreTagsAndPurge(
+	liquid: Liquid,
+	getBinding: () => QueryTagBinding,
+): void {
+	registerRhizomeAssignTag(liquid, getBinding);
+	registerRhizomeMockTag(liquid, getBinding);
 	liquid.registerTag('capture', RhizomeCaptureTag);
 	liquid.registerTag('for', RhizomeForTag);
 	liquid.registerTag('if', RhizomeIfTag);
-	liquid.registerTag('render', RhizomeRenderTag);
+	registerRhizomeRenderTag(liquid, getBinding);
+	registerRhizomeLayoutTag(liquid, getBinding);
 	const tagMap = liquid.tags as unknown as Record<string, unknown>;
 	const BuiltinRawTag = tagMap['raw'] as
 		| (new (

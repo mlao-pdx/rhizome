@@ -247,7 +247,7 @@ describe('codeblock-dom-controls', () => {
 				}
 			});
 			const standbyEl = new MockElement('div');
-			const largeSrc = `{% assign c = "${'0123456789'.repeat(10)}" %}{% for i in (1..1005) %}{{ c }}{% endfor %}`;
+			const largeSrc = `{% assign "${'0123456789'.repeat(10)}" as c %}{% for i in (1..1005) %}{{ c }}{% endfor %}`;
 			const cyclePromise = processRhizomeCodeBlock(
 				largeSrc,
 				standbyEl as unknown as HTMLElement,

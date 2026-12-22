@@ -10,8 +10,8 @@ Feature: InteractiveRenderBudget vs. LongFormRenderBudget ceilings and preflight
         # Reactive Budget Host
 
         ```rhizome
-        {%- assign chunk = "0123456789abcdef" -%}
-        {%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}
+        {%- assign "0123456789abcdef" as chunk -%}
+        {%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}
         {%- for i in (1..64) -%}{{ chunk }}{%- endfor -%}
         ```
         """
@@ -21,8 +21,8 @@ Feature: InteractiveRenderBudget vs. LongFormRenderBudget ceilings and preflight
 
         ```rhizome closed
         {%- target "Test/budgets/four-mib-created.md" -%}
-        {%- assign chunk = "0123456789abcdef" -%}
-        {%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}
+        {%- assign "0123456789abcdef" as chunk -%}
+        {%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}
         FOUR_MIB_START|{%- for i in (1..64) -%}{{ chunk }}{%- endfor -%}|FOUR_MIB_END
         ```
         """
@@ -55,8 +55,8 @@ Feature: InteractiveRenderBudget vs. LongFormRenderBudget ceilings and preflight
 
         ```rhizome closed
         {%- target "Test/budgets/mobile-overflow-never.md" -%}
-        {%- assign chunk = "0123456789abcdef" -%}
-        {%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}
+        {%- assign "0123456789abcdef" as chunk -%}
+        {%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}
         {%- for i in (1..144) -%}{{ chunk }}{%- endfor -%}
         ```
         """
@@ -80,8 +80,8 @@ Feature: InteractiveRenderBudget vs. LongFormRenderBudget ceilings and preflight
 
         ```rhizome closed
         {%- target "Test/budgets/desktop-overflow-never.md" -%}
-        {%- assign chunk = "0123456789abcdef" -%}
-        {%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}
+        {%- assign "0123456789abcdef" as chunk -%}
+        {%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}
         {%- for i in (1..272) -%}{{ chunk }}{%- endfor -%}
         ```
         """

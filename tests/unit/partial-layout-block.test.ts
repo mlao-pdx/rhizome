@@ -103,7 +103,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		const callerSource = [
 			'{% layout "shell" %}',
 			'{% target "Projects/GeneratedReport" %}',
-			'{% block main %}{% render "card", label: "Alpha" %}{% endblock %}',
+			'{% block main %}{% render "card", "Alpha" as label %}{% endblock %}',
 		].join('\n');
 
 		const parsed1 = await parseRhizomeTemplatePass1Async(
@@ -292,12 +292,12 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		}
 	});
 
-	it('reports exact 1-based vault .md line numbers across [!danger] callouts, Template Walkthrough, Sample preview unavailable, Query Defined provenance, cutoffs, DUPLICATE_QUERY_NAME, and TemplateErrorModal', async () => {
-		// Partial opens fence on line 9 -> bodyStartLine = 10 -> lineOffset = 9.
+	it('reports exact 1-based vault .md line numbers across [!danger] callouts, Template Walkthrough, Sample preview unavailable, Query Defined provenance, cutoffs, root-only {% query %}, DUPLICATE_QUERY_NAME, and TemplateErrorModal', async () => {
+		// Partial opens fence on line 10 -> bodyStartLine = 11 -> lineOffset = 10.
 		// Inside the block:
-		//   block line 1 (.md line 10): comment
-		//   block line 2 (.md line 11): {% query items, cutoff: 1 %}#item{% endquery %}
-		//   block line 3 (.md line 12): {{ start_d..end_d }} (runtime error!)
+		//   block line 1 (.md line 11): comment
+		//   block line 2 (.md line 12): comment (the root caller owns the {% query %})
+		//   block line 3 (.md line 13): {{ start_d..end_d }} (runtime error!)
 		const partialMd = [
 			'---', // 1
 			'title: Documented Partial', // 2
@@ -310,7 +310,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			'```', // 9
 			'```rhizome', // 10 -> bodyStartLine = 11 -> lineOffset = 10!
 			'{% # block line 1 (.md line 11) %}', // 11
-			'{% query items, cutoff: 1 %}#item{% endquery %}', // 12
+			'{% # block line 2 (.md line 12) %}', // 12
 			'{{ start_d..end_d }}', // 13
 			'```', // 14
 		].join('\n');
@@ -319,8 +319,11 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			'Rhizome/partials/documented.md': partialMd,
 		};
 
-		// A. Valid render with cutoff triggered -> cutoff provenance reports line 12!
-		const okCaller = '{% render "documented", start_d: "2026-10-01", end_d: "2026-10-05" %}';
+		// A. Valid render with root query cutoff triggered -> root query provenance reports line 1!
+		const okCaller = [
+			'{% query items, cutoff: 1 %}#item{% endquery %}',
+			'{% render "documented", "2026-10-01" as start_d, "2026-10-05" as end_d %}',
+		].join('\n');
 		const parsedOk = await parseRhizomeTemplatePass1Async(
 			okCaller,
 			undefined,
@@ -335,7 +338,7 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 		});
 		expect(okRes.ok).toBe(true);
 		expect(okRes.markdown).toContain(
-			'> Defined in [[Rhizome/partials/documented.md]] (line 12).',
+			'> Defined inline in this codeblock in [[Notes/Host.md]] (line 1).',
 		);
 
 		const sampled = sampleStaticQueryBatch(
@@ -345,24 +348,26 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			parsedOk.env.fileLineOffsets,
 		);
 		expect(sampled.calloutsMarkdown).toContain(
-			'> Defined in [[Rhizome/partials/documented.md]] (line 12).',
+			'> Defined inline in this codeblock in [[Notes/Host.md]] (line 1).',
 		);
 
-		// Query Explain callout Defined provenance also reports line 12!
+		// Query Explain callout Defined provenance also reports line 1 of the root codeblock!
 		const queryExplain = buildQueryExplainCallouts({
 			queries: parsedOk.env.queries,
 			resolvedConfig: resolvedEngineConfig,
 			referenceTimeMs: Date.UTC(2026, 11, 15),
 			isNewNoteMode: false,
 			metricsByName: sampled.metricsByName,
-			fileLineOffsets: parsedOk.env.fileLineOffsets,
 		});
 		expect(queryExplain.callouts.join('\n\n')).toContain(
-			'- **Defined**: [[Rhizome/partials/documented.md]] (line 12)',
+			'- **Defined**: Line 1 of this codeblock',
 		);
 
 		// B. Runtime error on block line 3 -> reports .md line 13 across every surface!
-		const failCaller = '{% render "documented", start_d: "2026-10-05", end_d: "2026-10-01" %}';
+		const failCaller = [
+			'{% query items, cutoff: 1 %}#item{% endquery %}',
+			'{% render "documented", "2026-10-05" as start_d, "2026-10-01" as end_d %}',
+		].join('\n');
 		const parsedFail = await parseRhizomeTemplatePass1Async(
 			failCaller,
 			undefined,
@@ -430,24 +435,49 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 			'in Rhizome/partials/documented.md (line 13)',
 		);
 
-		// C. DUPLICATE_QUERY_NAME across two partials references previousDef's true .md line 12!
-		files['Rhizome/partials/dup-second.md'] =
-			'# Second Partial\n```rhizome\n{% query items %}#dup{% endquery %}\n```';
+		// C. Root-only {% query %} boundary: a query inside a partial reports TEMPLATE_SYNTAX_ERROR at its true vault .md line 12!
+		files['Rhizome/partials/query-not-allowed.md'] = [
+			'---', // 1
+			'title: Query Partial', // 2
+			'---', // 3
+			'', // 4
+			'# Overview', // 5
+			'Partial query is no longer allowed.', // 6
+			'```liquid', // 7
+			'{{ example }}', // 8
+			'```', // 9
+			'```rhizome', // 10
+			'{% # block line 1 (.md line 11) %}', // 11
+			'{% query items %}#x{% endquery %}', // 12
+			'```', // 13
+		].join('\n');
+		const partialQueryRes = await renderRhizomeTemplate('{% render "query-not-allowed" %}', {
+			runQueries: async () => ({}),
+			readTemplateFile: async (p) => files[p] ?? null,
+		});
+		expect(partialQueryRes.ok).toBe(false);
+		expect(
+			partialQueryRes.diagnostics.some(
+				(d) =>
+					d.code === 'TEMPLATE_SYNTAX_ERROR' &&
+					d.file === 'Rhizome/partials/query-not-allowed.md',
+			),
+		).toBe(true);
+		expect(partialQueryRes.markdown).toContain(
+			"(in 'Rhizome/partials/query-not-allowed.md', line 12, column 1)",
+		);
+		expect(partialQueryRes.markdown).toContain(
+			"'{% query %}' is not allowed inside partials or layouts",
+		);
+
+		// D. DUPLICATE_QUERY_NAME within a root codeblock still reports the previous definition's true 1-based line!
 		const dupRes = await renderRhizomeTemplate(
-			'{% render "documented", start_d: "2026-10-01", end_d: "2026-10-05" %}\n{% render "dup-second" %}',
-			{
-				runQueries: async () => ({}),
-				readTemplateFile: async (p) => files[p] ?? null,
-			},
+			'{% query items %}#a{% endquery %}\n{% query items %}#b{% endquery %}',
+			{ runQueries: async () => ({}) },
 		);
 		expect(dupRes.ok).toBe(false);
 		expect(dupRes.diagnostics[0]?.code).toBe('DUPLICATE_QUERY_NAME');
-		expect(dupRes.diagnostics[0]?.issue).toContain(
-			"already defined in 'Rhizome/partials/documented.md', on line 12, column 1",
-		);
-		expect(dupRes.markdown).toContain(
-			"(in 'Rhizome/partials/dup-second.md', line 3, column 1)",
-		);
+		expect(dupRes.diagnostics[0]?.issue).toContain('already defined on line 1, column 1');
 	});
 
 	it('keeps discoverExecutableTemplates strictly scoped to templates/ (never partials/ or layouts/)', async () => {

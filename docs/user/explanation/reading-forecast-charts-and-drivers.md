@@ -39,9 +39,8 @@ When you pipe a boolean comparison into `| drivers`—such as `{{ (finish <= 202
 
 ````markdown
 ```rhizome
-{%- assign migration = ~4d, 8d, 18d~ -%}
-{%- assign polish = ~1d, 2d, 4d~ -%}
-{%- assign finish = 2027-03-01 + migration + polish -%}
+{%- assign ~4d, 8d, 18d~ as migration, ~1d, 2d, 4d~ as polish -%}
+{%- assign (2027-03-01 + migration + polish) as finish -%}
 {{ (finish <= 2027-03-14) | drivers }}
 ```
 ````

@@ -148,6 +148,8 @@ export function createRhizomeEditorExtension(
 		documentCache,
 		propertyTypeStore?.getEngineConfig(),
 		isIgnoredFile,
+		getTemplateFolderConfig,
+		appearanceOptions?.capabilityStore,
 	);
 
 	if (propertyTypeStore) {

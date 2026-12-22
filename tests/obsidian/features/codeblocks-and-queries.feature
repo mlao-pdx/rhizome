@@ -48,8 +48,8 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
         {%- query matched -%}
           .bddSuite == "cb-dag" and .kind == "task" and links -> query.goals and search("beacon")
         {%- endquery -%}
-        {%- assign goal = query.goals[0] -%}
-        {%- assign ordered = query.matched | sort: file.basename -%}
+        {%- assign query.goals[0] as goal -%}
+        {%- assign (query.matched | sort: file.basename) as ordered -%}
         {% for item in ordered %}- {{ item.file.basename }} (goal_backlinks={{ goal.backlinks | size }})
         {% endfor %}
         ```
@@ -114,9 +114,9 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
         {%- query docs -%}
           .bddSuite == "cb-spatial"
         {%- endquery -%}
-        {%- assign doc = query.docs[0] -%}
-        {%- assign by_sec = doc.headings | encloses: doc.tasks as directTasks, direct: true -%}
-        {%- assign prop_sec = doc.locations.properties | inside: doc.headings | inside: doc.headings as sec -%}
+        {%- assign query.docs[0] as doc -%}
+        {%- assign (doc.headings | encloses: doc.tasks as directTasks, direct: true) as by_sec -%}
+        {%- assign (doc.locations.properties | inside: doc.headings | inside: doc.headings as sec) as prop_sec -%}
         {% for h in by_sec %}- {{ h.text }}: direct={{ h.directTasks | size }}
         {% endfor %}
         {% for p in prop_sec %}- prop {{ p.property }}={{ p.value }} in {{ p.sec.text }}
@@ -199,8 +199,8 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
         {%- query members -%}
           .bddSuite == "cb-files" and .role == "member" and links -> query.targets
         {%- endquery -%}
-        {%- assign t = query.targets[0] -%}
-        {%- assign ordered = query.members | sort: file.basename -%}
+        {%- assign query.targets[0] as t -%}
+        {%- assign (query.members | sort: file.basename) as ordered -%}
         {% for m in ordered %}- {{ m.file.basename }} -> {{ t.file.basename }}
         {% endfor %}
         ```
@@ -318,10 +318,10 @@ Feature: Reactive Rhizome codeblocks, multi-wave queries, spatial filters, and e
         {%- query items -%}
           .bddSuite == "cb-rollups"
         {%- endquery -%}
-        {%- assign ordered = query.items | sort: file.basename -%}
-        {%- assign by_team = ordered | group: .team, sum: .hours, count: .done as completed -%}
+        {%- assign (query.items | sort: file.basename) as ordered -%}
+        {%- assign (ordered | group: .team, sum: .hours, count: .done as completed) as by_team -%}
         {{ by_team | table }}
-        {%- assign stepped = ordered | cumulative: sum: .hours as runHours -%}
+        {%- assign (ordered | cumulative: sum: .hours as runHours) as stepped -%}
         - stats: sum={{ ordered | sum: .hours }} avg={{ ordered | avg: .hours }} min={{ ordered | min: .hours }} max={{ ordered | max: .hours }}
         - tags: {{ ordered.locations.tags | flatten | map: tag | unique | join: "+" }}
         - step3: {{ stepped[2].file.basename }} run={{ stepped[2].runHours }} locs={{ stepped[2].locations.tags | size }}

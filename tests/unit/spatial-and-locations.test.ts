@@ -203,12 +203,12 @@ describe('Stage-1/2 lean payload, sandbox hardening, .locations, | inside, & | e
 
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign kc = "constructor" %}{% assign kp = "__proto__" %}{% assign kt = "toString" %}{% assign s = "x" %}',
+			'{% assign "constructor" as kc %}{% assign "__proto__" as kp %}{% assign "toString" as kt %}{% assign "x" as s %}',
 			'c1={{ this.file[kc] }}|c2={{ this[kp] }}|c3={{ this.tags[kc] }}|c4={{ s[kc] }}|c5={{ this.file[kt] }}',
 			'ok_drop={{ @today }}:{{ @today.grain }}|ok_size={{ this.tags.size }}|ok_loc={{ this.locations.tags | size }}',
 			'where_loc={{ query.notes | where: ((locations.tags | size) == 5) | basename | join: "," }}',
 			'pipe_loc={{ this.locations.tags | map: tag | join: "," }}',
-			'{% assign agg_locs = query.notes.locations.aliases | flatten %}agg_loc={{ agg_locs | map: alias | join: "," }}',
+			'{% assign (query.notes.locations.aliases | flatten) as agg_locs %}agg_loc={{ agg_locs | map: alias | join: "," }}',
 		].join('\n');
 
 		const res = await renderRhizomeTemplate(source, {
@@ -263,19 +263,19 @@ describe('Stage-1/2 lean payload, sandbox hardening, .locations, | inside, & | e
 
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign n = query.notes[0] %}',
+			'{% assign query.notes[0] as n %}',
 			// 1. Bind nearest heading section onto each task (`as section`)
-			'{% assign tasks_with_sec = n.tasks | inside: n.headings as section %}',
+			'{% assign (n.tasks | inside: n.headings as section) as tasks_with_sec %}',
 			'task_sections={% for t in tasks_with_sec %}{{ t.text }}->{{ t.section.text }};{% endfor %}',
 			// 2. Partition tasks directly under headings (`encloses` with `direct: true`)
-			'{% assign secs = n.headings | encloses: n.tasks as directTasks, direct: true %}',
+			'{% assign (n.headings | encloses: n.tasks as directTasks, direct: true) as secs %}',
 			'sec_counts={% for s in secs %}{{ s.text }}:{{ s.directTasks | size }};{% endfor %}',
 			// 3. Subtask hierarchy (`tasks | encloses: tasks as subtasks, direct: true`) & self-exclusion
-			'{% assign task_tree = n.tasks | encloses: n.tasks as subtasks, direct: true %}',
+			'{% assign (n.tasks | encloses: n.tasks as subtasks, direct: true) as task_tree %}',
 			'subtasks={% for t in task_tree %}{{ t.symbol }}:{{ t.subtasks | size }};{% endfor %}',
 			// 4. Inline properties inside tasks (on task line + indented child line, direct vs transitive)
-			'{% assign task_props_all = n.tasks | encloses: n.locations.properties as props %}',
-			'{% assign task_props_direct = n.tasks | encloses: n.locations.properties as props, direct: true %}',
+			'{% assign (n.tasks | encloses: n.locations.properties as props) as task_props_all %}',
+			'{% assign (n.tasks | encloses: n.locations.properties as props, direct: true) as task_props_direct %}',
 			't0_all={{ task_props_all[0].props | map: property | join: "+" }}',
 			't0_direct={{ task_props_direct[0].props | map: property | join: "+" }}',
 			't1_direct={{ task_props_direct[1].props | map: value | join: "+" }}',
@@ -284,11 +284,11 @@ describe('Stage-1/2 lean payload, sandbox hardening, .locations, | inside, & | e
 			// 6. Cross-note isolation: items from Design.md are never inside headings of Other.md
 			'cross_note={{ n.tasks | inside: query.notes[1].headings | size }}',
 			// 7. Pipeline chaining: `encloses ... as ... | inside ... as ...` preserves SpanRef across clones!
-			'{% assign chained = n.tasks | encloses: n.locations.tags as enclosedTags | inside: n.headings as sec %}',
+			'{% assign (n.tasks | encloses: n.locations.tags as enclosedTags | inside: n.headings as sec) as chained %}',
 			'chained={{ chained[0].sec.text }}:{{ chained[0].enclosedTags | map: tag | join: "+" }}',
 			// 8. Filter mode without `as` + scalar boolean mode + scalar vs 1-element array consistency on `encloses ... direct: true`
-			'{% assign scalar_sec = n.headings[1] | encloses: n.tasks as directTasks, direct: true %}',
-			'{% assign single_arr_sec = [n.headings[1]] | encloses: n.tasks as directTasks, direct: true %}',
+			'{% assign (n.headings[1] | encloses: n.tasks as directTasks, direct: true) as scalar_sec %}',
+			'{% assign ([n.headings[1]] | encloses: n.tasks as directTasks, direct: true) as single_arr_sec %}',
 			'Rollout_has_links={{ n.headings[3] | encloses: n.links }}|Overview_direct_tasks={{ n.tasks | inside: n.headings[1], direct: true | size }}|scalar_vs_arr={{ scalar_sec.directTasks | size }}={{ single_arr_sec[0].directTasks | size }}',
 		].join('\n');
 
@@ -532,9 +532,9 @@ describe('Stage-1/2 lean payload, sandbox hardening, .locations, | inside, & | e
 
 					const tpl = [
 						'{% query notes %}{% endquery %}',
-						'{% assign n = query.notes[0] %}',
-						'{% assign by_inside = n.locations.tags | inside: n.headings as parent %}',
-						'{% assign by_encloses = n.headings | encloses: n.locations.tags as children, direct: true %}',
+						'{% assign query.notes[0] as n %}',
+						'{% assign (n.locations.tags | inside: n.headings as parent) as by_inside %}',
+						'{% assign (n.headings | encloses: n.locations.tags as children, direct: true) as by_encloses %}',
 						'{{ by_inside | json }}|||{{ by_encloses | json }}',
 					].join('');
 

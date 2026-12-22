@@ -55,11 +55,11 @@ export function formatQueryNotesHint(
 }
 
 /**
- * Builds plain-language {@link ExplainListItem} trees for `{% if %}`, `{% case %}`, and `{% for %}` tags.
+ * Builds plain-language {@link ExplainListItem} trees for `{% if %}` and `{% for %}` tags.
  */
 export function buildControlFlowStepItem(
 	tpl: Tag,
-	tagName: 'if' | 'case' | 'for',
+	tagName: 'if' | 'for',
 	tagArgs: string,
 	headerCode: string,
 	nodeChars: number,
@@ -147,58 +147,6 @@ export function buildControlFlowStepItem(
 		const noElseNote = hasElse ? '' : ' (emits nothing when false)';
 		return {
 			lead: `**Branch on ${headerCode}**${noElseNote}${defaultBadge}:`,
-			...(branchItems.length > 0
-				? { blocks: [{ kind: 'ordered-list', items: branchItems }] }
-				: {}),
-		};
-	}
-
-	if (tagName === 'case') {
-		checkLiveCodeblockOneTimeGlobalReads(tagArgs, ctx);
-		const caseTag = tpl as unknown as {
-			readonly value?: unknown;
-			readonly branches?: readonly {
-				readonly values?: readonly { getText?: () => string }[];
-				readonly templates?: Template[];
-			}[];
-			readonly elseTemplates?: Template[];
-		};
-		explainLiquidPipelineStages(caseTag.value, tagArgs, ctx.concepts);
-		const branchItems: ExplainListItem[] = (caseTag.branches ?? []).map((b) => {
-			const vals = (b.values ?? [])
-				.map((v) => formatInlineCode(v.getText?.() ?? ''))
-				.join(' or ');
-			const inner = walkTemplates(
-				b.templates ?? [],
-				headingLevel,
-				ctx,
-				condScope,
-				childBlockOverrides,
-			);
-			return {
-				lead: `**When ${vals} (\`{% when %}\`)**:`,
-				...(inner.length > 0 ? { blocks: [{ kind: 'ordered-list', items: inner }] } : {}),
-			};
-		});
-		const hasElse = Boolean(caseTag.elseTemplates && caseTag.elseTemplates.length > 0);
-		if (hasElse) {
-			const elseInner = walkTemplates(
-				caseTag.elseTemplates!,
-				headingLevel,
-				ctx,
-				condScope,
-				childBlockOverrides,
-			);
-			branchItems.push({
-				lead: '**Otherwise (`{% else %}`)**:',
-				...(elseInner.length > 0
-					? { blocks: [{ kind: 'ordered-list', items: elseInner }] }
-					: {}),
-			});
-		}
-		const noElseNote = hasElse ? '' : ' (emits nothing when no branch matches)';
-		return {
-			lead: `**Switch on ${headerCode}**${noElseNote}${defaultBadge}:`,
 			...(branchItems.length > 0
 				? { blocks: [{ kind: 'ordered-list', items: branchItems }] }
 				: {}),

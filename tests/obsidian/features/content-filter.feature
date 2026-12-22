@@ -45,7 +45,7 @@ Feature: Asynchronous note content extraction, enrichment, transclusion, and man
         {%- query scenes -%}
           .bddSuite == "content"
         {%- endquery -%}
-        {%- assign enriched = query.scenes | content: "Prose" as prose, exclude: ["title", "#Scratchpad", "comments", "properties", "links", /\[TODO:[^\]]*\]/i] -%}
+        {%- assign (query.scenes | content: "Prose" as prose, exclude: ["title", "#Scratchpad", "comments", "properties", "links", /\[TODO:[^\]]*\]/i]) as enriched -%}
         {{ enriched | pick: file.basename as Scene, (prose | words | size) as Words | table }}
 
         {% heading 3 %}

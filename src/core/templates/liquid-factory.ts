@@ -41,6 +41,8 @@ export interface ParsedRhizomeTemplate {
 
 export interface Pass1ParseOptions {
 	readonly fromPath?: string | null | undefined;
+	readonly sourcePath?: string | null | undefined;
+	readonly folderConfig?: TemplateFolderConfig | undefined;
 }
 
 /**
@@ -74,7 +76,7 @@ export function buildRhizomeLiquidInstance(
 		operators: createRhizomeLiquidOperators(),
 	});
 	installBoundedTemplateRenderer(liquid);
-	registerRhizomeCoreTagsAndPurge(liquid);
+	registerRhizomeCoreTagsAndPurge(liquid, getBinding);
 	registerExportImportTags(liquid);
 	registerRhizomeScriptTag(liquid);
 	registerQueryTag(liquid, getBinding);
@@ -98,9 +100,10 @@ export function createRhizomeLiquidInstance(
 	originalSource?: string,
 	folders?: TemplateFolderConfig,
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>,
+	sourcePath?: string | null,
 ): Liquid {
 	return buildRhizomeLiquidInstance(
-		() => ({ env, originalSource }),
+		() => ({ env, originalSource, sourcePath, folders }),
 		env.fileSources,
 		folders,
 		readTemplateFile,
@@ -120,8 +123,17 @@ const sharedAnalysisState: {
  * Binds `env` + `source` for one synchronous editor-analyzer parse and returns the reusable
  * configured `Liquid` instance without rebuilding tags, filters, and operators per keystroke.
  */
-export function acquireSharedAnalysisLiquid(env: QueryTagEnvironment, source: string): Liquid {
-	sharedAnalysisState.binding = { env, originalSource: source };
+export function acquireSharedAnalysisLiquid(
+	env: QueryTagEnvironment,
+	source: string,
+	options?: Pass1ParseOptions,
+): Liquid {
+	sharedAnalysisState.binding = {
+		env,
+		originalSource: source,
+		sourcePath: options?.sourcePath,
+		folders: options?.folderConfig,
+	};
 	if (sharedAnalysisState.liquid === null) {
 		const fileSources = new Map<string, string>();
 		sharedAnalysisState.liquid = buildRhizomeLiquidInstance(() => {

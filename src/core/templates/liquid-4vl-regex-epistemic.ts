@@ -78,8 +78,6 @@ const REGEX_PRECEDING_KEYWORDS: ReadonlySet<string> = new Set([
 	'echo',
 	'if',
 	'elsif',
-	'case',
-	'when',
 	'return',
 ]);
 

@@ -86,7 +86,7 @@ export function buildRenderStepItem(
 		addCheckNoticeUnique(ctx, {
 			key: `partial-leak:${partialId}:${leakVar}`,
 			lead: `**Isolated Partial Scope**: Partial ${resolvedLabel} reads caller variable ${formatInlineCode(leakVar)} without receiving it via \`{% render %}\`; it evaluates to \`null\` inside the isolated partial.`,
-			fix: `Pass \`${leakVar}: ${leakVar}\` on the \`{% render %}\` tag so ${resolvedLabel} receives that value explicitly.`,
+			fix: `Pass \`${leakVar}\` (or \`<Expr> as ${leakVar}\`) on the \`{% render %}\` tag so ${resolvedLabel} receives that value explicitly.`,
 		});
 	}
 	addPartialOneTimeGlobalNotices(ctx, partialId, resolvedLabel, scopeInfo);

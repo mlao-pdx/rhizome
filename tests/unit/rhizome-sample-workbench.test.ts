@@ -396,7 +396,7 @@ describe('rhizome-sample Authoring & Diagnostics Workbench', () => {
 			expect(emptyPreviewText).toContain('> ````yaml');
 			expect(emptyPreviewText).toContain('> [!danger]+ Empty sample output');
 
-			const wsOnlySrc = '{% assign x = 1 %}\n   \n';
+			const wsOnlySrc = '{% assign 1 as x %}\n   \n';
 			const wsOnlyEl = new MockElement('div');
 			const wsOnlyCtx = {
 				sourcePath: 'Dashboards/Blank.md',

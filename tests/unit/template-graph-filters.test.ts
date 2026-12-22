@@ -135,7 +135,7 @@ describe('Template graph shaping filters: targets, lookup, tree & list integrati
 		const tpl = [
 			'{% query projects %}#project{% endquery %}',
 			'{% query tasks %}#task{% endquery %}',
-			'{% assign enriched = query.tasks | lookup: query.projects, (links | targets: "up") as parents %}',
+			'{% assign (query.tasks | lookup: query.projects, (links | targets: "up") as parents) as enriched %}',
 			'{% for t in enriched %}{{ t.file.basename }}: {{ t.parents | map: file.basename | join: ", " }}\n{% endfor %}',
 		].join('\n');
 

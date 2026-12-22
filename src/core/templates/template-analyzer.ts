@@ -9,21 +9,18 @@ import {
 	SearchLexer,
 	type SourceSpan,
 } from '@core/search';
-import { Tag, type Template } from 'liquidjs';
 import { isExpressionStartSlash, matchExpressionStartRegexLength } from './liquid-4vl-tokens';
-import { DEFAULT_QUERY_CUTOFF } from './query-cutoff';
+import { isPathInPartialsOrLayoutsFolder, offsetRangeToSourceSpan } from './partial-layout-block';
+import type { ResolveTargetContractFn } from './partial-param-contract';
 import {
-	maskQueryBlockBodies,
-	offsetRangeToSourceSpan,
-	parseQueryTagArgs,
-	scanQueryBlockSpans,
-	unclosedQueryDiagnostic,
-} from './query-tag';
+	collectRenderLayoutContractDiagnostics,
+	recoverUnparsedQueryRegionsForAnalysis,
+} from './partial-param-validator';
+import { classifyQuerySyntaxTokenKind } from './query-syntax-tokens';
 import { scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import { parseRhizomeTemplatePass1ForAnalysis } from './template-engine';
-import { classifyQuerySyntaxTokenKind } from './query-syntax-tokens';
 import { collectOuterTemplateExpressionLints } from './template-expr-linter';
-import type { ExtractedQueryBlock, TemplateDiagnosticCode } from './types';
+import type { ExtractedQueryBlock, TemplateDiagnosticCode, TemplateFolderConfig } from './types';
 
 /**
  * Semantic token categories emitted by `analyzeRhizomeCodeBlock` for CodeMirror 6 highlighting.
@@ -106,10 +103,8 @@ const LIQUID_KEYWORDS: ReadonlySet<string> = new Set([
 	'elsif',
 	'else',
 	'endif',
-	'case',
-	'when',
-	'endcase',
 	'assign',
+	'mock',
 	'capture',
 	'endcapture',
 	'raw',
@@ -530,42 +525,11 @@ function analyzeQueryBody(
 	return compileRes.ast;
 }
 
-const EXTERNAL_TEMPLATE_TAG_RE = /\{%-?\s*(?:render\b|layout\s+(?!none\s*-?%\}))/;
-
-function templatesContainExternalInclude(templates: readonly Template[]): boolean {
-	for (const tpl of templates) {
-		if (!(tpl instanceof Tag)) continue;
-		const tag = tpl as unknown as {
-			readonly name: string;
-			readonly file?: unknown;
-			readonly templates?: Template[];
-			readonly branches?: Array<{ templates?: Template[] }>;
-			readonly elseTemplates?: Template[];
-		};
-		if (tag.name === 'render' || (tag.name === 'layout' && tag.file !== undefined)) return true;
-		if (Array.isArray(tag.templates) && templatesContainExternalInclude(tag.templates)) {
-			return true;
-		}
-		if (
-			Array.isArray(tag.branches) &&
-			tag.branches.some(
-				(b) => Array.isArray(b?.templates) && templatesContainExternalInclude(b.templates),
-			)
-		) {
-			return true;
-		}
-		if (
-			Array.isArray(tag.elseTemplates) &&
-			templatesContainExternalInclude(tag.elseTemplates)
-		) {
-			return true;
-		}
-	}
-	return false;
-}
-
 export interface AnalyzeRhizomeCodeBlockOptions {
 	readonly fromPath?: string | null | undefined;
+	readonly sourcePath?: string | null | undefined;
+	readonly folderConfig?: TemplateFolderConfig | undefined;
+	readonly resolveTargetContract?: ResolveTargetContractFn | undefined;
 }
 
 /**
@@ -579,60 +543,41 @@ export function analyzeRhizomeCodeBlock(
 	hostDoc?: NormalizedDocument | null,
 	options?: AnalyzeRhizomeCodeBlockOptions,
 ): CodeBlockAnalysis {
+	const inPartialOrLayout = isPathInPartialsOrLayoutsFolder(
+		options?.sourcePath,
+		options?.folderConfig,
+	);
 	const { env, templates } = parseRhizomeTemplatePass1ForAnalysis(
 		source,
-		options?.fromPath !== undefined ? { fromPath: options.fromPath } : undefined,
+		options !== undefined
+			? {
+					fromPath: options.fromPath,
+					sourcePath: options.sourcePath,
+					folderConfig: options.folderConfig,
+				}
+			: undefined,
 	);
 	const queries: ExtractedQueryBlock[] = [...env.queries];
 	const diagnostics = [...env.diagnostics];
 	const rawTokens: CodeBlockTokenSpan[] = [];
 	const rawDiags: CodeBlockDiagnosticSpan[] = [];
+	const allScannedQueryRegions = recoverUnparsedQueryRegionsForAnalysis(
+		source,
+		inPartialOrLayout,
+		queries,
+		diagnostics,
+	);
 
-	const recordedHeaderOffsets = new Set<number>(queries.map((q) => q.headerSpan.startOffset));
-	for (const scanned of scanQueryBlockSpans(source)) {
-		if (recordedHeaderOffsets.has(scanned.headerStart)) continue;
-		const headerSpan = offsetRangeToSourceSpan(source, scanned.headerStart, scanned.headerEnd);
-		const bodySpan = offsetRangeToSourceSpan(source, scanned.bodyStart, scanned.bodyEnd);
-		const blockEnd = scanned.closeEnd ?? scanned.bodyEnd;
-		const fullSpan = offsetRangeToSourceSpan(source, scanned.headerStart, blockEnd);
-		const rawQuery = source.slice(scanned.bodyStart, scanned.bodyEnd);
-
-		const parsedArgs = parseQueryTagArgs(scanned.rawArgs, headerSpan);
-		const name = parsedArgs.ok ? parsedArgs.name : '__invalid__';
-		const cutoff = parsedArgs.ok ? parsedArgs.cutoff : DEFAULT_QUERY_CUTOFF;
-		const explicitCutoff = parsedArgs.ok ? parsedArgs.explicitCutoff : false;
-
-		const hasExistingAtHeader = diagnostics.some(
-			(d) => d.span?.startOffset === scanned.headerStart,
-		);
-		if (scanned.closeEnd === null && !hasExistingAtHeader) {
-			diagnostics.push(
-				unclosedQueryDiagnostic(
-					source.slice(scanned.headerStart, scanned.headerEnd),
-					headerSpan,
-					null,
-				),
-			);
-		} else if (!parsedArgs.ok && !hasExistingAtHeader) {
-			diagnostics.push(parsedArgs.diagnostic);
-		}
-
-		recordedHeaderOffsets.add(scanned.headerStart);
-		queries.push(
-			Object.freeze({
-				name,
-				query: rawQuery,
-				cutoff,
-				explicitCutoff,
-				headerSpan,
-				bodySpan,
-				fullSpan,
+	if (templates !== null && options?.resolveTargetContract !== undefined) {
+		diagnostics.push(
+			...collectRenderLayoutContractDiagnostics({
+				templates,
+				source,
 				file: null,
+				resolveTargetContract: options.resolveTargetContract,
 			}),
 		);
 	}
-
-	queries.sort((a, b) => a.fullSpan.startOffset - b.fullSpan.startOffset);
 
 	for (const d of diagnostics) {
 		const start = d.span ? d.span.startOffset : 0;
@@ -662,7 +607,7 @@ export function analyzeRhizomeCodeBlock(
 		readonly block: ExtractedQueryBlock;
 	}> = [];
 
-	for (const q of queries) {
+	for (const q of allScannedQueryRegions) {
 		if (q.fullSpan.startOffset > outerCursor) {
 			scanOuterLiquidRegion(
 				source,
@@ -673,17 +618,19 @@ export function analyzeRhizomeCodeBlock(
 			);
 		}
 		scanHeaderAndFooterTokens(source, q, rawTokens);
-		const ast = analyzeQueryBody(
-			source,
-			q,
-			config,
-			referenceTimeMs,
-			rawTokens,
-			rawDiags,
-			hostDoc,
-		);
-		if (q.name !== '__invalid__') {
-			dagInputs.push({ name: q.name, ast, block: q });
+		if (q.name !== '__disallowed__') {
+			const ast = analyzeQueryBody(
+				source,
+				q,
+				config,
+				referenceTimeMs,
+				rawTokens,
+				rawDiags,
+				hostDoc,
+			);
+			if (q.name !== '__invalid__') {
+				dagInputs.push({ name: q.name, ast, block: q });
+			}
 		}
 		outerCursor = Math.max(outerCursor, q.fullSpan.endOffset);
 	}
@@ -694,13 +641,7 @@ export function analyzeRhizomeCodeBlock(
 	collectOuterTemplateExpressionLints(templates, source, config, rawDiags);
 
 	if (dagInputs.length > 0) {
-		const hasExternalTemplates =
-			templates !== null
-				? templatesContainExternalInclude(templates)
-				: EXTERNAL_TEMPLATE_TAG_RE.test(maskQueryBlockBodies(source));
-		const dagAnalysis = analyzeQueryDependencyDag(dagInputs, {
-			checkUnknownRefs: !hasExternalTemplates,
-		});
+		const dagAnalysis = analyzeQueryDependencyDag(dagInputs);
 		const blocksByName = new Map<string, ExtractedQueryBlock>();
 		for (const item of dagInputs) {
 			if (!blocksByName.has(item.name)) {

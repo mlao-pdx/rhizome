@@ -186,7 +186,11 @@ export async function evaluateTemplateSingleNoteEligibility(
 			block.source,
 			folderConfig,
 			readTemplateFile,
-			block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
+			{
+				...(block.fromPath !== null ? { fromPath: block.fromPath } : {}),
+				sourcePath: templateFile.path,
+				folderConfig,
+			},
 		);
 		flags.push(isParsedBlockCreateBlock(parsed, block.source));
 	}

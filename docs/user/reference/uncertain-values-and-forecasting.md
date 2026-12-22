@@ -109,7 +109,7 @@ Every continuous uncertain value exposes summary properties, and every uncertain
 {%- query history -%}
   #done
 {%- endquery -%}
-{%- assign nextItem = query.history | estimate: .days | default: ~2d, 5d, 10d~ -%}
+{%- assign (query.history | estimate: .days | default: ~2d, 5d, 10d~) as nextItem -%}
 Next item P50: {{ nextItem.p50 }} (90% range: {{ nextItem.p5 }} to {{ nextItem.p95 }})
 ```
 ````
@@ -130,8 +130,8 @@ Pipe a condition into `| choose: <whenTrue>, <whenFalse>` to pick `<whenTrue>` i
 
 ````markdown
 ```rhizome
-{%- assign needsRewrite = ~30%~ -%}
-{%- assign chapterDays = needsRewrite | choose: ~6d, 10d~, ~2d, 4d~ -%}
+{%- assign ~30%~ as needsRewrite -%}
+{%- assign (needsRewrite | choose: ~6d, 10d~, ~2d, 4d~) as chapterDays -%}
 Expected effort: {{ chapterDays }}
 ```
 ````

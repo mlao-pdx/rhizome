@@ -302,11 +302,11 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			}));
 			const template = [
 				'{%- query orders -%}#order{%- endquery -%}',
-				'{%- assign total = query.orders | sum: .amount -%}',
-				'{%- assign mean = query.orders | avg: .amount -%}',
-				'{%- assign first_due = query.orders | min: .due -%}',
-				'{%- assign last_due = query.orders | max: .due -%}',
-				'{%- assign enriched = query.orders | pick: file.basename as title, .amount | cumulative: sum: amount as cumSum, count: (amount is present) as valCount, count: true as rowNum -%}',
+				'{%- assign (query.orders | sum: .amount) as total -%}',
+				'{%- assign (query.orders | avg: .amount) as mean -%}',
+				'{%- assign (query.orders | min: .due) as first_due -%}',
+				'{%- assign (query.orders | max: .due) as last_due -%}',
+				'{%- assign (query.orders | pick: file.basename as title, .amount | cumulative: sum: amount as cumSum, count: (amount is present) as valCount, count: true as rowNum) as enriched -%}',
 				'TotalSum={{ total }}',
 				'TotalAvg={{ mean }}',
 				'Span={{ first_due }}..{{ last_due }}',
@@ -451,7 +451,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			]);
 
 			const tplRes = await renderRhizomeTemplate(
-				'{%- query words -%}#word{%- endquery -%}{% assign language = "invalid-shadow" %}{{ query.words | map: w | sort | join: "," }}',
+				'{%- query words -%}#word{%- endquery -%}{% assign "invalid-shadow" as language %}{{ query.words | map: w | sort | join: "," }}',
 				{
 					runQueries: async () => ({
 						words: [{ w: 'Note 10' }, { w: 'Note 2' }, { w: 'Éclair' }],
@@ -484,7 +484,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			const res = await renderRhizomeTemplate(
 				[
 					'{%- query events -%}#event{%- endquery -%}',
-					'{%- assign grouped = query.events | group: properties.at -%}',
+					'{%- assign (query.events | group: properties.at) as grouped -%}',
 					'GroupCount={{ grouped.size }}|GroupIds={{ grouped[0].items | map: id | join: "," }}|UniqCount={{ query.events | unique: properties.at | size }}',
 				].join('\n'),
 				{
@@ -764,7 +764,7 @@ describe('Payload-Shaping, Aggregation, Text/URI, and Math Filters', () => {
 			const bigPad = 'z'.repeat(10_000);
 			const baseStr = 'a'.repeat(500);
 			const overflowEmptySearch = await renderRhizomeTemplate(
-				'{% assign s = this.properties.s %}{% assign p = this.properties.p %}{{ s | replace: "", p }}',
+				'{% assign this.properties.s as s %}{% assign this.properties.p as p %}{{ s | replace: "", p }}',
 				{
 					runQueries: async () => ({}),
 					resolveHost: () => ({ properties: { s: baseStr, p: bigPad } }),

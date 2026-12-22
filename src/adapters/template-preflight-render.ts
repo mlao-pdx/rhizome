@@ -110,6 +110,7 @@ export async function renderPreflightTemplateBlock(
 				: {}),
 			trigger: effectiveTrigger,
 			isReactive: false,
+			previewMode: options.mode === 'preview',
 			renderBudget: params.renderBudget,
 			tabMode: block.tabMode,
 			template: session.templateMeta,

@@ -22,7 +22,7 @@ Feature: Report and authoring primitives (pivot, window, number, embed, list tas
         {%- query items -%}
           .bddSuite == "rp-suite"
         {%- endquery -%}
-        {%- assign ordered = query.items | sort: file.basename asc -%}
+        {%- assign (query.items | sort: file.basename asc) as ordered -%}
         - deltas={{ ordered | window | map: (.score - (@prev.properties.score | default: .score)) | join: "," }}
         - loop_neighbors={% for it in ordered %}({{ @loop.prev.file.basename | default: "START" }}->{{ it.file.basename }}->{{ @loop.next.file.basename | default: "END" }}){% endfor %}
         - pct={{ this.properties.ratio | number: 1, style: "percent" }}

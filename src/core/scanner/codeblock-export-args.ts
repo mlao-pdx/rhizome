@@ -29,10 +29,13 @@ export interface ScannedExportedCodeblock {
 
 export const EMPTY_EXPORTED_CODEBLOCKS: readonly ScannedExportedCodeblock[] = Object.freeze([]);
 
-const SIMPLE_OMITTED_AS_PATH_RE =
-	/^(?:\.[\p{L}_][\p{L}\p{N}_-]*(?:\.[\p{L}_][\p{L}\p{N}_-]*)*|[\p{L}_][\p{L}\p{N}_-]*(?:\.[\p{L}_][\p{L}\p{N}_-]*)*)$/u;
 const IDENT_CONT_RE = /^[\p{L}\p{N}_-]/u;
 const IDENT_SEG_RE = /^[\p{L}_][\p{L}\p{N}_-]*/u;
+const TOP_LEVEL_WORD_BIN_OP_RE =
+	/^(?:and|or|in\??|\?in|contains\??|\?contains|overlaps\??|\?overlaps|matches|\?matches|is)$/i;
+
+const isScannerWs = (c: string | undefined): boolean =>
+	c === ' ' || c === '\t' || c === '\n' || c === '\r';
 
 const hashAcc = new XxHash64Accumulator();
 
@@ -111,6 +114,7 @@ export function parseExportArgsStatic(rawArgs: string): readonly string[] | null
 	let bracketDepth = 0;
 	let inTilde = false;
 	let asKeywordIdx = -1;
+	let lastTopOpIdx = -1;
 
 	for (let i = 0; i < trimmed.length; i++) {
 		const ch = trimmed[i]!;
@@ -133,22 +137,66 @@ export function parseExportArgsStatic(rawArgs: string): readonly string[] | null
 		else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
 		else if (ch === '[') bracketDepth++;
 		else if (ch === ']') bracketDepth = Math.max(0, bracketDepth - 1);
-		else if (parenDepth === 0 && bracketDepth === 0 && ch === 'a' && trimmed[i + 1] === 's') {
-			const beforeOk = i === 0 || /\s/.test(trimmed[i - 1]!);
-			const afterOk = i + 2 < trimmed.length && /\s/.test(trimmed[i + 2]!);
-			if (beforeOk && afterOk) asKeywordIdx = i;
+		else if (parenDepth === 0 && bracketDepth === 0) {
+			if (ch === '|' || ch === '=' || ch === '<' || ch === '>' || ch === '!' || ch === '*') {
+				lastTopOpIdx = i;
+			} else if (
+				(ch === '+' || ch === '-' || ch === '/' || ch === '%') &&
+				i > 0 &&
+				isScannerWs(trimmed[i - 1]) &&
+				isScannerWs(trimmed[i + 1])
+			) {
+				lastTopOpIdx = i;
+			} else if (ch === 'a' && trimmed[i + 1] === 's') {
+				const beforeOk = i === 0 || isScannerWs(trimmed[i - 1]);
+				const afterOk = i + 2 < trimmed.length && isScannerWs(trimmed[i + 2]);
+				if (beforeOk && afterOk) {
+					asKeywordIdx = i;
+					continue;
+				}
+			}
+			if (i > 0 && isScannerWs(trimmed[i - 1])) {
+				let end = i;
+				while (end < trimmed.length && !isScannerWs(trimmed[end]) && trimmed[end] !== '(') {
+					end++;
+				}
+				if (
+					end > i &&
+					isScannerWs(trimmed[end]) &&
+					TOP_LEVEL_WORD_BIN_OP_RE.test(trimmed.slice(i, end))
+				) {
+					lastTopOpIdx = i;
+				}
+			}
 		}
 	}
 
+	if (quote !== null || inTilde || parenDepth !== 0 || bracketDepth !== 0) {
+		return null;
+	}
+
 	if (asKeywordIdx !== -1) {
+		if (lastTopOpIdx !== -1 && lastTopOpIdx < asKeywordIdx) return null;
+		const exprBefore = trimmed.slice(0, asKeywordIdx).trim();
+		if (exprBefore.length === 0) return null;
 		return parseExportPathString(trimmed.slice(asKeywordIdx + 2).trim());
 	}
-	if (SIMPLE_OMITTED_AS_PATH_RE.test(trimmed)) {
-		const parts = trimmed.replace(/^\./, '').split('.');
-		const leaf = parts[parts.length - 1]!;
+	if (lastTopOpIdx !== -1) {
+		return null;
+	}
+	const pathCandidate =
+		trimmed.startsWith('.') && trimmed.length > 1
+			? trimmed[1] === '"' || trimmed[1] === "'"
+				? `[${trimmed.slice(1)}]`
+				: trimmed.slice(1)
+			: trimmed;
+	const omittedSegs = parseExportPathString(pathCandidate);
+	if (omittedSegs !== null && omittedSegs.length > 0) {
+		const leaf = omittedSegs[omittedSegs.length - 1]!;
 		if (
+			!/^\d+$/.test(leaf) &&
 			!RESERVED_NON_EXPORT_ROOTS.has(leaf) &&
-			(parts.length > 1 || !RESERVED_NON_EXPORT_ROOTS.has(parts[0]!))
+			(omittedSegs.length > 1 || !RESERVED_NON_EXPORT_ROOTS.has(omittedSegs[0]!))
 		) {
 			return Object.freeze([leaf]);
 		}

@@ -197,8 +197,11 @@ export async function evaluateProducerHeadless(params: {
 		configDir: plugin.app.vault.configDir,
 	};
 	const { timeZone, resolvedConfig } = await resolveCodeBlockEngineConfig(plugin);
-	const parsed = await parseRhizomeTemplatePass1Async(node.source, folderConfig, (vaultRelPath) =>
-		readVaultTemplateNote(plugin, vaultRelPath),
+	const parsed = await parseRhizomeTemplatePass1Async(
+		node.source,
+		folderConfig,
+		(vaultRelPath) => readVaultTemplateNote(plugin, vaultRelPath),
+		{ sourcePath: node.notePath, folderConfig },
 	);
 
 	if (hasFatalTemplateDiagnostics(parsed.env.diagnostics) || parsed.templates === null) {

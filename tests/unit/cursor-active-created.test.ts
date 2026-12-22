@@ -285,7 +285,7 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 			[
 				'{% capture ignored %}secret {% cursor "NOPE" %}{% endcapture -%}',
 				'Start {% cursor %} | Date: {% cursor @today %} | ',
-				'{% for n in [1, 2] %}{% render "badge", label: ("item-" | append: n) %}{% endfor %}',
+				'{% for n in [1, 2] %}{% render "badge", ("item-" | append: n) as label %}{% endfor %}',
 			].join(''),
 			{
 				runQueries: async () => ({}),
@@ -483,13 +483,13 @@ describe('Chunk 3.3 — {% cursor %}, @active, @created, & Template Walkthrough'
 		expect(directRes.ok).toBe(true);
 		expect(directRes.markdown).toBe('Alpha|active|Alice|2');
 
-		const assignActiveErr = await renderRhizomeTemplate('{% assign @active = "x" %}', {
+		const assignActiveErr = await renderRhizomeTemplate('{% assign "x" as @active %}', {
 			runQueries: async () => ({}),
 			runtimeContext: { trigger: 'newNote', isReactive: false },
 		});
 		expect(assignActiveErr.ok).toBe(false);
 
-		const assignCreatedErr = await renderRhizomeTemplate('{% assign @created = [] %}', {
+		const assignCreatedErr = await renderRhizomeTemplate('{% assign [] as @created %}', {
 			runQueries: async () => ({}),
 			runtimeContext: { trigger: 'newNote', isReactive: false },
 		});

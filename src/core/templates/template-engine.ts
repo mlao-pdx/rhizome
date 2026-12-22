@@ -211,7 +211,13 @@ export async function renderRhizomeTemplate(
 		source,
 		callbacks.folders,
 		callbacks.readTemplateFile,
-		callbacks.fromPath !== undefined ? { fromPath: callbacks.fromPath } : undefined,
+		{
+			...(callbacks.fromPath !== undefined ? { fromPath: callbacks.fromPath } : {}),
+			...(callbacks.runtimeContext?.sourcePath !== undefined
+				? { sourcePath: callbacks.runtimeContext.sourcePath }
+				: {}),
+			...(callbacks.folders !== undefined ? { folderConfig: callbacks.folders } : {}),
+		},
 	);
 	return renderPreparsedRhizomeTemplate(source, parsed, callbacks);
 }

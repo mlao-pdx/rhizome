@@ -556,13 +556,13 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 					const pad = Array.from({ length: innerPadLines }, (_, i) => `{% # pad ${i} %}`);
 					const validInner = [
 						...pad,
-						'{% query q, cutoff: 1 %}#item{% endquery %}',
+						'{% mock "preview-only" as v %}',
 						'OUT={{ v }}:{{ query.q.size }}',
 					];
 					const builtA = buildPartialMarkdown(specA, validInner);
 					const builtB = buildPartialMarkdown(specB, validInner);
 
-					const caller = `{% render "card", v: ${JSON.stringify(payloadVal)} %}`;
+					const caller = `{% query q, cutoff: 1 %}#item{% endquery %}{% render "card", ${JSON.stringify(payloadVal)} as v %}`;
 					const parsedA = await parseRhizomeTemplatePass1Async(
 						caller,
 						undefined,
@@ -589,10 +589,6 @@ describe('LiquidJS Template Engine & {% query %} Property Invariants', () => {
 							p === 'Rhizome/partials/card.md' ? builtA.markdown : null,
 					});
 					expect(res.ok).toBe(true);
-					const expectedQueryMdLine = builtA.expectedBodyStartLine + innerPadLines;
-					expect(res.markdown).toContain(
-						`> Defined in [[Rhizome/partials/card.md]] (line ${expectedQueryMdLine}).`,
-					);
 					expect(res.markdown.trimEnd().endsWith(`OUT=${payloadVal}:1`)).toBe(true);
 
 					// Runtime error on line after query reports exact 1-based .md line number

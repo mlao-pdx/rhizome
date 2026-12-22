@@ -1002,7 +1002,11 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			},
 		} as unknown as MarkdownPostProcessorContext;
 
-		const source = "{% render 'summary' %}";
+		const source = [
+			'{% query tasks %}#task{% endquery %}',
+			'{% query projs %}#project{% endquery %}',
+			"{% render 'summary' %}",
+		].join('\n');
 		await processRhizomeCodeBlock(source, el, ctx, plugin);
 
 		// Initially fails in Pass 1 because 'Rhizome/partials/summary.md' is missing,
@@ -1010,10 +1014,10 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(plugin.activeQueryRoster.size).toBe(1);
 		expect(renderedMarkdowns).toHaveLength(1);
 		expect(renderedMarkdowns[0]).toContain(
-			'> [!danger] Template Error: `TEMPLATE_RENDER_ERROR`',
+			'> [!danger] Template Error: `TEMPLATE_SYNTAX_ERROR`',
 		);
 
-		// 1. Create 'Rhizome/partials/summary.md' with a {% query tasks %} block and trigger resetAll()
+		// 1. Create 'Rhizome/partials/summary.md' reading root-declared queries and trigger resetAll()
 		harness.setNotes([
 			{
 				path: 'notes/alpha.md',
@@ -1025,8 +1029,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			},
 			{
 				path: 'Rhizome/partials/summary.md',
-				content:
-					'```rhizome\n{% query tasks %}#task{% endquery %}Tasks={{ query.tasks.first.file.basename }}\n```',
+				content: '```rhizome\nTasks={{ query.tasks.first.file.basename }}\n```',
 				cache: {},
 			},
 		]);
@@ -1038,7 +1041,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		expect(renderedMarkdowns[1]).toContain('Tasks=alpha');
 		expect(plugin.activeQueryRoster.size).toBe(1);
 
-		// 2. Edit 'Rhizome/partials/summary.md' to add a second query `#project` and emit metadataCache 'changed'
+		// 2. Edit 'Rhizome/partials/summary.md' to read the second root query `#project` and emit metadataCache 'changed'
 		vi.useFakeTimers();
 		try {
 			harness.setNotes([
@@ -1053,7 +1056,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 				{
 					path: 'Rhizome/partials/summary.md',
 					content:
-						'```rhizome\n{% query tasks %}#task{% endquery %}{% query projs %}#project{% endquery %}Tasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}\n```',
+						'```rhizome\nTasks={{ query.tasks.size }},Projs={{ query.projs.first.file.basename }}\n```',
 					cache: {},
 				},
 			]);
@@ -1486,7 +1489,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// Plain English "this" between Liquid tags, inside quoted string literals, comments, or `.this`/`properties.this`/`@thisweek` -> false
 		expect(check('{{ query.tasks.size }} items in this vault: {{ @vault }}')).toBe(false);
 		expect(check('{{ "in this section" | heading }}')).toBe(false);
-		expect(check("{% assign label = 'this is a test' %}{{ label }}")).toBe(false);
+		expect(check("{% assign 'this is a test' as label %}{{ label }}")).toBe(false);
 		expect(check('{% raw %}{{ this.file.name }}{% endraw %}')).toBe(false);
 		expect(check('{% # {{ this.file.name }} %}')).toBe(false);
 		expect(
@@ -2116,7 +2119,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		// 4. Verify 3.25 MiB TEMPLATE_RENDER_ERROR is cached across Live Preview remounts
 		const runawaySource = [
 			'{% query tasks %}#task{% endquery %}',
-			'{% assign big = "x" | append: "x" %}{% for i in (1..22) %}{% assign big = big | append: big %}{% endfor %}{{ big }}',
+			'{% assign ("x" | append: "x") as big %}{% for i in (1..22) %}{% assign (big | append: big) as big %}{% endfor %}{{ big }}',
 		].join('\n');
 		querySpy.mockClear();
 		renderedMarkdowns.length = 0;
@@ -2145,7 +2148,7 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 		};
 		try {
 			const heavySource =
-				'{% query tasks %}#task{% endquery %}{% assign s = "abcdefghij" %}{% for i in (1..13) %}{% assign s = s | append: s %}{% endfor %}{{ s }}';
+				'{% query tasks %}#task{% endquery %}{% assign "abcdefghij" as s %}{% for i in (1..13) %}{% assign (s | append: s) as s %}{% endfor %}{{ s }}';
 			const heavyHash = computeCodeBlockSentinelHash('dashboard.md', heavySource, new Map());
 			const elHeavy = createFakeHostElement();
 			await processRhizomeCodeBlock(heavySource, elHeavy, ctx, plugin);

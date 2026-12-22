@@ -14,7 +14,7 @@ Feature: Sample workbench preview regions, Template Walkthrough, plain-language 
         {%- query items -%}
           .bddSuite == "workbench"
         {%- endquery -%}
-        {%- assign ordered = query.items | sort: file.basename -%}
+        {%- assign (query.items | sort: file.basename) as ordered -%}
         {% for item in ordered %}- {{ item.file.basename }}
         {% endfor %}
         ```
@@ -41,7 +41,7 @@ Feature: Sample workbench preview regions, Template Walkthrough, plain-language 
         # Workbench Modes
 
         ```rhizome-sample
-        {%- assign hidden = "quiet" -%}
+        {%- assign "quiet" as hidden -%}
         ```
         """
       Then the sample workbench preview callout "Empty sample output" should be expanded
@@ -52,7 +52,7 @@ Feature: Sample workbench preview regions, Template Walkthrough, plain-language 
         # Workbench Modes
 
         ```rhizome-sample
-        {% assign hidden = "quiet" %}
+        {% assign "quiet" as hidden %}
           
         ```
         """

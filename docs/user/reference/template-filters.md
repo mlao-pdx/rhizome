@@ -109,7 +109,7 @@ Filters transform, sort, group, and render values after `|`. Inside comma-separa
 ```liquid
 {{ note | content }}
 {{ note | content: "Section", "^block-id", exclude: ["title", "comments", /\[TODO[^\]]*\]/i], transclude: false }}
-{% assign scenes = query.scenes | content: "Prose" as prose, exclude: ["comments", "properties"] %}
+{% assign (query.scenes | content: "Prose" as prose, exclude: ["comments", "properties"]) as scenes %}
 ```
 
 - **Positional selectors** _(omit or pass `"*"` for the full body):_ `"Heading"`, `"#Heading"`, `"#Parent#Child"` (`H1`–`H6`), or `"^block-id"` / `"#^block-id"`. Adding `as <field>` to every selector attaches cleaned text onto each note record in one disk pass.
@@ -146,7 +146,7 @@ The harbor fog lifted at dawn. %%.draft:: 2%%
 {%- query scenes -%}
   #scene
 {%- endquery -%}
-{%- assign cleaned = query.scenes | content: "*" as prose, exclude: ["title", "comments", "properties"] -%}
+{%- assign (query.scenes | content: "*" as prose, exclude: ["title", "comments", "properties"]) as cleaned -%}
 {{ cleaned | pick: (@item | wikilink) as Scene, (prose | words | size) as Words | table }}
 ```
 ````

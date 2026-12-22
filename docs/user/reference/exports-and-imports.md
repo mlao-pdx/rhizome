@@ -23,15 +23,15 @@ Inside a `{% rhizome %}` script block, omit the outer `{% ... %}` delimiters:
 
 ```liquid
 {% rhizome
-  assign sprintEnd = @today + 14d
+  assign (@today + 14d) as sprintEnd
   export sprintEnd as project.sprintEnd
 %}
 ```
 
 **Options and parameters:**
 
-- **`<Expr> as <ExportPath>`:** Evaluates any Rhizome expression (numbers, text, booleans, dates, durations, `[...]` lists, `a..b` ranges, `~...~` uncertain estimates, or query rollups) and publishes it under `<ExportPath>` (`project.finish`, `team.velocity`, `metrics["q1 pace"]`).
-- **`<Ident>` shorthand:** Writing `{% export finish %}` on a local variable is shorthand for `{% export finish as finish %}`. Computed expressions (`@today + 14d`, `items | size`) require an explicit `as <ExportPath>` target.
+- **`<Expr> as <ExportPath>`:** Evaluates any Rhizome expression (numbers, text, booleans, dates, durations, `[...]` lists, `a..b` ranges, `~...~` uncertain estimates, or parenthesized query rollups such as `(query.tasks | size)`) and publishes it under `<ExportPath>` (`project.finish`, `team.velocity`, `metrics["q1 pace"]`). Wrap expressions that contain `|` filter pipes or binary operators in parentheses `(...)`.
+- **`<Ident>` shorthand:** Writing `{% export finish %}` on a local variable or property path is shorthand for `{% export finish as finish %}`. Computed expressions (`(@today + 14d)`, `(items | size)`) require an explicit `as <ExportPath>` target.
 
 **Default behavior:**
 
@@ -40,7 +40,7 @@ Inside a `{% rhizome %}` script block, omit the outer `{% ... %}` delimiters:
 
 **Constraints:**
 
-- **Top-level placement only:** `{% export %}` must appear at the root level of a `rhizome` (or `rhizome-sample`) codeblock—or as a top-level line of a root `{% rhizome %}` script block. Placing `{% export %}` inside `{% if %}`, `{% for %}`, `{% case %}`, `{% capture %}`, `{% callout %}`, `{% heading %}`, `{% block %}`, or inside a `{% render %}` partial or `{% layout %}` file reports a syntax error. To export a conditional value, compute it first (for example with `| choose:`) and export once at top level.
+- **Top-level placement only:** `{% export %}` must appear at the root level of a `rhizome` (or `rhizome-sample`) codeblock—or as a top-level line of a root `{% rhizome %}` script block. Placing `{% export %}` inside `{% if %}`, `{% for %}`, `{% capture %}`, `{% callout %}`, `{% heading %}`, `{% block %}`, or inside a `{% render %}` partial or `{% layout %}` file reports a syntax error. To export a conditional value, compute it first (for example with `| choose:`) and export once at top level.
 - **Pure reactive codeblocks only:** A codeblock that uses `{% export %}` cannot combine it with one-time note-editing or interactive tags (`{% target %}`, `{% frontmatter %}`, `{% cursor %}`, `{% prompt %}`, `{% suggest %}`).
 - **Inline `◊` spans are read-only:** Inline expressions cannot publish exports (`@export` is rejected with a syntax error).
 - **No intra-block duplicates or prefix collisions:** A single codeblock cannot declare the same `<ExportPath>` twice or export both a scalar (`project`) and a nested key (`project.finish`).
@@ -78,7 +78,7 @@ Inside a `{% rhizome %}` script block, omit the outer `{% ... %}` delimiters:
 
 ````markdown
 ```rhizome
-{%- assign cutoff = 2027-03-15 -%}
+{%- assign 2027-03-15 as cutoff -%}
 {%- export cutoff as project.cutoff -%}
 Cutoff date: {{ cutoff | date: "YYYY-MM-DD" }}
 ```

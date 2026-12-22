@@ -8,7 +8,8 @@ import {
 	type ParsedRhizomeTemplate,
 	type Pass1ParseOptions,
 } from './liquid-factory';
-import { partitionNewNoteQueries, validateQueriesNotInLoop } from './query-partitioner';
+import { validateVisitedTreeContractsPass1 } from './partial-param-validator';
+import { validateQueriesNotInLoop } from './query-partitioner';
 import { createQueryTagEnvironment } from './query-tag';
 import { hasFatalTemplateDiagnostics } from './template-error-formatting';
 import {
@@ -57,7 +58,7 @@ export function parseRhizomeTemplatePass1ForAnalysis(
 	options?: Pass1ParseOptions,
 ): ParsedRhizomeTemplate {
 	const env = createQueryTagEnvironment();
-	const liquid = acquireSharedAnalysisLiquid(env, source);
+	const liquid = acquireSharedAnalysisLiquid(env, source, options);
 	try {
 		const templates = parseAndValidateRoot(liquid, source, env, options);
 		return freezeParsedRhizomeTemplate({ liquid, env, templates });
@@ -74,12 +75,7 @@ async function walkTemplateTreePass1(
 	currentFile: string | null,
 	activeStack: Set<string>,
 	visitedFiles: Map<string, { readonly templates: Template[]; readonly resolvedFile: string }>,
-	indirectLoopFiles: Map<
-		string,
-		{ readonly templates: Template[]; readonly resolvedFile: string }
-	>,
 	inDirectLoop: boolean = false,
-	inIndirectLoop: boolean = false,
 	fromPath?: string | null,
 ): Promise<void> {
 	for (const tpl of templates) {
@@ -87,8 +83,8 @@ async function walkTemplateTreePass1(
 		const tag = tpl as unknown as InspectableTag;
 
 		if (tag.name === 'query') {
-			if (inDirectLoop) {
-				validateQueriesNotInLoop(rootSource, parsed.env, [tpl], currentFile, true);
+			if (inDirectLoop && currentFile === null) {
+				validateQueriesNotInLoop(rootSource, parsed.env, [tpl], null, true);
 			}
 			continue;
 		}
@@ -103,9 +99,7 @@ async function walkTemplateTreePass1(
 					currentFile,
 					activeStack,
 					visitedFiles,
-					indirectLoopFiles,
 					inDirectLoop,
-					inIndirectLoop,
 					fromPath,
 				);
 			}
@@ -116,7 +110,6 @@ async function walkTemplateTreePass1(
 				continue;
 			}
 
-			const childIndirectLoop = inDirectLoop || inIndirectLoop;
 			const canonicalKey = normalizeLookupCacheKey(tag.name, rawFile);
 			if (activeStack.has(canonicalKey)) {
 				const cycleChain = [...activeStack, canonicalKey].join(' -> ');
@@ -148,24 +141,6 @@ async function walkTemplateTreePass1(
 					rawFile,
 					visitedEntry.templates,
 				);
-				if (childIndirectLoop && !indirectLoopFiles.has(canonicalKey)) {
-					indirectLoopFiles.set(canonicalKey, visitedEntry);
-					activeStack.add(canonicalKey);
-					await walkTemplateTreePass1(
-						rootSource,
-						parsed,
-						resolvedFolders,
-						visitedEntry.templates,
-						visitedEntry.resolvedFile,
-						activeStack,
-						visitedFiles,
-						indirectLoopFiles,
-						false,
-						true,
-						fromPath,
-					);
-					activeStack.delete(canonicalKey);
-				}
 				continue;
 			}
 
@@ -206,7 +181,6 @@ async function walkTemplateTreePass1(
 					templates: Object.freeze(childTemplates) as Template[],
 					resolvedFile: resolvedChildFile,
 				});
-				if (childIndirectLoop) indirectLoopFiles.set(canonicalKey, entry);
 				visitedFiles.set(canonicalKey, entry);
 				validateNoTargetTagWithPinnedFrom(
 					rootSource,
@@ -223,9 +197,7 @@ async function walkTemplateTreePass1(
 					resolvedChildFile,
 					activeStack,
 					visitedFiles,
-					indirectLoopFiles,
 					false,
-					childIndirectLoop,
 					fromPath,
 				);
 			}
@@ -244,9 +216,7 @@ async function walkTemplateTreePass1(
 				currentFile,
 				activeStack,
 				visitedFiles,
-				indirectLoopFiles,
 				nextDirectLoop,
-				inIndirectLoop,
 				fromPath,
 			);
 		}
@@ -277,10 +247,6 @@ export async function parseRhizomeTemplatePass1Async(
 		const resolvedFolders = resolveTemplateFolders(folders);
 		const activeStack = new Set<string>();
 		const visitedFiles = parsed.env.visitedFiles;
-		const indirectLoopFiles = new Map<
-			string,
-			{ readonly templates: Template[]; readonly resolvedFile: string }
-		>();
 		await walkTemplateTreePass1(
 			source,
 			parsed,
@@ -289,8 +255,6 @@ export async function parseRhizomeTemplatePass1Async(
 			null,
 			activeStack,
 			visitedFiles,
-			indirectLoopFiles,
-			false,
 			false,
 			options?.fromPath,
 		);
@@ -302,21 +266,14 @@ export async function parseRhizomeTemplatePass1Async(
 			normalizeLookupCacheKey,
 		);
 		validateExportImportAcrossTreePass1(source, parsed.env, parsed.templates, visitedFiles);
-		if (indirectLoopFiles.size > 0 && parsed.env.queries.length > 0) {
-			const { lazyQueryNames } = partitionNewNoteQueries(parsed.env.queries);
-			if (lazyQueryNames.size > 0) {
-				for (const entry of indirectLoopFiles.values()) {
-					validateQueriesNotInLoop(
-						source,
-						parsed.env,
-						entry.templates,
-						entry.resolvedFile,
-						true,
-						lazyQueryNames,
-					);
-				}
-			}
-		}
+		validateVisitedTreeContractsPass1({
+			rootSource: source,
+			env: parsed.env,
+			rootTemplates: parsed.templates,
+			visitedFiles,
+			resolvedFolders,
+			normalizeKey: normalizeLookupCacheKey,
+		});
 	}
 	return freezeParsedRhizomeTemplate(parsed);
 }

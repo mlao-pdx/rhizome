@@ -90,6 +90,9 @@ function resolveRetiredSyntaxHint(rawMessage: string): string | null {
 		if (unknownTag === 'unless' || unknownTag === 'endunless') {
 			return "Use '{% if not (...) %}' instead of retired '{% unless %}'.";
 		}
+		if (unknownTag === 'case' || unknownTag === 'when' || unknownTag === 'endcase') {
+			return "Use '{% if ... %} ... {% elsif ... %} ... {% else %}' instead of retired '{% case %}' / '{% when %}'.";
+		}
 		if (unknownTag === 'comment' || unknownTag === 'endcomment') {
 			return "Use inline '{% # ... %}' comments (or '# ...' lines inside '{% rhizome %}') instead of retired '{% comment %}'.";
 		}
@@ -105,7 +108,7 @@ function resolveRetiredSyntaxHint(rawMessage: string): string | null {
 			unknownTag === 'increment' ||
 			unknownTag === 'decrement'
 		) {
-			return `'${unknownTag}' is retired in Rhizome; use '{% for %}' with '@loop' or '{% assign x = x + 1 %}' arithmetic.`;
+			return `'${unknownTag}' is retired in Rhizome; use '{% for %}' with '@loop' or '{% assign (x + 1) as x %}' arithmetic.`;
 		}
 	}
 	const undefinedFilterMatch = /undefined filter:\s*([a-zA-Z0-9_-]+)/i.exec(rawMessage);

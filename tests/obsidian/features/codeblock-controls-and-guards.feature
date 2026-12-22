@@ -10,7 +10,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
         # Nested Guard Host
 
         ```rhizome
-        {%- assign fence = "```" -%}
+        {%- assign "```" as fence -%}
         Outer executed value: {{ 20 + 2 }}
 
         {{ fence }}rhizome
@@ -20,7 +20,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
         ```
 
         ```rhizome-sample
-        {%- assign fence = "```" -%}
+        {%- assign "```" as fence -%}
         Sample outer ok
 
         {{ fence }}rhizome-sample
@@ -63,7 +63,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
 
         ```rhizome
         {%- query items -%}.bddSuite == "cb22-copy"{%- endquery -%}
-        {%- assign ordered = query.items | sort: file.basename -%}
+        {%- assign (query.items | sort: file.basename) as ordered -%}
         {{ "**Items**: " }}{{ ordered | map: file.basename | join: ", " }}
         ```
         """
@@ -111,8 +111,8 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
         ```rhizome
         {%- capture nl %}
         {% endcapture -%}
-        {%- assign ten = nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl -%}
-        {%- assign hundred = ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten -%}
+        {%- assign (nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl | append: nl) as ten -%}
+        {%- assign (ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten | append: ten) as hundred -%}
         Ready{%- for i in (1..50) -%}{{ hundred }}{%- endfor -%}
         ```
         """
@@ -129,7 +129,7 @@ Feature: Nested Rhizome block guard, hover Copy Markdown button, and TemplateDir
         # Blank State
 
         ```rhizome
-        {%- assign empty_out = "   " -%}{{ empty_out }}
+        {%- assign "   " as empty_out -%}{{ empty_out }}
         ```
         """
       Then the Copy Markdown button should be absent on the Rhizome block

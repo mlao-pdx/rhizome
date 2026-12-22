@@ -107,7 +107,7 @@ Feature: Theme-aware Lucide icon filter, one-time emission, and EditorSuggest au
         # Fallback Workbench
 
         ```rhizome-sample
-        {% assign missingName = "definitely-not-a-lucide-icon" %}
+        {% assign "definitely-not-a-lucide-icon" as missingName %}
         Badge: {{ missingName | icon }}
         ```
         """

@@ -1,3 +1,4 @@
+import { FORBIDDEN_KEYS, formatCanonicalExportPath } from '@core/search';
 import {
 	cloneUncertainDropWithSources,
 	isAnyUncertainDrop,
@@ -10,6 +11,7 @@ import {
 import { muxUncertainChooseBranches } from './choose-materialize';
 import { unwrapLiquidValue } from './temporal-drop';
 import type { CursorSelectionRange } from './types';
+import { isCloneablePlainScopeRecord } from './var-path-tag-args';
 
 export interface DisjointScenarioValueSlice {
 	readonly mask: Uint8Array;
@@ -49,6 +51,61 @@ export function muxScopeVariableAcrossBranches(params: {
 			return stampAssignedVariableProvenance(withCondSources, varName, hostDocPath);
 		}
 		return single;
+	}
+
+	const unwrappedActive = active.map((s) => unwrapLiquidValue(s.value));
+	const hasPlainRecord = unwrappedActive.some((v) => isCloneablePlainScopeRecord(v));
+	if (
+		hasPlainRecord &&
+		unwrappedActive.every(
+			(v) => v === null || v === undefined || isCloneablePlainScopeRecord(v),
+		)
+	) {
+		const firstObj = unwrappedActive[0];
+		if (unwrappedActive.every((v) => Object.is(v, firstObj))) {
+			return firstObj;
+		}
+		const keys = new Set<string>();
+		for (const v of unwrappedActive) {
+			if (isCloneablePlainScopeRecord(v)) {
+				for (const k of Object.keys(v)) {
+					if (!FORBIDDEN_KEYS.has(k)) keys.add(k);
+				}
+			}
+		}
+		const out: Record<string, unknown> = {};
+		for (const k of keys) {
+			const childSlices: DisjointScenarioValueSlice[] = active.map((s, idx) => {
+				const rec = unwrappedActive[idx];
+				return {
+					mask: s.mask,
+					count: s.count,
+					value:
+						isCloneablePlainScopeRecord(rec) &&
+						Object.prototype.hasOwnProperty.call(rec, k)
+							? rec[k]
+							: null,
+				};
+			});
+			const firstChildVal = childSlices[0]!.value;
+			if (childSlices.every((cs) => Object.is(cs.value, firstChildVal))) {
+				out[k] = firstChildVal;
+			} else {
+				const suffix = /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(k)
+					? `.${k}`
+					: formatCanonicalExportPath(['_', k]).slice(1);
+				out[k] = muxScopeVariableAcrossBranches({
+					varName: `${varName}${suffix}`,
+					slices: childSlices,
+					conditionSources,
+					timeZone,
+					referenceTimeMs,
+					language,
+					hostDocPath,
+				});
+			}
+		}
+		return out;
 	}
 
 	let acc: unknown = unwrapLiquidValue(active[active.length - 1]!.value);

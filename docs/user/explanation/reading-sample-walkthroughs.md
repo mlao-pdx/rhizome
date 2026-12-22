@@ -50,9 +50,9 @@ Opening **Template Walkthrough** shows up to three sections:
 - **Steps:** A numbered `1.`, `2.`, `3.` walkthrough of your template in reading order:
   - Multi-stage filter pipelines (`| where`, `| sort`, `| group`, `| pick`, `| table`, `| content`) show the Liquid snippet followed by numbered sub-steps explaining each stage in plain English.
   - Loops (`{% for %}`) appear once rather than repeating for every item, annotated with a `[~...]` size badge when a step accounts for at least 10% of the output so you can spot heavy sections at a glance.
-  - Reusable partials (`{% render %}`) include a nested isolated-scope card listing passed inputs, shadowed names, and any outer variables that were not passed in (which evaluate to `null` inside the partial).
-  - Layouts (`{% layout %}`) show the outer frame alongside which `{% block %}` slots were overridden by your template.
-- **Things to Check:** Appears only when Rhizome spots something worth reviewing—such as a missing `from "..."` note, an unrecognized icon name falling back to a help icon, a note embed cycle in `| content`, or a query whose matches exceed its `cutoff:` limit in full renders—each paired with a concrete **Fix** line.
+  - Reusable partials (`{% render %}`) include a nested isolated-scope card listing passed `<expr> [as <var>]` inputs, shadowed names, and any outer variables that were not passed in (which evaluate to `null` inside the partial; `{% mock %}` preview inputs inside the partial are skipped during caller renders).
+  - Layouts (`{% layout %}`) show the outer frame alongside passed inputs and which `{% block %}` slots were overridden by your template.
+- **Things to Check:** Appears only when Rhizome spots something worth reviewing—such as a missing `from "..."` note, an unrecognized icon name falling back to a help icon, an unexpected parameter passed to `{% render %}` or `{% layout %}`, a note embed cycle in `| content`, or a query whose matches exceed its `cutoff:` limit in full renders—each paired with a concrete **Fix** line.
 
 ---
 

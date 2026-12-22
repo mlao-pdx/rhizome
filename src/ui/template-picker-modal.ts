@@ -107,7 +107,11 @@ export async function discoverExecutableTemplates(
 					block.source,
 					folderConfig,
 					readTemplateFile,
-					block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
+					{
+						...(block.fromPath !== null ? { fromPath: block.fromPath } : {}),
+						sourcePath: file.path,
+						folderConfig,
+					},
 				);
 				isCreateFlags.push(isParsedBlockCreateBlock(parsed, block.source));
 			}

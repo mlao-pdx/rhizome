@@ -208,9 +208,9 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 
 		// Template check: `x - x` has zero spread, whereas `~10, 30~ - ~10, 30~` has positive spread
 		const tpl = [
-			'{%- assign x = ~10, 30~ -%}',
-			'{%- assign self_diff = x - x -%}',
-			'{%- assign two_diff = ~10, 30~ - ~10, 30~ -%}',
+			'{%- assign ~10, 30~ as x -%}',
+			'{%- assign (x - x) as self_diff -%}',
+			'{%- assign (~10, 30~ - ~10, 30~) as two_diff -%}',
 			'self={{ self_diff.min }},{{ self_diff.max }}|indep={{ (two_diff.p95 - two_diff.p5) > 10 }}',
 		].join('\n');
 		const rendered = await renderRhizomeTemplate(tpl, { runQueries: async () => ({}) });
@@ -327,15 +327,15 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 
 	it('evaluates 4-bucket UncertainBoolean, total-function A / B zero resampling, lhs..rhs triangle conditioning, and {% for %} loop rejection', async () => {
 		const tpl = [
-			'{%- assign win = ~10, 30~ in 15..25 -%}',
+			'{%- assign (~10, 30~ in 15..25) as win -%}',
 			'sum4={{ (win.match + win.early + win.late + win.both) | round: 4 }}',
 			'buckets={{ win.match > 0 and win.early > 0 and win.late > 0 }}',
-			'{%- assign denom_with_zero = ~-10, 10~ | round: 0 -%}',
-			'{%- assign ratio = 100 / ~-5, 15~ -%}',
+			'{%- assign (~-10, 10~ | round: 0) as denom_with_zero -%}',
+			'{%- assign (100 / ~-5, 15~) as ratio -%}',
 			'ratio_finite={{ ratio.p50 != null }}',
-			'{%- assign zero_div = 100 / (~0|0, 1~ * 0) -%}',
+			'{%- assign (100 / (~0|0, 1~ * 0)) as zero_div -%}',
 			'zero_div_null={{ zero_div == null }}',
-			'{%- assign overlap_rng = ~10, 25~..~20, 35~ -%}',
+			'{%- assign (~10, 25~..~20, 35~) as overlap_rng -%}',
 			'rng_valid={{ overlap_rng.min <= overlap_rng.max and overlap_rng.width.min >= 0 }}',
 		].join('\n');
 		const res = await renderRhizomeTemplate(tpl, { runQueries: async () => ({}) });
@@ -356,7 +356,7 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 
 		// Pass-2 dynamic `{% for x in dyn_unc %}` fails cleanly with TEMPLATE_RENDER_ERROR
 		const badDynFor = await renderRhizomeTemplate(
-			'{% assign dyn_unc = ~1, 5~ %}{% for x in dyn_unc %}{{ x }}{% endfor %}',
+			'{% assign ~1, 5~ as dyn_unc %}{% for x in dyn_unc %}{{ x }}{% endfor %}',
 			{ runQueries: async () => ({}) },
 		);
 		expect(badDynFor.ok).toBe(false);
@@ -365,10 +365,10 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 
 		// Rename, whitespace, & new-assign-above seed invariance
 		const tplSeedA =
-			'{% assign target = ~10, 30~ %}{{ target.samples[0] }}|{{ (~5, 15~).p50 }}';
+			'{% assign ~10, 30~ as target %}{{ target.samples[0] }}|{{ (~5, 15~).p50 }}';
 		const tplSeedB = [
-			'{% assign newly_inserted = ~1, 100~ %}',
-			'   {% assign   target = ~10, 30~ %}   ',
+			'{% assign ~1, 100~ as newly_inserted %}',
+			'   {% assign   ~10, 30~ as target %}   ',
 			'{{ target.samples[0] }}|{{ (~5, 15~).p50 }}',
 		].join('\n');
 		const seedRenderA = await renderRhizomeTemplate(tplSeedA, {
@@ -422,14 +422,14 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 
 		const tpl = [
 			'{%- query tasks -%}{%- endquery -%}',
-			'{%- assign total = query.tasks | sum: .effort -%}',
-			'{%- assign mean_eff = query.tasks | avg: .effort -%}',
-			'{%- assign sorted = query.tasks | sort: .effort -%}',
-			'{%- assign history = [3d, 5d, 8d] | estimate -%}',
-			'{%- assign cold_start = [3d, 5d] | estimate -%}',
-			'{%- assign fallback = [3d, 5d] | estimate | default: ~2d, 4d, 8d~ -%}',
-			'{%- assign branched = (~75%~) | choose: ~2, 4~, ~20, 30~ -%}',
-			'{%- assign crisp_branch = false | choose: 100, 42 -%}',
+			'{%- assign (query.tasks | sum: .effort) as total -%}',
+			'{%- assign (query.tasks | avg: .effort) as mean_eff -%}',
+			'{%- assign (query.tasks | sort: .effort) as sorted -%}',
+			'{%- assign ([3d, 5d, 8d] | estimate) as history -%}',
+			'{%- assign ([3d, 5d] | estimate) as cold_start -%}',
+			'{%- assign ([3d, 5d] | estimate | default: ~2d, 4d, 8d~) as fallback -%}',
+			'{%- assign ((~75%~) | choose: ~2, 4~, ~20, 30~) as branched -%}',
+			'{%- assign (false | choose: 100, 42) as crisp_branch -%}',
 			'total_ok={{ total.p50 > 40 and total.p95 > total.p5 }}',
 			'avg_ok={{ mean_eff.p50 > 8 }}',
 			'sorted={{ sorted | map: file.basename | join: "," }}',
@@ -467,7 +467,7 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 			);
 		}
 		const validCrispGroupRollup = await renderRhizomeTemplate(
-			'{%- query tasks -%}{%- endquery -%}{%- assign g = query.tasks | group: file.parent, sum: .effort -%}{{ g[0].effort.p50 > 40 }}',
+			'{%- query tasks -%}{%- endquery -%}{%- assign (query.tasks | group: file.parent, sum: .effort) as g -%}{{ g[0].effort.p50 > 40 }}',
 			{
 				runQueries: async () => ({ tasks: matches }),
 				runtimeContext: { referenceTimeMs: REF_MS, timeZone: 'UTC', resolvedConfig: CFG },

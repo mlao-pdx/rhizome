@@ -35,7 +35,11 @@ export async function parsePreflightBlockEntries(
 			block.source,
 			session.folderConfig,
 			(relPath) => session.readPartialOrLayoutFile(relPath),
-			block.fromPath !== null ? { fromPath: block.fromPath } : undefined,
+			{
+				...(block.fromPath !== null ? { fromPath: block.fromPath } : {}),
+				sourcePath: session.templateMeta.file.path,
+				folderConfig: session.folderConfig,
+			},
 		);
 		const isCreateBlock = isParsedBlockCreateBlock(parsed, block.source);
 		if (

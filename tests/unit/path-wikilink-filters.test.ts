@@ -95,7 +95,7 @@ describe('Path decomposition filters & | wikilink', () => {
 
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign n = query.notes[0] %}',
+			'{% assign query.notes[0] as n %}',
 			'note_path={{ n | path }}|note_parent={{ n | parent }}|note_base={{ n | basename }}|note_ext={{ n.file.extension }}|note_segs={{ n | path | split: "/" | json }}',
 			'str_all={{ "a/b.v1/c.md#Heading" | path }}|{{ "a/b.v1/c.md#Heading" | parent }}|{{ "a/b.v1/c.md#Heading" | basename }}|{{ "a/b.v1/c.md#Heading" | path | split: "/" | json }}',
 			'root_str={{ "Root.md" | parent }}|{{ "Root.md" | basename }}',
@@ -126,7 +126,7 @@ describe('Path decomposition filters & | wikilink', () => {
 		const match = buildSampleMatch();
 		const source = [
 			'{% query notes %}{% endquery %}',
-			'{% assign n = query.notes[0] %}',
+			'{% assign query.notes[0] as n %}',
 			'w_str={{ "Folder/Note.md#H" | wikilink }}',
 			'w_simple={{ "Simple.md" | wikilink }}',
 			'w_bare={{ "MissingNote" | wikilink }}',

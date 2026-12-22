@@ -45,7 +45,7 @@ Feature: Chunk 4.2 interactive prompt and suggest modals and template preview in
         {%- query cast -%}
           file.parent == "Test/c42/cast" and #cast
         {%- endquery -%}
-        {%- assign sortedCast = query.cast | sort: file.basename -%}
+        {%- assign (query.cast | sort: file.basename) as sortedCast -%}
         {%- prompt "Opening Act" as scene.title, multiline: "First beat" as summary, number: 3 as act, checkbox: false as finalCut, date: "2026-12-15" as shootDate, datetime: "2026-12-15T09:30:15" as callTime -%}
         {%- suggest sortedCast as lead -%}
         {%- suggest sortedCast as ensemble, multiple: true -%}

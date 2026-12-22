@@ -255,7 +255,6 @@ export function assembleExplainStackMarkdown(params: {
 		lazyHostDocsByName: params.lazyHostDocsByName,
 		coercionDocuments: params.parsed.env.queries.length > 0 ? coercionDocs : undefined,
 		frontmatterTypes: params.plugin.documentCache?.getFrontmatterTypes(),
-		fileLineOffsets: params.parsed.env.fileLineOffsets,
 		imports: params.plugin.exportValueCache?.buildQueryImportsMap(),
 	});
 

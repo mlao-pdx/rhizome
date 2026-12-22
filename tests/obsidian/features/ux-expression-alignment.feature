@@ -61,8 +61,8 @@ Feature: UX polish & expression alignment — pure-ASCII Rhizome default folder,
           and .status ?in ["active", "review"]
           and .priority ?in 1..3
         {%- endquery -%}
-        {%- assign w_picked = query.all_suite | where: (tags contains ["project", "q4"] and .status ?in ["active", "review"] and .priority ?in 1..3) | sort: file.basename -%}
-        {%- assign q_picked = query.picked | sort: file.basename -%}
+        {%- assign (query.all_suite | where: (tags contains ["project", "q4"] and .status ?in ["active", "review"] and .priority ?in 1..3) | sort: file.basename) as w_picked -%}
+        {%- assign (query.picked | sort: file.basename) as q_picked -%}
         - q={{ q_picked | map: file.basename | join: "," }}
         - w={{ w_picked | map: file.basename | join: "," }}
         - range_for={% for n in 1..3 %}{{ n }}{% endfor %}

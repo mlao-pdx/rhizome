@@ -134,25 +134,45 @@ function collectHeadingSlugs(markdown: string): Set<string> {
 	return slugs;
 }
 
-function extractMarkdownExampleContainers(markdown: string): string[] {
-	const containers = [markdown];
+function extractMarkdownExampleContainers(
+	markdown: string,
+): Array<{ readonly text: string; readonly sourcePath: string | null }> {
+	const containers: Array<{ readonly text: string; readonly sourcePath: string | null }> = [
+		{ text: markdown, sourcePath: null },
+	];
 	const lines = markdown.replace(/\r\n/g, '\n').split('\n');
 	let outerFence: string | null = null;
+	let currentSourcePath: string | null = null;
+	let pendingHeaderPath: string | null = null;
 	let buffer: string[] = [];
 
 	for (const line of lines) {
 		if (outerFence === null) {
+			const noteMatch = /^\*\*(?:Note|Template|Existing note):\s*`([^`]+\.md)`\*\*/i.exec(
+				line.trim(),
+			);
+			if (noteMatch) {
+				pendingHeaderPath = noteMatch[1]!;
+				continue;
+			}
 			const m = /^ {0,3}(`{3,}|~{3,})[ \t]*markdown\b/i.exec(line);
 			if (m) {
 				outerFence = m[1]!;
+				currentSourcePath = pendingHeaderPath;
+				pendingHeaderPath = null;
 				buffer = [];
+				continue;
+			}
+			if (line.trim().length > 0) {
+				pendingHeaderPath = null;
 			}
 			continue;
 		}
 		const ch = outerFence[0]!;
 		if (new RegExp(`^ {0,3}${ch}{${outerFence.length},}[ \\t]*$`).test(line)) {
-			containers.push(buffer.join('\n'));
+			containers.push({ text: buffer.join('\n'), sourcePath: currentSourcePath });
 			outerFence = null;
+			currentSourcePath = null;
 			buffer = [];
 		} else {
 			buffer.push(line);
@@ -166,7 +186,7 @@ function extractConcreteInlineExpressions(markdown: string): string[] {
 	const codeSpanRe = /`([^`\r\n]+)`/g;
 	for (const container of extractMarkdownExampleContainers(markdown)) {
 		let m: RegExpExecArray | null;
-		while ((m = codeSpanRe.exec(container)) !== null) {
+		while ((m = codeSpanRe.exec(container.text)) !== null) {
 			const interior = m[1]!;
 			if (!interior.startsWith('◊ ')) continue;
 			if (interior.includes('...') || /<[a-zA-Z][^>]*>/.test(interior)) continue;
@@ -391,8 +411,8 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 		for (const { label, raw } of filesToCheck) {
 			const seenSources = new Set<string>();
 			for (const container of extractMarkdownExampleContainers(raw)) {
-				for (const block of extractTopLevelRhizomeBlocks(container)) {
-					const dedupeKey = `${block.flavor}:${block.fromPath ?? ''}:${block.source}`;
+				for (const block of extractTopLevelRhizomeBlocks(container.text)) {
+					const dedupeKey = `${block.flavor}:${block.fromPath ?? ''}:${container.sourcePath ?? ''}:${block.source}`;
 					if (seenSources.has(dedupeKey)) continue;
 					seenSources.add(dedupeKey);
 
@@ -405,7 +425,12 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 						engineConfig,
 						REF_TIME_MS,
 						null,
-						{ fromPath: block.fromPath },
+						{
+							fromPath: block.fromPath,
+							...(container.sourcePath !== null
+								? { sourcePath: container.sourcePath }
+								: {}),
+						},
 					);
 					const errors = analysis.diagnostics.filter((d) => d.severity === 'error');
 					expect(

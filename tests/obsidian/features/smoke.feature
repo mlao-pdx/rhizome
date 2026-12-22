@@ -21,7 +21,7 @@ Feature: Baseline live-Obsidian rendering and reactive updates
         {%- query active -%}
           .bddSuite == "smoke" and .status == "active"
         {%- endquery -%}
-        {%- assign ordered = query.active | sort: file.basename -%}
+        {%- assign (query.active | sort: file.basename) as ordered -%}
         {% for item in ordered %}- {{ item.file.basename }} ({{ item.properties.priority }})
         {% endfor %}
         ```
@@ -61,8 +61,8 @@ Feature: Baseline live-Obsidian rendering and reactive updates
         {%- query items -%}
           .bddSuite == "smoke" and file.parent == "Test/projects"
         {%- endquery -%}
-        {%- assign ordered = query.items | sort: file.basename -%}
-        {% for item in ordered %}- {% render 'project-row', note: item %}
+        {%- assign (query.items | sort: file.basename) as ordered -%}
+        {% for item in ordered %}- {% render 'project-row', item as note %}
         {% endfor %}
         ```
         """

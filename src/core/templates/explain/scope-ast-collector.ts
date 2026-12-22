@@ -61,18 +61,49 @@ function collectOuterFilterArgRoots(
 	fTok: { readonly name: string; [RHIZOME_PARSED_ARGS_SYMBOL]?: ParsedArgList },
 	out: Set<string>,
 ): void {
+	forEachOuterScopeFilterArgExpr(fTok, (expr) => collectRootIdentifiersInValueToken(expr, out));
+}
+
+/**
+ * Invokes `visit` on every filter argument `ValueToken` evaluated in the enclosing template scope
+ * (skipping per-item lazy expressions on `LAZY_ITEM_FILTER_NAMES`). Accepts either a `FilterToken`
+ * or a `Filter` wrapper (`{ token?: FilterToken }`).
+ */
+export function forEachOuterScopeFilterArgExpr(
+	rawFilter: unknown,
+	visit: (expr: ValueToken) => void,
+): void {
+	if (!rawFilter || typeof rawFilter !== 'object') return;
+	const wrapped = rawFilter as {
+		readonly name?: string;
+		readonly args?: readonly unknown[];
+		readonly token?: {
+			readonly name: string;
+			readonly [RHIZOME_PARSED_ARGS_SYMBOL]?: ParsedArgList;
+		};
+		readonly [RHIZOME_PARSED_ARGS_SYMBOL]?: ParsedArgList;
+	};
+	const fTok = wrapped.token ?? wrapped;
+	const name = fTok.name ?? wrapped.name ?? '';
 	const parsed = fTok[RHIZOME_PARSED_ARGS_SYMBOL];
-	if (!parsed) return;
-	const name = fTok.name;
+	if (!parsed) {
+		if (!LAZY_ITEM_FILTER_NAMES.has(name) && wrapped.args !== undefined) {
+			for (const a of wrapped.args) {
+				const cand: unknown = Array.isArray(a) ? (a as readonly unknown[])[1] : a;
+				if (TypeGuards.isValueToken(cand)) visit(cand);
+			}
+		}
+		return;
+	}
 
 	if (!LAZY_ITEM_FILTER_NAMES.has(name)) {
-		for (const p of parsed.positional) collectRootIdentifiersInValueToken(p.expr, out);
-		for (const n of parsed.named) collectRootIdentifiersInValueToken(n.expr, out);
+		for (const p of parsed.positional) visit(p.expr);
+		for (const n of parsed.named) visit(n.expr);
 		return;
 	}
 
 	if (name === 'lookup' && parsed.positional.length >= 1) {
-		collectRootIdentifiersInValueToken(parsed.positional[0]!.expr, out);
+		visit(parsed.positional[0]!.expr);
 	}
 
 	for (const n of parsed.named) {
@@ -87,7 +118,7 @@ function collectOuterFilterArgRoots(
 		) {
 			continue;
 		}
-		collectRootIdentifiersInValueToken(n.expr, out);
+		visit(n.expr);
 	}
 }
 

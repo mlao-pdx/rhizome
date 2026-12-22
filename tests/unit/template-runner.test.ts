@@ -595,8 +595,8 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		const buildSizedBlock = (targetPath: string, copies64k: number) =>
 			[
 				`{%- target "${targetPath}" -%}`,
-				'{%- assign chunk = "0123456789abcdef" -%}',
-				'{%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}',
+				'{%- assign "0123456789abcdef" as chunk -%}',
+				'{%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}',
 				`mobile={{ @platform.isMobile }}|{%- for i in (1..${copies64k}) -%}{{ chunk }}{%- endfor -%}`,
 			].join('\n');
 
@@ -632,8 +632,8 @@ describe('template-runner, Live Preview simulation & template-folder index exclu
 		}
 
 		const insertBlock4M = [
-			'{%- assign chunk = "0123456789abcdef" -%}',
-			'{%- for i in (1..12) -%}{%- assign chunk = chunk | append: chunk -%}{%- endfor -%}',
+			'{%- assign "0123456789abcdef" as chunk -%}',
+			'{%- for i in (1..12) -%}{%- assign (chunk | append: chunk) as chunk -%}{%- endfor -%}',
 			'{%- for i in (1..64) -%}{{ chunk }}{%- endfor -%}',
 		].join('\n');
 		const insertTpl4M = h.putNote(

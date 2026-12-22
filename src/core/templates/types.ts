@@ -274,6 +274,7 @@ export type TemplateDiagnosticCode =
 	| 'DIST_HYDRATION_WARNING'
 	| 'CMP_HYDRATION_WARNING'
 	| 'EXPORT_CONFLICT_WARNING'
+	| 'UNEXPECTED_RENDER_PARAM_WARNING'
 	| 'WARN_GRAIN_MISMATCH_EQ'
 	| 'WARN_CONTRADICTORY_NULL_CHECK'
 	| 'WARN_REDUNDANT_NULL_CHECK'
@@ -316,6 +317,7 @@ export interface TemplateRuntimeContext {
 	readonly hasInitialFrontmatterMutations?: boolean | undefined;
 	readonly trigger?: TemplateTrigger | undefined;
 	readonly isReactive?: boolean | undefined;
+	readonly previewMode?: boolean | undefined;
 	readonly renderBudget?: RenderBudgetKind | undefined;
 	readonly tabMode?: TemplateTargetTabMode | undefined;
 	readonly template?: TemplateMetadataObject | null | undefined;

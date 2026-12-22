@@ -45,7 +45,7 @@ describe('{% target %} mode: and marker: Pass-1/Pass-2 validation & registry mod
 
 	it('validates dynamic mode: and marker: options in Pass 2 before mutating state and deduplicates marker labels case-insensitively', async () => {
 		const dynamicIncompatible = await renderRhizomeTemplate(
-			'{% assign m = "if_missing" %}{% target "Notes/A", mode: m, marker: "scenes" %}',
+			'{% assign "if_missing" as m %}{% target "Notes/A", mode: m, marker: "scenes" %}',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
@@ -55,7 +55,7 @@ describe('{% target %} mode: and marker: Pass-1/Pass-2 validation & registry mod
 		expect(dynamicIncompatible.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH_ARGS');
 
 		const dynamicCreateWithMarker = await renderRhizomeTemplate(
-			'{% assign m = "create" %}{% target "Notes/A", mode: m, marker: "scenes" %}',
+			'{% assign "create" as m %}{% target "Notes/A", mode: m, marker: "scenes" %}',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
@@ -65,11 +65,11 @@ describe('{% target %} mode: and marker: Pass-1/Pass-2 validation & registry mod
 		expect(dynamicCreateWithMarker.diagnostics[0]?.code).toBe('INVALID_TARGET_PATH_ARGS');
 
 		const dynamicBadMarkers = [
-			'{% assign lbl = "" %}{% target "Notes/A", mode: "append", marker: lbl %}',
-			'{% assign lbl = "a\nb" %}{% target "Notes/A", mode: "append", marker: lbl %}',
-			'{% assign lbl = "x %% y" %}{% target "Notes/A", mode: "append", marker: lbl %}',
-			'{% assign lbl = [] %}{% target "Notes/A", mode: "append", marker: lbl %}',
-			'{% assign m = ["if_missing", "prepend"] %}{% target "Notes/A", mode: m %}',
+			'{% assign "" as lbl %}{% target "Notes/A", mode: "append", marker: lbl %}',
+			'{% assign "a\nb" as lbl %}{% target "Notes/A", mode: "append", marker: lbl %}',
+			'{% assign "x %% y" as lbl %}{% target "Notes/A", mode: "append", marker: lbl %}',
+			'{% assign [] as lbl %}{% target "Notes/A", mode: "append", marker: lbl %}',
+			'{% assign ["if_missing", "prepend"] as m %}{% target "Notes/A", mode: m %}',
 		];
 		for (const src of dynamicBadMarkers) {
 			const res = await renderRhizomeTemplate(src, {

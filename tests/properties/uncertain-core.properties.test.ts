@@ -227,9 +227,9 @@ describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
 		const { renderRhizomeTemplate } = await import('../../src/core/templates');
 		for (const pct of [0, 25, 49.95, 50, 50.05, 75, 100]) {
 			const tpl = [
-				`{%- assign items = [1, 2] -%}`,
-				`{%- assign w = items | where: ~${String(pct)}%~ -%}`,
-				`{%- assign r = items | reject: ~${String(pct)}%~ -%}`,
+				`{%- assign [1, 2] as items -%}`,
+				`{%- assign (items | where: ~${String(pct)}%~) as w -%}`,
+				`{%- assign (items | reject: ~${String(pct)}%~) as r -%}`,
 				`{{ (w | size) + (r | size) }}`,
 			].join('\n');
 			const rendered = await renderRhizomeTemplate(tpl, { runQueries: async () => ({}) });

@@ -16,6 +16,7 @@ export * from './folder-paths';
 export * from './template-mapping';
 export * from './unresolved-link-parser';
 export * from './partial-layout-block';
+export * from './partial-param-contract';
 export * from './codeblock-capabilities';
 export * from './vault-liquid-fs';
 export * from './query-cutoff';

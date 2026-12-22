@@ -13,28 +13,31 @@ import {
 	type TagToken,
 	Tokenizer,
 	type TopLevelToken,
-	TypeGuards,
+	type ValueToken,
 } from 'liquidjs';
 import { freezeExportedValue, resolveImportPathFromTree } from './export-conflict-sentinel';
 import {
 	assignNestedVarPath,
 	computeArgsBeginOffset,
-	findTopLevelTrailingAsIndex,
 	type ParsedExportEntry,
 	type ParsedImportEntry,
 	splitTopLevelTagItems,
 } from './export-import-tag-args';
-import { parseTargetPathFromTokenizer } from './rhizome-arg-parser';
+import {
+	assertNoDirectionModifiers,
+	parseArgListFromTokenizer,
+	parseTargetPathFromTokenizer,
+	resolveStaticTargetSegments,
+} from './rhizome-arg-parser';
 import { readTemplateTargetState } from './template-target-state';
+import { installTemporalTokenizerExtensions } from './temporal-drop';
 import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
+import { buildLocalScopeIdentToken, type LocalIdentToken } from './var-path-tag-args';
 
 export type { ParsedExportEntry, ParsedImportEntry };
 
 const PLAIN_LOCAL_IDENT_RE = /^[\p{L}_][\p{L}\p{N}_-]*$/u;
-const SIMPLE_OMITTED_AS_PATH_RE =
-	/^(?:\.[\p{L}_][\p{L}\p{N}_-]*(?:\.[\p{L}_][\p{L}\p{N}_-]*)*|[\p{L}_][\p{L}\p{N}_-]*(?:\.[\p{L}_][\p{L}\p{N}_-]*)*)$/u;
 const AS_KEYWORD_RE = /^as(?![\p{L}\p{N}_-])/u;
-const TRAILING_DIRECTION_RE = /\s+(asc|desc)\s*$/i;
 
 /**
  * Silent declaration tag `{% export <Expr> [as <ExportPath>], ... %}` (`Exports and Imports.md` §1.1).
@@ -44,118 +47,64 @@ export class RhizomeExportTag extends Tag {
 
 	public constructor(tagToken: TagToken, remainTokens: TopLevelToken[], liquid: Liquid) {
 		super(tagToken, remainTokens, liquid);
-		const argsBeginOffset = computeArgsBeginOffset(tagToken);
-		const rootTokenizer = new Tokenizer(tagToken.args, this.liquid.options.operators);
-		rootTokenizer.skipBlank();
-		if (rootTokenizer.end()) {
-			throw rootTokenizer.error(
+		installTemporalTokenizerExtensions();
+		const makeErr = (msg: string) => this.tokenizer.error(msg);
+		this.tokenizer.skipBlank();
+		if (this.tokenizer.end()) {
+			throw makeErr(
 				"'{% export %}' requires at least 1 expression (e.g. '{% export sprintEnd as project.sprintEnd %}').",
 			);
 		}
-		const createErr = (msg: string, relPos = 0): Error => rootTokenizer.error(msg, relPos);
+		const parsed = parseArgListFromTokenizer(this.tokenizer);
+		assertNoDirectionModifiers(parsed, "'{% export %}' tag", makeErr);
+		if (parsed.named.length > 0) {
+			const nam = parsed.named[0]!;
+			throw makeErr(
+				`Named '${nam.key}: ${nam.rawExpr}' syntax is not supported in '{% export %}'; write '${nam.rawExpr} as ${nam.key}' instead.`,
+			);
+		}
+		if (parsed.positional.length === 0) {
+			throw makeErr(
+				"'{% export %}' requires at least 1 expression (e.g. '{% export sprintEnd as project.sprintEnd %}').",
+			);
+		}
 
-		const rawItems = splitTopLevelTagItems(tagToken.args);
 		const parsedEntries: ParsedExportEntry[] = [];
-
-		for (const item of rawItems) {
-			const trimmedItem = item.slice.trim();
-			if (trimmedItem.length === 0) {
-				throw createErr("Empty argument in '{% export %}'.", item.relOffset);
-			}
-			const dirMatch = TRAILING_DIRECTION_RE.exec(trimmedItem);
-			if (dirMatch) {
-				throw createErr(
-					`Direction modifier '${dirMatch[1]}' is not allowed in '{% export %}'.`,
-					item.relOffset,
-				);
-			}
-			const asIdx = findTopLevelTrailingAsIndex(item.slice);
-			let exprSlice: string;
+		for (const pos of parsed.positional) {
 			let resolvedSegments: readonly string[];
 			let startOff: number;
 			let endOff: number;
 
-			if (asIdx !== -1) {
-				exprSlice = item.slice.slice(0, asIdx);
-				if (exprSlice.trim().length === 0) {
-					throw createErr(
-						"Missing value expression before 'as' in '{% export %}'.",
-						item.relOffset + asIdx,
-					);
-				}
-				const pathTok = new Tokenizer(
-					item.slice,
-					this.liquid.options.operators,
-					tagToken.file,
-				);
-				pathTok.p = asIdx + 2;
-				pathTok.skipBlank();
-				const relTargetStart = pathTok.p;
-				const parsedTarget = parseTargetPathFromTokenizer(pathTok);
-				const relTargetEnd = pathTok.p;
-				pathTok.skipBlank();
-				if (!pathTok.end()) {
-					throw createErr(
-						`Unexpected trailing token ${pathTok.snapshot()} after 'as ${parsedTarget.raw}' in '{% export %}'.`,
-						item.relOffset + pathTok.p,
-					);
-				}
-				resolvedSegments = parsedTarget.segments;
-				startOff = argsBeginOffset + item.relOffset + relTargetStart;
-				endOff = argsBeginOffset + item.relOffset + relTargetEnd;
+			if (pos.targetPath !== null) {
+				resolvedSegments = pos.targetPath.segments;
+				endOff = pos.end;
+				startOff = Math.max(pos.begin, pos.end - pos.targetPath.raw.length);
 			} else {
-				exprSlice = item.slice;
-				const trimmedExpr = exprSlice.trim();
-				if (!SIMPLE_OMITTED_AS_PATH_RE.test(trimmedExpr)) {
-					throw createErr(
-						`Computed export expression '${trimmedExpr}' requires an explicit 'as <ExportPath>' target (e.g. '{% export ${trimmedExpr} as metrics.result %}').`,
-						item.relOffset,
-					);
-				}
-				const dotParts = trimmedExpr.replace(/^\./, '').split('.');
-				const rootIdent = dotParts[0]!;
-				const leafIdent = dotParts[dotParts.length - 1]!;
+				const inferred = resolveStaticTargetSegments(pos);
+				const leafIdent = inferred?.[0];
+				const dotParts = pos.rawExpr.trim().replace(/^\./, '').split('.');
+				const rootIdent = dotParts[0] ?? '';
 				if (
+					inferred === null ||
+					!leafIdent ||
+					/^\d+$/.test(leafIdent) ||
 					(dotParts.length === 1 && RESERVED_NON_EXPORT_ROOTS.has(rootIdent)) ||
 					RESERVED_NON_EXPORT_ROOTS.has(leafIdent)
 				) {
-					throw createErr(
-						`Computed or reserved export expression '${trimmedExpr}' requires an explicit 'as <ExportPath>' target.`,
-						item.relOffset,
+					throw makeErr(
+						`Computed export expression '${pos.rawExpr}' requires an explicit 'as <ExportPath>' target (e.g. '{% export ${pos.rawExpr} as metrics.result %}').`,
 					);
 				}
-				resolvedSegments = Object.freeze([leafIdent]);
-				const relIdx = item.slice.lastIndexOf(leafIdent);
-				startOff = argsBeginOffset + item.relOffset + (relIdx >= 0 ? relIdx : 0);
+				resolvedSegments = inferred;
+				const relIdx = pos.rawExpr.lastIndexOf(leafIdent);
+				startOff = pos.begin + (relIdx >= 0 ? relIdx : 0);
 				endOff = startOff + leafIdent.length;
-			}
-
-			const exprTok = new Tokenizer(exprSlice, this.liquid.options.operators, tagToken.file);
-			exprTok.skipBlank();
-			const parsedValue = exprTok.readFilteredValue();
-			exprTok.skipBlank();
-			if (!parsedValue || !exprTok.end()) {
-				throw createErr(
-					`Invalid export value expression '${exprSlice.trim()}' in '{% export %}'.`,
-					item.relOffset + exprTok.p,
-				);
-			}
-			if (
-				asIdx === -1 &&
-				TypeGuards.isFilteredValueToken(parsedValue) &&
-				Array.isArray(parsedValue.filters) &&
-				parsedValue.filters.length > 0
-			) {
-				throw createErr(
-					`Filtered export expression '${exprSlice.trim()}' requires an explicit 'as <ExportPath>' target.`,
-					item.relOffset,
-				);
 			}
 
 			parsedEntries.push(
 				Object.freeze({
-					exprToken: parsedValue,
-					rawExpr: exprSlice.trim(),
+					exprToken: pos.expr,
+					rawExpr: pos.rawExpr,
 					segments: resolvedSegments,
 					canonicalPath: formatCanonicalExportPath(resolvedSegments),
 					pathStartOffset: startOff,
@@ -187,6 +136,12 @@ export class RhizomeExportTag extends Tag {
 					)
 				: freezeExportedValue(rawVal);
 			targetState.exportedValues.set(entry.canonicalPath, finalVal);
+		}
+	}
+
+	public *arguments(): IterableIterator<ValueToken> {
+		for (const entry of this.entries) {
+			yield entry.exprToken;
 		}
 	}
 }
@@ -314,6 +269,17 @@ export class RhizomeImportTag extends Tag {
 				},
 			);
 			assignNestedVarPath(bottom, entry.varSegments, resolved);
+		}
+	}
+
+	public *localScope(): IterableIterator<LocalIdentToken> {
+		const seen = new Set<string>();
+		for (const entry of this.entries) {
+			const root = entry.varSegments[0];
+			if (root && !seen.has(root)) {
+				seen.add(root);
+				yield buildLocalScopeIdentToken(root);
+			}
 		}
 	}
 }

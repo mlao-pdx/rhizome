@@ -41,7 +41,7 @@ describe('ExportValueCache.renameNote transitive provenance & signature invalida
 		const cache = new ExportValueCache(plugin, graph);
 
 		const assumptionsSrc = '{% export ~10, 20, 40~ as shared.pace %}';
-		const backendSrc = '{% export @import.shared.pace + ~2, 5~ as backend.effort %}';
+		const backendSrc = '{% export (@import.shared.pace + ~2, 5~) as backend.effort %}';
 
 		graph.upsertNote(
 			'Assumptions.md',

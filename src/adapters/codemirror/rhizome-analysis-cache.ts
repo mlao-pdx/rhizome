@@ -9,8 +9,13 @@ import {
 	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
 } from '@core/search';
-import { analyzeRhizomeCodeBlock, type CodeBlockAnalysis } from '@core/templates';
+import {
+	analyzeRhizomeCodeBlock,
+	type CodeBlockAnalysis,
+	type TemplateFolderConfig,
+} from '@core/templates';
 import { copyWithBacklinks, type BacklinkIndex } from '../backlink-index';
+import type { AuthoringCapabilityStore } from '../codeblock-capability-store';
 import type { NormalizedDocumentCache } from '../normalized-document-cache';
 
 interface HostResolutionCacheEntry {
@@ -44,10 +49,6 @@ function resolveSystemTimeZone(): string {
 	}
 }
 
-/**
- * Builds an engine config for the given property types, falling back to UTC when the system time
- * zone is rejected.
- */
 export function buildFallbackConfig(propertyTypes: PropertyTypeRegistry): ResolvedEngineConfig {
 	const primary = initEngineConfig({
 		timeZone: resolveSystemTimeZone(),
@@ -63,9 +64,6 @@ export function buildFallbackConfig(propertyTypes: PropertyTypeRegistry): Resolv
 	return fallback.config;
 }
 
-/**
- * Shared, bounded caches for codeblock analysis and host-document resolution.
- */
 export interface RhizomeAnalysisCache {
 	readonly getCachedAnalysis: (
 		source: string,
@@ -80,10 +78,8 @@ export interface RhizomeAnalysisCache {
  * Creates the analysis cache shared by the token highlighter and the lint source.
  *
  * @remarks
- * Both caches cap at 32 entries because a full-document lint pass touches every codeblock, so an
- * unbounded map would retain every block ever analyzed across every open note. Host-resolution
- * entries compare `config` by identity: replacing the config object invalidates them, which keeps
- * property-type refreshes from pairing stale host docs with fresh analysis.
+ * Both caches cap at 32 entries so full-document lint passes stay bounded while property-type
+ * refreshes and `AuthoringCapabilityStore` revisions invalidate stale codeblock analyses.
  */
 export function createRhizomeAnalysisCache(
 	app: App,
@@ -91,6 +87,8 @@ export function createRhizomeAnalysisCache(
 	documentCache?: NormalizedDocumentCache,
 	initialConfig: ResolvedEngineConfig = buildFallbackConfig({}),
 	isIgnoredFile?: (file: TFile) => boolean,
+	getTemplateFolderConfig?: () => TemplateFolderConfig,
+	capabilityStore?: AuthoringCapabilityStore,
 ): RhizomeAnalysisCache {
 	let cachedConfig = initialConfig;
 	const analysisCache = new Map<string, CodeBlockAnalysis>();
@@ -100,9 +98,7 @@ export function createRhizomeAnalysisCache(
 	const lookupVaultFile = (vaultPath: string): TFile | null => {
 		const normalized = normalizePath(vaultPath);
 		const direct = app.vault.getFileByPath(normalized);
-		if (direct) {
-			return direct;
-		}
+		if (direct) return direct;
 		const found = app.vault.getAbstractFileByPath(normalized);
 		return found instanceof TFile ? found : null;
 	};
@@ -145,7 +141,6 @@ export function createRhizomeAnalysisCache(
 		if (
 			hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
 		) {
-			// Evict any previously cached entry when the host note gains DO_NOT_INDEX_OR_QUERY.
 			documentCache?.delete(hostFile.path);
 			resolved = { hostDoc: null, cacheSignature: `${hostFile.path}:ignored` };
 		} else {
@@ -170,10 +165,6 @@ export function createRhizomeAnalysisCache(
 									[],
 									resolveLinkPath,
 								);
-				// When `documentCache.ensureFresh` returns `null` for a non-DO_NOT_INDEX_OR_QUERY note
-				// (such as a template file inside `templatesFolder`), leave `hostDoc` as `undefined`
-				// when `!hasPinnedFrom` (simulated `newNote` mode), but preserve `null` when
-				// `hasPinnedFrom` is true (`from` disables simulated `newNote` mode and `this` is unavailable).
 				const withBacklinks =
 					hostDoc === null
 						? hasPinnedFrom
@@ -211,9 +202,7 @@ export function createRhizomeAnalysisCache(
 		});
 		if (hostResolutionCache.size > 32) {
 			const oldestPath = hostResolutionCache.keys().next().value;
-			if (oldestPath !== undefined) {
-				hostResolutionCache.delete(oldestPath);
-			}
+			if (oldestPath !== undefined) hostResolutionCache.delete(oldestPath);
 		}
 		return resolved;
 	};
@@ -234,24 +223,26 @@ export function createRhizomeAnalysisCache(
 		fromPath?: string | null,
 	): CodeBlockAnalysis => {
 		const { hostDoc, cacheSignature } = resolveHostDoc(view, fromPath);
-		const cacheKey = `${cacheSignature}\0${fromPath ?? ''}\0${source}`;
+		const authoringPath = resolveEditorHostFile(view)?.path ?? null;
+		const folderConfig = getTemplateFolderConfig?.();
+		const folderSig = `${folderConfig?.rhizomeFolder ?? ''}\0${folderConfig?.configDir ?? ''}`;
+		const contractPass = capabilityStore?.prepareContractAnalysisPass();
+		const capSig = contractPass?.signature ?? '';
+		const cacheKey = `${cacheSignature}\0${authoringPath ?? ''}\0${fromPath ?? ''}\0${folderSig}\0${capSig}\0${source}`;
 		const hit = analysisCache.get(cacheKey);
-		if (hit) {
-			return hit;
-		}
+		if (hit) return hit;
 		if (analysisCache.size >= 32) {
 			const oldestKey = analysisCache.keys().next().value;
-			if (oldestKey !== undefined) {
-				analysisCache.delete(oldestKey);
-			}
+			if (oldestKey !== undefined) analysisCache.delete(oldestKey);
 		}
-		const computed = analyzeRhizomeCodeBlock(
-			source,
-			cachedConfig,
-			Date.now(),
-			hostDoc,
-			fromPath !== undefined ? { fromPath } : undefined,
-		);
+		const computed = analyzeRhizomeCodeBlock(source, cachedConfig, Date.now(), hostDoc, {
+			...(fromPath !== undefined ? { fromPath } : {}),
+			...(authoringPath !== null ? { sourcePath: authoringPath } : {}),
+			...(folderConfig !== undefined ? { folderConfig } : {}),
+			...(contractPass !== undefined
+				? { resolveTargetContract: contractPass.resolveTargetContract }
+				: {}),
+		});
 		analysisCache.set(cacheKey, computed);
 		return computed;
 	};

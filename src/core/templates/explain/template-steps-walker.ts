@@ -73,6 +73,7 @@ export function isNonEmittingMetaTag(tpl: Template): boolean {
 		n === 'suggest' ||
 		n === '#' ||
 		n === 'assign' ||
+		n === 'mock' ||
 		n === 'capture' ||
 		n === 'export' ||
 		n === 'import'
@@ -202,6 +203,7 @@ export function walkTemplatesSteps(
 			tagName === 'callout' ||
 			tagName === 'cursor' ||
 			tagName === 'assign' ||
+			tagName === 'mock' ||
 			tagName === 'capture' ||
 			tagName === 'echo'
 		) {
@@ -269,7 +271,6 @@ export function walkTemplatesSteps(
 				});
 				break;
 			case 'if':
-			case 'case':
 			case 'for':
 				out.push(
 					buildControlFlowStepItem(

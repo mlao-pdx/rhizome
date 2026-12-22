@@ -181,7 +181,7 @@ describe('| icon filter & ObsidianIconAdapter', () => {
 	it('handles vacuous inputs silently, maps over arrays, and enforces output character budgets', async () => {
 		const port = createTestIconPort();
 		const vacuous = await renderRhizomeTemplate(
-			'{% assign emptyVal = null %}{% assign emptyStr = "" %}[{{ emptyVal | icon }}][{{ emptyStr | icon }}][{{ "   " | icon }}][{{ "star" | icon: size: emptyVal, color: emptyStr }}]',
+			'{% assign null as emptyVal %}{% assign "" as emptyStr %}[{{ emptyVal | icon }}][{{ emptyStr | icon }}][{{ "   " | icon }}][{{ "star" | icon: size: emptyVal, color: emptyStr }}]',
 			makeCallbacks(true, port),
 		);
 		expect(vacuous.ok).toBe(true);
@@ -226,7 +226,7 @@ describe('| icon filter & ObsidianIconAdapter', () => {
 		expect(wordsOnly.markdown).toBe('0');
 
 		const adjacent = await renderRhizomeTemplate(
-			'{% assign badge = "alert-triangle" | icon %}{{ ("Alpha" | append: badge | append: "Beta") | words | join: "," }}',
+			'{% assign ("alert-triangle" | icon) as badge %}{{ ("Alpha" | append: badge | append: "Beta") | words | join: "," }}',
 			makeCallbacks(true, port),
 		);
 		expect(adjacent.ok).toBe(true);
@@ -281,9 +281,9 @@ describe('| icon filter & ObsidianIconAdapter', () => {
 	it('records deduplicated non-blocking Pass-2 ICON_FALLBACK_WARNING diagnostics and surfaces them in explain plans', async () => {
 		const port = createTestIconPort();
 		const src = [
-			'{% assign badIcon = "missing-glyph" %}',
-			'{% assign badSize = -3 %}',
-			'{% assign badColor = "#123456" %}',
+			'{% assign "missing-glyph" as badIcon %}',
+			'{% assign (-3) as badSize %}',
+			'{% assign "#123456" as badColor %}',
 			'{% for i in (1..4) %}{{ badIcon | icon: size: badSize, color: badColor }}{% endfor %}',
 		].join('\n');
 
@@ -330,7 +330,7 @@ describe('| icon filter & ObsidianIconAdapter', () => {
 
 		// Non-string dynamic <NameExpr>: circle-help in reactive mode, "" in one-time mode
 		const nonStrReactive = await renderRhizomeTemplate(
-			'{% assign n = 42 %}{{ n | icon }}',
+			'{% assign 42 as n %}{{ n | icon }}',
 			makeCallbacks(true, port),
 		);
 		expect(nonStrReactive.ok).toBe(true);
@@ -338,7 +338,7 @@ describe('| icon filter & ObsidianIconAdapter', () => {
 		expect(nonStrReactive.diagnostics[0]?.code).toBe('ICON_FALLBACK_WARNING');
 
 		const nonStrOneTime = await renderRhizomeTemplate(
-			'{% assign n = 42 %}{{ n | icon }}',
+			'{% assign 42 as n %}{{ n | icon }}',
 			makeCallbacks(false, port),
 		);
 		expect(nonStrOneTime.ok).toBe(true);

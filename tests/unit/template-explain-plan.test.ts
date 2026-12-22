@@ -24,7 +24,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 		const files = new Map<string, string>([
 			[
 				'Rhizome/partials/card.md',
-				'```rhizome\n- {{ item.file.basename }} (leak={{ outer_secret }} typo={{ non_existent_global }})\n{% assign shadow_var = "shadow" %}\n{% frontmatter "touched" as status %}\n```',
+				'```rhizome\n- {{ item.file.basename }} (leak={{ outer_secret | default: "" }} typo={{ non_existent_global | default: "" }})\n{% assign "shadow" as shadow_var %}\n{% frontmatter "touched" as status %}\n```',
 			],
 			[
 				'Rhizome/partials/complex.md',
@@ -32,17 +32,17 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 			],
 		]);
 		const source = [
-			'{% assign outer_secret = "hidden" %}',
-			'{% assign shadow_var = "outer" %}',
+			'{% assign "hidden" as outer_secret %}',
+			'{% assign "outer" as shadow_var %}',
 			'{% query items %}#item{% endquery %}',
 			'{% heading 2 %}',
 			'{{ "Section" | heading }}',
 			'{% for row in query.items %}',
-			'  {% render "card", item: row %}',
+			'  {% render "card", row as item %}',
 			'{% endfor %}',
-			'{% render "card", item: query.items[0] %}',
-			'{% render "complex", flag: true %}',
-			'{% render "complex", flag: false %}',
+			'{% render "card", query.items[0] as item %}',
+			'{% render "complex", true as flag %}',
+			'{% render "complex", false as flag %}',
 			'{% endheading %}',
 		].join('\n');
 
@@ -208,8 +208,8 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 			['Rhizome/partials/simple-boom.md', '```rhizome\n{{ start_d..end_d }}\n```'],
 		]);
 		const fail2Source = [
-			"{% render 'simple-boom', start_d: '2026-10-01', end_d: '2026-10-05' %}",
-			"{% render 'simple-boom', start_d: '2026-10-05', end_d: '2026-10-01' %}",
+			"{% render 'simple-boom', '2026-10-01' as start_d, '2026-10-05' as end_d %}",
+			"{% render 'simple-boom', '2026-10-05' as start_d, '2026-10-01' as end_d %}",
 		].join('\n');
 		const parsedFail2 = await parseRhizomeTemplatePass1Async(
 			fail2Source,
@@ -254,7 +254,7 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 			],
 		]);
 		const warnSrc =
-			"{% layout 'prompted' %}\n{% assign x = @input.name %}\n{% block b %}{% if true %}{% query inner %}#tag{% endquery %}{% endif %}{{ this.file.basename }}{% endblock %}";
+			"{% layout 'prompted' %}\n{% assign @input.name as x %}\n{% block b %}{% if true %}{% query inner %}#tag{% endquery %}{% endif %}{{ this.file.basename }}{% endblock %}";
 		const parsedWarn = await parseRhizomeTemplatePass1Async(
 			warnSrc,
 			undefined,
@@ -293,13 +293,13 @@ describe('Template Walkthrough & Spec §§7.1-7.4 Rules', () => {
 			],
 		]);
 		const source = [
-			'{% assign hours = 999 %}',
-			'{% assign status = "outer" %}',
-			'{% assign selector_field = "## Intro" %}',
+			'{% assign 999 as hours %}',
+			'{% assign "outer" as status %}',
+			'{% assign "## Intro" as selector_field %}',
 			'{% query tasks %}#task{% endquery %}',
 			'{{ query.tasks | sort: .(Frodo > (Setup | Climax)) desc | size }}',
 			'{{ this.(Frodo > (Setup | Climax)) }}',
-			'{% render "summary", rows: query.tasks %}',
+			'{% render "summary", query.tasks as rows %}',
 		].join('\n');
 
 		const parsed = await parseRhizomeTemplatePass1Async(

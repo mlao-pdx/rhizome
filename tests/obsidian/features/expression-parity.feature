@@ -61,8 +61,8 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {%- query via_query -%}
           .bddSuite == "ep-parity" and (.done / .total) * 100 >= 80 and .due <= .start + 3w
         {%- endquery -%}
-        {%- assign via_where = query.all_suite | where: ((.done / .total) * 100 >= 80 and .due <= .start + 3w) | sort: file.basename -%}
-        {%- assign q_sorted = query.via_query | sort: file.basename -%}
+        {%- assign (query.all_suite | where: ((.done / .total) * 100 >= 80 and .due <= .start + 3w) | sort: file.basename) as via_where -%}
+        {%- assign (query.via_query | sort: file.basename) as q_sorted -%}
         - query={{ q_sorted | map: file.basename | join: "," }}
         - where={{ via_where | map: file.basename | join: "," }}
         ```
@@ -121,8 +121,8 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {%- query win_in_day -%}
           .bddSuite == "ep-temporal" and .window == 2026-10-22
         {%- endquery -%}
-        {%- assign a = query.day_in_win | sort: file.basename -%}
-        {%- assign b = query.win_in_day | sort: file.basename -%}
+        {%- assign (query.day_in_win | sort: file.basename) as a -%}
+        {%- assign (query.win_in_day | sort: file.basename) as b -%}
         - fine_in_coarse={{ a | map: file.basename | join: "," }}
         - coarse_in_fine={{ b | map: file.basename | join: "," }}
         - next_q={{ 2026-Q4 + 1q }}
@@ -214,7 +214,7 @@ Feature: Query and Template 6-level arithmetic, 9-unit temporal shifts, ISO quar
         {%- query adults_q -%}
           .bddSuite == "ep-dur" and (this.properties.storyDate - .born) / 1y >= 25
         {%- endquery -%}
-        {%- assign adults_w = query.all_chars | where: ((this.properties.storyDate - .born) / 1y >= 25) | sort: file.basename -%}
+        {%- assign (query.all_chars | where: ((this.properties.storyDate - .born) / 1y >= 25) | sort: file.basename) as adults_w -%}
         - By query: {{ query.adults_q | sort: file.basename | map: file.basename | join: ", " }}
         - By where: {{ adults_w | map: file.basename | join: ", " }}
         - Ada age: {{ (this.properties.storyDate - adults_w[0].properties.born) | duration: "y, mo", style: "long" }}

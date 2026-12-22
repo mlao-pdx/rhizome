@@ -40,11 +40,11 @@ Feature: Hubbard calibrated uncertainty — 90% ~...~ ranges across YAML and inl
         {%- query high_conf -%}
           .bddSuite == "unc55a" and (.effort <= 15) >= 90%
         {%- endquery -%}
-        {%- assign ordered = query.all_tasks | sort: .effort -%}
-        {%- assign total = query.all_tasks | sum: (.effort + .buffer) -%}
-        {%- assign ref_class = [4, 6, 8] | estimate -%}
-        {%- assign cold_fb = [4, 6] | estimate | default: ~10, 12, 16~ -%}
-        {%- assign branched = (~75%~) | choose: ~2, 4~, ~20, 30~ -%}
+        {%- assign (query.all_tasks | sort: .effort) as ordered -%}
+        {%- assign (query.all_tasks | sum: (.effort + .buffer)) as total -%}
+        {%- assign ([4, 6, 8] | estimate) as ref_class -%}
+        {%- assign ([4, 6] | estimate | default: ~10, 12, 16~) as cold_fb -%}
+        {%- assign ((~75%~) | choose: ~2, 4~, ~20, 30~) as branched -%}
         - bare={{ query.bare_under_15 | sort: file.basename | map: file.basename | join: "," }}
         - strict={{ query.high_conf | map: file.basename | join: "," }}
         - order={{ ordered | map: file.basename | join: "," }}
@@ -90,7 +90,7 @@ Feature: Hubbard calibrated uncertainty — 90% ~...~ ranges across YAML and inl
         {%- query items -%}
           .bddSuite == "unc55a_wb" and .effort <= 15
         {%- endquery -%}
-        {%- assign est = [3d, 5d, 8d] | estimate -%}
+        {%- assign ([3d, 5d, 8d] | estimate) as est -%}
         - matched={{ query.items | map: file.basename | join: "," }} ({{ est.p50 }})
         ```
         """

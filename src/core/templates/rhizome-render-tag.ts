@@ -1,8 +1,6 @@
+import type { SourceSpan } from '@core/search';
 import {
-	evalQuotedToken,
-	evalToken,
 	Tag,
-	TypeGuards,
 	type Context,
 	type Emitter,
 	type Liquid,
@@ -11,175 +9,163 @@ import {
 	type TopLevelToken,
 	type ValueToken,
 } from 'liquidjs';
-import { parseArgListFromTokenizer, type ParsedNamedArg } from './rhizome-arg-parser';
-import { assertWritableUserIdentifier } from './rhizome-context-scope';
+import { offsetRangeToSourceSpan, type QueryTagBinding } from './query-tag';
+import { installTemporalTokenizerExtensions } from './temporal-drop';
 import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
+import {
+	evaluateBindingsIntoDetachedScope,
+	type ParsedVarPathBinding,
+	parseVarPathBindingsFromTokenizer,
+} from './var-path-tag-args';
 
-export class RhizomeRenderTag extends Tag {
-	public readonly file: string | ValueToken | undefined;
-	public readonly currentFile?: string;
-	public readonly namedParams: readonly ParsedNamedArg[];
+const BLOCK_MODE_OUTPUT = 0;
 
-	public constructor(token: TagToken, remainTokens: TopLevelToken[], liquid: Liquid) {
-		super(token, remainTokens, liquid);
-		if (typeof token.file === 'string') {
+/**
+ * Registers Rhizome's `{% render "<path>" [, <Expr> [as <VarPath>], ...] %}` tag:
+ * - Requires a static quoted partial filename `"<path>"` (rejecting unquoted dynamic filenames).
+ * - Evaluates `0+` positional `<Expr> [as <VarPath>]` bindings in the caller scope and binds
+ *   them into the isolated partial scope (`ctx.spawn(partialScope)`).
+ * - Rejects legacy `with`, `for`, `key: val`, and `key=val` syntax with migration hints.
+ */
+export function registerRhizomeRenderTag(liquid: Liquid, getBinding: () => QueryTagBinding): void {
+	class RhizomeRenderTag extends Tag {
+		public readonly file: string;
+		public readonly fileSpan: SourceSpan;
+		public readonly currentFile: string | undefined;
+		public readonly bindings: readonly ParsedVarPathBinding[];
+
+		public constructor(token: TagToken, remainTokens: TopLevelToken[], liq: Liquid) {
+			super(token, remainTokens, liq);
+			installTemporalTokenizerExtensions();
 			this.currentFile = token.file;
-		}
-		const tokenizer = this.tokenizer;
-		tokenizer.skipBlank();
-		const fileTok = tokenizer.readValue();
-		if (!fileTok) {
-			throw tokenizer.error("Missing partial filename in '{% render %}' tag.");
-		}
-		if (fileTok.getText() === 'none') {
-			this.file = undefined;
-		} else if (TypeGuards.isQuotedToken(fileTok)) {
-			this.file = evalQuotedToken(fileTok);
-		} else {
-			this.file = fileTok;
-		}
+			const binding = getBinding();
+			const externalFile =
+				typeof token.file === 'string' && token.file.trim().length > 0
+					? token.file.trim()
+					: null;
+			const source =
+				(externalFile !== null
+					? binding.env.fileSources.get(externalFile)
+					: binding.originalSource) ?? token.input;
 
-		const params: ParsedNamedArg[] = [];
-		tokenizer.skipBlank();
-		if (!tokenizer.end()) {
-			const savedPos = tokenizer.p;
-			const maybeKw = tokenizer.readIdentifier();
-			if (
-				maybeKw.content === 'with' ||
-				maybeKw.content === 'for' ||
-				maybeKw.content === 'as'
-			) {
-				tokenizer.skipBlank();
-				if (tokenizer.peek() !== ':') {
-					const partialLabel =
-						typeof this.file === 'string'
-							? `"${this.file}"`
-							: fileTok.getText() || '"partial"';
-					const replacementHint =
-						maybeKw.content === 'for'
-							? `Wrap '{% render ${partialLabel}, item: x %}' inside '{% for x in ... %}...{% endfor %}' instead of retired 'for'.`
-							: `Pass explicit ', key: <Expr>' named arguments instead of retired '${maybeKw.content}'.`;
-					const err = tokenizer.error(
-						`Legacy '${maybeKw.content}' syntax on '{% render %}' is retired.`,
-						savedPos,
-					) as Error & { hint?: string };
-					err.hint = replacementHint;
-					throw err;
-				}
-			}
-			tokenizer.p = savedPos;
-
-			if (tokenizer.peek() !== ',') {
-				throw tokenizer.error(
-					`Expected ',' after partial filename in '{% render %}', got ${tokenizer.snapshot()}.`,
+			this.tokenizer.skipBlank();
+			if (this.tokenizer.end()) {
+				throw this.tokenizer.error(
+					`Expected static quoted partial filename in '{% render %}' (e.g. '{% render "card" %}').`,
 				);
 			}
-			tokenizer.advance(1);
-			const parsed = parseArgListFromTokenizer(tokenizer, {
-				stopAtFilterDelimiters: false,
-				requireNonEmpty: true,
+
+			const quoted = this.tokenizer.readQuoted();
+			if (!quoted) {
+				const rem = this.tokenizer.remaining().trim();
+				const badTok = rem.split(/[\s,]+/)[0] ?? rem;
+				throw this.tokenizer.error(
+					`Dynamic unquoted filename '${badTok}' is not supported in '{% render %}'; pass a static quoted path such as '{% render "${badTok}" %}'.`,
+				);
+			}
+			if (quoted.content.trim().length === 0) {
+				throw this.tokenizer.error(
+					`Partial filename in '{% render "" %}' cannot be empty.`,
+				);
+			}
+
+			this.file = quoted.content;
+			this.fileSpan = offsetRangeToSourceSpan(source, quoted.begin, quoted.end);
+
+			this.tokenizer.skipBlank();
+			if (this.tokenizer.end()) {
+				this.bindings = Object.freeze([]);
+				return;
+			}
+
+			const afterQuote = this.tokenizer.remaining().trimStart();
+			if (/^with\b/i.test(afterQuote)) {
+				throw this.tokenizer.error(
+					`'{% render %}' does not support 'with'; pass positional '<Expr> [as <VarPath>]' after a comma (e.g. '{% render "${this.file}", item %}').`,
+				);
+			}
+			if (/^for\b/i.test(afterQuote)) {
+				throw this.tokenizer.error(
+					`'{% render %}' does not support 'for ... as ...'; wrap '{% render "${this.file}", item %}' inside an explicit '{% for item in items %}' loop.`,
+				);
+			}
+			if (this.tokenizer.peek() !== ',') {
+				throw this.tokenizer.error(
+					`Expected ',' after partial filename "${this.file}" in '{% render %}'.`,
+				);
+			}
+			this.tokenizer.advance();
+			this.tokenizer.skipBlank();
+			if (this.tokenizer.end()) {
+				throw this.tokenizer.error(
+					`Expected '<Expr> [as <VarPath>]' after ',' in '{% render "${this.file}", ... %}'.`,
+				);
+			}
+
+			this.bindings = parseVarPathBindingsFromTokenizer(this.tokenizer, source, 'render', {
+				minBindings: 1,
 			});
-			if (parsed.positional.length > 0) {
-				throw tokenizer.error(
-					`Positional argument '${parsed.positional[0]!.rawExpr}' is not supported in '{% render %}': pass named 'key: value' parameters.`,
-				);
-			}
-			const seen = new Set<string>();
-			for (const nam of parsed.named) {
-				if (seen.has(nam.key)) {
-					throw tokenizer.error(
-						`Duplicate parameter '${nam.key}:' in '{% render %}' tag.`,
-						nam.begin,
-					);
-				}
-				seen.add(nam.key);
+		}
 
-				if (nam.key === 'for') {
-					const alias = nam.targetPath?.segments[0] ?? 'item';
-					const partialLabel =
-						typeof this.file === 'string'
-							? `"${this.file}"`
-							: fileTok.getText() || '"partial"';
-					const err = tokenizer.error(
-						`'for:' loop shorthand on '{% render %}' is retired.`,
-						nam.begin,
-					) as Error & { hint?: string };
-					err.hint = `Wrap '{% render ${partialLabel}, ${alias}: ${alias} %}' inside '{% for ${alias} in ${nam.rawExpr} %}...{% endfor %}'.`;
-					throw err;
-				}
+		public *render(ctx: Context, emitter: Emitter): Generator<unknown, void, unknown> {
+			const templates = (yield this.liquid._parsePartialFile(
+				this.file,
+				ctx.sync,
+				this.currentFile,
+			)) as Template[];
 
-				if (nam.targetPath !== null) {
-					const err = tokenizer.error(
-						`Unexpected 'as ${nam.targetPath.raw}' on parameter '${nam.key}:' in '{% render %}' ('as' is retired on '{% render %}').`,
-						nam.begin,
-					) as Error & { hint?: string };
-					err.hint = `Pass named parameters directly as '${nam.key}: ${nam.rawExpr}'.`;
-					throw err;
-				}
-				assertWritableUserIdentifier(nam.key, "'{% render %}' argument", (m) =>
-					tokenizer.error(m, nam.begin),
-				);
-				params.push(nam);
+			const partialScope = yield* evaluateBindingsIntoDetachedScope(this.bindings, ctx, {
+				seedOuterPlainContainers: false,
+			});
+			const childCtx = ctx.spawn(partialScope);
+			childCtx.setRegister('blockMode', BLOCK_MODE_OUTPUT);
+
+			const firstTokFile = templates[0]?.token?.file;
+			const seedOwner =
+				typeof firstTokFile === 'string' && firstTokFile.trim().length > 0
+					? `partial:${firstTokFile.trim()}`
+					: null;
+
+			const popOwner =
+				seedOwner !== null ? pushUncertainSeedOwner(childCtx, seedOwner) : null;
+			try {
+				yield this.liquid.renderer.renderTemplates(templates, childCtx, emitter);
+			} finally {
+				popOwner?.();
 			}
 		}
-		this.namedParams = Object.freeze(params);
-	}
 
-	public *render(ctx: Context, emitter: Emitter): Generator<unknown, void, unknown> {
-		if (typeof this.file !== 'string' || this.file.trim().length === 0) {
-			const fileLabel =
-				typeof this.file === 'string' ? this.file : (this.file?.getText() ?? '');
-			throw new Error(`illegal file path "${fileLabel}"`);
-		}
-		const syncMode = Boolean((ctx as unknown as { sync?: boolean }).sync);
-		const templates = (yield this.liquid._parsePartialFile(
-			this.file,
-			syncMode,
-			this.currentFile,
-		)) as Template[];
-
-		const evaluatedNamed: Array<[string, unknown]> = [];
-		for (const nam of this.namedParams) {
-			evaluatedNamed.push([nam.key, yield evalToken(nam.expr, ctx)]);
-		}
-
-		const childCtx = ctx.spawn();
-		const bottom = childCtx.bottom();
-		for (const [k, v] of evaluatedNamed) {
-			bottom[k] = v;
-		}
-		const popOwner = pushUncertainSeedOwner(childCtx, `partial:${this.file.trim()}`);
-		try {
-			yield this.liquid.renderer.renderTemplates(templates, childCtx, emitter);
-		} finally {
-			popOwner();
-		}
-	}
-
-	public *children(partials: boolean, sync: boolean): Generator<unknown, Template[], unknown> {
-		if (partials && typeof this.file === 'string') {
+		public *children(
+			partials: boolean,
+			sync: boolean,
+		): Generator<unknown, Template[], unknown> {
+			if (!partials) return [];
 			return (yield this.liquid._parsePartialFile(
 				this.file,
 				sync,
 				this.currentFile,
 			)) as Template[];
 		}
-		return [];
-	}
 
-	public partialScope(): { name: string; isolated: boolean; scope: string[] } | undefined {
-		if (typeof this.file === 'string') {
-			return {
-				name: this.file,
-				isolated: true,
-				scope: this.namedParams.map((n) => n.key),
-			};
+		public *arguments(): IterableIterator<ValueToken> {
+			for (const b of this.bindings) {
+				yield b.expr;
+			}
 		}
-		return undefined;
+
+		public partialScope(): {
+			name: string;
+			isolated: boolean;
+			scope: Array<string | [string, ValueToken]>;
+		} {
+			const scope: Array<string | [string, ValueToken]> = [];
+			for (const b of this.bindings) {
+				const root = b.staticSegments?.[0];
+				if (root) scope.push([root, b.expr]);
+			}
+			return { name: this.file, isolated: true, scope };
+		}
 	}
 
-	public *arguments(): IterableIterator<ValueToken> {
-		if (this.file && typeof this.file !== 'string') yield this.file;
-		for (const nam of this.namedParams) yield nam.expr;
-	}
+	liquid.registerTag('render', RhizomeRenderTag);
 }
