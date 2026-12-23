@@ -261,7 +261,7 @@ export function lowerSubjectNode(
 				issue: `Unknown file metadata field "${raw}".`,
 				hint: legacyReplacement
 					? `Use "file.${legacyReplacement}" instead of "${raw}".`
-					: 'Supported file fields: file.path, file.parent, file.name, file.basename, file.extension, file.created, file.modified, file.size.',
+					: 'Supported file fields: file.path, file.parent, file.name, file.basename, file.extension, file.created, file.modified, file.size, file.nnOrder.',
 				span,
 			});
 			return { subject: { kind: 'file_field', field: 'path', rawPath: raw, span }, span };

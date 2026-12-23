@@ -33,6 +33,7 @@ import type {
 	BddLifecycleTeardownOutput,
 } from './probes/bdd-lifecycle';
 import type { BddUiOverlaysInput, BddUiOverlaysSnapshot } from './probes/bdd-ui-overlays';
+import type { BddTreeOrderInput, BddTreeOrderOutput } from './probes/bdd-tree-order';
 import type { BddVaultInput, BddVaultOutput } from './probes/bdd-vault';
 import type { PluginStatusOutput } from './probes/plugin-status';
 
@@ -71,6 +72,11 @@ export async function invokeBddUiOverlays(
 	input: BddUiOverlaysInput,
 ): Promise<BddUiOverlaysSnapshot> {
 	return unwrapProbe<BddUiOverlaysSnapshot>('bdd-ui-overlays', input);
+}
+
+/** Configures or toggles real Notebook Navigator state in `obsidian-narradin` via `bdd-tree-order`. */
+export async function invokeBddTreeOrder(input: BddTreeOrderInput): Promise<BddTreeOrderOutput> {
+	return unwrapProbe<BddTreeOrderOutput>('bdd-tree-order', input);
 }
 
 /** Inspects settled plugin, workspace, and Test log state via `plugin-status`. */

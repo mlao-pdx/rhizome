@@ -6,7 +6,7 @@ import { FILE_SCALAR_FIELD_TYPES, OBJECT_COLLECTION_SCHEMAS } from './collection
 import { coerceHostScalarForUnassignedProperty, resolveThisReference } from './host-reference';
 import { isExplicitlyTypedQueryProperty } from './property-assessment';
 import { resolveQueryPropertyType } from './property-coercion';
-import { hostTargetToRuntimeOperand } from './target-coercion';
+import { hostTargetToRuntimeOperand, type RuntimeCoercibleOperand } from './target-coercion';
 import type {
 	NormalizedDocument,
 	ObsidianPropertyType,
@@ -72,6 +72,13 @@ export function classifyDiagExprDomain(
 		}
 		case 'this': {
 			if (!hostDoc) return null;
+			if (
+				expr.segments.length === 2 &&
+				expr.segments[0]!.toLowerCase() === 'file' &&
+				expr.segments[1]!.toLowerCase() === 'nnorder'
+			) {
+				return 'number';
+			}
 			const res = resolveThisReference(hostDoc, expr.segments);
 			if (!res.resolved || res.values.length === 0) return null;
 			const kinds = new Set(
@@ -154,4 +161,30 @@ export function classifyDiagExprDomain(
 		default:
 			return null;
 	}
+}
+
+export function expectedTypeForOperand(operand: RuntimeCoercibleOperand): ObsidianPropertyType {
+	if (operand.kind === 'number') return 'number';
+	if (operand.kind === 'checkbox') return 'checkbox';
+	if (operand.kind === 'text') return 'text';
+	if (operand.kind === 'temporal') {
+		const g = operand.interval.grain;
+		return g === 'minute' || g === 'second' || g === 'ms' ? 'datetime' : 'date';
+	}
+	const dom = operand.spec?.domain;
+	return dom === 'boolean'
+		? 'checkbox'
+		: dom === 'date'
+			? 'date'
+			: dom === 'datetime'
+				? 'datetime'
+				: 'number';
+}
+
+export function flipBaseOp(op: '==' | '<' | '<=' | '>' | '>='): '==' | '<' | '<=' | '>' | '>=' {
+	if (op === '<') return '>';
+	if (op === '<=') return '>=';
+	if (op === '>') return '<';
+	if (op === '>=') return '<=';
+	return '==';
 }

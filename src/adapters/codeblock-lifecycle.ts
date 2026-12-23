@@ -146,6 +146,8 @@ export function buildBaseRuntimeContext(
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
 		taskBlockIndex: plugin.taskBlockIndex,
+		resolveTreeOrderRank: (p) => plugin.treeOrderIndex?.getRank(p) ?? null,
+		isTreeOrderActive: plugin.treeOrderIndex?.isActive ?? false,
 		contentPort: createObsidianContentPort(plugin, resolvedConfig, effectiveTimeZone),
 	};
 }

@@ -52,6 +52,19 @@ export function lowerThisRefAtom(thisTok: IToken, ctx: ScalarLoweringContext): L
 			span,
 		};
 	}
+	if (
+		decoded.segments.length >= 2 &&
+		decoded.segments[0]!.toLowerCase() === 'file' &&
+		decoded.segments[1]!.toLowerCase() === 'order'
+	) {
+		ctx.diagnostics.push({
+			code: 'ERROR_UNKNOWN_FIELD',
+			severity: 'error',
+			issue: `Unknown file metadata field "${thisTok.image}".`,
+			hint: 'Use "this.file.nnOrder" instead of "this.file.order".',
+			span,
+		});
+	}
 	return {
 		form: 'scalar',
 		expr: { kind: 'this', raw: thisTok.image, segments: decoded.segments, span },
@@ -84,6 +97,18 @@ export function lowerQueryRefAtom(queryTok: IToken, ctx: ScalarLoweringContext):
 			severity: 'error',
 			issue: `Query reference "${queryTok.image}" requires a field path when used as a scalar value (e.g. "${queryTok.image}.file.basename").`,
 			hint: `Specify a field path such as "${queryTok.image}.file.basename", or use a graph arrow ("links -> ${queryTok.image}").`,
+			span,
+		});
+	} else if (
+		decoded.segments.length >= 2 &&
+		decoded.segments[0]!.toLowerCase() === 'file' &&
+		decoded.segments[1]!.toLowerCase() === 'order'
+	) {
+		ctx.diagnostics.push({
+			code: 'ERROR_UNKNOWN_FIELD',
+			severity: 'error',
+			issue: `Unknown file metadata field "${queryTok.image}".`,
+			hint: `Use "query.${decoded.queryName}.file.nnOrder" instead of "${queryTok.image}".`,
 			span,
 		});
 	}

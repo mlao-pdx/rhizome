@@ -60,6 +60,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		pass1.referencesContent,
 		importSegments,
 		source,
+		pass1.referencesTreeOrder || pass1.referencesContent,
 	);
 	let lastHashed: { payload: VaultQueryResult; headingLevel: number; hash: string } | null = null;
 	const computePayloadHash = (payload: VaultQueryResult, headingLevel: number): string => {
@@ -69,6 +70,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 			includeHost: p.effectiveReferencesHost,
 			includeLocations: pass1.referencesLocations,
 			includeTopology: pass1.referencesTopology,
+			includeTreeOrder: pass1.referencesTreeOrder || pass1.referencesContent,
 			headingLevel,
 		});
 		lastHashed = { payload, headingLevel, hash };
@@ -193,6 +195,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		includeHostInHash: p.effectiveReferencesHost,
 		includeLocationsInHash: pass1.referencesLocations,
 		includeTopologyInHash: pass1.referencesTopology,
+		includeTreeOrderInHash: pass1.referencesTreeOrder || pass1.referencesContent,
 		headingLevel: resolveHeading,
 		extraHash: () => resolveExtraHash(trackedContentReadPaths, trackedConsultedTaskIds),
 		watchesExcludedFiles: pass1.referencesContent,
@@ -205,6 +208,7 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	const mountOnUpdate =
 		hasAnyQueries ||
 		pass1.referencesContent ||
+		pass1.referencesTreeOrder ||
 		hasImportDeps ||
 		sourcePathAtSub.length > 0 ||
 		fromPath !== null

@@ -9,7 +9,15 @@ import type {
 } from './types';
 
 export type FileScalarFieldName =
-	'path' | 'parent' | 'name' | 'basename' | 'extension' | 'created' | 'modified' | 'size';
+	| 'path'
+	| 'parent'
+	| 'name'
+	| 'basename'
+	| 'extension'
+	| 'created'
+	| 'modified'
+	| 'size'
+	| 'nnOrder';
 
 export type StringCollectionName = 'tags' | 'aliases' | 'cssclasses';
 
@@ -36,6 +44,7 @@ export const FILE_SCALAR_FIELD_TYPES: Readonly<Record<FileScalarFieldName, Obsid
 		created: 'datetime',
 		modified: 'datetime',
 		size: 'number',
+		nnOrder: 'number',
 	});
 
 export const FILE_LEGACY_FIELD_HINTS: Readonly<Record<string, FileScalarFieldName>> = Object.freeze(
@@ -43,6 +52,7 @@ export const FILE_LEGACY_FIELD_HINTS: Readonly<Record<string, FileScalarFieldNam
 		ext: 'extension',
 		ctime: 'created',
 		mtime: 'modified',
+		order: 'nnOrder',
 	},
 );
 

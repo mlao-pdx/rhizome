@@ -1,5 +1,8 @@
-import type { Text } from '@codemirror/state';
-import { extractInlineRhizomeExpression } from '@core/templates';
+import type { EditorState, Text } from '@codemirror/state';
+import {
+	extractInlineRhizomeExpression,
+	inlineExpressionReferencesTreeOrder,
+} from '@core/templates';
 import {
 	type ClassifiedMarkdownLine,
 	classifyMarkdownLines,
@@ -19,6 +22,7 @@ export interface ScannedInlineSpan {
 	readonly expr: string;
 	readonly unescapeTablePipes: boolean;
 	readonly headingLevel: number;
+	readonly usesTreeOrder: boolean;
 }
 
 const docSpanCache = new WeakMap<Text, readonly ScannedInlineSpan[]>();
@@ -87,11 +91,42 @@ function scanMaskedRegionForInlineSpans(
 					expr: extracted.expr,
 					unescapeTablePipes,
 					headingLevel: resolveHeadingAtOffset(i),
+					usesTreeOrder: inlineExpressionReferencesTreeOrder(extracted.expr),
 				}),
 			);
 		}
 		i = closeStart + backtickCount;
 	}
+}
+
+export function selectionTouchesRange(
+	state: EditorState,
+	spanFrom: number,
+	spanTo: number,
+): boolean {
+	const ranges = state.selection.ranges;
+	for (let i = 0; i < ranges.length; i++) {
+		const r = ranges[i]!;
+		if (r.from <= spanTo && r.to >= spanFrom) return true;
+	}
+	return false;
+}
+
+export function didTouchedSpansChange(
+	prevState: EditorState,
+	nextState: EditorState,
+	spans: readonly ScannedInlineSpan[],
+): boolean {
+	for (let i = 0; i < spans.length; i++) {
+		const span = spans[i]!;
+		if (
+			selectionTouchesRange(prevState, span.spanFrom, span.spanTo) !==
+			selectionTouchesRange(nextState, span.spanFrom, span.spanTo)
+		) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**

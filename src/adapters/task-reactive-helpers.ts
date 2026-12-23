@@ -1,6 +1,8 @@
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import type { TaskBlockEntry, TaskBlockIndexPort } from '@ports/task-block-index-port';
 import type RhizomePlugin from '../main';
+import type { NotebookNavigatorOrderAdapter } from './notebook-navigator-order-adapter';
+import type { VaultTreeOrderIndex } from './vault-tree-order-index';
 import type { BodyExportsChangeEvent, BodyTasksChangeEvent } from './body-scan-prehydration';
 
 export interface EffectiveTaskIdSnapshot {
@@ -225,4 +227,49 @@ export class InlineTaskDependencyTracker {
 		}
 		return out;
 	}
+}
+
+export function propagateTreeOrderChangedEvent(
+	plugin: RhizomePlugin,
+	isLive: boolean,
+	scheduleRefresh: () => void,
+): void {
+	const stalePaths = plugin.exportValueCache?.invalidateStaleEvaluatedProducers();
+	if (stalePaths && stalePaths.size > 0) {
+		plugin.inlineImportCoordinator?.notifyChangedPaths(stalePaths);
+	}
+	if (!isLive) return;
+	plugin.inlineHostResolver.notifyTreeOrderChanged();
+	if (
+		plugin.activeQueryRoster.hasTreeOrderSubscribers() ||
+		(stalePaths !== undefined && stalePaths.size > 0 && plugin.activeQueryRoster.size > 0)
+	) {
+		scheduleRefresh();
+	}
+}
+
+export function registerTreeOrderVaultListeners(
+	plugin: RhizomePlugin,
+	treeOrderAdapter: NotebookNavigatorOrderAdapter,
+	treeOrderIndex: VaultTreeOrderIndex,
+): void {
+	plugin.registerEvent(plugin.app.vault.on('create', () => treeOrderIndex.scheduleRecompute()));
+	plugin.registerEvent(
+		(
+			plugin.app.vault as unknown as {
+				on(name: 'raw', cb: (path: string) => void): ReturnType<typeof plugin.app.vault.on>;
+			}
+		).on('raw', (rawPath) => {
+			const cfg = plugin.app.vault.configDir;
+			if (
+				rawPath === `${cfg}/plugins/notebook-navigator/data.json` ||
+				rawPath === `${cfg}/community-plugins.json`
+			) {
+				treeOrderAdapter.notifyExternalStateMaybeChanged();
+			}
+		}),
+	);
+	plugin.app.workspace.onLayoutReady(() => {
+		treeOrderAdapter.notifyExternalStateMaybeChanged();
+	});
 }

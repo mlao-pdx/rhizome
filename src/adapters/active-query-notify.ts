@@ -16,16 +16,26 @@ import {
 	toVaultQueryMatch,
 	type VaultQueryResult,
 } from './vault-query-runner';
+import type { VaultTreeOrderIndex } from './vault-tree-order-index';
 
 export interface SubscriberNotificationEnv {
 	readonly app: App;
 	readonly logger: LoggerPort | undefined;
 	readonly documentCache: NormalizedDocumentCache | undefined;
+	readonly treeOrderIndex?: VaultTreeOrderIndex | undefined;
 	readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
 	readonly subscriptions: Map<number, ActiveSubscription>;
 	readonly groupObservedRevisions: Map<string, GroupObservedRevisions>;
 	readonly getVaultRevision: () => number;
 	readonly hasActiveSubscriberInGroup: (groupKey: string) => boolean;
+}
+
+function projectHost(
+	doc: NormalizedDocument | null,
+	treeOrderIndex: VaultTreeOrderIndex | undefined,
+): VaultQueryResult[string] {
+	if (!doc) return [];
+	return [toVaultQueryMatch(doc, undefined, treeOrderIndex?.getRank(doc.file.path) ?? null)];
 }
 
 export async function notifyShortCircuitedGroup(
@@ -60,7 +70,7 @@ export async function notifyShortCircuitedGroup(
 		const subscriberResult: VaultQueryResult = {};
 		if (effectiveHostPath !== undefined && sub.includeHostInHash) {
 			const hostDoc = hostDocsByPath.get(effectiveHostPath) ?? null;
-			subscriberResult[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
+			subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env.treeOrderIndex);
 		}
 		const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
 		const resolvedSubExtraHash = getSubExtraHash(sub);
@@ -68,6 +78,7 @@ export async function notifyShortCircuitedGroup(
 			includeHost: sub.includeHostInHash,
 			includeLocations: sub.includeLocationsInHash,
 			includeTopology: sub.includeTopologyInHash,
+			includeTreeOrder: sub.usesTreeOrder,
 			headingLevel: resolvedSubHeadingLevel,
 		});
 		sub.lastHeadingLevel = resolvedSubHeadingLevel;
@@ -78,7 +89,7 @@ export async function notifyShortCircuitedGroup(
 			if (effectiveHostPath !== undefined && !sub.includeHostInHash) {
 				const hostDoc =
 					engineConfig !== null
-						? resolveHostDocument(
+						? (resolveHostDocument(
 								env.app,
 								effectiveHostPath,
 								engineConfig,
@@ -87,9 +98,9 @@ export async function notifyShortCircuitedGroup(
 								backlinks,
 								env.isIgnoredFile,
 								env.documentCache,
-							)
+							) ?? null)
 						: null;
-				subscriberResult[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
+				subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env.treeOrderIndex);
 			}
 			try {
 				await sub.onUpdate(subscriberResult);
@@ -135,7 +146,7 @@ export async function notifyEvaluatedGroup(
 		const subscriberResult: VaultQueryResult = {};
 		if (effectiveHostPath !== undefined && sub.includeHostInHash) {
 			const hostDoc = hostDocsByPath.get(effectiveHostPath) ?? null;
-			subscriberResult[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
+			subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env.treeOrderIndex);
 		}
 		const subResolvedMap = subDedupMaps.get(sub.id);
 		for (const [name] of sub.entries) {
@@ -154,6 +165,7 @@ export async function notifyEvaluatedGroup(
 			includeHost: sub.includeHostInHash,
 			includeLocations: sub.includeLocationsInHash,
 			includeTopology: sub.includeTopologyInHash,
+			includeTreeOrder: sub.usesTreeOrder,
 			headingLevel: resolvedSubHeadingLevel,
 		});
 		sub.lastHeadingLevel = resolvedSubHeadingLevel;
@@ -177,7 +189,7 @@ export async function notifyEvaluatedGroup(
 						) ?? null;
 					hostDocsByPath.set(effectiveHostPath, hostDoc);
 				}
-				subscriberResult[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
+				subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc ?? null, env.treeOrderIndex);
 			}
 			try {
 				await sub.onUpdate(subscriberResult);
@@ -196,4 +208,29 @@ export async function notifyEvaluatedGroup(
 			}
 		}
 	}
+}
+
+export function logExternalSharedCacheGroupUpdate(
+	logger: LoggerPort | undefined,
+	subCount: number,
+	prevObserved: GroupObservedRevisions | undefined,
+	evaluatedDocMutationRev: number,
+	evaluatedBacklinkProjectionRev: number,
+): void {
+	if (
+		!logger ||
+		prevObserved === undefined ||
+		(evaluatedDocMutationRev === prevObserved.docMutationRev &&
+			evaluatedBacklinkProjectionRev === prevObserved.backlinkProjectionRev)
+	) {
+		return;
+	}
+	logger.log('debug', 'Re-evaluating reactive queries after external shared-cache update', {
+		source: 'query.reactive',
+		count: subCount,
+		prevDocMutationRev: prevObserved.docMutationRev,
+		currentDocMutationRev: evaluatedDocMutationRev,
+		prevBacklinkRev: prevObserved.backlinkProjectionRev,
+		currentBacklinkRev: evaluatedBacklinkProjectionRev,
+	});
 }

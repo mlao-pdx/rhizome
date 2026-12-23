@@ -119,8 +119,11 @@ export function buildVirtualNormalizedDocument(
 /**
  * Projects the 11 Stage-1 `VaultQueryMatch` fields (plus non-enumerable `locations`) onto a frozen `@this` object.
  */
-export function projectHostObjectFromDocument(doc: NormalizedDocument): VaultQueryMatch {
-	return projectVaultQueryMatch(doc, doc.backlinks ?? EMPTY_FROZEN_ARRAY);
+export function projectHostObjectFromDocument(
+	doc: NormalizedDocument,
+	nnOrder: number | null = null,
+): VaultQueryMatch {
+	return projectVaultQueryMatch(doc, doc.backlinks ?? EMPTY_FROZEN_ARRAY, nnOrder);
 }
 
 /**
@@ -206,7 +209,11 @@ export async function applyTargetPathMutation(
 						state.resolvedConfig,
 					);
 		state.virtualDoc = nextDoc;
-		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
+		const existingRank =
+			existingDoc !== null
+				? (state.resolveTreeOrderRank?.(existingDoc.file.path) ?? null)
+				: null;
+		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc, existingRank);
 	}
 
 	return resolvedPath;
@@ -254,6 +261,10 @@ export function applyFrontmatterMutation(
 						state.resolvedConfig,
 					);
 		state.virtualDoc = nextDoc;
-		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc);
+		const existingRank =
+			state.existingBaseDoc !== null
+				? (state.resolveTreeOrderRank?.(state.existingBaseDoc.file.path) ?? null)
+				: null;
+		state.rootRecord['this'] = projectHostObjectFromDocument(nextDoc, existingRank);
 	}
 }

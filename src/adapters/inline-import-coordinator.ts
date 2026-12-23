@@ -1,6 +1,36 @@
 import { collectAtImportRefsInSlice, type ScannedImportPathRef } from '@core/scanner';
+import type { TemplateDiagnostic } from '@core/templates';
+import type { LoggerPort } from '@ports/logger-port';
 import type { ExportGraph } from './export-graph';
 import type { ExportValueCache } from './export-value-cache';
+import { markSensitive } from './logger-format';
+
+export function logDeduplicatedInlineWarning(
+	logger: LoggerPort | undefined,
+	loggedWarningsByPath: Map<string, Set<string>>,
+	normalizedPath: string,
+	rawSourcePath: string,
+	expr: string,
+	diagnostic: Pick<TemplateDiagnostic, 'code' | 'issue'>,
+): void {
+	if (!logger) return;
+	const dedupKey = `${expr}\0${diagnostic.code}\0${diagnostic.issue}`;
+	let seen = loggedWarningsByPath.get(normalizedPath);
+	if (!seen) {
+		seen = new Set<string>();
+		loggedWarningsByPath.set(normalizedPath, seen);
+	}
+	if (seen.has(dedupKey)) return;
+	seen.add(dedupKey);
+	const targetLabel =
+		rawSourcePath.trim().length > 0 ? markSensitive(rawSourcePath) : '<detached>';
+	logger.log('warn', `Inline rhizome expression error in ${targetLabel}`, {
+		source: 'template.inline',
+		code: diagnostic.code,
+		expression: markSensitive(expr),
+		issue: markSensitive(diagnostic.issue),
+	});
+}
 
 interface InlineImportSubscription {
 	readonly id: number;

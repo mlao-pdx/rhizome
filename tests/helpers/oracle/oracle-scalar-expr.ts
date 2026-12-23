@@ -101,6 +101,7 @@ interface OracleTaskEvalContext {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly activeItemIndex?: number | undefined;
+	readonly treeOrderRanks?: ReadonlyMap<string, number> | undefined;
 }
 
 function oracleEvalTaskBlocked(
@@ -341,8 +342,27 @@ function resolveOracleSubjectEntries(
 		};
 	}
 	if (subject.kind === 'file_field') {
+		if ((subject.field as string) === 'nnOrder') {
+			const rank = taskCtx?.treeOrderRanks?.get(doc.file.path) ?? null;
+			if (rank === null) {
+				return {
+					entries: [{ kind: 'null' }],
+					hasOcc: false,
+					closedWorld: false,
+					propType: 'number',
+					unassigned: false,
+				};
+			}
+			return {
+				entries: [{ kind: 'number', value: rank, raw: String(rank) }],
+				hasOcc: true,
+				closedWorld: true,
+				propType: 'number',
+				unassigned: false,
+			};
+		}
 		const propType = FILE_SCALAR_FIELD_TYPES[subject.field];
-		const rawVal = doc.file[subject.field];
+		const rawVal = doc.file[subject.field as keyof NormalizedDocument['file']];
 		const epochs =
 			subject.field === 'created' || subject.field === 'modified'
 				? getInternalFileEpochMs(doc.file)
@@ -537,6 +557,31 @@ function oracleEvalScalarExpr(
 			return { outcomes: [{ state: 'invalid' }], closedWorld: false };
 		case 'this': {
 			if (!hostDoc) return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
+			if (
+				expr.segments.length === 2 &&
+				expr.segments[0]!.toLowerCase() === 'file' &&
+				expr.segments[1]!.toLowerCase() === 'nnorder'
+			) {
+				const rank = taskCtx?.treeOrderRanks?.get(hostDoc.file.path) ?? null;
+				if (rank === null) {
+					return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
+				}
+				if (expectedType === null || expectedType === 'number') {
+					return {
+						outcomes: [{ state: 'value', value: { kind: 'number', value: rank } }],
+						closedWorld: false,
+					};
+				}
+				if (expectedType === 'text' || expectedType === 'multitext') {
+					return {
+						outcomes: [
+							{ state: 'value', value: { kind: 'text', value: String(rank) } },
+						],
+						closedWorld: false,
+					};
+				}
+				return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
+			}
 			const closedSet = isClosedWorldStringCollectionSegments(expr.segments);
 			const isHostMultitext =
 				expr.segments.length === 2 &&
@@ -588,10 +633,15 @@ function oracleEvalScalarExpr(
 			};
 		}
 		case 'query': {
-			const scalars = resolveQueryScalarValues(
-				priorQueryDocs?.get(expr.queryName),
-				expr.segments,
-			);
+			const scalars =
+				expr.segments.length === 2 &&
+				expr.segments[0]!.toLowerCase() === 'file' &&
+				expr.segments[1]!.toLowerCase() === 'nnorder'
+					? (priorQueryDocs?.get(expr.queryName) ?? []).flatMap((d) => {
+							const r = taskCtx?.treeOrderRanks?.get(d.file.path) ?? null;
+							return r !== null ? [r] : [];
+						})
+					: resolveQueryScalarValues(priorQueryDocs?.get(expr.queryName), expr.segments);
 			const coerced = coerceQueryScalarsForProperty(
 				scalars,
 				expectedType ?? 'text',
@@ -1159,7 +1209,19 @@ export function oracleEvalPredicateNode4VL(
 					);
 		}
 		if (subj.kind === 'file_field') {
-			const rawVal = doc.file[subj.field];
+			if ((subj.field as string) === 'nnOrder') {
+				const rank = taskCtx?.treeOrderRanks?.get(doc.file.path) ?? null;
+				if (predicate.kind === 'bare') {
+					return rank === null ? 'VACUOUS' : fromBoolean2VL(rank !== 0);
+				}
+				return evalRuntimeValueEpistemic(
+					rank,
+					rank !== null,
+					predicate.state,
+					predicate.negated,
+				);
+			}
+			const rawVal = doc.file[subj.field as keyof NormalizedDocument['file']];
 			return predicate.kind === 'bare'
 				? fromBoolean2VL(rawVal !== '' && rawVal !== 0)
 				: evalRuntimeValueEpistemic(rawVal, true, predicate.state, predicate.negated);

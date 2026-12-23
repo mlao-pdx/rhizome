@@ -8,6 +8,50 @@ import {
 } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import { markSensitive } from './logger-format';
+import type { DocumentCacheStats } from './normalized-document-cache';
+
+export function logCompletedVaultQueryRun(
+	logger: LoggerPort | undefined,
+	params: {
+		readonly durationMs: number;
+		readonly reconcileMs: number;
+		readonly evaluateMs: number;
+		readonly projectMs: number;
+		readonly count: number;
+		readonly queryCount: number;
+		readonly executableCount: number;
+		readonly notesScanned: number;
+		readonly uncachedNotes: number;
+		readonly docDiagnosticCount: number;
+		readonly matchCounts: Record<string, number>;
+		readonly stats?: DocumentCacheStats | undefined;
+	},
+): void {
+	if (!logger) return;
+	logger.log('debug', 'Completed vault query run', {
+		source: 'query.run',
+		durationMs: params.durationMs,
+		reconcileMs: params.reconcileMs,
+		evaluateMs: params.evaluateMs,
+		projectMs: params.projectMs,
+		count: params.count,
+		queryCount: params.queryCount,
+		executableCount: params.executableCount,
+		notesScanned: params.notesScanned,
+		uncachedNotes: params.uncachedNotes,
+		docDiagnosticCount: params.docDiagnosticCount,
+		matchCounts: params.matchCounts,
+		...(params.stats
+			? {
+					cacheAdd: params.stats.add,
+					cacheUpdate: params.stats.update,
+					cacheRemove: params.stats.remove,
+					cacheHits: params.stats.hits,
+					cacheStale: params.stats.stale,
+				}
+			: {}),
+	});
+}
 
 const BUILTIN_PROPERTY_KEYS: ReadonlySet<string> = new Set([
 	'alias',

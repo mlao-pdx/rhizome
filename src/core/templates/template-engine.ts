@@ -26,11 +26,13 @@ import {
 	type RenderParsedTemplateOptions,
 } from './template-render-pass2';
 import {
+	inlineExpressionReferencesTreeOrder,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesContent,
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
 	parsedTemplateReferencesSpatialTopology,
+	parsedTemplateReferencesTreeOrder,
 } from './template-source-inspection';
 import type {
 	ExtractedQueryBlock,
@@ -44,6 +46,7 @@ export {
 	formatOffsetCaretSnippet,
 	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
+	inlineExpressionReferencesTreeOrder,
 	normalizeLookupCacheKey,
 	type ParsedRhizomeTemplate,
 	parsedTemplateHasLoopTag,
@@ -52,6 +55,7 @@ export {
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
 	parsedTemplateReferencesSpatialTopology,
+	parsedTemplateReferencesTreeOrder,
 	parseRhizomeTemplatePass1,
 	parseRhizomeTemplatePass1Async,
 	parseRhizomeTemplatePass1ForAnalysis,

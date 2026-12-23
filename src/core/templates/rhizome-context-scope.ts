@@ -361,11 +361,12 @@ export function installContextAtScopePatch(): void {
 				!Array.isArray(unwrappedObj) &&
 				!(unwrappedObj instanceof Drop)
 			) {
-				return new ClosedWorldValueCarrier(
-					result,
-					Array.isArray(result),
-					Object.prototype.hasOwnProperty.call(unwrappedObj, unwrappedKey),
-				);
+				const hasKey = Object.prototype.hasOwnProperty.call(unwrappedObj, unwrappedKey);
+				const keyPresent =
+					unwrappedKey === 'nnOrder'
+						? hasKey && result !== null && result !== undefined
+						: hasKey;
+				return new ClosedWorldValueCarrier(result, Array.isArray(result), keyPresent);
 			}
 		}
 		if (in4VL && isAnyUncertainDrop(unwrappedObj)) {

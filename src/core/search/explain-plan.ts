@@ -28,6 +28,7 @@ export interface AnalyzeQueryExplainOptions {
 	readonly hostDoc?: NormalizedDocument | null | undefined;
 	readonly frontmatterTypes?: Readonly<PropertyTypeRegistry> | undefined;
 	readonly imports?: QueryImportsMap | undefined;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 }
 
 export interface QueryExplainAnalysis {
@@ -216,6 +217,7 @@ export function analyzeQueryExplain(
 				validRefTime,
 				hostDoc,
 				imports: options?.imports,
+				getTreeOrderRank: options?.getTreeOrderRank,
 				diagnostics: allDiagnostics,
 				concepts,
 				pathFilterLiterals,

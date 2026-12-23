@@ -16,6 +16,7 @@ nav = [
     { "Inline property editing and sidebar" = "reference/inline-property-editing-and-sidebar.md" },
     { "Classifier syntax" = "reference/classifier-syntax.md" },
     { "Property types and coercion" = "reference/property-types-and-coercion.md" },
+    { "Note and collection fields" = "reference/note-and-collection-fields.md" },
     { "Filter syntax" = "reference/filter-syntax.md" },
     { "Sets, ranges, and intervals" = "reference/sets-and-intervals.md" },
     { "Nullable comparison operators" = "reference/nullable-operators.md" },

@@ -103,6 +103,7 @@ export interface StreamingScanEnv {
 	readonly logger: LoggerPort | undefined;
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 }
 
 export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise<{
@@ -122,11 +123,13 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 			await env.maybeHydrateStandaloneProse(file);
 
 			let cachedProjection: CachedMatchProjection | undefined;
+			const resolveRank = (): number | null => env.getTreeOrderRank?.(file.path) ?? null;
 			const ctx: DocumentEvaluationContext | undefined =
 				env.backlinks !== undefined ||
 				env.proseIndex !== undefined ||
 				env.taskBlockIndex !== undefined ||
-				env.onTaskIdConsulted !== undefined
+				env.onTaskIdConsulted !== undefined ||
+				env.getTreeOrderRank !== undefined
 					? {
 							backlinks:
 								env.backlinks !== undefined
@@ -136,6 +139,7 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 												env.backlinks,
 												file,
 												env.isIgnoredFile,
+												resolveRank(),
 											);
 											return cachedProjection.match.backlinks;
 										}
@@ -146,6 +150,9 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 								: {}),
 							...(env.onTaskIdConsulted !== undefined
 								? { onTaskIdConsulted: env.onTaskIdConsulted }
+								: {}),
+							...(env.getTreeOrderRank !== undefined
+								? { getTreeOrderRank: env.getTreeOrderRank }
 								: {}),
 						}
 					: undefined;
@@ -174,6 +181,7 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 							env.backlinks,
 							file,
 							env.isIgnoredFile,
+							resolveRank(),
 						);
 						sharedMatch = cachedProjection.match;
 						projectMs += Date.now() - projectStartedAt;
@@ -224,7 +232,8 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 			baseBacklinkCtx !== undefined ||
 			env.proseIndex !== undefined ||
 			env.taskBlockIndex !== undefined ||
-			env.onTaskIdConsulted !== undefined
+			env.onTaskIdConsulted !== undefined ||
+			env.getTreeOrderRank !== undefined
 				? {
 						backlinks: baseBacklinkCtx
 							? baseBacklinkCtx.backlinks
@@ -235,6 +244,9 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 							: {}),
 						...(env.onTaskIdConsulted !== undefined
 							? { onTaskIdConsulted: env.onTaskIdConsulted }
+							: {}),
+						...(env.getTreeOrderRank !== undefined
+							? { getTreeOrderRank: env.getTreeOrderRank }
 							: {}),
 					}
 				: undefined;
@@ -258,7 +270,11 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 			if (evaluateDoc(doc, entry.prepared, ctx, env.shiftMemo)) {
 				if (sharedMatch === undefined) {
 					const projectStartedAt = Date.now();
-					sharedMatch = toVaultQueryMatch(doc, ctx?.backlinks());
+					sharedMatch = toVaultQueryMatch(
+						doc,
+						ctx?.backlinks(),
+						env.getTreeOrderRank?.(file.path) ?? null,
+					);
 					projectMs += Date.now() - projectStartedAt;
 				}
 				entry.bucket.push(sharedMatch);

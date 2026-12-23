@@ -141,6 +141,8 @@ export async function renderPreflightTemplateBlock(
 			hostPinned: block.fromPath !== null,
 			...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
 			taskBlockIndex: plugin.taskBlockIndex,
+			resolveTreeOrderRank: (p) => plugin.treeOrderIndex?.getRank(p) ?? null,
+			isTreeOrderActive: plugin.treeOrderIndex?.isActive ?? false,
 			...(options.inputPort !== undefined && !params.hasPriorErrors
 				? { inputPort: options.inputPort }
 				: {}),

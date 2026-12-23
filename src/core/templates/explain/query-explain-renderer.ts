@@ -30,6 +30,10 @@ import {
 	formatLineNumberedCodeFence,
 	prefixCalloutBodyLines,
 } from './list-formatter';
+import {
+	TREE_ORDER_INACTIVE_CHECK_ITEM,
+	TREE_ORDER_INACTIVE_HEADER_WARNING,
+} from './tree-order-explain';
 
 const EXPLAIN_NUM_FMT = new Intl.NumberFormat('en-US');
 
@@ -141,6 +145,7 @@ export function renderSingleQueryCallout(
 	resolvedConfig: ResolvedEngineConfig,
 	referenceTimeMs: number,
 	conceptsOut: Set<ExplainConceptKey>,
+	isTreeOrderActive?: boolean,
 ): string {
 	const { block, displayQuery, analysis } = entry;
 	for (const c of analysis.concepts) conceptsOut.add(c);
@@ -205,6 +210,9 @@ export function renderSingleQueryCallout(
 			);
 		}
 		if (excludedLiterals.length > 0) warns.push('targets excluded template folder');
+		const treeOrderInactive =
+			analysis.concepts.has('tree-order') && isTreeOrderActive === false;
+		if (treeOrderInactive) warns.push(TREE_ORDER_INACTIVE_HEADER_WARNING);
 
 		if (matchedCount === 0) {
 			const suffix = warns.length > 0 ? ` · ${warns.join(' · ')}` : '';
@@ -326,6 +334,9 @@ export function renderSingleQueryCallout(
 	for (const group of coercionGroups) checkItems.push(formatCoercionExplainItem(group));
 	if (borderlineMatches.length > 0) {
 		checkItems.push(formatBorderlineUncertainExplainItem(borderlineMatches));
+	}
+	if (analysis.concepts.has('tree-order') && isTreeOrderActive === false) {
+		checkItems.push(TREE_ORDER_INACTIVE_CHECK_ITEM);
 	}
 
 	if (checkItems.length > 0) {

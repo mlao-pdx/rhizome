@@ -49,8 +49,9 @@ const projectedMatchCache = new WeakMap<NormalizedDocument, CachedMatchProjectio
 function buildFrozenVaultQueryMatch(
 	doc: NormalizedDocument,
 	frozenBacklinks: readonly BacklinkRef[],
+	nnOrder: number | null = null,
 ): VaultQueryMatch {
-	return projectVaultQueryMatch(doc, frozenBacklinks);
+	return projectVaultQueryMatch(doc, frozenBacklinks, nnOrder);
 }
 
 export function getOrUpdateCachedProjection(
@@ -58,17 +59,22 @@ export function getOrUpdateCachedProjection(
 	backlinks: BacklinkSnapshot | undefined,
 	file: TFile,
 	isIgnored: (file: TFile) => boolean,
+	nnOrder: number | null = null,
 ): CachedMatchProjection {
 	const sources = backlinks?.get(file);
 	const cached = projectedMatchCache.get(doc);
 
 	if (sources === undefined || sources.size === 0) {
-		if (cached !== undefined && cached.match.backlinks.length === 0) {
+		if (
+			cached !== undefined &&
+			cached.match.backlinks.length === 0 &&
+			cached.match.file.nnOrder === nnOrder
+		) {
 			cached.sources = undefined;
 			cached.snapshotEntries = undefined;
 			return cached;
 		}
-		const match = buildFrozenVaultQueryMatch(doc, EMPTY_BACKLINKS);
+		const match = buildFrozenVaultQueryMatch(doc, EMPTY_BACKLINKS, nnOrder);
 		const next: CachedMatchProjection = {
 			match,
 			sources: undefined,
@@ -84,18 +90,32 @@ export function getOrUpdateCachedProjection(
 		cached.snapshotEntries !== undefined &&
 		isSnapshotSourcesUnchanged(cached.snapshotEntries, isIgnored)
 	) {
-		return cached;
+		if (cached.match.file.nnOrder === nnOrder) {
+			return cached;
+		}
+		const match = buildFrozenVaultQueryMatch(doc, cached.match.backlinks, nnOrder);
+		const next: CachedMatchProjection = {
+			match,
+			sources: cached.sources,
+			snapshotEntries: cached.snapshotEntries,
+		};
+		projectedMatchCache.set(doc, next);
+		return next;
 	}
 
 	const { refs, entries } = projectBacklinksWithEntries(sources, isIgnored);
-	if (cached !== undefined && backlinkArraysEqual(cached.match.backlinks, refs)) {
+	if (
+		cached !== undefined &&
+		cached.match.file.nnOrder === nnOrder &&
+		backlinkArraysEqual(cached.match.backlinks, refs)
+	) {
 		cached.sources = sources;
 		cached.snapshotEntries = entries;
 		return cached;
 	}
 
 	const frozenRefs = refs.length === 0 ? EMPTY_BACKLINKS : deepFreeze(refs);
-	const match = buildFrozenVaultQueryMatch(doc, frozenRefs);
+	const match = buildFrozenVaultQueryMatch(doc, frozenRefs, nnOrder);
 	const next: CachedMatchProjection = {
 		match,
 		sources,
@@ -111,18 +131,23 @@ export function getOrUpdateCachedProjection(
 export function toVaultQueryMatch(
 	doc: NormalizedDocument,
 	backlinks?: readonly BacklinkRef[],
+	nnOrder: number | null = null,
 ): VaultQueryMatch {
 	if (!Object.isFrozen(doc)) {
 		deepFreeze(doc);
 	}
 	const projectedBacklinks = backlinks ?? doc.backlinks ?? EMPTY_BACKLINKS;
 	const cached = projectedMatchCache.get(doc);
-	if (cached !== undefined && backlinkArraysEqual(cached.match.backlinks, projectedBacklinks)) {
+	if (
+		cached !== undefined &&
+		cached.match.file.nnOrder === nnOrder &&
+		backlinkArraysEqual(cached.match.backlinks, projectedBacklinks)
+	) {
 		return cached.match;
 	}
 	const frozenBacklinks =
 		projectedBacklinks.length === 0 ? EMPTY_BACKLINKS : deepFreeze(projectedBacklinks);
-	const match = buildFrozenVaultQueryMatch(doc, frozenBacklinks);
+	const match = buildFrozenVaultQueryMatch(doc, frozenBacklinks, nnOrder);
 	projectedMatchCache.set(doc, {
 		match,
 		sources: undefined,

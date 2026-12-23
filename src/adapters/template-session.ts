@@ -132,7 +132,9 @@ export function resolveVaultHostMatch(
 		(f) => plugin.isIgnoredNote(f),
 		plugin.documentCache,
 	);
-	return doc ? toVaultQueryMatch(doc) : null;
+	return doc
+		? toVaultQueryMatch(doc, undefined, plugin.treeOrderIndex?.getRank(doc.file.path) ?? null)
+		: null;
 }
 
 /** Flushes unsaved editor buffers (`view.save()`) across open Markdown leaves for `targetFile`. */

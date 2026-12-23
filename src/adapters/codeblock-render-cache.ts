@@ -106,15 +106,19 @@ export function isRuntimeRenderErrorResult(result: TemplateRenderResult): boolea
 	);
 }
 
-interface CachedPass1Entry {
-	readonly templateRevision: number;
-	readonly folderKey: string;
+export interface CachedPass1Result {
 	readonly parsed: ParsedRhizomeTemplate;
 	readonly referencesHost: boolean;
 	readonly hasLoopTag?: boolean | undefined;
 	readonly referencesLocations?: boolean | undefined;
 	readonly referencesTopology?: boolean | undefined;
 	readonly referencesContent?: boolean | undefined;
+	readonly referencesTreeOrder?: boolean | undefined;
+}
+
+interface CachedPass1Entry extends CachedPass1Result {
+	readonly templateRevision: number;
+	readonly folderKey: string;
 }
 
 interface CachedRenderEntry {
@@ -204,16 +208,7 @@ export class CodeBlockRenderCache {
 		folders: TemplateFolderConfig,
 		templateRevision: number,
 		fromPath: string | null = null,
-	):
-		| {
-				readonly parsed: ParsedRhizomeTemplate;
-				readonly referencesHost: boolean;
-				readonly hasLoopTag?: boolean | undefined;
-				readonly referencesLocations?: boolean | undefined;
-				readonly referencesTopology?: boolean | undefined;
-				readonly referencesContent?: boolean | undefined;
-		  }
-		| undefined {
+	): CachedPass1Result | undefined {
 		const folderKey = buildFolderKey(folders);
 		const key = `${sourcePath}\0${fromPath ?? ''}\0${source}`;
 		const hit = this.pass1Cache.get(key);
@@ -229,6 +224,7 @@ export class CodeBlockRenderCache {
 				referencesLocations: hit.referencesLocations,
 				referencesTopology: hit.referencesTopology,
 				referencesContent: hit.referencesContent,
+				referencesTreeOrder: hit.referencesTreeOrder,
 			};
 		}
 		return undefined;
@@ -246,6 +242,7 @@ export class CodeBlockRenderCache {
 		referencesTopology?: boolean,
 		fromPath: string | null = null,
 		referencesContent?: boolean,
+		referencesTreeOrder?: boolean,
 	): void {
 		const key = `${sourcePath}\0${fromPath ?? ''}\0${source}`;
 		setBounded(this.pass1Cache, key, {
@@ -257,6 +254,7 @@ export class CodeBlockRenderCache {
 			referencesLocations,
 			referencesTopology,
 			referencesContent,
+			referencesTreeOrder,
 		});
 	}
 

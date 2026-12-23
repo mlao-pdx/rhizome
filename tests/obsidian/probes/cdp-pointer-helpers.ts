@@ -85,6 +85,14 @@ export function resolvePointerCoords(
 		targetEl.scrollIntoView({ block: 'center', inline: 'center' });
 		rect = targetEl.getBoundingClientRect();
 	}
+	if (typeof targetEl.getClientRects === 'function') {
+		const fragments = Array.from(targetEl.getClientRects()).filter(
+			(r) => r.width > 0 && r.height > 0,
+		);
+		if (fragments.length > 1) {
+			rect = fragments.reduce((best, cur) => (cur.width > best.width ? cur : best));
+		}
+	}
 	if (rect.width <= 0 || rect.height <= 0) {
 		throw new ProbeError('INVALID_INPUT', `Target "${selector}" has zero visible area.`);
 	}

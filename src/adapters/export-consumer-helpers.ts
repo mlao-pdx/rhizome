@@ -1,9 +1,15 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
+import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import {
 	collectAtImportRefsInSlice,
 	scanRhizomeCodeblockExportsAndImports,
 	type ScannedImportPathRef,
 } from '@core/scanner';
-import type { QueryImportsMap } from '@core/search';
+import {
+	isStrictExportPathPrefix,
+	parseExportPathString,
+	type QueryImportsMap,
+} from '@core/search';
 import {
 	type ParsedRhizomeTemplate,
 	RhizomeImportTag,
@@ -14,6 +20,11 @@ import { Tag, type Template } from 'liquidjs';
 import type { MarkdownPostProcessorContext } from 'obsidian';
 import type RhizomePlugin from '../main';
 import { type DevTrackedCycle, startDevTrackedCycle } from './dev-quiescence';
+import type { ExportGraph, ProducerId } from './export-graph';
+import {
+	type CachedProducerEvaluation,
+	isCachedProducerEvaluationFresh,
+} from './export-headless-runner';
 import type { ExportValueCache } from './export-value-cache';
 import { computeContentReadPathsHash } from './obsidian-content-adapter';
 import { computeTaskIdsStateHash } from './task-reactive-helpers';
@@ -179,6 +190,7 @@ export function createCodeBlockExtraHashResolver(
 	referencesContent: boolean,
 	importSegments: ReadonlyArray<readonly string[]>,
 	_source = '',
+	referencesTreeOrder = false,
 ): (
 	contentPaths: readonly string[] | undefined,
 	consultedTaskIds?: readonly string[],
@@ -195,7 +207,72 @@ export function createCodeBlockExtraHashResolver(
 			? (plugin.exportValueCache?.computeConsumerImportSignature(importSegments) ?? '')
 			: '';
 		const taskPart = computeTaskIdsStateHash(plugin.taskBlockIndex, consultedTaskIds) ?? '';
-		if (!hasImports && contentPart === '' && taskPart === '') return undefined;
-		return `${contentPart}${hasImports ? `|imp:${importPart}` : ''}${taskPart ? `|tsk:${taskPart}` : ''}`;
+		const treePart = referencesTreeOrder
+			? `${plugin.treeOrderIndex?.isActive ? '1' : '0'}:${plugin.treeOrderIndex?.orderDigest ?? ''}`
+			: '';
+		if (!hasImports && contentPart === '' && taskPart === '' && treePart === '') {
+			return undefined;
+		}
+		return `${contentPart}${hasImports ? `|imp:${importPart}` : ''}${taskPart ? `|tsk:${taskPart}` : ''}${treePart ? `|nn:${treePart}` : ''}`;
 	};
+}
+
+function segsEqual(a: readonly string[], b: readonly string[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
+export function computeExportImportSignature(
+	plugin: RhizomePlugin,
+	exportGraph: ExportGraph,
+	evaluated: BoundedLruMap<ProducerId, CachedProducerEvaluation>,
+	importSegmentsList: ReadonlyArray<readonly string[]>,
+): string {
+	if (importSegmentsList.length === 0) return '';
+	const acc = new XxHash64Accumulator();
+	const conflicts = exportGraph.getAllConflicts();
+	const owners = exportGraph.getAllHealthyOwners();
+
+	for (const reqSegs of importSegmentsList) {
+		acc.updateString('req');
+		acc.updateStringArray(reqSegs);
+
+		for (const [confPath, conf] of conflicts) {
+			const cSegs =
+				conf.segments.length > 0 ? conf.segments : (parseExportPathString(confPath) ?? []);
+			if (
+				segsEqual(reqSegs, cSegs) ||
+				isStrictExportPathPrefix(reqSegs, cSegs) ||
+				isStrictExportPathPrefix(cSegs, reqSegs)
+			) {
+				acc.updateString(`conf:${confPath}:${conf.kind}:${conf.issue}`);
+			}
+		}
+
+		for (const [ownPath, owner] of owners) {
+			if (
+				segsEqual(reqSegs, owner.segments) ||
+				isStrictExportPathPrefix(reqSegs, owner.segments)
+			) {
+				const node = exportGraph.getProducerById(owner.producerId);
+				const cached = evaluated.get(owner.producerId);
+				if (node && cached && isCachedProducerEvaluationFresh(plugin, cached, node)) {
+					acc.updateString(
+						`ok:${ownPath}:${owner.notePath}:rev=${String(cached.evaluationRevision)}`,
+					);
+				} else if (node) {
+					const docRev = plugin.documentCache?.mutationRevision ?? 0;
+					const blRev = plugin.backlinkIndex?.projectionRevision ?? 0;
+					const treeDig = node.usesTreeOrder
+						? (plugin.treeOrderIndex?.orderDigest ?? '')
+						: '';
+					acc.updateString(
+						`stale:${ownPath}:${owner.notePath}:${node.sourceHash}:${String(docRev)}:${String(blRev)}:${treeDig}`,
+					);
+				}
+			}
+		}
+	}
+	return acc.digest().hex;
 }

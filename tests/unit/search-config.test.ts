@@ -158,10 +158,12 @@ describe('types & constants', () => {
 			'file.basename',
 			'file.path',
 			'file.parent',
+			'file.nnOrder',
 		]);
 		for (const key of VIRTUAL_FILE_KEYS_LIST) {
 			expect(isVirtualFileKey(key)).toBe(true);
 		}
+		expect(isVirtualFileKey('file.order')).toBe(false);
 		expect(isVirtualFileKey('file.mtime')).toBe(false);
 		expect(isVirtualFileKey('file.ctime')).toBe(false);
 		expect(isVirtualFileKey('file.ext')).toBe(false);

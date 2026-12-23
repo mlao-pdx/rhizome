@@ -100,6 +100,7 @@ export const VIRTUAL_FILE_KEYS_LIST: readonly string[] = Object.freeze([
 	'file.basename',
 	'file.path',
 	'file.parent',
+	'file.nnOrder',
 ]);
 
 const PRIVATE_VIRTUAL_FILE_KEYS: ReadonlySet<string> = new Set<string>(VIRTUAL_FILE_KEYS_LIST);
@@ -264,6 +265,7 @@ export interface DocumentEvaluationContext {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly recordBorderlineUncertain?: (entry: BorderlineUncertainNoteEntry) => void;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 }
 
 export interface ScopeDefinition {
@@ -309,6 +311,13 @@ export interface CompileResult {
 	prepared: PreparedQuery | null;
 	diagnostics: SearchDiagnostic[];
 	executable: boolean;
+}
+
+export interface EvaluateVaultOptions {
+	readonly proseIndex?: ProseIndex | undefined;
+	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
+	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 }
 
 export interface VaultEvaluationReport {

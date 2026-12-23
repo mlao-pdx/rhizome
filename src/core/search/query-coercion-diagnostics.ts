@@ -18,6 +18,8 @@ import { FORBIDDEN_KEYS, OMITTED_PROPERTY_VIEW_KEYS } from './property-coercion'
 import {
 	classifyDiagExprDomain,
 	diagExprCanProduceDuration,
+	expectedTypeForOperand,
+	flipBaseOp,
 	selectorHasUnassignedKey,
 	type DiagDomain,
 } from './query-coercion-domain';
@@ -61,6 +63,10 @@ export type UnassignedExpectationTarget =
 			}>;
 	  }
 	| {
+			readonly kind: 'this_tree_order';
+			readonly hostPath: string;
+	  }
+	| {
 			readonly kind: 'query';
 			readonly queryName: string;
 			readonly segments: readonly string[];
@@ -70,32 +76,6 @@ export interface UnassignedTargetExpectation {
 	readonly subject: UnassignedExpectationSubject;
 	readonly baseOp: '==' | '<' | '<=' | '>' | '>=';
 	readonly target: UnassignedExpectationTarget;
-}
-
-function expectedTypeForOperand(operand: RuntimeCoercibleOperand): ObsidianPropertyType {
-	if (operand.kind === 'number') return 'number';
-	if (operand.kind === 'checkbox') return 'checkbox';
-	if (operand.kind === 'text') return 'text';
-	if (operand.kind === 'temporal') {
-		const g = operand.interval.grain;
-		return g === 'minute' || g === 'second' || g === 'ms' ? 'datetime' : 'date';
-	}
-	const dom = operand.spec?.domain;
-	return dom === 'boolean'
-		? 'checkbox'
-		: dom === 'date'
-			? 'date'
-			: dom === 'datetime'
-				? 'datetime'
-				: 'number';
-}
-
-function flipBaseOp(op: '==' | '<' | '<=' | '>' | '>='): '==' | '<' | '<=' | '>' | '>=' {
-	if (op === '<') return '>';
-	if (op === '<=') return '>=';
-	if (op === '>') return '<';
-	if (op === '>=') return '<=';
-	return '==';
 }
 
 const SYNTHETIC_DAY_OPERAND: RuntimeCoercibleOperand = Object.freeze({
@@ -334,6 +314,18 @@ export function extractUnassignedTargetExpectations(
 			}
 			case 'this': {
 				if (!hostDoc) return;
+				if (
+					peerExpr.segments.length === 2 &&
+					peerExpr.segments[0]!.toLowerCase() === 'file' &&
+					peerExpr.segments[1]!.toLowerCase() === 'nnorder'
+				) {
+					out.push({
+						subject,
+						baseOp,
+						target: { kind: 'this_tree_order', hostPath: hostDoc.file.path },
+					});
+					return;
+				}
 				const res = resolveThisReference(hostDoc, peerExpr.segments);
 				if (!res.resolved) return;
 				const operands = res.values.map((v) => {
@@ -508,12 +500,17 @@ export function collectQueryTargetCoercionDiagnostics(
 
 		if (exp.target.kind === 'scalar') targetItems = [exp.target];
 		else if (exp.target.kind === 'this') targetItems = exp.target.operands;
-		else {
+		else if (exp.target.kind === 'this_tree_order') {
+			const rank = ctx?.getTreeOrderRank?.(exp.target.hostPath) ?? null;
+			if (rank === null) continue;
+			targetItems = [{ operand: { kind: 'number', value: rank }, expectedType: 'number' }];
+		} else {
 			if (!graphCtx) continue;
 			const scalars = resolveQueryScalarValues(
 				graphCtx.priorQueryDocs?.get(exp.target.queryName),
 				exp.target.segments,
 				graphCtx.getBacklinksForDoc,
+				ctx?.getTreeOrderRank,
 			);
 			const coerced = coerceQueryScalarsForProperty(
 				scalars,

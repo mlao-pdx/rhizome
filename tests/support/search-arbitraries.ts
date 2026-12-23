@@ -308,7 +308,9 @@ export function printableClosedWorldAtomArb(
 	resolvedConfig: ResolvedEngineConfig,
 	refMs: number,
 ): fc.Arbitrary<SearchAST> {
-	const fileFields = Object.keys(FILE_SCALAR_FIELD_TYPES) as FileScalarFieldName[];
+	const fileFields = (Object.keys(FILE_SCALAR_FIELD_TYPES) as FileScalarFieldName[]).filter(
+		(f) => f !== 'nnOrder',
+	);
 	const filePredArb: fc.Arbitrary<PredicateNode> = fc
 		.constantFrom(...fileFields)
 		.chain((field) => {

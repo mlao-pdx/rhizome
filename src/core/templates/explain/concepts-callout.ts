@@ -5,6 +5,7 @@ import {
 } from '@core/search';
 import type { QuerySampleMetrics } from '../query-sampler';
 import { prefixNestedCalloutLines } from './list-formatter';
+import { TREE_ORDER_CONCEPT_CARD } from './tree-order-explain';
 
 const SAMPLE_SKEW_NUM_FMT = new Intl.NumberFormat('en-US');
 
@@ -243,6 +244,8 @@ function buildConceptTopicCard(
 					'- **Correlated uncertainty**: Exported `~...~` ranges share aligned scenarios across every downstream consumer and trace cross-note root causes in `| drivers` (`[[Note|path]]`).',
 				],
 			};
+		case 'tree-order':
+			return TREE_ORDER_CONCEPT_CARD;
 	}
 }
 

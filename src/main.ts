@@ -65,9 +65,11 @@ export default class RhizomePlugin extends Plugin {
 	get capabilityStore() {
 		return this.indexCoordinator?.capabilityStore;
 	}
-
 	get taskBlockIndex() {
 		return this.documentCache.taskBlockIndex;
+	}
+	get treeOrderIndex() {
+		return this.indexCoordinator.treeOrderIndex;
 	}
 
 	get isUnloaded(): boolean {
@@ -229,21 +231,18 @@ export default class RhizomePlugin extends Plugin {
 		options?: VaultQueryOptions,
 		onUpdate?: VaultQueryCallback,
 	): Promise<VaultQueryResult> {
-		const result = await runVaultQuery(
-			this.app,
-			queries,
-			{
-				...options,
-				cache: this.documentCache,
-				backlinkIndex: this.backlinkIndex,
-				propertyTypeStore: this.propertyTypeStore,
-				exportValueCache: this.exportValueCache,
-				isIgnoredFile: (file) => this.isIgnoredNote(file),
-			},
-			this.loggerAdapter,
-		);
+		const enriched: VaultQueryOptions = {
+			...options,
+			cache: this.documentCache,
+			backlinkIndex: this.backlinkIndex,
+			propertyTypeStore: this.propertyTypeStore,
+			exportValueCache: this.exportValueCache,
+			treeOrderIndex: this.treeOrderIndex,
+			isIgnoredFile: (file) => this.isIgnoredNote(file),
+		};
+		const result = await runVaultQuery(this.app, queries, enriched, this.loggerAdapter);
 		if (onUpdate || typeof options?.onReset === 'function') {
-			this.activeQueryRoster?.register(queries, options, result, onUpdate);
+			this.activeQueryRoster?.register(queries, enriched, result, onUpdate);
 		}
 		return result;
 	}

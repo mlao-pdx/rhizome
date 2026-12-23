@@ -10,6 +10,7 @@ import {
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
 	parsedTemplateReferencesSpatialTopology,
+	parsedTemplateReferencesTreeOrder,
 	type ParsedRhizomeTemplate,
 	parseRhizomeTemplatePass1Async,
 	type RhizomeCodeBlockFlavor,
@@ -39,6 +40,7 @@ export interface ResolvedCodeBlockPass1 {
 	readonly referencesLocations: boolean;
 	readonly referencesTopology: boolean;
 	readonly referencesContent: boolean;
+	readonly referencesTreeOrder: boolean;
 	readonly parseDurationMs: number;
 }
 
@@ -82,6 +84,7 @@ export async function resolveCodeBlockPass1(params: {
 		const refLocs = parsedTemplateReferencesLocations(source, p);
 		const refTopo = parsedTemplateReferencesSpatialTopology(source, p);
 		const refContent = parsedTemplateReferencesContent(source, p);
+		const refTreeOrder = parsedTemplateReferencesTreeOrder(source, p);
 		if (!hasFatalTemplateDiagnostics(p.env.diagnostics) && p.templates !== null) {
 			renderCache?.setPass1(
 				sourcePath,
@@ -95,6 +98,7 @@ export async function resolveCodeBlockPass1(params: {
 				refTopo,
 				fromPath,
 				refContent,
+				refTreeOrder,
 			);
 		}
 		return {
@@ -104,6 +108,7 @@ export async function resolveCodeBlockPass1(params: {
 			referencesLocations: refLocs,
 			referencesTopology: refTopo,
 			referencesContent: refContent,
+			referencesTreeOrder: refTreeOrder,
 		};
 	};
 
@@ -130,6 +135,9 @@ export async function resolveCodeBlockPass1(params: {
 					referencesContent:
 						cached.referencesContent ??
 						parsedTemplateReferencesContent(source, cached.parsed),
+					referencesTreeOrder:
+						cached.referencesTreeOrder ??
+						parsedTemplateReferencesTreeOrder(source, cached.parsed),
 				}
 			: await (renderCache
 					? renderCache.getOrRunPass1(

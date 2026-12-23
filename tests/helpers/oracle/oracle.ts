@@ -44,6 +44,7 @@ interface OracleGraphState {
 	readonly imports?: import('@core/search/import-reference').QueryImportsMap | undefined;
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
+	readonly treeOrderRanks?: ReadonlyMap<string, number> | undefined;
 }
 
 function tagMatchesHierarchical(docTag: string, lowerTarget: string): boolean {
@@ -374,6 +375,7 @@ function oracleEvalAst4VL(
 					taskBlockIndex: state.taskBlockIndex,
 					onTaskIdConsulted: state.onTaskIdConsulted,
 					activeItemIndex,
+					treeOrderRanks: state.treeOrderRanks,
 				},
 			);
 	}
@@ -385,6 +387,7 @@ export function oracleEvaluateDoc(
 	proseIndex?: ProseIndex,
 	taskBlockIndex?: TaskBlockIndexPort,
 	onTaskIdConsulted?: (id: string) => void,
+	treeOrderRanks?: ReadonlyMap<string, number>,
 ): boolean {
 	if (doc.normalizationFingerprint !== prepared.resolvedConfig.normalizationFingerprint) {
 		throw new Error(`Document "${doc.file.path}" normalizationFingerprint mismatch.`);
@@ -409,6 +412,7 @@ export function oracleEvaluateDoc(
 				imports: prepared.imports,
 				taskBlockIndex,
 				onTaskIdConsulted,
+				treeOrderRanks,
 			},
 			null,
 			null,
@@ -423,6 +427,7 @@ export function oracleEvaluateVault(
 	proseIndex?: ProseIndex,
 	taskBlockIndex?: TaskBlockIndexPort,
 	onTaskIdConsulted?: (id: string) => void,
+	treeOrderRanks?: ReadonlyMap<string, number>,
 ): VaultEvaluationReport {
 	const { ast, resolvedConfig, referenceTimeMs, hostDoc } = prepared;
 	const expectedFp = resolvedConfig.normalizationFingerprint;
@@ -456,6 +461,7 @@ export function oracleEvaluateVault(
 		imports: prepared.imports,
 		taskBlockIndex,
 		onTaskIdConsulted,
+		treeOrderRanks,
 	};
 	const matchAllKeys = queriedKeys.has('*');
 	const diagGraphCtx = expectations.some((e) => e.target.kind === 'query')

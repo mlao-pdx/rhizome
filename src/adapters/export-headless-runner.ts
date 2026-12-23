@@ -1,7 +1,4 @@
 import { getLanguage } from 'obsidian';
-import { BoundedLruMap } from '@core/cache/bounded-lru-map';
-import { XxHash64Accumulator } from '@core/hash/xxhash64';
-import { isStrictExportPathPrefix, parseExportPathString } from '@core/search';
 import {
 	hasFatalTemplateDiagnostics,
 	type ParsedRhizomeTemplate,
@@ -9,6 +6,7 @@ import {
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
 	parsedTemplateReferencesSpatialTopology,
+	parsedTemplateReferencesTreeOrder,
 	parseRhizomeTemplatePass1Async,
 	partitionNewNoteQueries,
 	renderParsedRhizomeTemplate,
@@ -25,9 +23,12 @@ import {
 	resolveCodeBlockEngineConfig,
 	resolveObsidianPlatformFlags,
 } from './codeblock-lifecycle';
-import type { ExportGraph, ProducerCodeblockNode, ProducerId } from './export-graph';
+import type { ProducerCodeblockNode, ProducerId } from './export-graph';
+import { computeExportImportSignature } from './export-consumer-helpers';
 import { computeContentReadPathsHash, createObsidianContentPort } from './obsidian-content-adapter';
 import { computeTaskIdsStateHash } from './task-reactive-helpers';
+
+export { computeExportImportSignature };
 
 export interface CachedProducerEvaluation {
 	readonly producerId: ProducerId;
@@ -36,6 +37,7 @@ export interface CachedProducerEvaluation {
 	readonly values: ReadonlyMap<string, unknown>;
 	readonly hasAnyQueries: boolean;
 	readonly usesProseSearch: boolean;
+	readonly usesTreeOrder: boolean;
 	readonly referencesHost: boolean;
 	readonly referencesLocations: boolean;
 	readonly referencesTopology: boolean;
@@ -44,6 +46,7 @@ export interface CachedProducerEvaluation {
 	readonly consultedTaskIds: readonly string[];
 	readonly taskIdsHash: string | undefined;
 	readonly observedTaskBlockDigest: string;
+	readonly observedTreeOrderDigest: string;
 	readonly observedDocMutationRev: number;
 	readonly observedHostBodyRev: number;
 	readonly observedHostMtime: number;
@@ -89,6 +92,8 @@ export function buildProducerEvaluationRecord(params: {
 
 	const hasAnyQueries = parsed.env.queries.length > 0;
 	const usesProseSearch = parsed.env.queries.some((q) => queryTextUsesProseSearch(q.query));
+	const usesTreeOrder =
+		node.usesTreeOrder || parsedTemplateReferencesTreeOrder(node.source, parsed);
 	const referencesHost = parsedTemplateReferencesHost(node.source, parsed);
 	const referencesLocations = parsedTemplateReferencesLocations(node.source, parsed);
 	const referencesTopology = parsedTemplateReferencesSpatialTopology(node.source, parsed);
@@ -114,6 +119,7 @@ export function buildProducerEvaluationRecord(params: {
 		values,
 		hasAnyQueries,
 		usesProseSearch,
+		usesTreeOrder,
 		referencesHost,
 		referencesLocations,
 		referencesTopology,
@@ -122,6 +128,7 @@ export function buildProducerEvaluationRecord(params: {
 		consultedTaskIds,
 		taskIdsHash,
 		observedTaskBlockDigest: plugin.taskBlockIndex?.digest() ?? '',
+		observedTreeOrderDigest: usesTreeOrder ? (plugin.treeOrderIndex?.orderDigest ?? '') : '',
 		observedDocMutationRev: plugin.documentCache?.mutationRevision ?? 0,
 		observedHostBodyRev: plugin.bodyScanCache?.getBodyRevision(node.notePath) ?? 0,
 		observedHostMtime: hostFile?.stat?.mtime ?? 0,
@@ -164,19 +171,23 @@ export function isCachedProducerEvaluationFresh(
 		}
 	}
 
-	if (entry.consultedTaskIds.length > 0) {
-		if (
-			computeTaskIdsStateHash(plugin.taskBlockIndex, entry.consultedTaskIds) !==
-			entry.taskIdsHash
-		) {
-			return false;
-		}
+	if (
+		entry.usesTreeOrder &&
+		entry.observedTreeOrderDigest !== (plugin.treeOrderIndex?.orderDigest ?? '')
+	) {
+		return false;
 	}
-
-	if (entry.contentReadPaths.length > 0) {
-		if (computeContentReadPathsHash(plugin.app, entry.contentReadPaths) !== entry.contentHash) {
-			return false;
-		}
+	if (
+		entry.consultedTaskIds.length > 0 &&
+		computeTaskIdsStateHash(plugin.taskBlockIndex, entry.consultedTaskIds) !== entry.taskIdsHash
+	) {
+		return false;
+	}
+	if (
+		entry.contentReadPaths.length > 0 &&
+		computeContentReadPathsHash(plugin.app, entry.contentReadPaths) !== entry.contentHash
+	) {
+		return false;
 	}
 	return true;
 }
@@ -223,11 +234,8 @@ export async function evaluateProducerHeadless(params: {
 	const partitioned = partitionNewNoteQueries(parsed.env.queries);
 	const queryMap = Object.create(null) as Record<string, string>;
 	for (const q of partitioned.staticQueries) queryMap[q.name] = q.query;
-
 	const queryConsultedTaskIds = new Set<string>();
-	const recordTaskId = (id: string): void => {
-		queryConsultedTaskIds.add(id);
-	};
+	const recordTaskId = (id: string): void => void queryConsultedTaskIds.add(id);
 	const payload = await plugin.query(Object.freeze(queryMap), {
 		referenceTimeMs,
 		sourcePath: node.notePath,
@@ -256,6 +264,8 @@ export async function evaluateProducerHeadless(params: {
 		rhizomeFolder: plugin.settings.rhizomeFolder,
 		...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
 		taskBlockIndex: plugin.taskBlockIndex,
+		resolveTreeOrderRank: (p) => plugin.treeOrderIndex?.getRank(p) ?? null,
+		isTreeOrderActive: plugin.treeOrderIndex?.isActive ?? false,
 		contentPort: createObsidianContentPort(plugin, resolvedConfig, timeZone),
 	};
 
@@ -286,63 +296,4 @@ export async function evaluateProducerHeadless(params: {
 		evaluationRevision,
 		extraConsultedTaskIds: queryConsultedTaskIds,
 	});
-}
-
-const sigHashAcc = new XxHash64Accumulator();
-
-function segsEqual(a: readonly string[], b: readonly string[]): boolean {
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-	return true;
-}
-
-export function computeExportImportSignature(
-	plugin: RhizomePlugin,
-	exportGraph: ExportGraph,
-	evaluated: BoundedLruMap<ProducerId, CachedProducerEvaluation>,
-	importSegmentsList: ReadonlyArray<readonly string[]>,
-): string {
-	if (importSegmentsList.length === 0) return '';
-	sigHashAcc.reset();
-	const conflicts = exportGraph.getAllConflicts();
-	const owners = exportGraph.getAllHealthyOwners();
-
-	for (const reqSegs of importSegmentsList) {
-		sigHashAcc.updateString('req');
-		sigHashAcc.updateStringArray(reqSegs);
-
-		for (const [confPath, conf] of conflicts) {
-			const cSegs =
-				conf.segments.length > 0 ? conf.segments : (parseExportPathString(confPath) ?? []);
-			if (
-				segsEqual(reqSegs, cSegs) ||
-				isStrictExportPathPrefix(reqSegs, cSegs) ||
-				isStrictExportPathPrefix(cSegs, reqSegs)
-			) {
-				sigHashAcc.updateString(`conf:${confPath}:${conf.kind}:${conf.issue}`);
-			}
-		}
-
-		for (const [ownPath, owner] of owners) {
-			if (
-				segsEqual(reqSegs, owner.segments) ||
-				isStrictExportPathPrefix(reqSegs, owner.segments)
-			) {
-				const node = exportGraph.getProducerById(owner.producerId);
-				const cached = evaluated.get(owner.producerId);
-				if (node && cached && isCachedProducerEvaluationFresh(plugin, cached, node)) {
-					sigHashAcc.updateString(
-						`ok:${ownPath}:${owner.notePath}:rev=${String(cached.evaluationRevision)}`,
-					);
-				} else if (node) {
-					const docRev = plugin.documentCache?.mutationRevision ?? 0;
-					const blRev = plugin.backlinkIndex?.projectionRevision ?? 0;
-					sigHashAcc.updateString(
-						`stale:${ownPath}:${owner.notePath}:${node.sourceHash}:${String(docRev)}:${String(blRev)}`,
-					);
-				}
-			}
-		}
-	}
-	return sigHashAcc.digest().hex;
 }

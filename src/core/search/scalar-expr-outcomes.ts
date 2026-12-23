@@ -5,7 +5,7 @@ import {
 	type GraphEvaluationContext,
 	resolveQueryScalarValues,
 } from './graph-evaluator';
-import { getInternalFileEpochMs } from './metadata-normalizer';
+import { evalFileFieldOutcomes, evalThisTreeOrderOutcomes } from './scalar-expr-file-outcomes';
 import { combineRangeOutcomes } from './scalar-expr-range-array';
 import {
 	combineScalarOutcomes,
@@ -153,30 +153,14 @@ export function evalSubjectOutcomes(
 			}));
 		case 'object_collection':
 			return [];
-		case 'file_field': {
-			const rawVal = doc.file[subj.field];
-			const epochs =
-				subj.field === 'created' || subj.field === 'modified'
-					? getInternalFileEpochMs(doc.file)
-					: undefined;
-			if (epochs !== undefined) {
-				const ms = subj.field === 'created' ? epochs.ctime : epochs.mtime;
-				return [
-					{
-						state: 'value',
-						value: {
-							kind: 'temporal',
-							interval: { start: ms, end: ms + 1, grain: 'ms', raw: String(rawVal) },
-							raw: String(rawVal),
-						},
-					},
-				];
-			}
-			return entriesToOutcomes(
-				rawScalarToTypedEntries(rawVal, subj.propType, subj.timeZone, subj.referenceTimeMs),
-				true,
+		case 'file_field':
+			return evalFileFieldOutcomes(
+				doc,
+				subj,
+				ctx,
+				rawScalarToTypedEntries,
+				entriesToOutcomes,
 			);
-		}
 		case 'collection_field': {
 			const items = getObjectCollectionItems(doc, subj.collection, ctx?.backlinks);
 			if (subj.exprDomain && subj.exprDomain !== 'taskPriority') {
@@ -227,6 +211,9 @@ export function evalScalarExprOutcomes(
 	if (expr.tier === 1) return expr.outcomes;
 
 	if (expr.tier === 2) {
+		if (expr.kind === 'this_tree_order') {
+			return evalThisTreeOrderOutcomes(expr.hostPath, expr.expectedPropType, ctx);
+		}
 		const graphCtx = ctx?.graphContext as GraphEvaluationContext | undefined;
 		if (!graphCtx) return [{ state: 'query_empty' }];
 		const cached = graphCtx.queryScalarCache.get(expr) as readonly ScalarOutcome[] | undefined;
@@ -238,6 +225,7 @@ export function evalScalarExprOutcomes(
 				graphCtx.priorQueryDocs?.get(expr.queryName),
 				expr.segments,
 				graphCtx.getBacklinksForDoc,
+				ctx?.getTreeOrderRank,
 			);
 			const coerced = coerceQueryScalarsForProperty(
 				scalars,

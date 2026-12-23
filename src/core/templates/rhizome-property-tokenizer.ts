@@ -10,6 +10,46 @@ import {
 
 type LiquidIdentifierToken = ReturnType<Tokenizer['readIdentifier']>;
 
+function extractPropertyTokenSegmentName(tok: ValueToken | LiquidIdentifierToken): string {
+	if (tok instanceof SentinelPropertySubToken) return tok.sentinelKey;
+	const raw = tok.getText().trim();
+	if (
+		raw.length >= 2 &&
+		((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")))
+	) {
+		return raw.slice(1, -1);
+	}
+	return raw;
+}
+
+function assertNoRetiredFileOrderSegment(
+	tokenizer: Tokenizer,
+	props: ReadonlyArray<ValueToken | LiquidIdentifierToken>,
+): void {
+	if (props.length < 2) return;
+	const segs = props.map(extractPropertyTokenSegmentName);
+	const root = segs[0]!;
+	if (
+		root === '@import' ||
+		root === '@export' ||
+		root === LEADING_DOT_PROPS_SENTINEL ||
+		root === LEADING_DOT_ITEM_SENTINEL
+	) {
+		return;
+	}
+	for (let i = 0; i < segs.length - 1; i++) {
+		if (segs[i]!.toLowerCase() === 'properties') return;
+		if (segs[i]!.toLowerCase() === 'file' && segs[i + 1]!.toLowerCase() === 'order') {
+			const err = tokenizer.error(
+				"Unknown file metadata field 'file.order'",
+				props[i]!.begin,
+			) as Error & { hint?: string };
+			err.hint = "Use 'file.nnOrder' instead of 'file.order'.";
+			throw err;
+		}
+	}
+}
+
 function readClassifierSegmentSubToken(
 	tokenizer: Tokenizer,
 	dotPos: number,
@@ -138,5 +178,6 @@ export function readRhizomeProperties(
 		}
 	}
 
+	assertNoRetiredFileOrderSegment(tokenizer, props);
 	return props;
 }

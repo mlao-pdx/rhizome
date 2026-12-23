@@ -88,7 +88,10 @@ function resolveTemporalAnchorDrop(
 	return TemporalDrop.fromDateInterval(parsed.interval, timeZone, referenceTimeMs);
 }
 
-function projectQueryElementsIfNeeded(arr: unknown[]): unknown[] {
+function projectQueryElementsIfNeeded(
+	arr: unknown[],
+	resolveTreeOrderRank?: (path: string) => number | null,
+): unknown[] {
 	let anyRawDoc = false;
 	for (let i = 0; i < arr.length; i++) {
 		if (isRawNormalizedDocument(arr[i])) {
@@ -101,7 +104,11 @@ function projectQueryElementsIfNeeded(arr: unknown[]): unknown[] {
 	}
 	const projected = arr.map((el) =>
 		isRawNormalizedDocument(el)
-			? projectVaultQueryMatch(el, el.backlinks ?? EMPTY_FROZEN_ARRAY)
+			? projectVaultQueryMatch(
+					el,
+					el.backlinks ?? EMPTY_FROZEN_ARRAY,
+					resolveTreeOrderRank?.(el.file.path) ?? null,
+				)
 			: el,
 	);
 	return Object.freeze(projected) as unknown as unknown[];
@@ -113,6 +120,7 @@ function projectQueryElementsIfNeeded(arr: unknown[]): unknown[] {
  */
 export function extractUserQueryMap(
 	rawPayload: Readonly<Record<string, unknown>>,
+	resolveTreeOrderRank?: (path: string) => number | null,
 ): Readonly<Record<string, unknown[]>> {
 	const queryMap = Object.create(null) as Record<string, unknown[]>;
 	if (!rawPayload || typeof rawPayload !== 'object') {
@@ -125,14 +133,17 @@ export function extractUserQueryMap(
 		}
 		const val = rawPayload[key];
 		if (Array.isArray(val)) {
-			queryMap[key] = projectQueryElementsIfNeeded(val);
+			queryMap[key] = projectQueryElementsIfNeeded(val, resolveTreeOrderRank);
 		}
 	}
 
 	return Object.freeze(queryMap);
 }
 
-function buildHostContextObject(rawHostCandidate: unknown): Record<string, unknown> {
+function buildHostContextObject(
+	rawHostCandidate: unknown,
+	resolveTreeOrderRank?: (path: string) => number | null,
+): Record<string, unknown> {
 	if (rawHostCandidate && typeof rawHostCandidate === 'object') {
 		if (Object.getPrototypeOf(rawHostCandidate) === NULL_MATCH_PROTO) {
 			return rawHostCandidate as Record<string, unknown>;
@@ -141,6 +152,7 @@ function buildHostContextObject(rawHostCandidate: unknown): Record<string, unkno
 			return projectVaultQueryMatch(
 				rawHostCandidate,
 				rawHostCandidate.backlinks ?? EMPTY_FROZEN_ARRAY,
+				resolveTreeOrderRank?.(rawHostCandidate.file.path) ?? null,
 			) as unknown as Record<string, unknown>;
 		}
 	}
@@ -217,11 +229,14 @@ export function buildRhizomeTemplateContext(
 		Array.isArray(hostEntries) && hostEntries.length > 0
 			? (hostEntries as readonly unknown[])[0]
 			: null;
-	const hostObject = buildHostContextObject(rawHostCandidate);
+	const hostObject = buildHostContextObject(
+		rawHostCandidate,
+		runtimeContext?.resolveTreeOrderRank,
+	);
 
 	const root: Record<string, unknown> = {
 		this: hostObject,
-		query: extractUserQueryMap(rawPayload),
+		query: extractUserQueryMap(rawPayload, runtimeContext?.resolveTreeOrderRank),
 		'@vault': vault,
 		'@tz': timeZone,
 		'@language': language,

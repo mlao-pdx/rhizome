@@ -150,7 +150,16 @@ export function liquidOperandToSetIntervalShape(
 	}
 	if (val instanceof ClosedWorldValueCarrier) {
 		const u = unwrapLiquidValue(val.rawValue);
-		const arr = Array.isArray(u) ? u : u === null || u === undefined || u === '' ? [] : [u];
+		const isColl = val.isCollection || Array.isArray(u);
+		if (!isColl && (u === null || u === undefined)) {
+			return {
+				outcomes: [{ state: 'vacuous' }],
+				closedWorld: false,
+				isExplicitSet: false,
+				isCollection: false,
+			};
+		}
+		const arr = Array.isArray(u) ? u : u === '' ? [] : [u];
 		const out: ScalarOutcome[] = [];
 		for (const el of arr) {
 			const rawEl = unwrapLiquidValue(el);
@@ -162,7 +171,7 @@ export function liquidOperandToSetIntervalShape(
 			outcomes: out,
 			closedWorld: val.isCollection || val.keyPresent,
 			isExplicitSet: false,
-			isCollection: val.isCollection || Array.isArray(u),
+			isCollection: isColl,
 		};
 	}
 	if (val instanceof NumericIntervalDrop) {

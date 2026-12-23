@@ -59,7 +59,7 @@ function resolveStaticSubjectPropType(
 	}
 	if (subj.kind === 'file_field') {
 		if (subj.field === 'created' || subj.field === 'modified') return 'datetime';
-		if (subj.field === 'size') return 'number';
+		if (subj.field === 'size' || subj.field === 'nnOrder') return 'number';
 		return 'text';
 	}
 	if (subj.kind === 'collection_field') {
@@ -93,7 +93,7 @@ function isStaticallyNonNullableExpr(
 		case 'subject': {
 			const s = expr.subject;
 			if (
-				s.kind === 'file_field' ||
+				(s.kind === 'file_field' && s.field !== 'nnOrder') ||
 				s.kind === 'string_collection' ||
 				s.kind === 'object_collection'
 			) {

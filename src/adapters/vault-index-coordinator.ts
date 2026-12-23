@@ -3,10 +3,14 @@ import type RhizomePlugin from '../main';
 import { AuthoringCapabilityStore } from './codeblock-capability-store';
 import { wireDevPluginQuiescence } from './dev-plugin-quiescence';
 import { clearAllDevPendingMetadataParses, trackDevPromise } from './dev-quiescence';
+import { NotebookNavigatorOrderAdapter } from './notebook-navigator-order-adapter';
 import {
 	propagateBodyExportsChangeEvent,
 	propagateBodyTasksChangeEvent,
+	propagateTreeOrderChangedEvent,
+	registerTreeOrderVaultListeners,
 } from './task-reactive-helpers';
+import { VaultTreeOrderIndex } from './vault-tree-order-index';
 import {
 	checkIndexExcluded,
 	checkPathIgnoredForIndexing,
@@ -44,6 +48,8 @@ export class VaultIndexCoordinator {
 	});
 	private readonly eventCtx: VaultIndexEventContext;
 	readonly capabilityStore: AuthoringCapabilityStore;
+	readonly treeOrderAdapter: NotebookNavigatorOrderAdapter;
+	readonly treeOrderIndex: VaultTreeOrderIndex;
 
 	constructor(private readonly plugin: RhizomePlugin) {
 		this.capabilityStore = new AuthoringCapabilityStore(
@@ -51,6 +57,19 @@ export class VaultIndexCoordinator {
 			() => plugin.getTemplateFolderConfig(),
 			() => plugin.handleEditorAppearanceSettingsChanged(),
 		);
+		this.treeOrderAdapter = new NotebookNavigatorOrderAdapter(plugin.app, (f) =>
+			this.isIgnoredNote(f),
+		);
+		this.treeOrderIndex = new VaultTreeOrderIndex(this.treeOrderAdapter, {
+			onOrderChanged: () =>
+				propagateTreeOrderChangedEvent(
+					plugin,
+					this.vaultReady && !this.hydratingBodyCache,
+					() => this.scheduleRefresh(),
+				),
+		});
+		plugin.activeQueryRoster.setTreeOrderIndex(this.treeOrderIndex);
+		plugin.inlineHostResolver.setTreeOrderIndex(this.treeOrderIndex);
 		this.eventCtx = {
 			plugin,
 			isVaultReady: () => this.vaultReady,
@@ -148,6 +167,7 @@ export class VaultIndexCoordinator {
 				handleVaultRename(this.eventCtx, file, oldPath),
 			),
 		);
+		registerTreeOrderVaultListeners(p, this.treeOrderAdapter, this.treeOrderIndex);
 		p.registerEvent(
 			p.app.metadataCache.on('resolve', (file) =>
 				handleVaultMetadataResolve(this.eventCtx, file),
@@ -223,6 +243,7 @@ export class VaultIndexCoordinator {
 				this.hydratingBodyCache = false;
 			}
 			this.refreshDebounce.cancel();
+			this.treeOrderIndex.reconcileNow();
 			p.activeQueryRoster.resetAll();
 			p.inlineHostResolver.notifyIndexRebuilt();
 			p.loggerAdapter?.log('debug', 'Rebuilt metadata index', {
@@ -253,6 +274,7 @@ export class VaultIndexCoordinator {
 		this.vaultReady = true;
 		if (__DEV__) clearAllDevPendingMetadataParses(p.app);
 		p.documentCache.setReady(true);
+		this.treeOrderIndex.reconcileNow();
 		p.backlinkIndex.dispose();
 		p.activeQueryRoster.markVaultDirty();
 		p.inlineHostResolver.notifyIndexRebuilt();
@@ -320,6 +342,7 @@ export class VaultIndexCoordinator {
 		this.resetDebounce.cancel();
 		this.propertyTypeDebounce.cancel();
 		this.capabilityStore.clear();
+		this.treeOrderIndex.dispose();
 		for (const wake of [...this.vaultReadyWaiters]) wake();
 		this.vaultReadyWaiters.clear();
 	}

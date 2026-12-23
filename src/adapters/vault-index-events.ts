@@ -171,6 +171,7 @@ export function handleVaultMetadataChanged(
 	if (excluded && !isTrackedByIndexOrConsumers(ctx, file.path)) {
 		return;
 	}
+	plugin.treeOrderIndex.scheduleRecompute();
 	const staleExportPaths = plugin.exportValueCache?.invalidateStaleEvaluatedProducers();
 	if (staleExportPaths && staleExportPaths.size > 0) {
 		plugin.inlineImportCoordinator?.notifyChangedPaths(staleExportPaths);
@@ -208,6 +209,7 @@ export function handleVaultMetadataDeleted(
 	if (ctx.isIndexExcluded(file.path, lastCache) && !wasTracked) {
 		return;
 	}
+	plugin.treeOrderIndex.scheduleRecompute();
 	const staleDeletedExportPaths = plugin.exportValueCache?.invalidateStaleEvaluatedProducers();
 	if (staleDeletedExportPaths && staleDeletedExportPaths.size > 0) {
 		plugin.inlineImportCoordinator?.notifyChangedPaths(staleDeletedExportPaths);
@@ -254,6 +256,7 @@ export function handleVaultRename(
 		if (!untrackedExcluded) {
 			plugin.backlinkIndex.notifyRename();
 		}
+		plugin.treeOrderIndex.scheduleRecompute();
 		plugin.activeQueryRoster.handleFileRename(oldPath, file.path, !untrackedExcluded);
 		if (!untrackedExcluded) {
 			ctx.scheduleRefresh();
@@ -303,6 +306,7 @@ export function runFolderExclusionReconcile(
 		}
 		plugin.codeBlockRenderCache.clear();
 		plugin.backlinkIndex.dispose();
+		plugin.treeOrderIndex.reconcileNow();
 		plugin.activeQueryRoster.markVaultDirty();
 		plugin.activeQueryRoster.resetAll();
 		plugin.inlineHostResolver.notifyIndexRebuilt();

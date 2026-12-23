@@ -12,6 +12,7 @@ import type { BodyScanCache } from './body-scan-cache';
 import type { ExportValueCache } from './export-value-cache';
 import type { DocumentCacheStats, NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
+import type { VaultTreeOrderIndex } from './vault-tree-order-index';
 
 /** Options for running a vault query. */
 export interface VaultQueryOptions {
@@ -31,6 +32,7 @@ export interface VaultQueryOptions {
 	readonly includeHostInHash?: boolean | undefined;
 	readonly includeLocationsInHash?: boolean | undefined;
 	readonly includeTopologyInHash?: boolean | undefined;
+	readonly includeTreeOrderInHash?: boolean | undefined;
 	readonly headingLevel?: number | (() => number) | undefined;
 	readonly extraHash?: string | (() => string | undefined) | undefined;
 	readonly watchesExcludedFiles?: boolean | undefined;
@@ -45,6 +47,7 @@ export interface VaultQueryOptions {
 	readonly imports?: QueryImportsMap | undefined;
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
+	readonly treeOrderIndex?: VaultTreeOrderIndex | undefined;
 	readonly reconciledStats?: DocumentCacheStats | undefined;
 	readonly reconcileDurationMs?: number | undefined;
 	readonly onUnchangedPayload?:

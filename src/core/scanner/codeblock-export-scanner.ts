@@ -31,6 +31,29 @@ const FENCE_OPEN_RE = /^(?:[ \t>]*?)(`{3,}|~{3,})[ \t]*([^\r\n`]*)$/;
 const CONTAINER_OPEN_RE = /^(?:if|unless|for|case|capture|block|callout|heading|layout)$/i;
 const CONTAINER_CLOSE_RE = /^end(?:if|unless|for|case|capture|block|callout|heading|layout)$/i;
 const IMPURE_TAG_RE = /^(?:target|frontmatter|prompt|suggest|cursor)$/i;
+const QUOTED_SLICE_RE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+const QUERY_TREE_ORDER_QUOTED_RE = /\bfile\s*\.\s*['"]nnorder['"]/i;
+const QUERY_TREE_ORDER_RE = /\bfile\.nnorder\b/i;
+const LIQUID_UNQUOTED_TREE_ORDER_RE =
+	/(?:^|[^a-zA-Z0-9_-])nnOrder(?![a-zA-Z0-9_-])|\|\s*(?:json|table)\b/;
+const LIQUID_QUOTED_SEGMENT_TREE_ORDER_RE = /(?:\.\s*['"]nnOrder['"]|\[\s*['"]nnOrder['"]\s*\])/;
+
+function sliceReferencesTreeOrder(slice: string, isQuery: boolean): boolean {
+	if (
+		!slice.includes('nnOrder') &&
+		!slice.includes('nnorder') &&
+		!slice.includes('json') &&
+		!slice.includes('table')
+	) {
+		return false;
+	}
+	if (isQuery) {
+		if (QUERY_TREE_ORDER_QUOTED_RE.test(slice)) return true;
+		return QUERY_TREE_ORDER_RE.test(slice.replace(QUOTED_SLICE_RE, ' '));
+	}
+	if (LIQUID_QUOTED_SEGMENT_TREE_ORDER_RE.test(slice)) return true;
+	return LIQUID_UNQUOTED_TREE_ORDER_RE.test(slice.replace(QUOTED_SLICE_RE, ' '));
+}
 
 function createMonotonicLineCounter(text: string): (targetOffset: number) => number {
 	let cursor = 0;
@@ -60,12 +83,14 @@ export function scanRhizomeCodeblockExportsAndImports(
 	readonly exports: readonly ScannedExportPathDecl[];
 	readonly imports: readonly ScannedImportPathRef[];
 	readonly hasImpureOrInvalidExport: boolean;
+	readonly usesTreeOrder: boolean;
 } {
 	const exports: ScannedExportPathDecl[] = [];
 	const imports = new Map<string, ScannedImportPathRef>();
 	let containerDepth = 0;
 	let hasImpure = false;
 	let hasIntraClash = false;
+	let usesTreeOrder = false;
 
 	const recordExport = (rawArgs: string, line: number, atRoot: boolean): void => {
 		if (!atRoot) return;
@@ -111,6 +136,9 @@ export function scanRhizomeCodeblockExportsAndImports(
 			const qClean = qBody.replace(/\{%-?[ \t]*#[\s\S]*?-?%\}/g, (c) =>
 				c.replace(/[^\r\n]/g, ' '),
 			);
+			if (!usesTreeOrder && sliceReferencesTreeOrder(qClean, true)) {
+				usesTreeOrder = true;
+			}
 			collectAtImportRefsInSlice(
 				qClean,
 				contentStartLine + maskedLinesAt(offset + open.length),
@@ -126,6 +154,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 	while ((match = tokenRe.exec(withoutQueries)) !== null) {
 		const tokenLine = contentStartLine + withoutQueryLinesAt(match.index);
 		if (match[1] !== undefined) {
+			if (!usesTreeOrder && sliceReferencesTreeOrder(match[1], false)) usesTreeOrder = true;
 			collectAtImportRefsInSlice(match[1], tokenLine, imports);
 			continue;
 		}
@@ -148,19 +177,30 @@ export function scanRhizomeCodeblockExportsAndImports(
 				scriptLineOffset++;
 				const trimmedLine = rawLine.trim();
 				if (trimmedLine.length === 0 || trimmedLine.startsWith('#')) continue;
-				const sMatch = /^([a-zA-Z_][a-zA-Z0-9_-]*)(?:[ \t]+([\s\S]*))?$/.exec(trimmedLine);
-				if (!sMatch) continue;
-				const kw = sMatch[1]!;
-				const rest = sMatch[2] ?? '';
 				if (inScriptQuery) {
-					if (kw.toLowerCase() === 'endquery') inScriptQuery = false;
-					else collectAtImportRefsInSlice(trimmedLine, curLine, imports);
+					if (/^endquery(?![a-zA-Z0-9_-])/i.test(trimmedLine)) {
+						inScriptQuery = false;
+					} else {
+						if (!usesTreeOrder && sliceReferencesTreeOrder(trimmedLine, true))
+							usesTreeOrder = true;
+						collectAtImportRefsInSlice(trimmedLine, curLine, imports);
+					}
 					continue;
 				}
+				const sMatch = /^([a-zA-Z_][a-zA-Z0-9_-]*)(?:[ \t]+([\s\S]*))?$/.exec(trimmedLine);
+				if (!sMatch) {
+					if (!usesTreeOrder && sliceReferencesTreeOrder(trimmedLine, false))
+						usesTreeOrder = true;
+					collectAtImportRefsInSlice(trimmedLine, curLine, imports);
+					continue;
+				}
+				const kw = sMatch[1]!;
+				const rest = sMatch[2] ?? '';
 				if (kw.toLowerCase() === 'query') {
 					inScriptQuery = true;
 					continue;
 				}
+				if (!usesTreeOrder && sliceReferencesTreeOrder(rest, false)) usesTreeOrder = true;
 				if (IMPURE_TAG_RE.test(kw)) hasImpure = true;
 				else if (CONTAINER_OPEN_RE.test(kw)) containerDepth++;
 				else if (CONTAINER_CLOSE_RE.test(kw))
@@ -177,6 +217,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 			continue;
 		}
 
+		if (!usesTreeOrder && sliceReferencesTreeOrder(tagArgs, false)) usesTreeOrder = true;
 		if (IMPURE_TAG_RE.test(tagName)) hasImpure = true;
 		else if (CONTAINER_OPEN_RE.test(tagName)) containerDepth++;
 		else if (CONTAINER_CLOSE_RE.test(tagName)) containerDepth = Math.max(0, containerDepth - 1);
@@ -194,6 +235,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 		exports: hasImpure || hasIntraClash ? Object.freeze([]) : Object.freeze(exports),
 		imports: Object.freeze([...imports.values()]),
 		hasImpureOrInvalidExport: hasImpure || hasIntraClash,
+		usesTreeOrder,
 	};
 }
 
@@ -258,6 +300,7 @@ export function scanNoteExportedCodeblocks(text: string): readonly ScannedExport
 				sourceHash: hashExportCodeblockSource(blockSource),
 				exports: scanned.exports,
 				imports: scanned.imports,
+				usesTreeOrder: scanned.usesTreeOrder,
 			}),
 		);
 	}

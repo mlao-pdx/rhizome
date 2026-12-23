@@ -91,6 +91,13 @@ export type CompiledScalarExpr =
 	  }
 	| {
 			readonly tier: 2;
+			readonly kind: 'this_tree_order';
+			readonly hostPath: string | null;
+			readonly expectedPropType: ObsidianPropertyType | null;
+			readonly closedWorldSubject: false;
+	  }
+	| {
+			readonly tier: 2;
 			readonly kind: 'query_ref';
 			readonly queryName: string;
 			readonly segments: readonly string[];

@@ -23,6 +23,7 @@ implements that interface against the real Obsidian API or browser IndexedDB.
 | `DocumentCachePort`  | keyed in-memory normalized-document storage | Generic over document/key shapes, so it stays free of `obsidian` and search-domain types.                          |
 | `IconPort`           | synchronous Lucide `<svg>` resolution       | Resolves canonical icon names via Obsidian's `getIcon()` with `0` bundled catalog bytes.                           |
 | `TaskBlockIndexPort` | $O(1)$ in-memory cross-note task ID lookup  | Resolves unique task `id`s, omits duplicate-ID clashes, tracks reverse dependents, and emits an Oracle-3 `digest`. |
+| `TreeOrderPort`      | clean-room external vault tree order lookup | Computes contiguous `1..K` `file.nnOrder` ranks from live Notebook Navigator settings (`null` when inactive).      |
 
 ## Current adapters
 

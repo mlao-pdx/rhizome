@@ -26,6 +26,7 @@ export interface ProducerCodeblockNode {
 	readonly sourceHash: string;
 	readonly exports: readonly ScannedExportPathDecl[];
 	readonly imports: readonly ScannedImportPathRef[];
+	readonly usesTreeOrder: boolean;
 }
 
 export interface ExportOwnerEntry {
@@ -78,6 +79,7 @@ export function toProducerNodes(
 				sourceHash: b.sourceHash,
 				exports: b.exports,
 				imports: b.imports,
+				usesTreeOrder: b.usesTreeOrder === true,
 			}),
 		),
 	);

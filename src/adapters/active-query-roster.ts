@@ -1,9 +1,10 @@
-import { type App, normalizePath, type TFile } from 'obsidian';
+import { type App, type TFile } from 'obsidian';
 import type { LoggerPort } from '@ports/logger-port';
 import {
 	type ActiveSubscription,
 	buildConfigGroupKey,
 	entriesReferenceProseSearch,
+	entriesReferenceTreeOrder,
 	type GroupObservedRevisions,
 	hashVaultQueryMatch,
 	type HashVaultQueryMatchOptions,
@@ -13,6 +14,8 @@ import {
 	resolveHeadingLevelOption,
 } from './active-query-hashing';
 import {
+	collectSubscriptionsMountedInPath,
+	hasTreeOrderOrExtraHashSubscriber,
 	invokeSubscriptionResetCallbacks,
 	propagateSubscriptionFileRename,
 } from './active-query-lifecycle';
@@ -22,6 +25,7 @@ import { trackDevPromise } from './dev-quiescence';
 import type { ExportValueCache } from './export-value-cache';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
+import type { VaultTreeOrderIndex } from './vault-tree-order-index';
 import {
 	sanitizeQueryEntries,
 	type VaultQueryCallback,
@@ -58,16 +62,21 @@ export class ActiveQueryRoster {
 		private readonly isIgnoredFile?: (file: TFile) => boolean,
 		private readonly propertyTypeStore?: VaultPropertyTypeStore,
 		private readonly exportValueCache?: ExportValueCache,
+		private treeOrderIndex?: VaultTreeOrderIndex,
 	) {}
 
+	setTreeOrderIndex(treeOrderIndex: VaultTreeOrderIndex): void {
+		this.treeOrderIndex = treeOrderIndex;
+	}
+	hasTreeOrderSubscribers(): boolean {
+		return hasTreeOrderOrExtraHashSubscriber(this.subscriptions.values());
+	}
 	get size(): number {
 		return this.subscriptions.size;
 	}
-
 	get stateRevision(): number {
 		return this.vaultRevision;
 	}
-
 	get templateRevision(): number {
 		return this.resetRevision;
 	}
@@ -82,7 +91,6 @@ export class ActiveQueryRoster {
 		this.vaultRevision++;
 		this.refreshScheduled = true;
 	}
-
 	/** Clears the external refresh-timer flag once the scheduled timer fires or is cancelled. */
 	clearRefreshScheduled(): void {
 		this.refreshScheduled = false;
@@ -123,10 +131,14 @@ export class ActiveQueryRoster {
 		}
 
 		const usesProseSearch = entriesReferenceProseSearch(entries);
+		const usesTreeOrder =
+			options?.includeTreeOrderInHash === true || entriesReferenceTreeOrder(entries);
+		const activeTreeIndex = options?.treeOrderIndex ?? this.treeOrderIndex;
 		const groupKey = buildConfigGroupKey(
 			options?.timeZone,
 			options?.propertyTypes,
 			usesProseSearch,
+			usesTreeOrder,
 		);
 		if (!this.hasActiveSubscriberInGroup(groupKey)) {
 			if (initialResult !== undefined && this.documentCache !== undefined) {
@@ -138,6 +150,7 @@ export class ActiveQueryRoster {
 						? (this.documentCache.bodyScanner?.proseRevision ?? 0)
 						: 0,
 					taskBlockDigest: this.documentCache.taskBlockIndex.digest(),
+					treeOrderDigest: usesTreeOrder ? (activeTreeIndex?.orderDigest ?? '') : '',
 				});
 			} else {
 				this.groupObservedRevisions.delete(groupKey);
@@ -150,9 +163,7 @@ export class ActiveQueryRoster {
 				this.groupObservedRevisions.delete(groupKey);
 			}
 		};
-		const onAbort = () => {
-			removeSubscription();
-		};
+		const onAbort = () => removeSubscription();
 		const includeHostInHash = options?.includeHostInHash ?? true;
 		const includeLocationsInHash = options?.includeLocationsInHash === true;
 		const includeTopologyInHash = options?.includeTopologyInHash === true;
@@ -164,6 +175,7 @@ export class ActiveQueryRoster {
 			id,
 			groupKey,
 			usesProseSearch,
+			usesTreeOrder,
 			entries,
 			timeZone: options?.timeZone,
 			propertyTypes: options?.propertyTypes,
@@ -188,6 +200,7 @@ export class ActiveQueryRoster {
 				includeHost: includeHostInHash,
 				includeLocations: includeLocationsInHash,
 				includeTopology: includeTopologyInHash,
+				includeTreeOrder: usesTreeOrder,
 				headingLevel: resolvedHeadingLevel,
 			}),
 		};
@@ -239,19 +252,11 @@ export class ActiveQueryRoster {
 	resetForMountedPath(notePath: string): void {
 		if (typeof notePath !== 'string' || notePath.trim().length === 0) return;
 		this.vaultRevision++;
-		const normTarget = normalizePath(notePath.trim());
-		const matched: ActiveSubscription[] = [];
-		for (const sub of this.subscriptions.values()) {
-			const sp = sub.mountSourcePath ?? sub.sourcePath;
-			if (sp !== undefined && (sp === notePath || normalizePath(sp) === normTarget)) {
-				matched.push(sub);
-			}
-		}
+		const matched = collectSubscriptionsMountedInPath(this.subscriptions.values(), notePath);
 		for (const sub of matched) {
 			this.subscriptions.delete(sub.id);
-			if (!this.hasActiveSubscriberInGroup(sub.groupKey)) {
+			if (!this.hasActiveSubscriberInGroup(sub.groupKey))
 				this.groupObservedRevisions.delete(sub.groupKey);
-			}
 		}
 		invokeSubscriptionResetCallbacks(matched, this.logger);
 	}
@@ -285,6 +290,7 @@ export class ActiveQueryRoster {
 						isIgnoredFile: this.isIgnoredFile,
 						propertyTypeStore: this.propertyTypeStore,
 						exportValueCache: this.exportValueCache,
+						treeOrderIndex: this.treeOrderIndex,
 						subscriptions: this.subscriptions,
 						groupObservedRevisions: this.groupObservedRevisions,
 						getRenameRevision: () => this.renameRevision,
@@ -318,9 +324,8 @@ export class ActiveQueryRoster {
 	clear(): void {
 		this.resetRevision++;
 		this.vaultRevision++;
-		for (const sub of this.subscriptions.values()) {
+		for (const sub of this.subscriptions.values())
 			sub.signal?.removeEventListener('abort', sub.onAbort);
-		}
 		this.subscriptions.clear();
 		this.groupObservedRevisions.clear();
 		this.rerunPending = false;
@@ -330,9 +335,8 @@ export class ActiveQueryRoster {
 
 	/** Updates `sourcePath` on any active subscription whose hosting note was renamed. */
 	handleFileRename(oldPath: string, newPath: string, markPending: boolean = true): void {
-		if (typeof oldPath !== 'string' || typeof newPath !== 'string' || !oldPath || !newPath) {
+		if (typeof oldPath !== 'string' || typeof newPath !== 'string' || !oldPath || !newPath)
 			return;
-		}
 		if (markPending) {
 			this.renameRevision++;
 			this.vaultRevision++;

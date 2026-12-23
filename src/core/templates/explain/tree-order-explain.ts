@@ -1,0 +1,76 @@
+import { formatInlineCode, type ExplainConceptKey } from '@core/search';
+import type { RenderTelemetryCollector } from '../render-limits';
+import type { ExplainListItem } from './list-formatter';
+
+export const TREE_ORDER_INACTIVE_HEADER_WARNING = 'custom note order inactive';
+
+export const TREE_ORDER_INACTIVE_CHECK_ITEM: ExplainListItem = Object.freeze({
+	lead: '**Custom Note Order Inactive (`file.nnOrder`)**: The Notebook Navigator plugin is not enabled, so `file.nnOrder` evaluates to `null` on every note.',
+	blocks: Object.freeze([
+		Object.freeze({
+			kind: 'paragraph' as const,
+			text: '**Fix**: Enable **Notebook Navigator** in **Settings → Community plugins** so `file.nnOrder` numbers notes (`1` to `N`) in your custom folder and note order.',
+		}),
+	]),
+});
+
+export const TREE_ORDER_CONCEPT_CARD = Object.freeze({
+	title: 'Custom Note Order (`file.nnOrder`)',
+	bodyLines: Object.freeze([
+		'',
+		'`file.nnOrder` numbers searchable Markdown notes from `1` to `N` in Notebook Navigator tree order across your vault:',
+		'',
+		"- **Folder & note order**: Walks folders top-to-bottom in custom child-folder order, hoisting each folder's Folder Note to `#1` when enabled and sorting notes inside each folder using its active Notebook Navigator sort setting (`sort_index`, title, filename, date, or custom property).",
+		'- **Manuscript assembly & neighbors**: Pipe `{{ query.scenes | sort: file.nnOrder | content }}` to compile scenes in outline order, or filter neighbors with `file.nnOrder < this.file.nnOrder`.',
+		'- **When `file.nnOrder` is `null`**: Evaluates to `null` when **Notebook Navigator** is disabled, on notes inside excluded or template folders, and on unsaved new-note previews before disk creation.',
+	]),
+});
+
+export function appendInactiveTreeOrderNotice(
+	usesTreeOrder: boolean,
+	isTreeOrderActive: boolean | undefined,
+	warningTitlePhrases: string[],
+	checkItems: ExplainListItem[],
+): void {
+	if (!usesTreeOrder || isTreeOrderActive !== false) return;
+	warningTitlePhrases.push(TREE_ORDER_INACTIVE_HEADER_WARNING);
+	checkItems.push(TREE_ORDER_INACTIVE_CHECK_ITEM);
+}
+
+export function appendColdStartAndCutoffChecks(
+	telemetry: RenderTelemetryCollector | undefined,
+	cutoffExceededNames: readonly string[],
+	warningTitlePhrases: string[],
+	checkItems: ExplainListItem[],
+	concepts: Set<ExplainConceptKey>,
+): void {
+	if (telemetry && telemetry.estimateColdStarts.length > 0) {
+		const cs = telemetry.estimateColdStarts[0]!;
+		warningTitlePhrases.push('estimate cold start (< 3 items)');
+		checkItems.push({
+			lead: `**Cold-Start Estimate (${formatInlineCode(cs.label)})**: Found only \`${String(cs.count)}\` usable historical ${cs.count === 1 ? 'value' : 'values'} (\`n < 3\`), so \`| estimate\` returned \`null\`.`,
+			blocks: [
+				{
+					kind: 'paragraph',
+					text: '**Tip**: Chain `| default: ~low, likely, high~` right after `| estimate` so an explicit range fills in automatically until at least `3` historical items exist.',
+				},
+			],
+		});
+		concepts.add('uncertain-estimate');
+	}
+	if (cutoffExceededNames.length > 0) {
+		warningTitlePhrases.push(
+			`${cutoffExceededNames.length} ${cutoffExceededNames.length === 1 ? 'query exceeds' : 'queries exceed'} production cutoff`,
+		);
+		const qNames = cutoffExceededNames.map((n) => formatInlineCode(n)).join(', ');
+		checkItems.push({
+			lead: `**Production Cutoff**: ${cutoffExceededNames.length === 1 ? 'Query' : 'Queries'} ${qNames} matched more notes than the active \`cutoff:\` limit; full renders (\`rhizome\`, \`newNote\`, \`atCursor\`) truncate results at that limit.`,
+			blocks: [
+				{
+					kind: 'paragraph',
+					text: '**Fix**: Narrow the query or raise `cutoff: <N>` on the `{% query %}` tag if full renders need more notes.',
+				},
+			],
+		});
+	}
+}

@@ -93,7 +93,7 @@ export function inferScalarExprInfo(
 			let isClosedWorldNonNullable = false;
 			let isEffort = false;
 			if (
-				s.kind === 'file_field' ||
+				(s.kind === 'file_field' && s.field !== 'nnOrder') ||
 				s.kind === 'string_collection' ||
 				s.kind === 'object_collection'
 			) {
@@ -122,7 +122,14 @@ export function inferScalarExprInfo(
 						hint: null,
 						span,
 					});
-				} else if (!resolveThisReference(env.hostDoc, expr.segments).resolved) {
+				} else if (
+					!(
+						expr.segments.length === 2 &&
+						expr.segments[0]!.toLowerCase() === 'file' &&
+						expr.segments[1]!.toLowerCase() === 'nnorder'
+					) &&
+					!resolveThisReference(env.hostDoc, expr.segments).resolved
+				) {
 					env.diagnostics.push({
 						code: 'WARN_MISSING_THIS_VALUE',
 						severity: 'warning',

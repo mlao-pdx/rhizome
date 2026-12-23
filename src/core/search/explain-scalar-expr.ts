@@ -29,6 +29,7 @@ import type { QueryImportsMap } from './import-reference';
 export { describeEpistemicState, tryFoldStaticInterval };
 import { compileScalarExpr } from './scalar-expr-plan';
 import { parseTemporalExpr } from './temporal';
+import { segmentsReferenceTreeOrder } from './tree-order-usage';
 import type {
 	NormalizedDocument,
 	ObsidianPropertyType,
@@ -48,6 +49,7 @@ export interface AstExplainTreeContext {
 	readonly validRefTime: boolean;
 	readonly hostDoc?: NormalizedDocument | null | undefined;
 	readonly imports?: QueryImportsMap | undefined;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 	readonly diagnostics: readonly SearchDiagnostic[];
 	readonly concepts: Set<ExplainConceptKey>;
 	readonly pathFilterLiterals: string[];
@@ -160,6 +162,17 @@ export function resolveSubjectDetails(
 		}
 		case 'file_field': {
 			const ft = FILE_SCALAR_FIELD_TYPES[subject.field];
+			if (subject.field === 'nnOrder') {
+				ctx.concepts.add('tree-order');
+				return {
+					kindTitle: 'Built-in field',
+					phrase: formatInlineCode(subject.rawPath),
+					originNote:
+						'built-in `number` field — custom note order from Notebook Navigator (`null` when Notebook Navigator is disabled)',
+					propType: ft,
+					isUserProperty: false,
+				};
+			}
 			return {
 				kindTitle: 'Built-in field',
 				phrase: formatInlineCode(subject.rawPath),
@@ -216,9 +229,10 @@ export function describeScalarExpr(
 	if (expr.kind === 'subject')
 		return resolveSubjectDetails(expr.subject, collectionCtx, ctx).phrase;
 	if (expr.kind === 'this') {
+		if (segmentsReferenceTreeOrder(expr.segments)) ctx.concepts.add('tree-order');
 		const code = formatInlineCode(expr.raw);
 		if (ctx.hostDoc === undefined) return `host value ${code}`;
-		const res = resolveThisReference(ctx.hostDoc, expr.segments);
+		const res = resolveThisReference(ctx.hostDoc, expr.segments, ctx.getTreeOrderRank);
 		if (!res.resolved) return `${code} (currently missing or empty on \`this\`)`;
 		return `${res.values.map((v) => formatInlineCode(typeof v === 'object' ? '~...~' : String(v))).join(' | ')} (from ${code})`;
 	}
@@ -228,6 +242,7 @@ export function describeScalarExpr(
 	}
 	if (expr.kind === 'query') {
 		ctx.concepts.add('cross-query-waves');
+		if (segmentsReferenceTreeOrder(expr.segments)) ctx.concepts.add('tree-order');
 		return `values from ${formatInlineCode(expr.raw)}`;
 	}
 	if (expr.kind === 'import') {
@@ -283,7 +298,8 @@ export function describeRhsCondition(
 		return win.plainEnglish + rhsNullNote;
 	}
 	if (rhs.kind === 'this' && ctx.hostDoc !== undefined) {
-		const res = resolveThisReference(ctx.hostDoc, rhs.segments);
+		if (segmentsReferenceTreeOrder(rhs.segments)) ctx.concepts.add('tree-order');
+		const res = resolveThisReference(ctx.hostDoc, rhs.segments, ctx.getTreeOrderRank);
 		if (!res.resolved) {
 			return parsedOp?.rhsNullable
 				? `passes because ${formatInlineCode(rhs.raw)} is missing or empty on \`this\` (guarded by \`?\`)`

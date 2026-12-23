@@ -126,6 +126,9 @@ export function scanExpressionConcepts(rawText: string, concepts: Set<ExplainCon
 	if (/\)\s*(?:==|!=|<=|>=|<|>)\s*[+-]?\d+(?:\.\d+)?%/.test(trimmed)) {
 		concepts.add('uncertain-thresholds');
 	}
+	if (/\bnnOrder\b/.test(trimmed)) {
+		concepts.add('tree-order');
+	}
 }
 
 export function describeInitialExprProse(
@@ -273,6 +276,7 @@ export function explainLiquidPipelineStages(
 				: Array.isArray(f.token?.args)
 					? f.token.args.map(formatLegacyFilterArg)
 					: [];
+		for (const a of rawArgs) scanExpressionConcepts(a, concepts);
 		const stage = describeFilterStage(fName, rawArgs, concepts);
 		filters.push({ name: fName, rawArgs, stage });
 		reconstructedFilterParts.push(

@@ -45,6 +45,8 @@ export interface BuildQueryExplainCalloutsOptions {
 	readonly coercionDocuments?: Iterable<CoercionInspectableDocument> | undefined;
 	readonly frontmatterTypes?: Readonly<PropertyTypeRegistry> | undefined;
 	readonly imports?: QueryImportsMap | undefined;
+	readonly isTreeOrderActive?: boolean | undefined;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 }
 
 export interface QueryExplainCalloutsResult {
@@ -134,6 +136,7 @@ export function buildQueryExplainCallouts(
 			hostDoc: effectiveHostDoc,
 			frontmatterTypes,
 			imports: options.imports,
+			getTreeOrderRank: options.getTreeOrderRank,
 		});
 		initialAnalyses.set(block.name, analysis);
 		preliminaryAsts.push({ name: block.name, ast: analysis.ast });
@@ -210,6 +213,8 @@ export function buildQueryExplainCallouts(
 				extraDiagnostics: extraDiags,
 				hostDoc: effectiveHostDoc,
 				frontmatterTypes,
+				imports: options.imports,
+				getTreeOrderRank: options.getTreeOrderRank,
 			});
 		}
 		for (const k of analysis.queriedKeys) queriedKeysUnion.add(k);
@@ -276,6 +281,7 @@ export function buildQueryExplainCallouts(
 				resolvedConfig,
 				referenceTimeMs,
 				triggeredConcepts,
+				options.isTreeOrderActive,
 			);
 			if (
 				accumulatedChars + rendered.length > MAX_EXPLAIN_CALLOUTS_CHARS &&

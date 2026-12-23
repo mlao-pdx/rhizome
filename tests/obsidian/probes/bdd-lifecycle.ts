@@ -17,6 +17,7 @@ import {
 import { computeTypesJsonDigest, purgeSeededPropertyTypes } from './bdd-property-type-helpers';
 import { getEditorSuggestManager, getSettingManager } from './bdd-settings-ui-helpers';
 import { dismissBenignStartupOverlays } from './bdd-startup-modal-guard';
+import { restoreNotebookNavigatorBaselineIfDirty } from './bdd-tree-order-helpers';
 import { purgeSeededSentinels } from './bdd-workbench-helpers';
 import { defineProbe, ProbeError, requireDevRhizomePlugin } from './probe-harness';
 
@@ -207,6 +208,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			await plugin.loggerAdapter.clearLogs();
 		}
 		const purgedPropertyTypes = await purgeSeededPropertyTypes(app, plugin);
+		await restoreNotebookNavigatorBaselineIfDirty(app, plugin);
 		await applySettingsViaSettingTab(plugin, input.baselineSettings, NON_LOGGING_KEYS);
 		if (input.baselineSettings.loggingEnabled) {
 			await plugin.settingTab.setControlValue('loggingEnabled', true);
@@ -272,6 +274,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			await plugin.loggerAdapter.clearLogs();
 		}
 		await purgeSeededPropertyTypes(app, plugin);
+		await restoreNotebookNavigatorBaselineIfDirty(app, plugin);
 		const trashedPaths = await trashNonQuarantinedTestEntries(app, input.quarantinedPrefixes);
 		await applySettingsViaSettingTab(plugin, input.preRunSettings, NON_LOGGING_KEYS);
 		await plugin.devFlushAndSettle();

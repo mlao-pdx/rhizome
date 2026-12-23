@@ -256,6 +256,11 @@ export function assembleExplainStackMarkdown(params: {
 		coercionDocuments: params.parsed.env.queries.length > 0 ? coercionDocs : undefined,
 		frontmatterTypes: params.plugin.documentCache?.getFrontmatterTypes(),
 		imports: params.plugin.exportValueCache?.buildQueryImportsMap(),
+		isTreeOrderActive:
+			params.runtimeCtx.isTreeOrderActive ?? params.plugin.treeOrderIndex?.isActive,
+		getTreeOrderRank:
+			params.runtimeCtx.resolveTreeOrderRank ??
+			((p: string) => params.plugin.treeOrderIndex?.getRank(p) ?? null),
 	});
 
 	const templateExplainRes = buildTemplateExplainPlanCallout({

@@ -18,6 +18,7 @@ import { createMemoizedLinkResolver } from './link-resolver-memo';
 import { markSensitive } from './logger-format';
 import { runGraphMultiWavePass } from './vault-query-graph-waves';
 import {
+	logCompletedVaultQueryRun,
 	logQueryCompilation,
 	parseObsidianTypesJson,
 	QueriedPropertyDiagnosticsAggregator,
@@ -117,12 +118,17 @@ export async function runVaultQuery(
 					cache,
 				);
 
+	const getTreeOrderRank = options?.treeOrderIndex
+		? (path: string): number | null => options.treeOrderIndex!.getRank(path)
+		: undefined;
+
 	const results: VaultQueryResult = {};
 	const hasHostContext =
 		options?.hostDoc !== undefined ||
 		(typeof effectiveHostPath === 'string' && effectiveHostPath.length > 0);
 	if (hasHostContext) {
-		results[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc)] : [];
+		const hostRank = hostDoc ? (getTreeOrderRank?.(hostDoc.file.path) ?? null) : null;
+		results[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc, undefined, hostRank)] : [];
 	}
 
 	const userKnownQueryNames = new Set<string>();
@@ -205,8 +211,7 @@ export async function runVaultQuery(
 	}
 
 	if (executableQueries.length === 0) {
-		logger?.log('debug', 'Completed vault query run', {
-			source: 'query.run',
+		logCompletedVaultQueryRun(logger, {
 			durationMs: preReconcileMs + Math.max(0, Date.now() - startedAt),
 			reconcileMs,
 			evaluateMs: 0,
@@ -288,6 +293,7 @@ export async function runVaultQuery(
 					logger,
 					taskBlockIndex,
 					onTaskIdConsulted,
+					getTreeOrderRank,
 				})
 			: await runGraphMultiWavePass({
 					app,
@@ -308,6 +314,7 @@ export async function runVaultQuery(
 					logger,
 					taskBlockIndex,
 					onTaskIdConsulted,
+					getTreeOrderRank,
 				});
 
 	const notesScanned = scanStats.notesScanned;
@@ -318,11 +325,9 @@ export async function runVaultQuery(
 	propDiagnosticsAggregator.flush(logger);
 
 	const matchCounts: Record<string, number> = {};
-	for (const entry of executableQueries) {
+	for (const entry of executableQueries)
 		matchCounts[markSensitive(entry.name)] = entry.bucket.length;
-	}
-	logger?.log('debug', 'Completed vault query run', {
-		source: 'query.run',
+	logCompletedVaultQueryRun(logger, {
 		durationMs: preReconcileMs + Math.max(0, Date.now() - startedAt),
 		reconcileMs,
 		evaluateMs,
@@ -334,15 +339,7 @@ export async function runVaultQuery(
 		uncachedNotes,
 		docDiagnosticCount: propDiagnosticsAggregator.diagnosticCount,
 		matchCounts,
-		...(prepared.stats
-			? {
-					cacheAdd: prepared.stats.add,
-					cacheUpdate: prepared.stats.update,
-					cacheRemove: prepared.stats.remove,
-					cacheHits: prepared.stats.hits,
-					cacheStale: prepared.stats.stale,
-				}
-			: {}),
+		stats: prepared.stats,
 	});
 
 	return results;

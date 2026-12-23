@@ -3,6 +3,32 @@ import type { LoggerPort } from '@ports/logger-port';
 import type { ActiveSubscription } from './active-query-hashing';
 import { markSensitive } from './logger-format';
 
+export function hasTreeOrderOrExtraHashSubscriber(
+	subscriptions: Iterable<ActiveSubscription>,
+): boolean {
+	for (const sub of subscriptions) {
+		if (!sub.signal?.aborted && (sub.usesTreeOrder || sub.extraHash !== undefined)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+export function collectSubscriptionsMountedInPath(
+	subscriptions: Iterable<ActiveSubscription>,
+	notePath: string,
+): ActiveSubscription[] {
+	const normTarget = normalizePath(notePath.trim());
+	const matched: ActiveSubscription[] = [];
+	for (const sub of subscriptions) {
+		const sp = sub.mountSourcePath ?? sub.sourcePath;
+		if (sp !== undefined && (sp === notePath || normalizePath(sp) === normTarget)) {
+			matched.push(sub);
+		}
+	}
+	return matched;
+}
+
 export function invokeSubscriptionResetCallbacks(
 	snapshot: readonly ActiveSubscription[],
 	logger: LoggerPort | undefined,

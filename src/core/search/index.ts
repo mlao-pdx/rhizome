@@ -52,3 +52,4 @@ export * from './explain-concepts';
 export * from './explain-prose-search';
 export * from './explain-ast-tree';
 export * from './explain-plan';
+export * from './tree-order-usage';

@@ -7,6 +7,7 @@ import {
 import {
 	evaluateInlineRhizomeExpression,
 	extractInlineRhizomeExpression,
+	inlineExpressionReferencesTreeOrder,
 	MAX_INLINE_RENDER_DEPTH,
 	resolveCodeBlockHeadingLevel,
 } from '@core/templates';
@@ -326,9 +327,8 @@ export function processRhizomeInlineSpans(
 			plugin.inlineHostResolver.subscribe(
 				currentSourcePath,
 				{
-					onChange: () => {
-						void renderAllSlots();
-					},
+					usesTreeOrder: slots.some((s) => inlineExpressionReferencesTreeOrder(s.expr)),
+					onChange: () => void renderAllSlots(),
 					onRename: (newPath) => {
 						currentSourcePath = newPath;
 					},

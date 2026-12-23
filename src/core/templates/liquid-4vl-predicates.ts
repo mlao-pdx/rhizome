@@ -61,6 +61,9 @@ export function coerceResultToTruth4VL(val: unknown): Truth4VL {
 		if (val.isCollection && Array.isArray(val.rawValue)) {
 			return fromBoolean2VL(val.rawValue.length > 0);
 		}
+		if (val.rawValue === null || val.rawValue === undefined) {
+			return 'VACUOUS';
+		}
 		return fromBoolean2VL(val.rawValue !== false && !isVacuous4VLValue(val.rawValue));
 	}
 	if (val instanceof Computed4VLCarrier) {

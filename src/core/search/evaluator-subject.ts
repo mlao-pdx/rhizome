@@ -52,6 +52,7 @@ export function evaluateGraphMatchedSet(
 		activeItem: Record<string, unknown> | null,
 		memo?: CalendarShiftMemo,
 	) => Truth4VL,
+	parentCtx?: DocumentEvaluationContext,
 ): ReadonlySet<string> {
 	const cached = graphCtx.graphNodeCache.get(cacheNode);
 	if (cached !== undefined) return cached;
@@ -78,6 +79,18 @@ export function evaluateGraphMatchedSet(
 						? graphCtx.getBacklinksForDoc(cand)
 						: (cand.backlinks ?? []),
 				graphContext: graphCtx,
+				...(parentCtx?.proseIndex !== undefined
+					? { proseIndex: parentCtx.proseIndex }
+					: {}),
+				...(parentCtx?.taskBlockIndex !== undefined
+					? { taskBlockIndex: parentCtx.taskBlockIndex }
+					: {}),
+				...(parentCtx?.onTaskIdConsulted !== undefined
+					? { onTaskIdConsulted: parentCtx.onTaskIdConsulted }
+					: {}),
+				...(parentCtx?.getTreeOrderRank !== undefined
+					? { getTreeOrderRank: parentCtx.getTreeOrderRank }
+					: {}),
 			};
 			if (matchesWhereBoundary(evalNode(cand, target.root, plan, candCtx, null, memo))) {
 				targetIndices.push(i);
@@ -165,6 +178,11 @@ export function evalBareOrEpistemicSubject4VL(
 	}
 
 	if (subject.kind === 'file_field') {
+		if (subject.field === 'nnOrder') {
+			const rank = ctx?.getTreeOrderRank?.(doc.file.path) ?? null;
+			if (mode.kind === 'bare') return rank === null ? 'VACUOUS' : fromBoolean2VL(rank !== 0);
+			return evalRuntimeValueEpistemic(rank, rank !== null, mode.state, mode.negated);
+		}
 		const rawVal = doc.file[subject.field];
 		if (mode.kind === 'bare') return fromBoolean2VL(rawVal !== '' && rawVal !== 0);
 		return evalRuntimeValueEpistemic(rawVal, true, mode.state, mode.negated);

@@ -89,7 +89,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/temporal-drop.ts': 466,
 	'src/core/templates/temporal-liquid-extensions.ts': 380,
 	'src/core/templates/text-uri-filters.ts': 381,
-	'src/core/templates/types.ts': 388,
 });
 
 /**

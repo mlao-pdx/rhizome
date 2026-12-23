@@ -1,3 +1,4 @@
+import { rawQueryUsesTreeOrder } from '@core/search';
 import type { ParsedRhizomeTemplate } from './liquid-factory';
 import { readUndelimitedLiquidTagName, scanLiquidRawBlockEnd } from './liquid-raw-scanner';
 import { maskQueryBlockBodies } from './query-tag';
@@ -14,6 +15,8 @@ const LOCATIONS_LIQUID_REF_RE =
 const SPATIAL_FILTER_REF_RE = /\|\s*(?:inside|encloses)(?![a-zA-Z0-9_-])/;
 const LOOP_TAG_RE = /\{%-?\s*for\b|\{%-?\s*rhizome\b[\s\S]*?\bfor\s+[a-zA-Z_][a-zA-Z0-9_-]*\s+in\b/;
 const CONTENT_FILTER_REF_RE = /\|\s*content(?![a-zA-Z0-9_-])/;
+const TREE_ORDER_UNQUOTED_RE = /(?:^|[^a-zA-Z0-9_-])nnOrder(?![a-zA-Z0-9_-])|\|\s*(?:json|table)\b/;
+const TREE_ORDER_QUOTED_SEGMENT_RE = /(?:\.\s*['"]nnOrder['"]|\[\s*['"]nnOrder['"]\s*\])/;
 
 function skipOutputTokenEnd(text: string, openOffset: number): number {
 	let quote: '"' | "'" | null = null;
@@ -226,6 +229,49 @@ export function parsedTemplateReferencesContent(
 		) {
 			return true;
 		}
+	}
+	return false;
+}
+
+export function inlineExpressionReferencesTreeOrder(rawExpr: string): boolean {
+	if (!rawExpr.includes('nnOrder') && !rawExpr.includes('json') && !rawExpr.includes('table')) {
+		return false;
+	}
+	if (TREE_ORDER_QUOTED_SEGMENT_RE.test(rawExpr)) return true;
+	const unquoted = rawExpr.replace(LIQUID_QUOTED_STRING_RE, ' ');
+	return TREE_ORDER_UNQUOTED_RE.test(unquoted);
+}
+
+function liquidSourceReferencesTreeOrder(rawSource: string): boolean {
+	if (
+		!rawSource.includes('nnOrder') &&
+		!rawSource.includes('json') &&
+		!rawSource.includes('table')
+	) {
+		return false;
+	}
+	const cleaned = stripLiquidRawAndComments(rawSource);
+	LIQUID_TAG_OR_OUTPUT_RE.lastIndex = 0;
+	let match: RegExpExecArray | null;
+	while ((match = LIQUID_TAG_OR_OUTPUT_RE.exec(cleaned)) !== null) {
+		const rawInner = match[1] ?? match[2] ?? '';
+		if (inlineExpressionReferencesTreeOrder(rawInner)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+export function parsedTemplateReferencesTreeOrder(
+	source: string,
+	parsed: ParsedRhizomeTemplate,
+): boolean {
+	for (const q of parsed.env.queries) {
+		if (rawQueryUsesTreeOrder(q.query)) return true;
+	}
+	if (liquidSourceReferencesTreeOrder(source)) return true;
+	for (const fileSource of parsed.env.fileSources.values()) {
+		if (liquidSourceReferencesTreeOrder(fileSource)) return true;
 	}
 	return false;
 }

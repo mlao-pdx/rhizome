@@ -77,8 +77,17 @@ function lookupObjectSegment(obj: Record<string, unknown>, segment: string): unk
 	return undefined;
 }
 
-function lookupFileSegment(fileObj: Record<string, unknown>, segment: string): unknown {
+function lookupFileSegment(
+	fileObj: Record<string, unknown>,
+	segment: string,
+	getTreeOrderRank?: (path: string) => number | null,
+): unknown {
 	const lower = segment.toLowerCase();
+	if (lower === 'nnorder') {
+		return typeof fileObj.path === 'string' && getTreeOrderRank
+			? getTreeOrderRank(fileObj.path)
+			: undefined;
+	}
 	if (lower === 'ext' || lower === 'extension') {
 		return typeof fileObj.path === 'string'
 			? extractExtensionFromPath(fileObj.path)
@@ -159,6 +168,7 @@ function collectScalars(
 export function resolveThisReference(
 	hostDoc: NormalizedDocument | null | undefined,
 	segments: readonly string[],
+	getTreeOrderRank?: (path: string) => number | null,
 ): ResolvedThisReference {
 	if (!hostDoc || segments.length === 0) {
 		return { resolved: false, values: [] };
@@ -226,7 +236,7 @@ export function resolveThisReference(
 		} else if (isPlainObject(current)) {
 			current =
 				i === 1 && isFileRoot
-					? lookupFileSegment(current, seg)
+					? lookupFileSegment(current, seg, getTreeOrderRank)
 					: lookupObjectSegment(current, seg);
 		} else {
 			return { resolved: false, values: [] };
@@ -311,12 +321,7 @@ export function coerceHostScalarForProperty(
 		}
 		case 'text':
 		case 'multitext':
-			return {
-				ok: true,
-				kind: 'text',
-				rhsRaw: raw,
-				rhsLower: raw.toLowerCase(),
-			};
+			return { ok: true, kind: 'text', rhsRaw: raw, rhsLower: raw.toLowerCase() };
 	}
 }
 

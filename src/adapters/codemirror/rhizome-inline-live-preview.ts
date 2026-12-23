@@ -30,7 +30,11 @@ import {
 	attachIdempotentCompositionListeners,
 	setCompositionFrozenEffect,
 } from './rhizome-composition-freeze';
-import { getCachedRhizomeInlineSpans, type ScannedInlineSpan } from './rhizome-inline-spans';
+import {
+	didTouchedSpansChange,
+	getCachedRhizomeInlineSpans,
+	selectionTouchesRange,
+} from './rhizome-inline-spans';
 import { InlineRhizomeWidget } from './rhizome-inline-widget';
 
 export { attachIdempotentCompositionListeners, setCompositionFrozenEffect };
@@ -67,34 +71,6 @@ function isLivePreviewActive(state: EditorState): boolean {
 
 function resolveStateSourcePath(state: EditorState): string {
 	return state.field(editorInfoField, false)?.file?.path ?? '';
-}
-
-function selectionTouchesRange(state: EditorState, spanFrom: number, spanTo: number): boolean {
-	const ranges = state.selection.ranges;
-	for (let i = 0; i < ranges.length; i++) {
-		const r = ranges[i]!;
-		if (r.from <= spanTo && r.to >= spanFrom) {
-			return true;
-		}
-	}
-	return false;
-}
-
-function didTouchedSpansChange(
-	prevState: EditorState,
-	nextState: EditorState,
-	spans: readonly ScannedInlineSpan[],
-): boolean {
-	for (let i = 0; i < spans.length; i++) {
-		const span = spans[i]!;
-		if (
-			selectionTouchesRange(prevState, span.spanFrom, span.spanTo) !==
-			selectionTouchesRange(nextState, span.spanFrom, span.spanTo)
-		) {
-			return true;
-		}
-	}
-	return false;
 }
 
 function computeLivePreviewDecorations(
@@ -146,7 +122,9 @@ function computeLivePreviewDecorations(
 			expr: span.expr,
 			sourcePath,
 			headingLevel: span.headingLevel,
-			hostRevisionHash: resolvedHost.revisionHash,
+			hostRevisionHash: span.usesTreeOrder
+				? resolvedHost.treeOrderRevisionHash
+				: resolvedHost.revisionHash,
 			depth: 1,
 			spanFrom: span.spanFrom,
 			spanTo: span.spanTo,
@@ -259,6 +237,7 @@ export function createInlineLivePreviewExtension(
 			private readonly view: EditorView;
 			private readonly abortController = new AbortController();
 			private subscribedPath = '';
+			private subscribedUsesTreeOrder = false;
 			private subscribedImportsKey = '';
 			private unsubscribeHost: (() => void) | null = null;
 			private unsubscribeImports: (() => void) | null = null;
@@ -318,16 +297,22 @@ export function createInlineLivePreviewExtension(
 				const nextPath = hasInlineSpans
 					? (resolveEditorHostFile(this.view)?.path ?? '')
 					: '';
-				if (nextPath === this.subscribedPath) {
+				const nextUsesTree = spans.some((s) => s.usesTreeOrder);
+				if (
+					nextPath === this.subscribedPath &&
+					nextUsesTree === this.subscribedUsesTreeOrder
+				) {
 					return;
 				}
 				this.unsubscribeHost?.();
 				this.unsubscribeHost = null;
 				this.subscribedPath = nextPath;
+				this.subscribedUsesTreeOrder = nextUsesTree;
 				if (nextPath.length > 0) {
 					this.unsubscribeHost = inlineHostResolver.subscribe(
 						nextPath,
 						{
+							usesTreeOrder: nextUsesTree,
 							onChange: () => {
 								if (!this.abortController.signal.aborted) {
 									this.view.dispatch({

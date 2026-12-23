@@ -14,13 +14,7 @@ import { overlayFrontmatterOnExistingDocument } from './target-existing-doc';
 import { DEFAULT_TARGET_MODE, type NormalizedTargetMode } from './target-mode-options';
 import { resolveInitialNewNoteTargetPath } from './target-path';
 import { TemplateInputState } from './template-input-state';
-import {
-	getFallbackEngineConfig,
-	normalizeActiveNoteMatch,
-	normalizeCreatedNotesList,
-	normalizeOneTimeScalarString,
-	normalizeOneTimeSelections,
-} from './template-one-time-globals';
+import { bindOneTimeGlobalsToRoot, getFallbackEngineConfig } from './template-one-time-globals';
 import {
 	applyFrontmatterMutation,
 	applyTargetPathMutation,
@@ -86,6 +80,7 @@ export interface TemplateTargetState {
 	readonly resolveTargetDocument:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
 		| undefined;
+	readonly resolveTreeOrderRank: ((path: string) => number | null) | undefined;
 	readonly contentReadPaths: Set<string>;
 	readonly runtimeDiagnostics: TemplateDiagnostic[];
 	readonly exportedValues: Map<string, unknown>;
@@ -221,6 +216,7 @@ export function attachTemplateTargetState(
 		inputPort: runtimeContext?.inputPort,
 		inputState,
 		resolveTargetDocument: runtimeContext?.resolveTargetDocument,
+		resolveTreeOrderRank: runtimeContext?.resolveTreeOrderRank,
 		contentReadPaths: new Set<string>(),
 		runtimeDiagnostics: [],
 		exportedValues: new Map<string, unknown>(),
@@ -250,23 +246,22 @@ export function attachTemplateTargetState(
 		cursorSelections: EMPTY_FROZEN_ARRAY,
 	};
 
-	rootRecord['@trigger'] = trigger;
-	rootRecord['@template'] = runtimeContext?.template ?? null;
-	rootRecord['@active'] = isReactive
-		? null
-		: normalizeActiveNoteMatch(runtimeContext?.activeNote);
-	rootRecord['@created'] =
-		!isReactive || (trigger === 'newNote' && !hostPinned)
-			? normalizeCreatedNotesList(runtimeContext?.createdNotes)
-			: EMPTY_FROZEN_ARRAY;
-	rootRecord['@selections'] = normalizeOneTimeSelections(isReactive, runtimeContext?.selections);
-	rootRecord['@selection'] = normalizeOneTimeScalarString(isReactive, runtimeContext?.selection);
-	rootRecord['@clipboard'] = normalizeOneTimeScalarString(isReactive, runtimeContext?.clipboard);
-	rootRecord['@target'] = initialPath;
-	rootRecord['@frontmatter'] = frontmatterSnapshot;
+	bindOneTimeGlobalsToRoot(
+		rootRecord,
+		trigger,
+		isReactive,
+		hostPinned,
+		initialPath,
+		frontmatterSnapshot,
+		runtimeContext,
+	);
 	inputState.subscribeRootRecord(rootRecord);
 	if (virtualDoc !== null) {
-		rootRecord['this'] = projectHostObjectFromDocument(virtualDoc);
+		const initialRank =
+			existingBaseDoc !== null
+				? (state.resolveTreeOrderRank?.(existingBaseDoc.file.path) ?? null)
+				: null;
+		rootRecord['this'] = projectHostObjectFromDocument(virtualDoc, initialRank);
 	}
 
 	Object.defineProperty(rootRecord, TEMPLATE_TARGET_STATE_SYMBOL, {

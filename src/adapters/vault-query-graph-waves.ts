@@ -66,6 +66,7 @@ export interface MultiWaveScanEnv {
 	readonly logger: LoggerPort | undefined;
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
+	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
 }
 
 export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
@@ -87,6 +88,7 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 			notesScanned++;
 			await env.maybeHydrateStandaloneProse(file);
 			let cachedProjection: CachedMatchProjection | undefined;
+			const resolveRank = (): number | null => env.getTreeOrderRank?.(file.path) ?? null;
 			const getBacklinks = (): readonly BacklinkRef[] => {
 				if (env.backlinks === undefined) return EMPTY_BACKLINKS;
 				cachedProjection ??= getOrUpdateCachedProjection(
@@ -94,6 +96,7 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 					env.backlinks,
 					file,
 					env.isIgnoredFile,
+					resolveRank(),
 				);
 				return cachedProjection.match.backlinks;
 			};
@@ -103,6 +106,7 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 					env.backlinks,
 					file,
 					env.isIgnoredFile,
+					resolveRank(),
 				);
 				return cachedProjection.match;
 			};
@@ -152,7 +156,11 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 			const getBacklinks = (): readonly BacklinkRef[] =>
 				baseCtx ? baseCtx.backlinks() : (doc.backlinks ?? EMPTY_BACKLINKS);
 			const projectMatch = (): VaultQueryMatch =>
-				toVaultQueryMatch(doc, baseCtx?.backlinks());
+				toVaultQueryMatch(
+					doc,
+					baseCtx?.backlinks(),
+					env.getTreeOrderRank?.(file.path) ?? null,
+				);
 			const item: MaterializedPassDoc = {
 				doc,
 				file,
@@ -227,6 +235,9 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 				...(env.taskBlockIndex !== undefined ? { taskBlockIndex: env.taskBlockIndex } : {}),
 				...(env.onTaskIdConsulted !== undefined
 					? { onTaskIdConsulted: env.onTaskIdConsulted }
+					: {}),
+				...(env.getTreeOrderRank !== undefined
+					? { getTreeOrderRank: env.getTreeOrderRank }
 					: {}),
 			};
 			if (waveExpectations.length > 0) {

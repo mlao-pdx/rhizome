@@ -292,7 +292,20 @@ export function compileThisReferenceScalarPlan(
 	referenceTimeMs: number,
 	hostDoc: NormalizedDocument | null | undefined,
 ): CompiledScalarExpr {
-	if (!hostDoc) return makeTier1Constant([{ state: 'host_vacuous' }]);
+	if (!hostDoc?.file) return makeTier1Constant([{ state: 'host_vacuous' }]);
+	if (
+		segments.length === 2 &&
+		segments[0]!.toLowerCase() === 'file' &&
+		segments[1]!.toLowerCase() === 'nnorder'
+	) {
+		return {
+			tier: 2,
+			kind: 'this_tree_order',
+			hostPath: hostDoc.file.path,
+			expectedPropType,
+			closedWorldSubject: false,
+		};
+	}
 	const closedSet = isClosedWorldStringCollectionSegments(segments);
 	const isHostMultitext =
 		segments.length === 2 &&

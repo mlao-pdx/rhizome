@@ -1,4 +1,4 @@
-import { type ExplainConceptKey, formatInlineCode } from '@core/search';
+import type { ExplainConceptKey } from '@core/search';
 import { isQueryDiagnosticCode } from '../query-diagnostics';
 import type { QuerySampleMetrics } from '../query-sampler';
 import {
@@ -16,6 +16,10 @@ import {
 	collectSampleExportImportCheckItems,
 	type SampleExportOwnerSummary,
 } from './export-import-explain';
+import {
+	appendColdStartAndCutoffChecks,
+	appendInactiveTreeOrderNotice,
+} from './tree-order-explain';
 import {
 	appendStandaloneBoldHeading,
 	escapeExplainProse,
@@ -229,35 +233,19 @@ export function buildTemplateExplainPlanCallout(
 		);
 		checkItems.push(...exportCheck.items);
 	}
-	if (telemetry && telemetry.estimateColdStarts.length > 0) {
-		const cs = telemetry.estimateColdStarts[0]!;
-		warningTitlePhrases.push('estimate cold start (< 3 items)');
-		checkItems.push({
-			lead: `**Cold-Start Estimate (${formatInlineCode(cs.label)})**: Found only \`${String(cs.count)}\` usable historical ${cs.count === 1 ? 'value' : 'values'} (\`n < 3\`), so \`| estimate\` returned \`null\`.`,
-			blocks: [
-				{
-					kind: 'paragraph',
-					text: '**Tip**: Chain `| default: ~low, likely, high~` right after `| estimate` so an explicit range fills in automatically until at least `3` historical items exist.',
-				},
-			],
-		});
-		concepts.add('uncertain-estimate');
-	}
-	if (cutoffExceededNames.length > 0) {
-		warningTitlePhrases.push(
-			`${cutoffExceededNames.length} ${cutoffExceededNames.length === 1 ? 'query exceeds' : 'queries exceed'} production cutoff`,
-		);
-		const qNames = cutoffExceededNames.map((n) => formatInlineCode(n)).join(', ');
-		checkItems.push({
-			lead: `**Production Cutoff**: ${cutoffExceededNames.length === 1 ? 'Query' : 'Queries'} ${qNames} matched more notes than the active \`cutoff:\` limit; full renders (\`rhizome\`, \`newNote\`, \`atCursor\`) truncate results at that limit.`,
-			blocks: [
-				{
-					kind: 'paragraph',
-					text: '**Fix**: Narrow the query or raise `cutoff: <N>` on the `{% query %}` tag if full renders need more notes.',
-				},
-			],
-		});
-	}
+	appendColdStartAndCutoffChecks(
+		telemetry,
+		cutoffExceededNames,
+		warningTitlePhrases,
+		checkItems,
+		concepts,
+	);
+	appendInactiveTreeOrderNotice(
+		concepts.has('tree-order'),
+		runtimeContext?.isTreeOrderActive,
+		warningTitlePhrases,
+		checkItems,
+	);
 	const budgetDesc = describeProductionRenderBudget(productionMaxOutputChars);
 	if (sizeEstimate.exceedsHardCap || sizeEstimate.exceedsWarningThreshold) {
 		const hard = sizeEstimate.exceedsHardCap;

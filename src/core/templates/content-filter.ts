@@ -76,21 +76,17 @@ function extractNotePathFromInput(
 	contentPort: ContentPort | undefined,
 ): { readonly path: string | null; readonly matchObj: object | null } {
 	const u = unwrapLiquidValue(val);
-	if (u === null || u === undefined) {
-		return { path: null, matchObj: null };
-	}
+	if (u === null || u === undefined) return { path: null, matchObj: null };
 	if (typeof u === 'string') {
 		const trimmed = u.trim();
 		if (trimmed.length === 0) return { path: null, matchObj: null };
-		if (contentPort) {
-			const resolved = contentPort.resolveMarkdownLink(trimmed, callerSourcePath);
-			if (
-				resolved &&
-				!resolved.isNonMarkdownAsset &&
-				resolved.path.toLowerCase().endsWith('.md')
-			) {
-				return { path: resolved.path, matchObj: null };
-			}
+		const resolved = contentPort?.resolveMarkdownLink(trimmed, callerSourcePath);
+		if (
+			resolved &&
+			!resolved.isNonMarkdownAsset &&
+			resolved.path.toLowerCase().endsWith('.md')
+		) {
+			return { path: resolved.path, matchObj: null };
 		}
 		const normalized = trimmed.toLowerCase().endsWith('.md') ? trimmed : `${trimmed}.md`;
 		return { path: normalized, matchObj: null };
@@ -156,7 +152,13 @@ function resolveHostMatchCached(
 			: null,
 	).then((raw) => {
 		if (!raw || typeof raw !== 'object') return null;
-		return isRawNormalizedDocument(raw) ? projectVaultQueryMatch(raw) : raw;
+		return isRawNormalizedDocument(raw)
+			? projectVaultQueryMatch(
+					raw,
+					raw.backlinks,
+					env.targetState?.resolveTreeOrderRank?.(raw.file.path) ?? null,
+				)
+			: raw;
 	});
 	env.hostMemo.set(vaultPath, p);
 	return p;
@@ -194,9 +196,7 @@ function buildChildInlineRuntimeContext(
 }
 
 function parseEmbedSubpathSelector(rawSubpath: string): ParsedSectionSelector | null {
-	if (rawSubpath.length === 0) {
-		return { kind: 'whole' };
-	}
+	if (rawSubpath.length === 0) return { kind: 'whole' };
 	if (rawSubpath.startsWith('^')) {
 		const id = rawSubpath.slice(1).trim();
 		return BLOCK_ID_SUBPATH_RE.test(id) ? { kind: 'block', id } : null;

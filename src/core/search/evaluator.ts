@@ -26,6 +26,7 @@ import type {
 	BorderlineUncertainNoteEntry,
 	DocumentDiagnostic,
 	DocumentEvaluationContext,
+	EvaluateVaultOptions,
 	NormalizedDocument,
 	PreparedQuery,
 	VaultEvaluationReport,
@@ -129,6 +130,7 @@ function evalNode4VL(
 				plan,
 				memo,
 				evalNode4VL,
+				ctx,
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}
@@ -148,6 +150,7 @@ function evalNode4VL(
 				plan,
 				memo,
 				evalNode4VL,
+				ctx,
 			);
 			return fromBoolean2VL(set.has(doc.file.path));
 		}
@@ -223,16 +226,9 @@ export function evaluateDoc(
 				: [doc];
 		const graphCtx = createGraphEvaluationContext(new VaultGraphSnapshot(docs));
 		const mergedCtx: DocumentEvaluationContext = {
+			...ctx,
 			backlinks: ctx ? ctx.backlinks : () => doc.backlinks ?? [],
 			graphContext: graphCtx,
-			...(ctx?.proseIndex !== undefined ? { proseIndex: ctx.proseIndex } : {}),
-			...(ctx?.taskBlockIndex !== undefined ? { taskBlockIndex: ctx.taskBlockIndex } : {}),
-			...(ctx?.onTaskIdConsulted !== undefined
-				? { onTaskIdConsulted: ctx.onTaskIdConsulted }
-				: {}),
-			...(ctx?.recordBorderlineUncertain !== undefined
-				? { recordBorderlineUncertain: ctx.recordBorderlineUncertain }
-				: {}),
 		};
 		return matchesWhereBoundary(evalNode4VL(doc, plan.root, plan, mergedCtx, null, activeMemo));
 	}
@@ -243,8 +239,13 @@ export function evaluateVault(
 	docs: readonly NormalizedDocument[],
 	prepared: PreparedQuery,
 	priorQueryDocs?: ReadonlyMap<string, readonly NormalizedDocument[]>,
-	proseIndex?: ProseIndex,
+	proseIndexOrOptions?: ProseIndex | EvaluateVaultOptions,
 ): VaultEvaluationReport {
+	const opts: EvaluateVaultOptions =
+		proseIndexOrOptions !== undefined && 'matchesDocument' in proseIndexOrOptions
+			? { proseIndex: proseIndexOrOptions }
+			: (proseIndexOrOptions ?? {});
+	const { proseIndex } = opts;
 	const plan = getExecutionPlan(prepared);
 	const {
 		expectedFingerprint,
@@ -282,6 +283,11 @@ export function evaluateVault(
 		backlinks: () => activeEvalDoc.backlinks ?? [],
 		...(graphCtx !== undefined ? { graphContext: graphCtx } : {}),
 		...(proseIndex !== undefined ? { proseIndex } : {}),
+		...(opts.taskBlockIndex !== undefined ? { taskBlockIndex: opts.taskBlockIndex } : {}),
+		...(opts.onTaskIdConsulted !== undefined
+			? { onTaskIdConsulted: opts.onTaskIdConsulted }
+			: {}),
+		...(opts.getTreeOrderRank !== undefined ? { getTreeOrderRank: opts.getTreeOrderRank } : {}),
 		recordBorderlineUncertain: (entry) => {
 			if (!docBorderline) docBorderline = entry;
 		},

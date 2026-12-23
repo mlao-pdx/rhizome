@@ -17,7 +17,8 @@ Complete, copyable guides for every shipped command, setting, tag, filter, opera
 - [Inline property editing and sidebar](reference/inline-property-editing-and-sidebar.md) — Live Preview badges and hidden `!` navigation, prose authoring commands, editor quick fixes, and the read-only **Inline properties** sidebar.
 - [Classifier syntax](reference/classifier-syntax.md) — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and `.(...)` selectors.
 - [Property types and coercion](reference/property-types-and-coercion.md) — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.
-- [Filter syntax](reference/filter-syntax.md) — Note fields, boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
+- [Note and collection fields](reference/note-and-collection-fields.md) — Built-in `file.*` metadata including `file.nnOrder` custom note order, collections (`tags`, `tasks`, `headings`, `links`, `backlinks`), and `.prop` selectors.
+- [Filter syntax](reference/filter-syntax.md) — Boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
 - [Sets, ranges, and intervals](reference/sets-and-intervals.md) — `[...]` list literals, `a..b` numeric and date ranges, and `in`, `contains`, `overlaps`, and `==` rules.
 - [Nullable comparison operators](reference/nullable-operators.md) — Side-placed `?` operators (`?<=`, `?!=`, `?in`, `<=?`, `?==?`) that let missing or empty properties pass cleanly.
 - [Uncertain values and forecasting](reference/uncertain-values-and-forecasting.md) — `~low, high~` ranges, `~p%~` events, confidence thresholds, rollups, `| estimate`, `| choose:`, and uncertain `{% if %}` branches.

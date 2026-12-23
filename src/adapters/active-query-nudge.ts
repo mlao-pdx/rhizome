@@ -8,13 +8,18 @@ import {
 	resolveExtraHashOption,
 	resolveHeadingLevelOption,
 } from './active-query-hashing';
-import { notifyEvaluatedGroup, notifyShortCircuitedGroup } from './active-query-notify';
+import {
+	logExternalSharedCacheGroupUpdate,
+	notifyEvaluatedGroup,
+	notifyShortCircuitedGroup,
+} from './active-query-notify';
 import type { BacklinkIndex } from './backlink-index';
 import type { ExportValueCache } from './export-value-cache';
 import { createMemoizedLinkResolver } from './link-resolver-memo';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import { resolveGroupEngineConfig, resolveHostDocument, runVaultQuery } from './vault-query-runner';
+import type { VaultTreeOrderIndex } from './vault-tree-order-index';
 
 export interface NudgePassHost {
 	readonly app: App;
@@ -24,6 +29,7 @@ export interface NudgePassHost {
 	readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
 	readonly propertyTypeStore: VaultPropertyTypeStore | undefined;
 	readonly exportValueCache?: ExportValueCache | undefined;
+	readonly treeOrderIndex?: VaultTreeOrderIndex | undefined;
 	readonly subscriptions: Map<number, ActiveSubscription>;
 	readonly groupObservedRevisions: Map<string, GroupObservedRevisions>;
 	readonly getRenameRevision: () => number;
@@ -39,6 +45,7 @@ interface SubscriptionGroup {
 	timeZone: string | undefined;
 	propertyTypes: PropertyTypeRegistry | undefined;
 	usesProseSearch: boolean;
+	usesTreeOrder: boolean;
 	subs: ActiveSubscription[];
 }
 
@@ -74,6 +81,7 @@ export async function executeRosterNudgePass(
 				timeZone: sub.timeZone,
 				propertyTypes: sub.propertyTypes,
 				usesProseSearch: sub.usesProseSearch,
+				usesTreeOrder: sub.usesTreeOrder,
 				subs: [],
 			};
 			groups.set(sub.groupKey, group);
@@ -212,6 +220,13 @@ export async function executeRosterNudgePass(
 		const proseUnchangedForGroup =
 			!group.usesProseSearch ||
 			(prevObserved !== undefined && evaluatedProseRev === prevObserved.proseBodyRev);
+		const evaluatedTreeOrderDigest = group.usesTreeOrder
+			? (host.treeOrderIndex?.orderDigest ?? '')
+			: '';
+		const treeOrderUnchangedForGroup =
+			!group.usesTreeOrder ||
+			(prevObserved !== undefined &&
+				evaluatedTreeOrderDigest === prevObserved.treeOrderDigest);
 
 		const memoizedExtraHashes = new Map<number, string | undefined>();
 		const getSubExtraHash = (s: ActiveSubscription): string | undefined => {
@@ -242,6 +257,7 @@ export async function executeRosterNudgePass(
 			backlinksUnchangedForGroup &&
 			renamesUnchangedForGroup &&
 			proseUnchangedForGroup &&
+			treeOrderUnchangedForGroup &&
 			headingLevelsUnchangedForQuerySubs &&
 			extraHashesUnchangedForQuerySubs
 		) {
@@ -257,25 +273,13 @@ export async function executeRosterNudgePass(
 			continue;
 		}
 
-		if (
-			onlyIfChanged &&
-			!docReconciled?.changed &&
-			!backlinkProjectionChanged &&
-			prevObserved !== undefined &&
-			(evaluatedDocMutationRev !== prevObserved.docMutationRev ||
-				evaluatedBacklinkProjectionRev !== prevObserved.backlinkProjectionRev)
-		) {
-			host.logger?.log(
-				'debug',
-				'Re-evaluating reactive queries after external shared-cache update',
-				{
-					source: 'query.reactive',
-					count: group.subs.length,
-					prevDocMutationRev: prevObserved.docMutationRev,
-					currentDocMutationRev: evaluatedDocMutationRev,
-					prevBacklinkRev: prevObserved.backlinkProjectionRev,
-					currentBacklinkRev: evaluatedBacklinkProjectionRev,
-				},
+		if (onlyIfChanged && !docReconciled?.changed && !backlinkProjectionChanged) {
+			logExternalSharedCacheGroupUpdate(
+				host.logger,
+				group.subs.length,
+				prevObserved,
+				evaluatedDocMutationRev,
+				evaluatedBacklinkProjectionRev,
 			);
 		}
 
@@ -310,6 +314,7 @@ export async function executeRosterNudgePass(
 							...(host.exportValueCache
 								? { exportValueCache: host.exportValueCache }
 								: {}),
+							...(host.treeOrderIndex ? { treeOrderIndex: host.treeOrderIndex } : {}),
 						},
 						host.logger,
 					)
@@ -336,6 +341,7 @@ export async function executeRosterNudgePass(
 					? (host.documentCache.bodyScanner?.proseRevision ?? evaluatedProseRev)
 					: 0,
 				taskBlockDigest: evaluatedTaskDigest,
+				treeOrderDigest: evaluatedTreeOrderDigest,
 			});
 		}
 	}

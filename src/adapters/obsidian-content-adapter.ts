@@ -231,7 +231,8 @@ export function createObsidianContentPort(
 			if (!doc) {
 				return null;
 			}
-			return projectVaultQueryMatch(doc, doc.backlinks);
+			const rank = plugin.treeOrderIndex?.getRank(doc.file.path) ?? null;
+			return projectVaultQueryMatch(doc, doc.backlinks, rank);
 		},
 	};
 }

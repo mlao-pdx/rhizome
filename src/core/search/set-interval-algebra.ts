@@ -56,7 +56,7 @@ function partitionOutcomes(opnd: SetIntervalOperandShape): PartitionedOutcomes {
 				epistemicState: 'invalid',
 			};
 		}
-		if (opnd.closedWorld && !hasHostOrQueryEmpty) {
+		if (opnd.closedWorld && !hasHostOrQueryEmpty && !hasVacuous) {
 			return {
 				values,
 				hasInvalid,
@@ -204,7 +204,10 @@ export function evaluateUnifiedComparison4VL(
 			return 'VACUOUS';
 		}
 		const peerClosed = unmarkedLhsQueryEmpty ? rhs.closedWorld : lhs.closedWorld;
-		if (!peerClosed) return 'VACUOUS';
+		const peerVacuous = unmarkedLhsQueryEmpty
+			? !parsedOp.rhsNullable && rhsIsVacuous
+			: !parsedOp.lhsNullable && lhsIsVacuous;
+		if (!peerClosed || peerVacuous) return 'VACUOUS';
 		return parsedOp.baseOp === '!=' ? 'TRUE' : 'FALSE';
 	}
 

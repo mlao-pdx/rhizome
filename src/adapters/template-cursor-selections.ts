@@ -267,5 +267,11 @@ export async function resolveTriggerActiveNote(
 		return null;
 	}
 	const loaded = await loadExistingDiskTargetNote(plugin, resolvedConfig, activeFile.path);
-	return loaded ? toVaultQueryMatch(loaded.doc) : null;
+	return loaded
+		? toVaultQueryMatch(
+				loaded.doc,
+				undefined,
+				plugin.treeOrderIndex?.getRank(loaded.doc.file.path) ?? null,
+			)
+		: null;
 }

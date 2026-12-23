@@ -117,14 +117,14 @@ function formatSubject(key: string): string {
 const numberComparisonArb = fc.oneof(
 	fc
 		.tuple(
-			fc.constantFrom('score', 'priority', '"SCORE"', 'file.size'),
+			fc.constantFrom('score', 'priority', '"SCORE"', 'file.size', 'file.nnOrder'),
 			scalarComparisonOperatorArb,
 			fc.integer({ min: -300, max: 300 }),
 		)
 		.map(([key, op, tenths]) => `${formatSubject(key)} ${op} ${tenths / 10}`),
 	fc
 		.tuple(
-			fc.constantFrom('score', 'priority', '"SCORE"', 'file.size'),
+			fc.constantFrom('score', 'priority', '"SCORE"', 'file.size', 'file.nnOrder'),
 			fc.constantFrom('in', '?in', '=='),
 			fc.integer({ min: -30, max: 30 }),
 			fc.integer({ min: 0, max: 30 }),
@@ -159,7 +159,8 @@ const textComparisonArb = fc
 			'topics',
 			'unknown',
 			...VIRTUAL_FILE_KEYS_LIST.filter(
-				(key) => !['file.modified', 'file.created', 'file.size'].includes(key),
+				(key) =>
+					!['file.modified', 'file.created', 'file.size', 'file.nnOrder'].includes(key),
 			),
 		),
 		fc.constantFrom('==', '!=', 'contains'),
@@ -179,6 +180,7 @@ const epistemicArb = fc
 			'.due',
 			'.status',
 			'.done',
+			'file.nnOrder',
 			'tags',
 			'aliases',
 			'headings',

@@ -4,6 +4,7 @@ import {
 	getMatchDocument,
 	type NormalizedDocument,
 	type PropertyTypeRegistry,
+	rawQueryUsesTreeOrder,
 } from '@core/search';
 import { HOST_QUERY_KEY } from '@core/templates';
 import {
@@ -18,10 +19,14 @@ function computeMatchDigestFromCore(
 	match: VaultQueryMatch,
 	includeLocations: boolean,
 	includeTopology: boolean,
+	includeTreeOrder: boolean,
 	doc: NormalizedDocument | undefined,
 ): Digest64 {
 	const acc = new XxHash64Accumulator();
-	acc.updateTag(0x30, (includeLocations ? 1 : 0) | (includeTopology ? 2 : 0));
+	acc.updateTag(
+		0x30,
+		(includeLocations ? 1 : 0) | (includeTopology ? 2 : 0) | (includeTreeOrder ? 4 : 0),
+	);
 	acc.updateU32(coreDigest.hi);
 	acc.updateU32(coreDigest.lo);
 
@@ -45,15 +50,13 @@ function computeMatchDigestFromCore(
 		acc.updateU32(doc.topologyDigest.hi);
 		acc.updateU32(doc.topologyDigest.lo);
 	}
+	if (includeTreeOrder) {
+		acc.updateValue(match.file.nnOrder);
+	}
 	return acc.digest();
 }
 
-type MatchDigestSlotArray = [
-	Digest64 | undefined,
-	Digest64 | undefined,
-	Digest64 | undefined,
-	Digest64 | undefined,
-];
+type MatchDigestSlotArray = (Digest64 | undefined)[];
 
 const matchDigestCache = new WeakMap<VaultQueryMatch, MatchDigestSlotArray>();
 
@@ -61,14 +64,16 @@ export function getMatchDigest(
 	match: VaultQueryMatch,
 	includeLocations: boolean = false,
 	includeTopology: boolean = false,
+	includeTreeOrder: boolean = false,
 ): Digest64 {
-	const slotIdx = ((includeLocations ? 1 : 0) | (includeTopology ? 2 : 0)) as 0 | 1 | 2 | 3;
+	const slotIdx =
+		(includeLocations ? 1 : 0) | (includeTopology ? 2 : 0) | (includeTreeOrder ? 4 : 0);
 	let slots = matchDigestCache.get(match);
 	if (slots !== undefined) {
 		const hit = slots[slotIdx];
 		if (hit !== undefined) return hit;
 	} else {
-		slots = [undefined, undefined, undefined, undefined];
+		slots = new Array<Digest64 | undefined>(8);
 		matchDigestCache.set(match, slots);
 	}
 
@@ -93,6 +98,7 @@ export function getMatchDigest(
 		match,
 		includeLocations,
 		includeTopology,
+		includeTreeOrder,
 		doc,
 	);
 	slots[slotIdx] = digest;
@@ -102,6 +108,7 @@ export function getMatchDigest(
 export interface HashVaultQueryMatchOptions {
 	readonly includeLocations?: boolean | undefined;
 	readonly includeTopology?: boolean | undefined;
+	readonly includeTreeOrder?: boolean | undefined;
 }
 
 /**
@@ -115,6 +122,7 @@ export function hashVaultQueryMatch(
 		match,
 		options?.includeLocations === true,
 		options?.includeTopology === true,
+		options?.includeTreeOrder === true,
 	).hex;
 }
 
@@ -123,6 +131,7 @@ export interface HashVaultQueryResultOptions {
 	readonly includeHost?: boolean | undefined;
 	readonly includeLocations?: boolean | undefined;
 	readonly includeTopology?: boolean | undefined;
+	readonly includeTreeOrder?: boolean | undefined;
 	readonly headingLevel?: number | undefined;
 }
 
@@ -136,6 +145,7 @@ export function hashVaultQueryResult(
 	const includeHost = options?.includeHost ?? true;
 	const includeLocations = options?.includeLocations === true;
 	const includeTopology = options?.includeTopology === true;
+	const includeTreeOrder = options?.includeTreeOrder === true;
 	const acc = new XxHash64Accumulator();
 	const keys = Object.keys(result)
 		.filter((k) => includeHost || k !== HOST_QUERY_KEY)
@@ -151,7 +161,12 @@ export function hashVaultQueryResult(
 		}
 		acc.updateTag(0x42, matches.length);
 		for (let j = 0; j < matches.length; j++) {
-			const d = getMatchDigest(matches[j]!, includeLocations, includeTopology);
+			const d = getMatchDigest(
+				matches[j]!,
+				includeLocations,
+				includeTopology,
+				includeTreeOrder,
+			);
 			acc.updateU32(d.hi);
 			acc.updateU32(d.lo);
 		}
@@ -196,6 +211,7 @@ export interface ActiveSubscription {
 	readonly id: number;
 	readonly groupKey: string;
 	readonly usesProseSearch: boolean;
+	readonly usesTreeOrder: boolean;
 	readonly entries: ReadonlyArray<readonly [string, string]>;
 	readonly timeZone: string | undefined;
 	readonly propertyTypes: PropertyTypeRegistry | undefined;
@@ -225,6 +241,7 @@ export interface GroupObservedRevisions {
 	readonly renameRevision: number;
 	readonly proseBodyRev: number;
 	readonly taskBlockDigest: string;
+	readonly treeOrderDigest: string;
 }
 
 const PROSE_SEARCH_MENTION_RE = /\bsearch\s*\(/;
@@ -240,15 +257,27 @@ export function entriesReferenceProseSearch(
 	return false;
 }
 
+export function entriesReferenceTreeOrder(
+	entries: ReadonlyArray<readonly [string, string]>,
+): boolean {
+	for (let i = 0; i < entries.length; i++) {
+		if (rawQueryUsesTreeOrder(entries[i]![1])) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function buildConfigGroupKey(
 	timeZone: string | undefined,
 	propertyTypes: PropertyTypeRegistry | undefined,
 	usesProseSearch: boolean,
+	usesTreeOrder: boolean = false,
 ): string {
 	const resolvedTz = timeZone !== undefined ? timeZone : resolveDefaultTimeZone();
 	const acc = new XxHash64Accumulator();
 	acc.updateString(resolvedTz);
 	acc.updateValue(propertyTypes ?? null);
-	acc.updateU32(usesProseSearch ? 1 : 0);
+	acc.updateU32((usesProseSearch ? 1 : 0) | (usesTreeOrder ? 2 : 0));
 	return acc.digest().hex;
 }

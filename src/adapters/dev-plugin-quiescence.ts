@@ -49,6 +49,12 @@ export function wireDevPluginQuiescence(
 		}),
 	);
 	plugin.register(registerDevFlushHook(plugin.app, 'reset', () => hooks.flushResetTimer()));
+	plugin.register(
+		registerDevFlushHook(plugin.app, 'reset', () => {
+			plugin.indexCoordinator?.treeOrderAdapter.notifyExternalStateMaybeChanged();
+			return plugin.treeOrderIndex?.reconcileNow() ?? false;
+		}),
+	);
 	plugin.register(registerDevFlushHook(plugin.app, 'refresh', () => hooks.flushRefreshTimer()));
 	plugin.register(
 		registerDevFlushHook(plugin.app, 'reset', () => hooks.flushPropertyTypeTimer()),

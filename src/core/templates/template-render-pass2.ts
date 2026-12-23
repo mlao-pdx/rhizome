@@ -100,7 +100,10 @@ export async function renderParsedRhizomeTemplate(
 			if (options?.silentOutput === true) {
 				targetState.silentRootOutput = true;
 			}
-			targetState.queryPayload = extractUserQueryMap(prepared.effectivePayload);
+			targetState.queryPayload = extractUserQueryMap(
+				prepared.effectivePayload,
+				effectiveRuntimeContext?.resolveTreeOrderRank,
+			);
 			for (const [k, v] of prepared.uncutQueryPaths) {
 				targetState.uncutQueryPaths.set(k, v);
 			}

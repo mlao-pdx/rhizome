@@ -124,10 +124,15 @@ export function isParsedBlockCreateBlock(
 
 export function normalizeActiveNoteMatch(
 	raw: VaultQueryMatch | NormalizedDocument | null | undefined,
+	resolveTreeOrderRank?: (path: string) => number | null,
 ): VaultQueryMatch | null {
 	if (!raw || typeof raw !== 'object') return null;
 	return isRawNormalizedDocument(raw)
-		? projectVaultQueryMatch(raw, raw.backlinks ?? EMPTY_FROZEN_ARRAY)
+		? projectVaultQueryMatch(
+				raw,
+				raw.backlinks ?? EMPTY_FROZEN_ARRAY,
+				resolveTreeOrderRank?.(raw.file.path) ?? null,
+			)
 		: raw;
 }
 
@@ -159,6 +164,34 @@ export function normalizeOneTimeScalarString(isReactive: boolean, raw: string | 
 		return '';
 	}
 	return raw;
+}
+
+export function bindOneTimeGlobalsToRoot(
+	rootRecord: Record<string, unknown>,
+	trigger: string,
+	isReactive: boolean,
+	hostPinned: boolean,
+	initialPath: string,
+	frontmatterSnapshot: Readonly<Record<string, unknown>>,
+	runtimeContext: TemplateRuntimeContext | undefined,
+): void {
+	rootRecord['@trigger'] = trigger;
+	rootRecord['@template'] = runtimeContext?.template ?? null;
+	rootRecord['@active'] = isReactive
+		? null
+		: normalizeActiveNoteMatch(
+				runtimeContext?.activeNote,
+				runtimeContext?.resolveTreeOrderRank,
+			);
+	rootRecord['@created'] =
+		!isReactive || (trigger === 'newNote' && !hostPinned)
+			? normalizeCreatedNotesList(runtimeContext?.createdNotes)
+			: EMPTY_FROZEN_ARRAY;
+	rootRecord['@selections'] = normalizeOneTimeSelections(isReactive, runtimeContext?.selections);
+	rootRecord['@selection'] = normalizeOneTimeScalarString(isReactive, runtimeContext?.selection);
+	rootRecord['@clipboard'] = normalizeOneTimeScalarString(isReactive, runtimeContext?.clipboard);
+	rootRecord['@target'] = initialPath;
+	rootRecord['@frontmatter'] = frontmatterSnapshot;
 }
 
 const fallbackConfigByZone = new BoundedLruMap<string, ResolvedEngineConfig>(64);

@@ -416,10 +416,9 @@ export function resolveQueryScalarValues(
 	matchedDocs: readonly NormalizedDocument[] | undefined,
 	segments: readonly string[],
 	getBacklinksForDoc?: (doc: NormalizedDocument) => readonly BacklinkRef[],
+	getTreeOrderRank?: (path: string) => number | null,
 ): ResolvedHostScalar[] {
-	if (!matchedDocs || matchedDocs.length === 0 || segments.length === 0) {
-		return [];
-	}
+	if (!matchedDocs || matchedDocs.length === 0 || segments.length === 0) return [];
 	const needsBacklinks =
 		segments[0]?.toLowerCase() === 'backlinks' && getBacklinksForDoc !== undefined;
 	const out: ResolvedHostScalar[] = [];
@@ -429,7 +428,7 @@ export function resolveQueryScalarValues(
 			needsBacklinks && doc.backlinks === undefined
 				? { ...doc, backlinks: getBacklinksForDoc(doc) }
 				: doc;
-		const res = resolveThisReference(effectiveDoc, segments);
+		const res = resolveThisReference(effectiveDoc, segments, getTreeOrderRank);
 		if (res.resolved) {
 			for (let j = 0; j < res.values.length; j++) {
 				out.push(res.values[j]!);
