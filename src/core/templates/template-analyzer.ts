@@ -19,7 +19,7 @@ import {
 import { classifyQuerySyntaxTokenKind } from './query-syntax-tokens';
 import { scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import { parseRhizomeTemplatePass1ForAnalysis } from './template-engine';
-import { collectOuterTemplateExpressionLints } from './template-expr-linter';
+import { appendUniqueOuterTemplateExpressionLints } from './template-expr-linter';
 import type { ExtractedQueryBlock, TemplateDiagnosticCode, TemplateFolderConfig } from './types';
 
 /**
@@ -638,7 +638,7 @@ export function analyzeRhizomeCodeBlock(
 		scanOuterLiquidRegion(source, outerCursor, source.length, rawTokens, inOpenScript);
 	}
 
-	collectOuterTemplateExpressionLints(templates, source, config, rawDiags);
+	appendUniqueOuterTemplateExpressionLints(templates, source, config, rawDiags);
 
 	if (dagInputs.length > 0) {
 		const dagAnalysis = analyzeQueryDependencyDag(dagInputs);

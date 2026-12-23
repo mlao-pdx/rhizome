@@ -46,7 +46,9 @@ const SYSTEM_COLLECTION_NAMES: ReadonlySet<string> = new Set([
 export function getExprPostfix(valTok: unknown): readonly Token[] {
 	if (!valTok || typeof valTok !== 'object') return [];
 	const initial = (valTok as { initial?: PostfixCarrier }).initial;
-	return initial?.postfix ?? [];
+	if (initial?.postfix) return initial.postfix;
+	const innerTok = (valTok as { token?: { initial?: PostfixCarrier } }).token;
+	return innerTok?.initial?.postfix ?? [];
 }
 
 export function classifyOperandStaticInfo(

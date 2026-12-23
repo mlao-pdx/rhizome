@@ -1,14 +1,13 @@
-import { Temporal } from '@js-temporal/polyfill';
 import { Drop } from 'liquidjs';
 import { MS_PER_DAY, MS_PER_MINUTE, MS_PER_SECOND } from '../search/duration-algebra';
-import { wallClockToUtcMs } from '../search/temporal-shift';
-import type { DateInterval } from '../search/types';
-import { formatEpochMsAtGrain, TemporalDrop, type DisplayGrain } from '../templates/temporal-drop';
+import { TemporalDrop } from '../templates/temporal-drop';
 import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import {
+	formatUncertainCompactNumber,
 	UNCERTAIN_DROP_BRAND_SYMBOL,
 	UncertainDuration,
 	UncertainNumber,
+	type UncertainNumberFormatDescriptor,
 } from './uncertain-continuous-drops';
 import {
 	computeSampleMean,
@@ -17,35 +16,9 @@ import {
 	type UncertainLeafSource,
 } from './uncertain-provenance';
 import type { UncertainTemporalGrain } from './uncertain-spec';
+import { snapTemporalInstantToInterval } from './uncertain-temporal-ops';
 
-export function snapTemporalInstantToInterval(
-	epochMs: number,
-	grain: UncertainTemporalGrain,
-	timeZone: string,
-): DateInterval {
-	const roundedMs = Math.round(epochMs);
-	if (grain === 'day') {
-		const zdt = Temporal.Instant.fromEpochMilliseconds(roundedMs).toZonedDateTimeISO(timeZone);
-		const pd = zdt.toPlainDate();
-		const nextPd = pd.add({ days: 1 });
-		const start = wallClockToUtcMs(pd.year, pd.month, pd.day, 0, 0, 0, 0, timeZone);
-		const end = wallClockToUtcMs(nextPd.year, nextPd.month, nextPd.day, 0, 0, 0, 0, timeZone);
-		return Object.freeze({
-			start,
-			end,
-			grain: 'day',
-			raw: formatEpochMsAtGrain(start, 'day', timeZone),
-		});
-	}
-	const width = grain === 'ms' ? 1 : grain === 'second' ? MS_PER_SECOND : MS_PER_MINUTE;
-	const snapped = width === 1 ? roundedMs : Math.round(roundedMs / width) * width;
-	return Object.freeze({
-		start: snapped,
-		end: snapped + width,
-		grain,
-		raw: formatEpochMsAtGrain(snapped, grain as DisplayGrain, timeZone),
-	});
-}
+export { snapTemporalInstantToInterval };
 
 /**
  * Lifted `N = 2,000`-scenario half-open temporal window distribution `[startMs[i], endMs[i])`.
@@ -245,6 +218,8 @@ export class UncertainNumericInterval extends Drop {
 	public readonly lowSamples: Float64Array;
 	public readonly highSamples: Float64Array;
 	public readonly isPercent: boolean;
+	public readonly quantumPrecision: number | null;
+	public readonly numberFormat: UncertainNumberFormatDescriptor | null;
 	public readonly sources: readonly UncertainLeafSource[];
 	private startCache: UncertainNumber | null = null;
 	private endCache: UncertainNumber | null = null;
@@ -255,6 +230,8 @@ export class UncertainNumericInterval extends Drop {
 		highSamples: Float64Array,
 		options?: {
 			readonly isPercent?: boolean;
+			readonly quantumPrecision?: number | null;
+			readonly numberFormat?: UncertainNumberFormatDescriptor | null;
 			readonly sources?: readonly UncertainLeafSource[];
 		},
 	) {
@@ -262,6 +239,8 @@ export class UncertainNumericInterval extends Drop {
 		this.lowSamples = lowSamples;
 		this.highSamples = highSamples;
 		this.isPercent = options?.isPercent ?? false;
+		this.quantumPrecision = options?.quantumPrecision ?? null;
+		this.numberFormat = options?.numberFormat ?? null;
 		this.sources = options?.sources ?? Object.freeze([]);
 	}
 
@@ -269,6 +248,8 @@ export class UncertainNumericInterval extends Drop {
 		if (!this.startCache) {
 			this.startCache = new UncertainNumber(this.lowSamples, {
 				isPercent: this.isPercent,
+				quantumPrecision: this.quantumPrecision,
+				numberFormat: this.numberFormat,
 				sources: this.sources,
 			});
 		}
@@ -279,6 +260,8 @@ export class UncertainNumericInterval extends Drop {
 		if (!this.endCache) {
 			this.endCache = new UncertainNumber(this.highSamples, {
 				isPercent: this.isPercent,
+				quantumPrecision: this.quantumPrecision,
+				numberFormat: this.numberFormat,
 				sources: this.sources,
 			});
 		}
@@ -294,6 +277,8 @@ export class UncertainNumericInterval extends Drop {
 			}
 			this.durationCache = new UncertainNumber(diff, {
 				isPercent: this.isPercent,
+				quantumPrecision: this.quantumPrecision,
+				numberFormat: this.numberFormat,
 				sources: this.sources,
 			});
 		}
@@ -316,8 +301,15 @@ export class UncertainNumericInterval extends Drop {
 		return this;
 	}
 
+	public formatScalarValue(val: number): string {
+		if (this.numberFormat !== null) {
+			return this.numberFormat.format(val === 0 ? 0 : val);
+		}
+		return formatUncertainCompactNumber(val, this.isPercent, this.quantumPrecision);
+	}
+
 	public override toString(): string {
-		return `${String(this.start.p5)} .. ${String(this.end.p95)}`;
+		return `${this.formatScalarValue(this.start.p5)} .. ${this.formatScalarValue(this.end.p95)}`;
 	}
 
 	public override liquidMethodMissing(): undefined {

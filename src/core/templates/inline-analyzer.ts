@@ -239,6 +239,27 @@ export function analyzeInlineRhizomeSpan(
 					: {}),
 			}),
 		);
+	} else {
+		for (const d of parsed.compiled.percentAdditionWarnings) {
+			const mappedStart = mapExprOffsetToRaw(exprOffsets, d.startOffset);
+			const rawStart = Math.max(0, Math.min(rawInterior.length - 1, mappedStart));
+			const rawEnd = Math.min(
+				rawInterior.length,
+				Math.max(rawStart + 1, mapExprOffsetToRaw(exprOffsets, d.endOffset)),
+			);
+			const clampedSpan = offsetRangeToSourceSpan(rawInterior, rawStart, rawEnd);
+			rawDiags.push(
+				Object.freeze({
+					startOffset: clampedSpan.startOffset,
+					endOffset: clampedSpan.endOffset,
+					code: d.code,
+					severity: d.severity,
+					issue: d.issue,
+					hint: d.hint,
+					span: clampedSpan,
+				}),
+			);
+		}
 	}
 
 	for (const qRef of scanUnquotedQueryReferences(expr)) {

@@ -21,8 +21,10 @@ import {
 } from './render-limits';
 import { markInlineSyncTokenizer } from './rhizome-kernel-patches';
 import { resolveSyncValueNoPromise } from './rhizome-sync-eval';
+import type { CodeBlockDiagnosticSpan } from './template-analyzer';
 import { buildRhizomeTemplateContext, HOST_QUERY_KEY } from './template-context';
 import { extractLiquidErrorDiagnostic } from './template-engine';
+import { collectOuterTemplateExpressionLints } from './template-expr-linter';
 import { readTemplateTargetState } from './template-target-state';
 import {
 	createRhizomeLiquidOperators,
@@ -79,6 +81,7 @@ export interface ExtractedInlineExpression {
 export interface CompiledInlineExpression {
 	readonly expr: string;
 	readonly templates: readonly [Template];
+	readonly percentAdditionWarnings: readonly CodeBlockDiagnosticSpan[];
 }
 
 /**
@@ -298,15 +301,11 @@ export function parseInlineRhizomeExpression(
 
 	if (customLiquid === undefined) {
 		const cached = compiledInlineCache.get(expr);
-		if (cached !== undefined) {
-			return Object.freeze({ ok: true, compiled: cached });
-		}
+		if (cached !== undefined) return Object.freeze({ ok: true, compiled: cached });
 	}
 
 	const precheckDiag = precheckInlineExpressionSyntaxDiag(expr);
-	if (precheckDiag !== null) {
-		return Object.freeze({ ok: false, diagnostic: precheckDiag });
-	}
+	if (precheckDiag !== null) return Object.freeze({ ok: false, diagnostic: precheckDiag });
 
 	const liquid = customLiquid ?? getInlineLiquidInstance();
 	try {
@@ -332,13 +331,15 @@ export function parseInlineRhizomeExpression(
 			);
 		}
 		const tpl = new InlineValueTemplate(filteredToken, liquid);
+		const templates = Object.freeze([tpl] as const);
+		const percentLints: CodeBlockDiagnosticSpan[] = [];
+		collectOuterTemplateExpressionLints(templates, expr, null, percentLints);
 		const compiled: CompiledInlineExpression = Object.freeze({
 			expr,
-			templates: Object.freeze([tpl] as const),
+			templates,
+			percentAdditionWarnings: Object.freeze(percentLints),
 		});
-		if (customLiquid === undefined) {
-			compiledInlineCache.set(expr, compiled);
-		}
+		if (customLiquid === undefined) compiledInlineCache.set(expr, compiled);
 		return Object.freeze({ ok: true, compiled });
 	} catch (err: unknown) {
 		const diag = extractLiquidErrorDiagnostic(
@@ -363,9 +364,7 @@ export function evaluateInlineRhizomeExpression(
 	customLiquid?: Liquid,
 ): InlineEvaluationResult {
 	const parsed = parseInlineRhizomeExpression(expr, customLiquid);
-	if (!parsed.ok) {
-		return parsed;
-	}
+	if (!parsed.ok) return parsed;
 
 	const liquid = customLiquid ?? getInlineLiquidInstance();
 	const activeBudget = resolveTemplateRenderBudget(runtimeContext);

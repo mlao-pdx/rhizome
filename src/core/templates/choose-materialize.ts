@@ -6,6 +6,7 @@ import {
 	toMeanDurationMs,
 } from '@core/search';
 import {
+	applyDecimalRound,
 	mergeUncertainLeafSources,
 	UNCERTAIN_SCENARIO_COUNT,
 	UncertainBoolean,
@@ -122,6 +123,17 @@ export function muxUncertainChooseBranches(
 	}
 
 	// Numeric interval branch muxing
+	const mergeMuxedQuantum = (
+		a: { readonly q: number | null; readonly crispVals: readonly number[] | null },
+		b: { readonly q: number | null; readonly crispVals: readonly number[] | null },
+	): number | null => {
+		const fits = (vals: readonly number[], q: number) =>
+			vals.every((v) => Math.abs(applyDecimalRound(v, q) - v) <= 1e-12);
+		if (a.q !== null && b.q !== null) return Math.max(a.q, b.q);
+		if (a.q !== null && b.crispVals !== null && fits(b.crispVals, a.q)) return a.q;
+		if (b.q !== null && a.crispVals !== null && fits(a.crispVals, b.q)) return b.q;
+		return null;
+	};
 	const asNumInt = (v: unknown) => {
 		if (v instanceof UncertainNumericInterval) {
 			return {
@@ -130,6 +142,9 @@ export function muxUncertainChooseBranches(
 				cLo: 0,
 				cHi: 0,
 				pct: v.isPercent,
+				q: v.quantumPrecision,
+				fmt: v.numberFormat,
+				crispVals: null,
 				src: v.sources,
 			};
 		}
@@ -140,6 +155,9 @@ export function muxUncertainChooseBranches(
 				cLo: v.low,
 				cHi: v.high,
 				pct: false,
+				q: null,
+				fmt: null,
+				crispVals: [v.low, v.high],
 				src: Object.freeze([]),
 			};
 		}
@@ -170,6 +188,11 @@ export function muxUncertainChooseBranches(
 			);
 			return new UncertainNumericInterval(lo, hi, {
 				isPercent: iT.pct && iF.pct,
+				quantumPrecision: mergeMuxedQuantum(iT, iF),
+				numberFormat:
+					iT.fmt && iF.fmt && iT.fmt.filterSuffix === iF.fmt.filterSuffix
+						? iT.fmt
+						: (iT.fmt ?? iF.fmt),
 				sources,
 			});
 		}
@@ -250,11 +273,28 @@ export function muxUncertainChooseBranches(
 	// Numeric branch muxing
 	const asNum = (v: unknown) => {
 		if (v instanceof UncertainNumber) {
-			return { s: v.samples, c: 0, pct: v.isPercent, src: v.sources };
+			return {
+				s: v.samples,
+				c: 0,
+				pct: v.isPercent,
+				q: v.quantumPrecision,
+				fmt: v.numberFormat,
+				crispVals: null,
+				src: v.sources,
+			};
 		}
 		const n = parseFiniteRangeNumber(v);
 		if (n !== null) {
-			return { s: null, c: n === 0 ? 0 : n, pct: false, src: Object.freeze([]) };
+			const norm = n === 0 ? 0 : n;
+			return {
+				s: null,
+				c: norm,
+				pct: false,
+				q: null,
+				fmt: null,
+				crispVals: [norm],
+				src: Object.freeze([]),
+			};
 		}
 		return null;
 	};
@@ -271,6 +311,11 @@ export function muxUncertainChooseBranches(
 		);
 		return new UncertainNumber(out, {
 			isPercent: nT.pct && nF.pct,
+			quantumPrecision: mergeMuxedQuantum(nT, nF),
+			numberFormat:
+				nT.fmt && nF.fmt && nT.fmt.filterSuffix === nF.fmt.filterSuffix
+					? nT.fmt
+					: (nT.fmt ?? nF.fmt),
 			sources,
 		});
 	}

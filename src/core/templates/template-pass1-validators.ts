@@ -16,6 +16,7 @@ import {
 	type ReadonlyQueryTagEnvironment,
 } from './query-tag';
 import { extractLiquidErrorDiagnostic } from './template-error-formatting';
+import { collectPercentAdditionPass1Warnings } from './template-expr-linter';
 import type { TemplateDiagnosticCode, TemplateFolderConfig } from './types';
 
 export interface InspectableTag {
@@ -192,6 +193,7 @@ export function parseAndValidateRoot(
 		validateDirectInteractiveTagsNotInLoop(source, env, templates, null, false);
 		validateNoTargetTagWithPinnedFrom(source, env, templates, null, options?.fromPath);
 		validateExportImportRootPass1(source, env, templates);
+		collectPercentAdditionPass1Warnings(templates, source, env, null);
 	} catch (err: unknown) {
 		env.diagnostics.push(
 			extractLiquidErrorDiagnostic(

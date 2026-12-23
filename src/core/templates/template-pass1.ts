@@ -12,6 +12,7 @@ import { validateVisitedTreeContractsPass1 } from './partial-param-validator';
 import { validateQueriesNotInLoop } from './query-partitioner';
 import { createQueryTagEnvironment } from './query-tag';
 import { hasFatalTemplateDiagnostics } from './template-error-formatting';
+import { collectPercentAdditionPass1Warnings } from './template-expr-linter';
 import {
 	freezeParsedRhizomeTemplate,
 	getInFileChildTemplates,
@@ -188,6 +189,16 @@ async function walkTemplateTreePass1(
 					childTemplates,
 					resolvedChildFile,
 					fromPath,
+				);
+				const childSource =
+					parsed.env.fileSources.get(resolvedChildFile) ??
+					childTemplates[0]?.token?.input ??
+					'';
+				collectPercentAdditionPass1Warnings(
+					childTemplates,
+					childSource,
+					parsed.env,
+					resolvedChildFile,
 				);
 				await walkTemplateTreePass1(
 					rootSource,

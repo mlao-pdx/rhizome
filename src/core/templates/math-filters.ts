@@ -1,4 +1,9 @@
-import { UNCERTAIN_SCENARIO_COUNT, UncertainNumber } from '@core/uncertain';
+import {
+	applyDecimalRound,
+	UNCERTAIN_SCENARIO_COUNT,
+	UncertainNumber,
+	UncertainNumericInterval,
+} from '@core/uncertain';
 import type { Context, Liquid } from 'liquidjs';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import {
@@ -93,13 +98,65 @@ for (const reducerName of ['sum', 'avg', 'min', 'max'] as const) {
 	});
 }
 
-function mapUncertainSamples(u: UncertainNumber, fn: (x: number) => number): UncertainNumber {
+function mapUncertainSamples(
+	u: UncertainNumber,
+	fn: (x: number) => number,
+	quantumPrecision: number | null,
+): UncertainNumber {
 	const out = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
 	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 		const v = fn(u.samples[i]!);
 		out[i] = v === 0 ? 0 : v;
 	}
-	return new UncertainNumber(out, { isPercent: u.isPercent, sources: u.sources });
+	return new UncertainNumber(out, {
+		isPercent: u.isPercent,
+		quantumPrecision,
+		numberFormat: u.numberFormat,
+		sources: u.sources,
+	});
+}
+
+function mapMonotoneIntervalSamples(
+	u: UncertainNumericInterval,
+	fn: (x: number) => number,
+	quantumPrecision: number | null,
+): UncertainNumericInterval {
+	const lo = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+	const hi = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+		const a = fn(u.lowSamples[i]!);
+		const b = fn(u.highSamples[i]!);
+		const normA = a === 0 ? 0 : a;
+		const normB = b === 0 ? 0 : b;
+		lo[i] = normA <= normB ? normA : normB;
+		hi[i] = normA <= normB ? normB : normA;
+	}
+	return new UncertainNumericInterval(lo, hi, {
+		isPercent: u.isPercent,
+		quantumPrecision,
+		numberFormat: u.numberFormat,
+		sources: u.sources,
+	});
+}
+
+function mapAbsIntervalSamples(u: UncertainNumericInterval): UncertainNumericInterval {
+	const lo = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+	const hi = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+		const l = u.lowSamples[i]!;
+		const h = u.highSamples[i]!;
+		const absL = Math.abs(l);
+		const absH = Math.abs(h);
+		const maxAbs = Math.max(absL, absH);
+		lo[i] = l <= 0 && h >= 0 ? 0 : Math.min(absL, absH);
+		hi[i] = maxAbs === 0 ? 0 : maxAbs;
+	}
+	return new UncertainNumericInterval(lo, hi, {
+		isPercent: u.isPercent,
+		quantumPrecision: u.quantumPrecision,
+		numberFormat: u.numberFormat,
+		sources: u.sources,
+	});
 }
 
 /**
@@ -108,47 +165,45 @@ function mapUncertainSamples(u: UncertainNumber, fn: (x: number) => number): Unc
 export const roundFilter = markStructuredEagerFilter(function roundFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
-): number | UncertainNumber | null {
+): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
 	const rawPrec = args.positional.length > 0 ? parseFiniteRangeNumber(args.positional[0]) : 0;
 	const prec = rawPrec !== null ? Math.max(-100, Math.min(100, Math.trunc(rawPrec))) : 0;
-	const applyRound = (n: number): number => {
-		if (prec === 0) return Math.round(n);
-		if (prec > 0) {
-			const factor = 10 ** prec;
-			return Math.round(n * factor) / factor;
-		}
-		const divisor = 10 ** -prec;
-		return Math.round(n / divisor) * divisor;
-	};
-	if (u instanceof UncertainNumber) return mapUncertainSamples(u, applyRound);
+	const applyRound = (n: number): number => applyDecimalRound(n, prec);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, applyRound, prec);
+	if (u instanceof UncertainNumericInterval) {
+		return mapMonotoneIntervalSamples(u, applyRound, prec);
+	}
 	const num = parseFiniteRangeNumber(u);
 	return num === null ? null : normalizeMathZero(applyRound(num));
 });
 
 export const floorFilter = markStructuredEagerFilter(function floorFilterImpl(
 	value: unknown,
-): number | UncertainNumber | null {
+): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
-	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.floor);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.floor, 0);
+	if (u instanceof UncertainNumericInterval) return mapMonotoneIntervalSamples(u, Math.floor, 0);
 	const num = parseFiniteRangeNumber(u);
 	return num === null ? null : normalizeMathZero(Math.floor(num));
 });
 
 export const ceilFilter = markStructuredEagerFilter(function ceilFilterImpl(
 	value: unknown,
-): number | UncertainNumber | null {
+): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
-	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.ceil);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.ceil, 0);
+	if (u instanceof UncertainNumericInterval) return mapMonotoneIntervalSamples(u, Math.ceil, 0);
 	const num = parseFiniteRangeNumber(u);
 	return num === null ? null : normalizeMathZero(Math.ceil(num));
 });
 
 export const absFilter = markStructuredEagerFilter(function absFilterImpl(
 	value: unknown,
-): number | UncertainNumber | null {
+): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
-	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.abs);
+	if (u instanceof UncertainNumber) return mapUncertainSamples(u, Math.abs, u.quantumPrecision);
+	if (u instanceof UncertainNumericInterval) return mapAbsIntervalSamples(u);
 	const num = parseFiniteRangeNumber(u);
 	return num === null ? null : normalizeMathZero(Math.abs(num));
 });
@@ -156,7 +211,7 @@ export const absFilter = markStructuredEagerFilter(function absFilterImpl(
 export const clampFilter = markStructuredEagerFilter(function clampFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
-): number | UncertainNumber | null {
+): number | UncertainNumber | UncertainNumericInterval | null {
 	const rawMin = args.named.get('min');
 	const rawMax = args.named.get('max');
 	const minVal = rawMin !== undefined ? parseFiniteRangeNumber(rawMin) : null;
@@ -169,7 +224,18 @@ export const clampFilter = markStructuredEagerFilter(function clampFilterImpl(
 		return n;
 	};
 	const u = unwrapLiquidValue(value);
-	if (u instanceof UncertainNumber) return mapUncertainSamples(u, applyClamp);
+	const boundsKeepQuantum = (q: number | null): number | null => {
+		if (q === null) return null;
+		const matchesQ = (b: number | null): boolean =>
+			b === null || Math.abs(applyDecimalRound(b, q) - b) <= 1e-12;
+		return matchesQ(minVal) && matchesQ(maxVal) ? q : null;
+	};
+	if (u instanceof UncertainNumber) {
+		return mapUncertainSamples(u, applyClamp, boundsKeepQuantum(u.quantumPrecision));
+	}
+	if (u instanceof UncertainNumericInterval) {
+		return mapMonotoneIntervalSamples(u, applyClamp, boundsKeepQuantum(u.quantumPrecision));
+	}
 	const num = parseFiniteRangeNumber(u);
 	return num === null ? null : normalizeMathZero(applyClamp(num));
 });

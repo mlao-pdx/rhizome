@@ -46,7 +46,12 @@ export function cloneUncertainDropWithSources(
 ): AnyUncertainDrop {
 	let cloned: AnyUncertainDrop;
 	if (drop instanceof UncertainNumber) {
-		cloned = new UncertainNumber(drop.samples, { isPercent: drop.isPercent, sources });
+		cloned = new UncertainNumber(drop.samples, {
+			isPercent: drop.isPercent,
+			quantumPrecision: drop.quantumPrecision,
+			numberFormat: drop.numberFormat,
+			sources,
+		});
 	} else if (drop instanceof UncertainDuration) {
 		cloned = new UncertainDuration(drop.samples, drop.grain, {
 			displayGrain: drop.displayGrain,
@@ -66,6 +71,8 @@ export function cloneUncertainDropWithSources(
 	} else if (drop instanceof UncertainNumericInterval) {
 		cloned = new UncertainNumericInterval(drop.lowSamples, drop.highSamples, {
 			isPercent: drop.isPercent,
+			quantumPrecision: drop.quantumPrecision,
+			numberFormat: drop.numberFormat,
 			sources,
 		});
 	} else {

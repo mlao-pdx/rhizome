@@ -1,5 +1,10 @@
 import { BoundedLruMap } from '@core/cache/bounded-lru-map';
-import { UncertainNumber } from '@core/uncertain';
+import {
+	UNCERTAIN_SKETCH_META_SYMBOL,
+	UncertainNumber,
+	type UncertainNumberFormatDescriptor,
+	UncertainNumericInterval,
+} from '@core/uncertain';
 import { evalQuotedToken, TypeGuards } from 'liquidjs';
 import { resolveSafeLocale } from './duration-intl';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
@@ -163,6 +168,20 @@ registerFilterPass1Validator('number', (args, _name, err) => {
 	}
 });
 
+function serializeNumberFilterSuffix(
+	decimals: number | undefined,
+	style: NumberFormatStyleOption | undefined,
+	currency: string | undefined,
+	signDisplay: NumberFormatSignOption,
+): string {
+	const parts: string[] = [];
+	if (decimals !== undefined) parts.push(String(decimals));
+	if (style !== undefined) parts.push(`style: ${JSON.stringify(style)}`);
+	if (currency !== undefined) parts.push(`currency: ${JSON.stringify(currency)}`);
+	if (signDisplay !== 'auto') parts.push(`sign: ${JSON.stringify(signDisplay)}`);
+	return parts.length === 0 ? ' | number' : ` | number: ${parts.join(', ')}`;
+}
+
 /**
  * `@language`-localized numeric formatting filter:
  * `val | number [: <DecimalsExpr>, style: "decimal" | "percent" | "compact", currency: <Expr>, sign: "auto" | "always"]`.
@@ -171,10 +190,12 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
-): string | null {
+): string | UncertainNumber | UncertainNumericInterval | null {
 	checkFilterRenderLimit(this);
 	const uVal = unwrapLiquidValue(value);
-	const isUnc = uVal instanceof UncertainNumber;
+	const isUncNum = uVal instanceof UncertainNumber;
+	const isUncInt = uVal instanceof UncertainNumericInterval;
+	const isUnc = isUncNum || isUncInt;
 	const num = isUnc ? 0 : parseFiniteRangeNumber(uVal);
 	if (!isUnc && num === null) {
 		return null;
@@ -245,7 +266,11 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 	}
 
 	const intlStyle: 'decimal' | 'percent' | 'currency' =
-		currency !== undefined ? 'currency' : style === 'percent' ? 'percent' : 'decimal';
+		currency !== undefined
+			? 'currency'
+			: style === 'percent' || (isUnc && uVal.isPercent && style === undefined)
+				? 'percent'
+				: 'decimal';
 	const notation: 'standard' | 'compact' = style === 'compact' ? 'compact' : 'standard';
 	const locale = resolveSafeLocale(readContextLanguage(getFilterContext(this)));
 	const formatter = getCachedNumberFormatter(
@@ -256,9 +281,36 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 		signDisplay,
 		decimals,
 	);
-	const formatted = isUnc
-		? `${formatter.format(uVal.p5 === 0 ? 0 : uVal.p5)} .. ${formatter.format(uVal.p95 === 0 ? 0 : uVal.p95)}`
-		: formatter.format(normalizedNum);
+	if (isUnc) {
+		const descriptor: UncertainNumberFormatDescriptor = Object.freeze({
+			format: (n: number) => formatter.format(n === 0 ? 0 : n),
+			filterSuffix: serializeNumberFilterSuffix(decimals, style, currency, signDisplay),
+		});
+		const cloned = isUncNum
+			? new UncertainNumber(uVal.samples, {
+					isPercent: uVal.isPercent,
+					quantumPrecision: uVal.quantumPrecision,
+					numberFormat: descriptor,
+					sources: uVal.sources,
+				})
+			: new UncertainNumericInterval(uVal.lowSamples, uVal.highSamples, {
+					isPercent: uVal.isPercent,
+					quantumPrecision: uVal.quantumPrecision,
+					numberFormat: descriptor,
+					sources: uVal.sources,
+				});
+		const sketchMeta = (uVal as unknown as Record<PropertyKey, unknown>)[
+			UNCERTAIN_SKETCH_META_SYMBOL
+		];
+		if (sketchMeta !== undefined) {
+			Object.defineProperty(cloned, UNCERTAIN_SKETCH_META_SYMBOL, {
+				value: sketchMeta,
+				enumerable: false,
+			});
+		}
+		return cloned;
+	}
+	const formatted = formatter.format(normalizedNum);
 	checkFilterOutputSize(formatted.length, this);
 	return formatted;
 });

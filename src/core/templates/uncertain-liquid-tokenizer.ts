@@ -264,5 +264,15 @@ export function readUncertainLiteralToken(tokenizer: Tokenizer): UncertainLitera
 		pctFlags,
 		raw,
 	});
-	return new UncertainLiteralToken(expr, innerTokens, input, begin, closeIdx + 1, tokenizer.file);
+	const isPctDist =
+		innerTokens.length > 0 && allToks.every((t, idx) => t === null || pctFlags[idx] === true);
+	return new UncertainLiteralToken(
+		expr,
+		innerTokens,
+		input,
+		begin,
+		closeIdx + 1,
+		tokenizer.file,
+		isPctDist,
+	);
 }

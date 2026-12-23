@@ -43,6 +43,10 @@ export * from './ast-lowering';
 export * from './parser';
 export * from './validator';
 export * from './linter';
+export {
+	buildPercentAdditionWarningCopy,
+	type PercentAdditionWarningCopy,
+} from './linter-percent-addition';
 export * from './compiler';
 export * from './graph-evaluator';
 export * from './execution-plan';

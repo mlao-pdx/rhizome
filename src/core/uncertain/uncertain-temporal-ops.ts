@@ -1,25 +1,56 @@
+import { Temporal } from '@js-temporal/polyfill';
 import {
 	detectIntervalClockGrain,
 	type DurationSpanValue,
 	durationSpanToShiftSteps,
 	getInstantCalendarInfo,
 	MS_PER_DAY,
+	MS_PER_MINUTE,
+	MS_PER_SECOND,
 	toMeanDurationMs,
 } from '../search/duration-algebra';
 import {
 	type CalendarShiftMemo,
 	MAX_SAFE_EPOCH_MS,
 	shiftDateIntervalBySteps,
+	wallClockToUtcMs,
 } from '../search/temporal-shift';
 import type { DateInterval } from '../search/types';
+import { formatEpochMsAtGrain, type DisplayGrain } from '../templates/temporal-drop';
 import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import { UncertainDuration } from './uncertain-continuous-drops';
-import {
-	snapTemporalInstantToInterval,
-	UncertainTemporalInterval,
-} from './uncertain-interval-drops';
+import { UncertainTemporalInterval } from './uncertain-interval-drops';
 import { mergeUncertainLeafSources } from './uncertain-provenance';
 import type { UncertainTemporalGrain } from './uncertain-spec';
+
+export function snapTemporalInstantToInterval(
+	epochMs: number,
+	grain: UncertainTemporalGrain,
+	timeZone: string,
+): DateInterval {
+	const roundedMs = Math.round(epochMs);
+	if (grain === 'day') {
+		const zdt = Temporal.Instant.fromEpochMilliseconds(roundedMs).toZonedDateTimeISO(timeZone);
+		const pd = zdt.toPlainDate();
+		const nextPd = pd.add({ days: 1 });
+		const start = wallClockToUtcMs(pd.year, pd.month, pd.day, 0, 0, 0, 0, timeZone);
+		const end = wallClockToUtcMs(nextPd.year, nextPd.month, nextPd.day, 0, 0, 0, 0, timeZone);
+		return Object.freeze({
+			start,
+			end,
+			grain: 'day',
+			raw: formatEpochMsAtGrain(start, 'day', timeZone),
+		});
+	}
+	const width = grain === 'ms' ? 1 : grain === 'second' ? MS_PER_SECOND : MS_PER_MINUTE;
+	const snapped = width === 1 ? roundedMs : Math.round(roundedMs / width) * width;
+	return Object.freeze({
+		start: snapped,
+		end: snapped + width,
+		grain,
+		raw: formatEpochMsAtGrain(snapped, grain as DisplayGrain, timeZone),
+	});
+}
 
 export function finerTemporalGrain(
 	a: UncertainTemporalGrain,

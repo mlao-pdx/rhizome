@@ -1,6 +1,6 @@
 import { parseComparisonOperator, type ResolvedEngineConfig } from '@core/search';
 import { Tag, TypeGuards, type Template, type Token, type ValueToken } from 'liquidjs';
-import { offsetRangeToSourceSpan } from './query-tag';
+import { offsetRangeToSourceSpan, type QueryTagEnvironment } from './query-tag';
 import { RHIZOME_PARSED_ARGS_SYMBOL, type ParsedArgList } from './rhizome-arg-parser';
 import type { OperatorTokenShape } from './rhizome-operator-tokens';
 import type { CodeBlockDiagnosticSpan } from './template-analyzer';
@@ -12,6 +12,10 @@ import {
 	type CompareOccurrence,
 	type PostfixCarrier,
 } from './template-expr-operand-info';
+import {
+	emitPercentAdditionStaticLint,
+	resolveTagArgsSliceBaseOffset,
+} from './template-percent-lint';
 
 interface EpistemicOccurrence {
 	readonly lhsTok: Token;
@@ -125,8 +129,9 @@ interface FilterTokenLike {
 function inspectFilterCarrierFilters(
 	filters: readonly unknown[] | undefined,
 	source: string,
-	config: ResolvedEngineConfig,
+	config: ResolvedEngineConfig | null,
 	out: CodeBlockDiagnosticSpan[],
+	baseOffset = 0,
 ): void {
 	if (!Array.isArray(filters)) return;
 	for (const rawF of filters) {
@@ -139,12 +144,13 @@ function inspectFilterCarrierFilters(
 		const parsedArgs = fTok[RHIZOME_PARSED_ARGS_SYMBOL];
 		if (parsedArgs) {
 			for (const pos of parsedArgs.positional)
-				inspectValueLike(pos.expr, source, config, out);
-			for (const nam of parsedArgs.named) inspectValueLike(nam.expr, source, config, out);
+				inspectValueLike(pos.expr, source, config, out, baseOffset);
+			for (const nam of parsedArgs.named)
+				inspectValueLike(nam.expr, source, config, out, baseOffset);
 		} else if (Array.isArray(fTok.args)) {
 			for (const arg of fTok.args) {
 				const valArg: unknown = Array.isArray(arg) ? arg[1] : arg;
-				if (valArg) inspectValueLike(valArg, source, config, out);
+				if (valArg) inspectValueLike(valArg, source, config, out, baseOffset);
 			}
 		}
 	}
@@ -153,8 +159,9 @@ function inspectFilterCarrierFilters(
 function inspectRpnExpression(
 	postfix: readonly Token[],
 	source: string,
-	config: ResolvedEngineConfig,
+	config: ResolvedEngineConfig | null,
 	out: CodeBlockDiagnosticSpan[],
+	baseOffset = 0,
 ): void {
 	if (postfix.length === 0) return;
 	const stack: RpnNode[] = [];
@@ -194,50 +201,70 @@ function inspectRpnExpression(
 				comparisons.push(cmp);
 				stack.push({ kind: 'cmp', tok, cmp });
 				continue;
+			} else if (opStr === '+' || opStr === '-') {
+				emitPercentAdditionStaticLint(tok, opStr, l.tok, r.tok, source, out, baseOffset);
 			}
 			stack.push({ kind: 'other', tok, children: [l, r] });
 		} else {
 			if (TypeGuards.isFilteredValueToken(tok)) {
 				const nested = getExprPostfix(tok);
 				if (nested.length > 0 && nested !== postfix) {
-					inspectRpnExpression(nested, source, config, out);
+					inspectRpnExpression(nested, source, config, out, baseOffset);
 				}
-				inspectFilterCarrierFilters(tok.filters, source, config, out);
+				inspectFilterCarrierFilters(tok.filters, source, config, out, baseOffset);
 			}
 			stack.push({ kind: 'leaf', tok });
 		}
 	}
 
-	for (const root of stack) walkAndConjunctions(root, source, config, out);
-	for (const cmp of comparisons) emitSingleComparisonStaticLints(cmp, source, config, out);
+	if (config !== null) {
+		for (const root of stack) walkAndConjunctions(root, source, config, out);
+		for (const cmp of comparisons) emitSingleComparisonStaticLints(cmp, source, config, out);
+	}
+}
+
+export function appendUniqueOuterTemplateExpressionLints(
+	templates: readonly Template[] | null,
+	source: string,
+	config: ResolvedEngineConfig,
+	rawDiags: CodeBlockDiagnosticSpan[],
+): void {
+	const lintSpans: CodeBlockDiagnosticSpan[] = [];
+	collectOuterTemplateExpressionLints(templates, source, config, lintSpans);
+	for (const d of lintSpans) {
+		const dup = rawDiags.some(
+			(e) =>
+				e.code === d.code && e.startOffset === d.startOffset && e.endOffset === d.endOffset,
+		);
+		if (!dup) rawDiags.push(d);
+	}
 }
 
 function inspectValueLike(
 	valLike: unknown,
 	source: string,
-	config: ResolvedEngineConfig,
+	config: ResolvedEngineConfig | null,
 	out: CodeBlockDiagnosticSpan[],
+	baseOffset = 0,
 ): void {
 	if (!valLike || typeof valLike !== 'object') return;
 	const directPostfix = (valLike as PostfixCarrier).postfix;
 	if (directPostfix) {
-		inspectRpnExpression(directPostfix, source, config, out);
+		inspectRpnExpression(directPostfix, source, config, out, baseOffset);
 		return;
 	}
 	const postfix = getExprPostfix(valLike);
-	if (postfix.length > 0) inspectRpnExpression(postfix, source, config, out);
-	inspectFilterCarrierFilters(
-		(valLike as { filters?: readonly unknown[] }).filters,
-		source,
-		config,
-		out,
-	);
+	if (postfix.length > 0) inspectRpnExpression(postfix, source, config, out, baseOffset);
+	const filters =
+		(valLike as { filters?: readonly unknown[] }).filters ??
+		(valLike as { token?: { filters?: readonly unknown[] } }).token?.filters;
+	inspectFilterCarrierFilters(filters, source, config, out, baseOffset);
 }
 
 export function collectOuterTemplateExpressionLints(
 	templates: readonly Template[] | null,
 	source: string,
-	config: ResolvedEngineConfig,
+	config: ResolvedEngineConfig | null,
 	out: CodeBlockDiagnosticSpan[],
 ): void {
 	if (!templates) return;
@@ -249,6 +276,7 @@ export function collectOuterTemplateExpressionLints(
 			}
 			if (tpl instanceof Tag) {
 				const tagAny = tpl as unknown as {
+					token?: Tag['token'];
 					arguments?: () => Iterable<unknown>;
 					collection?: unknown;
 					templates?: Template[];
@@ -261,7 +289,16 @@ export function collectOuterTemplateExpressionLints(
 				if (typeof tagAny.arguments === 'function') {
 					try {
 						for (const arg of tagAny.arguments()) {
-							inspectValueLike(arg, source, config, out);
+							const argInput = (arg as { input?: unknown } | null)?.input;
+							const argBase =
+								typeof argInput === 'string'
+									? resolveTagArgsSliceBaseOffset(
+											tagAny.token,
+											argInput,
+											source.length,
+										)
+									: 0;
+							inspectValueLike(arg, source, config, out, argBase);
 						}
 					} catch {
 						// Ignore tags with custom generator arguments
@@ -278,4 +315,35 @@ export function collectOuterTemplateExpressionLints(
 		}
 	};
 	walk(templates);
+}
+
+export function collectPercentAdditionPass1Warnings(
+	templates: readonly Template[] | null,
+	source: string,
+	env: QueryTagEnvironment,
+	file: string | null,
+): void {
+	if (!templates) return;
+	const spans: CodeBlockDiagnosticSpan[] = [];
+	collectOuterTemplateExpressionLints(templates, source, null, spans);
+	for (const d of spans) {
+		if (d.code !== 'WARN_PERCENT_ADDITION') continue;
+		const dup = env.diagnostics.some(
+			(existing) =>
+				existing.code === d.code &&
+				existing.file === file &&
+				existing.span?.startOffset === d.span.startOffset,
+		);
+		if (dup) continue;
+		env.diagnostics.push(
+			Object.freeze({
+				code: d.code,
+				severity: d.severity,
+				issue: d.issue,
+				hint: d.hint,
+				span: d.span,
+				file,
+			}),
+		);
+	}
 }

@@ -3,6 +3,7 @@ import {
 	lintCompareGrainAndNullability,
 	lintConjunctionNullContradictions,
 } from './linter-null-grain';
+import { lintPercentAdditionInScalarExpr } from './linter-percent-addition';
 import type {
 	PredicateNode,
 	QueryScalarExpr,
@@ -163,6 +164,10 @@ export function lintQueryAST(
 
 			case 'PREDICATE': {
 				if (invalidPredicateNodes?.has(node)) return;
+				if (node.predicate.kind === 'compare') {
+					lintPercentAdditionInScalarExpr(node.predicate.lhs, diagnostics);
+					lintPercentAdditionInScalarExpr(node.predicate.rhs, diagnostics);
+				}
 				lintCompareGrainAndNullability(
 					node,
 					collectionCtx,
@@ -208,6 +213,7 @@ export function lintQueryAST(
 				return;
 
 			case 'THRESHOLD_COMPARE':
+				lintPercentAdditionInScalarExpr(node.threshold, diagnostics);
 				traverse(node.condition, collectionCtx);
 				return;
 

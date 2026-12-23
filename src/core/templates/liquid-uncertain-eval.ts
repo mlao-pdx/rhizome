@@ -49,6 +49,8 @@ export function evalUncertainLiquidArith(
 	lVal: unknown,
 	rVal: unknown,
 	ctx: Context,
+	lhsIsPercent = false,
+	rhsIsPercent = false,
 ): AnyUncertainDrop | null {
 	if (op === '%') return null;
 	if (
@@ -90,16 +92,20 @@ export function evalUncertainLiquidArith(
 	const lNum = lVal instanceof UncertainNumber ? lVal : parsePlainArithNum(lVal);
 	const rNum = rVal instanceof UncertainNumber ? rVal : parsePlainArithNum(rVal);
 
+	const pctHints = { lhsIsPercent, rhsIsPercent };
+
 	if (op === '*') {
 		if (lDur && rNum !== null) return multiplyUncertainDuration(lDur, rNum, lang);
 		if (lNum !== null && rDur) return multiplyUncertainDuration(rDur, lNum, lang);
-		if (lNum !== null && rNum !== null) return multiplyUncertainNumbers(lNum, rNum);
+		if (lNum !== null && rNum !== null) return multiplyUncertainNumbers(lNum, rNum, pctHints);
 		return null;
 	}
 	if (op === '/') {
 		if (lDur && rDur) return divideUncertainDurations(lDur, rDur);
 		if (lDur && rNum !== null) return divideUncertainDurationByNumber(lDur, rNum, lang);
-		if (lNum !== null && rNum !== null) return divideUncertainNumbers(lNum, rNum);
+		if (lNum !== null && rNum !== null) {
+			return divideUncertainNumbers(lNum, rNum, '', pctHints);
+		}
 		return null;
 	}
 	if (op === '+') {
@@ -118,7 +124,7 @@ export function evalUncertainLiquidArith(
 				language: lang,
 			});
 		}
-		if (lNum !== null && rNum !== null) return addUncertainNumbers(lNum, rNum, 1);
+		if (lNum !== null && rNum !== null) return addUncertainNumbers(lNum, rNum, 1, pctHints);
 		return null;
 	}
 
@@ -133,7 +139,7 @@ export function evalUncertainLiquidArith(
 	if (lTemp && rTemp && !lDur && !rDur) {
 		return subtractUncertainTemporals(lTemp, rTemp, { timeZone, language: lang });
 	}
-	if (lNum !== null && rNum !== null) return addUncertainNumbers(lNum, rNum, -1);
+	if (lNum !== null && rNum !== null) return addUncertainNumbers(lNum, rNum, -1, pctHints);
 	return null;
 }
 

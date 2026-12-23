@@ -1,5 +1,13 @@
 import type { UncertainSeedTuple } from '@core/uncertain';
-import { Expression, Token, TokenKind, type Context, type Tokenizer } from 'liquidjs';
+import {
+	Drop,
+	Expression,
+	Token,
+	TokenKind,
+	TypeGuards,
+	type Context,
+	type Tokenizer,
+} from 'liquidjs';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
@@ -138,11 +146,30 @@ const PERCENT_LITERAL_RE =
 
 export const PERCENT_TOKEN_SYMBOL = Symbol.for('rhizome.percentLiteralToken');
 
+export class PercentScalarCarrier extends Drop {
+	public readonly numericValue: number;
+
+	public constructor(numericValue: number) {
+		super();
+		this.numericValue = numericValue;
+	}
+
+	public override valueOf(): number {
+		return this.numericValue;
+	}
+
+	public override toString(): string {
+		return String(this.numericValue);
+	}
+}
+
 class PercentLiteralExpression extends Expression {
 	readonly value: number;
+	readonly carrier: PercentScalarCarrier;
 	constructor(value: number) {
 		super([]);
 		this.value = value;
+		this.carrier = new PercentScalarCarrier(value);
 	}
 	override evaluate(): number {
 		return this.value;
@@ -153,7 +180,7 @@ class PercentLiteralExpression extends Expression {
 }
 
 export class PercentLiteralToken extends Token {
-	readonly initial: Expression;
+	readonly initial: PercentLiteralExpression;
 	readonly filters: LiquidFilterToken[] = [];
 	readonly value: number;
 	readonly [PERCENT_TOKEN_SYMBOL] = true;
@@ -163,6 +190,21 @@ export class PercentLiteralToken extends Token {
 		this.value = value;
 		this.initial = new PercentLiteralExpression(value);
 	}
+
+	evaluateAsStepCarrier(): PercentScalarCarrier {
+		return this.initial.carrier;
+	}
+}
+
+export function tryExtractPercentStepCarrier(token: Token): PercentScalarCarrier | undefined {
+	let cur: Token = token;
+	while (!(cur instanceof PercentLiteralToken)) {
+		if (!TypeGuards.isFilteredValueToken(cur) || cur.filters.length > 0) return undefined;
+		const pf = (cur.initial as { postfix?: readonly Token[] }).postfix;
+		if (!pf || pf.length !== 1 || pf[0] === cur) return undefined;
+		cur = pf[0]!;
+	}
+	return cur.evaluateAsStepCarrier();
 }
 
 export function readPercentLiteralToken(tokenizer: Tokenizer): PercentLiteralToken | undefined {

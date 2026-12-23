@@ -2,6 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { not4VL } from '../../src/core/search';
 import {
+	addUncertainNumbers,
 	buildConditionedNumericInterval,
 	calibratePert90,
 	calibrateUniform90,
@@ -13,6 +14,7 @@ import {
 	inverseRegularizedIncompleteBeta,
 	lnBeta,
 	materializeSpecSamples,
+	multiplyUncertainNumbers,
 	regularizedIncompleteBeta,
 	UNCERTAIN_SCENARIO_COUNT,
 	UncertainBoolean,
@@ -236,5 +238,61 @@ describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
 			expect(rendered.ok).toBe(true);
 			expect(rendered.markdown.trim()).toBe('2');
 		}
+	});
+
+	it('uncertain/round-and-percent__quantized-quantiles-and-isPercent-algebra', () => {
+		return assertProperty(
+			'uncertain/round-and-percent__quantized-quantiles-and-isPercent-algebra',
+			fc.property(
+				arbUncertainSpec,
+				fc.integer({ min: -2, max: 3 }),
+				fc.boolean(),
+				fc.boolean(),
+				(spec, prec, lhsPct, rhsPct) => {
+					const base = inflateUncertainSpec(
+						spec,
+						{ kind: 'local', ownerName: 'prop_r', exprOrdinal: 0, hitCount: 0 },
+						{ timeZone: 'UTC', referenceTimeMs: 0 },
+					) as UncertainNumber;
+					const applyRound = (n: number): number => {
+						if (prec === 0) return Math.round(n);
+						if (prec > 0) {
+							const f = 10 ** prec;
+							return Math.round(n * f) / f;
+						}
+						const d = 10 ** -prec;
+						return Math.round(n / d) * d;
+					};
+					const quantizedSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						const v = applyRound(base.samples[i]!);
+						quantizedSamples[i] = v === 0 ? 0 : v;
+					}
+					const qDrop = new UncertainNumber(quantizedSamples, {
+						isPercent: lhsPct,
+						quantumPrecision: prec,
+					});
+					for (const qVal of [qDrop.p5, qDrop.p50, qDrop.p80, qDrop.p95]) {
+						expect(qVal).toBeCloseTo(applyRound(qVal), 10);
+					}
+					expect(qDrop.p5).toBeLessThanOrEqual(qDrop.p50);
+					expect(qDrop.p50).toBeLessThanOrEqual(qDrop.p80);
+					expect(qDrop.p80).toBeLessThanOrEqual(qDrop.p95);
+
+					const lDrop = new UncertainNumber(base.samples, { isPercent: lhsPct });
+					const rDrop = new UncertainNumber(base.samples, { isPercent: rhsPct });
+					expect(addUncertainNumbers(lDrop, rDrop, 1).isPercent).toBe(lhsPct && rhsPct);
+					expect(addUncertainNumbers(lDrop, rDrop, -1).isPercent).toBe(lhsPct && rhsPct);
+					expect(addUncertainNumbers(1, lDrop, 1).isPercent).toBe(lhsPct);
+					expect(addUncertainNumbers(1, lDrop, -1).isPercent).toBe(lhsPct);
+					expect(multiplyUncertainNumbers(lDrop, rDrop).isPercent).toBe(lhsPct && rhsPct);
+					const div = divideUncertainNumbers(lDrop, 2, 'prop_div', {
+						rhsIsPercent: rhsPct,
+					});
+					expect(div).not.toBeNull();
+					expect(div!.isPercent).toBe(lhsPct && !rhsPct);
+				},
+			),
+		);
 	});
 });

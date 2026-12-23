@@ -165,7 +165,9 @@ export function buildTemplateExplainPlanCallout(
 	const templateDiags: readonly TemplateDiagnostic[] = !renderResult.ok
 		? renderResult.diagnostics.filter((d) => !isQueryDiagnosticCode(d.code))
 		: renderResult.diagnostics.filter(
-				(d) => !isQueryDiagnosticCode(d.code) && d.severity === 'warning',
+				(d) =>
+					d.severity === 'warning' &&
+					(!isQueryDiagnosticCode(d.code) || d.code === 'WARN_PERCENT_ADDITION'),
 			);
 	const errorDiags = templateDiags.filter((d) => d.severity === 'error');
 	const warningDiags = templateDiags.filter((d) => d.severity === 'warning');

@@ -40,13 +40,7 @@ function formatDomainScalarAtX(
 	x: number,
 ): string {
 	if (drop instanceof UncertainNumber || drop instanceof UncertainNumericInterval) {
-		const isPct = drop.isPercent;
-		if (isPct) {
-			const pct = Number((x * 100).toPrecision(4));
-			return `${String(pct === 0 ? 0 : pct)}%`;
-		}
-		const rounded = Math.abs(x) >= 100 ? Math.round(x * 10) / 10 : Number(x.toPrecision(4));
-		return String(rounded === 0 ? 0 : rounded);
+		return drop.formatScalarValue(x);
 	}
 	if (drop instanceof UncertainDuration) {
 		const grain = drop.grain === 'day' ? 'day' : drop.displayGrain;
@@ -112,7 +106,12 @@ export function renderOneTimeFrozenPlotBlock(
 
 	const meta = encodeDropToSketchMeta(drop);
 	const unitArg = meta.unit ? `, unit: "${meta.unit}"` : '';
-	return `\`\`\`rhizome\n{{ "${meta.base64}" | dist: "${meta.domain}"${unitArg} | ${plotCall} }}\n\`\`\``;
+	const numPart =
+		(drop instanceof UncertainNumber || drop instanceof UncertainNumericInterval) &&
+		drop.numberFormat !== null
+			? drop.numberFormat.filterSuffix
+			: '';
+	return `\`\`\`rhizome\n{{ "${meta.base64}" | dist: "${meta.domain}"${unitArg}${numPart} | ${plotCall} }}\n\`\`\``;
 }
 
 export function renderReactiveBooleanPlotHtml(

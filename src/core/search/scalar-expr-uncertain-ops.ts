@@ -119,17 +119,26 @@ export function evalUncertainBinaryPair(
 				? coerceOutcomeValueToNumber(rv)
 				: null;
 
+	const pctHints = {
+		lhsIsPercent: lv.kind === 'number' && Boolean(lv.isPercent),
+		rhsIsPercent: rv.kind === 'number' && Boolean(rv.isPercent),
+	};
+
 	if (op === '*') {
 		if (lDur && rNum !== null) return wrapDrop(multiplyUncertainDuration(lDur, rNum));
 		if (lNum !== null && rDur) return wrapDrop(multiplyUncertainDuration(rDur, lNum));
-		if (lNum !== null && rNum !== null) return wrapDrop(multiplyUncertainNumbers(lNum, rNum));
+		if (lNum !== null && rNum !== null) {
+			return wrapDrop(multiplyUncertainNumbers(lNum, rNum, pctHints));
+		}
 		return { state: 'invalid' };
 	}
 
 	if (op === '/') {
 		if (lDur && rDur) return wrapDrop(divideUncertainDurations(lDur, rDur));
 		if (lDur && rNum !== null) return wrapDrop(divideUncertainDurationByNumber(lDur, rNum));
-		if (lNum !== null && rNum !== null) return wrapDrop(divideUncertainNumbers(lNum, rNum));
+		if (lNum !== null && rNum !== null) {
+			return wrapDrop(divideUncertainNumbers(lNum, rNum, '', pctHints));
+		}
 		return { state: 'invalid' };
 	}
 
@@ -153,7 +162,9 @@ export function evalUncertainBinaryPair(
 				}),
 			);
 		}
-		if (lNum !== null && rNum !== null) return wrapDrop(addUncertainNumbers(lNum, rNum, 1));
+		if (lNum !== null && rNum !== null) {
+			return wrapDrop(addUncertainNumbers(lNum, rNum, 1, pctHints));
+		}
 		return { state: 'invalid' };
 	}
 
@@ -175,7 +186,9 @@ export function evalUncertainBinaryPair(
 			}),
 		);
 	}
-	if (lNum !== null && rNum !== null) return wrapDrop(addUncertainNumbers(lNum, rNum, -1));
+	if (lNum !== null && rNum !== null) {
+		return wrapDrop(addUncertainNumbers(lNum, rNum, -1, pctHints));
+	}
 	return { state: 'invalid' };
 }
 

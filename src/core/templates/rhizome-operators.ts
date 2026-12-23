@@ -17,6 +17,7 @@ import { evalLiquid4VLArithmetic } from './liquid-4vl-arithmetic';
 import { isExportInvalidSentinel } from './export-conflict-sentinel';
 import { Computed4VLCarrier, is4VLPredicateMode } from './liquid-4vl-tokens';
 import { evalUncertainLiquidArith } from './liquid-uncertain-eval';
+import { PercentScalarCarrier } from './uncertain-liquid-tokens';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
 	DurationLiteralToken,
@@ -88,9 +89,11 @@ function evalBinaryArithSync(
 	lVal: unknown,
 	rVal: unknown,
 	ctx: Context,
+	lhsWasPct = false,
+	rhsWasPct = false,
 ): ResolvedArithResult {
 	if (isAnyUncertainDrop(lVal) || isAnyUncertainDrop(rVal)) {
-		return evalUncertainLiquidArith(op, lVal, rVal, ctx);
+		return evalUncertainLiquidArith(op, lVal, rVal, ctx, lhsWasPct, rhsWasPct);
 	}
 	const lDur = isDurationDropInstance(lVal);
 	const rDur = isDurationDropInstance(rVal);
@@ -209,9 +212,11 @@ function* resumeArithOp(
 	) {
 		return evalLiquid4VLArithmetic(op, lStep, rStep, ctx);
 	}
+	const lPct = lStep instanceof PercentScalarCarrier;
+	const rPct = rStep instanceof PercentScalarCarrier;
 	const lVal: unknown = yield toValue(lStep);
 	const rVal: unknown = yield toValue(rStep);
-	return evalBinaryArithSync(op, lVal, rVal, ctx);
+	return evalBinaryArithSync(op, lVal, rVal, ctx, lPct, rPct);
 }
 
 export function buildRhizomeOperators(baseOperators: Operators): Operators {
@@ -234,6 +239,8 @@ export function buildRhizomeOperators(baseOperators: Operators): Operators {
 			) {
 				return evalLiquid4VLArithmetic(op, lhs, rhs, ctx);
 			}
+			const lPct = lhs instanceof PercentScalarCarrier;
+			const rPct = rhs instanceof PercentScalarCarrier;
 			const lVal: unknown = toValue(lhs);
 			if (isPromiseLike(lVal) || isIteratorLike(lVal)) {
 				return resumeArithOp(op, lVal, rhs, ctx);
@@ -242,7 +249,7 @@ export function buildRhizomeOperators(baseOperators: Operators): Operators {
 			if (isPromiseLike(rVal) || isIteratorLike(rVal)) {
 				return resumeArithOp(op, lVal, rVal, ctx);
 			}
-			return evalBinaryArithSync(op, lVal, rVal, ctx);
+			return evalBinaryArithSync(op, lVal, rVal, ctx, lPct, rPct);
 		};
 
 	return {

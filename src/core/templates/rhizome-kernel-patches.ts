@@ -34,6 +34,7 @@ import { readUncertainLiteralToken } from './uncertain-liquid-tokenizer';
 import {
 	PercentLiteralToken,
 	readPercentLiteralToken,
+	tryExtractPercentStepCarrier,
 	UncertainLiteralToken,
 } from './uncertain-liquid-tokens';
 import {
@@ -236,9 +237,7 @@ export function installRhizomeKernelPatches(): void {
 		ctx: Context,
 		lenient?: boolean,
 	): unknown {
-		if (ctx) {
-			ensureRhizomeContextReady(ctx);
-		}
+		if (ctx) ensureRhizomeContextReady(ctx);
 		if (this.postfix.length === 1) {
 			const single = this.postfix[0];
 			if (
@@ -260,10 +259,11 @@ export function installRhizomeKernelPatches(): void {
 		ctx: Context,
 		lenient?: boolean,
 	): unknown {
+		const pctCarrier = tryExtractPercentStepCarrier(token);
+		if (pctCarrier) return pctCarrier;
 		if (
 			token instanceof IsoDateLiteralToken ||
 			token instanceof ArrayLiteralToken ||
-			token instanceof PercentLiteralToken ||
 			token instanceof UncertainLiteralToken
 		) {
 			return token.initial.evaluate(ctx, lenient);

@@ -22,6 +22,7 @@ import { isExportInvalidSentinel } from './export-conflict-sentinel';
 import { isExplicitArrayLiteralValue } from './rhizome-array-literal';
 import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
+import { PercentScalarCarrier } from './uncertain-liquid-tokens';
 
 export function plainScalarTo4VLRuntimeOperand(
 	val: unknown,
@@ -197,6 +198,19 @@ export function liquidOperandToSetIntervalShape(
 			outcomes: span
 				? [{ state: 'value', value: { kind: 'duration', span, raw: val.toString() } }]
 				: [{ state: 'vacuous' }],
+			closedWorld: false,
+			isExplicitSet: false,
+			isCollection: false,
+		};
+	}
+	if (val instanceof PercentScalarCarrier) {
+		return {
+			outcomes: [
+				{
+					state: 'value',
+					value: { kind: 'number', value: val.numericValue, isPercent: true },
+				},
+			],
 			closedWorld: false,
 			isExplicitSet: false,
 			isCollection: false,

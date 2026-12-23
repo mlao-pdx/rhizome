@@ -41,15 +41,6 @@ export function fmtSvgCoord(val: number): string {
 	return String(rounded === 0 ? 0 : rounded);
 }
 
-function formatCompactNum(val: number, isPercent: boolean): string {
-	if (isPercent) {
-		const pct = Number((val * 100).toPrecision(4));
-		return `${String(pct === 0 ? 0 : pct)}%`;
-	}
-	const rounded = Math.abs(val) >= 100 ? Math.round(val * 10) / 10 : Number(val.toPrecision(4));
-	return String(rounded === 0 ? 0 : rounded);
-}
-
 export interface ContinuousDropSummary {
 	readonly samples: Float64Array;
 	readonly p5Label: string;
@@ -64,9 +55,9 @@ export function extractContinuousDropSummary(
 	if (drop instanceof UncertainNumber) {
 		return {
 			samples: drop.samples,
-			p5Label: formatCompactNum(drop.p5, drop.isPercent),
-			p50Label: formatCompactNum(drop.p50, drop.isPercent),
-			p95Label: formatCompactNum(drop.p95, drop.isPercent),
+			p5Label: drop.formatScalarValue(drop.p5),
+			p50Label: drop.formatScalarValue(drop.p50),
+			p95Label: drop.formatScalarValue(drop.p95),
 		};
 	}
 	if (drop instanceof UncertainDuration) {
@@ -89,12 +80,16 @@ export function extractContinuousDropSummary(
 	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 		mid[i] = (drop.lowSamples[i]! + drop.highSamples[i]!) / 2;
 	}
-	const midDrop = new UncertainNumber(mid, { isPercent: drop.isPercent });
+	const midDrop = new UncertainNumber(mid, {
+		isPercent: drop.isPercent,
+		quantumPrecision: drop.quantumPrecision,
+		numberFormat: drop.numberFormat,
+	});
 	return {
 		samples: mid,
-		p5Label: formatCompactNum(drop.start.p5, drop.isPercent),
-		p50Label: formatCompactNum(midDrop.p50, drop.isPercent),
-		p95Label: formatCompactNum(drop.end.p95, drop.isPercent),
+		p5Label: drop.formatScalarValue(drop.start.p5),
+		p50Label: drop.formatScalarValue(midDrop.p50),
+		p95Label: drop.formatScalarValue(drop.end.p95),
 	};
 }
 
@@ -189,7 +184,12 @@ export function renderOneTimeDistCodeSpan(
 ): string {
 	const meta = encodeDropToSketchMeta(drop);
 	const unitPart = meta.unit ? `, unit: "${meta.unit}"` : '';
-	return `\`\u25CA "${meta.base64}" | dist: "${meta.domain}"${unitPart}\``;
+	const numPart =
+		(drop instanceof UncertainNumber || drop instanceof UncertainNumericInterval) &&
+		drop.numberFormat !== null
+			? drop.numberFormat.filterSuffix
+			: '';
+	return `\`\u25CA "${meta.base64}" | dist: "${meta.domain}"${unitPart}${numPart}\``;
 }
 
 function fmtExactScenarioPct(count: number): string {

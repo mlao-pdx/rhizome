@@ -128,14 +128,26 @@ function measureWallPcts(sorted: Float64Array, min: number, max: number): [numbe
 	const n = sorted.length;
 	if (n === 0 || max <= min) return [100, 0];
 	const eps = Math.max(1e-12, (max - min) * 1e-9);
+	let uniqueCount = 0;
+	let rStart = 0;
 	let loCount = 0;
-	while (loCount < n && sorted[loCount]! - min <= eps) loCount++;
 	let hiCount = 0;
-	while (hiCount < n - loCount && max - sorted[n - 1 - hiCount]! <= eps) hiCount++;
-	const minPct = loCount >= Math.ceil(0.01 * n) ? Math.round((loCount / n) * 100) : 0;
+	while (rStart < n) {
+		const anchor = sorted[rStart]!;
+		let rEnd = rStart + 1;
+		while (rEnd < n && sorted[rEnd]! - anchor <= eps) rEnd++;
+		if (uniqueCount === 0) loCount = rEnd - rStart;
+		hiCount = rEnd - rStart;
+		uniqueCount++;
+		rStart = rEnd;
+	}
+	if (uniqueCount <= 1) return [100, 0];
+	const avgRun = n / uniqueCount;
+	const boundaryMinCount = Math.max(2, Math.ceil(0.01 * n), Math.ceil(avgRun * 2.2));
+	const minPct = loCount >= boundaryMinCount ? Math.round((loCount / n) * 100) : 0;
 	const remPct = Math.max(0, 100 - minPct);
 	const maxPct =
-		hiCount >= Math.ceil(0.01 * n) ? Math.min(remPct, Math.round((hiCount / n) * 100)) : 0;
+		hiCount >= boundaryMinCount ? Math.min(remPct, Math.round((hiCount / n) * 100)) : 0;
 	return [minPct, maxPct];
 }
 

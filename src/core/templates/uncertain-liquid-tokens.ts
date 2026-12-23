@@ -43,8 +43,10 @@ import {
 	nextUncertainLocalOrInlineSeed,
 	PERCENT_TOKEN_SYMBOL,
 	PercentLiteralToken,
+	PercentScalarCarrier,
 	pushUncertainSeedOwner,
 	readPercentLiteralToken,
+	tryExtractPercentStepCarrier,
 } from './uncertain-seed-state';
 
 export {
@@ -52,8 +54,10 @@ export {
 	nextUncertainLocalOrInlineSeed,
 	PERCENT_TOKEN_SYMBOL,
 	PercentLiteralToken,
+	PercentScalarCarrier,
 	pushUncertainSeedOwner,
 	readPercentLiteralToken,
+	tryExtractPercentStepCarrier,
 };
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
@@ -302,20 +306,23 @@ export class UncertainLiteralExpression extends Expression {
 }
 
 export class UncertainLiteralToken extends Token {
-	readonly initial: Expression;
+	readonly initial: UncertainLiteralExpression;
 	readonly filters: LiquidFilterToken[] = [];
 	readonly innerTokens: readonly ValueToken[];
+	readonly isPercentLiteral: boolean;
 
 	constructor(
-		initial: Expression,
+		initial: UncertainLiteralExpression,
 		innerTokens: readonly ValueToken[],
 		input: string,
 		begin: number,
 		end: number,
 		file?: string,
+		isPercentLiteral = false,
 	) {
 		super(TokenKind.FilteredValue, input, begin, end, file);
 		this.initial = initial;
 		this.innerTokens = innerTokens;
+		this.isPercentLiteral = isPercentLiteral;
 	}
 }
