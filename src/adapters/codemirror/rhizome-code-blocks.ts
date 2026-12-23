@@ -16,8 +16,11 @@ export interface FencedRhizomeBlock {
 	readonly tabMode: TemplateTargetTabMode;
 	readonly fromPath: string | null;
 	readonly fenceInfoError: FenceInfoError | null;
+	readonly fenceStartLine: number;
+	readonly bodyStartLine: number;
 	readonly bodyFrom: number;
 	readonly bodyTo: number;
+	readonly closed: boolean;
 	readonly source: string;
 }
 
@@ -67,8 +70,11 @@ export function findRhizomeCodeBlocks(
 					tabMode: closed.tabMode,
 					fromPath: closed.fromPath,
 					fenceInfoError: closed.fenceInfoError,
+					fenceStartLine: closed.fenceStartLine,
+					bodyStartLine: closed.bodyStartLine,
 					bodyFrom: closed.bodyFrom,
 					bodyTo: closed.bodyTo,
+					closed: true,
 					source: doc.sliceString(closed.bodyFrom, closed.bodyTo),
 				});
 			}
@@ -87,8 +93,11 @@ export function findRhizomeCodeBlocks(
 				tabMode: state.tabMode,
 				fromPath: state.fromPath,
 				fenceInfoError: state.fenceInfoError,
+				fenceStartLine: state.fenceStartLine,
+				bodyStartLine: state.bodyStartLine,
 				bodyFrom,
 				bodyTo,
+				closed: false,
 				source: doc.sliceString(bodyFrom, bodyTo),
 			});
 		}
