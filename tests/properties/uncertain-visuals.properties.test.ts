@@ -192,18 +192,31 @@ describe('Uncertain Visuals & Drivers property invariants (Chunk 5.5b)', () => {
 						{ timeZone: 'UTC', referenceTimeMs: REF_MS },
 					) as UncertainNumber;
 					const distHtml = renderReactiveDistSpan(drop);
-					const plotHtml = renderReactiveContinuousPlotHtml(drop, null, hostileTitle);
+					const plotCleanHtml = renderReactiveContinuousPlotHtml(drop, null, null);
+					const plotTitledHtml = renderReactiveContinuousPlotHtml(
+						drop,
+						null,
+						hostileTitle,
+					);
 					const cmpHtml = renderReactiveCmpSpan(
 						new UncertainBoolean({
 							mask: new Uint8Array(UNCERTAIN_SCENARIO_COUNT).fill(1, 0, 1200),
 						}),
 					);
 
+					if (hostileTitle.length > 0) {
+						const titleInner =
+							/<span class="rhizome-plot-title">([\s\S]*?)<\/span>/.exec(
+								plotTitledHtml,
+							)?.[1] ?? '';
+						expect(titleInner).not.toMatch(/[<>]/);
+					}
+
 					for (const html of [distHtml, cmpHtml]) {
 						expect(html.includes('\n')).toBe(false);
 						expect(html.includes('|')).toBe(false);
 					}
-					for (const html of [distHtml, plotHtml, cmpHtml]) {
+					for (const html of [distHtml, plotCleanHtml, cmpHtml]) {
 						expect(html).not.toContain('NaN');
 						expect(html).not.toContain('Infinity');
 						expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
@@ -249,6 +262,96 @@ describe('Uncertain Visuals & Drivers property invariants (Chunk 5.5b)', () => {
 							sumShare += e.share;
 						}
 						expect(sumShare).toBeCloseTo(1, 6);
+					}
+				},
+			),
+		);
+	});
+
+	it('uncertain-visuals/drivers__evpi-bounds-dominance-zero-and-goal-duality', () => {
+		return assertProperty(
+			'uncertain-visuals/drivers__evpi-bounds-dominance-zero-and-goal-duality',
+			fc.property(
+				arbBoundedUncertainSpec,
+				arbBoundedUncertainSpec,
+				fc.double({ min: -500, max: 500, noNaN: true, noDefaultInfinity: true }),
+				(specA, specB, altThreshold) => {
+					const a = inflateUncertainSpec(
+						specA,
+						{ kind: 'local', ownerName: 'assign:a', exprOrdinal: 0, hitCount: 0 },
+						{ timeZone: 'UTC', referenceTimeMs: REF_MS, label: 'a', propOrVar: 'a' },
+					) as UncertainNumber;
+					const b = inflateUncertainSpec(
+						specB,
+						{ kind: 'local', ownerName: 'assign:b', exprOrdinal: 1, hitCount: 0 },
+						{ timeZone: 'UTC', referenceTimeMs: REF_MS, label: 'b', propOrVar: 'b' },
+					) as UncertainNumber;
+					const total = addUncertainNumbers(a, b, 1);
+
+					const altVec = new Float64Array(UNCERTAIN_SCENARIO_COUNT).fill(altThreshold);
+					const maxRes = computeUncertainDrivers(total, 10, 'Test.md', {
+						altVector: altVec,
+						altBaselineScalar: altThreshold,
+						altSources: [],
+						goal: 'max',
+					});
+					expect(maxRes.evpiScalar).not.toBeNull();
+					const evpi = maxRes.evpiScalar!;
+					expect(evpi).toBeGreaterThanOrEqual(0);
+
+					for (let i = 0; i < maxRes.entries.length; i++) {
+						const e = maxRes.entries[i]!;
+						expect(e.evppiScalar).not.toBeNull();
+						expect(e.evppiScalar!).toBeGreaterThanOrEqual(0);
+						expect(e.evppiScalar!).toBeLessThanOrEqual(evpi + 1e-9);
+						if (i > 0) {
+							expect(maxRes.entries[i - 1]!.evppiScalar!).toBeGreaterThanOrEqual(
+								e.evppiScalar! - 1e-12,
+							);
+						}
+					}
+
+					// Strict scenario-wide dominance yields exact EVPI === 0 and EVPPI_j === 0:
+					const strictlyBelow = new Float64Array(UNCERTAIN_SCENARIO_COUNT).fill(
+						total.min - 10,
+					);
+					const domRes = computeUncertainDrivers(total, 10, 'Test.md', {
+						altVector: strictlyBelow,
+						altBaselineScalar: total.min - 10,
+						altSources: [],
+						goal: 'max',
+					});
+					expect(domRes.evpiScalar).toBe(0);
+					for (const e of domRes.entries) {
+						expect(e.evppiScalar).toBe(0);
+					}
+
+					// Duality: goal: "min" on (Y, A) matches goal: "max" on (-Y, -A)
+					const minRes = computeUncertainDrivers(total, 10, 'Test.md', {
+						altVector: altVec,
+						altBaselineScalar: altThreshold,
+						altSources: [],
+						goal: 'min',
+					});
+					const negSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						negSamples[i] = -total.samples[i]!;
+					}
+					const negTotal = new UncertainNumber(negSamples, { sources: total.sources });
+					const negAltVec = new Float64Array(UNCERTAIN_SCENARIO_COUNT).fill(
+						-altThreshold,
+					);
+					const dualMaxRes = computeUncertainDrivers(negTotal, 10, 'Test.md', {
+						altVector: negAltVec,
+						altBaselineScalar: -altThreshold,
+						altSources: [],
+						goal: 'max',
+					});
+					expect(minRes.evpiScalar!).toBeCloseTo(dualMaxRes.evpiScalar!, 9);
+					for (const e of minRes.entries) {
+						const mate = dualMaxRes.entries.find((d) => d.driver === e.driver);
+						expect(mate).toBeDefined();
+						expect(e.evppiScalar!).toBeCloseTo(mate!.evppiScalar!, 9);
 					}
 				},
 			),

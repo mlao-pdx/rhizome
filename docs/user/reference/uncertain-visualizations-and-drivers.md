@@ -69,6 +69,8 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 ```liquid
 {{ <uncertainExpr> | drivers }}
 {{ <uncertainExpr> | drivers: top: 5, title: "<heading>" }}
+{{ <uncertainExpr> | drivers: versus: 0 }}
+{{ <uncertainExpr> | drivers: versus: 2027-03-20, goal: "min" }}
 {{ <uncertainExpr> | drivers | where: (share >= 10%) | table }}
 ```
 
@@ -76,24 +78,30 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 - **`top:`** _(optional, default `10`, range `1..64`):_ Maximum number of ranked drivers returned.
 - **`title:`** _(optional):_ Custom heading replacing the default `Drivers for <subject>` label.
+- **`versus:`** _(optional):_ Alternative number, duration (`14d`), or date (`2027-03-20`)—either fixed or uncertain—for a head-to-head decision comparison on a numeric, duration, or date outcome. Ranks drivers by **information value** (`evppi`—the expected gain from resolving that input before choosing between the outcome and `versus:`, bounded by the card's overall `Info ceiling`) and includes uncertain inputs from both options when `versus:` is uncertain.
+- **`goal:`** _(optional, `"max"` or `"min"`, default `"max"`, requires `versus:`):_ Sets whether higher values (`"max"`, such as net revenue) or lower/earlier values (`"min"`, such as cost, duration, or finish date) are preferred when comparing against `versus:`.
+- **Number formatting and provenance labels:**
+  - Attaching `| number` or `| round` to a numeric forecast (for example, `(revenue - cost) | number: 0, currency: "USD"`) formats the card's baseline, low/high swing readouts, and `evppi` badges with those exact locale and currency rules.
+  - When a variable or export combines more than one inline `~...~` literal, each inline range is labeled `<name> (<~...~>)` (such as `annualRevenue (~800, 1500, 4000~)`) while deeper named variables keep their own names.
 - **Direct output vs. pipeline records:**
-  - Outputting `{{ expr | drivers }}` directly in a live block renders a **Tornado swing card** (for numbers, durations, and dates) or a **Decision-Flip card** with a vertical `50%` threshold line (for comparisons such as `(finish <= 2027-03-20) | drivers`).
-  - One-time templates emit a Markdown pipe table preserving clickable `[[Note Path|property]]` links in the `Driver` column.
+  - Outputting `{{ expr | drivers }}` directly in a live block renders a **Tornado swing card** (with a solid vertical baseline marker, softer theme-accent `↓` low / brighter `↑` high bars—or `✕︎` / `✓︎` for yes/no event inputs—readouts ordered left-to-right to match each bar's geometry, full `When low` / `When high` details on hover, and a dashed vertical `versus:` threshold line when inside the visible range) or a **Decision-Flip card** with a dashed vertical `50%` threshold line (for comparisons such as `(finish <= 2027-03-20) | drivers`).
+  - One-time templates emit a Markdown pipe table preserving clickable `[[Note Path|property]]` links in the `Driver` column (adding an `Info Value` column when `versus:` is supplied).
   - Piping `| drivers` into `| where:`, `| pick:`, `| table`, or `{% for %}` exposes plain driver records:
 
-| Field         | Value                                                                                                            |
-| :------------ | :--------------------------------------------------------------------------------------------------------------- |
-| `driver`      | Display name (`property`, `varName`, or `name (M independent items)` when `M` loop iterations share one site).   |
-| `link`        | Obsidian WikiLink (`[[Note Path\|driver]]`) when backed by a note, or `driver` otherwise.                        |
-| `share`       | Normalized rank-correlation contribution (`0`..`1`, summing to `100%` across ranked inputs; compare with `10%`). |
-| `rho`         | Spearman rank correlation (`-1`..`+1`).                                                                          |
-| `lowOutcome`  | Expected outcome when this input is in its lowest `10%` (`when low`) or `false` (`when false`).                  |
-| `highOutcome` | Expected outcome when this input is in its highest `10%` (`when high`) or `true` (`when true`).                  |
-| `swing`       | Absolute outcome shift between `lowOutcome` and `highOutcome` (number or duration).                              |
-| `polarity`    | `"positive"` (`rho >= 0`) or `"negative"` (`rho < 0`, such as higher velocity shortening duration).              |
-| `items`       | `1` for single inputs, or `M` when `M` independent loop items were grouped together.                             |
+| Field         | Value                                                                                                                                       |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| `driver`      | Display name (`property`, `varName`, `varName (~...~)`, or `name (M independent items)` when `M` loop iterations share one site).           |
+| `link`        | Obsidian WikiLink (`[[Note Path\|driver]]`) when backed by a note, or `driver` otherwise.                                                   |
+| `share`       | Normalized rank-correlation contribution (`0`..`1`, summing to `100%` across ranked inputs; compare with `10%`).                            |
+| `rho`         | Spearman rank correlation (`-1`..`+1`).                                                                                                     |
+| `lowOutcome`  | Expected outcome when this input is in its lowest `10%` (`↓`) or `false` (`✕︎`).                                                             |
+| `highOutcome` | Expected outcome when this input is in its highest `10%` (`↑`) or `true` (`✓︎`).                                                             |
+| `swing`       | Absolute outcome shift between `lowOutcome` and `highOutcome` (number or duration).                                                         |
+| `evppi`       | Expected decision value against `versus:` (number, or duration of expected time saved on duration/date outcomes); `null` without `versus:`. |
+| `polarity`    | `"positive"` (`rho >= 0`) or `"negative"` (`rho < 0`, such as higher velocity shortening duration).                                         |
+| `items`       | `1` for single inputs, or `M` when `M` independent loop items were grouped together.                                                        |
 
-### Multi-note `| drivers` example
+### Multi-note and `versus:` `| drivers` examples
 
 **Note: `Roadmap/Auth.md`** (`tags: [work]`, `days: ~2d, 3d, 5d~`) and **Note: `Roadmap/Billing.md`** (`tags: [work]`, `days: ~5d, 10d, 24d~`):
 
@@ -104,6 +112,17 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 {%- endquery -%}
 {%- assign (query.items | sum: .days) as totalDays -%}
 {{ (totalDays <= 18d) | drivers: top: 5 }}
+```
+````
+
+Comparing a net payoff forecast against a break-even `0` threshold (`versus: 0`):
+
+````markdown
+```rhizome
+{%- assign (~800, 1500, 4000~ * ~15%, 30%~ * 120) as annualRevenue -%}
+{%- assign ~40000, 65000, 110000~ as buildCost -%}
+{%- assign ((annualRevenue - buildCost) | number: 0, currency: "USD") as netPayoff -%}
+{{ netPayoff | drivers: versus: 0 }}
 ```
 ````
 

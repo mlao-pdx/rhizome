@@ -1,5 +1,6 @@
 import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import {
+	astSiteGroupKey,
 	attachUncertainSubjectMeta,
 	cloneUncertainDropWithSources,
 	computeAverageRanks,
@@ -13,11 +14,17 @@ import {
 	type UncertainSubjectMeta,
 } from './uncertain-driver-helpers';
 import type { AnyUncertainDrop } from './uncertain-drops';
-import type { UncertainLeafSource } from './uncertain-provenance';
+import {
+	computeDriverEvppiScalar,
+	computeScenarioEvpiSummary,
+	type DriversGoal,
+} from './uncertain-evpi';
+import { mergeUncertainLeafSources, type UncertainLeafSource } from './uncertain-provenance';
 
 export {
 	attachUncertainSubjectMeta,
 	cloneUncertainDropWithSources,
+	extractOutcomeVector,
 	formatDriverWikiLink,
 	formatObsidianNoteLinkTarget,
 	readUncertainSubjectMeta,
@@ -25,6 +32,13 @@ export {
 	UNCERTAIN_SUBJECT_SYMBOL,
 	type UncertainSubjectMeta,
 };
+
+export interface DriversVersusConfig {
+	readonly altVector: Float64Array;
+	readonly altBaselineScalar: number;
+	readonly altSources: readonly UncertainLeafSource[];
+	readonly goal: DriversGoal;
+}
 
 export interface ComputedDriverEntry {
 	readonly driver: string;
@@ -38,6 +52,7 @@ export interface ComputedDriverEntry {
 	readonly swingScalar: number;
 	readonly polarity: 'positive' | 'negative';
 	readonly items: number;
+	readonly evppiScalar: number | null;
 }
 
 export interface ComputedDriversAnalysis {
@@ -45,56 +60,64 @@ export interface ComputedDriversAnalysis {
 	readonly baselineScalar: number;
 	readonly minAxisScalar: number;
 	readonly maxAxisScalar: number;
+	readonly evpiScalar: number | null;
+	readonly versusBaselineScalar: number | null;
 	readonly entries: readonly ComputedDriverEntry[];
 }
 
-function astSiteGroupKey(src: UncertainLeafSource): string {
-	const t = src.seedTuple;
-	if (t.kind === 'export') {
-		return `export\0${t.canonicalSortedExportPaths}\0${t.ownerName}\0${String(t.exprOrdinal)}`;
-	}
-	if (t.kind === 'local') {
-		return `local\0${t.ownerName}\0${String(t.exprOrdinal)}`;
-	}
-	if (t.kind === 'inline') {
-		return `inline\0${String(t.spanOrdinal)}\0${String(t.exprOrdinal)}`;
-	}
-	return src.seedKey;
-}
-
 /**
- * Single-pass Spearman rank correlation (`rho`, normalized `rho^2` share) and conditional
- * `when low`/`when high` (`<= P10` vs `>= P90`) & `when false`/`when true` swing analyzer.
+ * Single-pass Spearman rank correlation (`rho`, normalized `rho^2` share), conditional decile /
+ * boolean swing, and optional Strong-Oakley Expected Value of Partial Perfect Information (`EVPPI`).
  */
 export function computeUncertainDrivers(
 	target: AnyUncertainDrop,
 	topLimit = 10,
 	fallbackHostDocPath: string | null = null,
+	versusConfig: DriversVersusConfig | null = null,
 ): ComputedDriversAnalysis {
 	const { y, baselineScalar, isBooleanTarget } = extractOutcomeVector(target);
-	if (target.sources.length === 0) {
-		return {
+	const evpiSummary = versusConfig
+		? computeScenarioEvpiSummary(y, versusConfig.altVector, versusConfig.goal)
+		: null;
+	const evpiScalar = evpiSummary ? evpiSummary.evpiScalar : null;
+	const versusBaselineScalar = versusConfig ? versusConfig.altBaselineScalar : null;
+
+	const allSources = versusConfig
+		? mergeUncertainLeafSources(target.sources, versusConfig.altSources)
+		: target.sources;
+	const emptyResult = (): ComputedDriversAnalysis =>
+		Object.freeze({
 			isBooleanTarget,
 			baselineScalar,
 			minAxisScalar: baselineScalar,
 			maxAxisScalar: baselineScalar,
+			evpiScalar,
+			versusBaselineScalar,
 			entries: Object.freeze([]),
-		};
+		});
+
+	if (allSources.length === 0) {
+		return emptyResult();
 	}
 
-	const rankedY = computeAverageRanks(y);
+	const n = UNCERTAIN_SCENARIO_COUNT;
+	let outcomeVec = y;
+	if (versusConfig !== null && versusConfig.altSources.length > 0) {
+		const shifted = new Float64Array(n);
+		const altBase = versusConfig.altBaselineScalar;
+		for (let i = 0; i < n; i++) {
+			shifted[i] = y[i]! - versusConfig.altVector[i]! + altBase;
+		}
+		outcomeVec = shifted;
+	}
+
+	const rankedY = computeAverageRanks(outcomeVec);
 	if (rankedY.std <= 0) {
-		return {
-			isBooleanTarget,
-			baselineScalar,
-			minAxisScalar: baselineScalar,
-			maxAxisScalar: baselineScalar,
-			entries: Object.freeze([]),
-		};
+		return emptyResult();
 	}
 
 	const grouped = new Map<string, UncertainLeafSource[]>();
-	for (const src of target.sources) {
+	for (const src of allSources) {
 		const gk = astSiteGroupKey(src);
 		let list = grouped.get(gk);
 		if (!list) {
@@ -116,10 +139,10 @@ export function computeUncertainDrivers(
 		readonly swingScalar: number;
 		readonly polarity: 'positive' | 'negative';
 		readonly items: number;
+		readonly evppiScalar: number | null;
 	}
 
 	const rawList: RawComputed[] = [];
-	const n = UNCERTAIN_SCENARIO_COUNT;
 	const decileCount = Math.max(1, Math.floor(n * 0.1));
 
 	for (const group of grouped.values()) {
@@ -160,10 +183,10 @@ export function computeUncertainDrivers(
 			let cntTrue = 0;
 			for (let i = 0; i < n; i++) {
 				if (sumVec[i]! > 0.5) {
-					sumTrue += y[i]!;
+					sumTrue += outcomeVec[i]!;
 					cntTrue++;
 				} else {
-					sumFalse += y[i]!;
+					sumFalse += outcomeVec[i]!;
 					cntFalse++;
 				}
 			}
@@ -173,12 +196,21 @@ export function computeUncertainDrivers(
 			let sumLo = 0;
 			let sumHi = 0;
 			for (let k = 0; k < decileCount; k++) {
-				sumLo += y[rankedX.sortedIndices[k]!]!;
-				sumHi += y[rankedX.sortedIndices[n - 1 - k]!]!;
+				sumLo += outcomeVec[rankedX.sortedIndices[k]!]!;
+				sumHi += outcomeVec[rankedX.sortedIndices[n - 1 - k]!]!;
 			}
 			lowScalar = sumLo / decileCount;
 			highScalar = sumHi / decileCount;
 		}
+
+		const evppiScalar = evpiSummary
+			? computeDriverEvppiScalar({
+					driverVec: sumVec,
+					sortedIndices: rankedX.sortedIndices,
+					isBooleanDriver,
+					summary: evpiSummary,
+				})
+			: null;
 
 		const first = group[0]!;
 		const baseLabel = (first.propOrVar ?? first.label).trim() || '~...~';
@@ -201,17 +233,12 @@ export function computeUncertainDrivers(
 			swingScalar,
 			polarity,
 			items,
+			evppiScalar,
 		});
 	}
 
 	if (rawList.length === 0) {
-		return {
-			isBooleanTarget,
-			baselineScalar,
-			minAxisScalar: baselineScalar,
-			maxAxisScalar: baselineScalar,
-			entries: Object.freeze([]),
-		};
+		return emptyResult();
 	}
 
 	let sumR2 = 0;
@@ -227,7 +254,7 @@ export function computeUncertainDrivers(
 				? r.r2 / sumR2
 				: sumSwing2 > 0
 					? (r.swingScalar * r.swingScalar) / sumSwing2
-					: 1 / rawList.length;
+					: 0;
 		return Object.freeze({
 			driver: r.driver,
 			link: r.link,
@@ -240,15 +267,21 @@ export function computeUncertainDrivers(
 			swingScalar: r.swingScalar,
 			polarity: r.polarity,
 			items: r.items,
+			evppiScalar: r.evppiScalar,
 		});
 	});
 
-	withShares.sort(
-		(a, b) =>
+	withShares.sort((a, b) => {
+		if (versusConfig !== null) {
+			const evDiff = (b.evppiScalar ?? 0) - (a.evppiScalar ?? 0);
+			if (evDiff !== 0) return evDiff;
+		}
+		return (
 			b.share - a.share ||
 			b.swingScalar - a.swingScalar ||
-			(a.driver < b.driver ? -1 : a.driver > b.driver ? 1 : 0),
-	);
+			(a.driver < b.driver ? -1 : a.driver > b.driver ? 1 : 0)
+		);
+	});
 
 	const clampedTop = Math.max(1, Math.min(64, Math.floor(topLimit)));
 	const sliced = withShares.slice(0, clampedTop);
@@ -269,6 +302,8 @@ export function computeUncertainDrivers(
 		baselineScalar,
 		minAxisScalar: minAxis,
 		maxAxisScalar: maxAxis,
+		evpiScalar,
+		versusBaselineScalar,
 		entries: Object.freeze(sliced),
 	});
 }

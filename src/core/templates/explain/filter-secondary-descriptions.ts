@@ -25,10 +25,14 @@ export function describeSecondaryFilterStage(
 	if (name === 'drivers') {
 		concepts?.add('uncertain-ranges');
 		concepts?.add('uncertain-drivers');
+		const unquotedArgs = argsCode.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+		const hasVersus = /(?:^|,)\s*`*\s*versus\s*:/.test(unquotedArgs);
 		return mk(
 			'Analyze uncertainty drivers (`drivers`)',
 			argsCode
-				? `Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing (${argsCode}).`
+				? hasVersus
+					? `Ranks upstream uncertain inputs by decision information value and conditional swing (${argsCode}).`
+					: `Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing (${argsCode}).`
 				: 'Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing.',
 			argsCode
 				? `ranks sensitivity drivers (${argsCode})`

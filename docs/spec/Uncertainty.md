@@ -10,7 +10,7 @@ Obsidian terms such as note, frontmatter, tag, callout, and vault are assumed to
 - **UncertainNumericInterval** is a lifted `N = 2,000`-scenario closed numeric interval distribution (`[start[i], end[i]]` with `start[i] <= end[i]` for every scenario `i`), generalized from deterministic `NumericIntervalDrop` (`1..10`).
 - **UncertainTemporalInterval** is a lifted `N = 2,000`-scenario half-open temporal window distribution (`[startMs[i], endMs[i])` in active `@tz` / `timeZone` with strict `startMs[i] < endMs[i]` and tracked temporal grain), generalized from deterministic `TemporalDrop`.
 - **UncertainBoolean** is a lifted `N = 2,000`-scenario boolean outcome carrying both its scenario bitmask/indicator (`Uint8Array(2000)`) and its 4-bucket geometric comparison breakdown (`{ match, earlyOnly, lateOnly, spansBoth }`, summing to `1.0` across `2,000` scenarios) plus leaf provenance.
-- **DriverRow** is a plain composable record (`{ driver, link, share, rho, lowOutcome, highOutcome, swing, polarity, items }`) produced by `| drivers` ranking each upstream uncertain leaf's sensitivity contribution to a target outcome.
+- **DriverRow** is a plain composable record (`{ driver, link, share, rho, lowOutcome, highOutcome, swing, evppi, polarity, items }`) produced by `| drivers` ranking each upstream uncertain leaf's sensitivity contribution (and optional `versus:` partial perfect information value) to a target outcome.
 - **CodeblockId** is the canonical identity of a fenced `rhizome` or `rhizome-sample` codeblock within a host note (`(notePath, codeblockIndex)`), distinct from Obsidian `^block-id` anchors.
 
 ### 1.1 Explicit Non-Goals
@@ -19,7 +19,7 @@ To keep Rhizome focused on calibrated epistemic estimation and vault-native plan
 
 1. **No dice or procedural-generation micro-language:** No `"4d6kh3"` string syntax, no `| dice` or `| roll` filters, no `{% seed %}` tag, and no `rhizome:reroll-random-seeds` command.
 2. **No manual correlation matrices:** No `correlate(a, b, r)` coefficient knobs. Statistical independence vs. shared-driver coupling is expressed structurally in the Rhizome language (distinct `~...~` occurrences shuffle independently; reusing an assigned variable or imported export shares the exact `2,000`-scenario vector).
-3. **No dollar-EVPI utility tables:** Sensitivity analysis uses domain-neutral rank-correlation variance share (`rho^2`) and conditional outcome swing (`| drivers`), without requiring monetary utility functions.
+3. **No custom risk-aversion or multi-attribute utility tables:** Sensitivity analysis uses domain-neutral rank-correlation variance share (`rho^2`), conditional outcome swing, and optional linear scenario comparison against an explicit `versus:` alternative (`EVPI` / `EVPPI` in the target's native number, duration, or date-saving units), without requiring subjective utility curves or dollar conversion tables.
 4. **Zero new plugin settings toggles:** All thresholds (`>= 90%`), priors (`| default: ~...~`), and visual projections (`| plot`, `| drivers`) are expressed directly in Rhizome syntax (`docs/principles.md` Principle #9).
 
 ---
@@ -282,7 +282,7 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
 
 1. **Zero hardcoded colors & zero emojis:**
    - Generated SVG and HTML markup never contains `#hex` or literal `rgb()` values and never uses Unicode emoji characters.
-   - Positive / true / high-input accents bind to `var(--text-success)` and `rgba(var(--color-green-rgb), <alpha>)`; negative / false / low-input accents bind to `var(--text-warning)` and `rgba(var(--color-orange-rgb), <alpha>)`; neutral curves/axes bind to `var(--text-accent)`, `var(--text-muted)`, `var(--text-faint)`, and `var(--background-modifier-border)`.
+   - Positive / true comparison and branch accents bind to `var(--text-success)` and `rgba(var(--color-green-rgb), <alpha>)`; negative / false comparison and branch accents bind to `var(--text-warning)` and `rgba(var(--color-orange-rgb), <alpha>)`; neutral curves, `| drivers` two-opacity bars, and axes bind to `var(--interactive-accent)`, `var(--text-accent)`, `var(--text-muted)`, `var(--text-faint)`, and `var(--background-modifier-border)`.
    - Boolean outcome badges render `<P>%` paired with a monotone `12×12px` `<svg stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true">` **check** icon (`.rhizome-cmp-pass`, `color: var(--text-success)`) when `match >= 0.50`, or a monotone **`×`** cross icon (`.rhizome-cmp-fail`, `color: var(--text-warning)`) when `match < 0.50`. Accessible `aria-label` strings use text variation selector `U+FE0E` (`"82% true \u2713\uFE0E"` / `"34% true \u2715\uFE0E"`).
 2. **Boundary-safe density estimation & `>= 1%` lollipop spikes:**
    - Density sparklines and `| plot` curves evaluate strictly over the observed sample support `[sorted[0], sorted[1999]]` using boundary-reflected binned KDE (`32` bins for inline sparklines, `64` bins for `| plot`) so density curves **never** bleed below `min|` or above `|max`.
@@ -321,33 +321,39 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
      ```
      ````
 
-### 5.4 Sensitivity & Tornado / Decision-Flip Analysis (`| drivers`)
+### 5.4 Sensitivity, Tornado / Decision-Flip, & Decision Information Value (`| drivers`)
 
 ```liquid
-{{ <UncertainExpr> | drivers [: top: <IntExpr>, title: <StrExpr>] }}
+{{ <UncertainExpr> | drivers [: top: <IntExpr>, title: <StrExpr>, versus: <AltExpr>, goal: "max" | "min"] }}
 ```
 
-1. **Single-pass Spearman rank correlation & conditional swing:**
-   - Given a target `UncertainNumber`, `UncertainDuration`, `UncertainTemporalInterval`, or `UncertainBoolean` $Y$ and its retained lightweight leaf provenance descriptors (`m <= 64`, rematerializing each leaf's `Float64Array(2000)` vector $X_j$ on demand from its deterministic `seedTuple` + `UncertainSpec` or live cached variable/export reference):
+1. **Single-pass Spearman rank correlation, conditional swing, & `versus:` EVPI / EVPPI:**
+   - Given a target `UncertainNumber`, `UncertainNumericInterval`, `UncertainDuration`, `UncertainTemporalInterval`, or `UncertainBoolean` $Y$ and its retained lightweight leaf provenance descriptors (`m <= 64`, rematerializing each leaf's `Float64Array(2000)` vector $X_j$ on demand from its deterministic `seedTuple` + `UncertainSpec` or live cached variable/export reference):
      - **Loop / closure AST-site grouping:** Multiple `hitCount` draws originating from the **same** AST site `(ownerName, exprOrdinal)` (for example, `12` independent chapter estimates drawn inside a `{% for %}` loop or `| map:` closure, or `N` note-property occurrences aggregated across `query.<name>` under the same property key when grouped by collection rollup) are summed into a single composite driver vector $X_{\text{group}} = \sum_{h} X_{j,h}$ labeled **`"<name> (N independent items)"`** (`items = N`) so an `N`-item portfolio does not fragment into `N` noisy micro-bars. Individual named exports or variables remain distinct rows (`items = 1`).
-     - Computes Spearman rank correlation $\rho_j = \operatorname{corr}(\operatorname{rank}(X_j), \operatorname{rank}(Y))$ across `N = 2,000` scenarios, normalizing variance-contribution share as $s_j = \frac{\rho_j^2}{\sum_k \rho_k^2}$ (`0` when $\sum \rho_k^2 = 0$), and sorts drivers descending by `share` (tie-breaking on `|swing|`, then `driver` name; `top:` defaults to `10`).
-     - Computes **conditional outcome swing** around baseline outcome $Y_{\text{base}}$ (`Y.p50` for continuous outcomes; `Y.true` `% true` for `UncertainBoolean`):
-       - For continuous drivers $X_j$: `lowOutcome` is the mean/median of $Y$ conditioned on $X_j$ in its bottom decile (`<= P10`, labeled **`when low`**), and `highOutcome` is conditioned on $X_j$ in its top decile (`>= P90`, labeled **`when high`**).
-       - For boolean drivers $X_j$: `lowOutcome` is conditioned on $X_j == \text{false}$ (labeled **`when false`**), and `highOutcome` is conditioned on $X_j == \text{true}$ (labeled **`when true`**).
-2. **WikiLink provenance, domain-neutral labels, & input-polarity bar coloring:**
+     - **Qualified anonymous variable & export provenance:** When an `{% assign %}`, `{% mock %}`, or `{% export %}` expression draws from a single AST site created directly inside that binding, its leaf takes `<varPath>` / `<exportPath>` (`buildCost`). When a binding combines multiple distinct AST sites, any anonymous `~...~` leaf created directly inside that binding is qualified as **`<varPath> (<~...~>)`** (e.g., `annualRevenue (~800, 1500, 4000~)` and `annualRevenue (~15%, 30%~)`), while deeper already-named variables, note properties, and upstream imports preserve their existing names untouched.
+     - Computes Spearman rank correlation $\rho_j = \operatorname{corr}(\operatorname{rank}(X_j), \operatorname{rank}(Y))$ across `N = 2,000` scenarios, normalizing variance-contribution share as $s_j = \frac{\rho_j^2}{\sum_k \rho_k^2}$ (`0` when $\sum \rho_k^2 = 0$).
+     - Computes **conditional outcome swing** around baseline outcome $Y_{\text{base}}$ (`Y.p50` for continuous outcomes; `Y.match` `% true` for `UncertainBoolean`), formatting numeric baseline, `lowOutcome`, `highOutcome`, `swing`, and `evppi` labels through any attached `| number` / `| round` descriptor (`target.formatScalarValue(...)`):
+       - For continuous drivers $X_j$: `lowOutcome` is conditioned on $X_j$ in its bottom decile (`<= P10`, rendered compactly in reactive cards as **`↓ <low>`** with native tooltip segment **`When low: <low>`**), and `highOutcome` is conditioned on $X_j$ in its top decile (`>= P90`, **`↑ <high>`**, tooltip segment **`When high: <high>`**).
+       - For boolean drivers $X_j$: `lowOutcome` is conditioned on $X_j == \text{false}$ (rendered compactly with non-emoji text variation selector **`✕︎ <low>`**, `\u2715\uFE0E`, tooltip segment **`When false: <low>`**), and `highOutcome` is conditioned on $X_j == \text{true}$ (**`✓︎ <high>`**, `\u2713\uFE0E`, tooltip segment **`When true: <high>`**).
+       - **Bar-geometry left-to-right swing ordering:** In reactive cards, each row's swing readout and native `title` / `aria-label` tooltip order the two conditional endpoints **left-to-right to match the bar's horizontal outcome geometry**: **`↓ <low> · ↑ <high>`** (`When low: <low> · When high: <high>`) when `lowScalar < highScalar` (or `lowScalar == highScalar` with `polarity == "positive"`), and **`↑ <high> · ↓ <low>`** (`When high: <high> · When low: <low>`, or `✓︎ <high> · ✕︎ <low>` / `When true: <high> · When false: <low>` for boolean drivers) when `highScalar < lowScalar` (or `lowScalar == highScalar` with `polarity == "negative"`). One-time GFM tables and `DriverRow` records retain fixed `Low Outcome` / `High Outcome` (`lowOutcome` / `highOutcome`) columns and fields.
+     - **Optional Decision Information Value (`versus:` & `goal:`):**
+       - Accepts `versus: <AltExpr>` on continuous targets (`UncertainNumber`, `UncertainNumericInterval`, `UncertainDuration`, `UncertainTemporalInterval`) with optional `goal: "max" | "min"` (defaulting to `"max"`; passing `goal:` without `versus:` or `versus:` on an `UncertainBoolean` fails closed with an actionable hint). When `<AltExpr>` is itself uncertain, its provenance leaves merge into the analyzed leaf set so Option B uncertainties are ranked alongside Option A.
+       - Computes scenario net advantage $u[i] = Y[i] - A[i]$ (`goal: "max"`) or $u[i] = A[i] - Y[i]$ (`goal: "min"`), exact `N = 2,000` Expected Value of Perfect Information $\text{EVPI} = \max(0, \frac{1}{N}\sum_i \max(u[i], 0) - \max(\bar{u}, 0))$ (exact `0` whenever one option wins or ties in all `2,000` scenarios), and per-driver Expected Value of Partial Perfect Information (`EVPPI_j`, clamped to `[0, EVPI]`) via exact 2-way conditioning for boolean drivers and tie-safe `20`-quantile-bin Strong–Oakley partitioning (`100` scenarios/bin) for continuous drivers.
+       - When `versus:` is supplied, drivers sort descending by `evppi` first (tie-breaking on `share`, `|swing|`, and `driver` name), `row.evppi` holds a `number` (for numeric targets) or `DurationDrop` (for duration and temporal targets—expected time saved), and reactive cards display `Baseline: <base> vs. <alt> · Info ceiling: <EVPI>` plus `.rhizome-drivers-evppi` pills (muted `.rhizome-drivers-evppi-zero` when `0`). When `versus:` is omitted, drivers sort by `share` and `row.evppi` is `null`.
+2. **WikiLink provenance, domain-neutral labels, & two-opacity theme-accent bar shading:**
    - **Header subject stamp:** Card title defaults to **`Drivers for <subject>`** (e.g., `Drivers for [[Project Plan|finishDate]] <= 2027-03-15` or `Drivers for [[Project Plan|totalDays]]`), formatting the subject variable with a clickable `[[Note Path|varName]]` WikiLink whenever known from AST context.
-   - **Consistent `[[Note Path|displayName]]` driver labels:** **Every** driver row—whether defined locally in the current note, read from a queried vault note's property, or pulled across notes via `{% import %}` / `@import`—renders its label as a clickable Obsidian internal link (`[[Note Path|displayName]]`, e.g., `[[Engineering Roadmap|apiRefactor]]` or `[[Chapter 04|estimate]]`).
-   - **Strictly domain-neutral wording:** Axis and legend labels use only domain-neutral terms (`% true` for boolean outcomes, formatted value/date/duration for continuous outcomes, `when low` / `when high` for continuous inputs, `when false` / `when true` for boolean inputs—never financial, project-management, or gaming jargon).
-   - **Input-polarity bar coloring (horizontal axis always ordered low-to-high):**
-     - The horizontal outcome axis is **always** ordered monotonically left-to-right from low to high (`0%` $\to$ `100%` `% true` for `UncertainBoolean` Decision-Flip charts; smallest $\to$ largest / earliest $\to$ latest for Tornado charts) with a crisp vertical reference line at baseline $Y_{\text{base}}$ (plus a dashed decision-boundary line at `50%` on `UncertainBoolean` charts when visible).
-     - Bar segments from $Y_{\text{base}}$ to `highOutcome` (`when high` / `when true`) are always colored with Obsidian's success palette (`var(--text-success)` stroke / `rgba(var(--color-green-rgb), 0.32)` fill).
-     - Bar segments from $Y_{\text{base}}$ to `lowOutcome` (`when low` / `when false`) are always colored with Obsidian's warning palette (`var(--text-warning)` stroke / `rgba(var(--color-orange-rgb), 0.32)` fill).
-     - Consequently, positive drivers (`polarity: "positive"`, $\rho > 0$) show orange (`when low`) on the left and green (`when high`) on the right, whereas **inverse drivers** (`polarity: "negative"`, $\rho < 0$, such as daily writing pace reducing finish date) **visibly flip colors**—showing green (`when high`) on the left (earlier finish) and orange (`when low`) on the right (later finish).
+   - **Consistent `[[Note Path|displayName]]` driver labels:** **Every** driver row—whether defined locally in the current note, read from a queried vault note's property, or pulled across notes via `{% import %}` / `@import`—renders its label as a clickable Obsidian internal link (`[[Note Path|displayName]]`, e.g., `[[Engineering Roadmap|apiRefactor]]` or `[[Chapter 04|estimate]]`) with a full-name `title` tooltip when truncated.
+   - **Strictly domain-neutral wording:** Axis and legend labels use only domain-neutral terms (`% true` for boolean outcomes, formatted value/date/duration for continuous outcomes, `↓` / `↑` with `When low` / `When high` tooltips for continuous inputs, `✕︎` / `✓︎` with `When false` / `When true` tooltips for boolean inputs—never financial, project-management, or gaming jargon).
+   - **Two-opacity theme-accent bar shading (horizontal axis always ordered low-to-high):**
+     - The horizontal outcome axis is **always** ordered monotonically left-to-right from low to high (`0%` $\to$ `100%` `% true` for `UncertainBoolean` Decision-Flip charts; smallest $\to$ largest / earliest $\to$ latest for Tornado charts) with a crisp vertical reference line at baseline $Y_{\text{base}}$ (plus a dashed decision-boundary line at `50%` on `UncertainBoolean` charts or at `versus:` when within the visible axis range).
+     - Bar segments from $Y_{\text{base}}$ to `highOutcome` (`when high` / `when true`, `.rhizome-drivers-seg-high`) fill with `var(--interactive-accent)` at higher opacity (`fill-opacity: 0.8` across both Tornado and Decision-Flip cards), avoiding evaluative success/warning colors that would paint high-cost losses or missed deadlines green.
+     - Bar segments from $Y_{\text{base}}$ to `lowOutcome` (`when low` / `when false`, `.rhizome-drivers-seg-low`) fill with `var(--interactive-accent)` at lower opacity (`fill-opacity: 0.35` across both Tornado and Decision-Flip cards).
+     - Consequently, positive drivers (`lowScalar < highScalar`) show softer accent (`↓`) on the left and stronger accent (`↑`) on the right, whereas **inverse drivers** (`highScalar < lowScalar`, such as build cost reducing net payoff or daily writing pace shortening finish date) **visibly flip shades and labels**—showing stronger accent (`↑`) on the left and softer accent (`↓`) on the right.
 3. **Composable `DriverRow[]` return value & `isReactive` output:**
-   - Inside a pipeline (`{{ x | drivers | where: (share >= 10%) | table }}`), `| drivers` returns a symbol-tagged `DriverRow[]` array (`driver`, `link`, `share`, `rho`, `lowOutcome`, `highOutcome`, `swing`, `polarity`, `items`).
+   - Inside a pipeline (`{{ x | drivers | where: (share >= 10%) | table }}`), `| drivers` returns a symbol-tagged `DriverRow[]` array (`driver`, `link`, `share`, `rho`, `lowOutcome`, `highOutcome`, `swing`, `evppi`, `polarity`, `items`).
    - When `DriverRow[]` reaches final template output directly (`{{ x | drivers }}`):
      - **Reactive mode (`isReactive === true`):** Emits the theme-styled HTML+SVG Tornado / Decision-Flip card (rendering clickable `internal-link` anchors on every `[[Note|name]]` subject and driver row).
-     - **One-time mode (`isReactive === false`):** Emits a clean GFM Markdown table (`| Driver | Share | When low / false | When high / true | Swing |`) with clickable `[[Note Path|displayName]]` WikiLinks so generated vault notes remain pure, diff-friendly Markdown.
+     - **One-time mode (`isReactive === false`):** Emits a clean GFM Markdown table (`| Driver | Share | Correlation | Low Outcome | High Outcome | Swing |`, inserting `Info Value` right after `Driver` when `versus:` is supplied) with clickable `[[Note Path|displayName]]` WikiLinks so generated vault notes remain pure, diff-friendly Markdown.
 
 ### 5.5 `rhizome-sample` Restraint & Query-Sampling Skew Warning
 
@@ -500,14 +506,16 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  I003{{"(Rev 1.0)<br/>Issue: How should uncertain distributions, comparisons, and<br/>sensitivity drivers render across reactive views, inline<br/>spans, and one-time templates?"}}
+  I003{{"(Rev 1.1)<br/>Issue: How should uncertain distributions, comparisons, and<br/>sensitivity drivers render across reactive views, inline<br/>spans, and one-time templates?"}}
 
   I003 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Emit raw multi-KB <svg> markup<br/>in both reactive and one-time modes"])
   I003 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Auto-upgrade standalone {{ x }} lines to<br/>block charts and invent custom dist: prose syntax"])
-  I003 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>Inline {{ x }} sparklines + explicit | plot and | drivers<br/>with ◊ Base64 hydration, frozen plot block, and GFM table"])
+  I003 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>Inline {{ x }} sparklines + explicit | plot and | drivers<br/>with green/orange polarity bars & fixed low-then-high labels"])
+  I003 ip004@==> P012(["ACCEPTED<br/>(Rev 1.1)<br/>Inline {{ x }} sparklines + explicit | plot and | drivers<br/>with 2-opacity --interactive-accent bars, bar-ordered<br/>swing labels, and ◊ / GFM one-time outputs"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
+  P012 win003@-- "wins over" --> P003
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Single code path with no hydration<br/>filters or sketch encoding"]
   P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Dumps multi-KB raw <svg> paths into vault<br/>Markdown and breaks | words and | content"]
@@ -519,10 +527,16 @@ flowchart TD
   P003 pro004@-- "+" --> P009["(Rev 1.0 - benefit)<br/>One-time ◊ | dist / | cmp spans, 3-line frozen plot<br/>codeblocks, and GFM driver tables stay clean in Source mode"]
   P003 pro005@-- "+" --> P010["(Rev 1.0 - benefit)<br/>Input-polarity --text-success / --text-warning bars<br/>visibly flip when inverse drivers accelerate outcomes"]
   P003 con003@-. "-" .-> P011["(Rev 1.0 - cost)<br/>Requires 32-byte Base64 quantile sketch codec<br/>and 0-word stripping in | words"]
+  P003 con004@-. "-" .-> P013["(Rev 1.1 - cost)<br/>Green/orange input colors paint high-cost losses and<br/>missed deadlines green; unflipped labels contradict bar ends"]
+
+  P012 pro006@-- "+" --> P008
+  P012 pro007@-- "+" --> P009
+  P012 pro008@-- "+" --> P014["(Rev 1.1 - benefit)<br/>Two-opacity --interactive-accent bars and left-to-right<br/>swing labels align with bar geometry without evaluative<br/>profit/loss color collisions"]
+  P012 con005@-. "-" .-> P011
 
   P008 thus001@---> C001("(Rev 1.0)<br/>| plot and | drivers are explicit block filters; rhizome-sample adds zero unsolicited charts")
   P009 thus002@---> C002("(Rev 1.0)<br/>isReactive === false emits ◊ | dist / | cmp inline, 3-line rhizome plot, and GFM drivers table")
-  P010 thus003@---> C003("(Rev 1.0)<br/>Zero emojis or #hex colors; bars color by input polarity on a low-to-high outcome axis")
+  P014 thus004@---> C004("(Rev 1.1)<br/>Zero emojis or #hex colors; | drivers shades low/high via --interactive-accent opacity and orders swing labels left-to-right")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -532,19 +546,19 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I003 issue
-  class P001,P002 rejected
-  class P003 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011 argument
-  class C001,C002,C003 consequence
-  class pro001,pro002,pro003,pro004,pro005 linkPro
-  class con001,con002,con003 linkCon
+  class P001,P002,P003 rejected
+  class P012 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P013,P014 argument
+  class C001,C002,C004 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008 linkPro
+  class con001,con002,con003,con004,con005 linkCon
 
-  ip003@{ animate: true }
-  pro003@{ animate: true }
-  pro004@{ animate: true }
-  pro005@{ animate: true }
-  con003@{ animate: true }
+  ip004@{ animate: true }
+  pro006@{ animate: true }
+  pro007@{ animate: true }
+  pro008@{ animate: true }
+  con005@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
-  thus003@{ animate: true }
+  thus004@{ animate: true }
 ```

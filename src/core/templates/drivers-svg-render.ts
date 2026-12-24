@@ -1,8 +1,12 @@
 import {
+	type AnyUncertainDrop,
 	type ComputedDriverEntry,
 	type ComputedDriversAnalysis,
+	formatDriverWikiLink,
 	formatObsidianNoteLinkTarget,
+	readUncertainSubjectMeta,
 } from '@core/uncertain';
+import type { LiquidFilterThis } from './projection-evaluator';
 import { escapeTableCell } from './table-filter';
 import { escapeUncertainHtml, fmtSvgCoord } from './uncertain-inline-render';
 
@@ -10,6 +14,12 @@ export interface FormattedDriverOutcomeLabels {
 	readonly lowLabel: string;
 	readonly highLabel: string;
 	readonly swingLabel: string;
+	readonly evppiLabel: string | null;
+}
+
+export interface DriversVersusRenderInfo {
+	readonly versusLabel: string;
+	readonly evpiLabel: string;
 }
 
 export interface DriversRenderSpec {
@@ -18,6 +28,7 @@ export interface DriversRenderSpec {
 	readonly subjectTitleHtml: string;
 	readonly subjectTitleMarkdown: string;
 	readonly baselineLabel: string;
+	readonly versusInfo: DriversVersusRenderInfo | null;
 	readonly analysis: ComputedDriversAnalysis;
 	readonly formattedOutcomes: readonly FormattedDriverOutcomeLabels[];
 }
@@ -33,14 +44,81 @@ export function renderDriverAnchorHtml(docPath: string | null, displayName: stri
 		const target = formatObsidianNoteLinkTarget(docPath);
 		if (target.length > 0) {
 			const safeHref = escapeUncertainHtml(target);
-			return `<a class="internal-link rhizome-drivers-link" data-href="${safeHref}" href="${safeHref}">${safeName}</a>`;
+			return `<a class="internal-link rhizome-drivers-link" data-href="${safeHref}" href="${safeHref}" title="${safeName}">${safeName}</a>`;
 		}
 	}
-	return `<span class="rhizome-drivers-name">${safeName}</span>`;
+	return `<span class="rhizome-drivers-name" title="${safeName}">${safeName}</span>`;
+}
+
+export function extractDriversSubjectTitles(
+	target: AnyUncertainDrop,
+	filterThis: LiquidFilterThis | void,
+	hostDocPath: string | null,
+): {
+	readonly subjectTitleText: string;
+	readonly subjectTitleHtml: string;
+	readonly subjectTitleMarkdown: string;
+} {
+	const stamped = readUncertainSubjectMeta(target);
+	if (stamped) {
+		const doc = stamped.docPath ?? hostDocPath;
+		return {
+			subjectTitleText: stamped.name,
+			subjectTitleHtml: renderDriverAnchorHtml(doc, stamped.name),
+			subjectTitleMarkdown: formatDriverWikiLink(doc, stamped.name),
+		};
+	}
+
+	const tok = (
+		filterThis as
+			| {
+					readonly token?: {
+						readonly input?: unknown;
+						readonly begin?: unknown;
+					};
+			  }
+			| undefined
+	)?.token;
+	if (tok && typeof tok.input === 'string' && typeof tok.begin === 'number') {
+		const before = tok.input.slice(Math.max(0, tok.begin - 160), tok.begin);
+		const lastOpen = Math.max(before.lastIndexOf('{{'), before.lastIndexOf('\u25CA'));
+		const rawSegment = (
+			lastOpen >= 0 ? before.slice(lastOpen).replace(/^(?:\{\{-?|\u25CA)/, '') : before
+		)
+			.replace(/\|[ \t]*$/, '')
+			.trim();
+		const unwrappedExpr = rawSegment.replace(/^\(([\s\S]*)\)$/, '$1').trim();
+		if (unwrappedExpr.length > 0 && unwrappedExpr.length <= 80) {
+			const identMatch =
+				/^([a-zA-Z_][a-zA-Z0-9_]*)(\s*(?:<=|>=|==|!=|<|>|in\b|contains\b|overlaps\b)[\s\S]+)?$/.exec(
+					unwrappedExpr,
+				);
+			if (identMatch) {
+				const ident = identMatch[1]!;
+				const rest = (identMatch[2] ?? '').replace(/\s+/g, ' ');
+				return {
+					subjectTitleText: `${ident}${rest}`,
+					subjectTitleHtml: `${renderDriverAnchorHtml(hostDocPath, ident)}${escapeUncertainHtml(rest)}`,
+					subjectTitleMarkdown: `${formatDriverWikiLink(hostDocPath, ident)}${rest}`,
+				};
+			}
+			return {
+				subjectTitleText: unwrappedExpr,
+				subjectTitleHtml: `<code>${escapeUncertainHtml(unwrappedExpr)}</code>`,
+				subjectTitleMarkdown: `\`${unwrappedExpr.replace(/`/g, '')}\``,
+			};
+		}
+	}
+
+	return {
+		subjectTitleText: 'outcome',
+		subjectTitleHtml: 'outcome',
+		subjectTitleMarkdown: 'outcome',
+	};
 }
 
 export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
-	const { analysis, formattedOutcomes } = spec;
+	const { analysis, formattedOutcomes, versusInfo } = spec;
 	if (analysis.entries.length === 0) return '';
 
 	const isBool = analysis.isBooleanTarget;
@@ -62,9 +140,18 @@ export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 	const xAt = (v: number): number => padX + xNorm(v) * trackW;
 
 	const baseX = xAt(analysis.baselineScalar);
+	const versusLineScalar =
+		!isBool &&
+		analysis.versusBaselineScalar !== null &&
+		analysis.versusBaselineScalar >= axisMin &&
+		analysis.versusBaselineScalar <= axisMax
+			? analysis.versusBaselineScalar
+			: null;
 	const threshSvg = isBool
 		? `<line class="rhizome-drivers-threshold" x1="${fmtSvgCoord(xAt(0.5))}" y1="2" x2="${fmtSvgCoord(xAt(0.5))}" y2="22" stroke="currentColor" stroke-width="1" stroke-dasharray="2 2"/>`
-		: '';
+		: versusLineScalar !== null
+			? `<line class="rhizome-drivers-threshold" x1="${fmtSvgCoord(xAt(versusLineScalar))}" y1="2" x2="${fmtSvgCoord(xAt(versusLineScalar))}" y2="22" stroke="currentColor" stroke-width="1" stroke-dasharray="2 2"/>`
+			: '';
 
 	let rowsHtml = '';
 	analysis.entries.forEach((entry: ComputedDriverEntry, idx: number) => {
@@ -79,9 +166,28 @@ export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 		const segHiStart = Math.min(baseX, highX);
 		const segHiW = Math.max(1.5, Math.abs(highX - baseX));
 
-		const condLowWord = entry.isBooleanDriver ? 'when false' : 'when low';
-		const condHighWord = entry.isBooleanDriver ? 'when true' : 'when high';
-		const swingSummary = `${condLowWord}: ${fmt.lowLabel} · ${condHighWord}: ${fmt.highLabel}`;
+		const isHighOnLeft =
+			entry.highScalar < entry.lowScalar ||
+			(entry.highScalar === entry.lowScalar && entry.polarity === 'negative');
+		const lowGlyphPart = entry.isBooleanDriver
+			? `\u2715\uFE0E ${fmt.lowLabel}`
+			: `\u2193 ${fmt.lowLabel}`;
+		const highGlyphPart = entry.isBooleanDriver
+			? `\u2713\uFE0E ${fmt.highLabel}`
+			: `\u2191 ${fmt.highLabel}`;
+		const lowTipPart = entry.isBooleanDriver
+			? `When false: ${fmt.lowLabel}`
+			: `When low: ${fmt.lowLabel}`;
+		const highTipPart = entry.isBooleanDriver
+			? `When true: ${fmt.highLabel}`
+			: `When high: ${fmt.highLabel}`;
+		const swingDisplay = isHighOnLeft
+			? `${highGlyphPart} \u00b7 ${lowGlyphPart}`
+			: `${lowGlyphPart} \u00b7 ${highGlyphPart}`;
+		const swingTooltip = isHighOnLeft
+			? `${highTipPart} \u00b7 ${lowTipPart}`
+			: `${lowTipPart} \u00b7 ${highTipPart}`;
+		const safeSwingTooltip = escapeUncertainHtml(swingTooltip);
 
 		const barSvg =
 			`<svg class="rhizome-drivers-bar" viewBox="0 0 280 24" aria-hidden="true">` +
@@ -93,18 +199,36 @@ export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 			`</svg>`;
 
 		const anchorHtml = renderDriverAnchorHtml(entry.docPath, entry.driver);
+		let badgeHtml: string;
+		if (versusInfo !== null) {
+			const evppiLabel = fmt.evppiLabel ?? '0';
+			const isPositive = (entry.evppiScalar ?? 0) > 0;
+			const badgeCls = isPositive
+				? 'rhizome-drivers-evppi'
+				: 'rhizome-drivers-evppi rhizome-drivers-evppi-zero';
+			const badgeTitle = isPositive
+				? `Information value: ${evppiLabel} \u00b7 Variance share: ${shareText}`
+				: `Information value: 0 (does not flip decision); variance share: ${shareText}`;
+			badgeHtml = `<span class="${badgeCls}" title="${escapeUncertainHtml(badgeTitle)}">${escapeUncertainHtml(evppiLabel)}</span>`;
+		} else {
+			badgeHtml = `<span class="rhizome-drivers-share" title="${escapeUncertainHtml(`Variance share: ${shareText}`)}">${escapeUncertainHtml(shareText)}</span>`;
+		}
+
 		rowsHtml +=
 			`<div class="rhizome-drivers-row" data-driver-polarity="${entry.polarity}">` +
-			`<div class="rhizome-drivers-meta">${anchorHtml}<span class="rhizome-drivers-share">${escapeUncertainHtml(shareText)}</span></div>` +
+			`<div class="rhizome-drivers-meta">${anchorHtml}${badgeHtml}</div>` +
 			barSvg +
-			`<div class="rhizome-drivers-swing">${escapeUncertainHtml(swingSummary)}</div>` +
+			`<div class="rhizome-drivers-swing" title="${safeSwingTooltip}" aria-label="${safeSwingTooltip}">${escapeUncertainHtml(swingDisplay)}</div>` +
 			`</div>`;
 	});
 
 	const kindCls = isBool ? 'rhizome-drivers-decision' : 'rhizome-drivers-tornado';
-	const baseSummary = isBool
-		? `Baseline: ${spec.baselineLabel} true (50% flip line)`
-		: `Baseline median: ${spec.baselineLabel}`;
+	const baseSummary =
+		versusInfo !== null
+			? `Baseline: ${spec.baselineLabel} vs. ${versusInfo.versusLabel} \u00b7 Info ceiling: ${versusInfo.evpiLabel}`
+			: isBool
+				? `Baseline: ${spec.baselineLabel} true (50% flip line)`
+				: `Baseline median: ${spec.baselineLabel}`;
 	const headerText = spec.customTitle
 		? escapeUncertainHtml(spec.customTitle)
 		: `Drivers for ${spec.subjectTitleHtml}`;
@@ -122,16 +246,29 @@ export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 }
 
 export function renderOneTimeDriversMarkdownTable(spec: DriversRenderSpec): string {
-	const { analysis, formattedOutcomes } = spec;
+	const { analysis, formattedOutcomes, versusInfo } = spec;
 	if (analysis.entries.length === 0) return '';
 
-	const leadTitle = spec.customTitle ?? `Drivers for ${spec.subjectTitleMarkdown}`;
-	const lines: string[] = [
-		`**${leadTitle.replace(/[\r\n]+/g, ' ').trim()}**`,
-		'',
-		'| Driver | Share | Correlation | Low Outcome | High Outcome | Swing |',
-		'| :--- | ---: | ---: | :--- | :--- | :--- |',
-	];
+	const cleanTitle = (
+		typeof spec.customTitle === 'string'
+			? spec.customTitle.replace(/[\\`*_[\]()!<>]/g, '\\$&')
+			: `Drivers for ${spec.subjectTitleMarkdown}`
+	)
+		.replace(/[\r\n]+/g, ' ')
+		.trim();
+	const leadLine =
+		versusInfo !== null
+			? `**${cleanTitle}** _(vs. ${versusInfo.versusLabel} \u00b7 Info ceiling: ${versusInfo.evpiLabel})_`
+			: `**${cleanTitle}**`;
+	const headerRow =
+		versusInfo !== null
+			? '| Driver | Info Value | Share | Correlation | Low Outcome | High Outcome | Swing |'
+			: '| Driver | Share | Correlation | Low Outcome | High Outcome | Swing |';
+	const sepRow =
+		versusInfo !== null
+			? '| :--- | ---: | ---: | ---: | :--- | :--- | :--- |'
+			: '| :--- | ---: | ---: | :--- | :--- | :--- |';
+	const lines: string[] = [leadLine, '', headerRow, sepRow];
 
 	analysis.entries.forEach((entry: ComputedDriverEntry, idx: number) => {
 		const fmt = formattedOutcomes[idx]!;
@@ -139,14 +276,25 @@ export function renderOneTimeDriversMarkdownTable(spec: DriversRenderSpec): stri
 		const rhoStr = entry.rho >= 0 ? `+${entry.rho.toFixed(2)}` : entry.rho.toFixed(2);
 		const lowTag = entry.isBooleanDriver ? `when false: ${fmt.lowLabel}` : fmt.lowLabel;
 		const highTag = entry.isBooleanDriver ? `when true: ${fmt.highLabel}` : fmt.highLabel;
-		const cells = [
-			escapeTableCell(entry.link),
-			escapeTableCell(sharePct),
-			escapeTableCell(rhoStr),
-			escapeTableCell(lowTag),
-			escapeTableCell(highTag),
-			escapeTableCell(fmt.swingLabel),
-		];
+		const cells =
+			versusInfo !== null
+				? [
+						escapeTableCell(entry.link),
+						escapeTableCell(fmt.evppiLabel ?? '0'),
+						escapeTableCell(sharePct),
+						escapeTableCell(rhoStr),
+						escapeTableCell(lowTag),
+						escapeTableCell(highTag),
+						escapeTableCell(fmt.swingLabel),
+					]
+				: [
+						escapeTableCell(entry.link),
+						escapeTableCell(sharePct),
+						escapeTableCell(rhoStr),
+						escapeTableCell(lowTag),
+						escapeTableCell(highTag),
+						escapeTableCell(fmt.swingLabel),
+					];
 		lines.push(`| ${cells.join(' | ')} |`);
 	});
 

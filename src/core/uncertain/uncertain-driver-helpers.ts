@@ -98,10 +98,24 @@ export function cloneUncertainDropWithSources(
 	return cloned;
 }
 
+export function astSiteGroupKey(src: UncertainLeafSource): string {
+	const t = src.seedTuple;
+	if (t.kind === 'export') {
+		return `export\0${t.canonicalSortedExportPaths}\0${t.ownerName}\0${String(t.exprOrdinal)}`;
+	}
+	if (t.kind === 'local') {
+		return `local\0${t.ownerName}\0${String(t.exprOrdinal)}`;
+	}
+	if (t.kind === 'inline') {
+		return `inline\0${String(t.spanOrdinal)}\0${String(t.exprOrdinal)}`;
+	}
+	return src.seedKey;
+}
+
 /**
- * Returns a shallow-cloned Uncertain Drop stamped with `{% assign <varName> = <drop> %}` subject
- * metadata (and relabeled leaf provenance when directly created inside `assign:<varName>`),
- * never mutating shared variable references or `Context`-memoized property Drops in place.
+ * Returns a shallow-cloned Uncertain Drop stamped with `{% assign <varName> %}` subject
+ * metadata: single-site direct leaves use `<varName>`, multi-site anonymous direct leaves are
+ * qualified as `<varName> (<~...~>)`, and deeper already-named variables stay untouched.
  */
 export function stampAssignedVariableProvenance<T extends AnyUncertainDrop>(
 	drop: T,
@@ -109,20 +123,52 @@ export function stampAssignedVariableProvenance<T extends AnyUncertainDrop>(
 	docPath: string | null,
 ): T {
 	let nextSources = drop.sources;
-	if (drop.sources.length === 1) {
-		const only = drop.sources[0]!;
-		if (
-			(only.seedTuple.kind === 'local' || only.seedTuple.kind === 'export') &&
-			only.seedTuple.ownerName === `assign:${varName}`
-		) {
-			nextSources = Object.freeze([
-				Object.freeze({
-					...only,
+	if (drop.sources.length > 0) {
+		const ownerTag = `assign:${varName}`;
+		const siteKeys = new Set<string>();
+		for (const src of drop.sources) {
+			siteKeys.add(astSiteGroupKey(src));
+		}
+		const isSingleAstSite = siteKeys.size === 1;
+		let changed = false;
+		const mapped: UncertainLeafSource[] = drop.sources.map((src) => {
+			const isDirectOwner =
+				(src.seedTuple.kind === 'local' || src.seedTuple.kind === 'export') &&
+				src.seedTuple.ownerName === ownerTag;
+			if (!isDirectOwner) {
+				return src;
+			}
+			const nextDoc = src.docPath ?? docPath;
+			if (isSingleAstSite) {
+				if (src.label === varName && src.propOrVar === varName && src.docPath === nextDoc) {
+					return src;
+				}
+				changed = true;
+				return Object.freeze({
+					...src,
 					label: varName,
 					propOrVar: varName,
-					docPath: only.docPath ?? docPath,
-				}),
-			]);
+					docPath: nextDoc,
+				});
+			}
+			const rawLeafName = src.propOrVar ?? src.label;
+			const qualified =
+				rawLeafName === varName || rawLeafName.startsWith(`${varName} (`)
+					? rawLeafName
+					: `${varName} (${rawLeafName})`;
+			if (src.label === qualified && src.propOrVar === qualified && src.docPath === nextDoc) {
+				return src;
+			}
+			changed = true;
+			return Object.freeze({
+				...src,
+				label: qualified,
+				propOrVar: qualified,
+				docPath: nextDoc,
+			});
+		});
+		if (changed) {
+			nextSources = Object.freeze(mapped);
 		}
 	}
 	const cloned = cloneUncertainDropWithSources(drop, nextSources) as T;

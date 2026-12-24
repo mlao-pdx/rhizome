@@ -8,6 +8,7 @@ export * from './uncertain-continuous-drops';
 export * from './uncertain-driver-helpers';
 export * from './uncertain-drivers';
 export * from './uncertain-drops';
+export * from './uncertain-evpi';
 export * from './uncertain-export-provenance';
 export * from './uncertain-interval-drops';
 export * from './uncertain-kde';

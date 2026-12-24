@@ -1,4 +1,5 @@
 import {
+	astSiteGroupKey,
 	attachUncertainSubjectMeta,
 	cloneUncertainDropWithSources,
 	readUncertainSubjectMeta,
@@ -9,8 +10,8 @@ import type { UncertainLeafSource } from './uncertain-provenance';
 /**
  * Stamps `docPath` and `exportPath` onto a newly exported Uncertain Drop (`Exports and Imports.md` §4.2):
  * - Preserves upstream `docPath` / `propOrVar` on leaves imported from other notes or queried properties.
- * - Ensures local leaves defined inside the producer carry `docPath` and public `exportPath` when
- *   unnamed, created inside `assign:<exportPath>`, or acting as the sole local leaf of the export.
+ * - Uses `exportPath` when all local leaves belong to a single AST site, qualifies anonymous leaves in
+ *   multi-leaf exports as `exportPath (~...~)`, and preserves deeper named local variables.
  * - Never mutates shared upstream Drops in place.
  */
 export function stampExportedUncertainProvenance<T extends AnyUncertainDrop>(
@@ -19,10 +20,13 @@ export function stampExportedUncertainProvenance<T extends AnyUncertainDrop>(
 	docPath: string | null,
 ): T {
 	const normalizedDoc = docPath && docPath.trim().length > 0 ? docPath : null;
-	const singleLocalLeaf =
-		drop.sources.length === 1 &&
-		drop.sources[0]!.seedTuple.kind !== 'prop' &&
-		(drop.sources[0]!.docPath === null || drop.sources[0]!.docPath === normalizedDoc);
+	const ownerTag = `assign:${exportPath}`;
+	const siteKeys = new Set<string>();
+	for (const src of drop.sources) {
+		siteKeys.add(astSiteGroupKey(src));
+	}
+	const isSingleAstSite = siteKeys.size === 1;
+	const isSoleSource = drop.sources.length === 1;
 
 	let mutated = false;
 	const nextSources: UncertainLeafSource[] = drop.sources.map((src) => {
@@ -34,11 +38,22 @@ export function stampExportedUncertainProvenance<T extends AnyUncertainDrop>(
 		}
 		const isDirectExportOwner =
 			(src.seedTuple.kind === 'export' || src.seedTuple.kind === 'local') &&
-			src.seedTuple.ownerName === `assign:${exportPath}`;
-		const shouldRelabel = singleLocalLeaf || isDirectExportOwner || src.propOrVar === null;
+			src.seedTuple.ownerName === ownerTag;
 		const nextDocPath = src.docPath ?? normalizedDoc;
-		const nextPropOrVar = shouldRelabel ? exportPath : src.propOrVar;
-		const nextLabel = shouldRelabel ? exportPath : src.label;
+		let nextPropOrVar = src.propOrVar;
+		let nextLabel = src.label;
+		if (isSoleSource || (isSingleAstSite && (isDirectExportOwner || src.propOrVar === null))) {
+			nextPropOrVar = exportPath;
+			nextLabel = exportPath;
+		} else if (!isSingleAstSite && (src.propOrVar === null || isDirectExportOwner)) {
+			const rawLeafName = src.propOrVar ?? src.label;
+			const qualified =
+				rawLeafName === exportPath || rawLeafName.startsWith(`${exportPath} (`)
+					? rawLeafName
+					: `${exportPath} (${rawLeafName})`;
+			nextPropOrVar = qualified;
+			nextLabel = qualified;
+		}
 		if (
 			nextDocPath === src.docPath &&
 			nextPropOrVar === src.propOrVar &&

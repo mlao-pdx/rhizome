@@ -1157,7 +1157,7 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 
 .rhizome-drivers-row {
 	display: grid;
-	grid-template-columns: minmax(120px, 1.1fr) minmax(140px, 1.5fr) minmax(130px, 1.1fr);
+	grid-template-columns: minmax(130px, 1.25fr) minmax(120px, 1.35fr) auto;
 	align-items: center;
 	gap: var(--size-4-2);
 	font-size: var(--font-ui-smaller);
@@ -1194,6 +1194,22 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	font-variant-numeric: tabular-nums;
 }
 
+.rhizome-drivers-evppi {
+	flex: 0 0 auto;
+	padding: 1px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-border-hover, var(--background-modifier-border));
+	color: var(--text-normal);
+	font-weight: var(--font-medium);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-drivers-evppi-zero {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-faint);
+	font-weight: var(--font-normal);
+}
+
 .rhizome-drivers-bar {
 	display: block;
 	width: 100%;
@@ -1206,21 +1222,11 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 
 .rhizome-drivers-seg-low {
 	fill: var(--interactive-accent);
-	fill-opacity: 0.45;
+	fill-opacity: 0.35;
 }
 
 .rhizome-drivers-seg-high {
 	fill: var(--interactive-accent);
-	fill-opacity: 0.85;
-}
-
-.rhizome-drivers-decision .rhizome-drivers-seg-low {
-	fill: rgb(var(--color-orange-rgb));
-	fill-opacity: 0.65;
-}
-
-.rhizome-drivers-decision .rhizome-drivers-seg-high {
-	fill: rgb(var(--color-green-rgb));
 	fill-opacity: 0.8;
 }
 
@@ -1236,6 +1242,14 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
+	white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+	.rhizome-drivers-swing {
+		text-align: left;
+		white-space: normal;
+	}
 }
 
 .callout[data-callout='uncertain'] {

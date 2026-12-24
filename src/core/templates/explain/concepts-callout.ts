@@ -144,12 +144,12 @@ function buildConceptTopicCard(
 				title: 'Reading Sensitivity Drivers (`| drivers`)',
 				bodyLines: [
 					'',
-					'`| drivers` ranks upstream uncertain inputs by Spearman rank-correlation share (`rho^2`) and conditional swing (`when low` vs `when high`):',
+					'`| drivers` ranks upstream uncertain inputs by Spearman rank-correlation share (`rho^2`), conditional swing (`↓` low / `✕︎` false vs `↑` high / `✓︎` true), or decision information value (`versus:`):',
 					'',
 					'- **One dominant bar (`> 50%` share)**: Narrowing that single bottleneck note or assumption tightens the forecast far more than refining smaller inputs.',
 					'- **Many equal small bars**: Independent ranges diversify across items (`sqrt(N)` shrinkage), though systematic bias shared across every note does not cancel out.',
-					'- **Opposite-sign bar (`polarity == "negative"`)**: Higher values of that input pull the outcome down or earlier (for example, faster daily pace shortening completion time).',
-					'- **Decision-Flip crossing `50%`**: On a comparison (`<= deadline`), any bar spanning across the vertical `50%` line can flip the overall `>= 50%` call on its own.',
+					'- **Opposite-sign bar (`polarity == "negative"`)**: Higher values of that input pull the outcome down or earlier (for example, faster daily pace shortening completion time), flipping the brighter `↑` segment and readout to the left and the softer `↓` segment to the right.',
+					'- **Decision-Flip (`<= deadline`) & Information Value (`versus:`)**: On a comparison, bars crossing `50%` can flip the call; with `versus: <alternative>`, rows rank by expected decision value (`evppi`, showing `0` when an uncertain input never flips which option wins).',
 				],
 			};
 		case 'graph-traversal':

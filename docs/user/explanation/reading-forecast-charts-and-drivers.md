@@ -17,7 +17,7 @@ Both inline sparklines (`{{ finish }}`) and block charts (`{{ finish | plot }}`)
 
 ## Four diagnostic patterns in `| drivers`
 
-Piping an uncertain total (`{{ totalDays | drivers }}`) or an uncertain deadline check (`{{ (finish <= 2027-03-20) | drivers }}`) into `| drivers` ranks upstream inputs by how strongly each input's rank order drives the outcome (`share`), alongside the outcome's shift between `when low` (bottom `10%` of that input, or `when false`) and `when high` (top `10%`, or `when true`).
+Piping an uncertain total (`{{ totalDays | drivers }}`) or an uncertain deadline check (`{{ (finish <= 2027-03-20) | drivers }}`) into `| drivers` ranks upstream inputs by how strongly each input's rank order drives the outcome (`share`). Each bar grows outward from a solid vertical baseline marker (`P50` median, or overall `% true` on a comparison), shading the outcome's shift when that input is low (`↓` for its bottom `10%`, or `✕︎` when `false`, drawn in softer theme accent) vs. high (`↑` for its top `10%`, or `✓︎` when `true`, drawn in brighter theme accent). Readouts beside each bar order their two endpoints left-to-right to match the bar's physical ends; hover any readout to see the full `When low` / `When high` summary.
 
 Look for four recurring shapes:
 
@@ -31,7 +31,7 @@ Ten or twenty tasks each hold `5%`–`10%` share with modest individual swings. 
 
 ### 3. An opposite-direction bar (`polarity == "negative"`)
 
-Most task durations push completion dates _later_ when high (`polarity == "positive"`). An input such as `dailyWords` (`totalWords / dailyWords`) pushes completion _earlier_ when high (`polarity == "negative"`), so its `when low` bar extends toward later dates and its `when high` bar extends toward earlier dates.
+Most task durations push completion dates _later_ when high (`polarity == "positive"`, showing softer `↓` on the left and brighter `↑` on the right). An input such as `dailyWords` (`totalWords / dailyWords`) or a subtracted cost (`revenue - buildCost`) pulls the outcome _earlier_ or _lower_ when high (`polarity == "negative"`), flipping both shading and readout so its brighter `↑` end sits on the left and its softer `↓` end sits on the right.
 
 ### 4. A Decision-Flip bar crossing the `50%` line
 
@@ -45,8 +45,29 @@ When you pipe a boolean comparison into `| drivers`—such as `{{ (finish <= 202
 ```
 ````
 
-- If a driver's bar stays entirely on the right of `50%` (say `when low: 82% · when high: 61%`), even a slow run on `polish` will not flip the overall `>= 50%` expectation on its own.
-- If `migration` spans across the `50%` line (say `when low: 94% · when high: 18%`), `migration` is **decision-pivotal**: resolving whether `migration` is closer to `4d` or `18d` flips whether the project is expected to make the March 14 date.
+- If a driver's bar stays entirely on the right of `50%` (say `↑ 61% · ↓ 82%`), even a slow run on `polish` will not flip the overall `>= 50%` expectation on its own.
+- If `migration` spans across the `50%` line (say `↑ 18% · ↓ 94%`), `migration` is **decision-pivotal**: resolving whether `migration` is closer to `4d` or `18d` flips whether the project is expected to make the March 14 date.
+
+---
+
+## Variance share vs. decision value (`versus:` and `goal:`)
+
+Spread and decision value are not always the same thing. A market-size upside might drive `70%` of your revenue variance (`+$100,000` to `+$400,000`), yet if every scenario in that upside stays profitable, narrowing it does not change a go/no-go decision at all. Meanwhile, a `10%` technical risk that could push net payoff below `$0` carries real decision value even though its overall correlation share is smaller.
+
+Pass `versus:` (and `goal: "min"` when lower or earlier outcomes win) to compare the forecast against your next-best alternative—such as `0` for walk-away break-even on a net payoff, a fixed hurdle or opportunity cost (`10000`), another uncertain option (`otherPlanPayoff`), or a deadline/budget (`2027-03-20` with `goal: "min"`):
+
+````markdown
+```rhizome
+{%- assign ~10%~ as blockerRisk -%}
+{%- assign ~10000, 80000, 300000~ as upside -%}
+{%- assign ((blockerRisk | choose: -50000, (100000 + upside)) | number: 0, currency: "USD") as payoff -%}
+{{ payoff | drivers: versus: 0 }}
+```
+````
+
+- **Dashed threshold line:** Marks where `versus:` sits along the outcome axis whenever that tipping point falls within the chart's visible range (alongside the solid vertical baseline marker).
+- **Card `Info ceiling`:** The theoretical maximum gain on average if every uncertainty in the model were resolved together before deciding. Individual row badges do not need to sum to `Info ceiling` when flipping the decision requires resolving more than one input at once.
+- **Row badge (`evppi`):** Expected gain from researching that single input beforehand while other inputs remain uncertain (in currency/numbers for numeric forecasts, or expected time saved for duration and date forecasts with `goal: "min"`). Inputs that never flip which option wins show `$0` (`0d`) and drop to the bottom so you do not spend research time on uncertainties that cannot change your choice.
 
 ---
 
