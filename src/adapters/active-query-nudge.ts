@@ -8,6 +8,7 @@ import {
 	resolveExtraHashOption,
 	resolveHeadingLevelOption,
 } from './active-query-hashing';
+import { isGroupUnchangedSinceLastObservation } from './active-query-lifecycle';
 import {
 	logExternalSharedCacheGroupUpdate,
 	notifyEvaluatedGroup,
@@ -16,6 +17,7 @@ import {
 import type { BacklinkIndex } from './backlink-index';
 import type { ExportValueCache } from './export-value-cache';
 import { createMemoizedLinkResolver } from './link-resolver-memo';
+import type { MentionIndex } from './mention-index';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import { resolveGroupEngineConfig, resolveHostDocument, runVaultQuery } from './vault-query-runner';
@@ -30,6 +32,7 @@ export interface NudgePassHost {
 	readonly propertyTypeStore: VaultPropertyTypeStore | undefined;
 	readonly exportValueCache?: ExportValueCache | undefined;
 	readonly treeOrderIndex?: VaultTreeOrderIndex | undefined;
+	readonly mentionIndex?: MentionIndex | undefined;
 	readonly subscriptions: Map<number, ActiveSubscription>;
 	readonly groupObservedRevisions: Map<string, GroupObservedRevisions>;
 	readonly getRenameRevision: () => number;
@@ -46,6 +49,8 @@ interface SubscriptionGroup {
 	propertyTypes: PropertyTypeRegistry | undefined;
 	usesProseSearch: boolean;
 	usesTreeOrder: boolean;
+	usesProse: boolean;
+	usesMentions: boolean;
 	subs: ActiveSubscription[];
 }
 
@@ -82,9 +87,14 @@ export async function executeRosterNudgePass(
 				propertyTypes: sub.propertyTypes,
 				usesProseSearch: sub.usesProseSearch,
 				usesTreeOrder: sub.usesTreeOrder,
+				usesProse: sub.usesProse,
+				usesMentions: sub.usesMentions,
 				subs: [],
 			};
 			groups.set(sub.groupKey, group);
+		} else {
+			group.usesProse ||= sub.usesProse;
+			group.usesMentions ||= sub.usesMentions;
 		}
 		group.subs.push(sub);
 	}
@@ -204,29 +214,23 @@ export async function executeRosterNudgePass(
 			? (host.documentCache?.bodyScanner?.proseRevision ?? 0)
 			: 0;
 		const evaluatedTaskDigest = host.documentCache?.taskBlockIndex.digest() ?? '';
-		const docUnchangedForGroup =
-			host.documentCache !== undefined &&
-			docReconciled !== undefined &&
-			!docReconciled.changed &&
-			prevObserved !== undefined &&
-			evaluatedDocMutationRev === prevObserved.docMutationRev &&
-			evaluatedTaskDigest === prevObserved.taskBlockDigest;
-		const backlinksUnchangedForGroup =
-			!backlinkProjectionChanged &&
-			prevObserved !== undefined &&
-			evaluatedBacklinkProjectionRev === prevObserved.backlinkProjectionRev;
-		const renamesUnchangedForGroup =
-			prevObserved !== undefined && passRenameRev === prevObserved.renameRevision;
-		const proseUnchangedForGroup =
-			!group.usesProseSearch ||
-			(prevObserved !== undefined && evaluatedProseRev === prevObserved.proseBodyRev);
 		const evaluatedTreeOrderDigest = group.usesTreeOrder
 			? (host.treeOrderIndex?.orderDigest ?? '')
 			: '';
-		const treeOrderUnchangedForGroup =
-			!group.usesTreeOrder ||
-			(prevObserved !== undefined &&
-				evaluatedTreeOrderDigest === prevObserved.treeOrderDigest);
+		const groupUnchanged = isGroupUnchangedSinceLastObservation(
+			prevObserved,
+			docReconciled === undefined || docReconciled.changed,
+			host.documentCache !== undefined,
+			evaluatedDocMutationRev,
+			evaluatedTaskDigest,
+			backlinkProjectionChanged,
+			evaluatedBacklinkProjectionRev,
+			passRenameRev,
+			group.usesProseSearch,
+			evaluatedProseRev,
+			group.usesTreeOrder,
+			evaluatedTreeOrderDigest,
+		);
 
 		const memoizedExtraHashes = new Map<number, string | undefined>();
 		const getSubExtraHash = (s: ActiveSubscription): string | undefined => {
@@ -236,31 +240,16 @@ export async function executeRosterNudgePass(
 			return val;
 		};
 
-		const headingLevelsUnchangedForQuerySubs = group.subs.every(
+		const subAttrsUnchanged = group.subs.every(
 			(s) =>
 				s.signal?.aborted === true ||
 				!host.subscriptions.has(s.id) ||
 				s.entries.length === 0 ||
-				resolveHeadingLevelOption(s.headingLevel) === s.lastHeadingLevel,
-		);
-		const extraHashesUnchangedForQuerySubs = group.subs.every(
-			(s) =>
-				s.signal?.aborted === true ||
-				!host.subscriptions.has(s.id) ||
-				s.entries.length === 0 ||
-				getSubExtraHash(s) === s.lastExtraHash,
+				(resolveHeadingLevelOption(s.headingLevel) === s.lastHeadingLevel &&
+					getSubExtraHash(s) === s.lastExtraHash),
 		);
 
-		if (
-			onlyIfChanged &&
-			docUnchangedForGroup &&
-			backlinksUnchangedForGroup &&
-			renamesUnchangedForGroup &&
-			proseUnchangedForGroup &&
-			treeOrderUnchangedForGroup &&
-			headingLevelsUnchangedForQuerySubs &&
-			extraHashesUnchangedForQuerySubs
-		) {
+		if (onlyIfChanged && groupUnchanged && subAttrsUnchanged) {
 			await notifyShortCircuitedGroup(
 				host,
 				group.subs,
@@ -315,6 +304,11 @@ export async function executeRosterNudgePass(
 								? { exportValueCache: host.exportValueCache }
 								: {}),
 							...(host.treeOrderIndex ? { treeOrderIndex: host.treeOrderIndex } : {}),
+							...(host.mentionIndex && group.usesMentions
+								? { mentionIndex: host.mentionIndex }
+								: {}),
+							includeProseInHash: group.usesProse,
+							includeMentionsInHash: group.usesMentions,
 						},
 						host.logger,
 					)

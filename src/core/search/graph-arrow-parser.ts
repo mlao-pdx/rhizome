@@ -8,6 +8,7 @@ export const GRAPH_SCOPE_NAMES: readonly GraphScopeName[] = Object.freeze([
 	'links',
 	'embeds',
 	'backlinks',
+	'mentions',
 ]);
 
 const GRAPH_SCOPE_SET: ReadonlySet<string> = new Set<string>(GRAPH_SCOPE_NAMES);

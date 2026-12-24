@@ -77,6 +77,14 @@ export function compileSubjectPlan(
 				},
 				closedWorld: true,
 			};
+		case 'prose_field':
+			return {
+				subject: {
+					kind: 'prose_field',
+					field: subj.field,
+				},
+				closedWorld: true,
+			};
 		case 'string_collection':
 			return {
 				subject: { kind: 'string_collection', collection: subj.collection },

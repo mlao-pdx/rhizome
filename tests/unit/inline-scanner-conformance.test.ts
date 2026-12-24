@@ -874,7 +874,7 @@ describe('§8 Index Tag Attribution & \\# Unescaping Conformance Suite (T01–T0
 			if (!entry.endsWith('.ts')) continue;
 			const srcText = fs.readFileSync(path.join(scannerDir, entry), 'utf8');
 			expect(srcText, `scanner file ${entry} must not import uncertain`).not.toMatch(
-				/uncertain/,
+				/(?:from|import)\s*\(?['"][^'"]*uncertain/,
 			);
 		}
 

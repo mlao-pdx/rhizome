@@ -4,6 +4,7 @@ import {
 	type DocumentDiagnostic,
 	type DocumentDiagnosticCode,
 	isTaskPriority,
+	type MentionRef,
 	type NormalizedAliasLocation,
 	type NormalizedBlock,
 	type NormalizedDocument,
@@ -20,18 +21,20 @@ import {
 	type TaskPriority,
 	type TaskStatus,
 } from './normalized-document-types';
+import type { ProseHierarchyStats } from '../scanner/prose-hierarchy';
 import type { ProseIndex } from './prose-index';
 import type { UncertainSpec } from '../uncertain/uncertain-spec';
 import type { SearchAST, SourceSpan } from './ast-types';
 
 export * from './ast-types';
-export type { UncertainSpec };
+export type { ProseHierarchyStats, UncertainSpec };
 export {
 	isTaskPriority,
 	TASK_PRIORITY_RANK,
 	type BacklinkRef,
 	type DocumentDiagnostic,
 	type DocumentDiagnosticCode,
+	type MentionRef,
 	type NormalizedAliasLocation,
 	type NormalizedBlock,
 	type NormalizedDocument,
@@ -261,12 +264,14 @@ export interface BorderlineUncertainNoteEntry {
 
 export interface DocumentEvaluationContext {
 	readonly backlinks: () => readonly BacklinkRef[];
+	readonly mentions?: (() => readonly MentionRef[]) | undefined;
 	readonly graphContext?: unknown;
 	readonly proseIndex?: ProseIndex | undefined;
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly recordBorderlineUncertain?: (entry: BorderlineUncertainNoteEntry) => void;
 	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
+	readonly getProseStats?: ((path: string) => ProseHierarchyStats) | undefined;
 }
 
 export interface ScopeDefinition {
@@ -319,6 +324,8 @@ export interface EvaluateVaultOptions {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
+	readonly getProseStats?: ((path: string) => ProseHierarchyStats) | undefined;
+	readonly getMentionsForDoc?: ((doc: NormalizedDocument) => readonly MentionRef[]) | undefined;
 }
 
 export interface VaultEvaluationReport {

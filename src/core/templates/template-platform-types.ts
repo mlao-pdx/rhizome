@@ -1,5 +1,7 @@
+import type { ProseHierarchyStats } from '@core/scanner';
 import type {
 	BacklinkRef,
+	MentionRef,
 	NormalizedBlock,
 	NormalizedFileInfo,
 	NormalizedHeading,
@@ -56,6 +58,8 @@ export interface TemplateMetadataObject {
 	readonly tasks: readonly NormalizedTask[];
 	readonly properties: Readonly<Record<string, unknown>>;
 	readonly backlinks: readonly BacklinkRef[];
+	readonly prose: ProseHierarchyStats;
+	readonly mentions: readonly MentionRef[];
 	readonly folders: TemplateFolderLadder;
 	readonly locations: NormalizedLocations;
 }

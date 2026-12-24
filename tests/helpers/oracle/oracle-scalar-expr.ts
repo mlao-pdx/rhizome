@@ -66,11 +66,16 @@ import {
 import { parseTemporalExpr } from '@core/search/temporal';
 import { shiftDateIntervalBySteps } from '@core/search/temporal-shift';
 import { isUncertainSpec } from '@core/uncertain/uncertain-spec';
+import {
+	EMPTY_PROSE_HIERARCHY_STATS,
+	type ProseHierarchyStats,
+} from '@core/scanner/prose-hierarchy';
 import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import {
 	isTaskPriority,
 	TASK_PRIORITY_RANK,
 	type DateInterval,
+	type MentionRef,
 	type NormalizedDocument,
 	type NumericInterval,
 	type ObsidianPropertyType,
@@ -102,6 +107,8 @@ interface OracleTaskEvalContext {
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly activeItemIndex?: number | undefined;
 	readonly treeOrderRanks?: ReadonlyMap<string, number> | undefined;
+	readonly proseStatsByPath?: ReadonlyMap<string, ProseHierarchyStats> | undefined;
+	readonly mentionsByTargetPath?: ReadonlyMap<string, readonly MentionRef[]> | undefined;
 }
 
 function oracleEvalTaskBlocked(
@@ -385,9 +392,40 @@ function resolveOracleSubjectEntries(
 				: toOracleTypedEntries(rawVal, propType, resolvedConfig.timeZone, referenceTimeMs);
 		return { entries, hasOcc: true, closedWorld: true, propType, unassigned: false };
 	}
+	if (subject.kind === 'prose_field') {
+		const stats = taskCtx?.proseStatsByPath?.get(doc.file.path) ?? EMPTY_PROSE_HIERARCHY_STATS;
+		if (subject.field === 'sentenceWords') {
+			return {
+				entries: stats.sentenceWords.map((w) => ({
+					kind: 'number' as const,
+					value: w,
+					raw: String(w),
+				})),
+				hasOcc: true,
+				closedWorld: true,
+				propType: 'number',
+				unassigned: false,
+			};
+		}
+		const n = stats[subject.field];
+		return {
+			entries: [{ kind: 'number', value: n, raw: String(n) }],
+			hasOcc: true,
+			closedWorld: true,
+			propType: 'number',
+			unassigned: false,
+		};
+	}
 	if (subject.kind === 'collection_field') {
 		const meta = OBJECT_COLLECTION_SCHEMAS[subject.collection][subject.field]!;
-		const items = getObjectCollectionItems(doc, subject.collection);
+		const items = getObjectCollectionItems(
+			doc,
+			subject.collection,
+			undefined,
+			subject.collection === 'mentions'
+				? () => taskCtx?.mentionsByTargetPath?.get(doc.file.path) ?? doc.mentions ?? []
+				: undefined,
+		);
 		const entries: TypedPropertyValue[] = [];
 		for (const it of items) {
 			if (meta.exprDomain === 'taskBlocked') {
@@ -582,6 +620,73 @@ function oracleEvalScalarExpr(
 				}
 				return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
 			}
+			if (expr.segments.length >= 2 && expr.segments[0]!.toLowerCase() === 'prose') {
+				const stats =
+					taskCtx?.proseStatsByPath?.get(hostDoc.file.path) ??
+					EMPTY_PROSE_HIERARCHY_STATS;
+				const f = expr.segments[1]!;
+				if (f === 'words' || f === 'sentences' || f === 'paragraphs') {
+					const n = stats[f];
+					if (expectedType === null || expectedType === 'number') {
+						return {
+							outcomes: [{ state: 'value', value: { kind: 'number', value: n } }],
+							closedWorld: false,
+						};
+					}
+					if (expectedType === 'text' || expectedType === 'multitext') {
+						return {
+							outcomes: [
+								{ state: 'value', value: { kind: 'text', value: String(n) } },
+							],
+							closedWorld: false,
+						};
+					}
+					return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
+				}
+				if (f === 'sentenceWords') {
+					if (stats.sentenceWords.length === 0) {
+						return { outcomes: [], closedWorld: true, isCollection: true };
+					}
+					if (expectedType === null || expectedType === 'number') {
+						return {
+							outcomes: stats.sentenceWords.map((w) => ({
+								state: 'value',
+								value: { kind: 'number', value: w },
+							})),
+							closedWorld: true,
+							isCollection: true,
+						};
+					}
+					if (expectedType === 'text' || expectedType === 'multitext') {
+						return {
+							outcomes: stats.sentenceWords.map((w) => ({
+								state: 'value',
+								value: { kind: 'text', value: String(w) },
+							})),
+							closedWorld: true,
+							isCollection: true,
+						};
+					}
+					return { outcomes: [{ state: 'host_vacuous' }], closedWorld: false };
+				}
+			}
+			if (expr.segments.length >= 1 && expr.segments[0]!.toLowerCase() === 'mentions') {
+				const mItems =
+					taskCtx?.mentionsByTargetPath?.get(hostDoc.file.path) ?? hostDoc.mentions ?? [];
+				if (expr.segments.length === 2 && expr.segments[1] === 'path') {
+					if (mItems.length === 0) {
+						return { outcomes: [], closedWorld: true, isCollection: true };
+					}
+					return {
+						outcomes: mItems.map((m) => ({
+							state: 'value',
+							value: { kind: 'text', value: m.path },
+						})),
+						closedWorld: true,
+						isCollection: true,
+					};
+				}
+			}
 			const closedSet = isClosedWorldStringCollectionSegments(expr.segments);
 			const isHostMultitext =
 				expr.segments.length === 2 &&
@@ -633,15 +738,41 @@ function oracleEvalScalarExpr(
 			};
 		}
 		case 'query': {
+			const qDocs = priorQueryDocs?.get(expr.queryName) ?? [];
 			const scalars =
 				expr.segments.length === 2 &&
 				expr.segments[0]!.toLowerCase() === 'file' &&
 				expr.segments[1]!.toLowerCase() === 'nnorder'
-					? (priorQueryDocs?.get(expr.queryName) ?? []).flatMap((d) => {
+					? qDocs.flatMap((d) => {
 							const r = taskCtx?.treeOrderRanks?.get(d.file.path) ?? null;
 							return r !== null ? [r] : [];
 						})
-					: resolveQueryScalarValues(priorQueryDocs?.get(expr.queryName), expr.segments);
+					: expr.segments.length === 2 && expr.segments[0]!.toLowerCase() === 'prose'
+						? qDocs.flatMap((d) => {
+								const s =
+									taskCtx?.proseStatsByPath?.get(d.file.path) ??
+									EMPTY_PROSE_HIERARCHY_STATS;
+								const f = expr.segments[1]!;
+								if (f === 'words' || f === 'sentences' || f === 'paragraphs') {
+									return [s[f]];
+								}
+								if (f === 'sentenceWords') return [...s.sentenceWords];
+								return [];
+							})
+						: expr.segments.length === 2 &&
+							  expr.segments[0]!.toLowerCase() === 'mentions' &&
+							  expr.segments[1] === 'path'
+							? qDocs.flatMap((d) =>
+									(
+										taskCtx?.mentionsByTargetPath?.get(d.file.path) ??
+										d.mentions ??
+										[]
+									).map((m) => m.path),
+								)
+							: resolveQueryScalarValues(
+									priorQueryDocs?.get(expr.queryName),
+									expr.segments,
+								);
 			const coerced = coerceQueryScalarsForProperty(
 				scalars,
 				expectedType ?? 'text',
@@ -747,6 +878,7 @@ function oracleEvalScalarExpr(
 			const isCol =
 				expr.subject.kind === 'string_collection' ||
 				expr.subject.kind === 'object_collection' ||
+				(expr.subject.kind === 'prose_field' && expr.subject.field === 'sentenceWords') ||
 				(expr.subject.kind === 'collection_field' &&
 					Boolean(
 						OBJECT_COLLECTION_SCHEMAS[expr.subject.collection][expr.subject.field]
@@ -1189,7 +1321,14 @@ export function oracleEvalPredicateNode4VL(
 	if (predicate.kind === 'bare' || predicate.kind === 'epistemic') {
 		const subj = predicate.subject;
 		if (subj.kind === 'object_collection') {
-			const items = getObjectCollectionItems(doc, subj.collection);
+			const items = getObjectCollectionItems(
+				doc,
+				subj.collection,
+				undefined,
+				subj.collection === 'mentions'
+					? () => taskCtx?.mentionsByTargetPath?.get(doc.file.path) ?? doc.mentions ?? []
+					: undefined,
+			);
 			return predicate.kind === 'bare'
 				? fromBoolean2VL(items.length > 0)
 				: evalClosedWorldCollectionEpistemic(
@@ -1197,6 +1336,23 @@ export function oracleEvalPredicateNode4VL(
 						predicate.state,
 						predicate.negated,
 					);
+		}
+		if (subj.kind === 'prose_field') {
+			const stats =
+				taskCtx?.proseStatsByPath?.get(doc.file.path) ?? EMPTY_PROSE_HIERARCHY_STATS;
+			if (subj.field === 'sentenceWords') {
+				return predicate.kind === 'bare'
+					? fromBoolean2VL(stats.sentenceWords.length > 0)
+					: evalClosedWorldCollectionEpistemic(
+							stats.sentenceWords.length,
+							predicate.state,
+							predicate.negated,
+						);
+			}
+			const n = stats[subj.field];
+			return predicate.kind === 'bare'
+				? fromBoolean2VL(n !== 0)
+				: evalRuntimeValueEpistemic(n, true, predicate.state, predicate.negated);
 		}
 		if (subj.kind === 'string_collection') {
 			const arr = doc[subj.collection];

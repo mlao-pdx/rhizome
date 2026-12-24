@@ -6,6 +6,7 @@ import {
 	type TFile,
 	type WorkspaceLeaf,
 } from 'obsidian';
+import { extractProseHierarchy } from '@core/scanner';
 import { type ResolvedEngineConfig } from '@core/search';
 import {
 	computeDocumentBodyStartOffset,
@@ -267,11 +268,19 @@ export async function resolveTriggerActiveNote(
 		return null;
 	}
 	const loaded = await loadExistingDiskTargetNote(plugin, resolvedConfig, activeFile.path);
-	return loaded
-		? toVaultQueryMatch(
-				loaded.doc,
-				undefined,
-				plugin.treeOrderIndex?.getRank(loaded.doc.file.path) ?? null,
-			)
-		: null;
+	if (!loaded) return null;
+	const prose = plugin.isIgnoredNote(loaded.file)
+		? extractProseHierarchy(loaded.text, plugin.app.metadataCache.getFileCache(loaded.file))
+		: (plugin.bodyScanCache?.getProseStats(loaded.doc.file.path) ??
+			extractProseHierarchy(loaded.text, plugin.app.metadataCache.getFileCache(loaded.file)));
+	const mentions = plugin.isIgnoredNote(loaded.file)
+		? []
+		: plugin.mentionIndex?.getMentionsForTarget(loaded.doc);
+	return toVaultQueryMatch(
+		loaded.doc,
+		undefined,
+		plugin.treeOrderIndex?.getRank(loaded.doc.file.path) ?? null,
+		prose,
+		mentions,
+	);
 }

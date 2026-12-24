@@ -1,7 +1,119 @@
 import { normalizePath } from 'obsidian';
 import type { LoggerPort } from '@ports/logger-port';
-import type { ActiveSubscription } from './active-query-hashing';
+import {
+	type ActiveSubscription,
+	buildConfigGroupKey,
+	entriesReferenceMentions,
+	entriesReferenceProseHierarchy,
+	entriesReferenceProseSearch,
+	entriesReferenceTreeOrder,
+	type GroupObservedRevisions,
+	hashVaultQueryResult,
+	resolveExtraHashOption,
+	resolveHeadingLevelOption,
+} from './active-query-hashing';
 import { markSensitive } from './logger-format';
+import type { VaultQueryCallback, VaultQueryOptions, VaultQueryResult } from './vault-query-runner';
+
+export function buildActiveSubscriptionRecord(
+	id: number,
+	entries: ReadonlyArray<readonly [string, string]>,
+	options: VaultQueryOptions | undefined,
+	initialResult: VaultQueryResult,
+	onUpdate: VaultQueryCallback | undefined,
+	onAbort: () => void,
+	sourcePath: string | undefined,
+	mountSourcePath: string | undefined,
+	pinnedFromPath: string | null,
+): ActiveSubscription {
+	const usesMentions =
+		options?.includeMentionsInHash === true || entriesReferenceMentions(entries);
+	const usesProse =
+		options?.includeProseInHash === true || entriesReferenceProseHierarchy(entries);
+	const usesProseSearch = usesProse || usesMentions || entriesReferenceProseSearch(entries);
+	const usesTreeOrder =
+		options?.includeTreeOrderInHash === true || entriesReferenceTreeOrder(entries);
+	const groupKey = buildConfigGroupKey(
+		options?.timeZone,
+		options?.propertyTypes,
+		usesProseSearch,
+		usesTreeOrder,
+		usesMentions,
+	);
+	const includeHostInHash = options?.includeHostInHash ?? true;
+	const includeLocationsInHash = options?.includeLocationsInHash === true;
+	const includeTopologyInHash = options?.includeTopologyInHash === true;
+	const headingLevel = options?.headingLevel;
+	const resolvedHeadingLevel = resolveHeadingLevelOption(headingLevel);
+	const extraHash = options?.extraHash;
+	return {
+		id,
+		groupKey,
+		usesProseSearch,
+		usesTreeOrder,
+		usesProse,
+		usesMentions,
+		entries,
+		timeZone: options?.timeZone,
+		propertyTypes: options?.propertyTypes,
+		signal: options?.signal,
+		onAbort,
+		onUpdate,
+		onReset: options?.onReset,
+		onSourcePathRename: options?.onSourcePathRename,
+		onUnchangedPayload: options?.onUnchangedPayload,
+		includeHostInHash,
+		includeLocationsInHash,
+		includeTopologyInHash,
+		headingLevel,
+		lastHeadingLevel: resolvedHeadingLevel,
+		extraHash,
+		watchesExcludedFiles: options?.watchesExcludedFiles ?? extraHash !== undefined,
+		lastExtraHash: resolveExtraHashOption(extraHash),
+		sourcePath,
+		mountSourcePath,
+		pinnedFromPath,
+		lastPayloadHash: hashVaultQueryResult(initialResult, {
+			includeHost: includeHostInHash,
+			includeLocations: includeLocationsInHash,
+			includeTopology: includeTopologyInHash,
+			includeTreeOrder: usesTreeOrder,
+			includeProse: usesProse,
+			includeMentions: usesMentions,
+			headingLevel: resolvedHeadingLevel,
+		}),
+	};
+}
+
+export function isGroupUnchangedSinceLastObservation(
+	prevObserved: GroupObservedRevisions | undefined,
+	docChanged: boolean,
+	hasDocCache: boolean,
+	evaluatedDocMutationRev: number,
+	evaluatedTaskDigest: string,
+	backlinkProjectionChanged: boolean,
+	evaluatedBacklinkProjectionRev: number,
+	passRenameRev: number,
+	usesProseSearch: boolean,
+	evaluatedProseRev: number,
+	usesTreeOrder: boolean,
+	evaluatedTreeOrderDigest: string,
+): boolean {
+	if (!hasDocCache || prevObserved === undefined || docChanged || backlinkProjectionChanged) {
+		return false;
+	}
+	if (
+		evaluatedDocMutationRev !== prevObserved.docMutationRev ||
+		evaluatedTaskDigest !== prevObserved.taskBlockDigest ||
+		evaluatedBacklinkProjectionRev !== prevObserved.backlinkProjectionRev ||
+		passRenameRev !== prevObserved.renameRevision
+	) {
+		return false;
+	}
+	if (usesProseSearch && evaluatedProseRev !== prevObserved.proseBodyRev) return false;
+	if (usesTreeOrder && evaluatedTreeOrderDigest !== prevObserved.treeOrderDigest) return false;
+	return true;
+}
 
 export function hasTreeOrderOrExtraHashSubscriber(
 	subscriptions: Iterable<ActiveSubscription>,

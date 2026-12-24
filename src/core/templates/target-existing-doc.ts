@@ -285,6 +285,7 @@ export function overlayFrontmatterOnExistingDocument(
 		topologyDigest: computeTopologyDigest(spanTable, kindCounts),
 		diagnostics,
 		backlinks: existingDoc.backlinks ?? EMPTY_FROZEN_ARRAY,
+		mentions: existingDoc.mentions ?? EMPTY_FROZEN_ARRAY,
 	};
 	setDocumentSpanTable(combined, spanTable);
 	return deepFreeze(combined);

@@ -1,9 +1,15 @@
 import type { App, TFile } from 'obsidian';
+import {
+	buildProseHierarchyStats,
+	EMPTY_PROSE_HIERARCHY_STATS,
+	type ProseHierarchyStats,
+} from '@core/scanner';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
 	CalendarShiftMemo,
 	collectQueryTargetCoercionDiagnostics,
 	createGraphEvaluationContext,
+	EMPTY_FROZEN_ARRAY,
 	evaluateDoc,
 	getExecutionPlan,
 	normalizeObsidianMetadata,
@@ -11,6 +17,8 @@ import {
 	type BacklinkRef,
 	type DocumentDiagnostic,
 	type DocumentEvaluationContext,
+	type MentionAdjacencyResolvers,
+	type MentionRef,
 	type NormalizedDocument,
 	type ProseIndex,
 	type ResolvedEngineConfig,
@@ -40,6 +48,7 @@ interface MaterializedPassDoc {
 	readonly doc: NormalizedDocument;
 	readonly file: TFile;
 	readonly getBacklinks: () => readonly BacklinkRef[];
+	readonly getMentions: () => readonly MentionRef[];
 	readonly projectMatch: () => VaultQueryMatch;
 	sharedMatch: VaultQueryMatch | undefined;
 }
@@ -67,6 +76,10 @@ export interface MultiWaveScanEnv {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
+	readonly getProseStats?: ((path: string) => ProseHierarchyStats) | undefined;
+	readonly getMentionsForDoc?: ((doc: NormalizedDocument) => readonly MentionRef[]) | undefined;
+	readonly getOutgoingMentionsFromSource?:
+		((sourcePath: string) => readonly string[]) | undefined;
 }
 
 export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
@@ -89,6 +102,15 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 			await env.maybeHydrateStandaloneProse(file);
 			let cachedProjection: CachedMatchProjection | undefined;
 			const resolveRank = (): number | null => env.getTreeOrderRank?.(file.path) ?? null;
+			const resolveProse = (): ProseHierarchyStats =>
+				env.getProseStats?.(file.path) ?? EMPTY_PROSE_HIERARCHY_STATS;
+			let cachedMentions: readonly MentionRef[] | undefined;
+			const getMentions = (): readonly MentionRef[] => {
+				cachedMentions ??= env.getMentionsForDoc
+					? env.getMentionsForDoc(doc)
+					: (doc.mentions ?? EMPTY_FROZEN_ARRAY);
+				return cachedMentions;
+			};
 			const getBacklinks = (): readonly BacklinkRef[] => {
 				if (env.backlinks === undefined) return EMPTY_BACKLINKS;
 				cachedProjection ??= getOrUpdateCachedProjection(
@@ -97,6 +119,8 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 					file,
 					env.isIgnoredFile,
 					resolveRank(),
+					resolveProse(),
+					getMentions(),
 				);
 				return cachedProjection.match.backlinks;
 			};
@@ -107,6 +131,8 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 					file,
 					env.isIgnoredFile,
 					resolveRank(),
+					resolveProse(),
+					getMentions(),
 				);
 				return cachedProjection.match;
 			};
@@ -114,6 +140,7 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 				doc,
 				file,
 				getBacklinks,
+				getMentions,
 				projectMatch,
 				sharedMatch: undefined,
 			};
@@ -125,9 +152,7 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 			collectStandaloneFileEntries(env.app, env.resolvedConfig, env.isIgnoredOpt);
 		for (const { file, cacheEntry } of standaloneEntries) {
 			notesScanned++;
-			if (cacheEntry === null) {
-				addedUncachedNotes++;
-			}
+			if (cacheEntry === null) addedUncachedNotes++;
 			let doc: NormalizedDocument;
 			try {
 				doc = normalizeObsidianMetadata(
@@ -155,16 +180,29 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 			const baseCtx = createBacklinkContext(env.backlinks, file, env.isIgnoredFile);
 			const getBacklinks = (): readonly BacklinkRef[] =>
 				baseCtx ? baseCtx.backlinks() : (doc.backlinks ?? EMPTY_BACKLINKS);
+			let cachedMentions: readonly MentionRef[] | undefined;
+			const getMentions = (): readonly MentionRef[] =>
+				(cachedMentions ??= env.getMentionsForDoc
+					? env.getMentionsForDoc(doc)
+					: (doc.mentions ?? EMPTY_FROZEN_ARRAY));
+			const resolveStandaloneProse = (): ProseHierarchyStats =>
+				env.getProseStats?.(file.path) ??
+				(env.proseIndex?.getHierarchy(file.path)
+					? buildProseHierarchyStats(env.proseIndex.getHierarchy(file.path))
+					: EMPTY_PROSE_HIERARCHY_STATS);
 			const projectMatch = (): VaultQueryMatch =>
 				toVaultQueryMatch(
 					doc,
 					baseCtx?.backlinks(),
 					env.getTreeOrderRank?.(file.path) ?? null,
+					resolveStandaloneProse(),
+					getMentions(),
 				);
 			const item: MaterializedPassDoc = {
 				doc,
 				file,
 				getBacklinks,
+				getMentions,
 				projectMatch,
 				sharedMatch: undefined,
 			};
@@ -194,12 +232,26 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 				}
 			: undefined;
 
+	const mentionResolvers: MentionAdjacencyResolvers | undefined =
+		env.getOutgoingMentionsFromSource || env.getMentionsForDoc
+			? {
+					outgoingTargetsFromSource: env.getOutgoingMentionsFromSource,
+					incomingSourcesForTarget: env.getMentionsForDoc
+						? (d) => env.getMentionsForDoc!(d).map((m) => m.path)
+						: undefined,
+				}
+			: undefined;
+
 	const graphSnapshot = new VaultGraphSnapshot(
 		passDocs.map((p) => p.doc),
 		lazyBacklinkPathsResolver,
+		mentionResolvers,
 	);
 	const getBacklinksForDoc = (d: NormalizedDocument): readonly BacklinkRef[] =>
 		passDocByPath.get(d.file.path)?.getBacklinks() ?? EMPTY_BACKLINKS;
+	const getMentionsForGraphDoc = (d: NormalizedDocument): readonly MentionRef[] =>
+		passDocByPath.get(d.file.path)?.getMentions() ??
+		(env.getMentionsForDoc ? env.getMentionsForDoc(d) : (d.mentions ?? EMPTY_FROZEN_ARRAY));
 	const priorQueryDocs = new Map<string, readonly NormalizedDocument[]>();
 	if (env.priorQueryPaths) {
 		for (const [priorName, paths] of Object.entries(env.priorQueryPaths)) {
@@ -225,11 +277,18 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 			graphSnapshot,
 			priorQueryDocs,
 			getBacklinksForDoc,
+			getMentionsForGraphDoc,
 		);
+		const resolveDocProse = (p: string): ProseHierarchyStats => {
+			if (env.getProseStats) return env.getProseStats(p);
+			const h = env.proseIndex?.getHierarchy(p);
+			return h ? buildProseHierarchyStats(h) : EMPTY_PROSE_HIERARCHY_STATS;
+		};
 		for (let i = 0; i < passDocs.length; i++) {
 			const item = passDocs[i]!;
 			const docCtx: DocumentEvaluationContext = {
 				backlinks: item.getBacklinks,
+				mentions: item.getMentions,
 				graphContext: graphCtx,
 				...(env.proseIndex !== undefined ? { proseIndex: env.proseIndex } : {}),
 				...(env.taskBlockIndex !== undefined ? { taskBlockIndex: env.taskBlockIndex } : {}),
@@ -239,6 +298,7 @@ export async function runGraphMultiWavePass(env: MultiWaveScanEnv): Promise<{
 				...(env.getTreeOrderRank !== undefined
 					? { getTreeOrderRank: env.getTreeOrderRank }
 					: {}),
+				getProseStats: resolveDocProse,
 			};
 			if (waveExpectations.length > 0) {
 				const waveDiags = collectQueryTargetCoercionDiagnostics(

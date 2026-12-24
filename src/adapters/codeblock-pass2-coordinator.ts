@@ -55,12 +55,13 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	const hasImportDeps = importSegments.length > 0;
 	let trackedContentReadPaths: readonly string[] | undefined;
 	let trackedConsultedTaskIds: readonly string[] | undefined;
+	const useTree = pass1.referencesTreeOrder || pass1.referencesContent;
 	const resolveExtraHash = createCodeBlockExtraHashResolver(
 		plugin,
 		pass1.referencesContent,
 		importSegments,
 		source,
-		pass1.referencesTreeOrder || pass1.referencesContent,
+		useTree,
 	);
 	let lastHashed: { payload: VaultQueryResult; headingLevel: number; hash: string } | null = null;
 	const computePayloadHash = (payload: VaultQueryResult, headingLevel: number): string => {
@@ -70,7 +71,9 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 			includeHost: p.effectiveReferencesHost,
 			includeLocations: pass1.referencesLocations,
 			includeTopology: pass1.referencesTopology,
-			includeTreeOrder: pass1.referencesTreeOrder || pass1.referencesContent,
+			includeTreeOrder: useTree,
+			includeProse: pass1.referencesProse,
+			includeMentions: pass1.referencesMentions,
 			headingLevel,
 		});
 		lastHashed = { payload, headingLevel, hash };
@@ -107,23 +110,26 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		trackedContentReadPaths = result.contentReadPaths;
 		trackedConsultedTaskIds = result.consultedTaskIds;
 		plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
-		if (canCachePayload(payload) && (result.ok || isRuntimeRenderErrorResult(result))) {
-			renderCache?.setRender(
-				mount.getSourcePath(),
-				source,
-				headingLevel,
-				folderConfig,
-				p.templateRevision,
-				plugin.activeQueryRoster?.stateRevision ?? 0,
-				computePayloadHash(payload, headingLevel),
-				payload,
-				result,
-				flavor,
-				extra,
-				fromPath,
-				resolveExtraHash(result.contentReadPaths, result.consultedTaskIds),
-			);
-		}
+		if (!canCachePayload(payload) || (!result.ok && !isRuntimeRenderErrorResult(result)))
+			return;
+		const stateRev = plugin.activeQueryRoster?.stateRevision ?? 0;
+		const pHash = computePayloadHash(payload, headingLevel);
+		const xHash = resolveExtraHash(result.contentReadPaths, result.consultedTaskIds);
+		renderCache?.setRender(
+			mount.getSourcePath(),
+			source,
+			headingLevel,
+			folderConfig,
+			p.templateRevision,
+			stateRev,
+			pHash,
+			payload,
+			result,
+			flavor,
+			extra,
+			fromPath,
+			xHash,
+		);
 	};
 
 	const commitAndSyncPill = async (commit: Parameters<typeof strategy.commitEvaluated>[1]) => {
@@ -168,16 +174,18 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	const onUpdate = wrapDevTrackedPass2Update(plugin, strategy.devLabelPrefix, runOnUpdate);
 	const initialGeneration = p.nextGeneration();
 	const initialHeadingLevel = resolveHeading();
-	const onUnchangedPayload = (stateRev: number, unchangedPayloadHash: string): void => {
+	const onUnchangedPayload = (stateRev: number, payloadHash: string): void => {
 		if (mount.outerSignal.aborted || cycleSignal.aborted) return;
+		const curPath = mount.getSourcePath();
+		const hLevel = resolveHeading();
 		advanceCachedRenderOnUnchangedPayload({
 			plugin,
 			isTemplatePreview,
-			sourcePath: mount.getSourcePath(),
+			sourcePath: curPath,
 			source,
-			headingLevel: resolveHeading(),
+			headingLevel: hLevel,
 			folderConfig,
-			payloadHash: unchangedPayloadHash,
+			payloadHash,
 			stateRev,
 			flavor,
 			fromPath,
@@ -195,25 +203,25 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		includeHostInHash: p.effectiveReferencesHost,
 		includeLocationsInHash: pass1.referencesLocations,
 		includeTopologyInHash: pass1.referencesTopology,
-		includeTreeOrderInHash: pass1.referencesTreeOrder || pass1.referencesContent,
+		includeTreeOrderInHash: useTree,
+		includeProseInHash: pass1.referencesProse,
+		includeMentionsInHash: pass1.referencesMentions,
 		headingLevel: resolveHeading,
 		extraHash: () => resolveExtraHash(trackedContentReadPaths, trackedConsultedTaskIds),
 		watchesExcludedFiles: pass1.referencesContent,
-		...(sourcePathAtSub.length > 0 ? { mountSourcePath: sourcePathAtSub } : {}),
-		...(!isTemplatePreview && sourcePathAtSub.length > 0
-			? { sourcePath: sourcePathAtSub }
-			: {}),
+		...(sourcePathAtSub ? { mountSourcePath: sourcePathAtSub } : {}),
+		...(!isTemplatePreview && sourcePathAtSub ? { sourcePath: sourcePathAtSub } : {}),
 		...(fromPath !== null ? { pinnedFromPath: fromPath } : {}),
 	};
-	const mountOnUpdate =
+	const needsReactiveUpdates =
 		hasAnyQueries ||
-		pass1.referencesContent ||
-		pass1.referencesTreeOrder ||
+		useTree ||
+		pass1.referencesProse ||
+		pass1.referencesMentions ||
 		hasImportDeps ||
 		sourcePathAtSub.length > 0 ||
-		fromPath !== null
-			? onUpdate
-			: undefined;
+		fromPath !== null;
+	const mountOnUpdate = needsReactiveUpdates ? onUpdate : undefined;
 	const registerWithRoster = (payload: VaultQueryResult): void => {
 		plugin.activeQueryRoster?.register(
 			frozenQueryMap,
@@ -272,12 +280,11 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		readonly totalRecords: number;
 	} | null> => {
 		if (!hasLiveSubscribers()) return null;
-		if (hasImportDeps) {
+		if (hasImportDeps)
 			await plugin.exportValueCache?.ensureForImportSegments(
 				importSegments,
 				p.referenceTimeMs,
 			);
-		}
 		const initialPayload =
 			!hasPass15Queries && !p.effectiveReferencesHost
 				? (registerWithRoster(Object.freeze({})), Object.freeze({}))
@@ -298,22 +305,19 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 		syncContentAndCacheRender(initialPayload, evalRes);
 		return { payload: initialPayload, evalRes, totalRecords };
 	};
+	const flightKey = {
+		sourcePath: sourcePathAtSub,
+		source,
+		headingLevel: initialHeadingLevel,
+		folders: folderConfig,
+		templateRevision: currentTemplateRevAtMount,
+		stateRevision: stateRevisionBeforeQuery,
+		flavor,
+		fromPath,
+	};
 	const flight =
 		renderCache && !skipRenderCache
-			? renderCache.getOrRunInFlight(
-					{
-						sourcePath: sourcePathAtSub,
-						source,
-						headingLevel: initialHeadingLevel,
-						folders: folderConfig,
-						templateRevision: currentTemplateRevAtMount,
-						stateRevision: stateRevisionBeforeQuery,
-						flavor,
-						fromPath,
-					},
-					cycleSignal,
-					executeInitial,
-				)
+			? renderCache.getOrRunInFlight(flightKey, cycleSignal, executeInitial)
 			: {
 					promise: executeInitial(
 						() => !mount.outerSignal.aborted && !cycleSignal.aborted,
@@ -325,14 +329,10 @@ export async function runMountedCodeBlockPass2Phase<TExtra>(
 	if (shared === null || !mount.isCurrent(initialGeneration, cycleSignal)) return;
 	trackedContentReadPaths = shared.evalRes.result.contentReadPaths;
 	if (!flight.isLeader) {
-		if ((plugin.activeQueryRoster?.stateRevision ?? 0) !== stateRevisionBeforeQuery) {
-			await p.restartCycle();
-			return;
-		}
+		if ((plugin.activeQueryRoster?.stateRevision ?? 0) !== stateRevisionBeforeQuery)
+			return p.restartCycle();
 		registerWithRoster(shared.payload);
-	} else {
-		plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
-	}
+	} else plugin.activeQueryRoster?.syncSubscriberExtraHash(cycleSignal);
 	await commitAndSyncPill({
 		kind: 'initial',
 		payload: shared.payload,

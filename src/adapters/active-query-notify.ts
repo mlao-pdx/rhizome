@@ -1,4 +1,5 @@
 import type { App, TFile } from 'obsidian';
+import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import type { NormalizedDocument, ResolvedEngineConfig } from '@core/search';
 import { HOST_QUERY_KEY } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
@@ -10,6 +11,7 @@ import {
 } from './active-query-hashing';
 import type { BacklinkIndex } from './backlink-index';
 import { markSensitive } from './logger-format';
+import type { MentionIndex } from './mention-index';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import {
 	resolveHostDocument,
@@ -23,6 +25,7 @@ export interface SubscriberNotificationEnv {
 	readonly logger: LoggerPort | undefined;
 	readonly documentCache: NormalizedDocumentCache | undefined;
 	readonly treeOrderIndex?: VaultTreeOrderIndex | undefined;
+	readonly mentionIndex?: MentionIndex | undefined;
 	readonly isIgnoredFile: ((file: TFile) => boolean) | undefined;
 	readonly subscriptions: Map<number, ActiveSubscription>;
 	readonly groupObservedRevisions: Map<string, GroupObservedRevisions>;
@@ -32,10 +35,25 @@ export interface SubscriberNotificationEnv {
 
 function projectHost(
 	doc: NormalizedDocument | null,
-	treeOrderIndex: VaultTreeOrderIndex | undefined,
+	env: SubscriberNotificationEnv,
+	sub: ActiveSubscription,
 ): VaultQueryResult[string] {
 	if (!doc) return [];
-	return [toVaultQueryMatch(doc, undefined, treeOrderIndex?.getRank(doc.file.path) ?? null)];
+	const prose =
+		sub.usesProse || sub.usesMentions
+			? (env.documentCache?.bodyScanner?.getProseStats(doc.file.path) ??
+				EMPTY_PROSE_HIERARCHY_STATS)
+			: EMPTY_PROSE_HIERARCHY_STATS;
+	const mentions = sub.usesMentions ? env.mentionIndex?.getMentionsForTarget(doc) : undefined;
+	return [
+		toVaultQueryMatch(
+			doc,
+			undefined,
+			env.treeOrderIndex?.getRank(doc.file.path) ?? null,
+			prose,
+			mentions,
+		),
+	];
 }
 
 export async function notifyShortCircuitedGroup(
@@ -70,7 +88,7 @@ export async function notifyShortCircuitedGroup(
 		const subscriberResult: VaultQueryResult = {};
 		if (effectiveHostPath !== undefined && sub.includeHostInHash) {
 			const hostDoc = hostDocsByPath.get(effectiveHostPath) ?? null;
-			subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env.treeOrderIndex);
+			subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env, sub);
 		}
 		const resolvedSubHeadingLevel = resolveHeadingLevelOption(sub.headingLevel);
 		const resolvedSubExtraHash = getSubExtraHash(sub);
@@ -79,6 +97,8 @@ export async function notifyShortCircuitedGroup(
 			includeLocations: sub.includeLocationsInHash,
 			includeTopology: sub.includeTopologyInHash,
 			includeTreeOrder: sub.usesTreeOrder,
+			includeProse: sub.usesProse,
+			includeMentions: sub.usesMentions,
 			headingLevel: resolvedSubHeadingLevel,
 		});
 		sub.lastHeadingLevel = resolvedSubHeadingLevel;
@@ -100,7 +120,7 @@ export async function notifyShortCircuitedGroup(
 								env.documentCache,
 							) ?? null)
 						: null;
-				subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env.treeOrderIndex);
+				subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env, sub);
 			}
 			try {
 				await sub.onUpdate(subscriberResult);
@@ -146,7 +166,7 @@ export async function notifyEvaluatedGroup(
 		const subscriberResult: VaultQueryResult = {};
 		if (effectiveHostPath !== undefined && sub.includeHostInHash) {
 			const hostDoc = hostDocsByPath.get(effectiveHostPath) ?? null;
-			subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env.treeOrderIndex);
+			subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc, env, sub);
 		}
 		const subResolvedMap = subDedupMaps.get(sub.id);
 		for (const [name] of sub.entries) {
@@ -166,6 +186,8 @@ export async function notifyEvaluatedGroup(
 			includeLocations: sub.includeLocationsInHash,
 			includeTopology: sub.includeTopologyInHash,
 			includeTreeOrder: sub.usesTreeOrder,
+			includeProse: sub.usesProse,
+			includeMentions: sub.usesMentions,
 			headingLevel: resolvedSubHeadingLevel,
 		});
 		sub.lastHeadingLevel = resolvedSubHeadingLevel;
@@ -189,7 +211,7 @@ export async function notifyEvaluatedGroup(
 						) ?? null;
 					hostDocsByPath.set(effectiveHostPath, hostDoc);
 				}
-				subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc ?? null, env.treeOrderIndex);
+				subscriberResult[HOST_QUERY_KEY] = projectHost(hostDoc ?? null, env, sub);
 			}
 			try {
 				await sub.onUpdate(subscriberResult);

@@ -129,6 +129,14 @@ export function scanExpressionConcepts(rawText: string, concepts: Set<ExplainCon
 	if (/\bnnOrder\b/.test(trimmed)) {
 		concepts.add('tree-order');
 	}
+	if (
+		/\bprose\.(?:words|sentences|paragraphs|sentenceWords|paragraphSentences)\b/.test(trimmed)
+	) {
+		concepts.add('prose-hierarchy');
+	}
+	if (/\bmentions\b/.test(trimmed)) {
+		concepts.add('unlinked-mentions');
+	}
 }
 
 export function describeInitialExprProse(
@@ -319,20 +327,17 @@ export function explainLiquidPipelineStages(
 		): ExplainListItem[] {
 			const items: ExplainListItem[] = [];
 			if (includeReadStep && initialText.length > 0) {
-				const hint = queryNotesHint ? ` (${queryNotesHint})` : '';
-				items.push({ lead: `**Read input**: Starts from ${initProse}${hint}.` });
+				items.push({
+					lead: `**Read input**: Starts from ${initProse}${queryNotesHint ? ` (${queryNotesHint})` : ''}.`,
+				});
 			}
-			for (const f of filters) {
+			for (const f of filters)
 				items.push({ lead: `**${f.stage.title}**: ${f.stage.detail}` });
-			}
 			return items;
 		},
 	};
 }
 
-/**
- * Explains a LiquidJS `Value` or `ValueToken` pipeline as concise plain-English summary text.
- */
 export function explainLiquidValue(
 	valueObj: unknown,
 	rawFallbackText: string,

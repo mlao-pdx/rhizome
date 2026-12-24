@@ -65,6 +65,8 @@ export const VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set
 	'blocks',
 	'tasks',
 	'backlinks',
+	'prose',
+	'mentions',
 	'locations',
 ]);
 

@@ -1,15 +1,18 @@
-import type { CstElement, CstNode, IToken } from 'chevrotain';
+import type { CstNode } from 'chevrotain';
 import {
 	FILE_LEGACY_FIELD_HINTS,
 	isFileScalarFieldName,
 	isObjectCollectionName,
+	isProseFieldName,
 	isStringCollectionName,
+	lookupFileToProseFieldHint,
 	OBJECT_COLLECTION_SCHEMAS,
 	resolveUnknownCollectionFieldHint,
 	resolveUnknownCorrelatedFieldDiagnostic,
 	SINGULAR_COLLECTION_HINTS,
 	type ObjectCollectionName,
 } from './collection-schema';
+import { asCstNodes, asCstTokens, endOfInputSpan, mergeSpans, tokenToSpan } from './cst-spans';
 import { isClassifierSegment, parseDotSegments, unwrapClassifierSegment } from './literals';
 import {
 	getSystemScopeForPropertyKey,
@@ -18,73 +21,8 @@ import {
 	type SourceSpan,
 } from './types';
 
+export { asCstNodes, asCstTokens, endOfInputSpan, mergeSpans, tokenToSpan };
 export type SubjectUsageRole = 'standalone' | 'lhs_tail' | 'scalar_operand';
-
-export function asCstNodes(elems: CstElement[] | undefined): CstNode[] {
-	return (elems ?? []) as CstNode[];
-}
-
-export function asCstTokens(elems: CstElement[] | undefined): IToken[] {
-	return (elems ?? []) as IToken[];
-}
-
-export function endOfInputSpan(input: string): SourceSpan {
-	let line = 1;
-	let col = 1;
-	for (let i = 0; i < input.length; i++) {
-		if (input[i] === '\n') {
-			line++;
-			col = 1;
-		} else {
-			col++;
-		}
-	}
-	return {
-		startOffset: input.length,
-		endOffset: input.length,
-		startLine: line,
-		startColumn: col,
-	};
-}
-
-export function tokenToSpan(
-	token: IToken | undefined,
-	fallbackToken?: IToken,
-	input = '',
-): SourceSpan {
-	const isValid = (t: IToken | undefined): t is IToken =>
-		Boolean(t && Number.isSafeInteger(t.startOffset) && t.startOffset >= 0);
-	const tok = isValid(token) ? token : isValid(fallbackToken) ? fallbackToken : undefined;
-	if (!tok) return endOfInputSpan(input);
-	const startOffset = tok.startOffset;
-	const rawEnd =
-		tok.endOffset !== undefined && Number.isSafeInteger(tok.endOffset) && tok.endOffset >= 0
-			? tok.endOffset + 1
-			: startOffset + tok.image.length;
-	return {
-		startOffset,
-		endOffset: Math.max(startOffset, rawEnd),
-		startLine:
-			tok.startLine !== undefined && Number.isSafeInteger(tok.startLine) && tok.startLine >= 1
-				? tok.startLine
-				: 1,
-		startColumn:
-			tok.startColumn !== undefined &&
-			Number.isSafeInteger(tok.startColumn) &&
-			tok.startColumn >= 1
-				? tok.startColumn
-				: 1,
-	};
-}
-
-export function mergeSpans(start: SourceSpan, end: SourceSpan): SourceSpan {
-	return {
-		startOffset: start.startOffset,
-		endOffset: end.endOffset,
-		startLine: start.startLine,
-		startColumn: start.startColumn,
-	};
-}
 
 function checkSystemPropertyKey(
 	rawKey: string,
@@ -251,20 +189,38 @@ export function lowerSubjectNode(
 			};
 		}
 		if (head === 'file') {
-			if (isFileScalarFieldName(seg0)) {
+			if (isFileScalarFieldName(seg0))
 				return { subject: { kind: 'file_field', field: seg0, rawPath: raw, span }, span };
-			}
+			const proseRedirect = lookupFileToProseFieldHint(seg0);
 			const legacyReplacement = FILE_LEGACY_FIELD_HINTS[seg0.toLowerCase()];
 			diagnostics.push({
 				code: 'ERROR_UNKNOWN_FIELD',
 				severity: 'error',
 				issue: `Unknown file metadata field "${raw}".`,
-				hint: legacyReplacement
-					? `Use "file.${legacyReplacement}" instead of "${raw}".`
-					: 'Supported file fields: file.path, file.parent, file.name, file.basename, file.extension, file.created, file.modified, file.size, file.nnOrder.',
+				hint: proseRedirect
+					? `Use "prose.${proseRedirect}" instead of "${raw}".`
+					: legacyReplacement
+						? `Use "file.${legacyReplacement}" instead of "${raw}".`
+						: 'Supported file fields: file.path, file.parent, file.name, file.basename, file.extension, file.created, file.modified, file.size, file.nnOrder.',
 				span,
 			});
 			return { subject: { kind: 'file_field', field: 'path', rawPath: raw, span }, span };
+		}
+		if (head === 'prose') {
+			if (isProseFieldName(seg0)) {
+				return { subject: { kind: 'prose_field', field: seg0, rawPath: raw, span }, span };
+			}
+			diagnostics.push({
+				code: 'ERROR_UNKNOWN_FIELD',
+				severity: 'error',
+				issue: `Unknown prose field "${raw}".`,
+				hint:
+					seg0 === 'paragraphSentences'
+						? '"prose.paragraphSentences" is a nested object list for template shaping (e.g. "{{ note.prose.paragraphSentences }}"). In {% query %}, filter with "prose.words", "prose.sentences", "prose.paragraphs", or "prose.sentenceWords".'
+						: 'Supported query prose fields: prose.words, prose.sentences, prose.paragraphs, prose.sentenceWords.',
+				span,
+			});
+			return { subject: { kind: 'prose_field', field: 'words', rawPath: raw, span }, span };
 		}
 		if (isObjectCollectionName(head)) {
 			const schema = OBJECT_COLLECTION_SCHEMAS[head];
@@ -307,7 +263,9 @@ export function lowerSubjectNode(
 				? `Did you mean "${pluralHint}.${seg0}"?`
 				: head.toLowerCase() === 'file'
 					? `Use lowercase "file.${seg0}".`
-					: `Prefix user properties with "." or "properties." (e.g. 'properties."${raw}"').`,
+					: head.toLowerCase() === 'prose'
+						? `Use lowercase "prose.${seg0}".`
+						: `Prefix user properties with "." or "properties." (e.g. 'properties."${raw}"').`,
 			span,
 		});
 		return {
@@ -328,9 +286,8 @@ export function lowerSubjectNode(
 
 	if (activeCollection !== null) {
 		const schema = OBJECT_COLLECTION_SCHEMAS[activeCollection];
-		if (Object.prototype.hasOwnProperty.call(schema, name)) {
+		if (Object.prototype.hasOwnProperty.call(schema, name))
 			return { subject: { kind: 'item_field', field: name, span }, span };
-		}
 		const diag = resolveUnknownCorrelatedFieldDiagnostic(
 			activeCollection,
 			name,
@@ -345,14 +302,20 @@ export function lowerSubjectNode(
 		});
 		return { subject: { kind: 'item_field', field: name, span }, span };
 	}
-
-	if (isStringCollectionName(name)) {
+	if (isStringCollectionName(name))
 		return { subject: { kind: 'string_collection', collection: name, span }, span };
-	}
-	if (isObjectCollectionName(name)) {
+	if (isObjectCollectionName(name))
 		return { subject: { kind: 'object_collection', collection: name, span }, span };
+	if (name === 'prose') {
+		diagnostics.push({
+			code: 'ERROR_UNKNOWN_FIELD',
+			severity: 'error',
+			issue: 'Bare "prose" requires a field name in queries.',
+			hint: 'Use "prose.words", "prose.sentences", "prose.paragraphs", or "prose.sentenceWords" (e.g. "prose.words > 0").',
+			span,
+		});
+		return { subject: { kind: 'prose_field', field: 'words', rawPath: name, span }, span };
 	}
-
 	const plural = SINGULAR_COLLECTION_HINTS[name.toLowerCase()];
 	if (role === 'standalone') {
 		diagnostics.push({

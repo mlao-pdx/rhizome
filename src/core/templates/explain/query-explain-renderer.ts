@@ -2,7 +2,6 @@ import {
 	type ExplainConceptKey,
 	formatInlineCode,
 	formatSourceCaretSnippet,
-	getOrBuildFrozenProperties,
 	type NormalizedDocument,
 	type QueryExplainAnalysis,
 	type ResolvedEngineConfig,
@@ -30,6 +29,11 @@ import {
 	formatLineNumberedCodeFence,
 	prefixCalloutBodyLines,
 } from './list-formatter';
+import {
+	buildUnindexableHostMentionsCheckItem,
+	formatStagedThisLines,
+	UNINDEXABLE_MENTIONS_HEADER_WARNING,
+} from './prose-mentions-explain';
 import {
 	TREE_ORDER_INACTIVE_CHECK_ITEM,
 	TREE_ORDER_INACTIVE_HEADER_WARNING,
@@ -77,52 +81,6 @@ function detectExcludedFolderLiterals(
 		if (hitsRoot && !matched.includes(rawLit)) matched.push(rawLit);
 	}
 	return matched;
-}
-
-function formatStagedThisLines(doc: NormalizedDocument): string[] {
-	const parentDisplay = doc.file.parent.length > 0 ? formatInlineCode(doc.file.parent) : '`""`';
-	const out: string[] = [
-		`- **Staged \`this\` Note**: \`this.file.path\` = ${formatInlineCode(doc.file.path)} (\`basename\`: ${formatInlineCode(doc.file.basename)}, \`parent\`: ${parentDisplay})`,
-	];
-	const props = getOrBuildFrozenProperties(doc);
-	const propKeys = Object.keys(props).sort();
-	if (propKeys.length > 0) {
-		const stringifyScalar = (v: unknown): string =>
-			v === null || v === undefined
-				? 'null'
-				: typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
-					? String(v)
-					: JSON.stringify(v);
-		const summaries = propKeys.map((k) => {
-			const val = props[k];
-			const str = Array.isArray(val)
-				? val.map(stringifyScalar).join(', ')
-				: stringifyScalar(val);
-			return `${formatInlineCode(k)}: ${formatInlineCode(str)}`;
-		});
-		out.push(`  - **Staged \`this.properties\`**: ${summaries.join(', ')}`);
-	}
-	if (doc.tags.length > 0) {
-		out.push(
-			`  - **Staged \`this.tags\`**: ${doc.tags.map((t) => formatInlineCode(`#${t}`)).join(', ')}`,
-		);
-	}
-	if (doc.aliases.length > 0) {
-		out.push(
-			`  - **Staged \`this.aliases\`**: ${doc.aliases.map((a) => formatInlineCode(a)).join(', ')}`,
-		);
-	}
-	if (doc.cssclasses.length > 0) {
-		out.push(
-			`  - **Staged \`this.cssclasses\`**: ${doc.cssclasses.map((c) => formatInlineCode(c)).join(', ')}`,
-		);
-	}
-	if (doc.links.length > 0) {
-		out.push(
-			`  - **Staged frontmatter \`this.links\`**: ${doc.links.map((l) => formatInlineCode(l.target)).join(', ')}`,
-		);
-	}
-	return out;
 }
 
 function formatNotesShortPhrase(metrics: QuerySampleMetrics): string {
@@ -181,6 +139,10 @@ export function renderSingleQueryCallout(
 	}
 
 	const qCode = formatInlineCode(block.name);
+	const unindexableMentionsItem = buildUnindexableHostMentionsCheckItem(
+		analysis.ast,
+		entry.effectiveHostDoc,
+	);
 	let headerLine: string;
 	if (!analysis.executable || entry.blockedByCycleOrError) {
 		const errCount = Math.max(1, analysis.errorCount);
@@ -213,6 +175,7 @@ export function renderSingleQueryCallout(
 		const treeOrderInactive =
 			analysis.concepts.has('tree-order') && isTreeOrderActive === false;
 		if (treeOrderInactive) warns.push(TREE_ORDER_INACTIVE_HEADER_WARNING);
+		if (unindexableMentionsItem) warns.push(UNINDEXABLE_MENTIONS_HEADER_WARNING);
 
 		if (matchedCount === 0) {
 			const suffix = warns.length > 0 ? ` · ${warns.join(' · ')}` : '';
@@ -337,6 +300,9 @@ export function renderSingleQueryCallout(
 	}
 	if (analysis.concepts.has('tree-order') && isTreeOrderActive === false) {
 		checkItems.push(TREE_ORDER_INACTIVE_CHECK_ITEM);
+	}
+	if (unindexableMentionsItem) {
+		checkItems.push(unindexableMentionsItem);
 	}
 
 	if (checkItems.length > 0) {

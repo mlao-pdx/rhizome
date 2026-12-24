@@ -123,7 +123,7 @@ Filters transform, sort, group, and render values after `|`. Inside comma-separa
   - `"codeblocks"` / `"```lang"` — All code blocks or one fenced language.
   - `"callouts"` / `"[!type]"` — All callouts or one callout type.
   - `"embeds"`, `"links"` (unwraps to display text), `"tags"`, `"tasks"`, `"footnotes"`, `"tables"`, and `/pattern/imsu` regular expressions.
-- **Constraints:** Runs inside `rhizome` and `rhizome-sample` codeblocks only (not inside inline `` `◊ ...` `` spans or nested filter arguments). Enrich records first with `| content: "*" as prose` and then tabulate or measure `prose`.
+- **Constraints:** Runs inside `rhizome` and `rhizome-sample` codeblocks only (not inside inline `` `◊ ...` `` spans or nested filter arguments). Enrich records first with `| content: "*" as bodyText` and then tabulate or measure `bodyText`.
 
 ### Multi-note `| content` word-count example
 
@@ -146,8 +146,8 @@ The harbor fog lifted at dawn. %%.draft:: 2%%
 {%- query scenes -%}
   #scene
 {%- endquery -%}
-{%- assign (query.scenes | content: "*" as prose, exclude: ["title", "comments", "properties"]) as cleaned -%}
-{{ cleaned | pick: (@item | wikilink) as Scene, (prose | words | size) as Words | table }}
+{%- assign (query.scenes | content: "*" as bodyText, exclude: ["title", "comments", "properties"]) as cleaned -%}
+{{ cleaned | pick: (@item | wikilink) as Scene, (bodyText | words | size) as Words | table }}
 ```
 ````
 

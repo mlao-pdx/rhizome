@@ -108,18 +108,40 @@ export function lintPercentAdditionInScalarExpr(
 				if (p) lintPercentAdditionInScalarExpr(p, diagnostics);
 			}
 			return;
-		case 'null':
-		case 'boolean':
-		case 'number':
-		case 'string':
-		case 'wikilink':
-		case 'temporal':
-		case 'duration':
-		case 'regex':
-		case 'subject':
-		case 'this':
 		case 'query':
+		case 'this':
+		case 'subject':
+		case 'regex':
+		case 'duration':
+		case 'temporal':
+		case 'wikilink':
+		case 'string':
+		case 'number':
+		case 'boolean':
+		case 'null':
 		case 'import':
 			return;
+	}
+}
+
+export function extractSubjectKeyForContradiction(expr: QueryScalarExpr): string | null {
+	if (expr.kind !== 'subject') return null;
+	const s = expr.subject;
+	switch (s.kind) {
+		case 'property':
+			return `prop:${s.key}`;
+		case 'classifier':
+			return `cls:${s.rawClassifier.trim()}`;
+		case 'file_field':
+			return `file:${s.field}`;
+		case 'prose_field':
+			return `prose:${s.field}`;
+		case 'string_collection':
+		case 'object_collection':
+			return `col:${s.collection}`;
+		case 'collection_field':
+			return `colf:${s.collection}.${s.field}`;
+		case 'item_field':
+			return `item:${s.field}`;
 	}
 }

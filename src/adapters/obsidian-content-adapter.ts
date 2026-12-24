@@ -1,5 +1,6 @@
 import { type App, normalizePath, type TFile } from 'obsidian';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
+import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import {
 	hasInternalRhizomeFlag,
 	initEngineConfig,
@@ -232,7 +233,10 @@ export function createObsidianContentPort(
 				return null;
 			}
 			const rank = plugin.treeOrderIndex?.getRank(doc.file.path) ?? null;
-			return projectVaultQueryMatch(doc, doc.backlinks, rank);
+			const prose =
+				plugin.bodyScanCache?.getProseStats(doc.file.path) ?? EMPTY_PROSE_HIERARCHY_STATS;
+			const mentions = plugin.mentionIndex?.getMentionsForTarget(doc);
+			return projectVaultQueryMatch(doc, doc.backlinks, rank, prose, mentions);
 		},
 	};
 }

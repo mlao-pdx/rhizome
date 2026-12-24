@@ -10,6 +10,11 @@ import {
 	formatInlineCode,
 	formatRhsOperandDisplay,
 } from './explain-helpers';
+import {
+	describeGraphTargetProse,
+	formatExplainDiagBadges,
+	subtreeHasNonEpistemicUserProperty,
+} from './explain-import-helper';
 import { buildProseSearchExplainItem } from './explain-prose-search';
 import {
 	type AstExplainTreeContext,
@@ -20,53 +25,7 @@ import {
 	resolveSubjectDetails,
 	tryFoldStaticInterval,
 } from './explain-scalar-expr';
-import type {
-	GraphTargetAST,
-	PredicateNode,
-	QueryScalarExpr,
-	SearchAST,
-	SearchDiagnostic,
-	SourceSpan,
-} from './types';
-
-function formatDiagBadges(
-	span: SourceSpan | undefined,
-	diagnostics: readonly SearchDiagnostic[],
-): string {
-	if (!span) return '';
-	const hits = diagnostics.filter(
-		(d) =>
-			d.span !== null &&
-			d.span.startOffset === span.startOffset &&
-			d.span.endOffset === span.endOffset,
-	);
-	if (hits.length === 0) return '';
-	return ' ' + hits.map((d) => `*(${d.severity} \`${d.code}\`)*`).join(' ');
-}
-
-function subtreeHasNonEpistemicUserProperty(node: SearchAST): boolean {
-	if (node.type === 'NOT') return subtreeHasNonEpistemicUserProperty(node.child);
-	if (node.type === 'LOGICAL') return node.children.some(subtreeHasNonEpistemicUserProperty);
-	if (node.type !== 'PREDICATE' || node.predicate.kind === 'epistemic') return false;
-	if (node.predicate.kind === 'bare') {
-		return (
-			node.predicate.subject.kind === 'property' ||
-			node.predicate.subject.kind === 'classifier'
-		);
-	}
-	let found = false;
-	const check = (e: QueryScalarExpr): void => {
-		if (
-			e.kind === 'subject' &&
-			(e.subject.kind === 'property' || e.subject.kind === 'classifier')
-		) {
-			found = true;
-		}
-	};
-	walkScalarExpr(node.predicate.lhs, check);
-	walkScalarExpr(node.predicate.rhs, check);
-	return found;
-}
+import type { PredicateNode, QueryScalarExpr, SearchAST, SourceSpan } from './types';
 
 function buildPredicateExplainItem(
 	node: PredicateNode,
@@ -220,12 +179,6 @@ function buildPredicateExplainItem(
 	};
 }
 
-function describeGraphTargetProse(target: GraphTargetAST): string {
-	if (target.kind === 'this_ref') return 'the current `this` note.';
-	if (target.kind === 'query_ref') return `any note matched by ${formatInlineCode(target.raw)}.`;
-	return 'a note matching:';
-}
-
 export function buildQueryAstExplainItems(
 	rootAst: SearchAST,
 	ctx: AstExplainTreeContext,
@@ -235,7 +188,7 @@ export function buildQueryAstExplainItems(
 		collectionCtx: ObjectCollectionName | null,
 	): ExplainListItem => {
 		const sliceCode = formatInlineCode(extractAstSlice(ctx.input, node));
-		const badges = formatDiagBadges(
+		const badges = formatExplainDiagBadges(
 			'span' in node ? (node as { span?: SourceSpan }).span : undefined,
 			ctx.diagnostics,
 		);
@@ -279,6 +232,7 @@ export function buildQueryAstExplainItems(
 				ctx.concepts.add('prose-search');
 				return buildProseSearchExplainItem(ctx.input, node, badges);
 			case 'COLLECTION_BLOCK':
+				if (node.collection === 'mentions') ctx.concepts.add('unlinked-mentions');
 				return {
 					lead: `**Collection ${formatInlineCode(`${node.collection} { ... }`)}**: Matches when at least \`1\` item in ${formatInlineCode(node.collection)} satisfies:${badges}`,
 					blocks: [
@@ -287,20 +241,33 @@ export function buildQueryAstExplainItems(
 				};
 			case 'SCOPE_GRAPH_FILTER': {
 				ctx.concepts.add('graph-traversal');
+				if (node.scope === 'mentions') ctx.concepts.add('unlinked-mentions');
 				if (node.target.kind === 'query_ref') ctx.concepts.add('cross-query-waves');
 				const dir = node.direction === 'outgoing' ? 'outgoing' : 'incoming';
-				return {
-					lead: `**Note links ${sliceCode}**: Follows ${dir} ${formatInlineCode(node.scope)} ${describeHopBounds(node.hops)} to ${describeGraphTargetProse(node.target)}${badges}`,
-					...(node.target.kind === 'subquery'
+				const subBlocks =
+					node.target.kind === 'subquery'
 						? {
 								blocks: [
 									{
-										kind: 'ordered-list',
+										kind: 'ordered-list' as const,
 										items: [renderNode(node.target.ast, null)],
 									},
 								],
 							}
-						: {}),
+						: {};
+				if (node.scope === 'mentions') {
+					const verb =
+						node.direction === 'incoming'
+							? `mentions ${describeGraphTargetProse(node.target)} in prose without linking`
+							: `is mentioned unlinked inside ${describeGraphTargetProse(node.target)}`;
+					return {
+						lead: `**Unlinked mentions ${sliceCode}**: Matches notes where each step (${describeHopBounds(node.hops)}) ${verb}${badges}`,
+						...subBlocks,
+					};
+				}
+				return {
+					lead: `**Note links ${sliceCode}**: Follows ${dir} ${formatInlineCode(node.scope)} ${describeHopBounds(node.hops)} to ${describeGraphTargetProse(node.target)}${badges}`,
+					...subBlocks,
 				};
 			}
 			case 'PROPERTY_GRAPH_FILTER': {

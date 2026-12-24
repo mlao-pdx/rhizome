@@ -1,5 +1,6 @@
 import { type App, normalizePath, type TFile } from 'obsidian';
 import { deepFreeze } from '@core/cache/deep-freeze';
+import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
 	FORBIDDEN_KEYS,
@@ -9,6 +10,7 @@ import {
 	normalizeObsidianMetadata,
 	type BacklinkRef,
 	type DocumentEvaluationContext,
+	type MentionRef,
 	type NormalizedDocument,
 	type PropertyTypeRegistry,
 	type ResolvedEngineConfig,
@@ -37,6 +39,7 @@ import {
 } from './vault-property-type-store';
 
 export const EMPTY_BACKLINKS: readonly BacklinkRef[] = EMPTY_FROZEN_ARRAY;
+export const EMPTY_MENTIONS: readonly MentionRef[] = EMPTY_FROZEN_ARRAY;
 
 export interface CachedMatchProjection {
 	readonly match: VaultQueryMatch;
@@ -50,8 +53,10 @@ function buildFrozenVaultQueryMatch(
 	doc: NormalizedDocument,
 	frozenBacklinks: readonly BacklinkRef[],
 	nnOrder: number | null = null,
+	prose: ProseHierarchyStats = EMPTY_PROSE_HIERARCHY_STATS,
+	mentions: readonly MentionRef[] = doc.mentions ?? EMPTY_MENTIONS,
 ): VaultQueryMatch {
-	return projectVaultQueryMatch(doc, frozenBacklinks, nnOrder);
+	return projectVaultQueryMatch(doc, frozenBacklinks, nnOrder, prose, mentions);
 }
 
 export function getOrUpdateCachedProjection(
@@ -60,21 +65,24 @@ export function getOrUpdateCachedProjection(
 	file: TFile,
 	isIgnored: (file: TFile) => boolean,
 	nnOrder: number | null = null,
+	prose: ProseHierarchyStats = EMPTY_PROSE_HIERARCHY_STATS,
+	mentions: readonly MentionRef[] = doc.mentions ?? EMPTY_MENTIONS,
 ): CachedMatchProjection {
 	const sources = backlinks?.get(file);
 	const cached = projectedMatchCache.get(doc);
+	const samePlane2 =
+		cached !== undefined &&
+		cached.match.file.nnOrder === nnOrder &&
+		cached.match.prose === prose &&
+		cached.match.mentions === mentions;
 
 	if (sources === undefined || sources.size === 0) {
-		if (
-			cached !== undefined &&
-			cached.match.backlinks.length === 0 &&
-			cached.match.file.nnOrder === nnOrder
-		) {
+		if (cached !== undefined && cached.match.backlinks.length === 0 && samePlane2) {
 			cached.sources = undefined;
 			cached.snapshotEntries = undefined;
 			return cached;
 		}
-		const match = buildFrozenVaultQueryMatch(doc, EMPTY_BACKLINKS, nnOrder);
+		const match = buildFrozenVaultQueryMatch(doc, EMPTY_BACKLINKS, nnOrder, prose, mentions);
 		const next: CachedMatchProjection = {
 			match,
 			sources: undefined,
@@ -90,10 +98,16 @@ export function getOrUpdateCachedProjection(
 		cached.snapshotEntries !== undefined &&
 		isSnapshotSourcesUnchanged(cached.snapshotEntries, isIgnored)
 	) {
-		if (cached.match.file.nnOrder === nnOrder) {
+		if (samePlane2) {
 			return cached;
 		}
-		const match = buildFrozenVaultQueryMatch(doc, cached.match.backlinks, nnOrder);
+		const match = buildFrozenVaultQueryMatch(
+			doc,
+			cached.match.backlinks,
+			nnOrder,
+			prose,
+			mentions,
+		);
 		const next: CachedMatchProjection = {
 			match,
 			sources: cached.sources,
@@ -104,18 +118,14 @@ export function getOrUpdateCachedProjection(
 	}
 
 	const { refs, entries } = projectBacklinksWithEntries(sources, isIgnored);
-	if (
-		cached !== undefined &&
-		cached.match.file.nnOrder === nnOrder &&
-		backlinkArraysEqual(cached.match.backlinks, refs)
-	) {
+	if (samePlane2 && backlinkArraysEqual(cached.match.backlinks, refs)) {
 		cached.sources = sources;
 		cached.snapshotEntries = entries;
 		return cached;
 	}
 
 	const frozenRefs = refs.length === 0 ? EMPTY_BACKLINKS : deepFreeze(refs);
-	const match = buildFrozenVaultQueryMatch(doc, frozenRefs, nnOrder);
+	const match = buildFrozenVaultQueryMatch(doc, frozenRefs, nnOrder, prose, mentions);
 	const next: CachedMatchProjection = {
 		match,
 		sources,
@@ -132,22 +142,29 @@ export function toVaultQueryMatch(
 	doc: NormalizedDocument,
 	backlinks?: readonly BacklinkRef[],
 	nnOrder: number | null = null,
+	prose: ProseHierarchyStats = EMPTY_PROSE_HIERARCHY_STATS,
+	mentions?: readonly MentionRef[],
 ): VaultQueryMatch {
 	if (!Object.isFrozen(doc)) {
 		deepFreeze(doc);
 	}
 	const projectedBacklinks = backlinks ?? doc.backlinks ?? EMPTY_BACKLINKS;
+	const projectedMentions = mentions ?? doc.mentions ?? EMPTY_MENTIONS;
 	const cached = projectedMatchCache.get(doc);
 	if (
 		cached !== undefined &&
 		cached.match.file.nnOrder === nnOrder &&
+		cached.match.prose === prose &&
+		cached.match.mentions === projectedMentions &&
 		backlinkArraysEqual(cached.match.backlinks, projectedBacklinks)
 	) {
 		return cached.match;
 	}
 	const frozenBacklinks =
 		projectedBacklinks.length === 0 ? EMPTY_BACKLINKS : deepFreeze(projectedBacklinks);
-	const match = buildFrozenVaultQueryMatch(doc, frozenBacklinks, nnOrder);
+	const frozenMentions =
+		projectedMentions.length === 0 ? EMPTY_MENTIONS : deepFreeze(projectedMentions);
+	const match = buildFrozenVaultQueryMatch(doc, frozenBacklinks, nnOrder, prose, frozenMentions);
 	projectedMatchCache.set(doc, {
 		match,
 		sources: undefined,

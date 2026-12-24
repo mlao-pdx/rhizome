@@ -19,7 +19,7 @@ describe('Prose Tokenizer, Stopwords & Query Phrase Wildcards', () => {
 			expect(processProseTerm(retained)).toBe(retained);
 		}
 		expect(ENGLISH_PROSE_STOPWORDS.size).toBeGreaterThanOrEqual(160);
-		expect(ENGLISH_PROSE_STOPWORDS.size).toBeLessThanOrEqual(230);
+		expect(ENGLISH_PROSE_STOPWORDS.size).toBeLessThanOrEqual(280);
 
 		expect(processProseTerm('the')).toBeNull();
 		expect(processProseTerm('x')).toBeNull();

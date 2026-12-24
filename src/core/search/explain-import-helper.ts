@@ -8,7 +8,113 @@ import type { AstExplainTreeContext } from './explain-scalar-expr';
 import type { QueryImportBinding, QueryImportsMap } from './import-reference';
 import { compileScalarExpr } from './scalar-expr-plan';
 import { parseTemporalExpr } from './temporal';
-import type { DateInterval, ObsidianPropertyType, QueryScalarExpr } from './types';
+import type {
+	DateInterval,
+	GraphTargetAST,
+	ObsidianPropertyType,
+	QueryScalarExpr,
+	SearchAST,
+	SearchDiagnostic,
+	SourceSpan,
+} from './types';
+import { walkScalarExpr } from './ast-utils';
+
+export function formatExplainDiagBadges(
+	span: SourceSpan | undefined,
+	diagnostics: readonly SearchDiagnostic[],
+): string {
+	if (!span) return '';
+	const hits = diagnostics.filter(
+		(d) =>
+			d.span !== null &&
+			d.span.startOffset === span.startOffset &&
+			d.span.endOffset === span.endOffset,
+	);
+	if (hits.length === 0) return '';
+	return ' ' + hits.map((d) => `*(${d.severity} \`${d.code}\`)*`).join(' ');
+}
+
+export function subtreeHasNonEpistemicUserProperty(node: SearchAST): boolean {
+	if (node.type === 'NOT') return subtreeHasNonEpistemicUserProperty(node.child);
+	if (node.type === 'LOGICAL') return node.children.some(subtreeHasNonEpistemicUserProperty);
+	if (node.type !== 'PREDICATE' || node.predicate.kind === 'epistemic') return false;
+	if (node.predicate.kind === 'bare') {
+		return (
+			node.predicate.subject.kind === 'property' ||
+			node.predicate.subject.kind === 'classifier'
+		);
+	}
+	let found = false;
+	const check = (e: QueryScalarExpr): void => {
+		if (
+			e.kind === 'subject' &&
+			(e.subject.kind === 'property' || e.subject.kind === 'classifier')
+		) {
+			found = true;
+		}
+	};
+	walkScalarExpr(node.predicate.lhs, check);
+	walkScalarExpr(node.predicate.rhs, check);
+	return found;
+}
+
+export function describeGraphTargetProse(target: GraphTargetAST): string {
+	if (target.kind === 'this_ref') return 'the current `this` note.';
+	if (target.kind === 'query_ref') return `any note matched by ${formatInlineCode(target.raw)}.`;
+	return 'a note matching:';
+}
+
+export function inferOperandExpectedType(
+	expr: QueryScalarExpr,
+	ctx: AstExplainTreeContext,
+): ObsidianPropertyType | undefined {
+	const grainToTemporalPropType = (grain: string): ObsidianPropertyType =>
+		grain === 'minute' || grain === 'second' || grain === 'ms' ? 'datetime' : 'date';
+	if (expr.kind === 'number') return 'number';
+	if (expr.kind === 'boolean') return 'checkbox';
+	if (expr.kind === 'temporal') {
+		const p = parseTemporalExpr(expr.raw, {
+			allowYearOnly: true,
+			allowRelative: true,
+			timeZone: ctx.effectiveConfig.timeZone,
+			referenceTimeMs: ctx.referenceTimeMs,
+		});
+		return p.ok ? grainToTemporalPropType(p.interval.grain) : 'date';
+	}
+	if ((expr.kind === 'binary' || expr.kind === 'range') && ctx.validRefTime) {
+		try {
+			const c = compileScalarExpr(
+				expr,
+				null,
+				ctx.effectiveConfig,
+				ctx.referenceTimeMs,
+				ctx.hostDoc,
+				null,
+			);
+			if (c.tier === 1 && c.singleNumber !== null) return 'number';
+			if (
+				c.tier === 1 &&
+				c.outcomes.length === 1 &&
+				c.outcomes[0]?.state === 'value' &&
+				c.outcomes[0].value.kind === 'numeric_interval'
+			) {
+				return 'number';
+			}
+			if (c.tier === 1 && c.singleInterval !== null) {
+				return grainToTemporalPropType(c.singleInterval.grain);
+			}
+		} catch {
+			return undefined;
+		}
+	}
+	if (expr.kind === 'array' && expr.elements.length > 0) {
+		const ts = new Set(
+			expr.elements.map((e) => inferOperandExpectedType(e, ctx)).filter(Boolean),
+		);
+		if (ts.size === 1) return [...ts][0];
+	}
+	return undefined;
+}
 
 export function tryFoldStaticInterval(
 	expr: QueryScalarExpr,

@@ -1,15 +1,20 @@
 import type { App, TFile } from 'obsidian';
-import type {
-	NormalizedDocument,
-	PropertyTypeRegistry,
-	QueryImportsMap,
-	ResolvedEngineConfig,
+import type { ProseHierarchyStats } from '@core/scanner';
+import {
+	rawQueryPlane2Usage,
+	type MentionRef,
+	type NormalizedDocument,
+	type PropertyTypeRegistry,
+	type ProseIndex,
+	type QueryImportsMap,
+	type ResolvedEngineConfig,
 } from '@core/search';
 import type { VaultQueryMatch } from '@core/templates';
 import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import type { BacklinkIndex, BacklinkSnapshot } from './backlink-index';
 import type { BodyScanCache } from './body-scan-cache';
 import type { ExportValueCache } from './export-value-cache';
+import type { MentionIndex } from './mention-index';
 import type { DocumentCacheStats, NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import type { VaultTreeOrderIndex } from './vault-tree-order-index';
@@ -33,6 +38,8 @@ export interface VaultQueryOptions {
 	readonly includeLocationsInHash?: boolean | undefined;
 	readonly includeTopologyInHash?: boolean | undefined;
 	readonly includeTreeOrderInHash?: boolean | undefined;
+	readonly includeProseInHash?: boolean | undefined;
+	readonly includeMentionsInHash?: boolean | undefined;
 	readonly headingLevel?: number | (() => number) | undefined;
 	readonly extraHash?: string | (() => string | undefined) | undefined;
 	readonly watchesExcludedFiles?: boolean | undefined;
@@ -48,6 +55,7 @@ export interface VaultQueryOptions {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly treeOrderIndex?: VaultTreeOrderIndex | undefined;
+	readonly mentionIndex?: MentionIndex | undefined;
 	readonly reconciledStats?: DocumentCacheStats | undefined;
 	readonly reconcileDurationMs?: number | undefined;
 	readonly onUnchangedPayload?:
@@ -101,6 +109,54 @@ export async function prepareVaultPass(
 		backlinks = index.snapshot();
 	}
 	return { backlinks, stats, superseded: false, yielded };
+}
+
+export async function resolveQueryBatchPlane2Accessors(
+	sanitizedEntries: ReadonlyArray<readonly [string, string]>,
+	options: VaultQueryOptions | undefined,
+	cache: NormalizedDocumentCache | undefined,
+): Promise<{
+	readonly bodyScanner: BodyScanCache | undefined;
+	readonly needProsePlane: boolean;
+	readonly hydratedProseIndex: ProseIndex | undefined;
+	readonly getProseStats: ((path: string) => ProseHierarchyStats) | undefined;
+	readonly getMentionsForDoc: ((doc: NormalizedDocument) => readonly MentionRef[]) | undefined;
+	readonly getOutgoingMentionsFromSource: ((path: string) => readonly string[]) | undefined;
+}> {
+	let needProse = options?.includeProseInHash === true;
+	let needMentions = options?.includeMentionsInHash === true;
+	let needSearch = false;
+	for (const [, rawQ] of sanitizedEntries) {
+		if (!needSearch && /\bsearch\s*\(/i.test(rawQ)) needSearch = true;
+		if (!needProse || !needMentions) {
+			const p2 = rawQueryPlane2Usage(rawQ);
+			if (p2.usesProse) needProse = true;
+			if (p2.usesMentions) needMentions = true;
+		}
+		if (needProse && needMentions && needSearch) break;
+	}
+	const needProsePlane = needProse || needMentions || needSearch;
+	const bodyScanner = options?.bodyScanCache ?? cache?.bodyScanner;
+	const hydratedProseIndex =
+		needProsePlane && bodyScanner !== undefined
+			? await bodyScanner.ensureProseIndexReady()
+			: undefined;
+	const mentionIndex = needMentions ? options?.mentionIndex : undefined;
+	return {
+		bodyScanner,
+		needProsePlane,
+		hydratedProseIndex,
+		getProseStats:
+			(needProse || needMentions) && bodyScanner
+				? (path) => bodyScanner.getProseStats(path)
+				: undefined,
+		getMentionsForDoc: mentionIndex
+			? (doc) => mentionIndex.getMentionsForTarget(doc)
+			: undefined,
+		getOutgoingMentionsFromSource: mentionIndex
+			? (p) => mentionIndex.getOutgoingMentionsFromSource(p)
+			: undefined,
+	};
 }
 
 export function createStandaloneProseHydrator(

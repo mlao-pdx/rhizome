@@ -1,3 +1,4 @@
+import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
 	EMPTY_FROZEN_LOCATIONS,
@@ -6,6 +7,7 @@ import {
 	getOrBuildFrozenProperties,
 	registerMatchDocument,
 	type BacklinkRef,
+	type MentionRef,
 	type NormalizedBlock,
 	type NormalizedDocument,
 	type NormalizedFileInfo,
@@ -49,6 +51,8 @@ export interface VaultQueryMatch {
 	readonly tasks: readonly NormalizedTask[];
 	readonly properties: Readonly<Record<string, unknown>>;
 	readonly backlinks: readonly BacklinkRef[];
+	readonly prose: ProseHierarchyStats;
+	readonly mentions: readonly MentionRef[];
 	readonly locations: NormalizedLocations;
 }
 
@@ -60,6 +64,8 @@ export function projectVaultQueryMatch(
 	doc: NormalizedDocument,
 	backlinks: readonly BacklinkRef[] = EMPTY_FROZEN_ARRAY,
 	nnOrder: number | null = null,
+	prose: ProseHierarchyStats = EMPTY_PROSE_HIERARCHY_STATS,
+	mentions: readonly MentionRef[] = doc.mentions ?? EMPTY_FROZEN_ARRAY,
 ): VaultQueryMatch {
 	const projectedFile: ProjectedFileInfo = Object.freeze({
 		...doc.file,
@@ -77,6 +83,8 @@ export function projectVaultQueryMatch(
 		tasks: doc.tasks,
 		properties: getOrBuildFrozenProperties(doc),
 		backlinks,
+		prose,
+		mentions,
 	}) as unknown as VaultQueryMatch;
 	registerMatchDocument(match, doc);
 	return Object.freeze(match);

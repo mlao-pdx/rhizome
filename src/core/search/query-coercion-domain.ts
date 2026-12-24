@@ -119,6 +119,7 @@ export function classifyDiagExprDomain(
 					);
 				}
 			} else if (s.kind === 'file_field') pt = FILE_SCALAR_FIELD_TYPES[s.field];
+			else if (s.kind === 'prose_field') pt = 'number';
 			else if (s.kind === 'string_collection') pt = 'multitext';
 			else if (s.kind === 'collection_field')
 				pt = OBJECT_COLLECTION_SCHEMAS[s.collection][s.field]?.propertyType ?? null;

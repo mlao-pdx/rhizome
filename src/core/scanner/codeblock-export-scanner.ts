@@ -37,6 +37,37 @@ const QUERY_TREE_ORDER_RE = /\bfile\.nnorder\b/i;
 const LIQUID_UNQUOTED_TREE_ORDER_RE =
 	/(?:^|[^a-zA-Z0-9_-])nnOrder(?![a-zA-Z0-9_-])|\|\s*(?:json|table)\b/;
 const LIQUID_QUOTED_SEGMENT_TREE_ORDER_RE = /(?:\.\s*['"]nnOrder['"]|\[\s*['"]nnOrder['"]\s*\])/;
+const QUERY_PROSE_REF_RE = /\b(?:prose\b|mentions\b|search\s*\()/i;
+const QUERY_MENTIONS_REF_RE = /\bmentions\b/i;
+const LIQUID_UNQUOTED_PROSE_RE =
+	/(?:^|[^a-zA-Z0-9_-])(?:prose|mentions)(?![a-zA-Z0-9_-])|\|\s*(?:json|table)\b/;
+const LIQUID_QUOTED_PROSE_RE =
+	/(?:\.\s*['"](?:prose|mentions)['"]|\[\s*['"](?:prose|mentions)['"]\s*\])/;
+const LIQUID_UNQUOTED_MENTIONS_RE =
+	/(?:^|[^a-zA-Z0-9_-])mentions(?![a-zA-Z0-9_-])|\|\s*(?:json|table)\b/;
+const LIQUID_QUOTED_MENTIONS_RE = /(?:\.\s*['"]mentions['"]|\[\s*['"]mentions['"]\s*\])/;
+const PLANE2_KEYWORDS = ['prose', 'mentions', 'search', 'json', 'table'] as const;
+
+function sliceReferencesPlane2(
+	slice: string,
+	isQuery: boolean,
+): { readonly prose: boolean; readonly mentions: boolean } {
+	if (!PLANE2_KEYWORDS.some((kw) => slice.includes(kw))) {
+		return { prose: false, mentions: false };
+	}
+	const unquoted = slice.replace(QUOTED_SLICE_RE, ' ');
+	if (isQuery) {
+		return {
+			prose: QUERY_PROSE_REF_RE.test(unquoted),
+			mentions: QUERY_MENTIONS_REF_RE.test(unquoted),
+		};
+	}
+	const mentions =
+		LIQUID_QUOTED_MENTIONS_RE.test(slice) || LIQUID_UNQUOTED_MENTIONS_RE.test(unquoted);
+	const prose =
+		mentions || LIQUID_QUOTED_PROSE_RE.test(slice) || LIQUID_UNQUOTED_PROSE_RE.test(unquoted);
+	return { prose, mentions };
+}
 
 function sliceReferencesTreeOrder(slice: string, isQuery: boolean): boolean {
 	if (
@@ -84,6 +115,8 @@ export function scanRhizomeCodeblockExportsAndImports(
 	readonly imports: readonly ScannedImportPathRef[];
 	readonly hasImpureOrInvalidExport: boolean;
 	readonly usesTreeOrder: boolean;
+	readonly usesProse: boolean;
+	readonly usesMentions: boolean;
 } {
 	const exports: ScannedExportPathDecl[] = [];
 	const imports = new Map<string, ScannedImportPathRef>();
@@ -91,6 +124,16 @@ export function scanRhizomeCodeblockExportsAndImports(
 	let hasImpure = false;
 	let hasIntraClash = false;
 	let usesTreeOrder = false;
+	let usesProse = false;
+	let usesMentions = false;
+	const checkSliceFlags = (s: string, isQuery: boolean): void => {
+		if (!usesTreeOrder && sliceReferencesTreeOrder(s, isQuery)) usesTreeOrder = true;
+		if (!usesProse || !usesMentions) {
+			const p2 = sliceReferencesPlane2(s, isQuery);
+			if (p2.prose) usesProse = true;
+			if (p2.mentions) usesMentions = true;
+		}
+	};
 
 	const recordExport = (rawArgs: string, line: number, atRoot: boolean): void => {
 		if (!atRoot) return;
@@ -136,9 +179,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 			const qClean = qBody.replace(/\{%-?[ \t]*#[\s\S]*?-?%\}/g, (c) =>
 				c.replace(/[^\r\n]/g, ' '),
 			);
-			if (!usesTreeOrder && sliceReferencesTreeOrder(qClean, true)) {
-				usesTreeOrder = true;
-			}
+			checkSliceFlags(qClean, true);
 			collectAtImportRefsInSlice(
 				qClean,
 				contentStartLine + maskedLinesAt(offset + open.length),
@@ -154,7 +195,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 	while ((match = tokenRe.exec(withoutQueries)) !== null) {
 		const tokenLine = contentStartLine + withoutQueryLinesAt(match.index);
 		if (match[1] !== undefined) {
-			if (!usesTreeOrder && sliceReferencesTreeOrder(match[1], false)) usesTreeOrder = true;
+			checkSliceFlags(match[1], false);
 			collectAtImportRefsInSlice(match[1], tokenLine, imports);
 			continue;
 		}
@@ -181,16 +222,14 @@ export function scanRhizomeCodeblockExportsAndImports(
 					if (/^endquery(?![a-zA-Z0-9_-])/i.test(trimmedLine)) {
 						inScriptQuery = false;
 					} else {
-						if (!usesTreeOrder && sliceReferencesTreeOrder(trimmedLine, true))
-							usesTreeOrder = true;
+						checkSliceFlags(trimmedLine, true);
 						collectAtImportRefsInSlice(trimmedLine, curLine, imports);
 					}
 					continue;
 				}
 				const sMatch = /^([a-zA-Z_][a-zA-Z0-9_-]*)(?:[ \t]+([\s\S]*))?$/.exec(trimmedLine);
 				if (!sMatch) {
-					if (!usesTreeOrder && sliceReferencesTreeOrder(trimmedLine, false))
-						usesTreeOrder = true;
+					checkSliceFlags(trimmedLine, false);
 					collectAtImportRefsInSlice(trimmedLine, curLine, imports);
 					continue;
 				}
@@ -200,7 +239,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 					inScriptQuery = true;
 					continue;
 				}
-				if (!usesTreeOrder && sliceReferencesTreeOrder(rest, false)) usesTreeOrder = true;
+				checkSliceFlags(rest, false);
 				if (IMPURE_TAG_RE.test(kw)) hasImpure = true;
 				else if (CONTAINER_OPEN_RE.test(kw)) containerDepth++;
 				else if (CONTAINER_CLOSE_RE.test(kw))
@@ -217,7 +256,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 			continue;
 		}
 
-		if (!usesTreeOrder && sliceReferencesTreeOrder(tagArgs, false)) usesTreeOrder = true;
+		checkSliceFlags(tagArgs, false);
 		if (IMPURE_TAG_RE.test(tagName)) hasImpure = true;
 		else if (CONTAINER_OPEN_RE.test(tagName)) containerDepth++;
 		else if (CONTAINER_CLOSE_RE.test(tagName)) containerDepth = Math.max(0, containerDepth - 1);
@@ -236,17 +275,13 @@ export function scanRhizomeCodeblockExportsAndImports(
 		imports: Object.freeze([...imports.values()]),
 		hasImpureOrInvalidExport: hasImpure || hasIntraClash,
 		usesTreeOrder,
+		usesProse,
+		usesMentions,
 	};
 }
 
-/**
- * Fast Markdown scanner extracting all fenced `rhizome` `ProducerCodeblock` descriptors in `text`
- * (excluding `rhizome-sample`). Bails out in $O(1)$ when `text` lacks `'rhizome'` or `'export'`.
- */
 export function scanNoteExportedCodeblocks(text: string): readonly ScannedExportedCodeblock[] {
-	if (!text.includes('rhizome') || !/\bexport\b/.test(text)) {
-		return EMPTY_EXPORTED_CODEBLOCKS;
-	}
+	if (!text.includes('rhizome') || !/\bexport\b/.test(text)) return EMPTY_EXPORTED_CODEBLOCKS;
 
 	const lines = text.split(/\r?\n/);
 	let i = 0;
@@ -301,9 +336,10 @@ export function scanNoteExportedCodeblocks(text: string): readonly ScannedExport
 				exports: scanned.exports,
 				imports: scanned.imports,
 				usesTreeOrder: scanned.usesTreeOrder,
+				usesProse: scanned.usesProse,
+				usesMentions: scanned.usesMentions,
 			}),
 		);
 	}
-
 	return results.length === 0 ? EMPTY_EXPORTED_CODEBLOCKS : Object.freeze(results);
 }

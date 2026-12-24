@@ -1,6 +1,7 @@
 export * from '../scanner/classifier';
 export * from '../scanner/classifier-selector';
 export * from '../scanner/prose-stopwords';
+export * from '../scanner/prose-hierarchy';
 export * from '../scanner/prose-extractor';
 export * from './collection-schema';
 export * from './task-blocked-eval';
@@ -57,3 +58,4 @@ export * from './explain-prose-search';
 export * from './explain-ast-tree';
 export * from './explain-plan';
 export * from './tree-order-usage';
+export * from './prose-mentions-usage';

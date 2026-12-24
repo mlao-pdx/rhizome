@@ -5,6 +5,7 @@ vi.mock('obsidian', () => import('../support/mock-obsidian-app'));
 
 import { BacklinkIndex } from '../../src/adapters/backlink-index';
 import { InlineHostResolver } from '../../src/adapters/inline-host-resolver';
+import { MentionIndex } from '../../src/adapters/mention-index';
 import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
 import { INTERNAL_RHIZOME_CODES } from '../../src/core/search';
 import type { LoggerPort, LogLevel } from '../../src/ports/logger-port';
@@ -254,5 +255,71 @@ describe('InlineHostResolver (O(1) host resolution & per-note subscriptions)', (
 		expect(changeCount).toBe(1);
 
 		abortController.abort();
+	});
+
+	it('skips MentionIndex evaluation on non-mentions inline hosts and scopes notifyProseChanged to affected paths', () => {
+		const noteA = makeFile('Scenes/NoteA.md', 100);
+		const noteB = makeFile('Scenes/NoteB.md', 100);
+		const fileCache = new Map<string, unknown>([
+			[noteA.path, { frontmatter: { status: 'draft' } }],
+			[noteB.path, { frontmatter: { status: 'draft' } }],
+		]);
+		const app = createMockApp({
+			files: [noteA, noteB],
+			fileCache,
+			resolvedLinks: {},
+		}) as App;
+
+		let mentionLookups = 0;
+		const mentionIndex = {
+			getMentionsForTarget: () => {
+				mentionLookups++;
+				return [{ path: 'Scenes/NoteB.md' }];
+			},
+		} as unknown as MentionIndex;
+
+		const backlinkIndex = new BacklinkIndex(app, () => false);
+		const documentCache = new NormalizedDocumentCache(app);
+		documentCache.setReady(true);
+		const resolver = new InlineHostResolver(
+			app,
+			undefined,
+			backlinkIndex,
+			documentCache,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			mentionIndex,
+		);
+
+		let plainChanges = 0;
+		let proseAChanges = 0;
+		const ac = new AbortController();
+		resolver.subscribe(noteB.path, { onChange: () => plainChanges++ }, ac.signal);
+		expect(mentionLookups).toBe(0);
+
+		resolver.subscribe(
+			noteA.path,
+			{ usesProse: true, onChange: () => proseAChanges++ },
+			ac.signal,
+		);
+		expect(mentionLookups).toBe(0);
+
+		// Prose edit in NoteB must NOT invalidate or re-resolve NoteA's usesProse memo!
+		const memoBefore = resolver.resolveSync(noteA.path);
+		resolver.notifyProseChanged(new Set([noteB.path]));
+		expect(resolver.resolveSync(noteA.path)).toBe(memoBefore);
+		expect(proseAChanges).toBe(0);
+		expect(plainChanges).toBe(0);
+
+		// Subscribing with usesMentions DOES invoke MentionIndex for that host
+		resolver.subscribe(noteA.path, { usesMentions: true, onChange: () => {} }, ac.signal);
+		expect(mentionLookups).toBe(1);
+		expect(resolver.resolveSync(noteA.path).hostMatch?.mentions).toEqual([
+			{ path: 'Scenes/NoteB.md' },
+		]);
+
+		ac.abort();
 	});
 });

@@ -1,19 +1,15 @@
 import type { ObsidianBodyScannerCacheInput } from '../scanner/body-scanner';
 import {
 	extractNoteProse,
-	unpackProseBlockId,
-	unpackProseOffsetInBlock,
 	type ExtractedNoteProse,
+	type PackedProseHierarchy,
 } from '../scanner/prose-extractor';
 import type { ParsedSearchPhraseToken } from '../scanner/prose-stopwords';
 import {
-	collectDocPostings,
+	collectExactPhraseMatchingDocIds,
+	docMatchesExactPhraseTokens,
+	evaluateDocumentClauseMatch,
 	findBlockIdForUtf16Span,
-	hierarchicalTagMatchesLower,
-	intersectAnchors,
-	satisfiesNearWindow,
-	shiftPostingsToAnchor,
-	type PhraseSpan,
 } from './prose-index-helpers';
 import {
 	ProseRadixTrie,
@@ -21,7 +17,6 @@ import {
 	type DocPostingValue,
 	type ReadonlyTermPostingMap,
 } from './prose-radix-trie';
-import { getDocumentSpanTable, NO_SPAN_OFFSET } from './span-table';
 import type { NormalizedDocument } from './types';
 
 export { findBlockIdForUtf16Span };
@@ -53,6 +48,9 @@ interface IndexedDocMeta {
 	readonly docId: number;
 	readonly proseDigest: string;
 	readonly blockSpans: Uint32Array;
+	readonly terms: readonly string[];
+	readonly sentenceWords: Uint16Array;
+	readonly paragraphSentenceCounts: Uint16Array;
 }
 
 /**
@@ -63,6 +61,7 @@ interface IndexedDocMeta {
 export class ProseIndex {
 	private readonly trie = new ProseRadixTrie();
 	private readonly docMetaByPath = new Map<string, IndexedDocMeta>();
+	private readonly pathByDocId = new Map<number, string>();
 	private readonly liveDocIds = new Set<number>();
 	private readonly clauseMapsCache = new WeakMap<CompiledProseSearchClause, CachedClauseMaps>();
 	private nextDocId = 1;
@@ -105,6 +104,7 @@ export class ProseIndex {
 	clear(): void {
 		this.trie.clear();
 		this.docMetaByPath.clear();
+		this.pathByDocId.clear();
 		this.liveDocIds.clear();
 		this.nextDocId = 1;
 		this.tombstones = 0;
@@ -130,19 +130,24 @@ export class ProseIndex {
 		}
 		if (prev !== undefined) {
 			this.liveDocIds.delete(prev.docId);
+			this.pathByDocId.delete(prev.docId);
 			this.tombstones++;
 		}
 
 		const docId = this.nextDocId++;
+		const terms = extracted.termTable.length > 0 ? extracted.termTable.split('\n') : [];
 		this.docMetaByPath.set(path, {
 			docId,
 			proseDigest: extracted.proseDigest,
 			blockSpans: extracted.blockSpans,
+			terms,
+			sentenceWords: extracted.sentenceWords,
+			paragraphSentenceCounts: extracted.paragraphSentenceCounts,
 		});
+		this.pathByDocId.set(docId, path);
 		this.liveDocIds.add(docId);
 
-		if (extracted.termTable.length > 0) {
-			const terms = extracted.termTable.split('\n');
+		if (terms.length > 0) {
 			const offsets = extracted.termOffsets;
 			const postings = extracted.packedPostings;
 			for (let i = 0; i < terms.length; i++) {
@@ -166,6 +171,7 @@ export class ProseIndex {
 		const prev = this.docMetaByPath.get(path);
 		if (prev === undefined) return false;
 		this.docMetaByPath.delete(path);
+		this.pathByDocId.delete(prev.docId);
 		this.liveDocIds.delete(prev.docId);
 		this.tombstones++;
 		this.maybeAutoVacuum();
@@ -180,12 +186,47 @@ export class ProseIndex {
 		const overwritten = this.docMetaByPath.get(newPath);
 		if (overwritten !== undefined) {
 			this.liveDocIds.delete(overwritten.docId);
+			this.pathByDocId.delete(overwritten.docId);
 			this.tombstones++;
 		}
 		this.docMetaByPath.delete(oldPath);
 		this.docMetaByPath.set(newPath, prev);
+		this.pathByDocId.set(prev.docId, newPath);
 		this.maybeAutoVacuum();
 		return true;
+	}
+
+	/** Returns the packed Plane-2 prose hierarchy (`sentenceWords`, `paragraphSentenceCounts`) for `path`. */
+	getHierarchy(path: string): PackedProseHierarchy | undefined {
+		const meta = this.docMetaByPath.get(path);
+		if (!meta) return undefined;
+		return {
+			sentenceWords: meta.sentenceWords,
+			paragraphSentenceCounts: meta.paragraphSentenceCounts,
+		};
+	}
+
+	/** Returns the deduplicated normalized terms indexed for `path`, or empty array. */
+	getDocumentTerms(path: string): readonly string[] {
+		return this.docMetaByPath.get(path)?.terms ?? [];
+	}
+
+	/** Resolves all live note paths whose prose contains an exact whole-word phrase match for `tokens`. */
+	findPathsMatchingPhraseTokens(tokens: readonly ParsedSearchPhraseToken[]): string[] {
+		const docIds = collectExactPhraseMatchingDocIds(this.trie, this.liveDocIds, tokens);
+		const paths: string[] = [];
+		for (let i = 0; i < docIds.length; i++) {
+			const p = this.pathByDocId.get(docIds[i]!);
+			if (p !== undefined) paths.push(p);
+		}
+		return paths;
+	}
+
+	/** Tests whether `path` contains an exact whole-word phrase match for `tokens` in one block. */
+	pathMatchesPhraseTokens(path: string, tokens: readonly ParsedSearchPhraseToken[]): boolean {
+		const meta = this.docMetaByPath.get(path);
+		if (!meta) return false;
+		return docMatchesExactPhraseTokens(this.trie, meta.docId, tokens);
 	}
 
 	/** Compacts tombstoned `shortDocId` entries out of the radix trie. */
@@ -262,113 +303,17 @@ export class ProseIndex {
 	 */
 	matchesDocument(doc: NormalizedDocument, clause: CompiledProseSearchClause): boolean {
 		const meta = this.docMetaByPath.get(doc.file.path);
-		if (meta === undefined || meta.blockSpans.length === 0) {
-			return false;
-		}
-
+		if (meta === undefined || meta.blockSpans.length === 0) return false;
 		const resolvedClause = this.resolveClausePostingMaps(clause);
-		if (resolvedClause.hasEmptyToken) {
-			return false;
-		}
-
-		let candidateBlocks: Set<number> | null = null;
-
-		if (clause.tags.length > 0) {
-			for (let t = 0; t < clause.tags.length; t++) {
-				const reqTag = clause.tags[t]!;
-				if (!doc.tags.some((dt) => hierarchicalTagMatchesLower(dt, reqTag))) {
-					return false;
-				}
-			}
-
-			const spanTable = getDocumentSpanTable(doc);
-			if (spanTable.length === 0) return false;
-
-			const stage1Count =
-				doc.headings.length +
-				doc.blocks.length +
-				doc.tasks.length +
-				doc.links.length +
-				doc.embeds.length;
-			const aliasesCount = Math.floor(doc.aliasLocationTuples.length / 3);
-			const tagBaseSlot = stage1Count + aliasesCount;
-			const tagTupleCount = Math.floor(doc.tagLocationTuples.length / 3);
-
-			for (let t = 0; t < clause.tags.length; t++) {
-				const reqTag = clause.tags[t]!;
-				const tagBlocks = new Set<number>();
-				for (let idx = 0; idx < tagTupleCount; idx++) {
-					const rawTag = doc.tagLocationTuples[idx * 3]!;
-					if (!hierarchicalTagMatchesLower(rawTag, reqTag)) continue;
-					const slot = tagBaseSlot + idx;
-					const tStart = spanTable[slot * 2] ?? NO_SPAN_OFFSET;
-					const tEnd = spanTable[slot * 2 + 1] ?? NO_SPAN_OFFSET;
-					if (tStart === NO_SPAN_OFFSET || tEnd === NO_SPAN_OFFSET) continue;
-					const bId = findBlockIdForUtf16Span(meta.blockSpans, tStart, tEnd);
-					if (bId !== -1 && (candidateBlocks === null || candidateBlocks.has(bId))) {
-						tagBlocks.add(bId);
-					}
-				}
-				if (tagBlocks.size === 0) return false;
-				candidateBlocks = tagBlocks;
-			}
-		}
-
-		const phraseSpansPerItem: Array<Map<number, PhraseSpan[]>> = [];
-
-		for (let pIdx = 0; pIdx < clause.phrases.length; pIdx++) {
-			const tokens = clause.phrases[pIdx]!.tokens;
-			const tokenMapsForPhrase = resolvedClause.phraseMaps[pIdx]!;
-
-			const firstRel = tokens[0]!.relOffset;
-			const phraseSpanLen = tokens[tokens.length - 1]!.relOffset - firstRel;
-			let anchorPacked: number[] | null = null;
-
-			for (let k = 0; k < tokens.length; k++) {
-				const tok = tokens[k]!;
-				const tokMaps = tokenMapsForPhrase[k]!;
-				const docPostings = collectDocPostings(tokMaps, meta.docId, candidateBlocks);
-				if (docPostings.length === 0) return false;
-
-				const delta = tok.relOffset - firstRel;
-				const shifted = shiftPostingsToAnchor(docPostings, delta);
-				if (shifted.length === 0) return false;
-
-				anchorPacked =
-					anchorPacked === null ? shifted : intersectAnchors(anchorPacked, shifted);
-				if (anchorPacked.length === 0) return false;
-			}
-
-			const byBlock = new Map<number, PhraseSpan[]>();
-			const nextCandidates = new Set<number>();
-			for (let m = 0; m < anchorPacked!.length; m++) {
-				const ap = anchorPacked![m]!;
-				const bId = unpackProseBlockId(ap);
-				const startOff = unpackProseOffsetInBlock(ap);
-				nextCandidates.add(bId);
-				let list = byBlock.get(bId);
-				if (list === undefined) {
-					list = [{ start: startOff, end: startOff + phraseSpanLen }];
-					byBlock.set(bId, list);
-				} else {
-					list.push({ start: startOff, end: startOff + phraseSpanLen });
-				}
-			}
-			if (nextCandidates.size === 0) return false;
-			candidateBlocks = nextCandidates;
-			phraseSpansPerItem.push(byBlock);
-		}
-
-		if (clause.near === null) {
-			return candidateBlocks !== null && candidateBlocks.size > 0;
-		}
-
-		for (const bId of candidateBlocks!) {
-			const blockSlices = phraseSpansPerItem.map((m) => m.get(bId)!);
-			if (satisfiesNearWindow(blockSlices, clause.near)) {
-				return true;
-			}
-		}
-		return false;
+		if (resolvedClause.hasEmptyToken) return false;
+		return evaluateDocumentClauseMatch(
+			doc,
+			meta.docId,
+			meta.blockSpans,
+			clause.phrases,
+			clause.tags,
+			clause.near,
+			resolvedClause.phraseMaps,
+		);
 	}
 }

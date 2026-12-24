@@ -1,4 +1,89 @@
 import type { ObsidianBodyScannerCacheInput } from './body-scanner';
+import { extractDataviewWrappedSpans } from './dataview-inline-extractor';
+import {
+	maskInlineConstructsAndLinks,
+	splitProseLinesWithOffsets,
+	wipeRangePreservingNewlines,
+	type MaskProseOptions,
+} from './prose-masker-inline';
+
+export { splitProseLinesWithOffsets, type MaskProseOptions };
+
+const CALLOUT_HEADER_TOKEN_RE = /^([\s\t]*>[ \t]*)(\[![^\r\n\]]+\][+-]?)/;
+const TASK_CHECKBOX_PREFIX_RE = /^([\s\t>]*(?:[-*+]|[0-9]+[.)])[ \t]+)(\[.\])/;
+const BLOCK_ID_LINE_END_RE = /[ \t]+\^[a-zA-Z0-9-]+[ \t]*$/;
+const INLINE_TAG_MASK_RE = /(^|[\s\t([>])(#(?![0-9]+(?:$|[^a-zA-Z0-9_/-]))[a-zA-Z0-9_/\p{L}-]+)/gu;
+const TASK_KEY_META_RE = /\(([a-zA-Z][a-zA-Z0-9_-]*):[ \t]*[^)\r\n]*\)/g;
+
+function maskLineLevelMetadataTokens(skippedLines: Uint8Array, maskedText: string): string {
+	const split = splitProseLinesWithOffsets(maskedText);
+	const mLines = [...split.lines];
+	let mutated = false;
+	const count = Math.min(mLines.length, skippedLines.length);
+	for (let l = 0; l < count; l++) {
+		if (skippedLines[l]) continue;
+		let line = mLines[l]!;
+		if (line.trim().length === 0) continue;
+		const cm = CALLOUT_HEADER_TOKEN_RE.exec(line);
+		if (cm) {
+			line = cm[1]! + ' '.repeat(cm[2]!.length) + line.slice(cm[1]!.length + cm[2]!.length);
+			mutated = true;
+		}
+		const tm = TASK_CHECKBOX_PREFIX_RE.exec(line);
+		if (tm) {
+			line = tm[1]! + ' '.repeat(tm[2]!.length) + line.slice(tm[1]!.length + tm[2]!.length);
+			if (line.includes('(') && line.includes(':')) {
+				line = line.replace(TASK_KEY_META_RE, (m) => ' '.repeat(m.length));
+			}
+			mutated = true;
+		}
+		if (line.includes('::') && line.includes('(')) {
+			const spans = extractDataviewWrappedSpans(line, line);
+			if (spans.length > 0) {
+				const chars = line.split('');
+				for (const sp of spans) {
+					if (line[sp.startCol] === '(') {
+						const sepIdx = line.indexOf('::', sp.startCol);
+						if (sepIdx !== -1 && sepIdx < sp.endCol) {
+							for (let k = sp.startCol; k < sepIdx + 2; k++) chars[k] = ' ';
+							if (sp.endCol > 0 && chars[sp.endCol - 1] === ')') {
+								chars[sp.endCol - 1] = ' ';
+							}
+							mutated = true;
+						}
+					}
+				}
+				line = chars.join('');
+			}
+		}
+		if (line.includes('^')) {
+			line = line.replace(
+				BLOCK_ID_LINE_END_RE,
+				(m) => ((mutated = true), ' '.repeat(m.length)),
+			);
+		}
+		if (line.includes('#')) {
+			line = line.replace(
+				INLINE_TAG_MASK_RE,
+				(_full, lead: string, tag: string) => (
+					(mutated = true),
+					lead + ' '.repeat(tag.length)
+				),
+			);
+		}
+		mLines[l] = line;
+	}
+	if (!mutated) return maskedText;
+	let out = '';
+	for (let l = 0; l < mLines.length; l++) {
+		out += mLines[l]!;
+		const nextOffset = split.lineOffsets[l + 1];
+		if (nextOffset !== undefined) {
+			out += maskedText.slice(split.lineOffsets[l]! + split.lines[l]!.length, nextOffset);
+		}
+	}
+	return out;
+}
 
 export const PROSE_SKIPPED_SECTION_TYPES: ReadonlySet<string> = new Set([
 	'yaml',
@@ -15,219 +100,17 @@ export const PROSE_THEMATIC_BREAK_RE =
 	/^ {0,3}(?:-\s*-\s*-[-\s]*|\*\s*\*\s*\*[*\s]*|_\s*_\s*_[_\s]*)$/;
 export const PROSE_LIST_MARKER_RE = /^([\s\t>]*)([-*+]|[0-9]+[.)])[ \t]+/;
 const INDENTED_CODE_RE = /^(?: {4,}|\t+)/;
-const DATA_URI_RE = /data:[a-zA-Z0-9/+.-]+(?:;[a-zA-Z0-9=+.-]+)*,\S+/g;
-
-function wipeRangePreservingNewlines(buf: string[], start: number, end: number): void {
-	const limit = Math.min(buf.length, end);
-	for (let i = Math.max(0, start); i < limit; i++) {
-		const c = buf[i]!;
-		if (c !== '\n' && c !== '\r') {
-			buf[i] = ' ';
-		}
-	}
-}
-
-export function splitProseLinesWithOffsets(text: string): {
-	readonly lines: readonly string[];
-	readonly lineOffsets: readonly number[];
-} {
-	const lines: string[] = [];
-	const lineOffsets: number[] = [];
-	let lineStart = 0;
-	const len = text.length;
-	for (let i = 0; i < len; i++) {
-		const code = text.charCodeAt(i);
-		if (code === 10) {
-			const end = i > lineStart && text.charCodeAt(i - 1) === 13 ? i - 1 : i;
-			lines.push(text.slice(lineStart, end));
-			lineOffsets.push(lineStart);
-			lineStart = i + 1;
-		} else if (code === 13 && (i + 1 >= len || text.charCodeAt(i + 1) !== 10)) {
-			lines.push(text.slice(lineStart, i));
-			lineOffsets.push(lineStart);
-			lineStart = i + 1;
-		}
-	}
-	if (lineStart <= len) {
-		lines.push(text.slice(lineStart));
-		lineOffsets.push(lineStart);
-	}
-	return { lines, lineOffsets };
-}
-
-function maskInlineConstructsAndLinks(buf: string[]): string {
-	const len = buf.length;
-	let i = 0;
-	while (i < len) {
-		const ch = buf[i]!;
-
-		if (ch === '`') {
-			let run = 1;
-			while (i + run < len && buf[i + run] === '`') run++;
-			let close = -1;
-			let j = i + run;
-			while (j < len) {
-				if (buf[j] === '\n') {
-					let k = j + 1;
-					while (k < len && (buf[k] === ' ' || buf[k] === '\t' || buf[k] === '\r')) k++;
-					if (k < len && buf[k] === '\n') break;
-				}
-				if (buf[j] === '`') {
-					let cr = 1;
-					while (j + cr < len && buf[j + cr] === '`') cr++;
-					if (cr === run) {
-						close = j;
-						break;
-					}
-					j += cr;
-				} else {
-					j++;
-				}
-			}
-			if (close !== -1) {
-				wipeRangePreservingNewlines(buf, i, close + run);
-				i = close + run;
-				continue;
-			}
-			i += run;
-			continue;
-		}
-
-		if (ch === '\\') {
-			i += 2;
-			continue;
-		}
-
-		if (ch === '%' && i + 1 < len && buf[i + 1] === '%') {
-			let j = i + 2;
-			let closeEnd = len;
-			while (j + 1 < len) {
-				if (buf[j] === '%' && buf[j + 1] === '%') {
-					closeEnd = j + 2;
-					break;
-				}
-				j++;
-			}
-			wipeRangePreservingNewlines(buf, i, closeEnd);
-			i = closeEnd;
-			continue;
-		}
-
-		if (
-			ch === '<' &&
-			i + 3 < len &&
-			buf[i + 1] === '!' &&
-			buf[i + 2] === '-' &&
-			buf[i + 3] === '-'
-		) {
-			let j = i + 4;
-			let closeEnd = -1;
-			while (j + 2 < len) {
-				if (buf[j] === '-' && buf[j + 1] === '-' && buf[j + 2] === '>') {
-					closeEnd = j + 3;
-					break;
-				}
-				j++;
-			}
-			const maskEnd = closeEnd !== -1 ? closeEnd : len;
-			wipeRangePreservingNewlines(buf, i, maskEnd);
-			i = maskEnd;
-			continue;
-		}
-
-		if (ch === '$') {
-			if (i + 1 < len && buf[i + 1] === '$') {
-				let j = i + 2;
-				let close = -1;
-				while (j + 1 < len) {
-					if (buf[j] === '\\') {
-						j += 2;
-						continue;
-					}
-					if (buf[j] === '$' && buf[j + 1] === '$') {
-						close = j;
-						break;
-					}
-					j++;
-				}
-				if (close !== -1) {
-					wipeRangePreservingNewlines(buf, i, close + 2);
-					i = close + 2;
-					continue;
-				}
-				i += 2;
-				continue;
-			}
-			const nextCh = i + 1 < len ? buf[i + 1]! : '';
-			if (
-				nextCh !== '' &&
-				nextCh !== ' ' &&
-				nextCh !== '\t' &&
-				nextCh !== '\n' &&
-				nextCh !== '\r'
-			) {
-				let j = i + 1;
-				let close = -1;
-				while (j < len && buf[j] !== '\n' && buf[j] !== '\r' && buf[j] !== '`') {
-					if (buf[j] === '\\') {
-						j += 2;
-						continue;
-					}
-					if (buf[j] === '$') {
-						const prev = buf[j - 1]!;
-						const after = j + 1 < len ? buf[j + 1]! : '';
-						if (prev !== ' ' && prev !== '\t' && !(after >= '0' && after <= '9')) {
-							close = j;
-							break;
-						}
-					}
-					j++;
-				}
-				if (close !== -1) {
-					wipeRangePreservingNewlines(buf, i, close + 1);
-					i = close + 1;
-					continue;
-				}
-			}
-		}
-
-		if (ch === ']' && i + 1 < len && buf[i + 1] === '(') {
-			let depth = 1;
-			let j = i + 2;
-			while (j < len && buf[j] !== '\n' && buf[j] !== '\r' && depth > 0) {
-				if (buf[j] === '\\') {
-					j += 2;
-					continue;
-				}
-				if (buf[j] === '(') depth++;
-				else if (buf[j] === ')') depth--;
-				j++;
-			}
-			if (depth === 0) {
-				wipeRangePreservingNewlines(buf, i + 1, j);
-				i = j;
-				continue;
-			}
-		}
-
-		i++;
-	}
-
-	let joined = buf.join('');
-	if (joined.includes('data:')) {
-		joined = joined.replace(DATA_URI_RE, (m) => ' '.repeat(m.length));
-	}
-	return joined;
-}
 
 /**
  * Masks frontmatter, fences (including `rhizome` and `rhizome-sample`), indented code,
- * math, inline code, `%%...%%` / `<!--...-->` comments, `data:` URIs, and `[label](url)` URLs
- * while preserving exact UTF-16 offsets.
+ * math, inline code (optionally expanding context-free `◊` expressions), comments,
+ * hidden Dataview `(key::` keys, `#tags`, task checkboxes, `^block-id`s, piped WikiLink targets,
+ * and embeds.
  */
 export function maskMarkdownNoteForProse(
 	text: string,
 	cache?: ObsidianBodyScannerCacheInput | null,
+	options?: MaskProseOptions,
 ): {
 	readonly maskedText: string;
 	readonly lines: readonly string[];
@@ -344,8 +227,11 @@ export function maskMarkdownNoteForProse(
 		prevLineBlank = false;
 	}
 
+	const inlineMasked = maskInlineConstructsAndLinks(buf, options);
+	const maskedText = maskLineLevelMetadataTokens(skippedLines, inlineMasked);
+
 	return {
-		maskedText: maskInlineConstructsAndLinks(buf),
+		maskedText,
 		lines,
 		lineOffsets,
 		skippedLines,

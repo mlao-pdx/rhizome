@@ -1,6 +1,7 @@
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import type { TaskBlockEntry, TaskBlockIndexPort } from '@ports/task-block-index-port';
 import type RhizomePlugin from '../main';
+import { MentionIndex } from './mention-index';
 import type { NotebookNavigatorOrderAdapter } from './notebook-navigator-order-adapter';
 import type { VaultTreeOrderIndex } from './vault-tree-order-index';
 import type { BodyExportsChangeEvent, BodyTasksChangeEvent } from './body-scan-prehydration';
@@ -272,4 +273,50 @@ export function registerTreeOrderVaultListeners(
 	plugin.app.workspace.onLayoutReady(() => {
 		treeOrderAdapter.notifyExternalStateMaybeChanged();
 	});
+}
+
+export function createVaultMentionIndex(
+	plugin: RhizomePlugin,
+	isIndexExcluded: (path: string) => boolean,
+	getLocale: () => string,
+): MentionIndex {
+	const idx = new MentionIndex({
+		getProseIndex: () => plugin.bodyScanCache.hydratedProseIndex,
+		getProseRevision: () => plugin.bodyScanCache.proseRevision,
+		getBacklinkSnapshot: () =>
+			plugin.backlinkIndex.isBuilt
+				? plugin.backlinkIndex.currentSnapshot
+				: plugin.backlinkIndex.snapshot(),
+		getBacklinkProjectionRevision: () => plugin.backlinkIndex.projectionRevision,
+		getLiveDocuments: function* () {
+			for (const [, doc] of plugin.documentCache.entries()) yield doc;
+		},
+		getLiveDocumentCount: () => plugin.documentCache.size,
+		getDocumentByPath: (p) => plugin.documentCache.get(p),
+		getFileByPath: (p) => plugin.app.vault.getFileByPath(p),
+		isEligibleSource: (p) => !isIndexExcluded(p),
+		getDocumentMutationRevision: () => plugin.documentCache.mutationRevision,
+		getLocale,
+	});
+	plugin.bodyScanCache.setLocaleResolver(getLocale);
+	plugin.activeQueryRoster.setMentionIndex(idx);
+	plugin.inlineHostResolver.setMentionIndex(idx);
+	return idx;
+}
+
+export function propagateProseChangedEvent(
+	plugin: RhizomePlugin,
+	isLive: boolean,
+	scheduleRefresh: () => void,
+	changedPaths?: ReadonlySet<string>,
+): void {
+	const stalePaths = plugin.exportValueCache?.invalidateStaleEvaluatedProducers();
+	if (stalePaths && stalePaths.size > 0) {
+		plugin.inlineImportCoordinator?.notifyChangedPaths(stalePaths);
+	}
+	if (!isLive) return;
+	plugin.inlineHostResolver.notifyProseChanged(changedPaths);
+	if (plugin.activeQueryRoster.size > 0) {
+		scheduleRefresh();
+	}
 }

@@ -1,10 +1,81 @@
 import type { IToken } from 'chevrotain';
+import { isProseFieldName, lookupFileToProseFieldHint } from './collection-schema';
 import { validateExportPath } from './export-path-schema';
 import { decodeImportReference } from './import-reference';
 import { decodeQueryReference, decodeThisReference, decodeWikiLinkValue } from './literals';
 import { offsetToSpan } from './parser-diagnostics';
 import type { LoweredExprValue, ScalarLoweringContext } from './scalar-expr-lowering';
 import { tokenToSpan } from './subject-lowering';
+
+function checkHostOrQueryProseAndFileHints(
+	prefix: string,
+	rawImage: string,
+	segments: readonly string[],
+	span: ReturnType<typeof tokenToSpan>,
+	ctx: ScalarLoweringContext,
+): void {
+	if (segments.length === 0) return;
+	const s0 = segments[0]!;
+	if (s0.toLowerCase() === 'file' && segments.length >= 2) {
+		const s1 = segments[1]!;
+		if (s1.toLowerCase() === 'order') {
+			ctx.diagnostics.push({
+				code: 'ERROR_UNKNOWN_FIELD',
+				severity: 'error',
+				issue: `Unknown file metadata field "${rawImage}".`,
+				hint: `Use "${prefix}.file.nnOrder" instead of "${rawImage}".`,
+				span,
+			});
+			return;
+		}
+		const proseRedirect = lookupFileToProseFieldHint(s1);
+		if (proseRedirect) {
+			ctx.diagnostics.push({
+				code: 'ERROR_UNKNOWN_FIELD',
+				severity: 'error',
+				issue: `Unknown file metadata field "${rawImage}".`,
+				hint: `Use "${prefix}.prose.${proseRedirect}" instead of "${rawImage}".`,
+				span,
+			});
+			return;
+		}
+	}
+	if (s0 === 'prose') {
+		if (segments.length === 1) {
+			ctx.diagnostics.push({
+				code: 'ERROR_UNKNOWN_FIELD',
+				severity: 'error',
+				issue: `"${rawImage}" requires a prose field name in queries.`,
+				hint: `Use "${prefix}.prose.words", "${prefix}.prose.sentences", "${prefix}.prose.paragraphs", or "${prefix}.prose.sentenceWords".`,
+				span,
+			});
+			return;
+		}
+		const s1 = segments[1]!;
+		if (!isProseFieldName(s1) || segments.length > 2) {
+			ctx.diagnostics.push({
+				code: 'ERROR_UNKNOWN_FIELD',
+				severity: 'error',
+				issue: `Unknown prose field "${rawImage}".`,
+				hint:
+					s1 === 'paragraphSentences'
+						? `"${prefix}.prose.paragraphSentences" is a nested object list for template shaping. In {% query %}, use "${prefix}.prose.words", "${prefix}.prose.sentences", "${prefix}.prose.paragraphs", or "${prefix}.prose.sentenceWords".`
+						: `Supported query prose fields: ${prefix}.prose.words, ${prefix}.prose.sentences, ${prefix}.prose.paragraphs, ${prefix}.prose.sentenceWords.`,
+				span,
+			});
+			return;
+		}
+	}
+	if (s0 === 'mentions' && segments.length >= 2 && segments[1] !== 'path') {
+		ctx.diagnostics.push({
+			code: 'ERROR_UNKNOWN_FIELD',
+			severity: 'error',
+			issue: `Unknown "mentions" sub-field "${segments[1]!}" in "${rawImage}".`,
+			hint: `Unlinked mentions only expose "${prefix}.mentions.path".`,
+			span,
+		});
+	}
+}
 
 export function lowerWikiLinkAtom(wikiTok: IToken, ctx: ScalarLoweringContext): LoweredExprValue {
 	const span = tokenToSpan(wikiTok);
@@ -52,19 +123,7 @@ export function lowerThisRefAtom(thisTok: IToken, ctx: ScalarLoweringContext): L
 			span,
 		};
 	}
-	if (
-		decoded.segments.length >= 2 &&
-		decoded.segments[0]!.toLowerCase() === 'file' &&
-		decoded.segments[1]!.toLowerCase() === 'order'
-	) {
-		ctx.diagnostics.push({
-			code: 'ERROR_UNKNOWN_FIELD',
-			severity: 'error',
-			issue: `Unknown file metadata field "${thisTok.image}".`,
-			hint: 'Use "this.file.nnOrder" instead of "this.file.order".',
-			span,
-		});
-	}
+	checkHostOrQueryProseAndFileHints('this', thisTok.image, decoded.segments, span, ctx);
 	return {
 		form: 'scalar',
 		expr: { kind: 'this', raw: thisTok.image, segments: decoded.segments, span },
@@ -99,18 +158,14 @@ export function lowerQueryRefAtom(queryTok: IToken, ctx: ScalarLoweringContext):
 			hint: `Specify a field path such as "${queryTok.image}.file.basename", or use a graph arrow ("links -> ${queryTok.image}").`,
 			span,
 		});
-	} else if (
-		decoded.segments.length >= 2 &&
-		decoded.segments[0]!.toLowerCase() === 'file' &&
-		decoded.segments[1]!.toLowerCase() === 'order'
-	) {
-		ctx.diagnostics.push({
-			code: 'ERROR_UNKNOWN_FIELD',
-			severity: 'error',
-			issue: `Unknown file metadata field "${queryTok.image}".`,
-			hint: `Use "query.${decoded.queryName}.file.nnOrder" instead of "${queryTok.image}".`,
+	} else {
+		checkHostOrQueryProseAndFileHints(
+			`query.${decoded.queryName}`,
+			queryTok.image,
+			decoded.segments,
 			span,
-		});
+			ctx,
+		);
 	}
 	return {
 		form: 'scalar',

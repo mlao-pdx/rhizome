@@ -1,6 +1,8 @@
 import type { EditorState, Text } from '@codemirror/state';
 import {
 	extractInlineRhizomeExpression,
+	inlineExpressionReferencesMentions,
+	inlineExpressionReferencesProse,
 	inlineExpressionReferencesTreeOrder,
 } from '@core/templates';
 import {
@@ -23,6 +25,8 @@ export interface ScannedInlineSpan {
 	readonly unescapeTablePipes: boolean;
 	readonly headingLevel: number;
 	readonly usesTreeOrder: boolean;
+	readonly usesProse: boolean;
+	readonly usesMentions: boolean;
 }
 
 const docSpanCache = new WeakMap<Text, readonly ScannedInlineSpan[]>();
@@ -92,6 +96,8 @@ function scanMaskedRegionForInlineSpans(
 					unescapeTablePipes,
 					headingLevel: resolveHeadingAtOffset(i),
 					usesTreeOrder: inlineExpressionReferencesTreeOrder(extracted.expr),
+					usesProse: inlineExpressionReferencesProse(extracted.expr),
+					usesMentions: inlineExpressionReferencesMentions(extracted.expr),
 				}),
 			);
 		}

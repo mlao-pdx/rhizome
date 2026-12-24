@@ -1,6 +1,6 @@
 # Note and collection fields
 
-Every indexed Markdown note in your vault exposes built-in `file.*` metadata, structured collections (`tags`, `tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`), and user properties across `{% query %}`, Liquid filters (`| sort:`, `| where:`, `| pick:`), and inline `` `◊ ...` `` expressions.
+Every indexed Markdown note in your vault exposes built-in `file.*` metadata, `prose.*` word, sentence, and paragraph counts, structured collections (`tags`, `tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`, `mentions`), and user properties across `{% query %}`, Liquid filters (`| sort:`, `| where:`, `| pick:`), and inline `` `◊ ...` `` expressions.
 
 ---
 
@@ -96,6 +96,67 @@ Three days earlier, the ferry docked at noon.
 
 ---
 
+## Prose counts and pacing (`prose.*`)
+
+`prose.*` counts visible prose inside each note using your active `@language` word and sentence boundaries (treating contractions such as `"don't"` as `1` word), without slowing down property or task edits:
+
+| Field                      | Type     | Available in                         | Description                                                                                                                              |
+| :------------------------- | :------- | :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| `prose.words`              | `number` | `{% query %}`, templates, inline `◊` | Total prose words across the note (`0` or greater).                                                                                      |
+| `prose.sentences`          | `number` | `{% query %}`, templates, inline `◊` | Total non-empty prose sentences across the note (`0` or greater).                                                                        |
+| `prose.paragraphs`         | `number` | `{% query %}`, templates, inline `◊` | Total non-empty prose blocks containing at least `1` word (`0` or greater).                                                              |
+| `prose.sentenceWords`      | `list`   | `{% query %}`, templates, inline `◊` | Word count of each non-empty sentence in reading order (`prose.sentenceWords > 35` matches notes with at least one `36+`-word sentence). |
+| `prose.paragraphSentences` | `list`   | Templates and inline `◊`             | Per-block pacing entries `{ words, sentences, sentenceWords }` in reading order (`prose.paragraphs` entries total).                      |
+
+What counts as prose:
+
+- **Included:** Paragraphs, headings, plain bullet and numbered list items, blockquotes and callouts (custom callout title plus each blank-`>`-separated quoted paragraph, without the `[!type]` marker), table header and data rows (`1` block per row, breaking sentences between cells), visible `~` and `- key:: value` inline property text, visible `[key:: value]` and `(key:: value)` values, visible link labels (`[[Folder/Target|Label]]` counts only `Label`), context-free `` `◊ "..."` `` text spans, and inline `$...$` math (`1` word per formula).
+- **Skipped (`0` words):** YAML frontmatter, fenced and indented code blocks, `rhizome` and `rhizome-sample` blocks, Obsidian `%%...%%` and HTML `<!--...-->` comments (including `.` and `!` inline properties and position markers), `#tags`, task checklists (`- [ ] ...`), display `$$...$$` math, media and note embeds (`![[...]]`, `![alt](url)`), link URLs, trailing `^block-id` anchors, and rendered icons or sparklines.
+- **Derived averages and user goals:** Compute average sentence length directly with `(prose.words / prose.sentences) > 25` (notes with `0` sentences are skipped automatically). Bare `.words` (`properties.words`) remains your own note property, so `prose.words >= .words` compares drafted words against a target word-count property.
+
+### Scene pacing and sentence-length example
+
+**Note: `Scenes/Harbor.md`**
+
+```markdown
+---
+tags: [scene]
+words: 10
+---
+
+# Harbor Dawn
+
+Fog rolled past [[Places/North Pier|the pier]]. Lights flickered once, then went dark. %%.draft:: 2%%
+
+- [ ] Check tide chart
+```
+
+**Query block:**
+
+````markdown
+```rhizome
+{%- query scenes -%}
+  #scene and prose.words >= .words
+{%- endquery -%}
+{{ query.scenes
+   | pick: (@item | wikilink) as Scene,
+           prose.words as Words,
+           prose.paragraphs as Blocks,
+           (prose.sentenceWords | max) as LongestSentence
+   | table }}
+```
+````
+
+**Rendered output:**
+
+```markdown
+| Scene                     | Words | Blocks | LongestSentence |
+| ------------------------- | ----- | ------ | --------------- |
+| [[Scenes/Harbor\|Harbor]] | 12    | 2      | 6               |
+```
+
+---
+
 ## Built-in note collections
 
 | Collection      | Item fields or matching behavior                                                                                                                                                                                       |
@@ -109,6 +170,57 @@ Three days earlier, the ferry docked at noon.
 | `embeds`        | Embedded files and notes: `{ target, path, subpath, label, source, property, origin }`                                                                                                                                 |
 | `blocks`        | Block IDs (`^id`): `{ id, origin }`                                                                                                                                                                                    |
 | `backlinks`     | Incoming links from other indexed notes: `{ path, count, origin }`                                                                                                                                                     |
+| `mentions`      | Unlinked whole-word basename or alias mentions from other indexed notes: `{ path }` (see [Unlinked mentions](#unlinked-mentions-mentions))                                                                             |
+
+---
+
+## Unlinked mentions (`mentions`)
+
+`mentions` finds searchable Markdown notes whose prose (including task checklists) contains another note's `file.basename` or frontmatter `aliases` as whole words (case-insensitive, including possessives such as `"Aragorn's"`) inside a single block, **excluding** notes that already link to or embed that note and excluding the note itself:
+
+- **Incoming unlinked mentions (`mentions <- this` and `this.mentions`):** Lists other searchable notes that mention the current note without linking to it yet.
+- **Outgoing unlinked mentions (`mentions -> this`):** Lists searchable vault notes mentioned inside the current note that the current note has not linked to yet.
+- **Noise filtering and location-free `{ path }` items:** Pure numbers (`"1984"`), single letters, and standalone common short filler words (`"it"`, `"us"`, `"the"`) are skipped so everyday prose does not flood mentions; each entry exposes `{ path }` only (no line offsets or counts). When `mentions <- this` runs on a host note whose title and aliases are all skipped, `rhizome-sample` surfaces a **Host Title Skipped by Unlinked Mentions** reminder under **Things to Check**.
+
+### Unlinked character mentions example
+
+**Note: `Characters/Aragorn.md`**
+
+```markdown
+---
+aliases: [Strider]
+---
+Ranger of the North.
+```
+
+**Note: `Scenes/Inn.md`**
+
+```markdown
+Strider watched from the corner while Aragorn's cloak dried by the fire.
+```
+
+**Note: `Scenes/Council.md`**
+
+```markdown
+[[Characters/Aragorn|Strider]] spoke at dawn.
+```
+
+**Query block (inside `Characters/Aragorn.md`):**
+
+````markdown
+```rhizome
+{%- query unlinked -%}
+  mentions <- this
+{%- endquery -%}
+{{ query.unlinked | wikilink | list }}
+```
+````
+
+**Rendered output:**
+
+```markdown
+- [[Scenes/Inn|Inn]]
+```
 
 ---
 

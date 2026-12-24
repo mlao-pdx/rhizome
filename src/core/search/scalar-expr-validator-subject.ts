@@ -2,6 +2,7 @@ import { compileClassifierSelector } from '../scanner/classifier-selector';
 import {
 	FILE_SCALAR_FIELD_TYPES,
 	OBJECT_COLLECTION_SCHEMAS,
+	PROSE_FIELD_TYPES,
 	type ObjectCollectionName,
 } from './collection-schema';
 import { suggestQueryNameHint } from './graph-dag';
@@ -68,6 +69,7 @@ export function formatSubjectLabel(subject: QuerySubjectAST): string {
 				? `properties.(${subject.rawClassifier})`
 				: `.(${subject.rawClassifier})`;
 		case 'file_field':
+		case 'prose_field':
 		case 'collection_field':
 			return subject.rawPath;
 		case 'string_collection':
@@ -212,6 +214,10 @@ export function validateSubjectType(
 		}
 		case 'file_field': {
 			const propType = FILE_SCALAR_FIELD_TYPES[subj.field];
+			return { domain: propTypeToDomain(propType), propType };
+		}
+		case 'prose_field': {
+			const propType = PROSE_FIELD_TYPES[subj.field];
 			return { domain: propTypeToDomain(propType), propType };
 		}
 		case 'string_collection':

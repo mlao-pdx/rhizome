@@ -168,6 +168,7 @@ export function handleVaultMetadataChanged(
 	} else if (typeof data === 'string') {
 		plugin.bodyScanCache.ingestFromText(file, data, nextCache);
 	}
+	plugin.mentionIndex?.evictPath(file.path);
 	if (excluded && !isTrackedByIndexOrConsumers(ctx, file.path)) {
 		return;
 	}
@@ -205,6 +206,7 @@ export function handleVaultMetadataDeleted(
 	const wasTracked = isTrackedByIndexOrConsumers(ctx, file.path);
 	plugin.documentCache.delete(file.path);
 	plugin.bodyScanCache.delete(file.path);
+	plugin.mentionIndex?.evictPath(file.path);
 	const lastCache = prevCache ?? plugin.app.metadataCache.getFileCache(file);
 	if (ctx.isIndexExcluded(file.path, lastCache) && !wasTracked) {
 		return;
@@ -243,6 +245,7 @@ export function handleVaultRename(
 			plugin.documentCache.delete(file.path);
 		}
 		plugin.bodyScanCache.rename(oldPath, file.path);
+		plugin.mentionIndex?.rename(oldPath, file.path);
 		if (newIsExcluded) {
 			plugin.bodyScanCache.delete(file.path);
 		} else if (movedOutOfIgnored && ctx.isVaultReady()) {
@@ -306,6 +309,7 @@ export function runFolderExclusionReconcile(
 		}
 		plugin.codeBlockRenderCache.clear();
 		plugin.backlinkIndex.dispose();
+		plugin.mentionIndex?.clear();
 		plugin.treeOrderIndex.reconcileNow();
 		plugin.activeQueryRoster.markVaultDirty();
 		plugin.activeQueryRoster.resetAll();

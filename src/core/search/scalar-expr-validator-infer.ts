@@ -94,6 +94,7 @@ export function inferScalarExprInfo(
 			let isEffort = false;
 			if (
 				(s.kind === 'file_field' && s.field !== 'nnOrder') ||
+				s.kind === 'prose_field' ||
 				s.kind === 'string_collection' ||
 				s.kind === 'object_collection'
 			) {
@@ -127,6 +128,10 @@ export function inferScalarExprInfo(
 						expr.segments.length === 2 &&
 						expr.segments[0]!.toLowerCase() === 'file' &&
 						expr.segments[1]!.toLowerCase() === 'nnorder'
+					) &&
+					!(expr.segments.length >= 1 && expr.segments[0]!.toLowerCase() === 'prose') &&
+					!(
+						expr.segments.length >= 1 && expr.segments[0]!.toLowerCase() === 'mentions'
 					) &&
 					!resolveThisReference(env.hostDoc, expr.segments).resolved
 				) {

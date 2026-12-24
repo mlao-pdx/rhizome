@@ -188,6 +188,11 @@ export class BacklinkIndex {
 		return this.current !== null;
 	}
 
+	/** Returns the already-built `BacklinkSnapshot` without triggering a cold build (`undefined` if unbuilt). */
+	get currentSnapshot(): BacklinkSnapshot | undefined {
+		return this.current ?? undefined;
+	}
+
 	/** Increments only when a build/reconcile produces a structurally different `TFile` snapshot. */
 	get revision(): number {
 		return this.currentRevision;

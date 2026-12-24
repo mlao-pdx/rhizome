@@ -1,12 +1,20 @@
 import type { App, CachedMetadata, TFile } from 'obsidian';
 import {
+	buildProseHierarchyStats,
+	EMPTY_PROSE_HIERARCHY_STATS,
 	extractNoteProse,
 	type ExtractedNoteProse,
 	type ObsidianBodyScannerCacheInput,
+	type ProseHierarchyStats,
 } from '@core/scanner';
 import { ProseIndex } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
-import type { BodyScanIdbStore, PersistedProseRecord } from './body-scan-idb';
+import {
+	buildPersistedProseRecord,
+	normalizeStoredProseRecord,
+	type BodyScanIdbStore,
+	type PersistedProseRecord,
+} from './body-scan-idb';
 import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 
@@ -37,10 +45,15 @@ export class ProseScanPlane {
 		cache?: CachedMetadata | ObsidianBodyScannerCacheInput | null,
 	) => boolean;
 	private readonly debounceMs: number;
+	private getLocale: (() => string) | null = null;
 
 	private proseIndex: ProseIndex | null = null;
 	private hydrationPromise: Promise<ProseIndex> | null = null;
 	private readonly persistedMeta = new Map<string, PersistedProseRecord>();
+	private readonly statsMemo = new Map<
+		string,
+		{ readonly proseDigest: string; readonly stats: ProseHierarchyStats }
+	>();
 	private readonly pendingEdits = new Map<string, PendingProseEdit>();
 	private readonly pendingPuts = new Map<string, PersistedProseRecord>();
 	private readonly pendingDeletes = new Set<string>();
@@ -49,7 +62,7 @@ export class ProseScanPlane {
 	private proseRev = 0;
 	private generation = 0;
 	private disposed = false;
-	private onProseChanged: (() => void) | null = null;
+	private onProseChanged: ((changedPaths?: ReadonlySet<string>) => void) | null = null;
 	declare private unregisterDevHooks?: () => void;
 
 	constructor(options: {
@@ -99,27 +112,44 @@ export class ProseScanPlane {
 	get revision(): number {
 		return this.proseRev;
 	}
-
 	get isHydrated(): boolean {
 		return this.proseIndex !== null;
 	}
+	get hydratedIndex(): ProseIndex | null {
+		return this.proseIndex;
+	}
 
-	setOnProseChanged(listener: (() => void) | null): void {
+	getProseStats(path: string): ProseHierarchyStats {
+		if (!path || this.proseIndex === null) return EMPTY_PROSE_HIERARCHY_STATS;
+		const rec = this.persistedMeta.get(path);
+		if (!rec) {
+			const h = this.proseIndex.getHierarchy(path);
+			return h ? buildProseHierarchyStats(h) : EMPTY_PROSE_HIERARCHY_STATS;
+		}
+		const hit = this.statsMemo.get(path);
+		if (hit && hit.proseDigest === rec.proseDigest) return hit.stats;
+		const stats = buildProseHierarchyStats(rec);
+		this.statsMemo.set(path, { proseDigest: rec.proseDigest, stats });
+		return stats;
+	}
+
+	private resolveActiveLocale(): string {
+		return this.getLocale ? this.getLocale() : 'en';
+	}
+
+	setLocaleResolver(fn: (() => string) | null): void {
+		this.getLocale = fn;
+	}
+	setOnProseChanged(listener: ((changedPaths?: ReadonlySet<string>) => void) | null): void {
 		this.onProseChanged = listener;
 	}
 
-	/**
-	 * Buffers a live edit on the 1000 ms idle debounce timer when the prose index has
-	 * already been activated by at least one `search(...)` query.
-	 */
 	queueLiveEdit(
 		file: Pick<TFile, 'path' | 'stat'>,
 		text: string,
 		cache?: CachedMetadata | ObsidianBodyScannerCacheInput | null,
 	): void {
-		if (this.disposed || this.proseIndex === null) {
-			return;
-		}
+		if (this.disposed || this.proseIndex === null) return;
 		this.pendingEdits.set(file.path, { file, text, cache });
 		this.scheduleTypingFlush();
 	}
@@ -136,26 +166,26 @@ export class ProseScanPlane {
 		}
 		const batch = [...this.pendingEdits.values()];
 		this.pendingEdits.clear();
-		let changedCount = 0;
+		const changedPaths = new Set<string>();
 
 		for (const item of batch) {
 			if (this.isIgnoredEntry(item.file.path, item.cache)) {
-				if (this.evictPath(item.file.path)) changedCount++;
+				if (this.evictPath(item.file.path)) changedPaths.add(item.file.path);
 				continue;
 			}
-			const extracted = extractNoteProse(item.text, item.cache);
+			const extracted = extractNoteProse(item.text, item.cache, this.resolveActiveLocale());
 			if (this.applyExtracted(item.file, extracted)) {
-				changedCount++;
+				changedPaths.add(item.file.path);
 			}
 		}
 
-		if (changedCount > 0) {
+		if (changedPaths.size > 0) {
 			this.proseRev++;
 			if (notifyListener) {
-				this.onProseChanged?.();
+				this.onProseChanged?.(changedPaths);
 			}
 		}
-		return changedCount;
+		return changedPaths.size;
 	}
 
 	/** Lazily hydrates `ProseIndex` from IDB + live vault delta on first `search(...)` run. */
@@ -173,11 +203,8 @@ export class ProseScanPlane {
 		return this.hydrationPromise;
 	}
 
-	/** Reconciles the live vault against `ProseIndex` when already hydrated. */
 	reconcileIfHydrated(): Promise<number> {
-		if (this.disposed || this.proseIndex === null) {
-			return Promise.resolve(0);
-		}
+		if (this.disposed || this.proseIndex === null) return Promise.resolve(0);
 		this.flushPendingEdits(false);
 		const p = this.reconcileLiveFiles(this.proseIndex, this.generation);
 		return __DEV__ ? trackDevPromise(this.app, p, 'prosePlane.reconcile') : p;
@@ -187,9 +214,7 @@ export class ProseScanPlane {
 		if (this.disposed || path.length === 0) return false;
 		this.pendingEdits.delete(path);
 		const evicted = this.evictPath(path);
-		if (evicted) {
-			this.proseRev++;
-		}
+		if (evicted) this.proseRev++;
 		return evicted;
 	}
 
@@ -226,6 +251,11 @@ export class ProseScanPlane {
 			this.persistedMeta.delete(oldPath);
 			const movedRec: PersistedProseRecord = { ...prevRec, path: newPath };
 			this.persistedMeta.set(newPath, movedRec);
+			const prevStats = this.statsMemo.get(oldPath);
+			if (prevStats !== undefined) {
+				this.statsMemo.delete(oldPath);
+				this.statsMemo.set(newPath, prevStats);
+			}
 			this.queueIdbPut(movedRec);
 			changed = true;
 		} else {
@@ -246,6 +276,7 @@ export class ProseScanPlane {
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.persistedMeta.clear();
+		this.statsMemo.clear();
 		this.hydrationPromise = null;
 		if (this.proseIndex !== null) {
 			this.proseIndex.clear();
@@ -281,16 +312,14 @@ export class ProseScanPlane {
 		this.pendingPuts.clear();
 		this.pendingDeletes.clear();
 		this.persistedMeta.clear();
+		this.statsMemo.clear();
 		this.proseIndex?.clear();
 		this.proseIndex = null;
 		this.hydrationPromise = null;
 		if (puts.length > 0 || deletes.length > 0) {
 			const p = this.idb.flushProseBatch(puts, deletes);
-			if (__DEV__) {
-				void trackDevPromise(this.app, p, 'prosePlane.disposeFlush');
-			} else {
-				void p;
-			}
+			if (__DEV__) void trackDevPromise(this.app, p, 'prosePlane.disposeFlush');
+			else void p;
 		}
 		this.disposed = true;
 	}
@@ -304,12 +333,6 @@ export class ProseScanPlane {
 			return index;
 		}
 
-		const toU32 = (v: unknown): Uint32Array =>
-			v instanceof Uint32Array
-				? v
-				: Array.isArray(v)
-					? Uint32Array.from(v as number[])
-					: new Uint32Array(0);
 		const now = this.nowFn();
 		for (const rec of storedRecords) {
 			if (!rec || typeof rec.path !== 'string' || rec.path.length === 0) continue;
@@ -317,16 +340,11 @@ export class ProseScanPlane {
 				this.pendingDeletes.add(rec.path);
 				continue;
 			}
-			const clamped: PersistedProseRecord = {
-				path: rec.path,
-				mtime: Math.min(rec.mtime, now),
-				size: rec.size,
-				proseDigest: rec.proseDigest,
-				termTable: typeof rec.termTable === 'string' ? rec.termTable : '',
-				termOffsets: toU32(rec.termOffsets),
-				packedPostings: toU32(rec.packedPostings),
-				blockSpans: toU32(rec.blockSpans),
-			};
+			const clamped = normalizeStoredProseRecord(rec, now);
+			if (clamped === null) {
+				this.pendingDeletes.add(rec.path);
+				continue;
+			}
 			this.persistedMeta.set(clamped.path, clamped);
 			index.upsertExtracted(clamped.path, clamped);
 		}
@@ -406,23 +424,18 @@ export class ProseScanPlane {
 					}
 					continue;
 				}
-				if (this.disposed || gen !== this.generation) break;
-				if (this.pendingEdits.has(file.path)) continue;
+				if (this.disposed || gen !== this.generation || this.pendingEdits.has(file.path))
+					continue;
 				const latestCache = this.app.metadataCache.getFileCache(file);
 				if (this.isIgnoredEntry(file.path, latestCache)) {
 					if (this.evictPathFromIndex(index, file.path)) changed++;
 					continue;
 				}
-				const extracted = extractNoteProse(text, latestCache);
-				if (this.applyExtractedToIndex(index, file, extracted)) {
-					changed++;
-				}
+				const extracted = extractNoteProse(text, latestCache, this.resolveActiveLocale());
+				if (this.applyExtractedToIndex(index, file, extracted)) changed++;
 			}
 		}
-
-		if (changed > 0 && index === this.proseIndex) {
-			this.proseRev++;
-		}
+		if (changed > 0 && index === this.proseIndex) this.proseRev++;
 		this.scheduleIdbFlush();
 		return changed;
 	}
@@ -451,36 +464,22 @@ export class ProseScanPlane {
 			prevRec.size !== size ||
 			prevRec.proseDigest !== extracted.proseDigest
 		) {
-			const rec: PersistedProseRecord = {
-				path: file.path,
-				mtime: clampedMtime,
-				size,
-				proseDigest: extracted.proseDigest,
-				termTable: extracted.termTable,
-				termOffsets: extracted.termOffsets,
-				packedPostings: extracted.packedPostings,
-				blockSpans: extracted.blockSpans,
-			};
+			const rec = buildPersistedProseRecord(file.path, clampedMtime, size, extracted);
 			this.persistedMeta.set(file.path, rec);
+			this.statsMemo.delete(file.path);
 			this.queueIdbPut(rec);
 		}
 		return digestChanged;
 	}
 
 	private evictPath(path: string): boolean {
-		if (this.proseIndex !== null) {
-			return this.evictPathFromIndex(this.proseIndex, path);
-		}
-		const hadMeta = this.persistedMeta.delete(path);
-		this.pendingPuts.delete(path);
-		this.pendingDeletes.add(path);
-		this.scheduleIdbFlush();
-		return hadMeta;
+		return this.evictPathFromIndex(this.proseIndex, path);
 	}
 
-	private evictPathFromIndex(index: ProseIndex, path: string): boolean {
-		const removedIndex = index.delete(path);
+	private evictPathFromIndex(index: ProseIndex | null, path: string): boolean {
+		const removedIndex = index !== null ? index.delete(path) : false;
 		const removedMeta = this.persistedMeta.delete(path);
+		this.statsMemo.delete(path);
 		this.pendingPuts.delete(path);
 		this.pendingDeletes.add(path);
 		this.scheduleIdbFlush();
@@ -495,9 +494,7 @@ export class ProseScanPlane {
 
 	private scheduleTypingFlush(): void {
 		if (this.disposed || typeof window === 'undefined') return;
-		if (this.typingTimer !== null) {
-			window.clearTimeout(this.typingTimer);
-		}
+		if (this.typingTimer !== null) window.clearTimeout(this.typingTimer);
 		this.typingTimer = window.setTimeout(() => {
 			this.typingTimer = null;
 			this.flushPendingEdits(true);
@@ -512,14 +509,14 @@ export class ProseScanPlane {
 	}
 
 	private scheduleIdbFlush(): void {
+		const hasWork = this.pendingPuts.size > 0 || this.pendingDeletes.size > 0;
 		if (
 			this.disposed ||
 			this.idbFlushTimer !== null ||
 			typeof window === 'undefined' ||
-			(this.pendingPuts.size === 0 && this.pendingDeletes.size === 0)
-		) {
+			!hasWork
+		)
 			return;
-		}
 		this.idbFlushTimer = window.setTimeout(() => {
 			this.idbFlushTimer = null;
 			void this.flushToIndexedDB();

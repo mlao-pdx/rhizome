@@ -29,6 +29,12 @@ function normalizeSubject(subject: QuerySubjectAST): QuerySubjectAST {
 				field: subject.field,
 				rawPath: `file.${subject.field}`,
 			};
+		case 'prose_field':
+			return {
+				kind: 'prose_field',
+				field: subject.field,
+				rawPath: `prose.${subject.field}`,
+			};
 		case 'string_collection':
 			return { kind: 'string_collection', collection: subject.collection };
 		case 'object_collection':

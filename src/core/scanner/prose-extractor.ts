@@ -1,37 +1,66 @@
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { XxHash64Accumulator } from '../hash/xxhash64';
 import type { ObsidianBodyScannerCacheInput } from './body-scanner';
 import {
-	maskMarkdownNoteForProse,
-	PROSE_HEADING_LINE_RE,
-	PROSE_LIST_MARKER_RE,
-	PROSE_SKIPPED_SECTION_TYPES,
-	PROSE_THEMATIC_BREAK_RE,
-} from './prose-masker';
+	BLOCK_FLAG_COUNT_AS_PROSE,
+	BLOCK_FLAG_TABLE_ROW,
+	buildUnifiedProseBlocks,
+} from './prose-block-partitioner';
+import {
+	INLINE_MATH_WORD_SENTINEL,
+	normalizeBlockSliceForSegmentation,
+	stemPossessiveForProseIndex,
+} from './prose-inline-normalizer';
+import { maskMarkdownNoteForProse } from './prose-masker';
+import type { PackedProseHierarchy } from './prose-hierarchy';
 import { processProseTerm } from './prose-stopwords';
 
-/** Maximum 14-bit `blockId` (`0..16,383`) keeping packed postings within 30-bit unsigned SMIs. */
-export const MAX_PROSE_BLOCK_ID = 0x3fff;
+export type { PackedProseHierarchy };
 
-/** Maximum 16-bit `offsetInBlock` (`0..65,535`) within a single logical prose block. */
-export const MAX_PROSE_OFFSET_IN_BLOCK = 0xffff;
+const extractorSegmenterLru = new BoundedLruMap<string, Intl.Segmenter>(64);
 
-const PROSE_WORD_RE = /[\p{L}\p{N}]+/gu;
-
-/** Compact, IDB-serializable per-note prose extraction payload. */
-export interface ExtractedNoteProse {
-	/** Newline-joined unique normalized terms in this note (`""` when zero terms). */
-	readonly termTable: string;
-	/** Cumulative posting slice offsets of length `termCount + 1` into `packedPostings`. */
-	readonly termOffsets: Uint32Array;
-	/** Contiguous 30-bit SMI-safe `(blockId << 16) | offsetInBlock` postings per term. */
-	readonly packedPostings: Uint32Array;
-	/** Packed `[startOffset, endOffset)` UTF-16 ranges of length `blockCount * 2`. */
-	readonly blockSpans: Uint32Array;
-	/** Deterministic 64-bit xxHash hex digest of the extracted prose payload. */
-	readonly proseDigest: string;
+export function resolveProseLocale(language?: string): string {
+	const trimmed = typeof language === 'string' ? language.trim() : '';
+	if (!trimmed) return 'en';
+	try {
+		const supported = Intl.getCanonicalLocales(trimmed);
+		return supported[0] ?? 'en';
+	} catch {
+		return 'en';
+	}
 }
 
-/** Packs `(blockId, offsetInBlock)` into a non-negative 30-bit SMI integer (`0 .. 2^30 - 1`). */
+export function getCachedProseSegmenter(
+	locale: string,
+	granularity: 'word' | 'sentence',
+): Intl.Segmenter | null {
+	if (typeof Intl.Segmenter !== 'function') return null;
+	const safeLocale = resolveProseLocale(locale);
+	const key = `${safeLocale}|${granularity}`;
+	const hit = extractorSegmenterLru.get(key);
+	if (hit !== undefined) return hit;
+	let seg: Intl.Segmenter;
+	try {
+		seg = new Intl.Segmenter(safeLocale, { granularity });
+	} catch {
+		seg = new Intl.Segmenter('en', { granularity });
+	}
+	extractorSegmenterLru.set(key, seg);
+	return seg;
+}
+
+/** Maximum `blockId` (`16,383`, 14 bits). */
+export const MAX_PROSE_BLOCK_ID = 0x3fff;
+/** Maximum `offsetInBlock` (`65,535`, 16 bits). */
+export const MAX_PROSE_OFFSET_IN_BLOCK = 0xffff;
+/** Maximum word count per sentence or sentence count per paragraph in `Uint16Array` (`65,535`). */
+export const MAX_UINT16_PROSE_COUNT = 0xffff;
+
+/**
+ * Packs `(blockId, offsetInBlock)` into a non-negative 30-bit integer (`<= 0x3FFFFFFF`,
+ * guaranteed V8 SMI on 64-bit and 32-bit pointer-compressed builds):
+ * `(clampedBlockId << 16) | clampedOffsetInBlock`.
+ */
 export function packProsePosting(blockId: number, offsetInBlock: number): number {
 	const b = blockId <= 0 ? 0 : blockId >= MAX_PROSE_BLOCK_ID ? MAX_PROSE_BLOCK_ID : blockId | 0;
 	const o =
@@ -43,239 +72,236 @@ export function packProsePosting(blockId: number, offsetInBlock: number): number
 	return ((b << 16) | o) >>> 0;
 }
 
-/** Extracts the 14-bit `blockId` from a packed 30-bit prose posting. */
-export function unpackProseBlockId(posting: number): number {
-	return (posting >>> 16) & MAX_PROSE_BLOCK_ID;
+export function unpackProseBlockId(packedPosting: number): number {
+	return (packedPosting >>> 16) & MAX_PROSE_BLOCK_ID;
 }
 
-/** Extracts the 16-bit `offsetInBlock` from a packed 30-bit prose posting. */
-export function unpackProseOffsetInBlock(posting: number): number {
-	return posting & MAX_PROSE_OFFSET_IN_BLOCK;
-}
-
-function buildBlockSpans(
-	textLen: number,
-	lines: readonly string[],
-	lineOffsets: readonly number[],
-	skippedLines: Uint8Array,
-	cache?: ObsidianBodyScannerCacheInput | null,
-): Uint32Array {
-	const rawPairs: Array<[number, number]> = [];
-	const sections = cache?.sections;
-
-	if (sections && sections.length > 0) {
-		const sortedSecs = [...sections].sort(
-			(a, b) => (a.position.start.offset ?? 0) - (b.position.start.offset ?? 0),
-		);
-		const sortedItems = cache?.listItems
-			? [...cache.listItems].sort(
-					(a, b) => (a.position.start.offset ?? 0) - (b.position.start.offset ?? 0),
-				)
-			: [];
-
-		let itemCursor = 0;
-		for (const sec of sortedSecs) {
-			if (PROSE_SKIPPED_SECTION_TYPES.has(sec.type)) continue;
-			const sStart = Math.max(0, Math.min(textLen, sec.position.start.offset));
-			const sEnd = Math.max(sStart, Math.min(textLen, sec.position.end.offset));
-			if (sEnd <= sStart) continue;
-
-			if (sec.type === 'list' && sortedItems.length > 0) {
-				while (
-					itemCursor < sortedItems.length &&
-					sortedItems[itemCursor]!.position.start.offset < sStart
-				) {
-					itemCursor++;
-				}
-				let endCursor = itemCursor;
-				while (
-					endCursor < sortedItems.length &&
-					sortedItems[endCursor]!.position.start.offset < sEnd
-				) {
-					endCursor++;
-				}
-				if (endCursor > itemCursor) {
-					for (let k = itemCursor; k < endCursor; k++) {
-						const itStart = Math.max(sStart, sortedItems[k]!.position.start.offset);
-						const nextStart =
-							k + 1 < endCursor ? sortedItems[k + 1]!.position.start.offset : sEnd;
-						const itEnd = Math.max(
-							itStart,
-							Math.min(sEnd, nextStart, sortedItems[k]!.position.end.offset),
-						);
-						if (itEnd > itStart) rawPairs.push([itStart, itEnd]);
-					}
-					itemCursor = endCursor;
-					continue;
-				}
-			}
-			rawPairs.push([sStart, sEnd]);
-		}
-	} else {
-		let openStart = -1;
-		let openEnd = -1;
-		let openKind: 'none' | 'para' | 'list' | 'quote' = 'none';
-		const flush = (): void => {
-			if (openStart !== -1 && openEnd > openStart) rawPairs.push([openStart, openEnd]);
-			openStart = -1;
-			openEnd = -1;
-			openKind = 'none';
-		};
-
-		for (let l = 0; l < lines.length; l++) {
-			if (skippedLines[l]) {
-				flush();
-				continue;
-			}
-			const line = lines[l]!;
-			const trimmed = line.trim();
-			const lStart = lineOffsets[l]!;
-			const lEnd = lStart + line.length;
-
-			if (
-				trimmed.length === 0 ||
-				/^>(?:[\s>])*$/.test(line) ||
-				PROSE_THEMATIC_BREAK_RE.test(line)
-			) {
-				flush();
-				continue;
-			}
-			if (PROSE_HEADING_LINE_RE.test(line)) {
-				flush();
-				rawPairs.push([lStart, lEnd]);
-				continue;
-			}
-			if (PROSE_LIST_MARKER_RE.test(line)) {
-				flush();
-				openStart = lStart;
-				openEnd = lEnd;
-				openKind = 'list';
-				continue;
-			}
-			if (line.trimStart().startsWith('>')) {
-				if (openKind !== 'quote') {
-					flush();
-					openStart = lStart;
-					openKind = 'quote';
-				}
-				openEnd = lEnd;
-				continue;
-			}
-			if (openKind === 'list' && (line.startsWith(' ') || line.startsWith('\t'))) {
-				openEnd = lEnd;
-				continue;
-			}
-			if (openKind !== 'para') {
-				flush();
-				openStart = lStart;
-				openKind = 'para';
-			}
-			openEnd = lEnd;
-		}
-		flush();
-	}
-
-	const count = Math.min(rawPairs.length, MAX_PROSE_BLOCK_ID + 1);
-	const out = new Uint32Array(count * 2);
-	let prevEnd = 0;
-	let writeIdx = 0;
-	for (let i = 0; i < count; i++) {
-		const start = Math.max(prevEnd, rawPairs[i]![0]);
-		const end = Math.max(start, rawPairs[i]![1]);
-		if (end > start) {
-			out[writeIdx * 2] = start;
-			out[writeIdx * 2 + 1] = end;
-			prevEnd = end;
-			writeIdx++;
-		}
-	}
-	return writeIdx === count ? out : out.slice(0, writeIdx * 2);
+export function unpackProseOffsetInBlock(packedPosting: number): number {
+	return packedPosting & MAX_PROSE_OFFSET_IN_BLOCK;
 }
 
 /**
- * Masks non-prose Markdown constructs, computes UTF-16 `blockSpans`, tokenizes prose words
- * with stopword-gap preservation, and returns compact 30-bit SMI-safe posting buffers.
+ * Compact per-note prose extraction payload persisted in IndexedDB (`prose_index_cache`)
+ * and ingested into `ProseIndex` on startup without re-reading vault Markdown files.
+ */
+export interface ExtractedNoteProse {
+	/** Concatenated unique normalized terms separated by `\0`. */
+	readonly termTable: string;
+	/** Packed `[postingStartIndex, postingCount]` pairs of length `termCount * 2 + 1` (cumulative offsets). */
+	readonly termOffsets: Uint32Array;
+	/** Monotonically sorted 30-bit `(blockId << 16) | offsetInBlock` postings across all terms. */
+	readonly packedPostings: Uint32Array;
+	/** Packed `[startOffset, endOffset)` UTF-16 ranges of length `blockCount * 2` in raw `text`. */
+	readonly blockSpans: Uint32Array;
+	/** Word count (`>= 1`, clamped at `65,535`) of each non-empty prose sentence in reading order. */
+	readonly sentenceWords: Uint16Array;
+	/** Sentence count (`>= 1`, clamped at `65,535`) of each non-empty prose block in reading order. */
+	readonly paragraphSentenceCounts: Uint16Array;
+	/** Deterministic 64-bit xxHash hex digest of the extracted prose payload. */
+	readonly proseDigest: string;
+}
+
+export const FALLBACK_PROSE_SENTENCE_RE = /[^.!?\r\n]+(?:[.!?]+|$)/g;
+export const FALLBACK_PROSE_WORD_RE = /[\p{L}\p{N}]+(?:['\u2019-][\p{L}\p{N}]+)*/gu;
+const MATH_SENTINEL_WORD = 'rhizomemath';
+
+function segmentSentences(text: string, sentenceSeg: Intl.Segmenter | null): readonly string[] {
+	if (sentenceSeg) {
+		const out: string[] = [];
+		for (const item of sentenceSeg.segment(text)) {
+			out.push(item.segment);
+		}
+		return out;
+	}
+	return text.match(FALLBACK_PROSE_SENTENCE_RE) ?? [];
+}
+
+function forEachWordSegment(
+	sentence: string,
+	wordSeg: Intl.Segmenter | null,
+	onWord: (word: string, startIndex: number) => void,
+): void {
+	if (wordSeg) {
+		for (const item of wordSeg.segment(sentence)) {
+			if (item.isWordLike === true) {
+				onWord(item.segment, item.index);
+			}
+		}
+		return;
+	}
+	FALLBACK_PROSE_WORD_RE.lastIndex = 0;
+	let m: RegExpExecArray | null;
+	while ((m = FALLBACK_PROSE_WORD_RE.exec(sentence)) !== null) {
+		onWord(m[0], m.index);
+	}
+}
+
+/**
+ * Extracts block spans, positional 30-bit postings, and compact `PackedProseHierarchy`
+ * (`sentenceWords` + `paragraphSentenceCounts`) from a note's Markdown text in a single pass.
  */
 export function extractNoteProse(
 	text: string,
 	cache?: ObsidianBodyScannerCacheInput | null,
+	locale?: string,
 ): ExtractedNoteProse {
+	const safeLocale = resolveProseLocale(locale);
 	if (text.length === 0) {
 		const emptyAcc = new XxHash64Accumulator();
 		emptyAcc.updateTag(0x52, 0);
+		emptyAcc.updateString(safeLocale);
 		return {
 			termTable: '',
 			termOffsets: new Uint32Array([0]),
 			packedPostings: new Uint32Array(0),
 			blockSpans: new Uint32Array(0),
+			sentenceWords: new Uint16Array(0),
+			paragraphSentenceCounts: new Uint16Array(0),
 			proseDigest: emptyAcc.digest().hex,
 		};
 	}
 
-	const { maskedText, lines, lineOffsets, skippedLines } = maskMarkdownNoteForProse(text, cache);
-	const blockSpans = buildBlockSpans(text.length, lines, lineOffsets, skippedLines, cache);
-	const blockCount = blockSpans.length >>> 1;
+	const { maskedText, lines, lineOffsets, skippedLines } = maskMarkdownNoteForProse(text, cache, {
+		preserveInlineMathAsWord: true,
+		expandContextFreeInline: true,
+	});
+	const { rawBlockSpans, maskedBlockSpans, blockFlags } = buildUnifiedProseBlocks(
+		lines,
+		lineOffsets,
+		maskedText,
+		skippedLines,
+		cache,
+	);
+	const blockCount = blockFlags.length;
+
+	const sentenceSeg = getCachedProseSegmenter(safeLocale, 'sentence');
+	const wordSeg = getCachedProseSegmenter(safeLocale, 'word');
 
 	const postingsByTerm = new Map<string, number[]>();
-	let totalPostings = 0;
+	const sentenceWordsList: number[] = [];
+	const paragraphSentenceCountsList: number[] = [];
 
-	for (let blockId = 0; blockId < blockCount; blockId++) {
-		const bStart = blockSpans[blockId * 2]!;
-		const bEnd = blockSpans[blockId * 2 + 1]!;
-		const slice = maskedText.slice(bStart, bEnd);
-		let offsetInBlock = 0;
+	for (let b = 0; b < blockCount; b++) {
+		const mStart = maskedBlockSpans[b * 2]!;
+		const mEnd = maskedBlockSpans[b * 2 + 1]!;
+		if (mEnd <= mStart) continue;
 
-		PROSE_WORD_RE.lastIndex = 0;
-		let m: RegExpExecArray | null;
-		while ((m = PROSE_WORD_RE.exec(slice)) !== null) {
-			const pos = offsetInBlock++;
-			const term = processProseTerm(m[0]);
-			if (term === null) continue;
+		const flags = blockFlags[b]!;
+		const countAsProse = (flags & BLOCK_FLAG_COUNT_AS_PROSE) !== 0;
+		const isTableRow = (flags & BLOCK_FLAG_TABLE_ROW) !== 0;
 
-			const packed = packProsePosting(blockId, pos);
-			let list = postingsByTerm.get(term);
-			if (list === undefined) {
-				list = [packed];
-				postingsByTerm.set(term, list);
-				totalPostings++;
-			} else if (list[list.length - 1] !== packed) {
-				list.push(packed);
-				totalPostings++;
+		const rawSlice = maskedText.slice(mStart, mEnd);
+		if (rawSlice.trim().length === 0) continue;
+
+		const normalizedSlice = normalizeBlockSliceForSegmentation(rawSlice, isTableRow);
+		if (normalizedSlice.trim().length === 0) continue;
+
+		const hasMathSentinel = normalizedSlice.includes(INLINE_MATH_WORD_SENTINEL);
+		const sentences = segmentSentences(normalizedSlice, sentenceSeg);
+		let wordIndexInBlock = 0;
+		let nonEmptySentencesInBlock = 0;
+
+		for (let s = 0; s < sentences.length; s++) {
+			const sent = sentences[s]!;
+			const sentHasSentinel = hasMathSentinel && sent.includes(INLINE_MATH_WORD_SENTINEL);
+			let wordsInSentence = 0;
+
+			forEachWordSegment(sent, wordSeg, (word, startIdx) => {
+				if (
+					sentHasSentinel &&
+					word === MATH_SENTINEL_WORD &&
+					startIdx > 0 &&
+					sent.charCodeAt(startIdx - 1) === 0xe000 &&
+					sent.charCodeAt(startIdx + word.length) === 0xe000
+				) {
+					wordsInSentence += 1;
+					return;
+				}
+				wordsInSentence += 1;
+				const currentOffset = wordIndexInBlock++;
+				const stemmed = stemPossessiveForProseIndex(word);
+				const term = processProseTerm(stemmed);
+				if (term === null) return;
+				const packed = packProsePosting(b, currentOffset);
+				let bucket = postingsByTerm.get(term);
+				if (bucket === undefined) {
+					bucket = [packed];
+					postingsByTerm.set(term, bucket);
+				} else if (bucket[bucket.length - 1] !== packed) {
+					bucket.push(packed);
+				}
+			});
+
+			if (countAsProse && wordsInSentence > 0) {
+				sentenceWordsList.push(
+					wordsInSentence >= MAX_UINT16_PROSE_COUNT
+						? MAX_UINT16_PROSE_COUNT
+						: wordsInSentence,
+				);
+				nonEmptySentencesInBlock += 1;
 			}
 		}
-	}
 
-	const termCount = postingsByTerm.size;
-	const termOffsets = new Uint32Array(termCount + 1);
-	const packedPostings = new Uint32Array(totalPostings);
-	const terms: string[] = new Array<string>(termCount);
-
-	let cursor = 0;
-	let termIdx = 0;
-	for (const [term, list] of postingsByTerm) {
-		terms[termIdx] = term;
-		termOffsets[termIdx] = cursor;
-		for (let k = 0; k < list.length; k++) {
-			packedPostings[cursor++] = list[k]!;
+		if (countAsProse && nonEmptySentencesInBlock > 0) {
+			paragraphSentenceCountsList.push(
+				nonEmptySentencesInBlock >= MAX_UINT16_PROSE_COUNT
+					? MAX_UINT16_PROSE_COUNT
+					: nonEmptySentencesInBlock,
+			);
 		}
-		termIdx++;
 	}
-	termOffsets[termCount] = cursor;
-	const termTable = terms.join('\n');
+
+	const sortedTerms = [...postingsByTerm.keys()].sort();
+	const termCount = sortedTerms.length;
+	const termOffsets = new Uint32Array(termCount + 1);
+	let totalPostings = 0;
+	for (let i = 0; i < termCount; i++) {
+		termOffsets[i] = totalPostings;
+		totalPostings += postingsByTerm.get(sortedTerms[i]!)!.length;
+	}
+	termOffsets[termCount] = totalPostings;
+
+	const packedPostings = new Uint32Array(totalPostings);
+	let writeCursor = 0;
+	for (let i = 0; i < termCount; i++) {
+		const arr = postingsByTerm.get(sortedTerms[i]!)!;
+		for (let j = 0; j < arr.length; j++) {
+			packedPostings[writeCursor++] = arr[j]!;
+		}
+	}
+
+	const termTable = sortedTerms.join('\n');
+	const sentenceWords = new Uint16Array(sentenceWordsList);
+	const paragraphSentenceCounts = new Uint16Array(paragraphSentenceCountsList);
 
 	const acc = new XxHash64Accumulator();
 	acc.updateTag(0x52, termCount);
-	acc.updateTag(0x53, blockSpans.length);
-	for (let i = 0; i < blockSpans.length; i++) acc.updateU32(blockSpans[i]!);
+	acc.updateString(safeLocale);
 	acc.updateString(termTable);
-	for (let i = 0; i < termOffsets.length; i++) acc.updateU32(termOffsets[i]!);
-	for (let i = 0; i < packedPostings.length; i++) acc.updateU32(packedPostings[i]!);
+	acc.updateTag(0x53, packedPostings.length);
+	for (let i = 0; i < packedPostings.length; i++) {
+		acc.updateU32(packedPostings[i]!);
+	}
+	acc.updateTag(0x54, rawBlockSpans.length);
+	for (let i = 0; i < rawBlockSpans.length; i++) {
+		acc.updateU32(rawBlockSpans[i]!);
+	}
+	acc.updateTag(0x55, sentenceWords.length);
+	for (let i = 0; i < sentenceWords.length; i++) {
+		acc.updateU32(sentenceWords[i]!);
+	}
+	acc.updateTag(0x56, paragraphSentenceCounts.length);
+	for (let i = 0; i < paragraphSentenceCounts.length; i++) {
+		acc.updateU32(paragraphSentenceCounts[i]!);
+	}
 
 	return {
 		termTable,
 		termOffsets,
 		packedPostings,
-		blockSpans,
+		blockSpans: rawBlockSpans,
+		sentenceWords,
+		paragraphSentenceCounts,
 		proseDigest: acc.digest().hex,
 	};
 }

@@ -7,6 +7,8 @@ import {
 import {
 	evaluateInlineRhizomeExpression,
 	extractInlineRhizomeExpression,
+	inlineExpressionReferencesMentions,
+	inlineExpressionReferencesProse,
 	inlineExpressionReferencesTreeOrder,
 	MAX_INLINE_RENDER_DEPTH,
 	resolveCodeBlockHeadingLevel,
@@ -328,6 +330,8 @@ export function processRhizomeInlineSpans(
 				currentSourcePath,
 				{
 					usesTreeOrder: slots.some((s) => inlineExpressionReferencesTreeOrder(s.expr)),
+					usesProse: slots.some((s) => inlineExpressionReferencesProse(s.expr)),
+					usesMentions: slots.some((s) => inlineExpressionReferencesMentions(s.expr)),
 					onChange: () => void renderAllSlots(),
 					onRename: (newPath) => {
 						currentSourcePath = newPath;

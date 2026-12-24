@@ -1,6 +1,10 @@
-import { BoundedLruMap } from '@core/cache/bounded-lru-map';
+import {
+	FALLBACK_PROSE_SENTENCE_RE,
+	FALLBACK_PROSE_WORD_RE,
+	getCachedProseSegmenter,
+	stripRhizomeDecorativeSpansLinear,
+} from '@core/scanner';
 import type { Liquid } from 'liquidjs';
-import { resolveSafeLocale } from './duration-intl';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import {
 	checkFilterOutputSize,
@@ -17,13 +21,9 @@ import {
 import { readContextLanguage } from './sort-group-filters';
 import { unwrapLiquidValue } from './temporal-drop';
 
-type SegmentGranularity = 'sentence' | 'word';
-
-const MAX_SEGMENTER_CACHE_SIZE = 64;
-const segmenterCache = new BoundedLruMap<string, Intl.Segmenter>(MAX_SEGMENTER_CACHE_SIZE);
 const PARAGRAPH_BREAK_RE = /\r\n(?:[ \t]*\r\n)+|\r(?:[ \t]*\r)+|\n(?:[ \t]*\n)+/;
-const FALLBACK_SENTENCE_RE = /[^.!?\r\n]+(?:[.!?]+|$)/g;
-const FALLBACK_WORD_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+const FALLBACK_SENTENCE_RE = FALLBACK_PROSE_SENTENCE_RE;
+const FALLBACK_WORD_RE = FALLBACK_PROSE_WORD_RE;
 
 for (const segFilter of ['paragraphs', 'sentences', 'words'] as const) {
 	registerFilterPass1Validator(segFilter, (args, _name, err) => {
@@ -37,28 +37,7 @@ for (const segFilter of ['paragraphs', 'sentences', 'words'] as const) {
 	});
 }
 
-function getCachedSegmenter(
-	language: string,
-	granularity: SegmentGranularity,
-): Intl.Segmenter | null {
-	if (typeof Intl.Segmenter !== 'function') {
-		return null;
-	}
-	const locale = resolveSafeLocale(language);
-	const key = `${locale}|${granularity}`;
-	const hit = segmenterCache.get(key);
-	if (hit !== undefined) {
-		return hit;
-	}
-	let segmenter: Intl.Segmenter;
-	try {
-		segmenter = new Intl.Segmenter(locale, { granularity });
-	} catch {
-		segmenter = new Intl.Segmenter('en', { granularity });
-	}
-	segmenterCache.set(key, segmenter);
-	return segmenter;
-}
+const getCachedSegmenter = getCachedProseSegmenter;
 
 function extractTextInputs(input: unknown): readonly string[] {
 	const u = unwrapLiquidValue(input);
@@ -77,106 +56,8 @@ function extractTextInputs(input: unknown): readonly string[] {
 	return [];
 }
 
-const DECORATIVE_RHIZOME_SPAN_RE =
-	/\bclass\s*=\s*(?:"[^"]*\b(?:rhizome-icon|rhizome-dist|rhizome-cmp|rhizome-uncertain-inline)\b[^"]*"|'[^']*\b(?:rhizome-icon|rhizome-dist|rhizome-cmp|rhizome-uncertain-inline)\b[^']*')/i;
-
-function isSpanOpenAt(
-	text: string,
-	idx: number,
-): { readonly endOfTag: number; readonly isDecorativeSpan: boolean } | null {
-	if (
-		text.charCodeAt(idx) !== 60 /* < */ ||
-		text.slice(idx + 1, idx + 5).toLowerCase() !== 'span'
-	) {
-		return null;
-	}
-	const afterSpan = text[idx + 5];
-	if (
-		afterSpan !== ' ' &&
-		afterSpan !== '\t' &&
-		afterSpan !== '\n' &&
-		afterSpan !== '\r' &&
-		afterSpan !== '>'
-	) {
-		return null;
-	}
-	let quote: '"' | "'" | null = null;
-	for (let p = idx + 5; p < text.length; p++) {
-		const ch = text[p]!;
-		if (quote !== null) {
-			if (ch === quote) quote = null;
-			continue;
-		}
-		if (ch === '"' || ch === "'") {
-			quote = ch;
-			continue;
-		}
-		if (ch === '>') {
-			const header = text.slice(idx + 5, p);
-			return { endOfTag: p + 1, isDecorativeSpan: DECORATIVE_RHIZOME_SPAN_RE.test(header) };
-		}
-	}
-	return null;
-}
-
-/**
- * Strips `<span class="rhizome-icon|rhizome-dist|rhizome-cmp|rhizome-uncertain-inline ...">...</span>`
- * decorative markup to `' '` in O(N) time so rendered icons, sparklines, micro-bars, and inline
- * uncertain split pills contribute `0` words without fusing adjacent words.
- */
-export function stripRhizomeDecorativeSpans(text: string): string {
-	if (!text.includes('rhizome-')) {
-		return text;
-	}
-	let out = '';
-	let cursor = 0;
-	let i = 0;
-	while (i < text.length) {
-		const open = isSpanOpenAt(text, i);
-		if (open === null || !open.isDecorativeSpan) {
-			i++;
-			continue;
-		}
-		let depth = 1;
-		let p = open.endOfTag;
-		while (p < text.length && depth > 0) {
-			if (text.charCodeAt(p) === 60 /* < */) {
-				if (
-					text.slice(p + 1, p + 6).toLowerCase() === '/span' &&
-					(text[p + 6] === '>' || /\s/.test(text[p + 6] ?? ''))
-				) {
-					const closeEnd = text.indexOf('>', p + 6);
-					if (closeEnd !== -1) {
-						depth--;
-						p = closeEnd + 1;
-						continue;
-					}
-				}
-				const nested = isSpanOpenAt(text, p);
-				if (nested !== null) {
-					depth++;
-					p = nested.endOfTag;
-					continue;
-				}
-			}
-			p++;
-		}
-		if (depth === 0) {
-			out += text.slice(cursor, i);
-			out += ' ';
-			cursor = p;
-			i = p;
-		} else {
-			i = open.endOfTag;
-		}
-	}
-	if (cursor < text.length) {
-		out += text.slice(cursor);
-	}
-	return out;
-}
-
-export const stripRhizomeIconSpans = stripRhizomeDecorativeSpans;
+export const stripRhizomeDecorativeSpans = stripRhizomeDecorativeSpansLinear;
+export const stripRhizomeIconSpans = stripRhizomeDecorativeSpansLinear;
 
 /**
  * Splits Markdown text (`string` or `string[]`) on blank-line paragraph boundaries into trimmed `string[]`.

@@ -2,7 +2,7 @@ import type { ExtractedTaskInput, ScannedExportedCodeblock } from '@core/scanner
 import type { InlinePropertyInput } from '@core/search';
 import { getDefaultIdbFactory, IdbConnection } from './idb-connection';
 
-export const SCANNER_SCHEMA_VERSION = 8;
+export const SCANNER_SCHEMA_VERSION = 9;
 export const BODY_SCAN_STORE_NAME = 'body_text_cache';
 export const PROSE_INDEX_STORE_NAME = 'prose_index_cache';
 
@@ -25,6 +25,8 @@ export interface PersistedProseRecord {
 	readonly termOffsets: Uint32Array;
 	readonly packedPostings: Uint32Array;
 	readonly blockSpans: Uint32Array;
+	readonly sentenceWords: Uint16Array;
+	readonly paragraphSentenceCounts: Uint16Array;
 }
 
 /**
@@ -194,4 +196,70 @@ export class BodyScanIdbStore {
 	close(): void {
 		this.connection.close();
 	}
+}
+
+const toU32 = (v: unknown): Uint32Array =>
+	v instanceof Uint32Array
+		? v
+		: Array.isArray(v)
+			? Uint32Array.from(v as number[])
+			: new Uint32Array(0);
+const toU16 = (v: unknown): Uint16Array =>
+	v instanceof Uint16Array
+		? v
+		: Array.isArray(v)
+			? Uint16Array.from(v as number[])
+			: new Uint16Array(0);
+
+export function normalizeStoredProseRecord(
+	rec: PersistedProseRecord,
+	now: number,
+): PersistedProseRecord | null {
+	if (typeof rec.proseDigest !== 'string' || rec.proseDigest.length === 0) return null;
+	const termTable = typeof rec.termTable === 'string' ? rec.termTable : '';
+	const expectedOffsetsLen = termTable.length > 0 ? termTable.split('\n').length + 1 : 1;
+	const termOffsets = toU32(rec.termOffsets);
+	const packedPostings = toU32(rec.packedPostings);
+	const blockSpans = toU32(rec.blockSpans);
+	const sentenceWords = toU16(rec.sentenceWords);
+	const paragraphSentenceCounts = toU16(rec.paragraphSentenceCounts);
+	if (
+		termOffsets.length !== expectedOffsetsLen ||
+		(termOffsets[termOffsets.length - 1] ?? 0) > packedPostings.length ||
+		(blockSpans.length & 1) !== 0
+	) {
+		return null;
+	}
+	return {
+		path: rec.path,
+		mtime: Math.min(rec.mtime, now),
+		size: rec.size,
+		proseDigest: rec.proseDigest,
+		termTable,
+		termOffsets,
+		packedPostings,
+		blockSpans,
+		sentenceWords,
+		paragraphSentenceCounts,
+	};
+}
+
+export function buildPersistedProseRecord(
+	path: string,
+	clampedMtime: number,
+	size: number,
+	extracted: import('@core/scanner').ExtractedNoteProse,
+): PersistedProseRecord {
+	return {
+		path,
+		mtime: clampedMtime,
+		size,
+		proseDigest: extracted.proseDigest,
+		termTable: extracted.termTable,
+		termOffsets: extracted.termOffsets,
+		packedPostings: extracted.packedPostings,
+		blockSpans: extracted.blockSpans,
+		sentenceWords: extracted.sentenceWords,
+		paragraphSentenceCounts: extracted.paragraphSentenceCounts,
+	};
 }

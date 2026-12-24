@@ -110,7 +110,12 @@ function evalNode4VL(
 		case 'SEARCH_PROSE':
 			return fromBoolean2VL(ctx?.proseIndex?.matchesDocument(doc, node.clause) === true);
 		case 'COLLECTION_BLOCK': {
-			const items = getObjectCollectionItems(doc, node.collection, ctx?.backlinks);
+			const items = getObjectCollectionItems(
+				doc,
+				node.collection,
+				ctx?.backlinks,
+				ctx?.mentions,
+			);
 			for (let i = 0; i < items.length; i++) {
 				if (evalNode4VL(doc, node.filter, plan, ctx, items[i]!, memo) === 'TRUE') {
 					return 'TRUE';
@@ -271,8 +276,19 @@ export function evaluateVault(
 	const overlay = buildVaultFrontmatterEvalOverlay(docs, resolvedConfig);
 	const evalDocs = overlay ? docs.map((d) => overlay.get(d) ?? d) : docs;
 
+	const mentionResolvers = opts.getMentionsForDoc
+		? {
+				incomingSourcesForTarget: (d: NormalizedDocument) =>
+					opts.getMentionsForDoc!(d).map((m) => m.path),
+			}
+		: undefined;
 	const graphCtx = usesGraph
-		? createGraphEvaluationContext(new VaultGraphSnapshot(evalDocs), priorQueryDocs)
+		? createGraphEvaluationContext(
+				new VaultGraphSnapshot(evalDocs, undefined, mentionResolvers),
+				priorQueryDocs,
+				undefined,
+				opts.getMentionsForDoc,
+			)
 		: undefined;
 	const memo = new CalendarShiftMemo(resolvedConfig.timeZone);
 
@@ -281,6 +297,9 @@ export function evaluateVault(
 	let docBorderline: BorderlineUncertainNoteEntry | null = null;
 	const sharedLoopCtx: DocumentEvaluationContext = {
 		backlinks: () => activeEvalDoc.backlinks ?? [],
+		mentions: opts.getMentionsForDoc
+			? () => opts.getMentionsForDoc!(activeEvalDoc)
+			: () => activeEvalDoc.mentions ?? [],
 		...(graphCtx !== undefined ? { graphContext: graphCtx } : {}),
 		...(proseIndex !== undefined ? { proseIndex } : {}),
 		...(opts.taskBlockIndex !== undefined ? { taskBlockIndex: opts.taskBlockIndex } : {}),
@@ -288,6 +307,7 @@ export function evaluateVault(
 			? { onTaskIdConsulted: opts.onTaskIdConsulted }
 			: {}),
 		...(opts.getTreeOrderRank !== undefined ? { getTreeOrderRank: opts.getTreeOrderRank } : {}),
+		...(opts.getProseStats !== undefined ? { getProseStats: opts.getProseStats } : {}),
 		recordBorderlineUncertain: (entry) => {
 			if (!docBorderline) docBorderline = entry;
 		},

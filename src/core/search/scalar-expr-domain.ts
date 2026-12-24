@@ -50,7 +50,8 @@ export function hasKnownNumericDomain(expr: CompiledScalarExpr): boolean {
 			(expr.subject.kind === 'property' &&
 				!expr.subject.unassigned &&
 				expr.subject.propType === 'number') ||
-			(expr.subject.kind === 'file_field' && expr.subject.field === 'size')
+			(expr.subject.kind === 'file_field' && expr.subject.field === 'size') ||
+			expr.subject.kind === 'prose_field'
 		);
 	}
 	if (expr.kind !== 'tier3_binary') return false;

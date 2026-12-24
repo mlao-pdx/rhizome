@@ -3,6 +3,7 @@ import type {
 	CollectionSubfieldExprDomain,
 	FileScalarFieldName,
 	ObjectCollectionName,
+	ProseFieldName,
 	StringCollectionName,
 } from './collection-schema';
 import type { DurationSpanValue } from './duration-algebra';
@@ -10,6 +11,7 @@ import type { RuntimeCoercibleOperand } from './target-coercion';
 import type { DurationStep } from './temporal-shift';
 import type {
 	DateInterval,
+	NormalizedDocument,
 	NumericInterval,
 	ObsidianPropertyType,
 	QueryArithmeticOperator,
@@ -51,6 +53,10 @@ export type CompiledSubjectPlan =
 			readonly propType: ObsidianPropertyType;
 			readonly timeZone: string;
 			readonly referenceTimeMs: number;
+	  }
+	| {
+			readonly kind: 'prose_field';
+			readonly field: ProseFieldName;
 	  }
 	| { readonly kind: 'string_collection'; readonly collection: StringCollectionName }
 	| { readonly kind: 'object_collection'; readonly collection: ObjectCollectionName }
@@ -95,6 +101,17 @@ export type CompiledScalarExpr =
 			readonly hostPath: string | null;
 			readonly expectedPropType: ObsidianPropertyType | null;
 			readonly closedWorldSubject: false;
+	  }
+	| {
+			readonly tier: 2;
+			readonly kind: 'this_dynamic_plane2';
+			readonly hostDoc: NormalizedDocument;
+			readonly segments: readonly string[];
+			readonly expectedPropType: ObsidianPropertyType | null;
+			readonly timeZone: string;
+			readonly referenceTimeMs: number;
+			readonly closedWorldSubject: boolean;
+			readonly isCollection: boolean;
 	  }
 	| {
 			readonly tier: 2;

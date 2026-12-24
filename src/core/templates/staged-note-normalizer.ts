@@ -252,5 +252,6 @@ export function buildStagedNormalizedDocument(options: {
 		bodyScan.tasks,
 	);
 	doc.backlinks = existingDoc?.backlinks ?? EMPTY_FROZEN_ARRAY;
+	doc.mentions = existingDoc?.mentions ?? EMPTY_FROZEN_ARRAY;
 	return deepFreeze(doc);
 }

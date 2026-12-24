@@ -1,3 +1,4 @@
+import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
 	EMPTY_FROZEN_RECORD,
@@ -188,6 +189,16 @@ function buildHostContextObject(
 		backlinks:
 			hostMatch && Array.isArray(hostMatch.backlinks)
 				? hostMatch.backlinks
+				: EMPTY_FROZEN_ARRAY,
+		prose:
+			hostMatch && hostMatch.prose && typeof hostMatch.prose === 'object'
+				? hostMatch.prose
+				: hostMatch && hostMatch.file
+					? EMPTY_PROSE_HIERARCHY_STATS
+					: null,
+		mentions:
+			hostMatch && Array.isArray(hostMatch.mentions)
+				? hostMatch.mentions
 				: EMPTY_FROZEN_ARRAY,
 	});
 	if (hostMatch !== null) {

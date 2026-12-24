@@ -1,4 +1,5 @@
 import type { TFile } from 'obsidian';
+import { extractProseHierarchy } from '@core/scanner';
 import { EMPTY_FROZEN_ARRAY, type ResolveLinkPathFn } from '@core/search';
 import {
 	buildStagedNormalizedDocument,
@@ -288,7 +289,15 @@ export async function runConcatenatedInsertBlocksPreflight(
 		inputState,
 		stagedOrder: [staged],
 		stagedPreviewBlocks: EMPTY_FROZEN_ARRAY,
-		finalCreated: Object.freeze([toVaultQueryMatch(normalizedDoc)]),
+		finalCreated: Object.freeze([
+			toVaultQueryMatch(
+				normalizedDoc,
+				undefined,
+				null,
+				extractProseHierarchy(joined.markdown),
+				EMPTY_FROZEN_ARRAY,
+			),
+		]),
 		errorGroups: EMPTY_FROZEN_ARRAY,
 	};
 }

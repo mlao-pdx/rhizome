@@ -70,6 +70,10 @@ A reusable presentation snippet note in `<Rhizome folder>/partials/` containing 
 
 A standalone Obsidian comment line beginning with `◊prepend` or `◊append` (for example, `%% ◊append — log %%`) that marks where a one-time template inserts new entries inside an existing note. See [Inline properties](inline-properties.md#position-markers).
 
+### Prose hierarchy
+
+The built-in `prose` object on every note (`prose.words`, `prose.sentences`, `prose.paragraphs`, `prose.sentenceWords`, and `prose.paragraphSentences`), counting visible prose words, sentences, and blocks while skipping frontmatter, code blocks, comments, `#tags`, task checklists, display math, and embeds. See [Note and collection fields](note-and-collection-fields.md#prose-counts-and-pacing-prose).
+
 ### Rhizome folder
 
 The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
@@ -93,6 +97,10 @@ A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or
 ### Uncertain range
 
 An estimate written in `~...~`—such as `~4d, 6d, 15d~`, `~0|10, 25~`, or `~75%~`—representing a `90%` (`P5`–`P95`) range or scenario probability propagated across `2,000` paired scenarios. See [Uncertain values and forecasting](uncertain-values-and-forecasting.md).
+
+### Unlinked mention
+
+A whole-word occurrence of a note's `file.basename` or frontmatter `aliases` inside another searchable note that does not yet link to or embed that note, exposed as `{ path }` entries on `mentions` and traversed with `mentions <-` (incoming) and `mentions ->` (outgoing). See [Note and collection fields](note-and-collection-fields.md#unlinked-mentions-mentions).
 
 ### Vacuous
 

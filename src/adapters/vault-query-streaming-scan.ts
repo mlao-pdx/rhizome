@@ -1,4 +1,9 @@
 import type { App, TFile } from 'obsidian';
+import {
+	buildProseHierarchyStats,
+	EMPTY_PROSE_HIERARCHY_STATS,
+	type ProseHierarchyStats,
+} from '@core/scanner';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
 	CalendarShiftMemo,
@@ -11,6 +16,7 @@ import {
 	joinInferredPropertyTypes,
 	normalizeObsidianMetadata,
 	type DocumentEvaluationContext,
+	type MentionRef,
 	type NormalizedDocument,
 	type PreparedQuery,
 	type PropertyTypeRegistry,
@@ -104,6 +110,8 @@ export interface StreamingScanEnv {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly getTreeOrderRank?: ((path: string) => number | null) | undefined;
+	readonly getProseStats?: ((path: string) => ProseHierarchyStats) | undefined;
+	readonly getMentionsForDoc?: ((doc: NormalizedDocument) => readonly MentionRef[]) | undefined;
 }
 
 export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise<{
@@ -124,12 +132,20 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 
 			let cachedProjection: CachedMatchProjection | undefined;
 			const resolveRank = (): number | null => env.getTreeOrderRank?.(file.path) ?? null;
+			const resolveProse = (): ProseHierarchyStats =>
+				env.getProseStats?.(file.path) ?? EMPTY_PROSE_HIERARCHY_STATS;
+			const resolveMentions = (): readonly MentionRef[] =>
+				env.getMentionsForDoc
+					? env.getMentionsForDoc(doc)
+					: (doc.mentions ?? EMPTY_FROZEN_ARRAY);
 			const ctx: DocumentEvaluationContext | undefined =
 				env.backlinks !== undefined ||
 				env.proseIndex !== undefined ||
 				env.taskBlockIndex !== undefined ||
 				env.onTaskIdConsulted !== undefined ||
-				env.getTreeOrderRank !== undefined
+				env.getTreeOrderRank !== undefined ||
+				env.getProseStats !== undefined ||
+				env.getMentionsForDoc !== undefined
 					? {
 							backlinks:
 								env.backlinks !== undefined
@@ -140,10 +156,15 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 												file,
 												env.isIgnoredFile,
 												resolveRank(),
+												resolveProse(),
+												resolveMentions(),
 											);
 											return cachedProjection.match.backlinks;
 										}
 									: () => EMPTY_BACKLINKS,
+							...(env.getMentionsForDoc !== undefined
+								? { mentions: resolveMentions }
+								: {}),
 							...(env.proseIndex !== undefined ? { proseIndex: env.proseIndex } : {}),
 							...(env.taskBlockIndex !== undefined
 								? { taskBlockIndex: env.taskBlockIndex }
@@ -153,6 +174,9 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 								: {}),
 							...(env.getTreeOrderRank !== undefined
 								? { getTreeOrderRank: env.getTreeOrderRank }
+								: {}),
+							...(env.getProseStats !== undefined
+								? { getProseStats: env.getProseStats }
 								: {}),
 						}
 					: undefined;
@@ -182,6 +206,8 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 							file,
 							env.isIgnoredFile,
 							resolveRank(),
+							resolveProse(),
+							resolveMentions(),
 						);
 						sharedMatch = cachedProjection.match;
 						projectMs += Date.now() - projectStartedAt;
@@ -228,16 +254,28 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 		deepFreeze(doc);
 		await env.maybeHydrateStandaloneProse(file, cacheEntry);
 		const baseBacklinkCtx = createBacklinkContext(env.backlinks, file, env.isIgnoredFile);
+		const standaloneProse = (): ProseHierarchyStats => {
+			if (env.getProseStats) return env.getProseStats(file.path);
+			const h = env.proseIndex?.getHierarchy(file.path);
+			return h ? buildProseHierarchyStats(h) : EMPTY_PROSE_HIERARCHY_STATS;
+		};
+		const standaloneMentions = (): readonly MentionRef[] =>
+			env.getMentionsForDoc
+				? env.getMentionsForDoc(doc)
+				: (doc.mentions ?? EMPTY_FROZEN_ARRAY);
 		const ctx: DocumentEvaluationContext | undefined =
 			baseBacklinkCtx !== undefined ||
 			env.proseIndex !== undefined ||
 			env.taskBlockIndex !== undefined ||
 			env.onTaskIdConsulted !== undefined ||
-			env.getTreeOrderRank !== undefined
+			env.getTreeOrderRank !== undefined ||
+			env.getProseStats !== undefined ||
+			env.getMentionsForDoc !== undefined
 				? {
 						backlinks: baseBacklinkCtx
 							? baseBacklinkCtx.backlinks
 							: () => doc.backlinks ?? EMPTY_BACKLINKS,
+						mentions: standaloneMentions,
 						...(env.proseIndex !== undefined ? { proseIndex: env.proseIndex } : {}),
 						...(env.taskBlockIndex !== undefined
 							? { taskBlockIndex: env.taskBlockIndex }
@@ -248,6 +286,11 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 						...(env.getTreeOrderRank !== undefined
 							? { getTreeOrderRank: env.getTreeOrderRank }
 							: {}),
+						getProseStats: (p) => {
+							if (env.getProseStats) return env.getProseStats(p);
+							const h = env.proseIndex?.getHierarchy(p);
+							return h ? buildProseHierarchyStats(h) : EMPTY_PROSE_HIERARCHY_STATS;
+						},
 					}
 				: undefined;
 		const extraDiags =
@@ -274,6 +317,8 @@ export async function runStreamingSingleWavePass(env: StreamingScanEnv): Promise
 						doc,
 						ctx?.backlinks(),
 						env.getTreeOrderRank?.(file.path) ?? null,
+						standaloneProse(),
+						standaloneMentions(),
 					);
 					projectMs += Date.now() - projectStartedAt;
 				}

@@ -26,6 +26,12 @@ import {
 	type RenderParsedTemplateOptions,
 } from './template-render-pass2';
 import {
+	inlineExpressionReferencesMentions,
+	inlineExpressionReferencesProse,
+	parsedTemplateReferencesMentions,
+	parsedTemplateReferencesProse,
+} from './template-plane2-inspection';
+import {
 	inlineExpressionReferencesTreeOrder,
 	parsedTemplateHasLoopTag,
 	parsedTemplateReferencesContent,
@@ -46,6 +52,8 @@ export {
 	formatOffsetCaretSnippet,
 	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
+	inlineExpressionReferencesMentions,
+	inlineExpressionReferencesProse,
 	inlineExpressionReferencesTreeOrder,
 	normalizeLookupCacheKey,
 	type ParsedRhizomeTemplate,
@@ -54,6 +62,8 @@ export {
 	parsedTemplateReferencesContent,
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
+	parsedTemplateReferencesMentions,
+	parsedTemplateReferencesProse,
 	parsedTemplateReferencesSpatialTopology,
 	parsedTemplateReferencesTreeOrder,
 	parseRhizomeTemplatePass1,

@@ -26,6 +26,8 @@ export interface ScannedExportedCodeblock {
 	readonly exports: readonly ScannedExportPathDecl[];
 	readonly imports: readonly ScannedImportPathRef[];
 	readonly usesTreeOrder: boolean;
+	readonly usesProse: boolean;
+	readonly usesMentions: boolean;
 }
 
 export const EMPTY_EXPORTED_CODEBLOCKS: readonly ScannedExportedCodeblock[] = Object.freeze([]);

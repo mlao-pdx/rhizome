@@ -5,6 +5,8 @@ import {
 	parsedTemplateReferencesContent,
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
+	parsedTemplateReferencesMentions,
+	parsedTemplateReferencesProse,
 	parsedTemplateReferencesSpatialTopology,
 	parsedTemplateReferencesTreeOrder,
 	parseRhizomeTemplatePass1Async,
@@ -37,6 +39,7 @@ export interface CachedProducerEvaluation {
 	readonly values: ReadonlyMap<string, unknown>;
 	readonly hasAnyQueries: boolean;
 	readonly usesProseSearch: boolean;
+	readonly usesMentions: boolean;
 	readonly usesTreeOrder: boolean;
 	readonly referencesHost: boolean;
 	readonly referencesLocations: boolean;
@@ -91,7 +94,12 @@ export function buildProducerEvaluationRecord(params: {
 	}
 
 	const hasAnyQueries = parsed.env.queries.length > 0;
-	const usesProseSearch = parsed.env.queries.some((q) => queryTextUsesProseSearch(q.query));
+	const usesMentions = node.usesMentions || parsedTemplateReferencesMentions(node.source, parsed);
+	const usesProseSearch =
+		usesMentions ||
+		node.usesProse ||
+		parsedTemplateReferencesProse(node.source, parsed) ||
+		parsed.env.queries.some((q) => queryTextUsesProseSearch(q.query));
 	const usesTreeOrder =
 		node.usesTreeOrder || parsedTemplateReferencesTreeOrder(node.source, parsed);
 	const referencesHost = parsedTemplateReferencesHost(node.source, parsed);
@@ -119,6 +127,7 @@ export function buildProducerEvaluationRecord(params: {
 		values,
 		hasAnyQueries,
 		usesProseSearch,
+		usesMentions,
 		usesTreeOrder,
 		referencesHost,
 		referencesLocations,
@@ -167,6 +176,16 @@ export function isCachedProducerEvaluationFresh(
 			return false;
 		}
 		if (entry.referencesTopology && entry.observedBacklinkRev !== curBacklinkRev) {
+			return false;
+		}
+		if (entry.usesMentions) {
+			if (entry.observedDocMutationRev !== curDocRev) return false;
+			if (entry.observedBacklinkRev !== curBacklinkRev) return false;
+			if (entry.observedProseRev !== (plugin.bodyScanCache?.proseRevision ?? 0)) return false;
+		} else if (
+			entry.usesProseSearch &&
+			entry.observedProseRev !== (plugin.bodyScanCache?.proseRevision ?? 0)
+		) {
 			return false;
 		}
 	}
@@ -236,11 +255,17 @@ export async function evaluateProducerHeadless(params: {
 	for (const q of partitioned.staticQueries) queryMap[q.name] = q.query;
 	const queryConsultedTaskIds = new Set<string>();
 	const recordTaskId = (id: string): void => void queryConsultedTaskIds.add(id);
+	const usesProseInProducer =
+		node.usesProse || parsedTemplateReferencesProse(node.source, parsed);
+	const usesMentionsInProducer =
+		node.usesMentions || parsedTemplateReferencesMentions(node.source, parsed);
 	const payload = await plugin.query(Object.freeze(queryMap), {
 		referenceTimeMs,
 		sourcePath: node.notePath,
 		timeZone,
 		onTaskIdConsulted: recordTaskId,
+		includeProseInHash: usesProseInProducer,
+		includeMentionsInHash: usesMentionsInProducer,
 	});
 
 	const vaultWithGetName = plugin.app.vault as { getName?: () => string };

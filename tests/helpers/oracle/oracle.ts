@@ -22,12 +22,14 @@ import {
 	collectQueryTargetCoercionDiagnostics,
 	extractUnassignedTargetExpectations,
 } from '@core/search/query-coercion-diagnostics';
+import type { ProseHierarchyStats } from '@core/scanner/prose-hierarchy';
 import type {
 	DocumentDiagnostic,
 	GraphDirection,
 	GraphScopeName,
 	GraphTargetAST,
 	HopBounds,
+	MentionRef,
 	NormalizedDocument,
 	PreparedQuery,
 	ResolvedEngineConfig,
@@ -45,6 +47,9 @@ interface OracleGraphState {
 	readonly taskBlockIndex?: TaskBlockIndexPort | undefined;
 	readonly onTaskIdConsulted?: ((id: string) => void) | undefined;
 	readonly treeOrderRanks?: ReadonlyMap<string, number> | undefined;
+	readonly proseStatsByPath?: ReadonlyMap<string, ProseHierarchyStats> | undefined;
+	readonly mentionsByTargetPath?: ReadonlyMap<string, readonly MentionRef[]> | undefined;
+	readonly outgoingMentionsBySource?: ReadonlyMap<string, readonly string[]> | undefined;
 }
 
 function tagMatchesHierarchical(docTag: string, lowerTarget: string): boolean {
@@ -77,6 +82,16 @@ function oracleStepNeighbors(
 				for (const e of candidate.embeds) {
 					if (e.path && e.path !== candidate.file.path && state.docsByPath.has(e.path)) {
 						paths.add(e.path);
+					}
+				}
+			} else if (edgeKind.scope === 'mentions') {
+				const mRefs =
+					state.mentionsByTargetPath?.get(candidate.file.path) ??
+					candidate.mentions ??
+					[];
+				for (const m of mRefs) {
+					if (m.path !== candidate.file.path && state.docsByPath.has(m.path)) {
+						paths.add(m.path);
 					}
 				}
 			} else {
@@ -292,7 +307,14 @@ function oracleEvalAst4VL(
 			);
 		}
 		case 'COLLECTION_BLOCK': {
-			const items = getObjectCollectionItems(doc, ast.collection);
+			const items = getObjectCollectionItems(
+				doc,
+				ast.collection,
+				undefined,
+				ast.collection === 'mentions'
+					? () => state.mentionsByTargetPath?.get(doc.file.path) ?? doc.mentions ?? []
+					: undefined,
+			);
 			for (let idx = 0; idx < items.length; idx++) {
 				const item = items[idx]!;
 				if (
@@ -376,6 +398,8 @@ function oracleEvalAst4VL(
 					onTaskIdConsulted: state.onTaskIdConsulted,
 					activeItemIndex,
 					treeOrderRanks: state.treeOrderRanks,
+					proseStatsByPath: state.proseStatsByPath,
+					mentionsByTargetPath: state.mentionsByTargetPath,
 				},
 			);
 	}
@@ -388,6 +412,9 @@ export function oracleEvaluateDoc(
 	taskBlockIndex?: TaskBlockIndexPort,
 	onTaskIdConsulted?: (id: string) => void,
 	treeOrderRanks?: ReadonlyMap<string, number>,
+	proseStatsByPath?: ReadonlyMap<string, ProseHierarchyStats>,
+	mentionsByTargetPath?: ReadonlyMap<string, readonly MentionRef[]>,
+	outgoingMentionsBySource?: ReadonlyMap<string, readonly string[]>,
 ): boolean {
 	if (doc.normalizationFingerprint !== prepared.resolvedConfig.normalizationFingerprint) {
 		throw new Error(`Document "${doc.file.path}" normalizationFingerprint mismatch.`);
@@ -413,6 +440,9 @@ export function oracleEvaluateDoc(
 				taskBlockIndex,
 				onTaskIdConsulted,
 				treeOrderRanks,
+				proseStatsByPath,
+				mentionsByTargetPath,
+				outgoingMentionsBySource,
 			},
 			null,
 			null,
@@ -428,6 +458,9 @@ export function oracleEvaluateVault(
 	taskBlockIndex?: TaskBlockIndexPort,
 	onTaskIdConsulted?: (id: string) => void,
 	treeOrderRanks?: ReadonlyMap<string, number>,
+	proseStatsByPath?: ReadonlyMap<string, ProseHierarchyStats>,
+	mentionsByTargetPath?: ReadonlyMap<string, readonly MentionRef[]>,
+	outgoingMentionsBySource?: ReadonlyMap<string, readonly string[]>,
 ): VaultEvaluationReport {
 	const { ast, resolvedConfig, referenceTimeMs, hostDoc } = prepared;
 	const expectedFp = resolvedConfig.normalizationFingerprint;
@@ -462,6 +495,9 @@ export function oracleEvaluateVault(
 		taskBlockIndex,
 		onTaskIdConsulted,
 		treeOrderRanks,
+		proseStatsByPath,
+		mentionsByTargetPath,
+		outgoingMentionsBySource,
 	};
 	const matchAllKeys = queriedKeys.has('*');
 	const diagGraphCtx = expectations.some((e) => e.target.kind === 'query')

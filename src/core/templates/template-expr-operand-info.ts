@@ -41,6 +41,7 @@ const SYSTEM_COLLECTION_NAMES: ReadonlySet<string> = new Set([
 	'embeds',
 	'blocks',
 	'backlinks',
+	'mentions',
 ]);
 
 export function getExprPostfix(valTok: unknown): readonly Token[] {
@@ -148,7 +149,12 @@ export function classifyOperandStaticInfo(
 		};
 	}
 	if (
-		/^(?:this\.)?file\.(?:path|parent|name|basename|extension|size|created|modified)$/.test(raw)
+		/^(?:this\.)?file\.(?:path|parent|name|basename|extension|size|created|modified)$/.test(
+			raw,
+		) ||
+		/^(?:this\.)?prose\.(?:words|sentences|paragraphs|sentenceWords|paragraphSentences)$/.test(
+			raw,
+		)
 	) {
 		const isDateTime = raw.endsWith('.created') || raw.endsWith('.modified');
 		return {

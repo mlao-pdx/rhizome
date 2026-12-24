@@ -2244,6 +2244,14 @@ describe('processRhizomeCodeBlock reactive DOM lifecycle', () => {
 			tasks: [],
 			properties: Object.create(null) as Record<string, unknown>,
 			backlinks: [],
+			prose: {
+				words: 0,
+				sentences: 0,
+				paragraphs: 0,
+				sentenceWords: [],
+				paragraphSentences: [],
+			},
+			mentions: [],
 			locations: { aliases: [], tags: [], properties: [] },
 		};
 

@@ -1,5 +1,5 @@
 import { compileClassifierSelector } from '@core/scanner';
-import { scanBalancedParenSegment } from '@core/search';
+import { lookupFileToProseFieldHint, scanBalancedParenSegment } from '@core/search';
 import type { Tokenizer, ValueToken } from 'liquidjs';
 import {
 	LEADING_DOT_ITEM_SENTINEL,
@@ -39,13 +39,25 @@ function assertNoRetiredFileOrderSegment(
 	}
 	for (let i = 0; i < segs.length - 1; i++) {
 		if (segs[i]!.toLowerCase() === 'properties') return;
-		if (segs[i]!.toLowerCase() === 'file' && segs[i + 1]!.toLowerCase() === 'order') {
-			const err = tokenizer.error(
-				"Unknown file metadata field 'file.order'",
-				props[i]!.begin,
-			) as Error & { hint?: string };
-			err.hint = "Use 'file.nnOrder' instead of 'file.order'.";
-			throw err;
+		if (segs[i]!.toLowerCase() === 'file') {
+			const nextLower = segs[i + 1]!.toLowerCase();
+			if (nextLower === 'order') {
+				const err = tokenizer.error(
+					"Unknown file metadata field 'file.order'",
+					props[i]!.begin,
+				) as Error & { hint?: string };
+				err.hint = "Use 'file.nnOrder' instead of 'file.order'.";
+				throw err;
+			}
+			const proseRedirect = lookupFileToProseFieldHint(nextLower);
+			if (proseRedirect) {
+				const err = tokenizer.error(
+					`Unknown file metadata field 'file.${segs[i + 1]!}'`,
+					props[i]!.begin,
+				) as Error & { hint?: string };
+				err.hint = `Use 'prose.${proseRedirect}' instead of 'file.${segs[i + 1]!}'.`;
+				throw err;
+			}
 		}
 	}
 }

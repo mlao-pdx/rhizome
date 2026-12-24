@@ -381,7 +381,7 @@ export function validateContentFilterArgs(
 					createError(
 						`Cannot write '| content' enrichment to reserved note field '${rootKey}'.`,
 					),
-					`Choose a custom field name (e.g. 'as prose' or 'as bodyText') outside reserved note keys.`,
+					`Choose a custom field name (e.g. 'as bodyText' or 'as excerpt') outside reserved note keys.`,
 				);
 			}
 			for (const prev of seenPaths) {

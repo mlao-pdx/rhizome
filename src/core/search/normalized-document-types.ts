@@ -151,6 +151,11 @@ export interface BacklinkRef {
 	readonly origin: string;
 }
 
+export interface MentionRef {
+	/** Vault-relative path of a QueryEligibleNote that mentions this note without linking to it. */
+	readonly path: string;
+}
+
 export interface NormalizedDocument {
 	normalizationFingerprint: string;
 	file: NormalizedFileInfo;
@@ -170,4 +175,5 @@ export interface NormalizedDocument {
 	topologyDigest: Digest64;
 	diagnostics: readonly DocumentDiagnostic[];
 	backlinks?: readonly BacklinkRef[];
+	mentions?: readonly MentionRef[];
 }

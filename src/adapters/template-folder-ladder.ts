@@ -1,5 +1,5 @@
 import { type App, normalizePath, TFile } from 'obsidian';
-import { scanNoteBody } from '@core/scanner';
+import { extractProseHierarchy, scanNoteBody } from '@core/scanner';
 import {
 	normalizeObsidianMetadata,
 	registerMatchDocument,
@@ -310,7 +310,13 @@ export async function buildTemplateMetadataSnapshot(
 		options?.backlinks !== undefined && options?.isIgnoredFile !== undefined
 			? copyWithBacklinks(baseDoc, options.backlinks, templateFile, options.isIgnoredFile)
 			: baseDoc;
-	const match = toVaultQueryMatch(docWithBacklinks);
+	const match = toVaultQueryMatch(
+		docWithBacklinks,
+		undefined,
+		null,
+		extractProseHierarchy(text, cache),
+		[],
+	);
 	const folders = resolveTemplateFolderLadder(
 		app,
 		folderConfig,
@@ -331,6 +337,8 @@ export async function buildTemplateMetadataSnapshot(
 		tasks: match.tasks,
 		properties: match.properties,
 		backlinks: match.backlinks,
+		prose: match.prose,
+		mentions: match.mentions,
 		folders,
 	}) as unknown as TemplateMetadataObject;
 	registerMatchDocument(tplObj, docWithBacklinks);

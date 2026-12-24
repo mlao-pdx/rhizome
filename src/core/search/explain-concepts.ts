@@ -14,6 +14,8 @@ export type ExplainConceptKey =
 	| 'epistemic-4vl'
 	| 'classifier-selectors'
 	| 'prose-search'
+	| 'prose-hierarchy'
+	| 'unlinked-mentions'
 	| 'temporal-intervals'
 	| 'uncertain-ranges'
 	| 'uncertain-thresholds'
@@ -36,6 +38,8 @@ export const EXPLAIN_CONCEPT_ORDER: readonly ExplainConceptKey[] = Object.freeze
 	'epistemic-4vl',
 	'classifier-selectors',
 	'prose-search',
+	'prose-hierarchy',
+	'unlinked-mentions',
 	'temporal-intervals',
 	'uncertain-ranges',
 	'uncertain-thresholds',

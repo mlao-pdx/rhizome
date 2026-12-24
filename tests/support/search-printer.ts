@@ -31,6 +31,8 @@ export function printSubject(subject: QuerySubjectAST): string {
 				: `.(${subject.rawClassifier})`;
 		case 'file_field':
 			return `file.${subject.field}`;
+		case 'prose_field':
+			return `prose.${subject.field}`;
 		case 'string_collection':
 		case 'object_collection':
 			return subject.collection;

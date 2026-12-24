@@ -4,6 +4,7 @@ import {
 } from '../scanner/classifier-selector';
 import { parseSearchQueryPhrase } from '../scanner/prose-stopwords';
 import { astUsesProseSearch, collectReferencedPropertyKeys } from './ast-utils';
+import { astUsesMentions, astUsesProseHierarchy } from './prose-mentions-usage';
 import type { ObjectCollectionName } from './collection-schema';
 import type { EpistemicStateKeyword } from './epistemic-4vl';
 import { compileComparePredicatePlan } from './execution-plan-compare';
@@ -111,6 +112,8 @@ export interface ExecutionPlan {
 	readonly expectedFingerprint: string;
 	readonly usesGraph: boolean;
 	readonly usesProseSearch: boolean;
+	readonly usesProse: boolean;
+	readonly usesMentions: boolean;
 	readonly resolvedConfig: ResolvedEngineConfig;
 	readonly referenceTimeMs: number;
 	readonly unassignedTargetExpectations: readonly UnassignedTargetExpectation[];
@@ -315,14 +318,9 @@ function compileSearchNode(
 	}
 }
 
-/**
- * Compiles and memoizes an `ExecutionPlan` for `prepared`.
- */
 export function getExecutionPlan(prepared: PreparedQuery): ExecutionPlan {
 	const cached = planCache.get(prepared);
-	if (cached !== undefined) {
-		return cached;
-	}
+	if (cached !== undefined) return cached;
 	const { ast, resolvedConfig, referenceTimeMs, hostDoc, imports } = prepared;
 	const plan: ExecutionPlan = {
 		root: compileSearchNode(ast, resolvedConfig, referenceTimeMs, hostDoc, null, imports),
@@ -330,6 +328,8 @@ export function getExecutionPlan(prepared: PreparedQuery): ExecutionPlan {
 		expectedFingerprint: resolvedConfig.normalizationFingerprint,
 		usesGraph: astUsesGraphFeatures(ast),
 		usesProseSearch: astUsesProseSearch(ast),
+		usesProse: astUsesProseHierarchy(ast),
+		usesMentions: astUsesMentions(ast),
 		resolvedConfig,
 		referenceTimeMs,
 		unassignedTargetExpectations: extractUnassignedTargetExpectations(

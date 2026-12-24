@@ -6,6 +6,10 @@ import {
 import type { QuerySampleMetrics } from '../query-sampler';
 import { prefixNestedCalloutLines } from './list-formatter';
 import { TREE_ORDER_CONCEPT_CARD } from './tree-order-explain';
+import {
+	PROSE_HIERARCHY_CONCEPT_CARD,
+	UNLINKED_MENTIONS_CONCEPT_CARD,
+} from './prose-mentions-explain';
 
 const SAMPLE_SKEW_NUM_FMT = new Intl.NumberFormat('en-US');
 
@@ -84,13 +88,17 @@ function buildConceptTopicCard(
 				title: 'Whole-Word Block Search (`search(...)`)',
 				bodyLines: [
 					'',
-					'`search(...)` matches whole words and inline `#tags` inside a single note block without scanning raw Markdown syntax:',
+					'`search(...)` finds whole words, prefix stems, and inline `#tags` that appear together inside the **same** paragraph, heading, list item, blockquote, or table row:',
 					'',
-					'- **Same-block scope**: Every term in `search(...)` must appear inside the same paragraph or list item (never bridging across separate paragraphs or headings).',
-					'- **Exact whole words & `*` prefixes**: Unstarred words match exact whole words only (so `"deal"` does not match `"deals"`); add a trailing `*` (such as `"deal*"`) to match prefix variations, or `fuzzy: true` for length-scaled typo and adjacent-letter swap tolerance on unstarred words.',
-					'- **Ignored filler-word slots**: Common English filler words (such as `"the"` or `"of"`), single-character words, and pure numbers are not indexed as search terms, but each still reserves `1` word-position slot when checking phrase order and `near: N` word spans.',
+					'- **Quoted phrases & stopword gaps**: `"machine learning"` matches adjacent words; common short stopwords (`of`, `the`, `in`) leave exact word-position gaps (`"state of the art"` requires a word between `state` and `art`).',
+					'- **Prefix wildcards (`stem*`)**: Trailing `*` on a `2`–`32` character stem matches word prefixes (`"optim*"` matches `optimize`, `optimal`, `optimization`).',
+					'- **`near: N` & `fuzzy: true`**: `near: 5` requires all items within a `5`-word window; `fuzzy: true` allows small spelling variations (`1` edit on `4`–`7` letter words, `2` edits on `8+` letter words).',
 				],
 			};
+		case 'prose-hierarchy':
+			return PROSE_HIERARCHY_CONCEPT_CARD;
+		case 'unlinked-mentions':
+			return UNLINKED_MENTIONS_CONCEPT_CARD;
 		case 'temporal-intervals':
 			return {
 				title: 'Date & Time Windows',

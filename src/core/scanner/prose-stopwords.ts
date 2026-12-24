@@ -220,7 +220,47 @@ export const ENGLISH_PROSE_STOPWORDS: ReadonlySet<string> = new Set([
 	'quite',
 	'rather',
 	'almost',
-	// Common contraction fragments after word-splitting
+	// Common contraction forms & fragments
+	"don't",
+	"doesn't",
+	"didn't",
+	"won't",
+	"wouldn't",
+	"shouldn't",
+	"couldn't",
+	"isn't",
+	"aren't",
+	"wasn't",
+	"weren't",
+	"hasn't",
+	"haven't",
+	"hadn't",
+	"mustn't",
+	"can't",
+	"i'm",
+	"i've",
+	"i'll",
+	"i'd",
+	"we're",
+	"we've",
+	"we'll",
+	"we'd",
+	"you're",
+	"you've",
+	"you'll",
+	"you'd",
+	"they're",
+	"they've",
+	"they'll",
+	"they'd",
+	"he's",
+	"she's",
+	"it's",
+	"that's",
+	"there's",
+	"here's",
+	"what's",
+	"who's",
 	'll',
 	've',
 	're',
@@ -275,10 +315,11 @@ export function processProseTerm(
 	rawWord: string,
 	options?: { readonly isPrefixStem?: boolean },
 ): string | null {
+	const normalizedWord = rawWord.includes('\u2019') ? rawWord.replace(/\u2019/g, "'") : rawWord;
 	const lower =
-		rawWord.charCodeAt(0) < 128 && /^[\x20-\x7e]+$/.test(rawWord)
-			? rawWord.toLowerCase()
-			: rawWord.normalize('NFC').toLowerCase();
+		normalizedWord.charCodeAt(0) < 128 && /^[\x20-\x7e]+$/.test(normalizedWord)
+			? normalizedWord.toLowerCase()
+			: normalizedWord.normalize('NFC').toLowerCase();
 
 	if (lower.length < 2 || lower.length > 32) {
 		return null;
@@ -292,116 +333,10 @@ export function processProseTerm(
 	return lower;
 }
 
-/** Parsed token within a single quoted `search(...)` phrase item. */
-export interface ParsedSearchPhraseToken {
-	readonly term: string;
-	readonly relOffset: number;
-	readonly prefix: boolean;
-}
-
-/** Diagnostic issue detected while parsing a quoted `search(...)` string. */
-export interface SearchPhraseDiagnostic {
-	readonly kind:
-		| 'EMPTY_PHRASE'
-		| 'LEADING_WILDCARD'
-		| 'INTERIOR_WILDCARD'
-		| 'SHORT_PREFIX_STEM'
-		| 'LONG_PREFIX_STEM'
-		| 'REDUNDANT_PREFIX_WILDCARD';
-	readonly rawFragment: string;
-	readonly collapsedStem?: string | undefined;
-}
-
-export interface ParsedSearchPhraseResult {
-	readonly ok: boolean;
-	readonly tokens: readonly ParsedSearchPhraseToken[];
-	readonly rawWordCount: number;
-	readonly diagnostics: readonly SearchPhraseDiagnostic[];
-}
-
-const QUERY_SEGMENT_RE = /[\p{L}\p{N}*]+/gu;
-const WORD_ONLY_RE = /^[\p{L}\p{N}]+$/u;
-const PREFIX_WILDCARD_RE = /^([\p{L}\p{N}]+)(\*+)$/u;
-
-/**
- * Tokenizes a decoded `QuotedString` argument of `search(...)`, enforcing wildcard syntax
- * rules while advancing `relOffset` on every word position (matching body stopword gaps).
- */
-export function parseSearchQueryPhrase(text: string): ParsedSearchPhraseResult {
-	const diagnostics: SearchPhraseDiagnostic[] = [];
-	const tokens: ParsedSearchPhraseToken[] = [];
-	let hasError = false;
-	let rawWordCount = 0;
-
-	QUERY_SEGMENT_RE.lastIndex = 0;
-	let match: RegExpExecArray | null;
-	while ((match = QUERY_SEGMENT_RE.exec(text)) !== null) {
-		const raw = match[0];
-		const currentOffset = rawWordCount++;
-
-		if (!raw.includes('*')) {
-			const processed = processProseTerm(raw);
-			if (processed !== null) {
-				tokens.push({ term: processed, relOffset: currentOffset, prefix: false });
-			}
-			continue;
-		}
-
-		if (/^\*+$/.test(raw)) {
-			hasError = true;
-			diagnostics.push({ kind: 'SHORT_PREFIX_STEM', rawFragment: raw });
-			continue;
-		}
-
-		if (raw.startsWith('*')) {
-			hasError = true;
-			diagnostics.push({ kind: 'LEADING_WILDCARD', rawFragment: raw });
-			continue;
-		}
-
-		const prefixMatch = PREFIX_WILDCARD_RE.exec(raw);
-		if (!prefixMatch) {
-			hasError = true;
-			diagnostics.push({ kind: 'INTERIOR_WILDCARD', rawFragment: raw });
-			continue;
-		}
-
-		const stemRaw = prefixMatch[1]!;
-		const stars = prefixMatch[2]!;
-		if (!WORD_ONLY_RE.test(stemRaw) || stemRaw.length < 2) {
-			hasError = true;
-			diagnostics.push({ kind: 'SHORT_PREFIX_STEM', rawFragment: raw });
-			continue;
-		}
-		if (stemRaw.length > 32) {
-			hasError = true;
-			diagnostics.push({ kind: 'LONG_PREFIX_STEM', rawFragment: raw });
-			continue;
-		}
-
-		if (stars.length >= 2) {
-			diagnostics.push({
-				kind: 'REDUNDANT_PREFIX_WILDCARD',
-				rawFragment: raw,
-				collapsedStem: `${stemRaw}*`,
-			});
-		}
-
-		const processedStem = processProseTerm(stemRaw, { isPrefixStem: true });
-		if (processedStem !== null) {
-			tokens.push({ term: processedStem, relOffset: currentOffset, prefix: true });
-		}
-	}
-
-	if (rawWordCount === 0) {
-		hasError = true;
-		diagnostics.push({ kind: 'EMPTY_PHRASE', rawFragment: text });
-	}
-
-	return {
-		ok: !hasError,
-		tokens,
-		rawWordCount,
-		diagnostics,
-	};
-}
+export {
+	parseSearchQueryPhrase,
+	tokenizeMentionSurface,
+	type ParsedSearchPhraseResult,
+	type ParsedSearchPhraseToken,
+	type SearchPhraseDiagnostic,
+} from './prose-phrase-tokenizer';

@@ -20,15 +20,16 @@ import {
 } from './explain-helpers';
 import {
 	describeImportScalarExpr,
+	inferOperandExpectedType,
 	lookupImportBindingOrConflict,
 	tryFoldStaticInterval,
 } from './explain-import-helper';
 import { resolveThisReference } from './host-reference';
 import type { QueryImportsMap } from './import-reference';
 
-export { describeEpistemicState, tryFoldStaticInterval };
+export { describeEpistemicState, inferOperandExpectedType, tryFoldStaticInterval };
+import { segmentsReferenceMentions, segmentsReferenceProse } from './prose-mentions-usage';
 import { compileScalarExpr } from './scalar-expr-plan';
-import { parseTemporalExpr } from './temporal';
 import { segmentsReferenceTreeOrder } from './tree-order-usage';
 import type {
 	NormalizedDocument,
@@ -53,59 +54,6 @@ export interface AstExplainTreeContext {
 	readonly diagnostics: readonly SearchDiagnostic[];
 	readonly concepts: Set<ExplainConceptKey>;
 	readonly pathFilterLiterals: string[];
-}
-
-function grainToTemporalPropType(grain: string): ObsidianPropertyType {
-	return grain === 'minute' || grain === 'second' || grain === 'ms' ? 'datetime' : 'date';
-}
-
-export function inferOperandExpectedType(
-	expr: QueryScalarExpr,
-	ctx: AstExplainTreeContext,
-): ObsidianPropertyType | undefined {
-	if (expr.kind === 'number') return 'number';
-	if (expr.kind === 'boolean') return 'checkbox';
-	if (expr.kind === 'temporal') {
-		const p = parseTemporalExpr(expr.raw, {
-			allowYearOnly: true,
-			allowRelative: true,
-			timeZone: ctx.effectiveConfig.timeZone,
-			referenceTimeMs: ctx.referenceTimeMs,
-		});
-		return p.ok ? grainToTemporalPropType(p.interval.grain) : 'date';
-	}
-	if ((expr.kind === 'binary' || expr.kind === 'range') && ctx.validRefTime) {
-		try {
-			const c = compileScalarExpr(
-				expr,
-				null,
-				ctx.effectiveConfig,
-				ctx.referenceTimeMs,
-				ctx.hostDoc,
-				null,
-			);
-			if (c.tier === 1 && c.singleNumber !== null) return 'number';
-			if (
-				c.tier === 1 &&
-				c.outcomes.length === 1 &&
-				c.outcomes[0]?.state === 'value' &&
-				c.outcomes[0].value.kind === 'numeric_interval'
-			)
-				return 'number';
-			if (c.tier === 1 && c.singleInterval !== null) {
-				return grainToTemporalPropType(c.singleInterval.grain);
-			}
-		} catch {
-			return undefined;
-		}
-	}
-	if (expr.kind === 'array' && expr.elements.length > 0) {
-		const ts = new Set(
-			expr.elements.map((e) => inferOperandExpectedType(e, ctx)).filter(Boolean),
-		);
-		if (ts.size === 1) return [...ts][0];
-	}
-	return undefined;
 }
 
 export function resolveSubjectDetails(
@@ -181,7 +129,22 @@ export function resolveSubjectDetails(
 				isUserProperty: false,
 			};
 		}
+		case 'prose_field': {
+			ctx.concepts.add('prose-hierarchy');
+			const note =
+				subject.field === 'sentenceWords'
+					? 'built-in `number[]` list — word count of each non-empty prose sentence'
+					: `built-in \`number\` field — total prose ${subject.field}`;
+			return {
+				kindTitle: 'Built-in prose field',
+				phrase: formatInlineCode(subject.rawPath),
+				originNote: note,
+				propType: 'number',
+				isUserProperty: false,
+			};
+		}
 		case 'collection_field': {
+			if (subject.collection === 'mentions') ctx.concepts.add('unlinked-mentions');
 			const ct =
 				OBJECT_COLLECTION_SCHEMAS[subject.collection]?.[subject.field]?.propertyType ??
 				'text';
@@ -211,6 +174,8 @@ export function resolveSubjectDetails(
 		}
 		case 'string_collection':
 		case 'object_collection':
+			if (subject.kind === 'object_collection' && subject.collection === 'mentions')
+				ctx.concepts.add('unlinked-mentions');
 			return {
 				kindTitle: 'Built-in collection',
 				phrase: formatInlineCode(subject.collection),
@@ -230,8 +195,13 @@ export function describeScalarExpr(
 		return resolveSubjectDetails(expr.subject, collectionCtx, ctx).phrase;
 	if (expr.kind === 'this') {
 		if (segmentsReferenceTreeOrder(expr.segments)) ctx.concepts.add('tree-order');
+		if (segmentsReferenceProse(expr.segments)) ctx.concepts.add('prose-hierarchy');
+		if (segmentsReferenceMentions(expr.segments)) ctx.concepts.add('unlinked-mentions');
 		const code = formatInlineCode(expr.raw);
 		if (ctx.hostDoc === undefined) return `host value ${code}`;
+		if (segmentsReferenceProse(expr.segments) || segmentsReferenceMentions(expr.segments)) {
+			return `host value ${code}`;
+		}
 		const res = resolveThisReference(ctx.hostDoc, expr.segments, ctx.getTreeOrderRank);
 		if (!res.resolved) return `${code} (currently missing or empty on \`this\`)`;
 		return `${res.values.map((v) => formatInlineCode(typeof v === 'object' ? '~...~' : String(v))).join(' | ')} (from ${code})`;
@@ -243,6 +213,8 @@ export function describeScalarExpr(
 	if (expr.kind === 'query') {
 		ctx.concepts.add('cross-query-waves');
 		if (segmentsReferenceTreeOrder(expr.segments)) ctx.concepts.add('tree-order');
+		if (segmentsReferenceProse(expr.segments)) ctx.concepts.add('prose-hierarchy');
+		if (segmentsReferenceMentions(expr.segments)) ctx.concepts.add('unlinked-mentions');
 		return `values from ${formatInlineCode(expr.raw)}`;
 	}
 	if (expr.kind === 'import') {

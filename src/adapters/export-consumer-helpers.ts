@@ -267,8 +267,12 @@ export function computeExportImportSignature(
 					const treeDig = node.usesTreeOrder
 						? (plugin.treeOrderIndex?.orderDigest ?? '')
 						: '';
+					const proseRev =
+						node.usesProse || node.usesMentions
+							? (plugin.bodyScanCache?.proseRevision ?? 0)
+							: 0;
 					acc.updateString(
-						`stale:${ownPath}:${owner.notePath}:${node.sourceHash}:${String(docRev)}:${String(blRev)}:${treeDig}`,
+						`stale:${ownPath}:${owner.notePath}:${node.sourceHash}:${String(docRev)}:${String(blRev)}:${treeDig}:${String(proseRev)}`,
 					);
 				}
 			}

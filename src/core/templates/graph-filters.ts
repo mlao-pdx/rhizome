@@ -1,4 +1,5 @@
 import { FORBIDDEN_KEYS } from '@core/search';
+import { VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS } from './reducer-utils';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -38,7 +39,7 @@ function extractLinksFromCandidate(candidate: unknown, out: Record<string, unkno
 		}
 		return;
 	}
-	if ('path' in u && 'target' in u) {
+	if ('path' in u && ('target' in u || typeof u.path === 'string')) {
 		out.push(u);
 	}
 }
@@ -165,6 +166,14 @@ registerFilterPass1Validator('lookup', (args, _name, err) => {
 		throw err(
 			`Place 'as ${args.positional[0]!.targetPath.raw}' on the second argument of '| lookup', not on the target collection.`,
 		);
+	}
+	if (args.positional[1]!.targetPath !== null) {
+		const rootSeg = args.positional[1]!.targetPath.segments[0];
+		if (rootSeg !== undefined && VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS.has(rootSeg)) {
+			throw err(
+				`Cannot overwrite built-in note field '${rootSeg}' in '| lookup' ('as ${args.positional[1]!.targetPath.raw}'). Choose a custom field name.`,
+			);
+		}
 	}
 	assertNotQuotedPropertyKey(args.positional[1]!.expr, '| lookup', err);
 	const byNamed = args.named.find((n) => n.key === 'by');

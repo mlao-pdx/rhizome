@@ -1,6 +1,7 @@
 import type {
 	FileScalarFieldName,
 	ObjectCollectionName,
+	ProseFieldName,
 	StringCollectionName,
 } from './collection-schema';
 import type {
@@ -108,6 +109,12 @@ export type QuerySubjectAST =
 	| {
 			readonly kind: 'file_field';
 			readonly field: FileScalarFieldName;
+			readonly rawPath: string;
+			readonly span?: SourceSpan;
+	  }
+	| {
+			readonly kind: 'prose_field';
+			readonly field: ProseFieldName;
 			readonly rawPath: string;
 			readonly span?: SourceSpan;
 	  }
@@ -285,7 +292,7 @@ export interface CollectionBlockNode {
 	readonly span?: SourceSpan;
 }
 
-export type GraphScopeName = 'links' | 'embeds' | 'backlinks';
+export type GraphScopeName = 'links' | 'embeds' | 'backlinks' | 'mentions';
 
 export type GraphDirection = 'outgoing' | 'incoming';
 

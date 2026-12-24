@@ -117,14 +117,19 @@ function computeLivePreviewDecorations(
 				);
 			}
 		}
+		const hostRevisionHash = span.usesMentions
+			? resolvedHost.mentionsRevisionHash
+			: span.usesProse
+				? resolvedHost.proseRevisionHash
+				: span.usesTreeOrder
+					? resolvedHost.treeOrderRevisionHash
+					: resolvedHost.revisionHash;
 		const widget = new InlineRhizomeWidget({
 			app,
 			expr: span.expr,
 			sourcePath,
 			headingLevel: span.headingLevel,
-			hostRevisionHash: span.usesTreeOrder
-				? resolvedHost.treeOrderRevisionHash
-				: resolvedHost.revisionHash,
+			hostRevisionHash,
 			depth: 1,
 			spanFrom: span.spanFrom,
 			spanTo: span.spanTo,
@@ -237,7 +242,7 @@ export function createInlineLivePreviewExtension(
 			private readonly view: EditorView;
 			private readonly abortController = new AbortController();
 			private subscribedPath = '';
-			private subscribedUsesTreeOrder = false;
+			private subscribedUsesFlags = 0;
 			private subscribedImportsKey = '';
 			private unsubscribeHost: (() => void) | null = null;
 			private unsubscribeImports: (() => void) | null = null;
@@ -298,21 +303,24 @@ export function createInlineLivePreviewExtension(
 					? (resolveEditorHostFile(this.view)?.path ?? '')
 					: '';
 				const nextUsesTree = spans.some((s) => s.usesTreeOrder);
-				if (
-					nextPath === this.subscribedPath &&
-					nextUsesTree === this.subscribedUsesTreeOrder
-				) {
+				const nextUsesProse = spans.some((s) => s.usesProse);
+				const nextUsesMentions = spans.some((s) => s.usesMentions);
+				const nextFlags =
+					(nextUsesTree ? 1 : 0) | (nextUsesProse ? 2 : 0) | (nextUsesMentions ? 4 : 0);
+				if (nextPath === this.subscribedPath && nextFlags === this.subscribedUsesFlags) {
 					return;
 				}
 				this.unsubscribeHost?.();
 				this.unsubscribeHost = null;
 				this.subscribedPath = nextPath;
-				this.subscribedUsesTreeOrder = nextUsesTree;
+				this.subscribedUsesFlags = nextFlags;
 				if (nextPath.length > 0) {
 					this.unsubscribeHost = inlineHostResolver.subscribe(
 						nextPath,
 						{
 							usesTreeOrder: nextUsesTree,
+							usesProse: nextUsesProse,
+							usesMentions: nextUsesMentions,
 							onChange: () => {
 								if (!this.abortController.signal.aborted) {
 									this.view.dispatch({

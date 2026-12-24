@@ -5,7 +5,12 @@ import {
 	type GraphEvaluationContext,
 	resolveQueryScalarValues,
 } from './graph-evaluator';
-import { evalFileFieldOutcomes, evalThisTreeOrderOutcomes } from './scalar-expr-file-outcomes';
+import {
+	evalFileFieldOutcomes,
+	evalProseFieldOutcomes,
+	evalThisDynamicPlane2Outcomes,
+	evalThisTreeOrderOutcomes,
+} from './scalar-expr-file-outcomes';
 import { combineRangeOutcomes } from './scalar-expr-range-array';
 import {
 	combineScalarOutcomes,
@@ -161,8 +166,15 @@ export function evalSubjectOutcomes(
 				rawScalarToTypedEntries,
 				entriesToOutcomes,
 			);
+		case 'prose_field':
+			return evalProseFieldOutcomes(doc, subj, ctx);
 		case 'collection_field': {
-			const items = getObjectCollectionItems(doc, subj.collection, ctx?.backlinks);
+			const items = getObjectCollectionItems(
+				doc,
+				subj.collection,
+				ctx?.backlinks,
+				ctx?.mentions,
+			);
 			if (subj.exprDomain && subj.exprDomain !== 'taskPriority') {
 				return evalTaskCollectionFieldOutcomes(subj.exprDomain, items, doc.file.path, ctx);
 			}
@@ -187,16 +199,13 @@ export function evalSubjectOutcomes(
 			if (subj.exprDomain && subj.exprDomain !== 'taskPriority') {
 				return evalTaskItemFieldOutcomes(subj.exprDomain, doc, activeItem, ctx);
 			}
-			const itemVal = activeItem ? activeItem[subj.field] : undefined;
-			return entriesToOutcomes(
-				rawScalarToTypedEntries(
-					itemVal,
-					subj.propType,
-					subj.timeZone,
-					subj.referenceTimeMs,
-				),
-				!subj.nullable,
+			const typed = rawScalarToTypedEntries(
+				activeItem?.[subj.field],
+				subj.propType,
+				subj.timeZone,
+				subj.referenceTimeMs,
 			);
+			return entriesToOutcomes(typed, !subj.nullable);
 		}
 	}
 }
@@ -215,6 +224,9 @@ export function evalScalarExprOutcomes(
 			return evalThisTreeOrderOutcomes(expr.hostPath, expr.expectedPropType, ctx);
 		}
 		const graphCtx = ctx?.graphContext as GraphEvaluationContext | undefined;
+		if (expr.kind === 'this_dynamic_plane2') {
+			return evalThisDynamicPlane2Outcomes(expr, ctx, graphCtx?.getMentionsForDoc);
+		}
 		if (!graphCtx) return [{ state: 'query_empty' }];
 		const cached = graphCtx.queryScalarCache.get(expr) as readonly ScalarOutcome[] | undefined;
 		if (cached !== undefined) return cached;
@@ -226,6 +238,8 @@ export function evalScalarExprOutcomes(
 				expr.segments,
 				graphCtx.getBacklinksForDoc,
 				ctx?.getTreeOrderRank,
+				ctx?.getProseStats,
+				graphCtx.getMentionsForDoc,
 			);
 			const coerced = coerceQueryScalarsForProperty(
 				scalars,
@@ -301,7 +315,7 @@ export function evalScalarExprOutcomes(
 	}
 	if (expr.kind === 'tier3_array') {
 		const out: ScalarOutcome[] = [];
-		for (let i = 0; i < expr.elements.length; i++) {
+		for (let i = 0; i < expr.elements.length && out.length < MAX_COMBINED_OUTCOMES; i++) {
 			const elemOutcomes = evalScalarExprOutcomes(
 				expr.elements[i]!,
 				doc,
@@ -309,18 +323,15 @@ export function evalScalarExprOutcomes(
 				activeItem,
 				memo,
 			);
-			for (let j = 0; j < elemOutcomes.length; j++) {
+			for (let j = 0; j < elemOutcomes.length && out.length < MAX_COMBINED_OUTCOMES; j++) {
 				const o = elemOutcomes[j]!;
 				if (
 					o.state !== 'vacuous' &&
 					o.state !== 'host_vacuous' &&
 					o.state !== 'query_empty'
-				) {
+				)
 					out.push(o);
-					if (out.length >= MAX_COMBINED_OUTCOMES) break;
-				}
 			}
-			if (out.length >= MAX_COMBINED_OUTCOMES) break;
 		}
 		return out;
 	}

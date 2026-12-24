@@ -6,11 +6,12 @@ import {
 	resolveThisReference,
 	type ResolvedHostScalar,
 } from './host-reference';
+import type { ProseHierarchyStats } from '../scanner/prose-hierarchy';
 import type {
 	BacklinkRef,
 	GraphDirection,
 	GraphScopeName,
-	HopBounds,
+	MentionRef,
 	NormalizedDocument,
 	ObsidianPropertyType,
 } from './types';
@@ -24,6 +25,14 @@ export type BacklinkSourcePathsResolver =
 	| ReadonlyMap<string, readonly string[]>
 	| ((targetPath: string) => readonly string[] | undefined);
 
+export interface MentionAdjacencyResolvers {
+	/** Returns target paths mentioned unlinked inside `sourcePath`. */
+	readonly outgoingTargetsFromSource?: ((sourcePath: string) => readonly string[]) | undefined;
+	/** Returns source paths mentioning `targetDoc` unlinked. */
+	readonly incomingSourcesForTarget?:
+		((targetDoc: NormalizedDocument) => readonly string[]) | undefined;
+}
+
 /**
  * Pass-scoped directed graph index built over normalized vault documents.
  * Lazily constructs and memoizes whole-note `links`, `embeds`, `backlinks`, and
@@ -33,17 +42,21 @@ export class VaultGraphSnapshot {
 	public readonly docsByIndex: readonly NormalizedDocument[];
 	public readonly docIndexByPath: ReadonlyMap<string, number>;
 	private readonly backlinkResolver: BacklinkSourcePathsResolver | undefined;
+	private readonly mentionResolvers: MentionAdjacencyResolvers | undefined;
 	private linksAdj: DirectedAdjacency | undefined;
 	private embedsAdj: DirectedAdjacency | undefined;
 	private backlinksAdj: DirectedAdjacency | undefined;
+	private mentionsAdj: DirectedAdjacency | undefined;
 	private readonly propertyAdjCache = new Map<string, DirectedAdjacency>();
 
 	public constructor(
 		docs: readonly NormalizedDocument[],
 		backlinkResolver?: BacklinkSourcePathsResolver,
+		mentionResolvers?: MentionAdjacencyResolvers,
 	) {
 		this.docsByIndex = docs;
 		this.backlinkResolver = backlinkResolver;
+		this.mentionResolvers = mentionResolvers;
 		const indexByPath = new Map<string, number>();
 		for (let i = 0; i < docs.length; i++) {
 			indexByPath.set(docs[i]!.file.path, i);
@@ -164,13 +177,63 @@ export class VaultGraphSnapshot {
 		return this.backlinksAdj;
 	}
 
+	private getOrBuildMentionsAdj(): DirectedAdjacency {
+		if (this.mentionsAdj !== undefined) {
+			return this.mentionsAdj;
+		}
+		const docs = this.docsByIndex;
+		const vCount = docs.length;
+		const fwdSets = Array.from({ length: vCount }, () => new Set<number>());
+		const revSets = Array.from({ length: vCount }, () => new Set<number>());
+		const outFn = this.mentionResolvers?.outgoingTargetsFromSource;
+		const inFn = this.mentionResolvers?.incomingSourcesForTarget;
+
+		if (outFn !== undefined) {
+			for (let u = 0; u < vCount; u++) {
+				const targets = outFn(docs[u]!.file.path);
+				for (let i = 0; i < targets.length; i++) {
+					const v = this.docIndexByPath.get(targets[i]!);
+					if (v !== undefined && v !== u) {
+						// Mirror `backlinks` edge orientation: `fwdSets[target]` holds source notes `u`
+						// in `target.mentions` so `mentions -> this` finds targets mentioned inside `this`,
+						// and `mentions <- this` finds source notes mentioning `this`!
+						fwdSets[v]!.add(u);
+						revSets[u]!.add(v);
+					}
+				}
+			}
+		} else {
+			for (let u = 0; u < vCount; u++) {
+				const targetDoc = docs[u]!;
+				const sources = inFn
+					? inFn(targetDoc)
+					: (targetDoc.mentions ?? []).map((m) => m.path);
+				for (let i = 0; i < sources.length; i++) {
+					const v = this.docIndexByPath.get(sources[i]!);
+					if (v !== undefined && v !== u) {
+						fwdSets[u]!.add(v);
+						revSets[v]!.add(u);
+					}
+				}
+			}
+		}
+
+		this.mentionsAdj = {
+			forward: fwdSets.map((s) => Array.from(s)),
+			reverse: revSets.map((s) => Array.from(s)),
+		};
+		return this.mentionsAdj;
+	}
+
 	public getScopeAdjacency(scope: GraphScopeName, direction: GraphDirection): DirectedAdjacency {
 		const base =
 			scope === 'links'
 				? this.getOrBuildLinksAdj()
 				: scope === 'embeds'
 					? this.getOrBuildEmbedsAdj()
-					: this.getOrBuildBacklinksAdj();
+					: scope === 'mentions'
+						? this.getOrBuildMentionsAdj()
+						: this.getOrBuildBacklinksAdj();
 		return direction === 'outgoing' ? base : { forward: base.reverse, reverse: base.forward };
 	}
 
@@ -247,166 +310,7 @@ export class VaultGraphSnapshot {
 	}
 }
 
-const MAX_RESIDUAL_DFS_STEPS = 65_536;
-
-/**
- * Computes the set of vault paths `u` that have a cycle-free simple path of length
- * `k` (`hops.minHops <= k <= hops.maxHops`) to at least one target in `targetIndices`.
- *
- * Uses a 2-origin multi-source reverse BFS (`O(V + E)`) that is exact for `minHops <= 1`
- * and serves as a shortest-distance prefilter + branch bound for `minHops >= 2`.
- */
-export function computeReachablePaths(
-	graph: VaultGraphSnapshot,
-	adjacency: DirectedAdjacency,
-	hops: HopBounds,
-	targetIndices: readonly number[],
-): ReadonlySet<string> {
-	const vCount = graph.docsByIndex.length;
-	if (vCount === 0 || targetIndices.length === 0) {
-		return new Set<string>();
-	}
-
-	const isTarget = new Uint8Array(vCount);
-	const targets: number[] = [];
-	for (let i = 0; i < targetIndices.length; i++) {
-		const idx = targetIndices[i]!;
-		if (idx >= 0 && idx < vCount && isTarget[idx] === 0) {
-			isTarget[idx] = 1;
-			targets.push(idx);
-		}
-	}
-	if (targets.length === 0) {
-		return new Set<string>();
-	}
-
-	const origin1 = new Int32Array(vCount).fill(-1);
-	const dist1 = new Int32Array(vCount).fill(-1);
-	const origin2 = new Int32Array(vCount).fill(-1);
-	const dist2 = new Int32Array(vCount).fill(-1);
-
-	const cap = Math.max(2, vCount * 2);
-	const qNode = new Int32Array(cap);
-	const qOrig = new Int32Array(cap);
-	const qDist = new Int32Array(cap);
-	let head = 0;
-	let tail = 0;
-
-	for (let i = 0; i < targets.length; i++) {
-		const t = targets[i]!;
-		origin1[t] = t;
-		dist1[t] = 0;
-		qNode[tail] = t;
-		qOrig[tail] = t;
-		qDist[tail] = 0;
-		tail++;
-	}
-
-	const reverseAdj = adjacency.reverse;
-	while (head < tail) {
-		const curr = qNode[head]!;
-		const orig = qOrig[head]!;
-		const dist = qDist[head]!;
-		head++;
-
-		if (dist >= hops.maxHops) {
-			continue;
-		}
-		const nextDist = dist + 1;
-		const preds = reverseAdj[curr]!;
-		for (let i = 0; i < preds.length; i++) {
-			const prev = preds[i]!;
-			if (prev === orig) {
-				continue;
-			}
-			if (origin1[prev] === -1) {
-				origin1[prev] = orig;
-				dist1[prev] = nextDist;
-				qNode[tail] = prev;
-				qOrig[tail] = orig;
-				qDist[tail] = nextDist;
-				tail++;
-			} else if (origin1[prev] !== orig && origin2[prev] === -1) {
-				origin2[prev] = orig;
-				dist2[prev] = nextDist;
-				qNode[tail] = prev;
-				qOrig[tail] = orig;
-				qDist[tail] = nextDist;
-				tail++;
-			}
-		}
-	}
-
-	const matchedPaths = new Set<string>();
-
-	if (hops.minHops <= 1) {
-		for (let u = 0; u < vCount; u++) {
-			const hit =
-				isTarget[u] === 1 ? hops.minHops === 0 || origin2[u] !== -1 : origin1[u] !== -1;
-			if (hit) {
-				matchedPaths.add(graph.docsByIndex[u]!.file.path);
-			}
-		}
-		return matchedPaths;
-	}
-
-	const forwardAdj = adjacency.forward;
-	const onPath = new Uint8Array(vCount);
-
-	const hasResidualSimplePath = (start: number): boolean => {
-		let steps = 0;
-		const dfs = (curr: number, depth: number): boolean => {
-			if (++steps > MAX_RESIDUAL_DFS_STEPS) {
-				return false;
-			}
-			const rem = hops.maxHops - depth;
-			const o1 = origin1[curr]!;
-			if (o1 === -1) {
-				return false;
-			}
-			if (o1 !== start) {
-				if (dist1[curr]! > rem) return false;
-			} else {
-				const o2 = origin2[curr]!;
-				if (o2 === -1 || dist2[curr]! > rem) return false;
-			}
-
-			const nexts = forwardAdj[curr]!;
-			const nextDepth = depth + 1;
-			for (let i = 0; i < nexts.length; i++) {
-				const next = nexts[i]!;
-				if (onPath[next] === 1) continue;
-				if (nextDepth >= hops.minHops && isTarget[next] === 1) {
-					return true;
-				}
-				if (nextDepth < hops.maxHops) {
-					onPath[next] = 1;
-					const found = dfs(next, nextDepth);
-					onPath[next] = 0;
-					if (found) return true;
-				}
-			}
-			return false;
-		};
-
-		onPath[start] = 1;
-		const ok = dfs(start, 0);
-		onPath[start] = 0;
-		return ok;
-	};
-
-	for (let u = 0; u < vCount; u++) {
-		const shortestNonSelf = isTarget[u] === 1 ? dist2[u]! : dist1[u]!;
-		if (shortestNonSelf === -1) {
-			continue;
-		}
-		if (shortestNonSelf >= hops.minHops || hasResidualSimplePath(u)) {
-			matchedPaths.add(graph.docsByIndex[u]!.file.path);
-		}
-	}
-
-	return matchedPaths;
-}
+export { computeReachablePaths } from './graph-reachability';
 
 /**
  * Projects and flattens scalar values across all documents matched by `@query.<name>`
@@ -417,6 +321,8 @@ export function resolveQueryScalarValues(
 	segments: readonly string[],
 	getBacklinksForDoc?: (doc: NormalizedDocument) => readonly BacklinkRef[],
 	getTreeOrderRank?: (path: string) => number | null,
+	getProseStats?: (path: string) => ProseHierarchyStats,
+	getMentionsForDoc?: (doc: NormalizedDocument) => readonly MentionRef[],
 ): ResolvedHostScalar[] {
 	if (!matchedDocs || matchedDocs.length === 0 || segments.length === 0) return [];
 	const needsBacklinks =
@@ -428,7 +334,13 @@ export function resolveQueryScalarValues(
 			needsBacklinks && doc.backlinks === undefined
 				? { ...doc, backlinks: getBacklinksForDoc(doc) }
 				: doc;
-		const res = resolveThisReference(effectiveDoc, segments, getTreeOrderRank);
+		const res = resolveThisReference(
+			effectiveDoc,
+			segments,
+			getTreeOrderRank,
+			getProseStats,
+			getMentionsForDoc,
+		);
 		if (res.resolved) {
 			for (let j = 0; j < res.values.length; j++) {
 				out.push(res.values[j]!);
@@ -464,6 +376,7 @@ export interface GraphEvaluationContext {
 	readonly graph: VaultGraphSnapshot;
 	readonly priorQueryDocs?: ReadonlyMap<string, readonly NormalizedDocument[]> | undefined;
 	readonly getBacklinksForDoc?: ((doc: NormalizedDocument) => readonly BacklinkRef[]) | undefined;
+	readonly getMentionsForDoc?: ((doc: NormalizedDocument) => readonly MentionRef[]) | undefined;
 	readonly graphNodeCache: WeakMap<object, ReadonlySet<string>>;
 	readonly queryScalarCache: WeakMap<object, unknown>;
 }
@@ -475,11 +388,13 @@ export function createGraphEvaluationContext(
 	graph: VaultGraphSnapshot,
 	priorQueryDocs?: ReadonlyMap<string, readonly NormalizedDocument[]>,
 	getBacklinksForDoc?: (doc: NormalizedDocument) => readonly BacklinkRef[],
+	getMentionsForDoc?: (doc: NormalizedDocument) => readonly MentionRef[],
 ): GraphEvaluationContext {
 	return {
 		graph,
 		priorQueryDocs,
 		getBacklinksForDoc,
+		getMentionsForDoc,
 		graphNodeCache: new WeakMap(),
 		queryScalarCache: new WeakMap(),
 	};

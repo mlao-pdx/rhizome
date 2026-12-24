@@ -1,4 +1,5 @@
 import { compileClassifierSelector } from '../scanner/classifier-selector';
+import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '../scanner/prose-hierarchy';
 import type { UncertainSeedTuple } from '../uncertain/qmc-shuffle';
 import { isUncertainSpec, type UncertainSpec } from '../uncertain/uncertain-spec';
 import { filterOccurrencesBySelector, mergeOccurrencesCollisionValue } from './epistemic-4vl';
@@ -11,6 +12,7 @@ import { parseTemporalExpr } from './temporal';
 import {
 	EMPTY_FROZEN_ARRAY,
 	type DateInterval,
+	type MentionRef,
 	type NormalizedDocument,
 	type ObsidianPropertyType,
 } from './types';
@@ -51,8 +53,9 @@ export function isClosedWorldStringCollectionSegments(segments: readonly string[
 	}
 	return (
 		segments.length === 2 &&
-		segments[0]!.toLowerCase() === 'tasks' &&
-		segments[1]!.toLowerCase() === 'tags'
+		((segments[0]!.toLowerCase() === 'tasks' && segments[1]!.toLowerCase() === 'tags') ||
+			(segments[0]!.toLowerCase() === 'prose' && segments[1] === 'sentenceWords') ||
+			(segments[0]!.toLowerCase() === 'mentions' && segments[1] === 'path'))
 	);
 }
 
@@ -101,24 +104,35 @@ function lookupFileSegment(
 	return lookupObjectSegment(fileObj, segment);
 }
 
-function lookupRootSegment(hostDoc: NormalizedDocument, segment: string): unknown {
+const HOST_DOC_DIRECT_ROOT_KEYS: ReadonlySet<string> = new Set([
+	'file',
+	'aliases',
+	'tags',
+	'cssclasses',
+	'headings',
+	'links',
+	'embeds',
+	'blocks',
+	'tasks',
+]);
+
+function lookupRootSegment(
+	hostDoc: NormalizedDocument,
+	segment: string,
+	getProseStats?: (path: string) => ProseHierarchyStats,
+	getMentionsForDoc?: (doc: NormalizedDocument) => readonly MentionRef[],
+): unknown {
 	const key = segment.toLowerCase();
 	if (key === 'properties') return getOrBuildFrozenProperties(hostDoc);
 	if (key === 'locations') return getOrBuildFrozenLocations(hostDoc);
 	if (key === 'backlinks') return hostDoc.backlinks ?? EMPTY_FROZEN_ARRAY;
-	if (
-		key === 'file' ||
-		key === 'aliases' ||
-		key === 'tags' ||
-		key === 'cssclasses' ||
-		key === 'headings' ||
-		key === 'links' ||
-		key === 'embeds' ||
-		key === 'blocks' ||
-		key === 'tasks'
-	) {
-		return hostDoc[key];
-	}
+	if (key === 'mentions')
+		return getMentionsForDoc
+			? getMentionsForDoc(hostDoc)
+			: (hostDoc.mentions ?? EMPTY_FROZEN_ARRAY);
+	if (key === 'prose')
+		return getProseStats ? getProseStats(hostDoc.file.path) : EMPTY_PROSE_HIERARCHY_STATS;
+	if (HOST_DOC_DIRECT_ROOT_KEYS.has(key)) return hostDoc[key as keyof NormalizedDocument];
 	return undefined;
 }
 
@@ -169,6 +183,8 @@ export function resolveThisReference(
 	hostDoc: NormalizedDocument | null | undefined,
 	segments: readonly string[],
 	getTreeOrderRank?: (path: string) => number | null,
+	getProseStats?: (path: string) => ProseHierarchyStats,
+	getMentionsForDoc?: (doc: NormalizedDocument) => readonly MentionRef[],
 ): ResolvedThisReference {
 	if (!hostDoc || segments.length === 0) {
 		return { resolved: false, values: [] };
@@ -196,7 +212,7 @@ export function resolveThisReference(
 		);
 		startIndex = 2;
 	} else {
-		current = lookupRootSegment(hostDoc, firstSeg);
+		current = lookupRootSegment(hostDoc, firstSeg, getProseStats, getMentionsForDoc);
 	}
 	if (current === undefined) {
 		return { resolved: false, values: [] };
@@ -252,10 +268,6 @@ export function resolveThisReference(
 	return { resolved: true, values };
 }
 
-/**
- * Coerces a single scalar resolved from `@this.<path>` to the target `ObsidianPropertyType`
- * of an enclosing `PropertyFilterNode`.
- */
 export function coerceHostScalarForProperty(
 	val: ResolvedHostScalar,
 	propType: ObsidianPropertyType,
@@ -264,65 +276,49 @@ export function coerceHostScalarForProperty(
 ): CoercedHostPropertyTarget {
 	if (typeof val === 'object') {
 		const dom = val.spec.domain;
-		const compatible =
+		const ok =
 			(propType === 'number' && dom === 'number') ||
 			(propType === 'checkbox' && dom === 'boolean') ||
 			((propType === 'date' || propType === 'datetime') &&
 				(dom === 'date' || dom === 'datetime')) ||
 			propType === 'text' ||
 			propType === 'multitext';
-		return compatible
+		return ok
 			? { ok: true, kind: 'uncertain', spec: val.spec, seedTuple: val.seedTuple }
 			: { ok: false, raw: '~...~' };
 	}
 	const raw = String(val);
-	switch (propType) {
-		case 'number': {
-			if (typeof val === 'number') {
-				if (!Number.isFinite(val)) return { ok: false, raw };
-				return { ok: true, kind: 'number', rhsNum: val === 0 ? 0 : val };
-			}
-			if (typeof val === 'string') {
-				const trimmed = val.trim();
-				if (!STRICT_NUMBER_RE.test(trimmed)) return { ok: false, raw };
-				const num = Number(trimmed);
-				if (!Number.isFinite(num)) return { ok: false, raw };
-				return { ok: true, kind: 'number', rhsNum: num === 0 ? 0 : num };
-			}
-			return { ok: false, raw };
-		}
-		case 'checkbox': {
-			if (typeof val === 'boolean') {
-				return { ok: true, kind: 'checkbox', rhsBool: val };
-			}
-			if (typeof val === 'string') {
-				const lower = val.trim().toLowerCase();
-				if (lower === 'true' || lower === 'false') {
-					return { ok: true, kind: 'checkbox', rhsBool: lower === 'true' };
-				}
-			}
-			return { ok: false, raw };
-		}
-		case 'date':
-		case 'datetime': {
-			if (typeof val !== 'string') {
-				return { ok: false, raw };
-			}
-			const res = parseTemporalExpr(val, {
-				allowYearOnly: true,
-				allowRelative: true,
-				timeZone,
-				referenceTimeMs,
-			});
-			if (!res.ok) {
-				return { ok: false, raw };
-			}
-			return { ok: true, kind: 'temporal', rhsInterval: res.interval };
-		}
-		case 'text':
-		case 'multitext':
-			return { ok: true, kind: 'text', rhsRaw: raw, rhsLower: raw.toLowerCase() };
+	if (propType === 'number') {
+		const num =
+			typeof val === 'number'
+				? val
+				: typeof val === 'string' && STRICT_NUMBER_RE.test(val.trim())
+					? Number(val.trim())
+					: NaN;
+		return Number.isFinite(num)
+			? { ok: true, kind: 'number', rhsNum: num === 0 ? 0 : num }
+			: { ok: false, raw };
 	}
+	if (propType === 'checkbox') {
+		if (typeof val === 'boolean') return { ok: true, kind: 'checkbox', rhsBool: val };
+		const low = typeof val === 'string' ? val.trim().toLowerCase() : '';
+		return low === 'true' || low === 'false'
+			? { ok: true, kind: 'checkbox', rhsBool: low === 'true' }
+			: { ok: false, raw };
+	}
+	if (propType === 'date' || propType === 'datetime') {
+		if (typeof val !== 'string') return { ok: false, raw };
+		const res = parseTemporalExpr(val, {
+			allowYearOnly: true,
+			allowRelative: true,
+			timeZone,
+			referenceTimeMs,
+		});
+		return res.ok
+			? { ok: true, kind: 'temporal', rhsInterval: res.interval }
+			: { ok: false, raw };
+	}
+	return { ok: true, kind: 'text', rhsRaw: raw, rhsLower: raw.toLowerCase() };
 }
 
 export function coerceHostScalarForUnassignedProperty(

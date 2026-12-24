@@ -9,6 +9,8 @@ import {
 	parsedTemplateReferencesContent,
 	parsedTemplateReferencesHost,
 	parsedTemplateReferencesLocations,
+	parsedTemplateReferencesMentions,
+	parsedTemplateReferencesProse,
 	parsedTemplateReferencesSpatialTopology,
 	parsedTemplateReferencesTreeOrder,
 	type ParsedRhizomeTemplate,
@@ -41,6 +43,8 @@ export interface ResolvedCodeBlockPass1 {
 	readonly referencesTopology: boolean;
 	readonly referencesContent: boolean;
 	readonly referencesTreeOrder: boolean;
+	readonly referencesProse: boolean;
+	readonly referencesMentions: boolean;
 	readonly parseDurationMs: number;
 }
 
@@ -151,6 +155,8 @@ export async function resolveCodeBlockPass1(params: {
 					: runPass1());
 	const parseDurationMs =
 		cached !== undefined ? 0 : Math.max(0, Date.now() - params.parseStartedAt);
+	const referencesProse = parsedTemplateReferencesProse(source, base.parsed);
+	const referencesMentions = parsedTemplateReferencesMentions(source, base.parsed);
 	const parsed =
 		fenceDiagnostic !== null
 			? {
@@ -163,7 +169,7 @@ export async function resolveCodeBlockPass1(params: {
 				}
 			: base.parsed;
 
-	return { ...base, parsed, fromPath, parseDurationMs };
+	return { ...base, referencesProse, referencesMentions, parsed, fromPath, parseDurationMs };
 }
 
 export interface QuarantineRenderParams {

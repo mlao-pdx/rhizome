@@ -1,3 +1,4 @@
+import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import { deepFreeze } from '@core/cache/deep-freeze';
 import {
 	EMPTY_FROZEN_ARRAY,
@@ -113,17 +114,24 @@ export function buildVirtualNormalizedDocument(
 		resolvedConfig,
 	);
 	doc.backlinks = EMPTY_FROZEN_ARRAY;
+	doc.mentions = EMPTY_FROZEN_ARRAY;
 	return deepFreeze(doc);
 }
 
 /**
- * Projects the 11 Stage-1 `VaultQueryMatch` fields (plus non-enumerable `locations`) onto a frozen `@this` object.
+ * Projects the Stage-1 `VaultQueryMatch` fields (plus non-enumerable `locations`) onto a frozen `this` object.
  */
 export function projectHostObjectFromDocument(
 	doc: NormalizedDocument,
 	nnOrder: number | null = null,
 ): VaultQueryMatch {
-	return projectVaultQueryMatch(doc, doc.backlinks ?? EMPTY_FROZEN_ARRAY, nnOrder);
+	return projectVaultQueryMatch(
+		doc,
+		doc.backlinks ?? EMPTY_FROZEN_ARRAY,
+		nnOrder,
+		EMPTY_PROSE_HIERARCHY_STATS,
+		doc.mentions ?? EMPTY_FROZEN_ARRAY,
+	);
 }
 
 /**

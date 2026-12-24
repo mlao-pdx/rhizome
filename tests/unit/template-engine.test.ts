@@ -1475,6 +1475,14 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 						tasks: [],
 						properties: {},
 						backlinks: [],
+						prose: {
+							words: 0,
+							sentences: 0,
+							paragraphs: 0,
+							sentenceWords: [],
+							paragraphSentences: [],
+						},
+						mentions: [],
 						locations: { aliases: [], tags: [], properties: [] },
 						folders: {
 							notebookNavigator: 'Journal',

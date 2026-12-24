@@ -21,11 +21,6 @@ Obsidian terms such as note, frontmatter, alias, backlink, callout, and vault ar
 1. **`prose` (`ProseHierarchyStats` — closed-world structured prose hierarchy):**
 
    ```ts
-   export interface ProseSentenceSummary {
-   	/** Word count (>= 1) of this sentence. */
-   	readonly words: number;
-   }
-
    export interface ProseParagraphSummary {
    	/** Total words (>= 1) across all sentences in this paragraph/block. */
    	readonly words: number;
@@ -84,7 +79,7 @@ Obsidian terms such as note, frontmatter, alias, backlink, callout, and vault ar
      - `prose.words`: `'number'` (scalar `>= 0`)
      - `prose.sentences`: `'number'` (scalar `>= 0`)
      - `prose.paragraphs`: `'number'` (scalar `>= 0`)
-     - `prose.sentenceWords`: numeric array (`number[]`, supporting existential/set comparisons under Rhizome's unified operator algebra—e.g., `prose.sentenceWords > 40` matches notes containing at least one sentence longer than `40` words; `prose.sentenceWords is empty` / `prose.words == 0` matches prose-empty notes).
+     - `prose.sentenceWords`: numeric array (`number[]`, supporting existential/set comparisons under Rhizome's unified operator algebra—e.g., `prose.sentenceWords > 40` matches notes containing at least one sentence longer than `40` words; `prose.sentenceWords is null` / `prose.sentenceWords is missing` / `prose.words == 0` matches prose-empty notes).
    - **Derived ratios in Query (Principle #4 — _Harmonized Expression Grammar_):** Because `prose.words`, `prose.sentences`, and `prose.paragraphs` are crisp numbers and `/ 0` cleanly propagates `VACUOUS` (`Filter Syntax.md` §2.1, §3.5), authors express average sentence length and paragraph density directly without dedicated synthetic fields:
      - Average words per sentence: `(prose.words / prose.sentences) > 25` (evaluates cleanly to `VACUOUS`—never `Infinity` or `TRUE` under `not`—when `prose.sentences == 0`).
      - Average sentences per paragraph: `(prose.sentences / prose.paragraphs) >= 4`.
@@ -141,28 +136,32 @@ Across `{{ ... }}`, `{% if %}`, `{% assign %}`, `{% mock %}`, `{% export %}`, co
 
 ### 2.1 Why Native `Intl.Segmenter` Over `maskMarkdownNoteForProse` (Zero Third-Party NLP Dependencies)
 
-Rhizome computes `PackedProseHierarchy` (`sentenceWords` + `paragraphSentenceCounts`) in `@core/scanner` **without** bundling external NLP libraries (such as `compromise`, which adds `42–275 KB` of English-only lexicon/POS rules to `main.js`, splits English contractions like `"don't"` into `2` words contrary to author expectations and `| words`, lacks Markdown block awareness, and fails on CJK/Thai/non-English scripts):
+Rhizome computes `PackedProseHierarchy` (`sentenceWords` + `paragraphSentenceCounts`) and `ProseIndex` postings in `@core/scanner` **without** bundling external NLP libraries (such as `compromise`, which adds `42–275 KB` of English-only lexicon/POS rules to `main.js`, splits English contractions like `"don't"` into `2` words contrary to author expectations and `| words`, lacks Markdown block awareness, and fails on CJK/Thai/non-English scripts):
 
-1. **Single-pass integration with `extractNoteProse` (`src/core/scanner/prose-extractor.ts`):**
-   - `extractNoteProse(text, cache, locale?)` already runs `maskMarkdownNoteForProse(text, cache)` and `buildBlockSpans(...)` (`[startOffset, endOffset)` per logical Markdown paragraph, heading, list item, or blockquote).
-   - Extending `extractNoteProse` to segment each `blockSpan` slice with cached `Intl.Segmenter` instances (`BoundedLruMap`, defaulting to vault/app locale `resolveSafeLocale(language)` with deterministic regex fallback `FALLBACK_SENTENCE_RE` / `FALLBACK_WORD_RE` matching `segmenter-filters.ts`) computes both the 30-bit `ProseIndex` postings and `PackedProseHierarchy` in a **single pass** over `maskedText`.
-2. **Exact parity with Template `| paragraphs`, `| sentences`, and `| words`:**
-   - Words are counted via `Intl.Segmenter(locale, { granularity: 'word' })` filtering `seg.isWordLike === true` (after stripping decorative `.rhizome-icon`, `.rhizome-dist`, `.rhizome-cmp`, and `.rhizome-uncertain-inline` HTML spans to `' '` via `stripRhizomeDecorativeSpans` so rendered icons/badges contribute `0` words, while unwrapping text-carrying `.rhizome-smallcaps`, `<u>`, `.rhizome-banner`, `<center>`, and `<br>` tags per [`Formatting and Typography.md`](./Formatting%20and%20Typography.md) §1.3 so formatted text preserves exact word counts; contractions like `"don't"` and `"Spencer's"` count as `1` word; CJK/Japanese/Thai words segment accurately).
-   - Sentences are segmented within each logical `blockSpan` via `Intl.Segmenter(locale, { granularity: 'sentence' })`. Only sentences containing **`>= 1` word-like token** emit an entry into `sentenceWords` (pure punctuation, horizontal rules, or whitespace-only fragments emit `0` sentences).
-   - Paragraphs/blocks correspond to logical Markdown prose blocks from `buildBlockSpans` (each distinct paragraph, heading, list item, or contiguous blockquote block outside YAML frontmatter, fenced/indented code, math blocks, HTML blocks, thematic breaks, and `%%...%%` / `<!--...-->` comments). Only blocks containing **`>= 1` non-empty sentence** increment `paragraphs` and emit a count into `paragraphSentenceCounts`.
-   - `Uint16Array` clamping: Individual sentence word counts and single-paragraph sentence counts clamp safely at `0xffff` (`65,535`), while `ProseHierarchyStats.words` and `prose.sentences` sum in standard IEEE-754 safe integers (`number`) so even book-length single notes never overflow total word counts.
+1. **Unified single-pass `Intl.Segmenter` integration (`src/core/scanner/prose-extractor.ts`):**
+   - `extractNoteProse(text, cache, locale?)` expands context-free `` `◊ ...` `` inline expressions (pure literal expressions referencing zero `this`, `query`, `@import`, `@input`, or clock variables, preserving deterministic `(mtime, size)` IndexedDB caching while counting one-time `` `◊ "Lord Commander" | smallcaps` `` as `2` words and `` `◊ "star" | icon` `` as `0` words), runs `maskMarkdownNoteForProse`, and builds unified logical `blockSpans` shared identically between `search(...)`, `mentions`, and `prose.*`:
+     - **Prose + Search blocks (`countAsProse = true`):** Paragraphs, ATX headings (`1` block per heading), non-task list items (sub-split on internal blank lines), blockquotes and callouts (`[!type][+-]?` header token wiped, custom callout title as its own block, and `>` bodies sub-split on blank `>` separator lines), and GFM table header + body rows (`1` block per non-delimiter row, skipping `| --- |` separator rows, with unescaped cell pipes `|` breaking sentences between cells while keeping co-occurring row cells under one `blockId`).
+     - **Task blocks (`countAsProse = false`):** Task list items (`- [ ] ...` / `1. [x] ...` and indented task sub-bullets, with leading checkbox markers `[-*+] [.]`, task `(Key: Value)` metadata labels, and trailing `^block-id` anchors wiped) remain indexed in `blockSpans` / `ProseIndex` so `mentions` and `search(...)` discover character and concept references jotted inside TODO checklists, while contributing **`0` words, `0` sentences, and `0` paragraphs** to `prose.*` (`PackedProseHierarchy`).
+   - Extending `extractNoteProse` to segment each normalized `blockSpan` slice with cached `Intl.Segmenter` instances (`BoundedLruMap`, defaulting to vault/app locale `resolveSafeLocale(language)` with deterministic regex fallback `FALLBACK_SENTENCE_RE` / `FALLBACK_WORD_RE` matching `segmenter-filters.ts`) computes both the 30-bit `ProseIndex` postings and `PackedProseHierarchy` in a **single pass**:
+     - Every `seg.isWordLike === true` word segment advances `offsetInBlock` by `1` in `ProseIndex`, strips trailing English possessive suffixes (`'s`, `’s`, and plural trailing `'` / `’`) before `processProseTerm(...)` (so `"Aragorn's"` counts as `1` word slot and matches `"Aragorn"` in both `search("Aragorn")` and unlinked `mentions`, while unlocking CJK/Japanese/Thai segmentation across `search()` and `mentions`), and increments the active sentence word count when `countAsProse === true`.
+2. **CMoS math, inline property, `#tag`, HTML, & Markdown delimiter normalization:**
+   - **Math (CMoS scientific convention):** Display math blocks (`$$ ... $$`) are wiped to spaces (`0` words, treated like a figure/image). Non-empty inline math spans (`$...$`) emit **`1` word** into `prose.*` sentence/total counts while skipping `ProseIndex` term insertion so LaTeX command names (`\matrix`, `\beta`) never trigger false unlinked `mentions`.
+   - **Tags & inline properties:** Inline `#tags` (`#scene`, `#pov/alice`) are wiped out of prose word tokens (`0` words; `search(#tag)` continues matching via `NormalizedDocument.locations.tags` against `blockSpans`). Hidden metadata (`%%.k:: v%%`, `%%!k:: v%%`, `PositionMarkers`, `%%~k::%%`...`%%%%` wrappers, and hidden Dataview `(key::` keys + closing `)`) is wiped (`0` words), whereas visible plain-text carriers (`bare` `- key:: value`, `pair` `~` values, and visible Dataview `[key:: value]`) are counted normally. Trailing `^block-id` anchors and bare `https://...` URLs are wiped.
+   - **HTML & inline Markdown formatting:** Decorative `.rhizome-icon`, `.rhizome-dist`, `.rhizome-cmp`, `.rhizome-uncertain-inline`, `<svg>`, `<style>`, and `<script>` subtrees strip to `' '` (`0` words); remaining inline `<tag ...>` / `</tag>` syntax strips to `' '` while preserving inner text (`<u>`, `.rhizome-smallcaps`, `.rhizome-banner`, `<center>`, `<br>`); and non-block Markdown formatting delimiters (`==` + optional leading `{🔴,🟠,🟡,🟢,🔵,🟣}`, `**`, `*`, `__`, flanking `_`, `~~`, and punctuation `\` escapes) are stripped without breaking interior `snake_case` underscores so `_italic_` and `un*believable*` segment cleanly as single words.
+   - **Sentence & paragraph emission:** Sentences are segmented within each `countAsProse` block via `Intl.Segmenter(locale, { granularity: 'sentence' })`. Only sentences containing **`>= 1` word** emit an entry into `sentenceWords`, and only blocks containing **`>= 1` non-empty sentence** increment `paragraphs` and emit a count into `paragraphSentenceCounts`.
+   - **`Uint16Array` clamping & digest folding:** Individual sentence word counts and single-paragraph sentence counts clamp safely at `0xffff` (`65,535`), while `ProseHierarchyStats.words` and `prose.sentences` sum in standard IEEE-754 safe integers (`number`). `ExtractedNoteProse.proseDigest` (`xxhash64`) folds the resolved locale tag, `sentenceWords`, and `paragraphSentenceCounts`.
 
-### 2.2 WikiLink Target Masking (`[[target|alias]]` & `![[embed]]`)
+### 2.2 WikiLink Target & Embed Masking (`[[target|alias]]`, `![[embed]]`, & `![alt](url)`)
 
 To ensure both `prose` word counts and `ProseIndex` (`search(...)` and `mentions`) reflect **visible prose text** rather than hidden file paths or embedded asset filenames:
 
-1. **Piped WikiLinks (`[[Folder/Target Note|Visible Label]]`):**
-   - `maskInlineConstructsAndLinks` (`src/core/scanner/prose-masker.ts`) wipes the hidden target prefix `[[Folder/Target Note|` to spaces (preserving newlines and UTF-16 offsets) and wipes closing `]]`, leaving **only** `Visible Label` in `maskedText`.
+1. **Piped WikiLinks (`[[Folder/Target Note|Visible Label]]` & table-escaped `[[Folder/Target Note\|Visible Label]]`):**
+   - `maskInlineConstructsAndLinks` (`src/core/scanner/prose-masker.ts`) wipes the hidden target prefix `[[Folder/Target Note|` (or `\|`) and closing `]]` to spaces (preserving newlines and UTF-16 offsets), leaving **only** `Visible Label` in `maskedText`.
    - _Why this matters for both counts and `mentions`:_ Writing `[[Characters/Lord of the Rings/Aragorn|Strider]]` counts as **1 visible prose word** (`"Strider"`), not 6 path words, and prevents `"Lord"` / `"Rings"` in a hidden link path from triggering false unlinked mentions! Meanwhile, because Obsidian records `Aragorn.md` in `MetadataCache.resolvedLinks`, `BacklinkIndex` still marks the source note as already linked to `Aragorn.md`, suppressing `Aragorn` (and its alias `"Strider"`) from unlinked `mentions`.
-2. **Unpiped WikiLinks (`[[Target Note#Heading]]` / `[[Folder/Target Note]]`):**
-   - Wipes `[[` and `]]` delimiters; if a `#subpath` is present without `|`, keeps the visible text Obsidian displays (`Target Note Heading`) while `BacklinkIndex` excludes the resolved target from unlinked `mentions`.
-3. **Media/Note Embeds (`![[image.png|400]]`, `![[Note#Section]]`):**
-   - Wipes `![[...]]` embed syntax in `maskInlineConstructsAndLinks` so raw image filenames (`![[diagram_v2_final.png|600]]`) neither inflate prose word counts nor pollute `ProseIndex` / `mentions`.
+2. **Unpiped WikiLinks (`[[Target Note#Heading]]` / `[[Target Note#^blockid]]` / `[[Folder/Target Note]]`):**
+   - Wipes `[[` and `]]` delimiters (plus `#^blockid` suffixes on unpiped block links); if a `#Heading` subpath is present without `|`, keeps the visible text Obsidian displays (`Target Note Heading`) while `BacklinkIndex` excludes the resolved target from unlinked `mentions`.
+3. **Media/Note Embeds (`![[image.png|400]]`, `![[Note#Section]]`, `![alt](image.png)`):**
+   - Wipes `![[...]]` and `![...](...)` embed syntax in `maskInlineConstructsAndLinks` so embedded assets and transclusions neither inflate prose word counts nor pollute `ProseIndex` / `mentions`.
 
 ---
 
@@ -188,10 +187,10 @@ flowchart LR
 
 For any target `QueryEligibleNote` $T$, its candidate mention surfaces are `[T.file.basename, ...T.aliases]` (deduplicated case-insensitively after NFC + `.trim()`):
 
-1. **Case-insensitive whole-word phrase tokenization:**
-   - Each surface string is tokenized using `ProseIndex`'s exact word boundary rules (`PROSE_WORD_RE = /[\p{L}\p{N}]+/gu` + `processProseTerm`, treating `*` as punctuation rather than a wildcard so note titles containing literal asterisks never run prefix scans).
-   - Matching is **case-insensitive** and **whole-word** within a single logical prose block (`blockId`):
-     - A note titled `"Cat"` matches `"cat"`, `"Cat"`, and `"Cat's"` (`"s"` is a 1-char possessive suffix), and **never** matches `"Category"`, `"scatter"`, or `"concatenate"`.
+1. **Case-insensitive whole-word phrase tokenization (`Intl.Segmenter` + possessive stemming):**
+   - Each surface string is tokenized using `ProseIndex`'s exact `Intl.Segmenter(locale, { granularity: 'word' })` word boundary rules (`isWordLike === true`, stripping trailing `'s` / `’s` and plural trailing `'` / `’` possessives before `processProseTerm`, and treating `*` as punctuation rather than a wildcard so note titles containing literal asterisks never run prefix scans).
+   - Matching is **case-insensitive** and **whole-word** within a single logical block (`blockId`, including task list items so character/concept references inside TODO checklists surface in `mentions`):
+     - A note titled `"Cat"` matches `"cat"`, `"Cat"`, and `"Cat's"` (`'s` stemmed onto the same single word slot), and **never** matches `"Category"`, `"scatter"`, or `"concatenate"`.
      - Multi-word titles and aliases (`"Project Atlas"`, `"Lord of the Rings"`) require all indexed content tokens to appear at their exact relative word-slot offsets (`off - delta`) inside the **same** paragraph/list/heading block (`unpackProseBlockId`), matching `ProseIndex` phrase semantics.
 2. **Minimum specificity & stopword noise guard:**
    - Surfaces that yield **zero** indexed content tokens in `ProseIndex`—such as empty strings, pure punctuation, single-character aliases (`"X"`), pure decimal numbers (`"1984"`, `"42"`), or closed-class English stopword-only titles (`"It"`, `"Us"`, `"Her"`, `"The Who"`)—cannot be resolved via `ProseIndex` without scanning raw vault files or flooding every note in the vault with stopword noise, and therefore match `0` unlinked mentions.

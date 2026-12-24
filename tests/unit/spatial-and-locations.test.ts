@@ -167,6 +167,8 @@ describe('Stage-1/2 lean payload, sandbox hardening, .locations, | inside, & | e
 			'tasks',
 			'properties',
 			'backlinks',
+			'prose',
+			'mentions',
 		]);
 		expect(emptyMatch.properties).toBe(EMPTY_FROZEN_RECORD);
 		expect(emptyMatch.locations).toBe(EMPTY_FROZEN_LOCATIONS);

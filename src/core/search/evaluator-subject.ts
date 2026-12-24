@@ -1,3 +1,4 @@
+import { EMPTY_PROSE_HIERARCHY_STATS } from '../scanner/prose-hierarchy';
 import { getObjectCollectionItems } from './collection-schema';
 import {
 	evalClosedWorldCollectionEpistemic,
@@ -78,6 +79,9 @@ export function evaluateGraphMatchedSet(
 					graphCtx.getBacklinksForDoc
 						? graphCtx.getBacklinksForDoc(cand)
 						: (cand.backlinks ?? []),
+				...(graphCtx.getMentionsForDoc !== undefined
+					? { mentions: () => graphCtx.getMentionsForDoc!(cand) }
+					: {}),
 				graphContext: graphCtx,
 				...(parentCtx?.proseIndex !== undefined
 					? { proseIndex: parentCtx.proseIndex }
@@ -90,6 +94,9 @@ export function evaluateGraphMatchedSet(
 					: {}),
 				...(parentCtx?.getTreeOrderRank !== undefined
 					? { getTreeOrderRank: parentCtx.getTreeOrderRank }
+					: {}),
+				...(parentCtx?.getProseStats !== undefined
+					? { getProseStats: parentCtx.getProseStats }
 					: {}),
 			};
 			if (matchesWhereBoundary(evalNode(cand, target.root, plan, candCtx, null, memo))) {
@@ -166,9 +173,29 @@ export function evalBareOrEpistemicSubject4VL(
 	}
 
 	if (subject.kind === 'object_collection') {
-		const items = getObjectCollectionItems(doc, subject.collection, ctx?.backlinks);
+		const items = getObjectCollectionItems(
+			doc,
+			subject.collection,
+			ctx?.backlinks,
+			ctx?.mentions,
+		);
 		if (mode.kind === 'bare') return fromBoolean2VL(items.length > 0);
 		return evalClosedWorldCollectionEpistemic(items.length, mode.state, mode.negated);
+	}
+
+	if (subject.kind === 'prose_field') {
+		const stats = ctx?.getProseStats?.(doc.file.path) ?? EMPTY_PROSE_HIERARCHY_STATS;
+		if (subject.field === 'sentenceWords') {
+			if (mode.kind === 'bare') return fromBoolean2VL(stats.sentenceWords.length > 0);
+			return evalClosedWorldCollectionEpistemic(
+				stats.sentenceWords.length,
+				mode.state,
+				mode.negated,
+			);
+		}
+		const n = stats[subject.field];
+		if (mode.kind === 'bare') return fromBoolean2VL(n !== 0);
+		return evalRuntimeValueEpistemic(n, true, mode.state, mode.negated);
 	}
 
 	if (subject.kind === 'string_collection') {
@@ -189,7 +216,12 @@ export function evalBareOrEpistemicSubject4VL(
 	}
 
 	if (subject.kind === 'collection_field') {
-		const items = getObjectCollectionItems(doc, subject.collection, ctx?.backlinks);
+		const items = getObjectCollectionItems(
+			doc,
+			subject.collection,
+			ctx?.backlinks,
+			ctx?.mentions,
+		);
 		const nonNullEntries: TypedPropertyValue[] = [];
 		for (let i = 0; i < items.length; i++) {
 			const it = items[i]!;

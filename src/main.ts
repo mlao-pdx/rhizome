@@ -61,7 +61,6 @@ export default class RhizomePlugin extends Plugin {
 	get unloadSignal(): AbortSignal | null {
 		return this.unloadAbortController?.signal ?? null;
 	}
-
 	get capabilityStore() {
 		return this.indexCoordinator?.capabilityStore;
 	}
@@ -71,7 +70,9 @@ export default class RhizomePlugin extends Plugin {
 	get treeOrderIndex() {
 		return this.indexCoordinator.treeOrderIndex;
 	}
-
+	get mentionIndex() {
+		return this.indexCoordinator?.mentionIndex;
+	}
 	get isUnloaded(): boolean {
 		return this.unloadAbortController?.signal.aborted === true;
 	}
@@ -238,12 +239,12 @@ export default class RhizomePlugin extends Plugin {
 			propertyTypeStore: this.propertyTypeStore,
 			exportValueCache: this.exportValueCache,
 			treeOrderIndex: this.treeOrderIndex,
-			isIgnoredFile: (file) => this.isIgnoredNote(file),
+			mentionIndex: this.mentionIndex,
+			isIgnoredFile: (f) => this.isIgnoredNote(f),
 		};
 		const result = await runVaultQuery(this.app, queries, enriched, this.loggerAdapter);
-		if (onUpdate || typeof options?.onReset === 'function') {
+		if (onUpdate || typeof options?.onReset === 'function')
 			this.activeQueryRoster?.register(queries, enriched, result, onUpdate);
-		}
 		return result;
 	}
 }

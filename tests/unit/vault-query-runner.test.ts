@@ -274,6 +274,8 @@ describe('runVaultQuery', () => {
 			'tasks',
 			'properties',
 			'backlinks',
+			'prose',
+			'mentions',
 		]);
 		expect('aliasLocations' in match).toBe(false);
 		expect('tagLocations' in match).toBe(false);

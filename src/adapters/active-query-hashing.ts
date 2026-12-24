@@ -4,6 +4,7 @@ import {
 	getMatchDocument,
 	type NormalizedDocument,
 	type PropertyTypeRegistry,
+	rawQueryPlane2Usage,
 	rawQueryUsesTreeOrder,
 } from '@core/search';
 import { HOST_QUERY_KEY } from '@core/templates';
@@ -20,12 +21,18 @@ function computeMatchDigestFromCore(
 	includeLocations: boolean,
 	includeTopology: boolean,
 	includeTreeOrder: boolean,
+	includeProse: boolean,
+	includeMentions: boolean,
 	doc: NormalizedDocument | undefined,
 ): Digest64 {
 	const acc = new XxHash64Accumulator();
 	acc.updateTag(
 		0x30,
-		(includeLocations ? 1 : 0) | (includeTopology ? 2 : 0) | (includeTreeOrder ? 4 : 0),
+		(includeLocations ? 1 : 0) |
+			(includeTopology ? 2 : 0) |
+			(includeTreeOrder ? 4 : 0) |
+			(includeProse ? 8 : 0) |
+			(includeMentions ? 16 : 0),
 	);
 	acc.updateU32(coreDigest.hi);
 	acc.updateU32(coreDigest.lo);
@@ -53,6 +60,26 @@ function computeMatchDigestFromCore(
 	if (includeTreeOrder) {
 		acc.updateValue(match.file.nnOrder);
 	}
+	if (includeProse && match.prose) {
+		acc.updateNumber(match.prose.words);
+		acc.updateNumber(match.prose.sentences);
+		acc.updateNumber(match.prose.paragraphs);
+		if (match.prose.sentences > 0) {
+			const sw = match.prose.sentenceWords;
+			acc.updateTag(0x55, sw.length);
+			for (let i = 0; i < sw.length; i++) acc.updateU32(sw[i]!);
+			const ps = match.prose.paragraphSentences;
+			acc.updateTag(0x56, ps.length);
+			for (let i = 0; i < ps.length; i++) acc.updateU32(ps[i]!.sentences);
+		}
+	}
+	if (includeMentions) {
+		const mRefs = match.mentions;
+		acc.updateTag(0x57, mRefs.length);
+		for (let i = 0; i < mRefs.length; i++) {
+			acc.updateString(mRefs[i]!.path);
+		}
+	}
 	return acc.digest();
 }
 
@@ -65,15 +92,21 @@ export function getMatchDigest(
 	includeLocations: boolean = false,
 	includeTopology: boolean = false,
 	includeTreeOrder: boolean = false,
+	includeProse: boolean = false,
+	includeMentions: boolean = false,
 ): Digest64 {
 	const slotIdx =
-		(includeLocations ? 1 : 0) | (includeTopology ? 2 : 0) | (includeTreeOrder ? 4 : 0);
+		(includeLocations ? 1 : 0) |
+		(includeTopology ? 2 : 0) |
+		(includeTreeOrder ? 4 : 0) |
+		(includeProse ? 8 : 0) |
+		(includeMentions ? 16 : 0);
 	let slots = matchDigestCache.get(match);
 	if (slots !== undefined) {
 		const hit = slots[slotIdx];
 		if (hit !== undefined) return hit;
 	} else {
-		slots = new Array<Digest64 | undefined>(8);
+		slots = new Array<Digest64 | undefined>(32);
 		matchDigestCache.set(match, slots);
 	}
 
@@ -99,6 +132,8 @@ export function getMatchDigest(
 		includeLocations,
 		includeTopology,
 		includeTreeOrder,
+		includeProse,
+		includeMentions,
 		doc,
 	);
 	slots[slotIdx] = digest;
@@ -109,6 +144,8 @@ export interface HashVaultQueryMatchOptions {
 	readonly includeLocations?: boolean | undefined;
 	readonly includeTopology?: boolean | undefined;
 	readonly includeTreeOrder?: boolean | undefined;
+	readonly includeProse?: boolean | undefined;
+	readonly includeMentions?: boolean | undefined;
 }
 
 /**
@@ -123,6 +160,8 @@ export function hashVaultQueryMatch(
 		options?.includeLocations === true,
 		options?.includeTopology === true,
 		options?.includeTreeOrder === true,
+		options?.includeProse === true,
+		options?.includeMentions === true,
 	).hex;
 }
 
@@ -132,6 +171,8 @@ export interface HashVaultQueryResultOptions {
 	readonly includeLocations?: boolean | undefined;
 	readonly includeTopology?: boolean | undefined;
 	readonly includeTreeOrder?: boolean | undefined;
+	readonly includeProse?: boolean | undefined;
+	readonly includeMentions?: boolean | undefined;
 	readonly headingLevel?: number | undefined;
 }
 
@@ -146,6 +187,8 @@ export function hashVaultQueryResult(
 	const includeLocations = options?.includeLocations === true;
 	const includeTopology = options?.includeTopology === true;
 	const includeTreeOrder = options?.includeTreeOrder === true;
+	const includeProse = options?.includeProse === true;
+	const includeMentions = options?.includeMentions === true;
 	const acc = new XxHash64Accumulator();
 	const keys = Object.keys(result)
 		.filter((k) => includeHost || k !== HOST_QUERY_KEY)
@@ -166,6 +209,8 @@ export function hashVaultQueryResult(
 				includeLocations,
 				includeTopology,
 				includeTreeOrder,
+				includeProse,
+				includeMentions,
 			);
 			acc.updateU32(d.hi);
 			acc.updateU32(d.lo);
@@ -212,6 +257,8 @@ export interface ActiveSubscription {
 	readonly groupKey: string;
 	readonly usesProseSearch: boolean;
 	readonly usesTreeOrder: boolean;
+	readonly usesProse: boolean;
+	readonly usesMentions: boolean;
 	readonly entries: ReadonlyArray<readonly [string, string]>;
 	readonly timeZone: string | undefined;
 	readonly propertyTypes: PropertyTypeRegistry | undefined;
@@ -250,9 +297,28 @@ export function entriesReferenceProseSearch(
 	entries: ReadonlyArray<readonly [string, string]>,
 ): boolean {
 	for (let i = 0; i < entries.length; i++) {
-		if (PROSE_SEARCH_MENTION_RE.test(entries[i]![1])) {
-			return true;
-		}
+		const q = entries[i]![1];
+		if (PROSE_SEARCH_MENTION_RE.test(q)) return true;
+		const p2 = rawQueryPlane2Usage(q);
+		if (p2.usesProse || p2.usesMentions) return true;
+	}
+	return false;
+}
+
+export function entriesReferenceProseHierarchy(
+	entries: ReadonlyArray<readonly [string, string]>,
+): boolean {
+	for (let i = 0; i < entries.length; i++) {
+		if (rawQueryPlane2Usage(entries[i]![1]).usesProse) return true;
+	}
+	return false;
+}
+
+export function entriesReferenceMentions(
+	entries: ReadonlyArray<readonly [string, string]>,
+): boolean {
+	for (let i = 0; i < entries.length; i++) {
+		if (rawQueryPlane2Usage(entries[i]![1]).usesMentions) return true;
 	}
 	return false;
 }
@@ -273,11 +339,12 @@ export function buildConfigGroupKey(
 	propertyTypes: PropertyTypeRegistry | undefined,
 	usesProseSearch: boolean,
 	usesTreeOrder: boolean = false,
+	usesMentions: boolean = false,
 ): string {
 	const resolvedTz = timeZone !== undefined ? timeZone : resolveDefaultTimeZone();
 	const acc = new XxHash64Accumulator();
 	acc.updateString(resolvedTz);
 	acc.updateValue(propertyTypes ?? null);
-	acc.updateU32((usesProseSearch ? 1 : 0) | (usesTreeOrder ? 2 : 0));
+	acc.updateU32((usesProseSearch ? 1 : 0) | (usesTreeOrder ? 2 : 0) | (usesMentions ? 4 : 0));
 	return acc.digest().hex;
 }

@@ -59,6 +59,8 @@ function isCollectionSubjectPlan(subj: CompiledSubjectPlan): boolean {
 			return subj.propType === 'multitext';
 		case 'file_field':
 			return false;
+		case 'prose_field':
+			return subj.field === 'sentenceWords';
 	}
 }
 
@@ -78,6 +80,7 @@ function buildOperandShape(
 	);
 	const isCollection = Boolean(
 		(expr.tier === 1 && expr.isCollection) ||
+		(expr.kind === 'this_dynamic_plane2' && expr.isCollection) ||
 		(expr.kind === 'subject' && isCollectionSubjectPlan(expr.subject)),
 	);
 	return {

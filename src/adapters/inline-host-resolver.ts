@@ -1,7 +1,9 @@
 import { type App, getLanguage, normalizePath, type TFile } from 'obsidian';
+import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '@core/scanner';
 import {
 	hasInternalRhizomeFlag,
 	INTERNAL_RHIZOME_CODES,
+	type MentionRef,
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
 	type ResolvedEngineConfig,
@@ -13,6 +15,16 @@ import { hashVaultQueryMatch } from './active-query-roster';
 import { copyWithBacklinks, type BacklinkIndex } from './backlink-index';
 import { resolveObsidianPlatformFlags } from './codeblock-lifecycle';
 import { buildFallbackConfig } from './codemirror/rhizome-analysis-cache';
+import {
+	type ActiveInlineSubscriber,
+	bucketHasActiveSubscriberWith,
+	createEmptyPathBucket,
+	dispatchProseChangedToBuckets,
+	evaluateAndFireBucketChanges,
+	fireBucketSubscribers,
+	migratePathBucketOnRename,
+	type PathSubscriberBucket,
+} from './inline-host-buckets';
 import { logDeduplicatedInlineWarning } from './inline-import-coordinator';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import { computeHeadingStructureKey, InlineTaskDependencyTracker } from './task-reactive-helpers';
@@ -23,38 +35,21 @@ import {
 	type VaultQueryMatch,
 } from './vault-query-runner';
 
-/** Resolved O(1) host-note snapshot and digest for inline `◊ ...` evaluation. */
 export interface ResolvedInlineHost {
 	readonly hostMatch: VaultQueryMatch | null;
 	readonly revisionHash: string;
 	readonly treeOrderRevisionHash: string;
+	readonly proseRevisionHash: string;
+	readonly mentionsRevisionHash: string;
 	readonly headingStructureKey: string;
 }
 
-/**
- * Listener callbacks registered via `InlineHostResolver.subscribe`.
- */
 export interface InlineHostSubscriptionHandlers {
 	readonly onChange: () => void;
 	readonly onRename?: ((newPath: string) => void) | undefined;
 	readonly usesTreeOrder?: boolean | undefined;
-}
-
-interface ActiveInlineSubscriber {
-	readonly id: number;
-	path: string;
-	readonly usesTreeOrder: boolean;
-	readonly onChange: () => void;
-	readonly onRename: ((newPath: string) => void) | undefined;
-	readonly signal: AbortSignal | undefined;
-	readonly onAbort: () => void;
-}
-
-interface PathSubscriberBucket {
-	readonly subs: Set<ActiveInlineSubscriber>;
-	lastRevisionHash: string;
-	lastTreeOrderRevisionHash: string;
-	lastHeadingStructureKey: string;
+	readonly usesProse?: boolean | undefined;
+	readonly usesMentions?: boolean | undefined;
 }
 
 function unresolvedInlineHost(status: string): ResolvedInlineHost {
@@ -62,6 +57,8 @@ function unresolvedInlineHost(status: string): ResolvedInlineHost {
 		hostMatch: null,
 		revisionHash: status,
 		treeOrderRevisionHash: status,
+		proseRevisionHash: status,
+		mentionsRevisionHash: status,
 		headingStructureKey: '',
 	};
 }
@@ -69,6 +66,10 @@ function unresolvedInlineHost(status: string): ResolvedInlineHost {
 interface MemoizedHostEntry {
 	readonly doc: NormalizedDocument;
 	readonly projectionRevision: number;
+	readonly proseRevision: number;
+	readonly docMutationRevision: number;
+	readonly hasProse: boolean;
+	readonly hasMentions: boolean;
 	readonly headingStructureKey: string;
 	readonly nnOrder: number | null;
 	readonly resolved: ResolvedInlineHost;
@@ -99,30 +100,31 @@ export class InlineHostResolver {
 		private readonly iconPort?: IconPort,
 		private readonly propertyTypeStore?: VaultPropertyTypeStore,
 		private treeOrderIndex?: import('./vault-tree-order-index').VaultTreeOrderIndex,
+		private mentionIndex?: import('./mention-index').MentionIndex,
 	) {}
 
 	setTreeOrderIndex(index: import('./vault-tree-order-index').VaultTreeOrderIndex): void {
 		this.treeOrderIndex = index;
 	}
+	setMentionIndex(index: import('./mention-index').MentionIndex): void {
+		this.mentionIndex = index;
+	}
 	notifyTreeOrderChanged(): void {
 		for (const [path, bucket] of [...this.bucketsByPath.entries()]) {
-			let anyTreeSub = false;
-			for (const sub of bucket.subs) {
-				if (!sub.signal?.aborted && sub.usesTreeOrder) {
-					anyTreeSub = true;
-					break;
-				}
+			if (bucketHasActiveSubscriberWith(bucket, (s) => s.usesTreeOrder)) {
+				this.checkBucketForChanges(path, bucket);
 			}
-			if (anyTreeSub) this.checkBucketForChanges(path, bucket);
 		}
 	}
+	notifyProseChanged(changedPaths?: string | ReadonlySet<string>): void {
+		dispatchProseChangedToBuckets(this.bucketsByPath, this.memoByPath, changedPaths, (p, b) =>
+			this.checkBucketForChanges(p, b),
+		);
+	}
 
-	/** Number of distinct normalized `sourcePath` buckets with active inline subscribers. */
 	get activePathCount(): number {
 		return this.bucketsByPath.size;
 	}
-
-	/** Returns `true` when `path` currently has at least one active inline subscriber. */
 	hasActivePath(path: string): boolean {
 		return (
 			typeof path === 'string' &&
@@ -130,14 +132,10 @@ export class InlineHostResolver {
 			this.bucketsByPath.has(normalizePath(path))
 		);
 	}
-
-	/** Invalidates memoized inline host snapshots and re-evaluates active hosts on `types.json` change. */
 	notifyPropertyTypesChanged(): void {
 		this.memoByPath.clear();
 		this.loggedWarningsByPath.clear();
-		if (this.bucketsByPath.size > 0) {
-			this.checkAllBucketsForChanges();
-		}
+		if (this.bucketsByPath.size > 0) this.checkAllBucketsForChanges();
 	}
 
 	private getEngineConfig(): ResolvedEngineConfig {
@@ -238,13 +236,25 @@ export class InlineHostResolver {
 		}
 
 		const projectionRev = this.backlinkIndex?.projectionRevision ?? 0;
+		const proseRev = this.documentCache?.bodyScanner?.proseRevision ?? 0;
+		const docMutationRev = this.documentCache?.mutationRevision ?? 0;
 		const headingStructureKey = computeHeadingStructureKey(cache?.headings);
 		const nnOrder = this.treeOrderIndex?.getRank(baseDoc.file.path) ?? null;
+		const activeBucket = this.bucketsByPath.get(normalized);
+		const bucketNeedsMentions = bucketHasActiveSubscriberWith(
+			activeBucket,
+			(s) => s.usesMentions,
+		);
+		const bucketNeedsProse =
+			bucketNeedsMentions || bucketHasActiveSubscriberWith(activeBucket, (s) => s.usesProse);
 		const memo = this.memoByPath.get(normalized);
 		if (
 			memo !== undefined &&
 			memo.doc === baseDoc &&
 			memo.projectionRevision === projectionRev &&
+			(!bucketNeedsProse || (memo.hasProse && memo.proseRevision === proseRev)) &&
+			(!bucketNeedsMentions ||
+				(memo.hasMentions && memo.docMutationRevision === docMutationRev)) &&
 			memo.headingStructureKey === headingStructureKey &&
 			memo.nnOrder === nnOrder
 		) {
@@ -261,13 +271,34 @@ export class InlineHostResolver {
 			this.backlinkIndex !== undefined
 				? copyWithBacklinks(baseDoc, this.backlinkIndex.snapshot(), file, isIgnored)
 				: baseDoc;
-		const hostMatch = toVaultQueryMatch(docWithBacklinks, undefined, nnOrder);
+		const proseStats: ProseHierarchyStats = bucketNeedsProse
+			? (this.documentCache?.bodyScanner?.getProseStats(baseDoc.file.path) ??
+				EMPTY_PROSE_HIERARCHY_STATS)
+			: EMPTY_PROSE_HIERARCHY_STATS;
+		const mentions: readonly MentionRef[] | undefined = bucketNeedsMentions
+			? this.mentionIndex?.getMentionsForTarget(docWithBacklinks)
+			: undefined;
+		const hostMatch = toVaultQueryMatch(
+			docWithBacklinks,
+			undefined,
+			nnOrder,
+			proseStats,
+			mentions,
+		);
 		const revisionHash = hashVaultQueryMatch(hostMatch);
 		const treeOrderRevisionHash = hashVaultQueryMatch(hostMatch, { includeTreeOrder: true });
+		const proseRevisionHash = bucketNeedsProse
+			? hashVaultQueryMatch(hostMatch, { includeProse: true })
+			: revisionHash;
+		const mentionsRevisionHash = bucketNeedsMentions
+			? hashVaultQueryMatch(hostMatch, { includeProse: true, includeMentions: true })
+			: proseRevisionHash;
 		const resolved: ResolvedInlineHost = Object.freeze({
 			hostMatch,
 			revisionHash,
 			treeOrderRevisionHash,
+			proseRevisionHash,
+			mentionsRevisionHash,
 			headingStructureKey,
 		});
 		if (this.memoByPath.size >= 64 && !this.memoByPath.has(normalized)) {
@@ -277,6 +308,10 @@ export class InlineHostResolver {
 		this.memoByPath.set(normalized, {
 			doc: baseDoc,
 			projectionRevision: projectionRev,
+			proseRevision: proseRev,
+			docMutationRevision: docMutationRev,
+			hasProse: bucketNeedsProse,
+			hasMentions: bucketNeedsMentions,
 			headingStructureKey,
 			nnOrder,
 			resolved,
@@ -294,28 +329,47 @@ export class InlineHostResolver {
 			return () => {};
 		}
 		const normalized = normalizePath(sourcePath);
-		const initial = this.resolveSync(normalized);
-		let bucket = this.bucketsByPath.get(normalized);
-		if (!bucket) {
-			bucket = {
-				subs: new Set(),
-				lastRevisionHash: initial.revisionHash,
-				lastTreeOrderRevisionHash: initial.treeOrderRevisionHash,
-				lastHeadingStructureKey: initial.headingStructureKey,
-			};
-			this.bucketsByPath.set(normalized, bucket);
+		const needsProsePlane = handlers.usesProse === true || handlers.usesMentions === true;
+		if (
+			needsProsePlane &&
+			this.documentCache?.bodyScanner &&
+			!this.documentCache.bodyScanner.isProseHydrated
+		) {
+			void this.documentCache.bodyScanner.ensureProseIndexReady().then(() => {
+				if (!signal?.aborted) this.notifyProseChanged(normalized);
+			});
 		}
-
 		const sub: ActiveInlineSubscriber = {
 			id: this.nextSubId++,
 			path: normalized,
 			usesTreeOrder: handlers.usesTreeOrder === true,
+			usesProse: handlers.usesProse === true,
+			usesMentions: handlers.usesMentions === true,
 			onChange: handlers.onChange,
 			onRename: handlers.onRename,
 			signal,
 			onAbort: () => this.unsubscribeInternal(sub),
 		};
+		let bucket = this.bucketsByPath.get(normalized);
+		if (!bucket) {
+			bucket = createEmptyPathBucket();
+			this.bucketsByPath.set(normalized, bucket);
+		}
+		const wasEmpty = bucket.subs.size === 0;
 		bucket.subs.add(sub);
+		const initial = this.resolveSync(normalized);
+		if (wasEmpty) {
+			Object.assign(bucket, {
+				lastRevisionHash: initial.revisionHash,
+				lastTreeOrderRevisionHash: initial.treeOrderRevisionHash,
+				lastProseRevisionHash: initial.proseRevisionHash,
+				lastMentionsRevisionHash: initial.mentionsRevisionHash,
+				lastHeadingStructureKey: initial.headingStructureKey,
+			});
+		} else {
+			if (sub.usesProse) bucket.lastProseRevisionHash = initial.proseRevisionHash;
+			if (sub.usesMentions) bucket.lastMentionsRevisionHash = initial.mentionsRevisionHash;
+		}
 		signal?.addEventListener('abort', sub.onAbort, { once: true });
 
 		return () => {
@@ -354,6 +408,12 @@ export class InlineHostResolver {
 		}
 		const directBucket = this.bucketsByPath.get(normalized);
 		if (directBucket) this.checkBucketForChanges(normalized, directBucket);
+		for (const [bPath, b] of [...this.bucketsByPath.entries()]) {
+			if (bPath !== normalized && bucketHasActiveSubscriberWith(b, (s) => s.usesMentions)) {
+				this.memoByPath.delete(bPath);
+				this.checkBucketForChanges(bPath, b);
+			}
+		}
 	}
 
 	/** Notifies subscribed inline host buckets whose expressions consulted any of `affectedIds`. */
@@ -362,7 +422,7 @@ export class InlineHostResolver {
 			const bucket = this.bucketsByPath.get(hostPath);
 			if (bucket) {
 				this.taskDeps.clearPath(hostPath);
-				this.fireBucketSubscribers(hostPath, bucket);
+				fireBucketSubscribers(this.bucketsByPath, this.taskDeps, hostPath, bucket);
 			}
 		}
 	}
@@ -384,31 +444,7 @@ export class InlineHostResolver {
 		this.memoByPath.delete(normOld);
 		this.memoByPath.delete(normNew);
 		this.backlinkDirty = true;
-
-		const oldBucket = this.bucketsByPath.get(normOld);
-		if (oldBucket && normOld !== normNew) {
-			this.bucketsByPath.delete(normOld);
-			let targetBucket = this.bucketsByPath.get(normNew);
-			if (!targetBucket) {
-				targetBucket = {
-					subs: new Set(),
-					lastRevisionHash: '',
-					lastTreeOrderRevisionHash: '',
-					lastHeadingStructureKey: '',
-				};
-				this.bucketsByPath.set(normNew, targetBucket);
-			}
-			for (const sub of [...oldBucket.subs]) {
-				if (sub.signal?.aborted) continue;
-				sub.path = normNew;
-				targetBucket.subs.add(sub);
-				try {
-					sub.onRename?.(normNew);
-				} catch {
-					// Ignore subscriber error during rename notification
-				}
-			}
-		}
+		migratePathBucketOnRename(this.bucketsByPath, normOld, normNew);
 		if (this.bucketsByPath.size > 0) this.checkAllBucketsForChanges();
 	}
 
@@ -480,55 +516,15 @@ export class InlineHostResolver {
 		}
 	}
 
-	private fireBucketSubscribers(
-		path: string,
-		bucket: PathSubscriberBucket,
-		treeOrderOnly = false,
-	): void {
-		for (const sub of [...bucket.subs]) {
-			if (sub.signal?.aborted) bucket.subs.delete(sub);
-		}
-		if (bucket.subs.size === 0) {
-			this.bucketsByPath.delete(path);
-			this.taskDeps.clearPath(path);
-			return;
-		}
-		for (const sub of [...bucket.subs]) {
-			if (sub.signal?.aborted || (treeOrderOnly && !sub.usesTreeOrder)) continue;
-			try {
-				sub.onChange();
-			} catch {
-				// Ignore subscriber callback error
-			}
-		}
-	}
-
 	private checkBucketForChanges(path: string, bucket: PathSubscriberBucket): void {
-		for (const sub of [...bucket.subs]) {
-			if (sub.signal?.aborted) bucket.subs.delete(sub);
-		}
-		if (bucket.subs.size === 0) {
-			this.bucketsByPath.delete(path);
-			return;
-		}
-		const next = this.resolveSync(path);
-		const baseChanged =
-			next.revisionHash !== bucket.lastRevisionHash ||
-			next.headingStructureKey !== bucket.lastHeadingStructureKey;
-		const treeChanged = next.treeOrderRevisionHash !== bucket.lastTreeOrderRevisionHash;
-		if (baseChanged || treeChanged) {
-			bucket.lastRevisionHash = next.revisionHash;
-			bucket.lastTreeOrderRevisionHash = next.treeOrderRevisionHash;
-			bucket.lastHeadingStructureKey = next.headingStructureKey;
-			if (baseChanged) this.taskDeps.clearPath(path);
-			this.fireBucketSubscribers(path, bucket, !baseChanged && treeChanged);
-		}
+		evaluateAndFireBucketChanges(this.bucketsByPath, this.taskDeps, path, bucket, (p) =>
+			this.resolveSync(p),
+		);
 	}
 
 	private checkAllBucketsForChanges(): void {
-		for (const [path, bucket] of [...this.bucketsByPath.entries()]) {
+		for (const [path, bucket] of [...this.bucketsByPath.entries()])
 			this.checkBucketForChanges(path, bucket);
-		}
 	}
 
 	private lookupMarkdownFile(normalized: string, rawPath: string): TFile | null {

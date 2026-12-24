@@ -1,11 +1,11 @@
 import type { App, TFile } from 'obsidian';
+import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import {
 	analyzeQueryDependencyDag,
 	CalendarShiftMemo,
 	compileQuery,
 	getExecutionPlan,
 	ProseIndex,
-	type CompileResult,
 	type NormalizedDocument,
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
@@ -35,6 +35,7 @@ import { loadVaultPropertyTypes, resolveDefaultTimeZone } from './vault-property
 import {
 	createStandaloneProseHydrator,
 	prepareVaultPass,
+	resolveQueryBatchPlane2Accessors,
 	type VaultQueryCallback,
 	type VaultQueryOptions,
 	type VaultQueryResult,
@@ -122,13 +123,31 @@ export async function runVaultQuery(
 		? (path: string): number | null => options.treeOrderIndex!.getRank(path)
 		: undefined;
 
+	const {
+		bodyScanner,
+		needProsePlane,
+		hydratedProseIndex,
+		getProseStats,
+		getMentionsForDoc,
+		getOutgoingMentionsFromSource,
+	} = await resolveQueryBatchPlane2Accessors(sanitizedEntries, options, cache);
+
 	const results: VaultQueryResult = {};
-	const hasHostContext =
+	if (
 		options?.hostDoc !== undefined ||
-		(typeof effectiveHostPath === 'string' && effectiveHostPath.length > 0);
-	if (hasHostContext) {
-		const hostRank = hostDoc ? (getTreeOrderRank?.(hostDoc.file.path) ?? null) : null;
-		results[HOST_QUERY_KEY] = hostDoc ? [toVaultQueryMatch(hostDoc, undefined, hostRank)] : [];
+		(typeof effectiveHostPath === 'string' && effectiveHostPath.length > 0)
+	) {
+		results[HOST_QUERY_KEY] = hostDoc
+			? [
+					toVaultQueryMatch(
+						hostDoc,
+						undefined,
+						getTreeOrderRank?.(hostDoc.file.path) ?? null,
+						getProseStats?.(hostDoc.file.path) ?? EMPTY_PROSE_HIERARCHY_STATS,
+						getMentionsForDoc?.(hostDoc),
+					),
+				]
+			: [];
 	}
 
 	const userKnownQueryNames = new Set<string>();
@@ -144,20 +163,14 @@ export async function runVaultQuery(
 		rawRefTimeMs,
 	);
 
-	const prelimCompiled: Array<{
-		readonly name: string;
-		readonly rawInput: string;
-		readonly isInternal: boolean;
-		readonly compileResult: CompileResult;
-	}> = [];
-	for (const [name, rawInput] of sanitizedEntries) {
+	const prelimCompiled = sanitizedEntries.map(([name, rawInput]) => {
 		const isInternal = name.startsWith('◊');
 		const queryHostDoc =
 			options?.queryHostDocs &&
 			Object.prototype.hasOwnProperty.call(options.queryHostDocs, name)
 				? options.queryHostDocs[name]
 				: hostDoc;
-		prelimCompiled.push({
+		return {
 			name,
 			rawInput,
 			isInternal,
@@ -169,8 +182,8 @@ export async function runVaultQuery(
 				isInternal ? undefined : userKnownQueryNames,
 				resolvedImports,
 			),
-		});
-	}
+		};
+	});
 
 	const dagAnalysis = analyzeQueryDependencyDag(
 		prelimCompiled
@@ -229,25 +242,24 @@ export async function runVaultQuery(
 	const queriedKeys = new Set<string>();
 	const allExpectations: UnassignedTargetExpectation[] = [];
 	let anyUsesGraph = false;
-	let anyUsesProseSearch = false;
+	let anyUsesProsePlane = needProsePlane;
 	for (const entry of executableQueries) {
 		const plan = getExecutionPlan(entry.prepared);
 		anyUsesGraph ||= plan.usesGraph;
-		anyUsesProseSearch ||= plan.usesProseSearch;
+		anyUsesProsePlane ||= plan.usesProseSearch || plan.usesProse || plan.usesMentions;
 		for (const key of plan.queriedKeys) queriedKeys.add(key);
 		allExpectations.push(...plan.unassignedTargetExpectations);
 	}
 	const propDiagnosticsAggregator = new QueriedPropertyDiagnosticsAggregator(queriedKeys);
 
-	const bodyScanner = options?.bodyScanCache ?? cache?.bodyScanner;
-	const proseIndex = anyUsesProseSearch
+	const proseIndex = anyUsesProsePlane
 		? bodyScanner !== undefined
-			? await bodyScanner.ensureProseIndexReady()
+			? (hydratedProseIndex ?? (await bodyScanner.ensureProseIndexReady()))
 			: new ProseIndex()
 		: undefined;
 	const maybeHydrateStandaloneProse = createStandaloneProseHydrator(
 		app,
-		anyUsesProseSearch,
+		anyUsesProsePlane,
 		bodyScanner !== undefined,
 		proseIndex,
 	);
@@ -272,49 +284,39 @@ export async function runVaultQuery(
 	const shiftMemo = new CalendarShiftMemo(resolvedConfig.timeZone);
 	const taskBlockIndex = cache?.taskBlockIndex ?? options?.taskBlockIndex;
 	const onTaskIdConsulted = options?.onTaskIdConsulted;
+	const sharedPassEnv = {
+		app,
+		cache,
+		vaultFiles,
+		backlinks,
+		isIgnoredFile,
+		isIgnoredOpt: options?.isIgnoredFile,
+		proseIndex,
+		maybeHydrateStandaloneProse,
+		resolvedConfig,
+		rawRefTimeMs,
+		resolveLinkPath,
+		propDiagnosticsAggregator,
+		shiftMemo,
+		logger,
+		taskBlockIndex,
+		onTaskIdConsulted,
+		getTreeOrderRank,
+		getProseStats,
+		getMentionsForDoc,
+	};
 	const scanStats =
 		!anyUsesGraph && executionWaves.length <= 1
 			? await runStreamingSingleWavePass({
-					app,
-					cache,
-					vaultFiles,
-					backlinks,
-					isIgnoredFile,
-					isIgnoredOpt: options?.isIgnoredFile,
-					proseIndex,
-					maybeHydrateStandaloneProse,
+					...sharedPassEnv,
 					allExpectations,
-					resolvedConfig,
-					rawRefTimeMs,
-					resolveLinkPath,
-					propDiagnosticsAggregator,
 					executableQueries,
-					shiftMemo,
-					logger,
-					taskBlockIndex,
-					onTaskIdConsulted,
-					getTreeOrderRank,
 				})
 			: await runGraphMultiWavePass({
-					app,
-					cache,
-					vaultFiles,
-					backlinks,
-					isIgnoredFile,
-					isIgnoredOpt: options?.isIgnoredFile,
-					proseIndex,
-					maybeHydrateStandaloneProse,
-					resolvedConfig,
-					rawRefTimeMs,
-					resolveLinkPath,
+					...sharedPassEnv,
 					priorQueryPaths: options?.priorQueryPaths,
 					executionWaves,
-					propDiagnosticsAggregator,
-					shiftMemo,
-					logger,
-					taskBlockIndex,
-					onTaskIdConsulted,
-					getTreeOrderRank,
+					getOutgoingMentionsFromSource,
 				});
 
 	const notesScanned = scanStats.notesScanned;

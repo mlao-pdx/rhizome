@@ -88,7 +88,9 @@ export function installContextAtScopePatch(): void {
 	const proto = Context.prototype as unknown as InternalContextProto;
 	if (proto[CONTEXT_SCOPE_PATCH_INSTALLED]) return;
 	const CLOSED_WORLD_DOC_KEYS = new Set(
-		'file,aliases,tags,cssclasses,headings,links,embeds,blocks,tasks,backlinks'.split(','),
+		'file,aliases,tags,cssclasses,headings,links,embeds,blocks,tasks,backlinks,prose,mentions'.split(
+			',',
+		),
 	);
 
 	function resolveTargetOccurrences(

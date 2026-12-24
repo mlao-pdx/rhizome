@@ -2,18 +2,15 @@ import { type App, type TFile } from 'obsidian';
 import type { LoggerPort } from '@ports/logger-port';
 import {
 	type ActiveSubscription,
-	buildConfigGroupKey,
-	entriesReferenceProseSearch,
-	entriesReferenceTreeOrder,
 	type GroupObservedRevisions,
 	hashVaultQueryMatch,
 	type HashVaultQueryMatchOptions,
 	hashVaultQueryResult,
 	type HashVaultQueryResultOptions,
 	resolveExtraHashOption,
-	resolveHeadingLevelOption,
 } from './active-query-hashing';
 import {
+	buildActiveSubscriptionRecord,
 	collectSubscriptionsMountedInPath,
 	hasTreeOrderOrExtraHashSubscriber,
 	invokeSubscriptionResetCallbacks,
@@ -23,6 +20,7 @@ import { executeRosterNudgePass } from './active-query-nudge';
 import type { BacklinkIndex } from './backlink-index';
 import { trackDevPromise } from './dev-quiescence';
 import type { ExportValueCache } from './export-value-cache';
+import type { MentionIndex } from './mention-index';
 import type { NormalizedDocumentCache } from './normalized-document-cache';
 import type { VaultPropertyTypeStore } from './vault-property-type-store';
 import type { VaultTreeOrderIndex } from './vault-tree-order-index';
@@ -63,10 +61,14 @@ export class ActiveQueryRoster {
 		private readonly propertyTypeStore?: VaultPropertyTypeStore,
 		private readonly exportValueCache?: ExportValueCache,
 		private treeOrderIndex?: VaultTreeOrderIndex,
+		private mentionIndex?: MentionIndex,
 	) {}
 
 	setTreeOrderIndex(treeOrderIndex: VaultTreeOrderIndex): void {
 		this.treeOrderIndex = treeOrderIndex;
+	}
+	setMentionIndex(mentionIndex: MentionIndex): void {
+		this.mentionIndex = mentionIndex;
 	}
 	hasTreeOrderSubscribers(): boolean {
 		return hasTreeOrderOrExtraHashSubscriber(this.subscriptions.values());
@@ -130,80 +132,43 @@ export class ActiveQueryRoster {
 			return () => {};
 		}
 
-		const usesProseSearch = entriesReferenceProseSearch(entries);
-		const usesTreeOrder =
-			options?.includeTreeOrderInHash === true || entriesReferenceTreeOrder(entries);
-		const activeTreeIndex = options?.treeOrderIndex ?? this.treeOrderIndex;
-		const groupKey = buildConfigGroupKey(
-			options?.timeZone,
-			options?.propertyTypes,
-			usesProseSearch,
-			usesTreeOrder,
-		);
-		if (!this.hasActiveSubscriberInGroup(groupKey)) {
-			if (initialResult !== undefined && this.documentCache !== undefined) {
-				this.groupObservedRevisions.set(groupKey, {
-					docMutationRev: this.documentCache.mutationRevision,
-					backlinkProjectionRev: this.backlinkIndex?.projectionRevision ?? 0,
-					renameRevision: this.renameRevision,
-					proseBodyRev: usesProseSearch
-						? (this.documentCache.bodyScanner?.proseRevision ?? 0)
-						: 0,
-					taskBlockDigest: this.documentCache.taskBlockIndex.digest(),
-					treeOrderDigest: usesTreeOrder ? (activeTreeIndex?.orderDigest ?? '') : '',
-				});
-			} else {
-				this.groupObservedRevisions.delete(groupKey);
-			}
-		}
-
 		const id = this.nextId++;
+		let groupKey = '';
 		const removeSubscription = () => {
 			if (this.subscriptions.delete(id) && !this.hasActiveSubscriberInGroup(groupKey)) {
 				this.groupObservedRevisions.delete(groupKey);
 			}
 		};
 		const onAbort = () => removeSubscription();
-		const includeHostInHash = options?.includeHostInHash ?? true;
-		const includeLocationsInHash = options?.includeLocationsInHash === true;
-		const includeTopologyInHash = options?.includeTopologyInHash === true;
-		const headingLevel = options?.headingLevel;
-		const resolvedHeadingLevel = resolveHeadingLevelOption(headingLevel);
-		const extraHash = options?.extraHash;
-		const resolvedExtraHash = resolveExtraHashOption(extraHash);
-		const sub: ActiveSubscription = {
+		const sub = buildActiveSubscriptionRecord(
 			id,
-			groupKey,
-			usesProseSearch,
-			usesTreeOrder,
 			entries,
-			timeZone: options?.timeZone,
-			propertyTypes: options?.propertyTypes,
-			signal,
-			onAbort,
+			options,
+			initialResult,
 			onUpdate,
-			onReset,
-			onSourcePathRename: options?.onSourcePathRename,
-			onUnchangedPayload: options?.onUnchangedPayload,
-			includeHostInHash,
-			includeLocationsInHash,
-			includeTopologyInHash,
-			headingLevel,
-			lastHeadingLevel: resolvedHeadingLevel,
-			extraHash,
-			watchesExcludedFiles: options?.watchesExcludedFiles ?? extraHash !== undefined,
-			lastExtraHash: resolvedExtraHash,
+			onAbort,
 			sourcePath,
 			mountSourcePath,
 			pinnedFromPath,
-			lastPayloadHash: hashVaultQueryResult(initialResult, {
-				includeHost: includeHostInHash,
-				includeLocations: includeLocationsInHash,
-				includeTopology: includeTopologyInHash,
-				includeTreeOrder: usesTreeOrder,
-				headingLevel: resolvedHeadingLevel,
-			}),
-		};
+		);
+		groupKey = sub.groupKey;
+		const activeTreeIndex = options?.treeOrderIndex ?? this.treeOrderIndex;
+		if (!this.hasActiveSubscriberInGroup(groupKey)) {
+			if (initialResult !== undefined && this.documentCache !== undefined) {
+				this.groupObservedRevisions.set(groupKey, {
+					docMutationRev: this.documentCache.mutationRevision,
+					backlinkProjectionRev: this.backlinkIndex?.projectionRevision ?? 0,
+					renameRevision: this.renameRevision,
+					proseBodyRev: sub.usesProseSearch
+						? (this.documentCache.bodyScanner?.proseRevision ?? 0)
+						: 0,
+					taskBlockDigest: this.documentCache.taskBlockIndex.digest(),
+					treeOrderDigest: sub.usesTreeOrder ? (activeTreeIndex?.orderDigest ?? '') : '',
+				});
+			} else {
+				this.groupObservedRevisions.delete(groupKey);
+			}
+		}
 		this.subscriptions.set(id, sub);
 		signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -291,6 +256,7 @@ export class ActiveQueryRoster {
 						propertyTypeStore: this.propertyTypeStore,
 						exportValueCache: this.exportValueCache,
 						treeOrderIndex: this.treeOrderIndex,
+						mentionIndex: this.mentionIndex,
 						subscriptions: this.subscriptions,
 						groupObservedRevisions: this.groupObservedRevisions,
 						getRenameRevision: () => this.renameRevision,

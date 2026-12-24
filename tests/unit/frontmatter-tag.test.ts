@@ -684,9 +684,9 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		const res = await renderRhizomeTemplate(
 			[
 				'{% query scenes %}{% endquery %}',
-				'{% assign (query.scenes[0] | content: "*" as prose) as enriched %}',
+				'{% assign (query.scenes[0] | content: "*" as bodyText) as enriched %}',
 				'{%- frontmatter @template, enriched -%}',
-				'{{ enriched.prose }}',
+				'{{ enriched.bodyText }}',
 			].join('\n'),
 			{
 				runQueries: async () => ({ scenes: [sceneMatch] }),
@@ -708,6 +708,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			pov: 'Sam',
 			tags: ['chapter'],
 		});
+		expect(res.frontmatter?.['bodyText']).toBeUndefined();
 		expect(res.frontmatter?.['prose']).toBeUndefined();
 		expect(res.frontmatter?.['folders']).toBeUndefined();
 		expect(res.frontmatter?.['◊Rhizome']).toBeUndefined();

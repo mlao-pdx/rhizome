@@ -7,6 +7,7 @@ import {
 	Notice,
 	type TFile,
 } from 'obsidian';
+import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
 	hasInternalRhizomeFlag,
@@ -133,7 +134,13 @@ export function resolveVaultHostMatch(
 		plugin.documentCache,
 	);
 	return doc
-		? toVaultQueryMatch(doc, undefined, plugin.treeOrderIndex?.getRank(doc.file.path) ?? null)
+		? toVaultQueryMatch(
+				doc,
+				undefined,
+				plugin.treeOrderIndex?.getRank(doc.file.path) ?? null,
+				plugin.bodyScanCache?.getProseStats(doc.file.path) ?? EMPTY_PROSE_HIERARCHY_STATS,
+				plugin.mentionIndex?.getMentionsForTarget(doc),
+			)
 		: null;
 }
 

@@ -27,6 +27,8 @@ export interface ProducerCodeblockNode {
 	readonly exports: readonly ScannedExportPathDecl[];
 	readonly imports: readonly ScannedImportPathRef[];
 	readonly usesTreeOrder: boolean;
+	readonly usesProse: boolean;
+	readonly usesMentions: boolean;
 }
 
 export interface ExportOwnerEntry {
@@ -80,6 +82,8 @@ export function toProducerNodes(
 				exports: b.exports,
 				imports: b.imports,
 				usesTreeOrder: b.usesTreeOrder === true,
+				usesProse: b.usesProse === true,
+				usesMentions: b.usesMentions === true,
 			}),
 		),
 	);

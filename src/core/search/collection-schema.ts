@@ -1,5 +1,6 @@
 import type {
 	BacklinkRef,
+	MentionRef,
 	NormalizedBlock,
 	NormalizedDocument,
 	NormalizedHeading,
@@ -19,10 +20,12 @@ export type FileScalarFieldName =
 	| 'size'
 	| 'nnOrder';
 
+export type ProseFieldName = 'words' | 'sentences' | 'paragraphs' | 'sentenceWords';
+
 export type StringCollectionName = 'tags' | 'aliases' | 'cssclasses';
 
 export type ObjectCollectionName =
-	'headings' | 'tasks' | 'links' | 'embeds' | 'blocks' | 'backlinks';
+	'headings' | 'tasks' | 'links' | 'embeds' | 'blocks' | 'backlinks' | 'mentions';
 
 export type CollectionSubfieldExprDomain = 'duration' | 'effort' | 'taskPriority' | 'taskBlocked';
 
@@ -46,6 +49,34 @@ export const FILE_SCALAR_FIELD_TYPES: Readonly<Record<FileScalarFieldName, Obsid
 		size: 'number',
 		nnOrder: 'number',
 	});
+
+export const PROSE_FIELD_TYPES: Readonly<Record<ProseFieldName, ObsidianPropertyType>> =
+	Object.freeze({
+		words: 'number',
+		sentences: 'number',
+		paragraphs: 'number',
+		sentenceWords: 'number',
+	});
+
+export function isProseFieldName(name: string): name is ProseFieldName {
+	return Object.prototype.hasOwnProperty.call(PROSE_FIELD_TYPES, name);
+}
+
+export const FILE_TO_PROSE_FIELD_HINTS: Readonly<Record<string, ProseFieldName>> = Object.freeze({
+	words: 'words',
+	wordcount: 'words',
+	sentences: 'sentences',
+	sentencecount: 'sentences',
+	paragraphs: 'paragraphs',
+	paragraphcount: 'paragraphs',
+});
+
+export function lookupFileToProseFieldHint(field: string): ProseFieldName | undefined {
+	const k = field.toLowerCase();
+	return Object.prototype.hasOwnProperty.call(FILE_TO_PROSE_FIELD_HINTS, k)
+		? FILE_TO_PROSE_FIELD_HINTS[k]
+		: undefined;
+}
 
 export const FILE_LEGACY_FIELD_HINTS: Readonly<Record<string, FileScalarFieldName>> = Object.freeze(
 	{
@@ -88,12 +119,16 @@ export const SINGULAR_COLLECTION_HINTS: Readonly<Record<string, string>> = Objec
 	embed: 'embeds',
 	block: 'blocks',
 	backlink: 'backlinks',
+	mention: 'mentions',
 });
 
 export function resolveUnknownCollectionFieldHint(
 	collection: ObjectCollectionName,
 	field: string,
 ): string {
+	if (collection === 'mentions') {
+		return 'Unlinked mentions are location-free and only expose "mentions.path" (use "backlinks.count" or "backlinks.origin" for resolved links).';
+	}
 	const legacy =
 		collection === 'tasks' ? TASKS_LEGACY_FIELD_HINTS[field.toLowerCase()] : undefined;
 	return legacy
@@ -106,6 +141,12 @@ export function resolveUnknownCorrelatedFieldDiagnostic(
 	field: string,
 	isScalarOperand: boolean,
 ): { readonly code: 'ERROR_UNKNOWN_FIELD' | 'SYNTAX_ERROR'; readonly hint: string } {
+	if (collection === 'mentions' && !isScalarOperand) {
+		return {
+			code: 'ERROR_UNKNOWN_FIELD',
+			hint: 'Unlinked mentions are location-free and only expose "path" inside "mentions { ... }" (or "mentions.path").',
+		};
+	}
 	const legacy =
 		collection === 'tasks' ? TASKS_LEGACY_FIELD_HINTS[field.toLowerCase()] : undefined;
 	if (legacy !== undefined) {
@@ -208,6 +249,10 @@ const BACKLINKS_FIELDS = Object.freeze({
 	origin: { name: 'origin', propertyType: 'text', nullable: false, isArray: false },
 } satisfies Record<keyof BacklinkRef, CollectionSubfieldMeta>);
 
+const MENTIONS_FIELDS = Object.freeze({
+	path: { name: 'path', propertyType: 'text', nullable: false, isArray: false },
+} satisfies Record<keyof MentionRef, CollectionSubfieldMeta>);
+
 export const OBJECT_COLLECTION_SCHEMAS: Readonly<
 	Record<ObjectCollectionName, Readonly<Record<string, CollectionSubfieldMeta>>>
 > = Object.freeze({
@@ -217,6 +262,7 @@ export const OBJECT_COLLECTION_SCHEMAS: Readonly<
 	embeds: LINKS_FIELDS,
 	blocks: BLOCKS_FIELDS,
 	backlinks: BACKLINKS_FIELDS,
+	mentions: MENTIONS_FIELDS,
 });
 
 export function isObjectCollectionName(name: string): name is ObjectCollectionName {
@@ -227,6 +273,7 @@ export function getObjectCollectionItems(
 	doc: NormalizedDocument,
 	collection: ObjectCollectionName,
 	getBacklinks?: () => readonly BacklinkRef[],
+	getMentions?: () => readonly MentionRef[],
 ): readonly Record<string, unknown>[] {
 	switch (collection) {
 		case 'headings':
@@ -243,6 +290,10 @@ export function getObjectCollectionItems(
 			return (getBacklinks
 				? getBacklinks()
 				: (doc.backlinks ?? [])) as unknown as readonly Record<string, unknown>[];
+		case 'mentions':
+			return (getMentions
+				? getMentions()
+				: (doc.mentions ?? [])) as unknown as readonly Record<string, unknown>[];
 	}
 }
 
@@ -269,6 +320,8 @@ export const LEGACY_SCOPE_MIGRATION_HINTS: Readonly<Record<string, string>> = Ob
 	embeds: "Use 'embeds -> { ... }' or 'embeds.target contains \"...\"'.",
 	backlink: "Use 'backlinks -> { ... }' or 'backlinks.path contains \"...\"'.",
 	backlinks: "Use 'backlinks -> { ... }' or 'backlinks.path contains \"...\"'.",
+	mention: "Use 'mentions <- this', 'mentions -> this', or 'mentions.path contains \"...\"'.",
+	mentions: "Use 'mentions <- this', 'mentions -> this', or 'mentions.path contains \"...\"'.",
 	inlink: "Use 'backlinks -> { ... }'.",
 	block: 'Use \'blocks.id == "block-id"\'.',
 	blocks: 'Use \'blocks.id == "block-id"\'.',

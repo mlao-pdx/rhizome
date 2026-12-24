@@ -1,5 +1,6 @@
 import { OBJECT_COLLECTION_SCHEMAS, type ObjectCollectionName } from './collection-schema';
 import { parseComparisonOperator } from './comparison-operator';
+import { extractSubjectKeyForContradiction } from './linter-percent-addition';
 import { isExplicitlyTypedQueryProperty } from './property-assessment';
 import { resolveQueryPropertyType } from './property-coercion';
 import { parseTemporalExpr } from './temporal';
@@ -62,6 +63,9 @@ function resolveStaticSubjectPropType(
 		if (subj.field === 'size' || subj.field === 'nnOrder') return 'number';
 		return 'text';
 	}
+	if (subj.kind === 'prose_field') {
+		return 'number';
+	}
 	if (subj.kind === 'collection_field') {
 		return OBJECT_COLLECTION_SCHEMAS[subj.collection][subj.field]?.propertyType ?? null;
 	}
@@ -94,6 +98,7 @@ function isStaticallyNonNullableExpr(
 			const s = expr.subject;
 			if (
 				(s.kind === 'file_field' && s.field !== 'nnOrder') ||
+				s.kind === 'prose_field' ||
 				s.kind === 'string_collection' ||
 				s.kind === 'object_collection'
 			) {
@@ -221,26 +226,6 @@ export function lintCompareGrainAndNullability(
 				span: node.span ?? null,
 			});
 		}
-	}
-}
-
-function extractSubjectKeyForContradiction(expr: QueryScalarExpr): string | null {
-	if (expr.kind !== 'subject') return null;
-	const s = expr.subject;
-	switch (s.kind) {
-		case 'property':
-			return `prop:${s.key}`;
-		case 'classifier':
-			return `cls:${s.rawClassifier.trim()}`;
-		case 'file_field':
-			return `file:${s.field}`;
-		case 'string_collection':
-		case 'object_collection':
-			return `col:${s.collection}`;
-		case 'collection_field':
-			return `colf:${s.collection}.${s.field}`;
-		case 'item_field':
-			return `item:${s.field}`;
 	}
 }
 

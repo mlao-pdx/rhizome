@@ -1,4 +1,5 @@
 import { normalizePath } from 'obsidian';
+import { extractProseHierarchy } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
 	type NormalizedDocument,
@@ -120,7 +121,17 @@ export async function stageRenderedTargetBlock(params: StageRenderedTargetParams
 			existingDoc: prior.existingDiskDoc,
 			resolveLinkPath,
 		});
-		return { lowerPath, match: toVaultQueryMatch(prior.normalizedDoc), isNewKey: false };
+		return {
+			lowerPath,
+			match: toVaultQueryMatch(
+				prior.normalizedDoc,
+				undefined,
+				null,
+				extractProseHierarchy(prior.markdown),
+				EMPTY_FROZEN_ARRAY,
+			),
+			isNewKey: false,
+		};
 	}
 
 	const diskNote = mode.kind === 'edit' ? await getDiskNote(targetPath) : null;
@@ -195,5 +206,15 @@ export async function stageRenderedTargetBlock(params: StageRenderedTargetParams
 	};
 	stagedByLower.set(lowerPath, staged);
 	stagedOrder.push(staged);
-	return { lowerPath, match: toVaultQueryMatch(staged.normalizedDoc), isNewKey: true };
+	return {
+		lowerPath,
+		match: toVaultQueryMatch(
+			staged.normalizedDoc,
+			undefined,
+			null,
+			extractProseHierarchy(nextMarkdown),
+			EMPTY_FROZEN_ARRAY,
+		),
+		isNewKey: true,
+	};
 }

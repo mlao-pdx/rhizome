@@ -47,6 +47,7 @@ interface InspectableRow {
 	readonly links?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
 	readonly embeds?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
 	readonly backlinks?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
+	readonly mentions?: ReadonlyArray<{ readonly path?: unknown }> | undefined;
 }
 
 function compareQueryNames(a: string, b: string): number {
@@ -101,42 +102,16 @@ export function collectLinkedPathsFromRows(rows: readonly unknown[], target: Set
 			continue;
 		}
 		const row = rawRow as InspectableRow;
-		if (Array.isArray(row.links)) {
-			const links = row.links as readonly { readonly path?: unknown }[];
-			for (const link of links) {
+		for (const arr of [row.links, row.embeds, row.backlinks, row.mentions]) {
+			if (!Array.isArray(arr)) continue;
+			for (const entry of arr as readonly { readonly path?: unknown }[]) {
 				if (
-					link &&
-					typeof link === 'object' &&
-					typeof link.path === 'string' &&
-					link.path.length > 0
+					entry &&
+					typeof entry === 'object' &&
+					typeof entry.path === 'string' &&
+					entry.path.length > 0
 				) {
-					target.add(link.path);
-				}
-			}
-		}
-		if (Array.isArray(row.embeds)) {
-			const embeds = row.embeds as readonly { readonly path?: unknown }[];
-			for (const embed of embeds) {
-				if (
-					embed &&
-					typeof embed === 'object' &&
-					typeof embed.path === 'string' &&
-					embed.path.length > 0
-				) {
-					target.add(embed.path);
-				}
-			}
-		}
-		if (Array.isArray(row.backlinks)) {
-			const backlinks = row.backlinks as readonly { readonly path?: unknown }[];
-			for (const backlink of backlinks) {
-				if (
-					backlink &&
-					typeof backlink === 'object' &&
-					typeof backlink.path === 'string' &&
-					backlink.path.length > 0
-				) {
-					target.add(backlink.path);
+					target.add(entry.path);
 				}
 			}
 		}

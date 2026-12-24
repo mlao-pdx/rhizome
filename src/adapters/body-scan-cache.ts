@@ -7,6 +7,7 @@ import {
 	scanNoteExportedCodeblocks,
 	type ExtractedTaskInput,
 	type ObsidianBodyScannerCacheInput,
+	type ProseHierarchyStats,
 	type ScannedExportedCodeblock,
 } from '@core/scanner';
 import {
@@ -139,26 +140,27 @@ export class BodyScanCache {
 		return this.getBodyRevision(path);
 	}
 
-	/** Monotonic revision of Plane-2 `ProseIndex` (increments only on true `proseDigest` changes). */
 	get proseRevision(): number {
 		return this.prosePlane.revision;
 	}
-
-	/** True iff Plane-2 `ProseIndex` has been lazily hydrated by a `search(...)` query. */
 	get isProseHydrated(): boolean {
 		return this.prosePlane.isHydrated;
 	}
-
-	setOnProseChanged(listener: (() => void) | null): void {
+	get hydratedProseIndex(): ProseIndex | null {
+		return this.prosePlane.hydratedIndex;
+	}
+	getProseStats(path: string): ProseHierarchyStats {
+		return this.prosePlane.getProseStats(path);
+	}
+	setLocaleResolver(fn: (() => string) | null): void {
+		this.prosePlane.setLocaleResolver(fn);
+	}
+	setOnProseChanged(listener: ((changedPaths?: ReadonlySet<string>) => void) | null): void {
 		this.prosePlane.setOnProseChanged(listener);
 	}
-
-	/** Lazily hydrates and reconciles Plane-2 `ProseIndex` on first `search(...)` execution. */
 	async ensureProseIndexReady(): Promise<ProseIndex> {
 		return this.prosePlane.ensureReady();
 	}
-
-	/** Synchronously flushes any buffered live prose edits into `ProseIndex`. */
 	flushPendingProseEdits(notifyListener = false): number {
 		return this.prosePlane.flushPendingEdits(notifyListener);
 	}

@@ -372,6 +372,8 @@ describe('Vault Query Runner Property Invariants', () => {
 									'tasks',
 									'properties',
 									'backlinks',
+									'prose',
+									'mentions',
 								]);
 								expect('normalizationFingerprint' in m).toBe(false);
 								expect('propertyOccurrences' in m).toBe(false);

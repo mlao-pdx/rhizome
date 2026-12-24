@@ -303,7 +303,7 @@ describe('| content filter — extraction, exclusions, re-leveling, enrichment, 
 
 		// Null input in enrichment mode returns null
 		const nullEnrich = await renderRhizomeTemplate(
-			'{{ (null | content: "*" as prose) is null }}',
+			'{{ (null | content: "*" as bodyText) is null }}',
 			{
 				runQueries: async () => ({}),
 				runtimeContext: { sourcePath: 'Host.md', isReactive: true, contentPort: port },

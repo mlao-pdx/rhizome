@@ -1,12 +1,15 @@
-import type { CachedMetadata, TFile } from 'obsidian';
+import { type CachedMetadata, getLanguage, type TFile } from 'obsidian';
 import type RhizomePlugin from '../main';
 import { AuthoringCapabilityStore } from './codeblock-capability-store';
 import { wireDevPluginQuiescence } from './dev-plugin-quiescence';
 import { clearAllDevPendingMetadataParses, trackDevPromise } from './dev-quiescence';
+import type { MentionIndex } from './mention-index';
 import { NotebookNavigatorOrderAdapter } from './notebook-navigator-order-adapter';
 import {
+	createVaultMentionIndex,
 	propagateBodyExportsChangeEvent,
 	propagateBodyTasksChangeEvent,
+	propagateProseChangedEvent,
 	propagateTreeOrderChangedEvent,
 	registerTreeOrderVaultListeners,
 } from './task-reactive-helpers';
@@ -50,6 +53,7 @@ export class VaultIndexCoordinator {
 	readonly capabilityStore: AuthoringCapabilityStore;
 	readonly treeOrderAdapter: NotebookNavigatorOrderAdapter;
 	readonly treeOrderIndex: VaultTreeOrderIndex;
+	readonly mentionIndex: MentionIndex;
 
 	constructor(private readonly plugin: RhizomePlugin) {
 		this.capabilityStore = new AuthoringCapabilityStore(
@@ -68,6 +72,12 @@ export class VaultIndexCoordinator {
 					() => this.scheduleRefresh(),
 				),
 		});
+		const resolveLocale = () => (typeof getLanguage === 'function' ? getLanguage() : 'en');
+		this.mentionIndex = createVaultMentionIndex(
+			plugin,
+			(p) => this.isIndexExcluded(p),
+			resolveLocale,
+		);
 		plugin.activeQueryRoster.setTreeOrderIndex(this.treeOrderIndex);
 		plugin.inlineHostResolver.setTreeOrderIndex(this.treeOrderIndex);
 		this.eventCtx = {
@@ -85,7 +95,6 @@ export class VaultIndexCoordinator {
 	get isReady(): boolean {
 		return this.vaultReady;
 	}
-
 	isPathIgnoredForIndexing(path: unknown): boolean {
 		return checkPathIgnoredForIndexing(
 			path,
@@ -93,11 +102,6 @@ export class VaultIndexCoordinator {
 			this.plugin.settings.excludedFolders,
 		);
 	}
-
-	/**
-	 * Canonical index-exclusion predicate (`false` iff `path` is a `QueryEligibleNote`).
-	 * Checks `configDir`, `rhizomeFolder`, `excludedFolders`, and `◊Rhizome` `"001"` opt-out.
-	 */
 	isIndexExcluded(path: string, cacheOverride?: CachedMetadata | null): boolean {
 		return checkIndexExcluded(
 			this.plugin.app,
@@ -107,7 +111,6 @@ export class VaultIndexCoordinator {
 			cacheOverride,
 		);
 	}
-
 	isIgnoredNote(file: TFile): boolean {
 		return this.isIndexExcluded(file.path, getAbstractFileCache(this.plugin.app, file));
 	}
@@ -115,19 +118,16 @@ export class VaultIndexCoordinator {
 	register(signal: AbortSignal): void {
 		const p = this.plugin;
 		this.signal = signal;
-		p.bodyScanCache.setOnProseChanged(() => this.scheduleRefresh());
+		const isLive = () => this.vaultReady && !this.hydratingBodyCache;
+		const schedRefresh = () => this.scheduleRefresh();
+		p.bodyScanCache.setOnProseChanged((paths) =>
+			propagateProseChangedEvent(p, isLive(), schedRefresh, paths),
+		);
 		p.bodyScanCache.setOnTasksChanged((evt) =>
-			propagateBodyTasksChangeEvent(p, evt, this.vaultReady && !this.hydratingBodyCache, () =>
-				this.scheduleRefresh(),
-			),
+			propagateBodyTasksChangeEvent(p, evt, isLive(), schedRefresh),
 		);
 		p.bodyScanCache.setOnExportsChanged((evt) =>
-			propagateBodyExportsChangeEvent(
-				p,
-				evt,
-				this.vaultReady && !this.hydratingBodyCache,
-				() => this.scheduleRefresh(),
-			),
+			propagateBodyExportsChangeEvent(p, evt, isLive(), schedRefresh),
 		);
 		p.propertyTypeStore.subscribe(() => {
 			p.documentCache.clear();
@@ -139,39 +139,32 @@ export class VaultIndexCoordinator {
 			p.activeQueryRoster.resetAll();
 		}, signal);
 
+		const schedPropCheck = () => this.propertyTypeDebounce.schedule();
 		p.register(() => this.dispose());
-		p.registerDomEvent(window, 'focus', () => this.propertyTypeDebounce.schedule());
+		p.registerDomEvent(window, 'focus', schedPropCheck);
+		p.registerEvent(p.app.workspace.on('active-leaf-change', schedPropCheck));
 		p.registerEvent(
-			p.app.workspace.on('active-leaf-change', () => this.propertyTypeDebounce.schedule()),
-		);
-		p.registerEvent(
-			p.app.workspace.on('window-open', (_workspaceWin, win) =>
-				p.registerDomEvent(win, 'focus', () => this.propertyTypeDebounce.schedule()),
+			p.app.workspace.on('window-open', (_w, win) =>
+				p.registerDomEvent(win, 'focus', schedPropCheck),
 			),
 		);
 		p.registerEvent(
 			p.app.metadataCache.on('resolved', () => void this.requestMarkVaultReady()),
 		);
 		p.registerEvent(
-			p.app.metadataCache.on('changed', (file, data, cache) =>
-				handleVaultMetadataChanged(this.eventCtx, file, data, cache),
+			p.app.metadataCache.on('changed', (f, d, c) =>
+				handleVaultMetadataChanged(this.eventCtx, f, d, c),
 			),
 		);
 		p.registerEvent(
-			p.app.metadataCache.on('deleted', (file, prevCache) =>
-				handleVaultMetadataDeleted(this.eventCtx, file, prevCache),
+			p.app.metadataCache.on('deleted', (f, c) =>
+				handleVaultMetadataDeleted(this.eventCtx, f, c),
 			),
 		);
-		p.registerEvent(
-			p.app.vault.on('rename', (file, oldPath) =>
-				handleVaultRename(this.eventCtx, file, oldPath),
-			),
-		);
+		p.registerEvent(p.app.vault.on('rename', (f, o) => handleVaultRename(this.eventCtx, f, o)));
 		registerTreeOrderVaultListeners(p, this.treeOrderAdapter, this.treeOrderIndex);
 		p.registerEvent(
-			p.app.metadataCache.on('resolve', (file) =>
-				handleVaultMetadataResolve(this.eventCtx, file),
-			),
+			p.app.metadataCache.on('resolve', (f) => handleVaultMetadataResolve(this.eventCtx, f)),
 		);
 
 		if (__DEV__) {
@@ -229,6 +222,7 @@ export class VaultIndexCoordinator {
 			await this.capabilityStore.hydrateAll(this.signal ?? undefined);
 			p.codeBlockRenderCache.clear();
 			p.documentCache.clear();
+			this.mentionIndex.clear();
 			p.backlinkIndex.dispose();
 			p.activeQueryRoster.markVaultDirty();
 			this.hydratingBodyCache = true;
@@ -330,11 +324,8 @@ export class VaultIndexCoordinator {
 
 	private scheduleTemplateReset(): void {
 		this.plugin.activeQueryRoster.markVaultDirty();
-		if (this.plugin.activeQueryRoster.size === 0) {
-			this.plugin.activeQueryRoster.resetAll();
-			return;
-		}
-		this.resetDebounce.schedule();
+		if (this.plugin.activeQueryRoster.size === 0) this.plugin.activeQueryRoster.resetAll();
+		else this.resetDebounce.schedule();
 	}
 
 	private dispose(): void {
@@ -343,6 +334,7 @@ export class VaultIndexCoordinator {
 		this.propertyTypeDebounce.cancel();
 		this.capabilityStore.clear();
 		this.treeOrderIndex.dispose();
+		this.mentionIndex.clear();
 		for (const wake of [...this.vaultReadyWaiters]) wake();
 		this.vaultReadyWaiters.clear();
 	}
