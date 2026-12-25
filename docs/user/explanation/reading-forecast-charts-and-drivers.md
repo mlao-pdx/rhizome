@@ -4,20 +4,21 @@ Once a note or dashboard combines several uncertain properties, three visual too
 
 ---
 
-## Reading inline sparklines and `| plot` density curves
+## Reading inline sparklines and `| plot` curves
 
-Both inline sparklines (`{{ finish }}`) and block charts (`{{ finish | plot }}`) summarize the same `2,000` scenarios at two levels of detail:
+Both inline sparklines (`{{ finish }}`) and block charts (`{{ finish | plot }}`) summarize the same `2,000` cases at two levels of detail:
 
-- **Peak height shows relative likelihood:** Taller regions of the curve mark where scenarios cluster most densely (near your most likely outcomes); flatter tails mark rarer fast or slow runs.
-- **Shaded bands mark the middle `50%` and `90%`:** On `| plot`, the inner band spans `P25` to `P75` (half of all scenarios) and the outer band spans `P5` to `P95` (`9` out of `10` scenarios), with a solid vertical line at the `P50` median.
-- **Lollipop stems mark hard walls:** When you clamp a range (`~0|2d, 8d~` or `[0d, slack] | max`) and at least `1%` of scenarios pile up on that boundary, Rhizome draws a vertical stem with a dot instead of smearing those piled-up scenarios across the smooth curve.
-- **Target overlays (`target:`) and cumulative hover:** Adding `| plot: target: 2027-03-20` splits the area under the curve into green (`<= target`) and amber (`> target`) zones. Scrubbing across any `| plot` chart displays exact cumulative odds `P(<= x)` and `P(>= x)` at the cursor.
+- **Curve height shows where cases cluster:** Taller regions mark where cases group most tightly; flatter tails mark rarer fast or slow runs.
+- **Shaded bands mark the middle `50%` and `90%`:** On `| plot`, the inner band spans the middle half of cases (`p25` to `p75`) and the outer band spans `9` out of `10` cases (`Low` to `High`), with a vertical guide at the `50/50` middle mark (`p50`). When quoting a buffered schedule or budget commitment, read `.p80` (`4`-in-`5` odds of finishing at or under that mark), or sort uncertain items by `.spread` (`p95 - p5` width).
+- **Twin peaks (split clusters):** When an upstream yes/no event (`~50%~` or `| choose:`) applies a big jump—such as a `40%` discount half the time—outcomes split into two separated clusters with an empty gap in the middle. Relying on a single `50/50` middle number there can point straight into that empty gap where almost no cases land. `| plot` highlights split clusters in its header (`2 clusters, near ...`) and mutes the hollow `50/50` line, while `rhizome-sample` surfaces a `Things to Check` reminder to inspect `| drivers` or check a direct target (`>= target`).
+- **Lollipop stems mark hard walls:** When you clamp a range (`~0|2d, 8d~` or `[0d, slack] | max`) and at least `1%` of cases pile up on that boundary, Rhizome draws a vertical stem with a dot instead of smearing those piled-up cases across the smooth curve.
+- **Target overlays (`target:`) and odds hover:** Adding `| plot: target: 2027-03-20` splits the area under the curve into green (`on or before`) and amber (`after`) zones. Dragging or hovering across any `| plot` chart reads out the exact `% chance` at or below vs. above the cursor.
 
 ---
 
 ## Four diagnostic patterns in `| drivers`
 
-Piping an uncertain total (`{{ totalDays | drivers }}`) or an uncertain deadline check (`{{ (finish <= 2027-03-20) | drivers }}`) into `| drivers` ranks upstream inputs by how strongly each input's rank order drives the outcome (`share`). Each bar grows outward from a solid vertical baseline marker (`P50` median, or overall `% true` on a comparison), shading the outcome's shift when that input is low (`↓` for its bottom `10%`, or `✕︎` when `false`, drawn in softer theme accent) vs. high (`↑` for its top `10%`, or `✓︎` when `true`, drawn in brighter theme accent). Readouts beside each bar order their two endpoints left-to-right to match the bar's physical ends; hover any readout to see the full `When low` / `When high` summary.
+Piping an uncertain total (`{{ totalDays | drivers }}`) or an uncertain deadline check (`{{ (finish <= 2027-03-20) | drivers }}`) into `| drivers` ranks upstream inputs by how strongly each factor sways the outcome (`share`). On continuous Tornado cards, the solid `50/50` spine sits at the horizontal center of a shared linear scale across all rows, shading the shift when an input runs low (softer accent) vs. high (brighter accent). Readouts beside each bar order their two endpoints left-to-right to match the bar's physical ends; hover any readout to see the full `When low` / `When high` or `When false` / `When true` summary.
 
 Look for four recurring shapes:
 
@@ -65,9 +66,9 @@ Pass `versus:` (and `goal: "min"` when lower or earlier outcomes win) to compare
 ```
 ````
 
-- **Dashed threshold line:** Marks where `versus:` sits along the outcome axis whenever that tipping point falls within the chart's visible range (alongside the solid vertical baseline marker).
-- **Card `Info ceiling`:** The theoretical maximum gain on average if every uncertainty in the model were resolved together before deciding. Individual row badges do not need to sum to `Info ceiling` when flipping the decision requires resolving more than one input at once.
-- **Row badge (`evppi`):** Expected gain from researching that single input beforehand while other inputs remain uncertain (in currency/numbers for numeric forecasts, or expected time saved for duration and date forecasts with `goal: "min"`). Inputs that never flip which option wins show `$0` (`0d`) and drop to the bottom so you do not spend research time on uncertainties that cannot change your choice.
+- **Dashed threshold line:** Marks where `versus:` sits along the outcome axis whenever that tipping point falls within the chart's visible range (alongside the centered `50/50` spine).
+- **`Max value of knowing ahead` (or `Max time saved by knowing ahead`):** The upper limit on how much knowing _every_ uncertain input ahead of time could improve your choice on average. Individual row badges do not need to sum to that ceiling when flipping the choice requires knowing more than one input at once.
+- **Row badge (`evppi`):** How much knowing that single factor ahead of time is worth while other inputs stay uncertain (in currency/numbers for numeric forecasts, or expected time saved for duration and date forecasts with `goal: "min"`). Factors that never change which option wins on their own show `$0` (`0d`) and drop to the bottom so you do not spend research time on uncertainties that cannot change your choice.
 
 ---
 

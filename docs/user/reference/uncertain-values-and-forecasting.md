@@ -46,13 +46,13 @@ Backend cutover with 8d .. 23d [sparkline] total work.
 
 Every continuous uncertain value exposes summary properties, and every uncertain comparison exposes four scenario-share buckets (`0` to `1`, formattable with `| number: 0, style: "percent"`):
 
-| Property / field                                      | Applies to                             | Returns                                                                                                       |
-| :---------------------------------------------------- | :------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| `.p5`, `.p10`, `.p25`, `.p50`, `.p75`, `.p90`, `.p95` | Numbers, percentages, durations, dates | Corresponding percentile (`p50` is the median; `p5`..`p95` is the `90%` range).                               |
-| `.mean`, `.low`, `.high`, `.min`, `.max`              | Numbers, percentages, durations, dates | Scenario mean, `.p5` alias (`.low`), `.p95` alias (`.high`), and extreme bounds.                              |
-| `.start`, `.end`                                      | Uncertain numeric or date spans        | Uncertain lower endpoint and uncertain upper endpoint.                                                        |
-| `.match`                                              | Uncertain comparison or `~p%~` event   | Share of scenarios (`0`..`1`) where the condition holds.                                                      |
-| `.early`, `.late`, `.both`                            | Uncertain comparison                   | Non-matching shares falling below/before (`.early`), above/after (`.late`), or spanning both sides (`.both`). |
+| Property / field                                              | Applies to                             | Returns                                                                                                                                                                                |
+| :------------------------------------------------------------ | :------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.p5`, `.p10`, `.p25`, `.p50`, `.p75`, `.p80`, `.p90`, `.p95` | Numbers, percentages, durations, dates | Order quantiles (`p50` is the `50/50` middle mark; `p80` is the `4`-in-`5` safe commitment mark; `p5`..`p95` is `90%`).                                                                |
+| `.mean`, `.low`, `.high`, `.spread`, `.min`, `.max`           | Numbers, percentages, durations, dates | Scenario average (`.mean`), `.p5` alias (`.low`), `.p95` alias (`.high`), `90%` width `p95 - p5` (`.spread`), and extremes.                                                            |
+| `.start`, `.end`, `.duration`, `.width`, `.spread`            | Uncertain numeric or date spans        | Uncertain endpoints, per-case interval length (`.duration` / `.width`), and `90%` span width (`end.p95 - start.p5` on numeric spans; `p95 - p5` start-date uncertainty on date spans). |
+| `.match` (alias `.true`), `.false`                            | Uncertain comparison or `~p%~` event   | Share of cases (`0`..`1`) where the condition holds vs. fails.                                                                                                                         |
+| `.early`, `.late`, `.both`                                    | Uncertain comparison                   | Non-matching shares falling below/before (`.early`), above/after (`.late`), or spanning both sides (`.both`).                                                                          |
 
 ---
 
@@ -110,14 +110,14 @@ Every continuous uncertain value exposes summary properties, and every uncertain
   #done
 {%- endquery -%}
 {%- assign (query.history | estimate: .days | default: ~2d, 5d, 10d~) as nextItem -%}
-Next item P50: {{ nextItem.p50 }} (90% range: {{ nextItem.p5 }} to {{ nextItem.p95 }})
+Next item 50/50: {{ nextItem.p50 }} (90% range: {{ nextItem.low }} to {{ nextItem.high }}, spread: {{ nextItem.spread }})
 ```
 ````
 
 **Rendered output:**
 
 ```text
-Next item P50: 5d (90% range: 2d to 13d)
+Next item 50/50: 5d (90% range: 2d to 13d, spread: 11d)
 ```
 
 ---

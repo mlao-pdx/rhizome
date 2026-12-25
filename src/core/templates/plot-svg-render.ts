@@ -8,15 +8,17 @@ import {
 	UncertainNumber,
 	UncertainNumericInterval,
 	UncertainTemporalInterval,
-	snapTemporalInstantToInterval,
 } from '@core/uncertain';
-import { DurationDrop } from './duration-drop';
-import { TemporalDrop } from './temporal-drop';
+import { formatClusterSummaryPhrase, formatContinuousScalarAtX } from './uncertain-cluster-format';
 import {
 	escapeUncertainHtml,
 	extractContinuousDropSummary,
 	fmtSvgCoord,
 } from './uncertain-inline-render';
+import {
+	renderUncertainLucideInSvgGroup,
+	renderUncertainLucideSvg,
+} from './uncertain-lucide-icons';
 
 export interface PlotInteractivePayload {
 	readonly plotLeft: number;
@@ -26,48 +28,13 @@ export interface PlotInteractivePayload {
 	readonly density: readonly number[];
 	readonly cdf: readonly number[];
 	readonly xLabels: readonly string[];
+	readonly isTemporal?: boolean;
 }
 
 export interface PlotTargetOverlay {
 	readonly scalar: number;
 	readonly label: string;
 	readonly serializedLiteral: string;
-}
-
-function formatDomainScalarAtX(
-	drop:
-		UncertainNumber | UncertainDuration | UncertainTemporalInterval | UncertainNumericInterval,
-	x: number,
-): string {
-	if (drop instanceof UncertainNumber || drop instanceof UncertainNumericInterval) {
-		return drop.formatScalarValue(x);
-	}
-	if (drop instanceof UncertainDuration) {
-		const grain = drop.grain === 'day' ? 'day' : drop.displayGrain;
-		const rounded = Math.round(x);
-		const norm = rounded === 0 ? 0 : rounded;
-		const span =
-			grain === 'day'
-				? Object.freeze({
-						months: 0,
-						days: norm,
-						ms: 0,
-						grain: 'day' as const,
-						steps: Object.freeze([{ amount: norm, unit: 'd' as const }]),
-						anchor: null,
-					})
-				: Object.freeze({
-						months: 0,
-						days: 0,
-						ms: norm,
-						grain,
-						steps: Object.freeze([{ amount: norm, unit: 'ms' as const }]),
-						anchor: null,
-					});
-		return new DurationDrop(span, drop.language).toString();
-	}
-	const interval = snapTemporalInstantToInterval(x, drop.grain, drop.timeZone);
-	return TemporalDrop.fromDateInterval(interval, drop.timeZone, drop.referenceTimeMs).toString();
 }
 
 export function renderOneTimeFrozenPlotBlock(
@@ -123,13 +90,13 @@ export function renderReactiveBooleanPlotHtml(
 		title && title.length > 0
 			? `<span class="rhizome-plot-title">${escapeUncertainHtml(title)}</span>`
 			: '';
-	const summaryHtml = `<span class="rhizome-plot-summary">True: ${escapeUncertainHtml(pct(drop.matchCount))} · False: ${escapeUncertainHtml(pct(UNCERTAIN_SCENARIO_COUNT - drop.matchCount))}</span>`;
+	const summaryHtml = `<span class="rhizome-plot-summary">Yes: ${escapeUncertainHtml(pct(drop.matchCount))} · No: ${escapeUncertainHtml(pct(UNCERTAIN_SCENARIO_COUNT - drop.matchCount))}</span>`;
 
 	const buckets = [
-		{ label: 'Match', count: drop.matchCount, cls: 'rhizome-plot-bar-match' },
-		{ label: 'Below / early', count: drop.earlyCount, cls: 'rhizome-plot-bar-tail' },
-		{ label: 'Above / late', count: drop.lateCount, cls: 'rhizome-plot-bar-tail' },
-		{ label: 'Spans both', count: drop.bothCount, cls: 'rhizome-plot-bar-tail' },
+		{ label: 'Meets condition', count: drop.matchCount, cls: 'rhizome-plot-bar-match' },
+		{ label: 'Too low / early', count: drop.earlyCount, cls: 'rhizome-plot-bar-tail' },
+		{ label: 'Too high / late', count: drop.lateCount, cls: 'rhizome-plot-bar-tail' },
+		{ label: 'Spans both sides', count: drop.bothCount, cls: 'rhizome-plot-bar-tail' },
 	].filter((b, idx) => idx === 0 || b.count > 0);
 
 	const rowH = 26;
@@ -137,17 +104,17 @@ export function renderReactiveBooleanPlotHtml(
 	let rowsSvg = '';
 	buckets.forEach((b, idx) => {
 		const y = 12 + idx * rowH;
-		const w = (b.count / UNCERTAIN_SCENARIO_COUNT) * 340;
+		const w = (b.count / UNCERTAIN_SCENARIO_COUNT) * 330;
 		rowsSvg +=
 			`<text class="rhizome-plot-axis-label" x="12" y="${fmtSvgCoord(y + 13)}">${escapeUncertainHtml(b.label)}</text>` +
-			`<rect class="rhizome-plot-bar-track" x="110" y="${fmtSvgCoord(y + 2)}" width="340" height="14" rx="3"/>` +
+			`<rect class="rhizome-plot-bar-track" x="120" y="${fmtSvgCoord(y + 2)}" width="330" height="14" rx="3"/>` +
 			(w > 0
-				? `<rect class="${b.cls}" x="110" y="${fmtSvgCoord(y + 2)}" width="${fmtSvgCoord(w)}" height="14" rx="3"/>`
+				? `<rect class="${b.cls}" x="120" y="${fmtSvgCoord(y + 2)}" width="${fmtSvgCoord(w)}" height="14" rx="3"/>`
 				: '') +
 			`<text class="rhizome-plot-axis-label" x="460" y="${fmtSvgCoord(y + 13)}">${escapeUncertainHtml(pct(b.count))}</text>`;
 	});
 
-	const aria = escapeUncertainHtml(`${title ? `${title}: ` : ''}${pct(drop.matchCount)} true`);
+	const aria = escapeUncertainHtml(`${title ? `${title}: ` : ''}${pct(drop.matchCount)} odds`);
 	return (
 		`\n<div class="rhizome-plot rhizome-plot-boolean">` +
 		`<div class="rhizome-plot-header">${titleHtml}${summaryHtml}</div>` +
@@ -164,6 +131,7 @@ export function renderReactiveContinuousPlotHtml(
 ): string {
 	const { samples, p5Label, p50Label, p95Label } = extractContinuousDropSummary(drop);
 	const kde = computeUncertainKde(samples, 64);
+	const isTemporal = drop instanceof UncertainTemporalInterval;
 
 	const plotLeft = 28;
 	const plotRight = 532;
@@ -223,9 +191,17 @@ export function renderReactiveContinuousPlotHtml(
 
 	const guide = (norm: number, label: string, sub: string, isMedian: boolean): string => {
 		const gx = xAt(norm);
-		const cls = isMedian ? 'rhizome-plot-guide-median' : 'rhizome-plot-guide-tail';
-		const dash = isMedian ? '' : ' stroke-dasharray="3 3"';
-		const anchor = norm < 0.12 ? 'start' : norm > 0.88 ? 'end' : 'middle';
+		const cls = isMedian
+			? kde.hollowMiddle
+				? 'rhizome-plot-guide-median is-hollow'
+				: 'rhizome-plot-guide-median'
+			: 'rhizome-plot-guide-tail';
+		const dash = isMedian
+			? kde.hollowMiddle
+				? ' stroke-dasharray="2 3"'
+				: ''
+			: ' stroke-dasharray="3 3"';
+		const anchor = norm < 0.14 ? 'start' : norm > 0.86 ? 'end' : 'middle';
 		return (
 			`<line class="${cls}" x1="${fmtSvgCoord(gx)}" y1="${fmtSvgCoord(plotTop)}" x2="${fmtSvgCoord(gx)}" y2="${fmtSvgCoord(plotBottom)}" stroke="currentColor" stroke-width="${isMedian ? '1.5' : '1'}"${dash}/>` +
 			`<text class="rhizome-plot-axis-label" x="${fmtSvgCoord(gx)}" y="158" text-anchor="${anchor}">${escapeUncertainHtml(sub)}: ${escapeUncertainHtml(label)}</text>`
@@ -233,15 +209,27 @@ export function renderReactiveContinuousPlotHtml(
 	};
 
 	let guidesSvg =
-		guide(p5Norm, p5Label, 'P5', false) +
-		guide(p50Norm, p50Label, 'P50', true) +
-		guide(p95Norm, p95Label, 'P95', false);
+		guide(p5Norm, p5Label, 'Low', false) +
+		guide(p50Norm, p50Label, '50/50', true) +
+		guide(p95Norm, p95Label, 'High', false);
 
 	if (kde.clippedLeft) {
-		guidesSvg += `<text class="rhizome-plot-clip-glyph" x="${fmtSvgCoord(plotLeft - 6)}" y="${fmtSvgCoord(plotBottom - 4)}" text-anchor="end">\u25C2</text>`;
+		guidesSvg += renderUncertainLucideInSvgGroup(
+			'chevron-left',
+			'rhizome-plot-clip-glyph',
+			plotLeft - 10,
+			plotBottom - 8,
+			11,
+		);
 	}
 	if (kde.clippedRight) {
-		guidesSvg += `<text class="rhizome-plot-clip-glyph" x="${fmtSvgCoord(plotRight + 6)}" y="${fmtSvgCoord(plotBottom - 4)}" text-anchor="start">\u25B8</text>`;
+		guidesSvg += renderUncertainLucideInSvgGroup(
+			'chevron-right',
+			'rhizome-plot-clip-glyph',
+			plotRight + 10,
+			plotBottom - 8,
+			11,
+		);
 	}
 
 	let spikesSvg = '';
@@ -263,12 +251,15 @@ export function renderReactiveContinuousPlotHtml(
 		}
 		const lePct = Math.round((leCount / Math.max(1, samples.length)) * 1000) / 10;
 		const tx = xAt(normalizePlotX(target.scalar, kde.xMin, kde.xMax));
-		const anchor = tx > plotRight - 90 ? 'end' : 'start';
+		const anchor = tx > plotRight - 110 ? 'end' : 'start';
 		const dx = anchor === 'end' ? -5 : 5;
+		const relPhrase = isTemporal
+			? `${String(lePct)}% on or before ${target.label}`
+			: `${String(lePct)}% at or under ${target.label}`;
 		targetSvg =
 			`<line class="rhizome-plot-target-line" x1="${fmtSvgCoord(tx)}" y1="${fmtSvgCoord(plotTop - 6)}" x2="${fmtSvgCoord(tx)}" y2="${fmtSvgCoord(plotBottom)}" stroke="currentColor" stroke-width="1.6"/>` +
-			`<text class="rhizome-plot-target-label" x="${fmtSvgCoord(tx + dx)}" y="${fmtSvgCoord(plotTop - 2)}" text-anchor="${anchor}">${escapeUncertainHtml(`${String(lePct)}% <= ${target.label}`)}</text>`;
-		targetSummary = ` · ${String(lePct)}% <= ${target.label}`;
+			`<text class="rhizome-plot-target-label" x="${fmtSvgCoord(tx + dx)}" y="${fmtSvgCoord(plotTop - 2)}" text-anchor="${anchor}">${escapeUncertainHtml(relPhrase)}</text>`;
+		targetSummary = ` · ${relPhrase}`;
 	}
 
 	const axisSvg = `<line class="rhizome-plot-axis" x1="${fmtSvgCoord(plotLeft)}" y1="${fmtSvgCoord(plotBottom)}" x2="${fmtSvgCoord(plotRight)}" y2="${fmtSvgCoord(plotBottom)}" stroke="currentColor" stroke-width="1"/>`;
@@ -284,7 +275,7 @@ export function renderReactiveContinuousPlotHtml(
 	for (let b = 0; b < bins; b++) {
 		const norm = b / (bins - 1);
 		const xv = kde.xMin + norm * (kde.xMax - kde.xMin);
-		xLabels[b] = formatDomainScalarAtX(drop, xv);
+		xLabels[b] = formatContinuousScalarAtX(drop, xv);
 		densityRounded[b] = Math.round(kde.density[b]! * 1000) / 1000;
 		cdfRounded[b] = Math.round(kde.cdf[b]! * 1000) / 1000;
 	}
@@ -297,6 +288,7 @@ export function renderReactiveContinuousPlotHtml(
 		density: densityRounded,
 		cdf: cdfRounded,
 		xLabels,
+		isTemporal,
 	};
 	const payloadAttr = escapeUncertainHtml(JSON.stringify(payload));
 
@@ -304,16 +296,23 @@ export function renderReactiveContinuousPlotHtml(
 		title && title.length > 0
 			? `<span class="rhizome-plot-title">${escapeUncertainHtml(title)}</span>`
 			: '';
+	const clusterText =
+		kde.clusters.length >= 2 ? formatClusterSummaryPhrase(drop, kde.clusters) : null;
+	const clusterBadge = clusterText
+		? `<span class="rhizome-plot-cluster-badge">${renderUncertainLucideSvg('split', 'rhizome-plot-cluster-icon', 11)}<span>${escapeUncertainHtml(clusterText)}</span></span>`
+		: '';
 	const clipBadge =
 		kde.clippedLeft || kde.clippedRight
-			? `<span class="rhizome-plot-clip-badge">${kde.clippedLeft ? '\u25C2 ' : ''}P1..P99 viewport${kde.clippedRight ? ' \u25B8' : ''}</span>`
+			? `<span class="rhizome-plot-clip-badge">${kde.clippedLeft ? renderUncertainLucideSvg('chevron-left', 'rhizome-plot-clip-icon', 11) : ''}<span>Zoomed to middle 98%</span>${kde.clippedRight ? renderUncertainLucideSvg('chevron-right', 'rhizome-plot-clip-icon', 11) : ''}</span>`
 			: '';
-	const summaryText = `P5: ${p5Label} · P50: ${p50Label} · P95: ${p95Label}${targetSummary}`;
-	const aria = escapeUncertainHtml(`${title ? `${title}: ` : ''}${summaryText}`);
+	const rangeDisplay = p5Label === p95Label ? p5Label : `${p5Label} .. ${p95Label}`;
+	const summaryText = `90% range: ${rangeDisplay} · 50/50: ${p50Label}${targetSummary}`;
+	const ariaText = clusterText ? `${summaryText} · ${clusterText}` : summaryText;
+	const aria = escapeUncertainHtml(`${title ? `${title}: ` : ''}${ariaText}`);
 
 	return (
 		`\n<div class="rhizome-plot" data-rhizome-plot="${payloadAttr}">` +
-		`<div class="rhizome-plot-header">${titleHtml}<span class="rhizome-plot-summary">${escapeUncertainHtml(summaryText)}</span>${clipBadge}</div>` +
+		`<div class="rhizome-plot-header">${titleHtml}<span class="rhizome-plot-summary">${escapeUncertainHtml(summaryText)}</span>${clusterBadge}${clipBadge}</div>` +
 		`<svg class="rhizome-plot-svg" viewBox="0 0 560 174" role="img" aria-label="${aria}">` +
 		axisSvg +
 		bandsAndCurve +
@@ -322,7 +321,7 @@ export function renderReactiveContinuousPlotHtml(
 		targetSvg +
 		crosshairSvg +
 		`</svg>` +
-		`<div class="rhizome-plot-readout" data-plot-readout="true" aria-live="polite">Move pointer across chart to inspect cumulative probability</div>` +
+		`<div class="rhizome-plot-readout" data-plot-readout="true" aria-live="polite">Drag or hover across chart to check odds at any point</div>` +
 		`</div>\n`
 	);
 }

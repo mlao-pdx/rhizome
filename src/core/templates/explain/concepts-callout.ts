@@ -115,49 +115,49 @@ function buildConceptTopicCard(
 			};
 		case 'uncertain-ranges':
 			return {
-				title: 'Calibrated 90% Uncertain Ranges (`~low, high~` & `~low, likely, high~`)',
+				title: '90% Uncertain Ranges (`~low, high~` & `~low, peak, high~`)',
 				bodyLines: [
 					'',
-					'Single-tilde `~...~` values represent calibrated 90% confidence ranges rather than hard cutoffs:',
+					'Single-tilde `~...~` values express a 90% range rather than a hard min/max cutoff:',
 					'',
-					'- **90% bounds (`P5` to `P95`)**: `~10, 30~` places `10` at the 5th percentile and `30` at the 95th percentile (`10%` of plausible outcomes naturally fall outside `[10, 30]`).',
-					'- **3-point most-likely mode & hard walls**: `~8, 12, 20~` peaks at `12`, while optional `|` walls (`~0|8, 12, 20|30~`) clamp physical minimums or maximums.',
-					'- **Range summaries**: Read `.mean`, `.p5`, `.p50` (median), `.p80`, `.p95`, `.min`, or `.max` on any uncertain number, duration, or date range.',
+					'- **9 times out of 10**: `~10, 30~` means the real answer lands between `10` and `30` about `9` times out of `10` (`5%` lower than `10`, `5%` higher than `30`).',
+					'- **3-point peak & hard walls**: Add a middle peak (`~8, 12, 20~`) when cases cluster near `12` with a longer tail toward `20`, and add `|` walls (`~0|8, 12, 20|30~`) when values physically cannot pass a floor or ceiling.',
+					'- **Range summaries**: Read `.mean`, `.p5` (`.low`), `.p10`, `.p25`, `.p50` (`50/50` mark), `.p75`, `.p80` (`4-in-5` safe mark), `.p90`, `.p95` (`.high`), `.spread` (`p95 - p5` width), `.min`, or `.max` on any uncertain number, duration, or date.',
 				],
 			};
 		case 'uncertain-thresholds':
 			return {
-				title: 'Matching Odds & Confidence Thresholds (`>= 90%`)',
+				title: 'Matching Odds & Confidence Cutoffs (`>= 90%`)',
 				bodyLines: [
 					'',
-					'Comparing an uncertain range evaluates the share of scenarios that satisfy the condition:',
+					'Comparing an uncertain range measures the share of cases that meet the condition:',
 					'',
-					'- **Default `>= 50%` rule**: A bare uncertain filter such as `.effort <= 15` keeps notes that match in at least half (`>= 50%`) of scenarios, and `not` flips that cleanly.',
-					'- **Explicit confidence thresholds**: Wrap a condition in parentheses — `(.finish <= 2027-03-15) >= 90%` — to require `90%` confidence, or inspect `.match`, `.early`, `.late`, and `.both` in templates.',
+					'- **Default `50/50` rule (`>= 50%`)**: A bare uncertain filter such as `.effort <= 15` keeps notes that meet the condition at least half the time (`>= 50%`), and `not` flips that cleanly.',
+					'- **Explicit confidence cutoffs**: Wrap a condition in parentheses — `(.finish <= 2027-03-15) >= 90%` — to require `90%` odds, or read `.match`, `.early`, `.late`, and `.both` in templates.',
 				],
 			};
 		case 'uncertain-estimate':
 			return {
-				title: 'Historical Estimation & Scenario Branching (`| estimate` & `| choose:`)',
+				title: 'Estimating from Past Notes & Branching (`| estimate` & `| choose:`)',
 				bodyLines: [
 					'',
-					'Template filters build uncertain forecasts from vault history or conditional branches:',
+					'Template filters build uncertain forecasts from past notes or yes/no branches:',
 					'',
-					'- **`| estimate`**: Fits a single-item uncertain forecast from `3+` historical numbers or durations, returning `null` when `n < 3` so `| default: ~low, likely, high~` supplies an initial range on Day 1.',
-					'- **`| choose: whenTrue, whenFalse`**: Selects `whenTrue` or `whenFalse` per scenario across an uncertain condition (or picks the winning branch directly when the condition is crisp).',
+					'- **`| estimate`**: Builds a single-item uncertain range from `3+` past numbers or durations, returning `null` when fewer than `3` items exist so `| default: ~8d, 12d, 20d~` supplies a starting range on Day 1.',
+					'- **`| choose: whenTrue, whenFalse`**: Picks `whenTrue` or `whenFalse` case-by-case across an uncertain condition (and when a `50/50` condition splits outcomes into `2` separate clusters, `| plot` and `| drivers` highlight the split).',
 				],
 			};
 		case 'uncertain-drivers':
 			return {
-				title: 'Reading Sensitivity Drivers (`| drivers`)',
+				title: 'What Sways an Outcome Most (`| drivers`)',
 				bodyLines: [
 					'',
-					'`| drivers` ranks upstream uncertain inputs by Spearman rank-correlation share (`rho^2`), conditional swing (`↓` low / `✕︎` false vs `↑` high / `✓︎` true), or decision information value (`versus:`):',
+					'`| drivers` ranks which uncertain inputs sway your result the most, centered on the `50/50` mark:',
 					'',
-					'- **One dominant bar (`> 50%` share)**: Narrowing that single bottleneck note or assumption tightens the forecast far more than refining smaller inputs.',
-					'- **Many equal small bars**: Independent ranges diversify across items (`sqrt(N)` shrinkage), though systematic bias shared across every note does not cancel out.',
-					'- **Opposite-sign bar (`polarity == "negative"`)**: Higher values of that input pull the outcome down or earlier (for example, faster daily pace shortening completion time), flipping the brighter `↑` segment and readout to the left and the softer `↓` segment to the right.',
-					'- **Decision-Flip (`<= deadline`) & Information Value (`versus:`)**: On a comparison, bars crossing `50%` can flip the call; with `versus: <alternative>`, rows rank by expected decision value (`evppi`, showing `0` when an uncertain input never flips which option wins).',
+					'- **One dominant bar (`> 50%` share)**: Narrowing that single bottleneck note or assumption tightens the whole forecast far more than polishing smaller inputs.',
+					'- **Many small equal bars**: Separate independent ranges partially cancel each other out across a list (fast items offset slow items) unless one shared factor pushes all of them together.',
+					'- **Flipped bar shades**: Brighter segments show when an input runs high (or true); softer segments show when it runs low (or false). When a higher input pulls the result down or earlier (like faster daily pace finishing sooner), the brighter segment flips to the left of the `50/50` center line.',
+					'- **Head-to-head choices (`versus:`)**: Adding `versus: <alternative>` ranks factors by how much knowing each one ahead of time is worth (`0` when an input cannot change which option wins on its own).',
 				],
 			};
 		case 'graph-traversal':

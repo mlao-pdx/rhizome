@@ -11,6 +11,8 @@ import {
 	UncertainTemporalInterval,
 } from '@core/uncertain';
 import { CUSTOM_REACTIVE_OUTPUT_SYMBOL } from './types';
+import { formatClusterSummaryPhrase } from './uncertain-cluster-format';
+import { renderUncertainLucideSvg } from './uncertain-lucide-icons';
 
 export { CUSTOM_REACTIVE_OUTPUT_SYMBOL };
 
@@ -76,19 +78,12 @@ export function extractContinuousDropSummary(
 			p95Label: drop.p95.toString(),
 		};
 	}
-	const mid = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-		mid[i] = (drop.lowSamples[i]! + drop.highSamples[i]!) / 2;
-	}
-	const midDrop = new UncertainNumber(mid, {
-		isPercent: drop.isPercent,
-		quantumPrecision: drop.quantumPrecision,
-		numberFormat: drop.numberFormat,
-	});
+	const mid = drop.midpointSamples;
+	const kde = computeUncertainKde(mid, 64);
 	return {
 		samples: mid,
 		p5Label: drop.formatScalarValue(drop.start.p5),
-		p50Label: drop.formatScalarValue(midDrop.p50),
+		p50Label: drop.formatScalarValue(kde.p50),
 		p95Label: drop.formatScalarValue(drop.end.p95),
 	};
 }
@@ -154,16 +149,26 @@ export function renderReactiveDistSpan(
 	}
 
 	const baseLine = `<line class="rhizome-sparkline-axis" x1="${fmtSvgCoord(padX)}" y1="${fmtSvgCoord(baseY)}" x2="${fmtSvgCoord(padX + plotW)}" y2="${fmtSvgCoord(baseY)}" stroke="currentColor" stroke-width="0.75"/>`;
-	const medLine = `<line class="rhizome-sparkline-median" x1="${fmtSvgCoord(p50X)}" y1="${fmtSvgCoord(topY)}" x2="${fmtSvgCoord(p50X)}" y2="${fmtSvgCoord(baseY)}" stroke="currentColor" stroke-width="1.2"/>`;
+	const medCls = kde.hollowMiddle
+		? 'rhizome-sparkline-median is-hollow'
+		: 'rhizome-sparkline-median';
+	const medLine = `<line class="${medCls}" x1="${fmtSvgCoord(p50X)}" y1="${fmtSvgCoord(topY)}" x2="${fmtSvgCoord(p50X)}" y2="${fmtSvgCoord(baseY)}" stroke="currentColor" stroke-width="1.2"/>`;
 
-	const aria = escapeUncertainHtml(`${p5Label} to ${p95Label} (median ${p50Label})`, true);
+	let plainSummary = `90% range: ${p5Label} to ${p95Label} · 50/50: ${p50Label}`;
+	if (kde.clusters.length >= 2) {
+		const clusterPhrase = formatClusterSummaryPhrase(drop, kde.clusters);
+		plainSummary = kde.hollowMiddle
+			? `90% range: ${p5Label} to ${p95Label} · ${clusterPhrase} (50/50 mark ${p50Label} sits in a gap)`
+			: `90% range: ${p5Label} to ${p95Label} · 50/50: ${p50Label} · ${clusterPhrase}`;
+	}
+	const aria = escapeUncertainHtml(plainSummary, true);
 	const rangeHtml =
 		p5Label === p95Label
 			? escapeUncertainHtml(p5Label, true)
 			: `${escapeUncertainHtml(p5Label, true)} .. ${escapeUncertainHtml(p95Label, true)}`;
 
 	return (
-		`<span class="rhizome-dist" role="img" aria-label="${aria}">` +
+		`<span class="rhizome-dist" role="img" title="${aria}" aria-label="${aria}">` +
 		`<span class="rhizome-dist-range">${rangeHtml}</span>` +
 		`<svg class="rhizome-sparkline" width="70" height="14" viewBox="0 0 70 14" aria-hidden="true">` +
 		baseLine +
@@ -204,14 +209,10 @@ export function renderReactiveCmpSpan(drop: UncertainBoolean): string {
 	const isPass = drop.collapseTo4VL() === 'TRUE';
 	const displayPct = Math.round(drop.match * 1000) / 10;
 	const pctText = `${String(displayPct === 0 ? 0 : displayPct)}%`;
-	const ariaMark = isPass ? '\u2713\uFE0E' : '\u2715\uFE0E';
-	const aria = escapeUncertainHtml(`${pctText} true ${ariaMark}`, true);
+	const aria = escapeUncertainHtml(`${pctText} odds`, true);
 	const stateCls = isPass ? 'rhizome-cmp-pass' : 'rhizome-cmp-fail';
 
-	const iconInner = isPass
-		? '<polyline points="20 6 9 17 4 12"/>'
-		: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>';
-	const iconSvg = `<svg class="rhizome-cmp-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconInner}</svg>`;
+	const iconSvg = renderUncertainLucideSvg(isPass ? 'check' : 'x', 'rhizome-cmp-icon', 12);
 
 	const barW = 50;
 	const segments: ReadonlyArray<{ readonly cls: string; readonly count: number }> = [
@@ -239,7 +240,7 @@ export function renderReactiveCmpSpan(drop: UncertainBoolean): string {
 	const barSvg = `<svg class="rhizome-microbar" width="50" height="12" viewBox="0 0 50 12" aria-hidden="true">${rects}</svg>`;
 
 	return (
-		`<span class="rhizome-cmp ${stateCls}" role="img" aria-label="${aria}">` +
+		`<span class="rhizome-cmp ${stateCls}" role="img" title="${aria}" aria-label="${aria}">` +
 		`<span class="rhizome-cmp-pct">${escapeUncertainHtml(pctText, true)}</span>` +
 		iconSvg +
 		barSvg +

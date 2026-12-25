@@ -82,7 +82,9 @@ function mountSinglePlotChild(plotEl: HTMLElement, parentChild: MarkdownRenderCh
 		const xLabel = String(payload.xLabels[nearestIdx] ?? '');
 		const lePct = Math.round(interpCdf * 1000) / 10;
 		const gePct = Math.round((1 - interpCdf) * 1000) / 10;
-		readoutEl.textContent = `Value: ${xLabel} · P(<= x): ${String(lePct)}% · P(>= x): ${String(gePct)}%`;
+		readoutEl.textContent = payload.isTemporal
+			? `At ${xLabel}: ${String(lePct)}% chance on or before · ${String(gePct)}% after`
+			: `At ${xLabel}: ${String(lePct)}% chance of ${xLabel} or less · ${String(gePct)}% chance of more`;
 	};
 
 	const clearCrosshair = (): void => {

@@ -1,10 +1,12 @@
+import {
+	computeWithinClusterBandwidth,
+	detectUncertainClusters,
+	type UncertainCluster,
+	type UncertainPointSpike,
+} from './uncertain-clusters';
 import { computeSampleMean, computeSortedQuantile } from './uncertain-provenance';
 
-export interface UncertainPointSpike {
-	readonly value: number;
-	readonly xNorm: number;
-	readonly share: number;
-}
+export type { UncertainCluster, UncertainPointSpike };
 
 export interface UncertainKdeResult {
 	readonly min: number;
@@ -28,6 +30,10 @@ export interface UncertainKdeResult {
 	readonly cdf: Float64Array;
 	/** Point masses concentrating `>= 1%` (`>= 20 / 2000`) of scenarios inside `[xMin, xMax]`. */
 	readonly spikes: readonly UncertainPointSpike[];
+	/** Salient separated outcome clusters (`length >= 2` when genuinely multi-modal). */
+	readonly clusters: readonly UncertainCluster[];
+	/** `true` when `clusters.length >= 2` and `p50` lands inside a low-density trough (`< 20%`). */
+	readonly hollowMiddle: boolean;
 }
 
 function clamp01(v: number): number {
@@ -44,16 +50,23 @@ export function normalizePlotX(x: number, xMin: number, xMax: number): number {
 	return clamp01((x - xMin) / span);
 }
 
+const kdeCache32 = new WeakMap<Float64Array, UncertainKdeResult>();
+const kdeCache64 = new WeakMap<Float64Array, UncertainKdeResult>();
+
 /**
  * Evaluates a deterministic, boundary-reflected binned Gaussian KDE over `samples`,
- * separating `>= 1%` point-mass spikes (such as `min|` and `|max` clamping walls) before
- * smoothing and clamping extreme heavy-tail / near-zero quotient viewports to `[P1, P99]`
- * while preserving exact full-sample `P5`, `P50`, `P95`, and `mean` summaries.
+ * separating `>= 1%` point-mass spikes before smoothing with a gap-immune within-cluster
+ * bandwidth, clamping extreme heavy-tail viewports to `[P1, P99]`, and identifying salient
+ * multi-cluster splits (memoized per immutable `Float64Array` scenario buffer).
  */
 export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): UncertainKdeResult {
+	const cache = bins === 32 ? kdeCache32 : kdeCache64;
+	const cached = cache.get(samples);
+	if (cached !== undefined) return cached;
+
 	const n = samples.length;
 	if (n === 0) {
-		return Object.freeze({
+		const empty = Object.freeze({
 			min: 0,
 			max: 0,
 			mean: 0,
@@ -71,7 +84,11 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 			density: new Float64Array(bins),
 			cdf: new Float64Array(bins),
 			spikes: Object.freeze([]),
+			clusters: Object.freeze([]),
+			hollowMiddle: false,
 		});
+		cache.set(samples, empty);
+		return empty;
 	}
 
 	const sorted = new Float64Array(samples);
@@ -94,7 +111,7 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 		const cdf = new Float64Array(bins);
 		const mid = bins >>> 1;
 		for (let b = mid; b < bins; b++) cdf[b] = 1;
-		return Object.freeze({
+		const degen = Object.freeze({
 			min,
 			max,
 			mean,
@@ -112,7 +129,11 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 			density,
 			cdf,
 			spikes: Object.freeze([{ value: min, xNorm: 0.5, share: 1 }]),
+			clusters: Object.freeze([{ center: min, share: 1 }]),
+			hollowMiddle: false,
 		});
+		cache.set(samples, degen);
+		return degen;
 	}
 
 	// Heavy-tail / near-zero quotient axis guard (`Uncertainty.md` §5.1 item 2):
@@ -181,6 +202,7 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 
 	// Bin continuous (non-spike) samples inside `[xMin, xMax]`:
 	const hist = new Float64Array(bins);
+	const contValues = new Float64Array(n);
 	let contCount = 0;
 	let contMean = 0;
 	let contM2 = 0;
@@ -188,6 +210,7 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 		if (isSpikeSample[i] !== 0) continue;
 		const v = sorted[i]!;
 		if (v < xMin - eps || v > xMax + eps) continue;
+		contValues[contCount] = v;
 		contCount++;
 		const delta = v - contMean;
 		contMean += delta / contCount;
@@ -206,9 +229,14 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 		const binStep = activeSpan / (bins - 1);
 		const contStd = contCount > 1 ? Math.sqrt(contM2 / contCount) : activeSpan * 0.1;
 		const contIqr = Math.max(binStep, Math.min(activeSpan, p75 - p25));
-		const scale = Math.min(contStd > 0 ? contStd : contIqr, contIqr / 1.34);
-		const rawBw = 0.9 * scale * Math.pow(contCount, -0.2);
-		const bw = Math.max(binStep * 1.35, Math.min(activeSpan * 0.3, rawBw));
+		const bw = computeWithinClusterBandwidth(
+			contValues,
+			contCount,
+			contStd,
+			contIqr,
+			binStep,
+			activeSpan,
+		);
 		const sigmaBins = bw / binStep;
 		const radius = Math.min(bins - 1, Math.max(2, Math.ceil(3.5 * sigmaBins)));
 
@@ -240,7 +268,17 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 		}
 	}
 
-	return Object.freeze({
+	const frozenSpikes = Object.freeze(spikes);
+	const { clusters, hollowMiddle } = detectUncertainClusters({
+		sorted,
+		density,
+		spikes: frozenSpikes,
+		xMin,
+		xMax,
+		p50,
+	});
+
+	const result = Object.freeze({
 		min,
 		max,
 		mean,
@@ -257,6 +295,10 @@ export function computeUncertainKde(samples: Float64Array, bins: 32 | 64 = 64): 
 		clippedRight,
 		density,
 		cdf,
-		spikes: Object.freeze(spikes),
+		spikes: frozenSpikes,
+		clusters,
+		hollowMiddle,
 	});
+	cache.set(samples, result);
+	return result;
 }

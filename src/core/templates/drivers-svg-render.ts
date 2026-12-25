@@ -9,6 +9,7 @@ import {
 import type { LiquidFilterThis } from './projection-evaluator';
 import { escapeTableCell } from './table-filter';
 import { escapeUncertainHtml, fmtSvgCoord } from './uncertain-inline-render';
+import { renderUncertainLucideSvg } from './uncertain-lucide-icons';
 
 export interface FormattedDriverOutcomeLabels {
 	readonly lowLabel: string;
@@ -28,6 +29,8 @@ export interface DriversRenderSpec {
 	readonly subjectTitleHtml: string;
 	readonly subjectTitleMarkdown: string;
 	readonly baselineLabel: string;
+	readonly isDurationOrTemporal?: boolean;
+	readonly clusterCount?: number;
 	readonly versusInfo: DriversVersusRenderInfo | null;
 	readonly analysis: ComputedDriversAnalysis;
 	readonly formattedOutcomes: readonly FormattedDriverOutcomeLabels[];
@@ -117,21 +120,34 @@ export function extractDriversSubjectTitles(
 	};
 }
 
+function computeDriversAxisBounds(analysis: ComputedDriversAnalysis): {
+	readonly axisMin: number;
+	readonly axisMax: number;
+} {
+	if (analysis.isBooleanTarget) {
+		return { axisMin: 0, axisMax: 1 };
+	}
+	const base = analysis.baselineScalar;
+	let maxDev = Math.max(
+		Math.abs(analysis.minAxisScalar - base),
+		Math.abs(analysis.maxAxisScalar - base),
+	);
+	if (analysis.versusBaselineScalar !== null && Number.isFinite(analysis.versusBaselineScalar)) {
+		const vsDev = Math.abs(analysis.versusBaselineScalar - base);
+		if (maxDev === 0 || vsDev <= maxDev * 2) {
+			maxDev = Math.max(maxDev, vsDev);
+		}
+	}
+	const radius = maxDev > 0 ? maxDev * 1.08 : 1;
+	return { axisMin: base - radius, axisMax: base + radius };
+}
+
 export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 	const { analysis, formattedOutcomes, versusInfo } = spec;
 	if (analysis.entries.length === 0) return '';
 
 	const isBool = analysis.isBooleanTarget;
-	let axisMin = analysis.minAxisScalar;
-	let axisMax = analysis.maxAxisScalar;
-	if (!isBool && axisMax - axisMin <= 0) {
-		axisMin -= 1;
-		axisMax += 1;
-	} else if (!isBool) {
-		const pad = (axisMax - axisMin) * 0.08;
-		axisMin -= pad;
-		axisMax += pad;
-	}
+	const { axisMin, axisMax } = computeDriversAxisBounds(analysis);
 	const axisSpan = Math.max(1e-12, axisMax - axisMin);
 	const xNorm = (v: number): number => clamp01((v - axisMin) / axisSpan);
 
@@ -169,21 +185,27 @@ export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 		const isHighOnLeft =
 			entry.highScalar < entry.lowScalar ||
 			(entry.highScalar === entry.lowScalar && entry.polarity === 'negative');
-		const lowGlyphPart = entry.isBooleanDriver
-			? `\u2715\uFE0E ${fmt.lowLabel}`
-			: `\u2193 ${fmt.lowLabel}`;
-		const highGlyphPart = entry.isBooleanDriver
-			? `\u2713\uFE0E ${fmt.highLabel}`
-			: `\u2191 ${fmt.highLabel}`;
+		const lowIconHtml = renderUncertainLucideSvg(
+			entry.isBooleanDriver ? 'x' : 'arrow-down',
+			'rhizome-drivers-swing-icon',
+			11,
+		);
+		const highIconHtml = renderUncertainLucideSvg(
+			entry.isBooleanDriver ? 'check' : 'arrow-up',
+			'rhizome-drivers-swing-icon',
+			11,
+		);
+		const lowPartHtml = `<span class="rhizome-drivers-swing-end">${lowIconHtml}<span>${escapeUncertainHtml(fmt.lowLabel)}</span></span>`;
+		const highPartHtml = `<span class="rhizome-drivers-swing-end">${highIconHtml}<span>${escapeUncertainHtml(fmt.highLabel)}</span></span>`;
 		const lowTipPart = entry.isBooleanDriver
 			? `When false: ${fmt.lowLabel}`
 			: `When low: ${fmt.lowLabel}`;
 		const highTipPart = entry.isBooleanDriver
 			? `When true: ${fmt.highLabel}`
 			: `When high: ${fmt.highLabel}`;
-		const swingDisplay = isHighOnLeft
-			? `${highGlyphPart} \u00b7 ${lowGlyphPart}`
-			: `${lowGlyphPart} \u00b7 ${highGlyphPart}`;
+		const swingDisplayHtml = isHighOnLeft
+			? `${highPartHtml}<span class="rhizome-drivers-swing-sep"> \u00b7 </span>${lowPartHtml}`
+			: `${lowPartHtml}<span class="rhizome-drivers-swing-sep"> \u00b7 </span>${highPartHtml}`;
 		const swingTooltip = isHighOnLeft
 			? `${highTipPart} \u00b7 ${lowTipPart}`
 			: `${lowTipPart} \u00b7 ${highTipPart}`;
@@ -207,32 +229,41 @@ export function renderReactiveDriversCardHtml(spec: DriversRenderSpec): string {
 				? 'rhizome-drivers-evppi'
 				: 'rhizome-drivers-evppi rhizome-drivers-evppi-zero';
 			const badgeTitle = isPositive
-				? `Information value: ${evppiLabel} \u00b7 Variance share: ${shareText}`
-				: `Information value: 0 (does not flip decision); variance share: ${shareText}`;
+				? `Worth up to ${evppiLabel} to nail down first (${shareText} of uncertainty)`
+				: `0 \u2014 won't change which option wins on its own (${shareText} of uncertainty)`;
 			badgeHtml = `<span class="${badgeCls}" title="${escapeUncertainHtml(badgeTitle)}">${escapeUncertainHtml(evppiLabel)}</span>`;
 		} else {
-			badgeHtml = `<span class="rhizome-drivers-share" title="${escapeUncertainHtml(`Variance share: ${shareText}`)}">${escapeUncertainHtml(shareText)}</span>`;
+			badgeHtml = `<span class="rhizome-drivers-share" title="${escapeUncertainHtml(`${shareText} of total uncertainty comes from this factor`)}">${escapeUncertainHtml(shareText)}</span>`;
 		}
 
 		rowsHtml +=
 			`<div class="rhizome-drivers-row" data-driver-polarity="${entry.polarity}">` +
 			`<div class="rhizome-drivers-meta">${anchorHtml}${badgeHtml}</div>` +
 			barSvg +
-			`<div class="rhizome-drivers-swing" title="${safeSwingTooltip}" aria-label="${safeSwingTooltip}">${escapeUncertainHtml(swingDisplay)}</div>` +
+			`<div class="rhizome-drivers-swing" title="${safeSwingTooltip}" aria-label="${safeSwingTooltip}">${swingDisplayHtml}</div>` +
 			`</div>`;
 	});
 
 	const kindCls = isBool ? 'rhizome-drivers-decision' : 'rhizome-drivers-tornado';
+	const evpiPhrase = spec.isDurationOrTemporal
+		? `Max time saved by knowing ahead: ${versusInfo?.evpiLabel ?? ''}`
+		: `Max value of knowing ahead: ${versusInfo?.evpiLabel ?? ''}`;
+	const clusterSuffix =
+		!isBool && (spec.clusterCount ?? 1) >= 2
+			? ` (splits into ${String(spec.clusterCount)} clusters)`
+			: '';
 	const baseSummary =
 		versusInfo !== null
-			? `Baseline: ${spec.baselineLabel} vs. ${versusInfo.versusLabel} \u00b7 Info ceiling: ${versusInfo.evpiLabel}`
+			? `50/50: ${spec.baselineLabel} vs. ${versusInfo.versusLabel} \u00b7 ${evpiPhrase}`
 			: isBool
-				? `Baseline: ${spec.baselineLabel} true (50% flip line)`
-				: `Baseline median: ${spec.baselineLabel}`;
+				? `Overall odds: ${spec.baselineLabel} \u00b7 Dashed line = 50/50 tipping point`
+				: `50/50: ${spec.baselineLabel}${clusterSuffix}`;
 	const headerText = spec.customTitle
 		? escapeUncertainHtml(spec.customTitle)
-		: `Drivers for ${spec.subjectTitleHtml}`;
-	const aria = escapeUncertainHtml(spec.customTitle ?? `Drivers for ${spec.subjectTitleText}`);
+		: `What sways ${spec.subjectTitleHtml} most`;
+	const aria = escapeUncertainHtml(
+		spec.customTitle ?? `What sways ${spec.subjectTitleText} most`,
+	);
 
 	return (
 		`\n<div class="rhizome-drivers ${kindCls}" role="region" aria-label="${aria}">` +
@@ -252,18 +283,21 @@ export function renderOneTimeDriversMarkdownTable(spec: DriversRenderSpec): stri
 	const cleanTitle = (
 		typeof spec.customTitle === 'string'
 			? spec.customTitle.replace(/[\\`*_[\]()!<>]/g, '\\$&')
-			: `Drivers for ${spec.subjectTitleMarkdown}`
+			: `What sways ${spec.subjectTitleMarkdown} most`
 	)
 		.replace(/[\r\n]+/g, ' ')
 		.trim();
+	const evpiPhrase = spec.isDurationOrTemporal
+		? `Max time saved by knowing ahead: ${versusInfo?.evpiLabel ?? ''}`
+		: `Max value of knowing ahead: ${versusInfo?.evpiLabel ?? ''}`;
 	const leadLine =
 		versusInfo !== null
-			? `**${cleanTitle}** _(vs. ${versusInfo.versusLabel} \u00b7 Info ceiling: ${versusInfo.evpiLabel})_`
+			? `**${cleanTitle}** _(vs. ${versusInfo.versusLabel} \u00b7 ${evpiPhrase})_`
 			: `**${cleanTitle}**`;
 	const headerRow =
 		versusInfo !== null
-			? '| Driver | Info Value | Share | Correlation | Low Outcome | High Outcome | Swing |'
-			: '| Driver | Share | Correlation | Low Outcome | High Outcome | Swing |';
+			? '| Factor | Value of Knowing | Share | Direction | If Low | If High | Swing |'
+			: '| Factor | Share | Direction | If Low | If High | Swing |';
 	const sepRow =
 		versusInfo !== null
 			? '| :--- | ---: | ---: | ---: | :--- | :--- | :--- |'

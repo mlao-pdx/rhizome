@@ -182,30 +182,36 @@ describe('UncertainNumber math filters, | number formatting, isPercent propagati
 				}),
 		);
 
-		// 1000 * ~10%, 50%~ and 1000 * (1 + ~10%, 50%~) are plain quantities (NO `%` sign!):
-		expect(lines['mul_qty']).not.toContain('%');
-		expect(lines['mul_qty']).toContain('(median 300)');
-		expect(lines['mul_qty_rev']).not.toContain('%');
-		expect(lines['mul_qty_rev']).toContain('(median 300)');
-		expect(lines['mul_growth']).not.toContain('%');
-		expect(lines['mul_growth']).toContain('(median 1300)');
+		// 1000 * ~10%, 50%~ and 1000 * (1 + ~10%, 50%~) are plain quantities (NO `%` sign on range values!):
+		expect(lines['mul_qty']).toContain(
+			'<span class="rhizome-dist-range">100.1 .. 499.9</span>',
+		);
+		expect(lines['mul_qty']).toContain('50/50: 300"');
+		expect(lines['mul_qty_rev']).toContain(
+			'<span class="rhizome-dist-range">100.1 .. 499.9</span>',
+		);
+		expect(lines['mul_qty_rev']).toContain('50/50: 300"');
+		expect(lines['mul_growth']).toContain(
+			'<span class="rhizome-dist-range">1100.1 .. 1499.9</span>',
+		);
+		expect(lines['mul_growth']).toContain('50/50: 1300"');
 
 		// Pct * Pct and Crisp% * Pct preserve `%`:
-		expect(lines['mul_pct_pct']).toContain('%');
-		expect(lines['mul_crisp_pct']).toContain('%');
+		expect(lines['mul_pct_pct']).toContain('% ..');
+		expect(lines['mul_crisp_pct']).toContain('% ..');
 
 		// Pct + Pct, Pct + 5%, 100% - Pct, 1 + Pct, 1 - Pct, and Pct - 1 all preserve `%`:
-		expect(lines['add_pct_pct']).toContain('%');
-		expect(lines['add_pct_crisp']).toContain('%');
-		expect(lines['sub_crisp_pct']).toContain('(median 85%)');
-		expect(lines['add_one_pct']).toContain('(median 115%)');
-		expect(lines['sub_one_pct']).toContain('(median 85%)');
-		expect(lines['sub_pct_one']).toContain('(median -85%)');
+		expect(lines['add_pct_pct']).toContain('% ..');
+		expect(lines['add_pct_crisp']).toContain('% ..');
+		expect(lines['sub_crisp_pct']).toContain('50/50: 85%"');
+		expect(lines['add_one_pct']).toContain('50/50: 115%"');
+		expect(lines['sub_one_pct']).toContain('50/50: 85%"');
+		expect(lines['sub_pct_one']).toContain('50/50: -85%"');
 
 		// Pct / NonPct preserves `%`; Pct / Pct and NonPct / Pct clear `%`:
-		expect(lines['div_pct_num']).toContain('(median 15%)');
-		expect(lines['div_pct_pct']).not.toContain('%');
-		expect(lines['div_num_pct']).not.toContain('%');
+		expect(lines['div_pct_num']).toContain('50/50: 15%"');
+		expect(lines['div_pct_pct']).not.toMatch(/\d% \.\./);
+		expect(lines['div_num_pct']).not.toMatch(/\d% \.\./);
 
 		// `| number` formats the number labels inside `.rhizome-dist` while keeping the sparkline SVG!
 		expect(lines['fmt_pct_default']).toContain('class="rhizome-dist"');
@@ -218,7 +224,7 @@ describe('UncertainNumber math filters, | number formatting, isPercent propagati
 			'<span class="rhizome-dist-range">0.022 .. 0.088</span>',
 		);
 		expect(lines['fmt_usd']).toContain('class="rhizome-dist"');
-		expect(lines['fmt_usd']).toContain('(median $1,300.00)');
+		expect(lines['fmt_usd']).toContain('50/50: $1,300.00"');
 		expect(lines['fmt_interval']).toContain('class="rhizome-dist"');
 
 		// One-time output preserves `| number: ...` inside the self-contained `◊ "<sketch>" | dist` code span:

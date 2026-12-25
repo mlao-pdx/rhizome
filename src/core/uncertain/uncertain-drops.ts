@@ -9,11 +9,7 @@ import {
 	materializeSpecSamples,
 	type UncertainSeedTuple,
 } from './qmc-shuffle';
-import {
-	UNCERTAIN_DROP_BRAND_SYMBOL,
-	UncertainDuration,
-	UncertainNumber,
-} from './uncertain-continuous-drops';
+import { UncertainDuration, UncertainNumber } from './uncertain-continuous-drops';
 import {
 	snapTemporalInstantToInterval,
 	UncertainNumericInterval,
@@ -22,6 +18,7 @@ import {
 import {
 	computeSampleVariance,
 	mergeUncertainLeafSources,
+	UNCERTAIN_DROP_BRAND_SYMBOL,
 	type UncertainLeafSource,
 } from './uncertain-provenance';
 import type { UncertainSpec } from './uncertain-spec';

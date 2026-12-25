@@ -59,17 +59,17 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 		if (!res.ok) return;
 
 		// Header keeps subject `netPayoff`, while anonymous leaves in `annualRevenue` are qualified:
-		expect(res.markdown).toContain('aria-label="Drivers for netPayoff"');
+		expect(res.markdown).toContain('aria-label="What sways netPayoff most"');
 		expect(res.markdown).toContain('>annualRevenue (~800, 1500, 4000~)</a>');
 		expect(res.markdown).toContain('>annualRevenue (~15%, 30%~)</a>');
 		expect(res.markdown).toContain('>buildCost</a>');
 		expect(res.markdown).toContain('title="annualRevenue (~800, 1500, 4000~)"');
 
 		// `| number: 0, currency: "USD"` formats header baseline and driver swing outcomes as USD with 0 decimals:
-		expect(res.markdown).toMatch(/Baseline median: -?\$[\d,]+/);
+		expect(res.markdown).toMatch(/50\/50: -?\$[\d,]+/);
 		expect(res.markdown).not.toMatch(/\$[\d,]+\.\d/);
 
-		// Continuous drivers use compact non-emoji arrows (↓ / ↑) ordered left-to-right to match bar geometry:
+		// Continuous drivers use Lucide arrow SVGs (`arrow-down` / `arrow-up`) ordered left-to-right to match bar geometry:
 		const rowChunks = res.markdown.split('<div class="rhizome-drivers-row"');
 		const posRow = rowChunks.find((chunk) =>
 			chunk.includes('>annualRevenue (~800, 1500, 4000~)</a>'),
@@ -78,10 +78,14 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 		expect(posRow).toBeDefined();
 		expect(negRow).toBeDefined();
 		expect(posRow).toContain('data-driver-polarity="positive"');
-		expect(posRow).toMatch(/>\u2193 -?\$[\d,]+ \u00b7 \u2191 -?\$[\d,]+<\/div>/);
+		expect(posRow).toMatch(
+			/data-lucide-icon="arrow-down"[\s\S]*?-?\$[\d,]+[\s\S]*?data-lucide-icon="arrow-up"[\s\S]*?-?\$[\d,]+/,
+		);
 		expect(posRow).toMatch(/title="When low: -?\$[\d,]+ · When high: -?\$[\d,]+"/);
 		expect(negRow).toContain('data-driver-polarity="negative"');
-		expect(negRow).toMatch(/>\u2191 -\$[\d,]+ \u00b7 \u2193 \$[\d,]+<\/div>/);
+		expect(negRow).toMatch(
+			/data-lucide-icon="arrow-up"[\s\S]*?-\$[\d,]+[\s\S]*?data-lucide-icon="arrow-down"[\s\S]*?\$[\d,]+/,
+		);
 		expect(negRow).toMatch(/title="When high: -\$[\d,]+ · When low: \$[\d,]+"/);
 		expect(res.markdown).not.toContain('>when low:');
 
@@ -118,9 +122,9 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 			const boolRows = boolDriverRes.markdown.split('<div class="rhizome-drivers-row"');
 			const dealRow = boolRows.find((chunk) => chunk.includes('>dealCloses</a>'));
 			const penaltyRow = boolRows.find((chunk) => chunk.includes('>penaltyHits</a>'));
-			expect(dealRow).toMatch(/>\u2715\uFE0E [^<]+ \u00b7 \u2713\uFE0E [^<]+<\/div>/);
+			expect(dealRow).toMatch(/data-lucide-icon="x"[\s\S]*?data-lucide-icon="check"/);
 			expect(dealRow).toMatch(/title="When false: [^"]+ · When true: [^"]+"/);
-			expect(penaltyRow).toMatch(/>\u2713\uFE0E [^<]+ \u00b7 \u2715\uFE0E [^<]+<\/div>/);
+			expect(penaltyRow).toMatch(/data-lucide-icon="check"[\s\S]*?data-lucide-icon="x"/);
 			expect(penaltyRow).toMatch(/title="When true: [^"]+ · When false: [^"]+"/);
 		}
 
@@ -190,19 +194,19 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 			['order=catastrophe > upside', 'positive=catastrophe', 'zero=upside'].join('\n'),
 		);
 
-		// Reactive card displays `vs. $0 · Info ceiling: $...` and `.rhizome-drivers-evppi` badges:
+		// Reactive card displays `vs. $0 · Max value of knowing ahead: $...` and `.rhizome-drivers-evppi` badges:
 		const evpiCard = await evalTemplate(`${modelPrefix}\n{{ payoff | drivers: versus: 0 }}`, {
 			isReactive: true,
 		});
 		expect(evpiCard.ok).toBe(true);
 		if (evpiCard.ok) {
-			expect(evpiCard.markdown).toMatch(/vs\. \$0 · Info ceiling: \$[\d,]+/);
+			expect(evpiCard.markdown).toMatch(/vs\. \$0 · Max value of knowing ahead: \$[\d,]+/);
 			expect(evpiCard.markdown).toContain('class="rhizome-drivers-evppi"');
 			expect(evpiCard.markdown).toContain('rhizome-drivers-evppi-zero');
-			expect(evpiCard.markdown).toContain('does not flip decision');
+			expect(evpiCard.markdown).toContain('change which option wins on its own');
 		}
 
-		// One-time GFM table inserts `Info Value` column when `versus:` is supplied, and omits it otherwise:
+		// One-time GFM table inserts `Value of Knowing` column when `versus:` is supplied, and omits it otherwise:
 		const evpiOneTime = await evalTemplate(
 			`${modelPrefix}\n{{ payoff | drivers: versus: 0 }}`,
 			{ isReactive: false },
@@ -210,7 +214,7 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 		expect(evpiOneTime.ok).toBe(true);
 		if (evpiOneTime.ok) {
 			expect(evpiOneTime.markdown).toContain(
-				'| Driver | Info Value | Share | Correlation | Low Outcome | High Outcome | Swing |',
+				'| Factor | Value of Knowing | Share | Direction | If Low | If High | Swing |',
 			);
 			expect(evpiOneTime.markdown).toContain('$0');
 		}
@@ -230,7 +234,7 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 		);
 		expect(dateMin.ok).toBe(true);
 		if (dateMin.ok) {
-			expect(dateMin.markdown).toContain('vs. 2027-03-14 · Info ceiling:');
+			expect(dateMin.markdown).toContain('vs. 2027-03-14 · Max time saved by knowing ahead:');
 			expect(dateMin.markdown).toContain('saved=backend');
 		}
 
@@ -412,7 +416,7 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 		if (subDayRes.ok) {
 			expect(subDayRes.markdown).toContain('exact=1');
 			expect(subDayRes.markdown).toContain('under5=1');
-			expect(subDayRes.markdown).toContain('Info ceiling: 2min');
+			expect(subDayRes.markdown).toContain('Max time saved by knowing ahead: 2min');
 		}
 
 		// 3. One-time Markdown `customTitle` escapes Markdown links/images, bold `*`/`_`, and raw HTML tags:
@@ -441,10 +445,8 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 			waveByQueryName: new Map(),
 			lazyQueryNames: new Set(),
 		});
-		expect(quotedExplain.calloutMarkdown).toContain('Spearman rank-correlation share');
-		expect(quotedExplain.calloutMarkdown).not.toContain(
-			'Ranks upstream uncertain inputs by decision information value',
-		);
+		expect(quotedExplain.calloutMarkdown).toContain('sway the outcome most');
+		expect(quotedExplain.calloutMarkdown).not.toContain('worth nailing down first');
 
 		const realVersusSrc = '{{ ~10, 20~ | drivers: title: "Plan A", versus: 15 }}';
 		const realVersusParsed = parseRhizomeTemplatePass1(realVersusSrc);
@@ -458,8 +460,6 @@ describe('| drivers — Information Value (versus: / goal:), Qualified Provenanc
 			waveByQueryName: new Map(),
 			lazyQueryNames: new Set(),
 		});
-		expect(realVersusExplain.calloutMarkdown).toContain(
-			'Ranks upstream uncertain inputs by decision information value',
-		);
+		expect(realVersusExplain.calloutMarkdown).toContain('worth nailing down first');
 	});
 });

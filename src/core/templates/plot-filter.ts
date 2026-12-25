@@ -9,6 +9,7 @@ import {
 } from '@core/uncertain';
 import type { Liquid } from 'liquidjs';
 import { coerceToDurationSpan, isDurationDropInstance } from './duration-drop';
+import { extractDriversSubjectTitles } from './drivers-svg-render';
 import {
 	type PlotTargetOverlay,
 	renderOneTimeFrozenPlotBlock,
@@ -17,6 +18,8 @@ import {
 } from './plot-svg-render';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterOutputSize, checkFilterRenderLimit } from './render-limits';
+import { readRenderTelemetryCollector } from './render-telemetry';
+import { inspectDropSplitClusterTelemetry } from './uncertain-cluster-format';
 import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
@@ -26,7 +29,7 @@ import {
 	markStructuredEagerFilter,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
-import { isReactiveTemplateContext } from './template-target-state';
+import { isReactiveTemplateContext, readTemplateTargetState } from './template-target-state';
 import {
 	normalizeRelativeTemporalString,
 	parseFiniteRangeNumber,
@@ -174,6 +177,20 @@ export const plotFilter = markStructuredEagerFilter(function plotFilterImpl(
 			: renderOneTimeFrozenPlotBlock(u, null, title);
 		checkFilterOutputSize(out.length, this);
 		return out;
+	}
+
+	if (ctx) {
+		const collector = readRenderTelemetryCollector(ctx);
+		if (collector) {
+			const hostDocPath = readTemplateTargetState(ctx)?.sourcePath ?? null;
+			const subj = extractDriversSubjectTitles(u, this, hostDocPath);
+			const splitItem = inspectDropSplitClusterTelemetry(
+				u,
+				subj.subjectTitleText,
+				hostDocPath,
+			);
+			if (splitItem) collector.recordSplitCluster(splitItem);
+		}
 	}
 
 	const targetOverlay = args.named.has('target')

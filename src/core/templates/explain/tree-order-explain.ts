@@ -1,6 +1,7 @@
 import { formatInlineCode, type ExplainConceptKey } from '@core/search';
 import type { RenderTelemetryCollector } from '../render-limits';
-import type { ExplainListItem } from './list-formatter';
+import { formatSafeExplainAliasedLink } from './coercion-diagnostics';
+import { escapeExplainProse, type ExplainListItem } from './list-formatter';
 
 export const TREE_ORDER_INACTIVE_HEADER_WARNING = 'custom note order inactive';
 
@@ -57,6 +58,34 @@ export function appendColdStartAndCutoffChecks(
 			],
 		});
 		concepts.add('uncertain-estimate');
+	}
+	if (telemetry && telemetry.splitClustersByKey.size > 0) {
+		const splits = [...telemetry.splitClustersByKey.values()];
+		warningTitlePhrases.push(
+			`${String(splits.length)} split-${splits.length === 1 ? 'cluster outcome' : 'cluster outcomes'}`,
+		);
+		for (const sp of splits) {
+			const k = sp.clusters.length;
+			const parts = sp.clusters.map(
+				(c) => `**\`${escapeExplainProse(c.centerLabel)}\`** (\`${String(c.sharePct)}%\`)`,
+			);
+			const joined =
+				parts.length === 2
+					? `${parts[0]!} and ${parts[1]!}`
+					: `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]!}`;
+			const safeSubject = formatSafeExplainAliasedLink(sp.docPath, sp.subjectName);
+			checkItems.push({
+				lead: `**Split into ${String(k)} clusters (${safeSubject})**: Cases group near ${joined}, with almost nothing near the \`50/50\` mark (\`${escapeExplainProse(sp.middleLabel)}\`).`,
+				blocks: [
+					{
+						kind: 'paragraph',
+						text: `**Tip**: Pipe ${formatInlineCode(`${sp.subjectName} | drivers`)} to see which yes/no factor causes the split, or check a target directly such as ${formatInlineCode(`${sp.subjectName} >= ...`)}.`,
+					},
+				],
+			});
+		}
+		concepts.add('uncertain-ranges');
+		concepts.add('uncertain-drivers');
 	}
 	if (cutoffExceededNames.length > 0) {
 		warningTitlePhrases.push(

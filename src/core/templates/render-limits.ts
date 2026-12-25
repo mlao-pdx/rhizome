@@ -355,6 +355,7 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 	public buffer = '';
 	public readonly kind: EmitterBucketKind;
 	public readonly cursorRanges: CursorSelectionRange[] = [];
+	public onChunkHook?: ((html: unknown) => void) | undefined;
 	private readonly budget: RenderOutputBudget;
 
 	constructor(budget: RenderOutputBudget, kind: EmitterBucketKind) {
@@ -371,9 +372,7 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 	}
 
 	write(html: unknown): void {
-		if (this.budget.silentRoot && (this.kind === 'root' || this.kind === 'layout')) {
-			return;
-		}
+		if (this.budget.silentRoot && (this.kind === 'root' || this.kind === 'layout')) return;
 		const capChars = this.budget.maxOutputChars;
 		const bucketUsed =
 			this.kind === 'root'
@@ -381,28 +380,17 @@ class BoundedEmitter implements InstrumentedBucketEmitter {
 				: this.kind === 'layout'
 					? this.budget.layoutChars
 					: this.budget.captureChars;
-		const remainingInBucket = capChars - bucketUsed;
-		const remainingInBuffer = capChars - this.buffer.length;
-		const maxAllowed = Math.min(remainingInBucket, remainingInBuffer);
-		if (maxAllowed < 0) {
-			throw createTemplateOutputLimitError(capChars);
-		}
+		const maxAllowed = Math.min(capChars - bucketUsed, capChars - this.buffer.length);
+		if (maxAllowed < 0) throw createTemplateOutputLimitError(capChars);
 
 		const chunk = stringifyChunkWithBudget(html, maxAllowed, capChars, this.budget.isReactive);
-		if (isCursorTrackingEmitter(this)) {
-			forwardChunkCursorsToEmitter(this, html);
-		}
+		this.onChunkHook?.(html);
+		if (isCursorTrackingEmitter(this)) forwardChunkCursorsToEmitter(this, html);
 		const len = chunk.length;
-		if (len === 0) {
-			return;
-		}
-		if (this.kind === 'root') {
-			this.budget.rootChars += len;
-		} else if (this.kind === 'layout') {
-			this.budget.layoutChars += len;
-		} else {
-			this.budget.captureChars += len;
-		}
+		if (len === 0) return;
+		if (this.kind === 'root') this.budget.rootChars += len;
+		else if (this.kind === 'layout') this.budget.layoutChars += len;
+		else this.budget.captureChars += len;
 		this.buffer += chunk;
 	}
 }

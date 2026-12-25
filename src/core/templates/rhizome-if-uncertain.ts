@@ -27,6 +27,7 @@ import {
 } from './template-target-state';
 import { readContextTemporalMeta } from './temporal-drop';
 import { escapeUncertainHtml } from './uncertain-inline-render';
+import { renderUncertainLucideSvg } from './uncertain-lucide-icons';
 
 export interface ActiveUncertainIfBranch {
 	readonly mask: Uint8Array;
@@ -230,11 +231,17 @@ export function* renderSplitUncertainIfBranches(params: {
 		}
 		const parts = nonEmpty.map((b) => {
 			const pct = Math.round(b.share * 1000) / 10;
-			const cls = b.share >= 0.5 ? 'is-likely' : 'is-tail';
+			const isMajority = b.share >= 0.5;
+			const cls = isMajority ? 'is-pass' : 'is-tail';
+			const iconSvg = renderUncertainLucideSvg(
+				isMajority ? 'check' : 'x',
+				'rhizome-uncertain-branch-icon',
+				11,
+			);
 			const inlineBody = escapePipesOutsideHtmlTags(
 				b.body.replace(/\s*\r?\n\s*/g, ' ').trim(),
 			);
-			return `<span class="rhizome-uncertain-branch ${cls}"><span class="rhizome-uncertain-pct">${escapeUncertainHtml(String(pct), true)}%</span> ${inlineBody}</span>`;
+			return `<span class="rhizome-uncertain-branch ${cls}"><span class="rhizome-uncertain-pct">${escapeUncertainHtml(String(pct), true)}%${iconSvg}</span> ${inlineBody}</span>`;
 		});
 		emitter.write(
 			`<span class="rhizome-uncertain-inline">${parts.join('<span class="rhizome-uncertain-sep"> \u00B7 </span>')}</span>`,

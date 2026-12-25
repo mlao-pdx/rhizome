@@ -2,6 +2,7 @@ import { MS_PER_DAY } from '@core/search';
 import {
 	type AnyUncertainDrop,
 	applyDecimalRound,
+	buildDurationSpanFromScalar,
 	computeUncertainDrivers,
 	isAnyUncertainDrop,
 	snapTemporalInstantToInterval,
@@ -23,6 +24,8 @@ import { resolveDriversVersusInput, validateDriversGoalString } from './drivers-
 import { DurationDrop } from './duration-drop';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterOutputSize, checkFilterRenderLimit } from './render-limits';
+import { readRenderTelemetryCollector } from './render-telemetry';
+import { inspectDropSplitClusterTelemetry } from './uncertain-cluster-format';
 import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
@@ -114,23 +117,7 @@ function formatOutcomeForDrop(
 	}
 	if (target instanceof UncertainDuration) {
 		const grain = target.grain === 'day' ? 'day' : target.displayGrain;
-		const rounded = Math.round(scalar);
-		const norm = rounded === 0 ? 0 : rounded;
-		if (grain === 'day') {
-			const d = buildDayDurationDrop(norm, target.language);
-			return { value: d, label: d.toString() };
-		}
-		const d = new DurationDrop(
-			Object.freeze({
-				months: 0,
-				days: 0,
-				ms: norm,
-				grain,
-				steps: Object.freeze([{ amount: norm, unit: 'ms' as const }]),
-				anchor: null,
-			}),
-			target.language,
-		);
+		const d = new DurationDrop(buildDurationSpanFromScalar(scalar, grain), target.language);
 		return { value: d, label: d.toString() };
 	}
 	const interval = snapTemporalInstantToInterval(scalar, target.grain, target.timeZone);
@@ -157,17 +144,8 @@ function formatMagnitudeForDrop(
 	const cleanScalar = magnitudeScalar > 0 ? magnitudeScalar : 0;
 	if (target instanceof UncertainTemporalInterval) {
 		if (target.grain !== 'day') {
-			const rounded = Math.round(cleanScalar);
-			const norm = rounded === 0 ? 0 : rounded;
 			const d = new DurationDrop(
-				Object.freeze({
-					months: 0,
-					days: 0,
-					ms: norm,
-					grain: target.grain,
-					steps: Object.freeze([{ amount: norm, unit: 'ms' as const }]),
-					anchor: null,
-				}),
+				buildDurationSpanFromScalar(cleanScalar, target.grain),
 				target.language,
 			);
 			return { value: d, label: d.toString() };
@@ -309,17 +287,37 @@ export const driversFilter = markStructuredEagerFilter(function driversFilterImp
 				}
 			: null;
 	const subjectTitles = extractDriversSubjectTitles(effTarget, this, hostDocPath);
-	const renderSpec: DriversRenderSpec = {
-		customTitle,
-		...subjectTitles,
-		baselineLabel: baselineFormatted.label,
-		versusInfo,
-		analysis,
-		formattedOutcomes,
-	};
+	const collector = ctx ? readRenderTelemetryCollector(ctx) : null;
+	if (collector) {
+		const splitItem = inspectDropSplitClusterTelemetry(
+			effTarget,
+			subjectTitles.subjectTitleText,
+			hostDocPath,
+		);
+		if (splitItem) collector.recordSplitCluster(splitItem);
+	}
+	const isDurOrTemp =
+		effTarget instanceof UncertainDuration || effTarget instanceof UncertainTemporalInterval;
 
 	Object.defineProperty(rows, CUSTOM_REACTIVE_OUTPUT_SYMBOL, {
 		value: (isReactive: boolean): string => {
+			const splitCount = isReactive
+				? (inspectDropSplitClusterTelemetry(
+						effTarget,
+						subjectTitles.subjectTitleText,
+						hostDocPath,
+					)?.clusters.length ?? 1)
+				: 1;
+			const renderSpec: DriversRenderSpec = {
+				customTitle,
+				...subjectTitles,
+				baselineLabel: baselineFormatted.label,
+				isDurationOrTemporal: isDurOrTemp,
+				clusterCount: splitCount,
+				versusInfo,
+				analysis,
+				formattedOutcomes,
+			};
 			const rendered = isReactive
 				? renderReactiveDriversCardHtml(renderSpec)
 				: renderOneTimeDriversMarkdownTable(renderSpec);

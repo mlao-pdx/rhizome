@@ -197,7 +197,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		expect(reactive.markdown).toContain('words=3'); // Only "Lead", "and", "trail"
 		expect(reactive.markdown).toContain('class="rhizome-dist"');
 		expect(reactive.markdown).toContain('class="rhizome-cmp rhizome-cmp-pass"');
-		expect(reactive.markdown).toContain('\u2713\uFE0E');
+		expect(reactive.markdown).toContain('data-lucide-icon="check"');
 
 		const oneTime = await evalTemplate(tpl, {
 			queryMap: { tasks: matches },
@@ -225,7 +225,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		expect(reactivePlot.markdown).toContain('class="rhizome-plot"');
 		expect(reactivePlot.markdown).toContain('data-rhizome-plot="');
 		expect(reactivePlot.markdown).toContain('Launch &lt;Window&gt;');
-		expect(reactivePlot.markdown).toContain('&lt;= 2027-03-16');
+		expect(reactivePlot.markdown).toContain('on or before 2027-03-16');
 		// Unclamped discrete day-snapped Beta-PERT renders a smooth density curve with 0 false spikes:
 		expect(reactivePlot.markdown).not.toContain('rhizome-plot-spike');
 
@@ -331,7 +331,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		expect(loopOneTime.ok).toBe(true);
 		if (loopOneTime.ok) {
 			expect(loopOneTime.markdown).toContain('4 independent items');
-			expect(loopOneTime.markdown).toContain('| Driver | Share | Correlation |');
+			expect(loopOneTime.markdown).toContain('| Factor | Share | Direction |');
 		}
 	});
 
@@ -470,7 +470,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		expect(explain.calloutMarkdown).toContain('%` of scenarios');
 
 		const conceptsMd = buildConceptsReferenceCallout(explain.triggeredConcepts, REF_MS, 'UTC');
-		expect(conceptsMd).toContain('Reading Sensitivity Drivers (`| drivers`)');
+		expect(conceptsMd).toContain('What Sways an Outcome Most (`| drivers`)');
 	});
 
 	it('keeps styles.css and all emitted uncertain SVGs strictly free of hardcoded #hex or numeric rgb()/hsl() colors', async () => {
@@ -505,7 +505,7 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 		);
 		expect(aliasRes.ok).toBe(true);
 		if (aliasRes.ok) {
-			expect(aliasRes.markdown).toContain('aria-label="Drivers for alpha"');
+			expect(aliasRes.markdown).toContain('aria-label="What sways alpha most"');
 			expect(aliasRes.markdown).toContain('Custom Beta Title');
 		}
 

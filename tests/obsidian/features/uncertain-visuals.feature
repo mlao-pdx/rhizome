@@ -74,7 +74,7 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
       And the view should render an expanded true uncertain callout and a collapsed false uncertain callout
       And the rendered Rhizome block should contain "topDriverCount=1"
       And the rendered Rhizome block should contain "muxedMedian=10"
-      When I scrub the rendered uncertain plot at ratio 0.65 and expect readout containing "P(<= x):"
+      When I scrub the rendered uncertain plot at ratio 0.65 and expect readout containing "chance of"
       Then the rendered Rhizome block should have no error callouts
 
       Examples:
@@ -159,4 +159,4 @@ Feature: Uncertain visuals — inline sparklines & micro-bars, interactive | plo
         """
       When I open "Test/unc55b/sample-skew.md" in "Reading" mode
       Then the sample workbench preview callout "Sampled Forecast Preview" should contain "100 of 110 matching notes"
-      And the sample workbench explain callout "Concepts Reference" should contain "Reading Sensitivity Drivers"
+      And the sample workbench explain callout "Concepts Reference" should contain "What Sways an Outcome Most"

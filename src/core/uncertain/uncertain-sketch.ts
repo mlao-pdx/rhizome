@@ -1,9 +1,21 @@
 import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import { computeSampleMean, computeSortedQuantile } from './uncertain-provenance';
+import {
+	decodeBase64Bytes32,
+	encodeBase64Bytes32,
+	readSketchBits,
+	UNCERTAIN_SKETCH_BASE64_LENGTH,
+	UNCERTAIN_SKETCH_BYTE_LENGTH,
+	writeSketchBits,
+} from './uncertain-sketch-base64';
 import type { UncertainTemporalGrain } from './uncertain-spec';
 
-export const UNCERTAIN_SKETCH_BYTE_LENGTH = 32;
-export const UNCERTAIN_SKETCH_BASE64_LENGTH = 44;
+export {
+	decodeBase64Bytes32,
+	encodeBase64Bytes32,
+	UNCERTAIN_SKETCH_BASE64_LENGTH,
+	UNCERTAIN_SKETCH_BYTE_LENGTH,
+};
 
 export interface DecodedUncertainSketch {
 	readonly min: number;
@@ -17,16 +29,8 @@ export interface DecodedUncertainSketch {
 	readonly isPercent: boolean;
 	readonly subGrain: UncertainTemporalGrain;
 	readonly hasIntervalWidth: boolean;
+	readonly bimodalJumpProb: number | null;
 }
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BASE64_INV = (() => {
-	const table = new Int16Array(128).fill(-1);
-	for (let i = 0; i < BASE64_ALPHABET.length; i++) {
-		table[BASE64_ALPHABET.charCodeAt(i)] = i;
-	}
-	return table;
-})();
 
 const SKETCH_KNOT_PROBS: readonly number[] = Object.freeze([
 	0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99,
@@ -38,91 +42,8 @@ const SUB_GRAINS: readonly UncertainTemporalGrain[] = Object.freeze([
 	'ms',
 ]);
 const QUANT_MAX = 2047; // 11-bit resolution (`~0.049%` of span)
-
-function writeBits(buf: Uint8Array, bitOffset: number, bitWidth: number, value: number): number {
-	const clamped = Math.max(0, Math.min((1 << bitWidth) - 1, Math.round(value)));
-	for (let b = 0; b < bitWidth; b++) {
-		const bitPos = bitOffset + b;
-		if (((clamped >>> b) & 1) !== 0) {
-			buf[bitPos >>> 3]! |= 1 << (bitPos & 7);
-		}
-	}
-	return bitOffset + bitWidth;
-}
-
-function readBits(buf: Uint8Array, bitOffset: number, bitWidth: number): number {
-	let out = 0;
-	for (let b = 0; b < bitWidth; b++) {
-		const bitPos = bitOffset + b;
-		if (((buf[bitPos >>> 3]! >>> (bitPos & 7)) & 1) !== 0) {
-			out |= 1 << b;
-		}
-	}
-	return out;
-}
-
-/**
- * Pure cross-platform encoder converting a `32`-byte buffer into a canonical `44`-char Base64 string.
- */
-export function encodeBase64Bytes32(bytes: Uint8Array): string {
-	if (bytes.byteLength !== UNCERTAIN_SKETCH_BYTE_LENGTH) {
-		throw new Error(`Expected 32 bytes for uncertain sketch, got ${String(bytes.byteLength)}.`);
-	}
-	let out = '';
-	for (let i = 0; i < 30; i += 3) {
-		const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
-		out +=
-			BASE64_ALPHABET[(n >>> 18) & 63]! +
-			BASE64_ALPHABET[(n >>> 12) & 63]! +
-			BASE64_ALPHABET[(n >>> 6) & 63]! +
-			BASE64_ALPHABET[n & 63]!;
-	}
-	const tail = (bytes[30]! << 8) | bytes[31]!;
-	out +=
-		BASE64_ALPHABET[(tail >>> 10) & 63]! +
-		BASE64_ALPHABET[(tail >>> 4) & 63]! +
-		BASE64_ALPHABET[(tail & 15) << 2]! +
-		'=';
-	return out;
-}
-
-/**
- * Pure cross-platform strict Base64 decoder accepting only canonical `44`-char `32`-byte encodings.
- */
-export function decodeBase64Bytes32(b64: string): Uint8Array | null {
-	if (typeof b64 !== 'string' || b64.length !== UNCERTAIN_SKETCH_BASE64_LENGTH) return null;
-	if (b64[43] !== '=') return null;
-	const out = new Uint8Array(UNCERTAIN_SKETCH_BYTE_LENGTH);
-	let byteIdx = 0;
-	for (let i = 0; i < 40; i += 4) {
-		const c0 = b64.charCodeAt(i);
-		const c1 = b64.charCodeAt(i + 1);
-		const c2 = b64.charCodeAt(i + 2);
-		const c3 = b64.charCodeAt(i + 3);
-		if ((c0 | c1 | c2 | c3) >= 128) return null;
-		const v0 = BASE64_INV[c0]!;
-		const v1 = BASE64_INV[c1]!;
-		const v2 = BASE64_INV[c2]!;
-		const v3 = BASE64_INV[c3]!;
-		if ((v0 | v1 | v2 | v3) < 0) return null;
-		const n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
-		out[byteIdx++] = (n >>> 16) & 255;
-		out[byteIdx++] = (n >>> 8) & 255;
-		out[byteIdx++] = n & 255;
-	}
-	const t0 = b64.charCodeAt(40);
-	const t1 = b64.charCodeAt(41);
-	const t2 = b64.charCodeAt(42);
-	if ((t0 | t1 | t2) >= 128) return null;
-	const w0 = BASE64_INV[t0]!;
-	const w1 = BASE64_INV[t1]!;
-	const w2 = BASE64_INV[t2]!;
-	if ((w0 | w1 | w2) < 0 || (w2 & 3) !== 0) return null;
-	const tail = (w0 << 10) | (w1 << 4) | (w2 >>> 2);
-	out[30] = (tail >>> 8) & 255;
-	out[31] = tail & 255;
-	return out;
-}
+const BIMODAL_MIN_WALL_SENTINEL = 127;
+const BIMODAL_MAX_WALL_SENTINEL = 127;
 
 function measureWallPcts(sorted: Float64Array, min: number, max: number): [number, number] {
 	const n = sorted.length;
@@ -149,6 +70,29 @@ function measureWallPcts(sorted: Float64Array, min: number, max: number): [numbe
 	const maxPct =
 		hiCount >= boundaryMinCount ? Math.min(remPct, Math.round((hiCount / n) * 100)) : 0;
 	return [minPct, maxPct];
+}
+
+function detectBimodalJumpProb(sorted: Float64Array, span: number): number | null {
+	const n = sorted.length;
+	if (n < 40 || !(span > 0)) return null;
+	const p5 = computeSortedQuantile(sorted, 0.05);
+	const p95 = computeSortedQuantile(sorted, 0.95);
+	const iqr90 = p95 - p5;
+	if (!(iqr90 > span * 0.05)) return null;
+
+	const iLo = Math.max(1, Math.floor(n * 0.1));
+	const iHi = Math.min(n - 2, Math.ceil(n * 0.9));
+	let maxGap = 0;
+	let bestIdx = -1;
+	for (let i = iLo; i <= iHi; i++) {
+		const gap = sorted[i + 1]! - sorted[i]!;
+		if (gap > maxGap) {
+			maxGap = gap;
+			bestIdx = i;
+		}
+	}
+	if (bestIdx < 0 || maxGap < iqr90 * 0.25) return null;
+	return (bestIdx + 1) / n;
 }
 
 export function packSamplesToSketchBase64(
@@ -201,21 +145,34 @@ export function packSamplesToSketchBase64(
 			span > 0 ? (computeSortedQuantile(sorted, SKETCH_KNOT_PROBS[k]!) - min) / span : 0;
 		const qInt = Math.max(prevQ, Math.min(QUANT_MAX, Math.round(rawQ * QUANT_MAX)));
 		prevQ = qInt;
-		bitPos = writeBits(tail, bitPos, 11, qInt);
+		bitPos = writeSketchBits(tail, bitPos, 11, qInt);
 	}
-	if (!hasIntervalWidth) {
-		const meanNorm = span > 0 ? (computeSampleMean(sorted) - min) / span : 0;
-		auxNormInt = Math.max(0, Math.min(QUANT_MAX, Math.round(meanNorm * QUANT_MAX)));
-	}
-	bitPos = writeBits(tail, bitPos, 11, auxNormInt);
 
 	const [minWallPct, maxWallPct] = measureWallPcts(sorted, min, max);
-	bitPos = writeBits(tail, bitPos, 7, minWallPct);
-	bitPos = writeBits(tail, bitPos, 7, maxWallPct);
-	bitPos = writeBits(tail, bitPos, 1, options?.isPercent ? 1 : 0);
+	let encodedMinWall = minWallPct;
+	let encodedMaxWall = maxWallPct;
+	if (!hasIntervalWidth) {
+		const jumpProb =
+			minWallPct === 0 || maxWallPct === 0 ? detectBimodalJumpProb(sorted, span) : null;
+		if (jumpProb !== null) {
+			auxNormInt = Math.max(1, Math.min(QUANT_MAX - 1, Math.round(jumpProb * QUANT_MAX)));
+			if (minWallPct === 0) {
+				encodedMinWall = BIMODAL_MIN_WALL_SENTINEL;
+			} else {
+				encodedMaxWall = BIMODAL_MAX_WALL_SENTINEL;
+			}
+		} else {
+			const meanNorm = span > 0 ? (computeSampleMean(sorted) - min) / span : 0;
+			auxNormInt = Math.max(0, Math.min(QUANT_MAX, Math.round(meanNorm * QUANT_MAX)));
+		}
+	}
+	bitPos = writeSketchBits(tail, bitPos, 11, auxNormInt);
+	bitPos = writeSketchBits(tail, bitPos, 7, encodedMinWall);
+	bitPos = writeSketchBits(tail, bitPos, 7, encodedMaxWall);
+	bitPos = writeSketchBits(tail, bitPos, 1, options?.isPercent ? 1 : 0);
 	const grainIdx = Math.max(0, SUB_GRAINS.indexOf(options?.subGrain ?? 'day'));
-	bitPos = writeBits(tail, bitPos, 2, grainIdx);
-	writeBits(tail, bitPos, 1, hasIntervalWidth ? 1 : 0);
+	bitPos = writeSketchBits(tail, bitPos, 2, grainIdx);
+	writeSketchBits(tail, bitPos, 1, hasIntervalWidth ? 1 : 0);
 
 	return encodeBase64Bytes32(buf);
 }
@@ -234,23 +191,37 @@ export function decodeUncertainSketch(base64: string): DecodedUncertainSketch | 
 	const qInts: number[] = [];
 	let bitPos = 0;
 	for (let k = 0; k < 9; k++) {
-		const q = readBits(tail, bitPos, 11);
+		const q = readSketchBits(tail, bitPos, 11);
 		bitPos += 11;
 		if (k > 0 && q < qInts[k - 1]!) return null;
 		qInts.push(q);
 	}
-	const auxInt = readBits(tail, bitPos, 11);
+	const auxInt = readSketchBits(tail, bitPos, 11);
 	bitPos += 11;
-	const minWallPct = readBits(tail, bitPos, 7);
+	const rawMinWall = readSketchBits(tail, bitPos, 7);
 	bitPos += 7;
-	const maxWallPct = readBits(tail, bitPos, 7);
+	const rawMaxWall = readSketchBits(tail, bitPos, 7);
 	bitPos += 7;
-	if (minWallPct > 100 || maxWallPct > 100 || minWallPct + maxWallPct > 100) return null;
-	const isPercent = readBits(tail, bitPos, 1) === 1;
+	const isPercent = readSketchBits(tail, bitPos, 1) === 1;
 	bitPos += 1;
-	const subGrain = SUB_GRAINS[readBits(tail, bitPos, 2)] ?? 'day';
+	const subGrain = SUB_GRAINS[readSketchBits(tail, bitPos, 2)] ?? 'day';
 	bitPos += 2;
-	const hasIntervalWidth = readBits(tail, bitPos, 1) === 1;
+	const hasIntervalWidth = readSketchBits(tail, bitPos, 1) === 1;
+
+	let minWallPct = rawMinWall;
+	let maxWallPct = rawMaxWall;
+	let bimodalJumpProb: number | null = null;
+	if (!hasIntervalWidth && rawMinWall === BIMODAL_MIN_WALL_SENTINEL && rawMaxWall <= 100) {
+		minWallPct = 0;
+		bimodalJumpProb = auxInt / QUANT_MAX;
+	} else if (!hasIntervalWidth && rawMaxWall === BIMODAL_MAX_WALL_SENTINEL && rawMinWall <= 100) {
+		maxWallPct = 0;
+		bimodalJumpProb = auxInt / QUANT_MAX;
+	}
+	if (minWallPct > 100 || maxWallPct > 100 || minWallPct + maxWallPct > 100) return null;
+	if (bimodalJumpProb !== null && (bimodalJumpProb <= 0.05 || bimodalJumpProb >= 0.95)) {
+		return null;
+	}
 
 	return Object.freeze({
 		min: min === 0 ? 0 : min,
@@ -263,7 +234,55 @@ export function decodeUncertainSketch(base64: string): DecodedUncertainSketch | 
 		isPercent,
 		subGrain,
 		hasIntervalWidth,
+		bimodalJumpProb,
 	});
+}
+
+function buildReconstructionKnots(decoded: DecodedUncertainSketch): {
+	readonly knotsP: readonly number[];
+	readonly knotsV: readonly number[];
+} {
+	const baseP = [0, ...SKETCH_KNOT_PROBS, 1];
+	const baseV = [
+		decoded.min,
+		...decoded.quantilesNorm.map((q) => decoded.min + q * decoded.span),
+		decoded.max,
+	];
+	const pJump = decoded.bimodalJumpProb;
+	if (pJump === null) return { knotsP: baseP, knotsV: baseV };
+
+	const knotsP: number[] = [];
+	const knotsV: number[] = [];
+	let replacedBoundaryKnot = false;
+	for (let k = 0; k < baseP.length; k++) {
+		const pk = baseP[k]!;
+		if (!replacedBoundaryKnot && k >= 1 && k <= 9 && Math.abs(pJump - pk) <= 0.03) {
+			const pLo = Math.max(baseP[k - 1]! + 1e-4, pJump - 1e-3);
+			const pHi = Math.min(baseP[k + 1]! - 1e-4, pJump + 1e-3);
+			knotsP.push(pLo, pHi);
+			knotsV.push(baseV[k - 1]!, baseV[k + 1]!);
+			replacedBoundaryKnot = true;
+			continue;
+		}
+		knotsP.push(pk);
+		knotsV.push(baseV[k]!);
+	}
+	if (!replacedBoundaryKnot) {
+		let ins = 1;
+		while (ins < knotsP.length - 1 && knotsP[ins]! < pJump) ins++;
+		const pLo = Math.max(knotsP[ins - 1]! + 1e-4, pJump - 1e-3);
+		const pHi = Math.min(knotsP[ins]! - 1e-4, pJump + 1e-3);
+		if (pLo < pHi) {
+			knotsP.splice(ins, 0, pLo, pHi);
+			knotsV.splice(
+				ins,
+				0,
+				knotsV[Math.max(0, ins - 1)]!,
+				knotsV[Math.min(knotsV.length - 1, ins)]!,
+			);
+		}
+	}
+	return { knotsP, knotsV };
 }
 
 export function reconstructSamplesFromSketch(decoded: DecodedUncertainSketch): Float64Array {
@@ -272,12 +291,7 @@ export function reconstructSamplesFromSketch(decoded: DecodedUncertainSketch): F
 		out.fill(decoded.min);
 		return out;
 	}
-	const knotsP = [0, ...SKETCH_KNOT_PROBS, 1];
-	const knotsV = [
-		decoded.min,
-		...decoded.quantilesNorm.map((q) => decoded.min + q * decoded.span),
-		decoded.max,
-	];
+	const { knotsP, knotsV } = buildReconstructionKnots(decoded);
 	const loWallFrac = decoded.minWallPct / 100;
 	const hiWallFrac = 1 - decoded.maxWallPct / 100;
 

@@ -26,6 +26,25 @@ export function formatSafeExplainFileLink(vaultPath: string): string {
 }
 
 /**
+ * Formats a safe Obsidian `[[target|alias]]` wikilink when both `vaultPath` and `alias` contain
+ * no unsafe WikiLink/Markdown-injection characters, falling back to an inline code span of `alias`.
+ */
+export function formatSafeExplainAliasedLink(vaultPath: string | null, alias: string): string {
+	const cleanAlias = alias.replace(/[\r\n]+/g, ' ').trim() || 'outcome';
+	if (vaultPath) {
+		const target = vaultPath.trim().replace(/\.md$/i, '');
+		if (
+			target.length > 0 &&
+			!UNSAFE_WIKILINK_CHARS_RE.test(target) &&
+			!UNSAFE_WIKILINK_CHARS_RE.test(cleanAlias)
+		) {
+			return `[[${target}|${cleanAlias}]]`;
+		}
+	}
+	return formatInlineCode(cleanAlias);
+}
+
+/**
  * Minimal document shape required to aggregate queried property coercion diagnostics.
  */
 export interface CoercionInspectableDocument {

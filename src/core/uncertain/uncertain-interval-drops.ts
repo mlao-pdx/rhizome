@@ -1,24 +1,25 @@
 import { Drop } from 'liquidjs';
-import { MS_PER_DAY, MS_PER_MINUTE, MS_PER_SECOND } from '../search/duration-algebra';
+import {
+	MS_PER_DAY,
+	MS_PER_MINUTE,
+	MS_PER_SECOND,
+	subtractDateIntervals,
+} from '../search/duration-algebra';
+import { DurationDrop } from '../templates/duration-drop';
 import { TemporalDrop } from '../templates/temporal-drop';
 import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
-import {
-	formatUncertainCompactNumber,
-	UNCERTAIN_DROP_BRAND_SYMBOL,
-	UncertainDuration,
-	UncertainNumber,
-	type UncertainNumberFormatDescriptor,
-} from './uncertain-continuous-drops';
+import { buildDurationSpanFromScalar, UncertainDuration } from './uncertain-continuous-drops';
+import { UncertainNumericInterval } from './uncertain-numeric-interval-drop';
 import {
 	computeSampleMean,
 	computeSortedQuantile,
-	mergeUncertainLeafSources,
+	UNCERTAIN_DROP_BRAND_SYMBOL,
 	type UncertainLeafSource,
 } from './uncertain-provenance';
 import type { UncertainTemporalGrain } from './uncertain-spec';
 import { snapTemporalInstantToInterval } from './uncertain-temporal-ops';
 
-export { snapTemporalInstantToInterval };
+export { snapTemporalInstantToInterval, UncertainNumericInterval };
 
 /**
  * Lifted `N = 2,000`-scenario half-open temporal window distribution `[startMs[i], endMs[i])`.
@@ -74,12 +75,28 @@ export class UncertainTemporalInterval extends Drop {
 		return computeSortedQuantile(this.ensureSortedStart(), 0.05);
 	}
 
+	public get p10StartMs(): number {
+		return computeSortedQuantile(this.ensureSortedStart(), 0.1);
+	}
+
+	public get p25StartMs(): number {
+		return computeSortedQuantile(this.ensureSortedStart(), 0.25);
+	}
+
 	public get p50StartMs(): number {
 		return computeSortedQuantile(this.ensureSortedStart(), 0.5);
 	}
 
+	public get p75StartMs(): number {
+		return computeSortedQuantile(this.ensureSortedStart(), 0.75);
+	}
+
 	public get p80StartMs(): number {
 		return computeSortedQuantile(this.ensureSortedStart(), 0.8);
+	}
+
+	public get p90StartMs(): number {
+		return computeSortedQuantile(this.ensureSortedStart(), 0.9);
 	}
 
 	public get p95StartMs(): number {
@@ -108,16 +125,57 @@ export class UncertainTemporalInterval extends Drop {
 		return this.wrapTemporalDrop(this.p5StartMs);
 	}
 
+	public get p10(): TemporalDrop {
+		return this.wrapTemporalDrop(this.p10StartMs);
+	}
+
+	public get p25(): TemporalDrop {
+		return this.wrapTemporalDrop(this.p25StartMs);
+	}
+
 	public get p50(): TemporalDrop {
 		return this.wrapTemporalDrop(this.p50StartMs);
+	}
+
+	public get p75(): TemporalDrop {
+		return this.wrapTemporalDrop(this.p75StartMs);
 	}
 
 	public get p80(): TemporalDrop {
 		return this.wrapTemporalDrop(this.p80StartMs);
 	}
 
+	public get p90(): TemporalDrop {
+		return this.wrapTemporalDrop(this.p90StartMs);
+	}
+
 	public get p95(): TemporalDrop {
 		return this.wrapTemporalDrop(this.p95StartMs);
+	}
+
+	public get low(): TemporalDrop {
+		return this.p5;
+	}
+
+	public get high(): TemporalDrop {
+		return this.p95;
+	}
+
+	public get spread(): DurationDrop {
+		const hiInt = snapTemporalInstantToInterval(this.p95StartMs, this.grain, this.timeZone);
+		const loInt = snapTemporalInstantToInterval(this.p5StartMs, this.grain, this.timeZone);
+		const diff = subtractDateIntervals(hiInt, loInt, this.timeZone);
+		if (diff) {
+			return new DurationDrop(diff, this.language);
+		}
+		const deltaMs = Math.max(0, this.p95StartMs - this.p5StartMs);
+		if (this.grain === 'day') {
+			return new DurationDrop(
+				buildDurationSpanFromScalar(deltaMs / MS_PER_DAY, 'day'),
+				this.language,
+			);
+		}
+		return new DurationDrop(buildDurationSpanFromScalar(deltaMs, this.grain), this.language);
 	}
 
 	public get min(): TemporalDrop {
@@ -197,6 +255,10 @@ export class UncertainTemporalInterval extends Drop {
 		});
 	}
 
+	public get width(): UncertainDuration {
+		return this.duration;
+	}
+
 	public override valueOf(): UncertainTemporalInterval {
 		return this;
 	}
@@ -207,122 +269,5 @@ export class UncertainTemporalInterval extends Drop {
 
 	public override liquidMethodMissing(): undefined {
 		return undefined;
-	}
-}
-
-/**
- * Lifted `N = 2,000`-scenario closed numeric interval distribution `[lowSamples[i], highSamples[i]]`.
- */
-export class UncertainNumericInterval extends Drop {
-	public readonly [UNCERTAIN_DROP_BRAND_SYMBOL] = true;
-	public readonly lowSamples: Float64Array;
-	public readonly highSamples: Float64Array;
-	public readonly isPercent: boolean;
-	public readonly quantumPrecision: number | null;
-	public readonly numberFormat: UncertainNumberFormatDescriptor | null;
-	public readonly sources: readonly UncertainLeafSource[];
-	private startCache: UncertainNumber | null = null;
-	private endCache: UncertainNumber | null = null;
-	private durationCache: UncertainNumber | null = null;
-
-	public constructor(
-		lowSamples: Float64Array,
-		highSamples: Float64Array,
-		options?: {
-			readonly isPercent?: boolean;
-			readonly quantumPrecision?: number | null;
-			readonly numberFormat?: UncertainNumberFormatDescriptor | null;
-			readonly sources?: readonly UncertainLeafSource[];
-		},
-	) {
-		super();
-		this.lowSamples = lowSamples;
-		this.highSamples = highSamples;
-		this.isPercent = options?.isPercent ?? false;
-		this.quantumPrecision = options?.quantumPrecision ?? null;
-		this.numberFormat = options?.numberFormat ?? null;
-		this.sources = options?.sources ?? Object.freeze([]);
-	}
-
-	public get start(): UncertainNumber {
-		if (!this.startCache) {
-			this.startCache = new UncertainNumber(this.lowSamples, {
-				isPercent: this.isPercent,
-				quantumPrecision: this.quantumPrecision,
-				numberFormat: this.numberFormat,
-				sources: this.sources,
-			});
-		}
-		return this.startCache;
-	}
-
-	public get end(): UncertainNumber {
-		if (!this.endCache) {
-			this.endCache = new UncertainNumber(this.highSamples, {
-				isPercent: this.isPercent,
-				quantumPrecision: this.quantumPrecision,
-				numberFormat: this.numberFormat,
-				sources: this.sources,
-			});
-		}
-		return this.endCache;
-	}
-
-	public get duration(): UncertainNumber {
-		if (!this.durationCache) {
-			const diff = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-			for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-				const d = this.highSamples[i]! - this.lowSamples[i]!;
-				diff[i] = d === 0 ? 0 : d;
-			}
-			this.durationCache = new UncertainNumber(diff, {
-				isPercent: this.isPercent,
-				quantumPrecision: this.quantumPrecision,
-				numberFormat: this.numberFormat,
-				sources: this.sources,
-			});
-		}
-		return this.durationCache;
-	}
-
-	public get width(): UncertainNumber {
-		return this.duration;
-	}
-
-	public get min(): number {
-		return this.start.min;
-	}
-
-	public get max(): number {
-		return this.end.max;
-	}
-
-	public override valueOf(): UncertainNumericInterval {
-		return this;
-	}
-
-	public formatScalarValue(val: number): string {
-		if (this.numberFormat !== null) {
-			return this.numberFormat.format(val === 0 ? 0 : val);
-		}
-		return formatUncertainCompactNumber(val, this.isPercent, this.quantumPrecision);
-	}
-
-	public override toString(): string {
-		return `${this.formatScalarValue(this.start.p5)} .. ${this.formatScalarValue(this.end.p95)}`;
-	}
-
-	public override liquidMethodMissing(): undefined {
-		return undefined;
-	}
-
-	public static fromEndpoints(
-		start: UncertainNumber,
-		end: UncertainNumber,
-	): UncertainNumericInterval {
-		return new UncertainNumericInterval(start.samples, end.samples, {
-			isPercent: start.isPercent && end.isPercent,
-			sources: mergeUncertainLeafSources(start.sources, end.sources),
-		});
 	}
 }

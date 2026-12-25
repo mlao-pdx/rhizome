@@ -13,13 +13,11 @@ export function describeSecondaryFilterStage(
 	if (name === 'plot') {
 		concepts?.add('uncertain-ranges');
 		return mk(
-			'Render probability distribution chart (`plot`)',
+			'Render forecast chart (`plot`)',
 			argsCode
-				? `Renders an interactive density & cumulative probability chart (${argsCode}).`
-				: 'Renders an interactive density & cumulative probability chart.',
-			argsCode
-				? `renders probability distribution chart (${argsCode})`
-				: 'renders probability distribution chart (`plot`)',
+				? `Renders an interactive 90% range and odds chart (${argsCode}).`
+				: 'Renders an interactive 90% range and odds chart.',
+			argsCode ? `renders forecast chart (${argsCode})` : 'renders forecast chart (`plot`)',
 		);
 	}
 	if (name === 'drivers') {
@@ -31,12 +29,12 @@ export function describeSecondaryFilterStage(
 			'Analyze uncertainty drivers (`drivers`)',
 			argsCode
 				? hasVersus
-					? `Ranks upstream uncertain inputs by decision information value and conditional swing (${argsCode}).`
-					: `Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing (${argsCode}).`
-				: 'Ranks upstream uncertain inputs by Spearman rank-correlation share and conditional swing.',
+					? `Ranks which uncertain inputs are worth nailing down first and how far each swings the outcome (${argsCode}).`
+					: `Ranks which uncertain inputs sway the outcome most around its 50/50 mark (${argsCode}).`
+				: 'Ranks which uncertain inputs sway the outcome most around its 50/50 mark.',
 			argsCode
-				? `ranks sensitivity drivers (${argsCode})`
-				: 'ranks sensitivity drivers (`drivers`)',
+				? `ranks top uncertainty factors (${argsCode})`
+				: 'ranks top uncertainty factors (`drivers`)',
 		);
 	}
 	if (name === 'dist') {

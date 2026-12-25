@@ -1,4 +1,7 @@
-import { type Context, type Emitter, Tag, type Template } from 'liquidjs';
+import { isAnyUncertainDrop } from '@core/uncertain';
+import { type Context, type Emitter, Tag, type Template, toValue } from 'liquidjs';
+import { readTemplateTargetState } from './template-target-state';
+import { inspectDropSplitClusterTelemetry } from './uncertain-cluster-format';
 
 /**
  * Unshadowable `Symbol` key storing an opt-in `RenderTelemetryCollector` on `rootScope`
@@ -17,6 +20,7 @@ export type EmitterBucketKind = 'root' | 'layout' | 'capture';
 export interface InstrumentedBucketEmitter extends Emitter {
 	buffer: string;
 	readonly kind: EmitterBucketKind;
+	onChunkHook?: ((html: unknown) => void) | undefined;
 }
 
 /**
@@ -36,6 +40,41 @@ function isRenderTagTemplate(tpl: Template): boolean {
 	return tpl instanceof Tag && (tpl as { readonly name?: unknown }).name === 'render';
 }
 
+interface OutputValueTemplateShape {
+	readonly value?: {
+		readonly filters?: readonly unknown[];
+		readonly initial?: unknown;
+		value: (ctx: Context, lenient?: boolean) => unknown;
+	};
+	readonly token?: {
+		readonly content?: unknown;
+	};
+}
+
+function extractOutputSubjectLabel(tpl: OutputValueTemplateShape): string {
+	const rawContent = typeof tpl.token?.content === 'string' ? tpl.token.content.trim() : '';
+	if (!rawContent) return 'outcome';
+	const pipeIdx = rawContent.indexOf('|');
+	const head = (pipeIdx >= 0 ? rawContent.slice(0, pipeIdx) : rawContent)
+		.replace(/^\(([\s\S]*)\)$/, '$1')
+		.trim();
+	return head.length > 0 && head.length <= 64 ? head : 'outcome';
+}
+
+function recordRenderedOutputSplitTelemetry(
+	tpl: Template,
+	val: unknown,
+	ctx: Context,
+	collector: RenderTelemetryCollector,
+): void {
+	const unwrapped: unknown = isAnyUncertainDrop(val) ? val : toValue(val);
+	if (!isAnyUncertainDrop(unwrapped)) return;
+	const hostDocPath = readTemplateTargetState(ctx)?.sourcePath ?? null;
+	const fallback = extractOutputSubjectLabel(tpl as unknown as OutputValueTemplateShape);
+	const splitItem = inspectDropSplitClusterTelemetry(unwrapped, fallback, hostDocPath);
+	if (splitItem) collector.recordSplitCluster(splitItem);
+}
+
 /**
  * Opt-in Pass-2 profiler attached only during `rhizome-sample` renders to record cumulative
  * character deltas emitted per AST node onto `'root'` and `'layout'` `BoundedEmitter`s and
@@ -44,6 +83,17 @@ function isRenderTagTemplate(tpl: Template): boolean {
 export interface UncertainIfBranchTelemetry {
 	readonly label: string;
 	readonly share: number;
+}
+
+export interface SplitClusterTelemetry {
+	readonly dedupeKey: string;
+	readonly subjectName: string;
+	readonly docPath: string | null;
+	readonly middleLabel: string;
+	readonly clusters: ReadonlyArray<{
+		readonly centerLabel: string;
+		readonly sharePct: number;
+	}>;
 }
 
 export class RenderTelemetryCollector {
@@ -56,6 +106,14 @@ export class RenderTelemetryCollector {
 		readonly count: number;
 	}> = [];
 	public readonly uncertainIfByNodeKey = new Map<string, readonly UncertainIfBranchTelemetry[]>();
+	public readonly splitClustersByKey = new Map<string, SplitClusterTelemetry>();
+
+	public recordSplitCluster(item: SplitClusterTelemetry): void {
+		if (!item.dedupeKey || this.splitClustersByKey.size >= 8) return;
+		if (!this.splitClustersByKey.has(item.dedupeKey)) {
+			this.splitClustersByKey.set(item.dedupeKey, item);
+		}
+	}
 
 	public recordUncertainIfBranches(
 		nodeKey: string,
@@ -142,6 +200,11 @@ export function* renderTemplatesInstrumented(
 		if (isRender && nodeKey !== null) {
 			collector.activeRenderCallStack.push(nodeKey);
 		}
+		const prevHook = activeEmitter.onChunkHook;
+		activeEmitter.onChunkHook = (chunkVal: unknown) => {
+			recordRenderedOutputSplitTelemetry(tpl, chunkVal, ctx, collector);
+			prevHook?.(chunkVal);
+		};
 		try {
 			yield* originalRenderTemplates([tpl], ctx, activeEmitter);
 		} catch (err) {
@@ -155,6 +218,7 @@ export function* renderTemplatesInstrumented(
 			}
 			throw err;
 		} finally {
+			activeEmitter.onChunkHook = prevHook;
 			if (isRender && nodeKey !== null) {
 				collector.activeRenderCallStack.pop();
 			}

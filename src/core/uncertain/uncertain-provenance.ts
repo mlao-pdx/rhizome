@@ -1,6 +1,7 @@
 import type { UncertainSeedTuple } from './qmc-shuffle';
 import type { UncertainSpec } from './uncertain-spec';
 
+export const UNCERTAIN_DROP_BRAND_SYMBOL = Symbol.for('rhizome.uncertainDropBrand');
 export const MAX_UNCERTAIN_LEAF_SOURCES = 64;
 
 /**

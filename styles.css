@@ -928,6 +928,11 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--text-normal);
 }
 
+.rhizome-sparkline-median.is-hollow {
+	color: var(--text-faint);
+	opacity: 0.45;
+}
+
 .rhizome-sparkline-spike,
 .rhizome-sparkline-spike-dot {
 	color: var(--text-accent);
@@ -1018,11 +1023,25 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--text-muted);
 }
 
+.rhizome-plot-cluster-badge,
 .rhizome-plot-clip-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
 	padding: 1px var(--size-2-2);
 	border-radius: var(--radius-s);
 	background-color: var(--background-modifier-hover);
 	font-size: var(--font-smallest);
+	color: var(--text-muted);
+}
+
+.rhizome-plot-cluster-badge {
+	color: var(--text-normal);
+}
+
+.rhizome-plot-cluster-icon,
+.rhizome-plot-clip-icon {
+	flex: 0 0 auto;
 	color: var(--text-muted);
 }
 
@@ -1066,6 +1085,11 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--text-normal);
 }
 
+.rhizome-plot-guide-median.is-hollow {
+	color: var(--text-faint);
+	opacity: 0.5;
+}
+
 .rhizome-plot-guide-tail {
 	color: var(--text-muted);
 }
@@ -1080,12 +1104,15 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 }
 
 .rhizome-plot-target-label,
-.rhizome-plot-axis-label,
-.rhizome-plot-clip-glyph {
+.rhizome-plot-axis-label {
 	fill: var(--text-muted);
 	font-size: 11px;
 	font-family: var(--font-interface);
 	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-plot-clip-glyph {
+	color: var(--text-muted);
 }
 
 .rhizome-plot-bar-track {
@@ -1150,21 +1177,28 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 }
 
 .rhizome-drivers-rows {
-	display: flex;
-	flex-direction: column;
-	gap: var(--size-2-3);
+	display: grid;
+	grid-template-columns: minmax(130px, 1.25fr) minmax(140px, 1.45fr) max-content;
+	column-gap: var(--size-4-2);
+	row-gap: var(--size-2-3);
+	align-items: center;
 }
 
 .rhizome-drivers-row {
-	display: grid;
-	grid-template-columns: minmax(130px, 1.25fr) minmax(120px, 1.35fr) auto;
-	align-items: center;
-	gap: var(--size-4-2);
+	display: contents;
 	font-size: var(--font-ui-smaller);
 }
 
 @media (max-width: 560px) {
+	.rhizome-drivers-rows {
+		display: flex;
+		flex-direction: column;
+		gap: var(--size-2-3);
+		align-items: stretch;
+	}
+
 	.rhizome-drivers-row {
+		display: grid;
 		grid-template-columns: 1fr;
 		gap: var(--size-2-1);
 	}
@@ -1176,6 +1210,7 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	justify-content: space-between;
 	gap: var(--size-2-2);
 	min-width: 0;
+	font-size: var(--font-ui-smaller);
 }
 
 .rhizome-drivers-link,
@@ -1239,29 +1274,47 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 }
 
 .rhizome-drivers-swing {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 2px;
+	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 	text-align: right;
 	white-space: nowrap;
 }
 
+.rhizome-drivers-swing-end {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.rhizome-drivers-swing-icon {
+	flex: 0 0 auto;
+}
+
 @media (max-width: 560px) {
 	.rhizome-drivers-swing {
+		justify-content: flex-start;
 		text-align: left;
 		white-space: normal;
 	}
 }
 
 .callout[data-callout='uncertain'] {
-	--callout-icon: lucide-scale;
+	--callout-icon: lucide-check;
 	--callout-color: var(--color-green-rgb);
 }
 
 .callout[data-callout='uncertain'][data-callout-metadata='true'] {
+	--callout-icon: lucide-check;
 	--callout-color: var(--color-green-rgb);
 }
 
 .callout[data-callout='uncertain'][data-callout-metadata='false'] {
+	--callout-icon: lucide-x;
 	--callout-color: var(--color-orange-rgb);
 }
 
@@ -1275,7 +1328,17 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	background-color: var(--background-modifier-hover);
 }
 
-.rhizome-uncertain-branch.is-likely .rhizome-uncertain-pct {
+.rhizome-uncertain-pct {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.rhizome-uncertain-branch-icon {
+	flex: 0 0 auto;
+}
+
+.rhizome-uncertain-branch.is-pass .rhizome-uncertain-pct {
 	color: rgb(var(--color-green-rgb));
 	font-weight: var(--font-semibold);
 	font-variant-numeric: tabular-nums;

@@ -29,7 +29,7 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 <!-- ◊doc-screenshot: uncertain-plot-density-cdf -->
 
-**Purpose:** Render a responsive block-level probability density chart with shaded `50%` (`P25`–`P75`) and `90%` (`P5`–`P95`) bands, `P5` / `P50` / `P95` guides, wall-clamp spikes, optional target deadline/budget overlay, and an interactive pointer/touch cumulative probability crosshair.
+**Purpose:** Render a responsive block-level forecast chart with shaded `50%` and `90%` bands, `Low` / `50/50` / `High` guides, wall-clamp spikes, automatic split-cluster detection, optional target deadline/budget overlay, and an interactive pointer/touch odds crosshair.
 
 **Syntax:**
 
@@ -40,10 +40,11 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 ### Options and behavior
 
-- **`target:`** _(optional):_ Crisp number, duration (`14d`), or date (`2027-03-20`) matching the distribution's domain. Draws a vertical target line, shades scenarios meeting `<= target` in green and scenarios exceeding `target` in amber, and prints the exact `P(<= target)` percentage in the header and chart label.
+- **`target:`** _(optional):_ Crisp number, duration (`14d`), or date (`2027-03-20`) matching the distribution's domain. Draws a vertical target line, shades outcomes meeting `<= target` in green and outcomes exceeding `target` in amber, and prints `<pct>% at or under <target>` (or `<pct>% on or before <date>`) in the header and chart label.
 - **`title:`** _(optional):_ Label displayed at the top-left of the chart card.
-- **Interactive cumulative readout:** Move a mouse or drag a finger across the chart to inspect `Value`, `P(<= x)`, and `P(>= x)` at any point along the horizontal axis.
-- **Heavy-tail viewport guard:** Quotient or wide-tailed distributions clamp the plotted horizontal viewport to `P1`..`P99` (marked with `◂` / `▸` indicators) while keeping full-sample `P5`, `P50`, and `P95` summaries exact.
+- **Split-cluster badge:** When an upstream yes/no event (`~50%~` or `| choose:`) splits an outcome into `2` or more separated clusters, the chart header displays a fork badge (`2 clusters, near $600 (50%) or $1,000 (50%)`) and mutes the `50/50` guide line whenever it lands in an empty gap between clusters.
+- **Interactive odds readout:** Drag or hover across the chart to read `At <x>: <pct>% chance of <x> or less · <pct>% chance of more` (or `on or before` / `after` on dates) at any point along the horizontal axis.
+- **Heavy-tail zoom guard:** Quotient or wide-tailed distributions zoom the plotted viewport to the middle `98%` (`Zoomed to middle 98%`) while keeping full-sample `Low`, `50/50`, and `High` summaries exact.
 - **One-time templates:** Emits a 3-line fenced ` ```rhizome ` block backed by `| dist` (or `| cmp`) so the created note renders the interactive chart without re-querying the vault.
 
 ### Self-contained `| plot` example
@@ -76,16 +77,16 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 ### Options and behavior
 
-- **`top:`** _(optional, default `10`, range `1..64`):_ Maximum number of ranked drivers returned.
-- **`title:`** _(optional):_ Custom heading replacing the default `Drivers for <subject>` label.
-- **`versus:`** _(optional):_ Alternative number, duration (`14d`), or date (`2027-03-20`)—either fixed or uncertain—for a head-to-head decision comparison on a numeric, duration, or date outcome. Ranks drivers by **information value** (`evppi`—the expected gain from resolving that input before choosing between the outcome and `versus:`, bounded by the card's overall `Info ceiling`) and includes uncertain inputs from both options when `versus:` is uncertain.
+- **`top:`** _(optional, default `10`, range `1..64`):_ Maximum number of ranked factors returned.
+- **`title:`** _(optional):_ Custom heading replacing the default `What sways <subject> most` label.
+- **`versus:`** _(optional):_ Alternative number, duration (`14d`), or date (`2027-03-20`)—either fixed or uncertain—for a head-to-head decision comparison on a numeric, duration, or date outcome. Ranks factors by how much knowing each one ahead of time is worth (`evppi`, bounded by the card's overall `Max value of knowing ahead` or `Max time saved by knowing ahead`) and includes uncertain inputs from both options when `versus:` is uncertain.
 - **`goal:`** _(optional, `"max"` or `"min"`, default `"max"`, requires `versus:`):_ Sets whether higher values (`"max"`, such as net revenue) or lower/earlier values (`"min"`, such as cost, duration, or finish date) are preferred when comparing against `versus:`.
 - **Number formatting and provenance labels:**
-  - Attaching `| number` or `| round` to a numeric forecast (for example, `(revenue - cost) | number: 0, currency: "USD"`) formats the card's baseline, low/high swing readouts, and `evppi` badges with those exact locale and currency rules.
+  - Attaching `| number` or `| round` to a numeric forecast (for example, `(revenue - cost) | number: 0, currency: "USD"`) formats the card's `50/50` baseline, low/high swing readouts, and `evppi` badges with those exact locale and currency rules.
   - When a variable or export combines more than one inline `~...~` literal, each inline range is labeled `<name> (<~...~>)` (such as `annualRevenue (~800, 1500, 4000~)`) while deeper named variables keep their own names.
 - **Direct output vs. pipeline records:**
-  - Outputting `{{ expr | drivers }}` directly in a live block renders a **Tornado swing card** (with a solid vertical baseline marker, softer theme-accent `↓` low / brighter `↑` high bars—or `✕︎` / `✓︎` for yes/no event inputs—readouts ordered left-to-right to match each bar's geometry, full `When low` / `When high` details on hover, and a dashed vertical `versus:` threshold line when inside the visible range) or a **Decision-Flip card** with a dashed vertical `50%` threshold line (for comparisons such as `(finish <= 2027-03-20) | drivers`).
-  - One-time templates emit a Markdown pipe table preserving clickable `[[Note Path|property]]` links in the `Driver` column (adding an `Info Value` column when `versus:` is supplied).
+  - Outputting `{{ expr | drivers }}` directly in a live block renders a **centered Tornado card** on a shared 3-column grid (pinning the solid `50/50` spine at the horizontal center while preserving a true linear scale across softer low-input vs. brighter high-input segments, paired with Lucide up/down arrows or check/cross icons ordered left-to-right to match each bar's ends) or a **Decision-Flip card** with a centered dashed `50/50` tipping line (for comparisons such as `(finish <= 2027-03-20) | drivers`).
+  - One-time templates emit a Markdown pipe table preserving clickable `[[Note Path|property]]` links in the `Factor` column (adding a `Value of Knowing` column when `versus:` is supplied).
   - Piping `| drivers` into `| where:`, `| pick:`, `| table`, or `{% for %}` exposes plain driver records:
 
 | Field         | Value                                                                                                                                       |
@@ -146,10 +147,10 @@ Frozen deadline check: `◊ 82% | cmp`
 
 <!-- ◊doc-screenshot: uncertain-callout-branches -->
 
-Block-level `{% if %}` tags with uncertain conditions (`0% < odds < 100%`) emit native Obsidian `[!uncertain]` callouts styled with `lucide-scale`:
+Block-level `{% if %}` tags with uncertain conditions (`0% < odds < 100%`) emit native Obsidian `[!uncertain]` callouts using matching Lucide check and cross icons:
 
-- Branches matching in **`>= 50%`** of scenarios render expanded (`> [!uncertain|true]+ 82% — ...`) in green.
-- Branches matching in **`< 50%`** of scenarios render collapsed (`> [!uncertain|false]- 18% — ...`) in amber so tail contingencies stay accessible without crowding the note.
+- Branches matching in **`>= 50%`** of cases render expanded (`> [!uncertain|true]+ 82% — ...`) in green with a check icon.
+- Branches matching in **`< 50%`** of cases render collapsed (`> [!uncertain|false]- 18% — ...`) in amber with a cross icon so minority contingencies stay accessible without crowding the note.
 
 ````markdown
 ```rhizome
