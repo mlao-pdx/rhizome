@@ -37,6 +37,6 @@ Steps:
    - Do **not** run `git push` unless the user explicitly instructs you to push.
    - Summarize the completed local release: the bumped `<nextVersion>`, the updated `README.md` release-summary callout, the stamped `docs/user/ai-guide.md` release block, and the new `CHANGELOG.md` entry.
    - Remind the user to:
-     1. Ensure the one-time GitHub repository setting **Settings → Pages → Build and deployment → Source: GitHub Actions** is enabled (needed once before the first Pages deploy).
+     1. Ensure the one-time GitHub repository settings **Settings → Pages → Build and deployment → Source: GitHub Actions** and **Settings → Environments → github-pages → Deployment branches and tags → Add deployment branch or tag rule (Ref type: Tag, Name pattern: `*.*.*`)** are enabled (needed once before the first tag-triggered Pages deploy).
      2. Click **Sync Changes** in VS Code (which pushes the tag automatically via `.vscode/settings.json`'s `git.followTagsWhenSync: true`) or run `git push origin main --follow-tags`.
      3. Review and publish the `--draft` GitHub Release once `.github/workflows/release.yml` finishes building and attesting `main.js`, `manifest.json`, and `styles.css` — publishing the release automatically triggers `.github/workflows/docs.yml` to build Zensical from `refs/tags/<nextVersion>` and deploy `https://mlao-pdx.github.io/rhizome/`.
