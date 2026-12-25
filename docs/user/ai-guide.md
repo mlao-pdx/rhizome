@@ -5,18 +5,18 @@ Use this page to write new Rhizome queries, inline expressions, and note templat
 <!-- ai-guide-release:start -->
 
 > [!NOTE]
-> **Target plugin version:** `Rhizome v0.2.0` — every syntax rule and reference link on this page matches this shipped release.
+> **Target plugin version:** `Rhizome v0.3.0` — every syntax rule and reference link on this page matches this shipped release.
 
 Open Duck.ai in your browser with a pre-filled prompt (nothing is sent until you press **Enter**, and Rhizome makes zero network calls inside Obsidian):
 
-- [Write a live query or inline expression](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.2.0%29.%20Help%20me%20write%20a%20live%20Rhizome%20query%20%28wrap%20in%20rhizome-sample%20first%29%20or%20inline%20%E2%97%8A%20expression%20for%20my%20Obsidian%20vault%3A%0A%0A&ia=chat&bang=true)
-- [Write a one-time note template](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.2.0%29.%20Help%20me%20write%20a%20one-time%20Rhizome%20note%20template%20%28prompt%2C%20suggest%2C%20frontmatter%2C%20target%2C%20or%20position%20markers%29%20for%20my%20Obsidian%20vault%3A%0A%0A&ia=chat&bang=true)
-- [Convert or troubleshoot a snippet](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.2.0%29.%20Convert%20or%20troubleshoot%20this%20Obsidian%20snippet%20for%20Rhizome%20v0.2.0%20%28wrap%20live%20queries%20in%20rhizome-sample%20first%3B%20no%20Dataview%20DQL%20or%20%40this%2F%40query%29%3A%0A%0A&ia=chat&bang=true)
+- [Write a live query or inline expression](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.3.0%29.%20Help%20me%20write%20a%20live%20Rhizome%20query%20%28wrap%20in%20rhizome-sample%20first%29%20or%20inline%20%E2%97%8A%20expression%20for%20my%20Obsidian%20vault%3A%0A%0A&ia=chat&bang=true)
+- [Write a one-time note template](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.3.0%29.%20Help%20me%20write%20a%20one-time%20Rhizome%20note%20template%20%28prompt%2C%20suggest%2C%20frontmatter%2C%20target%2C%20or%20position%20markers%29%20for%20my%20Obsidian%20vault%3A%0A%0A&ia=chat&bang=true)
+- [Convert or troubleshoot a snippet](https://duckduckgo.com/?q=Read%20https%3A%2F%2Fmlao-pdx.github.io%2Frhizome%2Fai-guide%2Findex.md%20%28Rhizome%20v0.3.0%29.%20Convert%20or%20troubleshoot%20this%20Obsidian%20snippet%20for%20Rhizome%20v0.3.0%20%28wrap%20live%20queries%20in%20rhizome-sample%20first%3B%20no%20Dataview%20DQL%20or%20%40this%2F%40query%29%3A%0A%0A&ia=chat&bang=true)
 
 Using another assistant (Claude, ChatGPT, or a local model)? Copy this starter prompt:
 
 ```text
-Read https://mlao-pdx.github.io/rhizome/ai-guide/index.md (Rhizome v0.2.0) and follow only the syntax documented there and in its linked .md reference pages. Never use Dataview DQL (TABLE, LIST, FROM, WHERE), Templater tp.*, or retired @this/@query syntax. Wrap live queries in a `rhizome-sample` codeblock first so I can inspect the walkthrough in Obsidian.
+Read https://mlao-pdx.github.io/rhizome/ai-guide/index.md (Rhizome v0.3.0) and follow only the syntax documented there and in its linked .md reference pages. Never use Dataview DQL (TABLE, LIST, FROM, WHERE), Templater tp.*, or retired @this/@query syntax. Wrap live queries in a `rhizome-sample` codeblock first so I can inspect the walkthrough in Obsidian.
 
 Task: [describe the query, inline expression, or template you want]
 ```

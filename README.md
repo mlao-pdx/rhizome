@@ -4,7 +4,7 @@ Index frontmatter and inline properties, query notes across messy vaults, and ge
 
 <!-- release-summary:start -->
 
-> **Latest release (0.2.0):** Introduces Rhizome's initial pre-release engine for Obsidian (`1.14.0+` on desktop and mobile): four-valued vault queries with full-text prose search and graph traversal, reactive Liquid templates and inline `◊` expressions, one-time note generation, and an interactive `rhizome-sample` authoring workbench. See [CHANGELOG.md](CHANGELOG.md) for full details.
+> **Latest release (0.3.0):** Adds range-based uncertainty and forecasting (`~low, high~`, `| estimate`, `| plot`, and `| drivers`), cross-note `{% export %}` and `@import.*` value sharing, interactive template prompts and note-editing modes, unresolved-link note creation and folder templates, Live Preview inline-property badges with an **Inline properties** sidebar, and rich prose, duration, task-dependency, icon, and typography filters (requires Obsidian `1.15.1+`). See [CHANGELOG.md](CHANGELOG.md) for full details.
 
 <!-- release-summary:end -->
 
