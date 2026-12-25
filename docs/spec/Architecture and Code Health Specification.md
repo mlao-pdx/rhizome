@@ -191,7 +191,7 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
    - Verifies `manifest.json` `version === package.json` `version`, valid SemVer syntax on all keys/values, exact `x.y.z` pins (no `^` or `~`) on `package.json` `dependencies`, `^` carets (`~` on `typescript`) on `devDependencies`, absence of `save-exact=true` in `.npmrc`, and intact historical release entries (`"0.2.0": "1.14.0"`) in `versions.json`.
 5. **Zero-dependency `styles.css` theme & selector hygiene (`Chunk 5.6r`):**
    - Strips CSS `/* ... */` comments and scans `styles.css` without adding external CSS linter dependencies, rejecting:
-     - Hardcoded color literals (`#hex`, `rgb(...)`, `hsl(...)`; allowing `rgba(var(--color-*-rgb), <alpha>)` Obsidian theme-alpha compositions) so every Rhizome surface honors active Light/Dark and community themes natively.
+     - Hardcoded color literals (`#hex`, `rgb(...)`, `hsl(...)`; allowing `rgb(var(--color-*-rgb))` and `rgba(var(--color-*-rgb), <alpha>)` Obsidian theme-variable compositions) so every Rhizome surface honors active Light/Dark and community themes natively.
      - `!important` declarations.
      - `:has(...)` relational pseudo-classes that trigger expensive layout recalculations inside CodeMirror 6 Live Preview and large virtualized/rendered DOM subtrees.
 
