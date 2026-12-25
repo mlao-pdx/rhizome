@@ -3,6 +3,7 @@ export * from './classifier';
 export * from './classifier-selector';
 export * from './prose-stopwords';
 export * from './prose-masker';
+export * from './prose-inline-normalizer';
 export * from './prose-html-stripper';
 export * from './prose-hierarchy';
 export * from './prose-extractor';

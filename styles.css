@@ -576,6 +576,22 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	color: var(--color-pink);
 }
 
+/* Inline `| smallcaps` & centered `| banner` (`Formatting and Typography.md` §2.4, §3) */
+.rhizome-smallcaps {
+	font-size: 120%;
+	font-variant-caps: all-small-caps;
+}
+
+.rhizome-banner {
+	margin-block: 1.5em;
+	text-align: center;
+}
+
+.rhizome-banner > p {
+	line-height: 1.4;
+	margin-block: 0;
+}
+
 /* Interactive `{% prompt %}` and `{% suggest %}` modals */
 .rhizome-prompt-form {
 	display: flex;

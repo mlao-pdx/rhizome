@@ -5,6 +5,7 @@ import {
 } from '@core/search';
 import type { QuerySampleMetrics } from '../query-sampler';
 import { prefixNestedCalloutLines } from './list-formatter';
+import { MANUSCRIPT_TYPOGRAPHY_CONCEPT_CARD } from './formatting-filter-descriptions';
 import { TREE_ORDER_CONCEPT_CARD } from './tree-order-explain';
 import {
 	PROSE_HIERARCHY_CONCEPT_CARD,
@@ -254,6 +255,8 @@ function buildConceptTopicCard(
 			};
 		case 'tree-order':
 			return TREE_ORDER_CONCEPT_CARD;
+		case 'manuscript-typography':
+			return MANUSCRIPT_TYPOGRAPHY_CONCEPT_CARD;
 	}
 }
 

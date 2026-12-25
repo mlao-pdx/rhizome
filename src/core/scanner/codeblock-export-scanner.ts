@@ -184,6 +184,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 				qClean,
 				contentStartLine + maskedLinesAt(offset + open.length),
 				imports,
+				false,
 			);
 			return full.replace(/[^\r\n]/g, ' ');
 		},
@@ -223,7 +224,7 @@ export function scanRhizomeCodeblockExportsAndImports(
 						inScriptQuery = false;
 					} else {
 						checkSliceFlags(trimmedLine, true);
-						collectAtImportRefsInSlice(trimmedLine, curLine, imports);
+						collectAtImportRefsInSlice(trimmedLine, curLine, imports, false);
 					}
 					continue;
 				}

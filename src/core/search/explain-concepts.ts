@@ -29,7 +29,8 @@ export type ExplainConceptKey =
 	| 'partials-and-layouts'
 	| 'template-modes-virtual-this'
 	| 'cross-codeblock-exports'
-	| 'tree-order';
+	| 'tree-order'
+	| 'manuscript-typography';
 
 /**
  * Deterministic display order for triggered `ExplainConceptKey` topics.
@@ -54,6 +55,7 @@ export const EXPLAIN_CONCEPT_ORDER: readonly ExplainConceptKey[] = Object.freeze
 	'template-modes-virtual-this',
 	'cross-codeblock-exports',
 	'tree-order',
+	'manuscript-typography',
 ]);
 
 /**

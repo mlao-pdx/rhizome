@@ -15,6 +15,7 @@ import { registerDistCmpLiquidFilters } from './dist-cmp-filters';
 import { registerDriversLiquidFilter } from './drivers-filter';
 import { registerDurationLiquidFilter } from './duration-filter';
 import { estimateFilter } from './estimate-filter';
+import { registerFormattingLiquidFilters } from './formatting-filters';
 import { lookupFilter, targetsFilter } from './graph-filters';
 import { headingFilter } from './heading-filter';
 import { registerIconLiquidFilter } from './icon-filter';
@@ -52,6 +53,7 @@ import {
 } from './temporal-drop';
 import { registerTextAndUriFilters } from './text-uri-filters';
 import { treeFilter } from './tree-filter';
+import { registerTypographyLiquidFilter } from './typography-transforms';
 import { windowFilter } from './window-filter';
 
 const RETIRED_RHIZOME_FILTER_HINTS: Readonly<Record<string, string>> = Object.freeze({
@@ -187,6 +189,8 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	registerPathAndWikilinkFilters(liquid);
 	registerSpatialLiquidFilters(liquid);
 	registerIconLiquidFilter(liquid);
+	registerFormattingLiquidFilters(liquid);
+	registerTypographyLiquidFilter(liquid);
 	registerContentLiquidFilter(liquid);
 	registerDistCmpLiquidFilters(liquid);
 	registerPlotLiquidFilter(liquid);

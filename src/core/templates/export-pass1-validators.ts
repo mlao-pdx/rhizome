@@ -8,6 +8,7 @@ import {
 	type InspectableTag,
 	resolveTemplateNodeFileSpan,
 } from './template-pass1-validators';
+import { validateStaticTypographyKeyLiteral } from './formatting-pass1-validators';
 
 const IMPURE_PRODUCER_TAGS: ReadonlySet<string> = new Set([
 	'target',
@@ -92,6 +93,26 @@ function collectExportAndImportTagsInFile(
 						entry.pathValidation.hint,
 						entry.pathValidation.suggestedCanonicalPath,
 					);
+				} else if (
+					entry.segments.length === 3 &&
+					entry.segments[0] === 'rhizome' &&
+					entry.segments[1] === 'typography'
+				) {
+					const litCheck = validateStaticTypographyKeyLiteral(
+						entry.segments[2]!,
+						entry.exprToken,
+					);
+					if (!litCheck.ok) {
+						pushSyntaxError(
+							env,
+							fileSource,
+							currentFile,
+							entry.exprToken.begin,
+							entry.pathEndOffset,
+							`Invalid value for '${entry.canonicalPath}': ${litCheck.reason}`,
+							litCheck.reason,
+						);
+					}
 				}
 			}
 			if (currentFile !== null || inContainer) {

@@ -38,6 +38,19 @@
  */
 export type LogLevel = 'debug' | 'warn' | 'error';
 
+/** High-visibility marker wrapping sensitive vault-derived spans. */
+export const SENSITIVE_MARKER = '‼️';
+
+/**
+ * Wraps a dynamic vault-derived string in `‼️...‼️` sensitivity markers while
+ * replacing any embedded `‼️` occurrences with `!!` so an inner marker can
+ * never prematurely close the outer `‼️...‼️` span.
+ */
+export function markSensitive(value: unknown): string {
+	const raw = String(value).replaceAll(SENSITIVE_MARKER, '!!');
+	return `${SENSITIVE_MARKER}${raw}${SENSITIVE_MARKER}`;
+}
+
 /**
  * Structured metadata accompanying a diagnostic log entry.
  *

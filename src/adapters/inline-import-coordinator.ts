@@ -48,7 +48,7 @@ export function collectInlineExpressionsImportSegments(
 ): ReadonlyArray<readonly string[]> {
 	const outMap = new Map<string, ScannedImportPathRef>();
 	for (const expr of expressions) {
-		if (expr.includes('@import')) {
+		if (expr.includes('@import') || expr.includes('typography')) {
 			collectAtImportRefsInSlice(expr, 1, outMap);
 		}
 	}

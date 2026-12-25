@@ -58,7 +58,7 @@ export async function resolveQueryBatchImports(
 	if (explicitImports !== undefined || !exportValueCache) return explicitImports;
 	if (!sanitizedEntries.some(([, q]) => q.includes('@import'))) return undefined;
 	const impMap = new Map<string, ScannedImportPathRef>();
-	for (const [, q] of sanitizedEntries) collectAtImportRefsInSlice(q, 1, impMap);
+	for (const [, q] of sanitizedEntries) collectAtImportRefsInSlice(q, 1, impMap, false);
 	if (impMap.size === 0) return undefined;
 	await exportValueCache.ensureForImportSegments(
 		[...impMap.values()].map((r) => r.segments),
@@ -155,12 +155,14 @@ export function collectParsedTemplateImportSegments(
 	visitTemplates(parsed.templates);
 
 	const scanSlice = (txt: string): void => {
-		if (!txt.includes('import')) return;
-		const refs = new Map<string, ScannedImportPathRef>();
+		if (!txt.includes('import') && !txt.includes('typography')) return;
 		const scanned = scanRhizomeCodeblockExportsAndImports(txt, 1);
 		for (const r of scanned.imports) byCanonical.set(r.canonicalPath, r.segments);
-		collectAtImportRefsInSlice(txt, 1, refs);
-		for (const r of refs.values()) byCanonical.set(r.canonicalPath, r.segments);
+		if (txt.includes('@import')) {
+			const sRefs = new Map<string, ScannedImportPathRef>();
+			collectAtImportRefsInSlice(txt, 1, sRefs, false);
+			for (const r of sRefs.values()) byCanonical.set(r.canonicalPath, r.segments);
+		}
 	};
 
 	scanSlice(rootSource);
@@ -168,7 +170,7 @@ export function collectParsedTemplateImportSegments(
 	for (const q of parsed.env.queries) {
 		if (q.query.includes('@import')) {
 			const qRefs = new Map<string, ScannedImportPathRef>();
-			collectAtImportRefsInSlice(q.query, 1, qRefs);
+			collectAtImportRefsInSlice(q.query, 1, qRefs, false);
 			for (const r of qRefs.values()) byCanonical.set(r.canonicalPath, r.segments);
 		}
 	}

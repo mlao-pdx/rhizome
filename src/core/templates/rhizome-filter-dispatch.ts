@@ -49,7 +49,7 @@ function isIteratorLike(val: unknown): boolean {
 
 function* resumeEvalTokenValue(pendingRaw: unknown): Generator<unknown, unknown, unknown> {
 	const resolved: unknown = yield pendingRaw;
-	return yield toValue(resolved);
+	return unwrapPredicateCarrier(yield toValue(resolved));
 }
 
 function evalStructuredArgSyncOrPending(expr: ValueToken, context: Context): unknown {
@@ -57,7 +57,7 @@ function evalStructuredArgSyncOrPending(expr: ValueToken, context: Context): unk
 	if (isPromiseLike(raw) || isIteratorLike(raw)) {
 		return resumeEvalTokenValue(raw);
 	}
-	return toValue(raw);
+	return unwrapPredicateCarrier(toValue(raw));
 }
 
 function* resumeStructuredEagerPositional(

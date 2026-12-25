@@ -94,6 +94,50 @@ Then('no raw inline expression syntax should leak in the view', async (w) => {
 	expect((await dom(w)).leakedRawInlineExpressions).toEqual([]);
 });
 
+Then(
+	'a rendered highlight mark should show {string} with color {string}',
+	async (w, expectedText: string, expectedColor: string) => {
+		const s = await dom(w);
+		const hit = s.renderedHighlights.find(
+			(h) => h.text === expectedText && h.color === expectedColor,
+		);
+		expect(hit, JSON.stringify(s.renderedHighlights)).toBeDefined();
+	},
+);
+
+Then('the view should render {int} highlight marks', async (w, expectedCount: number) => {
+	const s = await dom(w);
+	expect(s.renderedHighlights).toHaveLength(expectedCount);
+});
+
+Then(
+	'a rendered smallcaps span should show {string} with all-small-caps styling',
+	async (w, expectedText: string) => {
+		const s = await dom(w);
+		const hit = s.renderedSmallcaps.find((sc) => sc.text === expectedText);
+		expect(hit, JSON.stringify(s.renderedSmallcaps)).toBeDefined();
+		expect(hit!.fontVariantCaps).toBe('all-small-caps');
+	},
+);
+
+Then(
+	'a rendered Rhizome banner should contain {string} with centered alignment',
+	async (w, expectedText: string) => {
+		const s = await dom(w);
+		const hit = s.renderedBanners.find((b) => b.text.includes(expectedText));
+		expect(hit, JSON.stringify(s.renderedBanners)).toBeDefined();
+		expect(hit!.textAlign).toBe('center');
+	},
+);
+
+Then(
+	'the rendered Rhizome block raw text should contain {string}',
+	async (w, expectedRaw: string) => {
+		const s = await dom(w);
+		expect(s.rawCodeblockTexts[0] ?? '').toContain(expectedRaw);
+	},
+);
+
 Then('rebuilding the Rhizome index should preserve the task block index digest', async () => {
 	const res = await invokeBddVault({ action: 'verifyRebuildIndexTaskDigest' });
 	expect(res.preDigest).toBeDefined();

@@ -142,22 +142,23 @@ When a `rhizome` codeblock exports an [uncertain range](glossary.md#uncertain-ra
 
 Paths starting with `rhizome.` are reserved for vault-level Rhizome configuration so user exports never collide with future language settings:
 
-| Domain                 | Reserved paths                                                                                                                |
-| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
-| `rhizome.calendar.*`   | `workdays`, `hemisphere`, `seasons`, `observedHolidays`, `holidays.<name>`, and 2-level custom categories `<category>.<name>` |
-| `rhizome.tasks.*`      | `briefing`                                                                                                                    |
-| `rhizome.typography.*` | `quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown`                                                               |
-| `rhizome.docx.*`       | `paperSize`, `endMark`                                                                                                        |
+| Domain                 | Reserved paths                                                                                                                                                                                  |
+| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rhizome.calendar.*`   | `workdays`, `hemisphere`, `seasons`, `observedHolidays`, `holidays.<name>`, and 2-level custom categories `<category>.<name>`                                                                   |
+| `rhizome.tasks.*`      | `briefing`                                                                                                                                                                                      |
+| `rhizome.typography.*` | `quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown` (inherited automatically by [`\| typography`](formatting-and-typography.md#manuscript-polish-typography-and-rhizometypography)) |
+| `rhizome.docx.*`       | `paperSize`, `endMark`                                                                                                                                                                          |
 
 Exporting a scalar directly to `as rhizome` or `as rhizome.<domain>`—or mistyping a reserved key such as `rhizome.calender.workdays`—reports an editor error, with a one-click **Change to 'rhizome.calendar.workdays'** quick fix for single-character typos:
 
 ````markdown
 ```rhizome
 {%- export ["Mon", "Tue", "Wed", "Thu", "Fri"] as rhizome.calendar.workdays -%}
+{%- export [true, "Ser ", " II"] as rhizome.typography.nbsp -%}
 {%- export "A4" as rhizome.docx.paperSize -%}
 ```
 ````
 
 If a `rhizome.*` export has a conflict or wrong value type at runtime, Rhizome falls back to the built-in default for that single setting while keeping valid sibling settings active.
 
-**Related:** [Sharing values across notes without hidden coupling](../explanation/sharing-values-across-notes.md), [Variables and system values](variables-and-system-values.md), [Template tags](template-tags.md), [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md).
+**Related:** [Sharing values across notes without hidden coupling](../explanation/sharing-values-across-notes.md), [Formatting and typography](formatting-and-typography.md), [Variables and system values](variables-and-system-values.md), [Template tags](template-tags.md), [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md).

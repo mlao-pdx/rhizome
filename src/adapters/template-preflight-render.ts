@@ -140,6 +140,7 @@ export async function renderPreflightTemplateBlock(
 			rhizomeFolder: plugin.settings.rhizomeFolder,
 			hostPinned: block.fromPath !== null,
 			...(plugin.iconAdapter !== undefined ? { iconPort: plugin.iconAdapter } : {}),
+			...(plugin.loggerAdapter !== undefined ? { logger: plugin.loggerAdapter } : {}),
 			taskBlockIndex: plugin.taskBlockIndex,
 			resolveTreeOrderRank: (p) => plugin.treeOrderIndex?.getRank(p) ?? null,
 			isTreeOrderActive: plugin.treeOrderIndex?.isActive ?? false,

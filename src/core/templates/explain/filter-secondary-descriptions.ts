@@ -1,5 +1,6 @@
 import type { ExplainConceptKey } from '@core/search';
 import type { FilterStageDescriptor } from './filter-descriptions';
+import { describeFormattingOrTypographyFilterStage } from './formatting-filter-descriptions';
 
 function mk(title: string, detail: string, inlineSummary: string): FilterStageDescriptor {
 	return { title, detail, inlineSummary };
@@ -156,6 +157,14 @@ export function describeSecondaryFilterStage(
 	};
 	const hit = simpleMap[name];
 	if (hit) return mk(hit[0], hit[1], hit[2]);
+	if (concepts) {
+		const fmt = describeFormattingOrTypographyFilterStage(name, argsCode, concepts);
+		if (fmt) return mk(`Format \`${name}\``, `${fmt.summary}.`, fmt.summary);
+	} else {
+		const dummy = new Set<ExplainConceptKey>();
+		const fmt = describeFormattingOrTypographyFilterStage(name, argsCode, dummy);
+		if (fmt) return mk(`Format \`${name}\``, `${fmt.summary}.`, fmt.summary);
+	}
 	return mk(
 		`Apply \`${name}\``,
 		argsCode ? `Applies \`${name}\` (${argsCode}).` : `Applies \`${name}\`.`,

@@ -16,7 +16,11 @@ import {
 	extractInlineRhizomeExpression,
 } from './inline-expression';
 import { collectLiquidRawRanges } from './liquid-raw-scanner';
-import { transformProseSliceInlineTokens, unwrapWikilinkDisplayText } from './content-prose-tokens';
+import {
+	transformProseSliceInlineTokens,
+	unwrapHighlightMarksInProse,
+	unwrapWikilinkDisplayText,
+} from './content-prose-tokens';
 import { recordTemplateRuntimeDiagnostic, type TemplateTargetState } from './template-target-state';
 import type { TemplateRuntimeContext } from './types';
 
@@ -28,13 +32,9 @@ function escapeUnescapedPipes(text: string): string {
 	let out = '';
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] === '|') {
-			let backslashes = 0;
-			let k = i - 1;
-			while (k >= 0 && text[k] === '\\') {
-				backslashes++;
-				k--;
-			}
-			if (backslashes % 2 === 0) {
+			let bs = 0;
+			for (let k = i - 1; k >= 0 && text[k] === '\\'; k--) bs++;
+			if (bs % 2 === 0) {
 				out += '\\|';
 				continue;
 			}
@@ -202,7 +202,8 @@ export async function applyStage3InlineAndSignetTransforms(
 		options.exclude.footnotes ||
 		options.exclude.embeds ||
 		options.exclude.links ||
-		options.exclude.tags;
+		options.exclude.tags ||
+		options.exclude.highlights;
 
 	if (needsInlinePass && current.length > 0) {
 		const scan = scanUnifiedMarkdown(current);
@@ -329,12 +330,11 @@ export async function applyStage3InlineAndSignetTransforms(
 					});
 				}
 			}
-			const rendered = cand.onTableRow ? escapeUnescapedPipes(res.markdown) : res.markdown;
-			signetEdits.push({
-				from: cand.range.from,
-				to: cand.range.to,
-				replacement: rendered,
-			});
+			const md = options.exclude.highlights
+				? unwrapHighlightMarksInProse(res.markdown)
+				: res.markdown;
+			const rendered = cand.onTableRow ? escapeUnescapedPipes(md) : md;
+			signetEdits.push({ from: cand.range.from, to: cand.range.to, replacement: rendered });
 		} else {
 			recordTemplateRuntimeDiagnostic(options.targetState, {
 				code: 'CONTENT_INLINE_WARNING',

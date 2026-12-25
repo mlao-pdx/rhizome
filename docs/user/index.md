@@ -28,6 +28,7 @@ Complete, copyable guides for every shipped command, setting, tag, filter, opera
 - [Template tags](reference/template-tags.md) — Queries, conditionals, loops, variables, headings, callouts, script blocks, partials (`{% render %}`), and layouts (`{% layout %}`).
 - [One-time template tags](reference/one-time-template-tags.md) — Creating and updating notes with `{% target %}`, `{% frontmatter %}`, `{% cursor %}`, `{% prompt %}`, and `{% suggest %}`.
 - [Template filters](reference/template-filters.md) — Formatting dates, durations, numbers, links, embeds, Lucide icons (`| icon`), cleaned note prose (`| content`), groups, pivots, tables, and lists.
+- [Formatting and typography](reference/formatting-and-typography.md) — Null-safe inline marks (`| highlight`, `| italic`, `| bold`, `| strike`), `| smallcaps`, `| nowrap`, centered `| banner` headers, and CMoS `| typography` with `rhizome.typography.*` house styles.
 - [Commands and settings](reference/commands-and-settings.md) — Command Palette actions, unresolved-link note creation, and **Settings → Rhizome** options.
 
 ### Concept explanations

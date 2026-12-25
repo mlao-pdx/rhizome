@@ -86,7 +86,8 @@ function computeLivePreviewDecorations(
 	const sourcePath = resolveStateSourcePath(state);
 	const resolvedHost = inlineHostResolver.resolveSync(sourcePath);
 	const baseRuntimeCtx = inlineHostResolver.buildRuntimeContext(sourcePath, 0);
-	const hasAnyAtImport = spans.some((s) => s.expr.includes('@import'));
+	const hasAnyAtImport =
+		collectInlineExpressionsImportSegments(spans.map((s) => s.expr)).length > 0;
 	const importSnapshot = hasAnyAtImport
 		? exportValueCache?.buildTemplateImportSnapshot()
 		: undefined;

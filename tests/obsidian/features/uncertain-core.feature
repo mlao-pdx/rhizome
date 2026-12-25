@@ -99,6 +99,6 @@ Feature: Hubbard calibrated uncertainty — 90% ~...~ ranges across YAML and inl
         | item                   |
         | matched=wb-coin (5d)   |
       And the sample workbench explain callout "Query items" should contain "Borderline Uncertain Matches"
-      And the sample workbench explain callout "Concepts Reference" should contain "Calibrated 90% Uncertain Ranges"
-      And the sample workbench explain callout "Concepts Reference" should contain "Matching Odds & Confidence Thresholds"
-      And the sample workbench explain callout "Concepts Reference" should contain "Historical Estimation & Scenario Branching"
+      And the sample workbench explain callout "Concepts Reference" should contain "90% Uncertain Ranges"
+      And the sample workbench explain callout "Concepts Reference" should contain "Matching Odds & Confidence Cutoffs"
+      And the sample workbench explain callout "Concepts Reference" should contain "Estimating from Past Notes & Branching"

@@ -34,6 +34,10 @@ A mapping configured in **Settings → Rhizome → Folder templates** that assoc
 
 The note represented by `this` inside an inline `◊` expression or `rhizome` codeblock. Defaults to the note containing the expression or block unless overridden with `from "<path>"` on the opening fence. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#fence-options).
 
+### House style
+
+Vault-wide prose typography preferences exported under `rhizome.typography.*` (`quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown`) and inherited automatically whenever `| typography` runs without overriding that option. See [Formatting and typography](formatting-and-typography.md#manuscript-polish-typography-and-rhizometypography).
+
 ### Inline expression
 
 An inline code span starting with `◊` followed by a space and an expression (such as `` `◊ @today` ``) that renders a single live value in Live Preview and Reading view. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#inline-expressions).

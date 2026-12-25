@@ -28,6 +28,7 @@ nav = [
     { "Template tags" = "reference/template-tags.md" },
     { "One-time template tags" = "reference/one-time-template-tags.md" },
     { "Template filters" = "reference/template-filters.md" },
+    { "Formatting and typography" = "reference/formatting-and-typography.md" },
     { "Commands and settings" = "reference/commands-and-settings.md" },
   ] },
   { "Concept explanations" = [

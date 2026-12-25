@@ -1,10 +1,8 @@
 import { XxHash64Accumulator } from '../hash/xxhash64';
-import {
-	formatCanonicalExportPath,
-	parseExportPathString,
-	RESERVED_NON_EXPORT_ROOTS,
-	validateExportPath,
-} from '../search/export-path-schema';
+import { parseExportPathString, RESERVED_NON_EXPORT_ROOTS } from '../search/export-path-schema';
+import { collectAtImportRefsInSlice } from './codeblock-import-refs';
+
+export { collectAtImportRefsInSlice };
 
 export interface ScannedExportPathDecl {
 	readonly canonicalPath: string;
@@ -32,8 +30,6 @@ export interface ScannedExportedCodeblock {
 
 export const EMPTY_EXPORTED_CODEBLOCKS: readonly ScannedExportedCodeblock[] = Object.freeze([]);
 
-const IDENT_CONT_RE = /^[\p{L}\p{N}_-]/u;
-const IDENT_SEG_RE = /^[\p{L}_][\p{L}\p{N}_-]*/u;
 const TOP_LEVEL_WORD_BIN_OP_RE =
 	/^(?:and|or|in\??|\?in|contains\??|\?contains|overlaps\??|\?overlaps|matches|\?matches|is)$/i;
 
@@ -242,108 +238,4 @@ export function parseImportArgsStatic(rawArgs: string): readonly string[] | null
 	}
 	const pathPart = asKeywordIdx !== -1 ? trimmed.slice(0, asKeywordIdx).trim() : trimmed;
 	return parseExportPathString(pathPart);
-}
-
-/**
- * Extracts `@import.<ExportPath>` references from an unquoted expression/query text slice.
- */
-export function collectAtImportRefsInSlice(
-	slice: string,
-	baseLine: number,
-	outMap: Map<string, ScannedImportPathRef>,
-): void {
-	if (!slice.includes('@import')) return;
-	let quote: '"' | "'" | null = null;
-	let escaped = false;
-
-	const readQuoted = (pos: number): { val: string; end: number } | null => {
-		const q = slice[pos]!;
-		let k = pos + 1;
-		let buf = '';
-		while (k < slice.length) {
-			const c = slice[k]!;
-			if (c === '\r' || c === '\n') return null;
-			if (c === '\\') {
-				if (k + 1 >= slice.length) return null;
-				const nx = slice[k + 1]!;
-				buf += nx === 'n' ? '\n' : nx === 'r' ? '\r' : nx === 't' ? '\t' : nx;
-				k += 2;
-				continue;
-			}
-			if (c === q) return { val: buf, end: k + 1 };
-			buf += c;
-			k++;
-		}
-		return null;
-	};
-
-	for (let i = 0; i < slice.length; i++) {
-		const ch = slice[i]!;
-		if (quote !== null) {
-			if (escaped) escaped = false;
-			else if (ch === '\\') escaped = true;
-			else if (ch === quote) quote = null;
-			continue;
-		}
-		if (ch === '"' || ch === "'") {
-			quote = ch;
-			continue;
-		}
-		if (ch !== '@' || !slice.startsWith('@import', i)) continue;
-		const prev = i > 0 ? slice[i - 1]! : '';
-		if (prev === '.' || IDENT_CONT_RE.test(prev)) continue;
-		const after = i + 7;
-		if (after < slice.length && IDENT_CONT_RE.test(slice[after]!)) continue;
-
-		let cursor = after;
-		const segs: string[] = [];
-		while (cursor < slice.length) {
-			const nx = slice[cursor]!;
-			if (nx === '.' && slice[cursor + 1] !== '.') {
-				const d = cursor + 1;
-				if (d >= slice.length) break;
-				if (slice[d] === '"' || slice[d] === "'") {
-					const q = readQuoted(d);
-					if (!q) break;
-					segs.push(q.val);
-					cursor = q.end;
-					continue;
-				}
-				const m = IDENT_SEG_RE.exec(slice.slice(d));
-				if (!m) break;
-				segs.push(m[0]);
-				cursor = d + m[0].length;
-				continue;
-			}
-			if (nx === '[') {
-				let p = cursor + 1;
-				while (p < slice.length && (slice[p] === ' ' || slice[p] === '\t')) p++;
-				if (p >= slice.length || (slice[p] !== '"' && slice[p] !== "'")) break;
-				const q = readQuoted(p);
-				if (!q) break;
-				let cl = q.end;
-				while (cl < slice.length && (slice[cl] === ' ' || slice[cl] === '\t')) cl++;
-				if (slice[cl] !== ']') break;
-				segs.push(q.val);
-				cursor = cl + 1;
-				continue;
-			}
-			break;
-		}
-
-		if (segs.length > 0 && validateExportPath(segs, 'import').ok) {
-			const canonicalPath = formatCanonicalExportPath(segs);
-			if (!outMap.has(canonicalPath)) {
-				outMap.set(
-					canonicalPath,
-					Object.freeze({
-						canonicalPath,
-						segments: Object.freeze(segs),
-						line: baseLine + countNewlinesBefore(slice, i),
-					}),
-				);
-			}
-			i = cursor - 1;
-		}
-	}
 }

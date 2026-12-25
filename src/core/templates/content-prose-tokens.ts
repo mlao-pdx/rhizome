@@ -1,3 +1,4 @@
+import { HIGHLIGHT_CIRCLE_EMOJI_ALT } from '@core/scanner';
 import type { ParsedExcludeSet } from './content-rules';
 
 const STANDALONE_BLOCK_ID_LINE_RE = /^ {0,3}\^[A-Za-z0-9-]+[ \t]*$/gm;
@@ -323,10 +324,15 @@ function transformLinksEmbedsAndTags(text: string, exclude: ParsedExcludeSet): s
 	return parts.join('');
 }
 
-/**
- * Applies Stage-3 prose-slice inline token exclusions (`blockids`, `footnotes`, `embeds`,
- * `links`, `tags`) in linear `O(n)` time per slice.
- */
+const HIGHLIGHT_UNWRAP_RE = new RegExp(
+	`==(?:(?:${HIGHLIGHT_CIRCLE_EMOJI_ALT})[ \\t]?)?((?:\\\\[^\\r\\n]|(?!==)[^\\\\\\r\\n])+)==`,
+	'gu',
+);
+
+export function unwrapHighlightMarksInProse(text: string): string {
+	if (!text.includes('==')) return text;
+	return text.replace(HIGHLIGHT_UNWRAP_RE, (_m, inner: string) => inner.replace(/\\==/g, '=='));
+}
 export function transformProseSliceInlineTokens(slice: string, exclude: ParsedExcludeSet): string {
 	let out = slice;
 	if (exclude.blockids) {
@@ -334,11 +340,9 @@ export function transformProseSliceInlineTokens(slice: string, exclude: ParsedEx
 			.replace(STANDALONE_BLOCK_ID_LINE_RE, '')
 			.replace(TRAILING_BLOCK_ID_INLINE_RE, '$1');
 	}
-	if (exclude.footnotes) {
-		out = stripInlineFootnoteRefs(out);
-	}
-	if (!exclude.embeds && !exclude.links && !exclude.tags) {
-		return out;
-	}
-	return transformLinksEmbedsAndTags(out, exclude);
+	if (exclude.footnotes) out = stripInlineFootnoteRefs(out);
+	if (exclude.highlights) out = unwrapHighlightMarksInProse(out);
+	return !exclude.embeds && !exclude.links && !exclude.tags
+		? out
+		: transformLinksEmbedsAndTags(out, exclude);
 }

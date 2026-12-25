@@ -76,6 +76,7 @@ const RETIRED_FILTER_MIGRATION_HINTS: Readonly<Record<string, string>> = Object.
 		"Use '| date: \"ddd, DD MMM YYYY HH:mm:ss ZZ\"' instead of retired '| date_to_rfc822'.",
 	date_to_string: "Use '| date: \"medium\"' instead of retired '| date_to_string'.",
 	date_to_long_string: "Use '| date: \"long\"' instead of retired '| date_to_long_string'.",
+	strikethrough: "Use '| strike' instead of '| strikethrough'.",
 });
 
 function resolveRetiredSyntaxHint(rawMessage: string): string | null {
@@ -199,9 +200,15 @@ export function extractLiquidErrorDiagnostic(
 		rawMessage = formatMemoryLimitMessage(activeBudget?.memoryLimit);
 		resolvedHint = TEMPLATE_MEMORY_LIMIT_HINT;
 	} else {
-		const retiredHint = resolveRetiredSyntaxHint(rawMessage);
-		if (retiredHint !== null) {
-			resolvedHint = retiredHint;
+		const undefinedFilterMatch = /^undefined filter:\s*([a-zA-Z0-9_-]+)\.?$/i.exec(rawMessage);
+		if (undefinedFilterMatch?.[1] === 'strikethrough') {
+			rawMessage = "Filter 'strikethrough' is not supported.";
+			resolvedHint = RETIRED_FILTER_MIGRATION_HINTS.strikethrough ?? null;
+		} else {
+			const retiredHint = resolveRetiredSyntaxHint(rawMessage);
+			if (retiredHint !== null) {
+				resolvedHint = retiredHint;
+			}
 		}
 	}
 

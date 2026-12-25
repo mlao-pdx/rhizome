@@ -2,7 +2,9 @@ import {
 	FALLBACK_PROSE_SENTENCE_RE,
 	FALLBACK_PROSE_WORD_RE,
 	getCachedProseSegmenter,
+	stripInlineHtmlAndOpaqueSubtreesLinear,
 	stripRhizomeDecorativeSpansLinear,
+	unwrapInlineSignetAndHighlightForProse,
 } from '@core/scanner';
 import type { Liquid } from 'liquidjs';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
@@ -139,7 +141,14 @@ export const wordsFilter = markStructuredEagerFilter(function wordsFilterImpl(
 	let totalChars = 0;
 
 	for (let t = 0; t < texts.length; t++) {
-		const cleaned = stripRhizomeDecorativeSpans(texts[t]!);
+		const raw = texts[t]!;
+		const unwrapped =
+			raw.includes('`') || raw.includes('==')
+				? unwrapInlineSignetAndHighlightForProse(raw)
+				: raw;
+		const cleaned = unwrapped.includes('<')
+			? stripInlineHtmlAndOpaqueSubtreesLinear(unwrapped)
+			: unwrapped;
 		const rawSegments: Iterable<{ readonly segment: string; readonly isWordLike?: boolean }> =
 			segmenter !== null
 				? segmenter.segment(cleaned)

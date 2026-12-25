@@ -39,6 +39,7 @@ export interface ParsedExcludeSet {
 	readonly tasks: boolean;
 	readonly footnotes: boolean;
 	readonly tables: boolean;
+	readonly highlights: boolean;
 	readonly regexes: readonly RegExp[];
 }
 
@@ -59,6 +60,7 @@ export const EMPTY_EXCLUDE_SET: ParsedExcludeSet = Object.freeze({
 	tasks: false,
 	footnotes: false,
 	tables: false,
+	highlights: false,
 	regexes: Object.freeze([]),
 });
 
@@ -138,7 +140,8 @@ type BooleanExcludeFlag =
 	| 'tags'
 	| 'tasks'
 	| 'footnotes'
-	| 'tables';
+	| 'tables'
+	| 'highlights';
 
 const BOOLEAN_EXCLUDE_KEYWORDS: ReadonlySet<string> = new Set<BooleanExcludeFlag>([
 	'title',
@@ -153,6 +156,7 @@ const BOOLEAN_EXCLUDE_KEYWORDS: ReadonlySet<string> = new Set<BooleanExcludeFlag
 	'tasks',
 	'footnotes',
 	'tables',
+	'highlights',
 ]);
 
 interface MutableExcludeAcc extends Record<BooleanExcludeFlag, boolean> {
@@ -265,24 +269,13 @@ export function parseExcludeRulesValue(
 	if (u === null || u === undefined) {
 		return EMPTY_EXCLUDE_SET;
 	}
-	const acc = {
-		title: false,
-		headings: [] as (readonly string[])[],
+	const acc: MutableExcludeAcc = {
+		...EMPTY_EXCLUDE_SET,
+		headings: [],
 		blocks: new Set<string>(),
-		blockids: false,
-		comments: false,
-		properties: false,
-		codeblocks: false,
 		codeLanguages: new Set<string>(),
-		callouts: false,
 		calloutTypes: new Set<string>(),
-		embeds: false,
-		links: false,
-		tags: false,
-		tasks: false,
-		footnotes: false,
-		tables: false,
-		regexes: [] as RegExp[],
+		regexes: [],
 	};
 	const items = Array.isArray(u) ? (u as readonly unknown[]) : [u];
 	for (const item of items) {

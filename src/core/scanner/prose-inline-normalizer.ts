@@ -145,9 +145,10 @@ export function tryEvaluateContextFreeInlineSpan(
 			case 'smallcaps':
 			case 'highlight':
 			case 'emphasis':
+			case 'italic':
 			case 'strong':
+			case 'bold':
 			case 'strike':
-			case 'underline':
 			case 'nowrap':
 			case 'banner':
 			case 'typography':
@@ -159,8 +160,34 @@ export function tryEvaluateContextFreeInlineSpan(
 	return textVal;
 }
 
-const HIGHLIGHT_OPEN_EMOJI_RE =
-	/==(?:\u{1F534}|\u{1F7E0}|\u{1F7E1}|\u{1F7E2}|\u{1F535}|\u{1F7E3})?/gu;
+export const HIGHLIGHT_CIRCLE_EMOJIS = Object.freeze([
+	'\u{1F534}',
+	'\u{1F7E0}',
+	'\u{1F7E1}',
+	'\u{1F7E2}',
+	'\u{1F535}',
+	'\u{1F7E3}',
+] as const);
+
+export const HIGHLIGHT_CIRCLE_EMOJI_ALT = HIGHLIGHT_CIRCLE_EMOJIS.join('|');
+
+const HIGHLIGHT_OPEN_EMOJI_RE = new RegExp(`==(?:(?:${HIGHLIGHT_CIRCLE_EMOJI_ALT})[ \\t]?)?`, 'gu');
+
+/**
+ * Unwraps context-free inline `◊ "..." | smallcaps|highlight|...` code spans and
+ * `==...==` / `==🔴...==` highlight delimiters inside an arbitrary template string for `| words`.
+ */
+export function unwrapInlineSignetAndHighlightForProse(text: string): string {
+	const withCodeUnwrapped = text.replace(
+		/(`+)([\s\S]*?)\1/g,
+		(full, _ticks: string, interior: string) => {
+			if (!interior.includes('\u25CA')) return full;
+			return tryEvaluateContextFreeInlineSpan(interior, interior.includes('\\|')) ?? ' ';
+		},
+	);
+	if (!withCodeUnwrapped.includes('==')) return withCodeUnwrapped;
+	return withCodeUnwrapped.replace(HIGHLIGHT_OPEN_EMOJI_RE, '');
+}
 const STRIKETHROUGH_DELIM_RE = /~~/g;
 const BOLD_STAR_OR_AST_RE = /\*+/g;
 const ESCAPED_PUNCT_RE = /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g;

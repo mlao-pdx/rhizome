@@ -73,11 +73,24 @@ export type BddAssertionsInput =
 			readonly query: string;
 	  };
 
+/** Snapshot of a rendered `<mark>` highlight element inside the active note view. */
+export interface BddRenderedHighlightSnapshot {
+	readonly text: string;
+	readonly color: string | null;
+}
+
 /** Snapshot of a rendered `.rhizome-icon` element inside the active note view. */
 export interface BddRenderedIconSnapshot {
 	readonly className: string;
 	readonly hasSvg: boolean;
 	readonly style: string;
+}
+
+/** Snapshot of a rendered `.rhizome-smallcaps` or `.rhizome-banner` element inside the active note view. */
+export interface BddRenderedFormattingSnapshot {
+	readonly text: string;
+	readonly fontVariantCaps: string;
+	readonly textAlign: string;
 }
 
 /** Output returned by `bdd-assertions` when inspecting a rendered note view. */
@@ -99,6 +112,10 @@ export interface BddNoteDomSnapshot {
 	readonly inlineBadges: readonly BddRenderedInlineBadgeSnapshot[];
 	readonly activeTooltips: readonly string[];
 	readonly renderedIcons: readonly BddRenderedIconSnapshot[];
+	readonly renderedHighlights: readonly BddRenderedHighlightSnapshot[];
+	readonly renderedSmallcaps: readonly BddRenderedFormattingSnapshot[];
+	readonly renderedBanners: readonly BddRenderedFormattingSnapshot[];
+	readonly rawCodeblockTexts: readonly string[];
 	readonly uncertainVisuals: BddUncertainVisualsSnapshot;
 	readonly leakedRawInlineExpressions: readonly string[];
 	readonly leakedReadingCommentSyntax: readonly string[];
@@ -252,11 +269,15 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 		}
 		const modeRoot = resolveModeRootElement(leaf, activeMode);
 
-		const codeblocks: RenderedCodeblockSnapshot[] = Array.from(
+		const codeblockEls = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>(
 				'.block-language-rhizome[data-rhizome-block="rhizome"]',
 			),
-		).map(extractRenderedCodeblockSnapshot);
+		);
+		const codeblocks: RenderedCodeblockSnapshot[] = codeblockEls.map(
+			extractRenderedCodeblockSnapshot,
+		);
+		const rawCodeblockTexts: string[] = codeblockEls.map((el) => el.textContent ?? '');
 
 		const inertNestedCodeblocks = extractInertNestedCodeblocks(modeRoot);
 
@@ -287,6 +308,35 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			hasSvg: el.querySelector('svg') !== null,
 			style: el.getAttribute('style') ?? '',
 		}));
+
+		const renderedHighlights: BddRenderedHighlightSnapshot[] = Array.from(
+			modeRoot.querySelectorAll<HTMLElement>('mark'),
+		).map((el) => ({
+			text: normalizeText(el.textContent),
+			color: el.getAttribute('data-highlight'),
+		}));
+
+		const renderedSmallcaps: BddRenderedFormattingSnapshot[] = Array.from(
+			modeRoot.querySelectorAll<HTMLElement>('.rhizome-smallcaps'),
+		).map((el) => {
+			const cs = window.getComputedStyle(el);
+			return {
+				text: normalizeText(el.textContent),
+				fontVariantCaps: cs.fontVariantCaps,
+				textAlign: cs.textAlign,
+			};
+		});
+
+		const renderedBanners: BddRenderedFormattingSnapshot[] = Array.from(
+			modeRoot.querySelectorAll<HTMLElement>('.rhizome-banner'),
+		).map((el) => {
+			const cs = window.getComputedStyle(el);
+			return {
+				text: normalizeText(el.textContent),
+				fontVariantCaps: cs.fontVariantCaps,
+				textAlign: cs.textAlign,
+			};
+		});
 
 		const leakedRawInlineExpressions = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('code, .cm-inline-code'),
@@ -351,6 +401,10 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineBadges: extractRenderedInlineBadges(modeRoot),
 			activeTooltips: readActiveObsidianTooltips(),
 			renderedIcons,
+			renderedHighlights,
+			renderedSmallcaps,
+			renderedBanners,
+			rawCodeblockTexts,
 			uncertainVisuals: extractUncertainVisualsSnapshot(modeRoot),
 			leakedRawInlineExpressions,
 			leakedReadingCommentSyntax,

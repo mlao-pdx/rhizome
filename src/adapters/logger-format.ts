@@ -1,26 +1,13 @@
 import { INTERNAL_RHIZOME_CODES, INTERNAL_RHIZOME_PROPERTY_KEY } from '@core/search';
-import type { LogEntryMeta, LogLevel } from '@ports/logger-port';
+import {
+	type LogEntryMeta,
+	type LogLevel,
+	markSensitive,
+	SENSITIVE_MARKER,
+} from '@ports/logger-port';
 import { redactQuerySyntaxWith } from './logger-query-redactor';
 
-/**
- * Pure formatting, redaction, and level-filtering helpers for the Obsidian
- * logger adapter (`obsidian-logger-adapter.ts`). Split out with zero
- * `obsidian` import so this logic is unit-testable without mocking the
- * Obsidian API.
- */
-
-/** High-visibility marker wrapping sensitive vault-derived spans. */
-export const SENSITIVE_MARKER = '‼️';
-
-/**
- * Wraps a dynamic vault-derived string in `‼️...‼️` sensitivity markers while
- * replacing any embedded `‼️` occurrences with `!!` so an inner marker can
- * never prematurely close the outer `‼️...‼️` span.
- */
-export function markSensitive(value: unknown): string {
-	const raw = String(value).replaceAll(SENSITIVE_MARKER, '!!');
-	return `${SENSITIVE_MARKER}${raw}${SENSITIVE_MARKER}`;
-}
+export { markSensitive, SENSITIVE_MARKER };
 
 /**
  * Recognized `LogLevel` values in ascending severity order.

@@ -4,6 +4,7 @@ import {
 	type ResolvedEngineConfig,
 	type ResolveLinkPathFn,
 } from '@core/search';
+import type { LoggerPort } from '@ports/logger-port';
 import type { Context } from 'liquidjs';
 import {
 	INTERACTIVE_RENDER_BUDGET,
@@ -76,6 +77,7 @@ export interface TemplateTargetState {
 	readonly iconPort: IconPort | undefined;
 	readonly contentPort: ContentPort | undefined;
 	readonly inputPort: InteractiveInputPort | undefined;
+	readonly logger: LoggerPort | undefined;
 	readonly inputState: TemplateInputState;
 	readonly resolveTargetDocument:
 		| ((targetPath: string) => Promise<NormalizedDocument | null> | NormalizedDocument | null)
@@ -214,6 +216,7 @@ export function attachTemplateTargetState(
 		iconPort: runtimeContext?.iconPort,
 		contentPort: runtimeContext?.contentPort,
 		inputPort: runtimeContext?.inputPort,
+		logger: runtimeContext?.logger,
 		inputState,
 		resolveTargetDocument: runtimeContext?.resolveTargetDocument,
 		resolveTreeOrderRank: runtimeContext?.resolveTreeOrderRank,

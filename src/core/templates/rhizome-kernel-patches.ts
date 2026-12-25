@@ -19,10 +19,14 @@ import {
 	readArrayLiteralToken,
 } from './rhizome-array-literal';
 import {
+	assertFilterSurfaceAndModifiers,
+	checkBareNonSortFilterModifier,
+} from './rhizome-filter-surface-guards';
+import {
 	getFilterPass1Validator,
 	parseArgListFromTokenizer,
-	RHIZOME_PARSED_ARGS_SYMBOL,
 	type ParsedArgList,
+	RHIZOME_PARSED_ARGS_SYMBOL,
 } from './rhizome-arg-parser';
 import {
 	readRegexLiteralValueToken,
@@ -606,27 +610,12 @@ export function installRhizomeKernelPatches(): void {
 		}
 		const filterName = nameToken.getText();
 		const syncTracked = this as SyncTrackedTokenizer;
-		if (filterName === 'content') {
-			if (syncTracked[INLINE_SYNC_TOKENIZER_SYMBOL] === true) {
-				const inlineErr = this.error(
-					"Filter '| content' is asynchronous and cannot be used inside an inline '◊' expression.",
-					nameToken.begin,
-				) as Error & { hint?: string };
-				inlineErr.hint =
-					"Move '| content' into a fenced 'rhizome' codeblock (e.g. '{{ this | content }}').";
-				throw inlineErr;
-			}
-			const syncStack = syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL];
-			if (syncStack && syncStack.length > 0) {
-				const enclosingFilter = syncStack[syncStack.length - 1]!;
-				const syncErr = this.error(
-					`Filter '| content' is asynchronous and cannot be evaluated inside synchronous '| ${enclosingFilter}' arguments.`,
-					nameToken.begin,
-				) as Error & { hint?: string };
-				syncErr.hint = `Enrich items with '| content: "*" as prose' before '| ${enclosingFilter}' (e.g. '{{ notes | content: "*" as prose | ${enclosingFilter}: ... }}').`;
-				throw syncErr;
-			}
-		}
+		assertFilterSurfaceAndModifiers(
+			filterName,
+			syncTracked[INLINE_SYNC_TOKENIZER_SYMBOL] === true,
+			syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL],
+			(msg) => this.error(msg, nameToken.begin),
+		);
 		this.skipBlank();
 
 		let parsedArgs: ParsedArgList;
@@ -659,20 +648,9 @@ export function installRhizomeKernelPatches(): void {
 				named: Object.freeze([]),
 			});
 		} else {
-			if (filterName === 'icon') {
-				const bareModMatch = /^(as|asc|desc)(?![a-zA-Z0-9_-])/i.exec(this.remaining());
-				if (bareModMatch) {
-					const kw = bareModMatch[1]!.toLowerCase();
-					const msg =
-						kw === 'as'
-							? "Unexpected 'as' clause on '| icon': wrap the icon pipeline in parentheses to name a projected field."
-							: `Sort direction '${kw}' is not supported in '| icon' (only '| sort' accepts 'asc' / 'desc').`;
-					const tokErr = this.error(msg, nameToken.begin) as Error & { hint?: string };
-					tokErr.hint =
-						'Wrap the icon pipeline in parentheses to name a projected field, e.g. \'("star" | icon) as Status\'.';
-					throw tokErr;
-				}
-			}
+			checkBareNonSortFilterModifier(filterName, this.remaining(), (msg) =>
+				this.error(msg, nameToken.begin),
+			);
 			throw this.error(`expected ":" after filter '${filterName}', got ${this.snapshot()}`);
 		}
 

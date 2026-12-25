@@ -1,5 +1,6 @@
 import type { ContentPort } from '@ports/content-port';
 import type { IconPort } from '@ports/icon-port';
+import type { LoggerPort } from '@ports/logger-port';
 import type { TaskBlockIndexPort } from '@ports/task-block-index-port';
 import {
 	formatCanonicalTargetPath,
@@ -198,6 +199,9 @@ export type TemplateDiagnosticCode =
 	| 'INLINE_QUERY_SCOPE_UNAVAILABLE'
 	| 'LAYOUT_INPUT_OUTSIDE_BLOCK_WARNING'
 	| 'ICON_FALLBACK_WARNING'
+	| 'HIGHLIGHT_COLOR_FALLBACK_WARNING'
+	| 'UNCLOSED_DIALOGUE_QUOTE_WARNING'
+	| 'TYPOGRAPHY_NBSP_HINT'
 	| 'CONTENT_TRANSCLUSION_WARNING'
 	| 'CONTENT_INLINE_WARNING'
 	| 'DIST_HYDRATION_WARNING'
@@ -270,6 +274,7 @@ export interface TemplateRuntimeContext {
 	readonly iconPort?: IconPort | undefined;
 	readonly contentPort?: ContentPort | undefined;
 	readonly inputPort?: InteractiveInputPort | undefined;
+	readonly logger?: LoggerPort | undefined;
 	readonly inputState?: TemplateInputState | undefined;
 	readonly importSnapshot?: TemplateImportSnapshot | undefined;
 	readonly exportSeedKey?: string | null | undefined;
