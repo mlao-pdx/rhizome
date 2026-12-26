@@ -6,6 +6,7 @@ import {
 	type ScannedInlineComment,
 	type TextRange,
 } from '@core/scanner';
+import { type ClassifiedMarkdownLine, classifyMarkdownLines } from './rhizome-markdown-context';
 
 /**
  * Returns `true` when every `%` in `comment`'s closing `%`-run beyond `comment.to` is accounted
@@ -70,6 +71,48 @@ export interface CachedInlineEditorDoc {
 }
 
 const inlineEditorDocCache = new WeakMap<Text, CachedInlineEditorDoc>();
+const classifiedLinesCache = new WeakMap<Text, readonly ClassifiedMarkdownLine[]>();
+const zone1FenceTableCache = new WeakMap<Text, Map<string, unknown>>();
+
+/**
+ * Memoizes a derived Zone-1 fence table per immutable CodeMirror `Text` state and `configDir`.
+ */
+export function getOrComputeZone1FenceTable<T>(
+	doc: Text,
+	configDirKey: string,
+	compute: () => T,
+): T {
+	let byDir = zone1FenceTableCache.get(doc);
+	if (!byDir) {
+		byDir = new Map<string, unknown>();
+		zone1FenceTableCache.set(doc, byDir);
+	}
+	if (byDir.has(configDirKey)) {
+		return byDir.get(configDirKey) as T;
+	}
+	const built = compute();
+	byDir.set(configDirKey, built);
+	return built;
+}
+
+/**
+ * Returns the memoized `classifyMarkdownLines(...)` array for `doc`, classifying at most once per
+ * immutable CodeMirror `Text` state.
+ */
+export function getCachedClassifiedMarkdownLines(doc: Text): readonly ClassifiedMarkdownLine[] {
+	const existing = classifiedLinesCache.get(doc);
+	if (existing !== undefined) {
+		return existing;
+	}
+	const rawLines: string[] = new Array<string>(doc.lines);
+	for (let i = 1; i <= doc.lines; i++) {
+		const t = doc.line(i).text;
+		rawLines[i - 1] = t.endsWith('\r') ? t.slice(0, -1) : t;
+	}
+	const built = classifyMarkdownLines(rawLines);
+	classifiedLinesCache.set(doc, built);
+	return built;
+}
 
 /**
  * Parses `rawText` into a fresh {@link CachedInlineEditorDoc} without memoizing on a CodeMirror

@@ -192,6 +192,17 @@ export function classifyOperandStaticInfo(
 }
 
 const COARSE_GRAINS: ReadonlySet<string> = new Set(['year', 'quarter', 'month', 'week', 'range']);
+const TEMPLATE_GRAIN_RANK: Readonly<Record<string, number>> = {
+	ms: 1,
+	second: 2,
+	minute: 3,
+	day: 4,
+	week: 5,
+	month: 6,
+	quarter: 7,
+	year: 8,
+	range: 9,
+};
 export const EMPTY_CHECK_LITERALS: ReadonlySet<string> = new Set(['null', '""', "''"]);
 
 export function emitSingleComparisonStaticLints(
@@ -258,7 +269,12 @@ export function emitSingleComparisonStaticLints(
 			(isCoarseR && L.userPropSubject !== null) ||
 			(isCoarseL && R.userPropSubject !== null);
 		if (isNumericRangeEq || isTempMismatch) {
-			const memberOp = R.isNumericRange || isCoarseR ? 'in' : 'contains';
+			const lRank = L.temporalGrain ? TEMPLATE_GRAIN_RANK[L.temporalGrain] : undefined;
+			const rRank = R.temporalGrain ? TEMPLATE_GRAIN_RANK[R.temporalGrain] : undefined;
+			const containerOnRight =
+				R.isNumericRange ||
+				(lRank !== undefined && rRank !== undefined ? rRank > lRank : isCoarseR);
+			const memberOp = containerOnRight ? 'in' : 'contains';
 			const nullOp = `${parsed.lhsNullable ? '?' : ''}${memberOp}${parsed.rhsNullable ? '?' : ''}`;
 			const suggestion =
 				parsed.baseOp === '!='

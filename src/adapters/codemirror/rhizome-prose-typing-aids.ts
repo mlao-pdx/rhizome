@@ -1,12 +1,18 @@
 import { type Extension, Prec, StateField } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { scanHeaderAssignmentOffset } from '@core/scanner';
+import type { TemplateFolderConfig } from '@core/templates';
+import { type BlockEnterContext, handleRhizomeBlockEnterKey } from './rhizome-block-enter-aids';
 import {
 	type CachedInlineEditorDoc,
 	getCachedInlineEditorDoc,
 	isRangeExcludedForProseInline,
 } from './rhizome-inline-doc-cache';
 import { setCompositionFrozenEffect } from './rhizome-inline-live-preview';
+import {
+	computeLanguageEmptyPairBackspaceSpec,
+	computeLanguageTypingInputSpec,
+} from './rhizome-language-typing-aids';
 import {
 	findPairHeaderCommentAt,
 	isOddBackslashEscaped,
@@ -176,69 +182,132 @@ function handlePercentInput(view: EditorView, cached: CachedInlineEditorDoc, pos
 }
 
 /**
- * Deletes both halves of an empty auto-paired sigiled construct (`%%.^%%`, `%%!^%%`,
- * `%%~^::%%%%%%`) in a single Undo transaction, returning `true` when handled.
+ * Deletes both halves of an empty auto-paired construct across Zones 1, 3, 4, and 5 in a single
+ * Undo transaction, returning `true` when handled.
  */
-export function applyEmptyPairBackspace(view: EditorView): boolean {
-	return runEmptyPairBackspace(view, isComposingOrFrozen);
+export function applyEmptyPairBackspace(view: EditorView, configDir?: string | null): boolean {
+	if (runEmptyPairBackspace(view, isComposingOrFrozen)) return true;
+	if (isComposingOrFrozen(view)) return false;
+	const spec = computeLanguageEmptyPairBackspaceSpec(view.state, configDir);
+	if (!spec) return false;
+	view.dispatch({
+		changes: { from: spec.from, to: spec.to, insert: spec.insert },
+		selection: { anchor: spec.anchor },
+		userEvent: 'delete.backward',
+	});
+	return true;
 }
 
 /**
- * Performs a popup-aware stateless `Tab` delimiter hop across `~` headers (`::%%`), closing `%%`
- * and `%%%%` delimiters, and closing backticks of evaluated `◊ ...` inline spans.
+ * Performs a popup-aware stateless `Tab` delimiter hop across Zones 1, 3, 4, and 5.
  */
-export function applyStatelessTabHop(view: EditorView, isSuggestOpen?: () => boolean): boolean {
-	return runStatelessTabHop(view, isComposingOrFrozen, isSuggestOpen);
+export function applyStatelessTabHop(
+	view: EditorView,
+	isSuggestOpen?: () => boolean,
+	configDir?: string | null,
+): boolean {
+	return runStatelessTabHop(view, isComposingOrFrozen, isSuggestOpen, configDir);
 }
 
 /**
- * Dispatches prose inline typing-aid input logic for a single character insertion at `pos`.
+ * Performs `Enter` auto-closing on the `8` paired block tags and multi-line expansion on
+ * single-tag `{% rhizome ... %}`.
+ */
+export function applyRhizomeBlockEnter(
+	view: EditorView,
+	isSuggestOpen?: () => boolean,
+	resolveContext?: (view: EditorView) => BlockEnterContext,
+): boolean {
+	return handleRhizomeBlockEnterKey(view, isComposingOrFrozen, isSuggestOpen, resolveContext);
+}
+
+/**
+ * Dispatches Category 1 typing-aid input logic across Zones 1, 3, 4, and 5.
  */
 export function applyProseInlineCharInput(
 	view: EditorView,
 	from: number,
 	to: number,
 	text: string,
+	configDir?: string | null,
 ): boolean {
-	if (from !== to || text.length !== 1) return false;
 	if (isComposingOrFrozen(view)) return false;
 	if (view.state.selection.ranges.length !== 1) return false;
 
-	if (text === '.' || text === '!' || text === '~') {
-		const cached = getCachedInlineEditorDoc(view.state.doc);
-		return handleSigiledOpenerInput(view, cached, from, text);
+	if (from === to && text.length === 1) {
+		if (text === '.' || text === '!' || text === '~') {
+			const cached = getCachedInlineEditorDoc(view.state.doc);
+			if (handleSigiledOpenerInput(view, cached, from, text)) return true;
+		} else if (text === ':') {
+			const cached = getCachedInlineEditorDoc(view.state.doc);
+			if (handleDoubleColonInPairHeader(view, cached, from)) return true;
+		} else if (text === '%') {
+			const cached = getCachedInlineEditorDoc(view.state.doc);
+			if (handlePercentInput(view, cached, from)) return true;
+		}
 	}
-	if (text === ':') {
-		const cached = getCachedInlineEditorDoc(view.state.doc);
-		return handleDoubleColonInPairHeader(view, cached, from);
-	}
-	if (text === '%') {
-		const cached = getCachedInlineEditorDoc(view.state.doc);
-		return handlePercentInput(view, cached, from);
-	}
-	return false;
+
+	const spec = computeLanguageTypingInputSpec(view.state, from, to, text, configDir);
+	if (!spec) return false;
+	view.dispatch({
+		changes: { from: spec.from, to: spec.to, insert: spec.insert },
+		selection: { anchor: spec.anchor },
+		userEvent: 'input.type',
+	});
+	return true;
+}
+
+export interface RhizomeTypingAidsOptions {
+	readonly isSuggestOpen?: (() => boolean) | undefined;
+	readonly resolveHostContext?: ((view: EditorView) => BlockEnterContext) | undefined;
+	readonly getTemplateFolderConfig?: (() => TemplateFolderConfig) | undefined;
 }
 
 /**
- * Builds the CodeMirror 6 prose inline typing-aids extension (`%%.`, `%%!`, `%%~` paired openers,
- * `::` overtype & stateless `Tab` hops, `50% %%` percentage spacing, `%` eat-on-close, and
- * symmetric empty-pair `Backspace`).
+ * Builds the CodeMirror 6 Category 1 typing-aids extension across Zones 1, 3, 4, and 5.
  */
-export function createRhizomeProseTypingAidsExtension(isSuggestOpen?: () => boolean): Extension {
+export function createRhizomeProseTypingAidsExtension(
+	optionsOrIsSuggestOpen?: (() => boolean) | RhizomeTypingAidsOptions,
+): Extension {
+	const opts: RhizomeTypingAidsOptions =
+		typeof optionsOrIsSuggestOpen === 'function'
+			? { isSuggestOpen: optionsOrIsSuggestOpen }
+			: (optionsOrIsSuggestOpen ?? {});
+	const getConfigDir = () => opts.getTemplateFolderConfig?.().configDir ?? null;
+
+	const runBracketCharKey =
+		(ch: string) =>
+		(view: EditorView): boolean => {
+			const main = view.state.selection.main;
+			return applyProseInlineCharInput(view, main.from, main.to, ch, getConfigDir());
+		};
+
 	return [
 		proseCompositionFrozenField,
-		EditorView.inputHandler.of((view, from, to, text) =>
-			applyProseInlineCharInput(view, from, to, text),
+		Prec.highest(
+			EditorView.inputHandler.of((view, from, to, text) =>
+				applyProseInlineCharInput(view, from, to, text, getConfigDir()),
+			),
 		),
-		Prec.high(
+		Prec.highest(
 			keymap.of([
+				{ key: '{', run: runBracketCharKey('{') },
+				{ key: '}', run: runBracketCharKey('}') },
+				{ key: '(', run: runBracketCharKey('(') },
+				{ key: ')', run: runBracketCharKey(')') },
+				{ key: '`', run: runBracketCharKey('`') },
 				{
 					key: 'Backspace',
-					run: (view) => applyEmptyPairBackspace(view),
+					run: (view) => applyEmptyPairBackspace(view, getConfigDir()),
+				},
+				{
+					key: 'Enter',
+					run: (view) =>
+						applyRhizomeBlockEnter(view, opts.isSuggestOpen, opts.resolveHostContext),
 				},
 				{
 					key: 'Tab',
-					run: (view) => applyStatelessTabHop(view, isSuggestOpen),
+					run: (view) => applyStatelessTabHop(view, opts.isSuggestOpen, getConfigDir()),
 				},
 			]),
 		),

@@ -267,6 +267,16 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 		it('recognizes clean vs non-empty dev:errors outputs', () => {
 			expect(isCleanDevErrorsOutput('')).toBe(true);
 			expect(isCleanDevErrorsOutput('No errors captured.\n')).toBe(true);
+			expect(
+				isCleanDevErrorsOutput(
+					'15:37:02 ResizeObserver loop completed with undelivered notifications.\n\n15:37:03 ResizeObserver loop completed with undelivered notifications.\n',
+				),
+			).toBe(true);
+			expect(
+				isCleanDevErrorsOutput(
+					'15:37:02 ResizeObserver loop completed with undelivered notifications.\n15:37:03 TypeError: boom\n',
+				),
+			).toBe(false);
 			expect(isCleanDevErrorsOutput('TypeError: boom')).toBe(false);
 		});
 	});

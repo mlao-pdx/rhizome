@@ -17,6 +17,17 @@ import { formatSubjectDisplay } from './validator';
 
 type CoarseOrFineTemporalGrain =
 	'year' | 'quarter' | 'month' | 'week' | 'day' | 'minute' | 'second' | 'ms' | 'range';
+const GRAIN_RANK: Readonly<Record<CoarseOrFineTemporalGrain, number>> = {
+	ms: 1,
+	second: 2,
+	minute: 3,
+	day: 4,
+	week: 5,
+	month: 6,
+	quarter: 7,
+	year: 8,
+	range: 9,
+};
 
 function inferStaticTemporalGrain(
 	expr: QueryScalarExpr,
@@ -204,14 +215,18 @@ export function lintCompareGrainAndNullability(
 				rGrain !== 'year');
 
 		if (isNumericRangeEq || isTemporalGrainMismatch) {
+			const lRank = lGrain && lGrain !== 'numeric_range' ? GRAIN_RANK[lGrain] : undefined;
+			const rRank = rGrain && rGrain !== 'numeric_range' ? GRAIN_RANK[rGrain] : undefined;
 			const containerOnRight =
 				rGrain === 'numeric_range' ||
-				rGrain === 'range' ||
-				rGrain === 'year' ||
-				rGrain === 'quarter' ||
-				rGrain === 'month' ||
-				rGrain === 'week' ||
-				(rhs.kind === 'number' && /^\d{4}$/.test(rhs.raw));
+				(rhs.kind === 'number' && /^\d{4}$/.test(rhs.raw)) ||
+				(lRank !== undefined && rRank !== undefined
+					? rRank > lRank
+					: rGrain === 'range' ||
+						rGrain === 'year' ||
+						rGrain === 'quarter' ||
+						rGrain === 'month' ||
+						rGrain === 'week');
 			const memberOp = containerOnRight ? 'in' : 'contains';
 			const nullableMemberOp = `${parsedOp.lhsNullable ? '?' : ''}${memberOp}${parsedOp.rhsNullable ? '?' : ''}`;
 			const suggestion =
@@ -234,9 +249,6 @@ export function lintConjunctionNullContradictions(
 	invalidPredicateNodes: ReadonlySet<PredicateNode> | undefined,
 	diagnostics: SearchDiagnostic[],
 ): void {
-	// Collect `X is not null` / `X is present` / `X is valid` / strict `X <op> Y` vs `X ?<op> Y` or `X is null`?
-	// Specifically Spec §3.5.3: `WARN_CONTRADICTORY_NULL_CHECK`:
-	// "Using a nullable `?` operator alongside an `is not null`, `is present`, `is valid`, or strict comparison on the same subject in the same `and` conjunction (e.g. `.due is not null and .due ?<= @today`)."
 	const nonNullSubjects = new Map<string, string>();
 	for (const child of children) {
 		if (child.type !== 'PREDICATE' || invalidPredicateNodes?.has(child)) continue;

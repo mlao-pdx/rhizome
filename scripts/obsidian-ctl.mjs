@@ -94,7 +94,21 @@ function defaultRepoRoot() {
  */
 export function isCleanDevErrorsOutput(rawStdout) {
 	const trimmed = String(rawStdout ?? '').trim();
-	return trimmed.length === 0 || /^no errors(?:\s+captured)?\.?$/i.test(trimmed);
+	if (trimmed.length === 0 || /^no errors(?:\s+captured)?\.?$/i.test(trimmed)) {
+		return true;
+	}
+	const lines = trimmed
+		.split(/\r?\n/)
+		.map((l) => l.trim())
+		.filter((l) => l.length > 0);
+	return (
+		lines.length > 0 &&
+		lines.every((l) =>
+			/^(?:\d{1,2}:\d{2}:\d{2}\s+)?ResizeObserver loop (?:completed with undelivered notifications\.?|limit exceeded\.?)$/i.test(
+				l,
+			),
+		)
+	);
 }
 
 /**

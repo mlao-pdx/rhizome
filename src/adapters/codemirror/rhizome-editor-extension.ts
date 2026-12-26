@@ -235,7 +235,14 @@ export function createRhizomeEditorExtension(
 			getCollapsePlainComments: appearanceOptions?.getCollapsePlainComments,
 			configRefreshEffect,
 		}),
-		createRhizomeProseTypingAidsExtension(),
+		createRhizomeProseTypingAidsExtension({
+			getTemplateFolderConfig: () =>
+				getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
+			resolveHostContext: (view) => ({
+				hostPath: resolveEditorHostFile(view)?.path ?? null,
+				folderConfig: getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
+			}),
+		}),
 		createCodeBlockCapabilityDecorationsExtension({
 			configRefreshEffect,
 			getTemplateFolderConfig: () =>

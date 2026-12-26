@@ -148,9 +148,7 @@ describe('RhizomeIconSuggest', () => {
 		suggest.selectSuggestion(suggest.getSuggestions(fencedCtx)[0]!, {} as KeyboardEvent);
 		expect(fenced.getText()).toBe('```rhizome\n{{ "flame" | icon }}\n```');
 
-		const scriptEd = createMockEditor(
-			'```rhizome\n{% rhizome %}\n  echo icon sp\n{% endrhizome %}\n```',
-		);
+		const scriptEd = createMockEditor('```rhizome\n{% rhizome\n  echo icon sp\n%}\n```');
 		const trigScript = suggest.onTrigger({ line: 2, ch: 14 }, scriptEd.editor, null);
 		expect(trigScript).toMatchObject({ query: 'sp' });
 
@@ -164,7 +162,7 @@ describe('RhizomeIconSuggest', () => {
 			{ doc: '```rhizome\n{% raw %}{{ icon }}{% endraw %}\n```', line: 1, ch: 16 },
 			{ doc: '```rhizome\n{% # icon %}\n```', line: 1, ch: 9 },
 			{
-				doc: '```rhizome\n{% rhizome %}\n# echo icon\n{% endrhizome %}\n```',
+				doc: '```rhizome\n{% rhizome\n# echo icon\n%}\n```',
 				line: 2,
 				ch: 11,
 			},

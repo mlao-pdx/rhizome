@@ -93,6 +93,7 @@ export * from './template-target-state';
 export * from './template-context';
 export * from './template-engine';
 export * from './template-analyzer';
+export * from './pass1-quick-fixes';
 export * from './inline-expression';
 export * from './inline-analyzer';
 export * from './explain';

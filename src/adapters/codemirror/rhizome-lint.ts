@@ -8,6 +8,7 @@ import {
 	extractSinglePartialOrLayoutBlock,
 	hasDoNotIndexFrontmatterText,
 	resolvePartialOrLayoutKind,
+	resolvePass1QuickFixSpecs,
 	type TemplateFolderConfig,
 } from '@core/templates';
 import type { ExportGraph } from '../export-graph';
@@ -28,18 +29,50 @@ export interface RhizomeLintHostOptions {
 	readonly isIgnoredHost?: boolean | undefined;
 }
 
-function buildQuickFixActions(
-	suggestedCanonicalPath: string | null | undefined,
+function escapeUnescapedTablePipes(text: string): string {
+	let out = '';
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i]!;
+		if (ch === '|' && (i === 0 || text[i - 1] !== '\\')) {
+			out += '\\|';
+		} else {
+			out += ch;
+		}
+	}
+	return out;
+}
+
+function buildPass1QuickFixActions(
+	diag: CodeBlockDiagnosticSpan,
+	containerSource: string,
+	containerDocOffset: number,
+	diagDocFrom: number,
+	unescapeTablePipes = false,
 ): Diagnostic['actions'] | undefined {
-	if (!suggestedCanonicalPath) return undefined;
-	return [
-		{
-			name: `Change to '${suggestedCanonicalPath}'`,
-			apply: (view: EditorView, from: number, to: number) => {
-				view.dispatch({ changes: { from, to, insert: suggestedCanonicalPath } });
+	const specs = resolvePass1QuickFixSpecs(diag, containerSource, containerDocOffset);
+	if (specs.length === 0) return undefined;
+	return specs.map((spec) => {
+		const relStart = spec.from - diagDocFrom;
+		const relEnd = spec.to - diagDocFrom;
+		const insert = unescapeTablePipes ? escapeUnescapedTablePipes(spec.insert) : spec.insert;
+		return {
+			name: spec.name,
+			apply: (view: EditorView, mappedFrom: number) => {
+				const rawFrom = mappedFrom + relStart;
+				const rawTo = mappedFrom + relEnd;
+				const docLen = view.state?.doc.length;
+				const from =
+					docLen !== undefined
+						? Math.max(0, Math.min(docLen, rawFrom))
+						: Math.max(0, rawFrom);
+				const to =
+					docLen !== undefined
+						? Math.max(from, Math.min(docLen, rawTo))
+						: Math.max(from, rawTo);
+				view.dispatch({ changes: { from, to, insert } });
 			},
-		},
-	];
+		};
+	});
 }
 
 function renderDiagnosticItemDom(diag: CodeBlockDiagnosticSpan): HTMLElement {
@@ -157,7 +190,7 @@ export function buildRhizomeLintDiagnostics(
 			if (to <= from) {
 				continue;
 			}
-			const actions = buildQuickFixActions(diag.suggestedCanonicalPath);
+			const actions = buildPass1QuickFixActions(diag, block.source, block.bodyFrom, from);
 			diagnostics.push({
 				from,
 				to,
@@ -193,7 +226,13 @@ export function buildRhizomeLintDiagnostics(
 			if (to <= from) {
 				continue;
 			}
-			const actions = buildQuickFixActions(diag.suggestedCanonicalPath);
+			const actions = buildPass1QuickFixActions(
+				diag,
+				span.rawInterior,
+				span.interiorFrom,
+				from,
+				span.unescapeTablePipes,
+			);
 			diagnostics.push({
 				from,
 				to,

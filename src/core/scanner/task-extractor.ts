@@ -235,3 +235,55 @@ export function extractTaskFromLine(
 		subtreeEndOffset: endOffset,
 	};
 }
+
+/**
+ * Inspects a candidate Markdown line (outside excluded YAML/code/comment/math ranges) and returns
+ * its checkbox `symbol` plus whether it carries foreign `obsidian-tasks` emoji or Dataview
+ * `[key:: value]` / `(key:: value)` signifiers (`Task Management.md` §1.1, `Editor Ergonomics.md` Zone 5).
+ */
+export function inspectMarkdownTaskLineOwnership(
+	line: string,
+	maskedLine: string,
+): { readonly symbol: string; readonly isForeign: boolean } | null {
+	const headerMatch = TASK_LINE_RE.exec(maskedLine);
+	if (!headerMatch) {
+		return null;
+	}
+	const symbol = headerMatch[3]!;
+	const bodyStartCol = headerMatch[0].length - headerMatch[4]!.length;
+	let rawBody = line.slice(bodyStartCol);
+	let maskedBody = maskedLine.slice(bodyStartCol);
+
+	if (extractDataviewWrappedSpans(rawBody, maskedBody).length > 0) {
+		return { symbol, isForeign: true };
+	}
+
+	const blockMatch = BLOCK_ID_SUFFIX_RE.exec(maskedBody);
+	if (blockMatch) {
+		const cut = maskedBody.length - blockMatch[0].length;
+		rawBody = rawBody.slice(0, cut);
+		maskedBody = maskedBody.slice(0, cut);
+	}
+
+	const state = createEmptySignifierState();
+	for (let iter = 0; iter < 64; iter++) {
+		const trimmedLen = maskedBody.trimEnd().length;
+		if (trimmedLen === 0) break;
+		rawBody = rawBody.slice(0, trimmedLen);
+		maskedBody = maskedBody.slice(0, trimmedLen);
+
+		if (tryPeelEmojiSignifier(rawBody, maskedBody, state) !== null) {
+			return { symbol, isForeign: true };
+		}
+		const tagMatch = TRAILING_TAG_RE.exec(maskedBody);
+		if (tagMatch) {
+			const cut = maskedBody.length - tagMatch[1]!.length;
+			rawBody = rawBody.slice(0, cut);
+			maskedBody = maskedBody.slice(0, cut);
+			continue;
+		}
+		break;
+	}
+
+	return { symbol, isForeign: false };
+}

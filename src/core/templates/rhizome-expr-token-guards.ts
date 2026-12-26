@@ -103,6 +103,21 @@ export function throwTrailingExpressionSyntaxError(
 			"Attach '?' directly to a comparison operator (e.g. '?==', '==?', '?<=', '?in', '?matches').";
 		throw err;
 	}
+	if (ch === '=' && tokenizer.peek(1) !== '=') {
+		const err = tokenizer.error(
+			"Single '=' is not supported in comparisons; use '==' for equality.",
+		) as Error & { hint?: string };
+		err.hint = "Use '==' for equality (or '?==' / '==?' for nullable equality).";
+		throw err;
+	}
+	const rem = tokenizer.input.slice(tokenizer.p, tokenizer.N);
+	const upperLogic = /^(AND|OR)(?![a-zA-Z0-9_-])/.exec(rem);
+	if (upperLogic) {
+		const op = upperLogic[1]!;
+		throw tokenizer.error(
+			`Logical operators must be lowercase ('${op.toLowerCase()}', not '${op}').`,
+		);
+	}
 	if (unbalancedParen) {
 		throw tokenizer.error(`unbalanced parentheses: expected ")", got ${tokenizer.snapshot()}`);
 	}

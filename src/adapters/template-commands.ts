@@ -2,6 +2,7 @@ import { MarkdownView, type TFile } from 'obsidian';
 import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
 import { isPathInTemplateFolders } from '@core/templates';
 import type RhizomePlugin from '../main';
+import { registerBlockAuthoringCommands } from './block-authoring-commands';
 import { registerProseInlineCommands } from './prose-inline-commands';
 import { insertInlineExpressionAtSelection } from './rhizome-inline-suggest';
 import {
@@ -122,4 +123,5 @@ export function registerRhizomeCommands(plugin: RhizomePlugin): void {
 			return true;
 		},
 	});
+	registerBlockAuthoringCommands(plugin);
 }
