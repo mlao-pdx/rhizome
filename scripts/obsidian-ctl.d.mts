@@ -93,8 +93,11 @@ export interface EnsureVaultReadyResult {
 export interface ReloadPluginOptions extends ExecObsidianCliOptions {
 	readonly repoRoot?: string | undefined;
 	readonly buildDev?: boolean | undefined;
+	readonly buildOutfile?: string | undefined;
 	readonly skipPreflight?: boolean | undefined;
+	readonly settleAfterReload?: boolean | undefined;
 	readonly pingTimeoutMs?: number | undefined;
+	readonly retries?: number | undefined;
 }
 
 export interface ReloadPluginResult {
@@ -102,6 +105,7 @@ export interface ReloadPluginResult {
 	readonly reloadStdout: string;
 	readonly devErrors: string;
 	readonly dismissedModals: string[];
+	readonly settled: boolean;
 }
 
 export type ParsedCtlCliArgs =

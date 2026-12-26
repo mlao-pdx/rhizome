@@ -88,7 +88,7 @@ export async function inspectPluginStatus(): Promise<PluginStatusOutput> {
 export async function reloadPluginForStartupModalCheck(
 	repoRoot: string = path.resolve(import.meta.dirname, '../..'),
 ): Promise<PluginStatusOutput> {
-	await reloadPluginInObsidian({ repoRoot, skipPreflight: true, buildDev: false });
+	await reloadPluginInObsidian({ repoRoot, skipPreflight: true, buildDev: true });
 	return inspectPluginStatus();
 }
 

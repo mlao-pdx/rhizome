@@ -13,6 +13,7 @@ import {
 	ObsidianCtlError,
 	parseCtlCliArgs,
 	parseEvalEnvelopeOutput,
+	reloadPluginInObsidian,
 	runObsidianCtlCli,
 	runProbe,
 } from '../../scripts/obsidian-ctl.mjs';
@@ -678,6 +679,127 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 			expect(() => parseEvalEnvelopeOutput('=> {"ok":false,"error":{}}')).toThrow(
 				ObsidianCtlError,
 			);
+		});
+
+		it('settles plugin-status after reload --build-dev and fails fast with DEV_BUILD_REQUIRED if devFlushAndSettle is missing', async () => {
+			const tmpOut = path.join(os.tmpdir(), `rhizome-ctl-dev-${process.pid}.js`);
+			let hasDevHook = true;
+			let settledDuringReload = 0;
+			const callLog: string[] = [];
+
+			const mockApp = {
+				vault: { configDir: '.obsidian', getName: () => 'obsidian-narradin' },
+				workspace: { layoutReady: true },
+				plugins: {
+					plugins: {
+						get rhizome() {
+							return {
+								manifest: { id: 'rhizome', version: '0.4.0' },
+								settings: {
+									rhizomeFolder: '◊Rhizome',
+									newNoteDefaultFolderRung: 'notebookNavigator',
+									newNoteFallbackFolder: '',
+									templateMappings: [],
+									excludedFolders: [],
+									collapsePlainComments: false,
+									loggingEnabled: false,
+								},
+								documentCache: { size: 0, digest: () => 'd0' },
+								bodyScanCache: { size: 0 },
+								activeQueryRoster: { size: 0 },
+								...(hasDevHook
+									? {
+											devFlushAndSettle: async () => {
+												settledDuringReload++;
+											},
+										}
+									: {}),
+							};
+						},
+					},
+				},
+			};
+
+			const execImpl = (
+				_f: string,
+				args: readonly string[],
+				_o: unknown,
+				cb: (e: Error | null, out: string, err: string) => void,
+			): void => {
+				const sub = args[1] ?? '';
+				callLog.push(sub);
+				if (sub === 'plugin:reload') {
+					cb(null, 'Reloaded rhizome\n', '');
+					return;
+				}
+				if (sub === 'dev:errors') {
+					cb(null, 'No errors captured.\n', '');
+					return;
+				}
+				if (sub === 'eval') {
+					const expr = args.find((a) => a.startsWith('code='))!.slice('code='.length);
+					const runner = vm.runInThisContext(`(function(app) { return ${expr}; })`) as (
+						a: unknown,
+					) => string | Promise<string>;
+					void Promise.resolve(runner(mockApp)).then(
+						(out) => cb(null, `=> ${out}\n`, ''),
+						(err: unknown) =>
+							cb(err instanceof Error ? err : new Error(String(err)), '', ''),
+					);
+					return;
+				}
+				cb(new Error(`Unexpected CLI arg: ${sub}`), '', '');
+			};
+
+			try {
+				const okReload = await reloadPluginInObsidian({
+					repoRoot: REPO_ROOT,
+					buildDev: true,
+					buildOutfile: tmpOut,
+					execFileImpl: execImpl,
+				});
+				expect(fs.existsSync(tmpOut)).toBe(true);
+				expect(settledDuringReload).toBe(1);
+				expect(okReload.settled).toBe(true);
+				// Order: preflight eval -> plugin:reload -> plugin-status settle eval -> dev:errors
+				expect(callLog).toEqual(['eval', 'plugin:reload', 'eval', 'dev:errors']);
+
+				// When a production build is loaded without devFlushAndSettle, reload --build-dev fails fast
+				hasDevHook = false;
+				await expect(
+					reloadPluginInObsidian({
+						repoRoot: REPO_ROOT,
+						buildDev: true,
+						buildOutfile: tmpOut,
+						execFileImpl: execImpl,
+					}),
+				).rejects.toMatchObject({ code: 'DEV_BUILD_REQUIRED' });
+
+				// skipPreflight (startup modal checks) and buildDev: false do not force post-reload settle
+				const skipRes = await reloadPluginInObsidian({
+					repoRoot: REPO_ROOT,
+					buildDev: true,
+					buildOutfile: tmpOut,
+					skipPreflight: true,
+					execFileImpl: execImpl,
+				});
+				expect(skipRes.settled).toBe(false);
+
+				// Explicit settleAfterReload: true is honored even when skipPreflight: true
+				hasDevHook = true;
+				settledDuringReload = 0;
+				const explicitSettleRes = await reloadPluginInObsidian({
+					repoRoot: REPO_ROOT,
+					buildDev: false,
+					skipPreflight: true,
+					settleAfterReload: true,
+					execFileImpl: execImpl,
+				});
+				expect(explicitSettleRes.settled).toBe(true);
+				expect(settledDuringReload).toBe(1);
+			} finally {
+				fs.rmSync(tmpOut, { force: true });
+			}
 		});
 	});
 });

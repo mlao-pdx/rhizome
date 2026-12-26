@@ -290,9 +290,63 @@ function applyStagedReleaseNotes(repoRoot) {
 	fs.writeFileSync(changelogPath, updatedChangelog);
 }
 
-// Removes .release-notes.md in npm's "postversion" hook (only after commit + annotated tag succeed).
-function cleanupStagedReleaseNotes(repoRoot) {
-	fs.rmSync(path.join(repoRoot, RELEASE_NOTES_DRAFT_FILE), { force: true });
+// Removes .release-notes.md in npm's "postversion" hook (only after commit + annotated tag succeed)
+// and restores the local __DEV__ main.js bundle so preversion's production build never strands the dev vault.
+function isCiEnvironment(env) {
+	const ci = String(env?.CI ?? '')
+		.trim()
+		.toLowerCase();
+	const gha = String(env?.GITHUB_ACTIONS ?? '')
+		.trim()
+		.toLowerCase();
+	return ci === 'true' || ci === '1' || gha === 'true';
+}
+
+export async function cleanupAfterRelease(repoRoot, options = {}) {
+	const absRoot = path.resolve(repoRoot);
+	const draftPath = path.join(absRoot, RELEASE_NOTES_DRAFT_FILE);
+	const removedDraft = fs.existsSync(draftPath);
+	fs.rmSync(draftPath, { force: true });
+
+	const env = options.env ?? process.env;
+	if (isCiEnvironment(env) || !fs.existsSync(path.join(absRoot, 'src', 'main.ts'))) {
+		return { removedDraft, rebuiltDevBundle: false, reloadedObsidian: false };
+	}
+
+	const logInfo = options.logInfo ?? ((msg) => console.log(msg));
+	let buildDevBundle = options.buildDevBundle;
+	let reloadObsidian = options.reloadObsidian;
+	try {
+		if (!buildDevBundle || !reloadObsidian) {
+			const ctl = await import('./obsidian-ctl.mjs');
+			buildDevBundle ??= (opts) => ctl.buildDevPluginBundle({ repoRoot: opts.repoRoot });
+			reloadObsidian ??= (opts) =>
+				ctl.reloadPluginInObsidian({
+					repoRoot: opts.repoRoot,
+					buildDev: false,
+					settleAfterReload: true,
+					pingTimeoutMs: 1_500,
+					retries: 0,
+				});
+		}
+		await buildDevBundle({ repoRoot: absRoot });
+	} catch (err) {
+		const detail = err instanceof Error ? err.message : String(err);
+		logInfo(
+			`Skipped restoring dev main.js after release (${detail}); run "node scripts/obsidian-ctl.mjs reload --build-dev" when ready.`,
+		);
+		return { removedDraft, rebuiltDevBundle: false, reloadedObsidian: false };
+	}
+
+	try {
+		await reloadObsidian({ repoRoot: absRoot });
+		logInfo('Restored dev main.js (__DEV__ = true) and reloaded Rhizome in Obsidian.');
+		return { removedDraft, rebuiltDevBundle: true, reloadedObsidian: true };
+	} catch (err) {
+		const detail = err instanceof Error ? err.message : String(err);
+		logInfo(`Restored dev main.js (__DEV__ = true); skipped live Obsidian reload (${detail}).`);
+		return { removedDraft, rebuiltDevBundle: true, reloadedObsidian: false };
+	}
 }
 
 function printUsage() {
@@ -303,14 +357,14 @@ Options:
   --promote-1.0.0           Graduate a 0.y.z release to 1.0.0
   --auto-notes              Synthesize .release-notes.md from Conventional Commits when not pre-authored
   --apply-release-notes     Stamp README.md + CHANGELOG.md + docs/user/ai-guide.md during npm's "version" lifecycle hook
-  --cleanup-release-notes   Remove .release-notes.md during npm's "postversion" lifecycle hook
+  --cleanup-release-notes   Remove .release-notes.md and restore dev main.js during npm's "postversion" lifecycle hook
   --notes-only              Print Markdown release notes to stdout (prefers CHANGELOG.md)
   --from <tag>              Explicit lower-bound git tag/ref
   --to <ref>                Upper-bound git ref (default: HEAD)
   -h, --help                Show this help message`);
 }
 
-function main() {
+async function main() {
 	const repoRoot = process.cwd();
 	const options = parseCliArgs(process.argv.slice(2));
 
@@ -320,7 +374,7 @@ function main() {
 	}
 
 	if (options.cleanupReleaseNotes) {
-		cleanupStagedReleaseNotes(repoRoot);
+		await cleanupAfterRelease(repoRoot);
 		return;
 	}
 
@@ -469,7 +523,7 @@ function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	try {
-		main();
+		await main();
 	} catch (err) {
 		console.error(`Release error: ${err instanceof Error ? err.message : String(err)}`);
 		process.exit(1);

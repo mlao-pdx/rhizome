@@ -27,6 +27,7 @@ import {
 } from './codeblock-lifecycle';
 import type { ProducerCodeblockNode, ProducerId } from './export-graph';
 import { computeExportImportSignature } from './export-consumer-helpers';
+import { trackDevPromise } from './dev-quiescence';
 import { computeContentReadPathsHash, createObsidianContentPort } from './obsidian-content-adapter';
 import { computeTaskIdsStateHash } from './task-reactive-helpers';
 
@@ -214,7 +215,20 @@ export function isCachedProducerEvaluationFresh(
 /**
  * Evaluates a single `ProducerCodeblockNode` headlessly (`SilentEmitter`, zero DOM allocation).
  */
-export async function evaluateProducerHeadless(params: {
+export function evaluateProducerHeadless(params: {
+	readonly plugin: RhizomePlugin;
+	readonly node: ProducerCodeblockNode;
+	readonly upstreamImportSnapshot: TemplateImportSnapshot;
+	readonly referenceTimeMs: number;
+	readonly evaluationRevision: number;
+}): Promise<CachedProducerEvaluation> {
+	const promise = evaluateProducerHeadlessImpl(params);
+	return __DEV__ && params.plugin.app
+		? trackDevPromise(params.plugin.app, promise, 'export.evaluateHeadless')
+		: promise;
+}
+
+async function evaluateProducerHeadlessImpl(params: {
 	readonly plugin: RhizomePlugin;
 	readonly node: ProducerCodeblockNode;
 	readonly upstreamImportSnapshot: TemplateImportSnapshot;

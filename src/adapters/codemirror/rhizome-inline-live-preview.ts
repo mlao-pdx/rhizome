@@ -297,6 +297,7 @@ export function createInlineLivePreviewExtension(
 						this.abortController.signal,
 						() =>
 							this.view.dispatch({ effects: hostInlineRefreshEffect.of(undefined) }),
+						app,
 					);
 					this.subscribedImportsKey = nextImportsKey;
 				}

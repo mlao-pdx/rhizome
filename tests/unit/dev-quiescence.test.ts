@@ -461,4 +461,158 @@ describe('Chunk 0.2 — DevQuiescenceController & __DEV__ tree-shaking', () => {
 		expect(cleanupRan).toBe(true);
 		expect(cancelledRaf).toBe(true);
 	});
+
+	it('tracks headless ExportValueCache producer evaluation and Live Preview inline import refreshes in __DEV__', async () => {
+		const importsBuild = await esbuild.build({
+			stdin: {
+				contents: `
+					export { ExportGraph } from './src/adapters/export-graph';
+					export { ExportValueCache } from './src/adapters/export-value-cache';
+					export {
+						InlineImportCoordinator,
+						bindLivePreviewInlineImports,
+					} from './src/adapters/inline-import-coordinator';
+					export { getDevQuiescenceController, disposeDevQuiescenceController } from './src/adapters/dev-quiescence';
+					export { scanNoteExportedCodeblocks } from './src/core/scanner';
+				`,
+				resolveDir: REPO_ROOT,
+				loader: 'ts',
+			},
+			bundle: true,
+			write: false,
+			format: 'cjs',
+			target: 'es2022',
+			logLevel: 'silent',
+			external: ['obsidian'],
+			define: {
+				__DEV__: 'true',
+			},
+			alias: {
+				'@core': path.join(REPO_ROOT, 'src/core'),
+				'@ports': path.join(REPO_ROOT, 'src/ports'),
+			},
+		});
+
+		const nodeRequire = createRequire(import.meta.url);
+		const cjsMod = { exports: {} as Record<string, unknown> };
+		const evalImports = vm.runInThisContext(
+			`(function(exports, module, require) {\n${importsBuild.outputFiles[0]!.text}\n})`,
+		) as (exportsObj: unknown, moduleObj: unknown, reqFn: (id: string) => unknown) => void;
+		evalImports(cjsMod.exports, cjsMod, (id) =>
+			id === 'obsidian' ? mockObsidian : nodeRequire(id),
+		);
+
+		const {
+			ExportGraph,
+			ExportValueCache,
+			InlineImportCoordinator,
+			bindLivePreviewInlineImports,
+			getDevQuiescenceController,
+			disposeDevQuiescenceController,
+			scanNoteExportedCodeblocks,
+		} = cjsMod.exports as {
+			ExportGraph: typeof import('../../src/adapters/export-graph').ExportGraph;
+			ExportValueCache: typeof import('../../src/adapters/export-value-cache').ExportValueCache;
+			InlineImportCoordinator: typeof import('../../src/adapters/inline-import-coordinator').InlineImportCoordinator;
+			bindLivePreviewInlineImports: typeof import('../../src/adapters/inline-import-coordinator').bindLivePreviewInlineImports;
+			getDevQuiescenceController: typeof import('../../src/adapters/dev-quiescence').getDevQuiescenceController;
+			disposeDevQuiescenceController: typeof import('../../src/adapters/dev-quiescence').disposeDevQuiescenceController;
+			scanNoteExportedCodeblocks: typeof import('../../src/core/scanner').scanNoteExportedCodeblocks;
+		};
+
+		let releaseQueryGate!: () => void;
+		const queryGate = new Promise<void>((resolve) => {
+			releaseQueryGate = resolve;
+		});
+
+		const app = {
+			vault: {
+				configDir: '.obsidian',
+				getName: () => 'obsidian-narradin',
+				getFileByPath: () => null,
+				getAbstractFileByPath: () => null,
+				getMarkdownFiles: () => [],
+			},
+			metadataCache: {
+				getFileCache: () => null,
+			},
+		};
+		const fakePlugin = {
+			app,
+			settings: { rhizomeFolder: 'Test/_rhizome' },
+			documentCache: { mutationRevision: 1 },
+			backlinkIndex: { projectionRevision: 0 },
+			bodyScanCache: { getBodyRevision: () => 0, proseRevision: 0 },
+			query: async () => {
+				await queryGate;
+				return {};
+			},
+		};
+
+		const graph = new ExportGraph();
+		const cache = new ExportValueCache(fakePlugin as never, graph);
+		const coordinator = new InlineImportCoordinator(graph);
+		const controller = getDevQuiescenceController(app);
+		const abortController = new AbortController();
+
+		try {
+			const styleSrc = '{% export "guillemets" as rhizome.typography.quotes %}';
+			const delta = graph.upsertNote(
+				'Test/style-sheet.md',
+				scanNoteExportedCodeblocks(`\`\`\`rhizome\n${styleSrc}\n\`\`\``),
+			);
+
+			let livePreviewRefreshes = 0;
+			bindLivePreviewInlineImports(
+				[['rhizome', 'typography', 'quotes']],
+				cache,
+				coordinator,
+				abortController.signal,
+				() => {
+					livePreviewRefreshes++;
+				},
+				app,
+			);
+
+			// Initial mount and live notify must register in-flight work on DevQuiescenceController
+			expect(controller.hasPendingWork()).toBe(true);
+			window.setTimeout(() => releaseQueryGate(), 15);
+			await controller.flushAndSettle(() => Promise.resolve());
+			expect(livePreviewRefreshes).toBe(1);
+			expect(
+				cache.buildTemplateImportSnapshot().leaves.get('rhizome.typography.quotes')?.value,
+			).toBe('guillemets');
+
+			// Now simulate background update of style-sheet.md with a delayed headless re-evaluation
+			let releaseUpdateGate!: () => void;
+			const updateGate = new Promise<void>((resolve) => {
+				releaseUpdateGate = resolve;
+			});
+			fakePlugin.query = async () => {
+				await updateGate;
+				return {};
+			};
+			const updatedSrc = '{% export "curly" as rhizome.typography.quotes %}';
+			const updateDelta = graph.upsertNote(
+				'Test/style-sheet.md',
+				scanNoteExportedCodeblocks(`\`\`\`rhizome\n${updatedSrc}\n\`\`\``),
+			);
+			expect(delta.changed).toBe(true);
+			cache.applyGraphDelta(updateDelta);
+			coordinator.notifyChangedPaths(updateDelta.affectedCanonicalPaths);
+
+			expect(controller.hasPendingWork()).toBe(true);
+			window.setTimeout(() => releaseUpdateGate(), 15);
+			await controller.flushAndSettle(() => Promise.resolve());
+			expect(livePreviewRefreshes).toBe(2);
+			expect(
+				cache.buildTemplateImportSnapshot().leaves.get('rhizome.typography.quotes')?.value,
+			).toBe('curly');
+		} finally {
+			abortController.abort();
+			coordinator.dispose();
+			cache.dispose();
+			disposeDevQuiescenceController(app);
+		}
+	});
 });

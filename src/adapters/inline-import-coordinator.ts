@@ -3,6 +3,7 @@ import type { TemplateDiagnostic } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
 import type { ExportGraph } from './export-graph';
 import type { ExportValueCache } from './export-value-cache';
+import { trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 
 export function logDeduplicatedInlineWarning(
@@ -155,22 +156,31 @@ export function bindLivePreviewInlineImports(
 	coordinator: InlineImportCoordinator | undefined,
 	signal: AbortSignal,
 	onRefresh: () => void,
+	app?: object,
 ): (() => void) | null {
-	if (importSegs.length === 0) return null;
+	if (importSegs.length === 0 || !exportValueCache) return null;
+	const refreshFromImports = (onlyWhenEvaluated: boolean): void => {
+		const run = exportValueCache.ensureForImportSegments(importSegs).then((didEval) => {
+			if ((!onlyWhenEvaluated || didEval) && !signal.aborted) {
+				onRefresh();
+			}
+		});
+		if (__DEV__ && app) {
+			void trackDevPromise(app, run, 'inline.livePreviewImports');
+		} else {
+			void run;
+		}
+	};
 	const unsub =
 		coordinator?.subscribe(
 			importSegs,
 			() => {
 				if (!signal.aborted) {
-					void exportValueCache?.ensureForImportSegments(importSegs).then(() => {
-						if (!signal.aborted) onRefresh();
-					});
+					refreshFromImports(false);
 				}
 			},
 			signal,
 		) ?? null;
-	void exportValueCache?.ensureForImportSegments(importSegs).then((didEval) => {
-		if (didEval && !signal.aborted) onRefresh();
-	});
+	refreshFromImports(true);
 	return unsub;
 }

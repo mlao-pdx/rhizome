@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	classifyCommit,
+	cleanupAfterRelease,
 	compareSemver,
 	computeNextVersion,
 	formatReleaseNotes,
@@ -323,6 +324,101 @@ describe('version-bump.mjs — Prettier-compatible JSON formatting & SemVer vali
 					stdio: 'pipe',
 				}),
 			).toThrow();
+		} finally {
+			fs.rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('scripts/release.mjs — postversion cleanup & dev bundle restoration', () => {
+	it('removes .release-notes.md, restores dev main.js locally, tolerates closed Obsidian, and skips dev build in CI', async () => {
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rhizome-postversion-'));
+		try {
+			fs.mkdirSync(path.join(tmpDir, 'src'), { recursive: true });
+			fs.writeFileSync(path.join(tmpDir, 'src', 'main.ts'), 'export default class {}\n');
+			const draftPath = path.join(tmpDir, '.release-notes.md');
+			fs.writeFileSync(draftPath, 'Release summary.\n');
+
+			let devBuilt = 0;
+			let reloadCalls = 0;
+			const resOpen = await cleanupAfterRelease(tmpDir, {
+				env: {},
+				buildDevBundle: async () => {
+					devBuilt++;
+				},
+				reloadObsidian: async () => {
+					reloadCalls++;
+				},
+				logInfo: () => {},
+			});
+			expect(fs.existsSync(draftPath)).toBe(false);
+			expect(resOpen).toEqual({
+				removedDraft: true,
+				rebuiltDevBundle: true,
+				reloadedObsidian: true,
+			});
+			expect(devBuilt).toBe(1);
+			expect(reloadCalls).toBe(1);
+
+			// Closed Obsidian or blocking modal must not fail postversion after commit + tag succeeded
+			const infoLogs: string[] = [];
+			const resClosed = await cleanupAfterRelease(tmpDir, {
+				env: {},
+				buildDevBundle: async () => {
+					devBuilt++;
+				},
+				reloadObsidian: async () => {
+					throw new Error('VAULT_NOT_READY');
+				},
+				logInfo: (msg) => infoLogs.push(msg),
+			});
+			expect(resClosed).toEqual({
+				removedDraft: false,
+				rebuiltDevBundle: true,
+				reloadedObsidian: false,
+			});
+			expect(devBuilt).toBe(2);
+			expect(infoLogs.some((m) => m.includes('VAULT_NOT_READY'))).toBe(true);
+
+			// Dev-bundle build error must also degrade gracefully so postversion never fails after tag creation
+			infoLogs.length = 0;
+			const resBuildFail = await cleanupAfterRelease(tmpDir, {
+				env: {},
+				buildDevBundle: async () => {
+					throw new Error('EBUSY main.js locked');
+				},
+				reloadObsidian: async () => {
+					reloadCalls++;
+				},
+				logInfo: (msg) => infoLogs.push(msg),
+			});
+			expect(resBuildFail).toEqual({
+				removedDraft: false,
+				rebuiltDevBundle: false,
+				reloadedObsidian: false,
+			});
+			expect(reloadCalls).toBe(1);
+			expect(infoLogs.some((m) => m.includes('EBUSY main.js locked'))).toBe(true);
+
+			// CI=true removes draft without rebuilding dev main.js
+			fs.writeFileSync(draftPath, 'CI summary.\n');
+			const resCi = await cleanupAfterRelease(tmpDir, {
+				env: { CI: 'true' },
+				buildDevBundle: async () => {
+					devBuilt++;
+				},
+				reloadObsidian: async () => {
+					reloadCalls++;
+				},
+				logInfo: () => {},
+			});
+			expect(fs.existsSync(draftPath)).toBe(false);
+			expect(resCi).toEqual({
+				removedDraft: true,
+				rebuiltDevBundle: false,
+				reloadedObsidian: false,
+			});
+			expect(devBuilt).toBe(2);
 		} finally {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}

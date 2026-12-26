@@ -48,3 +48,16 @@ export function ensureReleaseNotesReady(
 	commits: readonly CommitLike[],
 	options?: { autoNotes?: boolean },
 ): ParsedReleaseNotesDraft;
+export function cleanupAfterRelease(
+	repoRoot: string,
+	options?: {
+		readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+		readonly buildDevBundle?: ((opts: { repoRoot: string }) => Promise<unknown>) | undefined;
+		readonly reloadObsidian?: ((opts: { repoRoot: string }) => Promise<unknown>) | undefined;
+		readonly logInfo?: ((message: string) => void) | undefined;
+	},
+): Promise<{
+	readonly removedDraft: boolean;
+	readonly rebuiltDevBundle: boolean;
+	readonly reloadedObsidian: boolean;
+}>;

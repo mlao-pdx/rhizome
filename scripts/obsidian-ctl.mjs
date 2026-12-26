@@ -991,15 +991,18 @@ export async function buildDevPluginBundle(options = {}) {
 }
 
 /**
- * Reloads Rhizome in the pinned Obsidian vault (reading `id` from `manifest.json`) and
- * checks `obsidian dev:errors` immediately afterward.
+ * Reloads Rhizome in the pinned Obsidian vault (reading `id` from `manifest.json`),
+ * settles `plugin-status` when reloading a `__DEV__` build, and checks `obsidian dev:errors`.
  *
  * @param {{
  *   repoRoot?: string;
  *   vault?: string;
  *   buildDev?: boolean;
+ *   buildOutfile?: string;
  *   skipPreflight?: boolean;
+ *   settleAfterReload?: boolean;
  *   pingTimeoutMs?: number;
+ *   retries?: number;
  *   timeoutMs?: number;
  *   execFileImpl?: typeof nodeExecFile;
  * }} [options]
@@ -1008,6 +1011,7 @@ export async function buildDevPluginBundle(options = {}) {
  *   reloadStdout: string;
  *   devErrors: string;
  *   dismissedModals: string[];
+ *   settled: boolean;
  * }>}
  */
 export async function reloadPluginInObsidian(options = {}) {
@@ -1020,12 +1024,16 @@ export async function reloadPluginInObsidian(options = {}) {
 			...(options.pingTimeoutMs !== undefined
 				? { pingTimeoutMs: options.pingTimeoutMs }
 				: {}),
+			...(options.retries !== undefined ? { retries: options.retries } : {}),
 			...(options.execFileImpl !== undefined ? { execFileImpl: options.execFileImpl } : {}),
 		});
 		dismissedModals = preflight.dismissedModals;
 	}
 	if (options.buildDev) {
-		await buildDevPluginBundle({ repoRoot });
+		await buildDevPluginBundle({
+			repoRoot,
+			...(options.buildOutfile !== undefined ? { outfile: options.buildOutfile } : {}),
+		});
 	}
 	const manifestPath = path.join(repoRoot, 'manifest.json');
 	const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -1038,6 +1046,33 @@ export async function reloadPluginInObsidian(options = {}) {
 	}
 
 	const reloadRes = await execObsidianCli([`plugin:reload`, `id=${pluginId}`], options);
+	const shouldSettle =
+		options.settleAfterReload === true ||
+		(!options.skipPreflight &&
+			options.buildDev === true &&
+			options.settleAfterReload !== false);
+	if (shouldSettle) {
+		const cliTimeoutMs =
+			options.timeoutMs !== undefined ? options.timeoutMs + SETTLE_CLI_GRACE_MS : undefined;
+		await runProbe(
+			'plugin-status',
+			{
+				settle: true,
+				...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+			},
+			{
+				repoRoot,
+				...(options.vault !== undefined ? { vault: options.vault } : {}),
+				...(cliTimeoutMs !== undefined ? { timeoutMs: cliTimeoutMs } : {}),
+				...(options.maxBufferBytes !== undefined
+					? { maxBufferBytes: options.maxBufferBytes }
+					: {}),
+				...(options.execFileImpl !== undefined
+					? { execFileImpl: options.execFileImpl }
+					: {}),
+			},
+		);
+	}
 	const errorsRes = await execObsidianCli(['dev:errors'], options);
 	if (!isCleanDevErrorsOutput(errorsRes.stdout)) {
 		throw new ObsidianCtlError(
@@ -1052,6 +1087,7 @@ export async function reloadPluginInObsidian(options = {}) {
 		reloadStdout: reloadRes.stdout.trim(),
 		devErrors: errorsRes.stdout.trim(),
 		dismissedModals,
+		settled: shouldSettle,
 	};
 }
 
