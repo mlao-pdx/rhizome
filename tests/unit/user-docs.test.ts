@@ -51,6 +51,11 @@ const BANNED_JARGON_RE =
 
 const BANNED_FILLER_RE = /\b(?:simply|just|obviously|easily|powerful|seamlessly|leverage)\b/gi;
 
+const DEFAULT_MAX_TABLE_DATA_ROWS = 15;
+const ATOMIC_SCHEMA_TABLE_ROW_CAPS: Readonly<Record<string, number>> = Object.freeze({
+	'reference/note-and-collection-fields.md': 22,
+});
+
 function collectMarkdownFiles(dir: string, relPrefix = ''): string[] {
 	const out: string[] = [];
 	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -274,23 +279,37 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 		const targets = [
 			...docFiles.map((rel) => ({
 				label: `docs/user/${rel}`,
+				rel,
 				raw: fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8'),
 				isUserDoc: true,
 			})),
 			{
 				label: 'README.md',
+				rel: null,
 				raw: fs.readFileSync(README_PATH, 'utf8'),
 				isUserDoc: false,
 			},
 		];
 
-		for (const { label, raw, isUserDoc } of targets) {
+		for (const { label, rel, raw, isUserDoc } of targets) {
 			expect(raw, `${label} must not reference Documentation/Examples`).not.toContain(
 				'Documentation/Examples',
 			);
 			expect(raw, `${label} must not reference publish.obsidian.md`).not.toContain(
 				'publish.obsidian.md',
 			);
+			expect(
+				raw,
+				`${label} must use \`\`\`text (never \`\`\`liquid) for syntax templates`,
+			).not.toMatch(/^ {0,3}(?:`{3,}|~{3,})[ \t]*liquid\b/im);
+			if (rel !== 'ai-guide.md') {
+				expect(
+					raw,
+					`${label} must not carry pre-0.9.0 "Migration from earlier versions" or "Retired Liquid" boxes`,
+				).not.toMatch(
+					/Migration from earlier versions|Retired (?:Liquid )?(?:tags|filters)/i,
+				);
+			}
 			if (isUserDoc) {
 				expect(raw, `${label} must not start with YAML frontmatter`).not.toMatch(
 					/^---\r?\n/,
@@ -304,6 +323,12 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 			expect(masked, `${label} contains %% Obsidian comment in prose`).not.toContain('%%');
 			expect(masked, `${label} leaks internal symbol`).not.toMatch(BANNED_JARGON_RE);
 			expect(masked, `${label} uses banned filler word`).not.toMatch(BANNED_FILLER_RE);
+			if (rel !== 'ai-guide.md') {
+				expect(
+					masked,
+					`${label} must document Rhizome as its own language without calling it "Liquid"`,
+				).not.toMatch(/\bliquid\b/i);
+			}
 
 			if (isUserDoc) {
 				for (const line of masked.split('\n')) {
@@ -321,11 +346,22 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 				}
 
 				const rawLines = raw.replace(/\r\n/g, '\n').split('\n');
-				let inFence = false;
+				let fenceMarker: string | null = null;
 				for (let i = 0; i < rawLines.length; i++) {
 					const line = rawLines[i]!;
-					if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) inFence = !inFence;
-					if (inFence) continue;
+					const openMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+					if (fenceMarker === null) {
+						if (openMatch) {
+							fenceMarker = openMatch[1]!;
+							continue;
+						}
+					} else {
+						const ch = fenceMarker[0]!;
+						if (new RegExp(`^ {0,3}${ch}{${fenceMarker.length},}[ \\t]*$`).test(line)) {
+							fenceMarker = null;
+						}
+						continue;
+					}
 					if (/^(?:!!!|\?\?\?\+?)\s+[a-z]+/.test(line)) {
 						const blankLine = rawLines[i + 1] ?? '';
 						const bodyLine = rawLines[i + 2] ?? '';
@@ -339,6 +375,99 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 						).toMatch(/^ {4}\S/);
 					}
 				}
+			}
+		}
+	});
+
+	it('enforces prose-first section openings, grouped table row caps, and curated index.md overview structure', () => {
+		expect(
+			docFiles.includes('reference/query-syntax.md'),
+			'Query syntax reference page must be named reference/query-syntax.md (not filter-syntax.md)',
+		).toBe(true);
+		expect(docFiles.includes('reference/filter-syntax.md')).toBe(false);
+
+		for (const rel of docFiles) {
+			const label = `docs/user/${rel}`;
+			const rawLines = fs
+				.readFileSync(path.join(DOCS_DIR, rel), 'utf8')
+				.replace(/\r\n/g, '\n')
+				.split('\n');
+
+			let fenceMarker: string | null = null;
+			let tableRowsInCurrentTable = 0;
+			let tableStartLine = 0;
+			let bulletCount = 0;
+			const maxTableRows = ATOMIC_SCHEMA_TABLE_ROW_CAPS[rel] ?? DEFAULT_MAX_TABLE_DATA_ROWS;
+
+			const flushTable = () => {
+				if (tableRowsInCurrentTable > 0) {
+					// Subtract header row + alignment separator row
+					const dataRows = Math.max(0, tableRowsInCurrentTable - 2);
+					expect(
+						dataRows,
+						`${label}:${tableStartLine} table has ${dataRows} data rows (cap is ${maxTableRows}); split into domain or behavioral subsections`,
+					).toBeLessThanOrEqual(maxTableRows);
+					tableRowsInCurrentTable = 0;
+					tableStartLine = 0;
+				}
+			};
+
+			for (let i = 0; i < rawLines.length; i++) {
+				const line = rawLines[i]!;
+				const openMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+				if (fenceMarker === null) {
+					if (openMatch) {
+						flushTable();
+						fenceMarker = openMatch[1]!;
+						continue;
+					}
+				} else {
+					const ch = fenceMarker[0]!;
+					if (new RegExp(`^ {0,3}${ch}{${fenceMarker.length},}[ \\t]*$`).test(line)) {
+						fenceMarker = null;
+					}
+					continue;
+				}
+
+				if (/^ {0,3}\|/.test(line)) {
+					if (tableRowsInCurrentTable === 0) tableStartLine = i + 1;
+					tableRowsInCurrentTable += 1;
+				} else {
+					flushTable();
+				}
+
+				if (/^ {0,3}[-*+]\s+/.test(line)) {
+					bulletCount += 1;
+				}
+
+				// Every `#` and `##` heading in docs/user/** must open with explanatory prose
+				// before any bare bullet/numbered list, Markdown table, or subheading.
+				const h1OrH2 = /^ {0,3}(#{1,2})[ \t]+(.+?)[ \t]*#*$/.exec(line);
+				if (h1OrH2 && rel !== 'ai-guide.md') {
+					let nextIdx = i + 1;
+					while (nextIdx < rawLines.length) {
+						const candidate = rawLines[nextIdx]!.trim();
+						if (candidate === '' || /^<!--.*-->$/.test(candidate)) {
+							nextIdx += 1;
+							continue;
+						}
+						break;
+					}
+					const firstContentLine = (rawLines[nextIdx] ?? '').trim();
+					expect(
+						firstContentLine,
+						`${label}:${i + 1} heading "${h1OrH2[0]}" must open with explanatory prose before a list, table, or subheading`,
+					).not.toMatch(/^(?:[-*+]\s+|\d+\.\s+|\||#{1,6}\s+|`{3,}|~{3,})/);
+				}
+			}
+			flushTable();
+
+			if (rel === 'index.md') {
+				expect(
+					bulletCount,
+					'docs/user/index.md must offer curated workflow signposts (<= 12 bullets) rather than a raw file-inventory sitemap',
+				).toBeLessThanOrEqual(12);
+				expect(rawLines.length).toBeGreaterThanOrEqual(55);
 			}
 		}
 	});

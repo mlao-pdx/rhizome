@@ -8,6 +8,8 @@ Every operator below works identically inside `{% query %}` blocks, collection f
 
 ## Operator summary by value shape
 
+`==`, `in` / `contains`, and `overlaps` test distinct relationships depending on whether you compare sets, numeric ranges, date windows, or text:
+
 | Expression                                | Meaning                                                                                     | Example                               |
 | :---------------------------------------- | :------------------------------------------------------------------------------------------ | :------------------------------------ |
 | `x in [...]` / `[...] contains x`         | Scalar `x` matches at least one item in the list.                                           | `.status in ["active", "review"]`     |
@@ -20,10 +22,6 @@ Every operator below works identically inside `{% query %}` blocks, collection f
 | `d1 == d2`                                | Both dates or periods have identical start and end boundaries.                              | `.due == @today`                      |
 | `w1 overlaps w2` (date/time)              | Two date or time windows share at least one instant.                                        | `.sprint overlaps 2026-Q4`            |
 | `sub in text` / `text contains sub`       | Case-sensitive substring match on plain text.                                               | `"sync" in .summary`                  |
-
-!!! important "Migration from earlier versions"
-
-    Earlier pre-releases overloaded `==` for date-window containment (`file.created == @today`). `==` now checks exact start-and-end boundary equality across all types—write `file.created in @today` or `.due in 2026-Q4` to test whether a date or timestamp falls inside a broader calendar window.
 
 ---
 
@@ -139,4 +137,4 @@ window: 2026-11-01..2026-11-14
 - [[Sprints/Sprint 18|Sprint 18]]
 ```
 
-**Related:** [Filter syntax](filter-syntax.md), [Nullable comparison operators](nullable-operators.md), [Intervals vs. equality](../explanation/intervals-and-containment.md).
+**Related:** [Query syntax](query-syntax.md), [Nullable comparison operators](nullable-operators.md), [Why intervals and sets separate `==`, `in`, and `overlaps`](../explanation/intervals-and-containment.md).

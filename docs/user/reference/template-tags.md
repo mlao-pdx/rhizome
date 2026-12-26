@@ -6,6 +6,8 @@ These tags work across live `rhizome` codeblocks, `rhizome-sample` workbenches, 
 
 ## Core tags and script blocks
 
+Tags (`{% ... %}`) control query execution, branching, looping, variable bindings, cross-note exports/imports, and reusable partials or layouts. Adding `-` inside a tag delimiter (`{%-` or `-%}`) trims surrounding blank lines and whitespace from the rendered output:
+
 | Tag or construct                                                                          | Purpose                                                                                                                                                                                                                                                                                              |
 | :---------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{% query <name> [, cutoff: <N>] %}...{% endquery %}`                                     | Runs a vault query in a root note or template and stores matched notes in `query.<name>` (default cutoff `5000`; `cutoff: 0` disables the limit; not allowed inside `partials/` or `layouts/`).                                                                                                      |
@@ -23,13 +25,11 @@ These tags work across live `rhizome` codeblocks, `rhizome-sample` workbenches, 
 | `{% # comment text %}`                                                                    | Inline template or query comment that produces zero output.                                                                                                                                                                                                                                          |
 | `{% rhizome ... %}`                                                                       | Multi-line script tag allowing tagless lines (`assign`, `mock`, `export`, `import`, `echo`, `if`, `for`, `render`, `layout`, `query ... endquery`, and `#` comments).                                                                                                                                |
 
-!!! note "Retired Liquid tags"
-
-    Standard Liquid's `{% unless %}`, `{% comment %}...{% endcomment %}`, `{% include %}`, `{% liquid %}`, `{% cycle %}`, `{% tablerow %}`, `{% increment %}`, and `{% decrement %}` are retired in favor of `{% if not (...) %}`, `{% # ... %}`, `{% render %}`, `{% rhizome %}`, and `{% for %}` with `@loop`.
-
 ---
 
 ## Loops, callouts, and `{% rhizome %}` script blocks
+
+Combine `{% rhizome %}` script blocks with `{% callout %}` and `{% for %}` when computing variables and formatting structured Markdown blocks:
 
 ### Self-contained example
 
@@ -64,7 +64,7 @@ These tags work across live `rhizome` codeblocks, `rhizome-sample` workbenches, 
 
 **Syntax:**
 
-```liquid
+```text
 {% assign 42 as count, this.properties.owner, (items | sort: .due) as ordered %}
 {% mock this as item, "compact" as opts.mode %}
 {% render "project-card", note as item, showStatus, "compact" as opts.mode %}
@@ -77,7 +77,7 @@ These tags work across live `rhizome` codeblocks, `rhizome-sample` workbenches, 
 - **Unified `<expr> [as <var>]` bindings:** `{% assign %}`, `{% mock %}`, `{% render %}`, and `{% layout %}` all bind values using `<expr> [as <var>]`. Wrap sub-expressions with `|` filter pipes or operators in parentheses `(...)`. When `<expr>` is a variable or property path (`showStatus`, `this.properties.owner`), omitting `as` binds the final property segment (`showStatus`, `owner`). Dotted and bracketed target paths (`opts.mode`, `meta["q4 goal"]`) build nested records automatically; duplicate or overlapping target paths inside a single tag report an error, while separate sequential `{% assign %}` or `{% mock %}` tags overwrite earlier values.
 - **One fenced codeblock per file:** Every note in `<Rhizome folder>/partials/` or `<Rhizome folder>/layouts/` must contain one closed `rhizome` (or `rhizome-sample`) fenced codeblock. Notes with zero or multiple Rhizome codeblocks—or an unclosed fence—report an error in the editor and in any template that loads them.
 - **Presentation-only (`{% query %}` stays in the root):** Partials and layouts format data passed to them and cannot declare `{% query %}` blocks of their own. Declare `{% query <name> %}` in the root note or template (`query.<name>` stays readable inside partials and layouts, or pass slices via `{% render %}`) or read shared vault values via `@import.<path>`.
-- **Self-documenting notes:** YAML frontmatter, headings, prose, Obsidian comments, and non-Rhizome code fences (such as ` ```liquid ` or ` ```markdown ` examples) outside that single codeblock are ignored when `{% render %}` or `{% layout %}` loads the file.
+- **Self-documenting notes:** YAML frontmatter, headings, prose, Obsidian comments, and non-Rhizome code fences (such as ` ```markdown ` or ` ```text ` examples) outside that single codeblock are ignored when `{% render %}` or `{% layout %}` loads the file.
 - **Standalone preview and `{% mock %}`:** Opening a partial or layout note directly in Obsidian previews its codeblock standalone (`rhizome-sample` opens the full sample workbench). Inside `partials/` and `layouts/` (and nowhere else), `{% mock <expr> [as <var>], ... %}` supplies realistic preview inputs while viewing that file directly—with or without `from "<vault-relative-path>"` and during **Collect template inputs**—and is skipped completely when a caller invokes the file via `{% render %}` or `{% layout %}`.
 - **Isolated vs. shared scope and call-site checks:** `{% render %}` runs in an isolated variable scope (`this`, `query`, and `@*` stay accessible), while `{% layout %}` shares the caller's outer variables. On `{% render %}`, omitting a parameter read inside the partial without a `| default:` or `{% if %}` guard reports an error; on both `{% render %}` and `{% layout %}`, passing an argument name that is neither read nor declared in `{% mock %}` highlights a warning so parameter typos stand out immediately.
 - **Picker exclusion:** Partials and layouts do not appear in the template picker for **Create new note from template**, **Create new note from unresolved link**, or **Insert from template** (only notes in `<Rhizome folder>/templates/` appear there).

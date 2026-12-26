@@ -1,10 +1,12 @@
 # Note and collection fields
 
-Every indexed Markdown note in your vault exposes built-in `file.*` metadata, `prose.*` word, sentence, and paragraph counts, structured collections (`tags`, `tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`, `mentions`), and user properties across `{% query %}`, Liquid filters (`| sort:`, `| where:`, `| pick:`), and inline `` `◊ ...` `` expressions.
+Every indexed Markdown note in your vault exposes built-in `file.*` metadata, `prose.*` word, sentence, and paragraph counts, structured collections (`tags`, `tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`, `mentions`), and user properties across `{% query %}`, template filter pipelines (`| sort:`, `| where:`, `| pick:`), and inline `` `◊ ...` `` expressions.
 
 ---
 
 ## File metadata (`file.*`)
+
+Every indexed note provides nine built-in `file.*` fields describing its path, timestamps, size, and custom outline order:
 
 | Field            | Type               | Description and example                                                                                                                        |
 | :--------------- | :----------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,10 +38,6 @@ When **Notebook Navigator** is disabled or not installed, `file.nnOrder` evaluat
 - Unmarked comparisons (`file.nnOrder < 10`, `file.nnOrder != 1`, `not (file.nnOrder < 10)`) skip notes whose `file.nnOrder` is `null`.
 - Nullable comparisons (`file.nnOrder ?<= 10`) and `file.nnOrder is null` / `file.nnOrder is missing` match when `file.nnOrder` is `null`.
 - `| sort: file.nnOrder` (and `| sort: file.nnOrder desc`) places `null` entries last.
-
-!!! important "Migration from earlier versions"
-
-    Earlier pre-releases used `file.order`. Replace `file.order` with `file.nnOrder`.
 
 ### Manuscript assembly example
 
@@ -159,6 +157,8 @@ Fog rolled past [[Places/North Pier|the pier]]. Lights flickered once, then went
 
 ## Built-in note collections
 
+Every note exposes ten list collections (always returning `[]` rather than `null` when empty):
+
 | Collection      | Item fields or matching behavior                                                                                                                                                                                       |
 | :-------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tags` (`#tag`) | Lowercased tags without `#` from frontmatter and note prose. Writing `#project` matches `#project` and any nested tag such as `#project/active` (case-insensitive).                                                    |
@@ -251,10 +251,6 @@ Every Markdown task item (`- [ ] ...`) in an indexed note provides these 20 fiel
 | `tags`       | `list`                | Lowercased `#`-stripped inline tags on the task line.                                                                                                                                                           |
 | `origin`     | `text`                | Obsidian link target (`"<file.path>#^<block-id>"` when a trailing `^block-id` is present, otherwise the enclosing heading or note path).                                                                        |
 
-!!! important "Migration from earlier versions"
-
-    Earlier pre-releases used `tasks.scheduled`, `tasks.start`, `tasks.repeat`, `tasks.completed`, and status `"on_hold"`, and marked `done` as `true` on cancelled tasks. Use `planned` / `started`, `recurrence`, boolean `done` (`status == "done"`), boolean `cancelled` (`status == "cancelled"`), `ended` for recorded completion or cancellation dates (`tasks { done and ended in @thisweek }`), and `"todo"` (with `symbol == "?"` if checking `[?]` specifically).
-
 ---
 
 ## User properties
@@ -265,4 +261,4 @@ Select frontmatter and inline properties with a leading dot or `properties.`:
 - **Names with spaces or punctuation:** `."due date"`, `.'due date'`, `properties."due date"`
 - **Contextual or alternate classifiers:** `.(rating > clarity)`, `.(rating > (clarity | depth))`, `.(* > Chapter 1)` (see [Classifier syntax](classifier-syntax.md))
 
-**Related:** [Filter syntax](filter-syntax.md), [Classifier syntax](classifier-syntax.md), [Property types and coercion](property-types-and-coercion.md), [Variables and system values](variables-and-system-values.md).
+**Related:** [Query syntax](query-syntax.md), [Classifier syntax](classifier-syntax.md), [Property types and coercion](property-types-and-coercion.md), [Variables and system values](variables-and-system-values.md).

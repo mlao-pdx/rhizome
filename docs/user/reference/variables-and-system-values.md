@@ -6,13 +6,11 @@ Rhizome provides two reserved keywords (`this` and `query`) alongside read-only 
 
 ## Reserved keywords (`this` and `query`)
 
+Every Rhizome evaluation binds `this` to the host or target note and `query` to any `{% query %}` results declared in the current codeblock:
+
 - **`this`:** Read-only snapshot of the [host note](glossary.md#host-note) (`this.file.basename`, `this.file.nnOrder`, `this.tags`, `this.properties.status`, `this.(rating > clarity)`). On indexed notes when **Notebook Navigator** is enabled, `this.file.nnOrder` holds the note's `1`-based custom tree position (see [Note and collection fields](note-and-collection-fields.md#custom-note-order-filennorder)); when **Notebook Navigator** is disabled, on excluded or template notes, or on unsaved `{% target %}` new-note previews and `@created` items, `file.nnOrder` is `null`. If no host note exists—or if a `from "<path>"` note does not exist on disk yet—`this.file` is `null` and collections and properties are empty.
 - **`query`:** Read-only map of results from `{% query <name> %}` blocks in the current codeblock (`query.projects`, `query.projects | size`).
 - Both `this` and `query` are reserved keywords and cannot be overwritten by `{% assign %}`, `{% for %}`, or `as` aliases. If your note has a YAML frontmatter key literally named `this` or `query`, read it via `.this` / `.query` or `properties.this` / `properties.query`.
-
-!!! important "Migration from earlier versions"
-
-    Earlier pre-releases used `@this` and `@query`. Replace `@this` with `this` and `@query` with `query`.
 
 ### Example
 

@@ -6,6 +6,8 @@ A [classifier](glossary.md#classifier) lets a single YAML frontmatter key or inl
 
 ## Where classifiers work
 
+Context paths (`>`) work across every property carrier, while parenthesized groups (`(...)`) and alternates (`|`) apply specifically to `~` paired prose properties and `.(...)` selectors:
+
 | Location                                                                    | Supported operators                               | How parentheses and pipes behave                                                                                                                                                                                     |
 | :-------------------------------------------------------------------------- | :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **YAML frontmatter keys** (`"rating > clarity": 4.8`)                       | `>` contexts and `\` escapes                      | `(` `)` and `\|` stay literal text (`Cost (USD)`, `A \| B`). If a property name containing `>` has an explicit type in Obsidian's **Properties** UI, Rhizome keeps that exact key verbatim without splitting on `>`. |
@@ -40,6 +42,8 @@ On `~` paired prose properties and inside `.(...)` selectors, operators bind fro
 ---
 
 ## Spaces, special characters, and escaping
+
+Property names and contexts preserve multi-word phrases while giving you backslash escapes when literal punctuation appears inside a header:
 
 - **Spaces:** Spaces inside multi-word names (`due date`, `Chapter 1`) are kept, while extra spaces around `>` (and around `(`, `)`, and `|` on `~` headers and `.(...)` selectors) are trimmed. On `~` headers and `.(...)` selectors, escape the space before `(` (`due\ (date | time)`) when joining a prefix to a parenthesized group, or escape `\(`, `\)`, and `\|` (`.(Cost \(USD\))`) to match literal parentheses or pipes.
 - **Colons (`:` and `\::`):** A single colon needs no escape (`Chapter 3: Fall`). Inside inline properties, escape a literal double colon as `\::` so it is not read as the `::` separator (`%%.Re\::: ok%%` indexes key `Re:` with value `"ok"`).

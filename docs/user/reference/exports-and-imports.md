@@ -14,14 +14,14 @@ Share derived values, calculated rollups, and uncertain `~...~` estimates across
 
 **Syntax:**
 
-```liquid
+```text
 {% export <Expr> as <ExportPath> %}
 {% export <Ident> %}
 ```
 
 Inside a `{% rhizome %}` script block, omit the outer `{% ... %}` delimiters:
 
-```liquid
+```text
 {% rhizome
   assign (@today + 14d) as sprintEnd
   export sprintEnd as project.sprintEnd
@@ -53,7 +53,7 @@ Inside a `{% rhizome %}` script block, omit the outer `{% ... %}` delimiters:
 
 **Syntax:**
 
-```liquid
+```text
 {% import <ExportPath> %}
 {% import <ExportPath> as <Ident> %}
 {{ @import.<ExportPath> }}

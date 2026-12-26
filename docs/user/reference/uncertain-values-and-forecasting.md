@@ -58,6 +58,8 @@ Every continuous uncertain value exposes summary properties, and every uncertain
 
 ## Querying and comparing uncertain values
 
+Uncertain properties work directly in query and filter conditions—either using the default `>= 50%` majority-odds rule or requiring an explicit confidence level.
+
 ### Default `>= 50%` rule and explicit confidence thresholds
 
 - **Bare comparison (`>= 50%` odds):** Inside `{% query %}` or `| where:`, `.effort <= 10d` matches notes whose range satisfies `<= 10d` in at least half (`>= 50%`) of scenarios, and `not (.effort <= 10d)` matches the exact complement (`< 50%`).
@@ -79,6 +81,8 @@ Every continuous uncertain value exposes summary properties, and every uncertain
 
 ## Arithmetic, correlation, and rollups
 
+Arithmetic operators and collection reducers propagate all `2,000` scenarios automatically while preserving correlation across shared variables and independence across separate notes:
+
 - **Same source stays correlated; separate notes stay independent:** Within one render pass, reading the same property or local variable twice reuses the same `2,000` scenarios (`x - x == 0`, `x + x == 2 * x`), while distinct notes in a vault query combine as independent estimates (`sqrt(N)` diversification across `| sum` and `| avg`).
 - **Monotone math, quantization, and display formatting:** `+`, `-`, `*`, `/` (total even when a denominator range crosses `0`), `| abs`, `| round`, `| floor`, `| ceil`, `| clamp`, `| min`, and `| max` (`[0, expr] | max`) transform all `2,000` scenarios in value space (`10%` equals `0.1`, so scaling `1000` by a percentage uses `1000 * (1 + ~10%, 50%~)`). Use `| round`, `| floor`, or `| ceil` when scenarios represent discrete quantities, and use `| number` (for example, `rate | number: 1` or `cost | number: 2, currency: "USD"`) to format the displayed numbers on the range badge or `| plot` chart while keeping its sparkline.
 - **Collection reducers:** `| sum`, `| avg`, `| min`, `| max`, `| group` (`sum:`, `avg:`, `min:`, `max:`), `| cumulative`, and `| pivot` accept uncertain properties alongside crisp numbers or durations, sorting uncertain values by median (`.p50`), then `.p95`, then `.p5`.
@@ -91,7 +95,7 @@ Every continuous uncertain value exposes summary properties, and every uncertain
 
 **Syntax:**
 
-```liquid
+```text
 {{ query.completed | estimate: .actualDays | default: ~2d, 4d, 8d~ }}
 {{ [350, 420, 510, 480] | estimate }}
 ```
@@ -123,6 +127,8 @@ Next item 50/50: 5d (90% range: 2d to 13d, spread: 11d)
 ---
 
 ## Conditional scenario selection (`| choose:` and uncertain `{% if %}`)
+
+When a value or prose block depends on an uncertain condition, Rhizome supports both inline value selection (`| choose:`) and multi-branch template blocks (`{% if %}`).
 
 ### Value-level ternary (`| choose:`)
 

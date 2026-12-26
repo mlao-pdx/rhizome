@@ -8,6 +8,8 @@ For why Rhizome uses Obsidian comments, see [Why inline properties use comments]
 
 ## Inline property forms and position markers
 
+Rhizome supports four inline property forms depending on whether the metadata should hide behind a badge, stay hidden in prose, annotate a visible sentence, or appear as a normal list bullet, alongside standalone template position markers:
+
 | Form                       | Syntax                            | Reading view & PDF export                    | Editing role                                               |
 | :------------------------- | :-------------------------------- | :------------------------------------------- | :--------------------------------------------------------- |
 | **Quiet single (`.`)**     | `%%.owner:: Ada Lovelace%%`       | Completely hidden                            | Folds to a subtle `·` badge in Live Preview                |
@@ -64,6 +66,8 @@ Shipped the unified body scanner ahead of schedule.
 
 ## Single properties (`.` and `!`)
 
+Use `.` (`%%.key:: value%%`) for inline metadata that folds to a subtle badge while editing, and `!` (`%%!key:: value%%`) for metadata that stays hidden in Live Preview until you inspect the **Inline properties** sidebar or Source mode:
+
 - Open with `%%.` or `%%!` with **no space** after `%%`, followed by `key:: value` (or `key > context:: value`), and close with `%%` on the **same line**. (`%% .owner:: Ada%%` with a leading space is treated as a regular Obsidian comment.)
 - Parentheses and pipes before `::` stay literal characters in your property name (`%%.Cost (USD):: 50%%`).
 - Everything after the first unescaped `::` up to the closing `%%` is trimmed of leading and trailing spaces and tabs.
@@ -76,6 +80,8 @@ Shipped the unified body scanner ahead of schedule.
 
 ## Paired prose properties (`~`)
 
+Use `~` (`%%~classifier::%%visible text%%%%`) when a visible sentence or phrase inside your paragraph is itself the property value you want to index:
+
 - Open with `%%~classifier::%%` (nothing—not even spaces—may appear between `::` and `%%` in the opening tag). Unlike `.`, `!`, and bare list items, `~` headers evaluate full `( ... )` groups and `|` alternates so you can tag one visible sentence under multiple contexts at once:
   ```markdown
   %%~highlight > (Chapter 1 | systems)::%%Feedback loops govern long-term system resilience.%%~ch1%%
@@ -86,6 +92,8 @@ Shipped the unified body scanner ahead of schedule.
 ---
 
 ## Bare list properties
+
+Use a bare list property (`- key:: value`) when you want metadata to remain visible as a normal Markdown bullet in Reading view and PDF exports:
 
 - Written on unordered list lines (`- `, `* `, or `+ `, including inside `>` blockquotes) that are **not** task checkboxes (`- [ ] `).
 - Balanced parentheses in property names work directly (`- Cost (USD) > Q1:: 50`).
@@ -126,6 +134,8 @@ In normal prose, prefix `%` with a backslash (`\%%.owner:: Ada%%`) to display li
 ---
 
 ## Lists, blank values, inline `#tags`, and Dataview fields
+
+Values across frontmatter and inline properties share consistent list, empty-value, `#tag`, and Dataview compatibility rules.
 
 ### Inline `[...]` lists and repeated properties
 

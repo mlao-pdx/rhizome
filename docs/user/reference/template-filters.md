@@ -1,6 +1,6 @@
 # Template filters
 
-Filters transform, sort, group, and render values after `|`. Inside comma-separated filter arguments, wrap sub-expressions containing operators or inner `|` pipes in parentheses `(...)`:
+Filters transform, sort, group, summarize, and render values from left to right after `|`. Inside comma-separated filter arguments, wrap sub-expressions containing comparison/math operators or inner `|` pipes in parentheses `(...)`:
 
 ````markdown
 ```rhizome
@@ -9,55 +9,133 @@ Filters transform, sort, group, and render values after `|`. Inside comma-separa
 {%- endquery -%}
 {{ query.projects
    | where: (.due >= @today)
+   | sort: .due asc
    | pick: (@item | wikilink) as Project, .status as Status, .due as Due
    | table }}
 ```
 ````
 
+See [How filter pipelines shape data](../explanation/filter-pipelines.md) for how data flows across the six behavioral groups below, [Formatting and typography](formatting-and-typography.md) for inline marks and CMoS typography, and [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md) for forecast charts.
+
 ---
 
-## Filter catalog
+## 1. Narrow, order, and peek (`List` -> `List` of same items)
 
-| Filter                                                              | Example                                                    | Result                                                                                                                                                                                                                                                                                        |
-| :------------------------------------------------------------------ | :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `\| date`                                                           | `this.file.modified \| date: "YYYY-MM-DD"`                 | Formats dates/timestamps using Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`), with optional `tz:`.                                                                                                                                    |
-| `\| duration`                                                       | `(due - start) \| duration: "y/mo", style: "long"`         | Formats elapsed durations (`date - date` or duration literals) across `{y, q, mo, w, d, h, min, s, ms}` units with `style: "compact" \| "short" \| "long" \| "digital"`, localized to `@language`.                                                                                            |
-| `\| number`                                                         | `0.724 \| number: 1, style: "percent"`                     | Formats numbers via `@language` grouping/decimals with optional fixed decimals (`0..20`), `style: "decimal" \| "percent" \| "compact"`, `currency: "<ISO-4217>"`, and `sign: "always"`.                                                                                                       |
-| `\| wikilink`                                                       | `note \| wikilink`                                         | Formats a note, link, or path as `[[Path\|Basename]]` (with optional custom label and `subpath:` for `#...`).                                                                                                                                                                                 |
-| `\| embed`                                                          | `"Doc.pdf" \| embed: page: 3, size: 400`                   | Formats clean Obsidian embeds (`![[Path]]`, `![[Img\|400]]`, `![[Doc.pdf#page=3&height=400]]`, or `![Alt\|400](https://...)`) without adding filename aliases.                                                                                                                                |
-| `\| icon`                                                           | `"alert-triangle" \| icon: size: 1.25, color: "warning"`   | Renders a theme-aware Lucide icon (with optional `size:` in `0..10` `em` and `color:` theme token; emits `` `◊ "<name>" \| icon...` `` when a one-time template creates a note).                                                                                                              |
-| `\| highlight`                                                      | `.note \| highlight: color: "yellow"`                      | Wraps non-empty text in native `==...==` or 6-color `==🔴...==`..`==🟣...==` marks with zero HTML tags (`""` when missing; see [Formatting and typography](formatting-and-typography.md#colored-highlights-highlight-color)).                                                                 |
-| `\| emphasis` / `\| italic` / `\| strong` / `\| bold` / `\| strike` | `.subtitle \| italic`                                      | Wraps non-empty text in `*...*`, `**...**`, or `~~...~~` while hoisting outer spaces (`""` when missing; see [Formatting and typography](formatting-and-typography.md#inline-text-marks-highlight-emphasis-italic-strong-bold-strike)).                                                       |
-| `\| smallcaps` / `\| nowrap`                                        | `"320 bce" \| smallcaps` / `"100 km/h" \| nowrap`          | Renders `120%` `all-small-caps` spans in live views vs. `` `◊ "..." \| smallcaps` `` on disk (`smallcaps`), or binds spaces outside HTML tags as `\u00A0` (`nowrap`; see [Formatting and typography](formatting-and-typography.md#small-caps-and-non-breaking-phrases-smallcaps-nowrap)).     |
-| `\| banner`                                                         | `[title, subtitle] \| banner`                              | Joins non-empty lines with `<br>` inside a centered `.rhizome-banner` or `<center>` header block, skipping missing lines (see [Formatting and typography](formatting-and-typography.md#centered-block-headers-banner)).                                                                       |
-| `\| typography`                                                     | `sceneProse \| typography`                                 | Polishes prose with CMoS quotes, `6′2″` primes, `.\u00A0.\u00A0.` ellipses, `—`/`–` dashes, `\u00A0` glue, and `* * *` scene breaks using `rhizome.typography.*` defaults (see [Formatting and typography](formatting-and-typography.md#manuscript-polish-typography-and-rhizometypography)). |
-| `\| content`                                                        | `note \| content: "Scene", exclude: ["title", "comments"]` | Reads Markdown note prose on demand (stripping YAML frontmatter, expanding `.md` note embeds, and optionally attaching cleaned sections via `as <field>` across note arrays).                                                                                                                 |
-| `\| path` / `\| parent` / `\| basename`                             | `note \| basename`                                         | Extracts the vault path (`path`), parent folder (`parent`), or filename without extension (`basename`).                                                                                                                                                                                       |
-| `\| slug` / `\| uri`                                                | `"My Note (Draft)" \| uri`                                 | Formats a lowercase hyphenated slug (`slug`) or Markdown-safe URI encoding (`uri`, or `uri: mode: "full"` for full URLs).                                                                                                                                                                     |
-| `\| paragraphs` / `\| sentences` / `\| words`                       | `text \| words \| size`                                    | Splits text on blank-line paragraph breaks (`paragraphs`) or `@language`-aware sentence and word boundaries (`sentences`, `words`).                                                                                                                                                           |
-| `\| where` / `\| reject` / `\| has`                                 | `notes \| where: (.priority == 1)`                         | Takes one condition: keeps matching items (`where`), keeps non-matching, missing, and invalid items (`reject`), or returns `true` if any item matches (`has`).                                                                                                                                |
-| `\| map` / `\| flatten` / `\| unique`                               | `notes \| map: tags \| flatten \| unique`                  | Evaluates an expression per item (`map`), flattens nested arrays by `1` level or `N` levels (`flatten: 2`) while skipping `null`, and deduplicates items (`unique`).                                                                                                                          |
-| `\| sort`                                                           | `notes \| sort: .priority asc, file.basename asc`          | Sorts items ascending (`asc`) or descending (`desc`), placing missing/empty values last (`exact: true` for strict character order).                                                                                                                                                           |
-| `\| group`                                                          | `notes \| group: .status, sum: .hours, count: .done`       | Groups items into `{ name, items, size }` buckets (with nested `groups` for multiple keys) and attaches optional `sum:`, `count:`, `avg:`, `min:`, and `max:` rollups.                                                                                                                        |
-| `\| pivot`                                                          | `notes \| pivot: .status, .priority, empty: 0`             | Cross-tabulates rows by columns into plain records ready for `\| table` (defaulting to item counts, with optional `sum:`, `count:`, `avg:`, `min:`, `max:`, or `value:` and array fan-out).                                                                                                   |
-| `\| window`                                                         | `rows \| window \| where: (.val > @prev.properties.val)`   | Pins `@prev` and `@next` sequence neighbors for downstream item filters without adding extra fields to records.                                                                                                                                                                               |
-| `\| sum` / `\| avg` / `\| min` / `\| max`                           | `notes \| avg: (.completed - .started)`                    | Reduces an array of numbers or durations (including `~...~` uncertain ranges) to a total (`sum`), mean (`avg`), minimum (`min`), or maximum (`max`); `min` and `max` also work on dates.                                                                                                      |
-| `\| estimate`                                                       | `query.done \| estimate: .days \| default: ~2d, 5d~`       | Fits a calibrated single-item uncertain forecast from `3+` historical numbers or durations (`null` when `< 3` items; see [Uncertain values and forecasting](uncertain-values-and-forecasting.md#historical-forecasting-estimate-and-default-cold-start)).                                     |
-| `\| choose`                                                         | `cond \| choose: ~6d, 10d~, ~2d, 4d~`                      | Selects `<whenTrue>` or `<whenFalse>` per scenario across an uncertain condition (or picks the winning branch directly on crisp conditions).                                                                                                                                                  |
-| `\| plot`                                                           | `finish \| plot: target: 2027-03-20, title: "Launch"`      | Renders an interactive density & cumulative probability chart with optional `target:` and `title:` (see [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md#distribution-charts-plot)).                                                                |
-| `\| drivers`                                                        | `(finish <= 2027-03-20) \| drivers: top: 5`                | Ranks upstream uncertain inputs by correlation share and conditional swing, rendering a Tornado or Decision-Flip card or returning driver records.                                                                                                                                            |
-| `\| dist` / `\| cmp`                                                | `"..." \| dist: "duration", unit: "d"` / `82% \| cmp`      | Reconstructs frozen one-time uncertain distributions (`dist`) and 4-bucket comparisons (`cmp`) without vault lookups.                                                                                                                                                                         |
-| `\| cumulative`                                                     | `rows \| cumulative: sum: .words as runningWords`          | Returns a copy of each record with running step metrics (`sum:`, `count:`, `avg:`, `min:`, `max:`) attached across the list.                                                                                                                                                                  |
-| `\| pick`                                                           | `notes \| pick: file.basename as Name, .status`            | Projects selected fields into clean records (omitting `as` uses the final field name, such as `status`).                                                                                                                                                                                      |
-| `\| slice`                                                          | `notes \| slice: 0, 5`                                     | Takes a sub-range (`start, length`) of an array or string.                                                                                                                                                                                                                                    |
-| `\| table`                                                          | `groups \| table`                                          | Renders records as an escaped Markdown pipe table (omitting `items` and `groups` automatically when given `\| group` buckets).                                                                                                                                                                |
-| `\| list`                                                           | `this.tasks \| list`                                       | Renders an array, `\| group` tree, or `tasks` list as a Markdown list (formatting tasks as `- [<symbol>] <text>` and accepting `"-"`, `"1."`, `"- [ ]"`, `"- [x]"`, and `"..."` in `markers:`).                                                                                               |
-| `\| heading`                                                        | `groups \| heading: file.basename, level: 2`               | Renders `\| group` buckets or scalar values as contextual Markdown headings (`level: 1..6 \| "demote" \| "promote"`, falling back to lists past `H6`).                                                                                                                                        |
-| `\| json`                                                           | `this.properties \| json`                                  | Outputs JSON for inspecting exact data shapes while authoring.                                                                                                                                                                                                                                |
+These filters keep, drop, reorder, or attach neighbor context to items in a list **without changing the shape of each item**. Because note objects stay intact, fields such as `.due`, `file.basename`, and `tags` keep working in downstream pipes:
 
-### Grouping and running-total example (`| group`, `| cumulative`, `| table`)
+| Filter        | Example                                                  | Behavior                                                                                                                                                                   |
+| :------------ | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| where`    | `notes \| where: (.priority == 1)`                       | Keeps items whose parenthesized condition evaluates to `true` (skipping `false`, missing, and invalid items).                                                              |
+| `\| reject`   | `notes \| reject: (.status == "done")`                   | Keeps items that do not match—including `false`, missing, and invalid items—making `where` and `reject` a complete split.                                                  |
+| `\| inside`   | `tasks \| inside: headings`                              | Keeps spanned items (`tasks`, `links`, `blocks`) enclosed within container spans in the same note (`direct: true` for innermost; `as <field>` attaches container instead). |
+| `\| encloses` | `headings \| encloses: tasks`                            | Keeps container spans (`headings`) that enclose at least one candidate item (`direct: true` for direct children; `as <field>` attaches enclosed items instead).            |
+| `\| sort`     | `notes \| sort: .priority asc, file.basename asc`        | Orders items ascending (`asc`) or descending (`desc`), placing missing and blank values last (`exact: true` for strict character order).                                   |
+| `\| reverse`  | `items \| reverse`                                       | Reverses the order of items in an array.                                                                                                                                   |
+| `\| slice`    | `notes \| slice: 0, 5`                                   | Keeps a sub-range (`start, length`) of an array or string.                                                                                                                 |
+| `\| unique`   | `items \| unique` / `notes \| unique: .owner`            | Deduplicates items in first-seen order across the whole item or an optional key expression.                                                                                |
+| `\| concat`   | `openTasks \| concat: blockedTasks`                      | Appends another array onto the current array.                                                                                                                              |
+| `\| window`   | `rows \| window \| where: (.val > @prev.properties.val)` | Pins `@prev` and `@next` sequence neighbors (`null` at list ends) for downstream item filters without mutating records.                                                    |
 
-**Note: `Chapters/Ch 1.md`** (`tags: [chapter]`, `act: "Act 1"`, `words: 2400`) and **Note: `Chapters/Ch 2.md`** (`tags: [chapter]`, `act: "Act 1"`, `words: 3100`):
+---
+
+## 2. Reshape, enrich, and link (`List` -> `New records or unpacked items`)
+
+These filters transform **what each item looks like**—projecting clean columns, extracting sub-fields, unpacking nested lists, joining across collections, or attaching running totals and note prose:
+
+| Filter          | Example                                                | Behavior                                                                                                                                                                   |
+| :-------------- | :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| pick`       | `notes \| pick: (@item \| wikilink) as Note, .status`  | Projects selected expressions into new records (omitting `as` uses the final field segment, such as `status`).                                                             |
+| `\| map`        | `notes \| map: tags`                                   | Evaluates one expression per item (`@item` refers to the current element) and returns the resulting array.                                                                 |
+| `\| flatten`    | `notes \| map: tags \| flatten`                        | Unpacks nested arrays by `1` level (or `N` levels via `flatten: 2`) while skipping `null` entries.                                                                         |
+| `\| cumulative` | `rows \| cumulative: sum: .words as runningWords`      | Returns copies of each record with running step metrics (`sum:`, `count:`, `avg:`, `min:`, `max:`) attached in sequence order.                                             |
+| `\| lookup`     | `tasks \| lookup: query.people, .assignee as lead`     | Joins items against another collection on a foreign key (`by:` defaults to `file.path`), returning matched records or attaching them via `as <field>`.                     |
+| `\| targets`    | `note \| targets` / `notes \| targets: "up"`           | Extracts deduplicated resolved vault target paths from outgoing `links` on a note, link list, or note array (optionally scoped to one frontmatter/inline link property).   |
+| `\| content`    | `notes \| content: "*" as body, exclude: ["comments"]` | Reads Markdown note prose on demand (`codeblock`-only), attaching cleaned sections onto records when `as <field>` is supplied (or returning joined Markdown without `as`). |
+
+---
+
+## 3. Group, cross-tabulate, and build trees (`List` -> `Buckets, matrix, or tree`)
+
+These filters reorganize flat item lists into grouped buckets, two-dimensional summary tables, or parent-child hierarchies ready for `| table`, `| list`, or `| heading`:
+
+| Filter     | Example                                                    | Behavior                                                                                                                                                                          |
+| :--------- | :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| group` | `notes \| group: .status, sum: .hours, count: .done`       | Groups items into `{ name, items, size }` buckets (with nested `groups` for multiple keys) and attaches optional `sum:`, `count:`, `avg:`, `min:`, and `max:` rollups.            |
+| `\| pivot` | `notes \| pivot: .status, .priority, empty: 0`             | Cross-tabulates rows by columns into plain records ready for `\| table` (defaulting to counts, with optional `sum:`, `count:`, `avg:`, `min:`, `max:`, or `value:`).              |
+| `\| tree`  | `notes \| tree: .parentNote, roots: (.parentNote is null)` | Builds `{ item, children, depth, size }` hierarchies from parent links (`id:` defaults to `file.path`; capped at `64` levels and `10,000` nodes), rendered natively by `\| list`. |
+
+---
+
+## 4. Summarize and forecast (`List` -> `Single value or ~range~`)
+
+These filters collapse a list of notes, numbers, durations, or strings down to a single summary value, boolean check, prose list, or calibrated uncertain forecast:
+
+| Filter                    | Example                                                  | Behavior                                                                                                                                                                                           |
+| :------------------------ | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| size`                 | `this.backlinks \| size`                                 | Returns the number of items in an array or characters in a string (`0` when `null`).                                                                                                               |
+| `\| first` / `\| last`    | `notes \| where: (.status == "open") \| first`           | Returns the first or last item of an array (`null` when empty).                                                                                                                                    |
+| `\| has`                  | `this.tasks \| has: (not done and due <= @today)`        | Returns `true` if at least one item in the list satisfies the parenthesized condition (`false` otherwise).                                                                                         |
+| `\| sum` / `\| avg`       | `notes \| sum: .hours` / `notes \| avg: (.end - .start)` | Sums or averages numbers or durations across a list (preserving `~...~` uncertain ranges and independent note diversification).                                                                    |
+| `\| min` / `\| max`       | `notes \| min: .due` / `[0, slack] \| max`               | Returns the minimum or maximum across numbers, durations, or dates (including `~...~` uncertain ranges).                                                                                           |
+| `\| estimate`             | `query.done \| estimate: .days \| default: ~2d, 5d~`     | Fits a calibrated single-item uncertain forecast from `3+` historical numbers or durations (`null` when `< 3` items; see [Uncertain values and forecasting](uncertain-values-and-forecasting.md)). |
+| `\| join` / `\| sentence` | `tags \| join: ", "` / `authors \| sentence`             | Joins non-empty items with a literal separator (`join`) or localized conjunction prose (`"Ada, Grace, and Alan"`, or custom connector `sentence: "or"`).                                           |
+
+---
+
+## 5. Format single values, math, and prose (`Value` -> `Formatted value`)
+
+Use scalar filters to format dates, numbers, links, icons, math, and text—either at the end of an inline `` `◊ ...` `` expression or inside `pick:` / `list:` item expressions such as `(@item | wikilink)`.
+
+### Dates, numbers, math, defaults, and scenario choices
+
+| Filter                              | Example                                             | Behavior                                                                                                                                                            |
+| :---------------------------------- | :-------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `\| default`                        | `.owner \| default: "Unassigned"`                   | Returns the fallback value when the input is `null`, missing, `false`, or `""`.                                                                                     |
+| `\| choose`                         | `cond \| choose: ~6d, 10d~, ~2d, 4d~`               | Selects `<whenTrue>` or `<whenFalse>` per scenario across an uncertain condition (or directly on a crisp condition).                                                |
+| `\| date`                           | `this.file.modified \| date: "YYYY-MM-DD"`          | Formats dates/timestamps with Moment tokens (`YYYY-MM-DD`, `HH:mm`) or presets (`"iso"`, `"short"`, `"medium"`, `"long"`, `"full"`) and optional `tz:`.             |
+| `\| duration`                       | `(due - start) \| duration: "y/mo", style: "long"`  | Formats elapsed durations across `{y, q, mo, w, d, h, min, s, ms}` units with `style: "compact" \| "short" \| "long" \| "digital"` in `@language`.                  |
+| `\| number`                         | `0.724 \| number: 1, style: "percent"`              | Formats numbers (and uncertain labels) with fixed decimals (`0..20`), `style: "decimal" \| "percent" \| "compact"`, `currency: "<ISO-4217>"`, and `sign: "always"`. |
+| `\| round` / `\| floor` / `\| ceil` | `(done / total * 100) \| round: 1`                  | Rounds to `N` decimals (`round`, default `0`) or whole integers (`floor`, `ceil`), lifting cleanly across `~...~` uncertain ranges.                                 |
+| `\| abs` / `\| clamp`               | `delta \| abs` / `score \| clamp: min: 0, max: 100` | Takes absolute value (`abs`) or clamps a number/uncertain range to named `min:` and/or `max:` bounds (`clamp`).                                                     |
+
+### Links, icons, paths, and text transforms
+
+| Filter                                                     | Example                                                              | Behavior                                                                                                                                                                                                            |
+| :--------------------------------------------------------- | :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `\| wikilink`                                              | `note \| wikilink` / `note \| wikilink: "Read", subpath: "#Summary"` | Formats a note, link, or path as `[[Path\|Basename]]` (with optional custom label and `subpath:`).                                                                                                                  |
+| `\| embed`                                                 | `"Doc.pdf" \| embed: page: 3, size: 400`                             | Formats Obsidian embeds (`![[Path]]`, `![[Img\|400]]`, `![[Doc.pdf#page=3&height=400]]`, or `![Alt\|400](https://...)`).                                                                                            |
+| `\| icon`                                                  | `"alert-triangle" \| icon: size: 1.25, color: "warning"`             | Renders a theme-aware Lucide icon in live views and emits `` `◊ "<name>" \| icon...` `` in one-time templates.                                                                                                      |
+| `\| path` / `\| parent` / `\| basename`                    | `note \| basename`                                                   | Extracts the vault path (`path`), parent folder (`parent`), or filename without extension (`basename`).                                                                                                             |
+| `\| slug` / `\| uri`                                       | `"My Note (Draft)" \| uri`                                           | Formats a lowercase hyphenated slug (`slug`) or Markdown-safe `%28`/`%29` URI encoding (`uri`, or `uri: mode: "full"`).                                                                                             |
+| `\| lower` / `\| upper` / `\| capitalize`                  | `.status \| upper`                                                   | Converts text to lowercase (`lower`), uppercase (`upper`), or leading-capital case (`capitalize`).                                                                                                                  |
+| `\| trim` / `\| squish`                                    | `text \| trim: side: "right"` / `text \| squish`                     | Trims outer whitespace (`trim`, optional `side: "left" \| "right"`) or collapses internal whitespace and line breaks into single spaces (`squish`).                                                                 |
+| `\| append` / `\| prepend`                                 | `folder \| append: "/" \| append: title`                             | Concatenates text after (`append`) or before (`prepend`) the input string.                                                                                                                                          |
+| `\| replace` / `\| remove`                                 | `title \| replace: "_", " ", at: "first"`                            | Replaces or removes literal substrings across all matches or at `at: "first" \| "last"`.                                                                                                                            |
+| `\| split` / `\| paragraphs` / `\| sentences` / `\| words` | `text \| words \| size`                                              | Splits on a delimiter (`split`) or on paragraph breaks and `@language`-aware sentence/word boundaries (`paragraphs`, `sentences`, `words`).                                                                         |
+| `\| truncate`                                              | `summary \| truncate: 20, by: "words", ellipsis: "…"`                | Shortens text by character count (default `50`) or `by: "words"` (default `15`) with configurable `ellipsis:`.                                                                                                      |
+| `\| highlight` / `\| italic` / `\| bold` / `\| strike`     | `.note \| highlight: color: "yellow"`                                | Wraps non-empty text in `==...==` (with 6 emoji colors), `*...*` (`emphasis`/`italic`), `**...**` (`strong`/`bold`), or `~~...~~` (`""` when empty; see [Formatting and typography](formatting-and-typography.md)). |
+| `\| smallcaps` / `\| nowrap` / `\| typography`             | `sceneProse \| typography`                                           | Renders small caps, binds non-breaking spaces (`nowrap`), or applies CMoS quotes, primes, dashes, ellipses, and `rhizome.typography.*` house styles.                                                                |
+
+---
+
+## 6. Render blocks and charts (`Shaped data` -> `Markdown or visual`)
+
+Terminal filters sit at the **end** of a pipeline, turning shaped records, groups, trees, or uncertain forecasts into finished Obsidian Markdown or interactive charts:
+
+| Filter               | Example                                               | Behavior                                                                                                                                                               |
+| :------------------- | :---------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `\| table`           | `rows \| table`                                       | Renders records as an escaped Markdown pipe table (omitting `items` and `groups` automatically when given `\| group` buckets).                                         |
+| `\| list`            | `this.tasks \| list`                                  | Renders an array, `\| group` tree, `\| tree` hierarchy, or `tasks` list as a Markdown list (accepting `"-"`, `"1."`, `"- [ ]"`, `"- [x]"`, and `"..."` in `markers:`). |
+| `\| heading`         | `groups \| heading: file.basename, level: 2`          | Renders `\| group` buckets or scalar values as contextual Markdown headings (`level: 1..6 \| "demote" \| "promote"`, falling back to lists past `H6`).                 |
+| `\| banner`          | `[title, subtitle] \| banner`                         | Joins non-empty lines with `<br>` inside a centered `.rhizome-banner` or `<center>` header block (`codeblock`-only).                                                   |
+| `\| plot`            | `finish \| plot: target: 2027-03-20, title: "Launch"` | Renders an interactive density and cumulative probability chart (see [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md)).     |
+| `\| drivers`         | `(finish <= 2027-03-20) \| drivers: top: 5`           | Renders a Tornado or Decision-Flip sensitivity card when output directly, or exposes `{ driver, link, share, swing, evppi, ... }` records when piped onward.           |
+| `\| dist` / `\| cmp` | `"..." \| dist: "duration", unit: "d"` / `82% \| cmp` | Reconstructs frozen one-time uncertain distributions (`dist`) and 4-bucket comparisons (`cmp`) without vault lookups.                                                  |
+| `\| json`            | `query.projects[0] \| json`                           | Outputs formatted JSON so you can inspect the exact fields and data shape at any stage of a pipeline.                                                                  |
+
+### End-to-end pipeline example (`| sort` -> `| cumulative` -> `| pick` -> `| table`)
+
+**Note: `Chapters/Ch 1.md`** (`tags: [chapter]`, `words: 2400`) and **Note: `Chapters/Ch 2.md`** (`tags: [chapter]`, `words: 3100`):
 
 ````markdown
 ```rhizome
@@ -75,19 +153,19 @@ Filters transform, sort, group, and render values after `|`. Inside comma-separa
 **Rendered output:**
 
 ```markdown
-| Chapter                  | Words | Cumulative |
-| ------------------------ | ----- | ---------- |
-| [[Chapters/Ch 1\|Ch 1]]  | 2400  | 2400       |
-| [[Chapters/Ch 2\|Ch 2]]  | 3100  | 5500       |
+| Chapter                 | Words | Cumulative |
+| ----------------------- | ----- | ---------- |
+| [[Chapters/Ch 1\|Ch 1]] | 2400  | 2400       |
+| [[Chapters/Ch 2\|Ch 2]] | 3100  | 5500       |
 ```
 
 ---
 
 ## Icons and theme colors (`| icon`)
 
-**Syntax:**
+`| icon` renders bundled Obsidian Lucide icons sized and colored to match your active theme:
 
-```liquid
+```text
 {{ <iconName> | icon }}
 {{ <iconName> | icon: size: <number>, color: "<token>" }}
 ```
@@ -109,9 +187,9 @@ Filters transform, sort, group, and render values after `|`. Inside comma-separa
 
 ## Note content and manuscript cleanup (`| content`)
 
-**Syntax:**
+`| content` reads and cleans Markdown prose from one note or an array of notes on demand inside `rhizome` and `rhizome-sample` codeblocks:
 
-```liquid
+```text
 {{ note | content }}
 {{ note | content: "Section", "^block-id", exclude: ["title", "comments", /\[TODO[^\]]*\]/i], transclude: false }}
 {% assign (query.scenes | content: "Prose" as prose, exclude: ["comments", "properties"]) as scenes %}
@@ -163,13 +241,3 @@ The harbor fog lifted at dawn. %%.draft:: 2%%
 | --------------------------- | ----- |
 | [[Scenes/Opening\|Opening]] | 6     |
 ```
-
-??? note "Retired filters and replacements"
-
-    Earlier pre-release and standard Liquid filters `agg`, `merge`, `prune`, `body`, `locations`, `find`, `compact`, `percent`, `int`, `subpath`, `extension`, `segments`, `push`, `pop`, `shift`, `unshift`, `sample`, `url_decode`, `uri: mode: "decode"`, `wikilink` `embed: true`, `content` `heading:` / `language:`, `slug` options, `heading` `as` aliases, and two-argument `where: k, v` / `reject: k, v` / `has: k, v` are retired:
-
-    - Use `| content` instead of `| body`.
-    - Use `| sum`, `| avg`, `| min`, `| max`, `| group`, `| pivot`, or `| cumulative` instead of `| agg`.
-    - Use `| number: style: "percent"`, `| round`, `| floor`, or `| ceil` instead of `| percent` and `| int`.
-    - Use `| embed` instead of `wikilink` with `embed: true`, and `| strike` instead of `| strikethrough`.
-    - Use `| where: (...) | first` instead of `| find:`, and `| where: (@item is not null)` instead of `| compact`.

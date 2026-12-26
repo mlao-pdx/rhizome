@@ -49,6 +49,8 @@ While authoring notes inside `<Rhizome folder>/templates/`, `partials/`, or `lay
 
 ## Summary of one-time tags
 
+These five tags control output paths, YAML frontmatter, editor cursor placement, and interactive input modals during a one-time template run:
+
 | Tag                                                            | Purpose                                                                                                                                                                                   |
 | :------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{% target <path> [, mode: <expr>, marker: <expr>] %}`         | Sets the output `.md` path when running a one-time template, with optional `mode:` (`"create"`, `"if_missing"`, `"prepend"`, `"append"`, or `["prepend", "append"]`) and `marker:` label. |
@@ -65,7 +67,7 @@ While authoring notes inside `<Rhizome folder>/templates/`, `partials/`, or `lay
 
 **Syntax:**
 
-```liquid
+```text
 {% target <path> [, mode: <expr>, marker: <expr>] %}
 ```
 
@@ -123,7 +125,7 @@ While authoring notes inside `<Rhizome folder>/templates/`, `partials/`, or `lay
 
 Stage one or more YAML keys onto the target note (or onto the active note during **Insert from template**):
 
-```liquid
+```text
 {% frontmatter "active" as status, @today as started, ["project", "q4"] as tags %}
 ```
 
@@ -132,6 +134,8 @@ When omitted, `as <key>` defaults to the final property segment (for example, `{
 ---
 
 ## Cursor placement and companion notes (`{% cursor %}`, `@created`)
+
+`{% cursor %}` positions editor selections after a template finishes writing, while `@active` and `@created` connect companion blocks in multi-block templates:
 
 - **`{% cursor %}` and `{% cursor <expr> %}`:** Places a collapsed cursor—or outputs `<expr>` and selects it so you can type over it immediately. Multiple `{% cursor %}` tags create multiple editor selections in document order.
 - **`@active` vs. `this`:** Inside `{% target %}` blocks, `this` refers to the destination note being created or updated, while `@active` holds the note that was focused when you ran the command.
@@ -157,9 +161,11 @@ Clipped context: {{ @clipboard }}
 
 <!-- ◊doc-screenshot: interactive-prompt-and-suggest-modals -->
 
+`{% prompt %}` and `{% suggest %}` pause template evaluation to collect structured form inputs or fuzzy selections into `@input.*` before writing any files:
+
 **Syntax:**
 
-```liquid
+```text
 {% prompt "Untitled" as title, multiline: "" as summary, date: @today as due %}
 {% suggest query.projects as project %}
 {% suggest ["research", "draft", "review"] as labels, multiple: true %}

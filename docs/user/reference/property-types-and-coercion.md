@@ -44,6 +44,8 @@ When a property appears only inline (or in frontmatter without conflicting types
 
 ## Multi-note coercion example
 
+The example below shows how frontmatter numbers propagate type expectations to inline occurrences while leading-zero identifiers remain text:
+
 **Note: `Projects/Atlas.md`**
 
 ```markdown
@@ -97,7 +99,7 @@ Whether a property was written in YAML frontmatter or inline inside a `%%` comme
 
 - **Numbers, checkboxes, and dates:** Unassigned properties compare naturally against typed values (`4.8 > 4.3` and `"4.8" > 4.3` both match; `34 == "34"` matches). Checkboxes work directly in `{% if note.properties.finished %}`, and dates format directly with `| date: "YYYY-MM-DD"`.
 - **Leading-zero strings and non-numeric placeholders:** Comparing `"007" == 7` or `"TBD" > 0` (or using `"TBD"` in arithmetic like `.budget * 1.1` or date shifts like `.start + 3w` when `start` is `"soon"`) evaluates to **invalid** rather than matching `!=` or halting the template.
-- **Date containment (`==`):** `A == B` checks whether `A` falls inside `B` (`2026-10-12 == 2026-10` and `@today == 2026-Q4` are `true`, whereas `2026-10 == 2026-10-12` is `false`).
+- **Exact date equality (`==`) vs. containment (`in`):** `A == B` checks exact start-and-end boundary equality (`2026-10-12 == 2026-10-12`), while `A in B` checks whether `A` falls inside a broader calendar window (`2026-10-12 in 2026-10` and `@today in 2026-Q4` are `true`; see [Sets, ranges, and intervals](sets-and-intervals.md)).
 - **Text checks (`contains` and `matches`):** Numbers and booleans convert to text (`4.8` → `"4.8"`, `true` → `"true"`) when tested with `contains` or `matches`.
 
 !!! tip "Finding unexpected type mismatches"

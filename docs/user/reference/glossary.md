@@ -14,6 +14,10 @@ An unordered, non-task Markdown list item containing `::` (such as `- risk:: low
 
 The property header before `::` (or in a YAML frontmatter key) that names a property and optional contexts (`rating > clarity`), plus alternates (`highlight > (Chapter 1 | systems)`) on `~` paired properties and `.(...)` selectors. See [Classifier syntax](classifier-syntax.md).
 
+### Codeblock
+
+A fenced `rhizome` or `rhizome-sample` Markdown code block. Renders a read-only live view inside normal vault notes, or creates and updates notes when invoked from `<Rhizome folder>/templates/`, `partials/`, and `layouts/`. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md).
+
 ### Confidence threshold
 
 An explicit percentage requirement placed on a parenthesized uncertain comparison—such as `(.finish <= 2027-03-15) >= 85%`—overriding the default `>= 50%` match rule. See [Uncertain values and forecasting](uncertain-values-and-forecasting.md#querying-and-comparing-uncertain-values).
@@ -24,7 +28,11 @@ An ordered qualifier attached to a property key with `>`—for example, `Chapter
 
 ### Exported value
 
-A derived value or uncertain range published in memory at the top level of a `rhizome` codeblock via `{% export <expr> [as <path>] %}` and read across codeblocks, inline `◊` expressions, and `{% query %}` filters via `{% import <path> %}` or `@import.<path>`. See [Exports and imports](exports-and-imports.md).
+A derived value or uncertain range published in memory at the top level of a `rhizome` codeblock via `{% export <expr> [as <path>] %}` and read across codeblocks, inline `◊` expressions, and `{% query %}` conditions via `{% import <path> %}` or `@import.<path>`. See [Exports and imports](exports-and-imports.md).
+
+### Filter pipeline
+
+A left-to-right chain of `| name` stages inside `{{ ... }}` or `` `◊ ...` `` that narrows, orders, reshapes, groups, summarizes, formats, or renders data without nested loops. See [How filter pipelines shape data](../explanation/filter-pipelines.md) and [Template filters](template-filters.md).
 
 ### Folder template
 
@@ -78,6 +86,10 @@ A standalone Obsidian comment line beginning with `◊prepend` or `◊append` (f
 
 The built-in `prose` object on every note (`prose.words`, `prose.sentences`, `prose.paragraphs`, `prose.sentenceWords`, and `prose.paragraphSentences`), counting visible prose words, sentences, and blocks while skipping frontmatter, code blocks, comments, `#tags`, task checklists, display math, and embeds. See [Note and collection fields](note-and-collection-fields.md#prose-counts-and-pacing-prose).
 
+### Query
+
+A `{% query <name> %}...{% endquery %}` block in a root note or template that selects matching vault notes from Rhizome's index and stores them at `query.<name>`. See [Query syntax](query-syntax.md).
+
 ### Rhizome folder
 
 The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
@@ -94,9 +106,13 @@ An upstream uncertain property, local variable, or `| estimate` forecast ranked 
 
 The vault note created or updated by a `{% target %}` block when you run **Create new note from template** or **Insert from template** (or the new note created when **Create new note from template** runs a template without `{% target %}`). See [One-time template tags](one-time-template-tags.md#target-paths-and-edit-modes).
 
+### Template tag
+
+A `{% ... %}` construct inside a `rhizome` codeblock that controls structure, queries, variable bindings, cross-note exports/imports, reusable partials/layouts, or one-time note actions. See [Template tags](template-tags.md) and [One-time template tags](one-time-template-tags.md).
+
 ### Temporal anchor
 
-A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or `@thisquarter`—pinned to a single timestamp for the duration of a render pass. See [Filter syntax](filter-syntax.md#dates-periods-and-relative-anchors).
+A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or `@thisquarter`—pinned to a single timestamp for the duration of a render pass. See [Query syntax](query-syntax.md#dates-periods-and-relative-anchors).
 
 ### Uncertain range
 

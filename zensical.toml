@@ -17,7 +17,7 @@ nav = [
     { "Classifier syntax" = "reference/classifier-syntax.md" },
     { "Property types and coercion" = "reference/property-types-and-coercion.md" },
     { "Note and collection fields" = "reference/note-and-collection-fields.md" },
-    { "Filter syntax" = "reference/filter-syntax.md" },
+    { "Query syntax" = "reference/query-syntax.md" },
     { "Sets, ranges, and intervals" = "reference/sets-and-intervals.md" },
     { "Nullable comparison operators" = "reference/nullable-operators.md" },
     { "Uncertain values and forecasting" = "reference/uncertain-values-and-forecasting.md" },
@@ -32,6 +32,9 @@ nav = [
     { "Commands and settings" = "reference/commands-and-settings.md" },
   ] },
   { "Concept explanations" = [
+    { "How queries, tags, and templates fit together" = "explanation/select-vs-shape.md" },
+    { "How filter pipelines shape data" = "explanation/filter-pipelines.md" },
+    { "How codeblocks power live views and templates" = "explanation/live-views-vs-one-time-templates.md" },
     { "How missing and invalid properties behave" = "explanation/missing-and-invalid-values.md" },
     { "Why intervals and sets separate ==, in, and overlaps" = "explanation/intervals-and-containment.md" },
     { "Why inline properties use comments" = "explanation/why-inline-properties-use-comments.md" },

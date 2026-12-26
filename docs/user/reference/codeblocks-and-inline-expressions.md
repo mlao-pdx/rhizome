@@ -1,12 +1,24 @@
 # Codeblocks and inline expressions
 
-Rhizome runs expressions in two containers inside your Markdown notes: multi-line `rhizome` (or `rhizome-sample`) fenced codeblocks for queries, tables, and note generation, and compact `` `◊ ...` `` inline code spans for single values inside prose.
+Rhizome runs in two Markdown containers inside your notes: multi-line `rhizome` (or `rhizome-sample`) fenced codeblocks for queries, pipelines, and note templates, and compact `` `◊ ...` `` inline code spans for single live values inside prose.
 
-See [Variables and system values](variables-and-system-values.md) for `this`, `query`, and `@` keywords, and [Template tags](template-tags.md) and [Template filters](template-filters.md) for tags and formatting filters.
+See [How codeblocks power live views and templates](../explanation/live-views-vs-one-time-templates.md) for why both live views and note templates use the same codeblocks, [Variables and system values](variables-and-system-values.md) for `this`, `query`, and `@` values, and [Template tags](template-tags.md) and [Template filters](template-filters.md) for tags and filter pipelines.
 
 ---
 
-## Codeblocks and live output
+## How codeblocks behave by note location
+
+A `rhizome` codeblock does different jobs depending on which vault folder holds the note. Viewing any note directly in Obsidian is always read-only—files are created or modified only when you run a template command:
+
+| Note location                                       | Role of `rhizome` codeblocks                                                                 | Viewing the note directly                                                                                                                     |
+| :-------------------------------------------------- | :------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Normal vault note**                               | Read-only live dashboard, rollup, or `{% export %}` publisher (any number of blocks).        | Renders live output in place (`this` is the note itself, or the `from "<path>"` note).                                                        |
+| **`<Rhizome folder>/templates/`**                   | One-time note generator or updater (1 or more blocks; surrounding prose documents the file). | Renders an in-memory simulated preview without touching disk. Run **Collect template inputs** to test `{% prompt %}` and `{% suggest %}`.     |
+| **`<Rhizome folder>/partials/`** and **`layouts/`** | Presentation-only snippet or wrapper (**1 closed block**; no `{% query %}`).                 | Renders a standalone preview using `{% mock %}` preview inputs; surrounding prose is ignored when loaded by `{% render %}` or `{% layout %}`. |
+
+See [One-time template tags](one-time-template-tags.md#codeblocks-by-note-location) for the full invocation matrix across **Create new note from template**, **Insert from template**, and **Create new note from unresolved link**.
+
+### Live dashboard example
 
 **Note: `Projects/Atlas.md`**
 
@@ -48,6 +60,8 @@ due: 2027-01-15
 
 ## Fence options
 
+You can customize how a codeblock previews, resolves `this`, or opens tabs by adding options after `rhizome` or `rhizome-sample` on the opening fence line:
+
 ````text
 ```rhizome [from "<vault-relative-path>"] [active | closed]
 ```rhizome-sample [from "<vault-relative-path>"] [active | closed]
@@ -56,9 +70,7 @@ due: 2027-01-15
 - **`rhizome` vs. `rhizome-sample`:**
   - `rhizome` renders clean live output (with a hover **Copy Markdown** button on healthy blocks).
   - `rhizome-sample` opens the [sample workbench](glossary.md#sample-workbench) inside your note, showing a bounded `Sample preview` above `Template Walkthrough`, per-query `Query` walkthroughs, and nested `Concepts Reference` cards (see [Reading sample walkthroughs](../explanation/reading-sample-walkthroughs.md)).
-- **`from "<vault-relative-path>"`:** Pins `this` across the entire block to another note in your vault (for example, `from "Projects/Atlas"`—`.md` is added automatically if omitted).
-  - Cannot be combined with `{% target %}` in the same codeblock.
-  - If the referenced file does not exist yet, the block renders cleanly with `this.file == null` instead of failing, and `rhizome-sample` notes the missing target.
+- **`from "<vault-relative-path>"`:** Pins `this` across the entire block to another note in your vault (for example, `from "Projects/Atlas"`—`.md` is added automatically if omitted). It cannot be combined with `{% target %}` in the same codeblock; if the referenced file does not exist yet, the block renders cleanly with `this.file == null` and `rhizome-sample` notes the missing target.
 - **`active` or `closed`:** Controls tab focus when a one-time template creates a note (`active` focuses the new note; `closed` writes the file without opening a tab; omitting both opens the note in a background tab).
 - **Authoring capability badges:** Inside `<Rhizome folder>/templates/`, `partials/`, and `layouts/`, Live Preview and Source mode show an icon capability pill on each codeblock indicating which template commands run that block (see [One-time template tags](one-time-template-tags.md#codeblock-capability-badges-in-live-preview-and-source-mode)).
 
@@ -91,7 +103,7 @@ owner: Ada Lovelace
 
 ## Inline expressions
 
-Write an inline code span starting with `◊` followed by a space to render a live value inline in both Live Preview and Reading view.
+Write an inline code span starting with `◊` followed by a space (or type `` `loz `` and press **Enter**) to render a live value inline in both Live Preview and Reading view.
 
 **Note: `Projects/Atlas.md`**
 
@@ -113,9 +125,10 @@ Incoming links: 2
 Last updated: 2026-12-17
 ```
 
-- Inline `◊` expressions can read `this.*`, `@*` values, and synchronous formatting and collection filters.
+Inline `◊` expressions read `this.*`, `@*` system values (including `@import.*`), and synchronous filter pipelines:
+
 - Inside Markdown tables, write `\|` inside `` `◊ ...` `` spans you type by hand so the table column does not split; when a one-time template outputs a table row containing `` `◊ ...` ``, Rhizome escapes unescaped `|` pipes automatically.
-- Vault-wide `{% query %}` blocks and `| content` are codeblock-only; `query` is empty (`{}`) inside inline spans.
+- Vault-wide `{% query %}` blocks, `| content`, and `| banner` are codeblock-only; `query` is empty (`{}`) inside inline spans.
 
 ---
 

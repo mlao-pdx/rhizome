@@ -20,7 +20,7 @@ In Rhizome, your Markdown notes remain the source of truth for authored facts, w
 
 Rhizome requires every `{% export %}` tag to sit at the root level of a `rhizome` codeblock (never nested inside `{% if %}`, `{% for %}`, or a `{% render %}` partial):
 
-1. **Predictable vault discovery:** Because exports cannot hide inside runtime branches or loops, Rhizome always knows the complete set of exported paths in a note from a fast text scan—before running any queries or Liquid templates.
+1. **Predictable vault discovery:** Because exports cannot hide inside runtime branches or loops, Rhizome always knows the complete set of exported paths in a note from a fast text scan—before running any queries or templates.
 2. **Conditional values without conditional declarations:** When the _value_ itself depends on a condition or uncertain scenario, compute the value first and export it once at top level:
 
 ````markdown

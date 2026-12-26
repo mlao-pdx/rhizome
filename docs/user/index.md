@@ -1,43 +1,55 @@
 # Rhizome documentation
 
-Rhizome indexes note properties, tags, tasks, headings, links, and prose blocks in your Obsidian vault, then lets you query, format, and generate Markdown using one consistent language.
+Rhizome combines a vault query engine and a Markdown template engine into one local, offline language for Obsidian. It serves two connected jobs without forcing you to learn separate plugin dialects: **gaining insight into your existing notes** (live inline values, dashboards, prose metrics, and range-based forecasts) and **creating or updating notes** (reusable templates, interactive prompts, frontmatter updates, and position markers).
 
-## Documentation sections
+## Where Rhizome runs in your notes
 
-### Build with AI
+Every Rhizome snippet lives inside standard Markdown so your files stay readable even if the plugin is disabled. You write Rhizome in two containers depending on scope:
 
-Use [Build with AI](ai-guide.md) to write live queries, inline expressions, and one-time templates—or convert existing Dataview, Templater, and QuickAdd snippets—using pre-filled Duck.ai links or any assistant that reads Markdown. Every page on this site also publishes a clean `.md` copy and [`llms.txt`](https://mlao-pdx.github.io/rhizome/llms.txt) index.
+- **Inline expressions (`` `◊ ...` ``):** Type `` `loz `` and press **Enter** anywhere in prose, headings, lists, or table cells to insert a live single-value span—such as `` `◊ @today` `` or `` `◊ this.tasks | where: (not done) | size` ``.
+- **Fenced codeblocks (` ```rhizome ` and ` ```rhizome-sample `):** Multi-line blocks hold queries, multi-step pipelines, partials, and Markdown layouts. Inside normal vault notes, codeblocks render **read-only live views** that never modify files on disk; switching the fence to `rhizome-sample` opens an inline workbench with a bounded sample preview and plain-language walkthrough. Inside `<Rhizome folder>/templates/`, those same codeblocks become **one-time note templates** that create or update notes when you run a template command (see [How codeblocks power live views and templates](explanation/live-views-vs-one-time-templates.md)).
 
-### Reference
+## Select, then shape: tags, expressions, and filters
 
-Complete, copyable guides for every shipped command, setting, tag, filter, operator, and inline syntax form:
+Rhizome keeps vault lookups separate from formatting by pairing **queries** (which select notes from the in-memory index) with **filter pipelines** (which transform and render the matched data):
 
-- [Glossary](reference/glossary.md) — Plain-language definitions of Rhizome terms.
-- [Inline properties](reference/inline-properties.md) — Comment-wrapped `.`, `!`, and `~` properties, `- key:: value` list properties, `◊prepend` / `◊append` position markers, and legacy Dataview fields.
-- [Inline property editing and sidebar](reference/inline-property-editing-and-sidebar.md) — Live Preview badges and hidden `!` navigation, prose authoring commands, editor quick fixes, and the read-only **Inline properties** sidebar.
-- [Classifier syntax](reference/classifier-syntax.md) — Grouping and scoping properties with contexts (`>`), alternates (`|`), parentheses, and `.(...)` selectors.
-- [Property types and coercion](reference/property-types-and-coercion.md) — How Obsidian property types, frontmatter values, and inline values determine numbers, dates, checkboxes, and text.
-- [Note and collection fields](reference/note-and-collection-fields.md) — Built-in `file.*` metadata including `file.nnOrder` custom note order, collections (`tags`, `tasks`, `headings`, `links`, `backlinks`), and `.prop` selectors.
-- [Filter syntax](reference/filter-syntax.md) — Boolean logic, comparisons, date math, missing/invalid checks, linked-note traversal, and `search(...)`.
-- [Sets, ranges, and intervals](reference/sets-and-intervals.md) — `[...]` list literals, `a..b` numeric and date ranges, and `in`, `contains`, `overlaps`, and `==` rules.
-- [Nullable comparison operators](reference/nullable-operators.md) — Side-placed `?` operators (`?<=`, `?!=`, `?in`, `<=?`, `?==?`) that let missing or empty properties pass cleanly.
-- [Uncertain values and forecasting](reference/uncertain-values-and-forecasting.md) — `~low, high~` ranges, `~p%~` events, confidence thresholds, rollups, `| estimate`, `| choose:`, and uncertain `{% if %}` branches.
-- [Uncertain visualizations and sensitivity drivers](reference/uncertain-visualizations-and-drivers.md) — Automatic inline sparklines and micro-bars, interactive `| plot` charts, `| drivers` sensitivity cards, and `| dist` / `| cmp` sketches.
-- [Codeblocks and inline expressions](reference/codeblocks-and-inline-expressions.md) — Fence options (`rhizome`, `rhizome-sample`, `from`, `active`, `closed`), inline `◊` spans, and editor autocomplete.
-- [Variables and system values](reference/variables-and-system-values.md) — Reserved `this` and `query` keywords, `@` system values, and `@template.folders.*` fallback order.
-- [Template tags](reference/template-tags.md) — Queries, conditionals, loops, variables, headings, callouts, script blocks, partials (`{% render %}`), and layouts (`{% layout %}`).
-- [One-time template tags](reference/one-time-template-tags.md) — Creating and updating notes with `{% target %}`, `{% frontmatter %}`, `{% cursor %}`, `{% prompt %}`, and `{% suggest %}`.
-- [Template filters](reference/template-filters.md) — Formatting dates, durations, numbers, links, embeds, Lucide icons (`| icon`), cleaned note prose (`| content`), groups, pivots, tables, and lists.
-- [Formatting and typography](reference/formatting-and-typography.md) — Null-safe inline marks (`| highlight`, `| italic`, `| bold`, `| strike`), `| smallcaps`, `| nowrap`, centered `| banner` headers, and CMoS `| typography` with `rhizome.typography.*` house styles.
-- [Commands and settings](reference/commands-and-settings.md) — Command Palette actions, unresolved-link note creation, and **Settings → Rhizome** options.
+````markdown
+```rhizome-sample
+{%- query recent -%}
+  file.modified in @thisyear..@today and #project
+{%- endquery -%}
+{{ query.recent
+   | sort: .due asc, file.basename asc
+   | pick: (@item | wikilink) as Project, .status as Status, .due as Due
+   | table }}
+```
+````
 
-### Concept explanations
+Three building blocks appear in that snippet, and each has a distinct job across the language:
 
-Mental models and design rationale behind how Rhizome behaves in real vaults:
+| Construct      | Delimiters                   | Role in Rhizome                                                                                                                                                               |
+| :------------- | :--------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tag**        | `{% ... %}`                  | Controls structure and actions—running `{% query %}` blocks, `{% if %}` branches, `{% for %}` loops, `{% assign %}` bindings, `{% export %}` values, or `{% target %}` edits. |
+| **Expression** | `{{ ... }}` or `` `◊ ...` `` | Evaluates a note field, variable, calculation, or filter pipeline and writes the result into the rendered Markdown.                                                           |
+| **Filter**     | `\| name` / `\| name: args`  | Transforms data step by step from left to right—narrowing and sorting lists, reshaping or grouping records, summarizing totals, formatting values, and rendering tables.      |
 
-- [How missing and invalid properties behave](explanation/missing-and-invalid-values.md) — Why missing or mistyped properties stay out of `!=` and `not` results instead of flooding your queries with unrelated notes.
-- [Why intervals and sets separate `==`, `in`, and `overlaps`](explanation/intervals-and-containment.md) — Why exact bounds (`==`), containment (`in`), and shared intersection (`overlaps`) have distinct operators across dates, numbers, and lists.
-- [Why inline properties use comments](explanation/why-inline-properties-use-comments.md) — How wrapping inline metadata in `%%...%%` comments keeps Reading view, PDF exports, and published sites clean.
-- [Reading sample walkthroughs](explanation/reading-sample-walkthroughs.md) — How to inspect `Sample preview`, `Template Walkthrough`, `Query` walkthroughs, `Things to Check`, and `Concepts Reference` inside a `rhizome-sample` block.
-- [Estimating with calibrated ranges](explanation/estimating-with-ranges.md) — Why `90%` (`P5`–`P95`) ranges beat single-number padding, how independent items diversify, and how `| estimate` learns from your vault history.
-- [Reading forecast charts and sensitivity drivers](explanation/reading-forecast-charts-and-drivers.md) — How to read density curves, wall spikes, and the four diagnostic patterns in `| drivers` Tornado and Decision-Flip cards.
+Read [How queries, tags, and templates fit together](explanation/select-vs-shape.md) for the full mental model, and [How filter pipelines shape data](explanation/filter-pipelines.md) to see how each filter category changes the shape of your data.
+
+## Vault safety and plain Markdown guarantees
+
+Your Markdown notes remain the single source of truth across every feature:
+
+- **Read-only live rendering:** Viewing a note, switching tabs, or evaluating cross-note `{% export %}` and `@import.*` values happens strictly in memory without editing files or YAML frontmatter on disk.
+- **Explicit one-time writes:** Files are created or updated only when you run a template command—and canceling an input prompt leaves your vault untouched.
+- **Clean fallback everywhere:** Comment-based inline properties (`%%.key:: value%%`, `%%!key:: value%%`, `%%~key::%%prose%%%%`) hide cleanly in Obsidian's Reading view, PDF exports, and Obsidian Publish even without Rhizome installed.
+
+## Where to go next
+
+Use the left navigation bar to browse every page, or jump straight to your goal:
+
+- **Write or convert snippets with AI:** Open [Build with AI](ai-guide.md) for version-matched rules, pre-filled Duck.ai links, and [`llms.txt`](https://mlao-pdx.github.io/rhizome/llms.txt) Markdown twins.
+- **Query your vault safely:** Look up operators, intervals, collection `{ ... }` blocks, and `search(...)` in [Query syntax](reference/query-syntax.md), [Note and collection fields](reference/note-and-collection-fields.md), and [How missing and invalid properties behave](explanation/missing-and-invalid-values.md).
+- **Shape tables, prose, and forecasts:** Browse grouped pipeline stages in [Template filters](reference/template-filters.md), [Formatting and typography](reference/formatting-and-typography.md), and [Uncertain values and forecasting](reference/uncertain-values-and-forecasting.md).
+- **Create and update notes from templates:** Configure note paths, prompts, partials, and commands in [Codeblocks and inline expressions](reference/codeblocks-and-inline-expressions.md), [Template tags](reference/template-tags.md), [One-time template tags](reference/one-time-template-tags.md), and [Commands and settings](reference/commands-and-settings.md).
+- **Record clean inline metadata:** Annotate prose inside Obsidian comments with [Inline properties](reference/inline-properties.md), [Classifier syntax](reference/classifier-syntax.md), and [Why inline properties use comments](explanation/why-inline-properties-use-comments.md).
+- **Look up any Rhizome term:** Check plain-language definitions in the [Glossary](reference/glossary.md) or debug a live block with [Reading sample walkthroughs](explanation/reading-sample-walkthroughs.md).

@@ -54,6 +54,8 @@ Every comparison (strict or nullable) runs the same four steps in order:
 
 ## Multi-note example
 
+This example shows how `?!=` and `?<=` include notes with missing properties while still rejecting mistyped values:
+
 **Note: `Projects/Atlas.md`**
 
 ```markdown
@@ -106,8 +108,10 @@ due: TBD
 
 ## Editor warnings and guardrails
 
+Rhizome flags redundant, contradictory, or ambiguous `?` placements in the editor so nullable queries stay clear:
+
 - **Pairing `?` with `null` is a syntax error:** Writing `.due ?== null` or `.due ?!= null` fails with a direct fix (`Use '.due is null'` or `Use '.due is not null'`).
 - **Redundant `?` on fixed values:** Placing `?` next to a literal (`5 ?<= .score` or `.due <=? @today`) or a built-in `file.*` / `tags` field warns that the side can never be null.
 - **Contradictory `?` in `and` clauses:** Combining `.due is not null and .due ?<= @today` warns that the earlier clause already requires `.due` to be present.
 
-**Related:** [Filter syntax](filter-syntax.md), [Sets, ranges, and intervals](sets-and-intervals.md), [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).
+**Related:** [Query syntax](query-syntax.md), [Sets, ranges, and intervals](sets-and-intervals.md), [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md).

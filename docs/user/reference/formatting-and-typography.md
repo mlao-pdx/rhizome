@@ -16,7 +16,7 @@ When you write static Markdown prose, type `*italic*`, `**bold**`, `==highlight=
 | `\| strike`                | `text \| strike`                         | `~~Draft~~`         | `""`                  |
 
 > [!NOTE]
-> Rhizome omits an underline filter so one-time templates never write raw `<u>` HTML tags into vault notes. Use `| strike` (not `| strikethrough`) for strikethrough text.
+> Rhizome omits an underline filter so one-time templates never write raw `<u>` HTML tags into vault notes.
 
 ### Colored highlights (`| highlight: color: ...`)
 
@@ -63,11 +63,13 @@ When you write static Markdown prose, type `*italic*`, `**bold**`, `==highlight=
 
 ## Small caps and non-breaking phrases (`| smallcaps`, `| nowrap`)
 
+`| smallcaps` and `| nowrap` keep abbreviations, eras, titles, and measurements clean across both live views and one-time generated notes.
+
 ### Small caps (`| smallcaps`)
 
 **Syntax:**
 
-```liquid
+```text
 {{ <text> | smallcaps }}
 {{ <acronymsOrEras> | lower | smallcaps }}
 ```
@@ -87,7 +89,7 @@ Founded in {{ "320 BCE" | lower | smallcaps }} under {{ "Lord Commander" | small
 
 **Syntax:**
 
-```liquid
+```text
 {{ <text> | nowrap }}
 ```
 
@@ -103,9 +105,11 @@ Replaces spaces and tabs outside HTML tags with non-breaking spaces (`\u00A0`) s
 
 ## Centered block headers (`| banner`)
 
+`| banner` joins non-empty lines into a centered title or chapter header block inside `rhizome` and `rhizome-sample` codeblocks:
+
 **Syntax:**
 
-```liquid
+```text
 {{ [<line1>, <line2>, ...] | banner }}
 {{ "Line one\nLine two" | banner }}
 ```
@@ -139,14 +143,14 @@ Replaces spaces and tabs outside HTML tags with non-breaking spaces (`\u00A0`) s
 
 ## Manuscript polish (`| typography` and `rhizome.typography.*`)
 
+`| typography` applies Chicago Manual of Style (CMoS) micro-typography and Markdown cleanup while protecting non-prose regions—YAML frontmatter, fenced and indented code blocks, inline `` `...` `` code spans, `$...$` and `$$...$$` math, `%%...%%` and `<!--...-->` comments, HTML tag attributes, URLs, `[label](url)` link destinations, `![[...]]` embeds, and `[[Target|Alias]]` target paths. When an unaliased `[[My--Note]]` link's display text changes under typography, Rhizome expands it to `[[My--Note|My—Note]]` so the vault link keeps resolving while Reading view displays polished punctuation.
+
 **Syntax:**
 
-```liquid
+```text
 {{ <prose> | typography }}
 {{ <prose> | typography: quotes: "guillemets", dashes: "spaced-em", nbsp: [true, "Ser ", " II"] }}
 ```
-
-`| typography` applies Chicago Manual of Style (CMoS) micro-typography and Markdown cleanup while protecting non-prose regions—YAML frontmatter, fenced and indented code blocks, inline `` `...` `` code spans, `$...$` and `$$...$$` math, `%%...%%` and `<!--...-->` comments, HTML tag attributes, URLs, `[label](url)` link destinations, `![[...]]` embeds, and `[[Target|Alias]]` target paths. When an unaliased `[[My--Note]]` link's display text changes under typography, Rhizome expands it to `[[My--Note|My—Note]]` so the vault link keeps resolving while Reading view displays polished punctuation.
 
 ### Options and `rhizome.typography.*` house-style defaults
 

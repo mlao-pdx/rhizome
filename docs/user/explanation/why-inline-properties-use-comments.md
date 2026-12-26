@@ -42,5 +42,7 @@ Comment-wrapped properties stay invisible only if Rhizome and Obsidian agree on 
 
 ## Choosing visible list properties or keeping Dataview fields
 
+You can mix comment-carried properties with visible list metadata or existing Dataview fields in the same vault:
+
 - **When you _want_ metadata visible in Reading view:** Write a bare list property (`- progress:: 75%`). Obsidian renders it as a standard Markdown bullet list item with or without Rhizome installed.
 - **When you already have Dataview notes:** Rhizome indexes existing `[key:: value]` and `(key:: value)` fields read-only out of the box, so you can query older notes immediately and adopt `%%` inline properties at your own pace.

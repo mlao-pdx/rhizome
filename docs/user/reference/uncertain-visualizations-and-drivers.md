@@ -33,7 +33,7 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 **Syntax:**
 
-```liquid
+```text
 {{ <uncertainExpr> | plot }}
 {{ <uncertainExpr> | plot: target: <threshold>, title: "<heading>" }}
 ```
@@ -67,7 +67,7 @@ Outputting an uncertain value or comparison directly (`{{ expr }}`, `` `◊ expr
 
 **Syntax:**
 
-```liquid
+```text
 {{ <uncertainExpr> | drivers }}
 {{ <uncertainExpr> | drivers: top: 5, title: "<heading>" }}
 {{ <uncertainExpr> | drivers: versus: 0 }}

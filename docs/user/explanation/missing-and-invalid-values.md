@@ -24,6 +24,8 @@ Now suppose you ask for notes where **priority is not 1** (`.priority != 1` or `
 
 ## Built-in fields vs. user properties
 
+Built-in fields exist on every Markdown note, whereas optional user properties may be absent or contain freeform placeholder text:
+
 | Category                 | Fields                                                                                                                                                         | Possible outcomes                                                                    | Why                                                                                          |
 | :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------- |
 | **Built-in note fields** | `file.*`, `tags` (`#tag`), `aliases`, `cssclasses`, `headings`, `tasks`, `links`, `embeds`, `blocks`, `backlinks`, `search(...)`, and link arrows (`->`, `<-`) | Match (`true`), No match (`false`)                                                   | Every note always has file metadata, a tag list, a link list, and body text—even when empty. |
@@ -34,6 +36,8 @@ Because `tags` is a built-in collection on every note, `not #project/active` mat
 ---
 
 ## How the four outcomes filter notes
+
+Each outcome determines whether a note is kept or skipped by `{% query %}`, `| where:`, and `| reject:`:
 
 | Outcome                | When it happens                                                                                                                                                                             | Kept by `{% query %}` and `\| where:` | Kept by `\| reject:` |
 | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :-----------------------------------: | :------------------: |
@@ -49,6 +53,8 @@ Because `tags` is a built-in collection on every note, `not #project/active` mat
 ---
 
 ## Combining conditions with `not`, `and`, and `or`
+
+Boolean operators preserve missing and invalid states so negations and compound rules stay honest:
 
 - **`not` and `!=`:** Flip `true` ↔ `false`, while leaving **vacuous** and **invalid** unchanged (`a != b` means `not (a == b)`). When you want missing or blank properties to pass a comparison directly, attach `?` to the nullable side—such as `.priority ?!= 1` or `.due ?<= @today` (see [Nullable comparison operators](../reference/nullable-operators.md)).
 - **`and`:** Requires both sides to match. A definitive `false` rules the note out immediately (`false and invalid` is `false`); otherwise, **invalid** takes precedence over **vacuous** so mistyped data stays visible in diagnostics.
@@ -99,4 +105,4 @@ Kickoff scope still open.
 - [[Projects/Zephyr|Zephyr]]
 ```
 
-See [Filter syntax](../reference/filter-syntax.md#checking-missing-empty-or-invalid-properties) for the complete table of `is` checks (`is missing`, `is null`, `is present`, `is valid`, `is invalid`), and switch any codeblock fence to `rhizome-sample` to inspect skipped notes.
+See [Query syntax](../reference/query-syntax.md#checking-missing-empty-or-invalid-properties) for the complete table of `is` checks (`is missing`, `is null`, `is present`, `is valid`, `is invalid`), and switch any codeblock fence to `rhizome-sample` to inspect skipped notes.

@@ -1,24 +1,24 @@
-# Filter syntax
+# Query syntax
 
-Rhizome uses the same filter expressions inside `{% query <name> %} ... {% endquery %}`, collection filters (`| where:`, `| reject:`), conditionals (`{% if %}`), and `◊` inline expressions.
+Queries inside `{% query <name> %} ... {% endquery %}` select matching notes from Rhizome's in-memory vault index. The exact same boolean, comparison, range, and property-check syntax also works inside collection filters (`| where:`, `| reject:`, `| has:`), conditionals (`{% if %}`), and inline `` `◊ ...` `` expressions.
 
-See [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md) for why missing and mistyped properties stay out of `!=` and `not` results, and [Property types and coercion](property-types-and-coercion.md) for how property types are determined.
+See [How queries, tags, and templates fit together](../explanation/select-vs-shape.md) for how queries pair with filter pipelines, [How missing and invalid properties behave](../explanation/missing-and-invalid-values.md) for why missing and mistyped properties stay out of `!=` and `not` results, and [Property types and coercion](property-types-and-coercion.md) for how property types are determined.
 
 ---
 
 ## Note fields and selectors
 
-Filter queries can inspect any of the three note field groups documented in [Note and collection fields](note-and-collection-fields.md):
+Queries can inspect any of the note field groups documented in [Note and collection fields](note-and-collection-fields.md):
 
-- **File metadata (`file.*`):** `file.path`, `file.parent`, `file.name`, `file.basename`, `file.extension`, `file.created`, `file.modified`, `file.size`, and `file.nnOrder` (`1`-based custom note position from **Notebook Navigator**, or `null` when disabled; see [Custom note order (`file.nnOrder`)](note-and-collection-fields.md#custom-note-order-filennorder)).
-- **Built-in collections:** `tags` (`#tag`), `aliases`, `cssclasses`, `headings`, `tasks` (`20` task item fields; see [Task item fields](note-and-collection-fields.md#task-item-fields)), `links`, `embeds`, `blocks`, and `backlinks`.
+- **File and prose metadata (`file.*`, `prose.*`):** `file.path`, `file.parent`, `file.name`, `file.basename`, `file.extension`, `file.created`, `file.modified`, `file.size`, `file.nnOrder` (`1`-based custom note position from **Notebook Navigator**, or `null` when disabled), and `prose.words`, `prose.sentences`, `prose.paragraphs`, and `prose.sentenceWords`.
+- **Built-in collections:** `tags` (`#tag`), `aliases`, `cssclasses`, `headings`, `tasks` (`20` task item fields; see [Task item fields](note-and-collection-fields.md#task-item-fields)), `links`, `embeds`, `blocks`, `backlinks`, and unlinked `mentions`.
 - **User properties:** `.status`, `."due date"`, `properties.status`, and contextual classifiers such as `.(rating > clarity)` (see [Classifier syntax](classifier-syntax.md)).
 
 ---
 
 ## Combining conditions and operator precedence
 
-An empty `{% query %}` body matches every indexed note in the vault. Non-empty queries evaluate operators from loosest to tightest:
+Always include at least one condition unless you intentionally want to match every indexed note in your vault (an empty `{% query %}` body selects up to `cutoff:` notes—`5,000` by default). Non-empty queries evaluate operators from loosest to tightest:
 
 1. `or` — matches when either side matches.
 2. `and` (or whitespace between adjacent clauses) — matches when both sides match (`#project .status == "active"` is equivalent to `#project and .status == "active"`).
@@ -40,7 +40,7 @@ An empty `{% query %}` body matches every indexed note in the vault. Non-empty q
 | `matches`, `?matches`   | `/pattern/imsu`                                                                                                  | Regular expression match supporting `i` (ignore case), `m`, `s`, and `u` flags.                                                                            |
 | `+`, `-`, `*`, `/`, `%` | `number`, `date ± duration`, `date - date`, or duration scaling/ratios                                           | Compare computed values across fields, such as `(.done / .total) * 100 >= 80`, `.due - .start >= 2w`, or `(this.properties.storyDate - .born) / 1y >= 25`. |
 
-### Multi-note filter example
+### Multi-note query example
 
 **Note: `Projects/Atlas.md`**
 
@@ -117,7 +117,9 @@ Every `is` and `is not` check produces a definite `true` or `false`:
 
 ---
 
-## Filtering tasks, headings, and linked notes
+## Querying tasks, headings, and linked notes
+
+Queries can inspect individual items inside note collections (`tasks`, `headings`, `links`, `embeds`, `blocks`, `backlinks`) or step across links between notes.
 
 ### Collection `{ ... }` blocks and link traversal (`->`, `<-`)
 
@@ -180,10 +182,6 @@ With `fuzzy: true` (default `false`), Rhizome scales typo tolerance automaticall
 - **6–11 letters:** up to `2` edits.
 - **12+ letters:** up to `3` edits when the first letter matches.
 
-!!! important "Migration from earlier versions"
-
-    Earlier pre-releases accepted numeric `fuzzy: 0 | 1 | 2`. Replace `fuzzy: 1` or `fuzzy: 2` with `fuzzy: true`, and remove `fuzzy: 0`.
-
 **Note: `Research/Synaptic Plasticity.md`**
 
 ```markdown
@@ -211,21 +209,16 @@ Long-term synaptic plasticity strengthens memory consolidation during sleep. #ne
 
 ## Common syntax mistakes and fixes
 
+If a query clause highlights an error or returns unexpected results, check these common operator and quoting patterns:
+
 | Mistake                                   | Use instead                                       |
 | :---------------------------------------- | :------------------------------------------------ |
 | `AND`, `OR`, `NOT`, or `!` / `-` negation | Lowercase `and`, `or`, `not`                      |
 | `.status = "active"`                      | Double equals: `.status == "active"`              |
 | `.status == active` (unquoted text)       | Quoted text: `.status == "active"`                |
 | `tag:project`                             | `#project`                                        |
-| `@this` or `@query.tasks`                 | Bare `this` and `query.tasks`                     |
-| `@export.cutoff`                          | Top-level `{% export ... %}` and `@import.cutoff` |
 | `file.ext`, `file.ctime`, `file.mtime`    | `file.extension`, `file.created`, `file.modified` |
-| `file.order`                              | `file.nnOrder`                                    |
-| `tasks.scheduled`, `tasks.start`          | `tasks.planned` or `tasks.started`                |
-| `tasks.repeat`, `tasks.completed`         | `tasks.recurrence`, `tasks.done` / `tasks.ended`  |
-| `\| where: .status, "open"`               | `\| where: (.status == "open")`                   |
-| `\| find: (.status == "open")`            | `\| where: (.status == "open") \| first`          |
-| `\| compact`                              | `\| where: (@item is not null)`                   |
 | `@today-7d` or `@today..@today+7d`        | `@today - 7d` and `@today..(@today + 7d)`         |
 | `file.created == @today`                  | `file.created in @today`                          |
-| `search("term", fuzzy: 1)` or `fuzzy`     | `search("term", fuzzy: true)`                     |
+| `.status != "done"` (expecting missing)   | `.status ?!= "done"`                              |
+| `\| where: .status, "open"`               | `\| where: (.status == "open")`                   |

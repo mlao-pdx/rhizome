@@ -14,7 +14,7 @@ Every `rhizome-sample` block has two sections:
 
 1. **Sample preview (top):** Shows the rendered Markdown output for a fast, representative sample of your matching notes (up to `100` notes per query, preserving linked notes across queries so joins and lookups still resolve). In templates inside `<Rhizome folder>/templates/`, header pills also preview the staged `Target:` path, `Tab:` mode, and a collapsible `Simulated Frontmatter (YAML)` block.
 2. **Walkthrough callouts (bottom):** Explains what the template and each query did, ordered from overview down to reference details:
-   - **Template Walkthrough** — Whole-template summary, step-by-step Liquid walkthrough, and template-level checks.
+   - **Template Walkthrough** — Whole-template summary, step-by-step template walkthrough, and template-level checks.
    - **Query `<name>`** — One callout per `{% query %}` block in the order Rhizome runs them, showing query metadata, line-numbered query code, plain-language matching rules, and unusable property values.
    - **Concepts Reference** — Collapsible background cards for only the language features your codeblock used.
 
@@ -48,7 +48,7 @@ Opening **Template Walkthrough** shows up to three sections:
 
 - **Summary:** Three concise sentences stating how the block ran (live codeblock vs. simulated new note, surrounding heading level, and any pinned `from "..."` host note), how many queries and notes participated, and how much output the sample produced compared with full-scale render limits.
 - **Steps:** A numbered `1.`, `2.`, `3.` walkthrough of your template in reading order:
-  - Multi-stage filter pipelines (`| where`, `| sort`, `| group`, `| pick`, `| table`, `| content`) show the Liquid snippet followed by numbered sub-steps explaining each stage in plain English.
+  - Multi-stage filter pipelines (`| where`, `| sort`, `| group`, `| pick`, `| table`, `| content`) show the pipeline snippet followed by numbered sub-steps explaining each stage in plain English.
   - Loops (`{% for %}`) appear once rather than repeating for every item, annotated with a `[~...]` size badge when a step accounts for at least 10% of the output so you can spot heavy sections at a glance.
   - Reusable partials (`{% render %}`) include a nested isolated-scope card listing passed `<expr> [as <var>]` inputs, shadowed names, and any outer variables that were not passed in (which evaluate to `null` inside the partial; `{% mock %}` preview inputs inside the partial are skipped during caller renders).
   - Layouts (`{% layout %}`) show the outer frame alongside passed inputs and which `{% block %}` slots were overridden by your template.

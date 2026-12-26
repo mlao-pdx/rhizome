@@ -14,7 +14,7 @@ Index frontmatter and inline properties, query notes across messy vaults, and ge
 
 Prerequisites: Obsidian `1.15.1` or newer with **Rhizome** enabled under **Settings → Community plugins**.
 
-1. Open any scratch note and paste these two inline expressions:
+1. Open any scratch note, **type** ``Today is `loz``, and press **Enter**—Rhizome expands it to `` `◊ ` `` with your cursor inside so you never have to copy-paste `◊`. Type `@today`, press **Tab** to step outside the backticks, and add a second inline expression for the note's modified date:
 
    ```markdown
    Today is `◊ @today` (last edited `◊ this.file.modified | date: "YYYY-MM-DD"`).
@@ -22,34 +22,35 @@ Prerequisites: Obsidian `1.15.1` or newer with **Rhizome** enabled under **Setti
 
    Move your cursor off the line (or switch to **Reading view**) to see the live dates rendered inline:
 
-   > Today is 2026-12-08 (last edited 2026-12-08).
+   > Today is 2026-12-25 (last edited 2026-12-25).
 
-2. Below that line, paste a `rhizome` codeblock to list your five most recently edited notes as wiki-links:
+2. Below that line, paste a `rhizome-sample` codeblock to find notes modified between the start of the year and today (`@thisyear..@today`), then sort, slice, and list the five newest as wiki-links:
 
    ````markdown
-   ```rhizome
+   ```rhizome-sample
    {%- query recent -%}
+     file.modified in @thisyear..@today
    {%- endquery -%}
    {{ query.recent | sort: file.modified desc | slice: 0, 5 | list: (@item | wikilink) }}
    ```
    ````
 
-   Rhizome renders a live Markdown bullet list that updates automatically as notes change.
+   `rhizome-sample` opens Rhizome's built-in authoring workbench right inside your note—showing a bounded **Sample preview** above expandable **Template Walkthrough** and **Query `recent`** callouts that explain how many vault notes matched and show the exact local calendar boundaries for `@thisyear..@today` (whereas leaving a `{% query %}` body empty selects your entire vault).
 
-3. Change the opening fence from ` ```rhizome ` to ` ```rhizome-sample ` to open the built-in authoring workbench right inside your note—showing a bounded sample preview alongside a plain-language query walkthrough and property diagnostics.
+3. Once the preview and walkthrough look right, change the opening fence from ` ```rhizome-sample ` to ` ```rhizome ` to render clean live Markdown that updates automatically as notes change.
 
 ## What you can do with Rhizome
 
 - **Keep Reading view clean with comment-based inline properties:** Record mid-paragraph metadata (`%%.owner:: Ada%%`, `%%!milestone:: Beta%%`) or annotate full sentences (`%%~highlight::%%Key finding%%%%`) inside standard Obsidian `%%...%%` comments so Reading view, PDF exports, and Obsidian Publish stay free of bracket clutter.
-- **Query organic vaults without false positives:** Filter by properties, `#tags`, tasks, links, multi-hop backlinks, and block-scoped phrases (`search(...)`). Notes with missing or mistyped properties stay out of `!=` and `not` results until you explicitly ask for `is missing` or `is invalid`.
-- **Shape reports and generate notes with one language:** Use the same expressions and filters across inline `` `◊ ...` `` values, live ` ```rhizome ` blocks, cross-note `{% export %}` / `@import.*` values, and reusable templates that create or update notes.
+- **Query organic vaults without false positives:** Select notes by properties, `#tags`, tasks, links, multi-hop backlinks, and block-scoped phrases (`search(...)`). Notes with missing or mistyped properties stay out of `!=` and `not` results until you ask for `is missing`, `is invalid`, or a nullable `?` operator.
+- **Shape reports and generate notes with one language:** Use the same expressions and filter pipelines across inline `` `◊ ...` `` values, live ` ```rhizome ` blocks, cross-note `{% export %}` / `@import.*` values, and reusable templates that create or update notes.
 
 ## Documentation
 
 Full end-user documentation is published on the [Rhizome documentation site](https://mlao-pdx.github.io/rhizome/):
 
-- **[Reference](https://mlao-pdx.github.io/rhizome/reference/filter-syntax/)** — Complete syntax tables and self-contained copyable examples for filters, codeblocks, inline `◊` expressions, template tags and filters, inline properties, classifiers, commands, settings, and the [glossary](https://mlao-pdx.github.io/rhizome/reference/glossary/).
-- **[Concept explanations](https://mlao-pdx.github.io/rhizome/explanation/missing-and-invalid-values/)** — Why missing and invalid properties stay out of `!=` and `not` results, why inline properties use Obsidian comments, and how to read `rhizome-sample` walkthroughs.
+- **[Reference](https://mlao-pdx.github.io/rhizome/reference/query-syntax/)** — Complete syntax tables and self-contained copyable examples for queries, codeblocks, inline `◊` expressions, template tags and filter pipelines, inline properties, classifiers, commands, settings, and the [glossary](https://mlao-pdx.github.io/rhizome/reference/glossary/).
+- **[Concept explanations](https://mlao-pdx.github.io/rhizome/explanation/select-vs-shape/)** — How queries and filter pipelines fit together, how live codeblocks and one-time templates share one language, why missing and invalid properties stay out of `!=` and `not`, and how range-based forecasting works.
 - **[Build with AI](https://mlao-pdx.github.io/rhizome/ai-guide/)** — Version-matched AI authoring guide, [`llms.txt`](https://mlao-pdx.github.io/rhizome/llms.txt) / `.md` documentation twins, and pre-filled Duck.ai links for generating or converting queries and templates.
 
 ## Installation and compatibility
