@@ -4,7 +4,7 @@ Index frontmatter and inline properties, query notes across messy vaults, and ge
 
 <!-- release-summary:start -->
 
-> **Latest release (0.3.0):** Adds range-based uncertainty and forecasting (`~low, high~`, `| estimate`, `| plot`, and `| drivers`), cross-note `{% export %}` and `@import.*` value sharing, interactive template prompts and note-editing modes, unresolved-link note creation and folder templates, Live Preview inline-property badges with an **Inline properties** sidebar, and rich prose, duration, task-dependency, icon, and typography filters (requires Obsidian `1.15.1+`). See [CHANGELOG.md](CHANGELOG.md) for full details.
+> **Latest release (0.4.0):** Adds codeblock and inline-expression typing aids, three block-authoring commands, one-click editor quick fixes for common query and template mistakes, and a restructured user guide covering filter pipelines and codeblock workflows. See [CHANGELOG.md](CHANGELOG.md) for full details.
 
 <!-- release-summary:end -->
 

@@ -2,6 +2,21 @@
 
 All notable changes to Rhizome are documented in this file.
 
+## [0.4.0] - 2026-12-26
+
+Adds codeblock and inline-expression typing aids, three block-authoring commands, one-click editor quick fixes for common query and template mistakes, and a restructured user guide covering filter pipelines and codeblock workflows.
+
+### Features
+
+- Auto-pair `{{ }}`, `{% %}`, parentheses, quotes, brackets, braces, `~...~` ranges, and `/.../` patterns across `rhizome` codeblocks and inline `` `◊ ...` `` expressions, with **Tab** delimiter hopping, empty-pair **Backspace**, **Enter** auto-closing for paired block tags (`query`, `if`, `for`, `capture`, `callout`, `heading`, `raw`, and `{% rhizome %}`), and automatic `\|` escaping inside Markdown table cells.
+- Add **Toggle sample workbench**, **Toggle template whitespace trimming**, and **Toggle block comment** commands to the Command Palette for switching `rhizome` and `rhizome-sample` fences, cycling `{{- ... -}}` / `{%- ... -%}` markers, and commenting lines inside codeblocks or queries.
+- Add one-click editor quick fixes on lint tooltips for common query, tag, and filter diagnostics, including operator casing and `==` / `in` fixes, `<expr> as <var>` rewrites, parenthesizing filter arguments, and renaming mistyped tags or fields.
+- Expand the user documentation with a conceptual landing overview, dedicated explanations for queries vs. filter pipelines and live codeblocks vs. one-time templates, and a complete six-stage **Template filters** reference.
+
+### Fixes
+
+- Shift the hover **Copy Markdown** button left of right-gutter pane overlays (such as minimap hitboxes) so it stays clickable in narrow and split Reading view panes.
+
 ## [0.3.0] - 2026-12-25
 
 Adds range-based uncertainty and forecasting (`~low, high~`, `| estimate`, `| plot`, and `| drivers`), cross-note `{% export %}` and `@import.*` value sharing, interactive template prompts and note-editing modes, unresolved-link note creation and folder templates, Live Preview inline-property badges with an **Inline properties** sidebar, and rich prose, duration, task-dependency, icon, and typography filters (requires Obsidian `1.15.1+`).
