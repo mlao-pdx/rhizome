@@ -4,7 +4,7 @@
 
 Obsidian terms such as note, frontmatter, alias, backlink, callout, and vault are assumed to be understood. Syntax elements and code symbols used in Rhizome are written as `inline code`. Defined domain terms are written in plain text using CamelCase.
 
-- **QueryEligibleNote** is any `.md` vault note outside `TemplateDirectory` (`templatesFolder`, `partialsFolder`, `layoutsFolder`), outside `RhizomeSettings.excludedFolders`, outside `app.vault.configDir`, and without frontmatter opt-out `◊Rhizome: {"001": "Do not index or query."}`—matching `VaultIndexCoordinator.isIndexExcluded(path) === false`.
+- **QueryEligibleNote** is any `.md` vault note outside `TemplateDirectory` (`templatesFolder`, `partialsFolder`, `layoutsFolder`), outside `RhizomeSettings.excludedFolders`, outside `app.vault.configDir`, and without frontmatter opt-out `RhizomeDoNotIndex: true`—matching `VaultIndexCoordinator.isIndexExcluded(path) === false`.
 - **ProseHierarchyStats** is the deeply frozen closed-world `prose` metadata object attached lazily via sidecar projection onto `VaultQueryMatch.prose` (`words`, `sentences`, `paragraphs`, `sentenceWords`, and `paragraphSentences`) while leaving `NormalizedDocument` (`NormalizedDocumentCache`) completely unchanged.
 - **PackedProseHierarchy** is the compact Plane-2 persistence representation stored alongside `PersistedProseRecord` in `'prose_index_cache'` (`body-scan-idb.ts`): `sentenceWords: Uint16Array` (word count of each non-empty prose sentence in document order) and `paragraphSentenceCounts: Uint16Array` (sentence count of each non-empty prose paragraph/block in document order).
 - **MentionRef** is a deeply frozen `{ readonly path: string }` closed-world record representing an indexed `QueryEligibleNote` (`path`) whose masked prose contains at least one whole-word phrase match of a target note's `file.basename` or non-empty `aliases`, **excluding** the target note itself and **excluding** any note that already resolves a link or embed to the target note in `BacklinkIndex`.
@@ -124,7 +124,7 @@ Across `{{ ... }}`, `{% if %}`, `{% assign %}`, `{% mock %}`, `{% export %}`, co
    - `query-sampler.ts` (`rhizome-sample` linked-note retention) includes `row.mentions[].path` alongside `links`, `embeds`, and `backlinks` when topping up the `<= 500`-note sample bundle so `| lookup` joins over `mentions` stay referentially connected in `rhizome-sample`.
 4. **Excluded, virtual, & live host notes:**
    - **Query-eligible indexed notes:** Project live `ProseHierarchyStats` and `MentionRef[]` from `ProseScanPlane` / `MentionIndex`.
-   - **Index-excluded existing notes (`TemplateDirectory`, `excludedFolders`, `◊Rhizome` `"001"`):**
+   - **Index-excluded existing notes (`TemplateDirectory`, `excludedFolders`, `RhizomeDoNotIndex: true`):**
      - `prose`: Computed synchronously on demand for `this` / `@active` via `extractProseHierarchy(markdown, cache)` when host body text is available (or `EMPTY_PROSE_HIERARCHY_STATS` `{ words: 0, sentences: 0, paragraphs: 0, sentenceWords: [], paragraphSentences: [] }` otherwise).
      - `mentions`: Evaluates to `EMPTY_FROZEN_ARRAY` (`[]`) as an incoming target (since excluded notes are outside the vault graph), while `mentions -> this` inside an active draft note still resolves outgoing mentions if `this` is a `QueryEligibleNote`.
    - **Uncommitted virtual notes (`newNote` `CreateBlock`s & `@created`):** `prose` resolves from the staged body text (`extractProseHierarchy(stagedBody)`) and `mentions` resolves to `[]`.

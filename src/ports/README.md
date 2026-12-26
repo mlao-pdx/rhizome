@@ -43,10 +43,11 @@ endpoint) so a non-technical user can find and attach it to a bug report,
 and so nothing is transmitted over a network.
 
 The log files are segmented Markdown notes (`<rhizomeFolder>/logs/<epoch>.md`,
-defaulting to `Rhizome/logs/<epoch>.md`) carrying
-`◊Rhizome: { "001": "Do not index or query." }` frontmatter
-so Rhizome's query and indexing processes skip them while users can inspect
-the Markdown table directly in Obsidian.
+defaulting to `Rhizome/logs/<epoch>.md`) written as pure frontmatter-free
+Markdown tables; because `<rhizomeFolder>/` is excluded by folder path from
+Rhizome's query, indexing, and `| content` pipelines (once `Chunk 5.6d`
+retires `◊Rhizome: { "001": ... }` in favor of `RhizomeDoNotIndex`), users can
+inspect the Markdown table directly in Obsidian with zero YAML clutter.
 
 Vault-derived content in a log line must be wrapped in `‼️...‼️` markers
 by the calling code before reaching `log()`; structural information

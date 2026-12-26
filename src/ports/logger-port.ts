@@ -20,11 +20,15 @@
  * Shape, not contract: no implementation lives here.
  *
  * @remarks
+ * (design, 2026-12-26) `<rhizomeFolder>/logs/<epoch>.md` segments drop YAML
+ * frontmatter in `Chunk 5.6d` (`docs/spec/One-time Templates.md` `I005`),
+ * relying strictly on `<rhizomeFolder>/` folder-path exclusion across indexing,
+ * queries, and `| content`.
+ *
  * (design, 2026-11-29) Switched from plain-text `.log` files with guillemet
  * (`«...»`) markers to size-segmented Markdown tables (`<rhizomeFolder>/logs/<epoch>.md`,
- * defaulting to `Rhizome/logs/<epoch>.md`) tagged with
- * `◊Rhizome: \{ "001": "Do not index or query." \}` frontmatter
- * and `‼️...‼️` sensitivity markers. Each log entry renders both a shape-redacted
+ * defaulting to `Rhizome/logs/<epoch>.md`) with `‼️...‼️` sensitivity markers.
+ * Each log entry renders both a shape-redacted
  * `Description` column (with `‼️` markers stripped and sensitive characters
  * masked) and an unredacted `‼️Description‼️` column (preserving `‼️...‼️`
  * markers so the user can either delete the column in Obsidian or spot-redact

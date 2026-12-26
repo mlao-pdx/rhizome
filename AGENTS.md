@@ -183,7 +183,7 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   `.kilo/command/audit-architecture.md`.
 - Diagnostic logging contract for routines (`LoggerPort`, mandatory vs
   optional table columns, `meta.source` naming, `‼️...‼️` sensitivity
-  markers, and `◊Rhizome` frontmatter flags):
+  markers, and frontmatter-free `<rhizomeFolder>/logs/` segments):
   `src/ports/README.md` and `src/ports/logger-port.ts`.
 - Cutting a SemVer release and authoring `CHANGELOG.md` / `README.md`
   release notes: `.kilo/command/release.md`.
