@@ -96,6 +96,41 @@ describe('codeblock-dom-controls', () => {
 				obstacleRects: [rect(108, 206, 48, 24), rect(560, 260, 32, 24)],
 			}),
 		).toEqual({ top: 4, right: 4 });
+
+		// Tall right-edge leaf overlays (e.g., markdown-minimap's .minimap-hitbox spanning the pane height)
+		// shift `right` past the overlay without distorting `top`
+		const minimapHitbox = rect(580, 40, 64, 900);
+		expect(
+			computeTopRightButtonPlacement({
+				hostRect,
+				buttonSize,
+				obstacleRects: [minimapHitbox],
+			}),
+		).toEqual({ top: 4, right: 24 });
+	});
+
+	it('discovers leaf-level .minimap-hitbox overlays inside .view-content and shifts Copy Markdown left of them', () => {
+		const viewContent = new MockElement('div', { cls: 'view-content' });
+		const hitbox = viewContent.createDiv({ cls: 'minimap-hitbox' }) as MockElement & {
+			getBoundingClientRect?: () => BoxRect;
+		};
+		hitbox.getBoundingClientRect = () => rect(636.7, 123.7, 61.3, 33.1);
+		const readingView = viewContent.createDiv({ cls: 'markdown-reading-view' });
+		const elPre = readingView.createDiv({ cls: 'el-pre' });
+		const blockEl = elPre.createDiv({ cls: 'block-language-rhizome' }) as MockElement & {
+			getBoundingClientRect?: () => BoxRect;
+		};
+		blockEl.getBoundingClientRect = () => rect(57.2, 129.0, 598.0, 42.0); // right = 655.2
+
+		const child = new MarkdownRenderChild(blockEl);
+		const btn = appendCopyMarkdownButton(
+			blockEl as unknown as HTMLElement,
+			child as unknown as ObsidianRenderChild,
+			() => '**Items**: item-alpha',
+		) as unknown as MockElement;
+		expect(btn.getCssProp('--rhizome-copy-top')).toBe('4px');
+		expect(btn.getCssProp('--rhizome-copy-right')).toBe('23px');
+		child.unload();
 	});
 
 	it('guards nested rhizome and rhizome-sample blocks inside [data-rhizome-block] and inline output wrappers', async () => {

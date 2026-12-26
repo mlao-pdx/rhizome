@@ -6,7 +6,9 @@ import {
 	COPY_MARKDOWN_FEEDBACK_MS,
 	DEFAULT_COPY_BUTTON_HEIGHT,
 	DEFAULT_COPY_BUTTON_WIDTH,
+	isRightEdgeOverlayObstacleBounds,
 	isWithinTopBandObstacleBounds,
+	LEAF_RIGHT_EDGE_OBSTACLE_SELECTOR,
 	RHIZOME_BLOCK_ATTR,
 	RHIZOME_NESTED_INERT_ATTR,
 	RHIZOME_STANDBY_ATTR,
@@ -108,6 +110,17 @@ export function appendCopyMarkdownButton(
 			typeof queryAllFn === 'function'
 				? Array.from(queryAllFn.call(hoverHost, TOP_RIGHT_OBSTACLE_SELECTOR))
 				: [];
+		const leafRoot =
+			typeof hoverHost.closest === 'function'
+				? hoverHost.closest<HTMLElement>('.view-content')
+				: null;
+		const leafQueryFn = (
+			leafRoot as { querySelectorAll?: (selector: string) => ArrayLike<HTMLElement> } | null
+		)?.querySelectorAll;
+		const leafOverlays =
+			typeof leafQueryFn === 'function'
+				? Array.from(leafQueryFn.call(leafRoot, LEAF_RIGHT_EDGE_OBSTACLE_SELECTOR))
+				: [];
 		const obstacleRects: BoxRect[] = [];
 		for (const cand of candidates) {
 			if (cand === buttonEl || cand.classList?.contains?.('rhizome-copy-markdown-button')) {
@@ -124,10 +137,28 @@ export function appendCopyMarkdownButton(
 			}
 			obstacleRects.push(r);
 		}
+		const rightEdgeOverlayRects: BoxRect[] = [];
+		for (const overlay of leafOverlays) {
+			if (typeof overlay.getBoundingClientRect !== 'function') continue;
+			const r = overlay.getBoundingClientRect();
+			if (!isRightEdgeOverlayObstacleBounds(r, hostRect)) continue;
+			if (ownerWin?.getComputedStyle) {
+				const st = ownerWin.getComputedStyle(overlay);
+				if (
+					st.display === 'none' ||
+					st.visibility === 'hidden' ||
+					st.pointerEvents === 'none'
+				) {
+					continue;
+				}
+			}
+			rightEdgeOverlayRects.push(r);
+		}
 		const placement = computeTopRightButtonPlacement({
 			hostRect,
 			buttonSize: { width: btnRect.width, height: btnRect.height },
 			obstacleRects,
+			rightEdgeOverlayRects,
 		});
 		if (typeof buttonEl.setCssProps === 'function') {
 			buttonEl.setCssProps({

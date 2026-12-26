@@ -22,6 +22,9 @@ export const COPY_MARKDOWN_FEEDBACK_MS = 1_500;
 export const TOP_RIGHT_OBSTACLE_SELECTOR =
 	'.edit-block-button, .copy-code-button, button, .clickable-icon, [role="button"], .rhizome-codeblock-capability-pill';
 
+/** Selector matching leaf-level right-gutter interactive overlays inside `.view-content`. */
+export const LEAF_RIGHT_EDGE_OBSTACLE_SELECTOR = '.minimap-hitbox';
+
 export const DEFAULT_COPY_BUTTON_WIDTH = 28;
 export const DEFAULT_COPY_BUTTON_HEIGHT = 24;
 export const DEFAULT_CAPABILITY_ICON_SLOT_WIDTH = 20;
@@ -57,18 +60,34 @@ export function isWithinTopBandObstacleBounds(rect: BoxRect, hostTop: number): b
 	);
 }
 
+/** Checks whether `rect` is a tall or right-gutter overlay intersecting the codeblock's top band. */
+export function isRightEdgeOverlayObstacleBounds(rect: BoxRect, hostRect: BoxRect): boolean {
+	return (
+		rect.width > 0 &&
+		rect.height > 0 &&
+		rect.width <= 220 &&
+		rect.left > hostRect.left &&
+		rect.left < hostRect.right &&
+		rect.right >= hostRect.right - 24 &&
+		rect.top <= hostRect.top + 36 &&
+		rect.bottom >= hostRect.top
+	);
+}
+
 /**
  * Computes collision-free physical `top` and `right` offsets for `.rhizome-copy-markdown-button`
- * by sweeping leftward past any visible top-right icons inside `hostRect`.
+ * by sweeping leftward past any visible top-right icons or right-gutter overlays inside `hostRect`.
  */
 export function computeTopRightButtonPlacement(params: {
 	readonly hostRect: BoxRect;
 	readonly buttonSize: { readonly width: number; readonly height: number };
 	readonly obstacleRects: readonly BoxRect[];
+	readonly rightEdgeOverlayRects?: readonly BoxRect[] | undefined;
 	readonly baseInset?: number | undefined;
 	readonly gap?: number | undefined;
 }): TopRightButtonPlacement {
 	const { hostRect, obstacleRects } = params;
+	const rightEdgeOverlayRects = params.rightEdgeOverlayRects ?? [];
 	const baseInset = params.baseInset ?? DEFAULT_BASE_INSET;
 	const gap = params.gap ?? DEFAULT_ICON_GAP;
 	const btnWidth =
@@ -79,7 +98,7 @@ export function computeTopRightButtonPlacement(params: {
 		return { top: baseInset, right: baseInset };
 	}
 
-	const topObstacles = obstacleRects
+	const topIconObstacles = obstacleRects
 		.filter(
 			(r) =>
 				isWithinTopBandObstacleBounds(r, hostRect.top) &&
@@ -88,16 +107,26 @@ export function computeTopRightButtonPlacement(params: {
 		)
 		.sort((a, b) => b.right - a.right);
 
-	const rightmost = topObstacles[0];
+	const rightmost = topIconObstacles[0];
 	const top =
 		rightmost !== undefined && hostRect.right - rightmost.right <= 24
 			? Math.max(0, Math.round(rightmost.top - hostRect.top))
 			: baseInset;
 
+	const sweepObstacles = [
+		...topIconObstacles,
+		...obstacleRects.filter(
+			(r) =>
+				!isWithinTopBandObstacleBounds(r, hostRect.top) &&
+				isRightEdgeOverlayObstacleBounds(r, hostRect),
+		),
+		...rightEdgeOverlayRects.filter((r) => isRightEdgeOverlayObstacleBounds(r, hostRect)),
+	].sort((a, b) => b.right - a.right);
+
 	let right = baseInset;
 	const candTop = hostRect.top + top;
 	const candBottom = candTop + btnHeight;
-	for (const obs of topObstacles) {
+	for (const obs of sweepObstacles) {
 		const candRight = hostRect.right - right;
 		const candLeft = candRight - btnWidth;
 		if (
