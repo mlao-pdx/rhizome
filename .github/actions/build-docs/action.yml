@@ -28,7 +28,7 @@ runs:
           site/llms.txt \
           site/llms-full.txt \
           site/ai-guide/index.md \
-          site/reference/filter-syntax/index.md \
+          site/reference/query-syntax/index.md \
           site/explanation/missing-and-invalid-values/index.md
         do
           if [ ! -s "$required_file" ]; then

@@ -17,6 +17,13 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs', 'user');
 const ZENSICAL_TOML_PATH = path.join(REPO_ROOT, 'zensical.toml');
+const BUILD_DOCS_ACTION_PATH = path.join(
+	REPO_ROOT,
+	'.github',
+	'actions',
+	'build-docs',
+	'action.yml',
+);
 const README_PATH = path.join(REPO_ROOT, 'README.md');
 const PACKAGE_JSON_PATH = path.join(REPO_ROOT, 'package.json');
 const REF_TIME_MS = Date.UTC(2026, 11, 17, 12, 0, 0);
@@ -248,9 +255,28 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 		).sort();
 		expect(navPaths).toEqual(docFiles);
 
+		const docFilesSet = new Set(docFiles);
+		const buildDocsActionRaw = fs.readFileSync(BUILD_DOCS_ACTION_PATH, 'utf8');
+		const actionTwinPaths = Array.from(
+			buildDocsActionRaw.matchAll(/\bsite\/([a-z0-9/-]+\.md)\b/g),
+			(m) => m[1]!,
+		);
+		expect(actionTwinPaths.length).toBeGreaterThanOrEqual(4);
+		for (const twinRel of actionTwinPaths) {
+			const sourceDoc =
+				twinRel === 'index.md'
+					? 'index.md'
+					: twinRel.endsWith('/index.md')
+						? `${twinRel.slice(0, -'/index.md'.length)}.md`
+						: twinRel;
+			expect(
+				docFilesSet.has(sourceDoc),
+				`.github/actions/build-docs/action.yml checks "site/${twinRel}", but docs/user/${sourceDoc} does not exist`,
+			).toBe(true);
+		}
+
 		// Catch case-only Git index drift on case-insensitive macOS filesystems before Linux CI runs
 		if (fs.existsSync(path.join(REPO_ROOT, '.git'))) {
-			const docFilesSet = new Set(docFiles);
 			const tracked = execFileSync(
 				'git',
 				['-c', 'core.quotepath=false', 'ls-files', '--cached', '--', 'docs/user'],
