@@ -97,6 +97,7 @@ Fetch only the pages relevant to the user's question (every page has a clean Mar
 
 ### Reference pages
 
+- [`reference/hints-and-tips.md`](reference/hints-and-tips.md) — Short Q&A snippets for common snags (nested record creation via dotted `as` paths, `[object Object]` vs. `| json`, `{%- ... -%}` blank-line trimming, spaced `+`/`-`, parenthesized filter arguments, `.status ?!= "done"`, `file.created in @today`, `\|` inside Markdown table cells, and `%%...%%` inline property boundaries).
 - [`reference/note-and-collection-fields.md`](reference/note-and-collection-fields.md) — `file.*` fields (`file.nnOrder` custom Notebook Navigator note order and manuscript assembly), `prose.*` word/sentence/paragraph counts and pacing (`prose.sentenceWords`, `prose.paragraphSentences`), built-in collections (`tags`, `tasks`, `headings`, `links`, `backlinks`, unlinked `mentions`), `20` task item fields, and `.prop` / `.(...)` selectors.
 - [`reference/query-syntax.md`](reference/query-syntax.md) — Boolean logic, comparisons, date/duration math, `is missing` / `is null` / `is invalid`, `{ ... }` collection blocks, `->` / `<-` link hops, and `search(...)`.
 - [`reference/sets-and-intervals.md`](reference/sets-and-intervals.md) — `[...]` list literals, `a..b` numeric and date ranges, and `in`, `contains`, `overlaps`, and `==` rules.

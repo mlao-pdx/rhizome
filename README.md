@@ -2,6 +2,9 @@
 
 Index frontmatter and inline properties, query notes across messy vaults, and generate or update Markdown from templates in Obsidian.
 
+> [!IMPORTANT]
+> **Pre-1.0 release (`0.x`):** Rhizome is in pre-release to flush out bugs and significant quality-of-life refinements in the query and template language before `1.0.0`. Breaking syntax changes, while few, can occur between `0.x` releases without prior notice—your Markdown notes on disk remain standard, untouched plain text.
+
 <!-- release-summary:start -->
 
 > **Latest release (0.4.0):** Adds codeblock and inline-expression typing aids, three block-authoring commands, one-click editor quick fixes for common query and template mistakes, and a restructured user guide covering filter pipelines and codeblock workflows. See [CHANGELOG.md](CHANGELOG.md) for full details.
@@ -49,7 +52,7 @@ Prerequisites: Obsidian `1.15.1` or newer with **Rhizome** enabled under **Setti
 
 Full end-user documentation is published on the [Rhizome documentation site](https://mlao-pdx.github.io/rhizome/):
 
-- **[Reference](https://mlao-pdx.github.io/rhizome/reference/query-syntax/)** — Complete syntax tables and self-contained copyable examples for queries, codeblocks, inline `◊` expressions, template tags and filter pipelines, inline properties, classifiers, commands, settings, and the [glossary](https://mlao-pdx.github.io/rhizome/reference/glossary/).
+- **[Reference](https://mlao-pdx.github.io/rhizome/reference/query-syntax/)** — Complete syntax tables and self-contained copyable examples for queries, codeblocks, inline `◊` expressions, template tags and filter pipelines, inline properties, classifiers, commands, settings, [hints and tips](https://mlao-pdx.github.io/rhizome/reference/hints-and-tips/), and the [glossary](https://mlao-pdx.github.io/rhizome/reference/glossary/).
 - **[Concept explanations](https://mlao-pdx.github.io/rhizome/explanation/select-vs-shape/)** — How queries and filter pipelines fit together, how live codeblocks and one-time templates share one language, why missing and invalid properties stay out of `!=` and `not`, and how range-based forecasting works.
 - **[Build with AI](https://mlao-pdx.github.io/rhizome/ai-guide/)** — Version-matched AI authoring guide, [`llms.txt`](https://mlao-pdx.github.io/rhizome/llms.txt) / `.md` documentation twins, and pre-filled Duck.ai links for generating or converting queries and templates.
 
@@ -70,9 +73,9 @@ Full end-user documentation is published on the [Rhizome documentation site](htt
 Report bugs or propose features on [GitHub Issues](https://github.com/mlao-pdx/rhizome/issues).
 
 - **Pull requests are not accepted.** Rhizome is maintained solo to keep its language semantics and architecture cohesive. Bug reports with minimal vault reproductions are very welcome.
-- **Opinionated feature bar:** Feature requests are welcome, with the forewarning that Rhizome is deliberately opinionated. Proposals must fit our [Design principles](docs/principles.md) and [Language principles](docs/language-principles.md) cleanly—in particular _Language over configuration_: Rhizome avoids adding settings toggles when behavior can be expressed directly in the query or template language.
+- **Opinionated feature threshold:** Feature requests are welcome, with the forewarning that Rhizome is deliberately opinionated. Proposals must fit our [Design principles](docs/principles.md) and [Language principles](docs/language-principles.md) cleanly—in particular _Language over configuration_: Rhizome avoids adding settings toggles when behavior can be expressed directly in the query or template language.
 
-I make Rhizome available in the hope that it’s useful to others. I intend for it to remain local-only and will work to address security issues and bugs reported to me. Rhizome is a personal project, maintained without a commitment to accept contributions or implement feature requests.
+I make Rhizome available in the hope that it’s useful to others. Rhizome is a personal project to help me with long-form fiction writing and self-publishing. It is maintained without a commitment to accept contributions or implement feature requests. I intend for it to remain local-only and will work to address security issues and bugs reported.
 
 ## License
 
@@ -80,4 +83,6 @@ MIT — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.
 
 ## Credits
 
-Originally scaffolded from [obsidian-sample-plugin](https://github.com/obsidianmd/obsidian-sample-plugin) (0BSD).
+- Optional custom note-order (`file.nnOrder`) and folder-selection integration with [Notebook Navigator](https://obsidian.md/plugins?id=notebook-navigator).
+- Inspired by ideas pioneered in [Dataview](https://obsidian.md/plugins?id=dataview), [Templater](https://obsidian.md/plugins?id=templater-obsidian), [Tasks](https://obsidian.md/plugins?id=obsidian-tasks-plugin), [QuickAdd](https://obsidian.md/plugins?id=quickadd), and Obsidian's built-in [Daily notes](https://help.obsidian.md/plugins/daily-notes) core plugin.
+- Originally scaffolded from [obsidian-sample-plugin](https://github.com/obsidianmd/obsidian-sample-plugin) (0BSD).

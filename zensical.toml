@@ -11,6 +11,7 @@ nav = [
   { "Home" = "index.md" },
   { "Build with AI" = "ai-guide.md" },
   { "Reference" = [
+    { "Hints and tips" = "reference/hints-and-tips.md" },
     { "Glossary" = "reference/glossary.md" },
     { "Inline properties" = "reference/inline-properties.md" },
     { "Inline property editing and sidebar" = "reference/inline-property-editing-and-sidebar.md" },

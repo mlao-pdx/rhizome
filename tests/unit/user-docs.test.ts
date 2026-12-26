@@ -193,16 +193,25 @@ function extractMarkdownExampleContainers(
 	return containers;
 }
 
-function extractConcreteInlineExpressions(markdown: string): string[] {
-	const spans: string[] = [];
+interface ExtractedInlineDocSpan {
+	readonly interior: string;
+	readonly unescapeTablePipes: boolean;
+}
+
+function extractConcreteInlineExpressions(markdown: string): ExtractedInlineDocSpan[] {
+	const spans: ExtractedInlineDocSpan[] = [];
 	const codeSpanRe = /`([^`\r\n]+)`/g;
 	for (const container of extractMarkdownExampleContainers(markdown)) {
-		let m: RegExpExecArray | null;
-		while ((m = codeSpanRe.exec(container.text)) !== null) {
-			const interior = m[1]!;
-			if (!interior.startsWith('◊ ')) continue;
-			if (interior.includes('...') || /<[a-zA-Z][^>]*>/.test(interior)) continue;
-			spans.push(interior);
+		for (const line of container.text.split(/\r?\n/)) {
+			const isTableRow = /^[ \t]{0,3}\|.*\|[ \t]*$/.test(line);
+			codeSpanRe.lastIndex = 0;
+			let m: RegExpExecArray | null;
+			while ((m = codeSpanRe.exec(line)) !== null) {
+				const interior = m[1]!;
+				if (!interior.startsWith('◊ ')) continue;
+				if (interior.includes('...') || /<[a-zA-Z][^>]*>/.test(interior)) continue;
+				spans.push({ interior, unescapeTablePipes: isTableRow });
+			}
 		}
 	}
 	return spans;
@@ -596,8 +605,11 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 				}
 			}
 
-			for (const interior of extractConcreteInlineExpressions(raw)) {
-				const analysis = analyzeInlineRhizomeSpan(interior);
+			for (const { interior, unescapeTablePipes } of extractConcreteInlineExpressions(raw)) {
+				const analysis = analyzeInlineRhizomeSpan(
+					interior,
+					unescapeTablePipes ? { unescapeTablePipes: true } : undefined,
+				);
 				const errors = analysis.diagnostics.filter((d) => d.severity === 'error');
 				expect(
 					errors,

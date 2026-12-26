@@ -81,6 +81,7 @@ End users are Obsidian writers, researchers, and PKM builders—not compilers or
   - Use **sentence case** for all headings (`#`, `##`, `###`) and `zensical.toml` `nav` labels, preserving capitalization only for proper nouns (`Obsidian`, `Markdown`, `Dataview`, `Templater`, `QuickAdd`, `Notebook Navigator`, `Lucide`, `Vellum`, `Duck.ai`, `GitHub`, `Rhizome`, `AI`, `CMoS`).
 - **UI labels:** Use exact in-app UI labels in **bold**, with arrow navigation: **Settings → Community plugins**, **Settings → Rhizome → Rebuild index**. Prefer "select" for UI interactions.
 - **Code formatting:** Format literal input, commands, property names, tags, folder paths, and Rhizome syntax in inline code: `due`, `#project/active`, `Projects/`, `` `◊ @today` ``.
+- **Non-shadowing example variable names:** Never name local example variables (`{% assign %}`, `{% for %}`, `{% mock %}`, `{% query <name> %}`, or `as` aliases) after Rhizome tags, filters, or built-in collections (`list`, `table`, `group`, `tree`, `sort`, `map`, `date`, `number`, `duration`, `icon`, `json`, `heading`, `callout`, `target`, `prompt`, `render`, `layout`, `tags`, `tasks`, `links`, `headings`). Use clear value or domain nouns instead (`items`, `entries`, `milestones`, `projects`, `scenes`, `obj`, `meta`, `total`, `reviewDate`).
 
 ## Markdown dialect (`docs/user/**` vs. `README.md`)
 
