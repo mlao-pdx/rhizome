@@ -1,11 +1,11 @@
-# Rhizome Hubbard Uncertainty Engine (`~...~`, `| estimate`, `| choose`, `| plot`, `| drivers`): Specification
+# Rhizome Hubbard Uncertainty Engine (`~...~`, `| estimate`, `| spawn`, `| draw`, `| choose`, `| plot`, `| fan`, `| drivers`): Specification
 
 ## 1. Terminology & Scope
 
 Obsidian terms such as note, frontmatter, tag, callout, and vault are assumed to be understood. Syntax elements used in Rhizome are written as `inline code`. Defined domain terms are written in plain text using CamelCase. Throughout this specification, **codeblock** (`CodeblockId`, `codeblockIndex`, cross-codeblock exports) refers strictly to a fenced `rhizome` or `rhizome-sample` executable template unit—never to an Obsidian Markdown paragraph/list block or `^block-id` anchor.
 
 - **UncertainSpec** is the immutable, clock-independent `48`-byte parametric descriptor stored at rest in `NormalizedDocumentCache` for static `~...~` property occurrences (`{ domain, min, low, likely, high, max, trueLow, trueHigh, v, w, mean, variance }`), holding zero sample arrays at rest.
-- **UncertainNumber** is a lifted `N = 2,000`-scenario finite floating-point distribution (`Float64Array(2000)`) paired with its lightweight provenance leaf map (up to `64` top-variance leaf descriptors `{ seedTuple, specOrRef, link, approxVariance }` at `~64` bytes each, `<= 4 KB`) and optional formatting metadata (proportion `%` hint).
+- **UncertainNumber** is a lifted `N = 2,000`-scenario finite floating-point distribution (`Float64Array(2000)`) paired with its lightweight provenance leaf map (up to `64` top-variance leaf descriptors `{ seedTuple, specOrRef, link, approxVariance, numberFormat? }` at `~64` bytes each, `<= 4 KB`) and optional formatting metadata (proportion `%` hint and attached `UncertainNumberFormatDescriptor`).
 - **UncertainDuration** is a lifted `N = 2,000`-scenario signed timespan distribution (`Float64Array(2000)` in `day` integer calendar days when all inputs have calendar grain, or UTC `ms` when any input has clock grain) paired with lightweight leaf provenance descriptors.
 - **UncertainNumericInterval** is a lifted `N = 2,000`-scenario closed numeric interval distribution (`[start[i], end[i]]` with `start[i] <= end[i]` for every scenario `i`), generalized from deterministic `NumericIntervalDrop` (`1..10`).
 - **UncertainTemporalInterval** is a lifted `N = 2,000`-scenario half-open temporal window distribution (`[startMs[i], endMs[i])` in active `@tz` / `timeZone` with strict `startMs[i] < endMs[i]` and tracked temporal grain), generalized from deterministic `TemporalDrop`.
@@ -18,9 +18,9 @@ Obsidian terms such as note, frontmatter, tag, callout, and vault are assumed to
 To keep Rhizome focused on calibrated epistemic estimation and vault-native planning without settings sprawl or gaming-specific DSLs:
 
 1. **No dice or procedural-generation micro-language:** No `"4d6kh3"` string syntax, no `| dice` or `| roll` filters, no `{% seed %}` tag, and no `rhizome:reroll-random-seeds` command.
-2. **No manual correlation matrices:** No `correlate(a, b, r)` coefficient knobs. Statistical independence vs. shared-driver coupling is expressed structurally in the Rhizome language (distinct `~...~` occurrences shuffle independently; reusing an assigned variable or imported export shares the exact `2,000`-scenario vector).
+2. **No manual correlation matrices:** No `correlate(a, b, r)` coefficient knobs. Statistical independence vs. shared-driver coupling is expressed structurally in the Rhizome language (distinct `~...~` occurrences and `| spawn` invocations shuffle independently; reusing an assigned variable or imported export shares the exact `2,000`-scenario vector).
 3. **No custom risk-aversion or multi-attribute utility tables:** Sensitivity analysis uses domain-neutral rank-correlation variance share (`rho^2`), conditional outcome swing, and optional linear scenario comparison against an explicit `versus:` alternative (`EVPI` / `EVPPI` in the target's native number, duration, or date-saving units), without requiring subjective utility curves or dollar conversion tables.
-4. **Zero new plugin settings toggles:** All thresholds (`>= 90%`), priors (`| default: ~...~`), and visual projections (`| plot`, `| drivers`) are expressed directly in Rhizome syntax (`docs/principles.md` Principle #9).
+4. **Zero new plugin settings toggles:** All thresholds (`>= 90%`), priors (`| default: ~...~`), independent spawning (`| spawn`), concrete random picks (`| draw`), and visual/explanatory projections (`| plot`, `| drivers`, `explain: true`) are expressed directly in Rhizome syntax (`docs/principles.md` Principle #9).
 
 ---
 
@@ -163,8 +163,9 @@ To preserve Latin-Hypercube / stratified precision ($O(1/N)$ integration error i
    - **Pure value-space math vs. conservative `isPercent` badge hint:** All arithmetic and scalar math filters (`| round`, `| floor`, `| ceil`, `| abs`, `| clamp`) operate strictly in raw numerical value space (`%` = `/ 100`, with no `+2` precision offset on `isPercent`), preserving `Lifting Law` equivalence between crisp and uncertain values. `isPercent` is propagated conservatively across arithmetic—retained (`true`) on `Pct ± Pct`, unit-whole/identity `0`/`±1` additions/subtractions (`1 + Pct`, `1 - Pct`, `Pct ± 1`, `0 ± Pct`), `Pct * Pct`, and `Pct / NonPct` (including crisp `<N>%` literals), and cleared (`false`) on `NonPct * Pct` (e.g. `1000 * ~10%, 50%~` $\to$ `100 .. 500` and `1000 * (1 + ~10%, 50%~)` $\to$ `1100 .. 1500`), `|N| > 1` `NonPct ± Pct`, `Pct / Pct`, and `NonPct / Pct`.
    - **Quantized quantiles, `| number` sparkline formatting, & `UncertainNumericInterval` lifting:** `| round [: prec]`, `| floor`, and `| ceil` record `quantumPrecision` on the returned `UncertainNumber` / `UncertainNumericInterval` so `.p5`, `.p10`, `.p25`, `.p50`, `.p75`, `.p80`, `.p90`, `.p95`, `.low`, `.high`, and `.spread` snap to the rounding quantum without `.95`/`.05` linear-interpolation artifacts while `.mean` remains the exact Kahan floating-point mean, and `measureWallPcts` in `uncertain-sketch.ts` applies `computeUncertainKde`'s discrete-run guard (`avgRun * 2.2`) so quantized distributions do not fabricate clamping-wall spikes in one-time sketches. Piping an `UncertainNumber` or `UncertainNumericInterval` through `| number` attaches an `UncertainNumberFormatDescriptor` onto a cloned Drop—formatting the number labels inside `.rhizome-dist` sparkline badges, `| plot` charts, and one-time `` `◊ "<sketch>" | dist: "number" | number: ...` `` code spans without stripping the sparkline, and defaulting `style` to `"percent"` when `isPercent === true` and `style:` / `currency:` are omitted.
    - **Non-blocking calculator-footgun lint (`WARN_PERCENT_ADDITION`):** Pass 1 emits a non-blocking `warning` whenever binary `+` or `-` directly combines a percent literal (`<N>%` or `~...%~`) with a non-percent number literal of magnitude `|N| > 1` (e.g. `1000 + ~10%, 50%~` or `~10%, 50%~ - 1234`), hinting `N * (1 ± %)` while leaving `0` and `±1` idioms (`1 + %`, `1 - %`) warning-free.
-2. **Total-function `lhs..rhs` interval construction (`NumericIntervalDrop` & `UncertainNumericInterval` / `UncertainTemporalInterval`):**
-   - Crisp `NumericIntervalDrop` (`1..10`, `-5..5`, `1.5..4.5`) represents closed numeric intervals `[start, end]` (`start <= end`), implementing `[Symbol.iterator]()` when both endpoints are safe integers so `{% for i in (1..10) %}` remains 100% backward-compatible while participating in Rhizome's unified `{==, in, contains, overlaps}` interval algebra (`1..10 == 1..10` $\to$ `true`, `5 in 1..10` $\to$ `true`, `2..8 in 1..10` $\to$ `true`, `1..5 overlaps 5..10` $\to$ `true`).
+2. **Total-function `lhs..rhs` interval construction & first-class integer sequence parity (`NumericIntervalDrop` & `UncertainNumericInterval` / `UncertainTemporalInterval`):**
+   - Crisp `NumericIntervalDrop` (`1..10`, `-5..5`, `1.5..4.5`) represents closed numeric intervals `[start, end]` (`start <= end`), participating in Rhizome's unified `{==, in, contains, overlaps}` interval algebra (`1..10 == 1..10` $\to$ `true`, `5 in 1..10` $\to$ `true`, `2..8 in 1..10` $\to$ `true`, `1..5 overlaps 5..10` $\to$ `true`).
+   - **First-class integer sequence parity across all collection & reducer filters (`unwrapCollectionInput`):** Whenever both endpoints of a `NumericIntervalDrop` are safe integers (`Number.isSafeInteger(low) && Number.isSafeInteger(high)`) and `high - low + 1 <= MAX_RANGE_STEPS` (`10,000`), `NumericIntervalDrop` behaves identically to `[low, low + 1, ..., high]` across **`{% for %}`** and **every** collection, sequence, and aggregation filter: `map`, `pick`, `where`, `reject`, `has`, `unique`, `window`, `sort`, `group`, `cumulative`, `pivot`, `sum`, `avg`, `min`, `max`, `size`, `first`, `last`, `reverse`, `slice`, `concat`, `list`, `sentence`, `spawn`, and `draw` (binding `@item` to each integer `low..high` and `@index` to `0..count-1` with `@prev`/`@next` neighbors intact). Non-integer `NumericIntervalDrop`s (`1.5..4.5`) remain scalar interval values (`min`/`max` return `1.5`/`4.5`; passing `1.5..4.5` to sequence-only filters or `{% for %}` throws an actionable diagnostic instructing the author to use integer endpoints or `~1.5|1.5, 4.5|4.5~` for a continuous bounded range).
    - When either endpoint of `lhs..rhs` is uncertain:
      - **Fast path:** Check whether `lhs[i] <= rhs[i]` (numeric) or `lhs.start[i] < rhs.end[i]` (temporal) holds for all `i = 0..1999`. If so, pair `(lhs[i], rhs[i])` directly in $O(N)$ preserving full scenario correlation.
      - **Conditioned triangle fallback (`0 < totalValid < N^2`):** Sort `lhs` (`L_sorted`) and `rhs` (`R_sorted`) in $O(N \log N)$, count valid pairs $c_a = |\{b : R_{\text{sorted}}[b] \ge L_{\text{sorted}}[a]\}|$ (strict $>$ for temporal) via a single $O(N)$ two-pointer sweep, let $\text{totalValid} = \sum_a c_a$, draw `2,000` stratified conditioned pairs across $[0, \text{totalValid})$ via binary search on cumulative counts, and permute them using the operator's deterministic PRNG stream.
@@ -203,7 +204,7 @@ To preserve Latin-Hypercube / stratified precision ($O(1/N)$ integration error i
 
 ---
 
-## 4. Template Drops, Reducers, `| estimate`, `| choose:`, & `RhizomeIfTag`
+## 4. Template Drops, Reducers, `| estimate`, `| spawn`, `| draw`, `| choose:`, & `RhizomeIfTag`
 
 ### 4.1 Uncertain Drop Accessors
 
@@ -274,6 +275,44 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
      `styles.css` styles `.callout[data-callout="uncertain"][data-callout-metadata="true"]` with `--callout-icon: lucide-check` and `--callout-color: var(--color-green-rgb)`, and `.callout[data-callout="uncertain"][data-callout-metadata="false"]` with `--callout-icon: lucide-x` and `--callout-color: var(--color-orange-rgb)` (matching `.rhizome-cmp` pass/fail check and cross geometry while reserving error red strictly for syntax/runtime diagnostics). Any inner `{% cursor %}` UTF-16 offsets inside an active branch in one-time mode shift by the exact callout header length plus `+2` per non-empty body line (`+1` per blank `>` line), matching `{% callout %}`.
    - **Mid-line or GFM table-cell context:** Emits a single-line, `\n`-free, `|`-safe `<span class="rhizome-uncertain-inline">...</span>` split pill in reactive mode (`isReactive === true`, pairing each `<pct>%` badge with a `12×12` Lucide `check` SVG when `share >= 0.50` or `x` SVG when `< 0.50`), or a canonical `` `◊ ... | choose: "...", "..."` `` code span in one-time mode (`isReactive === false`, with `docs/spec/Template Syntax.md` §3.3's scanner-backed output finalizer automatically escaping unescaped `|` $\to$ `\|` when placed on a GFM table row outside fenced code blocks).
 
+### 4.6 Independent Epistemic Spawning (`| spawn`) & Concrete Random Picking (`| draw`)
+
+```liquid
+{{ <SourceExpr> | spawn [: <CountExpr>] }}
+{{ <SourceExpr> | draw [: <CountExpr>, replace: <BoolExpr>] }}
+```
+
+1. **Vocabulary & semantic orthogonality (`| spawn` = independent `Uncertain` instance(s); `| draw` = concrete array pick(s)):**
+   - **`| spawn`** stays strictly inside Rhizome's deterministic `N = 2,000`-scenario QMC domain (`SplitMix64(xxhash64(seedTuple))`, zero wall-clock or nondeterministic calls):
+     - Without `<CountExpr>` (`{{ x | spawn }}`), spawns **1** fresh statistically independent `Uncertain` Drop from `<SourceExpr>` shuffled via `nextUncertainLocalOrInlineSeed(ctx, filterAstIdentity)` (`hitCount++` on each evaluation inside `{% for %}` or `(1..M) | map:`), allowing named variables (`{% assign ~5%, 8%, 12%~ as annualReturn %}`) and `@import`ed distributions to spawn independent realizations without triggering the `N * x` Clone Trap.
+     - With `<CountExpr>` (`{{ x | spawn: N }}`), evaluates finite integer $N \in [0, 10000]$ (`MAX_RANGE_STEPS`; rejecting `Uncertain` or non-integer counts in Pass 1 / Pass 2 with an actionable hint), returning `[]` when $N = 0$ (or when `<SourceExpr>` is vacuous) and an `Array(N)` of $N$ mutually independent `Uncertain` spawns (`hitCount = 0 .. N-1` sharing the `| spawn` AST site key so `| drivers` groups the portfolio as **`[[Note|<name> (N independent items)]]`** with `items = N`).
+   - **`| draw`** picks concrete element(s) uniformly at random from `<SourceExpr>`—treating any `Uncertain*` Drop directly as its underlying `2,000`-element scenario array (`sampleAt(idx)`), any safe-integer `NumericIntervalDrop` `a..b` as `[a, a + 1, ..., b]`, any `Array` as a shallow positional list, and any non-null scalar `x` as a `1`-element list `[x]`:
+     - **With vs. without replacement (`replace: <BoolExpr>`, default `true`):**
+       - When `<CountExpr>` is omitted (`{{ x | draw }}`), picks `1` element uniformly at random (`replace:` has no effect on a single pick, though non-boolean `replace:` values still validate cleanly).
+       - When `<CountExpr>` ($N \in [0, 10000]$) is supplied with `replace: true` (default), returns `Array(N)` of $N$ independent uniform picks **with replacement** (`[]` when $N = 0$ or when the source pool is empty).
+       - When `<CountExpr>` ($N \ge 1$) is supplied with `replace: false`, picks $M = \min(N, L)$ distinct indices **without replacement** from the $L$-element pool via partial cryptographic Fisher–Yates shuffle (`items | draw: (items | size), replace: false` performs an unbiased full shuffle; when $N > L$ and $L > 0$, clamps gracefully to all $L$ available items in random order and emits a non-blocking `Things to Check` notice in `rhizome-sample` noting that `Count` exceeded available items).
+     - **Shallow pick, `null`-slot preservation, & explicit rounding:**
+       - **Shallow pick:** On an `Array` (`[10, ~20, 30~, "note"]`), `| draw` returns the chosen slot's value directly as stored without recursively collapsing nested `Uncertain` Drops or arrays.
+       - **`null` slots preserved; top-level vacuous short-circuit:** Top-level `null` / `undefined` / `[]` (`null | draw` or `[] | draw`) has pool length `0` and returns `null` (`[]` when `<CountExpr>` is given), whereas `null` elements _inside_ a non-empty array (`[10, null, 20] | draw`) are valid slots with full `1/L` probability.
+       - **Unrounded raw scenarios:** Drawing from an `Uncertain*` Drop returns exact `sampleAt(idx)` (`Float64Array` element snapped only if `quantumPrecision !== null` on `UncertainNumber`, `DurationDrop` in `day` or `ms` on `UncertainDuration`, `TemporalDrop` on `UncertainTemporalInterval`, `NumericIntervalDrop` on `UncertainNumericInterval`, or `boolean` on `UncertainBoolean`); rounding/formatting remains strictly under the author's control (`{{ ~10, 20~ | draw | round: 2 }}`).
+2. **Input behavior matrix across `| spawn` and `| draw`:**
+
+   | `<SourceExpr>` Input                                                            | `\| spawn` (`0` pos args)                                                                                                                                                                | `\| spawn: N` ($N \ge 1$)                                                                      | `\| draw` (`0` pos args)                                                                   | `\| draw: N [, replace: true\|false]` ($N \ge 1$)                                                                   |
+   | :------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+   | **`Uncertain*` Drop** (`~8, 12, 20~`, `chapterWords`, `~75%~`)                  | `1` fresh independent QMC shuffle of `<SourceExpr>` (`hitCount++`, preserving formatting & leaf provenance)                                                                              | `Array(N)` of $N$ independent QMC shuffles (`items: N` in `\| drivers`)                        | `1` concrete CSPRNG pick `sampleAt(i)` from its `2,000` scenarios                          | `Array(N)` with replacement, or `Array(min(N, 2000))` distinct scenario picks when `replace: false`                 |
+   | **Safe-Integer `NumericIntervalDrop` `a..b`** (`1..12`, `1..100`)               | Discrete uniform `UncertainNumber` over `{a, ..., b}` (`quantumPrecision: 0`, stratified QMC shuffle)                                                                                    | `Array(N)` of $N$ independent discrete uniform `UncertainNumber`s (`items: N` in `\| drivers`) | `1` unbiased CSPRNG integer in `[a, b]`                                                    | `Array(N)` integers in `[a, b]`, or `Array(min(N, b - a + 1))` distinct integers when `replace: false`              |
+   | **Non-Integer `NumericIntervalDrop` `1.5..4.5`**                                | Pass-2 error with hint: `Use '~1.5\|1.5, 4.5\|4.5~' for a continuous bounded range, or integer endpoints '1..5'.`                                                                        | Same actionable error + hint                                                                   | Same actionable error + hint                                                               | Same actionable error + hint                                                                                        |
+   | **Non-Empty `Array` `[x_0, ..., x_{L-1}]`**                                     | **Empirical Bootstrap** across non-vacuous quantitative/boolean elements (`string[]` / `VaultQueryMatch[]` / nested `[[...]]` fail closed to `null` with actionable `\| map:` / 2D hint) | `Array(N)` of $N$ independent bootstrap `Uncertain` Drops (`items: N` in `\| drivers`)         | Shallow uniform CSPRNG pick `arr[m]` across all $L$ slots (including `null`s)              | `Array(N)` shallow picks with replacement, or `Array(min(N, L))` distinct-index shallow picks when `replace: false` |
+   | **Crisp Non-Null Scalar** (`42`, `"hi"`, `5d`, `2027-03-15`, `true`, `{}`)      | `<SourceExpr>` unchanged (**Lifting Law**)                                                                                                                                               | `Array(N)` `[x, ..., x]` (`150 \| spawn: 12 \| sum == 1800`)                                   | `<SourceExpr>` unchanged (`1`-element pool `[x]`)                                          | `Array(N)` `[x, ..., x]` when `replace: true`; `[x]` (`min(N, 1)`) when `replace: false`                            |
+   | **Top-Level Vacuous / Empty** (`null`, `undefined`, `[]`; plus `""` on `spawn`) | `null`                                                                                                                                                                                   | `[]`                                                                                           | `null` (`"" \| draw` treats `""` as scalar `""`; `null` / `undefined` / `[]` $\to$ `null`) | `[]` (`"" \| draw: N` treats `""` as `1`-element scalar pool)                                                       |
+
+3. **CodeQL-clean Web Crypto CSPRNG, cache lifecycle stability, & export purity:**
+   - **Zero `Math.random()`, zero `node:crypto` (`@core/uncertain/csprng.ts`):** `Math.random()` is banned across `src/**` (enforced mechanically by `eslint.config.mts` `no-restricted-properties` and `scripts/check-code-health.mjs`) so CodeQL `js/insecure-randomness` never fires, and `node:crypto` is never imported (`isDesktopOnly: false`). `csprng.ts` draws unbiased bounded integers in `[0, bound)` from a `Uint32Array(16)` (`64`-byte) buffer filled via `globalThis.crypto.getRandomValues(...)` (native across Desktop Electron, iOS WebKit, Android WebView, and Node 20+ Vitest) using modulo-bias-free Lemire multiplication rejection, with an optional `randomValues?: (buf: Uint32Array) => void` hook on `TemplateRuntimeContext` strictly for deterministic unit, property, and soak-oracle replay.
+   - **Cache-aligned reactive stability (fenced blocks & Live Preview `` `◊` `` spans):**
+     - Fenced `rhizome` and `rhizome-sample` codeblocks follow normal `CodeBlockRenderCache` + `ActiveQueryRoster` lifecycle: `| draw` values stay stable across scrolling, tab switches, and Reading $\leftrightarrow$ Live Preview toggles, re-drawing only when the block source or an upstream query / `this` / `@import` dependency digest changes.
+     - Inline `` `◊ ...` `` Live Preview decorations (`InlineHostResolver` / `rhizome-inline-live-preview.ts`) memoize evaluated inline output in a `BoundedLruMap` keyed on `(sourcePath, spanExpr, hostAndImportDigest)` so unrelated prose edits elsewhere in the note or cursor-enter/leave transitions do not cause `` `◊ ... | draw` `` widgets to flicker on every keystroke.
+   - **`{% export %}` purity guard:** Because `ExportValueCache` requires deterministic headless-vs-mounted parity (`Exports and Imports.md` §4.2), calling `| draw` inside an exporting codeblock (`hasExport === true` / `exportSeedKey !== null`) fails Pass 1 / Pass 2 with an actionable hint: `Use '| spawn' inside '{% export %}' blocks to export deterministic distributions, and '| draw' where you consume or insert them.`
+
 ---
 
 ## 5. Visualizations & Mode-Aware Emission (`TemplateTargetState.isReactive`)
@@ -305,45 +344,62 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
 
 - **`0` words in `| words` & `| content` idempotence:** `| words` (`segmenter-filters.ts`) strips `.rhizome-dist`, `.rhizome-cmp`, and `.rhizome-uncertain-inline` `<span ...>...</span>` fragments (replacing with `' '`) alongside `.rhizome-icon` so prose word counts add `0` words per uncertain badge. Under one-time `| content` (`isReactive === false`), host-relative `` `◊ .estimate` `` resolves against the source note into `` `◊ "<base64>" | dist: ...` ``, and already-hydrated `| dist` / `| cmp` spans re-emit idempotently without dumping raw `<svg>` paths into vault Markdown.
 
-### 5.3 Block-Level Distribution Chart (`| plot`)
+### 5.3 Block-Level Distribution & Fan/Funnel Trajectory Charts (`| plot` & `| fan`)
 
 ```liquid
-{{ <UncertainExpr> | plot [: title: <StrExpr>, target: <Expr>] }}
+{{ <UncertainExpr> | plot [: title: <StrExpr>, target: <Expr>, explain: <BoolExpr>] }}
+{{ <SequenceExpr> | plot [: x: <Expr>, y: <Expr>, title: <StrExpr>, target: <Expr>, explain: <BoolExpr>] }}
 ```
 
-1. **Reactive mode (`isReactive === true`):**
-   - Renders a responsive block-level `<div class="rhizome-plot">` card mounted with a lightweight child `MarkdownRenderChild` (`activeRenderChild.addChild(...)`) for interactive hover/touch inspection:
-     - **Plain-language header & multi-cluster badge:** Displays `90% range: <low> .. <high> · 50/50: <mid>` (plus `· <P>% on or before <target>` for temporal targets or `· <P>% at or under <target>` for numeric/duration targets), and—whenever `clusters.length >= 2`—renders a `.rhizome-plot-cluster-badge` pill prefixed with Lucide `split` (`<K> clusters, near <c1> (<s1>%) or <c2> (<s2>%)`).
-     - **Guides, bands, & hollow-middle muting:** `64`-bin boundary-safe density curve + shaded `90%` (`P5..P95`) and `50%` (`P25..P75`) bands + vertical guides labeled `Low: <p5>`, `50/50: <p50>` (styled with `.is-hollow` muted opacity when `hollowMiddle === true` so a `50/50` line in an empty valley never masquerades as a cluster peak), and `High: <p95>` + `>= 1%` wall lollipop spikes.
-     - **Boolean `| plot` & `target:` overlays:** On `UncertainBoolean`, renders plain-English horizontal bars (`Meets condition`, `Too low / early`, `Too high / late`, `Spans both sides` with header `Yes: <P>% · No: <100-P>%`). When `target:` is passed on a continuous plot, overlays the acceptance zone in `--color-green-rgb` and tail zone in `--color-orange-rgb`.
-     - **Plain-English interactive scrub readout:** Idle prompt reads `Drag or hover across chart to check odds at any point`; scrubbing displays `At <x>: <le>% chance of <x> or less · <ge>% chance of more` (or `At <date>: <le>% chance on or before · <ge>% after` on temporal plots) without mutating DOM layout outside the SVG overlay.
-   - Supported in fenced `rhizome` / `rhizome-sample` blocks and standalone `` `◊ ... | plot` `` spans (hydrating interactive crosshairs via `MarkdownRenderChild`, while keeping `.rhizome-plot-header` clickable to enter source editing in Live Preview).
-2. **One-time mode (`isReactive === false`):**
-   - Emits a clean, self-contained **3-line frozen ` ```rhizome ` codeblock** wrapping the Base64 sketch so the generated note renders the full interactive `| plot` chart in Reading and Live Preview without vault lookups:
+1. **Input-dispatched single-distribution vs. multi-step fan/funnel chart (`plot-filter.ts`, `plot-svg-render.ts`, `plot-fan-render.ts`):**
+   - **Single `Uncertain` input (`{{ finishDate | plot }}`):** Renders the `64`-bin KDE density + shaded `50%` (`P25..P75`) / `90%` (`P5..P95`) bands + `>= 1%` wall lollipop spikes + multi-cluster badge chart (or 4-bucket horizontal bars on `UncertainBoolean`; `x:` and `y:` are rejected on scalar `Uncertain` inputs with an actionable hint).
+   - **Sequence / trajectory input (`Array` or integer `NumericIntervalDrop` with `2 <= K <= 256` non-vacuous steps, e.g. `query.chapters | sort: .chapter | cumulative: sum: .days as elapsed | plot: x: .chapter, y: .elapsed`):**
+     - **`y:` resolution:** Evaluates `y: <Expr>` per item when supplied; when `y:` is omitted on an array of `Uncertain` / crisp scalar values (`chapterWords | spawn: 12`), reads `@item` directly; when `y:` is omitted on plain records, auto-selects the sole `Uncertain` own property if unambiguous and otherwise fails Pass 2 with an actionable hint naming the candidate keys (`Pass 'y: .<key>' to choose which field '| plot' charts.`). Crisp scalar steps lift cleanly (`p5 = p25 = p50 = p75 = p95 = val`); all steps must share a homogeneous continuous domain (`number`, `percent`, `duration`, or `temporal`), capping >`256` steps via even endpoint-preserving stride (`K <= 256`) and degrading `K == 1` cleanly to single-distribution `| plot`.
+     - **`x:` resolution:** Evaluates `x: <Expr>` per item when supplied (formatting `TemporalDrop`, `DurationDrop`, `number`, or `string` step labels, and spacing horizontal X coordinates proportionally on monotonic numeric/temporal axes or evenly on categorical labels); defaults to `1`-based step numbers `1..K` when omitted.
+   - **Reactive density mode (`isReactive === true`, single `Uncertain`):**
+     - Renders a responsive block-level `<div class="rhizome-plot">` card mounted with a lightweight child `MarkdownRenderChild` (`activeRenderChild.addChild(...)`) for interactive hover/touch inspection:
+       - **Plain-language header & multi-cluster badge:** Displays `90% range: <low> .. <high> · 50/50: <mid>` (plus `· <P>% on or before <target>` for temporal targets or `· <P>% at or under <target>` for numeric/duration targets), and—whenever `clusters.length >= 2`—renders a `.rhizome-plot-cluster-badge` pill prefixed with Lucide `split` (`<K> clusters, near <c1> (<s1>%) or <c2> (<s2>%)`).
+       - **Guides, bands, & hollow-middle muting:** `64`-bin boundary-safe density curve + shaded `90%` (`P5..P95`) and `50%` (`P25..P75`) bands + vertical guides labeled `Low: <p5>`, `50/50: <p50>` (styled with `.is-hollow` muted opacity when `hollowMiddle === true` so a `50/50` line in an empty valley never masquerades as a cluster peak), and `High: <p95>` + `>= 1%` wall lollipop spikes.
+       - **Boolean `| plot` & `target:` overlays:** On `UncertainBoolean`, renders plain-English horizontal bars (`Meets condition`, `Too low / early`, `Too high / late`, `Spans both sides` with header `Yes: <P>% · No: <100-P>%`). When `target:` is passed on a continuous plot, overlays the acceptance zone in `--color-green-rgb` and tail zone in `--color-orange-rgb`.
+       - **Plain-English interactive scrub readout:** Idle prompt reads `Drag or hover across chart to check odds at any point`; scrubbing displays `At <x>: <le>% chance of <x> or less · <ge>% chance of more` (or `At <date>: <le>% chance on or before · <ge>% after` on temporal plots) without mutating DOM layout outside the SVG overlay.
+   - **Reactive fan/funnel mode (`isReactive === true`, sequence input):**
+     - Renders `<div class="rhizome-plot rhizome-plot-fan" data-rhizome-plot-fan="<escapedPayload>">` in the identical monotone `--interactive-accent` palette:
+       - **Funnel geometry:** Outer lighter `90%` polygon (`P5[0..K-1]` forward, `P95[K-1..0]` reverse; `.rhizome-plot-band-90`), inner darker `50%` polygon (`P25[0..K-1]` forward, `P75[K-1..0]` reverse; `.rhizome-plot-band-50`), and solid `2px` `50/50` median trajectory polyline (`P50[0..K-1]`; `.rhizome-plot-curve`), with subtle Y-axis ticks (`Low`..`High` span) and non-overlapping X-axis step labels (start, interior ticks, end).
+       - **Header & optional horizontal `target:` threshold line:** Header summarizes the final horizon (`End (<xLast>): <p5Last> .. <p95Last> · 50/50: <p50Last>`, plus crossing summary when `target:` is supplied, e.g. `· 50/50 crosses <target> by <xCross>`). When `target:` is passed, draws a crisp horizontal target line across the funnel and shades the `50/50` crossing marker.
+       - **Step-snapping interactive crosshair:** Hovering or dragging snaps to the nearest step $t \in [0, K)$ (highlighting `P5[t]`, `P50[t]`, `P95[t]` vertically) and updates `[data-plot-readout="true"]` to `At <x_t>: 90% range <p5_t> .. <p95_t> · 50/50: <p50_t>` (appending `· <pct_t>% at or above/under <target>` when `target:` is set).
+     - Supported in fenced `rhizome` / `rhizome-sample` blocks (and standalone block-line `` `◊ ... | plot` `` spans via `isBlockOutputStaging`).
+2. **One-time mode (`isReactive === false`) & `| fan` hydration:**
+   - **Single distribution:** Emits a self-contained **3-line frozen ` ```rhizome ` codeblock** wrapping `| dist` / `| cmp` (forwarding `target:`, `title:`, and `explain: true` when present):
      ````markdown
      ```rhizome
-     {{ "<44-char-base64>" | dist: "duration", unit: "d" | plot }}
+     {{ "<44-char-base64>" | dist: "duration", unit: "d" | plot: explain: true }}
+     ```
+     ````
+   - **Fan/funnel series (`| fan` hydration filter):** Packs the $K$-step (`2 <= K <= 256`) trajectory (`xLabels`, global `yMin`/`yMax`, and `11`-bit quantized `(p5, p25, p50, p75, p95)` knots per step) into a compact versioned Base64 series payload validated by `"<base64>" | fan: "<domain>"[, unit: "<unit>"]` (sharing `| dist`'s closed allowlists, monotonicity checks, and fail-closed `FAN_HYDRATION_WARNING` contract, plus optional `| number: ...` formatting suffix), emitting a self-contained 3-line frozen ` ```rhizome ` block:
+     ````markdown
+     ```rhizome
+     {{ "<fan-base64>" | fan: "number" | number: 0, currency: "USD" | plot: title: "Net worth funnel" }}
      ```
      ````
 
 ### 5.4 Sensitivity, Centered Tornado / Decision-Flip, & Decision Information Value (`| drivers`)
 
 ```liquid
-{{ <UncertainExpr> | drivers [: top: <IntExpr>, title: <StrExpr>, versus: <AltExpr>, goal: "max" | "min"] }}
+{{ <UncertainExpr> | drivers [: top: <IntExpr>, title: <StrExpr>, versus: <AltExpr>, goal: "max" | "min", explain: <BoolExpr>] }}
 ```
 
-1. **Single-pass Spearman rank correlation, conditional swing, & `versus:` EVPI / EVPPI:**
-   - Given a target `UncertainNumber`, `UncertainNumericInterval`, `UncertainDuration`, `UncertainTemporalInterval`, or `UncertainBoolean` $Y$ and its retained lightweight leaf provenance descriptors (`m <= 64`, rematerializing each leaf's `Float64Array(2000)` vector $X_j$ on demand from its deterministic `seedTuple` + `UncertainSpec` or live cached variable/export reference):
-     - **Loop / closure AST-site grouping:** Multiple `hitCount` draws originating from the **same** AST site `(ownerName, exprOrdinal)` (for example, `12` independent chapter estimates drawn inside a `{% for %}` loop or `| map:` closure, or `N` note-property occurrences aggregated across `query.<name>` under the same property key when grouped by collection rollup) are summed into a single composite driver vector $X_{\text{group}} = \sum_{h} X_{j,h}$ labeled **`"<name> (N independent items)"`** (`items = N`) so an `N`-item portfolio does not fragment into `N` noisy micro-bars. Individual named exports or variables remain distinct rows (`items = 1`).
-     - **Qualified anonymous variable & export provenance:** When an `{% assign %}`, `{% mock %}`, or `{% export %}` expression draws from a single AST site created directly inside that binding, its leaf takes `<varPath>` / `<exportPath>` (`buildCost`). When a binding combines multiple distinct AST sites, any anonymous `~...~` leaf created directly inside that binding is qualified as **`<varPath> (<~...~>)`** (e.g., `annualRevenue (~800, 1500, 4000~)` and `annualRevenue (~15%, 30%~)`), while deeper already-named variables, note properties, and upstream imports preserve their existing names untouched.
+1. **Single-pass Spearman rank correlation, input/outcome conditional deciles, & `versus:` EVPI / EVPPI:**
+   - Given a target `UncertainNumber`, `UncertainNumericInterval`, `UncertainDuration`, `UncertainTemporalInterval`, or `UncertainBoolean` $Y$ and its retained lightweight leaf provenance descriptors (`m <= 64`, carrying optional `numberFormat?: UncertainNumberFormatDescriptor | null` stamped by `| number` or `{% assign %}`, and rematerializing each leaf's `Float64Array(2000)` vector $X_j$ on demand from its deterministic `seedTuple` + `UncertainSpec` or live cached variable/export reference):
+     - **Loop / `| spawn` / closure AST-site grouping:** Multiple `hitCount` draws originating from the **same** AST site `(ownerName, exprOrdinal)` (for example, `chapterWords | spawn: 12 | sum`, `12` independent chapter estimates drawn inside a `{% for %}` loop or `| map:` closure, or `N` note-property occurrences aggregated across `query.<name>` under the same property key) are summed into a single composite driver vector $X_{\text{group}} = \sum_{h} X_{j,h}$ labeled **`"<name> (N independent items)"`** (`items = N`) so an `N`-item portfolio does not fragment into `N` noisy micro-bars. Individual named exports or variables remain distinct rows (`items = 1`).
+     - **Qualified anonymous variable & export provenance:** When an `{% assign %}`, `{% mock %}`, or `{% export %}` expression draws from a single AST site created directly inside that binding (including dynamic bracket targets such as `assign ~1, index~ as dice[index]`, which resolve per-iteration canonical paths `dice.6`, `dice.12`, ...), its leaf takes `<varPath>` / `<exportPath>` (`buildCost`, `dice.6`). When a binding combines multiple distinct AST sites, any anonymous `~...~` leaf created directly inside that binding is qualified as **`<varPath> (<~...~>)`** (e.g., `annualRevenue (~800, 1500, 4000~)` and `annualRevenue (~15%, 30%~)`), while deeper already-named variables, note properties, and upstream imports preserve their existing names untouched.
      - Computes Spearman rank correlation $\rho_j = \operatorname{corr}(\operatorname{rank}(X_j), \operatorname{rank}(Y))$ across `N = 2,000` scenarios, normalizing variance-contribution share as $s_j = \frac{\rho_j^2}{\sum_k \rho_k^2}$ (`0` when $\sum \rho_k^2 = 0$).
-     - Computes **conditional outcome swing** around baseline outcome $Y_{\text{base}}$ (`Y.p50` for continuous outcomes; `Y.match` `%` odds for `UncertainBoolean`), formatting numeric baseline, `lowOutcome`, `highOutcome`, `swing`, and `evppi` labels through any attached `| number` / `| round` descriptor (`target.formatScalarValue(...)`):
-       - For continuous drivers $X_j$: `lowOutcome` is conditioned on $X_j$ in its bottom decile (`<= P10`, rendered in reactive cards with a `12×12` Lucide `arrow-down` SVG + `<low>` and native tooltip segment **`When low: <low>`**), and `highOutcome` is conditioned on $X_j$ in its top decile (`>= P90`, Lucide `arrow-up` SVG + `<high>`, tooltip segment **`When high: <high>`**).
+     - Computes **conditional outcome swing** around baseline outcome $Y_{\text{base}}$ (`Y.p50` for continuous outcomes; `Y.match` `%` odds for `UncertainBoolean`) **alongside each continuous driver's own bottom-decile (`driverLowScalar`) and top-decile (`driverHighScalar`) input averages** across $X_j$, formatting numeric baseline, `lowOutcome`, `highOutcome`, `swing`, and `evppi` labels through any attached target `| number` / `| round` descriptor (`target.formatScalarValue(...)`) and formatting `driverLow` / `driverHigh` through the leaf's own domain/formatter:
+       - For continuous drivers $X_j$: `lowOutcome` and `driverLowScalar` are conditioned on $X_j$ in its bottom decile (`<= P10`, rendered in reactive cards with a `12×12` Lucide `arrow-down` SVG + `<low>` and native tooltip segment **`When low: <low>`**), and `highOutcome` and `driverHighScalar` are conditioned on $X_j$ in its top decile (`>= P90`, Lucide `arrow-up` SVG + `<high>`, tooltip segment **`When high: <high>`**).
        - For boolean drivers $X_j$: `lowOutcome` is conditioned on $X_j == \text{false}$ (Lucide `x` SVG + `<low>`, tooltip segment **`When false: <low>`**), and `highOutcome` is conditioned on $X_j == \text{true}$ (Lucide `check` SVG + `<high>`, tooltip segment **`When true: <high>`**).
        - **Bar-geometry left-to-right swing ordering:** In reactive cards, each row's swing readout and native `title` / `aria-label` tooltip order the two conditional endpoints **left-to-right to match the bar's horizontal outcome geometry**: low-then-high when `lowScalar < highScalar` (or `lowScalar == highScalar` with `polarity == "positive"`), and high-then-low when `highScalar < lowScalar` (or `lowScalar == highScalar` with `polarity == "negative"`). One-time GFM tables and `DriverRow` records retain fixed `If Low` / `If High` (`lowOutcome` / `highOutcome`) columns and fields.
      - **Optional Decision Information Value (`versus:` & `goal:`):**
        - Accepts `versus: <AltExpr>` on continuous targets (`UncertainNumber`, `UncertainNumericInterval`, `UncertainDuration`, `UncertainTemporalInterval`) with optional `goal: "max" | "min"` (defaulting to `"max"`; passing `goal:` without `versus:` or `versus:` on an `UncertainBoolean` fails closed with an actionable hint). When `<AltExpr>` is itself uncertain, its provenance leaves merge into the analyzed leaf set so Option B uncertainties are ranked alongside Option A.
-       - Computes scenario net advantage $u[i] = Y[i] - A[i]$ (`goal: "max"`) or $u[i] = A[i] - Y[i]$ (`goal: "min"`), exact `N = 2,000` Expected Value of Perfect Information $\text{EVPI} = \max(0, \frac{1}{N}\sum_i \max(u[i], 0) - \max(\bar{u}, 0))$ (exact `0` whenever one option wins or ties in all `2,000` scenarios), and per-driver Expected Value of Partial Perfect Information (`EVPPI_j`, clamped to `[0, EVPI]`) via exact 2-way conditioning for boolean drivers and tie-safe `20`-quantile-bin Strong–Oakley partitioning (`100` scenarios/bin) for continuous drivers.
+       - Computes scenario net advantage $u[i] = Y[i] - A[i]$ (`goal: "max"`) or $u[i] = A[i] - Y[i]$ (`goal: "min"`), recording `defaultPickPrimary = (\bar{u} >= 0)` and `flipScenarioShare` (fraction of scenarios where the other option beats the default choice), exact `N = 2,000` Expected Value of Perfect Information $\text{EVPI} = \max(0, \frac{1}{N}\sum_i \max(u[i], 0) - \max(\bar{u}, 0))$ (exact `0` whenever one option wins or ties in all `2,000` scenarios), and per-driver Expected Value of Partial Perfect Information (`EVPPI_j`, clamped to `[0, EVPI]`) via exact 2-way conditioning for boolean drivers and tie-safe `20`-quantile-bin Strong–Oakley partitioning (`100` scenarios/bin) for continuous drivers.
        - When `versus:` is supplied, drivers sort descending by `evppi` first (tie-breaking on `share`, `|swing|`, and `driver` name), `row.evppi` holds a `number` (for numeric targets) or `DurationDrop` (for duration and temporal targets—expected time saved), and reactive cards display plain-English subtitles (`50/50: <base> vs. <alt> · Max value of knowing ahead: <EVPI>`, or `Max time saved by knowing ahead: <EVPI>` on duration/temporal targets) plus `.rhizome-drivers-evppi` pills (`Worth up to <evppi> to nail down first (<share>% of uncertainty)`, or muted `.rhizome-drivers-evppi-zero` with `0 — won't change which option wins on its own (<share>% of uncertainty)`). When `versus:` is omitted, drivers sort by `share` (`<share>% of total uncertainty comes from this factor`) and `row.evppi` is `null`.
 2. **WikiLink provenance, shared 3-column grid, & centered Tornado spine:**
    - **Plain-English header subject stamp:** Card title defaults to **`What sways <subject> most`** (e.g., `What sways [[Project Plan|finishDate]] <= 2027-03-15 most` or `What sways [[Project Plan|totalDays]] most`), formatting the subject variable with a clickable `[[Note Path|varName]]` WikiLink whenever known from AST context. Subtitles read `50/50: <base>` on continuous Tornado cards (appending `· <K> clusters` when `clusters.length >= 2`) and `Overall odds: <base> · Dashed line = 50/50 tipping point` on boolean Decision-Flip cards.
@@ -353,12 +409,41 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
      - On continuous Tornado charts, the horizontal axis is centered symmetrically around $Y_{\text{base}}$: `[baseline - R, baseline + R]` where $R = 1.08 \cdot \max_e(|e_{\text{low}} - \text{baseline}|, |e_{\text{high}} - \text{baseline}|)$ (widened to include `versus:` when `|versus - baseline| <= 2 * maxSwing`), pinning the solid `50/50` spine dead-center at `x = 50%` while preserving exact `1:1` pixel-per-unit honesty on asymmetric left/right arms. On `UncertainBoolean` Decision-Flip charts, the axis spans `0%..100%` so the dashed `50/50` tipping line sits dead-center at `x = 50%`.
      - Bar segments from $Y_{\text{base}}$ to `highOutcome` (`.rhizome-drivers-seg-high`, `fill-opacity: 0.8`) and `lowOutcome` (`.rhizome-drivers-seg-low`, `fill-opacity: 0.35`) use `var(--interactive-accent)`, visibly flipping shades and Lucide `arrow-up`/`arrow-down` or `check`/`x` icons on inverse drivers.
 3. **Composable `DriverRow[]` return value & `isReactive` output:**
-   - Inside a pipeline (`{{ x | drivers | where: (share >= 10%) | table }}`), `| drivers` returns a symbol-tagged `DriverRow[]` array (`driver`, `link`, `share`, `rho`, `lowOutcome`, `highOutcome`, `swing`, `evppi`, `polarity`, `items`).
+   - Inside a pipeline (`{{ x | drivers | where: (share >= 10%) | table }}`), `| drivers` returns a symbol-tagged `DriverRow[]` array (`driver`, `link`, `share`, `rho`, `lowOutcome`, `highOutcome`, `swing`, `evppi`, `polarity`, `items`) untouched even if `explain: true` was passed.
    - When `DriverRow[]` reaches final template output directly (`{{ x | drivers }}`):
-     - **Reactive mode (`isReactive === true`):** Emits the theme-styled HTML+SVG Tornado / Decision-Flip card (rendering clickable `internal-link` anchors on every `[[Note|name]]` subject and driver row).
-     - **One-time mode (`isReactive === false`):** Emits a clean GFM Markdown table (`| Factor | Share | Direction | If Low | If High | Swing |`, inserting `Value of Knowing` right after `Factor` when `versus:` is supplied) with clickable `[[Note Path|displayName]]` WikiLinks so generated vault notes remain pure, diff-friendly Markdown.
+     - **Reactive mode (`isReactive === true`):** Emits the theme-styled HTML+SVG Tornado / Decision-Flip card (rendering clickable `internal-link` anchors on every `[[Note|name]]` subject and driver row), followed by the collapsed `> [!info]- How to read these drivers` callout when `explain: true`.
+     - **One-time mode (`isReactive === false`):** Emits a clean GFM Markdown table (`| Factor | Share | Direction | If Low | If High | Swing |`, inserting `Value of Knowing` right after `Factor` when `versus:` is supplied) with clickable `[[Note Path|displayName]]` WikiLinks, followed by the collapsed `> [!info]- How to read these drivers` callout when `explain: true`.
 
-### 5.5 `rhizome-sample` Restraint, Split-Cluster Alert, & Query-Sampling Skew Warning
+### 5.5 Opt-In Reader Coaching Callouts (`explain: true` on `| plot` & `| drivers`)
+
+Unlike `rhizome-sample`'s authoring-time `Template Walkthrough` and `Query <name>` debug plans, **`explain: true`** (default `false`) renders directly inside **both ` ```rhizome ` and ` ```rhizome-sample `** (and one-time templates) so any reader of the note can expand a plain-English walkthrough grounded in **that exact run's deterministic numbers**:
+
+1. **Collapsed `[!info]-` callout & Live Preview click guard (`uncertain-explain-callout.ts`, `uncertain-plot-hydration.ts`):**
+   - Appends `\n> [!info]- How to read this chart` (`| plot`) or `\n> [!info]- How to read these drivers` (`| drivers`) immediately below the chart or table.
+   - `hydrateUncertainInteractiveElements` attaches a bubble-phase `mousedown`/`pointerdown`/`click` stop-propagation guard (preserving internal `a.internal-link` navigation) onto rendered `[!info]` callouts inside reactive codeblocks and block `` `◊` `` widgets so toggling the fold chevron in CodeMirror 6 Live Preview never collapses the parent block into raw source.
+2. **Unitless number nudge (`<n> unit` / `<n> units`):**
+   - Whenever an `UncertainNumber` leaf input (`driverLow` / `driverHigh`) or target outcome lacks an intrinsic or formatted unit—i.e., `isPercent === false` and its `UncertainNumberFormatDescriptor` carries neither `currency`, `style: "percent"`, nor an Intl `unit`—`explain: true` appends **`unit`** (when `|v| === 1`) or **`units`** (e.g., `8 units`, `1,200 units`), prompting the author to attach `| number: currency: "..."` (which propagates through `UncertainLeafSource.numberFormat` and immediately replaces `units` with `$8`!) or clarify the variable name. `DurationDrop`, `TemporalDrop`, `%`, and currency-formatted numbers never append `units`.
+3. **Sequential `A -> Y; increased to B -> Z` phrasing & honest `versus:` / EVPPI gain copy (`| drivers: explain: true`):**
+   - **Never** emits parallel zip-up sentences (`"When X goes from A to B, Y goes from C to D"`). Every driver bullet binds each input state directly to its conditional outcome in low-to-high reading order:
+     - **Single continuous driver (`items === 1`):**
+       `[[Note|driver]] near **<driverLow>** results in <subject> around **<lowOutcome>**; increased to **<driverHigh>**, it rises/drops/moves earlier/moves later to **<highOutcome>** (<share>% of total uncertainty).`
+       When `polarity === 'negative'`, appends `_(because higher <driver> lowers/accelerates <subject>, the brighter bar segment sits on the left of the 50/50 center line)_`.
+     - **Grouped portfolio driver (`items > 1`):**
+       `Across all **<N> independent items** of [[Note|baseName]], a combined low run (**<driverLow>**) results in <subject> around **<lowOutcome>**; increased to **<driverHigh>**, it moves to **<highOutcome>** (<share>% of total uncertainty — separate items partially cancel each other out as fast and slow items offset).`
+     - **Boolean event driver (`isBooleanDriver === true`):**
+       `When [[Note|driver]] is **false**, <subject> lands around **<lowOutcome>**; when **true**, it moves to **<highOutcome>** (<share>% of total uncertainty).`
+   - **Decision information value (`versus:` supplied — gain before choosing, never a spend budget or reality-changing claim):**
+     - **Header Choice Summary:** States which option (`<subject>` vs. `<versus>`) wins on average today under current uncertainty, notes the percentage of scenarios (`flipScenarioShare`) where the other option wins instead, and states that eliminating **all** uncertainty before choosing stands to gain (or save, on duration/date targets) up to **`<EVPI>`** on average (`0` when one option already wins in every scenario).
+     - **Positive driver EVPPI (`evppi > 0`):**
+       `Eliminating the uncertainty in [[Note|driver]] **before choosing** between <subject> and <versus> stands to gain/save up to **<evppi>** on average (by letting you choose <altChoice> in the cases where <driver> makes <defaultChoice> worse).`
+     - **Zero driver EVPPI (`evppi === 0`):**
+       `For this choice against <versus>, there is **no gain** from reducing the uncertainty of [[Note|driver]] — even across this range, the better option stays the same.`
+4. **Chart literacy walkthrough (`| plot: explain: true`):**
+   - **Density chart:** Explains the `90% range` (`<p5>` to `<p95>`, `1`-in-`20` chance below `<p5>` and `1`-in-`20` above `<p95>`), the `50/50` split (`<p50>`), any `clusters` / hollow-middle gap (`hollowMiddle === true`, warning why `<p50>` sits in an empty gap between `<c1>` and `<c2>`), any `>= 1%` wall-clamp spikes, and—when `target:` is present—the exact `<le>%` green vs. `<gt>%` amber split at `<target>`.
+   - **Boolean bar chart:** Explains the overall `Yes` vs. `No` odds and each non-zero failure bucket (`Too low / early`, `Too high / late`, `Spans both sides`).
+   - **Fan/funnel trajectory chart:** Quotes the opening step (`<xFirst>: <p5First> .. <p95First>`, `50/50` at `<p50First>`) vs. the closing horizon (`<xLast>: <p5Last> .. <p95Last>`, `50/50` at `<p50Last>`), explains how the inner `50%` and outer `90%` funnels widen across steps as uncertainty accumulates, and—when `target:` is set—identifies the step/date window where the optimistic `90%` edge, `50/50` line, and conservative `90%` edge cross `<target>`.
+
+### 5.6 `rhizome-sample` Restraint, Split-Cluster Alert, & Query-Sampling Skew Warning
 
 1. **Zero unsolicited tornado charts:** `rhizome-sample` **never** injects unsolicited driver rankings or extra charts when the author did not write `| drivers` or `| plot`.
 2. **Split-cluster `Things to Check` alert (`hollowMiddle === true`):** When a `rhizome-sample` render evaluates an uncertain value or chart (`{{ x }}`, `{{ x | plot }}`, `{{ x | drivers }}`, or `.p50`/`.mean` summary) whose continuous distribution splits into `2+` separated clusters with a hollow gap around `50/50` (`hollowMiddle === true`), `Template Walkthrough → Things to Check` emits a calm plain-English notice naming the cluster centers and shares and pointing to `| drivers` or an explicit target comparison.
@@ -374,24 +459,24 @@ When a `{% if %}` / `{% elsif %}` chain encounters an `UncertainBoolean` conditi
 
 When authoring Stage `5.5` and Stage `6.2` modular kebab-case reference and explanation pages (`uncertain-ranges-and-filters.md`, `calibrating-uncertain-ranges.md`, `independent-vs-shared-drivers.md`, and `reading-forecast-plots-and-drivers.md`) under `docs/user/` and `README.md` (governed by `.kilo/skill/user-documentation/SKILL.md`—kebab-case filenames, sentence-case headings, pillar-specific line and byte budgets, zero internal TypeScript/spec identifiers such as `UncertainSpec`, `QMC`, `Cantelli`, `Vose`, `4VL`, or `RhizomeIfTag`), user documentation **must** cover five pedagogical pillars:
 
-1. **The 4-step positive `| estimate` routine _before_ the 3 troubleshooting gotchas:**
-   - Teach the repeatable positive habit first: (1) pick a **calendar-complete bucket** (such as `#weekly-writing` totals that naturally include `0`-word rest days) or completed deliverables (`#chapter and .status == "done"`), (2) filter to comparable items of the **same kind** first (`| where: not #interlude`), (3) pipe into `| estimate` with an immediate `| default: ~low, likely, high~` safety net so Day-1 projects work before `3` items exist, and (4) match units on the way out—dividing remaining words by weekly pace (`@today + (remainingWords / weeklyPace) * 1w`) or summing one independent draw per unwritten item in a loop (never multiplying `N * oneItem`).
+1. **The 4-step positive `| estimate` & `| spawn` routine _before_ the 3 troubleshooting gotchas:**
+   - Teach the repeatable positive habit first: (1) pick a **calendar-complete bucket** (such as `#weekly-writing` totals that naturally include `0`-word rest days) or completed deliverables (`#chapter and .status == "done"`), (2) filter to comparable items of the **same kind** first (`| where: not #interlude`), (3) pipe into `| estimate` with an immediate `| default: ~low, likely, high~` safety net so Day-1 projects work before `3` items exist, and (4) match units on the way out—dividing remaining words by weekly pace (`@today + (remainingWords / weeklyPace) * 1w`) or spawning independent unwritten items via **`chapterWords | spawn: remainingChapters | sum`** (never multiplying `N * oneItem`, and piping into `| cumulative | plot` when visualizing a widening funnel trajectory).
    - Only **after** instilling the positive routine, list the 3 unit-of-measure gotchas for troubleshooting strange forecasts:
      1. **The Missing-Zero Trap** (_forecast is ~2× too optimistic_): feeding session-only writing notes (skipping `0`-word rest days) into a `1d` calendar-day formula instead of calendar-complete `#weekly-writing` totals (`1w`).
-     2. **The Clone Trap** (_forecast range is absurdly wide, such as `20d .. 90d`_): writing `10 * oneChapter` (locking all `10` remaining chapters into hitting worst-case together) instead of summing `10` independent chapter draws in a loop.
+     2. **The Clone Trap** (_forecast range is absurdly wide, such as `20d .. 90d`_): writing `10 * oneChapter` (locking all `10` remaining chapters into hitting worst-case together) instead of `oneChapter | spawn: 10 | sum`.
      3. **The Apples-and-Oranges Trap** (_outliers skew the curve_): mixing `600`-word prologues/interludes or partial vacation weeks with standard chapters/weeks without filtering via `| where:` first (plus brief reminders to keep `| default:` attached when `< 3` items exist and to switch from `rhizome-sample` to ` ```rhizome ` when `> 100` matching notes are sampled).
 2. **Hubbard's 90% range calibration habit:**
    - Explain `~low, high~` and `~low, likely, high~` using Hubbard's equivalence-bet self-check (you should feel indifferent between winning a prize if the true value lands inside `low..high` vs. spinning a wheel with a `90%` win slice—avoiding overconfident `50%` gut intervals) and show when to add physical `min|` / `|max` walls (`~0|...~` when effort cannot be negative; `|100%~` when completion cannot exceed `100%`).
 3. **The Domino Check (independent shuffles vs. shared-driver variables):**
-   - Contrast summing `10` separate `~2d, 5d~` note properties (where one slow chapter and one fast chapter partially cancel out) against extracting a shared root cause (`{% assign ~75000, 85000, 115000~ as words %}` or `@import.book2.words`) that pushes drafting, editing, and audio costs high together in the same scenario ("If one real-world cause could push two estimates high at the same time, make that cause its own variable and compute both from it").
-4. **Reading the 5 `| drivers` visual patterns (focus compass & mistake detector):**
+   - Contrast summing `10` separate `~2d, 5d~` note properties or `chapterDays | spawn: 10 | sum` (where one slow chapter and one fast chapter partially cancel out, producing a sub-linear curved funnel on `| plot`) against extracting a shared root cause (`{% assign ~75000, 85000, 115000~ as words %}` or `@import.book2.words`) that pushes drafting, editing, and audio costs high together in the same scenario ("If one real-world cause could push two estimates high at the same time, make that cause its own variable and compute both from it").
+4. **Reading the 5 `| drivers` visual patterns & `explain: true` coaching:**
    - Pattern 1 — **Steep drop-off (`1–2` top bars = `70%+`, tail of `< 3%` slivers):** Healthy model—focus measurement/planning strictly on the top `1–2` bars and stop spending energy refining `< 3%` slivers (Hubbard Rule 5).
-   - Pattern 2 — **Flat comb of small equal bars + suspiciously tight overall `P5..P95` range:** **False Independence smell**—independent errors canceled out because a shared root domino was missed (apply the Domino Check; contrast with a single grouped `(N independent items)` loop row where portfolio volume genuinely governs).
-   - Pattern 3 — **Single `~99%` giant bar on repeated work:** **Clone (`10 * x`) smell**—check whether repeated items were multiplied by one variable instead of summed independently.
-   - Pattern 4 — **Color-flipped inverse bar (green `when high` on the left, orange `when low` on the right):** Increasing that input lowers/accelerates the outcome (expected when higher `weeklyPace` moves `finishDate` earlier—and an immediate **formula/unit-inversion bug detector** when an unexpected color-flip reveals `*` typed instead of `/`).
-   - Pattern 5 — **Decision-Flip bar straddling `50%` (or unnamed `~...~` literal near the top):** Identifies the single input capable of tipping a likely outcome into unlikely (or flags an unnamed inline assumption that should be promoted to a named `{% assign %}` / `{% export %}`).
+   - Pattern 2 — **Flat comb of small equal bars + suspiciously tight overall `P5..P95` range:** **False Independence smell**—independent errors canceled out because a shared root domino was missed (apply the Domino Check; contrast with a single grouped `(N independent items)` row where portfolio volume genuinely governs).
+   - Pattern 3 — **Single `~99%` giant bar on repeated work:** **Clone (`10 * x`) smell**—check whether repeated items were multiplied by one variable instead of summed independently via `| spawn: N | sum`.
+   - Pattern 4 — **Shade-flipped inverse bar (brighter `when high` on the left, lighter `when low` on the right):** Increasing that input lowers/accelerates the outcome (expected when higher `weeklyPace` moves `finishDate` earlier—and an immediate **formula/unit-inversion bug detector** when an unexpected shade-flip reveals `*` typed instead of `/`).
+   - Pattern 5 — **Decision-Flip bar straddling `50%` (or `versus:` EVPPI value of knowing vs. `0`):** Identifies the single input capable of tipping a likely outcome into unlikely—or, under `versus:`, distinguishes big bars that never change which option wins (`0` gain) from smaller bars that flip the winning choice—and show how `explain: true` translates any `| plot` or `| drivers` output into sequential plain-English `A -> Y; increased to B -> Z` notes right inside the rendered note.
 5. **End-to-end writing-pace-to-deadline walkthrough:**
-   - Anchor self-contained single-note and multi-note Reference and Explanation examples in a concrete Obsidian vault scenario forecasting a manuscript or project deadline from daily/chapter logs, checking `finishDate <= deadline`, and inspecting `{{ finishDate | plot }}` and `{{ (finishDate <= deadline) | drivers }}`.
+   - Anchor self-contained single-note and multi-note Reference and Explanation examples in a concrete Obsidian vault scenario forecasting a manuscript or project deadline from daily/chapter logs (`| spawn: N`, `| cumulative | plot`, `{{ finishDate | plot: explain: true }}`, and `{{ (finishDate <= deadline) | drivers: explain: true }}`).
 
 ---
 
@@ -506,22 +591,24 @@ flowchart TD
   thus003@{ animate: true }
 ```
 
-### `I003` — Uncertainty Visualizations & One-Time Template Hydration
+### `I003` — Uncertainty Visualizations, Fan Trajectories, `explain: true` Coaching, & One-Time Hydration
 
 ```mermaid
 flowchart TD
-  I003{{"(Rev 1.2)<br/>Issue: How should uncertain distributions, comparisons, and<br/>sensitivity drivers render across reactive views, inline<br/>spans, and one-time templates?"}}
+  I003{{"(Rev 1.3)<br/>Issue: How should uncertain distributions, trajectories,<br/>comparisons, sensitivity drivers, and reader explanations<br/>render across reactive views and one-time templates?"}}
 
   I003 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Emit raw multi-KB <svg> markup<br/>in both reactive and one-time modes"])
   I003 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Auto-upgrade standalone {{ x }} lines to<br/>block charts and invent custom dist: prose syntax"])
   I003 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>Inline {{ x }} sparklines + explicit | plot and | drivers<br/>with green/orange polarity bars & fixed low-then-high labels"])
   I003 ip004@==> P012(["REJECTED<br/>(Rev 1.1)<br/>2-opacity --interactive-accent bars with uncentered axes,<br/>stats jargon, Unicode glyphs, and gap-blind Silverman KDE"])
-  I003 ip005@==> P015(["ACCEPTED<br/>(Rev 1.2)<br/>Within-cluster KDE + multi-cluster alerts, centered 3-col<br/>Tornado spine, plain 50/50 English, and unified Lucide icons"])
+  I003 ip005@==> P015(["REJECTED<br/>(Rev 1.2)<br/>Scalar-only | plot without sequence fan charts<br/>or in-note reader explanations"])
+  I003 ip006@==> P019(["ACCEPTED<br/>(Rev 1.3)<br/>Within-cluster KDE + array-dispatched fan | plot + | fan,<br/>centered Tornado, and deterministic explain: true callouts"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
   P012 win003@-- "wins over" --> P003
   P015 win004@-- "wins over" --> P012
+  P019 win005@-- "wins over" --> P015
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Single code path with no hydration<br/>filters or sketch encoding"]
   P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Dumps multi-KB raw <svg> paths into vault<br/>Markdown and breaks | words and | content"]
@@ -547,12 +634,24 @@ flowchart TD
   P015 pro012@-- "+" --> P017["(Rev 1.2 - benefit)<br/>Local 25%-window KDE & 11-knot sketch resolve multi-cluster<br/>splits and surface Lucide split alerts when 50/50 is hollow"]
   P015 pro013@-- "+" --> P018["(Rev 1.2 - benefit)<br/>Shared 3-col grid + [base-R, base+R] linear Tornado spine,<br/>plain 90%/50-50 copy, and 7-icon Lucide strokes unify UX"]
   P015 con007@-. "-" .-> P011
+  P015 con008@-. "-" .-> P020["(Rev 1.3 - cost)<br/>Rejects | cumulative arrays on | plot and leaves uninitiated<br/>note readers without plain-English driver/EVPPI coaching"]
+
+  P019 pro014@-- "+" --> P008
+  P019 pro015@-- "+" --> P009
+  P019 pro016@-- "+" --> P014
+  P019 pro017@-- "+" --> P017
+  P019 pro018@-- "+" --> P018
+  P019 pro019@-- "+" --> P021["(Rev 1.3 - benefit)<br/>Sequence | plot renders widening 50%/90% fan funnels<br/>from | cumulative or | spawn: N with zero new chart filters"]
+  P019 pro020@-- "+" --> P022["(Rev 1.3 - benefit)<br/>explain: true emits sequential A -> Y; B -> Z prose,<br/>unitless 'units' nudges, and honest pre-choice EVPPI gain"]
+  P019 con009@-. "-" .-> P023["(Rev 1.3 - cost)<br/>Adds K-step | fan Base64 hydration codec and<br/>Live Preview callout fold-click propagation guards"]
 
   P008 thus001@---> C001("(Rev 1.0)<br/>| plot and | drivers are explicit block filters; rhizome-sample adds zero unsolicited charts")
-  P009 thus002@---> C002("(Rev 1.2)<br/>isReactive === false emits bimodal-aware 32-byte ◊ | dist / | cmp, 3-line rhizome plot, and plain-English GFM table")
+  P009 thus002@---> C002("(Rev 1.3)<br/>isReactive === false emits 32-byte ◊ | dist / | cmp, frozen | dist / | fan plot blocks, and GFM driver tables")
   P014 thus004@---> C004("(Rev 1.1)<br/>Zero emojis or #hex colors; | drivers shades low/high via --interactive-accent opacity and orders swing labels left-to-right")
   P017 thus005@---> C005("(Rev 1.2)<br/>Prominent multi-cluster outcomes surface split badges on | plot and hollow-middle notices in rhizome-sample")
   P018 thus006@---> C006("(Rev 1.2)<br/>Centered Tornado spine, Lucide check/x/arrow/chevron/split strokes, and 'likely'-free 50/50 copy across all surfaces")
+  P021 thus007@---> C007("(Rev 1.3)<br/>| plot dispatches scalar Uncertain to KDE density and sequence input to 50%/90% fan funnels")
+  P022 thus008@---> C008("(Rev 1.3)<br/>explain: true appends collapsed [!info]- coaching in both rhizome and rhizome-sample while keeping DriverRow[] pure")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -562,23 +661,99 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I003 issue
-  class P001,P002,P003,P012 rejected
-  class P015 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011,P013,P014,P016,P017,P018 argument
-  class C001,C002,C004,C005,C006 consequence
-  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009,pro010,pro011,pro012,pro013 linkPro
-  class con001,con002,con003,con004,con005,con006,con007 linkCon
+  class P001,P002,P003,P012,P015 rejected
+  class P019 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P013,P014,P016,P017,P018,P020,P021,P022,P023 argument
+  class C001,C002,C004,C005,C006,C007,C008 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009,pro010,pro011,pro012,pro013,pro014,pro015,pro016,pro017,pro018,pro019,pro020 linkPro
+  class con001,con002,con003,con004,con005,con006,con007,con008,con009 linkCon
 
-  ip005@{ animate: true }
-  pro009@{ animate: true }
-  pro010@{ animate: true }
-  pro011@{ animate: true }
-  pro012@{ animate: true }
-  pro013@{ animate: true }
-  con007@{ animate: true }
+  ip006@{ animate: true }
+  pro014@{ animate: true }
+  pro015@{ animate: true }
+  pro016@{ animate: true }
+  pro017@{ animate: true }
+  pro018@{ animate: true }
+  pro019@{ animate: true }
+  pro020@{ animate: true }
+  con009@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
   thus004@{ animate: true }
   thus005@{ animate: true }
   thus006@{ animate: true }
+  thus007@{ animate: true }
+  thus008@{ animate: true }
+```
+
+### `I004` — Independent Epistemic Spawning (`| spawn`), Concrete Random Picking (`| draw`), & Integer `a..b` Parity
+
+```mermaid
+flowchart TD
+  I004{{"(Rev 1.1)<br/>Issue: How should Rhizome separate independent epistemic<br/>instances from concrete random picks across distributions,<br/>arrays, and 1..N ranges without loops or Math.random()?"}}
+
+  I004 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Imperative {% for %} accumulators only;<br/>reject 1..N in collection pipelines"])
+  I004 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Overload | draw for epistemic QMC or add<br/>gaming-specific keep/drop dice syntax"])
+  I004 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>| spawn [: N] only; forbid concrete<br/>random picks from arrays or distributions"])
+  I004 ip004@==> P013(["ACCEPTED<br/>(Rev 1.1)<br/>1..N sequence parity + QMC | spawn [: N]<br/>+ Web Crypto CSPRNG | draw [: N, replace:]"])
+
+  P002 win001@-- "wins over" --> P001
+  P003 win002@-- "wins over" --> P002
+  P013 win003@-- "wins over" --> P003
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Zero new filters; keeps core surface<br/>strictly minimal"]
+  P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Named variables trap authors in 10 * x Clone Trap;<br/>(1..N) | map silently returns []"]
+  P001 con002@-. "-" .-> P006["(Rev 1.0 - cost)<br/>Forces 5-line mutable {% for %} boilerplate<br/>for multi-item portfolios and funnels"]
+
+  P002 pro002@-- "+" --> P007["(Rev 1.0 - benefit)<br/>Single verb for sampling"]
+  P002 con003@-. "-" .-> P008["(Rev 1.0 - cost)<br/>'draw' implies pulling a concrete card rather than<br/>keeping an Uncertain distribution; dice DSL bloats scope"]
+
+  P003 pro003@-- "+" --> P009["(Rev 1.0 - benefit)<br/>x | spawn: N | sum conveys same-distribution yet<br/>independent Uncertain instances"]
+  P003 pro004@-- "+" --> P010["(Rev 1.0 - benefit)<br/>(1..N) works uniformly across for, map, pick, sum,<br/>and cumulative (Principle #10 & #11)"]
+  P003 pro005@-- "+" --> P011["(Rev 1.0 - benefit)<br/>Math.random() ban keeps CodeQL permanently green"]
+  P003 con004@-. "-" .-> P012["(Rev 1.0 - cost)<br/>Non-integer a..b ranges must emit an<br/>explicit hint to ~min|min, max|max~"]
+  P003 con005@-. "-" .-> P014["(Rev 1.1 - cost)<br/>Cannot randomly pick concrete prompts/notes from<br/>an array or 1 value from the 2,000-scenario pool"]
+
+  P013 pro006@-- "+" --> P009
+  P013 pro007@-- "+" --> P010
+  P013 pro008@-- "+" --> P011
+  P013 pro009@-- "+" --> P015["(Rev 1.1 - benefit)<br/>| draw treats Uncertain as its 2,000-slot array and<br/>picks shallowly from any array (with replace: false)"]
+  P013 pro010@-- "+" --> P016["(Rev 1.1 - benefit)<br/>Web Crypto getRandomValues + cache-keyed inline ◊<br/>prevent keystroke flicker and satisfy CodeQL & mobile"]
+  P013 con006@-. "-" .-> P012
+  P013 con007@-. "-" .-> P017["(Rev 1.1 - cost)<br/>Requires {% export %} purity guard on | draw and<br/>optional randomValues test-oracle injection"]
+
+  P009 thus001@---> C001("(Rev 1.0)<br/>| spawn [: N] stays 100% deterministic QMC across Uncertain*, scalars, integer a..b, and bootstrap arrays")
+  P010 thus002@---> C002("(Rev 1.1)<br/>Safe-integer NumericIntervalDrop unwraps identically to [a..b] across all collection filters, | spawn, and | draw")
+  P011 thus003@---> C003("(Rev 1.1)<br/>Math.random() and node:crypto are banned in src/**; csprng.ts uses Web Crypto getRandomValues + Lemire rejection")
+  P015 thus004@---> C004("(Rev 1.1)<br/>| draw [: N, replace: true|false] picks shallowly with null-slot preservation and clamps Count <= L when replace: false")
+  P016 thus005@---> C005("(Rev 1.1)<br/>Inline ◊ Live Preview caches on (sourcePath, spanExpr, digest) and {% export %} rejects | draw")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I004 issue
+  class P001,P002,P003 rejected
+  class P013 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P014,P015,P016,P017 argument
+  class C001,C002,C003,C004,C005 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009,pro010 linkPro
+  class con001,con002,con003,con004,con005,con006,con007 linkCon
+
+  ip004@{ animate: true }
+  pro006@{ animate: true }
+  pro007@{ animate: true }
+  pro008@{ animate: true }
+  pro009@{ animate: true }
+  pro010@{ animate: true }
+  con006@{ animate: true }
+  con007@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+  thus004@{ animate: true }
+  thus005@{ animate: true }
 ```
