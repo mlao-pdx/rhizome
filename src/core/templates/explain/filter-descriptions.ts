@@ -91,7 +91,20 @@ export function describeFilterStage(
 					: 'Builds projected rows from the selected fields (`pick`).',
 				argsCode ? `selects fields (${argsCode})` : 'selects fields (`pick`)',
 			);
-		case 'sort':
+		case 'sort': {
+			const bareDirOnly =
+				rawArgs.length === 1 &&
+				(rawArgs[0]!.trim().toLowerCase() === 'asc' ||
+					rawArgs[0]!.trim().toLowerCase() === 'desc');
+			if (bareDirOnly) {
+				const dirWord =
+					rawArgs[0]!.trim().toLowerCase() === 'desc' ? 'descending' : 'ascending';
+				return mk(
+					'Sort items (`sort`)',
+					`Orders items in ${dirWord} natural locale- and type-aware order (nulls sort last).`,
+					`sorts items (${dirWord})`,
+				);
+			}
 			return mk(
 				'Sort items (`sort`)',
 				humanArgs
@@ -99,6 +112,7 @@ export function describeFilterStage(
 					: 'Orders items in natural locale- and type-aware order.',
 				argsCode ? `sorts items by ${argsCode}` : 'sorts items (`sort`)',
 			);
+		}
 		case 'group':
 			return mk(
 				'Group buckets (`group`)',
@@ -279,11 +293,6 @@ export function describeFilterStage(
 					? `renders relative Markdown heading(s) (${argsCode})`
 					: 'renders relative Markdown heading(s) (`heading`)',
 			);
-		case 'targets':
-		case 'lookup':
-		case 'tree':
-			concepts.add('template-graph-joins');
-			return describeGraphJoinFilter(name, argsCode);
 		case 'date':
 		case 'duration':
 			concepts.add('temporal-intervals');
@@ -315,35 +324,4 @@ export function describeFilterStage(
 		default:
 			return describeSecondaryFilterStage(name, argsCode, concepts);
 	}
-}
-
-function describeGraphJoinFilter(
-	name: 'targets' | 'lookup' | 'tree',
-	argsCode: string,
-): FilterStageDescriptor {
-	if (name === 'targets') {
-		return mk(
-			'Extract link targets (`targets`)',
-			argsCode
-				? `Extracts deduplicated resolved link paths (${argsCode}).`
-				: 'Extracts deduplicated resolved link paths.',
-			argsCode ? `extracts link paths (${argsCode})` : 'extracts link paths (`targets`)',
-		);
-	}
-	if (name === 'lookup') {
-		return mk(
-			'Join linked notes (`lookup`)',
-			argsCode
-				? `Joins keys against note collection (${argsCode}) while preserving input order.`
-				: 'Joins keys against a note collection (`lookup`).',
-			argsCode ? `joins keys against collection (${argsCode})` : 'joins notes (`lookup`)',
-		);
-	}
-	return mk(
-		'Build hierarchy (`tree`)',
-		argsCode
-			? `Assembles a cycle-safe parent/child hierarchy tree (${argsCode}).`
-			: 'Assembles a cycle-safe parent/child hierarchy tree.',
-		argsCode ? `builds hierarchy tree (${argsCode})` : 'builds hierarchy tree (`tree`)',
-	);
 }

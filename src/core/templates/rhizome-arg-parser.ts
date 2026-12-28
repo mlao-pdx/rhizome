@@ -16,30 +16,19 @@ import { hasClassifierSegmentSubToken, SentinelPropertySubToken } from './liquid
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
-/**
- * Symbol storing the parsed {@link ParsedArgList} on a LiquidJS `FilterToken`.
- */
+/** Symbol storing the parsed {@link ParsedArgList} on a LiquidJS `FilterToken`. */
 export const RHIZOME_PARSED_ARGS_SYMBOL = Symbol.for('rhizome.parsedFilterArgs');
 
-/**
- * Symbol marking a filter implementation as lazy (receiving raw {@link ParsedArgList} AST tokens
- * instead of eagerly evaluated outer-scope values).
- */
+/** Symbol marking a filter as lazy (receiving raw {@link ParsedArgList} AST tokens). */
 export const RHIZOME_LAZY_FILTER_SYMBOL = Symbol.for('rhizome.lazyFilter');
 
-/**
- * Symbol marking an eager filter implementation that receives a structured {@link EvaluatedArgList}.
- */
+/** Symbol marking an eager filter that receives a structured {@link EvaluatedArgList}. */
 export const RHIZOME_STRUCTURED_EAGER_FILTER_SYMBOL = Symbol.for('rhizome.structuredEagerFilter');
 
-/**
- * Sort direction postfix modifier (`asc` or `desc`).
- */
+/** Sort direction postfix modifier (`asc` or `desc`). */
 export type ArgSortDirection = 'asc' | 'desc';
 
-/**
- * Validated multi-segment target path parsed after the `as` keyword.
- */
+/** Validated multi-segment target path parsed after the `as` keyword. */
 export interface ParsedTargetPath {
 	readonly segments: readonly string[];
 	readonly raw: string;
@@ -77,6 +66,8 @@ export interface ParsedNamedArg {
 export interface ParsedArgList {
 	readonly positional: readonly ParsedPositionalArg[];
 	readonly named: readonly ParsedNamedArg[];
+	/** True when parsed directly after filter name without a `:` separator (`| sort desc`). */
+	readonly colonless?: boolean;
 }
 
 /**

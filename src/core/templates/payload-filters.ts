@@ -21,6 +21,7 @@ import { headingFilter } from './heading-filter';
 import { registerIconLiquidFilter } from './icon-filter';
 import { listFilter, sentenceFilter } from './list-filter';
 import { registerMathFilters } from './math-filters';
+import { isNumericIntervalDrop } from './numeric-interval-drop';
 import { registerPathAndWikilinkFilters } from './path-wikilink-filters';
 import { pivotFilter } from './pivot-filter';
 import { registerPlotLiquidFilter } from './plot-filter';
@@ -38,6 +39,7 @@ import {
 	assertNoDirectionModifiers,
 	EMPTY_PARSED_ARG_LIST,
 	markLazyFilter,
+	markStructuredEagerFilter,
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
@@ -121,8 +123,6 @@ export const pickFilter = markLazyFilter(function pickFilterImpl(
  */
 export const KEPT_LIQUID_BUILTIN_FILTERS: ReadonlySet<string> = new Set([
 	'size',
-	'first',
-	'last',
 	'reverse',
 	'slice',
 	'concat',
@@ -133,6 +133,25 @@ export const KEPT_LIQUID_BUILTIN_FILTERS: ReadonlySet<string> = new Set([
 	'join',
 	'json',
 ]);
+
+function readFirstStringCodePoint(str: string): string | null {
+	if (str.length === 0) return null;
+	const cp = str.codePointAt(0);
+	return cp !== undefined ? String.fromCodePoint(cp) : null;
+}
+
+function readLastStringCodePoint(str: string): string | null {
+	const len = str.length;
+	if (len === 0) return null;
+	const lo = str.charCodeAt(len - 1);
+	if (lo >= 0xdc00 && lo <= 0xdfff && len >= 2) {
+		const hi = str.charCodeAt(len - 2);
+		if (hi >= 0xd800 && hi <= 0xdbff) {
+			return str.slice(len - 2);
+		}
+	}
+	return str[len - 1]!;
+}
 
 /**
  * Purges retired LiquidJS built-in filters and registers Rhizome's complete single-word
@@ -159,6 +178,40 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 			return fn.call(this, input, args);
 		});
 
+	const firstFilter = markStructuredEagerFilter(function firstFilterImpl(
+		value: unknown,
+	): unknown {
+		const u = unwrapLiquidValue(value);
+		if (Array.isArray(u)) return u.length > 0 ? (u[0] ?? null) : null;
+		if (typeof u === 'string') return readFirstStringCodePoint(u);
+		if (isNumericIntervalDrop(u)) return u.first ?? null;
+		if (u !== null && typeof u === 'object' && Symbol.iterator in u) {
+			for (const item of u as Iterable<unknown>) {
+				return unwrapLiquidValue(item) ?? null;
+			}
+		}
+		return null;
+	});
+
+	const lastFilter = markStructuredEagerFilter(function lastFilterImpl(value: unknown): unknown {
+		const u = unwrapLiquidValue(value);
+		if (Array.isArray(u)) return u.length > 0 ? (u[u.length - 1] ?? null) : null;
+		if (typeof u === 'string') return readLastStringCodePoint(u);
+		if (isNumericIntervalDrop(u)) return u.last ?? null;
+		if (u !== null && typeof u === 'object' && Symbol.iterator in u) {
+			let hasAny = false;
+			let tail: unknown = null;
+			for (const item of u as Iterable<unknown>) {
+				hasAny = true;
+				tail = unwrapLiquidValue(item) ?? null;
+			}
+			return hasAny ? tail : null;
+		}
+		return null;
+	});
+
+	liquid.registerFilter('first', firstFilter);
+	liquid.registerFilter('last', lastFilter);
 	liquid.registerFilter('pick', bindLazy(pickFilter));
 	liquid.registerFilter('sort', bindLazy(sortFilter));
 	liquid.registerFilter('group', bindLazy(groupFilter));

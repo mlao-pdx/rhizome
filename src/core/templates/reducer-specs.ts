@@ -8,9 +8,7 @@ import {
 	feedValueIntoReducerAccumulator,
 	finalizeReducerAccumulator,
 	mergeReducerAccumulators,
-	REDUCER_KIND_SET,
 	type ReducerAccumulator,
-	type ReducerKind,
 } from './reducer-utils';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
@@ -21,6 +19,40 @@ import {
 } from './rhizome-arg-parser';
 import { evalExprWithItem4VLSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { readContextTemporalMeta } from './temporal-drop';
+
+export type ReducerKind = 'sum' | 'count' | 'avg' | 'min' | 'max';
+
+export const REDUCER_KIND_SET: ReadonlySet<string> = new Set<ReducerKind>([
+	'sum',
+	'count',
+	'avg',
+	'min',
+	'max',
+]);
+
+export const GROUP_BUCKET_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set([
+	'name',
+	'items',
+	'size',
+	'groups',
+]);
+
+export const VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set([
+	'file',
+	'properties',
+	'tags',
+	'aliases',
+	'cssclasses',
+	'headings',
+	'links',
+	'embeds',
+	'blocks',
+	'tasks',
+	'backlinks',
+	'prose',
+	'mentions',
+	'locations',
+]);
 
 function pathsCollideOrPrefixOverlap(a: readonly string[], b: readonly string[]): boolean {
 	const minLen = Math.min(a.length, b.length);

@@ -8,12 +8,14 @@ import {
 	toMeanDurationMs,
 } from '@core/search';
 import {
+	applyDecimalRound,
 	BoundedProvenanceCollector,
 	snapTemporalInstantToInterval,
 	UNCERTAIN_SCENARIO_COUNT,
 	UncertainBoolean,
 	UncertainDuration,
 	UncertainNumber,
+	type UncertainNumberFormatDescriptor,
 	UncertainNumericInterval,
 	type UncertainTemporalGrain,
 	UncertainTemporalInterval,
@@ -33,12 +35,34 @@ export interface UncertainStreamingState {
 	referenceTimeMs: number;
 }
 
-function finerTempGrain(
+export function finerTempGrain(
 	a: UncertainTemporalGrain,
 	b: UncertainTemporalGrain,
 ): UncertainTemporalGrain {
 	const rank: Record<UncertainTemporalGrain, number> = { day: 0, minute: 1, second: 2, ms: 3 };
 	return rank[a] >= rank[b] ? a : b;
+}
+
+/**
+ * Infers the coarsest decimal rounding quantum (`10^-q`, for `q` in `[-9..9]`) that represents `val`
+ * cleanly within floating-point tolerance (`1e-12`), or `null` when `val` has finer/inexact precision.
+ */
+export function inferCrispQuantumPrecision(val: number): number | null {
+	if (!Number.isFinite(val)) return null;
+	if (val === 0) return -9;
+	for (let q = -9; q <= 9; q++) {
+		if (Math.abs(applyDecimalRound(val, q) - val) <= 1e-12) {
+			return q;
+		}
+	}
+	return null;
+}
+
+export function combineQuantumPrecisions(a: number | null, b: number | null): number | null {
+	if (a === Number.NEGATIVE_INFINITY) return b;
+	if (b === Number.NEGATIVE_INFINITY) return a;
+	if (a === null || b === null) return null;
+	return Math.max(a, b);
 }
 
 export function createUncertainStreamingState(
@@ -90,6 +114,35 @@ export function promoteCrispNumberToUncertainState(
 	return { sumState, minVec, maxVec };
 }
 
+export function mergeFoldedNumericMeta(
+	target: {
+		quantumPrecision: number | null;
+		numberFormat: UncertainNumberFormatDescriptor | null | undefined;
+	},
+	val: number | UncertainNumber,
+): void {
+	if (val instanceof UncertainNumber) {
+		target.quantumPrecision = combineQuantumPrecisions(
+			target.quantumPrecision,
+			val.quantumPrecision,
+		);
+		if (target.numberFormat === undefined) {
+			target.numberFormat = val.numberFormat;
+		} else if (
+			target.numberFormat !== null &&
+			(val.numberFormat === null ||
+				target.numberFormat.filterSuffix !== val.numberFormat.filterSuffix)
+		) {
+			target.numberFormat = null;
+		}
+		return;
+	}
+	target.quantumPrecision = combineQuantumPrecisions(
+		target.quantumPrecision,
+		inferCrispQuantumPrecision(val),
+	);
+}
+
 export function foldUncertainNumberSample(
 	sumVec: Float64Array,
 	minVec: Float64Array,
@@ -101,17 +154,21 @@ export function foldUncertainNumberSample(
 		provenance.addAll(val.sources);
 		const s = val.samples;
 		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-			const x = s[i]!;
-			sumVec[i] = sumVec[i]! + x;
+			const raw = s[i]!;
+			const x = raw === 0 ? 0 : raw;
+			const nextSum = sumVec[i]! + x;
+			sumVec[i] = nextSum === 0 ? 0 : nextSum;
 			if (x < minVec[i]!) minVec[i] = x;
 			if (x > maxVec[i]!) maxVec[i] = x;
 		}
 		return val.isPercent;
 	}
+	const normVal = val === 0 ? 0 : val;
 	for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-		sumVec[i] = sumVec[i]! + val;
-		if (val < minVec[i]!) minVec[i] = val;
-		if (val > maxVec[i]!) maxVec[i] = val;
+		const nextSum = sumVec[i]! + normVal;
+		sumVec[i] = nextSum === 0 ? 0 : nextSum;
+		if (normVal < minVec[i]!) minVec[i] = normVal;
+		if (normVal > maxVec[i]!) maxVec[i] = normVal;
 	}
 	return false;
 }
@@ -152,21 +209,25 @@ export function foldUncertainDurationSample(
 		const factor = val.grain === 'day' && grain === 'ms' ? MS_PER_DAY : 1;
 		const s = val.samples;
 		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-			const x = s[i]! * factor;
-			sumVec[i] = sumVec[i]! + x;
+			const raw = s[i]! * factor;
+			const x = raw === 0 ? 0 : raw;
+			const nextSum = sumVec[i]! + x;
+			sumVec[i] = nextSum === 0 ? 0 : nextSum;
 			if (x < minVec[i]!) minVec[i] = x;
 			if (x > maxVec[i]!) maxVec[i] = x;
 		}
 	} else {
 		const ms = toMeanDurationMs(val);
-		const x =
+		const rawX =
 			grain === 'day' && val.months === 0 && val.grain === 'day'
 				? val.days
 				: grain === 'day'
 					? ms / MS_PER_DAY
 					: ms;
+		const x = rawX === 0 ? 0 : rawX;
 		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-			sumVec[i] = sumVec[i]! + x;
+			const nextSum = sumVec[i]! + x;
+			sumVec[i] = nextSum === 0 ? 0 : nextSum;
 			if (x < minVec[i]!) minVec[i] = x;
 			if (x > maxVec[i]!) maxVec[i] = x;
 		}

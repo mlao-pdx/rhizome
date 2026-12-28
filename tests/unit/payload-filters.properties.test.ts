@@ -4,6 +4,7 @@ import {
 	avgFilter,
 	compareRhizomeValues,
 	cumulativeFilter,
+	DurationDrop,
 	flattenFilter,
 	groupFilter,
 	isGroupByBucket,
@@ -17,8 +18,18 @@ import {
 	sortFilter,
 	sumFilter,
 	tableFilter,
+	TemporalDrop,
 	uriFilter,
 } from '../../src/core/templates';
+import {
+	hashUncertainSeedTuple,
+	materializeSpecSamples,
+	UNCERTAIN_SCENARIO_COUNT,
+	UncertainDuration,
+	UncertainNumber,
+	UncertainSpec,
+	UncertainTemporalInterval,
+} from '../../src/core/uncertain';
 import { assertProperty } from '../support/assertProperty';
 
 const RESERVED_WORDS = new Set([
@@ -579,6 +590,264 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 				expect(fullEncoded.includes('(')).toBe(false);
 				expect(fullEncoded.includes(')')).toBe(false);
 			}),
+		);
+	});
+
+	it('Scenario-Wise Sort vs. Min/Max/Sum/Reverse & NULLS LAST Invariant: across crisp and uncertain numbers, durations, and dates, sort asc/desc first/last equal min/max, sum is conserved, reverse(sort asc) == sort desc, and vacuous slots sort last', async () => {
+		const refMs = Date.parse('2027-03-01T00:00:00.000Z');
+		const dayMs = 86_400_000;
+
+		const numElemArb = fc.oneof(
+			fc.integer({ min: -200, max: 200 }),
+			fc
+				.tuple(
+					fc.integer({ min: -100, max: 100 }),
+					fc.integer({ min: 1, max: 60 }),
+					fc.integer({ min: 1, max: 50 }),
+				)
+				.map(([lo, span, ord]) => {
+					const spec = new UncertainSpec({
+						domain: 'number',
+						arity: 2,
+						min: null,
+						low: lo,
+						likely: null,
+						high: lo + span,
+						max: null,
+					});
+					const seed = hashUncertainSeedTuple({
+						kind: 'local',
+						ownerName: 'propNum',
+						exprOrdinal: ord,
+						hitCount: 0,
+					});
+					return new UncertainNumber(materializeSpecSamples(spec, seed));
+				}),
+		);
+
+		const durElemArb = fc.oneof(
+			fc.integer({ min: 0, max: 40 }).map(
+				(d) =>
+					new DurationDrop(
+						{
+							months: 0,
+							days: d,
+							ms: 0,
+							grain: 'day',
+							steps: [{ amount: d, unit: 'd' }],
+							anchor: null,
+						},
+						'en',
+					),
+			),
+			fc
+				.tuple(
+					fc.integer({ min: 0, max: 20 }),
+					fc.integer({ min: 1, max: 20 }),
+					fc.integer({ min: 1, max: 50 }),
+				)
+				.map(([lo, span, ord]) => {
+					const spec = new UncertainSpec({
+						domain: 'number',
+						arity: 2,
+						min: null,
+						low: lo,
+						likely: null,
+						high: lo + span,
+						max: null,
+					});
+					const seed = hashUncertainSeedTuple({
+						kind: 'local',
+						ownerName: 'propDur',
+						exprOrdinal: ord,
+						hitCount: 0,
+					});
+					const raw = materializeSpecSamples(spec, seed);
+					const rounded = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						rounded[i] = Math.round(raw[i]!);
+					}
+					return new UncertainDuration(rounded, 'day', {
+						displayGrain: 'day',
+						language: 'en',
+					});
+				}),
+		);
+
+		const dateElemArb = fc.oneof(
+			fc.integer({ min: 0, max: 40 }).map(
+				(d) =>
+					new TemporalDrop({
+						start: refMs + d * dayMs,
+						end: refMs + (d + 1) * dayMs,
+						grain: 'day',
+						isRange: false,
+						timeZone: 'UTC',
+						referenceTimeMs: refMs,
+						raw: '2027-03-01',
+					}),
+			),
+			fc
+				.tuple(
+					fc.integer({ min: 0, max: 20 }),
+					fc.integer({ min: 1, max: 20 }),
+					fc.integer({ min: 1, max: 50 }),
+				)
+				.map(([lo, span, ord]) => {
+					const spec = new UncertainSpec({
+						domain: 'number',
+						arity: 2,
+						min: null,
+						low: lo,
+						likely: null,
+						high: lo + span,
+						max: null,
+					});
+					const seed = hashUncertainSeedTuple({
+						kind: 'local',
+						ownerName: 'propDate',
+						exprOrdinal: ord,
+						hitCount: 0,
+					});
+					const raw = materializeSpecSamples(spec, seed);
+					const startMs = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+					const endMs = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						const d = Math.round(raw[i]!);
+						startMs[i] = refMs + d * dayMs;
+						endMs[i] = startMs[i]! + dayMs;
+					}
+					return new UncertainTemporalInterval({
+						startMs,
+						endMs,
+						grain: 'day',
+						timeZone: 'UTC',
+						referenceTimeMs: refMs,
+						language: 'en',
+					});
+				}),
+		);
+
+		const vacuousSlotArb = fc.constantFrom<unknown>(null, undefined, '');
+
+		const readNumVector = (v: unknown): Float64Array => {
+			if (v instanceof UncertainNumber) return v.samples;
+			const out = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+			out.fill(Number(v));
+			return out;
+		};
+		const readDurVector = (v: unknown): Float64Array => {
+			if (v instanceof UncertainDuration) return v.samples;
+			const out = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+			out.fill((v as DurationDrop).span.days);
+			return out;
+		};
+		const readDateVector = (v: unknown): Float64Array => {
+			if (v instanceof UncertainTemporalInterval) return v.startMs;
+			const out = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+			out.fill((v as TemporalDrop).start);
+			return out;
+		};
+
+		const ascArgs = parseArgListFromString('asc');
+		const descArgs = parseArgListFromString('desc');
+
+		await assertProperty(
+			'templates/payload-filters__scenario-sort-min-max-nulls-last',
+			fc.property(
+				fc.array(
+					fc.oneof(
+						{ weight: 4, arbitrary: numElemArb },
+						{ weight: 1, arbitrary: vacuousSlotArb },
+					),
+					{
+						minLength: 1,
+						maxLength: 6,
+					},
+				),
+				fc.array(durElemArb, { minLength: 1, maxLength: 5 }),
+				fc.array(dateElemArb, { minLength: 1, maxLength: 5 }),
+				(numWithNulls, durArr, dateArr) => {
+					const sortedNumAsc = sortFilter(numWithNulls, ascArgs);
+					const sortedNumDesc = sortFilter(numWithNulls, descArgs);
+
+					// NULLS LAST in both asc and desc
+					const nonVacCount = numWithNulls.filter(
+						(x) => !isVacuousSortOrGroupValue(x),
+					).length;
+					for (let k = 0; k < sortedNumAsc.length; k++) {
+						expect(isVacuousSortOrGroupValue(sortedNumAsc[k])).toBe(k >= nonVacCount);
+						expect(isVacuousSortOrGroupValue(sortedNumDesc[k])).toBe(k >= nonVacCount);
+					}
+
+					if (nonVacCount > 0) {
+						const expMin = readNumVector(minFilter(numWithNulls));
+						const expMax = readNumVector(maxFilter(numWithNulls));
+						const expSum = readNumVector(sumFilter(numWithNulls));
+
+						expect(Array.from(readNumVector(sortedNumAsc[0]))).toEqual(
+							Array.from(expMin),
+						);
+						expect(Array.from(readNumVector(sortedNumAsc[nonVacCount - 1]))).toEqual(
+							Array.from(expMax),
+						);
+						expect(Array.from(readNumVector(sortedNumDesc[0]))).toEqual(
+							Array.from(expMax),
+						);
+						expect(Array.from(readNumVector(sortedNumDesc[nonVacCount - 1]))).toEqual(
+							Array.from(expMin),
+						);
+
+						// Reverse symmetry across non-vacuous prefix
+						const ascNonVac = sortedNumAsc.slice(0, nonVacCount);
+						const descNonVac = sortedNumDesc.slice(0, nonVacCount);
+						const revAsc = [...ascNonVac].reverse();
+						for (let r = 0; r < nonVacCount; r++) {
+							expect(Array.from(readNumVector(revAsc[r]))).toEqual(
+								Array.from(readNumVector(descNonVac[r])),
+							);
+						}
+
+						// Sum conservation
+						const sortedSum = readNumVector(sumFilter(sortedNumAsc));
+						for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+							expect(sortedSum[i]!).toBeCloseTo(expSum[i]!, 9);
+						}
+					}
+
+					// Duration parity
+					const sDurAsc = sortFilter(durArr, ascArgs);
+					const sDurDesc = sortFilter(durArr, descArgs);
+					expect(Array.from(readDurVector(sDurAsc[0]))).toEqual(
+						Array.from(readDurVector(minFilter(durArr))),
+					);
+					expect(Array.from(readDurVector(sDurAsc[durArr.length - 1]))).toEqual(
+						Array.from(readDurVector(maxFilter(durArr))),
+					);
+					expect(Array.from(readDurVector(sDurDesc[0]))).toEqual(
+						Array.from(readDurVector(maxFilter(durArr))),
+					);
+					expect(Array.from(readDurVector(sDurDesc[durArr.length - 1]))).toEqual(
+						Array.from(readDurVector(minFilter(durArr))),
+					);
+
+					// Date parity
+					const sDateAsc = sortFilter(dateArr, ascArgs);
+					const sDateDesc = sortFilter(dateArr, descArgs);
+					expect(Array.from(readDateVector(sDateAsc[0]))).toEqual(
+						Array.from(readDateVector(minFilter(dateArr))),
+					);
+					expect(Array.from(readDateVector(sDateAsc[dateArr.length - 1]))).toEqual(
+						Array.from(readDateVector(maxFilter(dateArr))),
+					);
+					expect(Array.from(readDateVector(sDateDesc[0]))).toEqual(
+						Array.from(readDateVector(maxFilter(dateArr))),
+					);
+					expect(Array.from(readDateVector(sDateDesc[dateArr.length - 1]))).toEqual(
+						Array.from(readDateVector(minFilter(dateArr))),
+					);
+				},
+			),
 		);
 	});
 });

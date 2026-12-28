@@ -16,6 +16,8 @@ import {
 import type { DurationDrop } from './duration-drop';
 import {
 	buildTemporalDropFromStartVector,
+	combineQuantumPrecisions,
+	finerTempGrain,
 	foldUncertainDurationSample,
 	foldUncertainTemporalSample,
 	upgradeDurationVectorsToMs,
@@ -39,6 +41,7 @@ export function ensureUncertainVectors(
 	let durDisplayGrain: DurationGrain = 'day';
 	let tempGrain: UncertainTemporalGrain = 'day';
 	let isPercent = true;
+	let quantumPrecision: number | null = Number.NEGATIVE_INFINITY;
 
 	if (acc.valueCount > 0) {
 		if (targetDomain === 'number') {
@@ -46,6 +49,7 @@ export function ensureUncertainVectors(
 			minVec.fill(acc.numMin);
 			maxVec.fill(acc.numMax);
 			isPercent = false;
+			quantumPrecision = acc.numCrispQuantum;
 		} else if (targetDomain === 'duration' && acc.durSum && acc.durMin && acc.durMax) {
 			durGrain = acc.durSum.grain === 'day' ? 'day' : 'ms';
 			durDisplayGrain = acc.durSum.grain;
@@ -59,8 +63,9 @@ export function ensureUncertainVectors(
 		} else if (targetDomain === 'temporal' && acc.tempMin && acc.tempMax) {
 			minVec.fill(acc.tempMin.start);
 			maxVec.fill(acc.tempMax.start);
-			const g = acc.tempMin.grain;
-			tempGrain = g === 'ms' || g === 'second' || g === 'minute' ? g : 'day';
+			tempGrain = acc.tempCrispGrain;
+			timeZone = acc.tempMin.timeZone;
+			referenceTimeMs = acc.tempMin.referenceTimeMs;
 		}
 	}
 
@@ -70,6 +75,8 @@ export function ensureUncertainVectors(
 		maxVec,
 		provenance: new BoundedProvenanceCollector(),
 		isPercent,
+		quantumPrecision,
+		numberFormat: undefined,
 		durGrain,
 		durDisplayGrain,
 		tempGrain,
@@ -96,6 +103,17 @@ export function mergeUncertainAccumulators(
 		const su = source.uncertain;
 		tu.provenance.addAll(su.provenance.finish());
 		tu.isPercent = tu.isPercent && su.isPercent;
+		tu.quantumPrecision = combineQuantumPrecisions(tu.quantumPrecision, su.quantumPrecision);
+		if (tu.numberFormat === undefined) {
+			tu.numberFormat = su.numberFormat;
+		} else if (
+			tu.numberFormat !== null &&
+			su.numberFormat !== undefined &&
+			(su.numberFormat === null ||
+				tu.numberFormat.filterSuffix !== su.numberFormat.filterSuffix)
+		) {
+			tu.numberFormat = null;
+		}
 		let sFactor = 1;
 		if (dom === 'duration') {
 			if (tu.durGrain === 'day' && su.durGrain === 'ms') {
@@ -108,21 +126,26 @@ export function mergeUncertainAccumulators(
 				tu.durGrain === 'day'
 					? 'day'
 					: finerDurationGrain(tu.durDisplayGrain, su.durDisplayGrain);
+		} else if (dom === 'temporal') {
+			tu.tempGrain = finerTempGrain(tu.tempGrain, su.tempGrain);
 		}
 		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-			tu.sumVec[i] = tu.sumVec[i]! + su.sumVec[i]! * sFactor;
+			const nextSum = tu.sumVec[i]! + su.sumVec[i]! * sFactor;
+			tu.sumVec[i] = nextSum === 0 ? 0 : nextSum;
 			const mn = su.minVec[i]! * sFactor;
 			const mx = su.maxVec[i]! * sFactor;
-			if (mn < tu.minVec[i]!) tu.minVec[i] = mn;
-			if (mx > tu.maxVec[i]!) tu.maxVec[i] = mx;
+			if (mn < tu.minVec[i]!) tu.minVec[i] = mn === 0 ? 0 : mn;
+			if (mx > tu.maxVec[i]!) tu.maxVec[i] = mx === 0 ? 0 : mx;
 		}
 		return;
 	}
 
 	if (dom === 'number') {
 		tu.isPercent = false;
+		tu.quantumPrecision = combineQuantumPrecisions(tu.quantumPrecision, source.numCrispQuantum);
 		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-			tu.sumVec[i] = tu.sumVec[i]! + source.numSum;
+			const nextSum = tu.sumVec[i]! + source.numSum;
+			tu.sumVec[i] = nextSum === 0 ? 0 : nextSum;
 			if (source.numMin < tu.minVec[i]!) tu.minVec[i] = source.numMin;
 			if (source.numMax > tu.maxVec[i]!) tu.maxVec[i] = source.numMax;
 		}
@@ -139,6 +162,7 @@ export function mergeUncertainAccumulators(
 		tu.durGrain = next.grain;
 		tu.durDisplayGrain = next.displayGrain;
 	} else if (dom === 'temporal' && source.tempMin && source.tempMax) {
+		tu.tempGrain = finerTempGrain(tu.tempGrain, source.tempCrispGrain);
 		tu.tempGrain = foldUncertainTemporalSample(
 			tu.minVec,
 			tu.maxVec,
@@ -170,9 +194,16 @@ export function finalizeUncertainAccumulator(
 	| null {
 	const sources = u.provenance.finish();
 	if (acc.domain === 'number') {
+		const qPrec =
+			u.quantumPrecision === null || u.quantumPrecision === Number.NEGATIVE_INFINITY
+				? null
+				: u.quantumPrecision;
+		const numFmt = u.numberFormat ?? null;
 		if (kind === 'sum') {
 			return new UncertainNumber(new Float64Array(u.sumVec), {
 				isPercent: u.isPercent,
+				quantumPrecision: qPrec,
+				numberFormat: numFmt,
 				sources,
 			});
 		}
@@ -181,10 +212,19 @@ export function finalizeUncertainAccumulator(
 			for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 				avg[i] = u.sumVec[i]! / acc.valueCount;
 			}
-			return new UncertainNumber(avg, { isPercent: u.isPercent, sources });
+			return new UncertainNumber(avg, {
+				isPercent: u.isPercent,
+				numberFormat: numFmt,
+				sources,
+			});
 		}
 		const src = kind === 'min' ? u.minVec : u.maxVec;
-		return new UncertainNumber(new Float64Array(src), { isPercent: u.isPercent, sources });
+		return new UncertainNumber(new Float64Array(src), {
+			isPercent: u.isPercent,
+			quantumPrecision: qPrec,
+			numberFormat: numFmt,
+			sources,
+		});
 	}
 	if (acc.domain === 'duration') {
 		if (kind === 'sum') {
@@ -249,11 +289,16 @@ export function mergeCrispAccumulators(
 	}
 	target.valueCount += source.valueCount;
 	if (target.domain === 'number') {
+		target.numCrispQuantum = combineQuantumPrecisions(
+			target.numCrispQuantum,
+			source.numCrispQuantum,
+		);
 		const nextSum = target.numSum + source.numSum;
 		target.numSum = nextSum === 0 ? 0 : nextSum;
 		if (source.numMin < target.numMin) target.numMin = source.numMin;
 		if (source.numMax > target.numMax) target.numMax = source.numMax;
 	} else if (target.domain === 'temporal') {
+		target.tempCrispGrain = finerTempGrain(target.tempCrispGrain, source.tempCrispGrain);
 		if (
 			source.tempMin &&
 			(!target.tempMin || compareTemporal(source.tempMin, target.tempMin) < 0)

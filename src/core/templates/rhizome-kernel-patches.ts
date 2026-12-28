@@ -647,6 +647,29 @@ export function installRhizomeKernelPatches(): void {
 				positional: Object.freeze([]),
 				named: Object.freeze([]),
 			});
+		} else if (
+			filterName === 'sort' &&
+			/^(?:asc|desc)(?![a-zA-Z0-9_-])/i.test(this.remaining())
+		) {
+			let stack = syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL];
+			if (!stack) {
+				stack = [];
+				syncTracked[ACTIVE_SYNC_FILTER_STACK_SYMBOL] = stack;
+			}
+			stack.push(filterName);
+			try {
+				const rawParsed = parseArgListFromTokenizer(this, {
+					stopAtFilterDelimiters: true,
+					requireNonEmpty: true,
+				});
+				parsedArgs = Object.freeze({
+					positional: rawParsed.positional,
+					named: rawParsed.named,
+					colonless: true,
+				});
+			} finally {
+				stack.pop();
+			}
 		} else {
 			checkBareNonSortFilterModifier(filterName, this.remaining(), (msg) =>
 				this.error(msg, nameToken.begin),

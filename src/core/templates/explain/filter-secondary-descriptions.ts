@@ -157,6 +157,34 @@ export function describeSecondaryFilterStage(
 	};
 	const hit = simpleMap[name];
 	if (hit) return mk(hit[0], hit[1], hit[2]);
+	if (name === 'targets' || name === 'lookup' || name === 'tree') {
+		concepts?.add('template-graph-joins');
+		if (name === 'targets') {
+			return mk(
+				'Extract link targets (`targets`)',
+				argsCode
+					? `Extracts deduplicated resolved link paths (${argsCode}).`
+					: 'Extracts deduplicated resolved link paths.',
+				argsCode ? `extracts link paths (${argsCode})` : 'extracts link paths (`targets`)',
+			);
+		}
+		if (name === 'lookup') {
+			return mk(
+				'Join linked notes (`lookup`)',
+				argsCode
+					? `Joins keys against note collection (${argsCode}) while preserving input order.`
+					: 'Joins keys against a note collection (`lookup`).',
+				argsCode ? `joins keys against collection (${argsCode})` : 'joins notes (`lookup`)',
+			);
+		}
+		return mk(
+			'Build hierarchy (`tree`)',
+			argsCode
+				? `Assembles a cycle-safe parent/child hierarchy tree (${argsCode}).`
+				: 'Assembles a cycle-safe parent/child hierarchy tree.',
+			argsCode ? `builds hierarchy tree (${argsCode})` : 'builds hierarchy tree (`tree`)',
+		);
+	}
 	if (concepts) {
 		const fmt = describeFormattingOrTypographyFilterStage(name, argsCode, concepts);
 		if (fmt) return mk(`Format \`${name}\``, `${fmt.summary}.`, fmt.summary);

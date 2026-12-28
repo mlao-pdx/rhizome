@@ -73,7 +73,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/position-marker-editor.ts': 365,
 	'src/core/templates/projection-evaluator.ts': 391,
 	'src/core/templates/query-tag.ts': 739,
-	'src/core/templates/reducer-utils.ts': 366,
 	'src/core/templates/render-limits.ts': 648,
 	'src/core/templates/rhizome-arg-parser.ts': 751,
 	'src/core/templates/rhizome-context-scope.ts': 387,

@@ -7,7 +7,7 @@ import {
 	groupFilter,
 	isVacuousSortOrGroupValue,
 } from './group-filter';
-import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
+import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
 	assertAllowedNamedKeys,
@@ -20,6 +20,7 @@ import {
 } from './rhizome-arg-parser';
 import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { classifySortKeyValue, comparePreclassifiedValues } from './sort-key-classifier';
+import { trySortUncertainOrderStatistics } from './sort-uncertain-order-stats';
 import {
 	readContextTemporalMeta,
 	resolveDefaultSystemTimeZone,
@@ -142,6 +143,43 @@ export function compareRhizomeValues(
 	return direction === 'desc' ? -rawCmp : rawCmp;
 }
 
+function collectionDefinesOwnKey(items: readonly unknown[], key: string): boolean {
+	for (let i = 0; i < items.length; i++) {
+		const u = unwrapLiquidValue(items[i]);
+		if (isPlainRecord(u)) {
+			if (Object.prototype.hasOwnProperty.call(u, key)) return true;
+			if (
+				isPlainRecord(u.properties) &&
+				Object.prototype.hasOwnProperty.call(u.properties, key)
+			) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+function resolveBareOrIdentitySortDirection(
+	args: ParsedArgList,
+	items: readonly unknown[],
+): SortDirection | null {
+	const keySpecs = args.positional;
+	if (keySpecs.length === 0) return 'asc';
+	if (keySpecs.length !== 1) return null;
+	const spec = keySpecs[0]!;
+	const raw = spec.rawExpr.trim();
+	const lower = raw.toLowerCase();
+	if ((lower === 'asc' || lower === 'desc') && spec.direction === null) {
+		if (args.colonless === true) return lower;
+		if (!collectionDefinesOwnKey(items, raw)) return lower;
+		return null;
+	}
+	if (raw === '@item') {
+		return spec.direction ?? 'asc';
+	}
+	return null;
+}
+
 export function validateSortFilterArgs(
 	args: ParsedArgList,
 	_name: string,
@@ -149,8 +187,29 @@ export function validateSortFilterArgs(
 ): void {
 	assertNoAsClauses(args, "'| sort'", err);
 	assertAllowedNamedKeys(args, ALLOWED_SORT_NAMED_KEYS, "'| sort'", err);
+	if (args.colonless === true) {
+		if (args.positional.length !== 1 || args.positional[0]!.direction !== null) {
+			throw err(
+				`Expected ':' after filter 'sort' when sorting by property keys (use '| sort asc', '| sort desc', or '| sort: .prop [asc|desc]').`,
+			);
+		}
+	}
 	for (const pos of args.positional) {
 		assertNotQuotedPropertyKey(pos.expr, '| sort', err);
+		const raw = pos.rawExpr.trim();
+		const lower = raw.toLowerCase();
+		if (lower === 'asc' || lower === 'desc') {
+			if (pos.direction !== null) {
+				throw err(
+					`Ambiguous '${pos.rawExpr} ${pos.direction}' in '| sort'; write '.${pos.rawExpr} ${pos.direction}' to sort by a property named '${pos.rawExpr}', or use a single bare direction.`,
+				);
+			}
+			if (args.positional.length > 1) {
+				throw err(
+					`Ambiguous bare '${pos.rawExpr}' in multi-key '| sort'; write '.${pos.rawExpr}' to sort by a property named '${pos.rawExpr}', or attach '${pos.rawExpr}' after a key expression (e.g. '.title ${lower}').`,
+				);
+			}
+		}
 	}
 }
 
@@ -166,16 +225,6 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 		return [];
 	}
 	const items: readonly unknown[] = unwrapped;
-	if (items.length <= 1) {
-		const copy = [...items];
-		forwardFilteredArrayWindowNeighbors(
-			items,
-			items.map((_, idx) => idx),
-			copy,
-		);
-		return copy;
-	}
-
 	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
 
@@ -186,6 +235,29 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 	const collator = natural ? getNaturalSortCollator(language) : null;
 
 	const keySpecs = args.positional;
+	const identityDir = resolveBareOrIdentitySortDirection(args, items);
+	if (identityDir !== null) {
+		const orderStats = trySortUncertainOrderStatistics(
+			items,
+			identityDir,
+			{ timeZone, referenceTimeMs, language },
+			this,
+		);
+		if (orderStats !== null) {
+			return orderStats;
+		}
+	}
+
+	if (items.length <= 1) {
+		const copy = [...items];
+		forwardFilteredArrayWindowNeighbors(
+			items,
+			items.map((_, idx) => idx),
+			copy,
+		);
+		return copy;
+	}
+
 	const keyCount = Math.max(1, keySpecs.length);
 
 	const decorated = items.map((item, index) => {
@@ -194,7 +266,7 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 		}
 		const neighbors = getWindowNeighborsFromCollection(items, index);
 		const classifiedKeys =
-			keySpecs.length === 0
+			identityDir !== null
 				? [classifySortKeyValue(item, timeZone, referenceTimeMs)]
 				: keySpecs.map((spec) => {
 						const rawKey = evalExprWithItemSync(spec.expr, ctx, item, neighbors);
@@ -209,7 +281,7 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 			checkFilterRenderLimit(this);
 		}
 		for (let s = 0; s < keyCount; s++) {
-			const dir: SortDirection = keySpecs[s]?.direction ?? 'asc';
+			const dir: SortDirection = identityDir ?? keySpecs[s]?.direction ?? 'asc';
 			const aKey = a.classifiedKeys[s] ?? null;
 			const bKey = b.classifiedKeys[s] ?? null;
 			if (aKey === null && bKey === null) continue;
@@ -224,7 +296,7 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 
 		if (natural) {
 			for (let s = 0; s < keyCount; s++) {
-				const dir: SortDirection = keySpecs[s]?.direction ?? 'asc';
+				const dir: SortDirection = identityDir ?? keySpecs[s]?.direction ?? 'asc';
 				const aKey = a.classifiedKeys[s] ?? null;
 				const bKey = b.classifiedKeys[s] ?? null;
 				if (aKey === null || bKey === null) {

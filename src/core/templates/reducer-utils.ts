@@ -10,16 +10,21 @@ import {
 	type BoundedProvenanceCollector,
 	UncertainDuration,
 	UncertainNumber,
+	type UncertainNumberFormatDescriptor,
 	type UncertainTemporalGrain,
 	UncertainTemporalInterval,
 } from '@core/uncertain';
 import { coerceToDurationSpan, DurationDrop, isDurationDropInstance } from './duration-drop';
 import { coerceToTemporalGroupDrop } from './group-filter';
 import {
+	combineQuantumPrecisions,
+	finerTempGrain,
 	foldUncertainDurationSample,
 	foldUncertainNumberSample,
 	foldUncertainTemporalSample,
+	inferCrispQuantumPrecision,
 	isDisallowedUncertainReducerInput,
+	mergeFoldedNumericMeta,
 } from './reducer-uncertain';
 import {
 	ensureUncertainVectors,
@@ -34,41 +39,9 @@ import {
 	unwrapLiquidValue,
 } from './temporal-drop';
 
+import type { ReducerKind } from './reducer-specs';
+
 export * from './reducer-specs';
-
-export type ReducerKind = 'sum' | 'count' | 'avg' | 'min' | 'max';
-
-export const REDUCER_KIND_SET: ReadonlySet<string> = new Set<ReducerKind>([
-	'sum',
-	'count',
-	'avg',
-	'min',
-	'max',
-]);
-
-export const GROUP_BUCKET_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set([
-	'name',
-	'items',
-	'size',
-	'groups',
-]);
-
-export const VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS: ReadonlySet<string> = new Set([
-	'file',
-	'properties',
-	'tags',
-	'aliases',
-	'cssclasses',
-	'headings',
-	'links',
-	'embeds',
-	'blocks',
-	'tasks',
-	'backlinks',
-	'prose',
-	'mentions',
-	'locations',
-]);
 
 const TEMPORAL_GRAIN_ORDER: Readonly<Record<DisplayGrain, number>> = Object.freeze({
 	year: 0,
@@ -94,6 +67,8 @@ export interface UncertainAccumulatorVectors {
 	maxVec: Float64Array;
 	provenance: BoundedProvenanceCollector;
 	isPercent: boolean;
+	quantumPrecision: number | null;
+	numberFormat: UncertainNumberFormatDescriptor | null | undefined;
 	durGrain: 'day' | 'ms';
 	durDisplayGrain: DurationGrain;
 	tempGrain: UncertainTemporalGrain;
@@ -107,8 +82,10 @@ export interface ReducerAccumulator {
 	numSum: number;
 	numMin: number;
 	numMax: number;
+	numCrispQuantum: number | null;
 	tempMin: TemporalDrop | null;
 	tempMax: TemporalDrop | null;
+	tempCrispGrain: UncertainTemporalGrain;
 	durSum: DurationSpanValue | null;
 	durMin: DurationDrop | null;
 	durMax: DurationDrop | null;
@@ -123,8 +100,10 @@ export function createReducerAccumulator(): ReducerAccumulator {
 		numSum: 0,
 		numMin: Infinity,
 		numMax: -Infinity,
+		numCrispQuantum: Number.NEGATIVE_INFINITY,
 		tempMin: null,
 		tempMax: null,
+		tempCrispGrain: 'day',
 		durSum: null,
 		durMin: null,
 		durMax: null,
@@ -150,10 +129,15 @@ function foldNumber(
 		acc.valueCount += 1;
 		const pct = foldUncertainNumberSample(u.sumVec, u.minVec, u.maxVec, u.provenance, num);
 		u.isPercent = u.isPercent && pct;
+		mergeFoldedNumericMeta(u, num);
 		return;
 	}
 	acc.domain = 'number';
 	acc.valueCount += 1;
+	acc.numCrispQuantum = combineQuantumPrecisions(
+		acc.numCrispQuantum,
+		inferCrispQuantumPrecision(num),
+	);
 	const nextSum = acc.numSum + num;
 	acc.numSum = nextSum === 0 ? 0 : nextSum;
 	if (num < acc.numMin) acc.numMin = num;
@@ -172,7 +156,12 @@ function foldTemporal(
 		return;
 	}
 	if (drop instanceof UncertainTemporalInterval || acc.uncertain !== null) {
-		const u = ensureUncertainVectors(acc, 'temporal', tz, refMs);
+		const u = ensureUncertainVectors(
+			acc,
+			'temporal',
+			acc.valueCount === 0 ? drop.timeZone : tz,
+			acc.valueCount === 0 ? drop.referenceTimeMs : refMs,
+		);
 		acc.domain = 'temporal';
 		acc.valueCount += 1;
 		u.tempGrain = foldUncertainTemporalSample(
@@ -186,6 +175,11 @@ function foldTemporal(
 	}
 	acc.domain = 'temporal';
 	acc.valueCount += 1;
+	const g: UncertainTemporalGrain =
+		drop.grain === 'ms' || drop.grain === 'second' || drop.grain === 'minute'
+			? drop.grain
+			: 'day';
+	acc.tempCrispGrain = finerTempGrain(acc.tempCrispGrain, g);
 	if (!acc.tempMin || compareTemporalDropsForReducer(drop, acc.tempMin) < 0) acc.tempMin = drop;
 	if (!acc.tempMax || compareTemporalDropsForReducer(drop, acc.tempMax) > 0) acc.tempMax = drop;
 }
@@ -329,18 +323,15 @@ export function finalizeReducerAccumulator(
 	if (acc.domain === 'unknown' || acc.valueCount === 0) return kind === 'sum' ? 0 : null;
 	if (acc.uncertain) return finalizeUncertainAccumulator(acc, acc.uncertain, kind);
 	if (acc.domain === 'number') {
-		if (kind === 'sum') return acc.numSum === 0 ? 0 : acc.numSum;
-		if (kind === 'avg') {
-			const mean = acc.numSum / acc.valueCount;
-			return mean === 0 ? 0 : mean;
-		}
-		return kind === 'min'
-			? acc.numMin === 0
-				? 0
-				: acc.numMin
-			: acc.numMax === 0
-				? 0
-				: acc.numMax;
+		const raw =
+			kind === 'sum'
+				? acc.numSum
+				: kind === 'avg'
+					? acc.numSum / acc.valueCount
+					: kind === 'min'
+						? acc.numMin
+						: acc.numMax;
+		return raw === 0 ? 0 : raw;
 	}
 	if (acc.domain === 'duration') {
 		if (kind === 'sum')
