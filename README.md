@@ -47,6 +47,7 @@ Prerequisites: Obsidian `1.15.1` or newer with **Rhizome** enabled under **Setti
 - **Keep Reading view clean with comment-based inline properties:** Record mid-paragraph metadata (`%%.owner:: Ada%%`, `%%!milestone:: Beta%%`) or annotate full sentences (`%%~highlight::%%Key finding%%%%`) inside standard Obsidian `%%...%%` comments so Reading view, PDF exports, and Obsidian Publish stay free of bracket clutter.
 - **Query organic vaults without false positives:** Select notes by properties, `#tags`, tasks, links, multi-hop backlinks, and block-scoped phrases (`search(...)`). Notes with missing or mistyped properties stay out of `!=` and `not` results until you ask for `is missing`, `is invalid`, or a nullable `?` operator.
 - **Shape reports and generate notes with one language:** Use the same expressions and filter pipelines across inline `` `◊ ...` `` values, live ` ```rhizome ` blocks, cross-note `{% export %}` / `@import.*` values, and reusable templates that create or update notes.
+- **Sketch back-of-the-napkin forecasts with `90%` ranges:** Combine `~low, high~` estimates across project tasks, historical `| estimate` baselines, probability charts (`| plot`), and sensitivity drivers (`| drivers`). Uncertain ranges in Rhizome are designed for rough, back-of-the-napkin planning and personal decision sketching—not audited risk analysis, engineering tolerances, or financial, legal, tax, or medical advice. Treat every forecast as a structured thought experiment rather than a substitute for qualified professional judgment.
 
 ## Documentation
 

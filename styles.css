@@ -1369,3 +1369,286 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 .rhizome-uncertain-sep {
 	color: var(--text-faint);
 }
+
+/* ============================================================================
+ * Guided Uncertain Range Builder & 90% Calibration Trainer Modals
+ * ============================================================================ */
+
+.rhizome-uncertain-builder-modal {
+	max-width: 560px;
+}
+
+.rhizome-uncertain-hard-limits {
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary-alt);
+}
+
+.rhizome-uncertain-hard-summary {
+	cursor: pointer;
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+	user-select: none;
+}
+
+.rhizome-uncertain-hard-body {
+	margin-top: var(--size-4-2);
+}
+
+.rhizome-uncertain-hard-intro {
+	margin: 0 0 var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.45;
+}
+
+.rhizome-uncertain-preview-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	margin: var(--size-4-3) 0 var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+}
+
+.rhizome-uncertain-preview-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+}
+
+.rhizome-uncertain-preview-code {
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	padding: 2px var(--size-2-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+}
+
+.rhizome-uncertain-preview-summary {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-uncertain-scope-note {
+	margin: var(--size-2-2) 0 var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	line-height: 1.4;
+}
+
+.rhizome-uncertain-trainer-link {
+	white-space: nowrap;
+}
+
+.rhizome-calibration-modal {
+	width: min(680px, 92vw);
+	max-width: 680px;
+}
+
+.rhizome-calibration-intro p {
+	margin: 0 0 var(--size-4-2);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.45;
+}
+
+.rhizome-calibration-progress-pill {
+	display: inline-block;
+	margin-bottom: var(--size-4-2);
+	padding: 2px var(--size-4-2);
+	border-radius: var(--radius-s);
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-calibration-questions,
+.rhizome-calibration-results-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	max-height: 55vh;
+	overflow-y: auto;
+	padding-right: var(--size-2-2);
+}
+
+.rhizome-calibration-question-row {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	padding: var(--size-4-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+}
+
+.rhizome-calibration-question-row.is-invalid {
+	border-color: var(--text-error);
+}
+
+.rhizome-calibration-question-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--size-2-2);
+	font-size: var(--font-ui-small);
+	line-height: 1.4;
+}
+
+.rhizome-calibration-question-num {
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-calibration-question-text {
+	color: var(--text-normal);
+	flex: 1 1 260px;
+}
+
+.rhizome-calibration-question-unit {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.rhizome-calibration-inputs-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+}
+
+.rhizome-calibration-input {
+	flex: 1 1 120px;
+	max-width: 180px;
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-calibration-dots {
+	color: var(--text-faint);
+	font-family: var(--font-monospace);
+}
+
+.rhizome-calibration-summary {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	margin-bottom: var(--size-4-3);
+	padding: var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+}
+
+.rhizome-calibration-summary.is-band-calibrated,
+.rhizome-calibration-summary.is-band-wide_sweep {
+	border-left: 4px solid rgb(var(--color-green-rgb));
+}
+
+.rhizome-calibration-summary.is-band-slightly_narrow,
+.rhizome-calibration-summary.is-band-overconfident {
+	border-left: 4px solid rgb(var(--color-orange-rgb));
+}
+
+.rhizome-calibration-summary-title {
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+}
+
+.rhizome-calibration-summary-guidance {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	line-height: 1.45;
+}
+
+.rhizome-calibration-summary-rolling {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-calibration-list-header {
+	margin-bottom: var(--size-2-2);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.rhizome-calibration-result-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+}
+
+.rhizome-calibration-result-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin-top: 2px;
+	flex: 0 0 auto;
+}
+
+.rhizome-calibration-result-row.is-hit .rhizome-calibration-result-icon {
+	color: rgb(var(--color-green-rgb));
+}
+
+.rhizome-calibration-result-row.is-miss .rhizome-calibration-result-icon {
+	color: rgb(var(--color-orange-rgb));
+}
+
+.rhizome-calibration-result-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	flex: 1 1 auto;
+}
+
+.rhizome-calibration-result-question {
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+}
+
+.rhizome-calibration-result-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-calibration-result-row.is-hit .rhizome-calibration-result-tag {
+	color: rgb(var(--color-green-rgb));
+	font-weight: var(--font-medium);
+}
+
+.rhizome-calibration-result-row.is-miss .rhizome-calibration-result-tag {
+	color: rgb(var(--color-orange-rgb));
+	font-weight: var(--font-medium);
+}
+
+.rhizome-calibration-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-3);
+}
+
+.rhizome-calibration-actions-right {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}

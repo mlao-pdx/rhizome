@@ -7,15 +7,21 @@ import {
 	calibratePert90,
 	compareUncertainNumeric,
 	countSpecVsScalarMatches,
+	createBoundedCsprng,
+	createEmptyCalibrationHistory,
 	divideUncertainNumbers,
+	drawCalibrationRound,
 	evaluateSpecPairWithPreFilter,
+	evaluateUncertainBuilderDraft,
 	hashUncertainSeedTuple,
 	inflateUncertainSpec,
 	inverseRegularizedIncompleteBeta,
 	lnBeta,
 	materializeSpecSamples,
 	multiplyUncertainNumbers,
+	parseUncertainLiteralToBuilderDraft,
 	regularizedIncompleteBeta,
+	scoreCalibrationRound,
 	UNCERTAIN_SCENARIO_COUNT,
 	UncertainBoolean,
 	UncertainNumber,
@@ -314,6 +320,91 @@ describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
 					});
 					expect(div).not.toBeNull();
 					expect(div!.isPercent).toBe(lhsPct && !rhsPct);
+				},
+			),
+		);
+	});
+
+	it('uncertain/builder-and-calibration__roundtrip-and-scoring-invariants', () => {
+		return assertProperty(
+			'uncertain/builder-and-calibration__roundtrip-and-scoring-invariants',
+			fc.property(
+				fc.integer({ min: -5000, max: 5000 }),
+				fc.integer({ min: 1, max: 5000 }),
+				fc.option(fc.double({ min: 0, max: 1, noNaN: true }), { nil: null }),
+				fc.boolean(),
+				fc.boolean(),
+				fc.integer({ min: 1, max: 0x7fffffff }),
+				(low, span, modeFrac, withMin, withMax, rngSeed) => {
+					const high = low + span;
+					const likely =
+						modeFrac === null ? '' : String(Math.round(low + modeFrac * span));
+					const minRaw = withMin ? String(low - 5) : '';
+					const maxRaw = withMax ? String(high + 5) : '';
+
+					const evalRes = evaluateUncertainBuilderDraft({
+						kind: 'number',
+						minRaw,
+						lowRaw: String(low),
+						likelyRaw: likely,
+						highRaw: String(high),
+						maxRaw,
+					});
+					expect(evalRes.ok).toBe(true);
+					if (evalRes.ok) {
+						const reparsed = parseUncertainLiteralToBuilderDraft(evalRes.literal);
+						expect(reparsed).toEqual({
+							kind: 'number',
+							minRaw,
+							lowRaw: String(low),
+							likelyRaw: likely,
+							highRaw: String(high),
+							maxRaw,
+						});
+					}
+
+					let st = rngSeed >>> 0;
+					const detRandom = (buf: Uint32Array) => {
+						for (let i = 0; i < buf.length; i++) {
+							st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
+							buf[i] = st;
+						}
+					};
+					const csprng = createBoundedCsprng(detRandom);
+					const b = csprng.nextBoundedInt(200);
+					expect(b).toBeGreaterThanOrEqual(0);
+					expect(b).toBeLessThan(200);
+
+					const round = drawCalibrationRound(createEmptyCalibrationHistory(), {
+						randomValues: detRandom,
+					});
+					expect(round.questions).toHaveLength(10);
+					const answers = round.questions.map((q) => ({
+						factoidId: q.id,
+						lowRaw: String(low),
+						highRaw: String(high),
+					}));
+					const scored = scoreCalibrationRound(
+						round.questions,
+						answers,
+						round.baseHistory,
+						1000,
+					);
+					expect(scored.ok).toBe(true);
+					if (scored.ok) {
+						let sawHit = false;
+						for (const item of scored.result.rankedItems) {
+							if (item.hit) {
+								sawHit = true;
+								expect(Math.abs(item.normalizedPosition)).toBeLessThanOrEqual(
+									1 + 1e-12,
+								);
+							} else {
+								expect(sawHit).toBe(false);
+								expect(item.missWidths).toBeGreaterThan(0);
+							}
+						}
+					}
 				},
 			),
 		);

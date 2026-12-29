@@ -275,6 +275,24 @@ describe('Uncertainty Rev 1.2 — Quantile Ladder & .spread, Multi-Cluster KDE/S
 		expect(concepts).not.toContain('rho^2');
 		expect(concepts).not.toContain('sqrt(N)');
 		expect(concepts).toContain('.spread');
+		expect(concepts).toContain('back-of-the-napkin');
+		expect(concepts).toContain('qualified professional');
+
+		// Even when only `uncertain-thresholds` or `uncertain-estimate` is triggered, the
+		// back-of-the-napkin scope note appears once in Concepts Reference — and never when no
+		// uncertain concepts are triggered:
+		const thresholdOnlyConcepts = buildConceptsReferenceCallout(
+			new Set(['uncertain-thresholds']),
+			REF_MS,
+			'UTC',
+		);
+		expect(thresholdOnlyConcepts).toContain('back-of-the-napkin');
+		const nonUncertainConcepts = buildConceptsReferenceCallout(
+			new Set(['epistemic-4vl', 'temporal-intervals']),
+			REF_MS,
+			'UTC',
+		);
+		expect(nonUncertainConcepts).not.toContain('back-of-the-napkin');
 
 		// Inline lozenge works with new accessors too:
 		const loz = evaluateInlineRhizomeExpression('(~10d, 30d~).spread', null, {

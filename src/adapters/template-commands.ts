@@ -11,6 +11,7 @@ import {
 } from './template-preview-collector';
 import { openInsertFromTemplatePicker, runNewNoteFromTemplateCommand } from './template-runner';
 import { findOpenMarkdownLeafForPath } from './template-target-resolver';
+import { registerUncertainCommands } from './uncertain-commands';
 import { findUnresolvedInternalLinkAtEditorCursor } from './unresolved-link-adapter';
 import { triggerNewNoteFromUnresolvedLink } from './unresolved-link-runner';
 
@@ -124,4 +125,5 @@ export function registerRhizomeCommands(plugin: RhizomePlugin): void {
 		},
 	});
 	registerBlockAuthoringCommands(plugin);
+	registerUncertainCommands(plugin);
 }

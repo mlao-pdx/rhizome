@@ -260,6 +260,16 @@ function buildConceptTopicCard(
 	}
 }
 
+const UNCERTAIN_CONCEPT_KEYS: ReadonlySet<ExplainConceptKey> = new Set<ExplainConceptKey>([
+	'uncertain-ranges',
+	'uncertain-thresholds',
+	'uncertain-estimate',
+	'uncertain-drivers',
+]);
+
+const UNCERTAIN_NAPKIN_SCOPE_NOTE =
+	'**Scope note**: Uncertain ranges in Rhizome are designed for rough, back-of-the-napkin planning and personal decision sketching — not audited risk analysis, engineering tolerances, or financial, legal, tax, or medical advice. Treat every forecast as a structured thought experiment rather than a substitute for qualified professional judgment.';
+
 /**
  * Renders the outer collapsed `[!abstract]- Concepts Reference (N topics)` callout containing
  * individually collapsible `> > [!info]-` topic callouts separated by single outer `>` lines.
@@ -275,6 +285,7 @@ export function buildConceptsReferenceCallout(
 		return '';
 	}
 
+	const firstUncertainKey = ordered.find((k) => UNCERTAIN_CONCEPT_KEYS.has(k)) ?? null;
 	const header = `> [!abstract]- Concepts Reference (${ordered.length} ${ordered.length === 1 ? 'topic' : 'topics'})`;
 	const out: string[] = [header, '>'];
 
@@ -283,7 +294,11 @@ export function buildConceptsReferenceCallout(
 			out.push('>');
 		}
 		const card = buildConceptTopicCard(key, referenceTimeMs, timeZone);
-		out.push(...prefixNestedCalloutLines(`[!info]- ${card.title}`, card.bodyLines));
+		const bodyLines =
+			key === firstUncertainKey
+				? [...card.bodyLines, '', UNCERTAIN_NAPKIN_SCOPE_NOTE]
+				: card.bodyLines;
+		out.push(...prefixNestedCalloutLines(`[!info]- ${card.title}`, bodyLines));
 	});
 
 	return out.join('\n');

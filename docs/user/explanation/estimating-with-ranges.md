@@ -13,6 +13,7 @@ Rhizome follows calibrated range estimation:
 - **`~low, high~` means a symmetric `90%` curve (`P5` to `P95`):** Cases cluster smoothly around the midpoint `(low + high) / 2`, while about `1` time in `20` the real outcome finishes faster than `low` and about `1` time in `20` it runs longer than `high`. Because `low` and `high` are `90%` bounds rather than rigid walls, realistic tail outcomes remain represented.
 - **Add `~low, likely, high~` when skew matters:** Software, writing, and research tasks rarely overrun and underrun symmetrically. Writing `~3d, 5d, 14d~` shifts the peak to `5d` on the same continuous curve family (`~4d, 7d, 10d~` matches `~4d, 10d~`), saying fast wins rarely beat `3d` while hidden complexity can stretch the upper tail to `14d`.
 - **Add `min|` or `|max` walls only for real limits:** A task cannot take negative time and a test score cannot exceed `100%`. Writing `~0|1d, 5d~`, `~0|1d, 3d, 9d~`, or `~60%, 85%|100%~` clamps impossible tail values at the wall while keeping the `P5` and `P95` meaning of `low` and `high`.
+- **Train your `90%` intuition directly in Obsidian:** Untrained gut ranges tend to capture only `30%`–`50%` of outcomes. Run **Calibrate 90% range estimation** from the Command Palette to practice `10`-question rounds against `200` point-value factoids (ranked from widest misses to hits without penalizing honest wide bounds on unfamiliar topics), and use **Insert uncertain range** to enter **Low** and **High** (`1`-in-`20` surprise bounds) before deciding whether an optional peak or hard limit is needed.
 
 ---
 

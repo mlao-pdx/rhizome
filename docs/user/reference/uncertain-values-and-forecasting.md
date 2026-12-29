@@ -2,6 +2,10 @@
 
 When a deadline, duration, word count, or probability is an estimate rather than an exact measurement, write an **uncertain range** wrapped in `~...~`. Rhizome propagates ranges across arithmetic, rollups, historical estimates, and comparisons across `2,520` paired scenarios without requiring spreadsheets or scripts.
 
+!!! note "Back-of-the-napkin scope"
+
+    Uncertain ranges in Rhizome are designed for rough, back-of-the-napkin planning and personal decision sketching—not audited risk analysis, engineering tolerances, or financial, legal, tax, or medical advice. Treat every forecast as a structured thought experiment rather than a substitute for qualified professional judgment.
+
 ---
 
 ## Writing `~...~` uncertain ranges
@@ -18,7 +22,7 @@ Use `~...~` inside YAML frontmatter, inline properties (`%%.effort:: ~3d, 5d, 10
 
 !!! tip "Choosing two-point vs. three-point ranges"
 
-    Start with `~low, high~` when your `90%` range (`P5` to `P95`) is roughly balanced around its midpoint. Add a middle `likely` value (`~4d, 6d, 15d~`) when routine work clusters off-center near `6d` while unexpected blockers stretch the upper tail. Add `0|` (`~0|1d, 5d~`) when a wide range near zero cannot drop below zero.
+    Start with `~low, high~` when your `90%` range (`P5` to `P95`) is roughly balanced around its midpoint. Add a middle `likely` value (`~4d, 6d, 15d~`) when routine work clusters off-center near `6d` while unexpected blockers stretch the upper tail. Add `0|` (`~0|1d, 5d~`) when a wide range near zero cannot drop below zero. Run **Insert uncertain range** from the Command Palette to build or edit any `~...~` value with live visual feedback, or run **Calibrate 90% range estimation** to practice setting `90%` bounds.
 
 ### Self-contained property and inline example
 
