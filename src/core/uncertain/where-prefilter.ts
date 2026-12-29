@@ -1,7 +1,8 @@
 import {
+	evalSortedRangeSampleAt,
+	isSymmetricPertShape,
+	lnBeta,
 	regularizedIncompleteBeta,
-	UNIT_SYMMETRIC_PERT_QUANTILES,
-	UNIT_UNIFORM_QUANTILES,
 } from './beta-pert';
 import {
 	formatUncertainSeedKey,
@@ -15,12 +16,19 @@ import type { UncertainSpec } from './uncertain-spec';
 
 export type ScalarUncertainCompareOp = '==' | '!=' | '<' | '<=' | '>' | '>=';
 
-function upperBoundTable(table: Float64Array, target: number): number {
-	let lo = 0;
-	let hi = UNCERTAIN_SCENARIO_COUNT;
+function binarySearchSamples(
+	sampleAt: (k: number) => number,
+	loInit: number,
+	hiInit: number,
+	strictLess: boolean,
+	target: number,
+): number {
+	let lo = loInit;
+	let hi = hiInit;
 	while (lo < hi) {
 		const mid = (lo + hi) >>> 1;
-		if (table[mid]! <= target) {
+		const val = sampleAt(mid);
+		if (strictLess ? val < target : val <= target) {
 			lo = mid + 1;
 		} else {
 			hi = mid;
@@ -29,51 +37,37 @@ function upperBoundTable(table: Float64Array, target: number): number {
 	return lo;
 }
 
-function lowerBoundTable(table: Float64Array, target: number): number {
-	let lo = 0;
-	let hi = UNCERTAIN_SCENARIO_COUNT;
-	while (lo < hi) {
-		const mid = (lo + hi) >>> 1;
-		if (table[mid]! < target) {
-			lo = mid + 1;
-		} else {
-			hi = mid;
-		}
+function refineSeededSampleBound(
+	sampleAt: (k: number) => number,
+	seedIndex: number,
+	strictLess: boolean,
+	target: number,
+): number {
+	const passes = (val: number): boolean => (strictLess ? val < target : val <= target);
+	let k = Math.min(UNCERTAIN_SCENARIO_COUNT, Math.max(0, seedIndex));
+	let backSteps = 0;
+	while (backSteps < 4 && k > 0 && !passes(sampleAt(k - 1))) {
+		k--;
+		backSteps++;
 	}
-	return lo;
-}
-
-function countMidpointsLeqUnit(u: number, v: number, w: number): number {
-	if (u < 0) return 0;
-	if (u >= 1) return UNCERTAIN_SCENARIO_COUNT;
-	if (v === 1 && w === 1) {
-		return upperBoundTable(UNIT_UNIFORM_QUANTILES, u);
+	if (backSteps > 0) {
+		if (backSteps < 4 || k === 0) return k;
+		return binarySearchSamples(sampleAt, 0, k, strictLess, target);
 	}
-	if (Math.abs(v - 3) <= 1e-7 && Math.abs(w - 3) <= 1e-7) {
-		return upperBoundTable(UNIT_SYMMETRIC_PERT_QUANTILES, u);
+	let fwdSteps = 0;
+	while (fwdSteps < 4 && k < UNCERTAIN_SCENARIO_COUNT && passes(sampleAt(k))) {
+		k++;
+		fwdSteps++;
 	}
-	const cdf = regularizedIncompleteBeta(u, v, w);
-	const rawK = Math.floor(cdf * UNCERTAIN_SCENARIO_COUNT + 0.5);
-	return Math.min(UNCERTAIN_SCENARIO_COUNT, Math.max(0, rawK));
-}
-
-function countMidpointsLtUnit(u: number, v: number, w: number): number {
-	if (u <= 0) return 0;
-	if (u > 1) return UNCERTAIN_SCENARIO_COUNT;
-	if (v === 1 && w === 1) {
-		return lowerBoundTable(UNIT_UNIFORM_QUANTILES, u);
+	if (fwdSteps === 4 && k < UNCERTAIN_SCENARIO_COUNT) {
+		return binarySearchSamples(sampleAt, k, UNCERTAIN_SCENARIO_COUNT, strictLess, target);
 	}
-	if (Math.abs(v - 3) <= 1e-7 && Math.abs(w - 3) <= 1e-7) {
-		return lowerBoundTable(UNIT_SYMMETRIC_PERT_QUANTILES, u);
-	}
-	const cdf = regularizedIncompleteBeta(u, v, w);
-	const rawK = Math.ceil(cdf * UNCERTAIN_SCENARIO_COUNT - 0.5);
-	return Math.min(UNCERTAIN_SCENARIO_COUNT, Math.max(0, rawK));
+	return k;
 }
 
 /**
- * Exact `O(log N)` (or `O(1)` Lentz) scenario match count (`0..UNCERTAIN_SCENARIO_COUNT`) for a
- * single scalar `UncertainSpec` compared against a deterministic scalar `target`.
+ * Exact `O(log N)` (or `O(1)` Lentz-seeded) scenario match count (`0..UNCERTAIN_SCENARIO_COUNT`)
+ * for a single scalar `UncertainSpec` compared against a deterministic scalar `target`.
  * Zero sample array allocations and zero PRNG shuffles.
  */
 export function countSpecVsScalarMatches(
@@ -81,6 +75,9 @@ export function countSpecVsScalarMatches(
 	op: ScalarUncertainCompareOp,
 	target: number,
 ): number {
+	if (Number.isNaN(target)) {
+		return op === '!=' ? UNCERTAIN_SCENARIO_COUNT : 0;
+	}
 	if (spec.domain === 'boolean') {
 		const kTrue = Math.round(Math.min(1, Math.max(0, spec.low)) * UNCERTAIN_SCENARIO_COUNT);
 		const kFalse = UNCERTAIN_SCENARIO_COUNT - kTrue;
@@ -114,34 +111,37 @@ export function countSpecVsScalarMatches(
 	const effHigh = spec.effectiveHigh;
 	const span = spec.span;
 	const trueLow = spec.trueLow;
+	const minWall = spec.min;
+	const maxWall = spec.max;
 	const v = spec.v;
 	const w = spec.w;
-	// Midpoint quantiles live at u_k = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT. Snap `u` within
-	// Float32 precision (`<= 5e-7`) to exact half-strata or scaled thousandth steps so `countLeq`
-	// and `countLt` agree bit-for-bit with materialized samples and `not` / `>` / `<` complements.
-	const halfStrataScale = UNCERTAIN_SCENARIO_COUNT * 2;
-	const fineGridScale = UNCERTAIN_SCENARIO_COUNT * 1_000;
-	const snapUnit = (rawU: number): number => {
-		const halfIdx = Math.round(rawU * halfStrataScale);
-		const halfCand = (halfIdx * 0.5) / UNCERTAIN_SCENARIO_COUNT;
-		if (Math.abs(rawU - halfCand) <= 5e-7) return halfCand;
-		const grid = Math.round(rawU * fineGridScale) / fineGridScale;
-		return Math.abs(rawU - grid) <= 5e-7 ? grid : rawU;
+	const isSym = isSymmetricPertShape(v, w);
+	let cachedLnb: number | null = null;
+	const getLnb = (): number => {
+		if (isSym) return 0;
+		if (cachedLnb === null) cachedLnb = lnBeta(v, w);
+		return cachedLnb;
+	};
+	const sampleAt = (k: number): number =>
+		evalSortedRangeSampleAt(k, trueLow, span, v, w, minWall, maxWall, getLnb());
+
+	const countBound = (c: number, strictLess: boolean): number => {
+		if (strictLess ? c <= effLow : c < effLow) return 0;
+		if (strictLess ? c > effHigh : c >= effHigh) return UNCERTAIN_SCENARIO_COUNT;
+		if (!(span > 0)) {
+			const point = Math.min(maxWall, Math.max(minWall, trueLow));
+			return (strictLess ? point < c : point <= c) ? UNCERTAIN_SCENARIO_COUNT : 0;
+		}
+		if (isSym) {
+			return binarySearchSamples(sampleAt, 0, UNCERTAIN_SCENARIO_COUNT, strictLess, c);
+		}
+		const u = Math.min(1, Math.max(0, (c - trueLow) / span));
+		const seedK = Math.round(regularizedIncompleteBeta(u, v, w) * UNCERTAIN_SCENARIO_COUNT);
+		return refineSeededSampleBound(sampleAt, seedK, strictLess, c);
 	};
 
-	const countLeq = (c: number): number => {
-		if (c < effLow) return 0;
-		if (c >= effHigh) return UNCERTAIN_SCENARIO_COUNT;
-		const u = span > 0 ? snapUnit((c - trueLow) / span) : 0;
-		return countMidpointsLeqUnit(u, v, w);
-	};
-
-	const countLt = (c: number): number => {
-		if (c <= effLow) return 0;
-		if (c > effHigh) return UNCERTAIN_SCENARIO_COUNT;
-		const u = span > 0 ? snapUnit((c - trueLow) / span) : 0;
-		return countMidpointsLtUnit(u, v, w);
-	};
+	const countLeq = (c: number): number => countBound(c, false);
+	const countLt = (c: number): number => countBound(c, true);
 
 	switch (op) {
 		case '<=':

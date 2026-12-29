@@ -134,7 +134,7 @@ describe('UncertainNumber math filters, | number formatting, isPercent propagati
 			'r={{ r_int != null and r_int.min <= r_int.max }}',
 			'fl={{ fl_int != null and fl_int.start.p50 == (fl_int.start.p50 | round) }}',
 			'cl={{ cl_int != null and cl_int.end.p50 == (cl_int.end.p50 | round) }}',
-			'abs_neg={{ abs_neg != null and abs_neg.min >= 1 and abs_neg.start.p50 <= abs_neg.end.p50 }}',
+			'abs_neg={{ abs_neg != null and abs_neg.min > 0.5 and abs_neg.start.p5 >= 1.19 and abs_neg.start.p50 <= abs_neg.end.p50 }}',
 			'abs_straddle={{ abs_straddle != null and abs_straddle.min == 0 and abs_straddle.max > 0 }}',
 			'clamp={{ clamped_int != null and clamped_int.min >= 0 and clamped_int.max <= 10 }}',
 		].join('\n');
@@ -189,15 +189,15 @@ describe('UncertainNumber math filters, | number formatting, isPercent propagati
 
 		// 1000 * ~10%, 50%~ and 1000 * (1 + ~10%, 50%~) are plain quantities (NO `%` sign on range values!):
 		expect(lines['mul_qty']).toContain(
-			'<span class="rhizome-dist-range">100.1 .. 499.9</span>',
+			'<span class="rhizome-dist-range">100.2 .. 499.8</span>',
 		);
 		expect(lines['mul_qty']).toContain('50/50: 300"');
 		expect(lines['mul_qty_rev']).toContain(
-			'<span class="rhizome-dist-range">100.1 .. 499.9</span>',
+			'<span class="rhizome-dist-range">100.2 .. 499.8</span>',
 		);
 		expect(lines['mul_qty_rev']).toContain('50/50: 300"');
 		expect(lines['mul_growth']).toContain(
-			'<span class="rhizome-dist-range">1100.1 .. 1499.9</span>',
+			'<span class="rhizome-dist-range">1100.2 .. 1499.8</span>',
 		);
 		expect(lines['mul_growth']).toContain('50/50: 1300"');
 

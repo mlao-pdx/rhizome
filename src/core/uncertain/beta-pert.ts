@@ -149,28 +149,20 @@ const SYMMETRIC_PERT_LN_BETA = lnBeta(3, 3);
 const SYMMETRIC_PERT_Q05 = inverseRegularizedIncompleteBeta(0.05, 3, 3, SYMMETRIC_PERT_LN_BETA);
 
 /**
- * Calibrates a 2-point Hubbard 90% uniform range (`P5 = low`, `P95 = high`).
+ * Calibrates a 2-point (`likely === null`, implicit midpoint `(low + high) / 2`) or 3-point
+ * Hubbard `pert90` Beta range (`P5 = low`, `mode = likely`, `P95 = high`) using Vose's
+ * cancellation-free `confidence = 4` parameterization (`v = 1 + 4m`, `w = 5 - 4m`, `v + w = 6`)
+ * and deterministic 40-step bisection (`Beta(3, 3)` symmetric fast path at midpoint).
  */
-export function calibrateUniform90(low: number, high: number): CalibratedRangeParams {
-	const tail = (high - low) / 18;
-	return {
-		trueLow: low - tail,
-		trueHigh: high + tail,
-		v: 1,
-		w: 1,
-		isSymmetric: true,
-	};
-}
-
-/**
- * Calibrates a 3-point Hubbard `pert90` Beta range (`P5 = low`, `mode = likely`, `P95 = high`)
- * using Vose's cancellation-free `confidence = 4` parameterization (`v = 1 + 4m`, `w = 5 - 4m`,
- * `v + w = 6`) and deterministic 40-step bisection.
- */
-export function calibratePert90(low: number, likely: number, high: number): CalibratedRangeParams {
+export function calibratePert90(
+	low: number,
+	likely: number | null,
+	high: number,
+): CalibratedRangeParams {
 	const midpoint = 0.5 * (low + high);
 	const span90 = high - low;
-	if (Math.abs(likely - midpoint) <= 1e-12 * Math.max(1, span90)) {
+	const mode = likely ?? midpoint;
+	if (likely === null || Math.abs(mode - midpoint) <= 1e-12 * span90) {
 		const span = span90 / (1 - 2 * SYMMETRIC_PERT_Q05);
 		return {
 			trueLow: midpoint - 0.5 * span,
@@ -181,7 +173,7 @@ export function calibratePert90(low: number, likely: number, high: number): Cali
 		};
 	}
 
-	const targetSkewRatio = (likely - low) / span90;
+	const targetSkewRatio = (mode - low) / span90;
 	let mLo = PERT_MODE_EPS;
 	let mHi = 1 - PERT_MODE_EPS;
 
@@ -233,35 +225,52 @@ export function calibratePert90(low: number, likely: number, high: number): Cali
 	};
 }
 
-function buildUnitQuantiles(kind: 'uniform' | 'pert_sym'): Readonly<ArrayLike<number>> {
+function buildSymmetricPertUnitQuantiles(): Float64Array {
 	const arr = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-	if (kind === 'uniform') {
-		for (let k = 0; k < UNCERTAIN_SCENARIO_COUNT; k++) {
-			arr[k] = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT;
-		}
-	} else {
-		const half = UNCERTAIN_SCENARIO_COUNT >> 1;
-		for (let k = 0; k < half; k++) {
-			const p = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT;
-			const q = inverseRegularizedIncompleteBeta(p, 3, 3, SYMMETRIC_PERT_LN_BETA);
-			arr[k] = q;
-			arr[UNCERTAIN_SCENARIO_COUNT - 1 - k] = 1 - q;
-		}
+	const half = UNCERTAIN_SCENARIO_COUNT >> 1;
+	for (let k = 0; k < half; k++) {
+		const p = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT;
+		const q = inverseRegularizedIncompleteBeta(p, 3, 3, SYMMETRIC_PERT_LN_BETA);
+		arr[k] = q;
+		arr[UNCERTAIN_SCENARIO_COUNT - 1 - k] = 1 - q;
 	}
 	return arr;
 }
 
-/** Frozen-view midpoint quantiles `p_k = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT` for uniform `[0, 1]`. */
-export const UNIT_UNIFORM_QUANTILES: Float64Array = buildUnitQuantiles('uniform') as Float64Array;
+/** Precomputed midpoint quantiles `I_{p_k}^{-1}(3, 3)` for symmetric `pert90` (`Beta(3, 3)`) on `[0, 1]`. */
+export const UNIT_SYMMETRIC_PERT_QUANTILES: Float64Array = buildSymmetricPertUnitQuantiles();
 
-/** Precomputed midpoint quantiles `I_{p_k}^{-1}(3, 3)` for symmetric `pert90` on `[0, 1]`. */
-export const UNIT_SYMMETRIC_PERT_QUANTILES: Float64Array = buildUnitQuantiles(
-	'pert_sym',
-) as Float64Array;
+/** Returns `true` when `(v, w)` represents symmetric `Beta(3, 3)` (`pert90` midpoint). */
+export function isSymmetricPertShape(v: number, w: number): boolean {
+	return Math.abs(v - 3) <= 1e-7 && Math.abs(w - 3) <= 1e-7;
+}
+
+/**
+ * Evaluates the `k`-th (`0 <= k < UNCERTAIN_SCENARIO_COUNT`) sorted, wall-clamped scenario
+ * quantile for a `pert90` (`v + w = 6`) distribution.
+ */
+export function evalSortedRangeSampleAt(
+	k: number,
+	trueLow: number,
+	span: number,
+	v: number,
+	w: number,
+	clampMin: number,
+	clampMax: number,
+	lnb: number,
+): number {
+	const u = isSymmetricPertShape(v, w)
+		? UNIT_SYMMETRIC_PERT_QUANTILES[k]!
+		: inverseRegularizedIncompleteBeta((k + 0.5) / UNCERTAIN_SCENARIO_COUNT, v, w, lnb);
+	let x = trueLow + u * span;
+	if (x < clampMin) x = clampMin;
+	if (x > clampMax) x = clampMax;
+	return x === 0 ? 0 : x;
+}
 
 /**
  * Fills `out` (`length === UNCERTAIN_SCENARIO_COUNT`) with sorted, optionally wall-clamped scenario
- * quantiles for a calibrated uniform (`v=1, w=1`) or PERT (`v + w = 6`) distribution.
+ * quantiles for a calibrated `pert90` (`v + w = 6`) distribution.
  */
 export function fillSortedRangeQuantiles(
 	trueLow: number,
@@ -272,20 +281,22 @@ export function fillSortedRangeQuantiles(
 	clampMax: number,
 	out: Float64Array,
 ): void {
-	const isUniform = v === 1 && w === 1;
-	const isSymPert = Math.abs(v - 3) <= 1e-7 && Math.abs(w - 3) <= 1e-7;
-	const lnb = !isUniform && !isSymPert ? lnBeta(v, w) : 0;
-
-	for (let k = 0; k < UNCERTAIN_SCENARIO_COUNT; k++) {
-		let u: number;
-		if (isUniform) {
-			u = UNIT_UNIFORM_QUANTILES[k]!;
-		} else if (isSymPert) {
-			u = UNIT_SYMMETRIC_PERT_QUANTILES[k]!;
-		} else {
-			u = inverseRegularizedIncompleteBeta((k + 0.5) / UNCERTAIN_SCENARIO_COUNT, v, w, lnb);
+	if (isSymmetricPertShape(v, w)) {
+		const table = UNIT_SYMMETRIC_PERT_QUANTILES;
+		for (let k = 0; k < UNCERTAIN_SCENARIO_COUNT; k++) {
+			let x = trueLow + table[k]! * span;
+			if (x < clampMin) x = clampMin;
+			if (x > clampMax) x = clampMax;
+			out[k] = x === 0 ? 0 : x;
 		}
-		let x = trueLow + u * span;
+		return;
+	}
+	const lnb = lnBeta(v, w);
+	for (let k = 0; k < UNCERTAIN_SCENARIO_COUNT; k++) {
+		let x =
+			trueLow +
+			inverseRegularizedIncompleteBeta((k + 0.5) / UNCERTAIN_SCENARIO_COUNT, v, w, lnb) *
+				span;
 		if (x < clampMin) x = clampMin;
 		if (x > clampMax) x = clampMax;
 		out[k] = x === 0 ? 0 : x;

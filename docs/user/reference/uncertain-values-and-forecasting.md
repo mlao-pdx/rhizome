@@ -8,17 +8,17 @@ When a deadline, duration, word count, or probability is an estimate rather than
 
 Use `~...~` inside YAML frontmatter, inline properties (`%%.effort:: ~3d, 5d, 10d~%%` or `- effort:: ~3d, 5d, 10d~`), queries, inline `◊` expressions, and templates:
 
-| Form                                    | Meaning                                                                                                                              | Example                                            |
-| :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
-| `~low, high~`                           | `90%` range (`P5 = low`, `P95 = high`) with `5%` tail room outside each end unless clamped.                                          | `~8, 20~`, `~3d, 10d~`, `~2027-03-01, 2027-03-20~` |
-| `~low, likely, high~`                   | Three-point estimate (`P5 = low`, mode `= likely`, `P95 = high`) capturing right-skewed or left-skewed schedules.                    | `~4d, 6d, 15d~`, `~1500, 2200, 4000~`              |
-| `~min\|low, high~` / `~low, high\|max~` | Hard lower wall (`min\|`), upper wall (`\|max`), or both (`~0\|2d, 5d, 12d\|20d~`) so tails never cross physical limits such as `0`. | `~0\|2d, 8d~`, `~10%, 25%\|100%~`                  |
-| `~p%~`                                  | Uncertain yes/no event occurring in `p%` of scenarios (`0%` to `100%`).                                                              | `~75%~`, `~15%~`                                   |
-| `~a, b~..~c, d~`                        | Uncertain span whose start and end are themselves uncertain (start `<=` end in every scenario).                                      | `~10, 20~..~15, 35~`                               |
+| Form                                    | Meaning                                                                                                                                                                | Example                                            |
+| :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
+| `~low, high~`                           | Symmetric `90%` range (`P5 = low`, `P95 = high`) centered smoothly around `(low + high) / 2`, with `5%` tail room outside each end unless clamped.                     | `~8, 20~`, `~3d, 10d~`, `~2027-03-01, 2027-03-20~` |
+| `~low, likely, high~`                   | Three-point `90%` estimate (`P5 = low`, peak `= likely`, `P95 = high`) capturing right-skewed or left-skewed schedules (`~low, midpoint, high~` equals `~low, high~`). | `~4d, 6d, 15d~`, `~1500, 2200, 4000~`              |
+| `~min\|low, high~` / `~low, high\|max~` | Hard lower wall (`min\|`), upper wall (`\|max`), or both (`~0\|2d, 5d, 12d\|20d~`) so tails never cross physical limits such as `0`.                                   | `~0\|1d, 5d~`, `~10%, 25%\|100%~`                  |
+| `~p%~`                                  | Uncertain yes/no event occurring in `p%` of scenarios (`0%` to `100%`).                                                                                                | `~75%~`, `~15%~`                                   |
+| `~a, b~..~c, d~`                        | Uncertain span whose start and end are themselves uncertain (start `<=` end in every scenario).                                                                        | `~10, 20~..~15, 35~`                               |
 
 !!! tip "Choosing two-point vs. three-point ranges"
 
-    Start with `~low, high~` as the range where the true value should land `9` times out of `10` (`P5` to `P95`). Add a middle `likely` value (`~4d, 6d, 15d~`) when routine work finishes near `6d` while unexpected blockers stretch the upper tail. Add `0|` (`~0|2d, 8d~`) when values cannot drop below zero.
+    Start with `~low, high~` when your `90%` range (`P5` to `P95`) is roughly balanced around its midpoint. Add a middle `likely` value (`~4d, 6d, 15d~`) when routine work clusters off-center near `6d` while unexpected blockers stretch the upper tail. Add `0|` (`~0|1d, 5d~`) when a wide range near zero cannot drop below zero.
 
 ### Self-contained property and inline example
 

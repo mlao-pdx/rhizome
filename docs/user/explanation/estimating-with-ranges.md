@@ -10,9 +10,9 @@ When people ask for a "minimum and maximum," human intuition gravitates toward b
 
 Rhizome follows calibrated range estimation:
 
-- **`~low, high~` means `90%` confidence (`P5` to `P95`):** About `1` time in `20` the real outcome can finish faster than `low`, and about `1` time in `20` it can run longer than `high`. Because `low` and `high` are `90%` bounds rather than rigid walls, realistic tail outcomes remain represented.
-- **Add `~low, likely, high~` when skew matters:** Software, writing, and research tasks rarely overrun and underrun symmetrically. Writing `~3d, 5d, 14d~` says routine execution takes around `5d`, fast wins rarely beat `3d`, and hidden complexity can stretch the upper tail to `14d`.
-- **Add `min|` or `|max` walls only for real limits:** A task cannot take negative time and a test score cannot exceed `100%`. Writing `~0|1d, 3d, 9d~` or `~60%, 85%|100%~` clamps impossible values at the wall while keeping the `P5` and `P95` meaning of `low` and `high`.
+- **`~low, high~` means a symmetric `90%` curve (`P5` to `P95`):** Cases cluster smoothly around the midpoint `(low + high) / 2`, while about `1` time in `20` the real outcome finishes faster than `low` and about `1` time in `20` it runs longer than `high`. Because `low` and `high` are `90%` bounds rather than rigid walls, realistic tail outcomes remain represented.
+- **Add `~low, likely, high~` when skew matters:** Software, writing, and research tasks rarely overrun and underrun symmetrically. Writing `~3d, 5d, 14d~` shifts the peak to `5d` on the same continuous curve family (`~4d, 7d, 10d~` matches `~4d, 10d~`), saying fast wins rarely beat `3d` while hidden complexity can stretch the upper tail to `14d`.
+- **Add `min|` or `|max` walls only for real limits:** A task cannot take negative time and a test score cannot exceed `100%`. Writing `~0|1d, 5d~`, `~0|1d, 3d, 9d~`, or `~60%, 85%|100%~` clamps impossible tail values at the wall while keeping the `P5` and `P95` meaning of `low` and `high`.
 
 ---
 

@@ -275,8 +275,15 @@ export function buildTemporalDropFromStartVector(
 	const starts = new Float64Array(startVec);
 	const ends = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
 	if (grain === 'day') {
+		const daySnapMemo = new Map<number, { readonly start: number; readonly end: number }>();
 		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-			const snapped = snapTemporalInstantToInterval(starts[i]!, 'day', timeZone);
+			const key = Math.round(starts[i]!);
+			let snapped = daySnapMemo.get(key);
+			if (!snapped) {
+				const interval = snapTemporalInstantToInterval(key, 'day', timeZone);
+				snapped = { start: interval.start, end: interval.end };
+				daySnapMemo.set(key, snapped);
+			}
 			starts[i] = snapped.start;
 			ends[i] = snapped.end;
 		}

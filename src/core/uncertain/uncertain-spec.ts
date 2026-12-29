@@ -1,4 +1,4 @@
-import { calibratePert90, calibrateUniform90, fillSortedRangeQuantiles } from './beta-pert';
+import { calibratePert90, fillSortedRangeQuantiles } from './beta-pert';
 import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 
 export type UncertainDomain = 'boolean' | 'number' | 'duration' | 'date' | 'datetime';
@@ -119,10 +119,7 @@ export class UncertainSpec {
 			return buf;
 		}
 
-		const cal =
-			init.arity === 3 && init.likely !== null
-				? calibratePert90(init.low, init.likely, init.high)
-				: calibrateUniform90(init.low, init.high);
+		const cal = calibratePert90(init.low, init.arity === 3 ? init.likely : null, init.high);
 
 		const trueLow = cal.trueLow;
 		const span = cal.trueHigh - cal.trueLow;
@@ -193,16 +190,11 @@ export class UncertainSpec {
 		if (hasMinWall) flags |= FLAG_HAS_MIN_WALL;
 		if (hasMaxWall) flags |= FLAG_HAS_MAX_WALL;
 
-		const vScaled =
-			init.arity === 3
-				? Math.min(65535, Math.max(0, Math.round(((cal.v - 1) / 4) * 65535)))
-				: 0;
 		const header =
 			encodeDomain(init.domain) |
 			((init.arity & 3) << 3) |
 			((flags & 7) << 5) |
-			((encodeSubKind(init) & 31) << 8) |
-			((vScaled & 0xffff) << 16);
+			((encodeSubKind(init) & 31) << 8);
 		view.setUint32(44, header >>> 0, true);
 		return buf;
 	}
@@ -297,7 +289,8 @@ export class UncertainSpec {
 	}
 
 	public get v(): number {
-		if (this.arity !== 3) return 1;
+		if (this.arity === 1) return 1;
+		if (this.arity === 2) return 3;
 		const view = new DataView(this.buffer);
 		const likelyNorm = view.getFloat32(24, true);
 		const clampedM = Math.min(1 - 1e-6, Math.max(1e-6, likelyNorm));
@@ -305,7 +298,8 @@ export class UncertainSpec {
 	}
 
 	public get w(): number {
-		if (this.arity !== 3) return 1;
+		if (this.arity === 1) return 1;
+		if (this.arity === 2) return 3;
 		return 6 - this.v;
 	}
 

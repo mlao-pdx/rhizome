@@ -119,10 +119,10 @@ function buildConceptTopicCard(
 				title: '90% Uncertain Ranges (`~low, high~` & `~low, peak, high~`)',
 				bodyLines: [
 					'',
-					'Single-tilde `~...~` values express a 90% range rather than a hard min/max cutoff:',
+					'Single-tilde `~...~` values express a smooth 90% range rather than a hard min/max cutoff:',
 					'',
-					'- **9 times out of 10**: `~10, 30~` means the real answer lands between `10` and `30` about `9` times out of `10` (`5%` lower than `10`, `5%` higher than `30`).',
-					'- **3-point peak & hard walls**: Add a middle peak (`~8, 12, 20~`) when cases cluster near `12` with a longer tail toward `20`, and add `|` walls (`~0|8, 12, 20|30~`) when values physically cannot pass a floor or ceiling.',
+					'- **9 times out of 10**: `~10, 30~` centers cases smoothly around the `20` midpoint and lands between `10` and `30` about `9` times out of `10` (`5%` lower than `10`, `5%` higher than `30`).',
+					'- **3-point peak & hard walls**: Add a middle peak (`~8, 12, 20~`) when cases cluster off-center near `12` with a longer tail toward `20`, and add `|` walls (`~0|8, 12, 20|30~`) when values physically cannot pass a floor or ceiling.',
 					'- **Range summaries**: Read `.mean`, `.p5` (`.low`), `.p10`, `.p25`, `.p50` (`50/50` mark), `.p75`, `.p80` (`4-in-5` safe mark), `.p90`, `.p95` (`.high`), `.spread` (`p95 - p5` width), `.min`, or `.max` on any uncertain number, duration, or date.',
 				],
 			};

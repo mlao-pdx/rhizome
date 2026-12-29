@@ -19,7 +19,6 @@ import {
 } from '../../src/core/templates';
 import {
 	calibratePert90,
-	calibrateUniform90,
 	countSpecVsScalarMatches,
 	evaluateSpecPairWithPreFilter,
 	hashUncertainSeedTuple,
@@ -31,7 +30,7 @@ import {
 	parseStaticUncertainLiteral,
 	regularizedIncompleteBeta,
 	UNCERTAIN_SCENARIO_COUNT,
-	UNIT_UNIFORM_QUANTILES,
+	UNIT_SYMMETRIC_PERT_QUANTILES,
 	UncertainBoolean,
 	UncertainNumber,
 	UncertainSpec,
@@ -83,7 +82,7 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 		]) {
 			expect(UNCERTAIN_SCENARIO_COUNT % d).toBe(0);
 		}
-		expect(UNIT_UNIFORM_QUANTILES).toHaveLength(UNCERTAIN_SCENARIO_COUNT);
+		expect(UNIT_SYMMETRIC_PERT_QUANTILES).toHaveLength(UNCERTAIN_SCENARIO_COUNT);
 
 		// 1. `isBorderline()` scales with `UNCERTAIN_SCENARIO_COUNT` (`40%..60%` = `1,008..1,512`, not hardcoded `800..1,200`)
 		const mkBool = (pct: number) => {
@@ -99,7 +98,7 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 		expect(mkBool(60.1).isBorderline()).toBe(false);
 
 		// 2. `scalar-expr-uncertain.ts` divides `countSpecVsScalarMatches` by `UNCERTAIN_SCENARIO_COUNT` on both LHS and RHS
-		// `~10, 28~` has uniform support `[9, 29]` (span = 20), so `<= 25` holds in `(25 - 9) / 20 = 80%` (`2,016 / 2,520`) of scenarios (< 90%!)
+		// `~10, 28~` (symmetric pert90 Beta(3, 3)) has `<= 25` in ~84.6% (`2,133 / 2,520`) of scenarios (< 90%, >= 80%)
 		const eightyDoc = makeDoc('EightyPct', { effort: '~10, 28~', confident: '~100%~' });
 		const lhsThreshQ = compileQuery('(.effort <= 25) >= 90%', CFG, REF_MS);
 		const rhsThreshQ = compileQuery('(25 >= .effort) >= 90%', CFG, REF_MS);
@@ -123,22 +122,56 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 		expect(tplBoolEq.ok).toBe(true);
 		expect(tplBoolEq.markdown.trim()).toBe('1|1');
 
-		// 4. `where-prefilter` `snapUnit` agrees bit-for-bit with materialized samples at exact `1 / (2 * N)` midpoint strata
-		const uniParsed = parseStaticUncertainLiteral('~10, 28~');
-		expect(uniParsed.ok).toBe(true);
-		if (uniParsed.ok) {
-			const exactFirstSample =
-				uniParsed.spec.trueLow + UNIT_UNIFORM_QUANTILES[0]! * uniParsed.spec.span;
-			expect(countSpecVsScalarMatches(uniParsed.spec, '<', exactFirstSample)).toBe(0);
-			expect(countSpecVsScalarMatches(uniParsed.spec, '<=', exactFirstSample)).toBe(1);
-			expect(countSpecVsScalarMatches(uniParsed.spec, '==', exactFirstSample)).toBe(1);
+		// 4. `where-prefilter` agrees bit-for-bit with materialized samples across symmetric 2-point, asymmetric 3-point, and walled specs
+		const twoPtParsed = parseStaticUncertainLiteral('~10, 28~');
+		const asymParsed = parseStaticUncertainLiteral('~8, 12, 25~');
+		const walledParsed = parseStaticUncertainLiteral('~0|0, 10|10~');
+		expect(twoPtParsed.ok && asymParsed.ok && walledParsed.ok).toBe(true);
+		if (twoPtParsed.ok && asymParsed.ok && walledParsed.ok) {
+			const testSeed = hashUncertainSeedTuple({
+				kind: 'local',
+				ownerName: 'prefilter_parity',
+				exprOrdinal: 0,
+				hitCount: 0,
+			});
+			for (const spec of [twoPtParsed.spec, asymParsed.spec, walledParsed.spec]) {
+				const sortedSamples = new Float64Array(materializeSpecSamples(spec, testSeed));
+				sortedSamples.sort();
+				for (const idx of [0, 1, 125, 126, 1259, 1260, 2393, 2394, 2518, 2519]) {
+					const sampleVal = sortedSamples[idx]!;
+					let expectedLt = 0;
+					let expectedLeq = 0;
+					let expectedEq = 0;
+					for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+						if (sortedSamples[i]! < sampleVal) expectedLt++;
+						if (sortedSamples[i]! <= sampleVal) expectedLeq++;
+						if (sortedSamples[i]! === sampleVal) expectedEq++;
+					}
+					expect(countSpecVsScalarMatches(spec, '<', sampleVal)).toBe(expectedLt);
+					expect(countSpecVsScalarMatches(spec, '<=', sampleVal)).toBe(expectedLeq);
+					expect(countSpecVsScalarMatches(spec, '==', sampleVal)).toBe(expectedEq);
+					expect(countSpecVsScalarMatches(spec, '>', sampleVal)).toBe(
+						UNCERTAIN_SCENARIO_COUNT - expectedLeq,
+					);
+					expect(countSpecVsScalarMatches(spec, '>=', sampleVal)).toBe(
+						UNCERTAIN_SCENARIO_COUNT - expectedLt,
+					);
+				}
+
+				// NaN target matches IEEE-754 element-wise comparison semantics across symmetric and asymmetric paths
+				for (const op of ['<', '<=', '>', '>=', '=='] as const) {
+					expect(countSpecVsScalarMatches(spec, op, Number.NaN)).toBe(0);
+				}
+				expect(countSpecVsScalarMatches(spec, '!=', Number.NaN)).toBe(
+					UNCERTAIN_SCENARIO_COUNT,
+				);
+			}
 		}
 	});
 
-	it('calibrates 90% uniform and Beta-PERT ranges accurately to < 1e-12 and packs 48-byte UncertainSpec', () => {
-		// Lentz & Newton-bisection round-trip accuracy
+	it('unifies 2-point ~low, high~ and 3-point ~low, likely, high~ on pert90 (v + w = 6, Beta(3, 3) at midpoint) and packs 48-byte UncertainSpec', () => {
+		// Lentz & Newton-bisection round-trip accuracy across PERT shape family (v + w = 6)
 		for (const [v, w] of [
-			[1, 1],
 			[3, 3],
 			[1.2, 4.8],
 			[4.9, 1.1],
@@ -152,10 +185,34 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 			}
 		}
 
-		// Uniform 90% calibration: ~10, 28~ has tail = 18/18 = 1 -> [9, 29]
-		const uni = calibrateUniform90(10, 28);
-		expect(uni.trueLow).toBeCloseTo(9, 12);
-		expect(uni.trueHigh).toBeCloseTo(29, 12);
+		// 2-point ~10, 28~ uses symmetric pert90 Beta(3, 3) (v = 3, w = 3, P5 = 10, P95 = 28)
+		// and matches midpoint 3-point ~10, 19, 28~ bit-for-bit across spec moments and QMC samples!
+		const twoPt = parseStaticUncertainLiteral('~10, 28~');
+		const midThreePt = parseStaticUncertainLiteral('~10, 19, 28~');
+		expect(twoPt.ok && midThreePt.ok).toBe(true);
+		if (twoPt.ok && midThreePt.ok) {
+			expect(twoPt.spec.arity).toBe(2);
+			expect(twoPt.spec.likely).toBeNull();
+			expect(twoPt.spec.v).toBe(3);
+			expect(twoPt.spec.w).toBe(3);
+			expect(twoPt.spec.trueLow).toBe(midThreePt.spec.trueLow);
+			expect(twoPt.spec.trueHigh).toBe(midThreePt.spec.trueHigh);
+			expect(twoPt.spec.mean).toBeCloseTo(19, 12);
+			expect(twoPt.spec.variance).toBe(midThreePt.spec.variance);
+			// Exact 90% credible interval: 126 below 10 (5%), 2,268 inside [10, 28] (90%), 126 above 28 (5%)
+			expect(countSpecVsScalarMatches(twoPt.spec, '<', 10)).toBe(126);
+			expect(countSpecVsScalarMatches(twoPt.spec, '>', 28)).toBe(126);
+
+			const seed = hashUncertainSeedTuple({
+				kind: 'local',
+				ownerName: 'sym_continuity',
+				exprOrdinal: 0,
+				hitCount: 0,
+			});
+			const samples2 = materializeSpecSamples(twoPt.spec, seed);
+			const samples3 = materializeSpecSamples(midThreePt.spec, seed);
+			expect(Array.from(samples2)).toEqual(Array.from(samples3));
+		}
 
 		// Asymmetric Beta-PERT calibration: ~8, 12, 20~ recovers P5 = 8 and P95 = 20
 		const pert = calibratePert90(8, 12, 20);
@@ -168,6 +225,20 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 			pert.trueLow + inverseRegularizedIncompleteBeta(0.95, pert.v, pert.w, lnb) * span;
 		expect(p5).toBeCloseTo(8, 9);
 		expect(p95).toBeCloseTo(20, 9);
+
+		// Scale-invariant skew calibration on tiny sub-unit spans (`span90 = 1e-13`, `likely = 1e-14`)
+		const microSkewSpec = new UncertainSpec({
+			domain: 'number',
+			arity: 3,
+			min: null,
+			low: 0,
+			likely: 1e-14,
+			high: 1e-13,
+			max: null,
+		});
+		expect(microSkewSpec.v).toBeLessThan(2.5);
+		expect(countSpecVsScalarMatches(microSkewSpec, '<', 0)).toBe(126);
+		expect(countSpecVsScalarMatches(microSkewSpec, '>', 1e-13)).toBe(126);
 
 		// 48-byte UncertainSpec binary footprint & wall clipping
 		const parsed = parseStaticUncertainLiteral('~10|12, 15, 30|32~');

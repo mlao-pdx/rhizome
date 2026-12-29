@@ -749,6 +749,15 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 			return out;
 		};
 
+		const expectSameVector = (actual: Float64Array, expected: Float64Array): void => {
+			expect(actual.length).toBe(expected.length);
+			for (let i = 0; i < actual.length; i++) {
+				if (!Object.is(actual[i], expected[i])) {
+					expect(actual[i]).toBe(expected[i]);
+				}
+			}
+		};
+
 		const ascArgs = parseArgListFromString('asc');
 		const descArgs = parseArgListFromString('desc');
 
@@ -785,66 +794,64 @@ describe('Payload-Shaping & Aggregation Filter Property Invariants', () => {
 						const expMax = readNumVector(maxFilter(numWithNulls));
 						const expSum = readNumVector(sumFilter(numWithNulls));
 
-						expect(Array.from(readNumVector(sortedNumAsc[0]))).toEqual(
-							Array.from(expMin),
-						);
-						expect(Array.from(readNumVector(sortedNumAsc[nonVacCount - 1]))).toEqual(
-							Array.from(expMax),
-						);
-						expect(Array.from(readNumVector(sortedNumDesc[0]))).toEqual(
-							Array.from(expMax),
-						);
-						expect(Array.from(readNumVector(sortedNumDesc[nonVacCount - 1]))).toEqual(
-							Array.from(expMin),
-						);
+						expectSameVector(readNumVector(sortedNumAsc[0]), expMin);
+						expectSameVector(readNumVector(sortedNumAsc[nonVacCount - 1]), expMax);
+						expectSameVector(readNumVector(sortedNumDesc[0]), expMax);
+						expectSameVector(readNumVector(sortedNumDesc[nonVacCount - 1]), expMin);
 
 						// Reverse symmetry across non-vacuous prefix
 						const ascNonVac = sortedNumAsc.slice(0, nonVacCount);
 						const descNonVac = sortedNumDesc.slice(0, nonVacCount);
 						const revAsc = [...ascNonVac].reverse();
 						for (let r = 0; r < nonVacCount; r++) {
-							expect(Array.from(readNumVector(revAsc[r]))).toEqual(
-								Array.from(readNumVector(descNonVac[r])),
+							expectSameVector(
+								readNumVector(revAsc[r]),
+								readNumVector(descNonVac[r]),
 							);
 						}
 
 						// Sum conservation
 						const sortedSum = readNumVector(sumFilter(sortedNumAsc));
+						let maxDiff = 0;
 						for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
-							expect(sortedSum[i]!).toBeCloseTo(expSum[i]!, 9);
+							const diff = Math.abs(sortedSum[i]! - expSum[i]!);
+							if (diff > maxDiff) maxDiff = diff;
 						}
+						expect(maxDiff).toBeLessThan(5e-10);
 					}
 
 					// Duration parity
 					const sDurAsc = sortFilter(durArr, ascArgs);
 					const sDurDesc = sortFilter(durArr, descArgs);
-					expect(Array.from(readDurVector(sDurAsc[0]))).toEqual(
-						Array.from(readDurVector(minFilter(durArr))),
+					expectSameVector(readDurVector(sDurAsc[0]), readDurVector(minFilter(durArr)));
+					expectSameVector(
+						readDurVector(sDurAsc[durArr.length - 1]),
+						readDurVector(maxFilter(durArr)),
 					);
-					expect(Array.from(readDurVector(sDurAsc[durArr.length - 1]))).toEqual(
-						Array.from(readDurVector(maxFilter(durArr))),
-					);
-					expect(Array.from(readDurVector(sDurDesc[0]))).toEqual(
-						Array.from(readDurVector(maxFilter(durArr))),
-					);
-					expect(Array.from(readDurVector(sDurDesc[durArr.length - 1]))).toEqual(
-						Array.from(readDurVector(minFilter(durArr))),
+					expectSameVector(readDurVector(sDurDesc[0]), readDurVector(maxFilter(durArr)));
+					expectSameVector(
+						readDurVector(sDurDesc[durArr.length - 1]),
+						readDurVector(minFilter(durArr)),
 					);
 
 					// Date parity
 					const sDateAsc = sortFilter(dateArr, ascArgs);
 					const sDateDesc = sortFilter(dateArr, descArgs);
-					expect(Array.from(readDateVector(sDateAsc[0]))).toEqual(
-						Array.from(readDateVector(minFilter(dateArr))),
+					expectSameVector(
+						readDateVector(sDateAsc[0]),
+						readDateVector(minFilter(dateArr)),
 					);
-					expect(Array.from(readDateVector(sDateAsc[dateArr.length - 1]))).toEqual(
-						Array.from(readDateVector(maxFilter(dateArr))),
+					expectSameVector(
+						readDateVector(sDateAsc[dateArr.length - 1]),
+						readDateVector(maxFilter(dateArr)),
 					);
-					expect(Array.from(readDateVector(sDateDesc[0]))).toEqual(
-						Array.from(readDateVector(maxFilter(dateArr))),
+					expectSameVector(
+						readDateVector(sDateDesc[0]),
+						readDateVector(maxFilter(dateArr)),
 					);
-					expect(Array.from(readDateVector(sDateDesc[dateArr.length - 1]))).toEqual(
-						Array.from(readDateVector(minFilter(dateArr))),
+					expectSameVector(
+						readDateVector(sDateDesc[dateArr.length - 1]),
+						readDateVector(minFilter(dateArr)),
 					);
 				},
 			),

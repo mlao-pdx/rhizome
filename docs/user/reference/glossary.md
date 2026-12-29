@@ -116,7 +116,7 @@ A read-only `@` date or time keyword—such as `@today`, `@now`, `@thisweek`, or
 
 ### Uncertain range
 
-An estimate written in `~...~`—such as `~4d, 6d, 15d~`, `~0|10, 25~`, or `~75%~`—representing a `90%` (`P5`–`P95`) range or scenario probability propagated across `2,520` paired scenarios. See [Uncertain values and forecasting](uncertain-values-and-forecasting.md).
+An estimate written in `~...~`—such as `~4d, 6d, 15d~`, `~0|10, 25~`, or `~75%~`—representing a smooth symmetric or skewed `90%` (`P5`–`P95`) curve or scenario probability propagated across `2,520` paired scenarios. See [Uncertain values and forecasting](uncertain-values-and-forecasting.md).
 
 ### Unlinked mention
 

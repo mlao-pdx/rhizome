@@ -5,8 +5,8 @@ import {
 	addUncertainNumbers,
 	buildConditionedNumericInterval,
 	calibratePert90,
-	calibrateUniform90,
 	compareUncertainNumeric,
+	countSpecVsScalarMatches,
 	divideUncertainNumbers,
 	evaluateSpecPairWithPreFilter,
 	hashUncertainSeedTuple,
@@ -45,22 +45,45 @@ const arbUncertainSpec = fc
 	});
 
 describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
-	it('uncertain/beta-pert__90pct-calibration-roundtrip', () => {
+	it('uncertain/beta-pert__90pct-calibration-roundtrip-and-2pt-continuity', () => {
 		return assertProperty(
-			'uncertain/beta-pert__90pct-calibration-roundtrip',
+			'uncertain/beta-pert__90pct-calibration-roundtrip-and-2pt-continuity',
 			fc.property(
 				arbLowAndSpan,
 				fc.double({ min: 0.01, max: 0.99, noNaN: true, noDefaultInfinity: true }),
 				([low, width], modeRatio) => {
 					const high = low + width;
+					const midpoint = 0.5 * (low + high);
 					const likely = low + modeRatio * width;
 
-					const uni = calibrateUniform90(low, high);
-					const uniSpan = uni.trueHigh - uni.trueLow;
-					expect(uni.trueLow + 0.05 * uniSpan).toBeCloseTo(low, 8);
-					expect(uni.trueLow + 0.95 * uniSpan).toBeCloseTo(high, 8);
+					// 2-point ~low, high~ uses symmetric pert90 Beta(3, 3) (v = 3, w = 3) and equals midpoint 3-point
+					const twoPtSpec = new UncertainSpec({
+						domain: 'number',
+						arity: 2,
+						min: null,
+						low,
+						likely: null,
+						high,
+						max: null,
+					});
+					const midThreePtSpec = new UncertainSpec({
+						domain: 'number',
+						arity: 3,
+						min: null,
+						low,
+						likely: midpoint,
+						high,
+						max: null,
+					});
+					expect(twoPtSpec.v).toBe(3);
+					expect(twoPtSpec.w).toBe(3);
+					expect(twoPtSpec.trueLow).toBeCloseTo(midThreePtSpec.trueLow, 10);
+					expect(twoPtSpec.trueHigh).toBeCloseTo(midThreePtSpec.trueHigh, 10);
+					expect(countSpecVsScalarMatches(twoPtSpec, '<', low)).toBe(126);
+					expect(countSpecVsScalarMatches(twoPtSpec, '>', high)).toBe(126);
 
 					const pert = calibratePert90(low, likely, high);
+					expect(pert.v + pert.w).toBeCloseTo(6, 12);
 					const lnb = lnBeta(pert.v, pert.w);
 					const pSpan = pert.trueHigh - pert.trueLow;
 					const q05 =
