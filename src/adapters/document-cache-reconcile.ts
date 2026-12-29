@@ -186,11 +186,18 @@ export async function runAsyncReconcilePass(
 					}
 					continue;
 				}
-				state.fmTracker.upsertFrontmatterFromRecord(
-					item.expectedPath,
-					cache?.frontmatter,
-					config,
-				);
+				metaRev = state.metadataRevision(cache);
+				if (
+					metaRev === 0 ||
+					metaRev !== item.metaRev ||
+					!state.fmTracker.isPathTracked(item.expectedPath)
+				) {
+					state.fmTracker.upsertFrontmatterFromRecord(
+						item.expectedPath,
+						cache?.frontmatter,
+						config,
+					);
+				}
 				const liveStored = state.store.get(item.expectedPath);
 				prevEntry = liveStored ?? item.prevEntryAtPath;
 				if (
@@ -204,7 +211,6 @@ export async function runAsyncReconcilePass(
 				ctime = file.stat?.ctime ?? 0;
 				mtime = file.stat?.mtime ?? 0;
 				size = file.stat?.size ?? 0;
-				metaRev = state.metadataRevision(cache);
 				bodyRev = state.bodyScanCache?.getBodyRevision(file.path) ?? 0;
 				const prevHasLinks =
 					prevEntry !== undefined &&

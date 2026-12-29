@@ -237,15 +237,15 @@ export class FrontmatterTypeTracker {
 				}
 			}
 		}
-		const unique = new Set<string>();
+		let unique: Set<string> | null = null;
 		for (let i = 0; i < occurrences.length; i++) {
 			const occ = occurrences[i]!;
 			if (occ.source === 'frontmatter') continue;
 			if (isExplicitlyTypedUserProperty(occ.key, config.propertyTypes)) continue;
-			unique.add(occ.key);
+			(unique ??= new Set<string>()).add(occ.key);
 		}
-		if (unique.size === 0) {
-			this.inlineKeysByPath.delete(path);
+		if (unique === null) {
+			if (prevKeys) this.inlineKeysByPath.delete(path);
 			return;
 		}
 		const keysArr = [...unique];

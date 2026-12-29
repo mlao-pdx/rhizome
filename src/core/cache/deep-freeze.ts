@@ -10,31 +10,26 @@ function isFreezableContainer(value: object): boolean {
 
 const deeplyFrozen = new WeakSet<object>();
 
-function freezeValue(value: unknown, seen: WeakSet<object>): void {
+function freezeValue(value: unknown): void {
 	if (value === null || typeof value !== 'object') {
 		return;
 	}
-	const container = value;
-	if (seen.has(container)) {
+	if (deeplyFrozen.has(value) || !isFreezableContainer(value)) {
 		return;
 	}
-	seen.add(container);
-	if (deeplyFrozen.has(container)) {
-		return;
-	}
-	if (!isFreezableContainer(container)) {
-		return;
-	}
-	Object.freeze(container);
-	deeplyFrozen.add(container);
+	Object.freeze(value);
+	deeplyFrozen.add(value);
 	if (Array.isArray(value)) {
-		for (const item of value) {
-			freezeValue(item, seen);
+		for (let i = 0; i < value.length; i++) {
+			freezeValue(value[i]);
 		}
 		return;
 	}
-	for (const key of Object.keys(value)) {
-		freezeValue((value as Record<string, unknown>)[key], seen);
+	const rec = value as Record<string, unknown>;
+	for (const key in rec) {
+		if (Object.prototype.hasOwnProperty.call(rec, key)) {
+			freezeValue(rec[key]);
+		}
 	}
 }
 
@@ -46,15 +41,12 @@ function freezeValue(value: unknown, seen: WeakSet<object>): void {
  * template renderers as snapshots. Freezing them makes accidental mutation fail loudly in
  * strict-mode code instead of silently corrupting every later read of the cache entry; only
  * plain objects and arrays are traversed so boxed primitives and other exotic values are left
- * untouched. Containers this function has already frozen are registered, so freezing a fresh
- * wrapper around cached subtrees (a projected match, a host-document copy) costs only the
- * wrapper: the registered subtree is not re-read. A parent that was frozen elsewhere is still
+ * untouched. Containers this function has already frozen are registered before recursing, so
+ * cycles terminate in `O(1)` without per-call `WeakSet` allocations and freezing a fresh wrapper
+ * around cached subtrees costs only the wrapper. A parent that was frozen elsewhere is still
  * traversed so a shallow freeze cannot hide mutable children.
  */
 export function deepFreeze<T>(value: T): T {
-	if (value !== null && typeof value === 'object' && deeplyFrozen.has(value)) {
-		return value;
-	}
-	freezeValue(value, new WeakSet());
+	freezeValue(value);
 	return value;
 }

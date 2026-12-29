@@ -73,7 +73,12 @@ export class TaskBlockIndex implements TaskBlockIndexPort {
 	}
 
 	upsertNote(path: string, tasks: readonly IndexableTaskItem[]): TaskBlockIndexMutationSummary {
-		if (path.length === 0) return { changed: false, affectedIds: EMPTY_STRING_SET };
+		if (
+			path.length === 0 ||
+			(tasks.length === 0 && !this.idsByPath.has(path) && !this.outgoingDepsByPath.has(path))
+		) {
+			return { changed: false, affectedIds: EMPTY_STRING_SET };
+		}
 
 		const candidateIds = new Set<string>(this.idsByPath.get(path) ?? []);
 		for (let i = 0; i < tasks.length; i++) {
