@@ -278,6 +278,16 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 					'15:37:02 ResizeObserver loop completed with undelivered notifications.\n15:37:03 TypeError: boom\n',
 				),
 			).toBe(false);
+			expect(
+				isCleanDevErrorsOutput(
+					'15:37:02 Error reading markdown content for Test/budgets/four-mib-created.md: {"errno":-2,"code":"ENOENT","syscall":"open"}\n',
+				),
+			).toBe(true);
+			expect(
+				isCleanDevErrorsOutput(
+					'15:37:02 Error reading markdown content for Notes/Real.md: {"errno":-2,"code":"ENOENT"}\n',
+				),
+			).toBe(false);
 			expect(isCleanDevErrorsOutput('TypeError: boom')).toBe(false);
 		});
 	});
@@ -671,6 +681,11 @@ describe('Chunk 0.2 — scripts/obsidian-ctl.mjs & probe harness', () => {
 		});
 
 		it('rejects malformed obsidian eval outputs cleanly', () => {
+			expect(
+				parseEvalEnvelopeOutput(
+					'[error] Error reading markdown content for Test/budgets/four-mib-created.md: {"errno":-2,"code":"ENOENT"}\n=> {"ok":true,"data":{"action":"afterEach"}}',
+				),
+			).toEqual({ ok: true, data: { action: 'afterEach' } });
 			expect(() => parseEvalEnvelopeOutput('')).toThrow(ObsidianCtlError);
 			expect(() => parseEvalEnvelopeOutput('=> undefined')).toThrow(ObsidianCtlError);
 			expect(() => parseEvalEnvelopeOutput('=> {"notAnEnvelope":1}')).toThrow(

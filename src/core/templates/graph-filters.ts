@@ -13,6 +13,7 @@ import {
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
 	assertNotQuotedPropertyKey,
+	assertStaticOnlyTargetPath,
 	EMPTY_EVALUATED_ARG_LIST,
 	EMPTY_PARSED_ARG_LIST,
 	type EvaluatedArgList,
@@ -168,6 +169,7 @@ registerFilterPass1Validator('lookup', (args, _name, err) => {
 		);
 	}
 	if (args.positional[1]!.targetPath !== null) {
+		assertStaticOnlyTargetPath(args.positional[1]!.targetPath, "'| lookup'", err);
 		const rootSeg = args.positional[1]!.targetPath.segments[0];
 		if (rootSeg !== undefined && VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS.has(rootSeg)) {
 			throw err(

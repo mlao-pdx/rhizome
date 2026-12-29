@@ -206,6 +206,8 @@ export type TemplateDiagnosticCode =
 	| 'CONTENT_INLINE_WARNING'
 	| 'DIST_HYDRATION_WARNING'
 	| 'CMP_HYDRATION_WARNING'
+	| 'FAN_HYDRATION_WARNING'
+	| 'SPAWN_BOOTSTRAP_WARNING'
 	| 'EXPORT_CONFLICT_WARNING'
 	| 'UNEXPECTED_RENDER_PARAM_WARNING'
 	| 'WARN_GRAIN_MISMATCH_EQ'
@@ -286,6 +288,7 @@ export interface TemplateRuntimeContext {
 		| undefined;
 	readonly resolveTreeOrderRank?: ((path: string) => number | null) | undefined;
 	readonly isTreeOrderActive?: boolean | undefined;
+	readonly randomValues?: ((buf: Uint32Array) => Uint32Array | void) | undefined;
 }
 
 /** Host callbacks injected into `renderRhizomeTemplate` without coupling `@core/templates` to Obsidian. */

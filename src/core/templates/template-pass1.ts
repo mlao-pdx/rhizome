@@ -45,15 +45,13 @@ export function parseRhizomeTemplatePass1(
 	readTemplateFile?: (vaultRelativePath: string) => Promise<string | null>,
 	options?: Pass1ParseOptions,
 ): ParsedRhizomeTemplate {
-	return freezeParsedRhizomeTemplate(
-		parseRootPass1Mutable(source, folders, readTemplateFile, options),
-	);
+	const parsed = parseRootPass1Mutable(source, folders, readTemplateFile, options);
+	if (parsed.templates !== null && !hasFatalTemplateDiagnostics(parsed.env.diagnostics)) {
+		validateExportImportAcrossTreePass1(source, parsed.env, parsed.templates, new Map());
+	}
+	return freezeParsedRhizomeTemplate(parsed);
 }
 
-/**
- * Runs the synchronous root Pass 1 used by the CodeMirror 6 editor analyzer, reusing one
- * configured `Liquid` instance across calls. Returns a frozen `ParsedRhizomeTemplate`.
- */
 export function parseRhizomeTemplatePass1ForAnalysis(
 	source: string,
 	options?: Pass1ParseOptions,
@@ -62,6 +60,9 @@ export function parseRhizomeTemplatePass1ForAnalysis(
 	const liquid = acquireSharedAnalysisLiquid(env, source, options);
 	try {
 		const templates = parseAndValidateRoot(liquid, source, env, options);
+		if (templates !== null && !hasFatalTemplateDiagnostics(env.diagnostics)) {
+			validateExportImportAcrossTreePass1(source, env, templates, new Map());
+		}
 		return freezeParsedRhizomeTemplate({ liquid, env, templates });
 	} finally {
 		clearSharedAnalysisBinding();

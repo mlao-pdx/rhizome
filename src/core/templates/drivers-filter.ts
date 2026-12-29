@@ -1,18 +1,13 @@
-import { MS_PER_DAY } from '@core/search';
 import {
-	type AnyUncertainDrop,
-	applyDecimalRound,
-	buildDurationSpanFromScalar,
 	computeUncertainDrivers,
 	isAnyUncertainDrop,
-	snapTemporalInstantToInterval,
-	UncertainBoolean,
 	UncertainDuration,
 	UncertainNumber,
 	UncertainNumericInterval,
 	UncertainTemporalInterval,
 } from '@core/uncertain';
 import { evalQuotedToken, type Liquid, TypeGuards } from 'liquidjs';
+import { formatMagnitudeForDrop, formatOutcomeForDrop } from './drivers-outcome-format';
 import {
 	type DriversRenderSpec,
 	extractDriversSubjectTitles,
@@ -21,7 +16,6 @@ import {
 	renderReactiveDriversCardHtml,
 } from './drivers-svg-render';
 import { resolveDriversVersusInput, validateDriversGoalString } from './drivers-versus-helpers';
-import { DurationDrop } from './duration-drop';
 import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterOutputSize, checkFilterRenderLimit } from './render-limits';
 import { readRenderTelemetryCollector } from './render-telemetry';
@@ -39,9 +33,9 @@ import { readTemplateTargetState } from './template-target-state';
 import {
 	parseFiniteRangeNumber,
 	readContextTemporalMeta,
-	TemporalDrop,
 	unwrapLiquidValue,
 } from './temporal-drop';
+import { buildDriversExplainCalloutMarkdown } from './uncertain-explain-callout';
 import { CUSTOM_REACTIVE_OUTPUT_SYMBOL } from './uncertain-inline-render';
 
 export interface DriverRow {
@@ -57,7 +51,13 @@ export interface DriverRow {
 	readonly items: number;
 }
 
-const ALLOWED_DRIVERS_KEYS: ReadonlySet<string> = new Set(['top', 'title', 'versus', 'goal']);
+const ALLOWED_DRIVERS_KEYS: ReadonlySet<string> = new Set([
+	'top',
+	'title',
+	'versus',
+	'goal',
+	'explain',
+]);
 
 registerFilterPass1Validator('drivers', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| drivers'", err);
@@ -81,89 +81,6 @@ registerFilterPass1Validator('drivers', (args, _name, err) => {
 		}
 	}
 });
-
-function buildDayDurationDrop(days: number, language: string): DurationDrop {
-	const norm = days === 0 ? 0 : days;
-	return new DurationDrop(
-		Object.freeze({
-			months: 0,
-			days: norm,
-			ms: 0,
-			grain: 'day' as const,
-			steps: Object.freeze([{ amount: norm, unit: 'd' as const }]),
-			anchor: null,
-		}),
-		language,
-	);
-}
-
-function formatOutcomeForDrop(
-	target: AnyUncertainDrop,
-	scalar: number,
-): { readonly value: unknown; readonly label: string } {
-	if (target instanceof UncertainBoolean) {
-		const clamped = Math.max(0, Math.min(1, scalar));
-		const prop = Math.round(clamped * 10000) / 10000;
-		const pct = Math.round(clamped * 1000) / 10;
-		return { value: prop === 0 ? 0 : prop, label: `${String(pct === 0 ? 0 : pct)}%` };
-	}
-	if (target instanceof UncertainNumber || target instanceof UncertainNumericInterval) {
-		const rounded =
-			target.quantumPrecision !== null
-				? applyDecimalRound(scalar, target.quantumPrecision)
-				: Math.round(scalar * 10000) / 10000;
-		const norm = rounded === 0 ? 0 : rounded;
-		return { value: norm, label: target.formatScalarValue(scalar) };
-	}
-	if (target instanceof UncertainDuration) {
-		const grain = target.grain === 'day' ? 'day' : target.displayGrain;
-		const d = new DurationDrop(buildDurationSpanFromScalar(scalar, grain), target.language);
-		return { value: d, label: d.toString() };
-	}
-	const interval = snapTemporalInstantToInterval(scalar, target.grain, target.timeZone);
-	const t = TemporalDrop.fromDateInterval(interval, target.timeZone, target.referenceTimeMs);
-	return { value: t, label: t.toString() };
-}
-
-function formatRoundedDayMagnitude(
-	rawDays: number,
-	language: string,
-): { readonly value: DurationDrop; readonly label: string } {
-	const days =
-		rawDays > 0 && rawDays < 0.05
-			? Math.max(0.01, Math.round(rawDays * 100) / 100)
-			: Math.round(rawDays * 10) / 10;
-	const d = buildDayDurationDrop(days, language);
-	return { value: d, label: d.toString() };
-}
-
-function formatMagnitudeForDrop(
-	target: AnyUncertainDrop,
-	magnitudeScalar: number,
-): { readonly value: unknown; readonly label: string } {
-	const cleanScalar = magnitudeScalar > 0 ? magnitudeScalar : 0;
-	if (target instanceof UncertainTemporalInterval) {
-		if (target.grain !== 'day') {
-			const d = new DurationDrop(
-				buildDurationSpanFromScalar(cleanScalar, target.grain),
-				target.language,
-			);
-			return { value: d, label: d.toString() };
-		}
-		return formatRoundedDayMagnitude(cleanScalar / MS_PER_DAY, target.language);
-	}
-	if (target instanceof UncertainDuration && target.grain === 'day') {
-		return formatRoundedDayMagnitude(cleanScalar, target.language);
-	}
-	const base = formatOutcomeForDrop(target, cleanScalar);
-	if (
-		(target instanceof UncertainNumber || target instanceof UncertainNumericInterval) &&
-		target.numberFormat?.filterSuffix.includes('sign: "always"')
-	) {
-		return { value: base.value, label: base.label.replace(/^\+/, '') };
-	}
-	return base;
-}
 
 /**
  * Sensitivity & decision information-value filter (`<UncertainExpr> | drivers [: top:, title:, versus:, goal:]`),
@@ -212,6 +129,15 @@ export const driversFilter = markStructuredEagerFilter(function driversFilterImp
 			const trimmed = String(rawTitle).trim();
 			if (trimmed.length > 0) customTitle = trimmed;
 		}
+	}
+
+	let explain = false;
+	if (args.named.has('explain')) {
+		const rawExp = unwrapLiquidValue(args.named.get('explain'));
+		if (typeof rawExp !== 'boolean') {
+			throw new Error("Option 'explain:' in '| drivers' must evaluate to 'true' or 'false'.");
+		}
+		explain = rawExp;
 	}
 
 	const ctx = getFilterContext(this);
@@ -299,6 +225,12 @@ export const driversFilter = markStructuredEagerFilter(function driversFilterImp
 	const isDurOrTemp =
 		effTarget instanceof UncertainDuration || effTarget instanceof UncertainTemporalInterval;
 
+	const isPlainUnitlessTarget =
+		(effTarget instanceof UncertainNumber || effTarget instanceof UncertainNumericInterval) &&
+		!effTarget.isPercent &&
+		effTarget.numberFormat === null;
+	const language = readContextTemporalMeta(ctx).language?.trim() || 'en';
+
 	Object.defineProperty(rows, CUSTOM_REACTIVE_OUTPUT_SYMBOL, {
 		value: (isReactive: boolean): string => {
 			const splitCount = isReactive
@@ -318,9 +250,21 @@ export const driversFilter = markStructuredEagerFilter(function driversFilterImp
 				analysis,
 				formattedOutcomes,
 			};
-			const rendered = isReactive
+			const baseOut = isReactive
 				? renderReactiveDriversCardHtml(renderSpec)
 				: renderOneTimeDriversMarkdownTable(renderSpec);
+			const rendered = explain
+				? `${baseOut}\n\n${buildDriversExplainCalloutMarkdown({
+						subjectName: subjectTitles.subjectTitleText,
+						isPlainUnitlessTarget,
+						analysis,
+						formattedOutcomes,
+						versusInfo,
+						timeZone,
+						referenceTimeMs,
+						language,
+					})}\n`
+				: baseOut;
 			checkFilterOutputSize(rendered.length, this);
 			return rendered;
 		},

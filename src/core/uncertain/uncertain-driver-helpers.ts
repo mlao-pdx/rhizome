@@ -135,9 +135,10 @@ export function stampAssignedVariableProvenance<T extends AnyUncertainDrop>(
 			const isDirectOwner =
 				(src.seedTuple.kind === 'local' || src.seedTuple.kind === 'export') &&
 				src.seedTuple.ownerName === ownerTag;
-			if (!isDirectOwner) {
+			if (!isDirectOwner || src.preserveUpstreamName === true) {
 				return src;
 			}
+			const rawLeafName = src.propOrVar ?? src.label;
 			const nextDoc = src.docPath ?? docPath;
 			if (isSingleAstSite) {
 				if (src.label === varName && src.propOrVar === varName && src.docPath === nextDoc) {
@@ -151,7 +152,6 @@ export function stampAssignedVariableProvenance<T extends AnyUncertainDrop>(
 					docPath: nextDoc,
 				});
 			}
-			const rawLeafName = src.propOrVar ?? src.label;
 			const qualified =
 				rawLeafName === varName || rawLeafName.startsWith(`${varName} (`)
 					? rawLeafName

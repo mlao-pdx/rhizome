@@ -1,4 +1,9 @@
-import type { UncertainSeedTuple } from '@core/uncertain';
+import {
+	type BoundedCsprng,
+	createBoundedCsprng,
+	type RandomValuesProvider,
+	type UncertainSeedTuple,
+} from '@core/uncertain';
 import {
 	Drop,
 	Expression,
@@ -16,6 +21,8 @@ export const UNCERTAIN_CONTEXT_STATE_SYMBOL = Symbol.for('rhizome.uncertainConte
 export interface UncertainRenderSeedState {
 	readonly inlineSpanOrdinal: number | null;
 	readonly exportSeedKey: string | null;
+	readonly randomValues: RandomValuesProvider | undefined;
+	csprng: BoundedCsprng | null;
 	ownerStack: string[];
 	readonly nextOrdByOwner: Map<string, number>;
 	readonly assignedOrdByNode: WeakMap<
@@ -30,10 +37,13 @@ const seedStateByContext = new WeakMap<Context, UncertainRenderSeedState>();
 function createFreshSeedState(init?: {
 	readonly inlineSpanOrdinal?: number | null;
 	readonly exportSeedKey?: string | null;
+	readonly randomValues?: RandomValuesProvider | undefined;
 }): UncertainRenderSeedState {
 	return {
 		inlineSpanOrdinal: init?.inlineSpanOrdinal ?? null,
 		exportSeedKey: init?.exportSeedKey ?? null,
+		randomValues: init?.randomValues,
+		csprng: null,
 		ownerStack: ['root'],
 		nextOrdByOwner: new Map<string, number>(),
 		assignedOrdByNode: new WeakMap(),
@@ -47,22 +57,25 @@ export function attachUncertainSeedState(
 		readonly inlineSpanOrdinal?: number | null;
 		readonly ownerName?: string;
 		readonly exportSeedKey?: string | null;
+		readonly randomValues?: RandomValuesProvider | undefined;
 	},
 ): void {
-	const state: UncertainRenderSeedState = {
-		inlineSpanOrdinal: init.inlineSpanOrdinal ?? null,
-		exportSeedKey: init.exportSeedKey ?? null,
-		ownerStack: ['root'],
-		nextOrdByOwner: new Map<string, number>(),
-		assignedOrdByNode: new WeakMap(),
-		hitCountsBySite: new Map<string, number>(),
-	};
+	const state = createFreshSeedState(init);
 	Object.defineProperty(rootScope, UNCERTAIN_CONTEXT_STATE_SYMBOL, {
 		value: state,
 		enumerable: false,
 		configurable: true,
 		writable: true,
 	});
+}
+
+export function getContextCsprng(ctx: Context | undefined): BoundedCsprng {
+	const state = getUncertainSeedState(ctx);
+	if (!state) return createBoundedCsprng();
+	if (!state.csprng) {
+		state.csprng = createBoundedCsprng(state.randomValues);
+	}
+	return state.csprng;
 }
 
 export function getUncertainSeedState(ctx: Context | undefined): UncertainRenderSeedState | null {

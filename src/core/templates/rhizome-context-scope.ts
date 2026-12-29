@@ -127,19 +127,19 @@ export function installContextAtScopePatch(): void {
 			return this.globals;
 		}
 		if (typeof key === 'string' && key.startsWith('@')) {
-			if (key === '@item' || key === '@loop' || key === '@prev' || key === '@next') {
+			if (
+				key === '@item' ||
+				key === '@index' ||
+				key === '@loop' ||
+				key === '@prev' ||
+				key === '@next'
+			) {
 				for (let i = this.scopes.length - 1; i >= 0; i--) {
-					const candidate = this.scopes[i]!;
-					if (key in candidate) {
-						return candidate;
-					}
+					if (key in this.scopes[i]!) return this.scopes[i]!;
 				}
 				return this.globals;
 			}
-			if (key in this.environments) {
-				return this.environments;
-			}
-			return this.globals;
+			return key in this.environments ? this.environments : this.globals;
 		}
 		return originalFindScope.call(this, key);
 	};

@@ -135,6 +135,12 @@ export class UncertainNumericInterval extends Drop {
 		return undefined;
 	}
 
+	public sampleAt(index: number): { readonly start: number; readonly end: number } {
+		const lo = this.lowSamples[index] ?? 0;
+		const hi = this.highSamples[index] ?? lo;
+		return { start: Math.min(lo, hi), end: Math.max(lo, hi) };
+	}
+
 	public static fromEndpoints(
 		start: UncertainNumber,
 		end: UncertainNumber,

@@ -145,6 +145,17 @@ describe('VaultIndexCoordinator', () => {
 		expect(notifyRefreshSpy).toHaveBeenCalledTimes(2);
 		unsubInline();
 
+		// 3b. Diagnostic log segments under `<rhizomeFolder>/logs/` never trigger query refresh feedback loops even when an active extraHash subscriber exists:
+		const extraSubSpy = vi
+			.spyOn(plugin.activeQueryRoster, 'hasExtraHashSubscriber')
+			.mockReturnValue(true);
+		notifyRefreshSpy.mockClear();
+		rawApp.metadataCache.trigger('changed', noteRhizome, '| log |', { frontmatter: {} });
+		rawApp.metadataCache.trigger('deleted', noteRhizome, { frontmatter: {} });
+		rawApp.metadataCache.trigger('resolve', noteRhizome);
+		expect(notifyRefreshSpy).not.toHaveBeenCalled();
+		extraSubSpy.mockRestore();
+
 		// 4. Eligible-to-eligible rename, demotion to excluded folder, and deletion evict documentCache immediately
 		await plugin.query({ all: '.status == "open"' });
 		expect(plugin.documentCache.get('Notes/Eligible.md')).toBeDefined();

@@ -1,15 +1,12 @@
 import type { UncertainSeedTuple } from './qmc-shuffle';
+import type { UncertainNumberFormatDescriptor } from './uncertain-continuous-drops';
 import type { UncertainSpec } from './uncertain-spec';
 
 export const UNCERTAIN_DROP_BRAND_SYMBOL = Symbol.for('rhizome.uncertainDropBrand');
-export const MAX_UNCERTAIN_LEAF_SOURCES = 64;
+export const MAX_UNCERTAIN_LEAF_SOURCES = 128;
 
-/**
- * Compact leaf provenance descriptor (`~64` bytes per entry, capped at `64` entries = `<= 4 KB`)
- * propagated across lifted uncertain arithmetic, `| estimate`, `| choose:`, and streaming reducers
- * so `| drivers` can rematerialize leaf scenario vectors on demand without holding `64 × 16 KB`
- * dense arrays on intermediate values.
- */
+export type UncertainLeafDomainKind = 'number' | 'percent' | 'duration' | 'temporal' | 'boolean';
+
 export interface UncertainLeafSource {
 	readonly seedKey: string;
 	readonly seedTuple: UncertainSeedTuple;
@@ -21,6 +18,12 @@ export interface UncertainLeafSource {
 	readonly sketchBase64?: string | null;
 	readonly bernoulliProb?: number | null;
 	readonly itemCount: number;
+	readonly domainKind?: UncertainLeafDomainKind | undefined;
+	readonly numberFormat?: UncertainNumberFormatDescriptor | null | undefined;
+	readonly durationGrain?: 'day' | 'ms' | undefined;
+	readonly durationDisplayGrain?: string | null | undefined;
+	readonly isIntegerQuantum?: boolean | undefined;
+	readonly preserveUpstreamName?: boolean | undefined;
 }
 
 /**

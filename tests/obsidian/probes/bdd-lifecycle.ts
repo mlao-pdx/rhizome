@@ -192,6 +192,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 	}
 
 	if (input.action === 'afterEach') {
+		await plugin.devFlushAndSettle();
 		installBddClipboardShim();
 		resetBddCodeblockTestState(plugin);
 		const { closedSuggests, closedSettings, closedModals } = dismissAllOpenOverlays(app);

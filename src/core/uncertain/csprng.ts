@@ -2,7 +2,10 @@ export type RandomValuesProvider = (buf: Uint32Array) => void;
 
 export interface BoundedCsprng {
 	nextBoundedInt(bound: number): number;
+	pickIndex(length: number): number;
 	shuffleInPlace<T>(items: T[]): T[];
+	sampleWithoutReplacement<T>(items: readonly T[], count: number): T[];
+	sampleWithReplacement<T>(items: readonly T[], count: number): T[];
 }
 
 const CSPRNG_BUFFER_WORDS = 16;
@@ -64,5 +67,44 @@ export function createBoundedCsprng(randomValues?: RandomValuesProvider): Bounde
 		return items;
 	};
 
-	return { nextBoundedInt, shuffleInPlace };
+	const pickIndex = (length: number): number => {
+		if (!Number.isSafeInteger(length) || length <= 0) {
+			throw new RangeError(`CSPRNG pool length must be >= 1 (got ${String(length)})`);
+		}
+		return nextBoundedInt(length);
+	};
+
+	const sampleWithoutReplacement = <T>(items: readonly T[], count: number): T[] => {
+		const n = items.length;
+		if (n === 0 || count <= 0) return [];
+		const take = Math.min(count, n);
+		const pool = items.slice();
+		for (let i = 0; i < take; i++) {
+			const j = i + nextBoundedInt(n - i);
+			if (j !== i) {
+				const tmp = pool[i]!;
+				pool[i] = pool[j]!;
+				pool[j] = tmp;
+			}
+		}
+		return pool.slice(0, take);
+	};
+
+	const sampleWithReplacement = <T>(items: readonly T[], count: number): T[] => {
+		const n = items.length;
+		if (n === 0 || count <= 0) return [];
+		const out: T[] = new Array<T>(count);
+		for (let i = 0; i < count; i++) {
+			out[i] = items[nextBoundedInt(n)]!;
+		}
+		return out;
+	};
+
+	return {
+		nextBoundedInt,
+		pickIndex,
+		shuffleInPlace,
+		sampleWithoutReplacement,
+		sampleWithReplacement,
+	};
 }

@@ -42,6 +42,7 @@ export interface DriversVersusConfig {
 
 export interface ComputedDriverEntry {
 	readonly driver: string;
+	readonly baseDriverName: string;
 	readonly link: string;
 	readonly docPath: string | null;
 	readonly isBooleanDriver: boolean;
@@ -49,10 +50,13 @@ export interface ComputedDriverEntry {
 	readonly rho: number;
 	readonly lowScalar: number;
 	readonly highScalar: number;
+	readonly driverLowScalar: number;
+	readonly driverHighScalar: number;
 	readonly swingScalar: number;
 	readonly polarity: 'positive' | 'negative';
 	readonly items: number;
 	readonly evppiScalar: number | null;
+	readonly leafSource: UncertainLeafSource;
 }
 
 export interface ComputedDriversAnalysis {
@@ -62,6 +66,8 @@ export interface ComputedDriversAnalysis {
 	readonly maxAxisScalar: number;
 	readonly evpiScalar: number | null;
 	readonly versusBaselineScalar: number | null;
+	readonly defaultPickPrimary: boolean | null;
+	readonly flipScenarioShare: number | null;
 	readonly entries: readonly ComputedDriverEntry[];
 }
 
@@ -93,6 +99,8 @@ export function computeUncertainDrivers(
 			maxAxisScalar: baselineScalar,
 			evpiScalar,
 			versusBaselineScalar,
+			defaultPickPrimary: evpiSummary ? evpiSummary.defaultPickPrimary : null,
+			flipScenarioShare: evpiSummary ? evpiSummary.flipScenarioShare : null,
 			entries: Object.freeze([]),
 		});
 
@@ -129,6 +137,7 @@ export function computeUncertainDrivers(
 
 	interface RawComputed {
 		readonly driver: string;
+		readonly baseDriverName: string;
 		readonly link: string;
 		readonly docPath: string | null;
 		readonly isBooleanDriver: boolean;
@@ -136,10 +145,13 @@ export function computeUncertainDrivers(
 		readonly r2: number;
 		readonly lowScalar: number;
 		readonly highScalar: number;
+		readonly driverLowScalar: number;
+		readonly driverHighScalar: number;
 		readonly swingScalar: number;
 		readonly polarity: 'positive' | 'negative';
 		readonly items: number;
 		readonly evppiScalar: number | null;
+		readonly leafSource: UncertainLeafSource;
 	}
 
 	const rawList: RawComputed[] = [];
@@ -147,18 +159,20 @@ export function computeUncertainDrivers(
 
 	for (const group of grouped.values()) {
 		const sumVec = new Float64Array(n);
+		let firstLeafVec: Float64Array | null = null;
 		let rematCount = 0;
 		let allBoolean = true;
 		for (const leaf of group) {
 			const remat = rematerializeLeafVector(leaf);
 			if (!remat) continue;
+			if (!firstLeafVec) firstLeafVec = remat.vec;
 			rematCount++;
 			if (!remat.isBoolean) allBoolean = false;
 			for (let i = 0; i < n; i++) {
 				sumVec[i] = sumVec[i]! + remat.vec[i]!;
 			}
 		}
-		if (rematCount === 0) continue;
+		if (rematCount === 0 || !firstLeafVec) continue;
 
 		const rankedX = computeAverageRanks(sumVec);
 		if (rankedX.std <= 0) continue;
@@ -175,6 +189,8 @@ export function computeUncertainDrivers(
 		const isBooleanDriver = allBoolean && rematCount === 1;
 		let lowScalar = baselineScalar;
 		let highScalar = baselineScalar;
+		let driverLowScalar = 0;
+		let driverHighScalar = 1;
 
 		if (isBooleanDriver) {
 			let sumFalse = 0;
@@ -201,6 +217,15 @@ export function computeUncertainDrivers(
 			}
 			lowScalar = sumLo / decileCount;
 			highScalar = sumHi / decileCount;
+			const firstRanked = rematCount === 1 ? rankedX : computeAverageRanks(firstLeafVec);
+			let dLo = 0;
+			let dHi = 0;
+			for (let k = 0; k < decileCount; k++) {
+				dLo += firstLeafVec[firstRanked.sortedIndices[k]!]!;
+				dHi += firstLeafVec[firstRanked.sortedIndices[n - 1 - k]!]!;
+			}
+			driverLowScalar = dLo / decileCount;
+			driverHighScalar = dHi / decileCount;
 		}
 
 		const evppiScalar = evpiSummary
@@ -223,6 +248,7 @@ export function computeUncertainDrivers(
 
 		rawList.push({
 			driver,
+			baseDriverName: baseLabel,
 			link,
 			docPath,
 			isBooleanDriver,
@@ -230,10 +256,13 @@ export function computeUncertainDrivers(
 			r2,
 			lowScalar,
 			highScalar,
+			driverLowScalar,
+			driverHighScalar,
 			swingScalar,
 			polarity,
 			items,
 			evppiScalar,
+			leafSource: first,
 		});
 	}
 
@@ -257,6 +286,7 @@ export function computeUncertainDrivers(
 					: 0;
 		return Object.freeze({
 			driver: r.driver,
+			baseDriverName: r.baseDriverName,
 			link: r.link,
 			docPath: r.docPath,
 			isBooleanDriver: r.isBooleanDriver,
@@ -264,10 +294,13 @@ export function computeUncertainDrivers(
 			rho: r.rho,
 			lowScalar: r.lowScalar,
 			highScalar: r.highScalar,
+			driverLowScalar: r.driverLowScalar,
+			driverHighScalar: r.driverHighScalar,
 			swingScalar: r.swingScalar,
 			polarity: r.polarity,
 			items: r.items,
 			evppiScalar: r.evppiScalar,
+			leafSource: r.leafSource,
 		});
 	});
 
@@ -304,6 +337,8 @@ export function computeUncertainDrivers(
 		maxAxisScalar: maxAxis,
 		evpiScalar,
 		versusBaselineScalar,
+		defaultPickPrimary: evpiSummary ? evpiSummary.defaultPickPrimary : null,
+		flipScenarioShare: evpiSummary ? evpiSummary.flipScenarioShare : null,
 		entries: Object.freeze(sliced),
 	});
 }

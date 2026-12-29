@@ -12,6 +12,7 @@ import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limi
 import {
 	assertAllowedNamedKeys,
 	assertNoDirectionModifiers,
+	assertStaticOnlyTargetPath,
 	EMPTY_PARSED_ARG_LIST,
 	markLazyFilter,
 	type ParsedArgList,
@@ -40,6 +41,7 @@ for (const spatialFilterName of ['inside', 'encloses'] as const) {
 			throw err(`'${syntax}' expects 1 positional argument: ${expected}.`);
 		}
 		if (args.positional[0]!.targetPath !== null) {
+			assertStaticOnlyTargetPath(args.positional[0]!.targetPath, `'${syntax}'`, err);
 			validateProjectionPositionalArgs(args.positional, `'${syntax}'`, err);
 		}
 	});
@@ -79,11 +81,8 @@ function buildSpatialIndexByFile(
 			width: span.end - span.start,
 			orderIndex: i,
 		};
-		let bucket = byFile.get(span.filePath);
-		if (bucket === undefined) {
-			bucket = [];
-			byFile.set(span.filePath, bucket);
-		}
+		const bucket = byFile.get(span.filePath) ?? [];
+		if (bucket.length === 0) byFile.set(span.filePath, bucket);
 		bucket.push(entry);
 	}
 	return byFile;

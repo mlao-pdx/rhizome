@@ -1120,11 +1120,16 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 }
 
 .rhizome-plot-target-label,
-.rhizome-plot-axis-label {
+.rhizome-plot-axis-label,
+.rhizome-plot-tick {
 	fill: var(--text-muted);
 	font-size: 11px;
 	font-family: var(--font-interface);
 	font-variant-numeric: tabular-nums;
+}
+
+.rhizome-plot-guide {
+	color: var(--background-modifier-border);
 }
 
 .rhizome-plot-clip-glyph {

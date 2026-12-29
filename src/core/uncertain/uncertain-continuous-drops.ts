@@ -164,6 +164,11 @@ export class UncertainNumber extends Drop {
 		return this;
 	}
 
+	public sampleAt(index: number): number {
+		const v = this.samples[index] ?? 0;
+		return v === 0 ? 0 : v;
+	}
+
 	public formatScalarValue(val: number): string {
 		if (this.numberFormat !== null) {
 			return this.numberFormat.format(val === 0 ? 0 : val);

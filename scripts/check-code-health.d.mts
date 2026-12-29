@@ -17,6 +17,7 @@ export type CodeHealthRuleId =
 	| 'hexagonal-boundary'
 	| 'eslint-config-order'
 	| 'ambient-temporal'
+	| 'insecure-prng'
 	| 'manifest-versions-invariant';
 
 export interface CodeHealthViolation {

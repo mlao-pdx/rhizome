@@ -17,8 +17,8 @@ import {
 	type ViewUpdate,
 } from '@codemirror/view';
 import { type App, editorInfoField, editorLivePreviewField } from 'obsidian';
-import { evaluateInlineRhizomeExpression } from '@core/templates';
 import type { ExportValueCache } from '../export-value-cache';
+import { computeImportSnapshotMemoStamp, InlineLivePreviewEvalMemo } from './inline-eval-memo';
 import type { InlineHostResolver } from '../inline-host-resolver';
 import {
 	bindLivePreviewInlineImports,
@@ -39,15 +39,8 @@ import { InlineRhizomeWidget } from './rhizome-inline-widget';
 
 export { attachIdempotentCompositionListeners, setCompositionFrozenEffect };
 
-/**
- * StateEffect dispatched when the editor's host note metadata, backlinks, or property types change.
- */
 export const hostInlineRefreshEffect = StateEffect.define<void>();
 
-/**
- * Value held by `InlineLivePreviewField`, pairing the active replacement `DecorationSet` with
- * the per-editor IME composition freeze flag.
- */
 export interface InlineLivePreviewFieldValue {
 	readonly decorations: DecorationSet;
 	readonly compositionFrozen: boolean;
@@ -77,6 +70,7 @@ function computeLivePreviewDecorations(
 	state: EditorState,
 	app: App,
 	inlineHostResolver: InlineHostResolver,
+	evalMemo: InlineLivePreviewEvalMemo,
 	exportValueCache?: ExportValueCache,
 ): DecorationSet {
 	if (!isLivePreviewActive(state)) return Decoration.none;
@@ -91,22 +85,35 @@ function computeLivePreviewDecorations(
 	const importSnapshot = hasAnyAtImport
 		? exportValueCache?.buildTemplateImportSnapshot()
 		: undefined;
+	const importStamp = computeImportSnapshotMemoStamp(importSnapshot);
 	const items: Array<Range<Decoration>> = [];
 
 	for (let i = 0; i < spans.length; i++) {
 		const span = spans[i]!;
 		if (selectionTouchesRange(state, span.spanFrom, span.spanTo)) continue;
+		const hostRevisionHash = span.usesMentions
+			? resolvedHost.mentionsRevisionHash
+			: span.usesProse
+				? resolvedHost.proseRevisionHash
+				: span.usesTreeOrder
+					? resolvedHost.treeOrderRevisionHash
+					: resolvedHost.revisionHash;
 		const runtimeCtx = {
 			...baseRuntimeCtx,
 			headingLevel: span.headingLevel,
 			inlineSpanOrdinal: i,
 			...(importSnapshot !== undefined ? { importSnapshot } : {}),
 		};
-		const evalResult = evaluateInlineRhizomeExpression(
-			span.expr,
-			resolvedHost.hostMatch,
+		const evalResult = evalMemo.evaluateOrReuse({
+			sourcePath,
+			headingLevel: span.headingLevel,
+			inlineSpanOrdinal: i,
+			expr: span.expr,
+			hostRevisionHash,
+			importStamp,
+			hostMatch: resolvedHost.hostMatch,
 			runtimeCtx,
-		);
+		});
 		if (!evalResult.ok) {
 			inlineHostResolver.logInlineWarningOnce(sourcePath, span.expr, evalResult.diagnostic);
 		} else if (evalResult.diagnostics !== undefined) {
@@ -118,13 +125,6 @@ function computeLivePreviewDecorations(
 				);
 			}
 		}
-		const hostRevisionHash = span.usesMentions
-			? resolvedHost.mentionsRevisionHash
-			: span.usesProse
-				? resolvedHost.proseRevisionHash
-				: span.usesTreeOrder
-					? resolvedHost.treeOrderRevisionHash
-					: resolvedHost.revisionHash;
 		const widget = new InlineRhizomeWidget({
 			app,
 			expr: span.expr,
@@ -143,10 +143,6 @@ function computeLivePreviewDecorations(
 	return items.length === 0 ? Decoration.none : Decoration.set(items, true);
 }
 
-/**
- * Creates the CodeMirror 6 Live Preview `StateField` and companion `ViewPlugin` (IME composition
- * freeze + per-editor `InlineHostResolver` subscription) for inline `◊ <expr>` expressions.
- */
 export function createInlineLivePreviewExtension(
 	app: App,
 	inlineHostResolver: InlineHostResolver,
@@ -155,6 +151,7 @@ export function createInlineLivePreviewExtension(
 	exportValueCache?: ExportValueCache,
 	inlineImportCoordinator?: InlineImportCoordinator,
 ): Extension {
+	const evalMemo = new InlineLivePreviewEvalMemo();
 	const inlineLivePreviewField = StateField.define<InlineLivePreviewFieldValue>({
 		create(state) {
 			return {
@@ -162,6 +159,7 @@ export function createInlineLivePreviewExtension(
 					state,
 					app,
 					inlineHostResolver,
+					evalMemo,
 					exportValueCache,
 				),
 				compositionFrozen: false,
@@ -174,11 +172,12 @@ export function createInlineLivePreviewExtension(
 				const eff = tr.effects[i]!;
 				if (eff.is(setCompositionFrozenEffect)) {
 					compositionFrozen = eff.value;
-				} else if (
-					eff.is(hostInlineRefreshEffect) ||
-					(configRefreshEffect !== undefined && eff.is(configRefreshEffect))
-				) {
+				} else if (eff.is(hostInlineRefreshEffect)) {
 					hostRefreshed = true;
+					evalMemo.bumpImportEpoch();
+				} else if (configRefreshEffect !== undefined && eff.is(configRefreshEffect)) {
+					hostRefreshed = true;
+					evalMemo.clear();
 				}
 			}
 
@@ -227,6 +226,7 @@ export function createInlineLivePreviewExtension(
 					tr.state,
 					app,
 					inlineHostResolver,
+					evalMemo,
 					exportValueCache,
 				),
 				compositionFrozen,

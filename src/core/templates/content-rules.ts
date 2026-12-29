@@ -6,6 +6,7 @@ import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
+	assertStaticOnlyTargetPath,
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
@@ -367,6 +368,7 @@ export function validateContentFilterArgs(
 			parseSectionSelector(evalQuotedToken(pos.expr), createError);
 		}
 		if (pos.targetPath !== null) {
+			assertStaticOnlyTargetPath(pos.targetPath, "'| content'", createError);
 			const segs = pos.targetPath.segments;
 			const rootKey = segs[0]!;
 			if (VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS.has(rootKey)) {

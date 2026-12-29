@@ -30,7 +30,7 @@ export function buildUncertainSampleSkewBanner(
 	if (!hasRollupOrEstimator) return '';
 
 	const hasUncertainty =
-		/\|\s*(?:estimate|plot|drivers|dist|cmp)\b/.test(source) ||
+		/\|\s*(?:estimate|plot|drivers|dist|cmp|fan|spawn)\b/.test(source) ||
 		bodyMarkdown.includes('rhizome-dist') ||
 		bodyMarkdown.includes('rhizome-cmp') ||
 		bodyMarkdown.includes('rhizome-plot') ||
@@ -124,6 +124,7 @@ function buildConceptTopicCard(
 					'- **9 times out of 10**: `~10, 30~` centers cases smoothly around the `20` midpoint and lands between `10` and `30` about `9` times out of `10` (`5%` lower than `10`, `5%` higher than `30`).',
 					'- **3-point peak & hard walls**: Add a middle peak (`~8, 12, 20~`) when cases cluster off-center near `12` with a longer tail toward `20`, and add `|` walls (`~0|8, 12, 20|30~`) when values physically cannot pass a floor or ceiling.',
 					'- **Range summaries**: Read `.mean`, `.p5` (`.low`), `.p10`, `.p25`, `.p50` (`50/50` mark), `.p75`, `.p80` (`4-in-5` safe mark), `.p90`, `.p95` (`.high`), `.spread` (`p95 - p5` width), `.min`, or `.max` on any uncertain number, duration, or date.',
+					'- **Independent draws (`| spawn`) vs concrete picks (`| draw`)**: Repeat `| spawn` (or `| spawn: N`) when separate items vary independently (and `1..6 | spawn` for a flat discrete uniform range); use `| draw` (or `| draw: N, replace: false`) when you want a concrete random pick.',
 				],
 			};
 		case 'uncertain-thresholds':
@@ -159,6 +160,7 @@ function buildConceptTopicCard(
 					'- **Many small equal bars**: Separate independent ranges partially cancel each other out across a list (fast items offset slow items) unless one shared factor pushes all of them together.',
 					'- **Flipped bar shades**: Brighter segments show when an input runs high (or true); softer segments show when it runs low (or false). When a higher input pulls the result down or earlier (like faster daily pace finishing sooner), the brighter segment flips to the left of the `50/50` center line.',
 					'- **Head-to-head choices (`versus:`)**: Adding `versus: <alternative>` ranks factors by how much knowing each one ahead of time is worth (`0` when an input cannot change which option wins on its own).',
+					'- **Plain-language coaching (`explain: true`)**: Add `explain: true` to `| plot` or `| drivers` for a collapsible plain-English walkthrough of the chart or top factors.',
 				],
 			};
 		case 'graph-traversal':

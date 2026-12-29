@@ -121,6 +121,7 @@ export function createItemScopeRecord(
 	}
 	const resolvedNeighbors = neighbors ?? getWindowNeighbors(item);
 	scope['@item'] = item;
+	scope['@index'] = resolvedNeighbors.index ?? 0;
 	scope['@prev'] = resolvedNeighbors.prev;
 	scope['@next'] = resolvedNeighbors.next;
 	return scope;

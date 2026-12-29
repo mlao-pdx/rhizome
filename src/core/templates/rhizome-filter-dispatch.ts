@@ -7,7 +7,11 @@ import {
 	type ValueToken,
 } from 'liquidjs';
 import { unwrapPredicateCarrier } from './liquid-4vl-tokens';
-import { NumericIntervalDrop } from './numeric-interval-drop';
+import {
+	createNonIntegerSequenceRangeError,
+	NumericIntervalDrop,
+	unwrapCollectionInput,
+} from './numeric-interval-drop';
 import {
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
@@ -192,13 +196,19 @@ export function installFilterRenderDispatchPatch(
 			);
 		}
 
+		if (this.name === 'size' && value instanceof NumericIntervalDrop) {
+			if (!Number.isSafeInteger(value.low) || !Number.isSafeInteger(value.high)) {
+				throw createNonIntegerSequenceRangeError(value, '| size');
+			}
+			return value.size;
+		}
 		const materialized =
 			value instanceof NumericIntervalDrop &&
 			(this.name === 'join' ||
 				this.name === 'reverse' ||
 				this.name === 'slice' ||
 				this.name === 'concat')
-				? [...value]
+				? unwrapCollectionInput(value, `| ${this.name}`)
 				: value;
 		return originalFilterRender.call(this, materialized, context);
 	};

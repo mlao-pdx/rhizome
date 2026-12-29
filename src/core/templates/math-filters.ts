@@ -32,6 +32,7 @@ import {
 	type NumberFormatSignOption,
 	type NumberFormatStyleOption,
 } from './number-filter';
+import { isNumericIntervalDrop, unwrapCollectionInput } from './numeric-interval-drop';
 import {
 	parseFiniteRangeNumber,
 	readContextTemporalMeta,
@@ -246,7 +247,16 @@ function runScalarReducerFilter(
 	args: ParsedArgList,
 	kind: Exclude<ReducerKind, 'count'>,
 ): ReducerOutputValue {
-	const unwrapped = unwrapLiquidValue(input);
+	const rawUnwrapped = unwrapLiquidValue(input);
+	if (
+		isNumericIntervalDrop(rawUnwrapped) &&
+		(!Number.isSafeInteger(rawUnwrapped.low) || !Number.isSafeInteger(rawUnwrapped.high)) &&
+		args.positional.length === 0 &&
+		(kind === 'min' || kind === 'max')
+	) {
+		return kind === 'min' ? rawUnwrapped.min : rawUnwrapped.max;
+	}
+	const unwrapped = unwrapCollectionInput(rawUnwrapped, `| ${kind}`);
 	const acc = createReducerAccumulator();
 	if (!Array.isArray(unwrapped)) {
 		return finalizeReducerAccumulator(acc, kind);

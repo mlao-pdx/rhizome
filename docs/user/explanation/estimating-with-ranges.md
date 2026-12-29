@@ -37,6 +37,7 @@ Notice the distinction between **independent notes** and **shared assumptions**:
 
 - Each note property (`Tasks/A.md` vs. `Tasks/B.md`) draws its own independent scenario sequence.
 - Reading the **same** variable or property multiple times in one template—such as multiplying three tasks by a shared `teamAvailability = ~0.7, 0.9, 1.0~` factor—reuses the **same** scenarios everywhere it appears. If availability drops in scenario `#412`, all three tasks slow down together in scenario `#412`, widening the combined range realistically instead of canceling out.
+- **Avoid the clone trap when repeating one assumption across `N` independent steps (`| spawn` vs. `| draw`):** If `weeklyPace = ~8, 12, 20~` models a typical week, writing `12 * weeklyPace` assumes all `12` weeks are slow or fast together. Piping `weeklyPace | spawn: 12 | sum` (or `1..12 | cumulative: sum: (weeklyPace | spawn) as delivered`) creates `12` independent draws whose ups and downs partially offset—and groups them into a single `weeklyPace (12 independent items)` row in `| drivers`. When you instead want flat discrete uniform outcomes (such as rolling dice `1..6 | spawn`) rather than a smooth `90%` curve, pipe an integer range into `| spawn`; when you want a concrete random pick (`["A", "B", "C"] | draw` or `1..20 | draw`), use `| draw`.
 
 ---
 

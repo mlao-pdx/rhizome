@@ -8,14 +8,10 @@ import {
 	isGroupByBucket,
 	isVacuousSortOrGroupValue,
 } from './group-key-utils';
-import {
-	getFilterContext,
-	type LiquidFilterThis,
-	overwriteDeepTargetValue,
-} from './projection-evaluator';
+import { writeCumulativeSlotsToTarget } from './cumulative-filter';
+import { getFilterContext, type LiquidFilterThis } from './projection-evaluator';
 import {
 	createReducerSlotStates,
-	finalizeReducerSlotState,
 	GROUP_BUCKET_RESERVED_ROOT_KEYS,
 	mergeReducerSlotStates,
 	preevaluateItemReducerStates,
@@ -35,6 +31,7 @@ import {
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
 import { evalExprWithItemSync } from './rhizome-context-scope';
+import { unwrapCollectionInput } from './numeric-interval-drop';
 import {
 	type DisplayGrain,
 	parseFiniteRangeNumber,
@@ -43,6 +40,7 @@ import {
 	unwrapLiquidValue,
 } from './temporal-drop';
 import { GROUP_BY_BUCKET_SYMBOL } from './types';
+import { getWindowNeighbors } from './window-neighbors';
 
 export {
 	assertCrispCategoricalKey,
@@ -80,9 +78,7 @@ interface ActiveGroupBucket {
 
 function resolveActiveBucket(bucket: ActiveGroupBucket): ActiveGroupBucket {
 	let curr = bucket;
-	while (curr.subsumedInto !== null) {
-		curr = curr.subsumedInto;
-	}
+	while (curr.subsumedInto !== null) curr = curr.subsumedInto;
 	return curr;
 }
 
@@ -94,22 +90,6 @@ function brandGroupByBucket(bucketObj: Record<string, unknown>): GroupByBucket {
 		writable: false,
 	});
 	return bucketObj as unknown as GroupByBucket;
-}
-
-function writeBucketRollups(
-	bucketObj: Record<string, unknown>,
-	specs: readonly ResolvedReducerSpec[],
-	slotStates: readonly ReducerSlotState[],
-): void {
-	const clonedContainers = new Set<Record<string, unknown>>([bucketObj]);
-	for (let s = 0; s < specs.length; s++) {
-		overwriteDeepTargetValue(
-			bucketObj,
-			clonedContainers,
-			specs[s]!.targetSegments,
-			finalizeReducerSlotState(slotStates[s]!),
-		);
-	}
 }
 
 interface GroupedLevelResult {
@@ -144,22 +124,22 @@ function groupEntriesAtLevel(
 		if ((++stepCounter.steps & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 			checkFilterRenderLimit(filterThis);
 		}
-		const item = inputEntries[i]!.item;
-		const rawVal = evalExprWithItemSync(selector.expr, ctx, item);
+		const entry = inputEntries[i]!;
+		const baseNeighbors = getWindowNeighbors(entry.item);
+		const rawVal = evalExprWithItemSync(selector.expr, ctx, entry.item, {
+			...baseNeighbors,
+			index: entry.rootIndex,
+		});
 		evaluatedValues[i] = rawVal;
 		const u = unwrapLiquidValue(rawVal);
 		if (u instanceof TemporalDrop) {
 			hasUnambiguousTemporal = true;
 		} else if (typeof u === 'number' && Number.isFinite(u)) {
-			if (!Number.isInteger(u) || u < 1000 || u > 9999) {
-				hasNonYearNumeric = true;
-			}
+			if (!Number.isInteger(u) || u < 1000 || u > 9999) hasNonYearNumeric = true;
 		} else if (typeof u === 'string') {
 			const trimmed = u.trim();
 			if (parseFiniteRangeNumber(trimmed) !== null) {
-				if (!BARE_UNSIGNED_YEAR_RE.test(trimmed)) {
-					hasNonYearNumeric = true;
-				}
+				if (!BARE_UNSIGNED_YEAR_RE.test(trimmed)) hasNonYearNumeric = true;
 			} else if (coerceToTemporalGroupDrop(trimmed, timeZone, referenceTimeMs, false)) {
 				hasUnambiguousTemporal = true;
 			}
@@ -312,7 +292,15 @@ function groupEntriesAtLevel(
 				for (const childState of childRes.bucketStates) {
 					mergeReducerSlotStates(parentState, childState);
 				}
-				writeBucketRollups(bucketObj, rollupSpecs, parentState);
+				const rep = entries[0];
+				writeCumulativeSlotsToTarget(
+					bucketObj,
+					rep?.item,
+					parentState,
+					rollupSpecs,
+					ctx,
+					rep ? { ...getWindowNeighbors(rep.item), index: rep.rootIndex } : undefined,
+				);
 				outputStates.push(parentState);
 			}
 		} else if (perItemRollups !== null) {
@@ -320,7 +308,15 @@ function groupEntriesAtLevel(
 			for (const entry of entries) {
 				mergeReducerSlotStates(leafState, perItemRollups[entry.rootIndex]!);
 			}
-			writeBucketRollups(bucketObj, rollupSpecs, leafState);
+			const rep = entries[0];
+			writeCumulativeSlotsToTarget(
+				bucketObj,
+				rep?.item,
+				leafState,
+				rollupSpecs,
+				ctx,
+				rep ? { ...getWindowNeighbors(rep.item), index: rep.rootIndex } : undefined,
+			);
 			outputStates.push(leafState);
 		}
 
@@ -375,7 +371,7 @@ export const groupFilter = markLazyFilter(function groupFilterImpl(
 	input: unknown,
 	args: ParsedArgList,
 ): GroupByBucket[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| group');
 	if (!Array.isArray(unwrapped) || args.positional.length === 0) {
 		return [];
 	}
@@ -388,6 +384,7 @@ export const groupFilter = markLazyFilter(function groupFilterImpl(
 		ctx,
 		'| group',
 		GROUP_BUCKET_RESERVED_ROOT_KEYS,
+		{ deferItemDynamicTarget: true },
 	);
 	const items: readonly unknown[] = unwrapped;
 	const perItemRollups =

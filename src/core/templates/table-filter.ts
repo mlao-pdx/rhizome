@@ -201,6 +201,8 @@ export function formatTableCellValue(val: unknown, language = 'en', isReactive =
  * Escapes a formatted header or cell string for safe inclusion inside a single GFM / Obsidian
  * table cell by normalizing line breaks to `<br>` and escaping unescaped `|` as `\|`.
  */
+import { getWindowNeighborsFromCollection } from './window-neighbors';
+
 export function escapeTableCell(raw: string): string {
 	if (raw.length === 0) return '';
 	return raw
@@ -240,7 +242,10 @@ export const tableFilter = markLazyFilter(function tableFilterImpl(
 			const uItem = unwrapLiquidValue(unwrapped[i]);
 			if (hasProjections) {
 				if (uItem !== null && uItem !== undefined) {
-					rows.push(projectRecordFromPositionalArgs(uItem, args.positional, ctx));
+					const neighbors = getWindowNeighborsFromCollection(unwrapped, i);
+					rows.push(
+						projectRecordFromPositionalArgs(uItem, args.positional, ctx, { neighbors }),
+					);
 				}
 			} else if (isPlainRecord(uItem)) {
 				rows.push(uItem);

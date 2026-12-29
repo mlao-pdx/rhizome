@@ -31,7 +31,9 @@ import {
 	resolveDynamicLeafTargetSegmentsSync,
 } from './rhizome-arg-parser';
 import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
+import { unwrapCollectionInput } from './numeric-interval-drop';
 import { isVacuousSortOrGroupValue, readContextLanguage } from './sort-group-filters';
+import { getWindowNeighborsFromCollection, type WindowNeighbors } from './window-neighbors';
 import {
 	formatEllipsizedObject,
 	formatTableScalar,
@@ -76,7 +78,7 @@ export const sentenceFilter = markStructuredEagerFilter(function sentenceFilterI
 	input: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
 ): string {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| sentence');
 	if (isVacuousSortOrGroupValue(unwrapped)) {
 		return '';
 	}
@@ -93,43 +95,35 @@ export const sentenceFilter = markStructuredEagerFilter(function sentenceFilterI
 		if (isVacuousSortOrGroupValue(rawEl)) continue;
 		const el = unwrapLiquidValue(rawEl);
 		const scalar = formatTableScalar(el);
-		let pushed: string | null = null;
-		if (scalar !== null) {
-			pushed = scalar;
-		} else if (isPlainRecord(el)) {
-			pushed = formatEllipsizedObject(el);
-		} else if (Array.isArray(el)) {
-			pushed = '{...}';
-		}
+		const pushed =
+			scalar !== null
+				? scalar
+				: isPlainRecord(el)
+					? formatEllipsizedObject(el)
+					: Array.isArray(el)
+						? '{...}'
+						: null;
 		if (pushed !== null) {
 			approxChars += pushed.length + (renderedItems.length > 0 ? 2 : 0);
 			checkFilterOutputSize(approxChars, this);
 			renderedItems.push(pushed);
 		}
 	}
-
-	if (renderedItems.length === 0) {
-		return '';
-	}
+	if (renderedItems.length === 0) return '';
 
 	const connector = args.positional.length > 0 ? args.positional[0] : undefined;
 	const uConnector = connector === undefined ? undefined : unwrapLiquidValue(connector);
 	if (uConnector !== undefined && uConnector !== null) {
 		const connStr =
 			typeof uConnector === 'string' ? uConnector : (formatTableScalar(uConnector) ?? '');
-		if (renderedItems.length === 1) {
-			const single = renderedItems[0]!;
-			checkFilterOutputSize(single.length, this);
-			return single;
-		}
-		if (renderedItems.length === 2) {
-			const pair = `${renderedItems[0]!} ${connStr} ${renderedItems[1]!}`;
-			checkFilterOutputSize(pair.length, this);
-			return pair;
-		}
-		const multi = `${renderedItems.slice(0, -1).join(', ')}, ${connStr} ${renderedItems[renderedItems.length - 1]!}`;
-		checkFilterOutputSize(multi.length, this);
-		return multi;
+		const out =
+			renderedItems.length === 1
+				? renderedItems[0]!
+				: renderedItems.length === 2
+					? `${renderedItems[0]!} ${connStr} ${renderedItems[1]!}`
+					: `${renderedItems.slice(0, -1).join(', ')}, ${connStr} ${renderedItems[renderedItems.length - 1]!}`;
+		checkFilterOutputSize(out.length, this);
+		return out;
 	}
 
 	const ctx = getFilterContext(this);
@@ -383,6 +377,7 @@ function renderObjectItemInArray(
 	itemIndex: number,
 	env: ListRenderEnv,
 	applyLeafSelectors: boolean,
+	neighbors?: WindowNeighbors,
 ): RenderListResult {
 	const isTask = isNormalizedTaskRecord(rawObj);
 	if (isTask && (!applyLeafSelectors || env.projections.length === 0)) {
@@ -396,6 +391,7 @@ function renderObjectItemInArray(
 		applyLeafSelectors && env.projections.length > 0
 			? projectRecordFromPositionalArgs(rawObj, env.projections, env.ctx, {
 					allowUnnamedSingleHeadline: true,
+					neighbors,
 				})
 			: rawObj;
 	const keys = getNonVacuousKeys(obj);
@@ -598,41 +594,35 @@ export function renderArrayAtDepth(
 	let hitHorizon = false;
 	let itemIdx = 0;
 
-	for (const rawEl of items) {
+	const pushSub = (res: RenderListResult): void => {
+		if (res.lines.length > 0) {
+			lines.push(...res.lines);
+			if (res.hitHorizon) hitHorizon = true;
+			itemIdx++;
+		}
+	};
+
+	for (let rawIdx = 0; rawIdx < items.length; rawIdx++) {
+		const rawEl = items[rawIdx];
 		recordListRenderStep(env);
 		if (isVacuousSortOrGroupValue(rawEl)) continue;
 		const el = unwrapLiquidValue(rawEl);
+		const neighbors: WindowNeighbors = getWindowNeighborsFromCollection(items, rawIdx);
 
 		if (isGroupByBucket(el)) {
-			const bucketRes = renderGroupBucketAtDepth(el, depth, itemIdx, env);
-			if (bucketRes.lines.length > 0) {
-				lines.push(...bucketRes.lines);
-				if (bucketRes.hitHorizon) hitHorizon = true;
-				itemIdx++;
-			}
+			pushSub(renderGroupBucketAtDepth(el, depth, itemIdx, env));
 			continue;
 		}
-
 		if (isTreeNode(el)) {
-			const treeRes = renderTreeNodeAtDepth(el, depth, itemIdx, env);
-			if (treeRes.lines.length > 0) {
-				lines.push(...treeRes.lines);
-				if (treeRes.hitHorizon) hitHorizon = true;
-				itemIdx++;
-			}
+			pushSub(renderTreeNodeAtDepth(el, depth, itemIdx, env));
 			continue;
 		}
-
 		if (isPlainRecord(el)) {
-			const objRes = renderObjectItemInArray(el, depth, itemIdx, env, applyLeafSelectors);
-			if (objRes.lines.length > 0) {
-				lines.push(...objRes.lines);
-				if (objRes.hitHorizon) hitHorizon = true;
-				itemIdx++;
-			}
+			pushSub(
+				renderObjectItemInArray(el, depth, itemIdx, env, applyLeafSelectors, neighbors),
+			);
 			continue;
 		}
-
 		if (applyLeafSelectors && env.projections.length > 0) {
 			if (
 				env.projections.length === 1 &&
@@ -640,15 +630,24 @@ export function renderArrayAtDepth(
 				resolveDynamicLeafTargetSegmentsSync(env.projections[0]!, env.ctx) === null
 			) {
 				const projectedScalar = formatTableScalar(
-					evalExprWithItemSync(env.projections[0]!.expr, env.ctx, el),
+					evalExprWithItemSync(env.projections[0]!.expr, env.ctx, el, neighbors),
 				);
 				if (projectedScalar !== null && projectedScalar.length > 0) {
-					const marker = formatListMarker(env.styles, depth, itemIdx);
-					const line = formatBulletLine(depth, marker, projectedScalar);
+					const line = formatBulletLine(
+						depth,
+						formatListMarker(env.styles, depth, itemIdx),
+						projectedScalar,
+					);
 					recordListRenderLine(env, line);
 					lines.push(line);
 					itemIdx++;
 				}
+			} else {
+				const projectedObj = projectRecordFromPositionalArgs(el, env.projections, env.ctx, {
+					allowUnnamedSingleHeadline: true,
+					neighbors,
+				});
+				pushSub(renderObjectItemInArray(projectedObj, depth, itemIdx, env, false));
 			}
 			continue;
 		}
@@ -710,7 +709,7 @@ export const listFilter = markLazyFilter(function listFilterImpl(
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): string {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| list');
 	if (isVacuousSortOrGroupValue(unwrapped)) {
 		return '';
 	}

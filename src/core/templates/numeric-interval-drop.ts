@@ -1,6 +1,6 @@
 import { Drop } from 'liquidjs';
 import { type NumericInterval, createNumericInterval } from '@core/search';
-import { MAX_RANGE_STEPS } from './temporal-drop';
+import { MAX_RANGE_STEPS, unwrapLiquidValue } from './temporal-drop';
 
 /**
  * Closed numeric interval `[low, high]` (`low <= high`) produced by `a..b` in Liquid expressions.
@@ -87,11 +87,23 @@ export class NumericIntervalDrop extends Drop {
 		return Number.isSafeInteger(this.high) ? this.high : undefined;
 	}
 
+	get isIntegerStepRange(): boolean {
+		return (
+			Number.isSafeInteger(this.low) &&
+			Number.isSafeInteger(this.high) &&
+			this.high - this.low + 1 <= MAX_RANGE_STEPS
+		);
+	}
+
 	*[Symbol.iterator](): IterableIterator<number> {
 		if (!Number.isSafeInteger(this.low) || !Number.isSafeInteger(this.high)) {
-			throw new Error(
+			const intLow = Math.floor(this.low);
+			const intHigh = Math.ceil(this.high);
+			const err = new Error(
 				`Numeric range '${this.raw}' requires integer endpoints to iterate in '{% for %}'.`,
-			);
+			) as Error & { hint?: string };
+			err.hint = `Use integer endpoints '${String(intLow)}..${String(intHigh)}' for a discrete uniform range, or '~${String(this.low)}, ${String(this.high)}~' for a 90% continuous uncertain range.`;
+			throw err;
 		}
 		const count = this.high - this.low + 1;
 		if (count > MAX_RANGE_STEPS) {
@@ -107,4 +119,48 @@ export class NumericIntervalDrop extends Drop {
 
 export function isNumericIntervalDrop(val: unknown): val is NumericIntervalDrop {
 	return val instanceof NumericIntervalDrop;
+}
+
+/**
+ * Builds the canonical Pass-2 error when a non-integer crisp `NumericIntervalDrop` (`1.5..4.5`)
+ * is passed to a sequence-only filter or `{% for %}` loop (`Uncertainty.md` §1.1, §4.6.2).
+ */
+export function createNonIntegerSequenceRangeError(
+	drop: NumericIntervalDrop,
+	surfaceLabel: string,
+): Error & { hint?: string } {
+	const intLow = Math.floor(drop.low);
+	const intHigh = Math.ceil(drop.high);
+	const err = new Error(
+		`Numeric range '${drop.raw}' requires integer endpoints in '${surfaceLabel}'.`,
+	) as Error & { hint?: string };
+	err.hint = `Use integer endpoints '${String(intLow)}..${String(intHigh)}' for a discrete uniform range, or '~${String(drop.low)}, ${String(drop.high)}~' for a 90% continuous uncertain range.`;
+	return err;
+}
+
+/**
+ * Unwraps Liquid values and expands safe-integer `NumericIntervalDrop`s (`1..N`, `-5..5`,
+ * `<= MAX_RANGE_STEPS`) into their inclusive step `number[]` array, throwing an actionable
+ * hint when a non-integer `NumericIntervalDrop` (`1.5..4.5`) is passed to a sequence-only
+ * filter (`Template Syntax.md` §5, `Uncertainty.md` §1.1).
+ */
+export function unwrapCollectionInput(input: unknown, surfaceLabel: string): unknown {
+	const u = unwrapLiquidValue(input);
+	if (u instanceof NumericIntervalDrop) {
+		if (!Number.isSafeInteger(u.low) || !Number.isSafeInteger(u.high)) {
+			throw createNonIntegerSequenceRangeError(u, surfaceLabel);
+		}
+		const count = u.high - u.low + 1;
+		if (count > MAX_RANGE_STEPS) {
+			throw new Error(
+				`Numeric range '${u.raw}' (${String(count)} steps) exceeds maximum allowed limit of ${String(MAX_RANGE_STEPS)} steps.`,
+			);
+		}
+		const out = new Array<number>(count);
+		for (let i = 0, curr = u.low; i < count; i++, curr++) {
+			out[i] = curr;
+		}
+		return out;
+	}
+	return u;
 }

@@ -118,6 +118,27 @@ export class UncertainTemporalInterval extends Drop {
 		return TemporalDrop.fromDateInterval(interval, this.timeZone, this.referenceTimeMs);
 	}
 
+	public sampleAt(index: number): TemporalDrop {
+		const startSnap = snapTemporalInstantToInterval(
+			this.startMs[index] ?? 0,
+			this.grain,
+			this.timeZone,
+		);
+		const rawEnd = this.endMs[index] ?? startSnap.end;
+		if (rawEnd <= startSnap.end) {
+			return TemporalDrop.fromDateInterval(startSnap, this.timeZone, this.referenceTimeMs);
+		}
+		const endLast = snapTemporalInstantToInterval(rawEnd - 1, this.grain, this.timeZone);
+		const finalEnd = Math.max(startSnap.end, endLast.end);
+		const raw =
+			startSnap.raw === endLast.raw ? startSnap.raw : `${startSnap.raw}..${endLast.raw}`;
+		return TemporalDrop.fromDateInterval(
+			Object.freeze({ start: startSnap.start, end: finalEnd, grain: this.grain, raw }),
+			this.timeZone,
+			this.referenceTimeMs,
+		);
+	}
+
 	public get mean(): TemporalDrop {
 		return this.wrapTemporalDrop(this.meanStartMs);
 	}

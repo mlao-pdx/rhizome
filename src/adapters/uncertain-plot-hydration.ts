@@ -1,5 +1,5 @@
 import { type App, Keymap, MarkdownRenderChild } from 'obsidian';
-import type { PlotInteractivePayload } from '@core/templates';
+import type { FanPlotInteractivePayload, PlotInteractivePayload } from '@core/templates';
 
 function parsePlotPayload(raw: string | null): PlotInteractivePayload | null {
 	if (!raw) return null;
@@ -21,6 +21,26 @@ function parsePlotPayload(raw: string | null): PlotInteractivePayload | null {
 			return null;
 		}
 		return parsed as PlotInteractivePayload;
+	} catch {
+		return null;
+	}
+}
+
+function parseFanPlotPayload(raw: string | null): FanPlotInteractivePayload | null {
+	if (!raw) return null;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!parsed || typeof parsed !== 'object') return null;
+		const rec = parsed as Record<string, unknown>;
+		if (
+			typeof rec.plotLeft !== 'number' ||
+			typeof rec.plotWidth !== 'number' ||
+			!Array.isArray(rec.steps) ||
+			rec.steps.length < 2
+		) {
+			return null;
+		}
+		return parsed as FanPlotInteractivePayload;
 	} catch {
 		return null;
 	}
@@ -50,8 +70,7 @@ function mountSinglePlotChild(plotEl: HTMLElement, parentChild: MarkdownRenderCh
 	const updateAtClientX = (clientX: number): void => {
 		const rect = svgEl.getBoundingClientRect();
 		if (!(rect.width > 0)) return;
-		const viewW = 560;
-		const svgX = ((clientX - rect.left) / rect.width) * viewW;
+		const svgX = ((clientX - rect.left) / rect.width) * 560;
 		const norm = clamp01((svgX - payload.plotLeft) / payload.plotWidth);
 		const bins = payload.cdf.length;
 		const exactIdx = norm * (bins - 1);
@@ -85,6 +104,75 @@ function mountSinglePlotChild(plotEl: HTMLElement, parentChild: MarkdownRenderCh
 		readoutEl.textContent = payload.isTemporal
 			? `At ${xLabel}: ${String(lePct)}% chance on or before · ${String(gePct)}% after`
 			: `At ${xLabel}: ${String(lePct)}% chance of ${xLabel} or less · ${String(gePct)}% chance of more`;
+	};
+
+	const clearCrosshair = (): void => {
+		plotEl.classList.remove('is-scrubbing');
+		readoutEl.textContent = defaultReadout;
+	};
+
+	plotChild.registerDomEvent(
+		svgEl as unknown as HTMLElement,
+		'pointermove',
+		(evt: PointerEvent) => {
+			updateAtClientX(evt.clientX);
+		},
+	);
+	plotChild.registerDomEvent(
+		svgEl as unknown as HTMLElement,
+		'pointerdown',
+		(evt: PointerEvent) => {
+			evt.stopPropagation();
+			updateAtClientX(evt.clientX);
+		},
+	);
+	plotChild.registerDomEvent(svgEl as unknown as HTMLElement, 'pointerleave', () => {
+		clearCrosshair();
+	});
+}
+
+function mountSingleFanPlotChild(plotEl: HTMLElement, parentChild: MarkdownRenderChild): void {
+	if (plotEl.dataset.rhizomePlotHydrated === 'true') return;
+	const payload = parseFanPlotPayload(plotEl.getAttribute('data-rhizome-plot-fan'));
+	if (!payload) return;
+
+	const svgEl = plotEl.querySelector('svg.rhizome-plot-svg');
+	const crosshairEl = plotEl.querySelector('[data-plot-crosshair="true"]');
+	const cursorLine = crosshairEl?.querySelector('line.rhizome-plot-cursor-line') ?? null;
+	const cursorDot = crosshairEl?.querySelector('circle.rhizome-plot-cursor-dot') ?? null;
+	const readoutEl = plotEl.querySelector<HTMLElement>('[data-plot-readout="true"]');
+	if (!svgEl || !crosshairEl || !cursorLine || !cursorDot || !readoutEl) return;
+
+	plotEl.dataset.rhizomePlotHydrated = 'true';
+	const defaultReadout = readoutEl.textContent ?? '';
+	const plotChild = new MarkdownRenderChild(plotEl);
+	parentChild.addChild(plotChild);
+
+	const updateAtClientX = (clientX: number): void => {
+		const rect = svgEl.getBoundingClientRect();
+		if (!(rect.width > 0)) return;
+		const svgX = ((clientX - rect.left) / rect.width) * 560;
+		let bestIdx = 0;
+		let bestDist = Infinity;
+		for (let i = 0; i < payload.steps.length; i++) {
+			const d = Math.abs(payload.steps[i]!.xPx - svgX);
+			if (d < bestDist) {
+				bestDist = d;
+				bestIdx = i;
+			}
+		}
+		const st = payload.steps[bestIdx]!;
+		const xStr = String(st.xPx);
+		cursorLine.setAttribute('x1', xStr);
+		cursorLine.setAttribute('x2', xStr);
+		cursorLine.setAttribute('y1', String(st.y95Px));
+		cursorLine.setAttribute('y2', String(st.y5Px));
+		cursorDot.setAttribute('cx', xStr);
+		cursorDot.setAttribute('cy', String(st.y50Px));
+		plotEl.classList.add('is-scrubbing');
+
+		const rng = st.p5Label === st.p95Label ? st.p5Label : `${st.p5Label} .. ${st.p95Label}`;
+		readoutEl.textContent = `At ${st.xLabel}: 90% range ${rng} · 50/50: ${st.p50Label}`;
 	};
 
 	const clearCrosshair = (): void => {
@@ -146,10 +234,30 @@ function wireDriverInternalLinks(
 	}
 }
 
-/**
- * Attaches `MarkdownRenderChild`-scoped interactive hover/touch CDF crosshairs onto `.rhizome-plot`
- * elements and wires internal WikiLink navigation on `.rhizome-drivers` anchors inside `containerEl`.
- */
+function wireCollapsibleCalloutFoldGuard(
+	containerEl: HTMLElement,
+	renderChild: MarkdownRenderChild,
+): void {
+	const titles = containerEl.querySelectorAll<HTMLElement>(
+		'.callout.is-collapsible > .callout-title',
+	);
+	for (let i = 0; i < titles.length; i++) {
+		const titleEl = titles[i]!;
+		if (titleEl.dataset.rhizomeFoldGuarded === 'true') continue;
+		titleEl.dataset.rhizomeFoldGuarded = 'true';
+
+		renderChild.registerDomEvent(titleEl, 'mousedown', (evt: MouseEvent) => {
+			evt.stopPropagation();
+		});
+		renderChild.registerDomEvent(titleEl, 'pointerdown', (evt: PointerEvent) => {
+			evt.stopPropagation();
+		});
+		renderChild.registerDomEvent(titleEl, 'click', (evt: MouseEvent) => {
+			evt.stopPropagation();
+		});
+	}
+}
+
 export function hydrateUncertainInteractiveElements(
 	containerEl: HTMLElement,
 	renderChild: MarkdownRenderChild,
@@ -160,12 +268,19 @@ export function hydrateUncertainInteractiveElements(
 	for (let i = 0; i < plots.length; i++) {
 		mountSinglePlotChild(plots[i]!, renderChild);
 	}
-	if (plotElMatchesSelf(containerEl)) {
-		mountSinglePlotChild(containerEl, renderChild);
+	const fanPlots = containerEl.querySelectorAll<HTMLElement>(
+		'.rhizome-plot-fan[data-rhizome-plot-fan]',
+	);
+	for (let i = 0; i < fanPlots.length; i++) {
+		mountSingleFanPlotChild(fanPlots[i]!, renderChild);
+	}
+	if (containerEl.classList.contains('rhizome-plot')) {
+		if (containerEl.hasAttribute('data-rhizome-plot')) {
+			mountSinglePlotChild(containerEl, renderChild);
+		} else if (containerEl.hasAttribute('data-rhizome-plot-fan')) {
+			mountSingleFanPlotChild(containerEl, renderChild);
+		}
 	}
 	wireDriverInternalLinks(containerEl, renderChild, app, sourcePath);
-}
-
-function plotElMatchesSelf(el: HTMLElement): boolean {
-	return el.classList.contains('rhizome-plot') && el.hasAttribute('data-rhizome-plot');
+	wireCollapsibleCalloutFoldGuard(containerEl, renderChild);
 }

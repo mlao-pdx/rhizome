@@ -125,6 +125,10 @@ export class UncertainDuration extends Drop {
 		return new DurationDrop(buildDurationSpanFromScalar(scalar, targetGrain), this.language);
 	}
 
+	public sampleAt(index: number): DurationDrop {
+		return this.wrapDrop(this.samples[index] ?? 0);
+	}
+
 	public get mean(): DurationDrop {
 		return this.wrapDrop(this.meanScalar);
 	}

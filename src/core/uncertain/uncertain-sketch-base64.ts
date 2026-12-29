@@ -99,3 +99,88 @@ export function decodeBase64Bytes32(b64: string): Uint8Array | null {
 	out[31] = tail & 255;
 	return out;
 }
+
+/**
+ * Pure cross-platform standard Base64 encoder for arbitrary-length byte buffers (e.g. `| fan` sketches).
+ */
+export function encodeStandardBase64(bytes: Uint8Array): string {
+	let out = '';
+	const len = bytes.length;
+	let i = 0;
+	for (; i + 2 < len; i += 3) {
+		const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+		out +=
+			BASE64_ALPHABET[(n >>> 18) & 63]! +
+			BASE64_ALPHABET[(n >>> 12) & 63]! +
+			BASE64_ALPHABET[(n >>> 6) & 63]! +
+			BASE64_ALPHABET[n & 63]!;
+	}
+	const rem = len - i;
+	if (rem === 1) {
+		const b0 = bytes[i]!;
+		out += BASE64_ALPHABET[(b0 >>> 2) & 63]! + BASE64_ALPHABET[(b0 & 3) << 4]! + '==';
+	} else if (rem === 2) {
+		const tail = (bytes[i]! << 8) | bytes[i + 1]!;
+		out +=
+			BASE64_ALPHABET[(tail >>> 10) & 63]! +
+			BASE64_ALPHABET[(tail >>> 4) & 63]! +
+			BASE64_ALPHABET[(tail & 15) << 2]! +
+			'=';
+	}
+	return out;
+}
+
+/**
+ * Pure cross-platform strict standard Base64 decoder rejecting non-canonical padding or invalid chars.
+ */
+export function decodeStandardBase64(b64: string): Uint8Array | null {
+	if (typeof b64 !== 'string' || b64.length === 0 || (b64.length & 3) !== 0) return null;
+	if (b64.length > 65536) return null;
+	const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+	const outLen = (b64.length >>> 2) * 3 - pad;
+	if (outLen <= 0) return null;
+	const out = new Uint8Array(outLen);
+	const fullGroups = (b64.length >>> 2) - (pad > 0 ? 1 : 0);
+	let byteIdx = 0;
+	for (let g = 0; g < fullGroups; g++) {
+		const p = g << 2;
+		const c0 = b64.charCodeAt(p);
+		const c1 = b64.charCodeAt(p + 1);
+		const c2 = b64.charCodeAt(p + 2);
+		const c3 = b64.charCodeAt(p + 3);
+		if ((c0 | c1 | c2 | c3) >= 128) return null;
+		const v0 = BASE64_INV[c0]!;
+		const v1 = BASE64_INV[c1]!;
+		const v2 = BASE64_INV[c2]!;
+		const v3 = BASE64_INV[c3]!;
+		if ((v0 | v1 | v2 | v3) < 0) return null;
+		const n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+		out[byteIdx++] = (n >>> 16) & 255;
+		out[byteIdx++] = (n >>> 8) & 255;
+		out[byteIdx++] = n & 255;
+	}
+	if (pad === 1) {
+		const p = b64.length - 4;
+		const c0 = b64.charCodeAt(p);
+		const c1 = b64.charCodeAt(p + 1);
+		const c2 = b64.charCodeAt(p + 2);
+		if ((c0 | c1 | c2) >= 128) return null;
+		const w0 = BASE64_INV[c0]!;
+		const w1 = BASE64_INV[c1]!;
+		const w2 = BASE64_INV[c2]!;
+		if ((w0 | w1 | w2) < 0 || (w2 & 3) !== 0) return null;
+		const tail = (w0 << 10) | (w1 << 4) | (w2 >>> 2);
+		out[byteIdx++] = (tail >>> 8) & 255;
+		out[byteIdx++] = tail & 255;
+	} else if (pad === 2) {
+		const p = b64.length - 4;
+		const c0 = b64.charCodeAt(p);
+		const c1 = b64.charCodeAt(p + 1);
+		if ((c0 | c1) >= 128) return null;
+		const w0 = BASE64_INV[c0]!;
+		const w1 = BASE64_INV[c1]!;
+		if ((w0 | w1) < 0 || (w1 & 15) !== 0) return null;
+		out[byteIdx++] = (w0 << 2) | (w1 >>> 4);
+	}
+	return out;
+}

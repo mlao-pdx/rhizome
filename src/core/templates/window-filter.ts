@@ -14,6 +14,7 @@ import {
 	type ParsedArgList,
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
+import { unwrapCollectionInput } from './numeric-interval-drop';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import {
 	setArrayWindowNeighbors,
@@ -77,7 +78,7 @@ export const windowFilter = markLazyFilter(function windowFilterImpl(
 	input: unknown,
 	_args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| window');
 	if (!Array.isArray(unwrapped)) return [];
 	const len = unwrapped.length;
 	if (len === 0) return [];

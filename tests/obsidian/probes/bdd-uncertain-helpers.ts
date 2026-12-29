@@ -61,10 +61,12 @@ export function scrubFirstPlotAtRatio(
 	modeRoot: HTMLElement,
 	ratio: number,
 ): { readonly isScrubbing: boolean; readonly readout: string } {
-	const plotEl = modeRoot.querySelector<HTMLElement>('.rhizome-plot[data-rhizome-plot]');
+	const plotEl = modeRoot.querySelector<HTMLElement>(
+		'.rhizome-plot[data-rhizome-plot], .rhizome-plot-fan[data-rhizome-plot-fan]',
+	);
 	const svgEl = plotEl?.querySelector<SVGSVGElement>('svg.rhizome-plot-svg') ?? null;
 	if (!plotEl || !svgEl) {
-		throw new Error('No hydrated .rhizome-plot[data-rhizome-plot] found in active view.');
+		throw new Error('No hydrated .rhizome-plot found in active view.');
 	}
 	const rect = svgEl.getBoundingClientRect();
 	const clientX = rect.left + Math.max(0.05, Math.min(0.95, ratio)) * Math.max(100, rect.width);

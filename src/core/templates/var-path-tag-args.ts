@@ -8,16 +8,18 @@ import {
 import { isAnyUncertainDrop, stampAssignedVariableProvenance } from '@core/uncertain';
 import { evalToken, Tokenizer, type Context, type ValueToken } from 'liquidjs';
 import { buildSourceLineStarts, offsetRangeFromLineStarts } from './partial-layout-block';
-import { overwriteDeepTargetValue } from './projection-evaluator';
 import {
 	assertNoDirectionModifiers,
+	assertStaticOnlyTargetPath,
 	canResolveDynamicLeafTargetSegments,
 	parseArgListFromTokenizer,
 	type ParsedPositionalArg,
-	resolveDynamicLeafTargetSegmentsSync,
+	type ResolvedTargetStep,
 	resolveStaticTargetSegments,
+	resolveTargetStepsSync,
 } from './rhizome-arg-parser';
 import { assertWritableUserIdentifier } from './rhizome-context-scope';
+import { assignResolvedStepsIntoScope } from './target-path-writer';
 import { NULL_MATCH_PROTO } from './types';
 import { pushUncertainSeedOwner } from './uncertain-liquid-tokens';
 
@@ -194,8 +196,11 @@ function buildSingleVarPathBinding(
 ): ParsedVarPathBinding {
 	let staticSegments: readonly string[] | null;
 	if (pos.targetPath !== null) {
-		staticSegments = pos.targetPath.segments;
-		validateStaticVarPathSegments(staticSegments, tagName, makeErr);
+		if (tagName === 'render' || tagName === 'layout') {
+			assertStaticOnlyTargetPath(pos.targetPath, `'{% ${tagName} %}'`, makeErr);
+		}
+		validateStaticVarPathSegments(pos.targetPath.segments, tagName, makeErr);
+		staticSegments = pos.targetPath.hasDynamicSegments ? null : pos.targetPath.segments;
 	} else {
 		const inferred = resolveStaticTargetSegments(pos);
 		if (inferred !== null && !(inferred.length === 1 && /^\d+$/.test(inferred[0]!))) {
@@ -254,28 +259,34 @@ export function isCloneablePlainScopeRecord(value: unknown): value is Record<str
 	return proto !== NULL_MATCH_PROTO && getMatchDocument(value) === undefined;
 }
 
-function* resolveBindingRuntimeSegmentsAndValue(
+function formatAssignProvenancePath(steps: readonly ResolvedTargetStep[]): string {
+	const segs = steps.map((s) => s.key);
+	if (segs.every((s) => /^[A-Za-z0-9_-]+$/.test(s))) {
+		return segs.join('.');
+	}
+	return formatCanonicalExportPath(segs);
+}
+
+function* resolveBindingRuntimeStepsAndValue(
 	binding: ParsedVarPathBinding,
 	evalCtx: Context,
 	applyAssignSeedOwner: boolean,
 	hostPath: string | null,
-): Generator<unknown, { segments: readonly string[]; value: unknown } | null, unknown> {
-	const segments =
-		binding.staticSegments ?? resolveDynamicLeafTargetSegmentsSync(binding.pos, evalCtx);
+): Generator<unknown, { steps: readonly ResolvedTargetStep[]; value: unknown } | null, unknown> {
+	const steps = resolveTargetStepsSync(binding.pos, evalCtx);
 	if (
-		segments === null ||
-		segments.length === 0 ||
-		segments[0]!.startsWith('@') ||
-		RESERVED_VAR_ROOTS.has(segments[0]!) ||
-		/^\d+$/.test(segments[0]!) ||
-		segments.some((s) => s.length === 0 || FORBIDDEN_KEYS.has(s))
+		steps === null ||
+		steps.length === 0 ||
+		steps[0]!.key.startsWith('@') ||
+		RESERVED_VAR_ROOTS.has(steps[0]!.key) ||
+		/^\d+$/.test(steps[0]!.key) ||
+		steps.some((s) => s.key.length === 0 || FORBIDDEN_KEYS.has(s.key))
 	) {
 		return null;
 	}
-	const validSegments: readonly string[] = segments;
-	const canonical = binding.canonicalVarPath ?? formatCanonicalExportPath(validSegments);
+	const canonical = binding.canonicalVarPath ?? formatAssignProvenancePath(steps);
 	if (!applyAssignSeedOwner) {
-		return { segments: validSegments, value: yield evalToken(binding.expr, evalCtx) };
+		return { steps, value: yield evalToken(binding.expr, evalCtx) };
 	}
 	const popOwner = pushUncertainSeedOwner(evalCtx, `assign:${canonical}`);
 	let val: unknown;
@@ -285,7 +296,7 @@ function* resolveBindingRuntimeSegmentsAndValue(
 		popOwner();
 	}
 	return {
-		segments: validSegments,
+		steps,
 		value: isAnyUncertainDrop(val)
 			? stampAssignedVariableProvenance(val, canonical, hostPath)
 			: val,
@@ -298,10 +309,9 @@ export function* evaluateAndWriteToBottomScope(
 	hostPath: string | null,
 ): Generator<unknown, void, unknown> {
 	const bottom = ctx.bottom() as Record<string, unknown>;
-	const cloned = new Set<Record<string, unknown>>([bottom]);
 	for (const binding of bindings) {
-		const res = yield* resolveBindingRuntimeSegmentsAndValue(binding, ctx, true, hostPath);
-		if (res !== null) overwriteDeepTargetValue(bottom, cloned, res.segments, res.value);
+		const res = yield* resolveBindingRuntimeStepsAndValue(binding, ctx, true, hostPath);
+		if (res !== null) assignResolvedStepsIntoScope(bottom, ctx, false, res.steps, res.value);
 	}
 }
 
@@ -311,27 +321,17 @@ export function* evaluateBindingsIntoDetachedScope(
 	options: { readonly seedOuterPlainContainers: boolean },
 ): Generator<unknown, Record<string, unknown>, unknown> {
 	const out = Object.create(null) as Record<string, unknown>;
-	const cloned = new Set<Record<string, unknown>>([out]);
 	for (const binding of bindings) {
-		const res = yield* resolveBindingRuntimeSegmentsAndValue(binding, callerCtx, false, null);
-		if (res === null) continue;
-		const root = res.segments[0]!;
-		if (
-			options.seedOuterPlainContainers &&
-			res.segments.length > 1 &&
-			!Object.prototype.hasOwnProperty.call(out, root)
-		) {
-			const outerVal: unknown = callerCtx.getSync([root]);
-			if (isCloneablePlainScopeRecord(outerVal)) {
-				const copy = Object.assign(
-					Object.create(null) as Record<string, unknown>,
-					outerVal,
-				);
-				out[root] = copy;
-				cloned.add(copy);
-			}
+		const res = yield* resolveBindingRuntimeStepsAndValue(binding, callerCtx, false, null);
+		if (res !== null) {
+			assignResolvedStepsIntoScope(
+				out,
+				callerCtx,
+				options.seedOuterPlainContainers,
+				res.steps,
+				res.value,
+			);
 		}
-		overwriteDeepTargetValue(out, cloned, res.segments, res.value);
 	}
 	return out;
 }

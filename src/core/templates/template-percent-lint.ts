@@ -1,6 +1,7 @@
 import { buildPercentAdditionWarningCopy } from '@core/search';
 import { TypeGuards, type TagToken, type Token } from 'liquidjs';
-import { offsetRangeToSourceSpan } from './query-tag';
+import { offsetRangeToSourceSpan, type QueryTagEnvironment } from './query-tag';
+import { BRACKET_ORIG_INPUT_SYMBOL } from './target-path-dynamic';
 import type { CodeBlockDiagnosticSpan } from './template-analyzer';
 import { getExprPostfix } from './template-expr-operand-info';
 import { PERCENT_TOKEN_SYMBOL, UncertainLiteralToken } from './uncertain-liquid-tokens';
@@ -9,10 +10,17 @@ export function resolveTagArgsSliceBaseOffset(
 	tagToken: TagToken | undefined,
 	sliceInput: string,
 	sourceLength: number,
+	argObj?: unknown,
 ): number {
-	if (!tagToken || sliceInput.length === sourceLength) return 0;
+	const origInput =
+		argObj && typeof argObj === 'object'
+			? ((argObj as Record<PropertyKey, unknown>)[BRACKET_ORIG_INPUT_SYMBOL] as
+					string | undefined)
+			: undefined;
+	const effectiveSlice = typeof origInput === 'string' ? origInput : sliceInput;
+	if (!tagToken || effectiveSlice.length === sourceLength) return 0;
 	const rawTag = tagToken.input.slice(tagToken.begin, tagToken.end);
-	const rel = rawTag.indexOf(sliceInput);
+	const rel = rawTag.indexOf(effectiveSlice);
 	return rel >= 0 ? tagToken.begin + rel : tagToken.begin;
 }
 
@@ -67,7 +75,7 @@ export function emitPercentAdditionStaticLint(
 		op: opStr,
 		numOnLeft: lNum !== null,
 	});
-	const shift = lhsTok.input.length === source.length ? 0 : baseOffset;
+	const shift = baseOffset > 0 ? baseOffset : 0;
 	const fullSpan = offsetRangeToSourceSpan(
 		source,
 		shift + Math.min(lhsTok.begin, opTok.begin),
@@ -84,4 +92,31 @@ export function emitPercentAdditionStaticLint(
 			span: fullSpan,
 		}),
 	);
+}
+
+export function appendPercentAdditionWarningsFromSpans(
+	spans: readonly CodeBlockDiagnosticSpan[],
+	env: QueryTagEnvironment,
+	file: string | null,
+): void {
+	for (const d of spans) {
+		if (d.code !== 'WARN_PERCENT_ADDITION') continue;
+		const dup = env.diagnostics.some(
+			(existing) =>
+				existing.code === d.code &&
+				existing.file === file &&
+				existing.span?.startOffset === d.span.startOffset,
+		);
+		if (dup) continue;
+		env.diagnostics.push(
+			Object.freeze({
+				code: d.code,
+				severity: d.severity,
+				issue: d.issue,
+				hint: d.hint,
+				span: d.span,
+				file,
+			}),
+		);
+	}
 }

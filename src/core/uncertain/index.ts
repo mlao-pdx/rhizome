@@ -15,6 +15,7 @@ export * from './uncertain-drivers';
 export * from './uncertain-drops';
 export * from './uncertain-evpi';
 export * from './uncertain-export-provenance';
+export * from './uncertain-fan-sketch';
 export * from './uncertain-interval-drops';
 export * from './uncertain-kde';
 export * from './uncertain-numeric-interval-drop';

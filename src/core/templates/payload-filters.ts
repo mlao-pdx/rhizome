@@ -21,10 +21,16 @@ import { headingFilter } from './heading-filter';
 import { registerIconLiquidFilter } from './icon-filter';
 import { listFilter, sentenceFilter } from './list-filter';
 import { registerMathFilters } from './math-filters';
-import { isNumericIntervalDrop } from './numeric-interval-drop';
+import {
+	createNonIntegerSequenceRangeError,
+	isNumericIntervalDrop,
+	unwrapCollectionInput,
+} from './numeric-interval-drop';
 import { registerPathAndWikilinkFilters } from './path-wikilink-filters';
 import { pivotFilter } from './pivot-filter';
-import { registerPlotLiquidFilter } from './plot-filter';
+import { registerFanLiquidFilter } from './fan-filter';
+import { plotFilter } from './plot-filter';
+import { registerSpawnDrawLiquidFilters } from './spawn-draw-filters';
 import {
 	getFilterContext,
 	isPlainRecord,
@@ -95,19 +101,22 @@ registerFilterPass1Validator('pick', (args, _name, err) => {
 /**
  * Liquid `pick` filter: `items | pick: <Expr> [as <TargetPath>], ...`.
  */
+import { getWindowNeighborsFromCollection } from './window-neighbors';
+
 export const pickFilter = markLazyFilter(function pickFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| pick');
 	const ctx = getFilterContext(this);
 	if (Array.isArray(unwrapped)) {
 		return unwrapped.map((el, i) => {
 			if ((i & (FILTER_LIMIT_CHECK_STRIDE - 1)) === 0) {
 				checkFilterRenderLimit(this);
 			}
-			return projectRecordFromPositionalArgs(el, args.positional, ctx);
+			const neighbors = getWindowNeighborsFromCollection(unwrapped, i);
+			return projectRecordFromPositionalArgs(el, args.positional, ctx, { neighbors });
 		});
 	}
 	if (isPlainRecord(unwrapped)) {
@@ -184,7 +193,12 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 		const u = unwrapLiquidValue(value);
 		if (Array.isArray(u)) return u.length > 0 ? (u[0] ?? null) : null;
 		if (typeof u === 'string') return readFirstStringCodePoint(u);
-		if (isNumericIntervalDrop(u)) return u.first ?? null;
+		if (isNumericIntervalDrop(u)) {
+			if (!Number.isSafeInteger(u.low) || !Number.isSafeInteger(u.high)) {
+				throw createNonIntegerSequenceRangeError(u, '| first');
+			}
+			return u.first ?? null;
+		}
 		if (u !== null && typeof u === 'object' && Symbol.iterator in u) {
 			for (const item of u as Iterable<unknown>) {
 				return unwrapLiquidValue(item) ?? null;
@@ -197,7 +211,12 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 		const u = unwrapLiquidValue(value);
 		if (Array.isArray(u)) return u.length > 0 ? (u[u.length - 1] ?? null) : null;
 		if (typeof u === 'string') return readLastStringCodePoint(u);
-		if (isNumericIntervalDrop(u)) return u.last ?? null;
+		if (isNumericIntervalDrop(u)) {
+			if (!Number.isSafeInteger(u.low) || !Number.isSafeInteger(u.high)) {
+				throw createNonIntegerSequenceRangeError(u, '| last');
+			}
+			return u.last ?? null;
+		}
 		if (u !== null && typeof u === 'object' && Symbol.iterator in u) {
 			let hasAny = false;
 			let tail: unknown = null;
@@ -210,8 +229,31 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 		return null;
 	});
 
+	const concatFilter = markStructuredEagerFilter(function concatFilterImpl(
+		value: unknown,
+		args,
+	): unknown[] {
+		const lhs = unwrapCollectionInput(value, '| concat');
+		const lhsArr: readonly unknown[] = Array.isArray(lhs)
+			? lhs
+			: lhs === null || lhs === undefined
+				? []
+				: [lhs];
+		if (args.positional.length === 0) {
+			return [...lhsArr];
+		}
+		const rhs = unwrapCollectionInput(args.positional[0], '| concat');
+		const rhsArr: readonly unknown[] = Array.isArray(rhs)
+			? rhs
+			: rhs === null || rhs === undefined
+				? []
+				: [rhs];
+		return [...lhsArr, ...rhsArr];
+	});
+
 	liquid.registerFilter('first', firstFilter);
 	liquid.registerFilter('last', lastFilter);
+	liquid.registerFilter('concat', concatFilter);
 	liquid.registerFilter('pick', bindLazy(pickFilter));
 	liquid.registerFilter('sort', bindLazy(sortFilter));
 	liquid.registerFilter('group', bindLazy(groupFilter));
@@ -246,7 +288,9 @@ export function registerPayloadLiquidFilters(liquid: Liquid): void {
 	registerTypographyLiquidFilter(liquid);
 	registerContentLiquidFilter(liquid);
 	registerDistCmpLiquidFilters(liquid);
-	registerPlotLiquidFilter(liquid);
+	registerFanLiquidFilter(liquid);
+	registerSpawnDrawLiquidFilters(liquid);
+	liquid.registerFilter('plot', bindLazy(plotFilter));
 	registerDriversLiquidFilter(liquid);
 }
 

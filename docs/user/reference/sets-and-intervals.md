@@ -83,7 +83,7 @@ Write `low..high` without spaces around `..` to represent a closed numeric inter
 
 - **Containment (`in` / `contains`):** `5 in 1..10` and `2..8 in 1..10` are `true` (decimals such as `5.5 in 1..10` also match because `1..10` is a continuous range, not a pre-expanded integer list).
 - **Exact bounds (`==`):** `1..10 == 1..10` is `true`, whereas `5 == 1..10` is `false` (and raises a warning suggesting `5 in 1..10`).
-- **Looping in templates:** Inside `{% for n in 1..5 %}`, integer endpoints step by `1` (`1, 2, 3, 4, 5`, up to `10,000` steps). Non-integer endpoints such as `1.5..4.5` work in `in` / `overlaps` comparisons and report a clear error if used in `{% for %}`.
+- **Looping and filter pipelines on integer ranges:** Whenever both endpoints are whole integers (`1..12`, `-5..5`, up to `10,000` steps), `low..high` works directly in `{% for n in 1..5 %}` **and** across collection, projection, rollup, and sampling filters (`| map:`, `| pick:`, `| where:`, `| reject:`, `| has:`, `| unique`, `| window`, `| sort`, `| group:`, `| cumulative:`, `| pivot:`, `| sum`, `| avg`, `| min`, `| max`, `| size`, `| first`, `| last`, `| reverse`, `| slice:`, `| concat:`, `| list`, `| sentence`, `| spawn`, and `| draw`), binding `@item` to each integer and `@index` to `0..count - 1`. Non-integer endpoints such as `1.5..4.5` stay continuous intervals on `in`, `overlaps`, `| min`, and `| max`, and report a clear hint (`Use integer endpoints '1..5' ... or '~1.5, 4.5~'`) if piped into sequence-only filters or `{% for %}`.
 - **Reversed endpoints:** Writing `10..1` is rejected with a fix suggestion (`Use 1..10`).
 
 ---

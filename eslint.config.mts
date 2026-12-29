@@ -138,6 +138,12 @@ export default defineConfig(
 					message:
 						"Import { Temporal } from '@js-temporal/polyfill' instead of relying on ambient global Temporal.",
 				},
+				{
+					object: 'Math',
+					property: 'random',
+					message:
+						'Math.random() is banned in src/**. Use @core/uncertain/csprng (Web Crypto getRandomValues) or deterministic SplitMix64 QMC.',
+				},
 			],
 		},
 	},

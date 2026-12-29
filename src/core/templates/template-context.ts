@@ -253,6 +253,7 @@ export function buildRhizomeTemplateContext(
 		'@language': language,
 		'@platform': platform,
 		'@input': EMPTY_FROZEN_INPUT,
+		'@index': null,
 		'@prev': null,
 		'@next': null,
 	};
@@ -282,6 +283,7 @@ export function buildRhizomeTemplateContext(
 		inlineSpanOrdinal: runtimeContext?.inlineSpanOrdinal ?? null,
 		ownerName: runtimeContext?.sourcePath ?? `block:${String(runtimeContext?.blockIndex ?? 0)}`,
 		exportSeedKey: runtimeContext?.exportSeedKey ?? null,
+		randomValues: runtimeContext?.randomValues,
 	});
 
 	const ensureDynamicTemporalKey = (target: Record<string, unknown>, prop: PropertyKey): void => {

@@ -19,6 +19,7 @@ import {
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
 import { evalExprOuterSync, evalExprWithItemSync } from './rhizome-context-scope';
+import { unwrapCollectionInput } from './numeric-interval-drop';
 import { classifySortKeyValue, comparePreclassifiedValues } from './sort-key-classifier';
 import { trySortUncertainOrderStatistics } from './sort-uncertain-order-stats';
 import {
@@ -220,7 +221,7 @@ export const sortFilter = markLazyFilter(function sortFilterImpl(
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| sort');
 	if (!Array.isArray(unwrapped)) {
 		return [];
 	}

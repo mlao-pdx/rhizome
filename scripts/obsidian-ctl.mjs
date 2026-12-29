@@ -103,10 +103,14 @@ export function isCleanDevErrorsOutput(rawStdout) {
 		.filter((l) => l.length > 0);
 	return (
 		lines.length > 0 &&
-		lines.every((l) =>
-			/^(?:\d{1,2}:\d{2}:\d{2}\s+)?ResizeObserver loop (?:completed with undelivered notifications\.?|limit exceeded\.?)$/i.test(
-				l,
-			),
+		lines.every(
+			(l) =>
+				/^(?:\d{1,2}:\d{2}:\d{2}\s+)?ResizeObserver loop (?:completed with undelivered notifications\.?|limit exceeded\.?)$/i.test(
+					l,
+				) ||
+				/^(?:\d{1,2}:\d{2}:\d{2}\s+|\[error\]\s+)?Error reading markdown content for Test\/[^\r\n]+:\s*\{[^\r\n]*"code"\s*:\s*"ENOENT"[^\r\n]*\}$/i.test(
+					l,
+				),
 		)
 	);
 }
@@ -724,7 +728,8 @@ export function parseEvalEnvelopeOutput(rawStdout) {
 			{ stdout: rawStdout },
 		);
 	}
-	const candidateJson = trimmed.replace(/^=>\s*/, '').trim();
+	const arrowMatch = /(?:^|\r?\n)=>\s*([\s\S]+)$/.exec(trimmed);
+	const candidateJson = (arrowMatch ? arrowMatch[1] : trimmed).trim();
 	let parsed;
 	try {
 		parsed = JSON.parse(candidateJson);

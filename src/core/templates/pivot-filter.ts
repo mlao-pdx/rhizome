@@ -6,6 +6,7 @@ import {
 	isVacuousSortOrGroupValue,
 } from './group-filter';
 import { coerceResultToTruth4VL } from './liquid-4vl-predicates';
+import { unwrapCollectionInput } from './numeric-interval-drop';
 import {
 	getFilterContext,
 	type LiquidFilterThis,
@@ -242,7 +243,7 @@ export const pivotFilter = markLazyFilter(function pivotFilterImpl(
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): Record<string, unknown>[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| pivot');
 	if (!Array.isArray(unwrapped) || unwrapped.length === 0 || args.positional.length < 2) {
 		return [];
 	}

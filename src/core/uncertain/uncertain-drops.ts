@@ -196,6 +196,10 @@ export class UncertainBoolean extends Drop {
 		});
 	}
 
+	public sampleAt(index: number): boolean {
+		return (this.mask[index] ?? 0) !== 0;
+	}
+
 	public override valueOf(): UncertainBoolean {
 		return this;
 	}

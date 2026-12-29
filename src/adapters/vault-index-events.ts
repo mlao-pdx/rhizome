@@ -128,7 +128,15 @@ function isTemplateFolderNote(ctx: VaultIndexEventContext, path: unknown): boole
 	);
 }
 
+function isLogsFolderPath(ctx: VaultIndexEventContext, path: string): boolean {
+	const rawLogs = ctx.plugin.loggerAdapter?.logsFolderPath ?? '';
+	const logs = rawLogs.length > 0 ? normalizePath(rawLogs).toLowerCase() : '';
+	const norm = normalizePath(path).toLowerCase();
+	return logs.length > 0 && (norm === logs || norm.startsWith(`${logs}/`));
+}
+
 function isTrackedByIndexOrConsumers(ctx: VaultIndexEventContext, path: string): boolean {
+	if (isLogsFolderPath(ctx, path)) return false;
 	return (
 		ctx.plugin.documentCache.get(path) !== undefined ||
 		ctx.plugin.backlinkIndex.hasSource(path) ||

@@ -130,6 +130,32 @@ Next item 50/50: 5d (90% range: 2d to 13d, spread: 11d)
 
 ---
 
+## Independent scenario draws (`| spawn`) and concrete random picks (`| draw`)
+
+When repeating one assumption across multiple independent items—or picking concrete random outcomes—use `| spawn` to keep uncertainty active across all `2,520` scenarios and `| draw` to pick realized values:
+
+| Filter                                        | Purpose                                                                                                                                                                                                                                | Example                                    |
+| :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------- |
+| `<source> \| spawn`                           | Produces `1` fresh independent uncertain draw from an uncertain value, a flat discrete uniform integer range (`1..6 \| spawn`), or a numeric/duration/date/boolean list (returning crisp non-range scalars as-is).                     | `(1..6 \| spawn) + (1..6 \| spawn)`        |
+| `<source> \| spawn: <count>`                  | Produces an array of `<count>` (`0..10,000`) mutually independent draws that diversify when summed and group cleanly as `<name> (<count> independent items)` in `\| drivers`.                                                          | `chapterDays \| spawn: 12 \| sum`          |
+| `<source> \| draw`                            | Picks `1` concrete random value using browser cryptographic randomness—a single scenario from an uncertain value, `1` integer from `a..b`, or `1` item from a list (leaving nested values inside list items as-is).                    | `["forest", "ruins", "coast"] \| draw`     |
+| `<source> \| draw: <count>[, replace: false]` | Picks `<count>` random values (`replace: true` by default; `replace: false` draws unique items without repeats, clamping to all available items with a `Things to Check` notice in `rhizome-sample` if `<count>` exceeds list length). | `query.prompts \| draw: 3, replace: false` |
+
+- **Avoid the clone trap (`12 * pace` vs. `pace | spawn: 12 | sum`):** Multiplying `12 * pace` assumes all `12` weeks run slow or fast together (`12×` spread), whereas `pace | spawn: 12 | sum` models `12` independent weeks whose ups and downs partially cancel out.
+- **Export purity:** `{% export %}` codeblocks are deterministic and reject `| draw`; export uncertain distributions with `| spawn` and apply `| draw` where a note or template consumes them. In Live Preview, inline `` `◊ ... | draw` `` spans stay stable while you type prose elsewhere in the note.
+
+````markdown
+```rhizome
+{%- assign ~8d, 12d, 20d~ as chapterPace -%}
+{%- assign (chapterPace | spawn: 10 | sum) as draftTotal -%}
+- **10 independent chapters:** {{ draftTotal }}
+- **2d6 tabletop sum:** {{ (1..6 | spawn) + (1..6 | spawn) }}
+- **Sampled warm-up prompt:** {{ ["Dialogue", "Setting", "Pacing"] | draw }}
+```
+````
+
+---
+
 ## Conditional scenario selection (`| choose:` and uncertain `{% if %}`)
 
 When a value or prose block depends on an uncertain condition, Rhizome supports both inline value selection (`| choose:`) and multi-branch template blocks (`{% if %}`).

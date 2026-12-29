@@ -87,6 +87,27 @@ export function appendColdStartAndCutoffChecks(
 		concepts.add('uncertain-ranges');
 		concepts.add('uncertain-drivers');
 	}
+	if (telemetry && telemetry.drawClampNotices.length > 0) {
+		const dc = telemetry.drawClampNotices[0]!;
+		warningTitlePhrases.push('draw count exceeded available items');
+		checkItems.push({
+			lead: `**Draw Count Clamped (\`| draw: ${String(dc.requested)}, replace: false\`)**: Requested \`${String(dc.requested)}\` unique picks, which exceeded the \`${String(dc.available)}\` available ${dc.available === 1 ? 'item' : 'items'}; \`| draw\` returned all \`${String(dc.available)}\` items in random order.`,
+			blocks: [
+				{
+					kind: 'paragraph',
+					text: '**Tip**: Lower the count or omit `replace: false` when repeated picks are acceptable.',
+				},
+			],
+		});
+	}
+	if (telemetry && telemetry.targetPathSkipNotices.length > 0) {
+		const ts = telemetry.targetPathSkipNotices[0]!;
+		warningTitlePhrases.push('skipped dynamic target path write');
+		checkItems.push({
+			lead: `**Dynamic Target Path Skipped (\`as ${ts.path}\`)**: ${ts.reason}`,
+			blocks: [{ kind: 'paragraph', text: `**Tip**: ${ts.hint}` }],
+		});
+	}
 	if (cutoffExceededNames.length > 0) {
 		warningTitlePhrases.push(
 			`${cutoffExceededNames.length} ${cutoffExceededNames.length === 1 ? 'query exceeds' : 'queries exceed'} production cutoff`,

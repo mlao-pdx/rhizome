@@ -5,7 +5,6 @@ import {
 	type Liquid,
 	Tag,
 	type TagToken,
-	TokenKind,
 	type TopLevelToken,
 	toPromise,
 	TypeGuards,
@@ -20,21 +19,23 @@ import {
 import { offsetRangeToSourceSpan, type QueryTagBinding } from './query-tag';
 import { measureSerializedFrontmatterCharsBounded } from './render-limits';
 import { isArrayLiteralToken } from './rhizome-array-literal';
-import { hasClassifierSegmentSubToken, SentinelPropertySubToken } from './liquid-4vl-tokens';
+import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	assertNoDirectionModifiers,
 	parseArgListFromString,
 	type ParsedPositionalArg,
 	resolveDynamicLeafTargetSegmentsSync,
 	resolveStaticTargetSegments,
+	resolveTargetStepsSync,
 } from './rhizome-arg-parser';
-import { evalExprOuterSync } from './rhizome-context-scope';
 import { DurationLiteralToken, IsoDateLiteralToken } from './rhizome-operators';
 import {
 	isPlainRecord,
 	overwriteDeepTargetValue,
 	shallowClonePlainRecord,
 } from './projection-evaluator';
+import { hasNumericSubscriptLeaf } from './target-path-dynamic';
+import { writeResolvedTargetSteps } from './target-path-writer';
 import { TaggedTemplateDiagnosticError } from './target-tag';
 import {
 	applyFrontmatterMutation,
@@ -84,24 +85,14 @@ function isStaticScalarOrArrayToken(tok: ValueToken): boolean {
 		tok.variable === undefined &&
 		tok.props.length === 1
 	) {
-		const onlyText = tok.props[0]?.getText() ?? '';
-		// Bare `@today`, `@now`, `@vault`, `@tz`, `@language`, `@trigger` are scalars/temporals, not note records
-		if (
-			onlyText.startsWith('@') &&
-			onlyText !== '@template' &&
-			onlyText !== '@frontmatter' &&
-			onlyText !== '@input' &&
-			onlyText !== '@item'
-		) {
+		const only = tok.props[0]?.getText() ?? '';
+		if (only.startsWith('@') && !/^@(?:template|frontmatter|input|item)$/.test(only)) {
 			return true;
 		}
 	}
 	return false;
 }
 
-/**
- * Parses and validates `<ArgList>` arguments for `{% frontmatter ... %}` at Pass 1.
- */
 export function parseFrontmatterTagArgs(
 	rawArgs: string,
 	_liquid: Liquid,
@@ -175,27 +166,6 @@ export function parseFrontmatterTagArgs(
 	}
 }
 
-function hasNumericSubscriptLeaf(expr: ValueToken, ctx: Context): boolean {
-	if (!TypeGuards.isPropertyAccessToken(expr) || expr.props.length === 0) {
-		return false;
-	}
-	const last = expr.props[expr.props.length - 1]!;
-	if (TypeGuards.isNumberToken(last)) {
-		return true;
-	}
-	if (
-		last.kind === TokenKind.Word ||
-		TypeGuards.isQuotedToken(last) ||
-		last instanceof SentinelPropertySubToken
-	) {
-		return false;
-	}
-	return expr.props.length >= 2 && typeof evalExprOuterSync(last, ctx, true) === 'number';
-}
-
-/**
- * Registers the `{% frontmatter <ArgList> %}` tag on `liquid`.
- */
 export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTagBinding): void {
 	class FrontmatterTag extends Tag {
 		public readonly positional: readonly ParsedPositionalArg[] | null;
@@ -263,13 +233,18 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 				}
 
 				if (pos.targetPath !== null) {
-					const serialized = serializeFrontmatterValue(rawVal);
-					overwriteDeepTargetValue(
-						nextFrontmatter,
-						clonedContainers,
-						pos.targetPath.segments,
-						serialized,
-					);
+					const steps = resolveTargetStepsSync(pos, ctx);
+					if (steps && steps.length > 0) {
+						writeResolvedTargetSteps(
+							nextFrontmatter,
+							null,
+							clonedContainers,
+							steps,
+							serializeFrontmatterValue(rawVal),
+							'overwrite',
+							ctx,
+						);
+					}
 					continue;
 				}
 
@@ -360,6 +335,11 @@ export function registerFrontmatterTag(liquid: Liquid, getBinding: () => QueryTa
 			if (this.positional !== null) {
 				for (const pos of this.positional) {
 					yield pos.expr;
+					if (pos.targetPath !== null) {
+						for (const part of pos.targetPath.parts) {
+							if (part.kind === 'dynamic') yield part.expr;
+						}
+					}
 				}
 			}
 		}

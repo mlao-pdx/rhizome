@@ -19,6 +19,7 @@ import {
 } from './rhizome-arg-parser';
 import { evalExprWithItem4VLSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { readContextTemporalMeta } from './temporal-drop';
+import { getWindowNeighborsFromCollection, type WindowNeighbors } from './window-neighbors';
 
 export type ReducerKind = 'sum' | 'count' | 'avg' | 'min' | 'max';
 
@@ -82,6 +83,15 @@ export function validateRepeatableReducerNamedArgs(
 		}
 		assertNotQuotedPropertyKey(nam.expr, `${filterSyntax}: ${nam.key}:`, createError);
 
+		if (nam.targetPath !== null && nam.targetPath.hasDynamicSegments) {
+			const dynRoot = nam.targetPath.segments[0]!;
+			if (reservedRootKeys.has(dynRoot)) {
+				throw createError(
+					`Cannot write '${nam.key}:' rollup to reserved key '${dynRoot}' in '${filterSyntax}'; provide a distinct 'as <TargetPath>' alias.`,
+				);
+			}
+			continue;
+		}
 		const staticSegs = resolveStaticTargetSegments(nam);
 		if (staticSegs === null) {
 			const isDynamicBracket =
@@ -122,6 +132,7 @@ export interface ResolvedReducerSpec {
 	readonly kind: ReducerKind;
 	readonly expr: ValueToken;
 	readonly targetSegments: readonly string[];
+	readonly rawArg: ParsedNamedArg;
 }
 
 /**
@@ -133,11 +144,31 @@ export function resolveRuntimeReducerSpecs(
 	ctx: Context,
 	filterSyntax: string,
 	reservedRootKeys: ReadonlySet<string>,
+	options?: { readonly deferItemDynamicTarget?: boolean },
 ): readonly ResolvedReducerSpec[] {
 	if (named.length === 0) return [];
 	const specs: ResolvedReducerSpec[] = [];
 
 	for (const nam of named) {
+		if (
+			options?.deferItemDynamicTarget === true &&
+			nam.targetPath !== null &&
+			nam.targetPath.hasDynamicSegments
+		) {
+			const rootKey = nam.targetPath.segments[0]!;
+			if (reservedRootKeys.has(rootKey)) {
+				throw new Error(
+					`Cannot write '${nam.key}:' rollup to reserved key '${rootKey}' in '${filterSyntax}'; provide a distinct 'as <TargetPath>' alias.`,
+				);
+			}
+			specs.push({
+				kind: nam.key as ReducerKind,
+				expr: nam.expr,
+				targetSegments: nam.targetPath.segments,
+				rawArg: nam,
+			});
+			continue;
+		}
 		const targetSegments = resolveDynamicLeafTargetSegmentsSync(nam, ctx);
 		if (
 			!targetSegments ||
@@ -155,7 +186,13 @@ export function resolveRuntimeReducerSpecs(
 			);
 		}
 		for (const prev of specs) {
-			if (pathsCollideOrPrefixOverlap(prev.targetSegments, targetSegments)) {
+			if (
+				!(
+					options?.deferItemDynamicTarget === true &&
+					prev.rawArg.targetPath?.hasDynamicSegments
+				) &&
+				pathsCollideOrPrefixOverlap(prev.targetSegments, targetSegments)
+			) {
 				throw new Error(
 					`Conflicting rollup target path '${targetSegments.join('.')}' in '${filterSyntax}'; give each rollup a distinct 'as <TargetPath>' alias.`,
 				);
@@ -165,6 +202,7 @@ export function resolveRuntimeReducerSpecs(
 			kind: nam.key as ReducerKind,
 			expr: nam.expr,
 			targetSegments,
+			rawArg: nam,
 		});
 	}
 
@@ -199,6 +237,7 @@ export function feedItemIntoReducerSlotStates(
 	ctx: Context,
 	timeZone: string,
 	referenceTimeMs: number,
+	neighbors?: WindowNeighbors,
 ): void {
 	const meta = readContextTemporalMeta(ctx);
 	const lang = meta.language && meta.language.trim().length > 0 ? meta.language.trim() : 'en';
@@ -206,12 +245,14 @@ export function feedItemIntoReducerSlotStates(
 		const spec = specs[s]!;
 		const state = states[s]!;
 		if (state.kind === 'count') {
-			const truth = coerceResultToTruth4VL(evalExprWithItem4VLSync(spec.expr, ctx, item));
+			const truth = coerceResultToTruth4VL(
+				evalExprWithItem4VLSync(spec.expr, ctx, item, neighbors),
+			);
 			if (truth === 'TRUE') {
 				state.count += 1;
 			}
 		} else {
-			const val = evalExprWithItemSync(spec.expr, ctx, item);
+			const val = evalExprWithItemSync(spec.expr, ctx, item, neighbors);
 			feedValueIntoReducerAccumulator(state.acc, val, timeZone, referenceTimeMs, lang);
 		}
 	}
@@ -235,7 +276,16 @@ export function preevaluateItemReducerStates(
 			checkFilterRenderLimit(filterThis);
 		}
 		const states = createReducerSlotStates(specs);
-		feedItemIntoReducerSlotStates(states, specs, items[i], ctx, timeZone, referenceTimeMs);
+		const neighbors = getWindowNeighborsFromCollection(items, i);
+		feedItemIntoReducerSlotStates(
+			states,
+			specs,
+			items[i],
+			ctx,
+			timeZone,
+			referenceTimeMs,
+			neighbors,
+		);
 		perItem[i] = states;
 	}
 	return perItem;

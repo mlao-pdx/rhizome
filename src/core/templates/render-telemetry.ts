@@ -105,8 +105,35 @@ export class RenderTelemetryCollector {
 		readonly label: string;
 		readonly count: number;
 	}> = [];
+	public readonly drawClampNotices: Array<{
+		readonly requested: number;
+		readonly available: number;
+	}> = [];
+	public readonly targetPathSkipNotices: Array<{
+		readonly path: string;
+		readonly reason: string;
+		readonly hint: string;
+	}> = [];
 	public readonly uncertainIfByNodeKey = new Map<string, readonly UncertainIfBranchTelemetry[]>();
 	public readonly splitClustersByKey = new Map<string, SplitClusterTelemetry>();
+
+	public recordDrawClamp(requested: number, available: number): void {
+		if (this.drawClampNotices.length >= 4) return;
+		if (
+			!this.drawClampNotices.some(
+				(n) => n.requested === requested && n.available === available,
+			)
+		) {
+			this.drawClampNotices.push(Object.freeze({ requested, available }));
+		}
+	}
+
+	public recordTargetPathSkip(path: string, reason: string, hint: string): void {
+		if (this.targetPathSkipNotices.length >= 4) return;
+		if (!this.targetPathSkipNotices.some((n) => n.path === path && n.reason === reason)) {
+			this.targetPathSkipNotices.push(Object.freeze({ path, reason, hint }));
+		}
+	}
 
 	public recordSplitCluster(item: SplitClusterTelemetry): void {
 		if (!item.dedupeKey || this.splitClustersByKey.size >= 8) return;

@@ -54,7 +54,7 @@ export function registerRhizomeAssignTag(liquid: Liquid, getBinding: () => Query
 			const seenRoots = new Set<string>();
 			const idents: LocalIdentToken[] = [];
 			for (const entry of this.entries) {
-				const root = entry.staticSegments?.[0];
+				const root = entry.staticSegments?.[0] ?? entry.pos.targetPath?.segments[0];
 				if (root && !seenRoots.has(root)) {
 					seenRoots.add(root);
 					idents.push(buildLocalScopeIdentToken(root));
@@ -73,6 +73,11 @@ export function registerRhizomeAssignTag(liquid: Liquid, getBinding: () => Query
 		public *arguments(): IterableIterator<ValueToken> {
 			for (const entry of this.entries) {
 				yield entry.expr;
+				if (entry.pos.targetPath !== null) {
+					for (const part of entry.pos.targetPath.parts) {
+						if (part.kind === 'dynamic') yield part.expr;
+					}
+				}
 			}
 		}
 
@@ -151,6 +156,11 @@ export function registerRhizomeMockTag(liquid: Liquid, getBinding: () => QueryTa
 		public *arguments(): IterableIterator<ValueToken> {
 			for (const entry of this.entries) {
 				yield entry.expr;
+				if (entry.pos.targetPath !== null) {
+					for (const part of entry.pos.targetPath.parts) {
+						if (part.kind === 'dynamic') yield part.expr;
+					}
+				}
 			}
 		}
 	}

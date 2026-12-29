@@ -63,7 +63,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/content-rules.ts': 417,
 	'src/core/templates/content-sections.ts': 547,
 	'src/core/templates/cursor-tag.ts': 365,
-	'src/core/templates/frontmatter-tag.ts': 373,
 	'src/core/templates/group-filter.ts': 424,
 	'src/core/templates/heading-filter.ts': 406,
 	'src/core/templates/inline-expression.ts': 406,
@@ -71,7 +70,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/core/templates/moment-date-formatter.ts': 645,
 	'src/core/templates/pivot-filter.ts': 394,
 	'src/core/templates/position-marker-editor.ts': 365,
-	'src/core/templates/projection-evaluator.ts': 391,
 	'src/core/templates/query-tag.ts': 739,
 	'src/core/templates/render-limits.ts': 648,
 	'src/core/templates/rhizome-arg-parser.ts': 751,
@@ -450,6 +448,44 @@ function checkMockLeaks(sf, relPath, violations) {
 	visit(sf);
 }
 
+function checkInsecurePrng(sf, relPath, violations) {
+	const visit = (node) => {
+		if (
+			ts.isPropertyAccessExpression(node) &&
+			node.name.text === 'random' &&
+			ts.isIdentifier(node.expression) &&
+			node.expression.text === 'Math'
+		) {
+			violations.push({
+				rule: 'insecure-prng',
+				file: relPath,
+				line: getLineNumber(sf, node.getStart(sf)),
+				message:
+					'Banned `Math.random` in production code — use `@core/uncertain/csprng` (`crypto.getRandomValues`) or deterministic SplitMix64 QMC.',
+			});
+			return;
+		}
+		if (
+			ts.isElementAccessExpression(node) &&
+			ts.isIdentifier(node.expression) &&
+			node.expression.text === 'Math' &&
+			ts.isStringLiteral(node.argumentExpression) &&
+			node.argumentExpression.text === 'random'
+		) {
+			violations.push({
+				rule: 'insecure-prng',
+				file: relPath,
+				line: getLineNumber(sf, node.getStart(sf)),
+				message:
+					"Banned `Math['random']` in production code — use `@core/uncertain/csprng` (`crypto.getRandomValues`) or deterministic SplitMix64 QMC.",
+			});
+			return;
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(sf);
+}
+
 function checkEslintFlatConfigOrdering(repoRoot, violations) {
 	const eslintPath = path.join(repoRoot, 'eslint.config.mts');
 	if (!fs.existsSync(eslintPath)) return;
@@ -463,6 +499,16 @@ function checkEslintFlatConfigOrdering(repoRoot, violations) {
 			line: 1,
 			message:
 				"eslint.config.mts MUST declare `files: ['src/**/*.ts']` strictly BEFORE `files: ['src/core/**/*.ts', 'src/ports/**/*.ts']` so flat-config rule resolution preserves the hexagonal `no-restricted-imports` union.",
+		});
+		return;
+	}
+	if (!/object:\s*['"]Math['"][\s\S]*?property:\s*['"]random['"]/.test(content)) {
+		violations.push({
+			rule: 'insecure-prng',
+			file: 'eslint.config.mts',
+			line: 1,
+			message:
+				'eslint.config.mts MUST restrict `Math.random` via `no-restricted-properties` on `src/**/*.ts`.',
 		});
 	}
 }
@@ -707,6 +753,7 @@ export function auditCodeHealth(options = {}) {
 		checkModuleState(sf, file.rel, stateAllowlist, matchedStateAllowlist, violations);
 		checkImportSpecifiers(sf, file.rel, violations);
 		checkAmbientTemporal(sf, file.rel, violations);
+		checkInsecurePrng(sf, file.rel, violations);
 	}
 
 	checkEslintFlatConfigOrdering(repoRoot, violations);

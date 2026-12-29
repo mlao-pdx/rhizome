@@ -25,6 +25,7 @@ import {
 } from './export-import-tag-args';
 import {
 	assertNoDirectionModifiers,
+	assertStaticOnlyTargetPath,
 	parseArgListFromTokenizer,
 	parseTargetPathFromTokenizer,
 	resolveStaticTargetSegments,
@@ -76,6 +77,7 @@ export class RhizomeExportTag extends Tag {
 			let endOff: number;
 
 			if (pos.targetPath !== null) {
+				assertStaticOnlyTargetPath(pos.targetPath, "'{% export %}'", makeErr);
 				resolvedSegments = pos.targetPath.segments;
 				endOff = pos.end;
 				startOff = Math.max(pos.begin, pos.end - pos.targetPath.raw.length);
@@ -175,6 +177,9 @@ export class RhizomeImportTag extends Tag {
 
 			const relStart = tokenizer.p;
 			const parsedPath = parseTargetPathFromTokenizer(tokenizer);
+			assertStaticOnlyTargetPath(parsedPath, "'{% import %}'", (m) =>
+				rootTokenizer.error(m, item.relOffset + relStart),
+			);
 			const relEnd = tokenizer.p;
 			const staticSegs = parsedPath.segments;
 			const canonicalPath = formatCanonicalExportPath(staticSegs);
@@ -199,6 +204,9 @@ export class RhizomeImportTag extends Tag {
 					);
 				}
 				const parsedVarPath = parseTargetPathFromTokenizer(tokenizer);
+				assertStaticOnlyTargetPath(parsedVarPath, "'{% import %}'", (m) =>
+					rootTokenizer.error(m, item.relOffset + aliasBegin),
+				);
 				for (const vSeg of parsedVarPath.segments) {
 					if (UNSAFE_EXPORT_PATH_SEGMENTS.has(vSeg)) {
 						throw rootTokenizer.error(

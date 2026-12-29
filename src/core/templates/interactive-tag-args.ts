@@ -10,6 +10,7 @@ import {
 	assertAllowedNamedKeys,
 	assertNoAsClauses,
 	assertNoDirectionModifiers,
+	assertStaticOnlyTargetPath,
 	canResolveDynamicLeafTargetSegments,
 	parseArgListFromString,
 	type ParsedNamedArg,
@@ -177,6 +178,7 @@ export function parsePromptTagArgs(
 				}
 				fieldType = item.key;
 			}
+			assertStaticOnlyTargetPath(item.targetPath, "'{% prompt %}'", (m) => new Error(m));
 			const staticSegments = resolveStaticTargetSegments(item);
 			if (staticSegments === null && !canResolveDynamicLeafTargetSegments(item.expr)) {
 				const prefix = item.kind === 'named' ? `${item.key}: ` : '';
@@ -263,6 +265,7 @@ export function parseSuggestTagArgs(
 		}
 		const items: ValidatedSuggestItem[] = [];
 		for (const pos of parsed.positional) {
+			assertStaticOnlyTargetPath(pos.targetPath, "'{% suggest %}'", mkErr);
 			const staticSegments = resolveStaticTargetSegments(pos);
 			if (staticSegments === null && !canResolveDynamicLeafTargetSegments(pos.expr)) {
 				return failArgs(

@@ -97,8 +97,22 @@ export function forEachOuterScopeFilterArgExpr(
 	}
 
 	if (!LAZY_ITEM_FILTER_NAMES.has(name)) {
-		for (const p of parsed.positional) visit(p.expr);
-		for (const n of parsed.named) visit(n.expr);
+		for (const p of parsed.positional) {
+			visit(p.expr);
+			if (p.targetPath) {
+				for (const part of p.targetPath.parts) {
+					if (part.kind === 'dynamic') visit(part.expr);
+				}
+			}
+		}
+		for (const n of parsed.named) {
+			visit(n.expr);
+			if (n.targetPath) {
+				for (const part of n.targetPath.parts) {
+					if (part.kind === 'dynamic') visit(part.expr);
+				}
+			}
+		}
 		return;
 	}
 

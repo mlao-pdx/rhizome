@@ -83,8 +83,26 @@ export function extractPartialOrLayoutParamContract(
 				const entries =
 					(rawTag['entries'] as readonly ParsedVarPathBinding[] | undefined) ?? [];
 				for (const e of entries) {
-					if (e.staticSegments !== null) addUniquePath(mockedBag, e.staticSegments);
+					if (e.staticSegments !== null) {
+						addUniquePath(mockedBag, e.staticSegments);
+					} else if (e.pos.targetPath && e.pos.targetPath.segments.length > 0) {
+						addUniquePath(mockedBag, [e.pos.targetPath.segments[0]!]);
+					}
 					collectTokenReads(e.expr, locals, guards, true, usedBag, unguardedBag);
+					if (e.pos.targetPath) {
+						for (const part of e.pos.targetPath.parts) {
+							if (part.kind === 'dynamic') {
+								collectTokenReads(
+									part.expr,
+									locals,
+									guards,
+									true,
+									usedBag,
+									unguardedBag,
+								);
+							}
+						}
+					}
 				}
 				continue;
 			}
@@ -94,9 +112,22 @@ export function extractPartialOrLayoutParamContract(
 					(rawTag['entries'] as readonly ParsedVarPathBinding[] | undefined) ?? [];
 				for (const e of entries) {
 					collectTokenReads(e.expr, locals, guards, false, usedBag, unguardedBag);
-					if (e.staticSegments !== null && e.staticSegments.length >= 1) {
-						locals.add(e.staticSegments[0]!);
+					if (e.pos.targetPath) {
+						for (const part of e.pos.targetPath.parts) {
+							if (part.kind === 'dynamic') {
+								collectTokenReads(
+									part.expr,
+									locals,
+									guards,
+									false,
+									usedBag,
+									unguardedBag,
+								);
+							}
+						}
 					}
+					const rootSeg = e.staticSegments?.[0] ?? e.pos.targetPath?.segments[0];
+					if (rootSeg) locals.add(rootSeg);
 				}
 				continue;
 			}

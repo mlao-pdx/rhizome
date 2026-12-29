@@ -30,6 +30,10 @@ An ordered qualifier attached to a property key with `>`—for example, `Chapter
 
 A derived value or uncertain range published in memory at the top level of a `rhizome` codeblock via `{% export <expr> [as <path>] %}` and read across codeblocks, inline `◊` expressions, and `{% query %}` conditions via `{% import <path> %}` or `@import.<path>`. See [Exports and imports](exports-and-imports.md).
 
+### Fan chart
+
+A multi-step trajectory chart rendered when a sequence of steps (such as `| cumulative:`) is piped into `| plot` (`x:`, `y:`), shading the `90%` outer band and `50%` inner band around the `50/50` center path across time or milestones (and frozen in one-time templates via `| fan`). See [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md#distribution-charts-plot).
+
 ### Filter pipeline
 
 A left-to-right chain of `| name` stages inside `{{ ... }}` or `` `◊ ...` `` that narrows, orders, reshapes, groups, summarizes, formats, or renders data without nested loops. See [How filter pipelines shape data](../explanation/filter-pipelines.md) and [Template filters](template-filters.md).

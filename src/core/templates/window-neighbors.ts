@@ -6,6 +6,7 @@ import { unwrapLiquidValue } from './temporal-drop';
 export interface WindowNeighbors {
 	readonly prev: unknown;
 	readonly next: unknown;
+	readonly index?: number | undefined;
 }
 
 /**
@@ -82,11 +83,14 @@ export function getWindowNeighborsFromCollection(
 	const item = unwrapLiquidValue(collection[index]);
 	if (item !== null && typeof item === 'object') {
 		const hit = windowNeighborRegistry.get(item);
-		if (hit !== undefined) return hit;
+		if (hit !== undefined) {
+			return { prev: hit.prev, next: hit.next, index };
+		}
 	}
 	const arrEntries = windowArrayNeighborRegistry.get(collection);
 	if (arrEntries !== undefined && index >= 0 && index < arrEntries.length) {
-		return arrEntries[index]!;
+		const hit = arrEntries[index]!;
+		return { prev: hit.prev, next: hit.next, index };
 	}
-	return NULL_WINDOW_NEIGHBORS;
+	return { prev: null, next: null, index };
 }

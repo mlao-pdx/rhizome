@@ -1,6 +1,7 @@
 import { isStrictExportPathPrefix } from '@core/search';
 import { Tag, type Template } from 'liquidjs';
 import { type ParsedExportEntry, RhizomeExportTag, RhizomeImportTag } from './export-import-tags';
+import { emitDrawInExportDiagnostics } from './export-draw-guard';
 import { scanOuterTemplateExpressionsForAtExportAndImport } from './inline-export-guard';
 import { offsetRangeToSourceSpan, type QueryTagEnvironment } from './query-tag';
 import {
@@ -311,8 +312,13 @@ export function validateExportImportAcrossTreePass1(
 		if (rootImpure.length > 0) {
 			emitImpureProducerDiagnostics(rootSource, env, null, rootImpure);
 		}
+		emitDrawInExportDiagnostics(rootSource, null, rootTemplates, env);
 		for (const item of childImpureByFile) {
 			emitImpureProducerDiagnostics(rootSource, env, item.file, item.tags);
+		}
+		for (const entry of visitedFiles.values()) {
+			const childSrc = resolveActiveFileSource(rootSource, env, entry.resolvedFile);
+			emitDrawInExportDiagnostics(childSrc, entry.resolvedFile, entry.templates, env);
 		}
 	}
 }

@@ -46,14 +46,12 @@ export function renderOneTimeFrozenPlotBlock(
 		| UncertainBoolean,
 	target: PlotTargetOverlay | null,
 	title: string | null,
+	explain = false,
 ): string {
 	const plotArgs: string[] = [];
-	if (target !== null) {
-		plotArgs.push(`target: ${target.serializedLiteral}`);
-	}
-	if (title !== null && title.length > 0) {
-		plotArgs.push(`title: ${JSON.stringify(title)}`);
-	}
+	if (target !== null) plotArgs.push(`target: ${target.serializedLiteral}`);
+	if (title !== null && title.length > 0) plotArgs.push(`title: ${JSON.stringify(title)}`);
+	if (explain) plotArgs.push('explain: true');
 	const plotCall = plotArgs.length > 0 ? `plot: ${plotArgs.join(', ')}` : 'plot';
 
 	if (drop instanceof UncertainBoolean) {

@@ -7,6 +7,8 @@ export interface ScenarioEvpiSummary {
 	readonly meanNetAdvantage: number;
 	readonly evpiScalar: number;
 	readonly hasDecisionFlips: boolean;
+	readonly defaultPickPrimary: boolean;
+	readonly flipScenarioShare: number;
 }
 
 /**
@@ -42,16 +44,19 @@ export function computeScenarioEvpiSummary(
 	const meanNetAdvantage = meanRaw === 0 ? 0 : meanRaw;
 	const hasDecisionFlips = posCount > 0 && negCount > 0;
 
+	const defaultPickPrimary = meanNetAdvantage >= 0;
 	if (!hasDecisionFlips || n === 0) {
 		return Object.freeze({
 			netAdvantage,
 			meanNetAdvantage,
 			evpiScalar: 0,
 			hasDecisionFlips: false,
+			defaultPickPrimary,
+			flipScenarioShare: 0,
 		});
 	}
 
-	const defaultPickPrimary = meanNetAdvantage >= 0;
+	const flipScenarioShare = (defaultPickPrimary ? negCount : posCount) / n;
 	let flipSum = 0;
 	let flipComp = 0;
 	for (let i = 0; i < n; i++) {
@@ -71,6 +76,8 @@ export function computeScenarioEvpiSummary(
 		meanNetAdvantage,
 		evpiScalar: evpiRaw > 0 ? evpiRaw : 0,
 		hasDecisionFlips: true,
+		defaultPickPrimary,
+		flipScenarioShare,
 	});
 }
 

@@ -18,6 +18,7 @@ import {
 } from './rhizome-arg-parser';
 import { evalExprWithItem4VLSync, evalExprWithItemSync } from './rhizome-context-scope';
 import { canonicalRhizomeValueKey, isVacuousSortOrGroupValue } from './sort-group-filters';
+import { unwrapCollectionInput } from './numeric-interval-drop';
 import { readContextTemporalMeta, unwrapLiquidValue } from './temporal-drop';
 import {
 	forwardFilteredArrayWindowNeighbors,
@@ -121,7 +122,7 @@ function filterCollectionByWhere(
 	args: ParsedArgList,
 	includeMatch: boolean,
 ): unknown[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, includeMatch ? '| where' : '| reject');
 	if (!Array.isArray(unwrapped) || args.positional.length === 0) return [];
 	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(filterThis);
@@ -178,7 +179,7 @@ export const hasFilter = markLazyFilter(function hasFilterImpl(
 	input: unknown,
 	args: ParsedArgList,
 ): boolean {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| has');
 	if (!Array.isArray(unwrapped) || args.positional.length === 0) return false;
 	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(this);
@@ -207,7 +208,7 @@ export const mapFilter = markLazyFilter(function mapFilterImpl(
 	input: unknown,
 	args: ParsedArgList,
 ): unknown[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| map');
 	if (!Array.isArray(unwrapped) || args.positional.length === 0) return [];
 	const items: readonly unknown[] = unwrapped;
 	const ctx = getFilterContext(this);
@@ -231,7 +232,7 @@ export const uniqueFilter = markLazyFilter(function uniqueFilterImpl(
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown[] {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| unique');
 	if (!Array.isArray(unwrapped)) return [];
 	const items: readonly unknown[] = unwrapped;
 

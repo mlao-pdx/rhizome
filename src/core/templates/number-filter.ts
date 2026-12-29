@@ -1,5 +1,6 @@
 import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import {
+	FanSeriesDrop,
 	UNCERTAIN_SKETCH_META_SYMBOL,
 	UncertainNumber,
 	type UncertainNumberFormatDescriptor,
@@ -190,12 +191,15 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
-): string | UncertainNumber | UncertainNumericInterval | null {
+): string | UncertainNumber | UncertainNumericInterval | FanSeriesDrop | null {
 	checkFilterRenderLimit(this);
 	const uVal = unwrapLiquidValue(value);
 	const isUncNum = uVal instanceof UncertainNumber;
 	const isUncInt = uVal instanceof UncertainNumericInterval;
-	const isUnc = isUncNum || isUncInt;
+	const isFanNum =
+		uVal instanceof FanSeriesDrop &&
+		(uVal.sketch.domain === 'number' || uVal.sketch.domain === 'percent');
+	const isUnc = isUncNum || isUncInt || isFanNum;
 	const num = isUnc ? 0 : parseFiniteRangeNumber(uVal);
 	if (!isUnc && num === null) {
 		return null;
@@ -286,18 +290,25 @@ export const numberFilter = markStructuredEagerFilter(function numberFilterImpl(
 			format: (n: number) => formatter.format(n === 0 ? 0 : n),
 			filterSuffix: serializeNumberFilterSuffix(decimals, style, currency, signDisplay),
 		});
+		if (uVal instanceof FanSeriesDrop) {
+			return uVal.withNumberFormat(descriptor);
+		}
+		const nextSources =
+			uVal.sources.length === 1
+				? Object.freeze([Object.freeze({ ...uVal.sources[0]!, numberFormat: descriptor })])
+				: uVal.sources;
 		const cloned = isUncNum
 			? new UncertainNumber(uVal.samples, {
 					isPercent: uVal.isPercent,
 					quantumPrecision: uVal.quantumPrecision,
 					numberFormat: descriptor,
-					sources: uVal.sources,
+					sources: nextSources,
 				})
 			: new UncertainNumericInterval(uVal.lowSamples, uVal.highSamples, {
 					isPercent: uVal.isPercent,
 					quantumPrecision: uVal.quantumPrecision,
 					numberFormat: descriptor,
-					sources: uVal.sources,
+					sources: nextSources,
 				});
 		const sketchMeta = (uVal as unknown as Record<PropertyKey, unknown>)[
 			UNCERTAIN_SKETCH_META_SYMBOL

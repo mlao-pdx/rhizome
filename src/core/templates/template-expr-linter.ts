@@ -13,6 +13,7 @@ import {
 	type PostfixCarrier,
 } from './template-expr-operand-info';
 import {
+	appendPercentAdditionWarningsFromSpans,
 	emitPercentAdditionStaticLint,
 	resolveTagArgsSliceBaseOffset,
 } from './template-percent-lint';
@@ -143,10 +144,13 @@ function inspectFilterCarrierFilters(
 				: (rawF as FilterTokenLike);
 		const parsedArgs = fTok[RHIZOME_PARSED_ARGS_SYMBOL];
 		if (parsedArgs) {
-			for (const pos of parsedArgs.positional)
-				inspectValueLike(pos.expr, source, config, out, baseOffset);
-			for (const nam of parsedArgs.named)
-				inspectValueLike(nam.expr, source, config, out, baseOffset);
+			for (const a of [...parsedArgs.positional, ...parsedArgs.named]) {
+				inspectValueLike(a.expr, source, config, out, baseOffset);
+				for (const part of a.targetPath?.parts ?? []) {
+					if (part.kind === 'dynamic')
+						inspectValueLike(part.expr, source, config, out, baseOffset);
+				}
+			}
 		} else if (Array.isArray(fTok.args)) {
 			for (const arg of fTok.args) {
 				const valArg: unknown = Array.isArray(arg) ? arg[1] : arg;
@@ -296,6 +300,7 @@ export function collectOuterTemplateExpressionLints(
 											tagAny.token,
 											argInput,
 											source.length,
+											arg,
 										)
 									: 0;
 							inspectValueLike(arg, source, config, out, argBase);
@@ -326,24 +331,5 @@ export function collectPercentAdditionPass1Warnings(
 	if (!templates) return;
 	const spans: CodeBlockDiagnosticSpan[] = [];
 	collectOuterTemplateExpressionLints(templates, source, null, spans);
-	for (const d of spans) {
-		if (d.code !== 'WARN_PERCENT_ADDITION') continue;
-		const dup = env.diagnostics.some(
-			(existing) =>
-				existing.code === d.code &&
-				existing.file === file &&
-				existing.span?.startOffset === d.span.startOffset,
-		);
-		if (dup) continue;
-		env.diagnostics.push(
-			Object.freeze({
-				code: d.code,
-				severity: d.severity,
-				issue: d.issue,
-				hint: d.hint,
-				span: d.span,
-				file,
-			}),
-		);
-	}
+	appendPercentAdditionWarningsFromSpans(spans, env, file);
 }

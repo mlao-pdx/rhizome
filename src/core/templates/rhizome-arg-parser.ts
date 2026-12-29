@@ -7,12 +7,22 @@ import {
 	type Token,
 	type ValueToken,
 } from 'liquidjs';
-import {
-	assertWritableUserIdentifier,
-	evalExprOuterSync,
-	UNSAFE_PROTOTYPE_KEYS,
-} from './rhizome-context-scope';
+import { assertWritableUserIdentifier, UNSAFE_PROTOTYPE_KEYS } from './rhizome-context-scope';
 import { hasClassifierSegmentSubToken, SentinelPropertySubToken } from './liquid-4vl-tokens';
+import {
+	parseTargetBracketSegment,
+	resolveImplicitDynamicLeafSegmentsSync,
+	resolveRuntimeTargetSteps,
+	type ResolvedTargetStep,
+	type TargetPathSegmentPart,
+} from './target-path-dynamic';
+import type { WindowNeighbors } from './window-neighbors';
+
+export {
+	assertStaticOnlyTargetPath,
+	type ResolvedTargetStep,
+	type TargetPathSegmentPart,
+} from './target-path-dynamic';
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
@@ -30,7 +40,10 @@ export type ArgSortDirection = 'asc' | 'desc';
 
 /** Validated multi-segment target path parsed after the `as` keyword. */
 export interface ParsedTargetPath {
+	/** Static segments (or static leading prefix when `hasDynamicSegments` is `true`). */
 	readonly segments: readonly string[];
+	readonly parts: readonly TargetPathSegmentPart[];
+	readonly hasDynamicSegments: boolean;
 	readonly raw: string;
 }
 
@@ -206,12 +219,22 @@ export function parseTargetPathFromTokenizer(tokenizer: Tokenizer): ParsedTarget
 	tokenizer.skipBlank();
 	const pathBegin = tokenizer.p;
 	const segments: string[] = [];
+	const parts: TargetPathSegmentPart[] = [];
+	let hasDynamicSegments = false;
+
+	if (tokenizer.peek() === '[') {
+		throw tokenizer.error(
+			"Dynamic root variable names ('as [...]') are not supported; start target paths with a static identifier (e.g. 'as items[idx]').",
+			pathBegin,
+		);
+	}
 
 	const firstQuoted = tokenizer.readQuoted();
 	if (firstQuoted) {
 		const seg = evalQuotedToken(firstQuoted);
 		validateTargetSegment(seg, true, true, tokenizer, pathBegin);
 		segments.push(seg);
+		parts.push(Object.freeze({ kind: 'static', key: seg, bracketIndex: null }));
 	} else {
 		const firstIdent = tokenizer.readNonEmptyIdentifier();
 		if (!firstIdent) {
@@ -223,6 +246,7 @@ export function parseTargetPathFromTokenizer(tokenizer: Tokenizer): ParsedTarget
 		const seg = firstIdent.content;
 		validateTargetSegment(seg, false, true, tokenizer, firstIdent.begin);
 		segments.push(seg);
+		parts.push(Object.freeze({ kind: 'static', key: seg, bracketIndex: null }));
 	}
 
 	while (!tokenizer.end()) {
@@ -241,7 +265,8 @@ export function parseTargetPathFromTokenizer(tokenizer: Tokenizer): ParsedTarget
 			if (subQuoted) {
 				const seg = evalQuotedToken(subQuoted);
 				validateTargetSegment(seg, true, false, tokenizer, subPos);
-				segments.push(seg);
+				if (!hasDynamicSegments) segments.push(seg);
+				parts.push(Object.freeze({ kind: 'static', key: seg, bracketIndex: null }));
 				continue;
 			}
 			const subIdent = tokenizer.readNonEmptyIdentifier();
@@ -252,30 +277,21 @@ export function parseTargetPathFromTokenizer(tokenizer: Tokenizer): ParsedTarget
 				);
 			}
 			validateTargetSegment(subIdent.content, false, false, tokenizer, subIdent.begin);
-			segments.push(subIdent.content);
+			if (!hasDynamicSegments) segments.push(subIdent.content);
+			parts.push(
+				Object.freeze({ kind: 'static', key: subIdent.content, bracketIndex: null }),
+			);
 			continue;
 		}
 
 		if (ch === '[') {
-			const bracketPos = tokenizer.p;
-			tokenizer.advance(1);
-			tokenizer.skipBlank();
-			const qPos = tokenizer.p;
-			const subQuoted = tokenizer.readQuoted();
-			if (!subQuoted) {
-				throw tokenizer.error(
-					'Expected quoted string key inside "[...]" in target path after "as".',
-					qPos,
-				);
+			const part = parseTargetBracketSegment(tokenizer);
+			if (part.kind === 'dynamic') {
+				hasDynamicSegments = true;
+			} else if (!hasDynamicSegments) {
+				segments.push(part.key);
 			}
-			const seg = evalQuotedToken(subQuoted);
-			validateTargetSegment(seg, true, false, tokenizer, qPos);
-			tokenizer.skipBlank();
-			if (tokenizer.peek() !== ']') {
-				throw tokenizer.error('Expected "]" to close target path key.', bracketPos);
-			}
-			tokenizer.advance(1);
-			segments.push(seg);
+			parts.push(part);
 			continue;
 		}
 
@@ -284,6 +300,8 @@ export function parseTargetPathFromTokenizer(tokenizer: Tokenizer): ParsedTarget
 
 	return Object.freeze({
 		segments: Object.freeze(segments),
+		parts: Object.freeze(parts),
+		hasDynamicSegments,
 		raw: tokenizer.input.slice(pathBegin, tokenizer.p).trim(),
 	});
 }
@@ -488,7 +506,7 @@ export function resolveStaticTargetSegments(
 	arg: ParsedPositionalArg | ParsedNamedArg,
 ): readonly string[] | null {
 	if (arg.targetPath !== null) {
-		return arg.targetPath.segments;
+		return arg.targetPath.hasDynamicSegments ? null : arg.targetPath.segments;
 	}
 	if (
 		!TypeGuards.isPropertyAccessToken(arg.expr) ||
@@ -548,49 +566,31 @@ export function resolveStaticTargetSegments(
 	return null;
 }
 
-/**
- * Evaluates a dynamic trailing bracket key (e.g. `properties[colVar]` when `as` is omitted)
- * against `ctx` to derive `[leafKey]`, returning `null` if unavailable or unsafe.
- */
+export function resolveTargetStepsSync(
+	arg: ParsedPositionalArg | ParsedNamedArg,
+	ctx: Context,
+	options?: {
+		readonly useItemScope?: boolean;
+		readonly item?: unknown;
+		readonly neighbors?: WindowNeighbors | undefined;
+	},
+): readonly ResolvedTargetStep[] | null {
+	const staticSegs = resolveStaticTargetSegments(arg);
+	if (staticSegs !== null && arg.targetPath === null) {
+		const rawPath = staticSegs.join('.');
+		return staticSegs.map((key) => ({ key, intIndex: null, rawPath }));
+	}
+	return resolveRuntimeTargetSteps(arg, ctx, resolveImplicitDynamicLeafSegmentsSync, options);
+}
+
 export function resolveDynamicLeafTargetSegmentsSync(
 	arg: ParsedPositionalArg | ParsedNamedArg,
 	ctx: Context,
 ): readonly string[] | null {
 	const staticSegs = resolveStaticTargetSegments(arg);
 	if (staticSegs !== null) return staticSegs;
-	if (
-		!TypeGuards.isPropertyAccessToken(arg.expr) ||
-		arg.expr.variable !== undefined ||
-		hasClassifierSegmentSubToken(arg.expr)
-	) {
-		return null;
-	}
-	const props = arg.expr.props;
-	if (props.length < 2) return null;
-	for (let i = 0; i < props.length - 1; i++) {
-		const mid = props[i]!;
-		if (mid instanceof SentinelPropertySubToken) {
-			if (mid.isClassifier) return null;
-			continue;
-		}
-		if (isIdentifierSubToken(mid) && UNSAFE_PROTOTYPE_KEYS.has(mid.content)) {
-			return null;
-		}
-		if (TypeGuards.isQuotedToken(mid) && UNSAFE_PROTOTYPE_KEYS.has(evalQuotedToken(mid))) {
-			return null;
-		}
-	}
-	const last = props[props.length - 1]!;
-	if (last instanceof SentinelPropertySubToken) return null;
-	const evaluated = evalExprOuterSync(last, ctx, true);
-	if (typeof evaluated !== 'string' && typeof evaluated !== 'number') {
-		return null;
-	}
-	const key = String(evaluated);
-	if (key.length === 0 || UNSAFE_PROTOTYPE_KEYS.has(key)) {
-		return null;
-	}
-	return Object.freeze([key]);
+	const steps = resolveRuntimeTargetSteps(arg, ctx, resolveImplicitDynamicLeafSegmentsSync);
+	return steps ? Object.freeze(steps.map((s) => s.key)) : null;
 }
 
 /**

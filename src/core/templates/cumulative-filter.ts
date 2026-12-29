@@ -24,8 +24,12 @@ import {
 	markLazyFilter,
 	type ParsedArgList,
 	registerFilterPass1Validator,
+	resolveTargetStepsSync,
 } from './rhizome-arg-parser';
+import { unwrapCollectionInput } from './numeric-interval-drop';
+import { writeResolvedTargetSteps } from './target-path-writer';
 import { readContextTemporalMeta, unwrapLiquidValue } from './temporal-drop';
+import { getWindowNeighborsFromCollection, type WindowNeighbors } from './window-neighbors';
 
 /**
  * Pass-1 validator for `cumulative: <Reducer>: <Expr> [as <TargetPath>], ...`.
@@ -64,6 +68,46 @@ export function validateCumulativeFilterArgs(
 
 registerFilterPass1Validator('cumulative', validateCumulativeFilterArgs);
 
+export function writeCumulativeSlotsToTarget(
+	targetObj: Record<string, unknown>,
+	sourceItem: unknown,
+	states: readonly ReducerSlotState[],
+	specs: readonly ResolvedReducerSpec[],
+	ctx: Context,
+	neighbors?: WindowNeighbors,
+): void {
+	const clonedContainers = new Set<object>([targetObj]);
+	for (let s = 0; s < specs.length; s++) {
+		const spec = specs[s]!;
+		const val = finalizeReducerSlotState(states[s]!);
+		if (spec.rawArg.targetPath?.hasDynamicSegments) {
+			const steps = resolveTargetStepsSync(spec.rawArg, ctx, {
+				useItemScope: true,
+				item: sourceItem,
+				neighbors,
+			});
+			if (steps) {
+				writeResolvedTargetSteps(
+					targetObj,
+					null,
+					clonedContainers,
+					steps,
+					val,
+					'overwrite',
+					ctx,
+				);
+			}
+		} else {
+			overwriteDeepTargetValue(
+				targetObj,
+				clonedContainers as Set<Record<string, unknown>>,
+				spec.targetSegments,
+				val,
+			);
+		}
+	}
+}
+
 function applyRunningSpecsToRecord(
 	rawItem: Record<string, unknown>,
 	states: ReducerSlotState[],
@@ -71,20 +115,21 @@ function applyRunningSpecsToRecord(
 	ctx: Context,
 	timeZone: string,
 	referenceTimeMs: number,
+	neighbors?: WindowNeighbors,
 ): Record<string, unknown> {
 	// Evaluate all reducer inputs against the original item BEFORE writing onto the clone.
-	feedItemIntoReducerSlotStates(states, specs, rawItem, ctx, timeZone, referenceTimeMs);
+	feedItemIntoReducerSlotStates(
+		states,
+		specs,
+		rawItem,
+		ctx,
+		timeZone,
+		referenceTimeMs,
+		neighbors,
+	);
 
 	const clone = shallowClonePlainRecord(rawItem);
-	const clonedContainers = new Set<Record<string, unknown>>([clone]);
-	for (let s = 0; s < specs.length; s++) {
-		overwriteDeepTargetValue(
-			clone,
-			clonedContainers,
-			specs[s]!.targetSegments,
-			finalizeReducerSlotState(states[s]!),
-		);
-	}
+	writeCumulativeSlotsToTarget(clone, rawItem, states, specs, ctx, neighbors);
 	return clone;
 }
 
@@ -101,7 +146,7 @@ export const cumulativeFilter = markLazyFilter(function cumulativeFilterImpl(
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
 ): unknown {
-	const unwrapped = unwrapLiquidValue(input);
+	const unwrapped = unwrapCollectionInput(input, '| cumulative');
 	const ctx = getFilterContext(this);
 	const { timeZone, referenceTimeMs } = readContextTemporalMeta(ctx);
 	const specs = resolveRuntimeReducerSpecs(
@@ -109,6 +154,7 @@ export const cumulativeFilter = markLazyFilter(function cumulativeFilterImpl(
 		ctx,
 		'| cumulative',
 		VAULT_QUERY_MATCH_RESERVED_ROOT_KEYS,
+		{ deferItemDynamicTarget: true },
 	);
 	const runningStates = createReducerSlotStates(specs);
 
@@ -119,6 +165,7 @@ export const cumulativeFilter = markLazyFilter(function cumulativeFilterImpl(
 				checkFilterRenderLimit(this);
 			}
 			const el = unwrapLiquidValue(unwrapped[i]);
+			const neighbors = getWindowNeighborsFromCollection(unwrapped, i);
 			if (isPlainRecord(el)) {
 				out[i] = applyRunningSpecsToRecord(
 					el,
@@ -127,7 +174,10 @@ export const cumulativeFilter = markLazyFilter(function cumulativeFilterImpl(
 					ctx,
 					timeZone,
 					referenceTimeMs,
+					neighbors,
 				);
+			} else if (el === null || el === undefined) {
+				out[i] = unwrapped[i];
 			} else {
 				feedItemIntoReducerSlotStates(
 					runningStates,
@@ -136,8 +186,11 @@ export const cumulativeFilter = markLazyFilter(function cumulativeFilterImpl(
 					ctx,
 					timeZone,
 					referenceTimeMs,
+					neighbors,
 				);
-				out[i] = unwrapped[i];
+				const stepOut: Record<string, unknown> = {};
+				writeCumulativeSlotsToTarget(stepOut, el, runningStates, specs, ctx, neighbors);
+				out[i] = stepOut;
 			}
 		}
 		return out;

@@ -50,6 +50,39 @@ export function describeSecondaryFilterStage(
 				: 'hydrates Base64 distribution sketch (`dist`)',
 		);
 	}
+	if (name === 'fan') {
+		concepts?.add('uncertain-ranges');
+		return mk(
+			'Hydrate trajectory funnel sketch (`fan`)',
+			argsCode
+				? `Reconstructs a step-by-step 90%/50% trajectory funnel from a Base64 sketch (${argsCode}).`
+				: 'Reconstructs a step-by-step 90%/50% trajectory funnel from a Base64 sketch.',
+			argsCode
+				? `hydrates Base64 funnel sketch (${argsCode})`
+				: 'hydrates Base64 funnel sketch (`fan`)',
+		);
+	}
+	if (name === 'spawn') {
+		concepts?.add('uncertain-ranges');
+		return mk(
+			'Clone independent uncertain draws (`spawn`)',
+			argsCode
+				? `Creates independent uncertain draws (or a flat integer range distribution) across ${argsCode} items.`
+				: 'Creates an independent uncertain draw (or a flat integer range distribution).',
+			argsCode
+				? `spawns independent uncertain draws (${argsCode})`
+				: 'spawns independent uncertain draw (`spawn`)',
+		);
+	}
+	if (name === 'draw') {
+		return mk(
+			'Pick random concrete value (`draw`)',
+			argsCode
+				? `Picks random concrete value(s) (${argsCode}).`
+				: 'Picks a single random concrete value.',
+			argsCode ? `draws random value(s) (${argsCode})` : 'draws random value (`draw`)',
+		);
+	}
 	if (name === 'cmp') {
 		concepts?.add('uncertain-thresholds');
 		return mk(

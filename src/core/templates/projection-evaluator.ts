@@ -12,14 +12,15 @@ import { Context, Drop, evalQuotedToken, TypeGuards, type Liquid } from 'liquidj
 import { hasClassifierSegmentSubToken } from './liquid-4vl-tokens';
 import {
 	type ParsedPositionalArg,
-	resolveDynamicLeafTargetSegmentsSync,
 	resolveStaticTargetSegments,
+	resolveTargetStepsSync,
 } from './rhizome-arg-parser';
 import { evalExprWithItemSync } from './rhizome-context-scope';
 import { ensureRhizomeContextReady, installRhizomeKernelPatches } from './rhizome-kernel-patches';
+import { writeResolvedTargetSteps } from './target-path-writer';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { GROUP_BY_BUCKET_SYMBOL, isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
-import { forwardWindowNeighbors } from './window-neighbors';
+import { forwardWindowNeighbors, type WindowNeighbors } from './window-neighbors';
 
 installRhizomeKernelPatches();
 
@@ -227,53 +228,6 @@ export function safeMergeKeyValue(
 
 /**
  * Writes `val` into `rootOut` at `outputSegments` using copy-on-write spine cloning
- * for intermediate objects and `safeMergeKeyValue` collision resolution at the leaf key.
- */
-export function writeDeepTargetValue(
-	rootOut: Record<string, unknown>,
-	promotedByContainer: Map<Record<string, unknown>, Set<string>>,
-	clonedContainers: Set<Record<string, unknown>>,
-	outputSegments: readonly string[],
-	val: unknown,
-): void {
-	if (outputSegments.length === 0) return;
-
-	let current = rootOut;
-	for (let i = 0; i < outputSegments.length - 1; i++) {
-		const seg = outputSegments[i]!;
-		if (FORBIDDEN_KEYS.has(seg)) return;
-
-		const existing = Object.prototype.hasOwnProperty.call(current, seg)
-			? unwrapLiquidValue(current[seg])
-			: undefined;
-		if (!isPlainRecord(existing)) {
-			const fresh: Record<string, unknown> = {};
-			current[seg] = fresh;
-			clonedContainers.add(fresh);
-			current = fresh;
-		} else if (!clonedContainers.has(existing)) {
-			const cloned = shallowClonePlainRecord(existing);
-			current[seg] = cloned;
-			clonedContainers.add(cloned);
-			current = cloned;
-		} else {
-			current = existing;
-		}
-	}
-
-	const leafKey = outputSegments[outputSegments.length - 1]!;
-	if (FORBIDDEN_KEYS.has(leafKey)) return;
-
-	let promotedSet = promotedByContainer.get(current);
-	if (!promotedSet) {
-		promotedSet = new Set<string>();
-		promotedByContainer.set(current, promotedSet);
-	}
-	safeMergeKeyValue(current, promotedSet, leafKey, val);
-}
-
-/**
- * Writes `val` into `rootOut` at `outputSegments` using copy-on-write spine cloning
  * for intermediate objects and **last-executed-wins** direct replacement at `leafKey`.
  */
 export function overwriteDeepTargetValue(
@@ -283,33 +237,15 @@ export function overwriteDeepTargetValue(
 	val: unknown,
 ): void {
 	if (outputSegments.length === 0) return;
-
-	let current = rootOut;
-	for (let i = 0; i < outputSegments.length - 1; i++) {
-		const seg = outputSegments[i]!;
-		if (FORBIDDEN_KEYS.has(seg)) return;
-
-		const existing = Object.prototype.hasOwnProperty.call(current, seg)
-			? unwrapLiquidValue(current[seg])
-			: undefined;
-		if (!isPlainRecord(existing)) {
-			const fresh: Record<string, unknown> = {};
-			current[seg] = fresh;
-			clonedContainers.add(fresh);
-			current = fresh;
-		} else if (!clonedContainers.has(existing)) {
-			const cloned = shallowClonePlainRecord(existing);
-			current[seg] = cloned;
-			clonedContainers.add(cloned);
-			current = cloned;
-		} else {
-			current = existing;
-		}
-	}
-
-	const leafKey = outputSegments[outputSegments.length - 1]!;
-	if (FORBIDDEN_KEYS.has(leafKey)) return;
-	current[leafKey] = val === undefined ? null : val;
+	const rawPath = outputSegments.join('.');
+	writeResolvedTargetSteps(
+		rootOut,
+		null,
+		clonedContainers,
+		outputSegments.map((key) => ({ key, intIndex: null, rawPath })),
+		val,
+		'overwrite',
+	);
 }
 
 /**
@@ -358,7 +294,10 @@ export function projectRecordFromPositionalArgs(
 	item: unknown,
 	positional: readonly ParsedPositionalArg[],
 	ctx: Context,
-	options?: { readonly allowUnnamedSingleHeadline?: boolean },
+	options?: {
+		readonly allowUnnamedSingleHeadline?: boolean;
+		readonly neighbors?: WindowNeighbors | undefined;
+	},
 ): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	const u = unwrapLiquidValue(item);
@@ -372,20 +311,32 @@ export function projectRecordFromPositionalArgs(
 		return out;
 	}
 	const promotedByContainer = new Map<Record<string, unknown>, Set<string>>();
-	const clonedContainers = new Set<Record<string, unknown>>([out]);
+	const clonedContainers = new Set<object>([out]);
 
 	for (const pos of positional) {
-		let targetSegs = resolveDynamicLeafTargetSegmentsSync(pos, ctx);
-		if (targetSegs === null && allowUnnamedHeadline && pos.targetPath === null) {
-			targetSegs = ['value'];
+		let steps = resolveTargetStepsSync(pos, ctx, {
+			useItemScope: true,
+			item: u,
+			neighbors: options?.neighbors,
+		});
+		if (steps === null && allowUnnamedHeadline && pos.targetPath === null) {
+			steps = [{ key: 'value', intIndex: null, rawPath: 'value' }];
 		}
-		if (!targetSegs || targetSegs.length === 0) continue;
-		const leafKey = targetSegs[targetSegs.length - 1]!;
+		if (!steps || steps.length === 0) continue;
+		const leafKey = steps[steps.length - 1]!.key;
 		if (FORBIDDEN_KEYS.has(leafKey)) continue;
 
-		const rawVal = evalExprWithItemSync(pos.expr, ctx, u);
+		const rawVal = evalExprWithItemSync(pos.expr, ctx, u, options?.neighbors);
 		const normalizedVal = rawVal === undefined ? null : rawVal;
-		writeDeepTargetValue(out, promotedByContainer, clonedContainers, targetSegs, normalizedVal);
+		writeResolvedTargetSteps(
+			out,
+			promotedByContainer,
+			clonedContainers,
+			steps,
+			normalizedVal,
+			'merge',
+			ctx,
+		);
 	}
 	return out;
 }
