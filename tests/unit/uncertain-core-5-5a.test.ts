@@ -31,6 +31,8 @@ import {
 	parseStaticUncertainLiteral,
 	regularizedIncompleteBeta,
 	UNCERTAIN_SCENARIO_COUNT,
+	UNIT_UNIFORM_QUANTILES,
+	UncertainBoolean,
 	UncertainNumber,
 	UncertainSpec,
 } from '../../src/core/uncertain';
@@ -74,6 +76,65 @@ function makeDoc(
 }
 
 describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
+	it('centralizes UNCERTAIN_SCENARIO_COUNT = 2,520 (lcm 1..10) across query, template, borderline, and prefilter paths', async () => {
+		expect(UNCERTAIN_SCENARIO_COUNT).toBe(2_520);
+		for (const d of [
+			2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 18, 20, 24, 28, 30, 35, 36, 40, 42, 45,
+		]) {
+			expect(UNCERTAIN_SCENARIO_COUNT % d).toBe(0);
+		}
+		expect(UNIT_UNIFORM_QUANTILES).toHaveLength(UNCERTAIN_SCENARIO_COUNT);
+
+		// 1. `isBorderline()` scales with `UNCERTAIN_SCENARIO_COUNT` (`40%..60%` = `1,008..1,512`, not hardcoded `800..1,200`)
+		const mkBool = (pct: number) => {
+			const mc = Math.round((pct / 100) * UNCERTAIN_SCENARIO_COUNT);
+			const mask = new Uint8Array(UNCERTAIN_SCENARIO_COUNT).fill(1, 0, mc);
+			return new UncertainBoolean({ mask, matchCount: mc });
+		};
+		expect(mkBool(35).isBorderline()).toBe(false);
+		expect(mkBool(39.9).isBorderline()).toBe(false);
+		expect(mkBool(40).isBorderline()).toBe(true);
+		expect(mkBool(55).isBorderline()).toBe(true);
+		expect(mkBool(60).isBorderline()).toBe(true);
+		expect(mkBool(60.1).isBorderline()).toBe(false);
+
+		// 2. `scalar-expr-uncertain.ts` divides `countSpecVsScalarMatches` by `UNCERTAIN_SCENARIO_COUNT` on both LHS and RHS
+		// `~10, 28~` has uniform support `[9, 29]` (span = 20), so `<= 25` holds in `(25 - 9) / 20 = 80%` (`2,016 / 2,520`) of scenarios (< 90%!)
+		const eightyDoc = makeDoc('EightyPct', { effort: '~10, 28~', confident: '~100%~' });
+		const lhsThreshQ = compileQuery('(.effort <= 25) >= 90%', CFG, REF_MS);
+		const rhsThreshQ = compileQuery('(25 >= .effort) >= 90%', CFG, REF_MS);
+		expect(evaluateVault([eightyDoc], lhsThreshQ.prepared!).matches).toHaveLength(0);
+		expect(evaluateVault([eightyDoc], rhsThreshQ.prepared!).matches).toHaveLength(0);
+		const lhsPassQ = compileQuery('(.effort <= 25) >= 80%', CFG, REF_MS);
+		const rhsPassQ = compileQuery('(25 >= .effort) >= 80%', CFG, REF_MS);
+		expect(evaluateVault([eightyDoc], lhsPassQ.prepared!).matches).toHaveLength(1);
+		expect(evaluateVault([eightyDoc], rhsPassQ.prepared!).matches).toHaveLength(1);
+
+		// 3. `UncertainBoolean == / !=` in both Query and Template evaluates all `UNCERTAIN_SCENARIO_COUNT` mask slots
+		const boolEqQ = compileQuery('(.confident == true) >= 99%', CFG, REF_MS);
+		const boolNeqQ = compileQuery('(.confident != false) >= 99%', CFG, REF_MS);
+		expect(evaluateVault([eightyDoc], boolEqQ.prepared!).matches).toHaveLength(1);
+		expect(evaluateVault([eightyDoc], boolNeqQ.prepared!).matches).toHaveLength(1);
+
+		const tplBoolEq = await renderRhizomeTemplate(
+			'{{ (~100%~ == true).match }}|{{ (~100%~ != false).match }}',
+			{ runQueries: async () => ({}) },
+		);
+		expect(tplBoolEq.ok).toBe(true);
+		expect(tplBoolEq.markdown.trim()).toBe('1|1');
+
+		// 4. `where-prefilter` `snapUnit` agrees bit-for-bit with materialized samples at exact `1 / (2 * N)` midpoint strata
+		const uniParsed = parseStaticUncertainLiteral('~10, 28~');
+		expect(uniParsed.ok).toBe(true);
+		if (uniParsed.ok) {
+			const exactFirstSample =
+				uniParsed.spec.trueLow + UNIT_UNIFORM_QUANTILES[0]! * uniParsed.spec.span;
+			expect(countSpecVsScalarMatches(uniParsed.spec, '<', exactFirstSample)).toBe(0);
+			expect(countSpecVsScalarMatches(uniParsed.spec, '<=', exactFirstSample)).toBe(1);
+			expect(countSpecVsScalarMatches(uniParsed.spec, '==', exactFirstSample)).toBe(1);
+		}
+	});
+
 	it('calibrates 90% uniform and Beta-PERT ranges accurately to < 1e-12 and packs 48-byte UncertainSpec', () => {
 		// Lentz & Newton-bisection round-trip accuracy
 		for (const [v, w] of [
@@ -311,7 +372,7 @@ describe('Chunk 5.5a — Hubbard Uncertainty Core', () => {
 		const specLow = parseStaticUncertainLiteral('~2, 5~');
 		const specHigh = parseStaticUncertainLiteral('~50, 80~');
 		if (specLow.ok && specHigh.ok) {
-			expect(countSpecVsScalarMatches(specLow.spec, '<=', 10)).toBe(2000);
+			expect(countSpecVsScalarMatches(specLow.spec, '<=', 10)).toBe(UNCERTAIN_SCENARIO_COUNT);
 			const pre = evaluateSpecPairWithPreFilter(
 				specLow.spec,
 				{ kind: 'local', ownerName: 'q', exprOrdinal: 0, hitCount: 0 },

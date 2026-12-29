@@ -467,6 +467,9 @@ describe('Chunk 5.5b — Uncertain Visuals, | plot, | drivers, & Scenario-Muxed 
 			telemetry,
 		});
 		expect(explain.calloutMarkdown).toContain('Scenario-muxed branch');
+		expect(explain.calloutMarkdown).toContain(
+			'splits `2,520` scenarios across active outcomes',
+		);
 		expect(explain.calloutMarkdown).toContain('%` of scenarios');
 
 		const conceptsMd = buildConceptsReferenceCallout(explain.triggeredConcepts, REF_MS, 'UTC');

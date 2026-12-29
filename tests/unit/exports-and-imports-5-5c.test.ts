@@ -38,6 +38,7 @@ import {
 	hashUncertainSeedTuple,
 	inflateUncertainSpec,
 	rekeyExportedValueNotePath,
+	UNCERTAIN_SCENARIO_COUNT,
 	UncertainNumber,
 	UncertainSpec,
 } from '../../src/core/uncertain';
@@ -529,7 +530,7 @@ describe('Chunk 5.5c — Cross-Codeblock & Cross-Note Exports and Imports', () =
 			expect(
 				(inflateUncertainSpec(spec, exportTuple, { timeZone: 'UTC' }) as UncertainNumber)
 					.samples.length,
-			).toBe(2000);
+			).toBe(UNCERTAIN_SCENARIO_COUNT);
 
 			// Full template diamond: Assumptions -> Backend & Frontend -> Rollup
 			const assumptionsRes = await evalTemplateForTest(

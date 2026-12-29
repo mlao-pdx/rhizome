@@ -1,6 +1,5 @@
 import {
 	regularizedIncompleteBeta,
-	UNCERTAIN_SCENARIO_COUNT,
 	UNIT_SYMMETRIC_PERT_QUANTILES,
 	UNIT_UNIFORM_QUANTILES,
 } from './beta-pert';
@@ -11,6 +10,7 @@ import {
 	uncertainScratchArena,
 	type UncertainSeedTuple,
 } from './qmc-shuffle';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import type { UncertainSpec } from './uncertain-spec';
 
 export type ScalarUncertainCompareOp = '==' | '!=' | '<' | '<=' | '>' | '>=';
@@ -72,8 +72,8 @@ function countMidpointsLtUnit(u: number, v: number, w: number): number {
 }
 
 /**
- * Exact `O(log N)` (or `O(1)` Lentz) scenario match count (`0..2000`) for a single
- * scalar `UncertainSpec` compared against a deterministic scalar `target`.
+ * Exact `O(log N)` (or `O(1)` Lentz) scenario match count (`0..UNCERTAIN_SCENARIO_COUNT`) for a
+ * single scalar `UncertainSpec` compared against a deterministic scalar `target`.
  * Zero sample array allocations and zero PRNG shuffles.
  */
 export function countSpecVsScalarMatches(
@@ -116,10 +116,16 @@ export function countSpecVsScalarMatches(
 	const trueLow = spec.trueLow;
 	const v = spec.v;
 	const w = spec.w;
-	// Midpoint quantiles live at u_k = (k + 0.5) / 2000. Snap `u` within Float32 precision (`1e-7`)
-	// to exact thousandth grid steps so `countLeq` and `countLt` agree with `not` / `>` / `<` complements.
+	// Midpoint quantiles live at u_k = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT. Snap `u` within
+	// Float32 precision (`<= 5e-7`) to exact half-strata or scaled thousandth steps so `countLeq`
+	// and `countLt` agree bit-for-bit with materialized samples and `not` / `>` / `<` complements.
+	const halfStrataScale = UNCERTAIN_SCENARIO_COUNT * 2;
+	const fineGridScale = UNCERTAIN_SCENARIO_COUNT * 1_000;
 	const snapUnit = (rawU: number): number => {
-		const grid = Math.round(rawU * 2_000_000) / 2_000_000;
+		const halfIdx = Math.round(rawU * halfStrataScale);
+		const halfCand = (halfIdx * 0.5) / UNCERTAIN_SCENARIO_COUNT;
+		if (Math.abs(rawU - halfCand) <= 5e-7) return halfCand;
+		const grid = Math.round(rawU * fineGridScale) / fineGridScale;
 		return Math.abs(rawU - grid) <= 5e-7 ? grid : rawU;
 	};
 

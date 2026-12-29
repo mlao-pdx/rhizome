@@ -32,8 +32,8 @@ registerFilterPass1Validator('choose', (args, _name, err) => {
  * `Uncertainty.md` §4.4):
  * - Crisp condition (`true` / `false` / `Truth4VLDrop` / `null`): evaluates and returns only the
  *   winning branch (`null` / `VACUOUS` / `INVALID` takes `<WhenFalseExpr>`).
- * - `UncertainBoolean` condition: short-circuits `100%` (`matchCount === 2000`) and `0%`
- *   (`matchCount === 0`) to the winning branch; otherwise evaluates both branches once and
+ * - `UncertainBoolean` condition: short-circuits `100%` (`matchCount === UNCERTAIN_SCENARIO_COUNT`)
+ *   and `0%` (`matchCount === 0`) to the winning branch; otherwise evaluates both branches once and
  *   muxes scenario-by-scenario (`cond.mask[i] ? T[i] : F[i]`) with flat union provenance.
  */
 export const chooseFilter = markLazyFilter(function chooseFilterImpl(

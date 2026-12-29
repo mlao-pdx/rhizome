@@ -8,7 +8,7 @@ Obsidian terms such as note, frontmatter, callout, and vault are assumed to be u
 - **VarPath** (`<VarPath>` in specification and user-reference prose; also parsed via `TargetPath` in `src/core/templates/rhizome-arg-parser.ts`) is the local template variable path bound by `{% import %}` (static segments) or `{% assign %}` / `{% mock %}` (static root + optional dynamic `[<FilteredExpr>]` segments) inside a consuming codeblock.
 - **ProducerCodeblock** is a top-level `rhizome` or `rhizome-sample` codeblock outside `TemplateDirectory` and `excludedFolders` (and on a note without `RhizomeDoNotIndex: true`) containing one or more top-level `{% export %}` tags.
 - **ExportGraph** is the bidirectional in-memory dependency and ownership index hydrated from `BodyScanCache` (`body-scan-idb.ts`) tracking forward `<ExportPath>` ownership, collisions, reverse consumer subscriptions, and strongly connected dependency cycles.
-- **ExportValueCache** is the demand-driven headless Pass-2 evaluation cache storing frozen exported values (including `N = 2,000`-scenario `Uncertain` distributions and `[[Note Path|exportPath]]` driver provenance) keyed by ProducerCodeblock identity.
+- **ExportValueCache** is the demand-driven headless Pass-2 evaluation cache storing frozen exported values (including `UNCERTAIN_SCENARIO_COUNT`-scenario `Uncertain` distributions—`2,520` scenarios per [`Uncertainty.md`](./Uncertainty.md) §1—and `[[Note Path|exportPath]]` driver provenance) keyed by ProducerCodeblock identity.
 
 ---
 
@@ -147,12 +147,12 @@ When `vault.on('rename', (file, oldPath))` fires for a Markdown note:
      3. Freezes and caches the resulting `{ valuesByExportPath, diagnostics }` entry in `ExportValueCache` until invalidated by an upstream vault mutation.
    - Conversely, when an open workspace pane renders a ProducerCodeblock visually, its Pass-2 execution populates `ExportValueCache` in the same pass so open producer panes and downstream consumers never evaluate the producer twice.
 
-### 4.2 `2,000`-Scenario Correlation & Cross-Note `| drivers` Provenance
+### 4.2 `UNCERTAIN_SCENARIO_COUNT` Correlation & Cross-Note `| drivers` Provenance
 
 1. **Bit-for-bit visual vs. headless parity:**
-   - Because ProducerCodeblocks seed `~...~` QMC permutations from `("export", canonicalSortedExportPaths, ownerName, exprOrdinal, hitCount)` (`docs/spec/Uncertainty.md` §3.3), evaluating a ProducerCodeblock headlessly in `ExportValueCache` produces the **exact same** `Float64Array(2000)` scenario vectors as rendering that ProducerCodeblock open on screen.
+   - Because ProducerCodeblocks seed `~...~` QMC permutations from `("export", canonicalSortedExportPaths, ownerName, exprOrdinal, hitCount)` (`docs/spec/Uncertainty.md` §3.3), evaluating a ProducerCodeblock headlessly in `ExportValueCache` produces the **exact same** `Float64Array(UNCERTAIN_SCENARIO_COUNT)` (`2,520`-scenario) vectors as rendering that ProducerCodeblock open on screen.
 2. **Diamond shared-driver correlation:**
-   - Exported `Uncertain` Drops retain their exact `2,000`-element scenario vector and leaf provenance tags in `ExportValueCache`. If `Assumptions.md` exports `{% export ~0.7, 1.0, 1.5~ as team.pace %}`, and both `Backend.md` and `Frontend.md` compute durations using `@import.team.pace`, then `Master Plan.md` summing `@import.backend.days + @import.frontend.days` evaluates scenario `i` against the **same** `team.pace[i]` realization across both workstreams—preserving diamond correlation automatically.
+   - Exported `Uncertain` Drops retain their exact `UNCERTAIN_SCENARIO_COUNT`-element scenario vector and leaf provenance tags in `ExportValueCache`. If `Assumptions.md` exports `{% export ~0.7, 1.0, 1.5~ as team.pace %}`, and both `Backend.md` and `Frontend.md` compute durations using `@import.team.pace`, then `Master Plan.md` summing `@import.backend.days + @import.frontend.days` evaluates scenario `i` against the **same** `team.pace[i]` realization across both workstreams—preserving diamond correlation automatically.
 3. **Cross-note `[[Note Path|exportPath]]` `| drivers` links:**
    - When a ProducerCodeblock exports an uncertain value, `ExportValueCache` ensures leaf provenance entries carry the defining `notePath` and `exportPath` (`[[Assumptions|team.pace]]`), so running `{{ totalDays | drivers }}` in any downstream note renders clickable Obsidian `[[Note Path|displayName]]` WikiLinks jumping straight to the upstream note that drives the uncertainty.
 
@@ -191,7 +191,7 @@ flowchart TD
 
   P003 pro003@-- "+" --> P010["(Rev 1.0 - benefit)<br/>Static top-level purity and zero-overwrite ownership<br/>flag clashes and cycles deterministically"]
   P003 pro004@-- "+" --> P011["(Rev 1.0 - benefit)<br/>O(1) rename re-keying and path-independent<br/>export seeds survive file and folder moves"]
-  P003 pro005@-- "+" --> P012["(Rev 1.0 - benefit)<br/>Headless ExportValueCache preserves 2,000-scenario<br/>diamond correlation and [[Note|var]] drivers"]
+  P003 pro005@-- "+" --> P012["(Rev 1.0 - benefit)<br/>Headless ExportValueCache preserves UNCERTAIN_SCENARIO_COUNT<br/>diamond correlation and [[Note|var]] drivers"]
   P003 con005@-. "-" .-> P013["(Rev 1.0 - cost)<br/>Requires SCANNER_SCHEMA_VERSION bump, SCC cycle<br/>checks, and CM6 live-buffer self-exclusion"]
 
   P010 thus001@---> C001("(Rev 1.0)<br/>{% export %} is top-level pure only; clashes and cycles evaluate to INVALID with [[Note]] (line N) links")

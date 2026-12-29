@@ -35,8 +35,8 @@ function interpolateSortedOrderStats(sorted: readonly number[]): Float64Array {
 }
 
 /**
- * Builds `N = 2,000` sorted predictive midpoint quantiles from `n >= 3` historical observations
- * (`Uncertainty.md` §4.3 item 3):
+ * Builds `UNCERTAIN_SCENARIO_COUNT` sorted predictive midpoint quantiles from `n >= 3` historical
+ * observations (`Uncertainty.md` §4.3 item 3):
  * - Uses log-space when all `x_i > 0` (preventing negative predictions on strictly positive
  *   counts/durations) and linear space when any `x_i <= 0`.
  * - Computes sample location `\hat{\mu}` and unbiased sample standard deviation `\hat{s}` (`n - 1`),

@@ -60,8 +60,8 @@ registerFilterPass1Validator('estimate', (args, _name, err) => {
  * - Returns `null` when valid item count `n < 3` (recording a helpful `Template Walkthrough`
  *   notice in `rhizome-sample` when `0 < n < 3` so `| default: ~low, likely, high~` hands off cleanly).
  * - Preserves single-item scale, widens small-sample tails via Student-`t_{n-1}` predictive factor
- *   `sqrt(1 + 1 / n)`, shuffles `2,000` quantiles via the call-site AST seed tuple, and attaches
- *   `"estimated from N items"` provenance.
+ *   `sqrt(1 + 1 / n)`, shuffles `UNCERTAIN_SCENARIO_COUNT` quantiles via the call-site AST seed
+ *   tuple, and attaches `"estimated from N items"` provenance.
  */
 export const estimateFilter = markLazyFilter(function estimateFilterImpl(
 	this: LiquidFilterThis | void,

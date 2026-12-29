@@ -1,4 +1,4 @@
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import {
 	astSiteGroupKey,
 	attachUncertainSubjectMeta,

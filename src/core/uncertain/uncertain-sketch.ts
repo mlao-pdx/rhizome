@@ -1,4 +1,4 @@
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { computeSampleMean, computeSortedQuantile } from './uncertain-provenance';
 import {
 	decodeBase64Bytes32,

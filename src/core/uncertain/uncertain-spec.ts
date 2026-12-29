@@ -1,9 +1,5 @@
-import {
-	calibratePert90,
-	calibrateUniform90,
-	fillSortedRangeQuantiles,
-	UNCERTAIN_SCENARIO_COUNT,
-} from './beta-pert';
+import { calibratePert90, calibrateUniform90, fillSortedRangeQuantiles } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 
 export type UncertainDomain = 'boolean' | 'number' | 'duration' | 'date' | 'datetime';
 

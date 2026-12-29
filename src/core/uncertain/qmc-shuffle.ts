@@ -1,5 +1,6 @@
 import { XxHash64Accumulator } from '../hash/xxhash64';
-import { fillSortedRangeQuantiles, UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { fillSortedRangeQuantiles } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import type { UncertainSpec } from './uncertain-spec';
 
 export type UncertainSeedTuple =
@@ -196,8 +197,8 @@ export function shuffleParallelFloat64InPlace(
 }
 
 /**
- * Materializes a shuffled `Uint8Array(2000)` Bernoulli mask with exact count
- * `K = Math.round(p * 2000)` ones (`p in [0, 1]`).
+ * Materializes a shuffled `Uint8Array(UNCERTAIN_SCENARIO_COUNT)` Bernoulli mask with exact count
+ * `K = Math.round(p * UNCERTAIN_SCENARIO_COUNT)` ones (`p in [0, 1]`).
  */
 export function materializeBernoulliMask(p: number, seed: bigint, out?: Uint8Array): Uint8Array {
 	const mask = out ?? new Uint8Array(UNCERTAIN_SCENARIO_COUNT);
@@ -218,8 +219,8 @@ export function materializeBernoulliMask(p: number, seed: bigint, out?: Uint8Arr
 }
 
 /**
- * Materializes `2,000` shuffled midpoint quantiles for an `UncertainSpec` into `out`
- * (or a freshly allocated `Float64Array(2000)`).
+ * Materializes `UNCERTAIN_SCENARIO_COUNT` shuffled midpoint quantiles for an `UncertainSpec` into
+ * `out` (or a freshly allocated `Float64Array(UNCERTAIN_SCENARIO_COUNT)`).
  */
 export function materializeSpecSamples(
 	spec: UncertainSpec,
@@ -244,9 +245,9 @@ export function materializeSpecSamples(
 export const SCRATCH_ARENA_SLOTS = 8;
 
 /**
- * Stack-disciplined `8`-slot `Float64Array(2000)` scratch arena (`128 KB` total) for
- * zero-allocation `WHERE` predicate evaluation, falling back to ephemeral heap allocation
- * only if AST nesting depth exceeds `8`.
+ * Stack-disciplined `8`-slot `Float64Array(UNCERTAIN_SCENARIO_COUNT)` scratch arena (`~160 KB`
+ * total) for zero-allocation `WHERE` predicate evaluation, falling back to ephemeral heap
+ * allocation only if AST nesting depth exceeds `8`.
  */
 export class UncertainScratchArena {
 	private readonly slots: readonly Float64Array[];

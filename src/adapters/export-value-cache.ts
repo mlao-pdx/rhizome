@@ -112,8 +112,8 @@ export class ExportValueCache {
 	}
 
 	/**
-	 * Re-keys cached producer entries across `vault.on('rename')` (`oldPath -> newPath`) in $O(k)$
-	 * without recomputing `Float64Array(2000)` QMC buffers.
+	 * Re-keys cached producer entries across `vault.on('rename')` (`oldPath -> newPath`) in `O(k)`
+	 * without recomputing `Float64Array(UNCERTAIN_SCENARIO_COUNT)` QMC buffers.
 	 */
 	public renameNote(
 		oldPath: string,

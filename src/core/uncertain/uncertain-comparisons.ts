@@ -1,7 +1,7 @@
 import type { NumericInterval, QueryBaseComparisonOperator } from '../search/comparison-operator';
 import { type DurationSpanValue, MS_PER_DAY, toMeanDurationMs } from '../search/duration-algebra';
 import type { DateInterval } from '../search/types';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainDuration, UncertainNumber } from './uncertain-continuous-drops';
 import { UncertainBoolean } from './uncertain-drops';
 import { UncertainNumericInterval, UncertainTemporalInterval } from './uncertain-interval-drops';

@@ -6,7 +6,7 @@ Once a note or dashboard combines several uncertain properties, three visual too
 
 ## Reading inline sparklines and `| plot` curves
 
-Both inline sparklines (`{{ finish }}`) and block charts (`{{ finish | plot }}`) summarize the same `2,000` cases at two levels of detail:
+Both inline sparklines (`{{ finish }}`) and block charts (`{{ finish | plot }}`) summarize the same `2,520` cases at two levels of detail:
 
 - **Curve height shows where cases cluster:** Taller regions mark where cases group most tightly; flatter tails mark rarer fast or slow runs.
 - **Shaded bands mark the middle `50%` and `90%`:** On `| plot`, the inner band spans the middle half of cases (`p25` to `p75`) and the outer band spans `9` out of `10` cases (`Low` to `High`), with a vertical guide at the `50/50` middle mark (`p50`). When quoting a buffered schedule or budget commitment, read `.p80` (`4`-in-`5` odds of finishing at or under that mark), or sort uncertain items by `.spread` (`p95 - p5` width).

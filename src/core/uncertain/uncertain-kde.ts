@@ -28,7 +28,7 @@ export interface UncertainKdeResult {
 	readonly density: Float64Array;
 	/** Monotone empirical cumulative probability `cdf[0..bins-1]` in `[0, 1]`. */
 	readonly cdf: Float64Array;
-	/** Point masses concentrating `>= 1%` (`>= 20 / 2000`) of scenarios inside `[xMin, xMax]`. */
+	/** Point masses concentrating `>= 1%` (`>= Math.ceil(0.01 * UNCERTAIN_SCENARIO_COUNT)`) of scenarios inside `[xMin, xMax]`. */
 	readonly spikes: readonly UncertainPointSpike[];
 	/** Salient separated outcome clusters (`length >= 2` when genuinely multi-modal). */
 	readonly clusters: readonly UncertainCluster[];

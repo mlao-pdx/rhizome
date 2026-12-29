@@ -79,8 +79,8 @@ export function stampExportedUncertainProvenance<T extends AnyUncertainDrop>(
 
 /**
  * Re-keys `docPath` (`oldPath -> newPath`) on cached exported Uncertain Drops and nested arrays /
- * `null`-prototype records in $O(k)$ over provenance leaves without recomputing `Float64Array(2000)`
- * scenario buffers (`Exports and Imports.md` §2.3).
+ * `null`-prototype records in `O(k)` over provenance leaves without recomputing
+ * `Float64Array(UNCERTAIN_SCENARIO_COUNT)` scenario buffers (`Exports and Imports.md` §2.3).
  */
 export function rekeyExportedValueNotePath<T>(value: T, oldPath: string, newPath: string): T {
 	if (value === null || typeof value !== 'object') {

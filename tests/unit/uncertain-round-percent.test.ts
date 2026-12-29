@@ -11,6 +11,7 @@ import {
 	decodeUncertainSketch,
 	encodeDropToSketchMeta,
 	inflateUncertainSpec,
+	UNCERTAIN_SCENARIO_COUNT,
 	UncertainNumber,
 	UncertainSpec,
 } from '../../src/core/uncertain';
@@ -28,14 +29,18 @@ const CFG = cfgInit.config;
 
 describe('UncertainNumber math filters, | number formatting, isPercent propagation, and WARN_PERCENT_ADDITION', () => {
 	it('snaps quantized UncertainNumber quantiles (.p5, .p50, .p80, .p95) to the rounding step without .95/.05 interpolation artifacts while keeping Kahan .mean exact', async () => {
-		// Construct a 2,000-sample distribution whose sorted cut sits right between index 99 and 100 (8 vs 9),
-		// index 999 and 1000 (12 vs 13), and index 1899 and 1900 (19 vs 20), where unquantized linear
-		// interpolation produces 8.95, 12.5, and 19.05:
-		const raw = new Float64Array(2_000);
-		for (let i = 0; i < 100; i++) raw[i] = 8.2;
-		for (let i = 100; i < 1_000; i++) raw[i] = 12.1;
-		for (let i = 1_000; i < 1_900; i++) raw[i] = 12.9;
-		for (let i = 1_900; i < 2_000; i++) raw[i] = 19.8;
+		// Construct an UNCERTAIN_SCENARIO_COUNT-sample distribution whose sorted cuts sit right between
+		// the 5% (8 vs 12), 50% (12 vs 13), and 95% (13 vs 20) step boundaries, where unquantized linear
+		// interpolation produces fractional .8/.5/.35 artifacts:
+		const n = UNCERTAIN_SCENARIO_COUNT;
+		const i05 = Math.ceil(0.05 * n);
+		const i50 = n >>> 1;
+		const i95 = n - i05;
+		const raw = new Float64Array(n);
+		for (let i = 0; i < i05; i++) raw[i] = 8.2;
+		for (let i = i05; i < i50; i++) raw[i] = 12.1;
+		for (let i = i50; i < i95; i++) raw[i] = 12.9;
+		for (let i = i95; i < n; i++) raw[i] = 19.8;
 
 		const loopTpl = [
 			'{%- query tasks -%}{%- endquery -%}',
@@ -391,7 +396,7 @@ describe('UncertainNumber math filters, | number formatting, isPercent propagati
 		expect(parenMul).toContain('%');
 
 		// 4. `isPercent` + `quantumPrecision` honors rounded decimals, and `| choose` preserves `quantumPrecision`:
-		const qPctSamples = new Float64Array(2_000).fill(0.012346);
+		const qPctSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT).fill(0.012346);
 		const qPctDrop = new UncertainNumber(qPctSamples, {
 			isPercent: true,
 			quantumPrecision: 6,

@@ -5,7 +5,7 @@ import {
 	MS_PER_DAY,
 	toMeanDurationMs,
 } from '../search/duration-algebra';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import {
 	broadcastNumber,
 	divideSampleArraysWithResampling,

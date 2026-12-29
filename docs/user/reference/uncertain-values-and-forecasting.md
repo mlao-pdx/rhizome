@@ -1,6 +1,6 @@
 # Uncertain values and forecasting
 
-When a deadline, duration, word count, or probability is an estimate rather than an exact measurement, write an **uncertain range** wrapped in `~...~`. Rhizome propagates ranges across arithmetic, rollups, historical estimates, and comparisons across `2,000` paired scenarios without requiring spreadsheets or scripts.
+When a deadline, duration, word count, or probability is an estimate rather than an exact measurement, write an **uncertain range** wrapped in `~...~`. Rhizome propagates ranges across arithmetic, rollups, historical estimates, and comparisons across `2,520` paired scenarios without requiring spreadsheets or scripts.
 
 ---
 
@@ -81,10 +81,10 @@ Uncertain properties work directly in query and filter conditions—either using
 
 ## Arithmetic, correlation, and rollups
 
-Arithmetic operators and collection reducers propagate all `2,000` scenarios automatically while preserving correlation across shared variables and independence across separate notes:
+Arithmetic operators and collection reducers propagate all `2,520` scenarios automatically while preserving correlation across shared variables and independence across separate notes:
 
-- **Same source stays correlated; separate notes stay independent:** Within one render pass, reading the same property or local variable twice reuses the same `2,000` scenarios (`x - x == 0`, `x + x == 2 * x`), while distinct notes in a vault query combine as independent estimates (`sqrt(N)` diversification across `| sum` and `| avg`).
-- **Monotone math, quantization, and display formatting:** `+`, `-`, `*`, `/` (total even when a denominator range crosses `0`), `| abs`, `| round`, `| floor`, `| ceil`, `| clamp`, `| min`, and `| max` (`[0, expr] | max`) transform all `2,000` scenarios in value space (`10%` equals `0.1`, so scaling `1000` by a percentage uses `1000 * (1 + ~10%, 50%~)`). Use `| round`, `| floor`, or `| ceil` when scenarios represent discrete quantities, and use `| number` (for example, `rate | number: 1` or `cost | number: 2, currency: "USD"`) to format the displayed numbers on the range badge or `| plot` chart while keeping its sparkline.
+- **Same source stays correlated; separate notes stay independent:** Within one render pass, reading the same property or local variable twice reuses the same `2,520` scenarios (`x - x == 0`, `x + x == 2 * x`), while distinct notes in a vault query combine as independent estimates (`sqrt(N)` diversification across `| sum` and `| avg`).
+- **Monotone math, quantization, and display formatting:** `+`, `-`, `*`, `/` (total even when a denominator range crosses `0`), `| abs`, `| round`, `| floor`, `| ceil`, `| clamp`, `| min`, and `| max` (`[0, expr] | max`) transform all `2,520` scenarios in value space (`10%` equals `0.1`, so scaling `1000` by a percentage uses `1000 * (1 + ~10%, 50%~)`). Use `| round`, `| floor`, or `| ceil` when scenarios represent discrete quantities, and use `| number` (for example, `rate | number: 1` or `cost | number: 2, currency: "USD"`) to format the displayed numbers on the range badge or `| plot` chart while keeping its sparkline.
 - **Collection reducers:** `| sum`, `| avg`, `| min`, `| max`, `| group` (`sum:`, `avg:`, `min:`, `max:`), `| cumulative`, and `| pivot` accept uncertain properties alongside crisp numbers or durations, sorting uncertain values by median (`.p50`), then `.p95`, then `.p5`.
 
 ---

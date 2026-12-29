@@ -17,6 +17,7 @@ import {
 	hydrateUncertainDropFromSketch,
 	inflateUncertainSpec,
 	UNCERTAIN_DROP_BRAND_SYMBOL,
+	UNCERTAIN_SCENARIO_COUNT,
 	UncertainDuration,
 	UncertainNumber,
 	UncertainSpec,
@@ -127,9 +128,10 @@ describe('Uncertainty Rev 1.2 — Quantile Ladder & .spread, Multi-Cluster KDE/S
 			{ kind: 'local', ownerName: 'bp', exprOrdinal: 0, hitCount: 0 },
 			{ timeZone: 'UTC', referenceTimeMs: REF_MS },
 		) as UncertainNumber;
-		const bimodalSamples = new Float64Array(2000);
-		for (let i = 0; i < 2000; i++) {
-			bimodalSamples[i] = i < 1000 ? baseDrop.samples[i]! * 0.6 : baseDrop.samples[i]!;
+		const bimodalSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+		const half = UNCERTAIN_SCENARIO_COUNT >>> 1;
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+			bimodalSamples[i] = i < half ? baseDrop.samples[i]! * 0.6 : baseDrop.samples[i]!;
 		}
 		const kde = computeUncertainKde(bimodalSamples, 64);
 		expect(kde.clusters).toHaveLength(2);
@@ -285,10 +287,12 @@ describe('Uncertainty Rev 1.2 — Quantile Ladder & .spread, Multi-Cluster KDE/S
 
 	it('covers all Rev 1.2 review edge cases: non-circular brand, unsafe path sanitization, quantized KDE, basin merging, 75/25 sketch jump, rounded duration spread, output-only telemetry, and date-span .width', async () => {
 		// 1 & 6 & 9. UncertainDuration brand symbol + rounded endpoint `.spread == (high - low)` + UncertainTemporalInterval `.width`:
-		const durSamples = new Float64Array(2000);
-		for (let i = 0; i < 2000; i++) {
-			// p5 (index 99.95) = 4.2 -> 4d, p95 (index 1899.05) = 20.6 -> 21d -> high - low = 17d (whereas round(20.6 - 4.2) = 16d!)
-			durSamples[i] = i <= 105 ? 4.2 : i >= 1895 ? 20.6 : 10;
+		const durSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+		const tailCut = Math.ceil(0.0525 * UNCERTAIN_SCENARIO_COUNT);
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
+			// p5 = 4.2 -> 4d, p95 = 20.6 -> 21d -> high - low = 17d (whereas round(20.6 - 4.2) = 16d!)
+			durSamples[i] =
+				i <= tailCut ? 4.2 : i >= UNCERTAIN_SCENARIO_COUNT - 1 - tailCut ? 20.6 : 10;
 		}
 		const durDrop = new UncertainDuration(durSamples, 'day');
 		expect(durDrop[UNCERTAIN_DROP_BRAND_SYMBOL]).toBe(true);
@@ -308,11 +312,13 @@ describe('Uncertainty Rev 1.2 — Quantile Ladder & .spread, Multi-Cluster KDE/S
 			expect(qRes.markdown).not.toContain('rhizome-plot-cluster-badge');
 		}
 
-		// 4. Sub-10% sliver basin (`6%` around 100, `47%` around 500, `47%` around 900) merges into its neighbor so shares sum over all N=2000 (~53% + 47% = 100%, not 50%/50%):
-		const sliverSamples = new Float64Array(2000);
-		for (let i = 0; i < 2000; i++) {
+		// 4. Sub-10% sliver basin (`6%` around 100, `47%` around 500, `47%` around 900) merges into its neighbor so shares sum over all scenarios (~53% + 47% = 100%, not 50%/50%):
+		const sliverSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+		const c1 = Math.round(0.06 * UNCERTAIN_SCENARIO_COUNT);
+		const c2 = Math.round(0.53 * UNCERTAIN_SCENARIO_COUNT);
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 			const jitter = ((i * 7) % 11) - 5;
-			sliverSamples[i] = i < 120 ? 100 + jitter : i < 1060 ? 500 + jitter : 900 + jitter;
+			sliverSamples[i] = i < c1 ? 100 + jitter : i < c2 ? 500 + jitter : 900 + jitter;
 		}
 		const sliverKde = computeUncertainKde(sliverSamples, 64);
 		expect(sliverKde.clusters).toHaveLength(2);
@@ -320,10 +326,11 @@ describe('Uncertainty Rev 1.2 — Quantile Ladder & .spread, Multi-Cluster KDE/S
 		expect(Math.round(sliverKde.clusters[1]!.share * 100)).toBe(47);
 
 		// 5. Non-50/50 bimodal jump landing right on stored knot `p75` (`75%` around 600, `25%` around 1000) preserves both clusters across sketch round-trip:
-		const asymSamples = new Float64Array(2000);
-		for (let i = 0; i < 2000; i++) {
+		const asymSamples = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
+		const c75 = Math.round(0.75 * UNCERTAIN_SCENARIO_COUNT);
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 			const jitter = ((i * 13) % 21) - 10;
-			asymSamples[i] = i < 1500 ? 600 + jitter : 1000 + jitter;
+			asymSamples[i] = i < c75 ? 600 + jitter : 1000 + jitter;
 		}
 		const asymMeta = encodeDropToSketchMeta(new UncertainNumber(asymSamples));
 		const asymHydrated = hydrateUncertainDropFromSketch({

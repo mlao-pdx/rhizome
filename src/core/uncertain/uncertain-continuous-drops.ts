@@ -55,7 +55,7 @@ export interface UncertainNumberFormatDescriptor {
 }
 
 /**
- * Lifted `N = 2,000`-scenario floating-point distribution Drop.
+ * Lifted `UNCERTAIN_SCENARIO_COUNT`-scenario floating-point distribution Drop.
  */
 export class UncertainNumber extends Drop {
 	public readonly [UNCERTAIN_DROP_BRAND_SYMBOL] = true;

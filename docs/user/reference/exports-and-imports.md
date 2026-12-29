@@ -133,7 +133,7 @@ Every `<ExportPath>` has at most **one** owning `rhizome` codeblock across your 
 
 When a `rhizome` codeblock exports an [uncertain range](glossary.md#uncertain-range) (`~...~` or `| estimate`), Rhizome preserves its scenario identity across every downstream note and renames:
 
-- **Shared upstream factors stay correlated:** If `Assumptions.md` exports `~0.7, 1.0, 1.5~ as team.pace` and both `Backend.md` and `Frontend.md` divide their work by `@import.team.pace`, summing `@import.backend.days + @import.frontend.days` in a roll-up note aligns all `2,000` scenarios on the same `team.pace` draws instead of canceling out shared risk.
+- **Shared upstream factors stay correlated:** If `Assumptions.md` exports `~0.7, 1.0, 1.5~ as team.pace` and both `Backend.md` and `Frontend.md` divide their work by `@import.team.pace`, summing `@import.backend.days + @import.frontend.days` in a roll-up note aligns all `2,520` scenarios on the same `team.pace` draws instead of canceling out shared risk.
 - **Cross-note `| drivers` attribution:** Piping a roll-up forecast into `| drivers` traces variance all the way back to the upstream note and export path (`[[Assumptions|team.pace]]`), and renaming `Assumptions.md` updates those links automatically without changing forecast numbers.
 
 ---

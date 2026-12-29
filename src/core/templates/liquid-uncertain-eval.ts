@@ -14,6 +14,7 @@ import {
 	multiplyUncertainNumbers,
 	shiftUncertainTemporal,
 	subtractUncertainTemporals,
+	UNCERTAIN_SCENARIO_COUNT,
 	UncertainBoolean,
 	UncertainDuration,
 	UncertainNumber,
@@ -194,9 +195,9 @@ export function tryEvalUncertainLiquidComparison(
 					? UncertainBoolean.constant(uRhs)
 					: null;
 		if (!lB || !rB) return 'INVALID';
-		const mask = new Uint8Array(2_000);
+		const mask = new Uint8Array(UNCERTAIN_SCENARIO_COUNT);
 		let mc = 0;
-		for (let i = 0; i < 2_000; i++) {
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 			const eq = lB.mask[i] === rB.mask[i];
 			const bit = eq ? 1 : 0;
 			mask[i] = bit;

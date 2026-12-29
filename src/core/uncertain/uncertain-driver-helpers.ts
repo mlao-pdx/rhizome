@@ -1,9 +1,9 @@
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import {
 	hashUncertainSeedTuple,
 	materializeSpecSamples,
 	shuffleFloat64InPlace,
 } from './qmc-shuffle';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainDuration, UncertainNumber } from './uncertain-continuous-drops';
 import { type AnyUncertainDrop, UncertainBoolean } from './uncertain-drops';
 import { UncertainNumericInterval, UncertainTemporalInterval } from './uncertain-interval-drops';

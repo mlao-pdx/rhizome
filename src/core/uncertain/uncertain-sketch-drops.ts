@@ -8,7 +8,7 @@ import {
 	MS_PER_MINUTE,
 	MS_PER_SECOND,
 } from '../search/duration-algebra';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainDuration, UncertainNumber } from './uncertain-continuous-drops';
 import {
 	snapTemporalInstantToInterval,

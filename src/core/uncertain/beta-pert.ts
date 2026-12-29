@@ -1,4 +1,4 @@
-export const UNCERTAIN_SCENARIO_COUNT = 2_000;
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 
 const LN_BETA_TINY = 1e-30;
 const LENTZ_EPS = 1e-14;
@@ -251,7 +251,7 @@ function buildUnitQuantiles(kind: 'uniform' | 'pert_sym'): Readonly<ArrayLike<nu
 	return arr;
 }
 
-/** Frozen-view midpoint quantiles `p_k = (k + 0.5) / 2000` for uniform `[0, 1]`. */
+/** Frozen-view midpoint quantiles `p_k = (k + 0.5) / UNCERTAIN_SCENARIO_COUNT` for uniform `[0, 1]`. */
 export const UNIT_UNIFORM_QUANTILES: Float64Array = buildUnitQuantiles('uniform') as Float64Array;
 
 /** Precomputed midpoint quantiles `I_{p_k}^{-1}(3, 3)` for symmetric `pert90` on `[0, 1]`. */
@@ -260,8 +260,8 @@ export const UNIT_SYMMETRIC_PERT_QUANTILES: Float64Array = buildUnitQuantiles(
 ) as Float64Array;
 
 /**
- * Fills `out` (`length === 2000`) with sorted, optionally wall-clamped scenario quantiles
- * for a calibrated uniform (`v=1, w=1`) or PERT (`v + w = 6`) distribution.
+ * Fills `out` (`length === UNCERTAIN_SCENARIO_COUNT`) with sorted, optionally wall-clamped scenario
+ * quantiles for a calibrated uniform (`v=1, w=1`) or PERT (`v + w = 6`) distribution.
  */
 export function fillSortedRangeQuantiles(
 	trueLow: number,

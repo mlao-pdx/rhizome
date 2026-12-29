@@ -1,5 +1,5 @@
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import { hashDerivedSeedString, SplitMix64 } from './qmc-shuffle';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainNumber } from './uncertain-continuous-drops';
 import { mergeUncertainLeafSources, type UncertainLeafSource } from './uncertain-provenance';
 
@@ -132,13 +132,15 @@ export function divideSampleArraysWithResampling(
 
 /**
  * Total-function `A / B` around zero (§3.4 item 3):
- * - Direct division when all `2,000` scenarios of `B` are non-zero.
- * - `null` (`VACUOUS`) when all `2,000` scenarios of `B` equal `0`.
- * - Deterministic resampling from `Q_valid` into `B[i] === 0` slots when `0 < zeroCount < 2,000`.
+ * - Direct division when all `UNCERTAIN_SCENARIO_COUNT` scenarios of `B` are non-zero.
+ * - `null` (`VACUOUS`) when all `UNCERTAIN_SCENARIO_COUNT` scenarios of `B` equal `0`.
+ * - Deterministic resampling from `Q_valid` into `B[i] === 0` slots when `0 < zeroCount < UNCERTAIN_SCENARIO_COUNT`.
  */
 export function fallbackSampleSalt(samples: Float64Array | null, scalar: number): string {
-	if (!samples) return `c:${String(scalar)}`;
-	return `s:${String(samples[0]!)}:${String(samples[999]!)}:${String(samples[1999]!)}`;
+	if (!samples || samples.length === 0) return `c:${String(scalar)}`;
+	const midIdx = Math.max(0, (samples.length >>> 1) - 1);
+	const lastIdx = samples.length - 1;
+	return `s:${String(samples[0]!)}:${String(samples[midIdx]!)}:${String(samples[lastIdx]!)}`;
 }
 
 export function divideUncertainNumbers(

@@ -4,6 +4,7 @@ import {
 	compareUncertainTemporal,
 	type UncertainCompareBaseOp,
 } from '../uncertain/uncertain-comparisons';
+import { UNCERTAIN_SCENARIO_COUNT } from '../uncertain/uncertain-constants';
 import { UncertainDuration, UncertainNumber } from '../uncertain/uncertain-continuous-drops';
 import { type AnyUncertainDrop, UncertainBoolean } from '../uncertain/uncertain-drops';
 import {
@@ -59,7 +60,7 @@ export function evaluateUncertainPairProbability(
 		rhs.kind === 'number'
 	) {
 		const count = countSpecVsScalarMatches(lhs.spec, op, rhs.value);
-		const prob = count / 2_000;
+		const prob = count / UNCERTAIN_SCENARIO_COUNT;
 		const passed = strictTie ? prob > threshold : prob >= threshold;
 		return { ok: true, passed, matchProbability: prob, uncertainBool: null };
 	}
@@ -77,7 +78,7 @@ export function evaluateUncertainPairProbability(
 		const flippedOp =
 			op === '<' ? '>' : op === '<=' ? '>=' : op === '>' ? '<' : op === '>=' ? '<=' : op;
 		const count = countSpecVsScalarMatches(rhs.spec, flippedOp, lhs.value);
-		const prob = count / 2_000;
+		const prob = count / UNCERTAIN_SCENARIO_COUNT;
 		const passed = strictTie ? prob > threshold : prob >= threshold;
 		return { ok: true, passed, matchProbability: prob, uncertainBool: null };
 	}
@@ -146,9 +147,9 @@ export function evaluateUncertainPairProbability(
 					? UncertainBoolean.constant(rhs.value)
 					: null;
 		if (!lB || !rB) return { ok: false, state: 'INVALID' };
-		const mask = new Uint8Array(2_000);
+		const mask = new Uint8Array(UNCERTAIN_SCENARIO_COUNT);
 		let mc = 0;
-		for (let i = 0; i < 2_000; i++) {
+		for (let i = 0; i < UNCERTAIN_SCENARIO_COUNT; i++) {
 			const eq = lB.mask[i] === rB.mask[i];
 			const bit = (op === '==' ? eq : !eq) ? 1 : 0;
 			mask[i] = bit;

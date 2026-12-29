@@ -54,10 +54,10 @@ function* evalRawBranchCondition(
 
 /**
  * Custom Rhizome `{% if %}` / `{% elsif %}` / `{% else %}` tag:
- * - Preserves 4VL & LiquidJS truthiness on crisp conditions.
- * - Partitions `UncertainBoolean` conditions across `2,000` scenarios, skipping `0%` dead branches,
- *   fast-pathing `100%` certain branches without chrome, and muxing split branches into
- *   `[!uncertain]` callouts (or inline split pills) + muxed scope variables.
+ * - Preserves 4VL and LiquidJS truthiness on crisp conditions.
+ * - Partitions `UncertainBoolean` conditions across `UNCERTAIN_SCENARIO_COUNT` scenarios, skipping
+ *   `0%` dead branches, fast-pathing `100%` certain branches without chrome, and muxing split
+ *   branches into `[!uncertain]` callouts (or inline split pills) + muxed scope variables.
  */
 export class RhizomeIfTag extends Tag {
 	public readonly branches: IfBranch[] = [];

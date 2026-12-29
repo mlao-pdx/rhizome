@@ -5,6 +5,7 @@ export * from './static-uncertain-parser';
 export * from './uncertain-arithmetic';
 export * from './uncertain-clusters';
 export * from './uncertain-comparisons';
+export * from './uncertain-constants';
 export * from './uncertain-continuous-drops';
 export * from './uncertain-driver-helpers';
 export * from './uncertain-drivers';

@@ -4,7 +4,7 @@ import {
 	UncertainNumber,
 	type UncertainNumberFormatDescriptor,
 } from './uncertain-continuous-drops';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import {
 	mergeUncertainLeafSources,
 	UNCERTAIN_DROP_BRAND_SYMBOL,
@@ -12,7 +12,8 @@ import {
 } from './uncertain-provenance';
 
 /**
- * Lifted `N = 2,000`-scenario closed numeric interval distribution `[lowSamples[i], highSamples[i]]`.
+ * Lifted `UNCERTAIN_SCENARIO_COUNT`-scenario closed numeric interval distribution
+ * `[lowSamples[i], highSamples[i]]`.
  */
 export class UncertainNumericInterval extends Drop {
 	public readonly [UNCERTAIN_DROP_BRAND_SYMBOL] = true;

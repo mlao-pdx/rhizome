@@ -17,7 +17,7 @@ import {
 } from '../search/temporal-shift';
 import type { DateInterval } from '../search/types';
 import { formatEpochMsAtGrain, type DisplayGrain } from '../templates/temporal-drop';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainDuration } from './uncertain-continuous-drops';
 import { UncertainTemporalInterval } from './uncertain-interval-drops';
 import { mergeUncertainLeafSources } from './uncertain-provenance';

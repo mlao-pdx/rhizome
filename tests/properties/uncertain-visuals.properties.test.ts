@@ -200,7 +200,11 @@ describe('Uncertain Visuals & Drivers property invariants (Chunk 5.5b)', () => {
 					);
 					const cmpHtml = renderReactiveCmpSpan(
 						new UncertainBoolean({
-							mask: new Uint8Array(UNCERTAIN_SCENARIO_COUNT).fill(1, 0, 1200),
+							mask: new Uint8Array(UNCERTAIN_SCENARIO_COUNT).fill(
+								1,
+								0,
+								Math.round(0.6 * UNCERTAIN_SCENARIO_COUNT),
+							),
 						}),
 					);
 

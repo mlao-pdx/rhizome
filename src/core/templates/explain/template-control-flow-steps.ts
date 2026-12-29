@@ -1,4 +1,5 @@
 import { formatInlineCode } from '@core/search';
+import { UNCERTAIN_SCENARIO_COUNT } from '@core/uncertain';
 import type { Tag, Template } from 'liquidjs';
 import type { QuerySampleMetrics } from '../query-sampler';
 import { formatAstNodeKey } from '../render-limits';
@@ -138,7 +139,7 @@ export function buildControlFlowStepItem(
 		}
 		if (uncertainTele && uncertainTele.length > 0) {
 			return {
-				lead: `**Scenario-muxed branch on ${headerCode}**${defaultBadge} (splits \`2,000\` scenarios across active outcomes):`,
+				lead: `**Scenario-muxed branch on ${headerCode}**${defaultBadge} (splits \`${STEP_NUM_FMT.format(UNCERTAIN_SCENARIO_COUNT)}\` scenarios across active outcomes):`,
 				...(branchItems.length > 0
 					? { blocks: [{ kind: 'ordered-list', items: branchItems }] }
 					: {}),

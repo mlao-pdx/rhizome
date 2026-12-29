@@ -373,12 +373,12 @@ describe('Scenario-wise sort order statistics, bare sort directions, NULLS LAST,
 			},
 		};
 
-		// 3 items * 2,000 scenarios = 6,000 units (within 10,000)
+		// 3 items * UNCERTAIN_SCENARIO_COUNT scenarios (within 10,000)
 		const small = sortFilter.call(fakeThis as never, [u, 5, 2]);
 		expect(small).toHaveLength(3);
-		expect(chargedUnits).toBe(6_000);
+		expect(chargedUnits).toBe(3 * UNCERTAIN_SCENARIO_COUNT);
 
-		// Additional 6 items * 2,000 scenarios = +12,000 units -> exceeds 10,000 limit
+		// Additional 6 items * UNCERTAIN_SCENARIO_COUNT scenarios -> exceeds 10,000 limit
 		expect(() => sortFilter.call(fakeThis as never, [u, 1, 2, 3, 4, 5])).toThrow(
 			/memory alloc limit exceeded/,
 		);

@@ -7,7 +7,7 @@ import {
 } from '../search/duration-algebra';
 import { DurationDrop } from '../templates/duration-drop';
 import { TemporalDrop } from '../templates/temporal-drop';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { buildDurationSpanFromScalar, UncertainDuration } from './uncertain-continuous-drops';
 import { UncertainNumericInterval } from './uncertain-numeric-interval-drop';
 import {
@@ -22,7 +22,8 @@ import { snapTemporalInstantToInterval } from './uncertain-temporal-ops';
 export { snapTemporalInstantToInterval, UncertainNumericInterval };
 
 /**
- * Lifted `N = 2,000`-scenario half-open temporal window distribution `[startMs[i], endMs[i])`.
+ * Lifted `UNCERTAIN_SCENARIO_COUNT`-scenario half-open temporal window distribution
+ * `[startMs[i], endMs[i])`.
  */
 export class UncertainTemporalInterval extends Drop {
 	public readonly [UNCERTAIN_DROP_BRAND_SYMBOL] = true;

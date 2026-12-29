@@ -34,7 +34,7 @@ export function buildDurationSpanFromScalar(val: number, grain: DurationGrain): 
 }
 
 /**
- * Lifted `N = 2,000`-scenario signed timespan distribution (`day` or `ms` scalar samples).
+ * Lifted `UNCERTAIN_SCENARIO_COUNT`-scenario signed timespan distribution (`day` or `ms` scalar samples).
  */
 export class UncertainDuration extends Drop {
 	public readonly [UNCERTAIN_DROP_BRAND_SYMBOL] = true;

@@ -1,7 +1,6 @@
 import { Drop } from 'liquidjs';
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../search/duration-algebra';
 import type { Truth4VL } from '../search/epistemic-4vl';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import {
 	formatUncertainSeedKey,
 	hashUncertainSeedTuple,
@@ -9,6 +8,7 @@ import {
 	materializeSpecSamples,
 	type UncertainSeedTuple,
 } from './qmc-shuffle';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainDuration, UncertainNumber } from './uncertain-continuous-drops';
 import {
 	snapTemporalInstantToInterval,
@@ -26,10 +26,11 @@ import type { UncertainSpec } from './uncertain-spec';
 export { UncertainDuration, UncertainNumber, UncertainNumericInterval, UncertainTemporalInterval };
 
 /**
- * Lifted `N = 2,000`-scenario boolean outcome Drop carrying a `Uint8Array(2000)` bitmask,
- * 4-bucket geometric breakdown (`{ match, earlyOnly, lateOnly, spansBoth }` summing to `1.0`),
- * `tieBreakStrict` parity flag (toggled by `not` / `!=` so `eval4VL(not expr) === not4VL(eval4VL(expr))`
- * across all `2,001` match counts `0..2000`), and leaf provenance.
+ * Lifted `UNCERTAIN_SCENARIO_COUNT`-scenario boolean outcome Drop carrying a
+ * `Uint8Array(UNCERTAIN_SCENARIO_COUNT)` bitmask, 4-bucket geometric breakdown
+ * (`{ match, earlyOnly, lateOnly, spansBoth }` summing to `1.0`), `tieBreakStrict` parity flag
+ * (toggled by `not` / `!=` so `eval4VL(not expr) === not4VL(eval4VL(expr))` across all
+ * `UNCERTAIN_SCENARIO_COUNT + 1` match counts `0..UNCERTAIN_SCENARIO_COUNT`), and leaf provenance.
  */
 export class UncertainBoolean extends Drop {
 	public readonly [UNCERTAIN_DROP_BRAND_SYMBOL] = true;
@@ -129,9 +130,9 @@ export class UncertainBoolean extends Drop {
 	}
 
 	/**
-	 * Collapses a bare `UncertainBoolean` at `>= 50%` (`matchCount >= 1000`, or `> 1000` when
-	 * `tieBreakStrict` is odd under `not`), preserving `eval4VL(not expr) === not4VL(eval4VL(expr))`
-	 * across all `2,001` counts `0..2000`.
+	 * Collapses a bare `UncertainBoolean` at `>= 50%` (`matchCount >= UNCERTAIN_SCENARIO_COUNT / 2`,
+	 * or `>` when `tieBreakStrict` is odd under `not`), preserving
+	 * `eval4VL(not expr) === not4VL(eval4VL(expr))` across all `0..UNCERTAIN_SCENARIO_COUNT` counts.
 	 */
 	public collapseTo4VL(): Truth4VL {
 		const half = UNCERTAIN_SCENARIO_COUNT >>> 1;
@@ -140,7 +141,10 @@ export class UncertainBoolean extends Drop {
 	}
 
 	public isBorderline(): boolean {
-		return this.matchCount >= 800 && this.matchCount <= 1_200;
+		return (
+			this.matchCount * 5 >= UNCERTAIN_SCENARIO_COUNT * 2 &&
+			this.matchCount * 5 <= UNCERTAIN_SCENARIO_COUNT * 3
+		);
 	}
 
 	public not(): UncertainBoolean {
@@ -233,8 +237,8 @@ export interface InflateSpecOptions {
 }
 
 /**
- * Inflates an `UncertainSpec` into its corresponding `2,000`-scenario Uncertain Drop
- * using `seedTuple` and attaches a single-leaf provenance descriptor.
+ * Inflates an `UncertainSpec` into its corresponding `UNCERTAIN_SCENARIO_COUNT`-scenario
+ * Uncertain Drop using `seedTuple` and attaches a single-leaf provenance descriptor.
  */
 export function inflateUncertainSpec(
 	spec: UncertainSpec,

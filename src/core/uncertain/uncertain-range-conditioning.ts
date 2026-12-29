@@ -1,7 +1,7 @@
 import type { CalendarShiftMemo } from '../search/temporal-shift';
 import type { DateInterval } from '../search/types';
-import { UNCERTAIN_SCENARIO_COUNT } from './beta-pert';
 import { hashDerivedSeedString, shuffleParallelFloat64InPlace } from './qmc-shuffle';
+import { UNCERTAIN_SCENARIO_COUNT } from './uncertain-constants';
 import { UncertainNumber } from './uncertain-continuous-drops';
 import { UncertainNumericInterval, UncertainTemporalInterval } from './uncertain-interval-drops';
 import { mergeUncertainLeafSources, type UncertainLeafSource } from './uncertain-provenance';

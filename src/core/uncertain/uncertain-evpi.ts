@@ -135,7 +135,8 @@ function buildTieSafePartitionEnds(
 /**
  * Single-loop Strong-Oakley partitioned Expected Value of Partial Perfect Information (`EVPPI_j`)
  * clamped to `[0, summary.evpiScalar]`, using exact 2-way conditioning for boolean drivers and
- * tie-safe 20-quantile bins (`100` scenarios/bin at `N = 2,000`) for continuous drivers.
+ * tie-safe 20-quantile bins (`126` scenarios/bin at `UNCERTAIN_SCENARIO_COUNT = 2,520`) for
+ * continuous drivers.
  */
 export function computeDriverEvppiScalar(params: {
 	readonly driverVec: Float64Array;
