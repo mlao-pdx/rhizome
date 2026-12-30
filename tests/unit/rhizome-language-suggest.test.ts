@@ -272,4 +272,38 @@ describe('RhizomeLanguageSuggest adapter, priority order, and stateless Tab hops
 			'```rhizome\n{{ hist | estimate | default: ~10, ',
 		);
 	});
+
+	it('resolves multi-line {% rhizome %} pipelines and re-triggers value suggestions after selecting an option key', async () => {
+		const triggerSpy = vi.fn();
+		const app = new MockApp() as unknown as App;
+		(app as unknown as { workspace: unknown }).workspace = {
+			editorSuggest: { trigger: triggerSpy },
+		};
+
+		const suggest = new RhizomeLanguageSuggest(app);
+		const file = createFakeTFile('Notes/Script.md');
+
+		// Multi-line `{% rhizome %}` statement with cursor before following option line
+		const { fake, cursor } = createEditorAtCaret(
+			'```rhizome\n{% rhizome\n  echo series\n    | plot:\n      ^,\n      title: "Pace"\n%}\n```',
+		);
+		const trig = suggest.onTrigger(cursor, fake.editor, file);
+		expect(trig).not.toBeNull();
+		const ctx: EditorSuggestContext = {
+			editor: fake.editor,
+			file,
+			start: trig!.start,
+			end: trig!.end,
+			query: trig!.query,
+		};
+		suggest.context = ctx;
+		const items = suggest.getSuggestions(ctx);
+		expect(items.map((i) => i.candidate.label)).toEqual(['x:', 'y:', 'target:', 'explain:']);
+
+		// Selecting `explain:` inserts `explain: ` and schedules a follow-up trigger for its boolean values
+		const explainItem = items.find((i) => i.candidate.label === 'explain:')!;
+		suggest.selectSuggestion(explainItem, {} as KeyboardEvent);
+		await Promise.resolve();
+		expect(triggerSpy).toHaveBeenCalledTimes(1);
+	});
 });

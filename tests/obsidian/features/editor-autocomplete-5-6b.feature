@@ -99,3 +99,37 @@ Feature: Stage 5.6b CompletionRegistry, RhizomeLanguageSuggest static grammar, a
       And I type "dim" in the active editor
       Then the active suggestion popup should list "muted"
       And the active suggestion popup should list "Theme text (alias: dimmed)"
+
+  Rule: Filter and argument colons inside multi-line {% rhizome %} scripts trigger options, value hints, and bidirectional deduplication
+    Scenario: Typing colon after a filter and selecting an option opens starter hints, and middle-slot completion excludes following options
+      Given a note "Test/RhizomeScriptArgs56b.md" with content:
+        """
+        ```rhizome
+        {% rhizome
+          echo series
+            | plot
+          echo series
+            | plot:
+              x: .step,
+              ,
+              title: "Pace"
+        %}
+        ```
+        """
+      And I open "Test/RhizomeScriptArgs56b.md" in "Source" mode
+      When I place the cursor at line 3 column 10
+      And I type ":" in the active editor
+      Then the active suggestion popup should list "x:"
+      And the active suggestion popup should list "title:"
+      And the active suggestion popup should list "explain:"
+      When I type "ti" in the active editor
+      And I press "Enter"
+      Then the active suggestion popup should list "Text string"
+      When I press "Enter"
+      And I type "Pace" in the active editor
+      Then the active editor text should contain "| plot: title: \"Pace\""
+      When I place the cursor at line 7 column 6
+      And I type "t" in the active editor
+      Then the active suggestion popup should list "target:"
+      And the active suggestion popup should not list "title:"
+      And the active suggestion popup should not list "x:"

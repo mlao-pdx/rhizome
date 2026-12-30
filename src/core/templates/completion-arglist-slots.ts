@@ -2,6 +2,7 @@ import { filterAndSortCandidates } from './completion-block-context';
 import type { LanguageCompletionCandidate, LanguageCompletionResult } from './completion-engine';
 import { buildEnumResult } from './completion-enum-slots';
 import type { AsBindingRule, CompletionFilterMeta, CompletionTagMeta } from './completion-registry';
+import { buildOpenEndedValueHintResult } from './completion-value-hints';
 
 export interface ArgListConstructSpec {
 	readonly kind: 'tag' | 'filter';
@@ -132,6 +133,16 @@ export function resolveArgListSlotCompletion(
 	}
 
 	const isNamed = activeSeg.namedKey !== null;
+	const trimmedActiveSeg = activeSeg.raw.trimStart();
+	const afterSegments = scanTopLevelArgSegments(spec.textAfterCursor);
+	for (let j = 0; j < afterSegments.length; j++) {
+		const afterSeg = afterSegments[j]!;
+		if (afterSeg.namedKey === null) continue;
+		if (j > 0 || trimmedActiveSeg.length === 0 || /^[\s,]/.test(spec.textAfterCursor)) {
+			usedNamedKeys.add(afterSeg.namedKey);
+		}
+	}
+
 	const exprInSeg = isNamed ? activeSeg.raw.slice(activeSeg.colonIndex + 1) : activeSeg.raw;
 	const exprStartInArg = activeSeg.start + (isNamed ? activeSeg.colonIndex + 1 : 0);
 
@@ -146,6 +157,16 @@ export function resolveArgListSlotCompletion(
 	if (enums && (exprInSeg.trim().length === 0 || !/\s+$/.test(exprInSeg.trimStart()))) {
 		const res = buildEnumResult(enums, exprInSeg, exprStartInArg, spec);
 		if (res) return res;
+	}
+
+	if (isNamed) {
+		const openHint = buildOpenEndedValueHintResult(
+			activeSeg.namedKey,
+			positionalIndex,
+			exprInSeg,
+			spec,
+		);
+		if (openHint) return openHint;
 	}
 
 	const trailingWordMatch = /^([\s\S]*?\S)\s+([a-zA-Z]*)$/.exec(exprInSeg);
@@ -209,16 +230,16 @@ export function resolveArgListSlotCompletion(
 	}
 
 	if (!isNamed) {
-		const trimmedSeg = activeSeg.raw.trimStart();
+		const trimmedSeg = trimmedActiveSeg;
 		if (/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(trimmedSeg) || trimmedSeg.length === 0) {
 			const allowAtZero =
 				spec.kind === 'tag'
 					? spec.meta.name === 'prompt'
 					: !STRICT_POSITIONAL_FIRST_FILTERS.has(spec.meta.name);
 			if (segments.length > 1 || allowAtZero) {
-				const keyStart = spec.toDocOffset(
-					activeSeg.start + (activeSeg.raw.length - trimmedSeg.length),
-				);
+				const leadWs = activeSeg.raw.length - trimmedSeg.length;
+				const keyStart = spec.toDocOffset(activeSeg.start + leadWs);
+				const leadSpace = leadWs === 0 ? ' ' : '';
 				const repeatable =
 					spec.kind === 'filter' && 'repeatableNamedOptions' in spec.meta
 						? spec.meta.repeatableNamedOptions
@@ -231,7 +252,7 @@ export function resolveArgListSlotCompletion(
 						detail: `${spec.meta.name} rollup reducer`,
 						categoryBadge: 'Option',
 						icon: 'sliders-horizontal',
-						insertText: `${opt}: `,
+						insertText: `${leadSpace}${opt}: `,
 						sortOrder: idx++,
 					});
 				}
@@ -242,7 +263,7 @@ export function resolveArgListSlotCompletion(
 							detail: `${spec.meta.name} option`,
 							categoryBadge: 'Option',
 							icon: 'sliders-horizontal',
-							insertText: `${opt}: `,
+							insertText: `${leadSpace}${opt}: `,
 							sortOrder: idx++,
 						});
 					}
@@ -250,7 +271,10 @@ export function resolveArgListSlotCompletion(
 				const rankedOpts = filterAndSortCandidates(optionCandidates, trimmedSeg);
 				if (
 					rankedOpts.length > 0 &&
-					(segments.length > 1 || trimmedSeg.length > 0 || spec.meta.name === 'prompt')
+					(spec.kind === 'filter' ||
+						segments.length > 1 ||
+						trimmedSeg.length > 0 ||
+						spec.meta.name === 'prompt')
 				) {
 					return {
 						slotKind: 'arg-option-key',
@@ -262,6 +286,16 @@ export function resolveArgListSlotCompletion(
 						candidates: rankedOpts,
 					};
 				}
+			}
+
+			if (spec.kind === 'filter' && segments.length === 1 && trimmedSeg.length === 0) {
+				const posHint = buildOpenEndedValueHintResult(
+					null,
+					positionalIndex,
+					activeSeg.raw,
+					spec,
+				);
+				if (posHint) return posHint;
 			}
 		}
 	}

@@ -58,11 +58,13 @@ export function buildEnumResult(
 	const replaceTo =
 		spec.cursorDocOffset + (hasQuote && spec.textAfterCursor.startsWith(qChar) ? 1 : 0);
 
+	const lead = relElemStart === 0 && !valSlice.trimStart().startsWith('[') ? ' ' : '';
 	const candidates: LanguageCompletionCandidate[] = enums.map((entry, idx) => {
-		const formatted = entry.unquoted ? entry.value : `${qChar}${entry.value}${qChar}`;
+		const rawVal = entry.unquoted ? entry.value : `${qChar}${entry.value}${qChar}`;
+		const formatted = `${lead}${rawVal}`;
 		const cursorOffsetInInsert =
 			entry.value === '//'
-				? 1
+				? lead.length + 1
 				: entry.value === '#Heading' ||
 					  entry.value === '^block-id' ||
 					  entry.value === '```lang' ||

@@ -110,6 +110,8 @@ export function resolveLanguageZoneCompletionAt(
 			folderRole,
 			blockSource,
 			blockBodyFrom: 0,
+			scriptBodyFrom: resolved.scriptBodyFrom - base,
+			scriptBodyTo: resolved.scriptBodyTo - base,
 			activeSlice: resolved.lineSlice,
 			activeSliceFrom: resolved.lineStartOffset - base,
 			hasUncertainProperty,

@@ -1,6 +1,6 @@
 import { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import type { LanguageCompletionCandidate } from '@core/templates';
+import type { LanguageCompletionCandidate, LanguageCompletionResult } from '@core/templates';
 import {
 	type App,
 	type Editor,
@@ -25,6 +25,7 @@ import {
  */
 export interface RhizomeLanguageSuggestion {
 	readonly candidate: LanguageCompletionCandidate;
+	readonly slotKind: LanguageCompletionResult['slotKind'];
 	readonly replaceFrom: EditorPosition;
 	readonly replaceTo: EditorPosition;
 	readonly isTableRow: boolean;
@@ -228,6 +229,7 @@ export class RhizomeLanguageSuggest extends EditorSuggest<RhizomeLanguageSuggest
 			scored.push({
 				item: {
 					candidate,
+					slotKind: active.result.slotKind,
 					replaceFrom,
 					replaceTo,
 					isTableRow: active.isTableRow,
@@ -297,5 +299,21 @@ export class RhizomeLanguageSuggest extends EditorSuggest<RhizomeLanguageSuggest
 		this.close();
 		this.context = null;
 		ctx.editor.setCursor({ line: targetLine, ch: targetCh });
+
+		if (value.slotKind === 'arg-option-key') {
+			const suggestMgr = (
+				this.app.workspace as unknown as {
+					editorSuggest?: {
+						trigger?: (editor: Editor, file: TFile | null, allowEmpty: boolean) => void;
+					};
+				}
+			).editorSuggest;
+			if (suggestMgr?.trigger) {
+				const { editor, file } = ctx;
+				queueMicrotask(() => {
+					suggestMgr.trigger?.(editor, file, true);
+				});
+			}
+		}
 	}
 }

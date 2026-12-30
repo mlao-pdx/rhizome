@@ -21,6 +21,54 @@ export interface ExprSliceCompletionContext {
 	readonly hasUncertainProperty?: ((propertyName: string) => boolean) | undefined;
 }
 
+function sliceRemainingFilterArgList(afterText: string): string {
+	let quote: '"' | "'" | null = null;
+	let inTilde = false;
+	let paren = 0;
+	let bracket = 0;
+	let brace = 0;
+	for (let i = 0; i < afterText.length; i++) {
+		const ch = afterText[i]!;
+		if (quote !== null) {
+			if (ch === '\\') i++;
+			else if (ch === quote) quote = null;
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			continue;
+		}
+		if (ch === '~') {
+			inTilde = !inTilde;
+			continue;
+		}
+		if (inTilde) continue;
+		if (ch === '(') paren++;
+		else if (ch === ')') {
+			if (paren === 0) return afterText.slice(0, i);
+			paren--;
+		} else if (ch === '[') bracket++;
+		else if (ch === ']') {
+			if (bracket === 0) return afterText.slice(0, i);
+			bracket--;
+		} else if (ch === '{') brace++;
+		else if (ch === '}') {
+			if (brace === 0) return afterText.slice(0, i);
+			brace--;
+		} else if (
+			paren === 0 &&
+			bracket === 0 &&
+			brace === 0 &&
+			ch === '|' &&
+			afterText[i + 1] !== '|' &&
+			afterText[i - 1] !== '|'
+		) {
+			return afterText.slice(0, i);
+		}
+	}
+	return afterText;
+}
+
 /**
  * Resolves expression-level static grammar and Category 4 follow-up completions.
  */
@@ -33,6 +81,7 @@ export function resolveExpressionSliceCompletions(
 		ctx.isTableRow,
 	);
 	const text = unescaped.text;
+	const unescapedAfter = unescapeTablePipes(ctx.rawAfterCursor, 0, ctx.isTableRow).text;
 	const scan = scanExprPipelineState(text);
 	const reg = getCompletionRegistry();
 
@@ -56,7 +105,7 @@ export function resolveExpressionSliceCompletions(
 					kind: 'filter',
 					meta: filterMeta,
 					argTextBeforeCursor: filterArgMatch[3]!,
-					textAfterCursor: ctx.rawAfterCursor,
+					textAfterCursor: sliceRemainingFilterArgList(unescapedAfter),
 					toDocOffset: (rel) => unescaped.toDocOffset(argStartInSlice + rel),
 					cursorDocOffset: ctx.cursorDocOffset,
 				});

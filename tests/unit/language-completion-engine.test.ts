@@ -669,3 +669,201 @@ describe('Code review regressions: ReDoS, prototype safety, script context, fenc
 		]);
 	});
 });
+
+describe('Filter/argument colon triggers, open-ended starter hints, multi-line {% rhizome %}, and bidirectional ArgList deduplication', () => {
+	it('triggers option lists immediately on filter colon (with leading space when needed) and starter hints on positional-arg filters', () => {
+		const rightAfterColon = completeAtCaret(
+			'```rhizome\n{{ series | plot:^ }}\n```',
+			'template-outer',
+		);
+		expect(rightAfterColon?.candidates.map((c) => c.label)).toEqual([
+			'x:',
+			'y:',
+			'title:',
+			'target:',
+			'explain:',
+		]);
+		expect(rightAfterColon?.candidates[0]?.insertText).toBe(' x: ');
+
+		const tightPrefixAfterColon = completeAtCaret(
+			'```rhizome\n{{ series | plot:ti^ }}\n```',
+			'template-outer',
+		);
+		expect(tightPrefixAfterColon?.candidates[0]?.insertText).toBe(' title: ');
+
+		const afterColonSpace = completeAtCaret(
+			'```rhizome\n{{ series | plot: ^ }}\n```',
+			'template-outer',
+		);
+		expect(afterColonSpace?.candidates.map((c) => c.label)).toEqual([
+			'x:',
+			'y:',
+			'title:',
+			'target:',
+			'explain:',
+		]);
+		expect(afterColonSpace?.candidates[0]?.insertText).toBe('x: ');
+
+		// Multi-line {% rhizome ... %} continuation lines (`| plot:` and indented newline)
+		const scriptPipeLine = completeAtCaret(
+			'```rhizome\n{% rhizome\n  echo series\n    | plot:^\n%}\n```',
+			'rhizome-script',
+		);
+		expect(scriptPipeLine?.candidates.map((c) => c.label)).toEqual([
+			'x:',
+			'y:',
+			'title:',
+			'target:',
+			'explain:',
+		]);
+
+		const scriptIndentedLine = completeAtCaret(
+			'```rhizome\n{% rhizome\n  echo series\n    | plot:\n      ^\n%}\n```',
+			'rhizome-script',
+		);
+		expect(scriptIndentedLine?.candidates.map((c) => c.label)).toEqual([
+			'x:',
+			'y:',
+			'title:',
+			'target:',
+			'explain:',
+		]);
+
+		// Positional-only / positional-first filter starter hints on `:`
+		const roundHint = completeAtCaret('```rhizome\n{{ num | round:^ }}\n```', 'template-outer');
+		expect(roundHint?.candidates[0]?.insertText).toBe(' 1');
+		expect(roundHint?.candidates[0]?.detail?.toLowerCase()).toContain('integer');
+
+		const appendHint = completeAtCaret(
+			'```rhizome\n{{ title | append:^ }}\n```',
+			'template-outer',
+		);
+		expect(appendHint?.candidates[0]?.insertText).toBe(' ""');
+		expect(appendHint?.candidates[0]?.cursorOffsetInInsert).toBe(2);
+	});
+
+	it('triggers closed enums (with leading space when tight) and typed starter values after open-ended argument colons', () => {
+		const tightEnum = completeAtCaret(
+			'```rhizome\n{{ "hi" | highlight: color:^ }}\n```',
+			'template-outer',
+		);
+		expect(tightEnum?.candidates[0]?.insertText).toBe(' "red"');
+
+		const spacedEnum = completeAtCaret(
+			'```rhizome\n{{ "hi" | highlight: color: ^ }}\n```',
+			'template-outer',
+		);
+		expect(spacedEnum?.candidates[0]?.insertText).toBe('"red"');
+
+		// Open-ended text option (`title:`)
+		const tightStr = completeAtCaret(
+			'```rhizome\n{{ series | plot: title:^ }}\n```',
+			'template-outer',
+		);
+		expect(tightStr?.candidates[0]?.insertText).toBe(' ""');
+		expect(tightStr?.candidates[0]?.cursorOffsetInInsert).toBe(2);
+		expect(tightStr?.candidates[0]?.detail?.toLowerCase()).toContain('text');
+
+		const spacedStr = completeAtCaret(
+			'```rhizome\n{{ series | plot: title: ^ }}\n```',
+			'template-outer',
+		);
+		expect(spacedStr?.candidates[0]?.insertText).toBe('""');
+		expect(spacedStr?.candidates[0]?.cursorOffsetInInsert).toBe(1);
+
+		// Open-ended numeric / integer options (`drivers: top:`, `icon: size:`)
+		const topNum = completeAtCaret(
+			'```rhizome\n{{ items | drivers: top:^ }}\n```',
+			'template-outer',
+		);
+		expect(topNum?.candidates[0]?.insertText).toBe(' 5');
+		expect(topNum?.candidates[0]?.detail?.toLowerCase()).toContain('integer');
+
+		// Open-ended temporal / timezone options (`query q, cutoff:`, `prompt date:`, `date: ..., tz:`)
+		const cutoffDate = completeAtCaret(
+			'```rhizome\n{% query q, cutoff:^ %}\n```',
+			'template-outer',
+		);
+		expect(cutoffDate?.candidates.map((c) => c.label)).toContain('@today');
+
+		const promptDate = completeAtCaret(
+			'```rhizome\n{% prompt date:^ %}\n```',
+			'template-outer',
+		);
+		expect(promptDate?.candidates[0]?.insertText).toBe(' @today');
+
+		const tzHint = completeAtCaret(
+			'```rhizome\n{{ d | date: "iso", tz:^ }}\n```',
+			'template-outer',
+		);
+		expect(tzHint?.candidates.map((c) => c.label)).toContain('@tz');
+
+		// Open-ended field/expression option (`plot: x:`)
+		const exprHint = completeAtCaret(
+			'```rhizome\n{{ series | plot: x:^ }}\n```',
+			'template-outer',
+		);
+		expect(exprHint?.candidates[0]?.insertText).toBe(' .');
+	});
+
+	it('excludes existing named arguments both before and after the cursor without bleeding across downstream filter stages', () => {
+		const beforeComma = completeAtCaret(
+			'```rhizome\n{{ series | plot: ^, title: "Pace" }}\n```',
+			'template-outer',
+		);
+		expect(beforeComma?.candidates.map((c) => c.label)).toEqual([
+			'x:',
+			'y:',
+			'target:',
+			'explain:',
+		]);
+
+		const typedPrefixBeforeExisting = completeAtCaret(
+			'```rhizome\n{{ series | plot: t^, title: "Pace" }}\n```',
+			'template-outer',
+		);
+		expect(typedPrefixBeforeExisting?.candidates.map((c) => c.label)).toEqual(['target:']);
+
+		const middleSlot = completeAtCaret(
+			'```rhizome\n{{ series | plot: x: .step, ^, title: "Pace" }}\n```',
+			'template-outer',
+		);
+		expect(middleSlot?.candidates.map((c) => c.label)).toEqual(['y:', 'target:', 'explain:']);
+
+		const withoutCommaYet = completeAtCaret(
+			'```rhizome\n{{ series | plot: ^ title: "Pace" }}\n```',
+			'template-outer',
+		);
+		expect(withoutCommaYet?.candidates.map((c) => c.label)).toEqual([
+			'x:',
+			'y:',
+			'target:',
+			'explain:',
+		]);
+
+		// Multi-line {% rhizome ... %} middle slot between preceding and following arguments
+		const multiLineScriptMiddle = completeAtCaret(
+			'```rhizome\n{% rhizome\n  echo series\n    | plot:\n      x: .step,\n      ^,\n      title: "Pace"\n%}\n```',
+			'rhizome-script',
+		);
+		expect(multiLineScriptMiddle?.candidates.map((c) => c.label)).toEqual([
+			'y:',
+			'target:',
+			'explain:',
+		]);
+
+		// Repeatable reducers (`sum:` on `group`) remain available even when present after cursor
+		const repeatableReducer = completeAtCaret(
+			'```rhizome\n{{ items | group: .kind, ^, sum: .words as total }}\n```',
+			'template-outer',
+		);
+		expect(repeatableReducer?.candidates.map((c) => c.label)).toContain('sum:');
+
+		// Downstream pipeline stage options do NOT suppress upstream stage options
+		const downstreamIsolated = completeAtCaret(
+			'```rhizome\n{{ items | drivers: t^ | plot: title: "Pace" }}\n```',
+			'template-outer',
+		);
+		expect(downstreamIsolated?.candidates.map((c) => c.label)).toEqual(['top:', 'title:']);
+	});
+});

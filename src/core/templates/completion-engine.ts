@@ -11,6 +11,10 @@ import {
 	type CompletionZoneKind,
 	getCompletionRegistry,
 } from './completion-registry';
+import {
+	locateEnclosingScriptBody,
+	resolveEnclosingScriptStatement,
+} from './completion-script-statement';
 
 export { resolveAuthoringFolderRole };
 
@@ -82,6 +86,8 @@ export interface LanguageCompletionInput {
 	readonly folderRole?: AuthoringFolderRole | undefined;
 	readonly blockSource?: string | undefined;
 	readonly blockBodyFrom?: number | undefined;
+	readonly scriptBodyFrom?: number | undefined;
+	readonly scriptBodyTo?: number | undefined;
 	readonly activeSlice?: string | undefined;
 	readonly activeSliceFrom?: number | undefined;
 	readonly fenceInfoText?: string | undefined;
@@ -231,14 +237,38 @@ export function resolveStaticLanguageCompletions(
 	}
 
 	if (input.zone === 'rhizome-script') {
-		const sliceStart = input.activeSliceFrom ?? 0;
-		const slice = input.activeSlice ?? '';
+		const cursorInBlock = Math.max(0, input.cursorOffset - blockBodyFrom);
+		const scriptBounds =
+			input.scriptBodyFrom !== undefined && input.scriptBodyTo !== undefined
+				? {
+						start: Math.max(0, input.scriptBodyFrom - blockBodyFrom),
+						end: Math.max(0, input.scriptBodyTo - blockBodyFrom),
+					}
+				: blockSource.length > 0
+					? locateEnclosingScriptBody(blockSource, cursorInBlock)
+					: null;
+
+		let sliceStart = input.activeSliceFrom ?? 0;
+		let slice = input.activeSlice ?? '';
+		let isContinuationLine = false;
+		if (scriptBounds) {
+			const resolvedStmt = resolveEnclosingScriptStatement(
+				blockSource,
+				scriptBounds.start,
+				scriptBounds.end,
+				cursorInBlock,
+			);
+			sliceStart = blockBodyFrom + resolvedStmt.sliceStartInBlock;
+			slice = resolvedStmt.slice;
+			isContinuationLine = resolvedStmt.isContinuationLine;
+		}
+
 		const rel = Math.max(0, Math.min(slice.length, input.cursorOffset - sliceStart));
 		const before = slice.slice(0, rel);
 		const after = slice.slice(rel);
-		if (/^\s*#/.test(before)) return null;
+		if (!isContinuationLine && /^\s*#/.test(before)) return null;
 
-		const stmtSlot = /^(\s*)([a-zA-Z0-9_-]*)$/.exec(before);
+		const stmtSlot = !isContinuationLine ? /^(\s*)([a-zA-Z0-9_-]*)$/.exec(before) : null;
 		if (stmtSlot) {
 			return buildTagNameCompletions(
 				stmtSlot[2]!,
