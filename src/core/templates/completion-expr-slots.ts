@@ -1,13 +1,17 @@
 import { resolveArgListSlotCompletion } from './completion-arglist-slots';
 import { filterAndSortCandidates } from './completion-block-context';
+import type { LanguageCatalogProvider, LocalCodeBlockSymbols } from './completion-catalog-types';
 import type { LanguageCompletionCandidate, LanguageCompletionResult } from './completion-engine';
+import { resolveDynamicExprSymbolOrTagCompletion } from './completion-expr-symbol-slots';
+import { resolveFilterArgCatalogCompletion } from './completion-filter-and-expr-catalogs';
 import {
 	resolveDotPathCompletion,
 	scanExprPipelineState,
 	unescapeTablePipes,
 } from './completion-pipeline-scan';
-import { resolveScalarAndQuerySlots } from './completion-scalar-slots';
+import { resolveExpressionPropertyOrClassifierSlot } from './completion-property-and-classifier';
 import { type CompletionZoneKind, getCompletionRegistry } from './completion-registry';
+import { resolveScalarAndQuerySlots } from './completion-scalar-slots';
 
 export interface ExprSliceCompletionContext {
 	readonly zone: 'query-body' | 'template-outer' | 'rhizome-script' | 'inline-lozenge';
@@ -19,6 +23,8 @@ export interface ExprSliceCompletionContext {
 	readonly inForLoop: boolean;
 	readonly inExportStatement: boolean;
 	readonly hasUncertainProperty?: ((propertyName: string) => boolean) | undefined;
+	readonly catalog?: LanguageCatalogProvider | undefined;
+	readonly getLocalSymbols?: (() => LocalCodeBlockSymbols | null) | undefined;
 }
 
 function sliceRemainingFilterArgList(afterText: string): string {
@@ -86,12 +92,7 @@ export function resolveExpressionSliceCompletions(
 	const reg = getCompletionRegistry();
 
 	// 1. Filter `<ArgList>` (`| filterName: ...`) vs filter-name slot (`| <prefix>`)
-	if (
-		ctx.zone !== 'query-body' &&
-		!scan.inQuote &&
-		!scan.inTilde &&
-		scan.activePipeIndex !== -1
-	) {
+	if (ctx.zone !== 'query-body' && !scan.inTilde && scan.activePipeIndex !== -1) {
 		const afterPipe = text.slice(scan.activePipeIndex + 1);
 		const filterArgMatch = /^(\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*:)(.*)$/s.exec(afterPipe);
 		if (filterArgMatch) {
@@ -99,19 +100,30 @@ export function resolveExpressionSliceCompletions(
 			const filterMeta = Object.hasOwn(reg.filters, filterName)
 				? reg.filters[filterName]
 				: undefined;
+			const argStartInSlice = scan.activePipeIndex + 1 + filterArgMatch[1]!.length;
+			const remainingAfter = sliceRemainingFilterArgList(unescapedAfter);
+			const filterCatRes = resolveFilterArgCatalogCompletion({
+				filterName,
+				beforeActivePipe: text.slice(0, scan.activePipeIndex),
+				argTextBeforeCursor: filterArgMatch[3]!,
+				textAfterCursor: remainingAfter,
+				toDocOffset: (rel) => unescaped.toDocOffset(argStartInSlice + rel),
+				cursorDocOffset: ctx.cursorDocOffset,
+				catalog: ctx.catalog,
+			});
+			if (filterCatRes) return filterCatRes;
 			if (filterMeta) {
-				const argStartInSlice = scan.activePipeIndex + 1 + filterArgMatch[1]!.length;
 				const argResult = resolveArgListSlotCompletion({
 					kind: 'filter',
 					meta: filterMeta,
 					argTextBeforeCursor: filterArgMatch[3]!,
-					textAfterCursor: sliceRemainingFilterArgList(unescapedAfter),
+					textAfterCursor: remainingAfter,
 					toDocOffset: (rel) => unescaped.toDocOffset(argStartInSlice + rel),
 					cursorDocOffset: ctx.cursorDocOffset,
 				});
 				if (argResult) return argResult;
 			}
-		} else if (/^\s*[a-zA-Z0-9_-]*$/.test(afterPipe)) {
+		} else if (!scan.inQuote && /^\s*[a-zA-Z0-9_-]*$/.test(afterPipe)) {
 			const trimmed = afterPipe.trimStart();
 			const startIdx = scan.activePipeIndex + 1 + (afterPipe.length - trimmed.length);
 			const triggerFrom = unescaped.toDocOffset(startIdx);
@@ -175,7 +187,30 @@ export function resolveExpressionSliceCompletions(
 		}
 	}
 
-	if (scan.inQuote) return null;
+	const propOrClassifierRes = resolveExpressionPropertyOrClassifierSlot(
+		text,
+		unescapedAfter,
+		scan.inQuote,
+		scan.inTilde,
+		unescaped.toDocOffset,
+		ctx.cursorDocOffset,
+		ctx.catalog,
+	);
+	if (propOrClassifierRes) return propOrClassifierRes;
+
+	if (scan.inQuote) {
+		return resolveDynamicExprSymbolOrTagCompletion({
+			zone: ctx.zone,
+			text,
+			afterText: unescapedAfter,
+			inQuote: true,
+			inTilde: scan.inTilde,
+			toDocOffset: unescaped.toDocOffset,
+			cursorDocOffset: ctx.cursorDocOffset,
+			catalog: ctx.catalog,
+			getLocalSymbols: ctx.getLocalSymbols ?? (() => null),
+		});
+	}
 
 	// 2. `@` temporal anchors & `@*` runtime globals
 	const atMatch = /(?:^|[^a-zA-Z0-9_.])(@[a-zA-Z]*)$/.exec(text);
@@ -222,8 +257,22 @@ export function resolveExpressionSliceCompletions(
 				};
 	}
 
-	// 3. Closed-world structural dot-paths
+	// 3. Dynamic dot-paths (`@import.`, `@input.`, `query.`, local `<var>.`) & `#tags`, then closed-world structural dot-paths
 	if (!scan.inTilde) {
+		const dynDotOrTag = resolveDynamicExprSymbolOrTagCompletion({
+			zone: ctx.zone,
+			text,
+			afterText: unescapedAfter,
+			inQuote: false,
+			inTilde: scan.inTilde,
+			toDocOffset: unescaped.toDocOffset,
+			cursorDocOffset: ctx.cursorDocOffset,
+			catalog: ctx.catalog,
+			getLocalSymbols: ctx.getLocalSymbols ?? (() => null),
+			bareLocalVarsOnly: false,
+		});
+		if (dynDotOrTag) return dynDotOrTag;
+
 		const dotRes = resolveDotPathCompletion(
 			text,
 			ctx.zone,
@@ -233,8 +282,8 @@ export function resolveExpressionSliceCompletions(
 		if (dotRes) return dotRes;
 	}
 
-	// 4. Scalar, query-specific, and operator slots
-	return resolveScalarAndQuerySlots({
+	// 4. Scalar, query-specific, and operator slots, then bare local root variables
+	const scalarRes = resolveScalarAndQuerySlots({
 		zone: ctx.zone,
 		text,
 		inTilde: scan.inTilde,
@@ -242,5 +291,19 @@ export function resolveExpressionSliceCompletions(
 		unescaped,
 		cursorDocOffset: ctx.cursorDocOffset,
 		hasUncertainProperty: ctx.hasUncertainProperty,
+	});
+	if (scalarRes) return scalarRes;
+
+	return resolveDynamicExprSymbolOrTagCompletion({
+		zone: ctx.zone,
+		text,
+		afterText: unescapedAfter,
+		inQuote: false,
+		inTilde: scan.inTilde,
+		toDocOffset: unescaped.toDocOffset,
+		cursorDocOffset: ctx.cursorDocOffset,
+		catalog: ctx.catalog,
+		getLocalSymbols: ctx.getLocalSymbols ?? (() => null),
+		bareLocalVarsOnly: true,
 	});
 }

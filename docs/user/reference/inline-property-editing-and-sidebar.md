@@ -42,7 +42,7 @@ Turn on **Collapse plain comments in Live Preview** under **Settings → Rhizome
 
 ## Prose authoring commands
 
-Open the Command Palette (`Ctrl+P` / `Cmd+P`) in any Markdown editor to run [**Wrap selection as inline property**](commands-and-settings.md#wrap-selection-as-inline-property) or [**Cycle inline visibility mode**](commands-and-settings.md#cycle-inline-visibility-mode) across one or more cursors in a single undo step (bind optional shortcuts in **Settings → Hotkeys**):
+Open the Command Palette (`Ctrl+P` / `Cmd+P`) in any Markdown editor to run [**Wrap selection as inline property**](commands-and-settings.md#wrap-selection-as-inline-property) or [**Cycle inline visibility mode**](commands-and-settings.md#cycle-inline-visibility-mode) across one or more cursors in a single undo step (bind optional shortcuts in **Settings → Hotkeys**). For automatic `%%.` / `%%!` / `%%~` delimiter pairing, `Tab` hopping, and live property/context autocomplete while typing, see [Typing aids and editor autocomplete](codeblocks-and-inline-expressions.md#typing-aids-and-editor-autocomplete):
 
 ### Wrap selection as inline property
 

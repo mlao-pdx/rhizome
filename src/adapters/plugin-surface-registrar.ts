@@ -43,7 +43,12 @@ export function registerRhizomeSurfaceHandlers(
 		new RhizomeLanguageSuggest(plugin.app, {
 			getRhizomeFolder: () => plugin.settings.rhizomeFolder,
 			getConfigDir: () => plugin.app.vault.configDir,
+			propertyTypeStore: plugin.propertyTypeStore,
 			documentCache: plugin.documentCache,
+			bodyScanCache: plugin.bodyScanCache,
+			exportGraph: plugin.exportGraph,
+			capabilityStore: plugin.capabilityStore,
+			isIgnoredFile: (file) => options.isIgnored(file),
 		}),
 	);
 	const onSidebarEditorUpdate = registerInlinePropertiesSidebar(plugin);

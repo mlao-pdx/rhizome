@@ -1,12 +1,16 @@
 import { XxHash64Accumulator } from '../hash/xxhash64';
 import type { InlinePropertyInput } from '../search/metadata-normalizer';
 import { EMPTY_FROZEN_ARRAY, type ObsidianPosInput } from '../search/types';
+import {
+	buildSkippedLinesMask,
+	measureQuoteAndIndent,
+	toLinePosInput,
+} from './body-scanner-helpers';
 import { parseInlineDocument } from './inline-property-parser';
 import { hasInlineCodeInRange } from './linear-context-path';
 import { maskInlineCodeAndMath } from './line-masker';
 import { extractTaskFromLine, TASK_LINE_RE, type ExtractedTaskInput } from './task-extractor';
 import { parseDataviewSignifier } from './task-signifiers';
-import type { ScannedLine } from './unified-scanner-types';
 
 export interface ObsidianSectionCacheInput {
 	readonly type: string;
@@ -24,77 +28,22 @@ export interface ObsidianBodyScannerCacheInput {
 	readonly listItems?: readonly ObsidianListItemCacheInput[] | undefined;
 }
 
+export interface ScannedPositionMarker {
+	readonly kind: 'prepend' | 'append';
+	readonly label: string;
+}
+
 export interface BodyScanResult {
 	readonly inlineProperties: InlinePropertyInput[];
 	readonly tasks: ExtractedTaskInput[];
+	readonly positionMarkers?: readonly ScannedPositionMarker[] | undefined;
 }
-
-const SKIPPED_SECTION_TYPES: ReadonlySet<string> = new Set([
-	'yaml',
-	'code',
-	'math',
-	'thematicBreak',
-	'html',
-]);
 
 const MATH_BLOCK_DELIM_RE = /^[\s\t>]*\$\$(?!.*?\$\$)/;
 const LIST_ITEM_INDENT_RE = /^([\s\t>]*)([-*+]|[0-9]+[.)]) +/;
 const HEADING_LINE_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 
-function measureQuoteAndIndent(line: string): { quoteDepth: number; indent: number } {
-	let quoteDepth = 0;
-	let indent = 0;
-	for (let i = 0; i < line.length; i++) {
-		const code = line.charCodeAt(i);
-		if (code === 32 /* ' ' */) {
-			indent += 1;
-		} else if (code === 9 /* '\t' */) {
-			indent += 4;
-		} else if (code === 62 /* '>' */) {
-			quoteDepth += 1;
-			indent = 0;
-		} else {
-			break;
-		}
-	}
-	return { quoteDepth, indent };
-}
-
-function buildSkippedLinesMask(
-	lineCount: number,
-	sections: readonly ObsidianSectionCacheInput[] | undefined,
-): Uint8Array | null {
-	if (!sections || sections.length === 0) return null;
-	const skipped = new Uint8Array(lineCount);
-	for (const sec of sections) {
-		if (!SKIPPED_SECTION_TYPES.has(sec.type)) continue;
-		const startLine = Math.max(0, sec.position.start.line);
-		const endLine = Math.min(lineCount - 1, sec.position.end.line);
-		for (let l = startLine; l <= endLine; l++) skipped[l] = 1;
-	}
-	return skipped;
-}
-
 type MutableTaskEntry = ExtractedTaskInput & { subtreeEndOffset: number };
-
-function toLinePosInput(
-	scannedLine: ScannedLine,
-	rangeFrom: number,
-	rangeTo: number,
-): ObsidianPosInput {
-	return {
-		start: {
-			line: scannedLine.lineIndex,
-			col: rangeFrom - scannedLine.from,
-			offset: rangeFrom,
-		},
-		end: {
-			line: scannedLine.lineIndex,
-			col: rangeTo - scannedLine.from,
-			offset: rangeTo,
-		},
-	};
-}
 
 /**
  * Scans a Markdown note body via the Stage-1 Unified Scanner (`parseInlineDocument`)
@@ -385,7 +334,18 @@ export function scanNoteBody(
 		}
 	}
 
-	return { inlineProperties, tasks };
+	const positionMarkers: ScannedPositionMarker[] = [];
+	for (const pm of parseRes.positionMarkers) {
+		if (pm.label.length > 0) {
+			positionMarkers.push(Object.freeze({ kind: pm.kind, label: pm.label }));
+		}
+	}
+
+	return {
+		inlineProperties,
+		tasks,
+		positionMarkers: positionMarkers.length === 0 ? EMPTY_FROZEN_ARRAY : positionMarkers,
+	};
 }
 
 /**

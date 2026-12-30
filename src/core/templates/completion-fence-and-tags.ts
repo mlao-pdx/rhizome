@@ -61,7 +61,38 @@ export function resolveFenceInfoCompletion(
 	for (let i = 0; i < argsBefore.length; i++) {
 		if (argsBefore[i] === '"' && argsBefore[i - 1] !== '\\') quoteCount++;
 	}
-	if (quoteCount % 2 === 1) return null;
+	if (quoteCount % 2 === 1) {
+		if (!input.catalog) return null;
+		const fromQuoteMatch = /\bfrom\s+"([^"\\]*)$/i.exec(argsBefore);
+		if (!fromQuoteMatch) return null;
+		const query = fromQuoteMatch[1]!;
+		const triggerFrom = input.cursorOffset - query.length;
+		const replaceFrom = triggerFrom - 1;
+		const afterCursor = fullInfo.slice(relCursor);
+		const closeIdx = afterCursor.indexOf('"');
+		const replaceTo = closeIdx !== -1 ? input.cursorOffset + closeIdx + 1 : input.cursorOffset;
+		const candidates: LanguageCompletionCandidate[] = input.catalog
+			.getVaultNotePaths()
+			.map((notePath, idx) => ({
+				label: notePath,
+				categoryBadge: 'Note',
+				icon: 'file-text',
+				insertText: `"${notePath}"`,
+				sortOrder: idx,
+			}));
+		const ranked = filterAndSortCandidates(candidates, query);
+		return ranked.length === 0
+			? null
+			: {
+					slotKind: 'vault-path',
+					triggerFrom,
+					triggerTo: input.cursorOffset,
+					replaceFrom,
+					replaceTo,
+					query,
+					candidates: ranked,
+				};
+	}
 
 	const tokenMatch = /(?:^|\s)([a-zA-Z]*)$/.exec(argsBefore);
 	if (!tokenMatch) return null;

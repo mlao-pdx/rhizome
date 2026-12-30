@@ -9,13 +9,9 @@ import {
 	type ObsidianBodyScannerCacheInput,
 	type ProseHierarchyStats,
 	type ScannedExportedCodeblock,
+	type ScannedPositionMarker,
 } from '@core/scanner';
-import {
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
-	type InlinePropertyInput,
-	type ProseIndex,
-} from '@core/search';
+import type { InlinePropertyInput, ProseIndex } from '@core/search';
 import type { LoggerPort } from '@ports/logger-port';
 import { BodyScanIdbStore, type PersistedBodyScanRecord } from './body-scan-idb';
 import {
@@ -23,7 +19,10 @@ import {
 	type BodyScanCacheEntry,
 	BodyScanPreHydrationTracker,
 	type BodyTasksChangeEvent,
+	EMPTY_POSITION_MARKERS,
+	isIgnoredBodyMetadata,
 	isLegacyPersistedTaskSlice,
+	resolveBodyScanDbName,
 	toPersistedBodyScanRecord,
 } from './body-scan-prehydration';
 
@@ -41,17 +40,6 @@ const EMPTY_INLINE_PROPERTIES: readonly InlinePropertyInput[] = Object.freeze([]
 const EMPTY_TASKS: readonly ExtractedTaskInput[] = Object.freeze([]);
 const RECONCILE_BATCH_SIZE = 25;
 const IDB_FLUSH_DEBOUNCE_MS = 250;
-
-function isIgnoredMetadata(cache: CachedMetadata | null | undefined): boolean {
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
-}
-
-function resolveDbName(app: App): string {
-	const rawAppId = (app as { appId?: unknown }).appId;
-	const suffix =
-		typeof rawAppId === 'string' && rawAppId.trim().length > 0 ? rawAppId.trim() : 'default';
-	return `rhizome-${suffix}`;
-}
 
 /**
  * In-memory cache of raw per-note body scan extracts (`inlineProperties` and `tasks`),
@@ -86,7 +74,7 @@ export class BodyScanCache {
 	) {
 		this.app = app;
 		this.logger = logger;
-		this.idb = idbStore ?? new BodyScanIdbStore(resolveDbName(app));
+		this.idb = idbStore ?? new BodyScanIdbStore(resolveBodyScanDbName(app));
 		this.nowFn = nowFn;
 		this.isIgnoredPath = isIgnoredPath;
 		this.prosePlane = new ProseScanPlane({
@@ -118,7 +106,7 @@ export class BodyScanCache {
 		cache?: CachedMetadata | ObsidianBodyScannerCacheInput | null,
 	): boolean {
 		return (
-			isIgnoredMetadata(cache as CachedMetadata | null | undefined) ||
+			isIgnoredBodyMetadata(cache as CachedMetadata | null | undefined) ||
 			this.isIgnoredPath?.(path) === true
 		);
 	}
@@ -175,6 +163,10 @@ export class BodyScanCache {
 
 	getExportedCodeblocks(path: string): readonly ScannedExportedCodeblock[] {
 		return this.store.get(path)?.exportedCodeblocks ?? EMPTY_EXPORTED_CODEBLOCKS;
+	}
+
+	getPositionMarkers(path: string): readonly ScannedPositionMarker[] {
+		return this.store.get(path)?.positionMarkers ?? EMPTY_POSITION_MARKERS;
 	}
 
 	setOnExportsChanged(listener: ((event: BodyExportsChangeEvent) => void) | null): void {
@@ -252,6 +244,7 @@ export class BodyScanCache {
 				tasks: rec.tasks ?? EMPTY_TASKS,
 				exportedCodeblocks,
 				exportDigest: digestExportedCodeblocks(exportedCodeblocks),
+				positionMarkers: rec.positionMarkers ?? EMPTY_POSITION_MARKERS,
 			};
 			this.store.set(targetPath, entry);
 			if (entry.tasks.length > 0 || existing?.tasks.length) {
@@ -338,15 +331,24 @@ export class BodyScanCache {
 			tasks: scanned.tasks.length === 0 ? EMPTY_TASKS : scanned.tasks,
 			exportedCodeblocks,
 			exportDigest: nextExportDigest,
+			positionMarkers: scanned.positionMarkers ?? EMPTY_POSITION_MARKERS,
 		};
 		this.store.set(file.path, nextEntry);
 
+		const markersChanged =
+			(prev?.positionMarkers.length ?? 0) !== nextEntry.positionMarkers.length ||
+			nextEntry.positionMarkers.some(
+				(m, i) =>
+					prev?.positionMarkers[i]?.kind !== m.kind ||
+					prev?.positionMarkers[i]?.label !== m.label,
+			);
 		if (
 			prev === undefined ||
 			prev.mtime !== clampedMtime ||
 			prev.size !== size ||
 			prev.bodyDigest !== nextDigest ||
-			exportChanged
+			exportChanged ||
+			markersChanged
 		) {
 			this.queuePut(nextEntry);
 		}
@@ -469,6 +471,7 @@ export class BodyScanCache {
 			tasks: prev.tasks,
 			exportedCodeblocks: prev.exportedCodeblocks,
 			exportDigest: prev.exportDigest,
+			positionMarkers: prev.positionMarkers,
 		};
 		this.store.set(newPath, rekeyed);
 		this.queuePut(rekeyed);

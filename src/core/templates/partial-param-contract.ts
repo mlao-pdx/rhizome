@@ -1,27 +1,38 @@
 import { Output, Tag, type Template, type ValueToken } from 'liquidjs';
 import {
+	addUniqueMockHint,
 	addUniquePath,
+	collectInteractiveInputPaths,
 	collectTokenReads,
+	createUniqueMockHintBag,
 	createUniquePathBag,
 	extractDirectPassThroughPath,
-	isExternalParamPath,
 	isGuardedByPrefixes,
 	isPathPrefixOrEqual,
 	pathsOverlap,
 	pathSegmentsEqual,
+	propagateParentLayoutContract,
 } from './partial-param-ast-reads';
 import { extractConditionGuardPaths } from './partial-param-guards';
 import type { ParsedVarPathBinding } from './var-path-tag-args';
 
 export { isPathPrefixOrEqual, pathsOverlap, pathSegmentsEqual };
 
+export interface MockedParamHint {
+	readonly path: readonly string[];
+	readonly rawExpr: string;
+}
+
 export interface PartialOrLayoutParamContract {
 	readonly kind: 'partial' | 'layout';
 	readonly resolvedFile: string;
 	readonly mockedPaths: ReadonlyArray<readonly string[]>;
+	readonly mockHints: readonly MockedParamHint[];
 	readonly usedPaths: ReadonlyArray<readonly string[]>;
 	readonly unguardedPaths: ReadonlyArray<readonly string[]>;
 	readonly requiredPaths: ReadonlyArray<readonly string[]>;
+	readonly blockSlots: readonly string[];
+	readonly inputPaths: ReadonlyArray<readonly string[]>;
 }
 
 export type TargetContractLookupResult =
@@ -54,16 +65,29 @@ export function extractPartialOrLayoutParamContract(
 			kind,
 			resolvedFile,
 			mockedPaths: Object.freeze([]),
+			mockHints: Object.freeze([]),
 			usedPaths: Object.freeze([]),
 			unguardedPaths: Object.freeze([]),
 			requiredPaths: Object.freeze([]),
+			blockSlots: Object.freeze([]),
+			inputPaths: Object.freeze([]),
 		});
 	}
 	activeStack.add(stackKey);
 
 	const mockedBag = createUniquePathBag();
+	const mockHintBag = createUniqueMockHintBag();
 	const usedBag = createUniquePathBag();
 	const unguardedBag = createUniquePathBag();
+	const inputBag = createUniquePathBag();
+	const blockSlotSet = new Set<string>();
+	const blockSlots: string[] = [];
+	const addBlockSlot = (slot: string): void => {
+		if (slot.length > 0 && !blockSlotSet.has(slot)) {
+			blockSlotSet.add(slot);
+			blockSlots.push(slot);
+		}
+	};
 
 	const walkList = (
 		list: readonly Template[],
@@ -85,6 +109,7 @@ export function extractPartialOrLayoutParamContract(
 				for (const e of entries) {
 					if (e.staticSegments !== null) {
 						addUniquePath(mockedBag, e.staticSegments);
+						addUniqueMockHint(mockHintBag, e.staticSegments, e.rawExpr);
 					} else if (e.pos.targetPath && e.pos.targetPath.segments.length > 0) {
 						addUniquePath(mockedBag, [e.pos.targetPath.segments[0]!]);
 					}
@@ -257,35 +282,30 @@ export function extractPartialOrLayoutParamContract(
 					const innerTemplates = rawTag['templates'] as readonly Template[] | undefined;
 					if (Array.isArray(innerTemplates)) walkList(innerTemplates, locals, guards);
 					if (childContract !== null) {
-						const passedStatic = bindings
-							.map((b) => b.staticSegments)
-							.filter((s): s is readonly string[] => s !== null);
-						for (const u of childContract.usedPaths) {
-							if (
-								isExternalParamPath(u, locals) &&
-								!passedStatic.some((p) => pathsOverlap(p, u))
-							) {
-								addUniquePath(usedBag, u);
-							}
-						}
-						for (const req of childContract.unguardedPaths) {
-							if (
-								isExternalParamPath(req, locals) &&
-								!passedStatic.some((p) => pathsOverlap(p, req)) &&
-								!isGuardedByPrefixes(req, guards)
-							) {
-								addUniquePath(unguardedBag, req);
-							}
-						}
-						if (kind === 'layout') {
-							for (const m of childContract.mockedPaths) {
-								if (isExternalParamPath(m, locals)) addUniquePath(mockedBag, m);
-							}
-						}
+						propagateParentLayoutContract({
+							kind,
+							childContract,
+							passedStatic: bindings
+								.map((b) => b.staticSegments)
+								.filter((s): s is readonly string[] => s !== null),
+							locals,
+							guards,
+							usedBag,
+							unguardedBag,
+							mockedBag,
+							mockHintBag,
+							inputBag,
+							addBlockSlot,
+						});
 					}
 				}
 				continue;
 			}
+
+			if (tagName === 'block' && typeof rawTag['block'] === 'string') {
+				addBlockSlot(rawTag['block']);
+			}
+			collectInteractiveInputPaths(tagName, rawTag, inputBag);
 
 			const maybeArgsFn = (tpl as unknown as { arguments?: () => Iterable<unknown> })
 				.arguments;
@@ -315,9 +335,12 @@ export function extractPartialOrLayoutParamContract(
 		kind,
 		resolvedFile,
 		mockedPaths: Object.freeze(mockedBag.list),
+		mockHints: Object.freeze(mockHintBag.list),
 		usedPaths: Object.freeze(usedBag.list),
 		unguardedPaths: frozenUnguarded,
 		requiredPaths: kind === 'layout' ? Object.freeze([]) : frozenUnguarded,
+		blockSlots: Object.freeze(blockSlots),
+		inputPaths: Object.freeze(inputBag.list),
 	});
 }
 

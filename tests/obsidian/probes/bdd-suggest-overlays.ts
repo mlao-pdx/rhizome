@@ -16,7 +16,29 @@ export type BddSuggestAndMenuActionInput =
 	| { readonly action: 'closeSuggestion' }
 	| { readonly action: 'openEditorContextMenu'; readonly path: string }
 	| { readonly action: 'clickContextMenuItem'; readonly title: string }
-	| { readonly action: 'dismissContextMenu' };
+	| { readonly action: 'dismissContextMenu' }
+	| { readonly action: 'startDiskReadMonitor' }
+	| { readonly action: 'stopDiskReadMonitor' };
+
+interface ActiveDiskReadMonitor {
+	readonly reads: string[];
+	readonly restore: () => void;
+}
+
+function getMonitorHost(): { __rhizomeBddDiskReadMonitor?: ActiveDiskReadMonitor | undefined } {
+	return (typeof window !== 'undefined' ? window : globalThis) as unknown as {
+		__rhizomeBddDiskReadMonitor?: ActiveDiskReadMonitor | undefined;
+	};
+}
+
+export function drainDiskReadMonitor(): readonly string[] {
+	const host = getMonitorHost();
+	const active = host.__rhizomeBddDiskReadMonitor;
+	if (!active) return [];
+	active.restore();
+	host.__rhizomeBddDiskReadMonitor = undefined;
+	return [...active.reads];
+}
 
 export function checkObsidianCommandAvailable(app: App, commandId: string): boolean {
 	const commandsMap = (
@@ -219,6 +241,56 @@ export function tryExecuteSuggestOrMenuAction(
 				el.remove();
 			}
 		}
+		return true;
+	}
+	if (input.action === 'startDiskReadMonitor') {
+		drainDiskReadMonitor();
+		const reads: string[] = [];
+		const vaultObj = app.vault as unknown as Record<string, unknown>;
+		const origRead = vaultObj['read'] as typeof app.vault.read;
+		const origCachedRead = vaultObj['cachedRead'] as typeof app.vault.cachedRead;
+		const adapter = app.vault.adapter as unknown as {
+			read?: (p: string) => Promise<string>;
+		};
+		const origAdapterRead = adapter.read;
+
+		const shouldRecord = (targetPath: string): boolean => {
+			const stack = new Error().stack ?? '';
+			const activePath = app.workspace.getActiveFile()?.path ?? null;
+			// Ignore Obsidian's background 2-second autosave `modify` re-scan on the open editor buffer itself,
+			// while recording EVERY EditorSuggest read and EVERY read of any non-active vault/config file!
+			if (stack.includes('Suggest') || stack.includes('suggest')) return true;
+			return targetPath !== activePath;
+		};
+
+		app.vault.read = function (file) {
+			if (shouldRecord(file.path)) reads.push(`vault.read:${file.path}`);
+			return origRead.call(this, file);
+		};
+		app.vault.cachedRead = function (file) {
+			if (shouldRecord(file.path)) reads.push(`vault.cachedRead:${file.path}`);
+			return origCachedRead.call(this, file);
+		};
+		if (typeof origAdapterRead === 'function') {
+			adapter.read = function (p: string) {
+				if (shouldRecord(p)) reads.push(`adapter.read:${p}`);
+				return origAdapterRead.call(this, p);
+			};
+		}
+
+		getMonitorHost().__rhizomeBddDiskReadMonitor = {
+			reads,
+			restore: () => {
+				vaultObj['read'] = origRead;
+				vaultObj['cachedRead'] = origCachedRead;
+				if (typeof origAdapterRead === 'function') {
+					adapter.read = origAdapterRead;
+				}
+			},
+		};
+		return true;
+	}
+	if (input.action === 'stopDiskReadMonitor') {
 		return true;
 	}
 	return false;

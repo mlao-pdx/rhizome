@@ -1,11 +1,10 @@
 import { resolveArgListSlotCompletion } from './completion-arglist-slots';
-import {
-	analyzeBlockTagContext,
-	filterAndSortCandidates,
-	resolveAuthoringFolderRole,
-} from './completion-block-context';
+import { analyzeBlockTagContext, resolveAuthoringFolderRole } from './completion-block-context';
+import type { LanguageCatalogProvider, LocalCodeBlockSymbols } from './completion-catalog-types';
+import { resolveInlinePropertyCompletions } from './completion-classifier-slots';
 import { resolveExpressionSliceCompletions } from './completion-expr-slots';
 import { buildTagNameCompletions, resolveFenceInfoCompletion } from './completion-fence-and-tags';
+import { extractLocalCodeBlockSymbols } from './completion-local-symbols';
 import {
 	type AuthoringFolderRole,
 	type CompletionZoneKind,
@@ -15,8 +14,10 @@ import {
 	locateEnclosingScriptBody,
 	resolveEnclosingScriptStatement,
 } from './completion-script-statement';
+import { resolveTagCatalogSlotCompletion } from './completion-tag-catalog-slots';
 
-export { resolveAuthoringFolderRole };
+export * from './completion-catalog-types';
+export { extractLocalCodeBlockSymbols, resolveAuthoringFolderRole };
 
 /**
  * Visual category badge & Lucide icon descriptor rendered by `RhizomeLanguageSuggest`.
@@ -67,7 +68,21 @@ export interface LanguageCompletionResult {
 		| 'arg-option-key'
 		| 'arg-enum-value'
 		| 'mandatory-as'
-		| 'uncertain-threshold';
+		| 'uncertain-threshold'
+		| 'vault-property'
+		| 'classifier-context'
+		| 'partial-path'
+		| 'layout-path'
+		| 'param-var-path'
+		| 'layout-block-slot'
+		| 'export-path'
+		| 'vault-path'
+		| 'target-marker'
+		| 'local-symbol'
+		| 'target-subpath'
+		| 'vault-tag'
+		| 'callout-type'
+		| 'intl-value';
 	readonly triggerFrom: number;
 	readonly triggerTo: number;
 	readonly replaceFrom: number;
@@ -94,6 +109,7 @@ export interface LanguageCompletionInput {
 	readonly fenceLineFrom?: number | undefined;
 	readonly fenceMarkerEndOffset?: number | undefined;
 	readonly inlineCarrier?: 'single' | 'pair' | 'bare' | 'position-marker' | undefined;
+	readonly inlineColonColonOffset?: number | null | undefined;
 	readonly isTableRow?: boolean | undefined;
 	readonly delimiter?:
 		| {
@@ -107,7 +123,9 @@ export interface LanguageCompletionInput {
 		  }
 		| null
 		| undefined;
+	readonly enclosingQueryName?: string | null | undefined;
 	readonly hasUncertainProperty?: ((propertyName: string) => boolean) | undefined;
+	readonly catalog?: LanguageCatalogProvider | undefined;
 }
 
 /**
@@ -124,45 +142,30 @@ export function resolveStaticLanguageCompletions(
 	}
 
 	if (input.zone === 'inline-property') {
-		if (input.inlineCarrier !== undefined && input.inlineCarrier !== 'position-marker') {
-			return null;
-		}
-		const sliceStart = input.activeSliceFrom ?? 0;
-		const slice = input.activeSlice ?? input.docText;
-		const before = slice.slice(0, Math.max(0, input.cursorOffset - sliceStart));
-		const markerMatch = /^\s*%%[!.?~]?\s*(◊?[a-zA-Z]*)$/.exec(before);
-		if (!markerMatch) return null;
-		const prefix = markerMatch[1]!;
-		const tf = input.cursorOffset - prefix.length;
-		const candidates: LanguageCompletionCandidate[] = reg.search.positionMarkerDirectives.map(
-			(d, idx) => ({
-				label: d,
-				detail: 'Template target insertion marker',
-				categoryBadge: 'Marker',
-				icon: 'map-pin',
-				insertText: d,
-				sortOrder: idx,
-			}),
-		);
-		const ranked = filterAndSortCandidates(candidates, prefix.replace(/^◊/, ''));
-		return ranked.length === 0
-			? null
-			: {
-					slotKind: 'position-marker',
-					triggerFrom: tf,
-					triggerTo: input.cursorOffset,
-					replaceFrom: tf,
-					replaceTo: input.cursorOffset,
-					query: prefix,
-					candidates: ranked,
-				};
+		return resolveInlinePropertyCompletions(input);
 	}
 
 	const blockSource = input.blockSource ?? '';
 	const blockBodyFrom = input.blockBodyFrom ?? 0;
+	const cursorRelInBlock = Math.max(0, input.cursorOffset - blockBodyFrom);
+	let computedLocalSymbols: LocalCodeBlockSymbols | null | undefined;
+	const getLocalSymbols = (): LocalCodeBlockSymbols | null => {
+		if (computedLocalSymbols !== undefined) return computedLocalSymbols;
+		computedLocalSymbols =
+			blockSource.length > 0
+				? extractLocalCodeBlockSymbols(blockSource, cursorRelInBlock, {
+						folderRole,
+						enclosingQueryName: input.enclosingQueryName,
+						resolveTargetContract: input.catalog
+							? (k, p) => input.catalog!.resolveTargetContract(k, p)
+							: undefined,
+					})
+				: null;
+		return computedLocalSymbols;
+	};
 	const blockCtx =
 		input.zone === 'template-outer' || input.zone === 'rhizome-script'
-			? analyzeBlockTagContext(blockSource, Math.max(0, input.cursorOffset - blockBodyFrom))
+			? analyzeBlockTagContext(blockSource, cursorRelInBlock)
 			: {
 					openTagStack: [],
 					innermostOpenTag: null,
@@ -171,6 +174,52 @@ export function resolveStaticLanguageCompletions(
 					isTopLevel: true,
 					hasImpureProducerTag: false,
 				};
+
+	const resolveTagArgumentSlice = (
+		zone: 'template-outer' | 'rhizome-script',
+		tagName: string,
+		argTextBeforeCursor: string,
+		textAfterCursor: string,
+		argOffset: number,
+	): LanguageCompletionResult | null => {
+		const tagMeta = Object.hasOwn(reg.tags, tagName) ? reg.tags[tagName] : undefined;
+		const tagCatRes = resolveTagCatalogSlotCompletion({
+			tagName,
+			argTextBeforeCursor,
+			textAfterCursor,
+			toDocOffset: (rel) => argOffset + rel,
+			cursorDocOffset: input.cursorOffset,
+			catalog: input.catalog,
+			getLocalSymbols,
+		});
+		if (tagCatRes) return tagCatRes;
+		const exprRes = resolveExpressionSliceCompletions({
+			zone,
+			rawBeforeCursor: argTextBeforeCursor,
+			rawAfterCursor: textAfterCursor,
+			sliceStartDocOffset: argOffset,
+			cursorDocOffset: input.cursorOffset,
+			isTableRow: false,
+			inForLoop: blockCtx.inForLoop,
+			inExportStatement: tagName === 'export',
+			hasUncertainProperty: input.hasUncertainProperty,
+			catalog: input.catalog,
+			getLocalSymbols,
+		});
+		if (exprRes && exprRes.slotKind !== 'local-symbol') return exprRes;
+		if (tagMeta) {
+			const argRes = resolveArgListSlotCompletion({
+				kind: 'tag',
+				meta: tagMeta,
+				argTextBeforeCursor,
+				textAfterCursor,
+				toDocOffset: (rel) => argOffset + rel,
+				cursorDocOffset: input.cursorOffset,
+			});
+			if (argRes) return argRes;
+		}
+		return exprRes;
+	};
 
 	if (input.zone === 'template-outer') {
 		const delim = input.delimiter;
@@ -194,31 +243,13 @@ export function resolveStaticLanguageCompletions(
 			}
 			const tagHead = /^(\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s+)(.*)$/s.exec(innerBefore);
 			if (tagHead) {
-				const tagName = tagHead[2]!;
-				const tagMeta = Object.hasOwn(reg.tags, tagName) ? reg.tags[tagName] : undefined;
-				const argOffset = delim.innerFrom + tagHead[1]!.length;
-				const exprRes = resolveExpressionSliceCompletions({
-					zone: 'template-outer',
-					rawBeforeCursor: tagHead[3]!,
-					rawAfterCursor: innerAfter,
-					sliceStartDocOffset: argOffset,
-					cursorDocOffset: input.cursorOffset,
-					isTableRow: false,
-					inForLoop: blockCtx.inForLoop,
-					inExportStatement: tagName === 'export',
-					hasUncertainProperty: input.hasUncertainProperty,
-				});
-				if (exprRes) return exprRes;
-				if (tagMeta) {
-					return resolveArgListSlotCompletion({
-						kind: 'tag',
-						meta: tagMeta,
-						argTextBeforeCursor: tagHead[3]!,
-						textAfterCursor: innerAfter,
-						toDocOffset: (rel) => argOffset + rel,
-						cursorDocOffset: input.cursorOffset,
-					});
-				}
+				return resolveTagArgumentSlice(
+					'template-outer',
+					tagHead[2]!,
+					tagHead[3]!,
+					innerAfter,
+					delim.innerFrom + tagHead[1]!.length,
+				);
 			}
 			return null;
 		}
@@ -233,6 +264,8 @@ export function resolveStaticLanguageCompletions(
 			inForLoop: blockCtx.inForLoop,
 			inExportStatement: false,
 			hasUncertainProperty: input.hasUncertainProperty,
+			catalog: input.catalog,
+			getLocalSymbols,
 		});
 	}
 
@@ -281,32 +314,13 @@ export function resolveStaticLanguageCompletions(
 		}
 		const stmtHead = /^(\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s+)(.*)$/s.exec(before);
 		if (!stmtHead) return null;
-		const tagName = stmtHead[2]!;
-		const tagMeta = Object.hasOwn(reg.tags, tagName) ? reg.tags[tagName] : undefined;
-		const argOffset = sliceStart + stmtHead[1]!.length;
-		const exprRes = resolveExpressionSliceCompletions({
-			zone: 'rhizome-script',
-			rawBeforeCursor: stmtHead[3]!,
-			rawAfterCursor: after,
-			sliceStartDocOffset: argOffset,
-			cursorDocOffset: input.cursorOffset,
-			isTableRow: false,
-			inForLoop: blockCtx.inForLoop,
-			inExportStatement: tagName === 'export',
-			hasUncertainProperty: input.hasUncertainProperty,
-		});
-		if (exprRes) return exprRes;
-		if (tagMeta) {
-			return resolveArgListSlotCompletion({
-				kind: 'tag',
-				meta: tagMeta,
-				argTextBeforeCursor: stmtHead[3]!,
-				textAfterCursor: after,
-				toDocOffset: (relIdx) => argOffset + relIdx,
-				cursorDocOffset: input.cursorOffset,
-			});
-		}
-		return null;
+		return resolveTagArgumentSlice(
+			'rhizome-script',
+			stmtHead[2]!,
+			stmtHead[3]!,
+			after,
+			sliceStart + stmtHead[1]!.length,
+		);
 	}
 
 	const sliceStart = input.activeSliceFrom ?? 0;
@@ -328,5 +342,7 @@ export function resolveStaticLanguageCompletions(
 		inForLoop: false,
 		inExportStatement: false,
 		hasUncertainProperty: input.hasUncertainProperty,
+		catalog: input.catalog,
+		getLocalSymbols,
 	});
 }

@@ -41,7 +41,7 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/adapters/render-sentinel-store.ts': 489,
 	'src/adapters/rhizome-icon-suggest-triggers.ts': 391,
 	'src/adapters/template-target-resolver.ts': 390,
-	'src/core/scanner/body-scanner.ts': 400,
+	'src/core/scanner/body-scanner.ts': 359,
 	'src/core/scanner/classifier-dag.ts': 365,
 	'src/core/scanner/classifier.ts': 381,
 	'src/core/scanner/inline-property-helpers.ts': 377,

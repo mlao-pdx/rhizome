@@ -20,6 +20,7 @@ import {
 	type BddSuggestSnapshot,
 	captureSuggestMenuAndNotices,
 	checkObsidianCommandAvailable,
+	drainDiskReadMonitor,
 	tryExecuteSuggestOrMenuAction,
 } from './bdd-suggest-overlays';
 import { defineProbe, ProbeError, requireDevRhizomePlugin } from './probe-harness';
@@ -41,6 +42,7 @@ export interface BddUiOverlaysSnapshot {
 	readonly menuItems: readonly string[];
 	readonly notices: readonly string[];
 	readonly checkedCommandAvailable?: boolean | undefined;
+	readonly recordedDiskReads?: readonly string[] | undefined;
 }
 
 /** Discriminated input union for `bdd-ui-overlays` inspection and actions. */
@@ -64,6 +66,7 @@ function captureUiOverlaysSnapshot(
 	app: App,
 	savedRhizomeFolder: string,
 	checkedCommandAvailable?: boolean,
+	recordedDiskReads?: readonly string[],
 ): BddUiOverlaysSnapshot {
 	const modal = captureTopModalSnapshot(app);
 	const settings = captureSettingsUiSnapshot(app, savedRhizomeFolder);
@@ -75,17 +78,21 @@ function captureUiOverlaysSnapshot(
 		menuItems,
 		notices,
 		...(checkedCommandAvailable !== undefined ? { checkedCommandAvailable } : {}),
+		...(recordedDiskReads !== undefined ? { recordedDiskReads } : {}),
 	};
 }
 
 export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ app, input }) => {
 	const plugin = requireDevRhizomePlugin(app);
 	let checkedCommandAvailable: boolean | undefined;
+	let recordedDiskReads: readonly string[] | undefined;
 
 	if (await tryExecuteSettingsUiAction(app, plugin, input)) {
 		// Handled by settings UI helper.
 	} else if (input.action === 'checkCommand') {
 		checkedCommandAvailable = checkObsidianCommandAvailable(app, input.commandId);
+	} else if (input.action === 'stopDiskReadMonitor') {
+		recordedDiskReads = drainDiskReadMonitor();
 	} else if (tryExecuteModalOverlayAction(app, input)) {
 		// Handled by modal overlay helper.
 	} else if (tryExecuteSuggestOrMenuAction(app, input)) {
@@ -107,5 +114,10 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 	await plugin.devFlushAndSettle();
 	markAnyOpenedTestLeaves(app);
 
-	return captureUiOverlaysSnapshot(app, plugin.settings.rhizomeFolder, checkedCommandAvailable);
+	return captureUiOverlaysSnapshot(
+		app,
+		plugin.settings.rhizomeFolder,
+		checkedCommandAvailable,
+		recordedDiskReads,
+	);
 });

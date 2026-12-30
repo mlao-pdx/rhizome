@@ -4,6 +4,7 @@ import { makeInertZone } from './rhizome-editor-zone-delims';
 import { getCachedInlineEditorDoc } from './rhizome-inline-doc-cache';
 
 const BARE_LIST_CONTEXT_CANDIDATE_RE = /^([ \t]*[-*+][ \t]+)(?!\[.\][ \t])([^`(\n]*?>[^`(\n]*)$/;
+const BARE_LIST_COLON_CANDIDATE_RE = /^([ \t]*[-*+][ \t]+)(?!\[.\][ \t])([^`(\n]*?)::(.*)$/;
 const STANDALONE_MARKER_CANDIDATE_RE = /^\s*(?:\u25CA\S*(?:\s[\s\S]*)?)?$/;
 
 /**
@@ -133,6 +134,20 @@ export function resolveZone4OrComment(doc: Text, cursorOffset: number): Resolved
 	}
 
 	const line = doc.lineAt(cursorOffset);
+	const mBareColon = BARE_LIST_COLON_CANDIDATE_RE.exec(line.text);
+	if (mBareColon) {
+		const keyStart = line.from + mBareColon[1]!.length;
+		const sepAbs = keyStart + mBareColon[2]!.length;
+		if (cursorOffset >= keyStart && cursorOffset <= sepAbs + 2) {
+			return {
+				zone: 'inline-property',
+				carrier: 'bare',
+				from: line.from,
+				to: line.to,
+				colonColonOffset: sepAbs,
+			};
+		}
+	}
 	const mBareCtx = BARE_LIST_CONTEXT_CANDIDATE_RE.exec(line.text);
 	if (mBareCtx) {
 		const keyStart = line.from + mBareCtx[1]!.length;

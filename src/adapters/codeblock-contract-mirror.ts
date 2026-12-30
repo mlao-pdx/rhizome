@@ -56,9 +56,12 @@ export function createSnapshotTargetContractResolver(params: {
 					kind,
 					resolvedFile: expectedPath,
 					mockedPaths: Object.freeze([]),
+					mockHints: Object.freeze([]),
 					usedPaths: Object.freeze([]),
 					unguardedPaths: Object.freeze([]),
 					requiredPaths: Object.freeze([]),
+					blockSlots: Object.freeze([]),
+					inputPaths: Object.freeze([]),
 				}),
 			};
 		}
@@ -111,9 +114,12 @@ export function createSnapshotTargetContractResolver(params: {
 						kind,
 						resolvedFile: expectedPath,
 						mockedPaths: Object.freeze([]),
+						mockHints: Object.freeze([]),
 						usedPaths: Object.freeze([]),
 						unguardedPaths: Object.freeze([]),
 						requiredPaths: Object.freeze([]),
+						blockSlots: Object.freeze([]),
+						inputPaths: Object.freeze([]),
 					});
 		if (localCycle.hit) cycleFlag.hit = true;
 		const result: TargetContractLookupResult = Object.freeze({ status: 'found', contract });

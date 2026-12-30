@@ -181,6 +181,10 @@ Then('the active suggestion popup should not list {string}', async (_w, forbidde
 		JSON.stringify(o.suggest),
 	).toBe(false);
 });
+Then('zero live vault disk reads should have occurred', async () => {
+	const o = await invokeBddUiOverlays({ action: 'stopDiskReadMonitor' });
+	expect(o.recordedDiskReads ?? [], JSON.stringify(o.recordedDiskReads)).toEqual([]);
+});
 Then('the view should render {int} Rhizome icon(s) with SVG', async (w, count: number) => {
 	const snap = await dom(w);
 	const svgIcons = snap.renderedIcons.filter((i) => i.hasSvg);

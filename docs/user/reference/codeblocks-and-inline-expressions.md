@@ -133,12 +133,35 @@ Status: ACTIVE · Incoming links: 0
 
 ## Typing aids and editor autocomplete
 
-While editing Markdown notes in Live Preview or Source mode, Rhizome provides paired delimiters, `Tab` delimiter-hopping (inactive whenever an autocomplete popup is open), `Backspace` empty-pair cleanup, and inline autocomplete popups for expressions, Lucide icons, and theme colors:
+While editing Markdown notes in Live Preview or Source mode, Rhizome provides context-aware delimiter pairing, `Tab` delimiter-hopping, `Backspace` empty-pair cleanup, one-click diagnostic quick fixes, and instant in-memory autocomplete across codeblocks, inline `◊` expressions, and inline property comments—without interfering with ordinary Markdown prose.
 
-| What you type                                  | Where it triggers                                                   | Result                                                                                           |
-| :--------------------------------------------- | :------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------- |
-| `` `lo `` or `` `loz ``                        | Note prose, headings, lists, callouts, and Markdown table cells     | Inserts `` `◊ ` `` with the cursor inside the inline expression.                                 |
-| `` `ic ``, `` `ico ``, or `` `icon <search> `` | Note prose, headings, lists, callouts, and Markdown table cells     | Inserts `` `◊ "<icon>" \| icon` `` (escaping `\|` as `\\\|` inside Markdown table cells).        |
-| `icon` or `icon <search>`                      | Start of an expression inside `` `◊ ...` `` or `rhizome` codeblocks | Inserts `"<icon>" \| icon` (or `"<icon>" \\\| icon` inside a table-cell inline expression).      |
-| `"<search>" \| icon` or `color: "<search>"`    | Inside [`\| icon`](filters-links-and-text.md#icon) arguments        | Completes bundled Lucide icon names or the `15` theme color tokens with live color swatches.     |
-| `{{`, `{%`, `{%-`, `{% #`, `~`, `/`, `.(`      | Inside `rhizome` / `rhizome-sample` blocks and `◊` expressions      | Pairs closing delimiters, auto-closes the `8` paired block tags on `Enter`, and hops with `Tab`. |
+### Delimiter pairing, auto-close, and Tab navigation
+
+- **Paired delimiters:** Typing `{{`, `{%`, `{%-`, `{% #`, `~...~`, `/.../` regex delimiters (inside queries), or `.(...)` classifier selectors inserts the matching closing delimiter automatically and skips over an existing closer when you type it manually.
+- **Inline property openers:** Typing `.` or `!` immediately after `%%` expands to `%%.|::%%` or `%%!|::%%`; typing `~` immediately after `%%` expands to `%%~|::%%%%%%` so you can type the property name, press `Tab` to jump into the value or prose slot, and press `Tab` again to exit the comment.
+- **Paired block tags on `Enter`:** Pressing `Enter` right after an unclosed `{% query %}`, `{% if %}`, `{% for %}`, `{% capture %}`, `{% heading %}`, `{% callout %}`, `{% block %}`, or `{% raw %}` tag inserts the matching `{% end<tag> %}` line (and `endquery` inside [`{% rhizome %}`](template-tags.md#rhizome) scripts) with your cursor indented in between.
+- **Markdown table pipe escaping:** Typing `|` inside an inline `` `◊ ...` `` expression on a Markdown table row inserts `\|` automatically so the table cell does not split.
+- **`Tab` hopping and `Backspace` cleanup:** When no autocomplete popup is open, pressing `Tab` steps out of the current delimiter (`}}`, `%}`, `~`, `)`, `::`, `%%`, or closing backtick); pressing `Backspace` inside an empty paired opener removes both halves together.
+
+### Editor autocomplete
+
+Autocomplete suggestions read exclusively from Rhizome's in-memory index with zero disk reads on keystrokes, and never open when you type periods in plain Markdown sentences or comments:
+
+| Context                                                                  | What appears in the popup                                                                                                                   |
+| :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Opening code fence** (` ```rhizom `, `from ""`)                        | `rhizome`, `rhizome-sample`, `from ""` (chaining into vault `.md` note paths), `active`, and `closed`.                                      |
+| **Prose shortcuts** (`` `lo ``, `` `ic ``, `icon <search>`)              | Inserts `` `◊ ` `` or `` `◊ "<icon>" \| icon` `` and searches bundled Lucide icons or the `15` theme color swatches.                        |
+| **Tags, filters, options, and `@` values** (`{% `, `\| `, `@`, `this.`)  | Folder-aware tags, pipeline-aware filters (such as `\| default: ~, , ~` after `\| estimate`), unused named options, and built-in fields.    |
+| **Vault properties** (`.`, `properties.`, `.(...)`, `%%.`, `%%!`, `%%~`) | Indexed property names with Obsidian property-type icons, ranking properties on `this` first and quoting `"space key"` names after `.`.     |
+| **Classifier contexts** (`>` inside `.(key > )` or inline properties)    | Existing `>` context labels used with that property key (or all vault contexts after `* >`).                                                |
+| **Partials and layouts** (`{% render %}`, `{% layout %}`, `{% block %}`) | Files in `partials/` and `layouts/` (plus bare `none`), `as` parameter names showing `{% mock %}` defaults, and layout `{% block %}` slots. |
+| **Exports and system settings** (`{% import %}`, `@import.`, `rhizome.`) | Live exported paths and namespaces (showing the owning `[[Note]]`) plus reserved `rhizome.typography.*` and `rhizome.calendar.*` keys.      |
+| **Target paths and markers** (`{% target "" %}`, `marker: ""`)           | Vault `.md` note paths, folder prefixes ending with `/`, and matching `◊prepend` / `◊append` marker labels from the target note.            |
+| **Local block symbols** (`query.`, `@input.`, assigned variables)        | Declared `{% query %}` names, `@input.*` paths across the template and its layout, and variables bound above the cursor.                    |
+| **Subpaths, `#tags`, callouts, and `Intl` codes**                        | Static `#Heading` / `^block-id` subpaths (`\| content`, `subpath:`), `#tags`, callout types (`{% callout %}`), timezones, and currencies.   |
+
+### Codeblock and expression quick fixes
+
+Hover any underlined diagnostic inside a codeblock or inline `◊` expression (once your cursor moves off the active token) to apply one-click editor fixes—such as replacing retired `@this` / `@query` prefixes, removing `properties.` before built-in scopes like `tags` or `file.*`, adding `| default:` after `| estimate`, inserting missing required [`{% render %}`](template-tags.md#render) arguments, or switching `!=` to nullable `?!=`.
+
+**See also:** [**Toggle template whitespace trimming**](commands-and-settings.md#toggle-template-whitespace-trimming), [**Toggle sample workbench**](commands-and-settings.md#toggle-sample-workbench), [**Toggle block comment**](commands-and-settings.md#toggle-block-comment), [Inline property prose commands](inline-property-editing-and-sidebar.md#prose-authoring-commands), [Inline property quick fixes](inline-property-editing-and-sidebar.md#editor-diagnostics-and-quick-fixes).

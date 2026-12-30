@@ -1,6 +1,28 @@
-import type { ExtractedTaskInput, ScannedExportedCodeblock } from '@core/scanner';
-import type { InlinePropertyInput } from '@core/search';
+import type {
+	ExtractedTaskInput,
+	ScannedExportedCodeblock,
+	ScannedPositionMarker,
+} from '@core/scanner';
+import {
+	hasInternalRhizomeFlag,
+	INTERNAL_RHIZOME_CODES,
+	type InlinePropertyInput,
+} from '@core/search';
+import type { App, CachedMetadata } from 'obsidian';
 import type { PersistedBodyScanRecord } from './body-scan-idb';
+
+export const EMPTY_POSITION_MARKERS: readonly ScannedPositionMarker[] = Object.freeze([]);
+
+export function isIgnoredBodyMetadata(cache: CachedMetadata | null | undefined): boolean {
+	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+}
+
+export function resolveBodyScanDbName(app: App): string {
+	const rawAppId = (app as { appId?: unknown }).appId;
+	const suffix =
+		typeof rawAppId === 'string' && rawAppId.trim().length > 0 ? rawAppId.trim() : 'default';
+	return `rhizome-${suffix}`;
+}
 
 export interface BodyScanCacheEntry {
 	readonly path: string;
@@ -12,6 +34,7 @@ export interface BodyScanCacheEntry {
 	readonly tasks: readonly ExtractedTaskInput[];
 	readonly exportedCodeblocks: readonly ScannedExportedCodeblock[];
 	readonly exportDigest: string;
+	readonly positionMarkers: readonly ScannedPositionMarker[];
 }
 
 export type BodyExportsChangeEvent =
@@ -53,6 +76,7 @@ export function toPersistedBodyScanRecord(entry: BodyScanCacheEntry): PersistedB
 		...(entry.exportedCodeblocks.length > 0
 			? { exportedCodeblocks: entry.exportedCodeblocks }
 			: {}),
+		...(entry.positionMarkers.length > 0 ? { positionMarkers: entry.positionMarkers } : {}),
 	};
 }
 

@@ -178,6 +178,10 @@ When('I accept the inline suggestion', async () => {
 	await invokeBddUiOverlays({ action: 'acceptSuggestion' });
 });
 
+When('I start recording live vault disk reads', async () => {
+	await invokeBddUiOverlays({ action: 'startDiskReadMonitor' });
+});
+
 When('I dismiss the active modal', async () => {
 	await invokeBddUiOverlays({ action: 'dismissModal' });
 });

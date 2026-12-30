@@ -303,9 +303,12 @@ describe('Pass-1 @codemirror/lint Diagnostic.actions quick-fixes (§4.2)', () =>
 					resolvedFile: 'Rhizome/partials/card.md',
 					kind: 'partial',
 					mockedPaths: [['item'], ['showStatus']],
+					mockHints: [],
 					usedPaths: [['item'], ['showStatus']],
 					unguardedPaths: [['item']],
 					requiredPaths: [['item']],
+					blockSlots: [],
+					inputPaths: [],
 				},
 			],
 		]);

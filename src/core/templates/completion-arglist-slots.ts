@@ -13,7 +13,7 @@ export interface ArgListConstructSpec {
 	readonly cursorDocOffset: number;
 }
 
-interface ScannedArgSegment {
+export interface ScannedArgSegment {
 	readonly start: number;
 	readonly raw: string;
 	readonly colonIndex: number;
@@ -28,7 +28,7 @@ const STRICT_POSITIONAL_FIRST_FILTERS: ReadonlySet<string> = new Set([
 	'fan',
 ]);
 
-function scanTopLevelArgSegments(argText: string): readonly ScannedArgSegment[] {
+export function scanTopLevelArgSegments(argText: string): readonly ScannedArgSegment[] {
 	const segments: ScannedArgSegment[] = [];
 	let segStart = 0;
 	let paren = 0;
