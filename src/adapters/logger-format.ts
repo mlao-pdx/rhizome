@@ -1,4 +1,3 @@
-import { INTERNAL_RHIZOME_CODES, INTERNAL_RHIZOME_PROPERTY_KEY } from '@core/search';
 import {
 	type LogEntryMeta,
 	type LogLevel,
@@ -15,15 +14,11 @@ export { markSensitive, SENSITIVE_MARKER };
 export const LEVEL_ORDER: readonly LogLevel[] = ['debug', 'warn', 'error'];
 
 /**
- * Frontmatter and Markdown table header written at the top of each new
- * segmented `.md` log file under `<rhizomeFolder>/logs/`.
+ * Frontmatter-free Markdown table header written at the top of each new
+ * segmented `.md` log file under `<rhizomeFolder>/logs/` (excluded by folder path
+ * across indexing, queries, and `| content`).
  */
 export const LOG_FILE_HEADER = [
-	'---',
-	`${INTERNAL_RHIZOME_PROPERTY_KEY}:`,
-	`  "${INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY}": Do not index or query.`,
-	'---',
-	'',
 	'| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |',
 	'| :--- | :--- | :--- | ---: | ---: | :--- | :--- |',
 	'',

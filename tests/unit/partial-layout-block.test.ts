@@ -45,15 +45,11 @@ describe('Chunk 4.1r4 — Single-Codeblock Partials & Layouts Contract', () => {
 				configDir: '.obsidian',
 			}),
 		).toBe(true);
-		expect(hasDoNotIndexFrontmatterText('---\n◊Rhizome: {"001": "skip"}\n---\nbody')).toBe(
-			true,
-		);
+		expect(hasDoNotIndexFrontmatterText('---\nRhizomeDoNotIndex: true\n---\nbody')).toBe(true);
 		expect(
-			hasDoNotIndexFrontmatterText('\uFEFF---  \n◊Rhizome:\n  "001": skip\n...  \nbody'),
+			hasDoNotIndexFrontmatterText('\uFEFF---  \nrhizome-do-not-index: "true"\n...  \nbody'),
 		).toBe(true);
-		expect(hasDoNotIndexFrontmatterText('---\r◊Rhizome: {"001": "skip"}\r---\rbody')).toBe(
-			true,
-		);
+		expect(hasDoNotIndexFrontmatterText('---\rRhizomeDoNotIndex: true\r---\rbody')).toBe(true);
 		expect(hasDoNotIndexFrontmatterText('---\ntitle: Normal\n---\nbody')).toBe(false);
 	});
 

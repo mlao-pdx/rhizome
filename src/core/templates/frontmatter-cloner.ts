@@ -1,7 +1,7 @@
 import {
 	FORBIDDEN_KEYS,
-	INTERNAL_RHIZOME_PROPERTY_KEY,
 	isExplicitlyTypedUserProperty,
+	isReservedRhizomeFrontmatterKey,
 	mergeKeyValue,
 	type NormalizedDocument,
 	OMITTED_PROPERTY_VIEW_KEYS,
@@ -14,7 +14,6 @@ import { serializeFrontmatterValue } from './template-target-state';
 import { NULL_MATCH_PROTO } from './types';
 
 const LINEAR_CLASSIFIER_META_RE = /[>\\]/;
-const INTERNAL_RHIZOME_LOWER = INTERNAL_RHIZOME_PROPERTY_KEY.toLowerCase();
 
 export function escapeClassifierAtom(atom: string): string {
 	let out = '';
@@ -73,7 +72,8 @@ function isExcludedUserPropertyKey(rawKey: string, lowerKey?: string): boolean {
 		FORBIDDEN_KEYS.has(trimmed) ||
 		FORBIDDEN_KEYS.has(lower) ||
 		OMITTED_PROPERTY_VIEW_KEYS.has(lower) ||
-		OMITTED_PROPERTY_VIEW_KEYS.has(trimmed.toLowerCase())
+		OMITTED_PROPERTY_VIEW_KEYS.has(trimmed.toLowerCase()) ||
+		isReservedRhizomeFrontmatterKey(trimmed)
 	);
 }
 
@@ -122,7 +122,7 @@ export function mergeRecordIntoFrontmatter(
 		if (
 			FORBIDDEN_KEYS.has(key) ||
 			key.startsWith('@') ||
-			key.trim().toLowerCase() === INTERNAL_RHIZOME_LOWER
+			isReservedRhizomeFrontmatterKey(key)
 		) {
 			continue;
 		}
@@ -133,7 +133,8 @@ export function mergeRecordIntoFrontmatter(
 
 /**
  * Copies strictly `source === 'frontmatter'` metadata (`aliases`, `tags`, `cssclasses`, and
- * classifier-reconstructed user properties, excluding `◊Rhizome`) from a `NormalizedDocument`.
+ * classifier-reconstructed user properties, excluding `RhizomeDoNotIndex` and `RhizomeCommand`)
+ * from a `NormalizedDocument`.
  */
 export function mergeFrontmatterOnlyFromDocument(
 	nextFrontmatter: Record<string, unknown>,

@@ -7,10 +7,10 @@ import {
 } from './folder-paths';
 import {
 	extractSinglePartialOrLayoutBlock,
-	hasDoNotIndexFrontmatterText,
 	resolvePartialOrLayoutKind,
 } from './partial-layout-block';
 import { maskQueryBlockBodies } from './query-tag';
+import { hasDoNotIndexFrontmatterText } from './system-frontmatter-yaml';
 import { TaggedTemplateDiagnosticError } from './target-tag';
 import type { TemplateFolderConfig } from './types';
 
@@ -143,11 +143,34 @@ export function isPathInTemplatesFolder(
 }
 
 /**
+ * Checks whether a vault-relative folder or file path equals or resides inside `<rhizomeFolder>/logs`
+ * (matched case-insensitively).
+ */
+export function isPathInLogsFolder(vaultPath: unknown, config?: TemplateFolderConfig): boolean {
+	if (typeof vaultPath !== 'string' || vaultPath.length === 0) {
+		return false;
+	}
+	const resolved = resolveTemplateFolders(config);
+	const normPath = vaultPath
+		.replace(NBSP_CHAR_RE, ' ')
+		.trim()
+		.replace(/\\/g, '/')
+		.replace(/\/+/g, '/')
+		.replace(/^\/+|\/+$/g, '')
+		.toLowerCase();
+	if (normPath.length === 0) {
+		return false;
+	}
+	const lowerLogs = resolved.logsFolder.toLowerCase();
+	return normPath === lowerLogs || normPath.startsWith(`${lowerLogs}/`);
+}
+
+/**
  * Creates a strictly sandboxed, vault-scoped LiquidJS `FS` implementation that:
  * - Never touches Node `fs` or browser `XMLHttpRequest`.
  * - Enforces containment inside `<rhizomeFolder>/{templates,partials,layouts}`.
  * - Blocks path traversal (`..`), hidden dot-directories, absolute paths, URL schemes, `configDir`,
- *   `<rhizomeFolder>/logs/`, and notes marked with `◊Rhizome` code `"001"`.
+ *   `<rhizomeFolder>/logs/`, and notes opted out via `RhizomeDoNotIndex: true`.
  * - Enforces the single-fenced-codeblock contract on `partials/` and `layouts/` in `readFile()`,
  *   storing extracted `block.source` in `fileSources` and `block.bodyStartLine - 1` in `fileLineOffsets`.
  */

@@ -13,7 +13,6 @@ import {
 	getInternalFileEpochMs,
 	getOrBuildFrozenLocations,
 	getOrBuildFrozenProperties,
-	INTERNAL_RHIZOME_CODES,
 	normalizeObsidianMetadata,
 } from '../../src/core/search';
 import { expectDeepFrozen, makeConfig } from '../support/cache-fixtures';
@@ -127,7 +126,7 @@ describe('NormalizedDocumentCache', () => {
 
 		caches.set(file.path, {
 			frontmatter: {
-				'◊Rhizome': { [INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'do not' },
+				RhizomeDoNotIndex: true,
 			},
 		});
 		const result = cache.reconcile([file], config, resolver);
@@ -470,9 +469,7 @@ describe('NormalizedDocumentCache', () => {
 					files[4]!.deleted = true;
 					caches.set(files[5]!.path, {
 						frontmatter: {
-							'◊Rhizome': {
-								[INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'skip',
-							},
+							RhizomeDoNotIndex: true,
 						},
 					});
 					supersedeFlag = true;

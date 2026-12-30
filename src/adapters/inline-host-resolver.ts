@@ -1,8 +1,7 @@
 import { type App, getLanguage, normalizePath, type TFile } from 'obsidian';
 import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '@core/scanner';
 import {
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
+	hasRhizomeDoNotIndexFlag,
 	type MentionRef,
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
@@ -197,13 +196,7 @@ export class InlineHostResolver {
 			return unresolvedInlineHost('missing');
 		}
 		const cache = this.app.metadataCache.getFileCache(file);
-		if (
-			hasInternalRhizomeFlag(
-				cache?.frontmatter,
-				INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-			) ||
-			this.isIgnoredFile?.(file) === true
-		) {
+		if (hasRhizomeDoNotIndexFlag(cache?.frontmatter) || this.isIgnoredFile?.(file) === true) {
 			this.documentCache?.delete(file.path);
 			this.memoByPath.delete(normalized);
 			return unresolvedInlineHost('ignored');
@@ -263,10 +256,7 @@ export class InlineHostResolver {
 
 		const isIgnored = (candidate: TFile): boolean =>
 			this.isIgnoredFile?.(candidate) === true ||
-			hasInternalRhizomeFlag(
-				this.app.metadataCache.getFileCache(candidate)?.frontmatter,
-				INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-			);
+			hasRhizomeDoNotIndexFlag(this.app.metadataCache.getFileCache(candidate)?.frontmatter);
 		const docWithBacklinks =
 			this.backlinkIndex !== undefined
 				? copyWithBacklinks(baseDoc, this.backlinkIndex.snapshot(), file, isIgnored)

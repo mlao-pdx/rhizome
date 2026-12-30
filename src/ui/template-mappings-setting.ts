@@ -4,7 +4,7 @@ import {
 	type SettingDefinitionRender,
 	type TextComponent,
 } from 'obsidian';
-import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
+import { hasRhizomeDoNotIndexFlag } from '@core/search';
 import {
 	compareFolderPathsNaturally,
 	extractTemplateDisplayPath,
@@ -30,7 +30,7 @@ export interface TemplateMappingsSettingOptions {
 
 /**
  * Type-ahead popover listing candidate template `displayPath` values under `<rhizomeFolder>/templates`
- * (excluding `◊Rhizome.001` notes), sorted in natural folder order.
+ * (excluding `RhizomeDoNotIndex: true` notes), sorted in natural folder order.
  */
 export class VaultTemplateSuggest extends AbstractInputSuggest<string> {
 	constructor(
@@ -62,12 +62,7 @@ export class VaultTemplateSuggest extends AbstractInputSuggest<string> {
 
 		for (const file of candidateFiles) {
 			const cache = this.app.metadataCache.getFileCache(file);
-			if (
-				hasInternalRhizomeFlag(
-					cache?.frontmatter,
-					INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-				)
-			) {
+			if (hasRhizomeDoNotIndexFlag(cache?.frontmatter)) {
 				continue;
 			}
 			const displayPath = extractTemplateDisplayPath(file.path, resolved.templatesFolder);

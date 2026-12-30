@@ -78,7 +78,7 @@ function computeResolvedLinks(state: VaultState): Record<string, Record<string, 
 function makeCachedMetadata(note: NoteModel): CachedMetadata {
 	const frontmatter: Record<string, unknown> = { status: note.status };
 	if (note.ignored) {
-		frontmatter['◊Rhizome'] = { '001': 'Do not index or query.' };
+		frontmatter['RhizomeDoNotIndex'] = true;
 	}
 	return {
 		frontmatter,

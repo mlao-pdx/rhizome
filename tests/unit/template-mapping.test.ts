@@ -141,10 +141,7 @@ describe('template-mapping core & Settings UI helpers', () => {
 			['◊Rhizome/templates/Excluded001.md', '```rhizome\nIgnored\n```'],
 		]);
 		const caches = new Map<string, Record<string, unknown>>([
-			[
-				'◊Rhizome/templates/Excluded001.md',
-				{ frontmatter: { '◊Rhizome': { '001': 'skip' } } },
-			],
+			['◊Rhizome/templates/Excluded001.md', { frontmatter: { RhizomeDoNotIndex: true } }],
 		]);
 
 		const rawApp = createMockApp({

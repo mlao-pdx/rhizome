@@ -131,8 +131,7 @@ async function buildSeededEnvironment() {
 
 	const partialIgnoredContent = [
 		'---',
-		'◊Rhizome:',
-		'  "001": "Do not index"',
+		'RhizomeDoNotIndex: true',
 		'---',
 		'```rhizome',
 		'{{ secret }}',
@@ -263,7 +262,7 @@ async function buildSeededEnvironment() {
 			[hostFile.path]: hostCache,
 			[atlasFile.path]: atlasCache,
 			[partialIgnoredFile.path]: {
-				frontmatter: { '◊Rhizome': { '001': 'Do not index' } },
+				frontmatter: { RhizomeDoNotIndex: true },
 			},
 		},
 	}) as App;

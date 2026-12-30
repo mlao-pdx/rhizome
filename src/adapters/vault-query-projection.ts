@@ -4,9 +4,8 @@ import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '@core/sca
 import {
 	EMPTY_FROZEN_ARRAY,
 	FORBIDDEN_KEYS,
-	hasInternalRhizomeFlag,
+	hasRhizomeDoNotIndexFlag,
 	initEngineConfig,
-	INTERNAL_RHIZOME_CODES,
 	normalizeObsidianMetadata,
 	type BacklinkRef,
 	type DocumentEvaluationContext,
@@ -209,10 +208,7 @@ export function createBacklinkContext(
 }
 
 export function defaultIsIgnoredFile(app: App, file: TFile): boolean {
-	return hasInternalRhizomeFlag(
-		app.metadataCache.getFileCache(file)?.frontmatter,
-		INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-	);
+	return hasRhizomeDoNotIndexFlag(app.metadataCache.getFileCache(file)?.frontmatter);
 }
 
 /**
@@ -244,13 +240,7 @@ export function resolveHostDocument(
 	const shouldIgnore =
 		isIgnoredFile ?? ((fileToCheck: TFile) => defaultIsIgnoredFile(app, fileToCheck));
 	const cacheInput = app.metadataCache.getFileCache(file);
-	if (
-		hasInternalRhizomeFlag(
-			cacheInput?.frontmatter,
-			INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-		) ||
-		shouldIgnore(file)
-	) {
+	if (hasRhizomeDoNotIndexFlag(cacheInput?.frontmatter) || shouldIgnore(file)) {
 		cache?.delete(file.path);
 		return null;
 	}

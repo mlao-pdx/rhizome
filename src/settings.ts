@@ -38,6 +38,8 @@ export interface RhizomeSettings {
 	newNoteFallbackFolder: string;
 	/** Folder-to-template mappings (`template` relative to `<rhizomeFolder>/templates` without `.md`). */
 	templateMappings: readonly TemplateFolderMapping[];
+	/** Rename-surviving 8-char `[a-z0-9]` surrogate command IDs keyed by template `<displayPath>`. */
+	templateCommandIds: Readonly<Record<string, string>>;
 	/** Vault-relative folder prefixes excluded from indexing and queries. */
 	excludedFolders: readonly string[];
 	/** Editor: collapse non-property single-line `%% ... %%` comments in Live Preview. Off by default. */
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	newNoteFallbackFolder: '',
 	templateMappings: Object.freeze([]),
+	templateCommandIds: Object.freeze({}),
 	excludedFolders: Object.freeze([]),
 	collapsePlainComments: false,
 	loggingEnabled: false,
@@ -104,6 +107,10 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				this.plugin.activeQueryRoster?.resetAll();
 			} else if (key === 'templateMappings') {
 				this.update();
+			} else if (key === 'templateCommandIds') {
+				this.plugin.indexCoordinator?.templateCommandRegistrar.reconcileAll({
+					pruneMissingFiles: false,
+				});
 			} else if (key === 'excludedFolders') {
 				this.update();
 				const nextExcluded = this.plugin.settings.excludedFolders;

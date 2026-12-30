@@ -93,6 +93,13 @@ export interface BddRenderedFormattingSnapshot {
 	readonly textAlign: string;
 }
 
+/** Snapshot of a rendered capability badge item inside `.rhizome-codeblock-capability-pill`. */
+export interface BddCapabilityBadgeSnapshot {
+	readonly icon: string;
+	readonly color: string;
+	readonly tooltip: string;
+}
+
 /** Output returned by `bdd-assertions` when inspecting a rendered note view. */
 export interface BddNoteDomSnapshot {
 	readonly action: 'inspectNoteDom';
@@ -112,6 +119,7 @@ export interface BddNoteDomSnapshot {
 	readonly inlineBadges: readonly BddRenderedInlineBadgeSnapshot[];
 	readonly activeTooltips: readonly string[];
 	readonly renderedIcons: readonly BddRenderedIconSnapshot[];
+	readonly capabilityBadges: readonly BddCapabilityBadgeSnapshot[];
 	readonly renderedHighlights: readonly BddRenderedHighlightSnapshot[];
 	readonly renderedSmallcaps: readonly BddRenderedFormattingSnapshot[];
 	readonly renderedBanners: readonly BddRenderedFormattingSnapshot[];
@@ -309,6 +317,14 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			style: el.getAttribute('style') ?? '',
 		}));
 
+		const capabilityBadges: BddCapabilityBadgeSnapshot[] = Array.from(
+			leaf.view.containerEl.querySelectorAll<HTMLElement>('[data-capability-icon]'),
+		).map((el) => ({
+			icon: el.getAttribute('data-capability-icon') ?? '',
+			color: el.getAttribute('data-capability-color') ?? '',
+			tooltip: el.getAttribute('aria-label') ?? '',
+		}));
+
 		const renderedHighlights: BddRenderedHighlightSnapshot[] = Array.from(
 			modeRoot.querySelectorAll<HTMLElement>('mark'),
 		).map((el) => ({
@@ -401,6 +417,7 @@ export default defineProbe<BddAssertionsInput, BddAssertionsOutput>(async ({ app
 			inlineBadges: extractRenderedInlineBadges(modeRoot),
 			activeTooltips: readActiveObsidianTooltips(),
 			renderedIcons,
+			capabilityBadges,
 			renderedHighlights,
 			renderedSmallcaps,
 			renderedBanners,

@@ -1,5 +1,5 @@
 import { MarkdownView, type TFile } from 'obsidian';
-import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
+import { hasRhizomeDoNotIndexFlag } from '@core/search';
 import { isPathInTemplateFolders } from '@core/templates';
 import type RhizomePlugin from '../main';
 import { registerBlockAuthoringCommands } from './block-authoring-commands';
@@ -24,7 +24,7 @@ function resolveActiveAuthoringTemplateFile(plugin: RhizomePlugin): TFile | null
 		return null;
 	}
 	const cache = plugin.app.metadataCache.getFileCache(file);
-	if (hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)) {
+	if (hasRhizomeDoNotIndexFlag(cache?.frontmatter)) {
 		return null;
 	}
 	return file;

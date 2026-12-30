@@ -20,8 +20,7 @@ import { runVaultQuery } from '../../src/adapters/vault-query-runner';
 import { digestNormalizedDocument } from '../../src/core/cache/doc-digest';
 import {
 	getInternalFileEpochMs,
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
+	hasRhizomeDoNotIndexFlag,
 	normalizeObsidianMetadata,
 } from '../../src/core/search';
 
@@ -98,9 +97,7 @@ function coldDigests(
 		const file = vault.files.find((candidate) => candidate.path === note.path);
 		const cache = vault.cacheFor(note.path);
 		if (!file || !cache) continue;
-		if (
-			hasInternalRhizomeFlag(cache.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
-		) {
+		if (hasRhizomeDoNotIndexFlag(cache.frontmatter)) {
 			continue;
 		}
 		const doc = normalizeObsidianMetadata(file, cache, CONFIG, [], vault.resolveLinkPath);
@@ -403,10 +400,7 @@ describe('normalized document cache properties', () => {
 				(state, mutations) => {
 					const vault = createCacheVault(state);
 					const before = new BacklinkIndex(vault.app, (file) =>
-						hasInternalRhizomeFlag(
-							vault.cacheFor(file.path)?.frontmatter,
-							INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-						),
+						hasRhizomeDoNotIndexFlag(vault.cacheFor(file.path)?.frontmatter),
 					);
 					before.snapshot();
 
@@ -423,10 +417,7 @@ describe('normalized document cache properties', () => {
 
 					const freshVault = createCacheVault(afterState);
 					const after = new BacklinkIndex(freshVault.app, (file) =>
-						hasInternalRhizomeFlag(
-							freshVault.cacheFor(file.path)?.frontmatter,
-							INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-						),
+						hasRhizomeDoNotIndexFlag(freshVault.cacheFor(file.path)?.frontmatter),
 					);
 					after.snapshot();
 
@@ -453,10 +444,7 @@ describe('normalized document cache properties', () => {
 				});
 				const cache = new NormalizedDocumentCache(vault.app);
 				const index = new BacklinkIndex(vault.app, (file) =>
-					hasInternalRhizomeFlag(
-						vault.cacheFor(file.path)?.frontmatter,
-						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-					),
+					hasRhizomeDoNotIndexFlag(vault.cacheFor(file.path)?.frontmatter),
 				);
 				const queries = { target: `file.path contains "n${id}"` };
 				const run = () =>
@@ -602,10 +590,7 @@ describe('normalized document cache properties', () => {
 				const vault = createCacheVault(state);
 				const cache = new NormalizedDocumentCache(vault.app);
 				const index = new BacklinkIndex(vault.app, (file) =>
-					hasInternalRhizomeFlag(
-						vault.cacheFor(file.path)?.frontmatter,
-						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-					),
+					hasRhizomeDoNotIndexFlag(vault.cacheFor(file.path)?.frontmatter),
 				);
 				const ignoredPaths = state.notes
 					.filter((note) => note.ignored && !note.deleted)
@@ -845,12 +830,7 @@ describe('normalized document cache properties', () => {
 
 					for (const f of currentMdFiles) {
 						const meta = cacheMap.get(f.path) ?? null;
-						if (
-							hasInternalRhizomeFlag(
-								meta?.frontmatter,
-								INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-							)
-						) {
+						if (hasRhizomeDoNotIndexFlag(meta?.frontmatter)) {
 							expect(syncCache.get(f.path)).toBeUndefined();
 							continue;
 						}

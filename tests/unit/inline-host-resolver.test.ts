@@ -7,7 +7,6 @@ import { BacklinkIndex } from '../../src/adapters/backlink-index';
 import { InlineHostResolver } from '../../src/adapters/inline-host-resolver';
 import { MentionIndex } from '../../src/adapters/mention-index';
 import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
-import { INTERNAL_RHIZOME_CODES } from '../../src/core/search';
 import type { LoggerPort, LogLevel } from '../../src/ports/logger-port';
 import { createMockApp, TFile } from '../support/mock-obsidian-app';
 
@@ -62,9 +61,7 @@ describe('InlineHostResolver (O(1) host resolution & per-note subscriptions)', (
 				ignored.path,
 				{
 					frontmatter: {
-						'◊Rhizome': {
-							[INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: true,
-						},
+						RhizomeDoNotIndex: true,
 					},
 				},
 			],

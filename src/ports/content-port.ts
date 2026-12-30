@@ -21,7 +21,8 @@ export interface ResolvedVaultLinkTarget {
 export interface ContentPort {
 	/**
 	 * Reads raw UTF-8 Markdown text for a vault-relative `.md` path, returning `null` when the
-	 * file is missing, outside allowed vault bounds, not a `.md` note, or excluded via `◊Rhizome`.
+	 * file is missing, outside allowed vault bounds, inside `<rhizomeFolder>/logs/`, not a `.md`
+	 * note, or opted out via `RhizomeDoNotIndex: true`.
 	 */
 	readNoteContent(vaultPath: string): Promise<string | null> | string | null;
 

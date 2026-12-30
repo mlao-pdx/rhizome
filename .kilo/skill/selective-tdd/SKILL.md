@@ -37,7 +37,7 @@ When picking up a capability chunk from `docs/spec/Phased Implementation.md`, ex
    - Refactor immediately while tests are green to satisfy `npm run check:health` (`<= 350` LOC per new `src/**/*.ts` module, `200–300` target; `BoundedLruMap` on dynamic caches; zero module-global mutable `Map`/`Set`) and `npm run lint` (`no-restricted-imports`, `import { Temporal } from '@js-temporal/polyfill'`, zero `localStorage`).
 4. **Step 4 — Amplify & lock live surfaces (`AMPLIFY`):**
    - Layer `fast-check` invariants in `*.properties.test.ts` (`npm run test:properties`) against reference oracles, round-trip laws, and idempotence properties.
-   - Build thin Obsidian UI, modal, and CodeMirror 6 adapters over the verified `@core` / index primitives, inspect live behavior with `/verify-in-obsidian`, and lock end-to-end behavior in `tests/obsidian/features/*.feature` (`npm run test:obsidian`) alongside modular `docs/user/` updates.
+   - Build thin Obsidian UI, modal, and CodeMirror 6 adapters over the verified `@core` / index primitives, inspect live behavior with `/verify-in-obsidian`, and lock end-to-end behavior in `tests/obsidian/features/*.feature` (`npm run test:obsidian -- -t "Feature: ..."` for fast targeted checks; **always pass `timeout: 1200000` (20 minutes) to the `bash` tool** when running the unfiltered `npm run test:obsidian` suite—never under the 2-minute default, which kills the serial run mid-suite; `package.json` wraps it in `caffeinate -di` to prevent macOS display/idle sleep and Electron App Nap throttling) alongside modular `docs/user/` updates.
 
 ---
 
@@ -46,7 +46,7 @@ When picking up a capability chunk from `docs/spec/Phased Implementation.md`, ex
 Whenever fixing a bug, addressing a local or remote code-review finding, resolving a runtime/behavioral **Must-Fix Blocker** from `/audit-architecture`, or promoting a `fast-check` / Markov soak counterexample:
 
 1. **Write the failing reproduction first (`RED`):** Add a minimal deterministic test in the nearest `*.test.ts` suite (or `tests/obsidian/features/*.feature` when the defect exists strictly in live Obsidian DOM/CDP wiring) before touching `src/**`.
-2. **Observe the failure:** Run `npx vitest run <test-file>` (or `npm run test:obsidian`) and verify the test fails for the exact expected reason.
+2. **Observe the failure:** Run `npx vitest run <test-file>` (or `npm run test:obsidian -- -t "Feature: ..."` for a targeted live scenario; if running the full `npm run test:obsidian` suite, always pass `timeout: 1200000`) and verify the test fails for the exact expected reason.
 3. **Fix at the architectural root cause (`GREEN`):** Apply the production fix in `src/**` without stacking ad-hoc flags, and re-run the test suite plus `npm run verify:push` (and `npm run test:properties` if promoted from `fast-check`).
 
 _(Exception: purely static/compile-time remediations—such as stripping dead `knip` exports, splitting a module below `350` LOC, tightening `eslint.config.mts`, or removing hardcoded CSS `#hex` literals—are verified directly by `npm run check:knip`, `npm run check:health`, `npm run typecheck`, and `npm run lint`.)_

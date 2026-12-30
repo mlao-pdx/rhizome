@@ -111,7 +111,7 @@ function findClashForDecl(
 /**
  * Produces live `@codemirror/lint` warning diagnostics for cross-note / cross-codeblock export
  * clashes and `ExportGraph` cycles on `rhizome` blocks in `doc` (suppressing cross-note clashes
- * when editing index-ignored notes such as `TemplateDirectory`, `excludedFolders`, or `◊Rhizome` `"001"`).
+ * when editing index-ignored notes such as `TemplateDirectory`, `excludedFolders`, or `RhizomeDoNotIndex: true`).
  */
 export function collectLiveExportGraphLintDiagnostics(
 	doc: Text,

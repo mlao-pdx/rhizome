@@ -358,7 +358,7 @@ describe('runVaultQuery', () => {
 		expect(runRes['active']?.map((m) => m.file.path)).toEqual(['notes/active.md']);
 	});
 
-	it('skips notes carrying ◊Rhizome code "001"', async () => {
+	it('skips notes carrying RhizomeDoNotIndex: true while indexing notes with RhizomeDoNotIndex: false', async () => {
 		const app = makeMockApp({
 			notes: [
 				{
@@ -370,9 +370,7 @@ describe('runVaultQuery', () => {
 					cache: {
 						frontmatter: {
 							status: 'active',
-							'◊Rhizome': {
-								'001': 'Do not index or query.',
-							},
+							RhizomeDoNotIndex: true,
 						},
 					},
 				},
@@ -381,9 +379,7 @@ describe('runVaultQuery', () => {
 					cache: {
 						frontmatter: {
 							status: 'active',
-							'◊Rhizome': {
-								'024': 'The moon is blue, so do not wash the linens.',
-							},
+							RhizomeDoNotIndex: false,
 						},
 					},
 				},

@@ -30,7 +30,7 @@
     "test:properties": "vitest run --config vitest.properties.config.ts",
     "test:properties:watch": "vitest --config vitest.properties.config.ts",
     "test:promote": "node scripts/promote-fast-check.mjs",
-    "test:obsidian": "vitest run --config vitest.obsidian.config.ts",
+    "test:obsidian": "caffeinate -di vitest run --config vitest.obsidian.config.ts",
     "check:health": "node scripts/check-code-health.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
     "audit:bundle": "node scripts/audit-bundle.mjs",

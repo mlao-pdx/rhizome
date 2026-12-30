@@ -167,6 +167,7 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 			folder: m.folder,
 			template: m.template,
 		})),
+		templateCommandIds: { ...(settings.templateCommandIds ?? {}) },
 		excludedFolders: [...(settings.excludedFolders ?? [])],
 		collapsePlainComments: Boolean(settings.collapsePlainComments),
 		loggingEnabled: settings.loggingEnabled,
@@ -194,6 +195,13 @@ function settingFieldEquals(
 			)
 		);
 	}
+	if (key === 'templateCommandIds') {
+		const idsA = a.templateCommandIds ?? {};
+		const idsB = b.templateCommandIds ?? {};
+		const keysA = Object.keys(idsA);
+		const keysB = Object.keys(idsB);
+		return keysA.length === keysB.length && keysA.every((k) => idsA[k] === idsB[k]);
+	}
 	return a[key] === b[key];
 }
 
@@ -210,7 +218,9 @@ export async function applySettingsViaSettingTab(
 					? [...(target.excludedFolders ?? [])]
 					: key === 'templateMappings'
 						? (target.templateMappings ?? []).map((m) => ({ ...m }))
-						: target[key];
+						: key === 'templateCommandIds'
+							? { ...(target.templateCommandIds ?? {}) }
+							: target[key];
 			await plugin.settingTab.setControlValue(key, nextVal);
 		}
 	}

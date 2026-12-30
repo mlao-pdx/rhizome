@@ -497,7 +497,7 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 
 		const docEmptyScalarTag = normalizeObsidianMetadata(
 			makeFile(),
-			{ frontmatter: { tags: '', '◊Rhizome': '00' } },
+			{ frontmatter: { tags: '', RhizomeDoNotIndex: false, RhizomeCommand: 'create' } },
 			config,
 		);
 		const emptyProps = getOrBuildFrozenProperties(docEmptyScalarTag);
@@ -505,7 +505,8 @@ describe('normalizeObsidianMetadata & Conformance Matrix scenarios', () => {
 			[],
 		);
 		expect(emptyProps['tags']).toBeUndefined();
-		expect(emptyProps['◊rhizome']).toBeUndefined();
+		expect(emptyProps['rhizomedonotindex']).toBeUndefined();
+		expect(emptyProps['rhizomecommand']).toBeUndefined();
 		expect(docEmptyScalarTag.propertyOccurrences).toEqual([]);
 	});
 

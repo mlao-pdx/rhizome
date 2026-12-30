@@ -299,7 +299,7 @@ describe('| content filter — transclusions, per-source ◊, embedded fences, a
 		addMockFile('Notes/Public.md', '# Public\n\nBody text.', 1000);
 		addMockFile('Excluded/Allowed.md', 'Allowed explicit read.', 1000);
 		addMockFile('Notes/Hidden001.md', 'Secret 001 body.', 1000, {
-			'◊Rhizome': { '001': 'Internal test fixture' },
+			RhizomeDoNotIndex: true,
 		});
 		addMockFile('.obsidian/plugins/rhizome/secret.md', 'Config secret', 1000);
 		addMockFile('Assets/Diagram.png', 'PNGDATA', 1000);

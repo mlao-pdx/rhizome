@@ -10,8 +10,7 @@ import {
 import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
+	hasRhizomeDoNotIndexFlag,
 	type ResolvedEngineConfig,
 } from '@core/search';
 import {
@@ -71,7 +70,7 @@ export interface PrepareTemplateSessionOptions {
 
 export function isDoNotIndexFile(app: App, file: TFile): boolean {
 	const cache = app.metadataCache.getFileCache(file);
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 }
 
 export async function readPartialOrLayoutFile(

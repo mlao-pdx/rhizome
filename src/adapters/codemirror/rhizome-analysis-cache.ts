@@ -1,9 +1,8 @@
 import type { EditorView } from '@codemirror/view';
 import { editorInfoField, normalizePath, type App, TFile } from 'obsidian';
 import {
-	hasInternalRhizomeFlag,
+	hasRhizomeDoNotIndexFlag,
 	initEngineConfig,
-	INTERNAL_RHIZOME_CODES,
 	type NormalizedDocument,
 	normalizeObsidianMetadata,
 	type PropertyTypeRegistry,
@@ -138,9 +137,7 @@ export function createRhizomeAnalysisCache(
 		}
 
 		let resolved: HostResolutionCacheEntry['resolved'];
-		if (
-			hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
-		) {
+		if (hasRhizomeDoNotIndexFlag(cache?.frontmatter)) {
 			documentCache?.delete(hostFile.path);
 			resolved = { hostDoc: null, cacheSignature: `${hostFile.path}:ignored` };
 		} else {
@@ -149,10 +146,7 @@ export function createRhizomeAnalysisCache(
 					app.metadataCache.getFirstLinkpathDest?.(rawTarget, sourcePath)?.path ?? null;
 				const isIgnored = (file: TFile): boolean =>
 					isIgnoredFile?.(file) === true ||
-					hasInternalRhizomeFlag(
-						app.metadataCache.getFileCache(file)?.frontmatter,
-						INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-					);
+					hasRhizomeDoNotIndexFlag(app.metadataCache.getFileCache(file)?.frontmatter);
 				const hostDoc =
 					documentCache !== undefined
 						? documentCache.ensureFresh(hostFile, cachedConfig, resolveLinkPath)

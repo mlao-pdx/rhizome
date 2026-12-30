@@ -14,6 +14,7 @@ import {
 import type { ExportGraph } from '../export-graph';
 import { findRhizomeCodeBlocks } from './rhizome-code-blocks';
 import { collectLiveExportGraphLintDiagnostics } from './rhizome-export-lint';
+import { buildRhizomeCommandFrontmatterDiagnostics } from './rhizome-frontmatter-lint';
 import {
 	collectActiveProseInlineLintDiagnostics,
 	didProseLintSuppressionChange,
@@ -27,6 +28,7 @@ export interface RhizomeLintHostOptions {
 	readonly selectionRanges?: readonly SelectionRange[] | undefined;
 	readonly exportGraph?: ExportGraph | undefined;
 	readonly isIgnoredHost?: boolean | undefined;
+	readonly readPartialOrLayoutSync?: ((vaultRelativePath: string) => string | null) | undefined;
 }
 
 function escapeUnescapedTablePipes(text: string): string {
@@ -96,17 +98,26 @@ export function buildRhizomeLintDiagnostics(
 		typeof hostOptions?.hostPath === 'string' && hostOptions.hostPath.trim().length > 0
 			? hostOptions.hostPath.trim()
 			: null;
-	if (hostPath !== null && !(blocks.length === 1 && blocks[0]!.bodyTo < doc.length)) {
+	if (hostPath !== null) {
 		const effectiveFolderConfig: TemplateFolderConfig = {
 			...hostOptions?.folderConfig,
 			...(hostOptions?.folderConfig?.configDir === undefined && typeof configDir === 'string'
 				? { configDir }
 				: {}),
 		};
-		const kind = resolvePartialOrLayoutKind(hostPath, effectiveFolderConfig);
-		if (kind !== null) {
-			const rawDoc = doc.toString();
-			if (!hasDoNotIndexFrontmatterText(rawDoc)) {
+		const rawDoc = doc.toString();
+		diagnostics.push(
+			...buildRhizomeCommandFrontmatterDiagnostics({
+				rawDoc,
+				blocks,
+				hostPath,
+				folderConfig: effectiveFolderConfig,
+				readPartialOrLayoutSync: hostOptions?.readPartialOrLayoutSync,
+			}),
+		);
+		if (!(blocks.length === 1 && blocks[0]!.bodyTo < doc.length)) {
+			const kind = resolvePartialOrLayoutKind(hostPath, effectiveFolderConfig);
+			if (kind !== null && !hasDoNotIndexFrontmatterText(rawDoc)) {
 				const extracted = extractSinglePartialOrLayoutBlock(rawDoc, {
 					filepath: hostPath,
 					kind,

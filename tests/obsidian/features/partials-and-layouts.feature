@@ -137,8 +137,7 @@ Feature: Chunk 4.1r4 self-documenting single-codeblock partials and layouts
       When I replace the editor content of the active note with:
         """markdown
         ---
-        ◊Rhizome:
-          "001": Do not index or query.
+        RhizomeDoNotIndex: true
         ---
 
         Archived unfenced partial note.

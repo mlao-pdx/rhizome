@@ -203,7 +203,11 @@ export function createCodeBlockExtraHashResolver(
 		consultedTaskIds?: readonly string[],
 	): string | undefined => {
 		const contentPart = referencesContent
-			? (computeContentReadPathsHash(plugin.app, contentPaths) ?? '')
+			? (computeContentReadPathsHash(
+					plugin.app,
+					contentPaths,
+					plugin.getTemplateFolderConfig(),
+				) ?? '')
 			: '';
 		const importPart = hasImports
 			? (plugin.exportValueCache?.computeConsumerImportSignature(importSegments) ?? '')

@@ -26,6 +26,7 @@ const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	'newNoteDefaultFolderRung',
 	'newNoteFallbackFolder',
 	'templateMappings',
+	'templateCommandIds',
 	'excludedFolders',
 	'collapsePlainComments',
 ];

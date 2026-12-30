@@ -112,17 +112,6 @@ export interface ExtractSinglePartialOrLayoutBlockOptions {
 	readonly folderConfig?: TemplateFolderConfig | ResolvedTemplateFolders | undefined;
 }
 
-const FRONTMATTER_DO_NOT_INDEX_RE =
-	/(?:^|\r?\n)["']?◊Rhizome["']?\s*:\s*(?:\r?\n[ \t]+["']?001["']?\s*:|\{[^\r\n}]*["']?001["']?\s*:)/;
-
-export function hasDoNotIndexFrontmatterText(raw: string): boolean {
-	if (!raw.includes('◊Rhizome')) return false;
-	const lines = raw.split(/\r\n|\r|\n/);
-	const yamlEnd = findYamlFrontmatterEndLine((i) => lines[i] ?? '', lines.length);
-	if (yamlEnd < 2) return false;
-	return FRONTMATTER_DO_NOT_INDEX_RE.test(lines.slice(1, yamlEnd).join('\n'));
-}
-
 export function resolvePartialOrLayoutKind(
 	vaultPath: unknown,
 	config?: TemplateFolderConfig | ResolvedTemplateFolders,

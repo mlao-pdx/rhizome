@@ -25,8 +25,8 @@ Feature: Frontmatter-only note cloning with {% frontmatter %} on VaultQueryMatch
         - Seed Alias
       cssclasses:
         - wide-layout
-      ◊Rhizome:
-        "002": internal
+      RhizomeDoNotIndex: false
+      RhizomeCommand: create
       ---
 
       Opening scene prose %%.owner:: BobInline%% %%.inlineOnly:: secret%% %%~tone::%%tense%%~%% #prose-tag.
@@ -62,7 +62,8 @@ Feature: Frontmatter-only note cloning with {% frontmatter %} on VaultQueryMatch
       And the note "Test/fm-clone/cloned-raw.md" should not have frontmatter "tone"
       And the note "Test/fm-clone/cloned-raw.md" should not have frontmatter "bareKey"
       And the note "Test/fm-clone/cloned-raw.md" should not have frontmatter "dvKey"
-      And the note "Test/fm-clone/cloned-raw.md" should not have frontmatter "◊Rhizome"
+      And the note "Test/fm-clone/cloned-raw.md" should not have frontmatter "RhizomeDoNotIndex"
+      And the note "Test/fm-clone/cloned-raw.md" should not have frontmatter "RhizomeCommand"
       And the note "Test/fm-clone/cloned-raw.md" should contain "![[child-beat]]"
       And the note "Test/fm-clone/cloned-raw.md" should contain "%%.inlineOnly:: secret%%"
       When I query notes matching 'file.path == "Test/fm-clone/cloned-raw.md" and .(Frodo > Shire) == 3 and .inlineOnly == "secret" and .tone == "tense" and .bareKey == "bareVal" and .dvKey == "dvVal" and #seed-tag and #prose-tag'
@@ -105,7 +106,8 @@ Feature: Frontmatter-only note cloning with {% frontmatter %} on VaultQueryMatch
       And the note "Test/fm-clone/cloned-transcluded.md" should not have frontmatter "inlineOnly"
       And the note "Test/fm-clone/cloned-transcluded.md" should not have frontmatter "childSecret"
       And the note "Test/fm-clone/cloned-transcluded.md" should not have frontmatter "childInline"
-      And the note "Test/fm-clone/cloned-transcluded.md" should not have frontmatter "◊Rhizome"
+      And the note "Test/fm-clone/cloned-transcluded.md" should not have frontmatter "RhizomeDoNotIndex"
+      And the note "Test/fm-clone/cloned-transcluded.md" should not have frontmatter "RhizomeCommand"
       And the note "Test/fm-clone/cloned-transcluded.md" should contain "Child beat prose"
       And the note "Test/fm-clone/cloned-transcluded.md" should not contain "HIDDEN_CHILD_YAML"
       And the note "Test/fm-clone/cloned-transcluded.md" should not contain "![[child-beat]]"
@@ -133,4 +135,5 @@ Feature: Frontmatter-only note cloning with {% frontmatter %} on VaultQueryMatch
       And the note "Test/fm-clone/cloned-merged-props.md" should not have frontmatter "tags"
       And the note "Test/fm-clone/cloned-merged-props.md" should not have frontmatter "aliases"
       And the note "Test/fm-clone/cloned-merged-props.md" should not have frontmatter "cssclasses"
-      And the note "Test/fm-clone/cloned-merged-props.md" should not have frontmatter "◊Rhizome"
+      And the note "Test/fm-clone/cloned-merged-props.md" should not have frontmatter "RhizomeDoNotIndex"
+      And the note "Test/fm-clone/cloned-merged-props.md" should not have frontmatter "RhizomeCommand"

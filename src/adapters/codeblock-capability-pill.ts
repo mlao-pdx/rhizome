@@ -219,9 +219,13 @@ export function mountResolvedLivePreviewEmbedCapabilityPill(params: {
 		: section.text;
 	const badges = capabilityStore
 		? capabilityStore.resolveBlockCapabilitiesAtLine(sourcePath, liveText, section.lineStart)
-		: (resolveDocumentCodeBlockCapabilities(folderKind, liveText, folderConfig).find(
-				(e) => e.fenceStartLine === section.lineStart + 1,
-			)?.badges ?? []);
+		: (resolveDocumentCodeBlockCapabilities(
+				folderKind,
+				liveText,
+				folderConfig,
+				undefined,
+				sourcePath,
+			).find((e) => e.fenceStartLine === section.lineStart + 1)?.badges ?? []);
 	return appendLivePreviewEmbedCapabilityPill(containerEl, renderChild, badges);
 }
 

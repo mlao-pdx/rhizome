@@ -4,8 +4,7 @@ import { deepFreeze } from '@core/cache/deep-freeze';
 import { scanNoteBody } from '@core/scanner';
 import {
 	EMPTY_FROZEN_ARRAY,
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
+	hasRhizomeDoNotIndexFlag,
 	normalizeObsidianMetadata,
 	type NormalizedDocument,
 	type ResolvedEngineConfig,
@@ -118,7 +117,7 @@ export function lookupTargetMarkdownFile(
 
 export function isDoNotIndexOrQueryFile(app: App, file: TFile): boolean {
 	const cache = app.metadataCache.getFileCache(file);
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 }
 
 export async function readVaultNoteText(app: App, file: TFile): Promise<string> {
@@ -154,8 +153,8 @@ export async function loadExistingDiskTargetNote(
 				Object.freeze({
 					code: 'INVALID_TARGET_PATH',
 					severity: 'error',
-					issue: `Target note '${file.path}' is excluded via '◊Rhizome.${INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY}' and cannot be modified by '{% target %}'.`,
-					hint: `Choose a different target path or remove '${INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY}' from '${file.path}'.`,
+					issue: `Target note '${file.path}' is opted out via 'RhizomeDoNotIndex: true' and cannot be modified by '{% target %}'.`,
+					hint: `Choose a different target path or remove 'RhizomeDoNotIndex: true' from '${file.path}'.`,
 					span: null,
 					file: null,
 				}),

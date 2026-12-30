@@ -86,7 +86,7 @@ describe('codeblock-capabilities (@core/templates)', () => {
 			'Rhizome/partials/cycle-a.md': '```rhizome\n{% render "cycle-b" %}\n```',
 			'Rhizome/partials/cycle-b.md': '```rhizome\n{% render "cycle-a" %}\n```',
 			'Rhizome/partials/ignored.md':
-				'---\n"◊Rhizome":\n  "001": true\n---\n```rhizome\n{% target "Notes/Ignored" %}\n```',
+				'---\nRhizomeDoNotIndex: true\n---\n```rhizome\n{% target "Notes/Ignored" %}\n```',
 		};
 		const readSync = (rel: string) => files[rel] ?? null;
 

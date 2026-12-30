@@ -179,13 +179,7 @@ describe('Prose inline @codemirror/lint diagnostics, quick-fixes, & caret-touch 
 			),
 		).toBe(false);
 
-		const optOut = [
-			'---',
-			'◊Rhizome:',
-			'  "001": Do not index or query.',
-			'---',
-			'%%.status: draft%%',
-		].join('\n');
+		const optOut = ['---', 'RhizomeDoNotIndex: true', '---', '%%.status: draft%%'].join('\n');
 		expect(buildRhizomeLintDiagnostics(Text.of(optOut.split('\n')), emptyAnalysis)).toEqual([]);
 
 		// Directly adjacent comments (`%%~role::%%Scout%%%%%%!secret:: 1%%%%%%`) have balanced `%` runs and emit zero INLINE_CLOSER_HAZARD diagnostics

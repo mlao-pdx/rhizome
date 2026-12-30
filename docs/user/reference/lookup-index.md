@@ -52,6 +52,8 @@ These six commands inspect inline properties or toggle editor display and codebl
 | [**Toggle template whitespace trimming**](commands-and-settings.md#toggle-template-whitespace-trimming)                         | Cursor on `{{` or `{%` tag | Cycles symmetric `-` whitespace trimming (`{{ ... }}` ↔ `{{- ... -}}`).                   |
 | [**Wrap selection as inline property**](commands-and-settings.md#wrap-selection-as-inline-property)                             | Active Markdown editor     | Wraps selected single-line prose in `%%~::%%...%%%%` with the cursor on the property key. |
 
+Templates in `<Rhizome folder>/templates/` can also register per-template **Create new note from template: `<path>`** and **Insert from template: `<path>`** commands via frontmatter [`RhizomeCommand`](commands-and-settings.md#rhizomecommand), and any note can opt out of indexing with [`RhizomeDoNotIndex: true`](commands-and-settings.md#rhizomedonotindex).
+
 ---
 
 ## Template tags (A–H)

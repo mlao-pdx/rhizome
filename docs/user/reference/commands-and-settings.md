@@ -240,3 +240,48 @@ Configure Rhizome under **Settings → Rhizome**:
 | **Diagnostics → Write diagnostic logs to vault** | Off                              | Writes local troubleshooting logs to `<Rhizome folder>/logs/` (reminding you on startup with **Diagnostic logging is enabled** if left turned on).                                                                                                         |
 | **Diagnostics → Reveal log folder**              | _(button)_                       | Opens the logs folder in Notebook Navigator (when active) or Obsidian's file explorer.                                                                                                                                                                     |
 | **Diagnostics → Clear logs**                     | _(button)_                       | Deletes all diagnostic log files in the logs folder and removes the folder if empty.                                                                                                                                                                       |
+
+---
+
+## `RhizomeCommand`
+
+Registers dedicated Command Palette commands for a template inside `<Rhizome folder>/templates/` so you can run that template directly—or bind a shortcut to it in Obsidian's **Settings → Hotkeys**—without opening the template picker. `RhizomeCommand` is matched case-insensitively (also accepting `rhizome-command`), omitted from `.properties` views, and skipped when [`{% frontmatter %}`](one-time-template-tags.md#frontmatter) clones a source note.
+
+- **Values:** `"create"`, `"insert"`, or `["create", "insert"]` (matched case-insensitively).
+- **Registered commands:**
+  - `"create"` registers **Create new note from template: `<template path>`**, running [**Create new note from template**](#create-new-note-from-template) directly on that template (skipping **Folder templates** and the template picker).
+  - `"insert"` registers **Insert from template: `<template path>`**, active whenever a Markdown editor is focused and running [**Insert from template**](#insert-from-template) directly on that template.
+- **Hotkeys and renames:** Rhizome never assigns default hotkeys. Each template's command keeps a stable internal ID when you rename the file, move it into a subfolder under `templates/`, or move your **Rhizome folder** in settings, so any shortcuts you assign in **Settings → Hotkeys** stay intact.
+- **Editor checks:** Unrecognized mode values (with 1-click quick fixes on single-letter typos), `"insert"` on a template whose codeblocks all use [`{% target %}`](one-time-template-tags.md#target), or `RhizomeCommand` placed outside `<Rhizome folder>/templates/` show a non-blocking editor warning.
+
+**Template: `Rhizome/templates/Quick/Daily.md`**
+
+````markdown
+---
+RhizomeCommand:
+  - create
+  - insert
+---
+```rhizome active
+{%- target ("Journal/" | append: (@today | date: "YYYY-MM-DD")) -%}
+# {{ @today | date: "YYYY-MM-DD" }}
+```
+
+```rhizome
+- Logged at {{ @now | date: "HH:mm" }}
+```
+````
+
+**Registered Command Palette entries:**
+
+- **Create new note from template: Quick/Daily**
+- **Insert from template: Quick/Daily**
+
+---
+
+## `RhizomeDoNotIndex`
+
+Excludes an individual Markdown note from Rhizome's index and template pickers without moving it into **Excluded folders**. `RhizomeDoNotIndex` is matched case-insensitively (also accepting `rhizome-do-not-index`), omitted from `.properties` views, and skipped when [`{% frontmatter %}`](one-time-template-tags.md#frontmatter) clones a source note.
+
+- **Values:** `true` (YAML checkbox `true` or `"true"`, matched case-insensitively).
+- **Behavior:** Excludes the note from vault queries, backlinks, unlinked mentions, [`{% export %}`](exports-and-imports.md#export) indexing, [`| content`](filters-reshape-and-content.md#content) reads, [`{% target %}`](one-time-template-tags.md#target) edits, inline property Live Preview badges and sidebar rows, and—when placed on a file inside `templates/`, `partials/`, or `layouts/`—hides that file from template pickers, `RhizomeCommand` registration, partial/layout loading, and single-codeblock lint checks.

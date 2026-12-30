@@ -22,8 +22,7 @@ Feature: Multi-block NewNoteFromTemplate commits, empty-body edit guard, and Fol
       And a note "Test/_rhizome/templates/Excluded001.md" with content:
         """markdown
         ---
-        ◊Rhizome:
-          "001": "Do not index or query."
+        RhizomeDoNotIndex: true
         ---
         ```rhizome closed
         Hidden

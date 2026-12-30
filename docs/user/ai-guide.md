@@ -76,6 +76,9 @@ Last edited `◊ this.file.modified | date: "YYYY-MM-DD"` — `◊ this.tasks | 
 ### One-time note template (`<Rhizome folder>/templates/`)
 
 ````markdown
+---
+RhizomeCommand: create
+---
 ```rhizome active
 {%- prompt "Sprint Review" as title, date: @today as reviewDate -%}
 {%- target (@template.folders.default | append: "/" | append: @input.title) -%}
@@ -121,7 +124,7 @@ Fetch only the pages relevant to the user's question (every page has a clean Mar
 - [`reference/inline-property-editing-and-sidebar.md`](reference/inline-property-editing-and-sidebar.md) — Live Preview `.` / `!` / `~` behavior, **Wrap selection as inline property**, **Cycle inline visibility mode**, editor quick fixes, and the **Inline properties** sidebar.
 - [`reference/classifier-syntax.md`](reference/classifier-syntax.md) — Contextual `>` headers, `|` alternates, `(...)` groups, and `.(...)` wildcard selectors.
 - [`reference/property-types-and-coercion.md`](reference/property-types-and-coercion.md) — Property type priority, leading-zero text preservation, and date/number coercion.
-- [`reference/commands-and-settings.md`](reference/commands-and-settings.md) — Full per-command specs for all 16 Command Palette commands and **Settings → Rhizome** options.
+- [`reference/commands-and-settings.md`](reference/commands-and-settings.md) — Full per-command specs for all 16 Command Palette commands, **Settings → Rhizome** options, and frontmatter `RhizomeCommand` (`create` / `insert`) and `RhizomeDoNotIndex: true`.
 - [`reference/glossary.md`](reference/glossary.md) — Plain-language definitions of Rhizome concepts.
 
 ### Concept explanations

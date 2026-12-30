@@ -750,7 +750,7 @@ describe('Chunk 5.5c — Cross-Codeblock & Cross-Note Exports and Imports', () =
 				),
 			).toEqual([]);
 			const doNotIndexState = EditorState.create({
-				doc: '---\n◊Rhizome: {"001": "Do not index"}\n---\n```rhizome\n{% export 2 as project.finish %}\n```',
+				doc: '---\nRhizomeDoNotIndex: true\n---\n```rhizome\n{% export 2 as project.finish %}\n```',
 			});
 			expect(
 				buildRhizomeLintDiagnostics(

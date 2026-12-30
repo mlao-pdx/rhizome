@@ -1,5 +1,5 @@
 import type { ScannedPositionMarker } from '@core/scanner';
-import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
+import { hasRhizomeDoNotIndexFlag } from '@core/search';
 import {
 	type CatalogPropertyEntry,
 	type CatalogSubpathReceiver,
@@ -85,7 +85,7 @@ export class LanguageCatalogSnapshotStore {
 		const isIgnoredMd = (file: TFile): boolean => {
 			if (deps.isIgnoredFile?.(file) === true) return true;
 			const fm = deps.app?.metadataCache?.getFileCache(file)?.frontmatter;
-			return hasInternalRhizomeFlag(fm, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+			return hasRhizomeDoNotIndexFlag(fm);
 		};
 
 		const mdFiles = vault.getMarkdownFiles();

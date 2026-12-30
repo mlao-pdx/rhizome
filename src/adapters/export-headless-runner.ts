@@ -110,7 +110,11 @@ export function buildProducerEvaluationRecord(params: {
 	const contentReadPaths = referencesContent ? (result.contentReadPaths ?? []) : [];
 	const contentHash =
 		contentReadPaths.length > 0
-			? computeContentReadPathsHash(plugin.app, contentReadPaths)
+			? computeContentReadPathsHash(
+					plugin.app,
+					contentReadPaths,
+					plugin.getTemplateFolderConfig(),
+				)
 			: undefined;
 	const mergedTaskIdSet = new Set<string>(result.consultedTaskIds ?? []);
 	if (extraConsultedTaskIds) {
@@ -205,7 +209,11 @@ export function isCachedProducerEvaluationFresh(
 	}
 	if (
 		entry.contentReadPaths.length > 0 &&
-		computeContentReadPathsHash(plugin.app, entry.contentReadPaths) !== entry.contentHash
+		computeContentReadPathsHash(
+			plugin.app,
+			entry.contentReadPaths,
+			plugin.getTemplateFolderConfig(),
+		) !== entry.contentHash
 	) {
 		return false;
 	}

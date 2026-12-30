@@ -143,7 +143,13 @@ export function createCodeBlockCapabilityDecorationsExtension(
 				const docText = doc.toString();
 				const entries = options.capabilityStore
 					? options.capabilityStore.resolveDocumentCapabilities(hostPath, docText)
-					: resolveDocumentCodeBlockCapabilities(folderKind, docText, folderConfig);
+					: resolveDocumentCodeBlockCapabilities(
+							folderKind,
+							docText,
+							folderConfig,
+							undefined,
+							hostPath,
+						);
 				this.cachedPlan = {
 					doc,
 					hostPath,

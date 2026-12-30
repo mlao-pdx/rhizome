@@ -248,7 +248,6 @@ export function createRhizomeEditorExtension(
 			getTemplateFolderConfig: () =>
 				getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
 			capabilityStore: appearanceOptions?.capabilityStore,
-			isIgnoredHostFile: appearanceOptions?.isIgnoredHostFile,
 		}),
 		highlighterPlugin,
 		createRhizomeLintExtension(
@@ -264,6 +263,8 @@ export function createRhizomeEditorExtension(
 					isIgnoredHost: hostFile
 						? (appearanceOptions?.isIgnoredHostFile?.(hostFile.path) ?? false)
 						: false,
+					readPartialOrLayoutSync:
+						appearanceOptions?.capabilityStore?.createPerPassPartialReader(),
 				};
 			},
 			[hostInlineRefreshEffect],

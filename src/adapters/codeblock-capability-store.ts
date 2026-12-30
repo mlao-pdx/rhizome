@@ -128,7 +128,16 @@ export class AuthoringCapabilityStore {
 	ingestChangedFile(file: TFile, data?: string): void {
 		const norm = normalizePath(file.path);
 		if (!this.isPartialOrLayoutFile(norm)) {
-			if (this.fileTexts.delete(norm)) this.bumpRevision();
+			if (this.fileTexts.delete(norm)) {
+				this.bumpRevision();
+			} else if (
+				resolveCodeBlockAuthoringFolderKind(norm, this.getFolderConfig()) === 'template'
+			) {
+				this.docPlanCache.clear();
+				for (const listener of [...this.embedListeners]) {
+					listener(norm);
+				}
+			}
 			return;
 		}
 		if (typeof data === 'string') {
@@ -211,11 +220,12 @@ export class AuthoringCapabilityStore {
 		return openPartialEditors.get(norm) ?? this.fileTexts.get(norm) ?? null;
 	}
 
-	readPartialOrLayoutSync(vaultRelativePath: string): string | null {
-		return this.lookupPartialOrLayoutWithSnapshot(
-			vaultRelativePath,
-			this.snapshotOpenEditorTexts(true),
-		);
+	createPerPassPartialReader(): (vaultRelativePath: string) => string | null {
+		let cachedSnapshot: ReadonlyMap<string, string> | null = null;
+		return (vaultRelativePath: string): string | null => {
+			cachedSnapshot ??= this.snapshotOpenEditorTexts(true);
+			return this.lookupPartialOrLayoutWithSnapshot(vaultRelativePath, cachedSnapshot);
+		};
 	}
 
 	/**
@@ -291,6 +301,7 @@ export class AuthoringCapabilityStore {
 			folderKind === 'template'
 				? (rel) => this.lookupPartialOrLayoutWithSnapshot(rel, openPartialEditors)
 				: undefined,
+			hostPath,
 		);
 		this.docPlanCache.set(cacheKey, frozen);
 		return frozen;

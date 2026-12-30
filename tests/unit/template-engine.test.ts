@@ -236,14 +236,14 @@ describe('renderRhizomeTemplate, unified this/query/@* context, {% query %}, {% 
 		expect(sampleRes.markdown).not.toContain('outer inline comment');
 	});
 
-	it('resolves static partials and layouts inside configured vault folders while blocking path traversal, URLs, and ◊Rhizome 001 notes', async () => {
+	it('resolves static partials and layouts inside configured vault folders while blocking path traversal, URLs, and RhizomeDoNotIndex notes', async () => {
 		const mockVaultFiles: Record<string, string> = {
 			'Rhizome/partials/row.md': '```rhizome\n* {{ label }}: {{ count }}\n```',
 			'Rhizome/layouts/frame.md': '```rhizome\nBEGIN\n{% block %}{% endblock %}\nEND\n```',
 			'Rhizome/partials/secret-log.md':
-				'---\n◊Rhizome:\n  "001": Do not index or query.\n---\n```rhizome\nSecret log body\n```',
+				'---\nRhizomeDoNotIndex: true\n---\n```rhizome\nSecret log body\n```',
 			'Rhizome/partials/doc-with-hr.md':
-				'---\ntitle: Safe Partial\n---\nBody mentions:\n◊Rhizome:\n  "001": Do not index or query.\n---\n```rhizome\nSafe body footer\n```',
+				'---\ntitle: Safe Partial\n---\nBody mentions:\nRhizomeDoNotIndex: true\n---\n```rhizome\nSafe body footer\n```',
 			'Rhizome/partials/nested-query.md':
 				'```rhizome\n{% query inner %}#x{% endquery %}Inner={{ query.inner.size }}\n```',
 			'SecretOutside.md': 'Should never be accessible',

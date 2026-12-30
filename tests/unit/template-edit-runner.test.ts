@@ -265,9 +265,9 @@ describe('template-runner: Chunk 3.2 edit modes, bypassed/skipped CreateBlocks, 
 		expect(h.frontmatters.get('Campaign/Session 1.md')).toEqual({ status: 'closed' });
 		expect(h.getModifyCalls()).toBe(0);
 
-		// Rejects modifying existing notes flagged with ◊Rhizome.001 (DO_NOT_INDEX_OR_QUERY)
+		// Rejects modifying existing notes opted out with RhizomeDoNotIndex: true
 		h.putNote('Logs/Protected.md', 'Original log content', {
-			frontmatter: { '◊Rhizome': { '001': 'Do not index or query.' } },
+			frontmatter: { RhizomeDoNotIndex: true },
 		});
 		const badTpl = h.putNote(
 			'Rhizome/templates/BlockedFlag.md',

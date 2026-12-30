@@ -20,6 +20,7 @@ const DEFAULTS: RhizomeSettings = {
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	newNoteFallbackFolder: '',
 	templateMappings: Object.freeze([]),
+	templateCommandIds: Object.freeze({}),
 	excludedFolders: Object.freeze([]),
 	collapsePlainComments: false,
 	loggingEnabled: false,

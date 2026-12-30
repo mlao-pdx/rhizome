@@ -7,6 +7,7 @@ export * from './collection-schema';
 export * from './task-blocked-eval';
 export * from './comparison-operator';
 export * from './export-path-schema';
+export * from './system-frontmatter';
 export * from './types';
 export * from './epistemic-4vl';
 export * from './prose-radix-trie';

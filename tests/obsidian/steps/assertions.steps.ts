@@ -429,6 +429,55 @@ Then('diagnostic log files in the Test Rhizome folder should be {word}', async (
 	if (mode === 'present') expect(count).toBeGreaterThan(0);
 	else expect(count).toBe(0);
 });
+Then(
+	'the latest diagnostic log file in the Test Rhizome folder should have no YAML frontmatter',
+	async () => {
+		const status = await inspectPluginStatus();
+		expect(status.testLogLatestText).toBeTruthy();
+		expect(status.testLogLatestText ?? '').not.toMatch(/^---$/m);
+		expect(status.testLogLatestText ?? '').not.toContain('◊Rhizome');
+		expect(status.testLogLatestText ?? '').toContain('| Timestamp | Level | Source |');
+	},
+);
+Then('the template command {string} should be registered', async (_w, label: string) => {
+	const cmds = (await inspectPluginStatus()).registeredTemplateCommands;
+	expect(
+		cmds.some((c) => c.name === label || c.name === `Rhizome: ${label}`),
+		JSON.stringify(cmds),
+	).toBe(true);
+});
+Then('the template command {string} should not be registered', async (_w, label: string) => {
+	const cmds = (await inspectPluginStatus()).registeredTemplateCommands;
+	expect(
+		cmds.some((c) => c.name === label || c.name === `Rhizome: ${label}`),
+		JSON.stringify(cmds),
+	).toBe(false);
+});
+Then(
+	'the template command {string} should have the same command ID as {string}',
+	async (w, label: string, slotKey: string) => {
+		const cmds = (await inspectPluginStatus()).registeredTemplateCommands;
+		const found = cmds.find((c) => c.name === label || c.name === `Rhizome: ${label}`);
+		expect(found, JSON.stringify(cmds)).toBeDefined();
+		const expectedId = w.scratch[`cmdId:${slotKey}`];
+		expect(typeof expectedId).toBe('string');
+		expect(found!.id).toBe(expectedId);
+		expect(found!.id).toMatch(/^rhizome:template:(?:create|insert):[a-z0-9]{8}$/);
+	},
+);
+Then(
+	'the view should render capability badge {string} with color {string}',
+	async (w, icon: string, color: string) => {
+		const badges = (await dom(w)).capabilityBadges;
+		expect(
+			badges.some((b) => b.icon === icon && b.color === color),
+			JSON.stringify(badges),
+		).toBe(true);
+	},
+);
+Then('the view should render no capability badges', async (w) => {
+	expect((await dom(w)).capabilityBadges).toEqual([]);
+});
 
 When('I query notes matching {string}', async (w, query: string) => {
 	w.lastQueryMatches = (await runLiveVaultQuery(query)).matchedPaths;

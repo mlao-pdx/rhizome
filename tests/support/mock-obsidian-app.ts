@@ -134,8 +134,36 @@ export class Plugin {
 	}
 
 	addCommand(command: unknown): unknown {
+		const cmdId =
+			command !== null && typeof command === 'object' && 'id' in command
+				? (command as { readonly id?: unknown }).id
+				: undefined;
+		if (typeof cmdId === 'string') {
+			const existingIdx = this.commands.findIndex(
+				(c) =>
+					c !== null &&
+					typeof c === 'object' &&
+					(c as { readonly id?: unknown }).id === cmdId,
+			);
+			if (existingIdx !== -1) {
+				this.commands[existingIdx] = command;
+				return command;
+			}
+		}
 		this.commands.push(command);
 		return command;
+	}
+
+	removeCommand(commandId: string): void {
+		const idx = this.commands.findIndex(
+			(c) =>
+				c !== null &&
+				typeof c === 'object' &&
+				(c as { readonly id?: unknown }).id === commandId,
+		);
+		if (idx !== -1) {
+			this.commands.splice(idx, 1);
+		}
 	}
 
 	registerEditorExtension(extension: unknown): void {

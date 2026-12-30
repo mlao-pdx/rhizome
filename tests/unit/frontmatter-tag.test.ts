@@ -217,7 +217,8 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 					tags: ['#seed-tag'],
 					aliases: ['Seed Alias'],
 					cssclasses: ['wide-layout'],
-					'◊Rhizome': { '001': 'Internal flag' },
+					RhizomeDoNotIndex: true,
+					RhizomeCommand: ['create', 'insert'],
 				},
 				tags: [{ tag: '#body-only-tag' }],
 			},
@@ -257,10 +258,11 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			cssclasses: ['wide-layout'],
 		});
 		expect(res.frontmatter?.['inlineOnly']).toBeUndefined();
-		expect(res.frontmatter?.['◊Rhizome']).toBeUndefined();
+		expect(res.frontmatter?.['RhizomeDoNotIndex']).toBeUndefined();
+		expect(res.frontmatter?.['RhizomeCommand']).toBeUndefined();
 	});
 
-	it('excludes all Stage 1 inline carriers (Rhizome ./!/~/bare, Dataview []/(), inline system keys, prose #tags, and ◊Rhizome) on VaultQueryMatch and raw NormalizedDocument vs. .properties', async () => {
+	it('excludes all Stage 1 inline carriers (Rhizome ./!/~/bare, Dataview []/(), inline system keys, prose #tags, and RhizomeDoNotIndex/RhizomeCommand) on VaultQueryMatch and raw NormalizedDocument vs. .properties', async () => {
 		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
 		if (!cfgRes.ok) throw new Error('Expected valid config');
 
@@ -283,7 +285,8 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 				tags: ['#fm-tag', 'fm-tag'],
 				aliases: ['FM Alias', 'FM Alias'],
 				cssclasses: ['fm-card wide'],
-				'◊Rhizome': { '001': 'Do not index or query.' },
+				RhizomeDoNotIndex: true,
+				RhizomeCommand: 'create',
 				position: {
 					start: { line: 0, col: 0, offset: 0 },
 					end: { line: 3, col: 3, offset: 37 },
@@ -460,7 +463,8 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			properties: {
 				owner: ['Alice', 'BobInline'],
 				inlineOnly: 'drop',
-				'◊Rhizome': { '002': 'internal' },
+				RhizomeDoNotIndex: true,
+				RhizomeCommand: 'create',
 			},
 			tags: ['fm-tag', 'inline-tag'],
 			aliases: ['FM Alias', 'Inline Alias'],
@@ -500,10 +504,18 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 						origin: 'Mock/Nested.md',
 					},
 					{
-						property: '◊Rhizome',
+						property: 'RhizomeDoNotIndex',
 						contexts: [],
 						tags: [],
-						value: 'secret',
+						value: true,
+						source: 'frontmatter',
+						origin: 'Mock/Nested.md',
+					},
+					{
+						property: 'RhizomeCommand',
+						contexts: [],
+						tags: [],
+						value: 'create',
 						source: 'frontmatter',
 						origin: 'Mock/Nested.md',
 					},
@@ -578,7 +590,11 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 				file: { path: 'Notes/Host.md', basename: 'Host' },
 				tags: ['host-tag'],
 				cssclasses: ['host-css'],
-				properties: { state: 'host-state', '◊Rhizome': { '001': 'drop' } },
+				properties: {
+					state: 'host-state',
+					RhizomeDoNotIndex: true,
+					RhizomeCommand: 'insert',
+				},
 			}),
 			fromPath: 'Notes/Host.md',
 			runtimeContext: {
@@ -593,12 +609,20 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			state: 'host-state',
 		});
 
-		// Plain record carrying `◊Rhizome` still omits the reserved internal flag
+		// Plain record carrying `RhizomeDoNotIndex` / `RhizomeCommand` still omits reserved internal flags
 		const plainRecRes = await renderRhizomeTemplate(
 			'{% query q %}{% endquery %}{%- frontmatter query.q[0].extra -%}',
 			{
 				runQueries: async () => ({
-					q: [{ extra: { role: 'editor', '◊Rhizome': { '001': 'forged' } } }],
+					q: [
+						{
+							extra: {
+								role: 'editor',
+								RhizomeDoNotIndex: true,
+								RhizomeCommand: 'create',
+							},
+						},
+					],
 				}),
 				runtimeContext: { trigger: 'newNote', timeZone: 'UTC' },
 			},
@@ -607,7 +631,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 		expect(plainRecRes.frontmatter).toEqual({ role: 'editor' });
 	});
 
-	it('clones frontmatter cleanly from | content enriched VaultQueryMatch clones and @template without leaking transient fields or ◊Rhizome', async () => {
+	it('clones frontmatter cleanly from | content enriched VaultQueryMatch clones and @template without leaking transient fields or RhizomeDoNotIndex/RhizomeCommand', async () => {
 		const cfgRes = initEngineConfig({ timeZone: 'UTC', propertyTypes: {} });
 		if (!cfgRes.ok) throw new Error('Expected valid config');
 
@@ -622,7 +646,7 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 				frontmatter: {
 					pov: 'Sam',
 					tags: ['#chapter'],
-					'◊Rhizome': { '002': 'internal' },
+					RhizomeDoNotIndex: false,
 				},
 				tags: [{ tag: '#prose-only' }],
 			},
@@ -641,7 +665,8 @@ describe('{% frontmatter <ArgList> %} tag', () => {
 			{
 				frontmatter: {
 					templateKind: 'scene',
-					'◊Rhizome': { '001': 'template-internal' },
+					RhizomeDoNotIndex: true,
+					RhizomeCommand: 'create',
 				},
 			},
 			cfgRes.config,

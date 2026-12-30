@@ -1,5 +1,5 @@
 import { type App, type FuzzyMatch, FuzzySuggestModal, normalizePath, type TFile } from 'obsidian';
-import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
+import { hasRhizomeDoNotIndexFlag } from '@core/search';
 import {
 	classifyUnresolvedLinkTemplateBlocks,
 	compareFolderPathsNaturally,
@@ -42,12 +42,7 @@ function createDefaultVaultTemplateReader(
 		const matched = app.vault.getFileByPath(normalized);
 		if (matched) {
 			const cache = app.metadataCache.getFileCache(matched);
-			if (
-				hasInternalRhizomeFlag(
-					cache?.frontmatter,
-					INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-				)
-			) {
+			if (hasRhizomeDoNotIndexFlag(cache?.frontmatter)) {
 				return null;
 			}
 			return app.vault.cachedRead(matched);
@@ -80,10 +75,7 @@ export async function discoverExecutableTemplates(
 			return false;
 		}
 		const cache = app.metadataCache.getFileCache(file);
-		return !hasInternalRhizomeFlag(
-			cache?.frontmatter,
-			INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
-		);
+		return !hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 	});
 
 	const items: DiscoveredTemplateItem[] = [];

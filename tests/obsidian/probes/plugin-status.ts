@@ -29,6 +29,12 @@ export interface PluginStatusOutput {
 	readonly activeFilePath: string | null;
 	readonly openTestLeafPaths: readonly string[];
 	readonly testLogFileCount: number;
+	readonly testLogLatestPath: string | null;
+	readonly testLogLatestText: string | null;
+	readonly registeredTemplateCommands: ReadonlyArray<{
+		readonly id: string;
+		readonly name: string;
+	}>;
 	readonly settings: RhizomeSettings;
 }
 
@@ -63,6 +69,8 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 		});
 
 		let testLogFileCount = 0;
+		let testLogLatestPath: string | null = null;
+		let testLogLatestText: string | null = null;
 		if (plugin.settings.rhizomeFolder.startsWith('Test/') && plugin.loggerAdapter) {
 			await plugin.loggerAdapter.flush?.();
 			const logsFolder = plugin.loggerAdapter.logsFolderPath;
@@ -75,9 +83,31 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 				(await adapter.exists(logsFolder))
 			) {
 				const listed = await adapter.list(logsFolder);
-				testLogFileCount = listed.files.filter((f) => LOG_SEGMENT_RE.test(f)).length;
+				const segments = listed.files.filter((f) => LOG_SEGMENT_RE.test(f)).sort();
+				testLogFileCount = segments.length;
+				const latest = segments[segments.length - 1] ?? null;
+				if (latest !== null && typeof adapter.read === 'function') {
+					testLogLatestPath = latest;
+					testLogLatestText = await adapter.read(latest);
+				}
 			}
 		}
+
+		const commandsMap =
+			(
+				app as unknown as {
+					commands?: {
+						commands?: Record<string, { readonly id?: string; readonly name?: string }>;
+					};
+				}
+			).commands?.commands ?? {};
+		const registeredTemplateCommands = Object.keys(commandsMap)
+			.filter((key) => key.startsWith(`${plugin.manifest.id}:template:`))
+			.sort()
+			.map((key) => ({
+				id: key,
+				name: commandsMap[key]?.name ?? '',
+			}));
 
 		return {
 			vaultName: app.vault.getName(),
@@ -97,9 +127,13 @@ export default defineProbe<PluginStatusInput, PluginStatusOutput>(
 			activeFilePath,
 			openTestLeafPaths,
 			testLogFileCount,
+			testLogLatestPath,
+			testLogLatestText,
+			registeredTemplateCommands,
 			settings: {
 				...plugin.settings,
 				templateMappings: (plugin.settings.templateMappings ?? []).map((m) => ({ ...m })),
+				templateCommandIds: { ...(plugin.settings.templateCommandIds ?? {}) },
 				excludedFolders: [...(plugin.settings.excludedFolders ?? [])],
 			},
 		};

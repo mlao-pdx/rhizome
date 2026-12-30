@@ -346,9 +346,9 @@ describe('Inline property & plain-comment Live Preview StateField decorations', 
 		state = state.update({ selection: { anchor: 0 } }).state;
 		expect(collectDecos(state)).toHaveLength(1);
 
-		// Opted-out `◊Rhizome: {"001": true}` frontmatter suppresses decorations
+		// Opted-out `RhizomeDoNotIndex: true` frontmatter suppresses decorations
 		const optedOut = EditorState.create({
-			doc: '---\n"◊Rhizome":\n  "001": true\n---\nBody %%.stage:: alpha%%',
+			doc: '---\nRhizomeDoNotIndex: true\n---\nBody %%.stage:: alpha%%',
 			selection: { anchor: 0 },
 			extensions: [
 				editorLivePreviewField.init(() => true),

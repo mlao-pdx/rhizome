@@ -369,13 +369,11 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 			expect(nudgeSpy).toHaveBeenCalledTimes(1);
 			expect(updates).toHaveLength(1);
 
-			// Notes with ◊Rhizome: { "001": ... } (DO_NOT_INDEX_OR_QUERY) outside rhizomeFolder are ignored
+			// Notes with RhizomeDoNotIndex: true outside rhizomeFolder are ignored
 			nudgeSpy.mockClear();
 			const doNotIndexCache = {
 				frontmatter: {
-					'◊Rhizome': {
-						'001': 'Do not index or query.',
-					},
+					RhizomeDoNotIndex: true,
 				},
 			};
 			app.metadataCache.getFileCache = (file) =>
@@ -444,7 +442,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 					logNote.path,
 					{
 						frontmatter: {
-							'◊Rhizome': { '001': 'Do not index or query.' },
+							RhizomeDoNotIndex: true,
 						},
 					},
 				],

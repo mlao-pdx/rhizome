@@ -214,11 +214,9 @@ describe('Inline Properties Sidebar pure row model', () => {
 		]);
 	});
 
-	it('returns empty rows for empty text or ◊Rhizome 001 opt-out frontmatter', () => {
+	it('returns empty rows for empty text or RhizomeDoNotIndex: true opt-out frontmatter', () => {
 		expect(extractInlinePropertySidebarRows('')).toEqual([]);
-		const optedOut = ['---', '◊Rhizome:', '  "001": true', '---', '%%.owner:: Ada%%'].join(
-			'\n',
-		);
+		const optedOut = ['---', 'RhizomeDoNotIndex: true', '---', '%%.owner:: Ada%%'].join('\n');
 		expect(extractInlinePropertySidebarRows(optedOut)).toEqual([]);
 	});
 

@@ -56,7 +56,7 @@ function isTaskLineAt(rawText: string, doc: InlineParseResult, lineIndex: number
 /**
  * Extracts flattened inline data-property rows in document order (`range.from`, then classifier
  * entry index), omitting structural `PositionMarkers`, HTML-comment / LaTeX-math spans, task-line
- * Dataview signifiers, and notes carrying the `◊Rhizome` `"001"` opt-out frontmatter flag.
+ * Dataview signifiers, and notes opted out via `RhizomeDoNotIndex: true`.
  */
 export function extractInlinePropertySidebarRows(
 	rawText: string,

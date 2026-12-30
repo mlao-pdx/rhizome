@@ -96,7 +96,11 @@ A `{% query <name> %}...{% endquery %}` block in a root note or template that se
 
 ### Rhizome folder
 
-The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
+The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional frontmatter-free diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
+
+### Template command (`RhizomeCommand`)
+
+An optional YAML frontmatter property (`"create"`, `"insert"`, or `["create", "insert"]`) on a template in `<Rhizome folder>/templates/` that registers dedicated Command Palette entries with rename-stable command IDs so user-assigned hotkeys survive file renames and subfolder moves. See [Reserved frontmatter properties](commands-and-settings.md#rhizomecommand).
 
 ### Sample workbench
 

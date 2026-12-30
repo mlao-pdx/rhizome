@@ -191,7 +191,7 @@ describe('Chunk 4.2 — TemplatePreviewInputStore, CollectTemplateInputs, & Inte
 			'```rhizome\n{% block body %}{% endblock %}\n```',
 		);
 		const excluded = h.putNote('Rhizome/templates/Docs.md', '```rhizome\nHi\n```', {
-			frontmatter: { '◊Rhizome': { '001': 'Do not index or query.' } },
+			frontmatter: { RhizomeDoNotIndex: true },
 		});
 		const regular = h.putNote('Notes/Regular.md', '# Regular');
 

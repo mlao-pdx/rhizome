@@ -93,7 +93,7 @@ export type MappedTemplateLookupResult =
 /**
  * Resolves a normalized relative `templateId` (without `.md`) under `<rhizomeFolder>/templates`
  * (exact match first, then case-insensitive within `templatesFolder`) and verifies that it is
- * not excluded via `◊Rhizome.001` and contains `>= 1` top-level fenced `rhizome[-sample]` block.
+ * not opted out via `RhizomeDoNotIndex: true` and contains `>= 1` top-level fenced `rhizome[-sample]` block.
  */
 export async function resolveExecutableMappedTemplateFile(
 	app: App,

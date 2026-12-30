@@ -1,4 +1,5 @@
 import {
+	inspectPluginStatus,
 	inspectScenarioEditor,
 	invokeBddCdpInput,
 	invokeBddEditorSettings,
@@ -294,6 +295,39 @@ When('I click the quarantine Retry button', async (world) => {
 When('I run command {string}', async (_world, commandId: string) => {
 	await invokeObsidianCommand(commandId);
 });
+
+function matchesTemplateCommandName(actualName: string, expectedLabel: string): boolean {
+	return actualName === expectedLabel || actualName === `Rhizome: ${expectedLabel}`;
+}
+
+When('I run registered template command {string}', async (_world, commandLabel: string) => {
+	const status = await inspectPluginStatus();
+	const found = status.registeredTemplateCommands.find((c) =>
+		matchesTemplateCommandName(c.name, commandLabel),
+	);
+	if (!found) {
+		throw new Error(
+			`No registered template command matching "${commandLabel}". Found: ${JSON.stringify(status.registeredTemplateCommands)}`,
+		);
+	}
+	await invokeObsidianCommand(found.id);
+});
+
+When(
+	'I record the command ID for template command {string} as {string}',
+	async (world, commandLabel: string, slotKey: string) => {
+		const status = await inspectPluginStatus();
+		const found = status.registeredTemplateCommands.find((c) =>
+			matchesTemplateCommandName(c.name, commandLabel),
+		);
+		if (!found) {
+			throw new Error(
+				`No registered template command matching "${commandLabel}". Found: ${JSON.stringify(status.registeredTemplateCommands)}`,
+			);
+		}
+		world.scratch[`cmdId:${slotKey}`] = found.id;
+	},
+);
 
 When('I hover the active lint underline', async (world) => {
 	const path = requireActiveNotePath(world);

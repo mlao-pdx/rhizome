@@ -28,7 +28,9 @@ There are three test tiers:
 
 - `*.test.ts` — fast, deterministic unit and regression tests. Enforced locally on every push by the `pre-push` git hook (`npm run verify:push`), during local releases (`preversion`), and on clean-room tag builds in `.github/workflows/release.yml` (`.github/workflows/lint.yml` stays lean on push—verifying clean-checkout Linux `build`, `check:health`, `check:licenses`, `audit:bundle`, and Zensical `docs` without V8 coverage overhead).
 - `*.properties.test.ts` — [fast-check](https://fast-check.dev/) property tests. **Local-only**: never run in CI or git hooks so CI stays fast and deterministic.
-- `tests/obsidian/features/*.feature` — live-Obsidian BDD scenarios executed via `npm run test:obsidian` when Obsidian desktop is open with the `obsidian-narradin` vault loaded.
+- `tests/obsidian/features/*.feature` — live-Obsidian BDD scenarios executed via `npm run test:obsidian` (which wraps Vitest in `caffeinate -di` on macOS so display/idle sleep and Electron App Nap never throttle unfocused CDP/IPC runs) when Obsidian desktop is open with the `obsidian-narradin` vault loaded:
+  - **Targeted feature/tag runs (fast iteration, default 2-minute shell timeout is sufficient):** `npm run test:obsidian -- -t "Feature: <Name>"` or `RHIZOME_BDD_TAGS="@tag" npm run test:obsidian`.
+  - **Full serial suite (`npm run test:obsidian`):** Always pass a **20-minute shell timeout (`timeout: 1200000` ms)**—never run the unfiltered 160+ scenario serial suite under a 2-minute (`120000` ms) timeout, which terminates Vitest mid-run before `Test/` teardown completes.
 
 Run property tests locally with:
 

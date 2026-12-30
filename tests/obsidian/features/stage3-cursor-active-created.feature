@@ -84,8 +84,7 @@ Feature: Stage 3 cursor placement ({% cursor %}), @active snapshot, and @created
       And a note "Test/cursor/opt-out.md" with content:
         """markdown
         ---
-        "◊Rhizome":
-          "001": true
+        RhizomeDoNotIndex: true
         priority: ignored
         ---
         Opted-out note

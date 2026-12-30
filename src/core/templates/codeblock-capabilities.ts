@@ -3,36 +3,39 @@
  * `rhizome-sample` codeblocks inside `<Rhizome folder>/{templates,partials,layouts}`.
  */
 
+import {
+	buildPartialOrLayoutExcessBlockBadges,
+	classifySingleTemplateBlock,
+	type CodeBlockCapabilityBadge,
+	type CodeBlockCapabilityColor,
+	type CodeBlockCapabilityIconId,
+	type TemplateCommandCapabilitySpec,
+} from './codeblock-capability-badges';
 import { resolveTemplateFolders } from './folder-paths';
 import { readUndelimitedLiquidTagName } from './liquid-raw-scanner';
 import {
 	extractSinglePartialOrLayoutBlock,
-	hasDoNotIndexFrontmatterText,
 	type PartialOrLayoutKind,
 	resolvePartialOrLayoutKind,
 } from './partial-layout-block';
+import {
+	hasDoNotIndexFrontmatterText,
+	scanFrontmatterRhizomeCommandText,
+} from './system-frontmatter-yaml';
 import { extractTopLevelRhizomeBlocks } from './template-blocks';
+import { extractTemplateDisplayPath } from './template-mapping';
 import { stripLiquidRawAndComments } from './template-source-inspection';
 import type { TemplateFolderConfig } from './types';
 import { isPathInTemplatesFolder, normalizeTemplateLookupPath } from './vault-liquid-fs';
 
+export type {
+	CodeBlockCapabilityBadge,
+	CodeBlockCapabilityColor,
+	CodeBlockCapabilityIconId,
+	TemplateCommandCapabilitySpec,
+};
+
 export type CodeBlockAuthoringFolderKind = 'template' | PartialOrLayoutKind | 'note';
-
-export type CodeBlockCapabilityIconId =
-	| 'file-plus-2'
-	| 'clipboard-paste'
-	| 'link-2'
-	| 'scissors-square-dashed-bottom'
-	| 'file-stack'
-	| 'blocks';
-
-export type CodeBlockCapabilityColor = 'success' | 'warning' | 'error';
-
-export interface CodeBlockCapabilityBadge {
-	readonly icon: CodeBlockCapabilityIconId;
-	readonly color: CodeBlockCapabilityColor;
-	readonly tooltip: string;
-}
 
 export interface ResolvedDocumentBlockCapabilityEntry {
 	readonly fenceStartLine: number;
@@ -168,104 +171,15 @@ export function blockTransitivelyHasTargetTagSync(
 	return false;
 }
 
-function buildPartialOrLayoutExcessBlockBadges(
-	folderKind: PartialOrLayoutKind,
-	totalCount: number,
-): readonly CodeBlockCapabilityBadge[] {
-	if (totalCount <= 1) return Object.freeze([]);
-	const lowerNoun = folderKind === 'layout' ? 'layout' : 'partial';
-	return Object.freeze([
-		Object.freeze({
-			icon: 'blocks' as const,
-			color: 'error' as const,
-			tooltip: `Too many codeblocks (${String(totalCount)} found): ${lowerNoun} notes allow only one Rhizome codeblock per file.`,
-		}),
-	]);
-}
-
-function classifySingleTemplateBlock(params: {
-	readonly isCreateBlock: boolean;
-	readonly createCount: number;
-	readonly insertCount: number;
-	readonly insertOrdinal: number;
-}): readonly CodeBlockCapabilityBadge[] {
-	const { isCreateBlock, createCount, insertCount, insertOrdinal } = params;
-	const isMixedCompanion = createCount >= 1 && insertCount >= 1;
-	const badges: CodeBlockCapabilityBadge[] = [];
-
-	if (isCreateBlock || createCount === 0) {
-		badges.push(
-			Object.freeze({
-				icon: 'file-plus-2',
-				color: 'success',
-				tooltip: isCreateBlock
-					? 'Runs in Create new note from template: creates or updates this {% target %} note.'
-					: insertCount > 1
-						? 'Runs in Create new note from template: combines with the other codeblocks into one new note.'
-						: 'Runs in Create new note from template: creates a new note.',
-			}),
-		);
-	}
-
-	if (insertCount >= 1) {
-		badges.push(
-			Object.freeze({
-				icon: 'clipboard-paste',
-				color: 'success',
-				tooltip: isCreateBlock
-					? 'Runs in Insert from template: creates or updates this {% target %} note and adds it to @created before inserting at each cursor.'
-					: 'Runs in Insert from template: inserts rendered text at each cursor or selection.',
-			}),
-		);
-	}
-
-	if ((createCount === 0 && insertCount >= 1) || (createCount === 1 && insertCount === 0)) {
-		badges.push(
-			Object.freeze({
-				icon: 'link-2',
-				color: 'success',
-				tooltip: isCreateBlock
-					? 'Runs in Create new note from unresolved link: creates the missing note at the link path ({% target %} is ignored so the link resolves).'
-					: 'Runs in Create new note from unresolved link: creates the missing note at the link path.',
-			}),
-		);
-	}
-
-	if (isMixedCompanion) {
-		badges.push(
-			Object.freeze({
-				icon: 'scissors-square-dashed-bottom',
-				color: 'success',
-				tooltip: isCreateBlock
-					? 'Companion extract workflow: extracts or updates this {% target %} note while sibling blocks leave text or a link behind at the cursor.'
-					: 'Companion extract workflow: leaves text or a link (via @created) behind at the cursor after {% target %} blocks run (skipped by Create new note from template).',
-			}),
-		);
-	}
-
-	if (!isCreateBlock && insertOrdinal >= 1) {
-		badges.push(
-			Object.freeze({
-				icon: 'file-stack',
-				color: 'warning',
-				tooltip:
-					createCount === 0
-						? 'Combined block: joins onto the preceding codeblock separated by a blank line instead of creating a separate note.'
-						: 'Combined block: joins onto the preceding non-target codeblock separated by a blank line when inserting at each cursor.',
-			}),
-		);
-	}
-
-	return Object.freeze(badges);
-}
-
 /**
  * Computes the ordered capability icon pills for every top-level `rhizome` / `rhizome-sample`
- * codeblock in a document given its `folderKind` and per-block `isCreateBlockFlags`.
+ * codeblock in a document given its `folderKind`, per-block `isCreateBlockFlags`, and optional
+ * `RhizomeCommand` frontmatter spec.
  */
 export function classifyDocumentCodeBlockCapabilities(
 	folderKind: CodeBlockAuthoringFolderKind,
 	isCreateBlockFlags: readonly boolean[],
+	commandSpec?: TemplateCommandCapabilitySpec | null,
 ): ReadonlyArray<readonly CodeBlockCapabilityBadge[]> {
 	const total = isCreateBlockFlags.length;
 	if (total === 0 || folderKind === 'note') {
@@ -293,6 +207,7 @@ export function classifyDocumentCodeBlockCapabilities(
 				createCount,
 				insertCount,
 				insertOrdinal,
+				commandSpec,
 			}),
 		);
 	}
@@ -308,8 +223,11 @@ export function resolveDocumentCodeBlockCapabilities(
 	docText: string,
 	folderConfig?: TemplateFolderConfig,
 	readFileSync?: (vaultRelativePath: string) => string | null,
+	hostPath?: string | null,
 ): readonly ResolvedDocumentBlockCapabilityEntry[] {
-	if (folderKind === 'note' || docText.length === 0) return Object.freeze([]);
+	if (folderKind === 'note' || docText.length === 0 || hasDoNotIndexFrontmatterText(docText)) {
+		return Object.freeze([]);
+	}
 	const blocks = extractTopLevelRhizomeBlocks(docText, {
 		configDir: folderConfig?.configDir,
 	});
@@ -320,7 +238,27 @@ export function resolveDocumentCodeBlockCapabilities(
 					blockTransitivelyHasTargetTagSync(b.source, folderConfig, readFileSync),
 				)
 			: blocks.map(() => false);
-	const classified = classifyDocumentCodeBlockCapabilities(folderKind, isCreateFlags);
+	let commandSpec: TemplateCommandCapabilitySpec | null = null;
+	if (folderKind === 'template') {
+		const scannedCmd = scanFrontmatterRhizomeCommandText(docText);
+		if (scannedCmd !== null) {
+			const folders = resolveTemplateFolders(folderConfig);
+			const displayPath =
+				typeof hostPath === 'string' && hostPath.length > 0
+					? extractTemplateDisplayPath(hostPath, folders.templatesFolder)
+					: null;
+			commandSpec = {
+				modes: scannedCmd.modes,
+				hasInvalidMode: scannedCmd.hasInvalidValue,
+				displayPath,
+			};
+		}
+	}
+	const classified = classifyDocumentCodeBlockCapabilities(
+		folderKind,
+		isCreateFlags,
+		commandSpec,
+	);
 	return Object.freeze(
 		blocks.map((b, idx) =>
 			Object.freeze({

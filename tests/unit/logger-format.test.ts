@@ -129,8 +129,9 @@ describe('formatDescriptions', () => {
 });
 
 describe('formatLogLine & LOG_FILE_HEADER', () => {
-	it('declares ◊Rhizome code 001 frontmatter and the 7-column Markdown table header', () => {
-		expect(LOG_FILE_HEADER).toContain('◊Rhizome:\n  "001": Do not index or query.');
+	it('emits a frontmatter-free 7-column Markdown table header', () => {
+		expect(LOG_FILE_HEADER).not.toMatch(/^---$/m);
+		expect(LOG_FILE_HEADER).not.toContain('◊Rhizome');
 		expect(LOG_FILE_HEADER).toContain(
 			'| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |',
 		);

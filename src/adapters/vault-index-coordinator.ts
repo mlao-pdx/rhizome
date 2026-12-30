@@ -14,6 +14,7 @@ import {
 	registerTreeOrderVaultListeners,
 } from './task-reactive-helpers';
 import { VaultTreeOrderIndex } from './vault-tree-order-index';
+import { TemplateCommandRegistrar } from './template-command-registrar';
 import {
 	checkIndexExcluded,
 	checkPathIgnoredForIndexing,
@@ -51,6 +52,7 @@ export class VaultIndexCoordinator {
 	});
 	private readonly eventCtx: VaultIndexEventContext;
 	readonly capabilityStore: AuthoringCapabilityStore;
+	readonly templateCommandRegistrar: TemplateCommandRegistrar;
 	readonly treeOrderAdapter: NotebookNavigatorOrderAdapter;
 	readonly treeOrderIndex: VaultTreeOrderIndex;
 	readonly mentionIndex: MentionIndex;
@@ -61,6 +63,7 @@ export class VaultIndexCoordinator {
 			() => plugin.getTemplateFolderConfig(),
 			() => plugin.handleEditorAppearanceSettingsChanged(),
 		);
+		this.templateCommandRegistrar = new TemplateCommandRegistrar(plugin);
 		this.treeOrderAdapter = new NotebookNavigatorOrderAdapter(plugin.app, (f) =>
 			this.isIgnoredNote(f),
 		);
@@ -163,6 +166,7 @@ export class VaultIndexCoordinator {
 		);
 		p.registerEvent(p.app.vault.on('rename', (f, o) => handleVaultRename(this.eventCtx, f, o)));
 		registerTreeOrderVaultListeners(p, this.treeOrderAdapter, this.treeOrderIndex);
+		this.templateCommandRegistrar.register();
 		p.registerEvent(
 			p.app.metadataCache.on('resolve', (f) => handleVaultMetadataResolve(this.eventCtx, f)),
 		);
@@ -238,6 +242,7 @@ export class VaultIndexCoordinator {
 			}
 			this.refreshDebounce.cancel();
 			this.treeOrderIndex.reconcileNow();
+			this.templateCommandRegistrar.reconcileAll({ pruneMissingFiles: true });
 			p.activeQueryRoster.resetAll();
 			p.inlineHostResolver.notifyIndexRebuilt();
 			p.loggerAdapter?.log('debug', 'Rebuilt metadata index', {
@@ -259,6 +264,7 @@ export class VaultIndexCoordinator {
 			this.plugin.getTemplateFolderConfig(),
 		);
 		this.capabilityStore.handleFolderConfigChanged(this.signal ?? undefined);
+		this.templateCommandRegistrar.reconcileForFolderChange();
 		void runFolderExclusionReconcile(this.eventCtx, 'plugin.handleRhizomeFolderChanged');
 	}
 
@@ -333,6 +339,7 @@ export class VaultIndexCoordinator {
 		this.resetDebounce.cancel();
 		this.propertyTypeDebounce.cancel();
 		this.capabilityStore.clear();
+		this.templateCommandRegistrar.dispose();
 		this.treeOrderIndex.dispose();
 		this.mentionIndex.clear();
 		for (const wake of [...this.vaultReadyWaiters]) wake();

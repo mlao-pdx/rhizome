@@ -11,11 +11,7 @@ import {
 } from '../../src/adapters/backlink-index';
 import { createRhizomeAnalysisCache } from '../../src/adapters/codemirror/rhizome-analysis-cache';
 import { NormalizedDocumentCache } from '../../src/adapters/normalized-document-cache';
-import {
-	hasInternalRhizomeFlag,
-	initEngineConfig,
-	INTERNAL_RHIZOME_CODES,
-} from '../../src/core/search';
+import { hasRhizomeDoNotIndexFlag, initEngineConfig } from '../../src/core/search';
 import type { LoggerPort } from '../../src/ports/logger-port';
 import { createMockApp, TFile } from '../support/mock-obsidian-app';
 import { BULK_20K_TEST_TIMEOUT_MS, perfBudgetMs } from '../support/perf-budget';
@@ -41,17 +37,16 @@ function makeFile(path: string): MockTFile {
 function internalCache(): { frontmatter: Record<string, unknown> } {
 	return {
 		frontmatter: {
-			'◊Rhizome': { [INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY]: 'Do not index.' },
+			RhizomeDoNotIndex: true,
 		},
 	};
 }
 
 function ignoredBy(cacheByPath: Map<string, unknown>): (file: ObsidianTFile) => boolean {
 	return (file) =>
-		hasInternalRhizomeFlag(
+		hasRhizomeDoNotIndexFlag(
 			(cacheByPath.get(file.path) as { frontmatter?: Record<string, unknown> } | undefined)
 				?.frontmatter,
-			INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY,
 		);
 }
 

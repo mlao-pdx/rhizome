@@ -1,10 +1,6 @@
 import type { CachedMetadata, TFile } from 'obsidian';
 import type { ReconcileCacheKey } from '@core/cache/reconcile-plan';
-import {
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
-	type NormalizedDocument,
-} from '@core/search';
+import { hasRhizomeDoNotIndexFlag, type NormalizedDocument } from '@core/search';
 import type { CachedLinkSnapshot } from './link-snapshot-hash';
 
 /**
@@ -83,7 +79,7 @@ export interface PendingReconcileItem {
 }
 
 export function isIgnoredCache(cache: CachedMetadata | null | undefined): boolean {
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 }
 
 export function normalizeParentPath(file: TFile): string {

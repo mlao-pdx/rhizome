@@ -128,6 +128,15 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   keep `^` ranges (`~` for `typescript`) on `devDependencies`, and run
   `npm run check:licenses` and `npm run audit:bundle` after adding or
   upgrading any dependency.
+- Always pass `timeout: 1200000` (20 minutes) to the `bash` tool whenever
+  running the unfiltered `npm run test:obsidian` suite (or any broad multi-feature
+  live-Obsidian BDD run). Never run the full ~160+ scenario serial suite under
+  the default 2-minute (`120000` ms) timeout, which kills Vitest mid-suite and
+  aborts `Test/` teardown; `npm run test:obsidian` wraps Vitest in
+  `caffeinate -di` on macOS to prevent display/idle sleep and Electron App Nap
+  throttling. During iterative work, filter to the target feature or tag
+  (`npm run test:obsidian -- -t "Feature: ..."` or `RHIZOME_BDD_TAGS="@..."`),
+  where the default 2-minute timeout is sufficient.
 
 **Don't**
 

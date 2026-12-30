@@ -4,6 +4,7 @@ import {
 	normalizeExcludedFolders,
 	normalizeFallbackFolderPath,
 	normalizeRhizomeFolderPath,
+	normalizeTemplateCommandIds,
 	normalizeTemplateMappings,
 } from '@core/templates';
 import type { LoggerPort } from '@ports/logger-port';
@@ -153,6 +154,14 @@ export function mergeSettings(
 				rhizomeFolder,
 				configDir,
 			}),
+			templateCommandIds: normalizeTemplateCommandIds(
+				defaults.templateCommandIds,
+				{},
+				{
+					rhizomeFolder,
+					configDir,
+				},
+			),
 			excludedFolders: normalizeExcludedFolders(defaults.excludedFolders, [], configDir),
 			collapsePlainComments: Boolean(defaults.collapsePlainComments),
 		};
@@ -179,6 +188,11 @@ export function mergeSettings(
 		templateMappings: normalizeTemplateMappings(
 			candidate.templateMappings,
 			defaults.templateMappings,
+			{ rhizomeFolder, configDir },
+		),
+		templateCommandIds: normalizeTemplateCommandIds(
+			candidate.templateCommandIds,
+			defaults.templateCommandIds,
 			{ rhizomeFolder, configDir },
 		),
 		excludedFolders: normalizeExcludedFolders(

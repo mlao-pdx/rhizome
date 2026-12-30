@@ -5,11 +5,7 @@ import {
 	normalizePath,
 	Platform,
 } from 'obsidian';
-import {
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
-	type ResolvedEngineConfig,
-} from '@core/search';
+import { hasRhizomeDoNotIndexFlag, type ResolvedEngineConfig } from '@core/search';
 import {
 	parseOpeningFenceLine,
 	resolveCodeBlockHeadingLevel,
@@ -312,9 +308,7 @@ export async function readVaultTemplateNote(
 	const matchedFile = lookupVaultMarkdownFile(plugin, normalized);
 	if (matchedFile) {
 		const cache = plugin.app.metadataCache.getFileCache(matchedFile);
-		if (
-			hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY)
-		) {
+		if (hasRhizomeDoNotIndexFlag(cache?.frontmatter)) {
 			return null;
 		}
 		if (typeof plugin.app.vault.cachedRead === 'function') {

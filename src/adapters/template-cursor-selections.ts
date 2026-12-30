@@ -254,7 +254,7 @@ export async function applyCommittedLeafCursorSelections(
 
 /**
  * Resolves the normalized `VaultQueryMatch` for `activeFile` captured at trigger start (`null` when
- * no `.md` note is focused or when excluded via `◊Rhizome.001`), without polluting `documentCache`.
+ * no `.md` note is focused or when opted out via `RhizomeDoNotIndex: true`), without polluting `documentCache`.
  */
 export async function resolveTriggerActiveNote(
 	plugin: RhizomePlugin,

@@ -5,7 +5,6 @@ import {
 	type DateParseResult,
 	type DocumentDiagnostic,
 	type DocumentDiagnosticCode,
-	INTERNAL_RHIZOME_PROPERTY_KEY,
 	isVirtualFileKey,
 	type ObsidianPropertyType,
 	type PropertyOccurrence,
@@ -61,8 +60,8 @@ export const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
 /**
  * Normalized property keys excluded from `doc.propertyOccurrences`, `doc.propertyKeys`,
  * `doc.properties`, and `doc.propertyLocations` because they are promoted to first-class
- * fields and scopes (`tags`, `aliases`, `cssclasses`) or are internal Rhizome metadata
- * (`◊rhizome`).
+ * fields and scopes (`tags`, `aliases`, `cssclasses`) or are reserved Rhizome frontmatter
+ * keys (`RhizomeDoNotIndex`, `RhizomeCommand`, and their hyphenated variants).
  */
 export const OMITTED_PROPERTY_VIEW_KEYS: ReadonlySet<string> = new Set([
 	'tag',
@@ -71,7 +70,10 @@ export const OMITTED_PROPERTY_VIEW_KEYS: ReadonlySet<string> = new Set([
 	'aliases',
 	'cssclass',
 	'cssclasses',
-	INTERNAL_RHIZOME_PROPERTY_KEY.toLowerCase(),
+	'rhizomedonotindex',
+	'rhizome-do-not-index',
+	'rhizomecommand',
+	'rhizome-command',
 ]);
 
 export const STRICT_NUMBER_RE = /^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;

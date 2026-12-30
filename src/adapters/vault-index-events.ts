@@ -1,5 +1,5 @@
 import { type App, type CachedMetadata, normalizePath, type TAbstractFile, TFile } from 'obsidian';
-import { hasInternalRhizomeFlag, INTERNAL_RHIZOME_CODES } from '@core/search';
+import { hasRhizomeDoNotIndexFlag } from '@core/search';
 import {
 	isPathInExcludedFolders,
 	isPathInRhizomeFolder,
@@ -14,7 +14,7 @@ export function isMarkdownPath(path: unknown): boolean {
 }
 
 export function isDoNotIndexFrontmatter(cache: CachedMetadata | null | undefined): boolean {
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 }
 
 export function getAbstractFileCache(

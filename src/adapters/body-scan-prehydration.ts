@@ -3,18 +3,14 @@ import type {
 	ScannedExportedCodeblock,
 	ScannedPositionMarker,
 } from '@core/scanner';
-import {
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
-	type InlinePropertyInput,
-} from '@core/search';
+import { hasRhizomeDoNotIndexFlag, type InlinePropertyInput } from '@core/search';
 import type { App, CachedMetadata } from 'obsidian';
 import type { PersistedBodyScanRecord } from './body-scan-idb';
 
 export const EMPTY_POSITION_MARKERS: readonly ScannedPositionMarker[] = Object.freeze([]);
 
 export function isIgnoredBodyMetadata(cache: CachedMetadata | null | undefined): boolean {
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 }
 
 export function resolveBodyScanDbName(app: App): string {

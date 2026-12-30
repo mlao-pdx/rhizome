@@ -471,10 +471,10 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 		expect(docCache.get('notes/work.md')?.tasks).toHaveLength(1);
 		expect(docCache.get('notes/work.md')?.tasks[0]?.due).toBe('2026-10-01');
 
-		// Mark note with ◊Rhizome 001 -> evicted from both BodyScanCache, IDB, and NormalizedDocumentCache
+		// Mark note with RhizomeDoNotIndex: true -> evicted from both BodyScanCache, IDB, and NormalizedDocumentCache
 		notes[0]!.cache = {
 			frontmatter: {
-				'◊Rhizome': { '001': 'Do not index or query.' },
+				RhizomeDoNotIndex: true,
 			},
 		};
 		await bodyCache.reconcileVaultBodies();
@@ -728,7 +728,7 @@ describe('BodyScanCache & BodyScanIdbStore', () => {
 				mtime: now - 5_000,
 				size: 40,
 				content: 'Synaptic diagnostic ignored content.',
-				cache: { frontmatter: { '◊Rhizome': { '001': 'Do not index or query.' } } },
+				cache: { frontmatter: { RhizomeDoNotIndex: true } },
 			},
 		];
 

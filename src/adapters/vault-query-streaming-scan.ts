@@ -11,8 +11,7 @@ import {
 	EMPTY_FROZEN_ARRAY,
 	evaluateDoc,
 	extractFrontmatterKeyTypesFromRecord,
-	hasInternalRhizomeFlag,
-	INTERNAL_RHIZOME_CODES,
+	hasRhizomeDoNotIndexFlag,
 	joinInferredPropertyTypes,
 	normalizeObsidianMetadata,
 	type DocumentEvaluationContext,
@@ -65,10 +64,7 @@ export function collectStandaloneFileEntries(
 	for (const f of app.vault.getMarkdownFiles()) {
 		if ((f as { deleted?: boolean }).deleted) continue;
 		const ce = app.metadataCache.getFileCache(f);
-		if (
-			hasInternalRhizomeFlag(ce?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY) ||
-			isIgnoredOpt?.(f) === true
-		) {
+		if (hasRhizomeDoNotIndexFlag(ce?.frontmatter) || isIgnoredOpt?.(f) === true) {
 			continue;
 		}
 		entries.push({ file: f, cacheEntry: ce });

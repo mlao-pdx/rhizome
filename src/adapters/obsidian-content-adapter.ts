@@ -2,12 +2,15 @@ import { type App, normalizePath, type TFile } from 'obsidian';
 import { XxHash64Accumulator } from '@core/hash/xxhash64';
 import { EMPTY_PROSE_HIERARCHY_STATS } from '@core/scanner';
 import {
-	hasInternalRhizomeFlag,
+	hasRhizomeDoNotIndexFlag,
 	initEngineConfig,
-	INTERNAL_RHIZOME_CODES,
 	type ResolvedEngineConfig,
 } from '@core/search';
-import { projectVaultQueryMatch } from '@core/templates';
+import {
+	isPathInLogsFolder,
+	projectVaultQueryMatch,
+	type TemplateFolderConfig,
+} from '@core/templates';
 import type { ContentPort, ResolvedVaultLinkTarget } from '@ports/content-port';
 import type RhizomePlugin from '../main';
 import { lookupVaultMarkdownFile } from './codeblock-lifecycle';
@@ -42,7 +45,17 @@ function hasUnsafePathSegments(rawPath: string, configDir: string | null | undef
 
 function isDoNotIndexFile(app: App, file: TFile): boolean {
 	const cache = app.metadataCache.getFileCache(file);
-	return hasInternalRhizomeFlag(cache?.frontmatter, INTERNAL_RHIZOME_CODES.DO_NOT_INDEX_OR_QUERY);
+	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
+}
+
+function getPluginFolderConfig(plugin: RhizomePlugin): TemplateFolderConfig {
+	if (typeof plugin.getTemplateFolderConfig === 'function') {
+		return plugin.getTemplateFolderConfig();
+	}
+	return {
+		rhizomeFolder: plugin.settings?.rhizomeFolder,
+		configDir: plugin.app.vault.configDir,
+	};
 }
 
 function lookupAnyVaultFile(app: App, normalizedPath: string): TFile | null {
@@ -66,6 +79,7 @@ function lookupAnyVaultFile(app: App, normalizedPath: string): TFile | null {
 export function computeContentReadPathsHash(
 	app: App,
 	paths: readonly string[] | undefined,
+	folderConfig?: TemplateFolderConfig,
 ): string | undefined {
 	if (!paths || paths.length === 0) {
 		return undefined;
@@ -76,16 +90,24 @@ export function computeContentReadPathsHash(
 	const configDir = app.vault.configDir;
 	for (const rawPath of sorted) {
 		acc.updateString(rawPath);
-		if (hasUnsafePathSegments(rawPath, configDir)) {
+		if (
+			hasUnsafePathSegments(rawPath, configDir) ||
+			isPathInLogsFolder(rawPath, folderConfig)
+		) {
 			acc.updateU32(0);
 			continue;
 		}
 		const normalized = normalizePath(rawPath);
+		if (isPathInLogsFolder(normalized, folderConfig)) {
+			acc.updateU32(0);
+			continue;
+		}
 		const file = lookupAnyVaultFile(app, normalized);
 		if (
 			!file ||
 			(file as { deleted?: boolean }).deleted ||
 			file.extension.toLowerCase() !== 'md' ||
+			isPathInLogsFolder(file.path, folderConfig) ||
 			isDoNotIndexFile(app, file)
 		) {
 			acc.updateU32(0);
@@ -100,8 +122,8 @@ export function computeContentReadPathsHash(
 
 /**
  * Creates a per-render Obsidian {@link ContentPort} enforcing vault path boundaries,
- * `◊Rhizome: 001` (`DO_NOT_INDEX_OR_QUERY`) exclusion, shortest-path wikilink resolution,
- * and per-source `VaultQueryMatch` resolution for embedded inline `◊` expressions.
+ * `<rhizomeFolder>/logs/**` and `RhizomeDoNotIndex: true` exclusion, shortest-path wikilink
+ * resolution, and per-source `VaultQueryMatch` resolution for embedded inline `◊` expressions.
  */
 export function createObsidianContentPort(
 	plugin: RhizomePlugin,
@@ -133,7 +155,11 @@ export function createObsidianContentPort(
 
 	return {
 		async readNoteContent(vaultPath: string): Promise<string | null> {
-			if (hasUnsafePathSegments(vaultPath, configDir)) {
+			const folderConfig = getPluginFolderConfig(plugin);
+			if (
+				hasUnsafePathSegments(vaultPath, configDir) ||
+				isPathInLogsFolder(vaultPath, folderConfig)
+			) {
 				return null;
 			}
 			if (
@@ -144,11 +170,18 @@ export function createObsidianContentPort(
 				await plugin.propertyTypeStore.ensureFresh();
 			}
 			const normalized = normalizePath(vaultPath);
-			if (!normalized.toLowerCase().endsWith('.md')) {
+			if (
+				!normalized.toLowerCase().endsWith('.md') ||
+				isPathInLogsFolder(normalized, folderConfig)
+			) {
 				return null;
 			}
 			const matchedFile = lookupVaultMarkdownFile(plugin, normalized);
-			if (!matchedFile || (matchedFile as { deleted?: boolean }).deleted) {
+			if (
+				!matchedFile ||
+				(matchedFile as { deleted?: boolean }).deleted ||
+				isPathInLogsFolder(matchedFile.path, folderConfig)
+			) {
 				return null;
 			}
 			if (isDoNotIndexFile(app, matchedFile)) {
@@ -169,12 +202,19 @@ export function createObsidianContentPort(
 			fromSourcePath: string,
 		): ResolvedVaultLinkTarget | null {
 			const trimmed = rawLinkpath.trim();
-			if (hasUnsafePathSegments(trimmed, configDir)) {
+			const folderConfig = getPluginFolderConfig(plugin);
+			if (
+				hasUnsafePathSegments(trimmed, configDir) ||
+				isPathInLogsFolder(trimmed, folderConfig)
+			) {
 				return null;
 			}
 			const dest = app.metadataCache.getFirstLinkpathDest?.(trimmed, fromSourcePath) ?? null;
 			if (dest && !(dest as { deleted?: boolean }).deleted) {
-				if (hasUnsafePathSegments(dest.path, configDir)) {
+				if (
+					hasUnsafePathSegments(dest.path, configDir) ||
+					isPathInLogsFolder(dest.path, folderConfig)
+				) {
 					return null;
 				}
 				if (dest.extension.toLowerCase() !== 'md') {
@@ -186,9 +226,17 @@ export function createObsidianContentPort(
 				return Object.freeze({ path: dest.path });
 			}
 			const normalized = normalizePath(trimmed);
+			if (isPathInLogsFolder(normalized, folderConfig)) {
+				return null;
+			}
 			const direct = lookupAnyVaultFile(app, normalized);
 			if (direct && !(direct as { deleted?: boolean }).deleted) {
-				if (hasUnsafePathSegments(direct.path, configDir)) return null;
+				if (
+					hasUnsafePathSegments(direct.path, configDir) ||
+					isPathInLogsFolder(direct.path, folderConfig)
+				) {
+					return null;
+				}
 				if (direct.extension.toLowerCase() !== 'md') {
 					return Object.freeze({ path: direct.path, isNonMarkdownAsset: true });
 				}
@@ -200,6 +248,7 @@ export function createObsidianContentPort(
 					withMd &&
 					!(withMd as { deleted?: boolean }).deleted &&
 					!hasUnsafePathSegments(withMd.path, configDir) &&
+					!isPathInLogsFolder(withMd.path, folderConfig) &&
 					!isDoNotIndexFile(app, withMd)
 				) {
 					return Object.freeze({ path: withMd.path });
@@ -209,11 +258,18 @@ export function createObsidianContentPort(
 		},
 
 		resolveNoteHostMatch(vaultPath: string): object | null {
-			if (hasUnsafePathSegments(vaultPath, configDir)) {
+			const folderConfig = getPluginFolderConfig(plugin);
+			if (
+				hasUnsafePathSegments(vaultPath, configDir) ||
+				isPathInLogsFolder(vaultPath, folderConfig)
+			) {
 				return null;
 			}
 			const normalized = normalizePath(vaultPath);
-			if (!normalized.toLowerCase().endsWith('.md')) {
+			if (
+				!normalized.toLowerCase().endsWith('.md') ||
+				isPathInLogsFolder(normalized, folderConfig)
+			) {
 				return null;
 			}
 			if (plugin.backlinkIndex && !plugin.backlinkIndex.isBuilt) {

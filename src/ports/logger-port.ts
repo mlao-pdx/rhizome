@@ -36,9 +36,9 @@
  *
  * SUPERSEDED (design, 2026-08-01): Originally wrote plain-text `.log` files
  * and used guillemets (`«...»`) so the plugin's markdown-file processing
- * would ignore log files by extension alone. Replaced by the `◊Rhizome`
- * frontmatter convention (`001`) and Markdown table segments for direct
- * readability and one-click column deletion in Obsidian.
+ * would ignore log files by extension alone. Replaced by frontmatter-free
+ * `<rhizomeFolder>/logs/` Markdown table segments for direct readability and
+ * one-click column deletion in Obsidian.
  */
 export type LogLevel = 'debug' | 'warn' | 'error';
 

@@ -212,11 +212,10 @@ describe('buildRhizomeLintDiagnostics', () => {
 		expect(badFenceDiags).toHaveLength(1);
 		expect(badFenceText.slice(badFenceDiags[0]!.from, badFenceDiags[0]!.to)).toBe('bogus');
 
-		// 6. ◊Rhizome "001" frontmatter suppresses partial/layout contract lint (including BOM + '...' YAML closer)
+		// 6. RhizomeDoNotIndex: true frontmatter suppresses partial/layout contract lint (including BOM + '...' YAML closer)
 		const optOutText = [
 			'\uFEFF---  ',
-			'◊Rhizome:',
-			'  "001": Do not index or query.',
+			'RhizomeDoNotIndex: true',
 			'... ',
 			'Unfenced archive note',
 		].join('\n');

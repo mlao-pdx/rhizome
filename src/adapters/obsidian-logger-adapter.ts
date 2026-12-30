@@ -48,9 +48,9 @@ function byteLength(str: string): number {
  * redaction to `logger-format.ts`.
  *
  * @remarks
- * (design, 2026-11-29) Writes Markdown table segments under
- * `<rhizomeFolder>/logs/<epochMs>.md` (defaulting to `Rhizome/logs/<epochMs>.md`)
- * with `◊Rhizome: \{ "001": ... \}` frontmatter, coalescing burst writes via a
+ * (design, 2026-11-29) Writes frontmatter-free Markdown table segments under
+ * `<rhizomeFolder>/logs/<epochMs>.md` (defaulting to `Rhizome/logs/<epochMs>.md`),
+ * coalescing burst writes via a
  * short debounce, opening a new `<epochMs>.md` segment whenever the active file
  * would exceed 512 KB, and lazily creating/removing `<rhizomeFolder>/logs`.
  *

@@ -77,7 +77,7 @@ describe('VaultIndexCoordinator', () => {
 		const fileCache = new Map<string, unknown>([
 			['Notes/Eligible.md', { frontmatter: { status: 'open' } }],
 			['Sandbox/Ignored.md', { frontmatter: { status: 'open' } }],
-			['Notes/OptOut.md', { frontmatter: { '◊Rhizome': { '001': 'Do not index' } } }],
+			['Notes/OptOut.md', { frontmatter: { RhizomeDoNotIndex: true } }],
 			['Rhizome/logs/2026.md', { frontmatter: {} }],
 		]);
 		const fakeAdapter = createFakeVaultAdapter({
