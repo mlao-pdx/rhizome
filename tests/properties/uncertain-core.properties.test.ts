@@ -6,6 +6,7 @@ import {
 	buildConditionedNumericInterval,
 	calibratePert90,
 	compareUncertainNumeric,
+	computeCalibrationQuestionKey,
 	countSpecVsScalarMatches,
 	createBoundedCsprng,
 	createEmptyCalibrationHistory,
@@ -13,12 +14,14 @@ import {
 	drawCalibrationRound,
 	evaluateSpecPairWithPreFilter,
 	evaluateUncertainBuilderDraft,
+	formatDefaultCalibrationMarkdown,
 	hashUncertainSeedTuple,
 	inflateUncertainSpec,
 	inverseRegularizedIncompleteBeta,
 	lnBeta,
 	materializeSpecSamples,
 	multiplyUncertainNumbers,
+	parseCalibrationNoteMarkdown,
 	parseUncertainLiteralToBuilderDraft,
 	regularizedIncompleteBeta,
 	scoreCalibrationRound,
@@ -380,7 +383,7 @@ describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
 					});
 					expect(round.questions).toHaveLength(10);
 					const answers = round.questions.map((q) => ({
-						factoidId: q.id,
+						questionKey: q.key,
 						lowRaw: String(low),
 						highRaw: String(high),
 					}));
@@ -405,6 +408,45 @@ describe('Uncertain Core property invariants (Chunk 5.5a)', () => {
 							}
 						}
 					}
+				},
+			),
+		);
+	});
+
+	it('uncertain/calibration-deck__markdown-table-roundtrip-and-pipe-escaping', () => {
+		const arbSafeText = fc
+			.string({ minLength: 1, maxLength: 60 })
+			.map((s) => s.replace(/[\r\n]+/g, ' ').trim())
+			.filter((s) => s.length > 0);
+		const arbUnit = fc
+			.string({ minLength: 0, maxLength: 16 })
+			.map((s) => s.replace(/[\r\n]+/g, ' ').trim());
+
+		return assertProperty(
+			'uncertain/calibration-deck__markdown-table-roundtrip-and-pipe-escaping',
+			fc.property(
+				fc.array(
+					fc.tuple(arbSafeText, fc.integer({ min: -1_000_000, max: 1_000_000 }), arbUnit),
+					{ minLength: 1, maxLength: 12 },
+				),
+				(rows) => {
+					const uniqueByKey = new Map<
+						string,
+						{ id: number; key: string; question: string; answer: number; unit: string }
+					>();
+					let id = 1;
+					for (const [question, answer, unit] of rows) {
+						const key = computeCalibrationQuestionKey(question, unit);
+						if (!uniqueByKey.has(key)) {
+							uniqueByKey.set(key, { id: id++, key, question, answer, unit });
+						}
+					}
+					const expected = [...uniqueByKey.values()];
+					const md = formatDefaultCalibrationMarkdown(expected);
+					const parsed = parseCalibrationNoteMarkdown(md, 'Deck.md');
+					expect(parsed.hasTable).toBe(true);
+					expect(parsed.skippedCount).toBe(0);
+					expect(parsed.questions).toEqual(expected);
 				},
 			),
 		);

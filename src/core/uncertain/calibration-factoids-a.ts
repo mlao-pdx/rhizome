@@ -1,5 +1,6 @@
 export interface CalibrationFactoid {
 	readonly id: number;
+	readonly key: string;
 	readonly question: string;
 	readonly answer: number;
 	readonly unit: string;
@@ -14,11 +15,42 @@ export type CompactFactoidTuple = readonly [
 
 export const CALIBRATION_FACTOID_COUNT = 200;
 
+export function computeCalibrationQuestionKey(question: string, unit: string): string {
+	const normQuestion = question
+		.replace(/[\s\u00A0]+/g, ' ')
+		.trim()
+		.toLowerCase();
+	const normUnit = unit
+		.replace(/[\s\u00A0]+/g, ' ')
+		.trim()
+		.toLowerCase();
+	const payload = `${normQuestion}\0${normUnit}`;
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < payload.length; i++) {
+		const code = payload.charCodeAt(i);
+		hash ^= code & 0xff;
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+		if (code > 0xff) {
+			hash ^= code >>> 8;
+			hash = Math.imul(hash, 0x01000193) >>> 0;
+		}
+	}
+	return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export function inflateFactoidTuples(
 	tuples: readonly CompactFactoidTuple[],
 ): readonly CalibrationFactoid[] {
 	return Object.freeze(
-		tuples.map(([id, question, answer, unit]) => Object.freeze({ id, question, answer, unit })),
+		tuples.map(([id, question, answer, unit]) =>
+			Object.freeze({
+				id,
+				key: computeCalibrationQuestionKey(question, unit),
+				question,
+				answer,
+				unit,
+			}),
+		),
 	);
 }
 

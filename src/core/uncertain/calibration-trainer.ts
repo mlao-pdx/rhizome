@@ -1,6 +1,8 @@
+import { parseCalibrationNumber } from './calibration-deck';
 import {
 	CALIBRATION_FACTOID_COUNT,
 	CALIBRATION_FACTOIDS_A,
+	computeCalibrationQuestionKey,
 	type CalibrationFactoid,
 } from './calibration-factoids-a';
 import { CALIBRATION_FACTOIDS_B } from './calibration-factoids-b';
@@ -8,6 +10,7 @@ import {
 	type CalibrationHistoryState,
 	createEmptyCalibrationHistory,
 	MAX_STORED_CALIBRATION_ROUNDS,
+	MAX_STORED_SEEN_CALIBRATION_KEYS,
 	sanitizeCalibrationHistory,
 } from './calibration-history';
 import { createBoundedCsprng, type RandomValuesProvider } from './csprng';
@@ -16,8 +19,10 @@ export {
 	CALIBRATION_FACTOID_COUNT,
 	type CalibrationFactoid,
 	type CalibrationHistoryState,
+	computeCalibrationQuestionKey,
 	createEmptyCalibrationHistory,
 	MAX_STORED_CALIBRATION_ROUNDS,
+	MAX_STORED_SEEN_CALIBRATION_KEYS,
 	sanitizeCalibrationHistory,
 };
 
@@ -28,8 +33,6 @@ const ALL_CALIBRATION_FACTOIDS: readonly CalibrationFactoid[] = Object.freeze([
 	...CALIBRATION_FACTOIDS_B,
 ]);
 
-const CALIBRATION_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-
 export interface CalibrationRoundSummary {
 	readonly timestampMs: number;
 	readonly hits: number;
@@ -39,7 +42,7 @@ export interface CalibrationRoundSummary {
 }
 
 export interface CalibrationAnswerInput {
-	readonly factoidId: number;
+	readonly questionKey: string;
 	readonly lowRaw: string;
 	readonly highRaw: string;
 }
@@ -74,32 +77,62 @@ export function getAllCalibrationFactoids(): readonly CalibrationFactoid[] {
 	return ALL_CALIBRATION_FACTOIDS;
 }
 
+export function countSeenQuestionsInDeck(
+	history: CalibrationHistoryState,
+	deck: readonly CalibrationFactoid[],
+): number {
+	if (deck.length === 0 || history.seenKeys.length === 0) return 0;
+	const seenSet = new Set<string>(history.seenKeys);
+	let count = 0;
+	for (const q of deck) {
+		if (seenSet.has(q.key)) count++;
+	}
+	return count;
+}
+
 export function drawCalibrationRound(
 	history: CalibrationHistoryState,
-	options?: { readonly randomValues?: RandomValuesProvider; readonly roundSize?: number },
+	options?: {
+		readonly randomValues?: RandomValuesProvider;
+		readonly roundSize?: number;
+		readonly deck?: readonly CalibrationFactoid[];
+	},
 ): {
 	readonly questions: readonly CalibrationFactoid[];
 	readonly deckWasReset: boolean;
 	readonly baseHistory: CalibrationHistoryState;
 } {
+	const activeDeck = options?.deck ?? ALL_CALIBRATION_FACTOIDS;
+	if (activeDeck.length === 0) {
+		return {
+			questions: Object.freeze([]),
+			deckWasReset: false,
+			baseHistory: history,
+		};
+	}
+
 	const roundSize = Math.min(
-		ALL_CALIBRATION_FACTOIDS.length,
+		activeDeck.length,
 		Math.max(1, options?.roundSize ?? CALIBRATION_ROUND_SIZE),
 	);
 	const rng = createBoundedCsprng(options?.randomValues);
-	const seenSet = new Set<number>(history.seenIds);
+	const seenSet = new Set<string>(history.seenKeys);
 
-	let unseen = ALL_CALIBRATION_FACTOIDS.filter((f) => !seenSet.has(f.id));
+	let unseen = activeDeck.filter((f) => !seenSet.has(f.key));
 	let deckWasReset = false;
 	let baseHistory = history;
 
 	if (unseen.length < roundSize) {
-		unseen = [...ALL_CALIBRATION_FACTOIDS];
-		deckWasReset = history.seenIds.length > 0;
+		const deckKeySet = new Set<string>(activeDeck.map((f) => f.key));
+		const hadSeenInActiveDeck = history.seenKeys.some((k) => deckKeySet.has(k));
+		unseen = [...activeDeck];
+		deckWasReset = hadSeenInActiveDeck;
+		const retainedOtherDeckKeys = history.seenKeys.filter((k) => !deckKeySet.has(k));
 		baseHistory = Object.freeze({
-			version: 1,
-			seenIds: Object.freeze([]),
+			version: 2,
+			seenKeys: Object.freeze(retainedOtherDeckKeys),
 			rounds: history.rounds,
+			selectedDeckId: history.selectedDeckId,
 		});
 	}
 
@@ -109,19 +142,6 @@ export function drawCalibrationRound(
 		deckWasReset,
 		baseHistory,
 	};
-}
-
-function roundHalfUpToSafeInteger(val: number): number | null {
-	if (!Number.isFinite(val)) return null;
-	const rounded = val >= 0 ? Math.floor(val + 0.5) : -Math.ceil(-val - 0.5);
-	if (!Number.isSafeInteger(rounded)) return null;
-	return rounded === 0 ? 0 : rounded;
-}
-
-function parseCalibrationNumber(raw: string): number | null {
-	const cleaned = raw.trim().replace(/[,_\s\u00A0]/g, '');
-	if (cleaned.length === 0 || !CALIBRATION_DECIMAL_RE.test(cleaned)) return null;
-	return roundHalfUpToSafeInteger(Number(cleaned));
 }
 
 export function validateCalibrationEntryPair(
@@ -134,8 +154,9 @@ export function validateCalibrationEntryPair(
 		return { ok: false, error: 'Enter both Low and High estimates.' };
 	}
 	const roundedLow = parseCalibrationNumber(lowRaw);
-	if (roundedLow === null)
+	if (roundedLow === null) {
 		return { ok: false, error: `'${lowRaw.trim()}' is not a valid number.` };
+	}
 	const roundedHigh = parseCalibrationNumber(highRaw);
 	if (roundedHigh === null) {
 		return { ok: false, error: `'${highRaw.trim()}' is not a valid number.` };
@@ -215,7 +236,7 @@ export function scoreCalibrationRound(
 	for (let i = 0; i < questions.length; i++) {
 		const q = questions[i]!;
 		const ans = answers[i]!;
-		if (ans.factoidId !== q.id) {
+		if (ans.questionKey !== q.key) {
 			return {
 				ok: false,
 				error: 'Answer does not match the active question.',
@@ -261,8 +282,22 @@ export function scoreCalibrationRound(
 		);
 	});
 
-	const seenMerged = new Set<number>(priorHistory.seenIds);
-	for (const q of questions) seenMerged.add(q.id);
+	const seenOrder: string[] = [];
+	const seenSet = new Set<string>();
+	for (const k of priorHistory.seenKeys) {
+		if (!seenSet.has(k)) {
+			seenSet.add(k);
+			seenOrder.push(k);
+		}
+	}
+	for (const q of questions) {
+		if (!seenSet.has(q.key)) {
+			seenSet.add(q.key);
+			seenOrder.push(q.key);
+		}
+	}
+	const trimmedSeenKeys = seenOrder.slice(-MAX_STORED_SEEN_CALIBRATION_KEYS);
+
 	const newRound: CalibrationRoundSummary = Object.freeze({
 		timestampMs,
 		hits,
@@ -272,9 +307,10 @@ export function scoreCalibrationRound(
 	});
 	const updatedRounds = [...priorHistory.rounds, newRound].slice(-MAX_STORED_CALIBRATION_ROUNDS);
 	const nextState: CalibrationHistoryState = Object.freeze({
-		version: 1,
-		seenIds: Object.freeze([...seenMerged]),
+		version: 2,
+		seenKeys: Object.freeze(trimmedSeenKeys),
 		rounds: Object.freeze(updatedRounds),
+		selectedDeckId: priorHistory.selectedDeckId,
 	});
 
 	let rollingHits = 0;

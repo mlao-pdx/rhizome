@@ -209,6 +209,7 @@ export function collectVaultExistingPaths(app: App): string[] {
 export async function ensureVaultParentFolders(
 	app: App,
 	normalizedFilePath: string,
+	signal?: AbortSignal | null,
 ): Promise<string> {
 	const cleanFilePath = normalizePath(normalizedFilePath).replace(/^\/+|\/+$/g, '');
 	const segments = cleanFilePath.split('/');
@@ -218,6 +219,9 @@ export async function ensureVaultParentFolders(
 	const fileName = segments[segments.length - 1]!;
 	let canonicalPrefix = '';
 	for (let i = 0; i < segments.length - 1; i++) {
+		if (signal?.aborted) {
+			throw new Error('Operation cancelled due to plugin unload.');
+		}
 		const seg = segments[i]!;
 		const probePrefix = normalizePath(i === 0 ? seg : `${canonicalPrefix}/${seg}`);
 		const existing = inspectVaultTargetPath(app, probePrefix);

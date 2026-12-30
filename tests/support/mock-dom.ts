@@ -142,6 +142,7 @@ export class MockElement {
 	parentElement: MockElement | null = null;
 	ownerDocument?: { defaultView?: unknown } | undefined;
 	focused = false;
+	disabled = false;
 	selected = false;
 	value = '';
 	checked = false;

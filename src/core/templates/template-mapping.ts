@@ -52,17 +52,38 @@ function isNormalizedFolderInsideRhizome(
 }
 
 /**
+ * Extracts a file's relative path under `rootFolder` using `/` segment boundaries
+ * (immune to Unicode `.toLowerCase()` code-unit length changes), optionally stripping `.md`.
+ */
+export function extractFolderRelativeDisplayPath(
+	filePath: string,
+	rootFolder: string,
+	options?: { readonly stripMarkdownExtension?: boolean },
+): string {
+	const cleanFile = filePath.replace(/^\/+|\/+$/g, '');
+	const cleanRoot = rootFolder.replace(/^\/+|\/+$/g, '');
+	const fileSegs = cleanFile.split('/');
+	const prefixSegs = cleanRoot.length > 0 ? cleanRoot.split('/') : [];
+	const relWithExt =
+		prefixSegs.length > 0 &&
+		fileSegs.length > prefixSegs.length &&
+		hasCaseInsensitiveSegmentPrefix(fileSegs, prefixSegs)
+			? fileSegs.slice(prefixSegs.length).join('/')
+			: (fileSegs[fileSegs.length - 1] ?? cleanFile);
+	if (options?.stripMarkdownExtension && relWithExt.toLowerCase().endsWith('.md')) {
+		return relWithExt.slice(0, -3);
+	}
+	return relWithExt;
+}
+
+/**
  * Extracts a template's relative display/persisted identifier under `templatesFolder` without `.md`
  * using `/` segment boundaries (immune to Unicode `.toLowerCase()` code-unit length changes).
  */
 export function extractTemplateDisplayPath(filePath: string, templatesFolder: string): string {
-	const fileSegs = filePath.split('/');
-	const prefixSegs = templatesFolder.split('/');
-	const relWithExt =
-		fileSegs.length > prefixSegs.length && hasCaseInsensitiveSegmentPrefix(fileSegs, prefixSegs)
-			? fileSegs.slice(prefixSegs.length).join('/')
-			: (fileSegs[fileSegs.length - 1] ?? filePath);
-	return relWithExt.toLowerCase().endsWith('.md') ? relWithExt.slice(0, -3) : relWithExt;
+	return extractFolderRelativeDisplayPath(filePath, templatesFolder, {
+		stripMarkdownExtension: true,
+	});
 }
 
 /** Persisted folder-to-template mapping (`template` relative to `<rhizomeFolder>/templates` without `.md`). */

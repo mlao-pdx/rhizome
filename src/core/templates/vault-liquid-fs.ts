@@ -143,6 +143,25 @@ export function isPathInTemplatesFolder(
 }
 
 /**
+ * Checks whether a vault-relative file path resides specifically inside `<rhizomeFolder>/calibration`.
+ */
+export function isPathInCalibrationFolder(
+	vaultPath: unknown,
+	config?: TemplateFolderConfig,
+): boolean {
+	if (typeof vaultPath !== 'string' || vaultPath.length === 0) {
+		return false;
+	}
+	const resolved = resolveTemplateFolders(config);
+	return isContainedInVaultFolder(
+		resolved.calibrationFolder,
+		vaultPath,
+		resolved.configDir,
+		resolved.logsFolder,
+	);
+}
+
+/**
  * Checks whether a vault-relative folder or file path equals or resides inside `<rhizomeFolder>/logs`
  * (matched case-insensitively).
  */

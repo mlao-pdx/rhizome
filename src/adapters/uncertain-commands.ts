@@ -11,6 +11,11 @@ import type RhizomePlugin from '../main';
 import { openModalWithUnloadSignal } from '../ui/modal-lifecycle';
 import { UncertainCalibrationModal } from '../ui/uncertain-calibration-modal';
 import { UncertainRangeModal } from '../ui/uncertain-range-modal';
+import {
+	createDefaultCalibrationNoteInVault,
+	loadVaultCalibrationCatalog,
+} from './calibration-deck-loader';
+import { trackDevPromise } from './dev-quiescence';
 import { resolveEditorZone } from './codemirror/rhizome-editor-zone';
 import {
 	getCachedClassifiedMarkdownLines,
@@ -208,8 +213,34 @@ export function applyVerifiedUncertainEditorReplace(
 	return true;
 }
 
-function openCalibrationTrainerModal(plugin: RhizomePlugin): void {
-	openModalWithUnloadSignal(new UncertainCalibrationModal(plugin.app), plugin.unloadSignal);
+export async function openCalibrationTrainerModal(plugin: RhizomePlugin): Promise<void> {
+	const signal = plugin.unloadSignal;
+	if (signal?.aborted) return;
+	await plugin.waitForVaultReady(signal ?? undefined);
+	if (signal?.aborted) return;
+
+	const getFolderConfig = () => plugin.getTemplateFolderConfig();
+	const catalog = await loadVaultCalibrationCatalog(
+		plugin.app,
+		getFolderConfig(),
+		plugin.loggerAdapter,
+		signal,
+	);
+	if (signal?.aborted) return;
+
+	openModalWithUnloadSignal(
+		new UncertainCalibrationModal(plugin.app, {
+			catalog,
+			onCreateDefaultDeck: () =>
+				createDefaultCalibrationNoteInVault(
+					plugin.app,
+					getFolderConfig(),
+					plugin.loggerAdapter,
+					plugin.unloadSignal,
+				),
+		}),
+		signal,
+	);
 }
 
 /**
@@ -269,7 +300,12 @@ export function registerUncertainCommands(plugin: RhizomePlugin): void {
 								);
 							}
 						},
-						onOpenCalibrationTrainer: () => openCalibrationTrainerModal(plugin),
+						onOpenCalibrationTrainer: () => {
+							const p = openCalibrationTrainerModal(plugin);
+							if (__DEV__) {
+								void trackDevPromise(plugin.app, p, 'calibration.openModal');
+							}
+						},
 					}),
 					plugin.unloadSignal,
 				);
@@ -282,7 +318,10 @@ export function registerUncertainCommands(plugin: RhizomePlugin): void {
 		id: 'calibrate-uncertain-estimation',
 		name: 'Calibrate 90% range estimation',
 		callback: () => {
-			openCalibrationTrainerModal(plugin);
+			const p = openCalibrationTrainerModal(plugin);
+			if (__DEV__) {
+				void trackDevPromise(plugin.app, p, 'calibration.openModal');
+			}
 		},
 	});
 }

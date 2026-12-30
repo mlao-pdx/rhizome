@@ -1466,6 +1466,54 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	line-height: 1.45;
 }
 
+.rhizome-calibration-deck-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-2);
+}
+
+.rhizome-calibration-deck-select-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2);
+	flex: 1 1 260px;
+}
+
+.rhizome-calibration-deck-label {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+	color: var(--text-normal);
+}
+
+.rhizome-calibration-deck-select {
+	flex: 1 1 200px;
+	max-width: 340px;
+}
+
+.rhizome-calibration-deck-select:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.rhizome-calibration-export-btn {
+	white-space: nowrap;
+}
+
+.rhizome-calibration-warning-note {
+	margin-bottom: var(--size-4-2);
+	padding: var(--size-2-2) var(--size-4-2);
+	border-left: 3px solid rgb(var(--color-orange-rgb));
+	border-radius: var(--radius-s);
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+}
+
 .rhizome-calibration-progress-pill {
 	display: inline-block;
 	margin-bottom: var(--size-4-2);

@@ -210,22 +210,18 @@ export function isPathInExcludedFolders(
 	return false;
 }
 
-/**
- * Resolved, normalized vault-relative folder paths owned underneath `rhizomeFolder`.
- */
+/** Resolved, normalized vault-relative folder paths owned underneath `rhizomeFolder`. */
 export interface ResolvedTemplateFolders {
 	readonly rhizomeFolder: string;
 	readonly templatesFolder: string;
 	readonly partialsFolder: string;
 	readonly layoutsFolder: string;
 	readonly logsFolder: string;
+	readonly calibrationFolder: string;
 	readonly configDir: string | null;
 }
 
-/**
- * Resolves `TemplateFolderConfig` into the fixed subdirectory layout under `rhizomeFolder`
- * (`<rhizomeFolder>/{templates,partials,layouts,logs}`).
- */
+/** Resolves `TemplateFolderConfig` into `<rhizomeFolder>/{templates,partials,layouts,logs,calibration}`. */
 export function resolveTemplateFolders(config?: TemplateFolderConfig): ResolvedTemplateFolders {
 	const rawConfigDir =
 		typeof config?.configDir === 'string'
@@ -246,6 +242,7 @@ export function resolveTemplateFolders(config?: TemplateFolderConfig): ResolvedT
 		partialsFolder: `${rhizomeFolder}/partials`,
 		layoutsFolder: `${rhizomeFolder}/layouts`,
 		logsFolder: `${rhizomeFolder}/logs`,
+		calibrationFolder: `${rhizomeFolder}/calibration`,
 		configDir,
 	});
 }

@@ -14,22 +14,17 @@ import {
 import { isDoNotIndexOrQueryFile } from './template-target-resolver';
 import { inspectVaultTargetPath } from './vault-target-tree';
 
-/**
- * Lists `.md` `TFile`s inside `<rhizomeFolder>/templates` by walking only the `templates`
- * `TFolder` subtree (`O(|templates|)`), falling back to `vault.getMarkdownFiles()` only when
- * lightweight test mocks omit a `TFolder` tree.
- */
-export function collectMarkdownFilesInTemplatesFolder(
+export function collectMarkdownFilesInVaultSubfolder(
 	app: App,
-	folderConfig: TemplateFolderConfig,
+	targetFolderPath: string,
+	isContainedPath: (vaultPath: string) => boolean,
 ): readonly TFile[] {
-	const resolved = resolveTemplateFolders(folderConfig);
-	const directFolder = app.vault.getFolderByPath(resolved.templatesFolder);
+	const directFolder = app.vault.getFolderByPath(targetFolderPath);
 	let folderNode: { children?: unknown[] } | null =
 		directFolder && Array.isArray(directFolder.children) ? directFolder : null;
 
 	if (!folderNode) {
-		const inspected = inspectVaultTargetPath(app, resolved.templatesFolder);
+		const inspected = inspectVaultTargetPath(app, targetFolderPath);
 		if (inspected?.kind === 'folder') {
 			const candidate =
 				app.vault.getFolderByPath(inspected.canonicalPath) ??
@@ -55,7 +50,7 @@ export function collectMarkdownFilesInTemplatesFolder(
 				if (
 					!(cur as { deleted?: boolean }).deleted &&
 					cur.path.toLowerCase().endsWith('.md') &&
-					isPathInTemplatesFolder(cur.path, folderConfig)
+					isContainedPath(cur.path)
 				) {
 					out.push(cur);
 				}
@@ -74,7 +69,22 @@ export function collectMarkdownFilesInTemplatesFolder(
 			typeof file.path === 'string' &&
 			!(file as { deleted?: boolean }).deleted &&
 			file.path.toLowerCase().endsWith('.md') &&
-			isPathInTemplatesFolder(file.path, folderConfig),
+			isContainedPath(file.path),
+	);
+}
+
+/**
+ * Lists `.md` `TFile`s inside `<rhizomeFolder>/templates` by walking only the `templates`
+ * `TFolder` subtree (`O(|templates|)`), falling back to `vault.getMarkdownFiles()` only when
+ * lightweight test mocks omit a `TFolder` tree.
+ */
+export function collectMarkdownFilesInTemplatesFolder(
+	app: App,
+	folderConfig: TemplateFolderConfig,
+): readonly TFile[] {
+	const resolved = resolveTemplateFolders(folderConfig);
+	return collectMarkdownFilesInVaultSubfolder(app, resolved.templatesFolder, (path) =>
+		isPathInTemplatesFolder(path, folderConfig),
 	);
 }
 

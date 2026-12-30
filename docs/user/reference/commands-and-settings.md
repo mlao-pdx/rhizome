@@ -119,7 +119,11 @@ Opens a guided visual builder to insert a new calibrated `~...~` uncertain range
 Opens an offline `10`-question calibration trainer so you can practice setting `90%` (`P5`–`P95`) confidence intervals without overconfidence or excessively wide bounds.
 
 - **Availability:** Always active.
-- **Behavior and limits:** Draws unseen point-value factoid questions (reading any custom calibration decks in `<Rhizome folder>/calibration/*.md` lazily when opened, plus Rhizome's built-in `200`-question deck), tracks seen question IDs and rolling `10`-question round accuracy locally per vault, and makes zero network requests.
+- **Behavior and options:**
+  - Reads Markdown notes inside `<Rhizome folder>/calibration/` lazily when opened, using the first `| Question | Answer | Unit |` table in each note (`Unit` is optional; malformed rows are skipped with an inline notice).
+  - When no valid calibration note exists yet, the **Question set** selector stays disabled on the `200` built-in default questions, and **Create DefaultQuestions.md** exports those `200` questions—along with authoring guidelines—to `<Rhizome folder>/calibration/DefaultQuestions.md` so you can edit, prune, or share sets.
+  - When valid notes exist in `<Rhizome folder>/calibration/`, preselects your last-chosen valid set (or `DefaultQuestions.md` on first use) and offers **All calibration notes** once two or more sets exist.
+- **Limits and edge cases:** Seen questions (matched across sets by question and unit text), your last-selected question set, and rolling `10`-question round accuracy are saved locally per device and vault (never modifying vault files unless you select **Create DefaultQuestions.md**), with zero network requests.
 
 **See also:** [Estimating with calibrated ranges](../explanation/estimating-with-ranges.md), [**Insert uncertain range**](#insert-uncertain-range).
 
@@ -230,7 +234,7 @@ Configure Rhizome under **Settings → Rhizome**:
 
 | Setting                                          | Default                          | Description                                                                                                                                                                                                                                                |
 | :----------------------------------------------- | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Rhizome folder**                               | `Rhizome`                        | Vault-relative root folder holding `templates/`, `partials/`, `layouts/`, and `logs/`. Notes inside this folder are excluded from vault queries.                                                                                                           |
+| **Rhizome folder**                               | `Rhizome`                        | Vault-relative root folder holding `templates/`, `partials/`, `layouts/`, `calibration/`, and `logs/`. Notes inside this folder are excluded from vault queries.                                                                                           |
 | **Default new-note folder**                      | **Notebook Navigator selection** | Highest-priority location used when creating new notes from templates (**Notebook Navigator selection**, **Obsidian Files setting**, **Active note folder**, or **Fallback folder**, falling back down the list in order).                                 |
 | **Fallback new-note folder**                     | `Vault root (/)`                 | Vault-relative folder used when higher-priority folder sources do not resolve to a location (leave empty or enter `/` for the vault root; non-existent subfolders are created when a template saves a note).                                               |
 | **Folder templates**                             | _(empty)_                        | Maps non-root vault folders (sorted naturally) to templates in `<Rhizome folder>/templates/`. Subfolders inherit their deepest mapped parent folder; if a mapped template is later moved or deleted, Rhizome shows a notice and opens the template picker. |

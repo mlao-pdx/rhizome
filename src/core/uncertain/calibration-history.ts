@@ -1,39 +1,59 @@
 import type { CalibrationRoundSummary } from './calibration-trainer';
 
 export const MAX_STORED_CALIBRATION_ROUNDS = 20;
+export const MAX_STORED_SEEN_CALIBRATION_KEYS = 10_000;
+
+const CALIBRATION_KEY_HEX_RE = /^[0-9a-f]{8}$/;
 
 export interface CalibrationHistoryState {
-	readonly version: 1;
-	readonly seenIds: readonly number[];
+	readonly version: 2;
+	readonly seenKeys: readonly string[];
 	readonly rounds: readonly CalibrationRoundSummary[];
+	readonly selectedDeckId: string | null;
 }
 
-export function createEmptyCalibrationHistory(): CalibrationHistoryState {
+export function createEmptyCalibrationHistory(
+	selectedDeckId: string | null = null,
+): CalibrationHistoryState {
 	return Object.freeze({
-		version: 1,
-		seenIds: Object.freeze([]),
+		version: 2,
+		seenKeys: Object.freeze([]),
 		rounds: Object.freeze([]),
+		selectedDeckId,
 	});
 }
 
 export function sanitizeCalibrationHistory(
 	raw: unknown,
-	maxFactoidId = 200,
+	legacyIdToKey?: ReadonlyMap<number, string>,
 ): CalibrationHistoryState {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		return createEmptyCalibrationHistory();
 	}
 	const obj = raw as Record<string, unknown>;
-	const validIdSet = new Set<number>();
-	if (Array.isArray(obj['seenIds'])) {
+	const orderedKeys: string[] = [];
+	const seenSet = new Set<string>();
+
+	const pushKey = (key: string): void => {
+		const norm = key.trim().toLowerCase();
+		if (!CALIBRATION_KEY_HEX_RE.test(norm) || seenSet.has(norm)) return;
+		seenSet.add(norm);
+		orderedKeys.push(norm);
+	};
+
+	if (Array.isArray(obj['seenKeys'])) {
+		for (const item of obj['seenKeys']) {
+			if (typeof item === 'string') {
+				pushKey(item);
+			}
+		}
+	} else if (Array.isArray(obj['seenIds']) && legacyIdToKey) {
 		for (const item of obj['seenIds']) {
-			if (
-				typeof item === 'number' &&
-				Number.isSafeInteger(item) &&
-				item >= 1 &&
-				item <= maxFactoidId
-			) {
-				validIdSet.add(item);
+			if (typeof item === 'number' && Number.isSafeInteger(item)) {
+				const mapped = legacyIdToKey.get(item);
+				if (mapped !== undefined) {
+					pushKey(mapped);
+				}
 			}
 		}
 	}
@@ -85,10 +105,18 @@ export function sanitizeCalibrationHistory(
 		}
 	}
 
+	const rawSelected = obj['selectedDeckId'];
+	const selectedDeckId =
+		typeof rawSelected === 'string' && rawSelected.trim().length > 0
+			? rawSelected.trim()
+			: null;
+
+	const trimmedKeys = orderedKeys.slice(-MAX_STORED_SEEN_CALIBRATION_KEYS);
 	const trimmedRounds = validRounds.slice(-MAX_STORED_CALIBRATION_ROUNDS);
 	return Object.freeze({
-		version: 1,
-		seenIds: Object.freeze([...validIdSet]),
+		version: 2,
+		seenKeys: Object.freeze(trimmedKeys),
 		rounds: Object.freeze(trimmedRounds),
+		selectedDeckId,
 	});
 }
