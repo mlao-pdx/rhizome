@@ -16,7 +16,7 @@ import {
 
 type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
 
-export const UNCERTAIN_CONTEXT_STATE_SYMBOL = Symbol.for('rhizome.uncertainContextState');
+const UNCERTAIN_CONTEXT_STATE_SYMBOL = Symbol.for('rhizome.uncertainContextState');
 
 export interface UncertainRenderSeedState {
 	readonly inlineSpanOrdinal: number | null;

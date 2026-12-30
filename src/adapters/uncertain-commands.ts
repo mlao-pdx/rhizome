@@ -213,7 +213,7 @@ export function applyVerifiedUncertainEditorReplace(
 	return true;
 }
 
-export async function openCalibrationTrainerModal(plugin: RhizomePlugin): Promise<void> {
+async function openCalibrationTrainerModal(plugin: RhizomePlugin): Promise<void> {
 	const signal = plugin.unloadSignal;
 	if (signal?.aborted) return;
 	await plugin.waitForVaultReady(signal ?? undefined);

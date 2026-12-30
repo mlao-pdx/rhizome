@@ -10,13 +10,12 @@ import {
 	isGuardedByPrefixes,
 	isPathPrefixOrEqual,
 	pathsOverlap,
-	pathSegmentsEqual,
 	propagateParentLayoutContract,
 } from './partial-param-ast-reads';
 import { extractConditionGuardPaths } from './partial-param-guards';
 import type { ParsedVarPathBinding } from './var-path-tag-args';
 
-export { isPathPrefixOrEqual, pathsOverlap, pathSegmentsEqual };
+export { isPathPrefixOrEqual, pathsOverlap };
 
 export interface MockedParamHint {
 	readonly path: readonly string[];
@@ -343,8 +342,3 @@ export function extractPartialOrLayoutParamContract(
 		inputPaths: Object.freeze(inputBag.list),
 	});
 }
-
-export {
-	collectRenderLayoutContractDiagnostics,
-	validateRenderOrLayoutCallSite,
-} from './partial-param-validator';

@@ -230,6 +230,8 @@ export function freezeParsedRhizomeTemplate(
 	parsed: MutableParsedRhizomeTemplate,
 ): ParsedRhizomeTemplate {
 	parsed.env.pass1Complete = true;
+	for (const q of parsed.env.queries) Object.freeze(q);
+	for (const d of parsed.env.diagnostics) Object.freeze(d);
 	Object.freeze(parsed.env.queries);
 	Object.freeze(parsed.env.diagnostics);
 	Object.freeze(parsed.env);
@@ -239,7 +241,7 @@ export function freezeParsedRhizomeTemplate(
 	return Object.freeze(parsed);
 }
 
-export function validateStaticPartialAndLayoutFilenames(
+function validateStaticPartialAndLayoutFilenames(
 	rootSource: string,
 	env: QueryTagEnvironment,
 	templates: readonly Template[],

@@ -80,9 +80,7 @@ export function formatSubjectLabel(subject: QuerySubjectAST): string {
 	}
 }
 
-export function propTypeToDomain(
-	t: ObsidianPropertyType,
-): 'text' | 'number' | 'checkbox' | 'temporal' {
+function propTypeToDomain(t: ObsidianPropertyType): 'text' | 'number' | 'checkbox' | 'temporal' {
 	if (t === 'text' || t === 'multitext') return 'text';
 	if (t === 'date' || t === 'datetime') return 'temporal';
 	return t;

@@ -4,9 +4,7 @@ import {
 	type ActiveSubscription,
 	type GroupObservedRevisions,
 	hashVaultQueryMatch,
-	type HashVaultQueryMatchOptions,
 	hashVaultQueryResult,
-	type HashVaultQueryResultOptions,
 	resolveExtraHashOption,
 } from './active-query-hashing';
 import {
@@ -31,7 +29,6 @@ import {
 	type VaultQueryResult,
 } from './vault-query-runner';
 
-export type { HashVaultQueryMatchOptions, HashVaultQueryResultOptions };
 export { hashVaultQueryMatch, hashVaultQueryResult };
 
 /** Options for `ActiveQueryRoster.nudge`. */

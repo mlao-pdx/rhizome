@@ -62,7 +62,7 @@ export function hasUnescapedPipe(text: string): boolean {
 /**
  * Builds a fast line-index lookup set for lines covered by fenced/indented code or block comments.
  */
-export function buildExcludedLineSet(scan: UnifiedScanResult): ReadonlySet<number> {
+function buildExcludedLineSet(scan: UnifiedScanResult): ReadonlySet<number> {
 	const set = new Set<number>();
 	for (const r of scan.excludedRanges) {
 		if (r.kind === 'inline-code') continue;

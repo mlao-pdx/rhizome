@@ -15,7 +15,7 @@ import {
 	describeEpistemicState,
 	formatDateIntervalWindow,
 	formatInlineCode,
-	formatRhsOperandDisplay,
+	formatScalarExprDisplay,
 	resolvePropertyTypeWithOrigin,
 } from './explain-helpers';
 import {
@@ -222,7 +222,7 @@ export function describeScalarExpr(
 		return describeImportScalarExpr(expr.raw, expr.segments, ctx.imports);
 	}
 	if (expr.kind === 'binary') {
-		const rawCode = formatInlineCode(formatRhsOperandDisplay(expr));
+		const rawCode = formatInlineCode(formatScalarExprDisplay(expr));
 		if (ctx.validRefTime) {
 			try {
 				const c = compileScalarExpr(
@@ -243,7 +243,7 @@ export function describeScalarExpr(
 		}
 		return rawCode;
 	}
-	return formatInlineCode(expr.kind === 'string' ? expr.value : formatRhsOperandDisplay(expr));
+	return formatInlineCode(expr.kind === 'string' ? expr.value : formatScalarExprDisplay(expr));
 }
 
 export function describeRhsCondition(
@@ -296,7 +296,7 @@ export function describeRhsCondition(
 	if (baseOp === 'overlaps') return `overlaps ${rhsInline}${rhsNullNote}`;
 	if (baseOp === '==') return `equals ${rhsInline}${rhsNullNote}`;
 	if (baseOp === '!=') return `does not equal ${rhsInline}${rhsNullNote}`;
-	const rawRhs = rhs.kind === 'string' ? JSON.stringify(rhs.value) : formatRhsOperandDisplay(rhs);
+	const rawRhs = rhs.kind === 'string' ? JSON.stringify(rhs.value) : formatScalarExprDisplay(rhs);
 	const extra =
 		rhs.kind === 'binary' ||
 		rhs.kind === 'range' ||

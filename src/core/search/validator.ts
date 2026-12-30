@@ -52,26 +52,6 @@ export function levenshteinDistance(a: string, b: string): number {
 	return prev[n]!;
 }
 
-/**
- * Legacy helper retained for diagnostic suggestion compatibility.
- */
-export function suggestScopeHint(
-	rawScope: string,
-	resolvedConfig: ResolvedEngineConfig,
-): string | null {
-	const lower = rawScope.trim().toLowerCase();
-	let bestMatch: string | null = null;
-	let bestDist = 3;
-	for (const candidate of resolvedConfig.getAllScopeNames()) {
-		const dist = levenshteinDistance(lower, candidate.toLowerCase());
-		if (dist <= 2 && dist < bestDist) {
-			bestDist = dist;
-			bestMatch = candidate;
-		}
-	}
-	return bestMatch !== null ? `Did you mean "${bestMatch}"?` : null;
-}
-
 export function formatSubjectDisplay(subject: QuerySubjectAST): string {
 	return formatSubjectLabel(subject);
 }

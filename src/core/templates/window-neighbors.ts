@@ -12,7 +12,7 @@ export interface WindowNeighbors {
 /**
  * Shared boundary/default neighbor pair when `| window` has not pinned neighbors for an item.
  */
-export const NULL_WINDOW_NEIGHBORS: WindowNeighbors = Object.freeze({
+const NULL_WINDOW_NEIGHBORS: WindowNeighbors = Object.freeze({
 	prev: null,
 	next: null,
 });

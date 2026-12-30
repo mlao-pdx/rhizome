@@ -52,7 +52,7 @@ function isDurationSpanRecord(val: unknown): val is DurationSpanValue {
 	);
 }
 
-export function evalTaskSpecialOutcome(
+function evalTaskSpecialOutcome(
 	exprDomain: 'duration' | 'effort' | 'taskBlocked',
 	item: Record<string, unknown>,
 	itemIndex: number,

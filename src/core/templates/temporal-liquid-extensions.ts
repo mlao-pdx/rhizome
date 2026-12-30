@@ -24,7 +24,7 @@ export const TEMPORAL_CONTEXT_META_SYMBOL = Symbol.for('rhizome.temporalContextM
 /**
  * Symbol key used to attach the owning `Liquid` instance onto `liquid.options` (`ctx.opts`).
  */
-export const LIQUID_INSTANCE_SYMBOL = Symbol.for('rhizome.liquidInstance');
+const LIQUID_INSTANCE_SYMBOL = Symbol.for('rhizome.liquidInstance');
 
 /**
  * Attaches `liquid` onto `liquid.options` under `LIQUID_INSTANCE_SYMBOL`.
@@ -166,7 +166,7 @@ export function readContextTemporalMeta(ctx: Context | undefined): TemporalConte
 /**
  * Reads the mutable `HeadingContextState` attached to `ctx`, if present.
  */
-export function readContextHeadingState(ctx: Context | undefined): HeadingContextState | null {
+function readContextHeadingState(ctx: Context | undefined): HeadingContextState | null {
 	if (!ctx) {
 		return null;
 	}
@@ -329,7 +329,7 @@ function resolveEpochMsAndTz(
  * Unified Moment + preset `date` filter:
  * `val | date [: <FormatOrPresetExpr>, tz: <TzExpr>]`.
  */
-export const rhizomeDateFilter = markStructuredEagerFilter(function rhizomeDateFilterImpl(
+const rhizomeDateFilter = markStructuredEagerFilter(function rhizomeDateFilterImpl(
 	this: { context?: Context } | void,
 	value: unknown,
 	args: EvaluatedArgList,

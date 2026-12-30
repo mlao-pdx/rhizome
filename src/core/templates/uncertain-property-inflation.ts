@@ -60,7 +60,7 @@ function readContextLanguage(ctx: Context): string {
 	return typeof lang === 'string' && lang.length > 0 ? lang : 'en';
 }
 
-export function inflateSinglePropertySpec(
+function inflateSinglePropertySpec(
 	ctx: Context,
 	spec: UncertainSpec,
 	docPath: string,

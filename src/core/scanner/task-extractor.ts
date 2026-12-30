@@ -13,8 +13,6 @@ import {
 	tryPeelEmojiSignifier,
 } from './task-signifiers';
 
-export { mapTaskStatusSymbol };
-
 export interface ExtractedTaskInput {
 	readonly text: string;
 	readonly status: TaskStatus;

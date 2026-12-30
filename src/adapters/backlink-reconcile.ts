@@ -2,7 +2,7 @@ import type { App, TFile } from 'obsidian';
 
 export type BacklinkSnapshot = ReadonlyMap<TFile, ReadonlyMap<TFile, number>>;
 
-export function isMarkdownPath(path: string): boolean {
+function isMarkdownPath(path: string): boolean {
 	return path.toLowerCase().endsWith('.md');
 }
 

@@ -1,6 +1,5 @@
 import { MS_PER_DAY } from '../search/duration-algebra';
 import {
-	durationAmountToDaysOrMs,
 	type ParsedStaticEndpoint,
 	parseStaticSingleEndpoint,
 	STATIC_PERCENT_RE,
@@ -14,19 +13,15 @@ import {
 import {
 	isSingleTildeFramedCandidate,
 	splitUncertainInterior,
-	type SplitUncertainStructure,
 	type UncertainParseFailure,
 	type UncertainParseFailureCode,
 	validateUncertainOrdering,
 } from './uncertain-syntax';
 
 export {
-	durationAmountToDaysOrMs,
 	isSingleTildeFramedCandidate,
 	splitUncertainInterior,
-	type SplitUncertainStructure,
 	type UncertainParseFailure,
-	type UncertainParseFailureCode,
 	validateUncertainOrdering,
 };
 

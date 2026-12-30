@@ -113,7 +113,7 @@ function mapScalarOrArray<T>(
  * Synchronous Pass 2 theme-aware Lucide icon filter:
  * `{{ <NameExpr> | icon [: size: <NumberExpr>, color: <ColorExpr>] }}`.
  */
-export const iconFilter = markStructuredEagerFilter(function iconFilterImpl(
+const iconFilter = markStructuredEagerFilter(function iconFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,

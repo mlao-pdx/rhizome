@@ -1,12 +1,6 @@
 import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import type { Context } from 'liquidjs';
-import {
-	canonicalRhizomeValueKey,
-	coerceToTemporalGroupDrop,
-	type GroupByBucket,
-	groupFilter,
-	isVacuousSortOrGroupValue,
-} from './group-filter';
+import { canonicalRhizomeValueKey, groupFilter, isVacuousSortOrGroupValue } from './group-filter';
 import { getFilterContext, isPlainRecord, type LiquidFilterThis } from './projection-evaluator';
 import { checkFilterRenderLimit, FILTER_LIMIT_CHECK_STRIDE } from './render-limits';
 import {
@@ -35,13 +29,7 @@ import {
 	getWindowNeighborsFromCollection,
 } from './window-filter';
 
-export {
-	canonicalRhizomeValueKey,
-	coerceToTemporalGroupDrop,
-	type GroupByBucket,
-	groupFilter,
-	isVacuousSortOrGroupValue,
-};
+export { canonicalRhizomeValueKey, groupFilter, isVacuousSortOrGroupValue };
 
 export type SortDirection = 'asc' | 'desc';
 
@@ -49,7 +37,7 @@ const ALLOWED_SORT_NAMED_KEYS: ReadonlySet<string> = new Set(['exact']);
 
 const collatorCache = new BoundedLruMap<string, Intl.Collator>(64);
 
-export function getNaturalSortCollator(language: string): Intl.Collator {
+function getNaturalSortCollator(language: string): Intl.Collator {
 	const cleanLang = language.trim() || 'en';
 	let collator = collatorCache.get(cleanLang);
 	if (collator) return collator;
@@ -181,7 +169,7 @@ function resolveBareOrIdentitySortDirection(
 	return null;
 }
 
-export function validateSortFilterArgs(
+function validateSortFilterArgs(
 	args: ParsedArgList,
 	_name: string,
 	err: (message: string) => Error,

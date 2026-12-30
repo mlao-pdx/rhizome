@@ -19,7 +19,7 @@ function formatPropertyKeySegment(key: string): string {
 	return SIMPLE_IDENT_RE.test(key) ? key : encodeDoubleQuoted(key);
 }
 
-export function printSubject(subject: QuerySubjectAST): string {
+function printSubject(subject: QuerySubjectAST): string {
 	switch (subject.kind) {
 		case 'property': {
 			const seg = formatPropertyKeySegment(subject.rawKey);
@@ -47,11 +47,7 @@ function binaryOpPrec(op: '*' | '/' | '%' | '+' | '-'): number {
 	return op === '*' || op === '/' || op === '%' ? 5 : 4;
 }
 
-export function printScalarExpr(
-	expr: QueryScalarExpr,
-	parentPrec = 0,
-	isRightChild = false,
-): string {
+function printScalarExpr(expr: QueryScalarExpr, parentPrec = 0, isRightChild = false): string {
 	switch (expr.kind) {
 		case 'null':
 			return 'null';
@@ -103,8 +99,6 @@ export function printScalarExpr(
 			return expr.raw;
 	}
 }
-
-export const printRhs = printScalarExpr;
 
 function computeScalarDepth(expr: QueryScalarExpr, parentPrec = 0, isRightChild = false): number {
 	if (expr.kind === 'array') {

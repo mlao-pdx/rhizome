@@ -3,7 +3,7 @@ import type { UncertainNumberFormatDescriptor } from './uncertain-continuous-dro
 import type { UncertainSpec } from './uncertain-spec';
 
 export const UNCERTAIN_DROP_BRAND_SYMBOL = Symbol.for('rhizome.uncertainDropBrand');
-export const MAX_UNCERTAIN_LEAF_SOURCES = 128;
+const MAX_UNCERTAIN_LEAF_SOURCES = 128;
 
 export type UncertainLeafDomainKind = 'number' | 'percent' | 'duration' | 'temporal' | 'boolean';
 

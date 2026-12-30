@@ -1,16 +1,11 @@
 import type { AnyUncertainDrop } from '../uncertain/uncertain-drops';
 import type { UncertainSeedTuple } from '../uncertain/qmc-shuffle';
 import type { UncertainSpec } from '../uncertain/uncertain-spec';
-import {
-	fromBoolean2VL,
-	reduceElementTruths4VL,
-	type Truth4VL,
-	type ValidTypedPropertyEntry,
-} from './epistemic-4vl';
+import { fromBoolean2VL, type Truth4VL, type ValidTypedPropertyEntry } from './epistemic-4vl';
 import type { CoercedHostPropertyTarget } from './host-reference';
 import { parseFiniteJsonNumber } from './property-assessment';
 import { compareDateIntervals, parseTemporalExpr } from './temporal';
-import type { DateInterval, TypedPropertyValue } from './types';
+import type { DateInterval } from './types';
 
 export interface TemporalCoercionContext {
 	readonly timeZone: string;
@@ -49,7 +44,7 @@ export function compareNumbers(
 	}
 }
 
-export function compareStrings(
+function compareStrings(
 	actual: string,
 	op: '==' | '<' | '<=' | '>' | '>=' | 'contains',
 	expected: string,
@@ -252,27 +247,4 @@ export function compareRuntimeOperands4VL(
 	}
 
 	return 'INVALID';
-}
-
-/**
- * Reduces `entries` on an Open-World property when per-entry comparisons return `Truth4VL`.
- */
-export function reduceOpenWorldTruths4VL(
-	entries: readonly TypedPropertyValue[],
-	evalValidEntry: (entry: ValidTypedPropertyEntry) => Truth4VL,
-): Truth4VL {
-	const outcomes: Truth4VL[] = [];
-	for (let i = 0; i < entries.length; i++) {
-		const entry = entries[i]!;
-		if (entry.kind === 'null') {
-			outcomes.push('VACUOUS');
-		} else if (entry.kind === 'invalid') {
-			outcomes.push('INVALID');
-		} else {
-			const res = evalValidEntry(entry);
-			if (res === 'TRUE') return 'TRUE';
-			outcomes.push(res);
-		}
-	}
-	return reduceElementTruths4VL(outcomes);
 }

@@ -89,7 +89,10 @@ describe('Web Crypto CSPRNG (@core/uncertain/csprng.ts) & Math.random ban (Spec 
 			'src/core/clean-rng.ts': 'export const ok = 42;\n',
 			'eslint.config.mts': [
 				'export default [',
-				"  { files: ['src/**/*.ts'], rules: { 'no-restricted-properties': ['error', { object: 'Math', property: 'random' }] } },",
+				"  { files: ['src/**/*.ts'], rules: {",
+				"    'no-restricted-globals': ['error', { name: 'localStorage' }],",
+				"    'no-restricted-properties': ['error', { object: 'window', property: 'localStorage' }, { object: 'globalThis', property: 'localStorage' }, { object: 'Math', property: 'random' }],",
+				'  } },',
 				"  { files: ['src/core/**/*.ts', 'src/ports/**/*.ts'], rules: {} },",
 				'];',
 				'',

@@ -10,7 +10,6 @@ import type {
 	ResolvedEngineConfig,
 	SearchAST,
 	SearchDiagnostic,
-	SourceSpan,
 } from './types';
 import { formatSubjectDisplay } from './validator';
 
@@ -75,18 +74,6 @@ export function formatScalarExprDisplay(expr: QueryScalarExpr): string {
 		case 'uncertain':
 			return expr.raw;
 	}
-}
-
-export const formatRhsOperandDisplay = formatScalarExprDisplay;
-
-export function createWikilinkBracketsHint(span: SourceSpan | null): SearchDiagnostic {
-	return {
-		code: 'HINT_WIKILINK_BRACKETS_IN_SCOPE',
-		severity: 'hint',
-		issue: 'Wikilink brackets "[[...]]" are not needed.',
-		hint: 'Stripped "[[...]]" automatically.',
-		span,
-	};
 }
 
 function asSingleValuedFileEquality(

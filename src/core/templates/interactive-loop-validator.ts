@@ -119,7 +119,7 @@ function walkLayoutChildTemplates(
  * Collects the names of `{% block <name> %}` slots in `layoutTemplates` (and any chained parent
  * layouts) that execute inside a direct or indirect `{% for %}` loop.
  */
-export function collectLoopNestedLayoutBlockNames(
+function collectLoopNestedLayoutBlockNames(
 	layoutTemplates: readonly Template[],
 	visitedFiles: ReadonlyMap<string, VisitedTemplateFileEntry>,
 	normalizeKey: (kind: 'layout' | 'render', rawFile: string) => string,

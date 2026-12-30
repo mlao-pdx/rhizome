@@ -219,7 +219,7 @@ function formatShiftedIntervalRaw(
 	return rawOverride ?? `${interval.raw}${amount >= 0 ? '+' : ''}${String(amount)}${unit}`;
 }
 
-export function shiftDateIntervalDetailed(
+function shiftDateIntervalDetailed(
 	interval: DateInterval,
 	amount: number,
 	unit: DurationUnit,

@@ -13,7 +13,7 @@ const LANCZOS_COEFFS = Object.freeze([
 ]);
 
 /** Lanczos approximation of `ln(Gamma(z))` for `z > 0` accurate to `< 1e-15`. */
-export function lnGamma(z: number): number {
+function lnGamma(z: number): number {
 	if (z < 0.5) {
 		return Math.log(Math.PI / Math.sin(Math.PI * z)) - lnGamma(1 - z);
 	}

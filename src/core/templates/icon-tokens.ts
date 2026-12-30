@@ -52,7 +52,7 @@ export const FALLBACK_CIRCLE_HELP_SVG =
 
 export const VALID_LUCIDE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export const ICON_AS_PARENTHESES_HINT =
+const ICON_AS_PARENTHESES_HINT =
 	'Wrap the icon pipeline in parentheses to name a projected field, e.g. \'("star" | icon) as Status\'.';
 export const ICON_SIZE_RANGE_HINT =
 	"Pass a finite number greater than 0 and at most 10 (e.g. 'size: 1.5').";

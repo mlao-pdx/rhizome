@@ -54,7 +54,7 @@ export function getPushedDownAnchor(
 	return Object.freeze({ start: interval.start, end: interval.start + width, grain, raw: '' });
 }
 
-export function durRegToSpan(r: DurReg): DurationSpanValue {
+function durRegToSpan(r: DurReg): DurationSpanValue {
 	return {
 		months: r.months,
 		days: r.days,

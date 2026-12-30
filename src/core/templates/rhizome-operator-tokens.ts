@@ -1,4 +1,5 @@
 import {
+	ALL_QUERY_COMPARISON_OPERATORS,
 	normalizeDurationUnit as normalizeSharedDurationUnit,
 	parseSingleTemporalAtom,
 	type DurationUnit,
@@ -31,46 +32,7 @@ const COMPACT_ISO_OFFSET_ERR_RE =
 const ISO_DATE_LITERAL_RE =
 	/^(\d{4}-(?:Q\d+|W\d+|\d{2}(?:-\d{2}(?:(?:T| (?=\d{2}:\d{2}))\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)?))(?![a-zA-Z0-9_:])/i;
 
-export const COMPARISON_OPERATORS_LIST = Object.freeze([
-	'==',
-	'!=',
-	'>',
-	'<',
-	'>=',
-	'<=',
-	'in',
-	'contains',
-	'overlaps',
-	'matches',
-	'?==',
-	'==?',
-	'?==?',
-	'?!=',
-	'!=?',
-	'?!=?',
-	'?>',
-	'>?',
-	'?>?',
-	'?<',
-	'<?',
-	'?<?',
-	'?>=',
-	'>=?',
-	'?>=?',
-	'?<=',
-	'<=?',
-	'?<=?',
-	'?in',
-	'in?',
-	'?in?',
-	'?contains',
-	'contains?',
-	'?contains?',
-	'?overlaps',
-	'overlaps?',
-	'?overlaps?',
-	'?matches',
-] as const);
+export const COMPARISON_OPERATORS_LIST = ALL_QUERY_COMPARISON_OPERATORS;
 
 export const RHIZOME_OPERATOR_PRECEDENCES: Readonly<Record<string, number>> = Object.freeze({
 	'*': 5,

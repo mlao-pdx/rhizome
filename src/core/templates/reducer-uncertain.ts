@@ -20,20 +20,7 @@ import {
 	type UncertainTemporalGrain,
 	UncertainTemporalInterval,
 } from '@core/uncertain';
-import { coerceToDurationSpan, type DurationDrop } from './duration-drop';
 import type { TemporalDrop } from './temporal-drop';
-
-export interface UncertainStreamingState {
-	sumOrMin: Float64Array;
-	maxVec: Float64Array | null;
-	provenance: BoundedProvenanceCollector;
-	isPercent: boolean;
-	durGrain: 'day' | 'ms';
-	durDisplayGrain: DurationGrain;
-	tempGrain: UncertainTemporalGrain;
-	timeZone: string;
-	referenceTimeMs: number;
-}
 
 export function finerTempGrain(
 	a: UncertainTemporalGrain,
@@ -63,55 +50,6 @@ export function combineQuantumPrecisions(a: number | null, b: number | null): nu
 	if (b === Number.NEGATIVE_INFINITY) return a;
 	if (a === null || b === null) return null;
 	return Math.max(a, b);
-}
-
-export function createUncertainStreamingState(
-	initDomain: 'number' | 'duration' | 'temporal',
-	timeZone: string,
-	referenceTimeMs: number,
-): UncertainStreamingState {
-	const sumOrMin = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-	let maxVec: Float64Array | null = null;
-	if (initDomain === 'temporal') {
-		sumOrMin.fill(Number.POSITIVE_INFINITY);
-		maxVec = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-		maxVec.fill(Number.NEGATIVE_INFINITY);
-	}
-	return {
-		sumOrMin,
-		maxVec,
-		provenance: new BoundedProvenanceCollector(),
-		isPercent: true,
-		durGrain: 'day',
-		durDisplayGrain: 'day',
-		tempGrain: 'day',
-		timeZone,
-		referenceTimeMs,
-	};
-}
-
-export function promoteCrispNumberToUncertainState(
-	numSum: number,
-	numMin: number,
-	numMax: number,
-	valueCount: number,
-	timeZone: string,
-	referenceTimeMs: number,
-): {
-	readonly sumState: UncertainStreamingState;
-	readonly minVec: Float64Array;
-	readonly maxVec: Float64Array;
-} {
-	const sumState = createUncertainStreamingState('number', timeZone, referenceTimeMs);
-	if (valueCount > 0) {
-		sumState.sumOrMin.fill(numSum);
-		sumState.isPercent = false;
-	}
-	const minVec = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-	const maxVec = new Float64Array(UNCERTAIN_SCENARIO_COUNT);
-	minVec.fill(valueCount > 0 ? numMin : Number.POSITIVE_INFINITY);
-	maxVec.fill(valueCount > 0 ? numMax : Number.NEGATIVE_INFINITY);
-	return { sumState, minVec, maxVec };
 }
 
 export function mergeFoldedNumericMeta(
@@ -307,5 +245,3 @@ export function buildTemporalDropFromStartVector(
 export function isDisallowedUncertainReducerInput(u: unknown): boolean {
 	return u instanceof UncertainBoolean || u instanceof UncertainNumericInterval;
 }
-
-export { coerceToDurationSpan, type DurationDrop };

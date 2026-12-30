@@ -46,7 +46,6 @@ export {
 	assertCrispCategoricalKey,
 	canonicalRhizomeValueKey,
 	coerceToTemporalGroupDrop,
-	GROUP_BY_BUCKET_SYMBOL,
 	isGroupByBucket,
 	isVacuousSortOrGroupValue,
 };
@@ -338,7 +337,7 @@ function groupEntriesAtLevel(
 /**
  * Pass-1 validator for `group: <KeyExpr>, ... [, <Reducer>: <Expr> [as <TargetPath>], ...]`.
  */
-export function validateGroupFilterArgs(
+function validateGroupFilterArgs(
 	args: ParsedArgList,
 	_name: string,
 	err: (message: string) => Error,

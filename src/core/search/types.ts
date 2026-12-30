@@ -171,8 +171,6 @@ export type PropertySource = 'frontmatter' | 'dataview' | 'rhizome';
 
 export type TagSource = PropertySource | 'inline';
 
-export type ScopeOperator = ':' | '=' | '==' | '!=' | '<' | '>' | '<=' | '>=';
-
 export type PropertyOperator =
 	| 'EXISTS'
 	| 'EMPTY'

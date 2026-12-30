@@ -9,7 +9,6 @@ import {
 	collectExactPhraseMatchingDocIds,
 	docMatchesExactPhraseTokens,
 	evaluateDocumentClauseMatch,
-	findBlockIdForUtf16Span,
 } from './prose-index-helpers';
 import {
 	ProseRadixTrie,
@@ -18,8 +17,6 @@ import {
 	type ReadonlyTermPostingMap,
 } from './prose-radix-trie';
 import type { NormalizedDocument } from './types';
-
-export { findBlockIdForUtf16Span };
 
 const AUTO_VACUUM_MIN_TOMBSTONES = 64;
 const AUTO_VACUUM_MAX_TOMBSTONES = 512;

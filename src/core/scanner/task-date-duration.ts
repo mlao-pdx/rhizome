@@ -86,7 +86,7 @@ function resolveCalendarAtomEpochDayBounds(
  * Resolves a calendar atom or `lhs..rhs` range to half-open `[startEpochDay, endEpochDay)`
  * bounds, or `null` when malformed or inverted.
  */
-export function resolveCalendarDateEpochDayBounds(
+function resolveCalendarDateEpochDayBounds(
 	raw: string,
 ): readonly [startEpochDay: number, endEpochDay: number] | null {
 	const sep = raw.indexOf('..');

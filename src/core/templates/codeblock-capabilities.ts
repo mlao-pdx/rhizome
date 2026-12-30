@@ -7,8 +7,6 @@ import {
 	buildPartialOrLayoutExcessBlockBadges,
 	classifySingleTemplateBlock,
 	type CodeBlockCapabilityBadge,
-	type CodeBlockCapabilityColor,
-	type CodeBlockCapabilityIconId,
 	type TemplateCommandCapabilitySpec,
 } from './codeblock-capability-badges';
 import { resolveTemplateFolders } from './folder-paths';
@@ -28,12 +26,7 @@ import { stripLiquidRawAndComments } from './template-source-inspection';
 import type { TemplateFolderConfig } from './types';
 import { isPathInTemplatesFolder, normalizeTemplateLookupPath } from './vault-liquid-fs';
 
-export type {
-	CodeBlockCapabilityBadge,
-	CodeBlockCapabilityColor,
-	CodeBlockCapabilityIconId,
-	TemplateCommandCapabilitySpec,
-};
+export type { CodeBlockCapabilityBadge, TemplateCommandCapabilitySpec };
 
 export type CodeBlockAuthoringFolderKind = 'template' | PartialOrLayoutKind | 'note';
 
@@ -105,7 +98,7 @@ export function sourceDirectlyContainsTargetTag(rawSource: string): boolean {
  * referenced in `rawSource` (including inside `{% rhizome %}` script blocks) outside `{% raw %}`
  * and comments, without matching Markdown prose outside Liquid tags.
  */
-export function extractReferencedPartialAndLayoutPaths(
+function extractReferencedPartialAndLayoutPaths(
 	rawSource: string,
 	folderConfig?: TemplateFolderConfig,
 ): readonly string[] {

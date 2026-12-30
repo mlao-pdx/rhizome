@@ -34,7 +34,7 @@ import { getWindowNeighborsFromCollection, type WindowNeighbors } from './window
 /**
  * Pass-1 validator for `cumulative: <Reducer>: <Expr> [as <TargetPath>], ...`.
  */
-export function validateCumulativeFilterArgs(
+function validateCumulativeFilterArgs(
 	args: ParsedArgList,
 	_name: string,
 	createError: (message: string) => Error,

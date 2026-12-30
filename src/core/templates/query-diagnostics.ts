@@ -57,7 +57,7 @@ export function isQueryDiagnosticCode(
 /**
  * Collects direct `@query.<name>` dependency names referenced inside `ast`.
  */
-export function collectDirectQueryDependencies(ast: SearchAST | null): readonly string[] {
+function collectDirectQueryDependencies(ast: SearchAST | null): readonly string[] {
 	if (ast === null) {
 		return [];
 	}
@@ -74,7 +74,7 @@ export function collectDirectQueryDependencies(ast: SearchAST | null): readonly 
  * Maps a `SearchDiagnostic` inside `queryBlock` onto a `TemplateDiagnostic` positioned in
  * the root codeblock source (when `queryBlock.file` is `null`) or external template file.
  */
-export function mapSearchDiagnosticToTemplateDiagnostic(
+function mapSearchDiagnosticToTemplateDiagnostic(
 	rootSource: string,
 	queryBlock: ExtractedQueryBlock,
 	diag: SearchDiagnostic,

@@ -13,7 +13,6 @@ import {
 	RHIZOME_NESTED_INERT_ATTR,
 	RHIZOME_STANDBY_ATTR,
 	TOP_RIGHT_OBSTACLE_SELECTOR,
-	type TopRightButtonPlacement,
 } from './codeblock-placement';
 
 export {
@@ -23,8 +22,6 @@ export {
 	RHIZOME_BLOCK_ATTR,
 	RHIZOME_NESTED_INERT_ATTR,
 	RHIZOME_STANDBY_ATTR,
-	TOP_RIGHT_OBSTACLE_SELECTOR,
-	type TopRightButtonPlacement,
 };
 
 /** Custom DOM event name dispatched on hover hosts to re-run top-right control obstacle placement. */

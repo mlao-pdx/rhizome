@@ -115,7 +115,7 @@ export function resolveScalarAndQuerySlots(
 		const ranked = filterAndSortCandidates(
 			reg.search.epistemicStatuses.map((s, idx) => ({
 				label: s,
-				detail: '4-valued epistemic property status',
+				detail: 'Property presence or validity status',
 				categoryBadge: 'Status',
 				icon: 'shield-check',
 				insertText: s,

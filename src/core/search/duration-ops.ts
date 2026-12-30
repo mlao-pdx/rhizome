@@ -23,7 +23,7 @@ export function toMeanDurationMs(span: DurationSpanValue): number {
 	return v === 0 ? 0 : v;
 }
 
-export function isZeroDurationSpan(span: DurationSpanValue): boolean {
+function isZeroDurationSpan(span: DurationSpanValue): boolean {
 	return (span.months === 0 && span.days === 0 && span.ms === 0) || toMeanDurationMs(span) === 0;
 }
 

@@ -300,17 +300,13 @@ export function spawnSingleUncertainDrop(
 }
 
 import {
-	type EmpiricalBootstrapResult,
 	prepareDiscreteUniformTemplate,
 	prepareEmpiricalBootstrapTemplate,
 	spawnDiscreteUniformFromInterval,
-	spawnEmpiricalBootstrapFromArray,
 } from './spawn-array-bootstrap';
 
 export {
-	type EmpiricalBootstrapResult,
 	prepareDiscreteUniformTemplate,
 	prepareEmpiricalBootstrapTemplate,
 	spawnDiscreteUniformFromInterval,
-	spawnEmpiricalBootstrapFromArray,
 };

@@ -330,7 +330,7 @@ export function scanRhizomeScriptCommentSpansInRange(
  *   and indented arguments under `frontmatter` / `target` / `echo`;
  * - nested `query <name> [, cutoff: <Expr>] ... endquery` blocks without inner `{% %}` delimiters.
  */
-export function tokenizeRhizomeScriptBody(
+function tokenizeRhizomeScriptBody(
 	input: string,
 	rangeStart: number,
 	rangeEnd: number,

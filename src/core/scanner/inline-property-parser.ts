@@ -4,8 +4,6 @@ import {
 	extractDataviewFromPlainSlice,
 	isValidPairHeaderComment,
 	scanClassifierSlice,
-	type ClassifierSliceScanResult,
-	type DelimitedClassifierSliceScanResult,
 } from './inline-property-helpers';
 import { scanUnifiedMarkdown } from './unified-scanner';
 import { matchBareLinePrefix, normalizeParserValue } from './unified-scanner-prefixes';
@@ -21,12 +19,6 @@ import type {
 	TextRange,
 	UnifiedScanResult,
 } from './unified-scanner-types';
-
-export {
-	scanClassifierSlice,
-	type ClassifierSliceScanResult,
-	type DelimitedClassifierSliceScanResult,
-};
 
 /**
  * Parses Rhizome inline properties (`single` `.`/`!`, `pair` `~`, `bare`), standalone-line

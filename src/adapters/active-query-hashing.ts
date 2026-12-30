@@ -87,7 +87,7 @@ type MatchDigestSlotArray = (Digest64 | undefined)[];
 
 const matchDigestCache = new WeakMap<VaultQueryMatch, MatchDigestSlotArray>();
 
-export function getMatchDigest(
+function getMatchDigest(
 	match: VaultQueryMatch,
 	includeLocations: boolean = false,
 	includeTopology: boolean = false,

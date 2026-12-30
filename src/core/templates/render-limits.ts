@@ -6,7 +6,6 @@ import {
 	checkFilterRenderLimit,
 	type MutableRenderTimeLimiter,
 	pauseRenderLimit,
-	readMonotonicNowMs,
 	withPausedRenderLimit,
 } from './render-limit-clock';
 import {
@@ -26,7 +25,6 @@ import {
 	CUSTOM_REACTIVE_OUTPUT_SYMBOL,
 	type RenderBudget,
 	type RenderBudgetKind,
-	type RenderBudgetTier,
 	TEMPLATE_TARGET_STATE_SYMBOL,
 	type TemplatePlatformFlags,
 	type TemplateRuntimeContext,
@@ -45,18 +43,16 @@ function invokeCustomReactiveOutput(val: unknown, isReactive: boolean): string |
 export {
 	attachRenderTelemetryCollector,
 	checkFilterRenderLimit,
-	CURSOR_ANNOTATED_CHUNK_SYMBOL,
 	CURSOR_TRACKING_EMITTER_SYMBOL,
 	formatAstNodeKey,
 	measureSerializedFrontmatterCharsBounded,
 	type MutableRenderTimeLimiter,
 	pauseRenderLimit,
-	readMonotonicNowMs,
 	RENDER_TELEMETRY_SYMBOL,
 	RenderTelemetryCollector,
 	withPausedRenderLimit,
 };
-export type { RenderBudget, RenderBudgetKind, RenderBudgetTier };
+export type { RenderBudget, RenderBudgetKind };
 
 /**
  * Maximum wall-clock execution time (`5,000 ms`) permitted for an `InteractiveRenderBudget`
@@ -120,7 +116,7 @@ export const LONG_FORM_DESKTOP_RENDER_BUDGET: RenderBudget = Object.freeze({
  */
 export const FILTER_LIMIT_CHECK_STRIDE = 1_024;
 
-export const TEMPLATE_OUTPUT_LIMIT_HINT =
+const TEMPLATE_OUTPUT_LIMIT_HINT =
 	'Narrow the query, pick fewer properties (for example with `| pick`), or limit rendered items (for example with `| slice: 0, 500`).';
 
 export const TEMPLATE_RENDER_TIME_LIMIT_HINT =
@@ -235,7 +231,7 @@ export function isCursorTrackingEmitter(emitter: unknown): emitter is CursorTrac
 	);
 }
 
-export class CursorAnnotatedChunk {
+class CursorAnnotatedChunk {
 	public readonly [CURSOR_ANNOTATED_CHUNK_SYMBOL] = true as const;
 	public readonly text: string;
 	public readonly cursorRanges: readonly CursorSelectionRange[];
@@ -254,7 +250,7 @@ export class CursorAnnotatedChunk {
 	}
 }
 
-export function isCursorAnnotatedChunk(val: unknown): val is CursorAnnotatedChunk {
+function isCursorAnnotatedChunk(val: unknown): val is CursorAnnotatedChunk {
 	return Boolean(
 		val &&
 		typeof val === 'object' &&

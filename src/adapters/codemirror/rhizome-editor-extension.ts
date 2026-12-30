@@ -29,30 +29,14 @@ import {
 	hostInlineRefreshEffect,
 	setCompositionFrozenEffect,
 } from './rhizome-inline-live-preview';
-import {
-	createInlinePropertyLivePreviewExtension,
-	getCollapsedBangClusters,
-	getInlinePropertyLivePreviewDecorations,
-	isInlinePropertyCompositionFrozen,
-} from './rhizome-inline-property-live-preview';
+import { createInlinePropertyLivePreviewExtension } from './rhizome-inline-property-live-preview';
 import { createRhizomeLintExtension } from './rhizome-lint';
 import { createRhizomeProseTypingAidsExtension } from './rhizome-prose-typing-aids';
 
-export { findRhizomeCodeBlocks, type FencedRhizomeBlock } from './rhizome-code-blocks';
+export { findRhizomeCodeBlocks } from './rhizome-code-blocks';
 export { resolveEditorHostFile } from './rhizome-analysis-cache';
-export {
-	findRhizomeInlineSpans,
-	getCachedRhizomeInlineSpans,
-	type ScannedInlineSpan,
-} from './rhizome-inline-spans';
-export {
-	getCollapsedBangClusters,
-	getInlineLivePreviewDecorations,
-	getInlinePropertyLivePreviewDecorations,
-	hostInlineRefreshEffect,
-	isInlinePropertyCompositionFrozen,
-	setCompositionFrozenEffect,
-};
+export { findRhizomeInlineSpans } from './rhizome-inline-spans';
+export { getInlineLivePreviewDecorations, setCompositionFrozenEffect };
 
 /**
  * Appearance options wired into `createRhizomeEditorExtension` for Live Preview comment/property

@@ -50,11 +50,11 @@ export function getCachedProseSegmenter(
 }
 
 /** Maximum `blockId` (`16,383`, 14 bits). */
-export const MAX_PROSE_BLOCK_ID = 0x3fff;
+const MAX_PROSE_BLOCK_ID = 0x3fff;
 /** Maximum `offsetInBlock` (`65,535`, 16 bits). */
-export const MAX_PROSE_OFFSET_IN_BLOCK = 0xffff;
+const MAX_PROSE_OFFSET_IN_BLOCK = 0xffff;
 /** Maximum word count per sentence or sentence count per paragraph in `Uint16Array` (`65,535`). */
-export const MAX_UINT16_PROSE_COUNT = 0xffff;
+const MAX_UINT16_PROSE_COUNT = 0xffff;
 
 /**
  * Packs `(blockId, offsetInBlock)` into a non-negative 30-bit integer (`<= 0x3FFFFFFF`,

@@ -149,7 +149,7 @@ export function isStrictExportPathPrefix(
  * returns `0` when identical, `1` on a single insertion, deletion, substitution, or
  * adjacent transposition, and `2` otherwise.
  */
-export function osaDistanceMax1(a: string, b: string): 0 | 1 | 2 {
+function osaDistanceMax1(a: string, b: string): 0 | 1 | 2 {
 	if (a === b) return 0;
 	const la = a.length;
 	const lb = b.length;

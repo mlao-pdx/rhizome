@@ -11,7 +11,7 @@ import {
 	type TemplateFolderConfig,
 } from '@core/templates';
 
-export function fnv1aHashContractText(text: string): string {
+function fnv1aHashContractText(text: string): string {
 	let h = 0x811c9dc5;
 	for (let i = 0; i < text.length; i++) {
 		h ^= text.charCodeAt(i);

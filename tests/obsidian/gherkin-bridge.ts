@@ -108,10 +108,12 @@ export function createStepRegistry<TWorld>(
 /** Shared step registry used by live-Obsidian step modules under `tests/obsidian/steps/`. */
 export const bddStepRegistry: StepRegistry<BddScenarioWorld> =
 	createStepRegistry<BddScenarioWorld>();
-export const defineStep = bddStepRegistry.defineStep;
-export const Given = defineStep;
-export const When = defineStep;
-export const Then = defineStep;
+export const Given: StepRegistry<BddScenarioWorld>['defineStep'] = (...args) =>
+	bddStepRegistry.defineStep(...args);
+export const When: StepRegistry<BddScenarioWorld>['defineStep'] = (...args) =>
+	bddStepRegistry.defineStep(...args);
+export const Then: StepRegistry<BddScenarioWorld>['defineStep'] = (...args) =>
+	bddStepRegistry.defineStep(...args);
 
 /** Converts a Gherkin `DataTable` with a header row into an array of key-value row records. */
 export function dataTableToRecords(

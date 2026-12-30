@@ -429,4 +429,195 @@ describe('PluginDataStore.saveSettings', () => {
 		expect(data.writes).toHaveLength(1);
 		expect((data.writes[0] as PluginData).settings.rhizomeFolder).toBe('Custom/Rhizome');
 	});
+
+	it('logs source: datastore and refuses to overwrite corrupt or unreadable data.json with defaults until disk recovers', async () => {
+		const logs: Array<{ level: string; message: string; meta: Record<string, unknown> }> = [];
+		const logger = {
+			log(level: string, message: string, meta?: Record<string, unknown>) {
+				logs.push({ level, message, meta: meta ?? {} });
+			},
+		};
+
+		for (const corruptPayload of ['half-synced-string', [1, 2, 3], 42, { settings: 'bad' }]) {
+			logs.length = 0;
+			let diskValue: unknown = corruptPayload;
+			const writes: unknown[] = [];
+			const store = new PluginDataStore(
+				async () => diskValue,
+				async (val) => {
+					writes.push(val);
+					diskValue = val;
+				},
+				DEFAULTS,
+				logger,
+				'mock-config',
+			);
+
+			// 1. Initial load falls back to DEFAULTS in memory, logs source: 'datastore', and does NOT write
+			const initial = await store.loadSettings();
+			expect(initial).toEqual(DEFAULTS);
+			expect(writes).toEqual([]);
+			expect(logs.some((l) => l.meta['source'] === 'datastore')).toBe(true);
+
+			// 2. Subsequent saveSettings while disk is still corrupt refuses to clobber data.json
+			await store.saveSettings({ ...DEFAULTS, loggingEnabled: true });
+			expect(writes).toEqual([]);
+			expect(diskValue).toBe(corruptPayload);
+
+			// 3. Once sync finishes delivering valid JSON on disk, user saveSettings succeeds and preserves unknown top-level keys
+			diskValue = {
+				settings: { rhizomeFolder: 'SyncedFolder', excludedFolders: ['Archive'] },
+				extraPluginKey: 'keep-me',
+			};
+			await store.saveSettings({ ...DEFAULTS, rhizomeFolder: 'UserExplicit' });
+			expect(writes).toHaveLength(1);
+			expect(writes[0]).toEqual({
+				settings: { ...DEFAULTS, rhizomeFolder: 'UserExplicit' },
+				extraPluginKey: 'keep-me',
+			});
+		}
+
+		// Also verify thrown SyntaxError from loadData() never crashes loadSettings() and never clobbers disk
+		logs.length = 0;
+		let throwOnLoad = true;
+		const thrownWrites: unknown[] = [];
+		const throwingStore = new PluginDataStore(
+			async () => {
+				if (throwOnLoad) throw new SyntaxError('Unexpected end of JSON input');
+				return { settings: { rhizomeFolder: 'Recovered' } };
+			},
+			async (val) => {
+				thrownWrites.push(val);
+			},
+			DEFAULTS,
+			logger,
+		);
+		expect(await throwingStore.loadSettings()).toEqual(DEFAULTS);
+		expect(logs.some((l) => l.meta['source'] === 'datastore')).toBe(true);
+		await throwingStore.saveSettings({ ...DEFAULTS, collapsePlainComments: true });
+		expect(thrownWrites).toEqual([]);
+
+		// Recover via reloadExternalSettings
+		throwOnLoad = false;
+		const reloadRes = await throwingStore.reloadExternalSettings(DEFAULTS);
+		expect(reloadRes.skippedCorrupt).toBe(false);
+		expect(reloadRes.changed).toBe(true);
+		expect(reloadRes.current.rhizomeFolder).toBe('Recovered');
+	});
+
+	it('serializes reloadExternalSettings against in-flight saveSettings and preserves cached settings if sync delivers a half-written payload', async () => {
+		const logs: Array<{ meta?: Record<string, unknown> }> = [];
+		let diskData: unknown = { settings: { rhizomeFolder: 'Initial' } };
+		let releaseSave!: () => void;
+		const saveGate = new Promise<void>((resolve) => {
+			releaseSave = resolve;
+		});
+		let blockNextSave = true;
+		const events: string[] = [];
+
+		const store = new PluginDataStore(
+			async () => {
+				events.push('load');
+				return diskData;
+			},
+			async (val) => {
+				events.push('save:start');
+				if (blockNextSave) {
+					blockNextSave = false;
+					await saveGate;
+				}
+				diskData = val;
+				events.push('save:done');
+			},
+			DEFAULTS,
+			{
+				log(_lvl, _msg, meta) {
+					logs.push({ meta });
+				},
+			},
+		);
+
+		const loaded = await store.loadSettings();
+		expect(loaded.rhizomeFolder).toBe('Initial');
+		events.length = 0;
+
+		const savePromise = store.saveSettings({ ...loaded, loggingEnabled: true });
+		const reloadPromise = store.reloadExternalSettings(loaded);
+		await new Promise((r) => setTimeout(r, 5));
+		// reloadExternalSettings must wait behind the in-flight saveSettings write
+		expect(events).toEqual(['save:start']);
+
+		releaseSave();
+		await savePromise;
+		const afterSaveReload = await reloadPromise;
+		expect(events).toEqual(['save:start', 'save:done', 'load']);
+		expect(afterSaveReload.current.loggingEnabled).toBe(true);
+
+		// Now simulate an external sync update followed by a local save: cached must reflect external sync
+		diskData = {
+			settings: {
+				rhizomeFolder: 'RemoteSync',
+				excludedFolders: ['Secret'],
+				loggingEnabled: true,
+			},
+		};
+		const synced = await store.reloadExternalSettings(afterSaveReload.current);
+		expect(synced.changed).toBe(true);
+		expect(synced.current.rhizomeFolder).toBe('RemoteSync');
+		expect(synced.current.excludedFolders).toEqual(['Secret']);
+
+		// Mid-session half-synced corrupt payload keeps synced.current intact and blocks clobbering
+		diskData = '{half-written-json';
+		const corruptReload = await store.reloadExternalSettings(synced.current);
+		expect(corruptReload.skippedCorrupt).toBe(true);
+		expect(corruptReload.changed).toBe(false);
+		expect(corruptReload.current).toEqual(synced.current);
+		expect(logs.some((l) => l.meta?.['source'] === 'datastore')).toBe(true);
+	});
+
+	it('serializes initial loadSettings() against concurrent save/reload and isolates cached settings from in-place caller mutation', async () => {
+		let diskData: unknown = { settings: { rhizomeFolder: 'BootDisk', loggingEnabled: false } };
+		let releaseInitialRead!: () => void;
+		const initialGate = new Promise<void>((resolve) => {
+			releaseInitialRead = resolve;
+		});
+		let gateFirstLoad = true;
+		const store = new PluginDataStore(
+			async () => {
+				if (gateFirstLoad) {
+					gateFirstLoad = false;
+					await initialGate;
+				}
+				return diskData;
+			},
+			async (val) => {
+				diskData = val;
+			},
+			DEFAULTS,
+		);
+
+		const bootPromise = store.loadSettings();
+		// Issue saveSettings while initial loadSettings is still awaiting loadData()
+		const saveDuringBoot = store.saveSettings({
+			...DEFAULTS,
+			rhizomeFolder: 'SavedDuringBoot',
+		});
+
+		releaseInitialRead();
+		const bootRes = await bootPromise;
+		await saveDuringBoot;
+
+		expect(bootRes.rhizomeFolder).toBe('BootDisk');
+		expect((await store.loadSettings()).rhizomeFolder).toBe('SavedDuringBoot');
+
+		// Mutate returned settings object in place (mirroring DiagnosticsLoggingModal)
+		const returned = await store.loadSettings();
+		(returned as { loggingEnabled: boolean }).loggingEnabled = true;
+
+		// Disk still has loggingEnabled: false; reloadExternalSettings with disk loggingEnabled: true MUST detect changed === true!
+		diskData = { settings: { rhizomeFolder: 'SavedDuringBoot', loggingEnabled: true } };
+		const extRes = await store.reloadExternalSettings(DEFAULTS);
+		expect(extRes.previous.loggingEnabled).toBe(false);
+		expect(extRes.changed).toBe(true);
+	});
 });

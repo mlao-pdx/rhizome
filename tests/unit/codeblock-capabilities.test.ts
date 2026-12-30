@@ -470,4 +470,113 @@ describe('AuthoringCapabilityStore, CM6 fence widget, and Live Preview embed pil
 
 		plugin.onunload();
 	});
+
+	it('guards AuthoringCapabilityStore.ingestChangedFile against stale async cachedRead resurrection and rejects unsafe paths in template readers', async () => {
+		const partialFile = createFakeTFile('Rhizome/partials/race.md');
+		let resolveStaleRead!: (text: string) => void;
+		const staleReadPromise = new Promise<string>((resolve) => {
+			resolveStaleRead = resolve;
+		});
+
+		const app = createMockApp({
+			files: [partialFile],
+			markdownFiles: [partialFile],
+		}) as App;
+		const adapterReadSpy = vi.fn(async () => 'OUTSIDE_SECRET');
+		app.vault.adapter.read = adapterReadSpy;
+		app.vault.cachedRead = () => staleReadPromise;
+
+		const store = new AuthoringCapabilityStore(app, () => ({
+			rhizomeFolder: 'Rhizome',
+			configDir: '.obsidian',
+		}));
+
+		// Kick off an async ingestChangedFile(partialFile) (no inline data), then delete the file before cachedRead settles
+		store.ingestChangedFile(partialFile);
+		store.deleteFile(partialFile.path);
+
+		resolveStaleRead('```rhizome\n{% target "Resurrected.md" %}\n```');
+		await new Promise((r) => setTimeout(r, 10));
+
+		expect(store.createPerPassPartialReader()('Rhizome/partials/race.md')).toBeNull();
+
+		// Also verify newer synchronous ingestChangedFile(file, data) is never overwritten by an older in-flight cachedRead
+		let resolveOlderRead!: (text: string) => void;
+		app.vault.cachedRead = () =>
+			new Promise<string>((resolve) => {
+				resolveOlderRead = resolve;
+			});
+		store.ingestChangedFile(partialFile);
+		store.ingestChangedFile(partialFile, '```rhizome\nNewer live body\n```');
+		resolveOlderRead('```rhizome\nStale disk body\n```');
+		await new Promise((r) => setTimeout(r, 10));
+		expect(store.createPerPassPartialReader()('Rhizome/partials/race.md')).toBe(
+			'```rhizome\nNewer live body\n```',
+		);
+
+		// Verify readPartialOrLayoutFile and readVaultTemplateNote reject .. / configDir paths without touching adapter.read
+		const { readPartialOrLayoutFile } = await import('../../src/adapters/template-session');
+		const { readVaultTemplateNote } = await import('../../src/adapters/codeblock-lifecycle');
+		const plugin = new RhizomePlugin(app, createMockManifest() as PluginManifest);
+		await plugin.onload();
+		adapterReadSpy.mockClear();
+
+		expect(await readPartialOrLayoutFile(app, '../outside.md')).toBeNull();
+		expect(
+			await readPartialOrLayoutFile(app, `${app.vault.configDir}/plugins/secret.md`),
+		).toBeNull();
+		expect(
+			await readPartialOrLayoutFile(
+				app,
+				`${app.vault.configDir.toUpperCase()}/plugins/secret.md`,
+			),
+		).toBeNull();
+		expect(await readPartialOrLayoutFile(app, 'Rhizome/partials/bad./secret.md')).toBeNull();
+		expect(await readVaultTemplateNote(plugin, '../outside.md')).toBeNull();
+		expect(
+			await readVaultTemplateNote(plugin, `${app.vault.configDir}/plugins/secret.md`),
+		).toBeNull();
+		expect(
+			await readVaultTemplateNote(
+				plugin,
+				`${app.vault.configDir.toUpperCase()}/plugins/secret.md`,
+			),
+		).toBeNull();
+		expect(await readVaultTemplateNote(plugin, 'Rhizome/templates/bad./secret.md')).toBeNull();
+		expect(adapterReadSpy).not.toHaveBeenCalled();
+
+		// Verify in-flight hydrateAll() never resurrects a file deleted mid-hydration when no prior token existed,
+		// and editing non-template vault notes does not accumulate pathMutationToken entries.
+		const freshPartial = createFakeTFile('Rhizome/partials/hydrate-race.md');
+		const regularNote = createFakeTFile('Notes/Ordinary.md');
+		let releaseHydrateRead!: (text: string) => void;
+		const freshApp = createMockApp({
+			files: [freshPartial, regularNote],
+			markdownFiles: [freshPartial, regularNote],
+		}) as App;
+		freshApp.vault.cachedRead = () =>
+			new Promise<string>((resolve) => {
+				releaseHydrateRead = resolve;
+			});
+		const freshStore = new AuthoringCapabilityStore(freshApp, () => ({
+			rhizomeFolder: 'Rhizome',
+			configDir: freshApp.vault.configDir,
+		}));
+		const hydratePromise = freshStore.hydrateAll();
+		freshStore.deleteFile(freshPartial.path);
+		releaseHydrateRead('```rhizome\n{% target "Zombie.md" %}\n```');
+		await hydratePromise;
+		expect(
+			freshStore.createPerPassPartialReader()('Rhizome/partials/hydrate-race.md'),
+		).toBeNull();
+
+		freshStore.ingestChangedFile(regularNote, 'ordinary note body');
+		expect(
+			(
+				freshStore as unknown as { pathMutationToken: Map<string, number> }
+			).pathMutationToken.has('Notes/Ordinary.md'),
+		).toBe(false);
+
+		plugin.onunload();
+	});
 });

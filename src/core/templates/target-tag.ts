@@ -56,7 +56,7 @@ function failTargetArgs(
 /**
  * Parses and validates `<Expr> [, mode: <Expr>, marker: <StrOrArrExpr>]` arguments for `{% target %}`.
  */
-export function parseTargetTagArgs(
+function parseTargetTagArgs(
 	rawArgs: string,
 	headerSpan: SourceSpan,
 	file: string | null = null,

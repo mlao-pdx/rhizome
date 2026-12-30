@@ -14,7 +14,7 @@ import {
 	unicodeStickyPattern,
 } from './token-matchers';
 
-export const WhiteSpace = createToken({
+const WhiteSpace = createToken({
 	name: 'WhiteSpace',
 	pattern: /\s+/,
 	group: Lexer.SKIPPED,
@@ -27,7 +27,7 @@ export const WhiteSpace = createToken({
 export const LIQUID_INLINE_COMMENT_PATTERN =
 	/\{%-?[ \t]*#[^\r\n]*?(?:-?%\}|(?:\r?\n[ \t]*(?:#[^\r\n]*?)?)*?-?%\})/;
 
-export const LiquidInlineComment = createToken({
+const LiquidInlineComment = createToken({
 	name: 'LiquidInlineComment',
 	pattern: LIQUID_INLINE_COMMENT_PATTERN,
 	line_breaks: true,

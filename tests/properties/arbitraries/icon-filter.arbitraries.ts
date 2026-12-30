@@ -17,7 +17,7 @@ const SAMPLE_LUCIDE_SLUGS: readonly string[] = Object.freeze([
 ]);
 
 /** Generates canonical kebab-case Lucide icon slugs (`[a-z0-9]+(-[a-z0-9]+)*`). */
-export const arbValidLucideSlug: fc.Arbitrary<string> = fc.oneof(
+const arbValidLucideSlug: fc.Arbitrary<string> = fc.oneof(
 	fc.constantFrom(...SAMPLE_LUCIDE_SLUGS),
 	fc
 		.array(fc.stringMatching(/^[a-z0-9]{1,8}$/), { minLength: 1, maxLength: 3 })

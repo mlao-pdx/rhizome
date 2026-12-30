@@ -27,11 +27,7 @@ import {
 	registerFilterPass1Validator,
 } from './rhizome-arg-parser';
 import { evalExprWithItemSync } from './rhizome-context-scope';
-import {
-	numberFilter,
-	type NumberFormatSignOption,
-	type NumberFormatStyleOption,
-} from './number-filter';
+import { numberFilter } from './number-filter';
 import { isNumericIntervalDrop, unwrapCollectionInput } from './numeric-interval-drop';
 import {
 	parseFiniteRangeNumber,
@@ -40,7 +36,7 @@ import {
 } from './temporal-drop';
 import { getWindowNeighborsFromCollection } from './window-filter';
 
-export { numberFilter, type NumberFormatSignOption, type NumberFormatStyleOption };
+export { numberFilter };
 
 function normalizeMathZero(n: number): number | null {
 	if (!Number.isFinite(n)) return null;
@@ -163,7 +159,7 @@ function mapAbsIntervalSamples(u: UncertainNumericInterval): UncertainNumericInt
 /**
  * `round [: <PrecisionExpr>]` filter with `null` propagation on non-numeric inputs.
  */
-export const roundFilter = markStructuredEagerFilter(function roundFilterImpl(
+const roundFilter = markStructuredEagerFilter(function roundFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
 ): number | UncertainNumber | UncertainNumericInterval | null {
@@ -179,7 +175,7 @@ export const roundFilter = markStructuredEagerFilter(function roundFilterImpl(
 	return num === null ? null : normalizeMathZero(applyRound(num));
 });
 
-export const floorFilter = markStructuredEagerFilter(function floorFilterImpl(
+const floorFilter = markStructuredEagerFilter(function floorFilterImpl(
 	value: unknown,
 ): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
@@ -189,7 +185,7 @@ export const floorFilter = markStructuredEagerFilter(function floorFilterImpl(
 	return num === null ? null : normalizeMathZero(Math.floor(num));
 });
 
-export const ceilFilter = markStructuredEagerFilter(function ceilFilterImpl(
+const ceilFilter = markStructuredEagerFilter(function ceilFilterImpl(
 	value: unknown,
 ): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
@@ -199,7 +195,7 @@ export const ceilFilter = markStructuredEagerFilter(function ceilFilterImpl(
 	return num === null ? null : normalizeMathZero(Math.ceil(num));
 });
 
-export const absFilter = markStructuredEagerFilter(function absFilterImpl(
+const absFilter = markStructuredEagerFilter(function absFilterImpl(
 	value: unknown,
 ): number | UncertainNumber | UncertainNumericInterval | null {
 	const u = unwrapLiquidValue(value);
@@ -209,7 +205,7 @@ export const absFilter = markStructuredEagerFilter(function absFilterImpl(
 	return num === null ? null : normalizeMathZero(Math.abs(num));
 });
 
-export const clampFilter = markStructuredEagerFilter(function clampFilterImpl(
+const clampFilter = markStructuredEagerFilter(function clampFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
 ): number | UncertainNumber | UncertainNumericInterval | null {

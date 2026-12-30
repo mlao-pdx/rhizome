@@ -8,7 +8,7 @@ import {
 	extractAstSlice,
 	formatDateIntervalWindow,
 	formatInlineCode,
-	formatRhsOperandDisplay,
+	formatScalarExprDisplay,
 } from './explain-helpers';
 import {
 	describeGraphTargetProse,
@@ -136,7 +136,7 @@ function buildPredicateExplainItem(
 				parsedOp.baseOp === 'in' ? 'in' : '==',
 				ctx.effectiveConfig.timeZone,
 			).localWindow;
-			lhsDesc = `${formatInlineCode(formatRhsOperandDisplay(predicate.lhs))} (${win})`;
+			lhsDesc = `${formatInlineCode(formatScalarExprDisplay(predicate.lhs))} (${win})`;
 		}
 		const rhsDesc = describeScalarExpr(predicate.rhs, collectionCtx, ctx);
 		const verb =
@@ -297,7 +297,7 @@ export function buildQueryAstExplainItems(
 				return buildPredicateExplainItem(node, collectionCtx, ctx, badges);
 			case 'THRESHOLD_COMPARE': {
 				ctx.concepts.add('uncertain-thresholds');
-				const threshStr = formatInlineCode(formatRhsOperandDisplay(node.threshold));
+				const threshStr = formatInlineCode(formatScalarExprDisplay(node.threshold));
 				return {
 					lead: `**Confidence threshold ${sliceCode}**: Evaluates the inner condition across scenarios and matches notes whose odds satisfy ${formatInlineCode(node.operator)} ${threshStr}:${badges}`,
 					blocks: [

@@ -122,7 +122,7 @@ export function isParsedBlockCreateBlock(
 	return false;
 }
 
-export function normalizeActiveNoteMatch(
+function normalizeActiveNoteMatch(
 	raw: VaultQueryMatch | NormalizedDocument | null | undefined,
 	resolveTreeOrderRank?: (path: string) => number | null,
 ): VaultQueryMatch | null {
@@ -136,7 +136,7 @@ export function normalizeActiveNoteMatch(
 		: raw;
 }
 
-export function normalizeCreatedNotesList(
+function normalizeCreatedNotesList(
 	raw: readonly (VaultQueryMatch | NormalizedDocument)[] | undefined,
 ): readonly VaultQueryMatch[] {
 	if (!raw || raw.length === 0) return EMPTY_FROZEN_ARRAY;
@@ -149,7 +149,7 @@ export function normalizeCreatedNotesList(
 	);
 }
 
-export function normalizeOneTimeSelections(
+function normalizeOneTimeSelections(
 	isReactive: boolean,
 	raw: readonly string[] | undefined,
 ): readonly string[] {
@@ -159,7 +159,7 @@ export function normalizeOneTimeSelections(
 	return Object.freeze(raw.map((item) => (typeof item === 'string' ? item : String(item))));
 }
 
-export function normalizeOneTimeScalarString(isReactive: boolean, raw: string | undefined): string {
+function normalizeOneTimeScalarString(isReactive: boolean, raw: string | undefined): string {
 	if (isReactive || typeof raw !== 'string') {
 		return '';
 	}

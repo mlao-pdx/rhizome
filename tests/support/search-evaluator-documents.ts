@@ -71,7 +71,7 @@ const rawValueArb = fc.oneof(
 	fc.array(scalarArb, { maxLength: 4 }),
 	fc.array(fc.array(scalarArb, { maxLength: 2 }), { maxLength: 2 }),
 );
-export const posArb = fc
+const posArb = fc
 	.tuple(fc.integer({ min: 0, max: 500 }), fc.integer({ min: 0, max: 200 }))
 	.map(([startOffset, length]) => ({
 		start: { line: 1, col: 0, offset: startOffset },

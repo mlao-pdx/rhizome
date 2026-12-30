@@ -11,20 +11,12 @@ import {
 	Computed4VLCarrier,
 	OpenWorldPropertyCarrier,
 } from './liquid-4vl-tokens';
-import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
+import { unwrapLiquidValue } from './temporal-drop';
 
 export function isVacuous4VLValue(val: unknown): boolean {
 	return (
 		val === null || val === undefined || val === '' || (Array.isArray(val) && val.length === 0)
 	);
-}
-
-export function stringifyPlainValueForRegex(val: unknown): string | null {
-	if (val instanceof TemporalDrop) return val.raw.trim();
-	if (typeof val === 'string') return val;
-	if (typeof val === 'number' && Number.isFinite(val)) return String(val === 0 ? 0 : val);
-	if (typeof val === 'boolean') return val ? 'true' : 'false';
-	return null;
 }
 
 export function has4VLCarrier(val: unknown): boolean {

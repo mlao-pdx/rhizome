@@ -163,7 +163,7 @@ function attachTargetValueToRecord(
 /**
  * `inside: <ContainersExpr> [as <Alias>, direct: true]` spatial containment filter.
  */
-export function insideFilter(
+function insideFilter(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,
@@ -282,7 +282,7 @@ export function insideFilter(
 /**
  * `encloses: <ItemsExpr> [as <Alias>, direct: true]` spatial containment filter.
  */
-export function enclosesFilter(
+function enclosesFilter(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,

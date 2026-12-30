@@ -10,7 +10,6 @@ import {
 import {
 	compareFastDurRegs,
 	divideFastDurRegs,
-	durRegToSpan,
 	getPushedDownAnchor,
 } from './scalar-expr-duration-anchor';
 import type { CompiledScalarExpr } from './scalar-expr-plan';
@@ -19,8 +18,6 @@ import {
 	type EvalFastNumFn,
 	type EvalFastTempFn,
 	type EvaluationScratch,
-	type FastNumReg,
-	type FastTempReg,
 	MAX_FAST_DUR_DEPTH,
 } from './scalar-expr-scratch';
 import { type CalendarShiftMemo, isValidIntervalBounds, MAX_SAFE_EPOCH_MS } from './temporal-shift';
@@ -29,12 +26,9 @@ import type { NormalizedDocument } from './types';
 export {
 	compareFastDurRegs,
 	divideFastDurRegs,
-	durRegToSpan,
 	type DurReg,
 	type EvalFastNumFn,
 	type EvalFastTempFn,
-	type FastNumReg,
-	type FastTempReg,
 };
 
 export function evalFastDurationInto(

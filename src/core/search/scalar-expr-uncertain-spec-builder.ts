@@ -28,7 +28,7 @@ import type {
 } from './types';
 import type { CalendarShiftMemo } from './temporal-shift';
 
-export function buildUncertainSpecFromEvaluatedEndpoints(params: {
+function buildUncertainSpecFromEvaluatedEndpoints(params: {
 	readonly arity: 1 | 2 | 3;
 	readonly isPercentEvent: boolean;
 	readonly minVal: ScalarExprValue | null;

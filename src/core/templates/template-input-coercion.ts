@@ -26,7 +26,7 @@ export function isPromptTypeCompatible(
 }
 
 /** Returns the neutral empty scalar value for `type` when `<DefaultExpr>` is vacuous or non-coercible. */
-export function neutralPromptDefaultForType(type: PromptFieldType): PromptScalarValue {
+function neutralPromptDefaultForType(type: PromptFieldType): PromptScalarValue {
 	if (type === 'text' || type === 'multiline') return '';
 	if (type === 'checkbox') return false;
 	return null;

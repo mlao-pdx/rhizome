@@ -21,7 +21,6 @@ import { PercentScalarCarrier } from './uncertain-liquid-tokens';
 import {
 	BINARY_NON_HYPHEN_OP_TRIE,
 	DurationLiteralToken,
-	type DurationOffsetUnit,
 	IsoDateLiteralToken,
 	type OperatorTokenShape,
 	readDurationLiteralToken,
@@ -34,7 +33,6 @@ import { isIteratorLike, isPromiseLike } from './rhizome-sync-eval';
 import {
 	coerceTemporalForDurationOp,
 	shiftTemporalDropByDuration,
-	shiftTemporalDropBySteps,
 } from './rhizome-temporal-shift-drop';
 import type { TemporalDrop } from './temporal-drop';
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
@@ -44,14 +42,11 @@ export {
 	DurationDrop,
 	DurationLiteralToken,
 	DurationOffsetDrop,
-	type DurationOffsetUnit,
 	IsoDateLiteralToken,
 	type OperatorTokenShape,
 	readDurationLiteralToken,
 	readIsoDateLiteralToken,
 	RHIZOME_OPERATOR_PRECEDENCES,
-	shiftTemporalDropByDuration,
-	shiftTemporalDropBySteps,
 	toRhizomePostfix,
 	UNARY_OP_TRIE,
 };

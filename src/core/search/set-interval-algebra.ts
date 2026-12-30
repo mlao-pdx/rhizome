@@ -1,14 +1,13 @@
 import { and4VL, not4VL, reduceElementTruths4VL, type Truth4VL } from './epistemic-4vl';
 import type { ScalarExprValue } from './scalar-expr-plan-types';
 import {
-	compareNumericIntervals,
 	compareScalarExprValues4VL,
 	type SetIntervalOperandShape,
 	type TemporalCoercionWithUncertainHook,
 } from './set-interval-values';
 import type { ParsedComparisonOperator, QueryBaseComparisonOperator } from './types';
 
-export { compareNumericIntervals, compareScalarExprValues4VL, type SetIntervalOperandShape };
+export { type SetIntervalOperandShape };
 
 interface PartitionedOutcomes {
 	readonly values: readonly ScalarExprValue[];

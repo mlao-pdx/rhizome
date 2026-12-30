@@ -30,11 +30,6 @@ export interface TemplateImportSnapshot {
 	readonly hasAnyOwnerForPrefix?: ((segments: readonly string[]) => boolean) | undefined;
 }
 
-export const EMPTY_TEMPLATE_IMPORT_SNAPSHOT: TemplateImportSnapshot = Object.freeze({
-	leaves: new Map(),
-	conflicts: new Map(),
-});
-
 /**
  * Runtime conflict/cycle sentinel (`Exports and Imports.md` §3.1 item 3 & §3.2):
  * - Evaluates to `'INVALID'` in 4VL comparisons/predicates (`is invalid` -\> `true`, `is null` -\> `false`).

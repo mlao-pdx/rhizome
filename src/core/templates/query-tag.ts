@@ -36,12 +36,12 @@ import type {
 	TemplateLazyQueryOptions,
 } from './types';
 
-export { disallowedPartialOrLayoutQueryDiagnostic, offsetRangeToSourceSpan };
+export { offsetRangeToSourceSpan };
 
 /**
  * Valid `<name>` identifier pattern for `{% query <name> [, cutoff: <Expr>] %}`.
  */
-export const VALID_QUERY_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
+const VALID_QUERY_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
 
 const CUTOFF_DIGITS_RE = /^\d+$/;
 const ALLOWED_QUERY_NAMED_KEYS: ReadonlySet<string> = new Set(['cutoff']);
@@ -528,7 +528,7 @@ export function registerQueryTag(liquid: Liquid, getBinding: () => QueryTagBindi
 
 			if (env.pass1Complete) {
 				throw new Error(
-					"'{% query %}' blocks cannot be parsed dynamically during render Pass 2; use static quoted filenames in '{% render %}' and '{% layout %}'.",
+					"'{% query %}' blocks cannot be parsed dynamically during template rendering; use static quoted filenames in '{% render %}' and '{% layout %}'.",
 				);
 			}
 

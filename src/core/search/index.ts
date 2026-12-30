@@ -29,6 +29,7 @@ export {
 	type ScalarExprValue,
 	type ScalarOutcome,
 } from './scalar-expr-plan';
+export { evaluateMatches4VL } from './scalar-expr-compare-4vl';
 export * from './set-interval-algebra';
 export * from './query-coercion-diagnostics';
 export { buildVaultFrontmatterEvalOverlay } from './vault-frontmatter-overlay';
@@ -45,10 +46,7 @@ export * from './ast-lowering';
 export * from './parser';
 export * from './validator';
 export * from './linter';
-export {
-	buildPercentAdditionWarningCopy,
-	type PercentAdditionWarningCopy,
-} from './linter-percent-addition';
+export { buildPercentAdditionWarningCopy } from './linter-percent-addition';
 export * from './compiler';
 export * from './graph-evaluator';
 export * from './execution-plan';

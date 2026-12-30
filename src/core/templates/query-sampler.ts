@@ -14,11 +14,6 @@ export const BASE_SAMPLE_SIZE = 100;
 export const MAX_SAMPLE_SIZE = 500;
 
 /**
- * Maximum Phase-2 Referential Integrity top-up records per `{% query %}` block (`400`).
- */
-export const MAX_REFERENTIAL_TOP_UP = MAX_SAMPLE_SIZE - BASE_SAMPLE_SIZE;
-
-/**
  * Per-query sampling and cutoff telemetry captured during `rhizome-sample` execution.
  */
 export interface QuerySampleMetrics {
@@ -96,7 +91,7 @@ export function strideSampleIndices(totalLength: number, count: number): number[
  * Collects outgoing `links[].resolvedPath`, outgoing `embeds[].resolvedPath`, and incoming
  * `backlinks[].path` from `rows` into `target`.
  */
-export function collectLinkedPathsFromRows(rows: readonly unknown[], target: Set<string>): void {
+function collectLinkedPathsFromRows(rows: readonly unknown[], target: Set<string>): void {
 	for (const rawRow of rows) {
 		if (!rawRow || typeof rawRow !== 'object') {
 			continue;

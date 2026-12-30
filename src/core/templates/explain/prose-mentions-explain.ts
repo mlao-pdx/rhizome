@@ -110,7 +110,7 @@ function astHasIncomingMentionsFromThis(ast: SearchAST): boolean {
 	}
 }
 
-export function hostHasZeroIndexableMentionSurfaces(
+function hostHasZeroIndexableMentionSurfaces(
 	hostDoc: NormalizedDocument | null | undefined,
 ): boolean {
 	if (!hostDoc) return false;

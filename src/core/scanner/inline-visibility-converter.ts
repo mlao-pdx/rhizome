@@ -21,7 +21,7 @@ export interface VisibilityCycleEdit {
  * leaving `(`, `)`, and `|` unescaped while escaping `\`, `>`, boundary `U+0020`, and `:` sequences
  * that would prematurely trigger or fuse with `::`.
  */
-export function escapeLinearHeaderAtom(atom: string, isFinalBeforeAssignment: boolean): string {
+function escapeLinearHeaderAtom(atom: string, isFinalBeforeAssignment: boolean): string {
 	let out = '';
 	const lastIdx = atom.length - 1;
 	for (let i = 0; i <= lastIdx; i++) {
@@ -46,7 +46,7 @@ export function escapeLinearHeaderAtom(atom: string, isFinalBeforeAssignment: bo
  * Escapes an atom (`key` or `context`) for a `pair` (`~`) header (`classify()`),
  * additionally escaping `(` and `)` so literal parenthesized names round-trip cleanly.
  */
-export function escapePairHeaderAtom(atom: string, isFinalBeforeAssignment: boolean): string {
+function escapePairHeaderAtom(atom: string, isFinalBeforeAssignment: boolean): string {
 	let out = '';
 	const lastIdx = atom.length - 1;
 	for (let i = 0; i <= lastIdx; i++) {

@@ -58,7 +58,7 @@ function failHeadingArgs(
  * Supports static integers `1`..`6`, static quoted `"promote"` / `"demote"`, and dynamic
  * expressions such as `(base + 1)` or `levelVar`.
  */
-export function parseHeadingTagArgs(
+function parseHeadingTagArgs(
 	rawArgs: string,
 	headerSpan: SourceSpan,
 	file: string | null = null,

@@ -16,11 +16,11 @@ export function segmentsReferenceMentions(segments: readonly string[]): boolean 
 	return segments.length >= 1 && segments[0]!.toLowerCase() === 'mentions';
 }
 
-export function subjectUsesProse(subject: QuerySubjectAST): boolean {
+function subjectUsesProse(subject: QuerySubjectAST): boolean {
 	return subject.kind === 'prose_field';
 }
 
-export function subjectUsesMentions(subject: QuerySubjectAST): boolean {
+function subjectUsesMentions(subject: QuerySubjectAST): boolean {
 	return (
 		(subject.kind === 'object_collection' && subject.collection === 'mentions') ||
 		(subject.kind === 'collection_field' && subject.collection === 'mentions')

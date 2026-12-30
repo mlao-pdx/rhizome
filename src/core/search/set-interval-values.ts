@@ -28,7 +28,7 @@ export interface SetIntervalOperandShape {
 	readonly isHeterogeneousArrayLiteral?: boolean;
 }
 
-export function compareNumericIntervals(
+function compareNumericIntervals(
 	A: NumericInterval,
 	op: Exclude<QueryBaseComparisonOperator, 'matches'>,
 	B: NumericInterval,

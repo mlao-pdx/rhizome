@@ -103,7 +103,7 @@ function formatParsedFilterArgs(parsed: ParsedArgList): string[] {
 	return out;
 }
 
-export function scanExpressionConcepts(rawText: string, concepts: Set<ExplainConceptKey>): void {
+function scanExpressionConcepts(rawText: string, concepts: Set<ExplainConceptKey>): void {
 	const trimmed = rawText.trim();
 	if (
 		/@(?:now|today|yesterday|tomorrow|(?:last|this|next)(?:day|week|month|quarter|year))\b/i.test(
@@ -139,10 +139,7 @@ export function scanExpressionConcepts(rawText: string, concepts: Set<ExplainCon
 	}
 }
 
-export function describeInitialExprProse(
-	rawInitial: string,
-	concepts: Set<ExplainConceptKey>,
-): string {
+function describeInitialExprProse(rawInitial: string, concepts: Set<ExplainConceptKey>): string {
 	const trimmed = rawInitial.trim();
 	if (!trimmed) return 'the input value';
 	scanExpressionConcepts(trimmed, concepts);
@@ -336,13 +333,4 @@ export function explainLiquidPipelineStages(
 			return items;
 		},
 	};
-}
-
-export function explainLiquidValue(
-	valueObj: unknown,
-	rawFallbackText: string,
-	concepts: Set<ExplainConceptKey>,
-): { readonly sourceCode: string; readonly summary: string } {
-	const p = explainLiquidPipelineStages(valueObj, rawFallbackText, concepts);
-	return { sourceCode: p.sourceCode, summary: p.summary };
 }

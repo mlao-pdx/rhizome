@@ -1,15 +1,10 @@
-import {
-	createRhizomeLiquidInstance,
-	type ParsedRhizomeTemplate,
-	type Pass1ParseOptions,
-} from './liquid-factory';
+import { createRhizomeLiquidInstance, type ParsedRhizomeTemplate } from './liquid-factory';
 import { analyzeExtractedQueryErrorsByName, flattenQueryErrors } from './query-diagnostics';
 import { partitionNewNoteQueries } from './query-partitioner';
 import { resolveTemplateRenderBudget } from './render-limits';
 import { HOST_QUERY_KEY } from './template-context';
 import {
 	extractLiquidErrorDiagnostic,
-	formatOffsetCaretSnippet,
 	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
 	resolveFileLineOffset,
@@ -21,10 +16,7 @@ import {
 	parseRhizomeTemplatePass1ForAnalysis,
 } from './template-pass1';
 import { normalizeLookupCacheKey, parsedTemplateHasTargetTag } from './template-pass1-validators';
-import {
-	renderParsedRhizomeTemplate,
-	type RenderParsedTemplateOptions,
-} from './template-render-pass2';
+import { renderParsedRhizomeTemplate } from './template-render-pass2';
 import {
 	inlineExpressionReferencesMentions,
 	inlineExpressionReferencesProse,
@@ -49,7 +41,6 @@ import type {
 export {
 	createRhizomeLiquidInstance,
 	extractLiquidErrorDiagnostic,
-	formatOffsetCaretSnippet,
 	formatTemplateDiagnosticsMarkdown,
 	hasFatalTemplateDiagnostics,
 	inlineExpressionReferencesMentions,
@@ -69,9 +60,7 @@ export {
 	parseRhizomeTemplatePass1,
 	parseRhizomeTemplatePass1Async,
 	parseRhizomeTemplatePass1ForAnalysis,
-	type Pass1ParseOptions,
 	renderParsedRhizomeTemplate,
-	type RenderParsedTemplateOptions,
 	resolveFileLineOffset,
 };
 

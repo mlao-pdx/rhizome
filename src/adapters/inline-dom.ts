@@ -7,7 +7,7 @@ import { RHIZOME_BLOCK_ATTR } from './codeblock-dom-controls';
  * Security note: `readAncestorInlineDepth` NEVER trusts this attribute from the DOM; nested
  * depth is tracked exclusively in `trustedInlineDepthMap` so vault HTML cannot forge depths.
  */
-export const INLINE_DEPTH_ATTR = 'data-rhizome-inline-depth';
+const INLINE_DEPTH_ATTR = 'data-rhizome-inline-depth';
 
 const trustedInlineDepthMap = new WeakMap<HTMLElement, number>();
 
@@ -30,9 +30,7 @@ export function createInlineOutputSpan(depth: number): HTMLSpanElement {
 /**
  * Formats a `TemplateDiagnostic` into tooltip text (`issue` + optional `Fix: hint`).
  */
-export function formatInlineDiagnosticTooltip(
-	diag: Pick<TemplateDiagnostic, 'issue' | 'hint'>,
-): string {
+function formatInlineDiagnosticTooltip(diag: Pick<TemplateDiagnostic, 'issue' | 'hint'>): string {
 	return diag.hint ? `${diag.issue}\nFix: ${diag.hint}` : diag.issue;
 }
 
@@ -125,7 +123,7 @@ export function isSoleContentOfParagraph(codeEl: HTMLElement): boolean {
  * (`<table>`, `<ul>`, `<ol>`, `<h1>`–`<h6>`, `<blockquote>`, `<pre>`, `.callout`, or multiple blocks)
  * rather than inline `<p>` or `<span>` content.
  */
-export function isBlockOutputStaging(stagingEl: HTMLElement): boolean {
+function isBlockOutputStaging(stagingEl: HTMLElement): boolean {
 	const children = stagingEl.children;
 	if (children.length === 0) {
 		return false;

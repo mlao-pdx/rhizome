@@ -16,7 +16,7 @@ type LiquidFilterToken = NonNullable<ReturnType<Tokenizer['readFilter']>>;
  * Maximum nesting depth allowed for `(...)` grouped expressions and `[...]` array literals
  * before Pass 1 aborts with a `TokenizationError` to protect the JavaScript call stack.
  */
-export const MAX_SYNTAX_NESTING_DEPTH = 32;
+const MAX_SYNTAX_NESTING_DEPTH = 32;
 
 const EXPLICIT_ARRAY_LITERAL_SYMBOL = Symbol.for('rhizome.explicitArrayLiteral');
 

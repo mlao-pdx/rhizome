@@ -43,8 +43,6 @@ function mapOutcomesToPriorityRank(outcomes: readonly ScalarOutcome[]): readonly
 	});
 }
 
-export { tryEvalOrderingExtrema4VL };
-
 function isCollectionSubjectPlan(subj: CompiledSubjectPlan): boolean {
 	switch (subj.kind) {
 		case 'string_collection':
@@ -90,6 +88,47 @@ function buildOperandShape(
 		isCollection,
 		isHeterogeneousArrayLiteral,
 	};
+}
+
+export function evaluateMatches4VL(
+	compiledRegex: RegExp | null,
+	lhsShape: SetIntervalOperandShape,
+	lhsNullable: boolean,
+): Truth4VL {
+	const lhsOutcomes = lhsShape.outcomes;
+	const isNonRegexKind = (k: string): boolean => k === 'duration' || k === 'numeric_interval';
+	const hasValue = lhsOutcomes.some((o) => o.state === 'value' && !isNonRegexKind(o.value.kind));
+	const hasInvalid = lhsOutcomes.some(
+		(o) => o.state === 'invalid' || (o.state === 'value' && isNonRegexKind(o.value.kind)),
+	);
+	if (!hasValue) {
+		if (hasInvalid) return 'INVALID';
+		if (
+			(lhsShape.closedWorld || lhsShape.isExplicitSet) &&
+			!lhsOutcomes.some((o) => o.state === 'host_vacuous')
+		) {
+			return 'FALSE';
+		}
+		return lhsNullable ? 'TRUE' : 'VACUOUS';
+	}
+	if (compiledRegex === null) return 'FALSE';
+	const truths: Truth4VL[] = [];
+	for (const o of lhsOutcomes) {
+		if (o.state === 'vacuous' || o.state === 'host_vacuous' || o.state === 'query_empty') {
+			truths.push('VACUOUS');
+		} else if (
+			o.state !== 'value' ||
+			o.value.kind === 'duration' ||
+			o.value.kind === 'numeric_interval'
+		) {
+			truths.push('INVALID');
+		} else if (compiledRegex.test(stringifyRuntimeOperand(o.value))) {
+			return 'TRUE';
+		} else {
+			truths.push('FALSE');
+		}
+	}
+	return reduceElementTruths4VL(truths);
 }
 
 export function evalGeneralCompare4VL(
@@ -218,42 +257,11 @@ export function evalGeneralCompare4VL(
 
 	if (parsedOp.baseOp === 'matches') {
 		const lhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);
-		const hasValue = lhsOutcomes.some((o) => o.state === 'value');
-		const hasInvalid = lhsOutcomes.some(
-			(o) =>
-				o.state === 'invalid' ||
-				(o.state === 'value' &&
-					(o.value.kind === 'duration' || o.value.kind === 'numeric_interval')),
+		return evaluateMatches4VL(
+			compiledRegex,
+			buildOperandShape(lhsExpr, lhsOutcomes),
+			parsedOp.lhsNullable,
 		);
-		if (!hasValue) {
-			if (hasInvalid) return 'INVALID';
-			if (
-				lhsExpr.closedWorldSubject &&
-				!lhsOutcomes.some((o) => o.state === 'host_vacuous')
-			) {
-				return 'FALSE';
-			}
-			return parsedOp.lhsNullable ? 'TRUE' : 'VACUOUS';
-		}
-		const truths: Truth4VL[] = [];
-		for (const o of lhsOutcomes) {
-			if (o.state === 'vacuous' || o.state === 'host_vacuous' || o.state === 'query_empty') {
-				truths.push('VACUOUS');
-			} else if (
-				o.state === 'invalid' ||
-				o.state !== 'value' ||
-				o.value.kind === 'duration' ||
-				o.value.kind === 'numeric_interval'
-			) {
-				truths.push('INVALID');
-			} else {
-				const hit =
-					compiledRegex !== null && compiledRegex.test(stringifyRuntimeOperand(o.value));
-				if (hit) return 'TRUE';
-				truths.push('FALSE');
-			}
-		}
-		return reduceElementTruths4VL(truths);
 	}
 
 	const rawLhsOutcomes = evalScalarExprOutcomes(lhsExpr, doc, ctx, activeItem, memo);

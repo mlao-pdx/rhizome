@@ -20,7 +20,7 @@ import {
 	reconcileBacklinkSnapshot,
 } from './backlink-reconcile';
 
-export { type BacklinkSnapshot, isLiveTFile };
+export { type BacklinkSnapshot };
 
 function compareBacklinkRefs(a: BacklinkRef, b: BacklinkRef): number {
 	if (a.count !== b.count) {

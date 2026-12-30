@@ -192,11 +192,6 @@ export function stripTargetSubpath(targetOrPath: string): string {
 	return hashIdx === -1 ? targetOrPath : targetOrPath.slice(0, hashIdx);
 }
 
-export function extractTargetSubpath(targetOrPath: string): string {
-	const hashIdx = targetOrPath.indexOf('#');
-	return hashIdx === -1 ? '' : targetOrPath.slice(hashIdx);
-}
-
 export function extractFileNameFromPath(pathOrTarget: string): string {
 	const clean = stripTargetSubpath(pathOrTarget);
 	const slashIdx = clean.lastIndexOf('/');

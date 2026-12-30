@@ -6,7 +6,7 @@ import type { LoweredExprValue } from './scalar-expr-lowering';
 import { asCstNodes, asCstTokens, mergeSpans, tokenToSpan } from './subject-lowering';
 import type { GraphTargetAST, SearchAST, SearchDiagnostic, SourceSpan } from './types';
 
-export function lowerGraphTargetCst(
+function lowerGraphTargetCst(
 	gtNode: CstNode,
 	lowerSubquery: (
 		subNode: CstNode,

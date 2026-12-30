@@ -23,7 +23,7 @@ import {
 	isCachedProducerEvaluationFresh,
 } from './export-headless-runner';
 
-export const MAX_EXPORT_VALUE_CACHE_ENTRIES = 512;
+const MAX_EXPORT_VALUE_CACHE_ENTRIES = 512;
 
 /**
  * Bounded 512-entry LRU cache of evaluated `ProducerCodeblock` values (`Exports and Imports.md` §2.3),
@@ -36,6 +36,7 @@ export class ExportValueCache {
 	);
 	private readonly inFlight = new Map<ProducerId, Promise<CachedProducerEvaluation>>();
 	private nextEvaluationRev = 1;
+	private graphEpoch = 0;
 	private disposed = false;
 
 	public constructor(
@@ -48,6 +49,7 @@ export class ExportValueCache {
 	}
 
 	public clear(): void {
+		this.graphEpoch++;
 		this.evaluated.clear();
 		this.inFlight.clear();
 	}
@@ -57,22 +59,21 @@ export class ExportValueCache {
 		this.clear();
 	}
 
-	public applyGraphDelta(delta: ExportGraphMutationDelta): void {
-		if (!delta.changed) return;
-		for (const id of delta.evictedProducerIds) {
-			this.evaluated.delete(id);
-			this.inFlight.delete(id);
-		}
-		for (const id of delta.dirtiedProducerIds) {
+	private evictProducers(ids: Iterable<ProducerId>): void {
+		this.graphEpoch++;
+		for (const id of ids) {
 			this.evaluated.delete(id);
 			this.inFlight.delete(id);
 		}
 	}
 
-	/**
-	 * Checks already-evaluated producers whose underlying query/host/content state became stale,
-	 * invalidates them (and transitive downstream producers), and returns affected canonical paths.
-	 */
+	public applyGraphDelta(delta: ExportGraphMutationDelta): void {
+		if (!delta.changed) return;
+		this.evictProducers(delta.evictedProducerIds);
+		this.evictProducers(delta.dirtiedProducerIds);
+	}
+
+	/** Invalidates evaluated producers whose underlying query/host/content state became stale. */
 	public invalidateStaleEvaluatedProducers(): ReadonlySet<string> {
 		const staleSeeds: ProducerId[] = [];
 		for (const [id, entry] of this.evaluated.entries()) {
@@ -81,19 +82,14 @@ export class ExportValueCache {
 				staleSeeds.push(id);
 			}
 		}
-		if (staleSeeds.length === 0) {
-			return new Set<string>();
-		}
+		if (staleSeeds.length === 0) return new Set<string>();
 		const expanded = this.exportGraph.expandDownstreamFromProducers(staleSeeds);
-		for (const id of staleSeeds) this.evaluated.delete(id);
-		for (const id of expanded.dirtiedProducerIds) this.evaluated.delete(id);
+		this.evictProducers(staleSeeds);
+		this.evictProducers(expanded.dirtiedProducerIds);
 		return expanded.affectedCanonicalPaths;
 	}
 
-	/**
-	 * Invalidates cached producers whose consulted `TaskBlockIndex` IDs intersect `affectedIds`
-	 * (or whose query batch observed a prior `TaskBlockIndex` digest), expanding downstream.
-	 */
+	/** Invalidates cached producers whose consulted `TaskBlockIndex` IDs intersect `affectedIds`. */
 	public invalidateByTaskIds(affectedIds: ReadonlySet<string>): ReadonlySet<string> {
 		if (affectedIds.size === 0 || this.evaluated.size === 0) return new Set<string>();
 		const curDigest = this.plugin.taskBlockIndex?.digest() ?? '';
@@ -106,31 +102,35 @@ export class ExportValueCache {
 		}
 		if (staleSeeds.length === 0) return new Set<string>();
 		const expanded = this.exportGraph.expandDownstreamFromProducers(staleSeeds);
-		for (const id of staleSeeds) this.evaluated.delete(id);
-		for (const id of expanded.dirtiedProducerIds) this.evaluated.delete(id);
+		this.evictProducers(staleSeeds);
+		this.evictProducers(expanded.dirtiedProducerIds);
 		return expanded.affectedCanonicalPaths;
 	}
 
-	/**
-	 * Re-keys cached producer entries across `vault.on('rename')` (`oldPath -> newPath`) in `O(k)`
-	 * without recomputing `Float64Array(UNCERTAIN_SCENARIO_COUNT)` QMC buffers.
-	 */
+	/** Re-keys cached producer entries across `vault.on('rename')` (`oldPath -> newPath`) in `O(k)`. */
 	public renameNote(
 		oldPath: string,
 		newPath: string,
 		movedProducers: ReadonlyArray<{ readonly oldId: ProducerId; readonly newId: ProducerId }>,
 		overwrittenEvictedIds: readonly ProducerId[],
 	): void {
-		for (const evictedId of overwrittenEvictedIds) {
-			this.evaluated.delete(evictedId);
-			this.inFlight.delete(evictedId);
-		}
+		this.evictProducers(overwrittenEvictedIds);
 		const movedNewIds = new Set<ProducerId>();
+		const staleMovedNewIds: ProducerId[] = [];
 		for (const { oldId, newId } of movedProducers) {
 			const prev = this.evaluated.get(oldId);
 			this.evaluated.delete(oldId);
 			this.inFlight.delete(oldId);
 			if (!prev) continue;
+			if (
+				prev.referencesHost ||
+				prev.usesTreeOrder ||
+				prev.referencesLocations ||
+				prev.referencesTopology
+			) {
+				staleMovedNewIds.push(newId);
+				continue;
+			}
 			movedNewIds.add(newId);
 			const rekeyedValues = new Map<string, unknown>();
 			for (const [canonicalPath, val] of prev.values) {
@@ -147,7 +147,6 @@ export class ExportValueCache {
 				}),
 			);
 		}
-		// Also re-key transitive provenance leaves (`docPath === oldPath`) on cached downstream producers
 		for (const [id, entry] of [...this.evaluated.entries()]) {
 			if (movedNewIds.has(id)) continue;
 			let anyChanged = false;
@@ -168,15 +167,16 @@ export class ExportValueCache {
 				);
 			}
 		}
-		if (overwrittenEvictedIds.length > 0) {
+		if (staleMovedNewIds.length > 0) {
+			const expanded = this.exportGraph.expandDownstreamFromProducers(staleMovedNewIds);
+			this.evictProducers(expanded.dirtiedProducerIds);
+		}
+		if (overwrittenEvictedIds.length > 0 || staleMovedNewIds.length > 0) {
 			this.invalidateStaleEvaluatedProducers();
 		}
 	}
 
-	/**
-	 * Records exported values produced by an already-mounted visual `rhizome` codeblock so
-	 * consumers never run a duplicate headless Pass-2 evaluation for a visible block.
-	 */
+	/** Records exported values produced by an already-mounted visual `rhizome` codeblock. */
 	public ingestVisualProducerResult(
 		notePath: string,
 		source: string,
@@ -231,9 +231,10 @@ export class ExportValueCache {
 			importSegmentsList,
 			excludeProducerId,
 		);
+		const batchEpoch = this.graphEpoch;
 		let evaluatedAny = false;
 		for (const node of ordered) {
-			if (this.disposed) break;
+			if (this.disposed || this.graphEpoch !== batchEpoch) break;
 			const didEval = await this.ensureSingleProducerEvaluated(node, referenceTimeMs);
 			if (didEval) evaluatedAny = true;
 		}
@@ -254,6 +255,7 @@ export class ExportValueCache {
 			return true;
 		}
 
+		const startEpoch = this.graphEpoch;
 		const upstreamSnapshot = this.buildTemplateImportSnapshot();
 		const promise = evaluateProducerHeadless({
 			plugin: this.plugin,
@@ -266,7 +268,13 @@ export class ExportValueCache {
 		try {
 			const record = await promise;
 			const latestNode = this.exportGraph.getProducerById(node.id);
-			if (!this.disposed && latestNode && latestNode.sourceHash === node.sourceHash) {
+			if (
+				!this.disposed &&
+				this.graphEpoch === startEpoch &&
+				this.inFlight.get(node.id) === promise &&
+				latestNode &&
+				latestNode.sourceHash === node.sourceHash
+			) {
 				this.evaluated.set(node.id, record);
 			}
 			return true;
@@ -277,10 +285,7 @@ export class ExportValueCache {
 		}
 	}
 
-	/**
-	 * Builds a synchronous `TemplateImportSnapshot` from currently cached healthy producer values
-	 * and all active `ExportGraph` conflicts/cycles.
-	 */
+	/** Builds a synchronous `TemplateImportSnapshot` from cached healthy values and active conflicts. */
 	public buildTemplateImportSnapshot(): TemplateImportSnapshot {
 		const leaves = new Map<
 			string,
@@ -301,9 +306,7 @@ export class ExportValueCache {
 		return Object.freeze({ leaves, conflicts });
 	}
 
-	/**
-	 * Builds a `QueryImportsMap` for `@core/search` `compileQuery` / `explainQuery`.
-	 */
+	/** Builds a `QueryImportsMap` for `@core/search` `compileQuery` / `explainQuery`. */
 	public buildQueryImportsMap(): QueryImportsMap {
 		const map = new Map<string, QueryImportBinding>();
 		for (const [canonicalPath, conflict] of this.exportGraph.getAllConflicts()) {
@@ -329,11 +332,7 @@ export class ExportValueCache {
 		return map;
 	}
 
-	/**
-	 * Computes a selective 64-bit signature over ONLY the conflicts and upstream producers matching
-	 * `importSegmentsList`, so `ActiveQueryRoster` `extraHash` wakes a consumer iff its own
-	 * imported paths or upstream inputs changed.
-	 */
+	/** Computes a selective 64-bit signature over conflicts and upstream producers for `importSegmentsList`. */
 	public computeConsumerImportSignature(
 		importSegmentsList: ReadonlyArray<readonly string[]>,
 	): string {

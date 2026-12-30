@@ -114,25 +114,21 @@ registerFilterPass1Validator('uri', (args, _name, err) => {
 /**
  * `lower` filter (replaces `downcase`).
  */
-export const lowerFilter = markStructuredEagerFilter(function lowerFilterImpl(
-	value: unknown,
-): string {
+const lowerFilter = markStructuredEagerFilter(function lowerFilterImpl(value: unknown): string {
 	return coerceTextString(value).toLowerCase();
 });
 
 /**
  * `upper` filter (replaces `upcase`).
  */
-export const upperFilter = markStructuredEagerFilter(function upperFilterImpl(
-	value: unknown,
-): string {
+const upperFilter = markStructuredEagerFilter(function upperFilterImpl(value: unknown): string {
 	return coerceTextString(value).toUpperCase();
 });
 
 /**
  * `trim [: side: "left" | "right"]` filter (replaces `strip`, `lstrip`, `rstrip`).
  */
-export const trimFilter = markStructuredEagerFilter(function trimFilterImpl(
+const trimFilter = markStructuredEagerFilter(function trimFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
 ): string {
@@ -151,7 +147,7 @@ export const trimFilter = markStructuredEagerFilter(function trimFilterImpl(
  * `squish` filter (replaces `normalize_whitespace` / `strip_newlines`): collapses all runs
  * of whitespace (including line breaks and tabs) into single spaces and trims ends.
  */
-export const squishFilter = markStructuredEagerFilter(function squishFilterImpl(
+const squishFilter = markStructuredEagerFilter(function squishFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 ): string {
@@ -213,7 +209,7 @@ function replaceWithPosition(
 /**
  * `replace: <Old>, <New> [, at: "first" | "last"]` filter.
  */
-export const replaceFilter = markStructuredEagerFilter(function replaceFilterImpl(
+const replaceFilter = markStructuredEagerFilter(function replaceFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList,
@@ -233,7 +229,7 @@ export const replaceFilter = markStructuredEagerFilter(function replaceFilterImp
 /**
  * `remove: <Sub> [, at: "first" | "last"]` filter.
  */
-export const removeFilter = markStructuredEagerFilter(function removeFilterImpl(
+const removeFilter = markStructuredEagerFilter(function removeFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList,
@@ -252,7 +248,7 @@ export const removeFilter = markStructuredEagerFilter(function removeFilterImpl(
 /**
  * `truncate [: <Len>, by: "words", ellipsis: <Expr>]` filter (replaces `truncate` and `truncatewords`).
  */
-export const truncateFilter = markStructuredEagerFilter(function truncateFilterImpl(
+const truncateFilter = markStructuredEagerFilter(function truncateFilterImpl(
 	value: unknown,
 	args: EvaluatedArgList,
 ): string {
@@ -312,9 +308,7 @@ function transliterateLatin(str: string): string {
 /**
  * `slug` filter (zero options): generates a Unicode lowercase hyphen-slug.
  */
-export const slugFilter = markStructuredEagerFilter(function slugFilterImpl(
-	value: unknown,
-): string {
+const slugFilter = markStructuredEagerFilter(function slugFilterImpl(value: unknown): string {
 	const rawStr = coerceTextString(value);
 	if (rawStr.length === 0) return '';
 	return transliterateLatin(rawStr)

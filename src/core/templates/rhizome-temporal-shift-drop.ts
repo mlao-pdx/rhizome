@@ -103,7 +103,7 @@ function shiftSingleStepDrop(
 	});
 }
 
-export function shiftTemporalDropBySteps(
+function shiftTemporalDropBySteps(
 	drop: TemporalDrop,
 	steps: readonly DurationStep[],
 	sign: 1 | -1,

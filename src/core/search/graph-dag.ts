@@ -1,22 +1,8 @@
 import { walkScalarExpr } from './ast-utils';
-import {
-	GRAPH_SCOPE_NAMES,
-	isGraphScopeCanonicalName,
-	MAX_GRAPH_HOPS,
-	type ParsedGraphArrowResult,
-	parseGraphArrow,
-} from './graph-arrow-parser';
-import type { HopBounds, QueryScalarExpr, SearchAST, SearchDiagnostic, SourceSpan } from './types';
+import { isGraphScopeCanonicalName, parseGraphArrow } from './graph-arrow-parser';
+import type { QueryScalarExpr, SearchAST, SearchDiagnostic, SourceSpan } from './types';
 
-export {
-	GRAPH_SCOPE_NAMES,
-	type HopBounds,
-	isGraphScopeCanonicalName,
-	MAX_GRAPH_HOPS,
-	type ParsedGraphArrowResult,
-	parseGraphArrow,
-	type SearchDiagnostic,
-};
+export { isGraphScopeCanonicalName, parseGraphArrow, type SearchDiagnostic };
 
 function editDistance(a: string, b: string): number {
 	const m = a.length;

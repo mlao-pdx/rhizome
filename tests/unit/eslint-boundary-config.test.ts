@@ -40,16 +40,18 @@ describe('eslint hexagonal boundary and ambient Temporal config (M3)', () => {
 				unknown[] | undefined;
 			expect(restrictedGlobals?.[0]).toBe(2);
 			expect(JSON.stringify(restrictedGlobals)).toContain('"Temporal"');
+			expect(JSON.stringify(restrictedGlobals)).toContain('"localStorage"');
 
 			const restrictedProps = config.rules?.['no-restricted-properties'] as
 				unknown[] | undefined;
 			expect(restrictedProps?.[0]).toBe(2);
 			expect(JSON.stringify(restrictedProps)).toContain('"globalThis"');
 			expect(JSON.stringify(restrictedProps)).toContain('"window"');
+			expect(JSON.stringify(restrictedProps)).toContain('"localStorage"');
 		}
 	}, 15_000);
 
-	it('resolves fake-indexeddb and Temporal bans for adapters while permitting obsidian/@codemirror', async () => {
+	it('resolves fake-indexeddb, Temporal, and localStorage bans for adapters while permitting obsidian/@codemirror', async () => {
 		const config = (await eslint.calculateConfigForFile(
 			path.join(REPO_ROOT, 'src/adapters/body-scan-idb.ts'),
 		)) as { rules?: Record<string, unknown> };
@@ -63,14 +65,16 @@ describe('eslint hexagonal boundary and ambient Temporal config (M3)', () => {
 		const restrictedGlobals = config.rules?.['no-restricted-globals'] as unknown[] | undefined;
 		expect(restrictedGlobals?.[0]).toBe(2);
 		expect(JSON.stringify(restrictedGlobals)).toContain('"Temporal"');
+		expect(JSON.stringify(restrictedGlobals)).toContain('"localStorage"');
 
 		const restrictedProps = config.rules?.['no-restricted-properties'] as unknown[] | undefined;
 		expect(restrictedProps?.[0]).toBe(2);
 		expect(JSON.stringify(restrictedProps)).toContain('"globalThis"');
 		expect(JSON.stringify(restrictedProps)).toContain('"window"');
+		expect(JSON.stringify(restrictedProps)).toContain('"localStorage"');
 	}, 15_000);
 
-	it('flags restricted imports and ambient Temporal usage in lintText without false-positiving ../vault-liquid-fs', async () => {
+	it('flags restricted imports, ambient Temporal, and cross-vault localStorage usage in lintText without false-positiving app.loadLocalStorage', async () => {
 		const targetFile = path.join(REPO_ROOT, 'src/core/search/evaluator.ts');
 		const source = [
 			"import { App } from 'obsidian';",
@@ -80,6 +84,9 @@ describe('eslint hexagonal boundary and ambient Temporal config (M3)', () => {
 			'export const badGlobal = typeof Temporal;',
 			'export const badGlobalThis = globalThis.Temporal;',
 			'export const badWindow = window.Temporal;',
+			'export const badLs1 = localStorage.getItem("k");',
+			'export const badLs2 = window.localStorage;',
+			'export const badLs3 = globalThis.localStorage;',
 			'export type Used = [App, ChangeSet, BodyScanIdbStore];',
 			'',
 		].join('\n');
@@ -92,12 +99,14 @@ describe('eslint hexagonal boundary and ambient Temporal config (M3)', () => {
 		expect(importViolations.map((m) => m.line)).toEqual([1, 2, 3, 4]);
 
 		const globalViolations = messages.filter((m) => m.ruleId === 'no-restricted-globals');
-		expect(globalViolations.map((m) => m.line)).toEqual([5]);
+		expect(globalViolations.map((m) => m.line)).toEqual([5, 8]);
 		expect(globalViolations[0]?.message).toContain('@js-temporal/polyfill');
+		expect(globalViolations[1]?.message).toContain('loadLocalStorage');
 
 		const propViolations = messages.filter((m) => m.ruleId === 'no-restricted-properties');
-		expect(propViolations.map((m) => m.line)).toEqual([6, 7]);
+		expect(propViolations.map((m) => m.line)).toEqual([6, 7, 9, 10]);
 		expect(propViolations[0]?.message).toContain('@js-temporal/polyfill');
+		expect(propViolations[2]?.message).toContain('loadLocalStorage');
 
 		const explainFile = path.join(
 			REPO_ROOT,

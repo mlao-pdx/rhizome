@@ -38,7 +38,7 @@ import {
 } from './vault-property-type-store';
 
 export const EMPTY_BACKLINKS: readonly BacklinkRef[] = EMPTY_FROZEN_ARRAY;
-export const EMPTY_MENTIONS: readonly MentionRef[] = EMPTY_FROZEN_ARRAY;
+const EMPTY_MENTIONS: readonly MentionRef[] = EMPTY_FROZEN_ARRAY;
 
 export interface CachedMatchProjection {
 	readonly match: VaultQueryMatch;

@@ -2,7 +2,6 @@ import {
 	findSingleDistanceCandidate,
 	formatCanonicalExportPath,
 	isStrictExportPathPrefix,
-	osaDistanceMax1,
 	parseExportPathString,
 	RESERVED_NON_EXPORT_ROOTS,
 	UNSAFE_EXPORT_PATH_SEGMENTS,
@@ -12,7 +11,6 @@ export {
 	findSingleDistanceCandidate,
 	formatCanonicalExportPath,
 	isStrictExportPathPrefix,
-	osaDistanceMax1,
 	parseExportPathString,
 	RESERVED_NON_EXPORT_ROOTS,
 	UNSAFE_EXPORT_PATH_SEGMENTS,
@@ -36,12 +34,12 @@ export const RHIZOME_CALENDAR_SCALAR_KEYS = Object.freeze([
 	'observedHolidays',
 ] as const);
 
-export const RHIZOME_CALENDAR_RESERVED_SEGMENTS = Object.freeze([
+const RHIZOME_CALENDAR_RESERVED_SEGMENTS = Object.freeze([
 	...RHIZOME_CALENDAR_SCALAR_KEYS,
 	'holidays',
 ] as const);
 
-export const RHIZOME_TASKS_KEYS = Object.freeze(['briefing'] as const);
+const RHIZOME_TASKS_KEYS = Object.freeze(['briefing'] as const);
 
 export const RHIZOME_TYPOGRAPHY_KEYS = Object.freeze([
 	'quotes',

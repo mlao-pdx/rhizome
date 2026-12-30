@@ -9,11 +9,11 @@ import {
 import type RhizomePlugin from '../main';
 import { clearDevPendingMetadataParse, trackDevPromise } from './dev-quiescence';
 
-export function isMarkdownPath(path: unknown): boolean {
+function isMarkdownPath(path: unknown): boolean {
 	return typeof path === 'string' && path.toLowerCase().endsWith('.md');
 }
 
-export function isDoNotIndexFrontmatter(cache: CachedMetadata | null | undefined): boolean {
+function isDoNotIndexFrontmatter(cache: CachedMetadata | null | undefined): boolean {
 	return hasRhizomeDoNotIndexFlag(cache?.frontmatter);
 }
 
@@ -33,7 +33,7 @@ export function getAbstractFileCache(
 	return null;
 }
 
-export function lookupMetadataCacheByPath(app: App, path: string): CachedMetadata | null {
+function lookupMetadataCacheByPath(app: App, path: string): CachedMetadata | null {
 	const norm = normalizePath(path);
 	const file = app.vault.getAbstractFileByPath(norm);
 	if (file) {

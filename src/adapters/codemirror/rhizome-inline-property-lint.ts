@@ -21,7 +21,7 @@ import {
 	renderRhizomeLintTooltipDom,
 } from './rhizome-inline-lint-actions';
 
-export { type ProseInlineLintCandidate, renderRhizomeLintTooltipDom };
+export { renderRhizomeLintTooltipDom };
 
 const proseCandidateCache = new WeakMap<Text, readonly ProseInlineLintCandidate[]>();
 
@@ -229,7 +229,7 @@ function buildCloserHazardCandidates(
 /**
  * Computes and memoizes all prose inline lint candidates for `doc` (`[]` when opted out via `001`).
  */
-export function getCachedProseInlineLintCandidates(doc: Text): readonly ProseInlineLintCandidate[] {
+function getCachedProseInlineLintCandidates(doc: Text): readonly ProseInlineLintCandidate[] {
 	const existing = proseCandidateCache.get(doc);
 	if (existing !== undefined) return existing;
 

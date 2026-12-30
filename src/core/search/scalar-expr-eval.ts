@@ -1,8 +1,4 @@
-export {
-	evalGeneralCompare4VL,
-	evalGeneralNullCheck2VL,
-	tryEvalOrderingExtrema4VL,
-} from './scalar-expr-compare-4vl';
+export { evalGeneralCompare4VL, evalGeneralNullCheck2VL } from './scalar-expr-compare-4vl';
 export {
 	exprHasUncertainLiteral,
 	hasKnownDurationDomain,
@@ -12,14 +8,4 @@ export {
 	isFastNumericCandidate,
 	isFastTemporalCandidate,
 } from './scalar-expr-domain';
-export {
-	entriesToOutcomes,
-	evalScalarExprOutcomes,
-	evalSubjectOutcomes,
-	rawScalarToTypedEntries,
-} from './scalar-expr-outcomes';
-export {
-	createEvaluationScratch,
-	type EvaluationScratch,
-	getOrCreateEvaluationScratch,
-} from './scalar-expr-scratch';
+export { evalScalarExprOutcomes, rawScalarToTypedEntries } from './scalar-expr-outcomes';

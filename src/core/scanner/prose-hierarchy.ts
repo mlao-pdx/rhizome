@@ -1,7 +1,7 @@
 import type { ObsidianBodyScannerCacheInput } from './body-scanner';
-import { extractNoteProse, getCachedProseSegmenter, resolveProseLocale } from './prose-extractor';
+import { extractNoteProse, getCachedProseSegmenter } from './prose-extractor';
 
-export { getCachedProseSegmenter, resolveProseLocale };
+export { getCachedProseSegmenter };
 
 /** Compact Plane-2 persistence representation of a note's prose hierarchy. */
 export interface PackedProseHierarchy {

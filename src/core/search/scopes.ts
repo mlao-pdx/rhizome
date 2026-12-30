@@ -8,7 +8,6 @@ import type {
 	NormalizedDocument,
 	NormalizedLink,
 	ScopeDefinition,
-	ScopeOperator,
 } from './types';
 
 function extractLinkScopeTargets(links: readonly NormalizedLink[]): string[] {
@@ -48,11 +47,11 @@ export function stripTagHash(raw: string): string {
 	return raw.trim().replace(/^#+/, '').trim();
 }
 
-export function normalizeTagBody(raw: string): string {
+function normalizeTagBody(raw: string): string {
 	return stripTagHash(raw).toLowerCase();
 }
 
-export function hierarchicalTagMatch(target: string, queryValue: string): boolean {
+function hierarchicalTagMatch(target: string, queryValue: string): boolean {
 	const t = normalizeTagBody(target);
 	const q = normalizeTagBody(queryValue);
 	if (!t || !q) return false;
@@ -159,69 +158,3 @@ export const BUILT_IN_SCOPES: readonly ScopeDefinition[] = Object.freeze(
 		},
 	].map((s) => Object.freeze(s)),
 );
-
-export function normalizeScopeComparisonOperand(canonicalScope: string, raw: string): string {
-	const scope = canonicalScope.trim().toLowerCase();
-	if (scope === 'tag') {
-		return normalizeTagBody(raw);
-	}
-	if (scope === 'ext') {
-		return raw.replace(/^\./, '').toLowerCase();
-	}
-	if (scope === 'blocks') {
-		return raw.replace(/^\^/, '').toLowerCase();
-	}
-	return raw.toLowerCase();
-}
-
-export function normalizeScopeComparisonOperands(
-	canonicalScope: string,
-	rawValues: readonly string[],
-): readonly string[] {
-	const isTag = canonicalScope.trim().toLowerCase() === 'tag';
-	const normalized: string[] = [];
-	for (const raw of rawValues) {
-		const value = normalizeScopeComparisonOperand(canonicalScope, raw);
-		if (!isTag || value.length > 0) {
-			normalized.push(value);
-		}
-	}
-	return normalized;
-}
-
-export function scopeTargetsMatchComparison(
-	canonicalScope: string,
-	targets: readonly string[],
-	operator: Exclude<ScopeOperator, ':'>,
-	normalizedRhsValues: readonly string[],
-): boolean {
-	if (normalizedRhsValues.length === 0 || targets.length === 0) return false;
-	const isTag = canonicalScope.trim().toLowerCase() === 'tag';
-	for (const target of targets) {
-		const a = normalizeScopeComparisonOperand(canonicalScope, target);
-		if (isTag && a.length === 0) continue;
-		for (const b of normalizedRhsValues) {
-			switch (operator) {
-				case '=':
-					if (a === b) return true;
-					break;
-				case '!=':
-					if (a !== b) return true;
-					break;
-				case '<':
-					if (a < b) return true;
-					break;
-				case '>':
-					if (a > b) return true;
-					break;
-				case '<=':
-					if (a <= b) return true;
-					break;
-				case '>=':
-					if (a >= b) return true;
-					break;
-			}
-		}
-	}
-	return false;
-}

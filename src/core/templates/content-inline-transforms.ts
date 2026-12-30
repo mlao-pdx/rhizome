@@ -19,12 +19,11 @@ import { collectLiquidRawRanges } from './liquid-raw-scanner';
 import {
 	transformProseSliceInlineTokens,
 	unwrapHighlightMarksInProse,
-	unwrapWikilinkDisplayText,
 } from './content-prose-tokens';
 import { recordTemplateRuntimeDiagnostic, type TemplateTargetState } from './template-target-state';
 import type { TemplateRuntimeContext } from './types';
 
-export { collectLiquidRawRanges, unwrapWikilinkDisplayText };
+export { collectLiquidRawRanges };
 
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
 

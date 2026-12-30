@@ -5,6 +5,26 @@ import type {
 	VaultPathInspection,
 } from '@core/templates';
 
+export function resolveSafeVaultRelativePath(configDir: string, rawPath: string): string | null {
+	const trimmed = rawPath.trim().replace(/\\/g, '/');
+	if (!trimmed || trimmed.startsWith('/')) return null;
+	const segments = trimmed.split('/');
+	if (
+		segments.some(
+			(s) => s.length === 0 || s === '.' || s === '..' || s.endsWith('.') || s.endsWith(' '),
+		)
+	) {
+		return null;
+	}
+	const normalized = normalizePath(trimmed);
+	const lower = normalized.toLowerCase();
+	const cfgLower = normalizePath(configDir).toLowerCase();
+	if (!cfgLower || lower === cfgLower || lower.startsWith(`${cfgLower}/`)) {
+		return null;
+	}
+	return normalized;
+}
+
 interface TreeLikeNode {
 	readonly path?: unknown;
 	readonly name?: unknown;
@@ -188,7 +208,7 @@ export function createVaultDirectoryChildrenLookup(app: App): ReadDirectoryChild
 }
 
 /** Collects all existing vault file and folder paths for fallback collision seeding. */
-export function collectVaultExistingPaths(app: App): string[] {
+function collectVaultExistingPaths(app: App): string[] {
 	const paths: string[] = [];
 	for (const item of listLoadedVaultEntries(app)) {
 		if (!item || typeof item !== 'object') continue;

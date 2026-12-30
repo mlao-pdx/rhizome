@@ -17,7 +17,7 @@ const MAX_BORDERLINE_SAMPLE_NOTES = 5;
  * Returns `true` when `ast` contains at least one bare (non-thresholded) filter clause
  * that can evaluate uncertain properties or literals.
  */
-export function astCanEmitBorderlineUncertainNotice(ast: SearchAST | null): boolean {
+function astCanEmitBorderlineUncertainNotice(ast: SearchAST | null): boolean {
 	if (!ast) return false;
 	switch (ast.type) {
 		case 'MATCH_ALL':

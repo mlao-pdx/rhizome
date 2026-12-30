@@ -6,7 +6,7 @@ import {
 } from '@ports/logger-port';
 import { redactQuerySyntaxWith } from './logger-query-redactor';
 
-export { markSensitive, SENSITIVE_MARKER };
+export { markSensitive };
 
 /**
  * Recognized `LogLevel` values in ascending severity order.

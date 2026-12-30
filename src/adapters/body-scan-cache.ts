@@ -31,7 +31,7 @@ import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 import { ProseScanPlane } from './prose-scan-plane';
 
-export const EMPTY_BODY_DIGEST = digestBodyScanResult({
+const EMPTY_BODY_DIGEST = digestBodyScanResult({
 	inlineProperties: [],
 	tasks: [],
 });
@@ -366,7 +366,7 @@ export class BodyScanCache {
 
 		this.prosePlane.queueLiveEdit(file, text, cache);
 
-		return digestChanged;
+		return digestChanged || exportChanged;
 	}
 
 	/**
@@ -398,7 +398,7 @@ export class BodyScanCache {
 		this.scheduleFlush();
 		if (prev.tasks.length > 0) this.onTasksChanged?.({ kind: 'delete', path });
 		if (prev.exportedCodeblocks.length > 0) this.onExportsChanged?.({ kind: 'delete', path });
-		return prev.bodyDigest !== EMPTY_BODY_DIGEST;
+		return prev.bodyDigest !== EMPTY_BODY_DIGEST || prev.exportedCodeblocks.length > 0;
 	}
 
 	/**

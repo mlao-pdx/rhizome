@@ -328,7 +328,7 @@ const UTC_RESOLVED_ZONE: ResolvedTemporalTimeZone = Object.freeze({
  * Normalizes an explicit timezone argument (IANA name, ISO offset string, or UTC offset minutes)
  * into a {@link ResolvedTemporalTimeZone}.
  */
-export function resolveTemporalTimeZone(
+function resolveTemporalTimeZone(
 	explicitTz: unknown,
 	fallbackTimeZone = 'UTC',
 ): ResolvedTemporalTimeZone {

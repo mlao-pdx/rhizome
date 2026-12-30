@@ -73,7 +73,7 @@ export function rawScalarToTypedEntries(
 		: [{ kind: 'null' }];
 }
 
-export function entriesToOutcomes(
+function entriesToOutcomes(
 	entries: readonly TypedPropertyValue[],
 	closedWorld: boolean,
 ): ScalarOutcome[] {
@@ -92,7 +92,7 @@ export function entriesToOutcomes(
 	return out;
 }
 
-export function evalSubjectOutcomes(
+function evalSubjectOutcomes(
 	subj: CompiledSubjectPlan,
 	doc: NormalizedDocument,
 	ctx: DocumentEvaluationContext | undefined,

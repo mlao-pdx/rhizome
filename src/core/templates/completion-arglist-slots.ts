@@ -199,7 +199,7 @@ export function resolveArgListSlotCompletion(
 			followUps.push(
 				{
 					label: 'asc',
-					detail: 'Ascending order (NULLS LAST)',
+					detail: 'Ascending order (empty values last)',
 					categoryBadge: 'Modifier',
 					icon: 'arrow-up-narrow-wide',
 					insertText: 'asc',
@@ -207,7 +207,7 @@ export function resolveArgListSlotCompletion(
 				},
 				{
 					label: 'desc',
-					detail: 'Descending order (NULLS LAST)',
+					detail: 'Descending order (empty values last)',
 					categoryBadge: 'Modifier',
 					icon: 'arrow-down-wide-narrow',
 					insertText: 'desc',

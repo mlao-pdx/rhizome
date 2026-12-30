@@ -1,4 +1,4 @@
-import { TASK_PRIORITY_RANK, type TaskPriority, type TaskStatus } from '../search/types';
+import { type TaskPriority, type TaskStatus } from '../search/types';
 
 const EMOJI_PRIORITY_RE = /(?:^|\s)(🔺|⏫|🔼|🔽|⏬)\uFE0F?$/;
 const EMOJI_BANG_PRIORITY_RE = /(?:^|\s)(\[!\])$/;
@@ -18,8 +18,6 @@ const DV_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DV_REPEAT_RE = /^[a-zA-Z0-9 !;]+$/;
 const DV_ID_RE = /^\^*[a-zA-Z0-9-_]+$/;
 const DV_DEPENDS_ON_RE = /^\^*[a-zA-Z0-9-_]+(?: *, *\^*[a-zA-Z0-9-_]+)*$/;
-
-export const PRIORITY_NUMBERS: Readonly<Record<TaskPriority, number>> = TASK_PRIORITY_RANK;
 
 export interface SignifierState {
 	priority: TaskPriority | null;

@@ -1,45 +1,11 @@
 import {
-	findSingleDistanceCandidate,
 	formatCanonicalExportPath,
-	isStrictExportPathPrefix,
-	osaDistanceMax1,
-	parseExportPathString,
-	RESERVED_NON_EXPORT_ROOTS,
-	RHIZOME_CALENDAR_RESERVED_SEGMENTS,
-	RHIZOME_CALENDAR_SCALAR_KEYS,
-	RHIZOME_DOCX_KEYS,
-	RHIZOME_SYSTEM_DOMAINS,
 	RHIZOME_SYSTEM_ROOT,
-	RHIZOME_TASKS_KEYS,
-	RHIZOME_TYPOGRAPHY_KEYS,
-	UNSAFE_EXPORT_PATH_SEGMENTS,
-	validateExportPath,
-	type ExportPathValidationMode,
-	type ExportPathValidationResult,
 	type RhizomeSystemDomain,
 } from '@core/search';
 import { isExportInvalidSentinel } from './export-conflict-sentinel';
 
-export {
-	findSingleDistanceCandidate,
-	formatCanonicalExportPath,
-	isStrictExportPathPrefix,
-	osaDistanceMax1,
-	parseExportPathString,
-	RESERVED_NON_EXPORT_ROOTS,
-	RHIZOME_CALENDAR_RESERVED_SEGMENTS,
-	RHIZOME_CALENDAR_SCALAR_KEYS,
-	RHIZOME_DOCX_KEYS,
-	RHIZOME_SYSTEM_DOMAINS,
-	RHIZOME_SYSTEM_ROOT,
-	RHIZOME_TASKS_KEYS,
-	RHIZOME_TYPOGRAPHY_KEYS,
-	UNSAFE_EXPORT_PATH_SEGMENTS,
-	validateExportPath,
-	type ExportPathValidationMode,
-	type ExportPathValidationResult,
-	type RhizomeSystemDomain,
-};
+export { type RhizomeSystemDomain };
 
 export interface SystemKeyValidatorSpec<T> {
 	readonly defaultValue: T;

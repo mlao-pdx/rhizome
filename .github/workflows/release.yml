@@ -54,6 +54,7 @@ jobs:
           npm run build
           npm run lint
           npm run check:health
+          npm run check:knip
           npm run check:licenses
           npm test
           npm run audit:bundle

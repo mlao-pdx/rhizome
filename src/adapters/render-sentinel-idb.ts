@@ -1,6 +1,6 @@
 import { getDefaultIdbFactory, IdbConnection } from './idb-connection';
 
-export const SENTINEL_SCHEMA_VERSION = 2;
+const SENTINEL_SCHEMA_VERSION = 2;
 export const RENDER_SENTINEL_STORE_NAME = 'render_sentinels';
 
 export type RenderSentinelStatus = 'running' | 'ok' | 'probation' | 'quarantined';

@@ -9,7 +9,7 @@ import {
  * computed exactly via the regularized Incomplete Beta identity
  * `I_x(nu / 2, 1 / 2) = 2 * min(p, 1 - p)` with `t^2 = nu * (1 - x) / x`.
  */
-export function studentTQuantile(p: number, nu: number): number {
+function studentTQuantile(p: number, nu: number): number {
 	if (p === 0.5) return 0;
 	const tail = p < 0.5 ? 2 * p : 2 * (1 - p);
 	const halfNu = 0.5 * nu;

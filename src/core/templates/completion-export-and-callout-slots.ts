@@ -32,7 +32,7 @@ const CALENDAR_SCALAR_SUMMARIES: Readonly<
  * Keeps `rhizome.calendar.holidays.<builtInHoliday>`, `rhizome.tasks.briefing`, and `rhizome.docx.*`
  * gated until Chunks `T.2`, `T.3`, and `D.2` land.
  */
-export const SHIPPED_RHIZOME_EXPORT_SCHEMA: readonly ShippedRhizomeExportMeta[] = Object.freeze([
+const SHIPPED_RHIZOME_EXPORT_SCHEMA: readonly ShippedRhizomeExportMeta[] = Object.freeze([
 	...RHIZOME_TYPOGRAPHY_KEYS.map((k) =>
 		Object.freeze({ path: `rhizome.typography.${k}`, summary: TYPOGRAPHY_SUMMARIES[k] }),
 	),
@@ -44,7 +44,7 @@ export const SHIPPED_RHIZOME_EXPORT_SCHEMA: readonly ShippedRhizomeExportMeta[] 
 /**
  * Shipped Obsidian callout types + Rhizome's `uncertain` (`verse`, `letter`, `written-note` gated until Track D).
  */
-export const SHIPPED_CALLOUT_TYPES: ReadonlyArray<{
+const SHIPPED_CALLOUT_TYPES: ReadonlyArray<{
 	readonly value: string;
 	readonly icon: string;
 	readonly summary: string;

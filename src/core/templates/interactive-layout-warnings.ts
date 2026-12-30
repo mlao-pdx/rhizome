@@ -59,7 +59,7 @@ function resolveNodeSpan(
  * Returns `true` when `templates` (or any transitively referenced partial/layout in `visitedFiles`)
  * declares at least one `{% prompt %}` or `{% suggest %}` tag.
  */
-export function templatesDeclareInteractiveInputs(
+function templatesDeclareInteractiveInputs(
 	templates: readonly Template[],
 	visitedFiles: ReadonlyMap<string, VisitedTemplateFileEntry>,
 	normalizeKey: (kind: 'layout' | 'render', rawFile: string) => string,

@@ -46,7 +46,7 @@ interface TagLocation {
 }
 
 /** Sentinel error thrown when the user dismisses an interactive modal via `Escape`. */
-export class TemplateInteractiveCancelledError extends Error {
+class TemplateInteractiveCancelledError extends Error {
 	public constructor() {
 		super('Interactive template input was cancelled by user.');
 		this.name = 'TemplateInteractiveCancelledError';

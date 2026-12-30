@@ -26,7 +26,7 @@ function formatExplainOwnerLink(owner: SampleExportOwnerSummary): string {
 	return `[[${owner.notePath.replace(/\.md$/i, '')}]] (line ${String(owner.line)})`;
 }
 
-export function summarizeRuntimeExportValue(val: unknown): string {
+function summarizeRuntimeExportValue(val: unknown): string {
 	if (val === undefined || val === null) return '`null`';
 	if (isExportInvalidSentinel(val)) return `unusable (${val.conflict.issue})`;
 	if (typeof val === 'string') {

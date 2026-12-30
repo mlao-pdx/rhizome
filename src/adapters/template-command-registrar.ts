@@ -71,18 +71,36 @@ export class TemplateCommandRegistrar {
 			}),
 		);
 
-		void this.plugin.waitForVaultReady().then(() => {
-			if (!this.disposed && !this.plugin.isUnloaded) {
-				const folders = resolveTemplateFolders(this.plugin.getTemplateFolderConfig());
-				const vaultPopulated =
-					app.vault.getMarkdownFiles().length > 0 ||
-					app.vault.getFolderByPath?.(folders.templatesFolder) !== null;
-				this.reconcileAll({ pruneMissingFiles: vaultPopulated });
-			}
-		});
+		const readySync = this.plugin
+			.waitForVaultReady(this.plugin.unloadSignal ?? undefined)
+			.then(() => {
+				if (!this.disposed && !this.plugin.isUnloaded) {
+					const folders = resolveTemplateFolders(this.plugin.getTemplateFolderConfig());
+					const vaultPopulated =
+						app.vault.getMarkdownFiles().length > 0 ||
+						app.vault.getFolderByPath(folders.templatesFolder) !== null;
+					this.reconcileAll({ pruneMissingFiles: vaultPopulated });
+				}
+			})
+			.catch((err: unknown) => {
+				if (!this.disposed && !this.plugin.isUnloaded) {
+					this.plugin.loggerAdapter?.log(
+						'error',
+						'Failed to reconcile template commands on startup',
+						{
+							source: 'template.commands',
+							error: err instanceof Error ? err.message : String(err),
+						},
+					);
+				}
+			});
+		if (__DEV__) void trackDevPromise(app, readySync, 'startup.templateCommands');
 	}
 
-	reconcileAll(options?: { readonly pruneMissingFiles?: boolean }): void {
+	reconcileAll(options?: {
+		readonly pruneMissingFiles?: boolean;
+		readonly persistIds?: boolean;
+	}): void {
 		if (this.disposed || this.plugin.isUnloaded) return;
 		const { app } = this.plugin;
 		const folderConfig = this.plugin.getTemplateFolderConfig();
@@ -125,7 +143,9 @@ export class TemplateCommandRegistrar {
 				...this.plugin.settings,
 				templateCommandIds: plan.nextCommandIds,
 			};
-			this.persistSettings();
+			if (options?.persistIds !== false) {
+				this.persistSettings();
+			}
 		}
 	}
 
@@ -211,7 +231,7 @@ export class TemplateCommandRegistrar {
 	}
 
 	private persistSettings(): void {
-		const p = this.plugin.saveSettings();
+		const p = this.plugin.saveSettings().catch(() => undefined);
 		if (__DEV__) void trackDevPromise(this.plugin.app, p, 'templateCommands.saveIds');
 	}
 

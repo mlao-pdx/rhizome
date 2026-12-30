@@ -18,7 +18,7 @@ interface LineDelimiterIndex {
  * Unwraps an Obsidian `[[...]]` interior to its Reading-view display text (`Alias`, `Note`,
  * `Note > Section`, or `Section`).
  */
-export function unwrapWikilinkDisplayText(rawInner: string): string {
+function unwrapWikilinkDisplayText(rawInner: string): string {
 	const pipeIdx = rawInner.indexOf('|');
 	if (pipeIdx !== -1) {
 		return rawInner.slice(pipeIdx + 1).trim();

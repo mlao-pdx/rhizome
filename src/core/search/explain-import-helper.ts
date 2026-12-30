@@ -3,7 +3,7 @@ import {
 	isStrictExportPathPrefix,
 	parseExportPathString,
 } from './export-path-schema';
-import { formatInlineCode, formatRhsOperandDisplay } from './explain-helpers';
+import { formatInlineCode, formatScalarExprDisplay } from './explain-helpers';
 import type { AstExplainTreeContext } from './explain-scalar-expr';
 import type { QueryImportBinding, QueryImportsMap } from './import-reference';
 import { compileScalarExpr } from './scalar-expr-plan';
@@ -153,7 +153,7 @@ export function tryFoldStaticInterval(
 				ctx.imports,
 			);
 			if (c.tier === 1 && c.singleInterval !== null) {
-				return { ...c.singleInterval, raw: formatRhsOperandDisplay(expr) };
+				return { ...c.singleInterval, raw: formatScalarExprDisplay(expr) };
 			}
 		} catch {
 			/* ignore */

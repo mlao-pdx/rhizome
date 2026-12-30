@@ -1,5 +1,6 @@
 import {
 	and4VL,
+	evaluateMatches4VL,
 	evaluateUnifiedComparison4VL,
 	fromBoolean2VL,
 	isEpistemicStateKeyword,
@@ -8,8 +9,6 @@ import {
 	parseComparisonOperator,
 	reduceElementTruths4VL,
 	reduceOpenWorldEntries4VL,
-	stringifyRuntimeOperand,
-	stringifyValidEntryForTextOp,
 	type EpistemicStateKeyword,
 	type QueryComparisonOperator,
 	type Truth4VL,
@@ -18,12 +17,7 @@ import { isAnyUncertainDrop, UncertainBoolean } from '@core/uncertain';
 import { Drop, type Context } from 'liquidjs';
 import { isDurationDropInstance } from './duration-drop';
 import { liquidOperandToSetIntervalShape } from './liquid-4vl-arithmetic';
-import {
-	evalEpistemicCheck4VL,
-	has4VLCarrier,
-	isVacuous4VLValue,
-	stringifyPlainValueForRegex,
-} from './liquid-4vl-comparison';
+import { evalEpistemicCheck4VL, has4VLCarrier, isVacuous4VLValue } from './liquid-4vl-comparison';
 import {
 	ClosedWorldValueCarrier,
 	Computed4VLCarrier,
@@ -219,75 +213,15 @@ export function evalLiquidBinaryOperator(
 	}
 
 	if (parsedOp.baseOp === 'matches') {
-		const rx = uRhs instanceof RegExp ? uRhs : null;
+		const rx =
+			uRhs instanceof RegExp
+				? uRhs.global || uRhs.sticky
+					? new RegExp(uRhs.source, uRhs.flags)
+					: uRhs
+				: null;
 		if (rx === null) return wrapTruthResult('FALSE', ctx);
-		if (lhs instanceof OpenWorldPropertyCarrier) {
-			const baseTruth = reduceOpenWorldEntries4VL(lhs.entries, (e) =>
-				rx.test(stringifyValidEntryForTextOp(e)),
-			);
-			const truth = baseTruth === 'VACUOUS' && parsedOp.lhsNullable ? 'TRUE' : baseTruth;
-			return wrapTruthResult(truth, ctx);
-		}
-		if (lhs instanceof Computed4VLCarrier) {
-			if (lhs.outcomes.length === 0) {
-				return wrapTruthResult(
-					lhs.closedWorld ? 'FALSE' : parsedOp.lhsNullable ? 'TRUE' : 'VACUOUS',
-					ctx,
-				);
-			}
-			const truths: Truth4VL[] = lhs.outcomes.map((o) => {
-				if (o.state === 'vacuous') return 'VACUOUS';
-				if (
-					o.state !== 'value' ||
-					o.value.kind === 'duration' ||
-					o.value.kind === 'numeric_interval'
-				) {
-					return 'INVALID';
-				}
-				return fromBoolean2VL(rx.test(stringifyRuntimeOperand(o.value)));
-			});
-			const baseTruth = reduceElementTruths4VL(truths);
-			return wrapTruthResult(
-				baseTruth === 'VACUOUS' && parsedOp.lhsNullable ? 'TRUE' : baseTruth,
-				ctx,
-			);
-		}
-		if (lhs instanceof ClosedWorldValueCarrier) {
-			const hit = Array.isArray(uLhs)
-				? uLhs.some((el) => {
-						const s = stringifyPlainValueForRegex(unwrapLiquidValue(el));
-						return s !== null && rx.test(s);
-					})
-				: (() => {
-						const s = stringifyPlainValueForRegex(uLhs);
-						return s !== null && rx.test(s);
-					})();
-			if (!lhs.keyPresent && (uLhs === null || uLhs === undefined)) {
-				return wrapTruthResult(parsedOp.lhsNullable ? 'TRUE' : 'VACUOUS', ctx);
-			}
-			return wrapTruthResult(fromBoolean2VL(hit), ctx);
-		}
-		if (uLhs === null || uLhs === undefined || uLhs === '') {
-			return wrapTruthResult(parsedOp.lhsNullable ? 'TRUE' : 'VACUOUS', ctx);
-		}
-		if (Array.isArray(uLhs)) {
-			if (uLhs.length === 0) return wrapTruthResult('FALSE', ctx);
-			const outcomes = uLhs.map((el) => {
-				const rawEl = unwrapLiquidValue(el);
-				if (rawEl === null || rawEl === undefined || rawEl === '')
-					return 'VACUOUS' as const;
-				const s = stringifyPlainValueForRegex(rawEl);
-				return s === null ? ('INVALID' as const) : fromBoolean2VL(rx.test(s));
-			});
-			const baseTruth = reduceElementTruths4VL(outcomes);
-			return wrapTruthResult(
-				baseTruth === 'VACUOUS' && parsedOp.lhsNullable ? 'TRUE' : baseTruth,
-				ctx,
-			);
-		}
-		const strLhs = stringifyPlainValueForRegex(uLhs);
-		if (strLhs === null) return wrapTruthResult('INVALID', ctx);
-		return wrapTruthResult(fromBoolean2VL(rx.test(strLhs)), ctx);
+		const lhsShape = liquidOperandToSetIntervalShape(lhs, ctx);
+		return wrapTruthResult(evaluateMatches4VL(rx, lhsShape, parsedOp.lhsNullable), ctx);
 	}
 
 	if (op === '==' || op === '!=') {

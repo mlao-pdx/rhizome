@@ -260,4 +260,81 @@ describe('scripts/check-code-health.mjs (Spec §4.1)', () => {
 			'manifest-versions-invariant:versions.json',
 		]);
 	});
+
+	it('flags cross-vault localStorage in src/** and styles.css #hex / hardcoded rgb-hsl / !important / :has() while allowing var(--color-*-rgb) and comments', () => {
+		const repo = makeTempRepo({
+			'src/ui/storage.ts': [
+				'export const a = localStorage.getItem("x");',
+				'export const b = window.localStorage;',
+				'export const c = globalThis.localStorage;',
+				'export const d = window["localStorage"];',
+				'export const ok = (app: { loadLocalStorage: (k: string) => unknown }) => app.loadLocalStorage("x");',
+				'',
+			].join('\n'),
+			'styles.css': [
+				'/* Comment with #ff00aa, rgb(1, 2, 3), !important, and .foo:has(.bar) */',
+				'.rhizome-ok {',
+				'  color: rgb(var(--color-green-rgb));',
+				'  background: rgba(var(--color-orange-rgb), 0.25);',
+				'  content: "#123456 !important :has(x)";',
+				'}',
+				'.rhizome-bad:has(.child) {',
+				'  color: #1a2b3c;',
+				'  background: rgb(255, 0, 0);',
+				'  border-color: rgba(0, 0, 0, 0.4);',
+				'  outline-color: hsl(120, 50%, 50%);',
+				'  display: block !important;',
+				'}',
+				'',
+			].join('\n'),
+		});
+
+		const res = auditCodeHealth({
+			repoRoot: repo,
+			legacyFileCeilings: {},
+			structuralExemptions: {},
+			moduleStateAllowlist: new Set(),
+		});
+
+		expect(res.ok).toBe(false);
+		expect(res.violations.map((v) => `${v.rule}:${v.file}:${v.line}`)).toEqual([
+			'cross-vault-localstorage:src/ui/storage.ts:1',
+			'cross-vault-localstorage:src/ui/storage.ts:2',
+			'cross-vault-localstorage:src/ui/storage.ts:3',
+			'cross-vault-localstorage:src/ui/storage.ts:4',
+			'css-theme-hygiene:styles.css:7',
+			'css-theme-hygiene:styles.css:8',
+			'css-theme-hygiene:styles.css:9',
+			'css-theme-hygiene:styles.css:10',
+			'css-theme-hygiene:styles.css:11',
+			'css-theme-hygiene:styles.css:12',
+		]);
+
+		// Verify checkEslintFlatConfigOrdering catches missing window.localStorage even when window.Temporal and globalThis.localStorage exist
+		const missingWindowLsRepo = makeTempRepo({
+			'src/core/ok.ts': 'export const x = 1;\n',
+			'eslint.config.mts': [
+				'export default [',
+				"  { files: ['src/**/*.ts'], rules: {",
+				"    'no-restricted-globals': ['error', { name: 'localStorage' }],",
+				"    'no-restricted-properties': ['error', { object: 'window', property: 'Temporal' }, { object: 'globalThis', property: 'localStorage' }, { object: 'Math', property: 'random' }],",
+				'  } },',
+				"  { files: ['src/core/**/*.ts', 'src/ports/**/*.ts'], rules: {} },",
+				'];',
+				'',
+			].join('\n'),
+		});
+		const missingWindowLsRes = auditCodeHealth({
+			repoRoot: missingWindowLsRepo,
+			legacyFileCeilings: {},
+			structuralExemptions: {},
+			moduleStateAllowlist: new Set(),
+		});
+		expect(missingWindowLsRes.ok).toBe(false);
+		expect(
+			missingWindowLsRes.violations.some(
+				(v) => v.rule === 'cross-vault-localstorage' && v.file === 'eslint.config.mts',
+			),
+		).toBe(true);
+	});
 });

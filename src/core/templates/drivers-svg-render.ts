@@ -41,7 +41,7 @@ function clamp01(v: number): number {
 	return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-export function renderDriverAnchorHtml(docPath: string | null, displayName: string): string {
+function renderDriverAnchorHtml(docPath: string | null, displayName: string): string {
 	const safeName = escapeUncertainHtml(displayName);
 	if (docPath && docPath.trim().length > 0) {
 		const target = formatObsidianNoteLinkTarget(docPath);

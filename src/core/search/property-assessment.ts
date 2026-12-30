@@ -13,7 +13,7 @@ import {
 	type TypedPropertyValue,
 } from './types';
 
-export const JSON_NUMBER_RE = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const JSON_NUMBER_RE = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
 const FULL_ISO_DATE_ATOM_RE = /^\d{4}-\d{2}-\d{2}$/;
 const FULL_ISO_DATETIME_ATOM_RE =

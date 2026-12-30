@@ -7,7 +7,7 @@ import { formatLogLine, isLogLevel, LOG_FILE_HEADER } from './logger-format';
 export const SEGMENT_CAP_BYTES = 512 * 1024;
 
 /** Debounce interval, in milliseconds, used to coalesce bursts of `log()` calls into one disk write. */
-export const FLUSH_DEBOUNCE_MS = 50;
+const FLUSH_DEBOUNCE_MS = 50;
 
 const UTF8_ENCODER = new TextEncoder();
 const HEADER_BYTES = UTF8_ENCODER.encode(LOG_FILE_HEADER).byteLength;

@@ -75,7 +75,7 @@ export interface UncertainSketchMeta {
 	readonly unit: UncertainDurationUnit | null;
 }
 
-export function resolveDurationSketchUnit(drop: UncertainDuration): UncertainDurationUnit {
+function resolveDurationSketchUnit(drop: UncertainDuration): UncertainDurationUnit {
 	if (drop.grain === 'day') return 'd';
 	const map: Readonly<Record<DurationGrain, UncertainDurationUnit>> = {
 		day: 'd',

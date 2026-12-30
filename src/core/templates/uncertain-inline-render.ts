@@ -183,7 +183,7 @@ export function renderReactiveDistSpan(
 /**
  * Renders a self-contained one-time `◊ "<44-char-base64>" | dist` inline code span.
  */
-export function renderOneTimeDistCodeSpan(
+function renderOneTimeDistCodeSpan(
 	drop:
 		UncertainNumber | UncertainDuration | UncertainTemporalInterval | UncertainNumericInterval,
 ): string {

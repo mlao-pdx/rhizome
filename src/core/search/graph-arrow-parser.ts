@@ -1,7 +1,7 @@
-import type { GraphDirection, GraphScopeName, HopBounds, SearchDiagnostic } from './types';
+import type { GraphDirection, GraphScopeName, HopBounds } from './types';
 
 /** Maximum explicit or `*`-bounded hop count allowed in graph traversal quantifiers. */
-export const MAX_GRAPH_HOPS = 64;
+const MAX_GRAPH_HOPS = 64;
 
 /** Canonical built-in scopes that support graph traversal arrows and targets. */
 export const GRAPH_SCOPE_NAMES: readonly GraphScopeName[] = Object.freeze([
@@ -118,4 +118,4 @@ export function parseGraphArrow(rawArrow: string): ParsedGraphArrowResult {
 	};
 }
 
-export { type HopBounds, type SearchDiagnostic };
+export { type HopBounds };

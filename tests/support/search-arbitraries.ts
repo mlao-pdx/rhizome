@@ -43,7 +43,7 @@ const epistemicKeywordArb: fc.Arbitrary<EpistemicStateKeyword> = fc.constantFrom
 	'invalid',
 );
 
-export const signedNumberArb: fc.Arbitrary<number> = fc.oneof(
+const signedNumberArb: fc.Arbitrary<number> = fc.oneof(
 	fc.integer({ min: -500, max: 500 }),
 	fc.integer({ min: -1000, max: 1000 }).map((n) => n / 10),
 );
@@ -276,11 +276,11 @@ function rhsForPropertyTypeArb(
 	return fc.oneof({ weight: 4, arbitrary: strCompareArb }, strSetArb, regexCompareArb, nullEqArb);
 }
 
-export const printableTagFilterArb: fc.Arbitrary<TagFilterNode> = fc
+const printableTagFilterArb: fc.Arbitrary<TagFilterNode> = fc
 	.constantFrom('work', 'work/urgent', 'sprint', 'note', 'alpha')
 	.map((tag) => ({ type: 'TAG_FILTER', tag, rawTag: `#${tag}` }));
 
-export const printableSearchProseArb: fc.Arbitrary<SearchProseNode> = fc
+const printableSearchProseArb: fc.Arbitrary<SearchProseNode> = fc
 	.tuple(
 		fc.array(fc.constantFrom('synaptic plasticity', 'neuro*', 'action items', 'hippocampal'), {
 			minLength: 1,
@@ -304,7 +304,7 @@ export const printableSearchProseArb: fc.Arbitrary<SearchProseNode> = fc
 		fuzzy,
 	}));
 
-export function printableClosedWorldAtomArb(
+function printableClosedWorldAtomArb(
 	resolvedConfig: ResolvedEngineConfig,
 	refMs: number,
 ): fc.Arbitrary<SearchAST> {
@@ -398,7 +398,7 @@ export function printableClosedWorldAtomArb(
 	return fc.oneof(printableTagFilterArb, filePredArb, strCollArb, collBlockArb);
 }
 
-export function printablePropertyPredicateArb(
+function printablePropertyPredicateArb(
 	resolvedConfig: ResolvedEngineConfig,
 	refMs: number,
 ): fc.Arbitrary<PredicateNode> {
@@ -621,12 +621,6 @@ export function printableClosedWorldAstArb(
 	refMs: number,
 ): fc.Arbitrary<SearchAST> {
 	return buildAstFromAtomArb(printableClosedWorldAtomArb(resolvedConfig, refMs));
-}
-
-export function normalizedDocumentArb(
-	resolvedConfig: ResolvedEngineConfig,
-): fc.Arbitrary<NormalizedDocument> {
-	return documentInputArb.map((input) => evaluatorVault([input], resolvedConfig)[0]!);
 }
 
 export function normalizedVaultArb(

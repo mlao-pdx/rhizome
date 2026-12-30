@@ -1,5 +1,6 @@
 import type { EditorView } from '@codemirror/view';
 import { editorInfoField, normalizePath, type App, TFile } from 'obsidian';
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import {
 	hasRhizomeDoNotIndexFlag,
 	initEngineConfig,
@@ -90,8 +91,8 @@ export function createRhizomeAnalysisCache(
 	capabilityStore?: AuthoringCapabilityStore,
 ): RhizomeAnalysisCache {
 	let cachedConfig = initialConfig;
-	const analysisCache = new Map<string, CodeBlockAnalysis>();
-	const hostResolutionCache = new Map<string, HostResolutionCacheEntry>();
+	const analysisCache = new BoundedLruMap<string, CodeBlockAnalysis>(64);
+	const hostResolutionCache = new BoundedLruMap<string, HostResolutionCacheEntry>(64);
 	let hostSigCounter = 0;
 
 	const lookupVaultFile = (vaultPath: string): TFile | null => {
@@ -194,10 +195,6 @@ export function createRhizomeAnalysisCache(
 			cacheRevision: effectiveCacheRevision,
 			resolved,
 		});
-		if (hostResolutionCache.size > 32) {
-			const oldestPath = hostResolutionCache.keys().next().value;
-			if (oldestPath !== undefined) hostResolutionCache.delete(oldestPath);
-		}
 		return resolved;
 	};
 
@@ -225,10 +222,6 @@ export function createRhizomeAnalysisCache(
 		const cacheKey = `${cacheSignature}\0${authoringPath ?? ''}\0${fromPath ?? ''}\0${folderSig}\0${capSig}\0${source}`;
 		const hit = analysisCache.get(cacheKey);
 		if (hit) return hit;
-		if (analysisCache.size >= 32) {
-			const oldestKey = analysisCache.keys().next().value;
-			if (oldestKey !== undefined) analysisCache.delete(oldestKey);
-		}
 		const computed = analyzeRhizomeCodeBlock(source, cachedConfig, Date.now(), hostDoc, {
 			...(fromPath !== undefined ? { fromPath } : {}),
 			...(authoringPath !== null ? { sourcePath: authoringPath } : {}),

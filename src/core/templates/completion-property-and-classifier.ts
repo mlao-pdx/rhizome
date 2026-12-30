@@ -38,7 +38,7 @@ const RESERVED_BARE_WORDS: ReadonlySet<string> = new Set([
 
 const LEADING_PROP_BOUNDARY_RE = /^[\s([,!?:=<>+\-*/%&|]$/;
 
-export function isBarePropertyIdentifier(rawKey: string): boolean {
+function isBarePropertyIdentifier(rawKey: string): boolean {
 	return (
 		/^[A-Za-z_][A-Za-z0-9_-]*$/.test(rawKey) && !RESERVED_BARE_WORDS.has(rawKey.toLowerCase())
 	);

@@ -28,7 +28,7 @@ import {
 	resolveOwnerDocPath,
 } from './uncertain-property-inflation';
 
-export const TASK_RUNTIME_STATE_SYMBOL = Symbol.for('rhizome.taskRuntimeState');
+const TASK_RUNTIME_STATE_SYMBOL = Symbol.for('rhizome.taskRuntimeState');
 
 export interface TaskRuntimeState {
 	readonly taskBlockIndex: TaskBlockIndexPort | undefined;

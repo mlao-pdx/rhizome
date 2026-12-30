@@ -11,7 +11,7 @@ import type { UncertainLeafSource } from './uncertain-provenance';
 import { decodeUncertainSketch, reconstructSamplesFromSketch } from './uncertain-sketch';
 import { UNCERTAIN_SKETCH_META_SYMBOL } from './uncertain-sketch-drops';
 
-export const UNCERTAIN_SUBJECT_SYMBOL = Symbol.for('rhizome.uncertainSubjectMeta');
+const UNCERTAIN_SUBJECT_SYMBOL = Symbol.for('rhizome.uncertainSubjectMeta');
 
 export interface UncertainSubjectMeta {
 	readonly name: string;

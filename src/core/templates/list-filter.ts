@@ -51,15 +51,7 @@ import {
 import { unwrapLiquidValue } from './temporal-drop';
 import { isTreeNode, type TreeNode } from './tree-filter';
 
-export {
-	DEFAULT_LIST_STYLES,
-	formatListMarker,
-	formatTaskHorizonAtom,
-	formatTaskListMarker,
-	isNormalizedTaskRecord,
-	type ListStyleMarker,
-	resolveListMarkers,
-};
+export { DEFAULT_LIST_STYLES, formatListMarker, type ListStyleMarker, resolveListMarkers };
 
 registerFilterPass1Validator('sentence', (args, _name, err) => {
 	assertNoDirectionModifiers(args, "'| sentence'", err);
@@ -186,7 +178,7 @@ export function recordListRenderLine(env: ListRenderEnv, line: string): void {
 /**
  * Returns own non-forbidden keys of `obj` whose values are non-vacuous.
  */
-export function getNonVacuousKeys(obj: Record<string, unknown>): string[] {
+function getNonVacuousKeys(obj: Record<string, unknown>): string[] {
 	const keys: string[] = [];
 	for (const key of Object.keys(obj)) {
 		if (FORBIDDEN_KEYS.has(key)) continue;
@@ -294,7 +286,7 @@ function emitHorizonLine(
 /**
  * Renders `keys` of a plain record `obj` as Markdown list items at `depth` (1-based).
  */
-export function renderKeyValueEntriesAtDepth(
+function renderKeyValueEntriesAtDepth(
 	obj: Record<string, unknown>,
 	keys: readonly string[],
 	depth: number,
@@ -512,7 +504,7 @@ export function renderGroupBucketAtDepth(
 /**
  * Renders a `TreeNode` subtree as a Markdown list starting at `depth` (1-based).
  */
-export function renderTreeNodeAtDepth(
+function renderTreeNodeAtDepth(
 	node: TreeNode,
 	depth: number,
 	itemIndex: number,

@@ -1,9 +1,5 @@
 import { type MarkdownPostProcessorContext, MarkdownRenderChild, MarkdownRenderer } from 'obsidian';
-import {
-	renderParsedRhizomeTemplate,
-	resolveCodeBlockHeadingLevel,
-	type RhizomeCodeBlockFlavor,
-} from '@core/templates';
+import { renderParsedRhizomeTemplate, type RhizomeCodeBlockFlavor } from '@core/templates';
 import type RhizomePlugin from '../main';
 import {
 	formatDynamicStandbyCallout,
@@ -49,7 +45,6 @@ export {
 	LARGE_MARKDOWN_LINE_THRESHOLD,
 	LARGE_QUERY_RECORD_THRESHOLD,
 	measureMarkdownOutput,
-	resolveCodeBlockHeadingLevel,
 };
 
 function createRhizomeFlavorStrategy(

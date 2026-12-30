@@ -3,14 +3,9 @@ import { readSystemDomainConfig, type SystemDomainSchemaMap } from './export-pat
 import type { EvaluatedArgList } from './rhizome-arg-parser';
 import { recordTemplateRuntimeDiagnostic, type TemplateTargetState } from './template-target-state';
 import { unwrapLiquidValue } from './temporal-drop';
-import {
-	DEFAULT_NBSP_SPEC,
-	parseNbspOption,
-	type TypographyNbspRule,
-	type TypographyNbspSpec,
-} from './typography-nbsp';
+import { DEFAULT_NBSP_SPEC, parseNbspOption, type TypographyNbspSpec } from './typography-nbsp';
 
-export { DEFAULT_NBSP_SPEC, parseNbspOption, type TypographyNbspRule, type TypographyNbspSpec };
+export { DEFAULT_NBSP_SPEC, parseNbspOption, type TypographyNbspSpec };
 
 export interface TypographyQuotesSpec {
 	readonly mode: 'curly' | 'straight' | 'none';

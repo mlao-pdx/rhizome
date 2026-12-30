@@ -15,7 +15,7 @@ import type {
 	ResolvedEngineConfig,
 } from './types';
 
-export function exprCanProduceDuration(expr: QueryScalarExpr): boolean {
+function exprCanProduceDuration(expr: QueryScalarExpr): boolean {
 	if (expr.kind === 'duration' || expr.kind === 'import') return true;
 	if (expr.kind === 'subject') {
 		const s = expr.subject;
@@ -249,14 +249,4 @@ export function resolveBinaryChildDomainHints(
 		return { lDom: 'number', rDom: 'number' };
 	}
 	return { lDom: null, rDom: null };
-}
-
-export function inferStaticPropTypeHint(
-	expr: QueryScalarExpr,
-	resolvedConfig: ResolvedEngineConfig,
-	collectionCtx: ObjectCollectionName | null,
-): ObsidianPropertyType | null {
-	return domainHintToPropType(
-		classifyStaticScalarExprDomain(expr, resolvedConfig, collectionCtx),
-	);
 }

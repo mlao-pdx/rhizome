@@ -23,7 +23,7 @@ import type { ObjectCollectionName } from './collection-schema';
 
 export { compileThisReferenceScalarPlan };
 
-export function evalRangeScalarPair(
+function evalRangeScalarPair(
 	l: ScalarOutcome,
 	r: ScalarOutcome,
 	timeZone: string,

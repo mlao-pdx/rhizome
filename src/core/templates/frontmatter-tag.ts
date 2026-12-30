@@ -93,7 +93,7 @@ function isStaticScalarOrArrayToken(tok: ValueToken): boolean {
 	return false;
 }
 
-export function parseFrontmatterTagArgs(
+function parseFrontmatterTagArgs(
 	rawArgs: string,
 	_liquid: Liquid,
 	headerSpan: SourceSpan,

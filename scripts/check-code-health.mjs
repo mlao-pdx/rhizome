@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Automated architectural and code-health ratchet (Spec §4.1, Chunk 4.1r1).
+// Automated architectural and code-health ratchet (Spec §4.1, Chunks 4.1r1 & 5.6r).
 // Enforces:
 //   1. Non-increasing file-size ceilings (`<= 350` lines default, `<= 250` for `src/main.ts`,
 //      or the ratcheted per-file ceiling in `LEGACY_FILE_CEILINGS`).
@@ -7,7 +7,8 @@
 //   3. Ban on un-allowlisted top-level mutable module state (`let`/`var`, mutable `new Map`/`new Set`,
 //      and `*_REG` / `*_POOL` scratch registers) outside `MODULE_STATE_ALLOWLIST`.
 //   4. Hexagonal import boundary check on `src/core/**` and `src/ports/**`.
-//   5. Ambient `Temporal` (`Temporal`, `globalThis.Temporal`, `window.Temporal`) ban across `src/**`.
+//   5. Ambient `Temporal`, `Math.random`, and cross-vault `localStorage` bans across `src/**`.
+//   6. `styles.css` theme & selector hygiene (zero hardcoded `#hex`/`rgb()`/`hsl()`, `!important`, `:has()`).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,67 +22,67 @@ export const RATCHET_SHRINK_THRESHOLD = 25;
 // Documented structural exemptions (Spec §4.1.1): Chevrotain `CstParser` requires all grammar
 // rules as methods/fields initialized inside one subclass constructor.
 export const STRUCTURAL_EXEMPTIONS = Object.freeze({
-	'src/core/search/parser.ts': 408,
+	'src/core/search/parser.ts': 350,
 });
 
 // Ratcheted line-count ceilings for pre-existing `src/` modules scheduled for decomposition
 // in Chunks `4.1r2` and `4.1r3`. Ceilings may only ratchet downward or be deleted when a module
 // drops to `<= 350` lines (`<= 250` for `src/main.ts`); never increase an existing ceiling.
 export const LEGACY_FILE_CEILINGS = Object.freeze({
-	'src/adapters/backlink-index.ts': 362,
-	'src/adapters/backlink-reconcile.ts': 521,
+	'src/adapters/backlink-index.ts': 360,
+	'src/adapters/backlink-reconcile.ts': 520,
 	'src/adapters/body-scan-cache.ts': 738,
 	'src/adapters/codeblock-callouts.ts': 355,
-	'src/adapters/codeblock-render-cache.ts': 530,
+	'src/adapters/codeblock-render-cache.ts': 526,
 	'src/adapters/codemirror/rhizome-markdown-context.ts': 561,
-	'src/adapters/dev-quiescence.ts': 480,
-	'src/adapters/inline-host-resolver.ts': 544,
-	'src/adapters/obsidian-logger-adapter.ts': 491,
-	'src/adapters/prose-scan-plane.ts': 535,
+	'src/adapters/dev-quiescence.ts': 472,
+	'src/adapters/inline-host-resolver.ts': 526,
+	'src/adapters/obsidian-logger-adapter.ts': 486,
+	'src/adapters/prose-scan-plane.ts': 532,
 	'src/adapters/render-sentinel-store.ts': 489,
 	'src/adapters/rhizome-icon-suggest-triggers.ts': 391,
-	'src/adapters/template-target-resolver.ts': 390,
+	'src/adapters/template-target-resolver.ts': 389,
 	'src/core/scanner/body-scanner.ts': 359,
 	'src/core/scanner/classifier-dag.ts': 365,
-	'src/core/scanner/classifier.ts': 381,
+	'src/core/scanner/classifier.ts': 371,
 	'src/core/scanner/inline-property-helpers.ts': 377,
-	'src/core/scanner/inline-property-parser.ts': 435,
+	'src/core/scanner/inline-property-parser.ts': 427,
 	'src/core/scanner/unified-scanner.ts': 570,
 	'src/core/search/ast-lowering.ts': 498,
 	'src/core/search/document-rebinder.ts': 423,
 	'src/core/search/epistemic-4vl.ts': 397,
-	'src/core/search/graph-dag.ts': 413,
-	'src/core/search/graph-evaluator.ts': 405,
+	'src/core/search/graph-dag.ts': 386,
+	'src/core/search/graph-evaluator.ts': 401,
 	'src/core/search/literals.ts': 363,
-	'src/core/search/property-coercion.ts': 447,
-	'src/core/search/query-coercion-diagnostics.ts': 595,
-	'src/core/search/subject-lowering.ts': 377,
+	'src/core/search/property-coercion.ts': 435,
+	'src/core/search/query-coercion-diagnostics.ts': 591,
+	'src/core/search/subject-lowering.ts': 359,
 	'src/core/search/temporal.ts': 618,
-	'src/core/templates/callout-tag.ts': 370,
+	'src/core/templates/callout-tag.ts': 361,
 	'src/core/templates/content-filter.ts': 522,
-	'src/core/templates/content-inline-transforms.ts': 457,
-	'src/core/templates/content-rules.ts': 417,
+	'src/core/templates/content-inline-transforms.ts': 456,
+	'src/core/templates/content-rules.ts': 412,
 	'src/core/templates/content-sections.ts': 547,
 	'src/core/templates/cursor-tag.ts': 365,
-	'src/core/templates/group-filter.ts': 424,
+	'src/core/templates/group-filter.ts': 420,
 	'src/core/templates/heading-filter.ts': 406,
-	'src/core/templates/inline-expression.ts': 406,
-	'src/core/templates/list-filter.ts': 783,
+	'src/core/templates/inline-expression.ts': 405,
+	'src/core/templates/list-filter.ts': 774,
 	'src/core/templates/moment-date-formatter.ts': 645,
-	'src/core/templates/pivot-filter.ts': 394,
+	'src/core/templates/pivot-filter.ts': 392,
 	'src/core/templates/position-marker-editor.ts': 365,
-	'src/core/templates/query-tag.ts': 739,
-	'src/core/templates/render-limits.ts': 648,
-	'src/core/templates/rhizome-arg-parser.ts': 751,
-	'src/core/templates/rhizome-context-scope.ts': 387,
+	'src/core/templates/query-tag.ts': 718,
+	'src/core/templates/render-limits.ts': 632,
+	'src/core/templates/rhizome-arg-parser.ts': 742,
+	'src/core/templates/rhizome-context-scope.ts': 375,
 	'src/core/templates/rhizome-kernel-patches.ts': 710,
 	'src/core/templates/rhizome-tag.ts': 479,
-	'src/core/templates/spatial-filters.ts': 431,
-	'src/core/templates/template-analyzer.ts': 728,
+	'src/core/templates/spatial-filters.ts': 430,
+	'src/core/templates/template-analyzer.ts': 722,
 	'src/core/templates/template-blocks.ts': 648,
-	'src/core/templates/temporal-drop.ts': 466,
-	'src/core/templates/temporal-liquid-extensions.ts': 380,
-	'src/core/templates/text-uri-filters.ts': 381,
+	'src/core/templates/temporal-drop.ts': 438,
+	'src/core/templates/temporal-liquid-extensions.ts': 378,
+	'src/core/templates/text-uri-filters.ts': 375,
 });
 
 /**
@@ -486,6 +487,220 @@ function checkInsecurePrng(sf, relPath, violations) {
 	visit(sf);
 }
 
+function unwrapTsReceiverExpression(expr) {
+	let cur = expr;
+	while (
+		ts.isParenthesizedExpression(cur) ||
+		ts.isAsExpression(cur) ||
+		ts.isSatisfiesExpression(cur) ||
+		ts.isNonNullExpression(cur) ||
+		ts.isTypeAssertionExpression(cur)
+	) {
+		cur = cur.expression;
+	}
+	return cur;
+}
+
+function checkCrossVaultLocalStorage(sf, relPath, violations) {
+	const globalHosts = new Set(['window', 'globalThis', 'self']);
+	const isGlobalReceiver = (expr) => {
+		const target = unwrapTsReceiverExpression(expr);
+		if (ts.isIdentifier(target) && globalHosts.has(target.text)) return target.text;
+		if (
+			ts.isPropertyAccessExpression(target) &&
+			globalHosts.has(target.name.text) &&
+			ts.isIdentifier(unwrapTsReceiverExpression(target.expression)) &&
+			globalHosts.has(unwrapTsReceiverExpression(target.expression).text)
+		) {
+			return `${unwrapTsReceiverExpression(target.expression).text}.${target.name.text}`;
+		}
+		return null;
+	};
+	const visit = (node) => {
+		if (ts.isPropertyAccessExpression(node) && node.name.text === 'localStorage') {
+			const host = isGlobalReceiver(node.expression);
+			if (host !== null) {
+				violations.push({
+					rule: 'cross-vault-localstorage',
+					file: relPath,
+					line: getLineNumber(sf, node.getStart(sf)),
+					message: `Banned \`${host}.localStorage\` (shared across all vaults) — use \`app.loadLocalStorage(key)\` / \`app.saveLocalStorage(key, value)\`.`,
+				});
+				return;
+			}
+		}
+		if (ts.isElementAccessExpression(node)) {
+			const host = isGlobalReceiver(node.expression);
+			const keyExpr = unwrapTsReceiverExpression(node.argumentExpression);
+			const isLsKey =
+				(ts.isStringLiteral(keyExpr) || ts.isNoSubstitutionTemplateLiteral(keyExpr)) &&
+				keyExpr.text === 'localStorage';
+			if (host !== null && isLsKey) {
+				violations.push({
+					rule: 'cross-vault-localstorage',
+					file: relPath,
+					line: getLineNumber(sf, node.getStart(sf)),
+					message: `Banned \`${host}["localStorage"]\` (shared across all vaults) — use \`app.loadLocalStorage(key)\` / \`app.saveLocalStorage(key, value)\`.`,
+				});
+				return;
+			}
+		}
+		if (ts.isIdentifier(node) && node.text === 'localStorage') {
+			const parent = node.parent;
+			const isPropertyLabel =
+				(ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+				(ts.isPropertyAssignment(parent) && parent.name === node) ||
+				(ts.isPropertySignature(parent) && parent.name === node) ||
+				(ts.isPropertyDeclaration(parent) && parent.name === node) ||
+				(ts.isMethodDeclaration(parent) && parent.name === node) ||
+				(ts.isParameter(parent) && parent.name === node) ||
+				(ts.isVariableDeclaration(parent) && parent.name === node);
+			if (!isPropertyLabel) {
+				violations.push({
+					rule: 'cross-vault-localstorage',
+					file: relPath,
+					line: getLineNumber(sf, node.getStart(sf)),
+					message:
+						'Banned ambient `localStorage` (shared across all vaults) — use `app.loadLocalStorage(key)` / `app.saveLocalStorage(key, value)`.',
+				});
+				return;
+			}
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(sf);
+}
+
+function stripCssCommentsAndStringsPreservingLines(cssText) {
+	const out = [];
+	let i = 0;
+	const len = cssText.length;
+	while (i < len) {
+		const ch = cssText[i];
+		const next = cssText[i + 1];
+		if (ch === '/' && next === '*') {
+			out.push(' ', ' ');
+			i += 2;
+			while (i < len && !(cssText[i] === '*' && cssText[i + 1] === '/')) {
+				out.push(cssText[i] === '\n' ? '\n' : ' ');
+				i++;
+			}
+			if (i < len) {
+				out.push(' ', ' ');
+				i += 2;
+			}
+			continue;
+		}
+		if (ch === "'" || ch === '"') {
+			const quote = ch;
+			out.push(quote);
+			i++;
+			while (i < len && cssText[i] !== quote) {
+				if (cssText[i] === '\\' && i + 1 < len) {
+					out.push(' ', cssText[i + 1] === '\n' ? '\n' : ' ');
+					i += 2;
+					continue;
+				}
+				out.push(cssText[i] === '\n' ? '\n' : ' ');
+				i++;
+			}
+			if (i < len) {
+				out.push(quote);
+				i++;
+			}
+			continue;
+		}
+		out.push(ch);
+		i++;
+	}
+	return out.join('');
+}
+
+function isAllowedObsidianRgbVarArgs(fnName, rawArgs) {
+	const fn = fnName.toLowerCase();
+	if (fn === 'rgb') {
+		return /^\s*var\(\s*--color-[a-z0-9-]+-rgb\s*\)(?:\s*\/\s*(?:var\([^)]+\)|[0-9.]+%?))?\s*$/i.test(
+			rawArgs,
+		);
+	}
+	if (fn === 'rgba') {
+		return /^\s*var\(\s*--color-[a-z0-9-]+-rgb\s*\)\s*,\s*(?:var\([^)]+\)|[0-9.]+%?)\s*$/i.test(
+			rawArgs,
+		);
+	}
+	return false;
+}
+
+function checkStylesCssHygiene(repoRoot, violations) {
+	const stylesPath = path.join(repoRoot, 'styles.css');
+	if (!fs.existsSync(stylesPath)) return;
+	const rawCss = fs.readFileSync(stylesPath, 'utf8');
+	const stripped = stripCssCommentsAndStringsPreservingLines(rawCss);
+
+	const lineStarts = [0];
+	for (let i = 0; i < stripped.length; i++) {
+		if (stripped[i] === '\n') lineStarts.push(i + 1);
+	}
+	const offsetToLine = (offset) => {
+		let lo = 0;
+		let hi = lineStarts.length - 1;
+		while (lo <= hi) {
+			const mid = (lo + hi) >>> 1;
+			if (lineStarts[mid] <= offset) lo = mid + 1;
+			else hi = mid - 1;
+		}
+		return hi + 1;
+	};
+
+	const rawFindings = [];
+
+	for (const m of stripped.matchAll(
+		/(?<![A-Za-z0-9_-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g,
+	)) {
+		rawFindings.push({
+			offset: m.index,
+			message: `Banned hardcoded hex color "${m[0]}" in styles.css — use Obsidian CSS variables (--text-*, --background-*, --color-*).`,
+		});
+	}
+
+	for (const m of stripped.matchAll(/\b(rgba?|hsla?)\s*\(((?:[^()]|\([^()]*\))*)\)/gi)) {
+		const fnName = m[1];
+		const args = m[2] ?? '';
+		if (!isAllowedObsidianRgbVarArgs(fnName, args)) {
+			rawFindings.push({
+				offset: m.index,
+				message: `Banned hardcoded color function "${m[0].trim()}" in styles.css — use Obsidian CSS variables or rgb(var(--color-*-rgb)).`,
+			});
+		}
+	}
+
+	for (const m of stripped.matchAll(/!\s*important\b/gi)) {
+		rawFindings.push({
+			offset: m.index,
+			message:
+				'Banned `!important` in styles.css — scope selectors cleanly so user snippets and themes can override plugin styles.',
+		});
+	}
+
+	for (const m of stripped.matchAll(/:has\s*\(/gi)) {
+		rawFindings.push({
+			offset: m.index,
+			message:
+				'Banned relational `:has(...)` selector in styles.css — avoid layout-thrashing relational selectors in Obsidian workspaces.',
+		});
+	}
+
+	rawFindings.sort((a, b) => a.offset - b.offset);
+	for (const finding of rawFindings) {
+		violations.push({
+			rule: 'css-theme-hygiene',
+			file: 'styles.css',
+			line: offsetToLine(finding.offset),
+			message: finding.message,
+		});
+	}
+}
+
 function checkEslintFlatConfigOrdering(repoRoot, violations) {
 	const eslintPath = path.join(repoRoot, 'eslint.config.mts');
 	if (!fs.existsSync(eslintPath)) return;
@@ -502,13 +717,30 @@ function checkEslintFlatConfigOrdering(repoRoot, violations) {
 		});
 		return;
 	}
-	if (!/object:\s*['"]Math['"][\s\S]*?property:\s*['"]random['"]/.test(content)) {
+	if (!/\{[^{}]*object:\s*['"]Math['"][^{}]*property:\s*['"]random['"][^{}]*\}/.test(content)) {
 		violations.push({
 			rule: 'insecure-prng',
 			file: 'eslint.config.mts',
 			line: 1,
 			message:
 				'eslint.config.mts MUST restrict `Math.random` via `no-restricted-properties` on `src/**/*.ts`.',
+		});
+	}
+	if (
+		!/\{[^{}]*name:\s*['"]localStorage['"][^{}]*\}/.test(content) ||
+		!/\{[^{}]*object:\s*['"]window['"][^{}]*property:\s*['"]localStorage['"][^{}]*\}/.test(
+			content,
+		) ||
+		!/\{[^{}]*object:\s*['"]globalThis['"][^{}]*property:\s*['"]localStorage['"][^{}]*\}/.test(
+			content,
+		)
+	) {
+		violations.push({
+			rule: 'cross-vault-localstorage',
+			file: 'eslint.config.mts',
+			line: 1,
+			message:
+				'eslint.config.mts MUST restrict `localStorage`, `window.localStorage`, and `globalThis.localStorage` on `src/**/*.ts`.',
 		});
 	}
 }
@@ -754,10 +986,12 @@ export function auditCodeHealth(options = {}) {
 		checkImportSpecifiers(sf, file.rel, violations);
 		checkAmbientTemporal(sf, file.rel, violations);
 		checkInsecurePrng(sf, file.rel, violations);
+		checkCrossVaultLocalStorage(sf, file.rel, violations);
 	}
 
 	checkEslintFlatConfigOrdering(repoRoot, violations);
 	checkManifestAndVersionsInvariants(repoRoot, violations);
+	checkStylesCssHygiene(repoRoot, violations);
 
 	for (const ceilingRel of [
 		...Object.keys(legacyCeilings),

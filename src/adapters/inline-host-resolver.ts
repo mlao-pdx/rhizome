@@ -1,4 +1,5 @@
 import { type App, getLanguage, normalizePath, type TFile } from 'obsidian';
+import { BoundedLruMap } from '@core/cache/bounded-lru-map';
 import { EMPTY_PROSE_HIERARCHY_STATS, type ProseHierarchyStats } from '@core/scanner';
 import {
 	hasRhizomeDoNotIndexFlag,
@@ -85,7 +86,7 @@ export class InlineHostResolver {
 	private backlinkDirty = true;
 	private nextSubId = 1;
 	private readonly bucketsByPath = new Map<string, PathSubscriberBucket>();
-	private readonly memoByPath = new Map<string, MemoizedHostEntry>();
+	private readonly memoByPath = new BoundedLruMap<string, MemoizedHostEntry>(64);
 	private readonly loggedWarningsByPath = new Map<string, Set<string>>();
 	private readonly taskDeps = new InlineTaskDependencyTracker();
 	private readonly indexRebuiltListeners = new Set<() => void>();
@@ -291,10 +292,6 @@ export class InlineHostResolver {
 			mentionsRevisionHash,
 			headingStructureKey,
 		});
-		if (this.memoByPath.size >= 64 && !this.memoByPath.has(normalized)) {
-			const oldest = this.memoByPath.keys().next().value;
-			if (oldest !== undefined) this.memoByPath.delete(oldest);
-		}
 		this.memoByPath.set(normalized, {
 			doc: baseDoc,
 			projectionRevision: projectionRev,

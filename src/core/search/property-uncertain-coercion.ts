@@ -6,7 +6,7 @@ import {
 import { isUncertainSpec, type UncertainSpec } from '../uncertain/uncertain-spec';
 import type { ObsidianPropertyType, TypedPropertyValue } from './types';
 
-export { isSingleTildeFramedCandidate, isUncertainSpec, parseStaticUncertainLiteral };
+export { isUncertainSpec };
 
 /**
  * Assesses the Rung-2/Rung-3 `ObsidianPropertyType` family contributed by a valid static

@@ -24,7 +24,7 @@ import type { ExtractedQueryBlock, TemplateDiagnostic } from './types';
 import type { ParsedVarPathBinding } from './var-path-tag-args';
 import { normalizeTemplateLookupPath, type ResolvedTemplateFolders } from './vault-liquid-fs';
 
-export function validateRenderOrLayoutCallSite(params: {
+function validateRenderOrLayoutCallSite(params: {
 	readonly kind: 'partial' | 'layout';
 	readonly rawPath: string;
 	readonly pathSpan: SourceSpan | null;

@@ -51,7 +51,7 @@ export function replaceClassifierTokens(text: string): string {
 	return out;
 }
 
-export function humanizeFilterArgText(rawArg: string, concepts: Set<ExplainConceptKey>): string {
+function humanizeFilterArgText(rawArg: string, concepts: Set<ExplainConceptKey>): string {
 	if (rawArg.includes('.(')) {
 		concepts.add('classifier-selectors');
 		return replaceClassifierTokens(rawArg);

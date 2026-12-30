@@ -769,6 +769,126 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		await new Promise((r) => setTimeout(r, 10));
 		expect(notifyRebuiltSpy).not.toHaveBeenCalled();
 	});
+
+	it('onExternalSettingsChange() reconciles synced settings, ExportGraph exclusions, and RhizomeCommand IDs live without echo writes or corrupt clobbering', async () => {
+		const noteActive = makeTFile('Notes/Active.md');
+		const noteExportOnly = makeTFile('Archive/Rates.md');
+		const templateCmd = makeTFile('SyncedRhizome/templates/Daily.md');
+		const files = [noteActive, noteExportOnly, templateCmd];
+		const contents = new Map<string, string>([
+			['Notes/Active.md', 'Active prose'],
+			['Archive/Rates.md', '```rhizome\n{% export 42 as shared.answer %}\n```'],
+			[
+				'SyncedRhizome/templates/Daily.md',
+				'---\nRhizomeCommand: create\n---\n```rhizome\nHi\n```',
+			],
+		]);
+		const caches = new Map<string, Record<string, unknown>>([
+			['Notes/Active.md', {}],
+			['Archive/Rates.md', {}],
+			['SyncedRhizome/templates/Daily.md', { frontmatter: { RhizomeCommand: 'create' } }],
+		]);
+
+		const app = createMockApp({
+			files,
+			markdownFiles: files,
+		}) as App & {
+			vault: { cachedRead: (f: TFile) => Promise<string> };
+		};
+		app.vault.cachedRead = async (f: TFile) => contents.get(f.path) ?? '';
+		app.metadataCache.getFileCache = (f: TFile) => caches.get(f.path) ?? null;
+
+		let externalDiskData: unknown = {
+			settings: {
+				rhizomeFolder: 'Rhizome',
+				excludedFolders: [],
+			},
+		};
+		const saveCalls: unknown[] = [];
+		const plugin = new RhizomePlugin(app, createMockManifest() as PluginManifest);
+		plugin.loadData = async () => externalDiskData;
+		plugin.saveData = async (d: unknown) => {
+			saveCalls.push(d);
+			externalDiskData = d;
+		};
+
+		await plugin.onload();
+		await plugin.waitForVaultReady();
+		await plugin.bodyScanCache.reconcileVaultBodies();
+
+		// Initially Archive/Rates.md is indexed and owns export 'shared.answer'
+		expect(plugin.exportGraph.getAllHealthyOwners().has('shared.answer')).toBe(true);
+		saveCalls.length = 0;
+
+		const appearanceSpy = vi.spyOn(plugin, 'handleEditorAppearanceSettingsChanged');
+		const logStateSpy = vi.spyOn(plugin.loggerAdapter, 'recordLoggingStateChange');
+		const updateSpy = vi.spyOn(plugin.settingTab, 'update');
+
+		// Simulate Obsidian Sync delivering updated data.json from another device
+		externalDiskData = {
+			settings: {
+				rhizomeFolder: 'SyncedRhizome',
+				newNoteDefaultFolderRung: 'fallback',
+				newNoteFallbackFolder: 'Inbox',
+				templateMappings: [{ folder: 'Projects', template: 'Daily' }],
+				templateCommandIds: { Daily: 'syncid01' },
+				excludedFolders: ['Archive'],
+				collapsePlainComments: true,
+				loggingEnabled: true,
+			},
+		};
+
+		await plugin.onExternalSettingsChange();
+
+		// Zero echo writes back to data.json during external sync reload
+		expect(saveCalls).toEqual([]);
+		expect(plugin.settings.rhizomeFolder).toBe('SyncedRhizome');
+		expect(plugin.settings.newNoteDefaultFolderRung).toBe('fallback');
+		expect(plugin.settings.newNoteFallbackFolder).toBe('Inbox');
+		expect(plugin.settings.templateMappings).toEqual([
+			{ folder: 'Projects', template: 'Daily' },
+		]);
+		expect(plugin.settings.templateCommandIds).toEqual({ Daily: 'syncid01' });
+		expect(plugin.settings.excludedFolders).toEqual(['Archive']);
+		expect(plugin.settings.collapsePlainComments).toBe(true);
+		expect(plugin.settings.loggingEnabled).toBe(true);
+
+		// ExportGraph evicted Archive/Rates.md, TemplateCommandRegistrar registered synced stableId, and UI/logging reconciled
+		expect(plugin.exportGraph.getAllHealthyOwners().has('shared.answer')).toBe(false);
+		const registeredIds = (
+			plugin as unknown as { commands: Array<{ id: string }> }
+		).commands.map((c) => c.id);
+		expect(registeredIds).toContain('template:create:syncid01');
+		expect(appearanceSpy).toHaveBeenCalled();
+		expect(logStateSpy).toHaveBeenCalledWith(true);
+		expect(updateSpy).toHaveBeenCalled();
+
+		// Updating both templateCommandIds and collapsePlainComments (without rhizomeFolder change) refreshes appearance once, not twice
+		appearanceSpy.mockClear();
+		externalDiskData = {
+			settings: {
+				rhizomeFolder: 'SyncedRhizome',
+				newNoteDefaultFolderRung: 'fallback',
+				newNoteFallbackFolder: 'Inbox',
+				templateMappings: [{ folder: 'Projects', template: 'Daily' }],
+				templateCommandIds: { Daily: 'syncid02' },
+				excludedFolders: ['Archive'],
+				collapsePlainComments: false,
+				loggingEnabled: true,
+			},
+		};
+		await plugin.onExternalSettingsChange();
+		expect(appearanceSpy).toHaveBeenCalledTimes(1);
+
+		// Simulate a half-synced corrupt data.json arriving next: settings & commands remain intact
+		externalDiskData = 'truncated-sync-payload';
+		await plugin.onExternalSettingsChange();
+		expect(plugin.settings.rhizomeFolder).toBe('SyncedRhizome');
+		expect(plugin.settings.excludedFolders).toEqual(['Archive']);
+		expect(saveCalls).toEqual([]);
+
+		plugin.onunload();
+	});
 });
 
 function makeTFile(path: string): TFile {

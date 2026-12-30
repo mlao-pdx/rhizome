@@ -124,7 +124,7 @@ export function unquoteYamlScalar(raw: string): {
 	return { value: raw, quoteChar: null };
 }
 
-export function parseTopLevelYamlKeyLine(line: RawYamlLine): {
+function parseTopLevelYamlKeyLine(line: RawYamlLine): {
 	readonly unquotedKey: string;
 	readonly keyFrom: number;
 	readonly afterColonOffset: number;

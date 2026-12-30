@@ -4,7 +4,7 @@ const DISALLOWED_REGEX_FLAGS: ReadonlySet<string> = new Set(['g', 'y', 'v', 'd']
 const ALLOWED_REGEX_FLAGS: ReadonlySet<string> = new Set(['i', 'm', 's', 'u']);
 
 /** Internal prefix tagging a `.(<Classifier>)` segment inside `this` / `query` path arrays. */
-export const CLASSIFIER_SEGMENT_PREFIX = '\0cls:';
+const CLASSIFIER_SEGMENT_PREFIX = '\0cls:';
 
 export function isClassifierSegment(segment: string): boolean {
 	return segment.startsWith(CLASSIFIER_SEGMENT_PREFIX);

@@ -54,7 +54,7 @@ const TEMPORAL_GRAIN_ORDER: Readonly<Record<DisplayGrain, number>> = Object.free
 	ms: 7,
 });
 
-export function compareTemporalDropsForReducer(a: TemporalDrop, b: TemporalDrop): number {
+function compareTemporalDropsForReducer(a: TemporalDrop, b: TemporalDrop): number {
 	if (a.start !== b.start) return a.start < b.start ? -1 : 1;
 	if (a.end !== b.end) return a.end < b.end ? -1 : 1;
 	const gDiff = TEMPORAL_GRAIN_ORDER[a.grain] - TEMPORAL_GRAIN_ORDER[b.grain];

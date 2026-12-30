@@ -225,5 +225,3 @@ export function createCacheVault(initial: VaultState): CacheVault {
 		},
 	};
 }
-
-export { cloneState };

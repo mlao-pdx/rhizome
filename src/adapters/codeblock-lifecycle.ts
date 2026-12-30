@@ -26,6 +26,7 @@ import { resolveDefaultTimeZone, VaultPropertyTypeStore } from './vault-property
 import {
 	createVaultDirectoryChildrenLookup,
 	createVaultTargetPathInspector,
+	resolveSafeVaultRelativePath,
 } from './vault-target-tree';
 
 /**
@@ -304,7 +305,8 @@ export async function readVaultTemplateNote(
 	plugin: RhizomePlugin,
 	vaultRelativePath: string,
 ): Promise<string | null> {
-	const normalized = normalizePath(vaultRelativePath);
+	const normalized = resolveSafeVaultRelativePath(plugin.app.vault.configDir, vaultRelativePath);
+	if (normalized === null) return null;
 	const matchedFile = lookupVaultMarkdownFile(plugin, normalized);
 	if (matchedFile) {
 		const cache = plugin.app.metadataCache.getFileCache(matchedFile);

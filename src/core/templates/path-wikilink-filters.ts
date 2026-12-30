@@ -22,8 +22,6 @@ import { evalExprWithItemSync } from './rhizome-context-scope';
 import { TemporalDrop, unwrapLiquidValue } from './temporal-drop';
 import { getWindowNeighborsFromCollection, type WindowNeighbors } from './window-filter';
 
-export { embedFilter };
-
 for (const zeroArgPathFilter of ['path', 'parent', 'basename'] as const) {
 	registerFilterPass1Validator(zeroArgPathFilter, (args, _name, err) => {
 		const syntax = `| ${zeroArgPathFilter}`;
@@ -269,7 +267,7 @@ function formatSingleWikilink(
 /**
  * `wikilink [: <LabelExpr>, subpath: <SubpathExpr>]` filter.
  */
-export function wikilinkFilter(
+function wikilinkFilter(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,

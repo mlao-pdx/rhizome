@@ -8,8 +8,6 @@ import {
 	checkHostCoercionWarning,
 	checkKnownQueryRef,
 	formatSubjectLabel,
-	type InferredExprInfo,
-	type ScalarStaticDomain,
 	type ScalarValidationEnv,
 	validateSubjectType,
 } from './scalar-expr-validator-subject';
@@ -20,8 +18,6 @@ export {
 	checkKnownQueryRef,
 	formatSubjectLabel,
 	inferScalarExprInfo,
-	type InferredExprInfo,
-	type ScalarStaticDomain,
 	type ScalarValidationEnv,
 	validateSubjectType,
 };

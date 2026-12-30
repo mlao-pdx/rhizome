@@ -18,6 +18,8 @@ export type CodeHealthRuleId =
 	| 'eslint-config-order'
 	| 'ambient-temporal'
 	| 'insecure-prng'
+	| 'cross-vault-localstorage'
+	| 'css-theme-hygiene'
 	| 'manifest-versions-invariant';
 
 export interface CodeHealthViolation {

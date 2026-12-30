@@ -18,7 +18,7 @@ import {
 import { registerDevFlushHook, trackDevPromise } from './dev-quiescence';
 import { markSensitive } from './logger-format';
 
-export const PROSE_TYPING_DEBOUNCE_MS = 1000;
+const PROSE_TYPING_DEBOUNCE_MS = 1000;
 const PROSE_IDB_FLUSH_DEBOUNCE_MS = 250;
 const PROSE_RECONCILE_BATCH_SIZE = 25;
 

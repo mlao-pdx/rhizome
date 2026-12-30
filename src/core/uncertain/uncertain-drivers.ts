@@ -10,8 +10,6 @@ import {
 	readUncertainSubjectMeta,
 	rematerializeLeafVector,
 	stampAssignedVariableProvenance,
-	UNCERTAIN_SUBJECT_SYMBOL,
-	type UncertainSubjectMeta,
 } from './uncertain-driver-helpers';
 import type { AnyUncertainDrop } from './uncertain-drops';
 import {
@@ -29,8 +27,6 @@ export {
 	formatObsidianNoteLinkTarget,
 	readUncertainSubjectMeta,
 	stampAssignedVariableProvenance,
-	UNCERTAIN_SUBJECT_SYMBOL,
-	type UncertainSubjectMeta,
 };
 
 export interface DriversVersusConfig {

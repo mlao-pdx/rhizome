@@ -123,6 +123,11 @@ export default defineConfig(
 					message:
 						"Import { Temporal } from '@js-temporal/polyfill' instead of relying on ambient global Temporal.",
 				},
+				{
+					name: 'localStorage',
+					message:
+						'Browser localStorage is shared across all vaults. Use app.loadLocalStorage(key) / app.saveLocalStorage(key, value) instead.',
+				},
 			],
 			'no-restricted-properties': [
 				'error',
@@ -137,6 +142,18 @@ export default defineConfig(
 					property: 'Temporal',
 					message:
 						"Import { Temporal } from '@js-temporal/polyfill' instead of relying on ambient global Temporal.",
+				},
+				{
+					object: 'globalThis',
+					property: 'localStorage',
+					message:
+						'globalThis.localStorage is shared across all vaults. Use app.loadLocalStorage(key) / app.saveLocalStorage(key, value) instead.',
+				},
+				{
+					object: 'window',
+					property: 'localStorage',
+					message:
+						'window.localStorage is shared across all vaults. Use app.loadLocalStorage(key) / app.saveLocalStorage(key, value) instead.',
 				},
 				{
 					object: 'Math',

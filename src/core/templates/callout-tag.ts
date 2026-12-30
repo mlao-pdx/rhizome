@@ -38,12 +38,7 @@ import {
 } from './temporal-drop';
 import type { TemplateDiagnostic } from './types';
 
-export {
-	type CalloutFoldMode,
-	CalloutLocalEmitter,
-	formatCalloutBlockMarkdown,
-	formatCalloutHeaderLine,
-};
+export { formatCalloutBlockMarkdown, formatCalloutHeaderLine };
 
 const ALLOWED_CALLOUT_NAMED_KEYS: ReadonlySet<string> = new Set(['fold']);
 
@@ -71,7 +66,7 @@ function parseCalloutFoldLiteral(raw: string): CalloutFoldMode | null {
 /**
  * Parses and validates `<ArgList>` for `{% callout [<TypeExpr> [, <TitleExpr>]] [, fold: "open" | "closed"] %}`.
  */
-export function parseCalloutTagArgs(
+function parseCalloutTagArgs(
 	rawArgs: string,
 	headerSpan: SourceSpan,
 	file: string | null = null,

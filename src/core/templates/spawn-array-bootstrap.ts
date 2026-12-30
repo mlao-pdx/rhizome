@@ -1,6 +1,5 @@
 import { isVacuousOccurrence, MS_PER_DAY, toMeanDurationMs } from '@core/search';
 import {
-	type AnyUncertainDrop,
 	computeSampleVariance,
 	formatUncertainSeedKey,
 	hashUncertainSeedTuple,
@@ -26,11 +25,6 @@ export type PreparedBootstrapResult =
 	| { readonly kind: 'empty' }
 	| { readonly kind: 'invalid' }
 	| { readonly kind: 'template'; readonly template: PreparedSpawnTemplate };
-
-export type EmpiricalBootstrapResult =
-	| { readonly kind: 'empty' }
-	| { readonly kind: 'invalid' }
-	| { readonly kind: 'drop'; readonly drop: AnyUncertainDrop };
 
 function buildSortedQuantilePool<T>(
 	items: readonly T[],
@@ -272,23 +266,4 @@ export function spawnDiscreteUniformFromInterval(
 	return prepareDiscreteUniformTemplate(drop, hostDocPath).instantiate(
 		seedTuple,
 	) as UncertainNumber;
-}
-
-export function spawnEmpiricalBootstrapFromArray(
-	rawItems: readonly unknown[],
-	seedTuple: UncertainSeedTuple,
-	hostDocPath: string | null,
-	timeZone: string,
-	referenceTimeMs: number,
-	language: string,
-): EmpiricalBootstrapResult {
-	const prepared = prepareEmpiricalBootstrapTemplate(
-		rawItems,
-		hostDocPath,
-		timeZone,
-		referenceTimeMs,
-		language,
-	);
-	if (prepared.kind !== 'template') return prepared;
-	return { kind: 'drop', drop: prepared.template.instantiate(seedTuple) };
 }

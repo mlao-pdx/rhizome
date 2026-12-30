@@ -18,7 +18,7 @@ const EXCLUDED_INTERNAL_KEYS: ReadonlySet<string> = new Set([
 	'prototype',
 ]);
 
-export function isAllowedUserPropertyKey(lowerKey: string): boolean {
+function isAllowedUserPropertyKey(lowerKey: string): boolean {
 	if (lowerKey.length === 0 || lowerKey.startsWith('file.')) return false;
 	if (EXCLUDED_INTERNAL_KEYS.has(lowerKey)) return false;
 	return getSystemScopeForPropertyKey(lowerKey) === undefined;
@@ -31,7 +31,7 @@ export function normalizePathPrefix(raw: string): string {
 		.trim();
 }
 
-export function basenameWithoutMd(notePath: string): string {
+function basenameWithoutMd(notePath: string): string {
 	const leaf = notePath.split('/').pop() ?? notePath;
 	return leaf.toLowerCase().endsWith('.md') ? leaf.slice(0, -3) : leaf;
 }

@@ -78,7 +78,7 @@ interface PivotRowBucket {
 	readonly cells: Map<string, PivotCellState>;
 }
 
-export function validatePivotFilterArgs(
+function validatePivotFilterArgs(
 	args: ParsedArgList,
 	_name: string,
 	createError: (message: string) => Error,

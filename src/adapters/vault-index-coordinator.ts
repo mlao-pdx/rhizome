@@ -3,6 +3,7 @@ import type RhizomePlugin from '../main';
 import { AuthoringCapabilityStore } from './codeblock-capability-store';
 import { wireDevPluginQuiescence } from './dev-plugin-quiescence';
 import { clearAllDevPendingMetadataParses, trackDevPromise } from './dev-quiescence';
+import { handleExternalSettingsSync } from './external-settings-sync';
 import type { MentionIndex } from './mention-index';
 import { NotebookNavigatorOrderAdapter } from './notebook-navigator-order-adapter';
 import {
@@ -258,7 +259,9 @@ export class VaultIndexCoordinator {
 	handleExcludedFoldersChanged(): Promise<void> {
 		return runFolderExclusionReconcile(this.eventCtx, 'plugin.handleExcludedFoldersChanged');
 	}
-
+	handleExternalSettingsChange(): Promise<void> {
+		return handleExternalSettingsSync(this.plugin, this, this.eventCtx, this.signal);
+	}
 	handleRhizomeFolderChanged(): void {
 		this.plugin.previewInputStore?.pruneOutsideTemplateFolders(
 			this.plugin.getTemplateFolderConfig(),
@@ -327,13 +330,11 @@ export class VaultIndexCoordinator {
 		this.plugin.activeQueryRoster.notifyRefreshScheduled();
 		this.refreshDebounce.schedule();
 	}
-
 	private scheduleTemplateReset(): void {
 		this.plugin.activeQueryRoster.markVaultDirty();
 		if (this.plugin.activeQueryRoster.size === 0) this.plugin.activeQueryRoster.resetAll();
 		else this.resetDebounce.schedule();
 	}
-
 	private dispose(): void {
 		this.refreshDebounce.cancel();
 		this.resetDebounce.cancel();

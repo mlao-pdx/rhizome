@@ -168,7 +168,7 @@ export function shuffleFloat64InPlace(arr: Float64Array, seed: bigint): void {
 }
 
 /** Fisher–Yates in-place shuffle of a `Uint8Array` using `SplitMix64(seed)`. */
-export function shuffleUint8InPlace(arr: Uint8Array, seed: bigint): void {
+function shuffleUint8InPlace(arr: Uint8Array, seed: bigint): void {
 	const rng = new SplitMix64(seed);
 	for (let i = arr.length - 1; i > 0; i--) {
 		const j = rng.nextInt(i + 1);
@@ -242,14 +242,14 @@ export function materializeSpecSamples(
 	return target;
 }
 
-export const SCRATCH_ARENA_SLOTS = 8;
+const SCRATCH_ARENA_SLOTS = 8;
 
 /**
  * Stack-disciplined `8`-slot `Float64Array(UNCERTAIN_SCENARIO_COUNT)` scratch arena (`~160 KB`
  * total) for zero-allocation `WHERE` predicate evaluation, falling back to ephemeral heap
  * allocation only if AST nesting depth exceeds `8`.
  */
-export class UncertainScratchArena {
+class UncertainScratchArena {
 	private readonly slots: readonly Float64Array[];
 
 	public constructor() {

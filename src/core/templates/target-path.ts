@@ -255,11 +255,7 @@ export function normalizeAndValidateTargetPath(
 	return { ok: true, path: joined };
 }
 
-export {
-	type PinnedFromPathValidationResult,
-	validateAndNormalizePinnedFromPath,
-	type ValidatePinnedFromPathOptions,
-} from './pinned-from-path';
+export { validateAndNormalizePinnedFromPath } from './pinned-from-path';
 
 /**
  * Builds the default initial `"newNote"` seed path (`<folder>/untitled.md`, or `untitled.md` at vault root)

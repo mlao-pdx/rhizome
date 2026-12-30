@@ -19,7 +19,7 @@ const BANG_PROP_REPLACE = Decoration.replace({ rhizomeKind: 'bang-prop' });
 const BANG_MARKER_REPLACE = Decoration.replace({ rhizomeKind: 'bang-marker' });
 
 /** Returns `true` when any selection range touches `[from, to]` inclusively. */
-export function selectionTouchesRange(state: EditorState, from: number, to: number): boolean {
+function selectionTouchesRange(state: EditorState, from: number, to: number): boolean {
 	const ranges = state.selection.ranges;
 	for (let i = 0; i < ranges.length; i++) {
 		const r = ranges[i]!;

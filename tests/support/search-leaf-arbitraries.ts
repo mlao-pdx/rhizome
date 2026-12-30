@@ -6,36 +6,6 @@ import {
 	type ResolvedEngineConfig,
 } from '../../src/core/search';
 
-export const unquotedIdentifierArb: fc.Arbitrary<string> = fc
-	.tuple(
-		fc.constantFrom('a', 'b', 'c', 'note', 'work', 'sprint', 'draft', 'project', 'alpha', '_x'),
-		fc.stringMatching(/^[a-zA-Z0-9_]{0,8}$/),
-	)
-	.map(([head, tail]) => `${head}${tail}`)
-	.filter(
-		(value) =>
-			![
-				'AND',
-				'OR',
-				'NOT',
-				'and',
-				'or',
-				'not',
-				'is',
-				'in',
-				'contains',
-				'overlaps',
-				'matches',
-				'search',
-				'null',
-				'nil',
-				'true',
-				'false',
-				'this',
-				'query',
-			].includes(value),
-	);
-
 export const quotedValueArb: fc.Arbitrary<string> = fc.oneof(
 	fc.string({ minLength: 1, maxLength: 16 }).filter((s) => !/[\r\n]/.test(s)),
 	fc.constantFrom(
@@ -49,7 +19,7 @@ export const quotedValueArb: fc.Arbitrary<string> = fc.oneof(
 	),
 );
 
-export const regexAtomArb: fc.Arbitrary<string> = fc.oneof(
+const regexAtomArb: fc.Arbitrary<string> = fc.oneof(
 	fc.constantFrom('note', 'sprint', 'work', '[a-z]', '[0-9]', '\\.', '\\/', '\\-'),
 	fc.stringMatching(/^[a-zA-Z0-9]{1,6}$/),
 );

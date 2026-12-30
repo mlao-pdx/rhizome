@@ -67,8 +67,9 @@ export const OUTPUT_AND_TEXT_FILTER_SEEDS: readonly FilterSeed[] = [
 	{ name: 'nowrap', signature: 'nowrap', summary: 'Replace spaces with non-breaking spaces' },
 	{
 		name: 'typography',
-		signature: 'typography [: quotes: ..., ellipsis: ..., dashes: ...]',
-		summary: 'Scanner-masked manuscript typography normalizer',
+		signature:
+			'typography [: quotes: ..., ellipsis: ..., dashes: ..., nbsp: ..., hairspace: ..., markdown: ...]',
+		summary: 'Chicago-style manuscript typography normalizer',
 		namedOptions: RHIZOME_TYPOGRAPHY_KEYS,
 		optionEnums: Object.freeze({
 			quotes: TYPOGRAPHY_QUOTES_ENUMS,
@@ -196,7 +197,7 @@ export const OUTPUT_AND_TEXT_FILTER_SEEDS: readonly FilterSeed[] = [
 	},
 	{
 		name: 'cmp',
-		signature: 'cmp [: early: <Pct>, late: <Pct>, both: <Pct>]',
+		signature: 'cmp [: early: <Pct>, late: <Pct>, both: <Pct>, strict: <Bool>]',
 		summary: 'Hydrate frozen boolean comparison breakdown',
 		namedOptions: Object.freeze(['early', 'late', 'both', 'strict']),
 		optionEnums: Object.freeze({ strict: BOOLEAN_LITERAL_ENUMS }),

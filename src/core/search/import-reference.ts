@@ -6,12 +6,12 @@ import {
 	isStrictExportPathPrefix,
 	parseExportPathString,
 } from './export-path-schema';
-import { type DecodedImportReference, decodeImportReference } from './import-reference-ast';
+import { decodeImportReference } from './import-reference-ast';
 import type { ScalarOutcome } from './scalar-expr-plan';
 import { parseTemporalExpr } from './temporal';
 import type { DateInterval, ObsidianPropertyType, ResolvedEngineConfig } from './types';
 
-export { type DecodedImportReference, decodeImportReference };
+export { decodeImportReference };
 
 export type QueryImportBinding =
 	| {

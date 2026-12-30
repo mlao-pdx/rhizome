@@ -126,7 +126,7 @@ export function docMatchesExactPhraseTokens(
  * Binary-searches sorted non-overlapping `blockSpans` (`[startOffset, endOffset)`)
  * to map a positioned inline item `[startOffset, endOffset)` to its `blockId`, or `-1`.
  */
-export function findBlockIdForUtf16Span(
+function findBlockIdForUtf16Span(
 	blockSpans: Uint32Array,
 	startOffset: number,
 	endOffset: number,
@@ -149,7 +149,7 @@ export function findBlockIdForUtf16Span(
 	return startOffset < bEnd && endOffset <= bEnd ? candidate : -1;
 }
 
-export function hierarchicalTagMatchesLower(docTag: string, lowerReq: string): boolean {
+function hierarchicalTagMatchesLower(docTag: string, lowerReq: string): boolean {
 	const lowerDoc = docTag.toLowerCase();
 	return (
 		lowerDoc === lowerReq ||
@@ -159,7 +159,7 @@ export function hierarchicalTagMatchesLower(docTag: string, lowerReq: string): b
 	);
 }
 
-export function collectDocPostings(
+function collectDocPostings(
 	maps: readonly ReadonlyTermPostingMap[],
 	docId: number,
 	allowedBlocks: ReadonlySet<number> | null,
@@ -193,7 +193,7 @@ export function collectDocPostings(
 	return raw;
 }
 
-export function intersectAnchors(a: readonly number[], b: readonly number[]): number[] {
+function intersectAnchors(a: readonly number[], b: readonly number[]): number[] {
 	const out: number[] = [];
 	let i = 0;
 	let j = 0;
@@ -213,7 +213,7 @@ export function intersectAnchors(a: readonly number[], b: readonly number[]): nu
 	return out;
 }
 
-export function shiftPostingsToAnchor(docPostings: readonly number[], delta: number): number[] {
+function shiftPostingsToAnchor(docPostings: readonly number[], delta: number): number[] {
 	const shifted: number[] = [];
 	for (let m = 0; m < docPostings.length; m++) {
 		const p = docPostings[m]!;
@@ -225,7 +225,7 @@ export function shiftPostingsToAnchor(docPostings: readonly number[], delta: num
 	return shifted;
 }
 
-export function satisfiesNearWindow(
+function satisfiesNearWindow(
 	itemSpansInBlock: ReadonlyArray<readonly PhraseSpan[]>,
 	near: number,
 ): boolean {

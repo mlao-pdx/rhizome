@@ -24,7 +24,7 @@ import { normalizeRelativeTemporalString, TemporalDrop, unwrapLiquidValue } from
 import { readContextTemporalMeta } from './temporal-liquid-extensions';
 import { PercentScalarCarrier } from './uncertain-liquid-tokens';
 
-export function plainScalarTo4VLRuntimeOperand(
+function plainScalarTo4VLRuntimeOperand(
 	val: unknown,
 	ctx?: Context,
 ): RuntimeCoercibleOperand | null {
@@ -65,7 +65,7 @@ export function plainScalarTo4VLRuntimeOperand(
 	return null;
 }
 
-export function plainScalarTo4VLValue(val: unknown, ctx?: Context): ScalarExprValue | null {
+function plainScalarTo4VLValue(val: unknown, ctx?: Context): ScalarExprValue | null {
 	if (isAnyUncertainDrop(val)) {
 		return {
 			kind: 'uncertain',
@@ -298,7 +298,7 @@ export function liquidOperandToSetIntervalShape(
 	};
 }
 
-export function liquidOperandTo4VLOutcomes(
+function liquidOperandTo4VLOutcomes(
 	val: unknown,
 	ctx?: Context,
 ): { readonly outcomes: readonly ScalarOutcome[]; readonly closedWorld: boolean } {

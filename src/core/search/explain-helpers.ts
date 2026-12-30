@@ -1,7 +1,7 @@
 import { Temporal } from '@js-temporal/polyfill';
 import type { EpistemicStateKeyword } from './epistemic-4vl';
-import { extractAstSlice, formatGraphTargetDisplay } from './explain-ast-slice';
-import { encodeDoubleQuoted, formatRhsOperandDisplay } from './linter';
+import { extractAstSlice } from './explain-ast-slice';
+import { encodeDoubleQuoted, formatScalarExprDisplay } from './linter';
 import { resolveQueryPropertyType } from './property-coercion';
 import {
 	isVirtualFileKey,
@@ -14,7 +14,7 @@ import {
 	type SourceSpan,
 } from './types';
 
-export { encodeDoubleQuoted, extractAstSlice, formatGraphTargetDisplay, formatRhsOperandDisplay };
+export { encodeDoubleQuoted, extractAstSlice, formatScalarExprDisplay };
 
 export type PropertyTypeOrigin = 'virtual' | 'configured' | 'frontmatter' | 'default';
 
@@ -90,7 +90,7 @@ export function formatLocalTimestampReference(epochMs: number, timeZone: string)
 /**
  * Formats a UTC epoch millisecond timestamp as both UTC ISO-8601 and local wall-clock in `timeZone`.
  */
-export function formatEpochTimestamp(
+function formatEpochTimestamp(
 	epochMs: number,
 	timeZone: string,
 ): { utcIso: string; localFormatted: string } {

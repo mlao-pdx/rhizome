@@ -9,8 +9,6 @@ import {
 	computeCoreDigest,
 	computeCoreDigestFromResolvedProperties,
 	computeLocationsDigest,
-	type CoreDigestInput,
-	type CoreDigestResolvedInput,
 } from './stage0-digest-hashers';
 import {
 	EMPTY_FROZEN_ARRAY,
@@ -26,13 +24,7 @@ import {
 	type TagSource,
 } from './types';
 
-export {
-	computeCoreDigest,
-	computeCoreDigestFromResolvedProperties,
-	computeLocationsDigest,
-	type CoreDigestInput,
-	type CoreDigestResolvedInput,
-};
+export { computeCoreDigest, computeCoreDigestFromResolvedProperties, computeLocationsDigest };
 
 export const EMPTY_FROZEN_LOCATIONS: NormalizedLocations = Object.freeze({
 	aliases: EMPTY_FROZEN_ARRAY,

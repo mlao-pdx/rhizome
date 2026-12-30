@@ -12,8 +12,6 @@ import {
 import type { CalendarShiftMemo } from './temporal-shift';
 import type { NormalizedDocument } from './types';
 
-export { findSingleOccurrenceValue };
-
 export function evalFastNumericInto(
 	expr: CompiledScalarExpr,
 	doc: NormalizedDocument,

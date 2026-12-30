@@ -32,22 +32,8 @@ export interface MountedCapabilityPillHandle {
 }
 
 function dispatchTopRightLayoutRefresh(hoverHost: HTMLElement): void {
-	const dispatchFn = (hoverHost as { dispatchEvent?: (evt: unknown) => unknown }).dispatchEvent;
-	if (typeof dispatchFn !== 'function') return;
-	try {
-		if (typeof CustomEvent === 'function') {
-			dispatchFn.call(hoverHost, new CustomEvent(RHIZOME_TOP_RIGHT_LAYOUT_EVENT));
-			return;
-		}
-	} catch {
-		// Fall back to MockElement (type, init) signature in unit tests
-	}
-	try {
-		(hoverHost as unknown as { dispatchEvent: (t: string) => void }).dispatchEvent(
-			RHIZOME_TOP_RIGHT_LAYOUT_EVENT,
-		);
-	} catch {
-		// Ignore unsupported synthetic event dispatch
+	if (typeof CustomEvent === 'function') {
+		hoverHost.dispatchEvent(new CustomEvent(RHIZOME_TOP_RIGHT_LAYOUT_EVENT));
 	}
 }
 
@@ -190,7 +176,7 @@ export function appendLivePreviewEmbedCapabilityPill(
  * Resolves and mounts the collapsed Live Preview capability pill for a rendered `rhizome` or
  * `rhizome-sample` codeblock via `ctx.getSectionInfo(containerEl)`.
  */
-export function mountResolvedLivePreviewEmbedCapabilityPill(params: {
+function mountResolvedLivePreviewEmbedCapabilityPill(params: {
 	readonly containerEl: HTMLElement;
 	readonly renderChild: MarkdownRenderChild;
 	readonly ctx: MarkdownPostProcessorContext;
@@ -269,7 +255,7 @@ export function createMountedCapabilityPillSyncer(
 	return remount;
 }
 
-export function mountLivePreviewEmbedCapabilityPillForBlock(
+function mountLivePreviewEmbedCapabilityPillForBlock(
 	plugin: RhizomePlugin,
 	containerEl: HTMLElement,
 	outerChild: MarkdownRenderChild,

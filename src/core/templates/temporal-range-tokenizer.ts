@@ -36,7 +36,7 @@ export function parseFiniteRangeNumber(val: unknown): number | null {
 	return null;
 }
 
-export function coerceNonNumericEndpointToTemporalDrop(
+function coerceNonNumericEndpointToTemporalDrop(
 	val: unknown,
 	timeZone: string,
 	referenceTimeMs: number,
@@ -64,7 +64,7 @@ export function coerceNonNumericEndpointToTemporalDrop(
  * - Safe-integer numeric variables or non-4-digit integer literals (e.g. `file.created..today`,
  *   including `0`) are interpreted as epoch milliseconds at `'minute'` display grain.
  */
-export function coerceNumericEndpointToTemporalDrop(
+function coerceNumericEndpointToTemporalDrop(
 	num: number,
 	rawExpr: string,
 	isNumberLiteral: boolean,

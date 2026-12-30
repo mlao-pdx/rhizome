@@ -6,27 +6,15 @@ import {
 	formatCanonicalTargetPath,
 	humanizeTargetPathLabel,
 	type InteractiveInputPort,
-	isPromptFieldType,
 	PROMPT_FIELD_TYPES,
 	type PromptFieldDescriptor,
 	type PromptFieldType,
-	type PromptModalResult,
 	type PromptScalarValue,
-	type SuggestMultipleResult,
 	type SuggestRequestDescriptor,
-	type SuggestSingleResult,
 } from '@ports/interactive-input-port';
 import type { TemplateImportSnapshot } from './export-conflict-sentinel';
 import type { NormalizedTargetMode } from './target-mode-options';
-import type {
-	ClaimIfMissingResult,
-	InspectVaultPathFn,
-	OccupyExactResult,
-	TargetClaimDiagnosticSite,
-	TargetPathClaimPort,
-	VaultPathEntryKind,
-	VaultPathInspection,
-} from './target-path';
+import type { InspectVaultPathFn, TargetPathClaimPort, VaultPathInspection } from './target-path';
 import type { TemplateInputState } from './template-input-state';
 import {
 	isNewNoteDefaultFolderRung,
@@ -41,7 +29,6 @@ import {
 	GROUP_BY_BUCKET_SYMBOL,
 	isRawNormalizedDocument,
 	NULL_MATCH_PROTO,
-	type ProjectedFileInfo,
 	projectVaultQueryMatch,
 	type VaultQueryMatch,
 } from './vault-query-match';
@@ -58,7 +45,6 @@ export {
 	GROUP_BY_BUCKET_SYMBOL,
 	humanizeTargetPathLabel,
 	isNewNoteDefaultFolderRung,
-	isPromptFieldType,
 	isRawNormalizedDocument,
 	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
 	NULL_MATCH_PROTO,
@@ -70,14 +56,10 @@ export type {
 	IconPort,
 	InteractiveInputPort,
 	NewNoteDefaultFolderRung,
-	ProjectedFileInfo,
 	PromptFieldDescriptor,
 	PromptFieldType,
-	PromptModalResult,
 	PromptScalarValue,
-	SuggestMultipleResult,
 	SuggestRequestDescriptor,
-	SuggestSingleResult,
 	TaskBlockIndexPort,
 	TemplateFolderLadder,
 	TemplateImportSnapshot,
@@ -142,15 +124,7 @@ export interface CursorSelectionRange {
 	readonly head: number;
 }
 
-export type {
-	ClaimIfMissingResult,
-	InspectVaultPathFn,
-	OccupyExactResult,
-	TargetClaimDiagnosticSite,
-	TargetPathClaimPort,
-	VaultPathEntryKind,
-	VaultPathInspection,
-};
+export type { InspectVaultPathFn, TargetPathClaimPort, VaultPathInspection };
 
 /**
  * Options passed to `TemplateExecutionCallbacks.runQueries` when evaluating deferred `@this.*`

@@ -32,7 +32,7 @@ function clampNonNegativeInt(value: number): number {
 /**
  * Formats a Markdown UTF-16 character length as a concise human-readable `KB` or `MB` string.
  */
-export function formatHumanMarkdownSize(chars: number): string {
+function formatHumanMarkdownSize(chars: number): string {
 	const safeChars = clampNonNegativeInt(chars);
 	if (safeChars >= BYTES_PER_MIB) {
 		return `${(safeChars / BYTES_PER_MIB).toFixed(1)} MB`;

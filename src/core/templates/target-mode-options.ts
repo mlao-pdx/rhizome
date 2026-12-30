@@ -39,7 +39,7 @@ function failOpt(
 }
 
 /** Validates and normalizes the `mode:` argument on `{% target %}`. */
-export function normalizeTargetModeValue(
+function normalizeTargetModeValue(
 	rawMode: unknown,
 	span: SourceSpan,
 	file: string | null = null,
@@ -140,7 +140,7 @@ export function normalizeTargetModeValue(
 }
 
 /** Validates and normalizes `marker:` into case-insensitively deduplicated labels (`labels[0]` is `<primaryLabel>`). */
-export function normalizeTargetMarkerValue(
+function normalizeTargetMarkerValue(
 	rawMarker: unknown,
 	span: SourceSpan,
 	file: string | null = null,

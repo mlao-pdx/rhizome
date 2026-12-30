@@ -17,7 +17,7 @@ const renderLimitPauseStates = new WeakMap<object, RenderLimitPauseState>();
  * Reads a monotonic millisecond timestamp matching LiquidJS's internal `getPerformance().now()`
  * clock source, falling back to `Date.now()` if `performance.now` is unavailable.
  */
-export function readMonotonicNowMs(): number {
+function readMonotonicNowMs(): number {
 	if (
 		typeof performance === 'object' &&
 		performance !== null &&

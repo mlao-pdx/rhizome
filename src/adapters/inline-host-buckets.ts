@@ -120,9 +120,9 @@ export function evaluateAndFireBucketChanges(
 	}
 }
 
-export function dispatchProseChangedToBuckets<TMemo>(
+export function dispatchProseChangedToBuckets(
 	bucketsByPath: Map<string, PathSubscriberBucket>,
-	memoByPath: Map<string, TMemo>,
+	memoByPath: { delete(key: string): boolean },
 	changedPaths: string | ReadonlySet<string> | undefined,
 	checkBucket: (path: string, bucket: PathSubscriberBucket) => void,
 ): void {

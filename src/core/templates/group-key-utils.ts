@@ -21,7 +21,7 @@ const GROUP_BY_BUCKET_CORE_KEYS: ReadonlySet<string> = new Set(['name', 'items',
 const TEMPORAL_START_CHAR_RE = /^[0-9@tTyYlLnN+-]/;
 export const BARE_UNSIGNED_YEAR_RE = /^\d{4}$/;
 
-export function throwUncertainCategoricalKeyError(filterLabel: string): never {
+function throwUncertainCategoricalKeyError(filterLabel: string): never {
 	const err = new Error(
 		`Uncertain value cannot be used as a discrete key in '${filterLabel}'.`,
 	) as Error & { hint?: string };

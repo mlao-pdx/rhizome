@@ -126,50 +126,6 @@ export function applyMockEditorOffsets(
 }
 
 /**
- * Replaces the active selection in `editor` with `markdown` and places `cursorSelections`
- * in a single atomic CodeMirror 6 transaction when `cursorSelections.length > 0`.
- */
-export function replaceEditorSelectionWithCursors(
-	editor: Editor,
-	markdown: string,
-	cursorSelections: readonly CursorSelectionRange[],
-): void {
-	if (cursorSelections.length === 0) {
-		editor.replaceSelection(markdown);
-		return;
-	}
-	const cm = getCmEditorView(editor);
-	if (cm !== null) {
-		const { from, to } = cm.state.selection.main;
-		const nextDocLen = cm.state.doc.length - (to - from) + markdown.length;
-		const shifted = cursorSelections.map((r) => ({
-			anchor: from + r.anchor,
-			head: from + r.head,
-		}));
-		const selection = buildCmEditorSelection(cm, shifted, nextDocLen);
-		cm.dispatch({
-			changes: { from, to, insert: markdown },
-			selection,
-			scrollIntoView: true,
-			userEvent: 'input',
-		});
-		return;
-	}
-
-	const startOffset = editor.posToOffset(editor.getCursor('from'));
-	editor.replaceSelection(markdown);
-	const postText = editor.getValue();
-	applyMockEditorOffsets(
-		editor,
-		postText,
-		cursorSelections.map((r) => ({
-			anchor: startOffset + r.anchor,
-			head: startOffset + r.head,
-		})),
-	);
-}
-
-/**
  * Syncs any post-`processFrontMatter` YAML prefix into `leaf`'s Markdown editor without
  * overwriting unsaved body edits, then dispatches `bodyCursorSelections` (or `defaultCaretBodyOffset`).
  */

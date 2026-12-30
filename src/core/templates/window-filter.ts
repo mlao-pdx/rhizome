@@ -27,7 +27,6 @@ export {
 	forwardWindowNeighbors,
 	getWindowNeighbors,
 	getWindowNeighborsFromCollection,
-	NULL_WINDOW_NEIGHBORS,
 	type WindowNeighbors,
 } from './window-neighbors';
 

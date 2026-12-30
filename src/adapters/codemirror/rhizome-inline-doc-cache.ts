@@ -12,7 +12,7 @@ import { type ClassifiedMarkdownLine, classifyMarkdownLines } from './rhizome-ma
  * Returns `true` when every `%` in `comment`'s closing `%`-run beyond `comment.to` is accounted
  * for by immediately contiguous paired inline comments in `commentByFrom` (rather than a stray `%`).
  */
-export function isCloserPercentRunBalancedByAdjacentComments(
+function isCloserPercentRunBalancedByAdjacentComments(
 	comment: ScannedInlineComment,
 	commentByFrom: ReadonlyMap<number, ScannedInlineComment>,
 ): boolean {

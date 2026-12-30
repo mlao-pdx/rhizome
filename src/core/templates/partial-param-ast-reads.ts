@@ -23,7 +23,7 @@ export function createUniquePathBag(): UniquePathBag {
 	return { list: [], keys: new Set() };
 }
 
-export function pathSegmentsEqual(a: readonly string[], b: readonly string[]): boolean {
+function pathSegmentsEqual(a: readonly string[], b: readonly string[]): boolean {
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) {
 		if (a[i] !== b[i]) return false;
@@ -48,10 +48,7 @@ export function addUniquePath(bag: UniquePathBag, segs: readonly string[]): void
 	}
 }
 
-export function isExternalParamPath(
-	segs: readonly string[],
-	boundLocals: ReadonlySet<string>,
-): boolean {
+function isExternalParamPath(segs: readonly string[], boundLocals: ReadonlySet<string>): boolean {
 	if (segs.length === 0) return false;
 	const root = segs[0]!;
 	if (root.startsWith('@') || NON_PARAM_ROOTS.has(root)) return false;

@@ -26,14 +26,9 @@ import {
 } from './rhizome-identifier-tokenizer';
 import {
 	assertWritableUserIdentifier,
-	createItemScopeRecord,
-	evalExprOuterGenerator,
 	evalExprOuterSync,
 	evalExprWithItem4VLSync,
-	evalExprWithItemGenerator,
 	evalExprWithItemSync,
-	isAtPrefixedIdentifier,
-	RESERVED_UNQUOTED_KEYWORDS,
 	UNSAFE_PROTOTYPE_KEYS,
 } from './rhizome-item-eval';
 import { isRawNormalizedDocument, NULL_MATCH_PROTO } from './types';
@@ -46,16 +41,11 @@ import {
 
 export {
 	assertWritableUserIdentifier,
-	createItemScopeRecord,
-	evalExprOuterGenerator,
 	evalExprOuterSync,
 	evalExprWithItem4VLSync,
-	evalExprWithItemGenerator,
 	evalExprWithItemSync,
 	hoistIdentifierTokenConstructor,
-	isAtPrefixedIdentifier,
 	readRhizomeIdentifier,
-	RESERVED_UNQUOTED_KEYWORDS,
 	UNSAFE_PROTOTYPE_KEYS,
 };
 

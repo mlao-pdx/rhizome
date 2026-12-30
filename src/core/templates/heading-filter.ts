@@ -35,7 +35,7 @@ import {
 	unwrapLiquidValue,
 } from './temporal-drop';
 
-export { parseHeadingTagArgs, registerHeadingTag } from './heading-tag';
+export { registerHeadingTag } from './heading-tag';
 
 /**
  * Valid level specifier for `{% heading ... %}` and `| heading: level: ...`: an integer `1..6`

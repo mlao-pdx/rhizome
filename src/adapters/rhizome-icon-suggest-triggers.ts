@@ -27,7 +27,7 @@ const FAST_LINE_PREFILTER_RE = /`ic|\bicon\b|\bcolor\s*:/;
 const PROSE_TRIGGER_SUFFIX_RE = /`(?:ic|ico|icon(?:[ \t]+([a-zA-Z0-9_ -]*))?)$/;
 const EXPR_START_ICON_RE = /(?:^|[^a-zA-Z0-9_@.-])(icon(?:[ \t]+([a-zA-Z0-9_ -]*))?)$/;
 
-export function stripLucideQueryPrefix(raw: string): string {
+function stripLucideQueryPrefix(raw: string): string {
 	const trimmed = raw.trim();
 	return trimmed.toLowerCase().startsWith('lucide-') ? trimmed.slice(7).trimStart() : trimmed;
 }

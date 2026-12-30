@@ -1,9 +1,8 @@
-import type { ExtractedTaskInput } from '../scanner/task-extractor';
 import { extractExtensionFromPath, extractFileNameFromPath } from './origin-resolver';
 import { MAX_SAFE_EPOCH_MS } from './temporal';
 import type { NormalizedFileInfo, ObsidianPosInput } from './types';
 
-export type { ExtractedTaskInput, ObsidianPosInput };
+export type { ObsidianPosInput };
 
 const internalFileEpochMsMap = new WeakMap<
 	NormalizedFileInfo,
@@ -40,12 +39,6 @@ export interface NormalizedFileInfoFields {
 	readonly created: string;
 	readonly modified: string;
 	readonly size: number;
-}
-
-export interface ObsidianLocInput {
-	readonly line: number;
-	readonly col: number;
-	readonly offset: number;
 }
 
 export interface ObsidianFileInput {

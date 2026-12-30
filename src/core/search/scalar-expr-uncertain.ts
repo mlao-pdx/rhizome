@@ -17,20 +17,8 @@ import {
 } from '../uncertain/where-prefilter';
 import { coerceOutcomeValueToInterval, coerceOutcomeValueToNumber } from './scalar-expr-combine';
 import type { ScalarExprValue } from './scalar-expr-plan-types';
-import {
-	ensureUncertainDrop,
-	evalUncertainBinaryPair,
-	evalUncertainRangePair,
-} from './scalar-expr-uncertain-ops';
-import { buildUncertainSpecFromEvaluatedEndpoints } from './scalar-expr-uncertain-spec-builder';
+import { ensureUncertainDrop } from './scalar-expr-uncertain-ops';
 import type { TemporalCoercionContext } from './target-coercion';
-
-export {
-	buildUncertainSpecFromEvaluatedEndpoints,
-	ensureUncertainDrop,
-	evalUncertainBinaryPair,
-	evalUncertainRangePair,
-};
 
 export function evaluateUncertainPairProbability(
 	op: UncertainCompareBaseOp,

@@ -87,7 +87,7 @@ registerFilterPass1Validator('drivers', (args, _name, err) => {
  * returning a composable `DriverRow[]` array that renders as a Tornado / Decision-Flip card on direct
  * reactive emission and a GFM Markdown table with `[[Note|prop]]` WikiLinks on one-time emission.
  */
-export const driversFilter = markStructuredEagerFilter(function driversFilterImpl(
+const driversFilter = markStructuredEagerFilter(function driversFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,

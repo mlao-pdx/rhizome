@@ -35,7 +35,7 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 				name,
 				basename: dot !== -1 ? name.slice(0, dot) : name,
 				extension: dot !== -1 ? name.slice(dot + 1) : '',
-				parent: { path: 'Notes' },
+				parent: { path: path.includes('/') ? 'Notes' : '' },
 				stat: { ctime: REF_MS, mtime: REF_MS, size: 128 },
 			},
 			{ frontmatter },
@@ -276,5 +276,27 @@ describe('Template Engine Parity: nil Retirement, .(Classifier), and 4VL Predica
 		});
 		expect(evictedRes.ok).toBe(true);
 		expect(evictedRes.markdown).toBe('Ring');
+	});
+
+	it('maintains exact Query/Template 4VL parity on matches / ?matches across closed-world null fields, empty strings, and invalid runtime values', async () => {
+		const rootNote = makeMatch('Root.md', {}, ['todo']);
+		const tpl = [
+			'{%- query q -%}{%- endquery -%}',
+			'{%- assign (query.q | map: tasks | flatten) as allTasks -%}',
+			// 1. ClosedWorldValueCarrier with present key === null (task.recurrence === null): ?matches is TRUE (nullable vacuous), matches is VACUOUS (excluded in where)
+			'{{ allTasks | where: (recurrence ?matches /^every/) | size }},',
+			'{{ allTasks | where: (recurrence matches /^every/) | size }},',
+			// 2. ClosedWorldValueCarrier empty string file.parent === "" at vault root: matches /^$/ is FALSE (empty string is not a text value match, matching Query)
+			'{{ query.q | where: (file.parent matches /^$/) | size }},',
+			'{{ query.q | where: (file.parent ?matches /^Notes/) | size }}',
+		].join('');
+
+		const res = await renderRhizomeTemplate(tpl, {
+			runQueries: async () => ({ q: [rootNote] }),
+			runtimeContext: { resolvedConfig: config, referenceTimeMs: REF_MS, timeZone: 'UTC' },
+		});
+		expect(res.diagnostics).toEqual([]);
+		expect(res.ok).toBe(true);
+		expect(res.markdown).toBe('1,0,0,0');
 	});
 });

@@ -83,7 +83,6 @@ export default class RhizomePlugin extends Plugin {
 		this.unloadAbortController = unloadAbortController;
 		this.register(() => unloadAbortController.abort());
 		this.settings = { ...DEFAULT_SETTINGS };
-
 		this.loggerAdapter = new ObsidianLoggerAdapter(
 			this.app,
 			() => this.settings,
@@ -93,7 +92,6 @@ export default class RhizomePlugin extends Plugin {
 		this.propertyTypeStore = new VaultPropertyTypeStore(this.app, this.loggerAdapter);
 		const bootTypesLoad = this.propertyTypeStore.ensureFresh();
 		if (__DEV__) void trackDevPromise(this.app, bootTypesLoad, 'startup.propertyTypes');
-
 		this.dataStore = new PluginDataStore(
 			() => this.loadData(),
 			(data) => this.saveData(data),
@@ -167,7 +165,6 @@ export default class RhizomePlugin extends Plugin {
 			this.disposeLoggerOnUnload();
 		});
 		this.indexCoordinator.register(unloadAbortController.signal);
-
 		registerRhizomeSurfaceHandlers(this, {
 			isIgnored,
 			unloadSignal: unloadAbortController.signal,
@@ -186,7 +183,6 @@ export default class RhizomePlugin extends Plugin {
 			}
 		});
 	}
-
 	waitForVaultReady(signal?: AbortSignal): Promise<void> {
 		return this.indexCoordinator.waitForVaultReady(signal);
 	}
@@ -208,6 +204,9 @@ export default class RhizomePlugin extends Plugin {
 	async saveSettings() {
 		await this.dataStore.saveSettings(this.settings);
 	}
+	override onExternalSettingsChange(): Promise<void> {
+		return this.indexCoordinator?.handleExternalSettingsChange() ?? Promise.resolve();
+	}
 	isPathIgnoredForIndexing(path: unknown): boolean {
 		return this.indexCoordinator.isPathIgnoredForIndexing(path);
 	}
@@ -226,7 +225,6 @@ export default class RhizomePlugin extends Plugin {
 	getTemplateFolderConfig(): TemplateFolderConfig {
 		return { rhizomeFolder: this.settings.rhizomeFolder, configDir: this.app.vault.configDir };
 	}
-
 	async query(
 		queries: Readonly<Record<string, string>> = {},
 		options?: VaultQueryOptions,

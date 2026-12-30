@@ -53,7 +53,7 @@ export function lowerArrayLiteralCst(
 	};
 }
 
-export function lowerRangeAtomCst(
+function lowerRangeAtomCst(
 	rangeNode: CstNode,
 	role: SubjectUsageRole,
 	ctx: ScalarLoweringContext,
@@ -95,7 +95,7 @@ export function lowerRangeAtomCst(
 	};
 }
 
-export function lowerMultiplicativeExprCst(
+function lowerMultiplicativeExprCst(
 	mulNode: CstNode,
 	role: SubjectUsageRole,
 	ctx: ScalarLoweringContext,

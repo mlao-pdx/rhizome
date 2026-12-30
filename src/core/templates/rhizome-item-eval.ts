@@ -34,14 +34,7 @@ export const UNSAFE_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
 /**
  * Reserved language keywords that cannot be bound as unquoted user variable or target names.
  */
-export const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = RESERVED_TARGET_ROOT_KEYWORDS;
-
-/**
- * Returns `true` when `name` starts with Rhizome's read-only `'@'` runtime prefix.
- */
-export function isAtPrefixedIdentifier(name: string): boolean {
-	return name.startsWith('@');
-}
+const RESERVED_UNQUOTED_KEYWORDS: ReadonlySet<string> = RESERVED_TARGET_ROOT_KEYWORDS;
 
 /**
  * Validates that `name` is a legal writable user identifier (for `assign`, `capture`, `for` item
@@ -76,7 +69,7 @@ function isPlainItemRecord(val: unknown): val is Record<string, unknown> {
 /**
  * Builds a `null`-prototype scope frame for evaluating a collection filter expression against `item`.
  */
-export function createItemScopeRecord(
+function createItemScopeRecord(
 	item: unknown,
 	neighbors?: WindowNeighbors,
 ): Record<string, unknown> {
@@ -205,22 +198,6 @@ export function evalExprWithItemSync(
 	}
 }
 
-/** Generator evaluation of `exprToken` with `item` pushed onto `ctx`. */
-export function* evalExprWithItemGenerator(
-	exprToken: ValueToken,
-	ctx: Context,
-	item: unknown,
-	neighbors?: WindowNeighbors,
-): Generator<unknown, unknown, unknown> {
-	ctx.push(createItemScopeRecord(item, neighbors));
-	try {
-		const raw: unknown = yield evalToken(exprToken, ctx, true);
-		return unwrapNonTemporalDrop(raw);
-	} finally {
-		ctx.pop();
-	}
-}
-
 /** Synchronous evaluation of `exprToken` in the outer `ctx`. */
 export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient = true): unknown {
 	const raw: unknown = resolveSyncValueNoPromise(
@@ -228,14 +205,4 @@ export function evalExprOuterSync(exprToken: ValueToken, ctx: Context, lenient =
 		SYNC_OPTION_ASYNC_ERROR_MSG,
 	);
 	return resolveSyncValueNoPromise(unwrapNonTemporalDrop(raw), SYNC_OPTION_ASYNC_ERROR_MSG);
-}
-
-/** Generator evaluation of `exprToken` in the outer `ctx`. */
-export function* evalExprOuterGenerator(
-	exprToken: ValueToken,
-	ctx: Context,
-	lenient = true,
-): Generator<unknown, unknown, unknown> {
-	const raw: unknown = yield evalToken(exprToken, ctx, lenient);
-	return unwrapNonTemporalDrop(raw);
 }

@@ -10,12 +10,7 @@ import {
 } from './uncertain-sketch-base64';
 import type { UncertainTemporalGrain } from './uncertain-spec';
 
-export {
-	decodeBase64Bytes32,
-	encodeBase64Bytes32,
-	UNCERTAIN_SKETCH_BASE64_LENGTH,
-	UNCERTAIN_SKETCH_BYTE_LENGTH,
-};
+export { decodeBase64Bytes32, UNCERTAIN_SKETCH_BASE64_LENGTH, UNCERTAIN_SKETCH_BYTE_LENGTH };
 
 export interface DecodedUncertainSketch {
 	readonly min: number;

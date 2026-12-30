@@ -62,7 +62,7 @@ export function isProseFieldName(name: string): name is ProseFieldName {
 	return Object.prototype.hasOwnProperty.call(PROSE_FIELD_TYPES, name);
 }
 
-export const FILE_TO_PROSE_FIELD_HINTS: Readonly<Record<string, ProseFieldName>> = Object.freeze({
+const FILE_TO_PROSE_FIELD_HINTS: Readonly<Record<string, ProseFieldName>> = Object.freeze({
 	words: 'words',
 	wordcount: 'words',
 	sentences: 'sentences',
@@ -87,7 +87,7 @@ export const FILE_LEGACY_FIELD_HINTS: Readonly<Record<string, FileScalarFieldNam
 	},
 );
 
-export const TASKS_LEGACY_FIELD_HINTS: Readonly<
+const TASKS_LEGACY_FIELD_HINTS: Readonly<
 	Record<string, { readonly dotted: string; readonly correlated: string }>
 > = Object.freeze({
 	scheduled: {
@@ -181,7 +181,7 @@ const HEADINGS_FIELDS = Object.freeze({
 	origin: { name: 'origin', propertyType: 'text', nullable: false, isArray: false },
 } satisfies Record<keyof NormalizedHeading, CollectionSubfieldMeta>);
 
-export const TASKS_FIELDS = Object.freeze({
+const TASKS_FIELDS = Object.freeze({
 	text: { name: 'text', propertyType: 'text', nullable: false, isArray: false },
 	status: { name: 'status', propertyType: 'text', nullable: false, isArray: false },
 	symbol: { name: 'symbol', propertyType: 'text', nullable: false, isArray: false },

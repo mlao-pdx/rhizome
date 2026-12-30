@@ -336,7 +336,5 @@ export function processProseTerm(
 export {
 	parseSearchQueryPhrase,
 	tokenizeMentionSurface,
-	type ParsedSearchPhraseResult,
 	type ParsedSearchPhraseToken,
-	type SearchPhraseDiagnostic,
 } from './prose-phrase-tokenizer';

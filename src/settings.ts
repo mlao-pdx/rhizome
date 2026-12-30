@@ -6,8 +6,6 @@ import {
 } from 'obsidian';
 import {
 	DEFAULT_RHIZOME_FOLDER,
-	isNewNoteDefaultFolderRung,
-	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
 	type NewNoteDefaultFolderRung,
 	type TemplateFolderMapping,
 	validateRhizomeFolderPath,
@@ -22,12 +20,7 @@ import {
 } from './ui/excluded-folders-setting';
 import { buildTemplateMappingsSettingItems } from './ui/template-mappings-setting';
 
-export {
-	DiagnosticsLoggingModal,
-	isNewNoteDefaultFolderRung,
-	NEW_NOTE_DEFAULT_FOLDER_RUNGS,
-	type NewNoteDefaultFolderRung,
-};
+export { DiagnosticsLoggingModal, type NewNoteDefaultFolderRung };
 
 export interface RhizomeSettings {
 	/** Vault-relative root folder owning `/templates`, `/partials`, `/layouts`, and `/logs`. */

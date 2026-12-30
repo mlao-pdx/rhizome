@@ -1,0 +1,37 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main.ts",
+    "scripts/*.{mjs,d.mts}",
+    "tests/obsidian/probes/**/*.ts",
+    "tests/obsidian/steps/**/*.ts"
+  ],
+  "project": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "eslint-rules/**/*.ts",
+    "scripts/**/*.{mjs,d.mts}",
+    "types/**/*.d.ts"
+  ],
+  "vitest": {
+    "config": ["vitest.config.ts", "vitest.properties.config.ts", "vitest.obsidian.config.ts"]
+  },
+  "ignoreExportsUsedInFile": {
+    "interface": true,
+    "type": true
+  },
+  "ignoreBinaries": ["obsidian", "caffeinate"],
+  "rules": {
+    "files": "error",
+    "dependencies": "error",
+    "unlisted": "error",
+    "binaries": "error",
+    "unresolved": "error",
+    "exports": "error",
+    "types": "error",
+    "duplicates": "error",
+    "enumMembers": "warn",
+    "nsExports": "off",
+    "nsTypes": "off"
+  }
+}

@@ -15,15 +15,10 @@ import {
 } from './codeblock-contract-mirror';
 import { isDoNotIndexFile } from './template-session';
 
-export type { ResolvedDocumentBlockCapabilityEntry };
-
-/**
- * Maintains an always-warm synchronous in-memory mirror of `.md` files inside
- * `<rhizomeFolder>/{partials,layouts}` so CodeMirror 6 fence decorations, call-site lints, and
- * collapsed Live Preview embeds can evaluate partial/layout metadata without disk I/O on keystrokes.
- */
+/** Synchronous in-memory mirror of `<rhizomeFolder>/{partials,layouts}` for zero-IO CM6 analysis. */
 export class AuthoringCapabilityStore {
 	private readonly fileTexts = new Map<string, string>();
+	private readonly pathMutationToken = new BoundedLruMap<string, number>(256);
 	private readonly docPlanCache = new BoundedLruMap<
 		string,
 		readonly ResolvedDocumentBlockCapabilityEntry[]
@@ -31,6 +26,8 @@ export class AuthoringCapabilityStore {
 	private readonly contractCache = new BoundedLruMap<string, TargetContractLookupResult>(256);
 	private readonly embedListeners = new Set<(targetHostPath: string | null) => void>();
 	private fileRevision = 0;
+	private storeGeneration = 0;
+	private nextPathToken = 1;
 
 	constructor(
 		private readonly app: App,
@@ -104,16 +101,24 @@ export class AuthoringCapabilityStore {
 	}
 
 	async hydrateAll(signal?: AbortSignal): Promise<void> {
+		const gen = this.storeGeneration;
 		const files = this.app.vault
 			.getMarkdownFiles()
 			.filter((file) => this.isPartialOrLayoutFile(file.path));
 		let changed = false;
 		for (const file of files) {
-			if (signal?.aborted) return;
+			if (signal?.aborted || gen !== this.storeGeneration) return;
+			const norm = normalizePath(file.path);
+			const pathTokBefore = this.pathMutationToken.get(norm);
 			try {
 				const text = await this.app.vault.cachedRead(file);
-				if (signal?.aborted) return;
-				const norm = normalizePath(file.path);
+				if (
+					signal?.aborted ||
+					gen !== this.storeGeneration ||
+					this.pathMutationToken.get(norm) !== pathTokBefore
+				) {
+					continue;
+				}
 				if (this.fileTexts.get(norm) !== text) {
 					this.fileTexts.set(norm, text);
 					changed = true;
@@ -129,17 +134,19 @@ export class AuthoringCapabilityStore {
 		const norm = normalizePath(file.path);
 		if (!this.isPartialOrLayoutFile(norm)) {
 			if (this.fileTexts.delete(norm)) {
+				this.pathMutationToken.set(norm, this.nextPathToken++);
 				this.bumpRevision();
 			} else if (
 				resolveCodeBlockAuthoringFolderKind(norm, this.getFolderConfig()) === 'template'
 			) {
 				this.docPlanCache.clear();
-				for (const listener of [...this.embedListeners]) {
-					listener(norm);
-				}
+				for (const listener of [...this.embedListeners]) listener(norm);
 			}
 			return;
 		}
+		const token = this.nextPathToken++;
+		this.pathMutationToken.set(norm, token);
+		const gen = this.storeGeneration;
 		if (typeof data === 'string') {
 			if (this.fileTexts.get(norm) !== data) {
 				this.fileTexts.set(norm, data);
@@ -150,7 +157,13 @@ export class AuthoringCapabilityStore {
 		void this.app.vault
 			.cachedRead(file)
 			.then((text) => {
-				if (!this.isPartialOrLayoutFile(norm)) return;
+				if (
+					gen !== this.storeGeneration ||
+					this.pathMutationToken.get(norm) !== token ||
+					!this.isPartialOrLayoutFile(norm)
+				) {
+					return;
+				}
 				if (this.fileTexts.get(norm) !== text) {
 					this.fileTexts.set(norm, text);
 					this.bumpRevision();
@@ -160,7 +173,11 @@ export class AuthoringCapabilityStore {
 	}
 
 	deleteFile(path: string): void {
-		if (this.fileTexts.delete(normalizePath(path))) {
+		const norm = normalizePath(path);
+		if (this.isPartialOrLayoutFile(norm) || this.fileTexts.has(norm)) {
+			this.pathMutationToken.set(norm, this.nextPathToken++);
+		}
+		if (this.fileTexts.delete(norm)) {
 			this.bumpRevision();
 		}
 	}
@@ -168,6 +185,12 @@ export class AuthoringCapabilityStore {
 	renameFile(oldPath: string, newPath: string, file?: unknown): void {
 		const normOld = normalizePath(oldPath);
 		const normNew = normalizePath(newPath);
+		if (this.isPartialOrLayoutFile(normOld) || this.fileTexts.has(normOld)) {
+			this.pathMutationToken.set(normOld, this.nextPathToken++);
+		}
+		if (this.isPartialOrLayoutFile(normNew)) {
+			this.pathMutationToken.set(normNew, this.nextPathToken++);
+		}
 		let changed = false;
 
 		const oldContent = this.fileTexts.get(normOld);
@@ -185,9 +208,11 @@ export class AuthoringCapabilityStore {
 		for (const [key, val] of [...this.fileTexts.entries()]) {
 			if (key.startsWith(`${normOld}/`)) {
 				this.fileTexts.delete(key);
+				this.pathMutationToken.set(key, this.nextPathToken++);
 				changed = true;
 				const relocated = `${normNew}${key.slice(normOld.length)}`;
 				if (this.isPartialOrLayoutFile(relocated)) {
+					this.pathMutationToken.set(relocated, this.nextPathToken++);
 					this.fileTexts.set(relocated, val);
 				}
 			}
@@ -196,13 +221,17 @@ export class AuthoringCapabilityStore {
 	}
 
 	handleFolderConfigChanged(signal?: AbortSignal): void {
+		this.storeGeneration++;
 		this.fileTexts.clear();
+		this.pathMutationToken.clear();
 		this.bumpRevision();
 		void this.hydrateAll(signal);
 	}
 
 	clear(): void {
+		this.storeGeneration++;
 		this.fileTexts.clear();
+		this.pathMutationToken.clear();
 		this.docPlanCache.clear();
 		this.contractCache.clear();
 		this.embedListeners.clear();
@@ -228,10 +257,7 @@ export class AuthoringCapabilityStore {
 		};
 	}
 
-	/**
-	 * Snapshots open partial/layout editors once per analysis pass, returning the cache signature
-	 * and a lazy contract resolver that initializes only if `{% render %}` / `{% layout %}` is hit.
-	 */
+	/** Snapshots open partial/layout editors once per analysis pass. */
 	prepareContractAnalysisPass(): {
 		readonly signature: string;
 		readonly resolveTargetContract: ResolveTargetContractFn;

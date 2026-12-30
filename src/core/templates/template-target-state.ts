@@ -39,15 +39,7 @@ import {
 	type TemplateTrigger,
 } from './types';
 
-export {
-	applyFrontmatterMutation,
-	applyTargetPathMutation,
-	buildVirtualNormalizedDocument,
-	cloneFrozenFrontmatterSnapshot,
-	projectHostObjectFromDocument,
-	serializeFrontmatterValue,
-	TEMPLATE_TARGET_STATE_SYMBOL,
-};
+export { applyFrontmatterMutation, applyTargetPathMutation, serializeFrontmatterValue };
 
 export interface LazyQueryExecutionResult {
 	readonly matched: boolean;

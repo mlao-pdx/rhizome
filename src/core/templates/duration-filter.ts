@@ -24,7 +24,7 @@ import { readContextLanguage } from './sort-group-filters';
 import { unwrapLiquidValue } from './temporal-drop';
 
 /** Validates and parses `'compact' | 'short' | 'long' | 'digital'` style option. */
-export function parseDurationStyleOption(
+function parseDurationStyleOption(
 	raw: unknown,
 	createError: (msg: string) => Error = (m) => new Error(m),
 ): DurationFormatStyle {
@@ -42,7 +42,7 @@ export function parseDurationStyleOption(
 }
 
 /** Parses and validates a `/` or `,`-separated `<PatternExpr>` unit list, sorted largest-to-smallest. */
-export function parseDurationPatternUnits(
+function parseDurationPatternUnits(
 	rawPattern: string,
 	style: DurationFormatStyle | null,
 	createError: (msg: string) => Error = (m) => new Error(m),
@@ -90,7 +90,7 @@ export function parseDurationPatternUnits(
 /**
  * Pass-1 validator for `duration [: <PatternExpr>, style: "compact" | "short" | "long" | "digital"]`.
  */
-export function validateDurationFilterArgs(
+function validateDurationFilterArgs(
 	args: ParsedArgList,
 	_name: string,
 	createError: (message: string) => Error,
@@ -125,7 +125,7 @@ registerFilterPass1Validator('duration', validateDurationFilterArgs);
  * Liquid `duration` filter:
  * `val | duration [: <PatternExpr>, style: "compact" | "short" | "long" | "digital"]`.
  */
-export const durationFilter = markStructuredEagerFilter(function durationFilterImpl(
+const durationFilter = markStructuredEagerFilter(function durationFilterImpl(
 	this: LiquidFilterThis | void,
 	value: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,

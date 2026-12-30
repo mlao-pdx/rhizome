@@ -128,7 +128,7 @@ function runPreparedSpawnBatch(
 	return out;
 }
 
-export const spawnFilter = markStructuredEagerFilter(function spawnFilterImpl(
+const spawnFilter = markStructuredEagerFilter(function spawnFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,
@@ -227,7 +227,7 @@ function realizeSingleUncertainScenario(u: unknown, idx: number): unknown {
 	return u;
 }
 
-export const drawFilter = markStructuredEagerFilter(function drawFilterImpl(
+const drawFilter = markStructuredEagerFilter(function drawFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: EvaluatedArgList = EMPTY_EVALUATED_ARG_LIST,

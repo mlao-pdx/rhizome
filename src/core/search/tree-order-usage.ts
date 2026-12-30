@@ -13,11 +13,11 @@ export function segmentsReferenceTreeOrder(segments: readonly string[]): boolean
 	);
 }
 
-export function subjectUsesTreeOrder(subject: QuerySubjectAST): boolean {
+function subjectUsesTreeOrder(subject: QuerySubjectAST): boolean {
 	return subject.kind === 'file_field' && subject.field === 'nnOrder';
 }
 
-export function scalarExprUsesTreeOrder(expr: QueryScalarExpr): boolean {
+function scalarExprUsesTreeOrder(expr: QueryScalarExpr): boolean {
 	switch (expr.kind) {
 		case 'subject':
 			return subjectUsesTreeOrder(expr.subject);

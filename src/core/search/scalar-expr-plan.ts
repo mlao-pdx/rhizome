@@ -19,8 +19,6 @@ import {
 import {
 	classifyStaticScalarExprDomain,
 	domainHintToPropType,
-	exprCanProduceDuration,
-	inferStaticPropTypeHint,
 	resolveBinaryChildDomainHints,
 } from './scalar-expr-static-domain';
 import { compileSubjectPlan } from './scalar-expr-subject-plan';
@@ -39,8 +37,6 @@ export {
 	type CompiledSubjectPlan,
 	compileSubjectPlan,
 	domainHintToPropType,
-	exprCanProduceDuration,
-	inferStaticPropTypeHint,
 	MAX_COMBINED_OUTCOMES,
 	resolveBinaryChildDomainHints,
 	type ScalarExprValue,

@@ -29,7 +29,7 @@ export class MockTextNode {
 
 export type MockChildNode = MockElement | MockTextNode;
 
-export class MockClassList {
+class MockClassList {
 	private readonly set = new Set<string>();
 
 	constructor(initial: string = '') {
@@ -362,31 +362,36 @@ export class MockElement {
 	}
 
 	dispatchEvent(
-		type: string,
+		typeOrEvent: string | { readonly type: string; readonly bubbles?: boolean },
 		init: Record<string, unknown> = {},
 	): {
 		defaultPrevented: boolean;
 		propagationStopped: boolean;
 	} {
+		const type = typeof typeOrEvent === 'string' ? typeOrEvent : typeOrEvent.type;
+		const resolvedInit =
+			typeof typeOrEvent === 'string'
+				? init
+				: { bubbles: typeOrEvent.bubbles ?? false, ...init };
 		let defaultPrevented = false;
 		let propagationStopped = false;
 		const evt = {
 			type,
-			target: init.target ?? this,
-			button: init.button ?? 0,
+			target: resolvedInit.target ?? this,
+			button: resolvedInit.button ?? 0,
 			preventDefault: () => {
 				defaultPrevented = true;
 			},
 			stopPropagation: () => {
 				propagationStopped = true;
 			},
-			...init,
+			...resolvedInit,
 		};
 		for (const cb of [...(this.listeners.get(type) ?? [])]) {
 			cb(evt);
 		}
 		let cur: MockElement | null =
-			init.bubbles !== false && !propagationStopped ? this.parentElement : null;
+			resolvedInit.bubbles !== false && !propagationStopped ? this.parentElement : null;
 		while (cur !== null && !propagationStopped) {
 			for (const cb of [...(cur.listeners.get(type) ?? [])]) {
 				cb(evt);

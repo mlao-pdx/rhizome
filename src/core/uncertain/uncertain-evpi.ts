@@ -1,6 +1,6 @@
 export type DriversGoal = 'max' | 'min';
 
-export const EVPPI_TARGET_BIN_COUNT = 20;
+const EVPPI_TARGET_BIN_COUNT = 20;
 
 export interface ScenarioEvpiSummary {
 	readonly netAdvantage: Float64Array;

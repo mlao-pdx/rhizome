@@ -50,7 +50,7 @@ import {
 } from './types';
 import { scanUnifiedMarkdown, type TextRange } from '@core/scanner';
 
-export const MAX_CONTENT_TRANSCLUSION_DEPTH = 5;
+const MAX_CONTENT_TRANSCLUSION_DEPTH = 5;
 
 const BLOCK_ID_SUBPATH_RE = /^[A-Za-z0-9-]+$/;
 const EXTERNAL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
@@ -375,7 +375,7 @@ function evalRuntimeSelector(rawVal: unknown): ParsedSectionSelector | null {
 /**
  * Asynchronous Pass 2 `| content` filter implementation.
  */
-export const contentFilter = markLazyFilter(async function contentFilterImpl(
+const contentFilter = markLazyFilter(async function contentFilterImpl(
 	this: LiquidFilterThis | void,
 	input: unknown,
 	args: ParsedArgList = EMPTY_PARSED_ARG_LIST,

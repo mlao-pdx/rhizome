@@ -95,7 +95,7 @@ function makeDurReg(): DurReg {
 }
 
 /** Allocates an isolated {@link EvaluationScratch} instance. */
-export function createEvaluationScratch(): EvaluationScratch {
+function createEvaluationScratch(): EvaluationScratch {
 	return {
 		numL: makeFastNumReg(),
 		numR: makeFastNumReg(),

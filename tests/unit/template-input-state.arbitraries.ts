@@ -41,7 +41,7 @@ export function makeTestNote(
 	);
 }
 
-export const inputSegmentArb: fc.Arbitrary<string> = fc
+const inputSegmentArb: fc.Arbitrary<string> = fc
 	.oneof(
 		fc.constantFrom('a', 'b', 'c', 'title', 'meta', 'author', 'due-date', 'step_1'),
 		fc.constantFrom('a.b', 'x|y', '1:z', 'due date', '0', 'priorValues'),
@@ -58,7 +58,7 @@ export const promptFieldTypeArb: fc.Arbitrary<PromptFieldType> = fc.constantFrom
 	...PROMPT_FIELD_TYPES,
 );
 
-export const isoDateStringArb: fc.Arbitrary<string> = fc
+const isoDateStringArb: fc.Arbitrary<string> = fc
 	.tuple(
 		fc.integer({ min: 1990, max: 2050 }),
 		fc.integer({ min: 1, max: 12 }),
@@ -69,7 +69,7 @@ export const isoDateStringArb: fc.Arbitrary<string> = fc
 			`${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
 	);
 
-export const isoDateTimeStringArb: fc.Arbitrary<string> = fc
+const isoDateTimeStringArb: fc.Arbitrary<string> = fc
 	.tuple(
 		isoDateStringArb,
 		fc.integer({ min: 0, max: 23 }),
@@ -81,7 +81,7 @@ export const isoDateTimeStringArb: fc.Arbitrary<string> = fc
 		return ss !== null ? `${hm}:${String(ss).padStart(2, '0')}` : hm;
 	});
 
-export const temporalDropArb: fc.Arbitrary<TemporalDrop> = fc
+const temporalDropArb: fc.Arbitrary<TemporalDrop> = fc
 	.tuple(
 		fc.integer({ min: 0, max: 2_000 }),
 		fc.constantFrom<'day' | 'minute' | 'second'>('day', 'minute', 'second'),
@@ -105,7 +105,7 @@ export const temporalDropArb: fc.Arbitrary<TemporalDrop> = fc
 		});
 	});
 
-export const noteCandidateArb: fc.Arbitrary<NormalizedDocument> = fc
+const noteCandidateArb: fc.Arbitrary<NormalizedDocument> = fc
 	.constantFrom('Characters/Ada.md', 'Characters/Babbage.md', 'Notes/Plan.md', 'Area/Sprint.md')
 	.map((p) => makeTestNote(p, { role: 'lead' }));
 

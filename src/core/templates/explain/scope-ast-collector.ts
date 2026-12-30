@@ -6,7 +6,7 @@ import { RHIZOME_PARSED_ARGS_SYMBOL } from '../rhizome-arg-parser';
  * Lazy collection filters whose positional item-expression slots resolve against the pushed
  * collection item at Pass 2 (rather than outer caller scope).
  */
-export const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
+const LAZY_ITEM_FILTER_NAMES: ReadonlySet<string> = new Set([
 	'pick',
 	'sort',
 	'group',

@@ -20,7 +20,7 @@ export const EMPTY_ATOMIC_BANG_RANGES: RangeSet<RangeValue> =
  * Returns `true` when any selection range overlaps `(from, to)` as a non-empty range or enters
  * `(from, to)` strictly with a bare caret (`r.head > from && r.head < to`).
  */
-export function selectionStrictlyEntersOrRangeOverlaps(
+function selectionStrictlyEntersOrRangeOverlaps(
 	state: EditorState,
 	from: number,
 	to: number,

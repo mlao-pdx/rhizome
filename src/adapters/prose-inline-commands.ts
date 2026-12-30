@@ -87,7 +87,7 @@ function findLineBounds(
  * non-empty single-line prose selections, or `%%.^%%` at an empty prose cursor), or `null` when
  * `[selFrom, selTo]` is ineligible.
  */
-export function computeWrapSelectionInlinePropertyEdit(
+function computeWrapSelectionInlinePropertyEdit(
 	cached: CachedInlineEditorDoc,
 	selFrom: number,
 	selTo: number,

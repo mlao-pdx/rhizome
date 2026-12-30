@@ -49,7 +49,7 @@ export interface Pass1ParseOptions {
  * Builds a configured, vault-scoped `Liquid` instance whose custom tags resolve their
  * per-parse `QueryTagBinding` through `getBinding`.
  */
-export function buildRhizomeLiquidInstance(
+function buildRhizomeLiquidInstance(
 	getBinding: () => QueryTagBinding,
 	fileSources: Map<string, string>,
 	folders?: TemplateFolderConfig,
@@ -114,9 +114,11 @@ export function createRhizomeLiquidInstance(
 const sharedAnalysisState: {
 	liquid: Liquid | null;
 	binding: QueryTagBinding | null;
+	fileSources: Map<string, string> | null;
 } = {
 	liquid: null,
 	binding: null,
+	fileSources: null,
 };
 
 /**
@@ -136,6 +138,7 @@ export function acquireSharedAnalysisLiquid(
 	};
 	if (sharedAnalysisState.liquid === null) {
 		const fileSources = new Map<string, string>();
+		sharedAnalysisState.fileSources = fileSources;
 		sharedAnalysisState.liquid = buildRhizomeLiquidInstance(() => {
 			if (sharedAnalysisState.binding === null) {
 				throw new Error('Analysis Liquid binding was not initialized.');
@@ -148,4 +151,5 @@ export function acquireSharedAnalysisLiquid(
 
 export function clearSharedAnalysisBinding(): void {
 	sharedAnalysisState.binding = null;
+	sharedAnalysisState.fileSources?.clear();
 }

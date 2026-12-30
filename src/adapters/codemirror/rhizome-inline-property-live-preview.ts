@@ -38,9 +38,6 @@ import {
 import { getOrBuildInlinePropertyDecorationPlan } from './rhizome-inline-property-plan';
 import {
 	EmptyPairValueWidget,
-	formatDotPropertyTooltip,
-	formatPlainCommentTooltip,
-	formatPositionMarkerTooltip,
 	InlinePropertyDotWidget,
 	PlainCommentBadgeWidget,
 	PositionMarkerBadgeWidget,
@@ -248,9 +245,6 @@ export function createInlinePropertyLivePreviewExtension(options?: {
 
 export {
 	EmptyPairValueWidget,
-	formatDotPropertyTooltip,
-	formatPlainCommentTooltip,
-	formatPositionMarkerTooltip,
 	InlinePropertyDotWidget,
 	PlainCommentBadgeWidget,
 	PositionMarkerBadgeWidget,

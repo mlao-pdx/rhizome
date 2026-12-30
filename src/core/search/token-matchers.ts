@@ -15,7 +15,7 @@ function matchStickyAt(re: RegExp, text: string, pos: number): number {
  * Consumes `.segment`, `."quoted"`, `.'quoted'`, or `.(Classifier)` segments starting at `startPos`,
  * stopping cleanly before a range `..` token (`..` is never consumed as part of a dotted path).
  */
-export function consumeDotPathTail(text: string, startPos: number): number {
+function consumeDotPathTail(text: string, startPos: number): number {
 	let i = startPos;
 	const len = text.length;
 

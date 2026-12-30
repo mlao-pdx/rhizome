@@ -4,22 +4,22 @@ import { MAX_TEMPLATE_OUTPUT_CHARS } from '../render-limits';
 /**
  * Minimum extrapolated character emission (`500 B`) required to display an inline `[~...]` size badge.
  */
-export const SIZE_BADGE_NOISE_FLOOR_CHARS = 500;
+const SIZE_BADGE_NOISE_FLOOR_CHARS = 500;
 
 /**
  * Minimum AST-node character emission (`50 KB` / `51,200` chars) required to qualify as a hotspot.
  */
-export const HOTSPOT_MIN_CHARS = 51_200;
+const HOTSPOT_MIN_CHARS = 51_200;
 
 /**
  * Minimum fraction (`25%`) of total block output required (alongside `HOTSPOT_MIN_CHARS`) to flag a hotspot.
  */
-export const HOTSPOT_OUTPUT_SHARE = 0.25;
+const HOTSPOT_OUTPUT_SHARE = 0.25;
 
 /**
  * Extrapolated full-scale output warning threshold (`2.5 MB` / `2,621,440` chars, below the `3.25 MB` cap).
  */
-export const EXTRAPOLATED_SIZE_WARN_CHARS = 2_621_440;
+const EXTRAPOLATED_SIZE_WARN_CHARS = 2_621_440;
 
 const KB_STEP = 1024;
 const MB_STEP = 1024 * 1024;

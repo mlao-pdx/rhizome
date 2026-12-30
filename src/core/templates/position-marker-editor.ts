@@ -42,7 +42,7 @@ export interface FinalizedCreatedNoteResult {
 /**
  * Checks whether a scanned standalone `PositionMarker` matches `kind` and optional `marker:` filter.
  */
-export function matchesMarkerFilter(
+function matchesMarkerFilter(
 	marker: ParsedPositionMarker,
 	kind: TargetEditDirection,
 	allowedLowerLabels: ReadonlySet<string> | null,
@@ -56,7 +56,7 @@ export function matchesMarkerFilter(
 /**
  * Formats a newly seeded plain `PositionMarker` line (`%% ◊prepend [<primaryLabel>] %%` or `%% ◊append [<primaryLabel>] %%`).
  */
-export function formatDefaultPositionMarker(
+function formatDefaultPositionMarker(
 	kind: TargetEditDirection,
 	primaryLabel: string | null,
 ): string {

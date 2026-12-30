@@ -326,7 +326,7 @@ function validateStaticExcludeToken(
 /**
  * Pass-1 validator for `| content [: <SectionExpr> [as <TargetPath>], ...] [, exclude: ..., transclude: ...]`.
  */
-export function validateContentFilterArgs(
+function validateContentFilterArgs(
 	args: ParsedArgList,
 	_name: string,
 	createError: (message: string) => Error,

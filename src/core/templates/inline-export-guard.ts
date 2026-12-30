@@ -1,9 +1,5 @@
 import { validateExportPath, type ExportPathValidationResult } from '@core/search';
-import {
-	type ScannedAtExportHit,
-	type ScannedAtImportHit,
-	scanExpressionAtImportAndExport,
-} from './at-import-scanner';
+import { scanExpressionAtImportAndExport } from './at-import-scanner';
 import { matchExpressionStartRegexLength } from './liquid-4vl-tokens';
 import {
 	maskQueryBlockBodies,
@@ -13,7 +9,7 @@ import {
 import { scanRhizomeScriptCommentSpansInRange } from './rhizome-tag';
 import type { TemplateDiagnostic } from './types';
 
-export { type ScannedAtExportHit, type ScannedAtImportHit, scanExpressionAtImportAndExport };
+export { scanExpressionAtImportAndExport };
 
 const RAW_OR_COMMENT_BLOCK_RE =
 	/\{%-?\s*raw\s*-?%\}[\s\S]*?\{%-?\s*endraw\s*-?%\}|\{%-?\s*comment\s*-?%\}[\s\S]*?\{%-?\s*endcomment\s*-?%\}|\{#[\s\S]*?#\}/g;

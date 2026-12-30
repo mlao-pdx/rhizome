@@ -54,7 +54,7 @@ export function coerceOutcomeValueToInterval(
 	return null;
 }
 
-export function evalBinaryScalarPair(
+function evalBinaryScalarPair(
 	l: ScalarOutcome,
 	op: QueryArithmeticOperator,
 	r: ScalarOutcome,

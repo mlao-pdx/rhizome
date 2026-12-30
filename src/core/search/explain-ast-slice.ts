@@ -1,8 +1,8 @@
-import { formatRhsOperandDisplay } from './linter';
+import { formatScalarExprDisplay } from './linter';
 import type { GraphTargetAST, SearchAST } from './types';
 import { formatSubjectDisplay } from './validator';
 
-export function formatGraphTargetDisplay(target: GraphTargetAST): string {
+function formatGraphTargetDisplay(target: GraphTargetAST): string {
 	if (target.kind === 'this_ref' || target.kind === 'query_ref') return target.raw;
 	const inner = extractAstSlice('', target.ast);
 	return inner.length > 0 ? `{ ${inner} }` : '{}';
@@ -37,7 +37,7 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 				const s = formatSubjectDisplay(node.predicate.subject);
 				return `${s} is ${node.predicate.negated ? 'not ' : ''}${node.predicate.state}`;
 			}
-			return `${formatRhsOperandDisplay(node.predicate.lhs)} ${node.predicate.operator} ${formatRhsOperandDisplay(node.predicate.rhs)}`;
+			return `${formatScalarExprDisplay(node.predicate.lhs)} ${node.predicate.operator} ${formatScalarExprDisplay(node.predicate.rhs)}`;
 		}
 		case 'COLLECTION_BLOCK': {
 			const inner = extractAstSlice('', node.filter);
@@ -45,7 +45,7 @@ export function extractAstSlice(input: string, node: SearchAST): string {
 		}
 		case 'THRESHOLD_COMPARE': {
 			const condStr = `(${extractAstSlice('', node.condition)})`;
-			const threshStr = formatRhsOperandDisplay(node.threshold);
+			const threshStr = formatScalarExprDisplay(node.threshold);
 			return node.conditionOnLeft
 				? `${condStr} ${node.operator} ${threshStr}`
 				: `${threshStr} ${node.operator} ${condStr}`;

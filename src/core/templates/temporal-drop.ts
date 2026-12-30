@@ -75,13 +75,6 @@ const GRAIN_DISPLAY_MAP: Readonly<
 	range: { displayGrain: 'day', isRange: true },
 });
 
-export function mapIntervalGrainToDisplay(grain: DateInterval['grain']): {
-	readonly displayGrain: DisplayGrain;
-	readonly isRange: boolean;
-} {
-	return GRAIN_DISPLAY_MAP[grain];
-}
-
 function formatSignedYear(year: number): string {
 	return year < 0 ? `-${String(Math.abs(year)).padStart(4, '0')}` : String(year).padStart(4, '0');
 }
@@ -361,7 +354,7 @@ export function unwrapLiquidValue(val: unknown): unknown {
 	return toValue(val) as unknown;
 }
 
-export function coerceOperandToDateInterval(
+function coerceOperandToDateInterval(
 	val: unknown,
 	timeZone: string,
 	referenceTimeMs: number,
@@ -424,36 +417,22 @@ export function combineTemporalRange(
 	});
 }
 
-export {
-	type DatePresetName,
-	formatMomentDate,
-	isDatePreset,
-	isValidIanaTimeZone,
-	type ResolvedTemporalTimeZone,
-	resolveTemporalTimeZone,
-} from './moment-date-formatter';
+export { formatMomentDate, isDatePreset } from './moment-date-formatter';
 export {
 	attachLiquidInstanceToOptions,
 	createRhizomeLiquidOperators,
 	getOrCreateContextHeadingState,
 	type HeadingContextState,
-	LIQUID_INSTANCE_SYMBOL,
 	normalizeInitialHeadingLevel,
 	readContextHeadingLevel,
-	readContextHeadingState,
-	readContextLiquidInstance,
 	readContextTemporalMeta,
 	registerTemporalLiquidExtensions,
 	resolveDefaultSystemTimeZone,
 	resolveValidTimeZone,
-	rhizomeDateFilter,
 	TEMPORAL_CONTEXT_META_SYMBOL,
 	type TemporalContextMeta,
 } from './temporal-liquid-extensions';
 export {
-	coerceNonNumericEndpointToTemporalDrop,
-	coerceNumericEndpointToTemporalDrop,
 	installTemporalTokenizerExtensions,
 	parseFiniteRangeNumber,
-	type RangeTokenMetadata,
 } from './temporal-range-tokenizer';

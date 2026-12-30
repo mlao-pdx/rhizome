@@ -16,7 +16,7 @@ export const NO_LINKS_SNAPSHOT: CachedLinkSnapshot = Object.freeze({
 const sharedEntryAcc = new XxHash64Accumulator();
 const sharedFinalAcc = new XxHash64Accumulator();
 
-export function hasAnyLinks(cache: CachedMetadata | null | undefined): boolean {
+function hasAnyLinks(cache: CachedMetadata | null | undefined): boolean {
 	return (
 		(cache?.links?.length ?? 0) > 0 ||
 		(cache?.embeds?.length ?? 0) > 0 ||
@@ -24,7 +24,7 @@ export function hasAnyLinks(cache: CachedMetadata | null | undefined): boolean {
 	);
 }
 
-export function shallowNumberRecordsEqual(
+function shallowNumberRecordsEqual(
 	a: Readonly<Record<string, number>> | null,
 	b: Readonly<Record<string, number>> | null,
 ): boolean {
@@ -51,7 +51,7 @@ export function shallowNumberRecordsEqual(
  * Computes an order-independent 64-bit hex signature over `(targetPath, count)` pairs
  * in `resolved` and `unresolved` without allocating `Object.keys()` arrays or sorting.
  */
-export function hashLinkRecordsOrderIndependent(
+function hashLinkRecordsOrderIndependent(
 	resolved: Readonly<Record<string, number>> | null,
 	unresolved: Readonly<Record<string, number>> | null,
 ): string {

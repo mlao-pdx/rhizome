@@ -19,7 +19,6 @@ export {
 	type ExportGraphMutationDelta,
 	type ExportOwnerEntry,
 	formatNoteWikilink,
-	makeProducerId,
 	type ProducerCodeblockNode,
 	type ProducerId,
 	type ProducerIssueEntry,
