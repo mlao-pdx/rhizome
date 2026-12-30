@@ -6,6 +6,7 @@ import { initEngineConfig } from '@core/search';
 import {
 	analyzeInlineRhizomeSpan,
 	analyzeRhizomeCodeBlock,
+	createRhizomeLiquidInstance,
 	extractTopLevelRhizomeBlocks,
 } from '@core/templates';
 import {
@@ -115,7 +116,7 @@ function slugifyPythonMarkdownHeading(rawHeading: string): string {
 		.replace(/[-\s]+/g, '-');
 }
 
-function collectHeadingSlugs(markdown: string): Set<string> {
+function collectHeadingSlugs(markdown: string, levelFilter?: number): Set<string> {
 	const slugs = new Set<string>();
 	const counts = new Map<string, number>();
 	const lines = markdown.replace(/\r\n/g, '\n').split('\n');
@@ -135,15 +136,37 @@ function collectHeadingSlugs(markdown: string): Set<string> {
 			}
 			continue;
 		}
-		const headingMatch = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*$/.exec(line);
+		const headingMatch = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*$/.exec(line);
 		if (!headingMatch) continue;
-		const base = slugifyPythonMarkdownHeading(headingMatch[1]!);
+		const base = slugifyPythonMarkdownHeading(headingMatch[2]!);
 		if (!base) continue;
 		const seen = counts.get(base) ?? 0;
 		counts.set(base, seen + 1);
-		slugs.add(seen === 0 ? base : `${base}_${seen}`);
+		const slug = seen === 0 ? base : `${base}_${seen}`;
+		if (levelFilter === undefined || headingMatch[1]!.length === levelFilter) {
+			slugs.add(slug);
+		}
 	}
 	return slugs;
+}
+
+function collectShippedCommandSlugs(): string[] {
+	const commandAdapterFiles = [
+		'src/adapters/template-commands.ts',
+		'src/adapters/prose-inline-commands.ts',
+		'src/adapters/block-authoring-commands.ts',
+		'src/adapters/uncertain-commands.ts',
+	];
+	const slugs = new Set<string>();
+	const addCmdRe = /addCommand\(\{[\s\S]*?name:\s*(['"])([^'"]+)\1/g;
+	for (const rel of commandAdapterFiles) {
+		const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+		let m: RegExpExecArray | null;
+		while ((m = addCmdRe.exec(src)) !== null) {
+			slugs.add(slugifyPythonMarkdownHeading(m[2]!));
+		}
+	}
+	return Array.from(slugs).sort();
 }
 
 function extractMarkdownExampleContainers(
@@ -640,6 +663,101 @@ describe('Zensical user documentation pipeline & content hygiene', () => {
 			expect(url.endsWith('&ia=chat&bang=true')).toBe(true);
 			expect(url.length).toBeLessThanOrEqual(MAX_DUCK_AI_URL_LENGTH);
 			expect(decodeURIComponent(url)).toContain(`Rhizome v${pkg.version}`);
+		}
+	});
+
+	it('provides a dedicated ## man-page entry and alphabetical lookup-index.md link for every shipped command, tag, filter, and code surface', () => {
+		const lookupRel = 'reference/lookup-index.md';
+		expect(
+			docFiles.includes(lookupRel),
+			'docs/user/reference/lookup-index.md must exist as the alphabetical A-Z lookup directory',
+		).toBe(true);
+		expect(
+			docFiles.includes('reference/template-filters.md'),
+			'summary-only reference/template-filters.md must be retired in favor of full per-item filter sheets',
+		).toBe(false);
+
+		const h2SlugsByDoc = new Map<string, Set<string>>();
+		for (const rel of docFiles) {
+			if (!rel.startsWith('reference/')) continue;
+			h2SlugsByDoc.set(
+				rel,
+				collectHeadingSlugs(fs.readFileSync(path.join(DOCS_DIR, rel), 'utf8'), 2),
+			);
+		}
+
+		const lookupRaw = fs.readFileSync(path.join(DOCS_DIR, lookupRel), 'utf8');
+		const lookupMasked = maskFencesAndInlineCode(lookupRaw);
+		const lookupLinkTargets = new Set<string>();
+		const linkRe = /\[[^\]]+\]\(([^)\s]+)\)/g;
+		let m: RegExpExecArray | null;
+		while ((m = linkRe.exec(lookupMasked)) !== null) {
+			const href = m[1]!;
+			if (href.startsWith('https://') || href.startsWith('#')) continue;
+			const [rawPath, rawHash] = href.split('#');
+			if (!rawPath || !rawHash) continue;
+			const resolvedRel = path.posix.normalize(
+				path.posix.join(path.posix.dirname(lookupRel), rawPath),
+			);
+			expect(
+				h2SlugsByDoc.get(resolvedRel)?.has(rawHash),
+				`lookup-index.md link "${href}" must point to a dedicated ## H2 man-page heading on docs/user/${resolvedRel}`,
+			).toBe(true);
+			lookupLinkTargets.add(`${resolvedRel}#${rawHash}`);
+		}
+
+		const indexedSlugs = new Set(
+			Array.from(lookupLinkTargets, (t) => t.slice(t.indexOf('#') + 1)),
+		);
+
+		const liquid = createRhizomeLiquidInstance({
+			queries: [],
+			diagnostics: [],
+			seenNames: new Map(),
+			fileSources: new Map(),
+			fileLineOffsets: new Map(),
+			visitedFiles: new Map(),
+			dynamicCutoffExprs: new Map(),
+			pass1Complete: false,
+		});
+		const registeredTags = Object.keys(liquid.tags as Record<string, unknown>)
+			.map((name) => (name === '#' ? 'inline-comment' : name))
+			.sort();
+		const registeredFilters = Object.keys(liquid.filters as Record<string, unknown>).sort();
+		const shippedCommands = collectShippedCommandSlugs();
+		const requiredCodeSurfaceSlugs = [
+			'rhizome-codeblock',
+			'rhizome-sample-codeblock',
+			'inline-expression',
+			'single-inline-properties',
+			'paired-prose-properties',
+			'bare-list-properties',
+			'position-markers',
+		];
+
+		for (const tagSlug of registeredTags) {
+			expect(
+				indexedSlugs.has(tagSlug),
+				`registered tag "${tagSlug}" must have a dedicated ## #${tagSlug} man-page entry linked from reference/lookup-index.md`,
+			).toBe(true);
+		}
+		for (const filterSlug of registeredFilters) {
+			expect(
+				indexedSlugs.has(filterSlug),
+				`registered filter "| ${filterSlug}" must have a dedicated ## #${filterSlug} man-page entry linked from reference/lookup-index.md`,
+			).toBe(true);
+		}
+		for (const cmdSlug of shippedCommands) {
+			expect(
+				indexedSlugs.has(cmdSlug),
+				`shipped command "${cmdSlug}" must have a dedicated ## #${cmdSlug} man-page entry linked from reference/lookup-index.md`,
+			).toBe(true);
+		}
+		for (const surfaceSlug of requiredCodeSurfaceSlugs) {
+			expect(
+				indexedSlugs.has(surfaceSlug),
+				`code surface "${surfaceSlug}" must have a dedicated ## #${surfaceSlug} man-page entry linked from reference/lookup-index.md`,
+			).toBe(true);
 		}
 	});
 });

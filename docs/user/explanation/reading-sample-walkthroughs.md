@@ -2,7 +2,7 @@
 
 Changing a codeblock fence from `rhizome` to `rhizome-sample` turns that block into an interactive authoring workbench right inside your note—without writing or modifying any files in your vault. Instead of guessing why a note did not match or why a template produced unexpected output, you can read how Rhizome ran your template and queries step by step.
 
-See [Codeblocks and inline expressions](../reference/codeblocks-and-inline-expressions.md#fence-options) for opening fence options (`from`, `active`, `closed`) and [How missing and invalid properties behave](missing-and-invalid-values.md) for background on missing and mistyped property values.
+See [Codeblocks and inline expressions](../reference/codeblocks-and-inline-expressions.md#rhizome-sample-codeblock) for opening fence options (`from`, `active`, `closed`) and [How missing and invalid properties behave](missing-and-invalid-values.md) for background on missing and mistyped property values.
 
 <!-- ◊doc-screenshot: sample-workbench-overview -->
 

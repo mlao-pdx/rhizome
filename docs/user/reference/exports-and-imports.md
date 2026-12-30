@@ -8,9 +8,9 @@ Share derived values, calculated rollups, and uncertain `~...~` estimates across
 
 ---
 
-## Publishing values (`{% export %}`)
+## `{% export %}`
 
-**Purpose:** Publish a computed value from a live `rhizome` codeblock under a vault-wide `<ExportPath>` so other codeblocks, inline `◊` expressions, and queries can read it reactively.
+Publishes a computed value from a live [`rhizome`](codeblocks-and-inline-expressions.md#rhizome-codeblock) codeblock under a vault-wide `<ExportPath>` so other codeblocks, [inline `◊` expressions](codeblocks-and-inline-expressions.md#inline-expression), and [`{% query %}`](template-tags.md#query) conditions can read it reactively.
 
 **Syntax:**
 
@@ -47,9 +47,9 @@ Inside a `{% rhizome %}` script block, omit the outer `{% ... %}` delimiters:
 
 ---
 
-## Reading exported values (`{% import %}` and `@import.*`)
+## `{% import %}`
 
-**Purpose:** Read an exported value or namespace group inside templates, inline `◊` spans, and `{% query %}` filters.
+Reads an exported value or namespace group inside templates, [inline `◊` expressions](codeblocks-and-inline-expressions.md#inline-expression), and [`{% query %}`](template-tags.md#query) conditions (alongside direct `@import.<ExportPath>` expressions).
 
 **Syntax:**
 
@@ -142,12 +142,12 @@ When a `rhizome` codeblock exports an [uncertain range](glossary.md#uncertain-ra
 
 Paths starting with `rhizome.` are reserved for vault-level Rhizome configuration so user exports never collide with future language settings:
 
-| Domain                 | Reserved paths                                                                                                                                                                                  |
-| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rhizome.calendar.*`   | `workdays`, `hemisphere`, `seasons`, `observedHolidays`, `holidays.<name>`, and 2-level custom categories `<category>.<name>`                                                                   |
-| `rhizome.tasks.*`      | `briefing`                                                                                                                                                                                      |
-| `rhizome.typography.*` | `quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown` (inherited automatically by [`\| typography`](formatting-and-typography.md#manuscript-polish-typography-and-rhizometypography)) |
-| `rhizome.docx.*`       | `paperSize`, `endMark`                                                                                                                                                                          |
+| Domain                 | Reserved paths                                                                                                                                          |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rhizome.calendar.*`   | `workdays`, `hemisphere`, `seasons`, `observedHolidays`, `holidays.<name>`, and 2-level custom categories `<category>.<name>`                           |
+| `rhizome.tasks.*`      | `briefing`                                                                                                                                              |
+| `rhizome.typography.*` | `quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown` (inherited automatically by [`\| typography`](formatting-and-typography.md#typography)) |
+| `rhizome.docx.*`       | `paperSize`, `endMark`                                                                                                                                  |
 
 Exporting a scalar directly to `as rhizome` or `as rhizome.<domain>`—or mistyping a reserved key such as `rhizome.calender.workdays`—reports an editor error, with a one-click **Change to 'rhizome.calendar.workdays'** quick fix for single-character typos:
 

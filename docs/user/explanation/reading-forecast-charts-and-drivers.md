@@ -1,6 +1,6 @@
 # Reading forecast charts and sensitivity drivers
 
-Once a note or dashboard combines several uncertain properties, three visual tools help you move from "the schedule is wide" to "here is why, and here is whether it changes our decision": inline sparklines, `| plot` charts, and `| drivers` sensitivity cards.
+Once a note or dashboard combines several uncertain properties, three visual tools help you move from "the schedule is wide" to "here is why, and here is whether it changes our decision": inline sparklines, [`| plot`](../reference/filters-render-and-charts.md#plot) charts, and [`| drivers`](../reference/filters-render-and-charts.md#drivers) sensitivity cards.
 
 ---
 
@@ -74,6 +74,6 @@ Pass `versus:` (and `goal: "min"` when lower or earlier outcomes win) to compare
 
 ## Live views vs. frozen one-time notes
 
-In live `rhizome` blocks and `rhizome-sample` previews, sparklines, `| plot` charts, and `| drivers` cards recompute automatically as vault notes change. When you run **Create new note from template** or **Insert from template**, Rhizome freezes distributions into compact `32`-byte Base64 sketches (`| dist` and `| cmp`) and renders `| drivers` as a static Markdown table with clickable `[[Note|property]]` links—keeping the generated note fast, offline, and self-contained even if source notes are later archived.
+In live `rhizome` blocks and `rhizome-sample` previews, sparklines, `| plot` charts, and `| drivers` cards recompute automatically as vault notes change. When you run [**Create new note from template**](../reference/commands-and-settings.md#create-new-note-from-template) or [**Insert from template**](../reference/commands-and-settings.md#insert-from-template), Rhizome freezes distributions into compact Base64 sketches ([`| dist`](../reference/filters-render-and-charts.md#dist), [`| cmp`](../reference/filters-render-and-charts.md#cmp), and [`| fan`](../reference/filters-render-and-charts.md#fan)) and renders `| drivers` as a static Markdown table with clickable `[[Note|property]]` links—keeping the generated note fast, offline, and self-contained even if source notes are later archived.
 
 **See also:** [Uncertain visualizations and sensitivity drivers](../reference/uncertain-visualizations-and-drivers.md), [Estimating with calibrated ranges](estimating-with-ranges.md), [Reading sample walkthroughs](reading-sample-walkthroughs.md).

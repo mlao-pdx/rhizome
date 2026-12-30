@@ -28,17 +28,17 @@ Active projects ({{ total }}):
 
 ### Tags (`{% ... %}`): control flow, queries, and actions
 
-Tags never print a value by themselves (except `{% echo %}`). Instead, they set up data or control how the template runs:
+Tags never print a value by themselves (except [`{% echo %}`](../reference/template-tags.md#echo)). Instead, they set up data or control how the template runs:
 
-- **Selecting vault notes:** `{% query <name> %}...{% endquery %}` searches the in-memory vault index and binds the matched notes to `query.<name>`.
-- **Structuring output and variables:** `{% assign %}` and `{% capture %}` save intermediate values; `{% if %}` and `{% for %}` branch or loop when prose layout requires it; `{% callout %}`, `{% heading %}`, `{% render %}`, and `{% layout %}` wrap or reuse Markdown sections.
-- **Sharing or writing notes:** `{% export %}` and `{% import %}` share computed values across notes in memory, while one-time tags (`{% target %}`, `{% frontmatter %}`, `{% prompt %}`, `{% suggest %}`, `{% cursor %}`) create or update notes when you invoke a template command.
+- **Selecting vault notes:** [`{% query %}`](../reference/template-tags.md#query) searches the in-memory vault index and binds the matched notes to `query.<name>`.
+- **Structuring output and variables:** [`{% assign %}`](../reference/template-tags.md#assign) and [`{% capture %}`](../reference/template-tags.md#capture) save intermediate values; [`{% if %}`](../reference/template-tags.md#if) and [`{% for %}`](../reference/template-tags.md#for) branch or loop when prose layout requires it; [`{% callout %}`](../reference/template-tags.md#callout), [`{% heading %}`](../reference/template-tags.md#heading), [`{% render %}`](../reference/template-tags.md#render), and [`{% layout %}`](../reference/template-tags.md#layout) wrap or reuse Markdown sections.
+- **Sharing or writing notes:** [`{% export %}`](../reference/exports-and-imports.md#export) and [`{% import %}`](../reference/exports-and-imports.md#import) share computed values across notes in memory, while one-time tags ([`{% target %}`](../reference/one-time-template-tags.md#target), [`{% frontmatter %}`](../reference/one-time-template-tags.md#frontmatter), [`{% prompt %}`](../reference/one-time-template-tags.md#prompt), [`{% suggest %}`](../reference/one-time-template-tags.md#suggest), [`{% cursor %}`](../reference/one-time-template-tags.md#cursor)) create or update notes when you invoke a template command.
 
-Adding `-` inside either side of a tag (`{%-` or `-%}`) strips surrounding blank lines and indentation so control tags do not leave accidental empty paragraphs in your Markdown output.
+Adding `-` inside either side of a tag (`{%-` or `-%}`) strips surrounding blank lines and indentation so control tags do not leave accidental empty paragraphs in your Markdown output (toggleable via [**Toggle template whitespace trimming**](../reference/commands-and-settings.md#toggle-template-whitespace-trimming)).
 
 ### Expressions (`{{ ... }}` and `` `◊ ...` ``): output values
 
-Double curly braces `{{ ... }}` inside a codeblock—and `` `◊ ...` `` inline spans in normal note prose—evaluate a value or pipeline and insert the result directly into the rendered Markdown. Anything outside `{% ... %}` and `{{ ... }}` inside a codeblock is ordinary Markdown text emitted verbatim.
+Double curly braces `{{ ... }}` inside a [codeblock](../reference/codeblocks-and-inline-expressions.md#rhizome-codeblock)—and [`` `◊ ...` `` inline spans](../reference/codeblocks-and-inline-expressions.md#inline-expression) in normal note prose—evaluate a value or pipeline and insert the result directly into the rendered Markdown. Anything outside `{% ... %}` and `{{ ... }}` inside a codeblock is ordinary Markdown text emitted verbatim.
 
 ### Filters (`| name`): transform data left to right
 

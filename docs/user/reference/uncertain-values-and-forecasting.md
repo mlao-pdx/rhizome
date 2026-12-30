@@ -182,4 +182,4 @@ When `{% if %}` evaluates an uncertain condition whose odds lie strictly between
 - **Variable merging:** Variables assigned with `{% assign %}` inside active branches merge scenario-by-scenario at `{% endif %}`.
 - **One-time safety:** Vault-mutating tags (`{% target %}`, `{% frontmatter %}`, `{% prompt %}`, `{% suggest %}`) cannot run inside a split (`0% < odds < 100%`) branch; collapse the condition with an explicit threshold such as `>= 80%` first.
 
-**Related:** [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md), [Estimating with calibrated ranges](../explanation/estimating-with-ranges.md), [Glossary](glossary.md#uncertain-range).
+**Related:** [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md), [`| estimate`](filters-group-and-summarize.md#estimate), [`| spawn`](filters-group-and-summarize.md#spawn), [`| draw`](filters-group-and-summarize.md#draw), [`| choose`](filters-dates-numbers-and-math.md#choose), [Estimating with calibrated ranges](../explanation/estimating-with-ranges.md), [Glossary](glossary.md#uncertain-range).

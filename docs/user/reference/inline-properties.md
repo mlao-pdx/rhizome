@@ -64,13 +64,18 @@ Shipped the unified body scanner ahead of schedule.
 
 ---
 
-## Single properties (`.` and `!`)
+## Single inline properties
 
-Use `.` (`%%.key:: value%%`) for inline metadata that folds to a subtle badge while editing, and `!` (`%%!key:: value%%`) for metadata that stays hidden in Live Preview until you inspect the **Inline properties** sidebar or Source mode:
+Use `.` (`%%.key:: value%%`) for inline metadata that folds to a subtle `·` badge while editing in Live Preview, and `!` (`%%!key:: value%%`) for metadata that stays hidden in Live Preview until you inspect the [**Inline properties** sidebar](inline-property-editing-and-sidebar.md#inline-properties-sidebar) or Source mode:
+
+```text
+%%.<key [> context ...]> :: <value>%%
+%%!<key [> context ...]> :: <value>%%
+```
 
 - Open with `%%.` or `%%!` with **no space** after `%%`, followed by `key:: value` (or `key > context:: value`), and close with `%%` on the **same line**. (`%% .owner:: Ada%%` with a leading space is treated as a regular Obsidian comment.)
-- Parentheses and pipes before `::` stay literal characters in your property name (`%%.Cost (USD):: 50%%`).
-- Everything after the first unescaped `::` up to the closing `%%` is trimmed of leading and trailing spaces and tabs.
+- Parentheses and pipes before `::` stay literal characters in your property name (`%%.Cost (USD):: 50%%`; only `>` acts as a context separator).
+- Everything after the first unescaped `::` up to the closing `%%` is trimmed of leading and trailing spaces and tabs, coerced according to [Property types and coercion](property-types-and-coercion.md), and supports `[...]` scalar lists, `~...~` uncertain ranges, and `#tag` attribution.
 
 !!! warning "Values ending with a `%` sign"
 
@@ -78,11 +83,16 @@ Use `.` (`%%.key:: value%%`) for inline metadata that folds to a subtle badge wh
 
 ---
 
-## Paired prose properties (`~`)
+## Paired prose properties
 
 Use `~` (`%%~classifier::%%visible text%%%%`) when a visible sentence or phrase inside your paragraph is itself the property value you want to index:
 
-- Open with `%%~classifier::%%` (nothing—not even spaces—may appear between `::` and `%%` in the opening tag). Unlike `.`, `!`, and bare list items, `~` headers evaluate full `( ... )` groups and `|` alternates so you can tag one visible sentence under multiple contexts at once:
+```text
+%%~<classifier>::%%<visible prose>%%%%
+%%~<classifier>::%%<visible prose>%%~<label>%%
+```
+
+- Open with `%%~classifier::%%` (nothing—not even spaces—may appear between `::` and `%%` in the opening tag). Unlike `.`, `!`, and bare list items, `~` headers evaluate full `( ... )` groups and `|` alternates (up to `32` expanded paths per header; see [Classifier syntax](classifier-syntax.md)) so you can tag one visible sentence under multiple contexts at once:
   ```markdown
   %%~highlight > (Chapter 1 | systems)::%%Feedback loops govern long-term system resilience.%%~ch1%%
   ```
@@ -114,7 +124,7 @@ Place a [position marker](glossary.md#position-marker) on its own line (`0–3` 
 %%! ◊append — log %%
 ```
 
-- Position markers guide one-time template `"prepend"` and `"append"` edits (see [One-time template tags](one-time-template-tags.md#target-paths-and-edit-modes)) and do not create property entries in the index.
+- Position markers guide one-time template `"prepend"` and `"append"` edits (see [`{% target %}`](one-time-template-tags.md#target)) and do not create property entries in the index.
 - An unsigiled comment with a space right after `◊` (such as `%% ◊ section divider %%`) is treated as a decorative comment rather than a marker.
 
 ---

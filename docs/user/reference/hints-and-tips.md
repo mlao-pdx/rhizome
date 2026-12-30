@@ -44,11 +44,11 @@ Stages: {{ items | join: ", " }}
 Stages: Alpha, Beta, GA
 ```
 
-See [Template tags](template-tags.md#reusable-partials-and-layouts) and [Template filters](template-filters.md).
+See [`{% assign %}`](template-tags.md#assign), [`| json`](filters-render-and-charts.md#json), and the [A–Z lookup index](lookup-index.md).
 
 ### Why are there extra blank lines in my rendered output?
 
-Standalone `{% assign %}`, `{% if %}`, and `{% for %}` tag lines leave their surrounding line breaks in the output. Add `-` inside the delimiters (`{%- ... -%}`)—or run **Toggle template whitespace trimming** from the Command Palette, or group consecutive statements inside one `{%- rhizome ... -%}` script block—to trim surrounding blank lines:
+Standalone `{% assign %}`, `{% if %}`, and `{% for %}` tag lines leave their surrounding line breaks in the output. Add `-` inside the delimiters (`{%- ... -%}`)—or run [**Toggle template whitespace trimming**](commands-and-settings.md#toggle-template-whitespace-trimming) from the Command Palette, or group consecutive statements inside one [`{%- rhizome ... -%}`](template-tags.md#rhizome) script block—to trim surrounding blank lines:
 
 ````markdown
 ```rhizome
@@ -65,7 +65,7 @@ Project: **{{ projectTitle }}**
 Project: **Atlas**
 ```
 
-See [Template tags](template-tags.md#core-tags-and-script-blocks).
+See [`{% rhizome %}`](template-tags.md#rhizome) and [**Toggle template whitespace trimming**](commands-and-settings.md#toggle-template-whitespace-trimming).
 
 ---
 
@@ -102,7 +102,7 @@ Inside comma-separated tag and filter arguments, wrap any sub-expression that us
 ```
 ````
 
-See [Template filters](template-filters.md) and [How queries, tags, and templates fit together](../explanation/select-vs-shape.md).
+See [`| pick`](filters-reshape-and-content.md#pick), [`| where`](filters-select-and-order.md#where), and [How queries, tags, and templates fit together](../explanation/select-vs-shape.md).
 
 ### How do I read a property whose name has spaces, punctuation, or `>`?
 
@@ -186,7 +186,7 @@ Inside a Markdown pipe table you type by hand, escape every filter pipe inside `
 | `◊ this.file.name` | `◊ this.file.modified \| date: "YYYY-MM-DD"` |
 ```
 
-See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#inline-expressions).
+See [Inline expression](codeblocks-and-inline-expressions.md#inline-expression).
 
 ### Why didn't my inline comment property index?
 
@@ -195,7 +195,7 @@ Check both ends of the `%%...%%` comment:
 1. **No space after the opening `%%`:** Write `%%.owner:: Ada%%` or `%%!stage:: Beta%%`. A leading space (`%% .owner:: Ada %%`) marks a normal Obsidian comment rather than a Rhizome property.
 2. **Leave a space after a trailing `%`:** Obsidian closes a comment on the first `%%` pair it encounters, so write `%%.progress:: 50% %%` (with a space before the closing `%%`) instead of `50%%%`.
 
-See [Inline properties](inline-properties.md#single-properties-and).
+See [Single inline properties](inline-properties.md#single-inline-properties).
 
 ### How do I debug a blank or unexpected block, and when does `@today` refresh?
 

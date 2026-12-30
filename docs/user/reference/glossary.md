@@ -28,31 +28,31 @@ An ordered qualifier attached to a property key with `>`—for example, `Chapter
 
 ### Exported value
 
-A derived value or uncertain range published in memory at the top level of a `rhizome` codeblock via `{% export <expr> [as <path>] %}` and read across codeblocks, inline `◊` expressions, and `{% query %}` conditions via `{% import <path> %}` or `@import.<path>`. See [Exports and imports](exports-and-imports.md).
+A derived value or uncertain range published in memory at the top level of a `rhizome` codeblock via [`{% export %}`](exports-and-imports.md#export) and read across codeblocks, inline `◊` expressions, and `{% query %}` conditions via [`{% import %}`](exports-and-imports.md#import) or `@import.<path>`. See [Exports and imports](exports-and-imports.md).
 
 ### Fan chart
 
-A multi-step trajectory chart rendered when a sequence of steps (such as `| cumulative:`) is piped into `| plot` (`x:`, `y:`), shading the `90%` outer band and `50%` inner band around the `50/50` center path across time or milestones (and frozen in one-time templates via `| fan`). See [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md#distribution-charts-plot).
+A multi-step trajectory chart rendered when a sequence of steps (such as [`| cumulative`](filters-reshape-and-content.md#cumulative)) is piped into [`| plot`](filters-render-and-charts.md#plot) (`x:`, `y:`), shading the `90%` outer band and `50%` inner band around the `50/50` center path across time or milestones (and frozen in one-time templates via [`| fan`](filters-render-and-charts.md#fan)). See [Uncertain visualizations and sensitivity drivers](uncertain-visualizations-and-drivers.md#distribution-charts-plot).
 
 ### Filter pipeline
 
-A left-to-right chain of `| name` stages inside `{{ ... }}` or `` `◊ ...` `` that narrows, orders, reshapes, groups, summarizes, formats, or renders data without nested loops. See [How filter pipelines shape data](../explanation/filter-pipelines.md) and [Template filters](template-filters.md).
+A left-to-right chain of `| name` stages inside `{{ ... }}` or `` `◊ ...` `` that narrows, orders, reshapes, groups, summarizes, formats, or renders data without nested loops. See [How filter pipelines shape data](../explanation/filter-pipelines.md) and the [A–Z lookup index](lookup-index.md).
 
 ### Folder template
 
-A mapping configured in **Settings → Rhizome → Folder templates** that associates a vault folder (and its subfolders, unless overridden by a deeper subfolder mapping) with a template in `<Rhizome folder>/templates/` for **Create new note from template** and **Create new note from unresolved link**. See [Commands and settings](commands-and-settings.md#settings).
+A mapping configured in **Settings → Rhizome → Folder templates** that associates a vault folder (and its subfolders, unless overridden by a deeper subfolder mapping) with a template in `<Rhizome folder>/templates/` for [**Create new note from template**](commands-and-settings.md#create-new-note-from-template) and [**Create new note from unresolved link**](commands-and-settings.md#create-new-note-from-unresolved-link). See [Commands and settings](commands-and-settings.md#settings).
 
 ### Host note
 
-The note represented by `this` inside an inline `◊` expression or `rhizome` codeblock. Defaults to the note containing the expression or block unless overridden with `from "<path>"` on the opening fence. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#fence-options).
+The note represented by `this` inside an inline `◊` expression or `rhizome` codeblock. Defaults to the note containing the expression or block unless overridden with `from "<path>"` on the opening fence. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#rhizome-codeblock).
 
 ### House style
 
-Vault-wide prose typography preferences exported under `rhizome.typography.*` (`quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown`) and inherited automatically whenever `| typography` runs without overriding that option. See [Formatting and typography](formatting-and-typography.md#manuscript-polish-typography-and-rhizometypography).
+Vault-wide prose typography preferences exported under `rhizome.typography.*` (`quotes`, `ellipsis`, `dashes`, `nbsp`, `hairspace`, `markdown`) and inherited automatically whenever [`| typography`](formatting-and-typography.md#typography) runs without overriding that option. See [`| typography`](formatting-and-typography.md#typography).
 
 ### Inline expression
 
-An inline code span starting with `◊` followed by a space and an expression (such as `` `◊ @today` ``) that renders a single live value in Live Preview and Reading view. See [Codeblocks and inline expressions](codeblocks-and-inline-expressions.md#inline-expressions).
+An inline code span starting with `◊` followed by a space and an expression (such as `` `◊ @today` ``) that renders a single live value in Live Preview and Reading view. See [Inline expression](codeblocks-and-inline-expressions.md#inline-expression).
 
 ### Inline property
 
@@ -68,11 +68,11 @@ The state of a user property whose written text cannot be converted to its expec
 
 ### Layout
 
-A reusable presentation wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with `{% layout "name" [, <expr> [as <var>], ...] %}` and `{% block %}` while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+A reusable presentation wrapper note in `<Rhizome folder>/layouts/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, invoked with [`{% layout %}`](template-tags.md#layout) and [`{% block %}`](template-tags.md#block) while ignoring surrounding documentation prose.
 
 ### Mock value
 
-A preview-only variable binding declared with `{% mock <expr> [as <var>], ... %}` inside a partial (`partials/`) or layout (`layouts/`) note so the file renders realistic sample output when opened directly, while doing nothing when invoked by a caller via `{% render %}` or `{% layout %}`. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+A preview-only variable binding declared with [`{% mock %}`](template-tags.md#mock) inside a partial (`partials/`) or layout (`layouts/`) note so the file renders realistic sample output when opened directly, while doing nothing when invoked by a caller via [`{% render %}`](template-tags.md#render) or [`{% layout %}`](template-tags.md#layout).
 
 ### Nullable operator
 
@@ -80,7 +80,7 @@ A comparison operator with `?` placed on its left side (`?<=`, `?!=`, `?in`, `?m
 
 ### Partial
 
-A reusable presentation snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with `{% render "name" [, <expr> [as <var>], ...] %}` in its own isolated variable scope while ignoring surrounding documentation prose. See [Template tags](template-tags.md#reusable-partials-and-layouts).
+A reusable presentation snippet note in `<Rhizome folder>/partials/` containing one fenced `rhizome` (or `rhizome-sample`) codeblock, rendered with [`{% render %}`](template-tags.md#render) in its own isolated variable scope while ignoring surrounding documentation prose.
 
 ### Position marker
 
@@ -108,7 +108,7 @@ An upstream uncertain property, local variable, or `| estimate` forecast ranked 
 
 ### Target note
 
-The vault note created or updated by a `{% target %}` block when you run **Create new note from template** or **Insert from template** (or the new note created when **Create new note from template** runs a template without `{% target %}`). See [One-time template tags](one-time-template-tags.md#target-paths-and-edit-modes).
+The vault note created or updated by a [`{% target %}`](one-time-template-tags.md#target) block when you run [**Create new note from template**](commands-and-settings.md#create-new-note-from-template) or [**Insert from template**](commands-and-settings.md#insert-from-template) (or the new note created when **Create new note from template** runs a template without `{% target %}`).
 
 ### Template tag
 

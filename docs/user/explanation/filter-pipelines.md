@@ -2,7 +2,7 @@
 
 Once a `{% query %}` block selects matching notes (or you read a built-in list such as `this.tasks` or `this.backlinks`), filter pipelines transform that raw data into clean prose, tables, lists, or forecasts—one `|` stage at a time from left to right.
 
-Understanding **what shape of data goes into a filter and what comes out** makes pipelines predictable and removes the need for nested `{% for %}` loops. See [Template filters](../reference/template-filters.md) for the complete grouped filter catalog.
+Understanding **what shape of data goes into a filter and what comes out** makes pipelines predictable and removes the need for nested [`{% for %}`](../reference/template-tags.md#for) loops. Look up any filter by name in the [A–Z lookup index](../reference/lookup-index.md), or browse the six per-filter reference sheets ([select and order](../reference/filters-select-and-order.md), [reshape and content](../reference/filters-reshape-and-content.md), [group and summarize](../reference/filters-group-and-summarize.md), [dates, numbers, and math](../reference/filters-dates-numbers-and-math.md), [links and text](../reference/filters-links-and-text.md), and [render blocks and charts](../reference/filters-render-and-charts.md)).
 
 ---
 

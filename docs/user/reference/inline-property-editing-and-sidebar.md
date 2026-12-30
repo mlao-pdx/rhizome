@@ -32,7 +32,7 @@ Because `%%!key:: value%%` and `%%! ◊append %%` leave no visible badge in Live
 
 By default, ordinary single-line Obsidian comments (`%% draft note %%`) and unsigiled position markers (`%% ◊append — log %%`) stay expanded while you edit.
 
-Turn on **Collapse plain comments in Live Preview** under **Settings → Rhizome** (or run **Toggle plain comment collapsing in Live Preview** from the Command Palette) to fold them in Live Preview:
+Turn on **Collapse plain comments in Live Preview** under **Settings → Rhizome** (or run [**Toggle plain comment collapsing in Live Preview**](commands-and-settings.md#toggle-plain-comment-collapsing-in-live-preview) from the Command Palette) to fold them in Live Preview:
 
 - Single-line plain `%% ... %%` comments collapse to a `%%` badge with a hover preview and click-to-reveal.
 - Unsigiled `%% ◊prepend %%` and `%% ◊append %%` position markers collapse to a `◊` badge so you can distinguish template anchors from editorial notes at a glance.
@@ -42,7 +42,7 @@ Turn on **Collapse plain comments in Live Preview** under **Settings → Rhizome
 
 ## Prose authoring commands
 
-Open the Command Palette (`Ctrl+P` / `Cmd+P`) in any Markdown editor to wrap prose or switch visibility modes across one or more cursors in a single undo step (bind optional shortcuts in **Settings → Hotkeys**):
+Open the Command Palette (`Ctrl+P` / `Cmd+P`) in any Markdown editor to run [**Wrap selection as inline property**](commands-and-settings.md#wrap-selection-as-inline-property) or [**Cycle inline visibility mode**](commands-and-settings.md#cycle-inline-visibility-mode) across one or more cursors in a single undo step (bind optional shortcuts in **Settings → Hotkeys**):
 
 ### Wrap selection as inline property
 
@@ -84,7 +84,7 @@ Rhizome also warns when an unclosed `%%` comment hides text to the end of the no
 
 ### Opening and behavior
 
-- **Open:** Run **Show inline properties** from the Command Palette to open or focus the **Inline properties** tab in Obsidian's right sidebar.
+- **Open:** Run [**Show inline properties**](commands-and-settings.md#show-inline-properties) from the Command Palette to open or focus the **Inline properties** tab in Obsidian's right sidebar.
 - **Columns:** Displays `Line`, `Key`, `Contexts`, and `Value` in top-to-bottom document order across `.`, `!`, `~` (listing one row per `(Key, Contexts)` pair on multi-entry `~` headers), bare `- key:: value` list items, and `[key:: value]` / `(key:: value)` Dataview fields. Blank or `null` values appear as `null`; raw `#tags` inside values remain visible; `◊prepend` and `◊append` position markers are omitted.
 - **Live updates:** Updates as you type in the editor without waiting for the file to save on disk, and highlights the row(s) matching your cursor's current line. Selecting inside the sidebar keeps the current Markdown note pinned until you switch to another Markdown tab.
 - **Jump to property:** Select any row (or focus a row with `Tab` and press `Enter` or `Space`) to focus the note, scroll to that line, and place your cursor inside the property—revealing collapsed `!`, `.`, and `~` properties in Live Preview, or switching out of Reading view back into your editing mode automatically.
