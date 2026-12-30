@@ -8,6 +8,7 @@ import { processRhizomeCodeBlock } from './rhizome-codeblock';
 import { RhizomeIconSuggest } from './rhizome-icon-suggest';
 import { processRhizomeInlineSpans } from './rhizome-inline-postprocessor';
 import { RhizomeInlineSuggest } from './rhizome-inline-suggest';
+import { RhizomeLanguageSuggest } from './rhizome-language-suggest';
 import { registerRhizomeCommands } from './template-commands';
 import { registerUnresolvedLinkAdapter } from './unresolved-link-adapter';
 
@@ -35,8 +36,16 @@ export function registerRhizomeSurfaceHandlers(
 		processRhizomeCodeBlock(s, el, ctx, plugin, 'rhizome-sample'),
 	);
 	plugin.registerMarkdownPostProcessor((el, ctx) => processRhizomeInlineSpans(el, ctx, plugin));
-	plugin.registerEditorSuggest(new RhizomeInlineSuggest(plugin.app));
+	// Deterministic EditorSuggest priority: 1. RhizomeIconSuggest -> 2. RhizomeInlineSuggest -> 3. RhizomeLanguageSuggest
 	plugin.registerEditorSuggest(new RhizomeIconSuggest(plugin.app));
+	plugin.registerEditorSuggest(new RhizomeInlineSuggest(plugin.app));
+	plugin.registerEditorSuggest(
+		new RhizomeLanguageSuggest(plugin.app, {
+			getRhizomeFolder: () => plugin.settings.rhizomeFolder,
+			getConfigDir: () => plugin.app.vault.configDir,
+			documentCache: plugin.documentCache,
+		}),
+	);
 	const onSidebarEditorUpdate = registerInlinePropertiesSidebar(plugin);
 	const onEditorUpdate = (
 		view: import('@codemirror/view').EditorView,

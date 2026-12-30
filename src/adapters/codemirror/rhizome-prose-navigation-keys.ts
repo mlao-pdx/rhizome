@@ -121,7 +121,19 @@ function findInnermostSubDelimiterHopOnLine(
 
 	if ((beforeInScope.match(/~/g)?.length ?? 0) % 2 === 1) {
 		const idx = lineAfterCursor.indexOf('~');
-		if (idx !== -1 && lineAfterCursor[idx + 1] !== '~') consider(idx + 1);
+		if (idx !== -1 && lineAfterCursor[idx + 1] !== '~') {
+			const commaIdx = lineAfterCursor.slice(0, idx).indexOf(',');
+			if (commaIdx !== -1) {
+				consider(commaIdx + (lineAfterCursor[commaIdx + 1] === ' ' ? 2 : 1));
+			} else {
+				consider(idx + 1);
+			}
+		}
+	}
+
+	if (/^\s*for\s+[a-zA-Z_][a-zA-Z0-9_-]*$/.test(beforeInScope)) {
+		const inHop = /^([ \t]+in[ \t])/.exec(lineAfterCursor);
+		if (inHop) consider(inHop[1]!.length);
 	}
 
 	if (

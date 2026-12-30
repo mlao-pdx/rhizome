@@ -113,6 +113,10 @@ const COMPARISON_OPERATOR_TABLE: ReadonlyMap<string, ParsedComparisonOperator> =
 	}),
 );
 
+export const ALL_QUERY_COMPARISON_OPERATORS: readonly QueryComparisonOperator[] = Object.freeze(
+	[...COMPARISON_OPERATOR_TABLE.values()].map((entry) => entry.raw),
+);
+
 /**
  * Parses a strict or nullable `?` relational operator token into `{ raw, baseOp, lhsNullable, rhsNullable }`.
  */

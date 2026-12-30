@@ -915,10 +915,19 @@ export class EditorSuggest<T> {
 	} | null = null;
 	limit = 20;
 	isOpen = false;
+	scope = {
+		register: (
+			_modifiers: string[],
+			_key: string | null,
+			_func: (evt: KeyboardEvent) => boolean | void,
+		) => ({}),
+	};
 
 	constructor(app: unknown) {
 		this.app = app;
 	}
+
+	setInstructions(_instructions: unknown[]): void {}
 
 	open(): void {
 		this.isOpen = true;

@@ -575,7 +575,12 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		};
 
 		expect(mockPlugin.postProcessors).toHaveLength(1);
-		expect(mockPlugin.editorSuggests).toHaveLength(2);
+		expect(mockPlugin.editorSuggests).toHaveLength(3);
+		expect(mockPlugin.editorSuggests.map((s) => (s as object).constructor.name)).toEqual([
+			'RhizomeIconSuggest',
+			'RhizomeInlineSuggest',
+			'RhizomeLanguageSuggest',
+		]);
 		const inlineCmd = mockPlugin.commands.find((c) => c.id === 'insert-inline-expression');
 		expect(inlineCmd).toBeDefined();
 		expect(inlineCmd?.name).toBe('Insert inline expression');

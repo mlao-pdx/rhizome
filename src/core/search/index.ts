@@ -59,3 +59,4 @@ export * from './explain-ast-tree';
 export * from './explain-plan';
 export * from './tree-order-usage';
 export * from './prose-mentions-usage';
+export * from './completion-search-schema';
