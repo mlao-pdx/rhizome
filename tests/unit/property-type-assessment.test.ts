@@ -603,7 +603,8 @@ describe('Chunk 1.5 — Three-Rung Property Type Assessment & Harmonized Coercio
 
 	it('parses flat inline [...] scalar arrays on Rhizome carriers, preserves quoted vs unquoted scalar types under Rung-2 multitext, and wraps Rung-1 multitext scalars', () => {
 		expect(parseFlatInlineArrayLiteral('[]')).toEqual([]);
-		expect(parseFlatInlineArrayLiteral('[ 1 , 2 , ]')).toEqual([1, 2]);
+		expect(parseFlatInlineArrayLiteral('[ 1 , 2 ]')).toEqual([1, 2]);
+		expect(parseFlatInlineArrayLiteral('[ 1 , 2 , ]')).toBeNull();
 		expect(
 			parseFlatInlineArrayLiteral(
 				'["42", 42, \'true\', true, false, null, Null, NULL, "", 2026-03-01..2026-03-10]',

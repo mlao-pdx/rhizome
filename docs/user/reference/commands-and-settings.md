@@ -228,6 +228,49 @@ Comments or uncomments the current line or selected lines inside a `rhizome` or 
 
 ---
 
+## **Format codeblock**
+
+Formats expressions, pipelines, script blocks, and queries inside the current `rhizome` or `rhizome-sample` codeblock to a `70`-character width with `2`-space indentation, leaving all surrounding Markdown prose and [`{% raw %}`](template-tags.md#raw) content untouched.
+
+- **Availability:** Active in a Markdown editor when the cursor sits inside a closed top-level `rhizome` or `rhizome-sample` codeblock that contains no syntax errors.
+- **Behavior and limits:** Formats only `{{ ... }}` output expressions, `{% ... %}` tag headers, [`{% rhizome %}`](template-tags.md#rhizome) script blocks, and [`{% query %}`](template-tags.md#query) bodies in a single undo step—aligning multi-stage `|` filter pipelines and `and` / `or` clauses as leading lines, placing argument commas at the end of wrapped lines, normalizing smart double quotes, and collapsing multiple blank lines inside script and query bodies down to one. Outer Markdown text and blank lines between tags are never modified.
+
+**Note: `Overview.md` (before formatting)**
+
+````markdown
+```rhizome
+# Summary
+
+{{ [10, 25, 40] | where: (@item >= 20) | reverse | join: ", " }}
+```
+````
+
+**After running Format codeblock:**
+
+````markdown
+```rhizome
+# Summary
+
+{{ [10, 25, 40]
+  | where: (@item >= 20)
+  | reverse
+  | join: ", "
+}}
+```
+````
+
+**Rendered output:**
+
+```markdown
+# Summary
+
+40, 25
+```
+
+**See also:** [**Auto-format codeblocks**](#settings), [`rhizome` codeblock](codeblocks-and-inline-expressions.md#rhizome-codeblock).
+
+---
+
 ## Settings
 
 Configure Rhizome under **Settings → Rhizome**:
@@ -241,6 +284,7 @@ Configure Rhizome under **Settings → Rhizome**:
 | **Excluded folders**                             | _(empty)_                        | Vault-relative folder prefixes excluded from indexing and queries.                                                                                                                                                                                         |
 | **Rebuild index**                                | _(button)_                       | Clears the cached metadata index and re-scans all notes in the vault.                                                                                                                                                                                      |
 | **Collapse plain comments in Live Preview**      | Off                              | Replaces single-line plain Markdown comments with a compact `%%` badge (and plain `◊prepend` / `◊append` position markers with a `◊` badge) and hover preview while editing in Live Preview.                                                               |
+| **Auto-format codeblocks**                       | Off                              | Formats expressions, script blocks, and queries automatically when the cursor exits a modified delimiter or codeblock (one undo step reverts the formatting without re-triggering).                                                                        |
 | **Diagnostics → Write diagnostic logs to vault** | Off                              | Writes local troubleshooting logs to `<Rhizome folder>/logs/` (reminding you on startup with **Diagnostic logging is enabled** if left turned on).                                                                                                         |
 | **Diagnostics → Reveal log folder**              | _(button)_                       | Opens the logs folder in Notebook Navigator (when active) or Obsidian's file explorer.                                                                                                                                                                     |
 | **Diagnostics → Clear logs**                     | _(button)_                       | Deletes all diagnostic log files in the logs folder and removes the folder if empty.                                                                                                                                                                       |

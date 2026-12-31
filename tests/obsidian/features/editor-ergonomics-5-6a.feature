@@ -101,6 +101,34 @@ Feature: Stage 5.6a language-wide typing ergonomics, block commands, and Pass-1 
       And I run command "rhizome:toggle-block-comment"
       Then the active editor text should contain "  # assign 1 as x"
 
+    Scenario: Format Rhizome codeblock command and scope-exit auto-formatting format pipelines while respecting Undo
+      Given codeblock auto-formatting is disabled
+      And a note "Test/FormatBlock.md" with content:
+        """
+        Prose untouched
+
+        ```rhizome
+        {{ [10,20,30]|where:(@item>=15)|reverse|join:", " }}
+        ```
+        """
+      And I open "Test/FormatBlock.md" in "Source" mode
+      When I place the cursor at line 0 column 2
+      Then the command "rhizome:format-rhizome-codeblock" should be unavailable
+      When I place the cursor at line 3 column 8
+      Then the command "rhizome:format-rhizome-codeblock" should be available
+      When I run command "rhizome:format-rhizome-codeblock"
+      Then the active editor text should contain "  | where: (@item >= 15)"
+      And the active editor text should contain "Prose untouched"
+      When I press "Mod+Z"
+      Then the active editor text should contain "{{ [10,20,30]|where:(@item>=15)|reverse|join:\", \" }}"
+      Given codeblock auto-formatting is enabled
+      When I place the cursor at line 3 column 50
+      And I type " " in the active editor
+      And I press "Tab"
+      Then the active editor text should contain "  | where: (@item >= 15)"
+      When I press "Mod+Z"
+      Then the active editor text should contain "{{ [10,20,30]|where:(@item>=15)|reverse|join:\", \"  }}"
+
   Rule: Pass-1 Query, Template, and inline lozenge diagnostics offer 1-click quick-fixes
     Scenario: Clicking Pass-1 quick-fixes rewrites @this, quoted filter paths, legacy assign, and retired unless
       Given a note "Test/Pass1QuickFixes.md" with content:

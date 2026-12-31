@@ -130,7 +130,7 @@ describe('Category 1 language-wide typing ergonomics (Chunk 5.6a)', () => {
 		const hIf = createHarness('```rhizome\n  {%- if this.done -%}^\n```');
 		expect(hIf.enter()).toBe(true);
 		expect(hIf.snapshot()).toBe(
-			'```rhizome\n  {%- if this.done -%}\n  \t^\n  {%- endif -%}\n```',
+			'```rhizome\n  {%- if this.done -%}\n    ^\n  {%- endif -%}\n```',
 		);
 
 		// Suppressed when matching closer already exists
@@ -140,23 +140,23 @@ describe('Category 1 language-wide typing ergonomics (Chunk 5.6a)', () => {
 		// {% query %} auto-closes in normal notes, suppressed inside partials/ and layouts/
 		const hQueryRoot = createHarness('```rhizome\n{% query q %}^\n```');
 		expect(hQueryRoot.enter()).toBe(true);
-		expect(hQueryRoot.snapshot()).toBe('```rhizome\n{% query q %}\n\t^\n{% endquery %}\n```');
+		expect(hQueryRoot.snapshot()).toBe('```rhizome\n{% query q %}\n  ^\n{% endquery %}\n```');
 
 		const hQueryPartial = createHarness('```rhizome\n{% query q %}^\n```', {
 			hostPath: 'Rhizome/partials/card.md',
 		});
 		expect(hQueryPartial.enter()).toBe(false);
 
-		// Single-tag {% rhizome^ %} expands to multi-line {% rhizome\n\t^\n%} (never {% endrhizome %})
+		// Single-tag {% rhizome^ %} expands to multi-line {% rhizome\n  ^\n%} (never {% endrhizome %})
 		const hRhizome = createHarness('```rhizome\n{%- rhizome^ -%}\n```');
 		expect(hRhizome.enter()).toBe(true);
-		expect(hRhizome.snapshot()).toBe('```rhizome\n{%- rhizome\n\t^\n-%}\n```');
+		expect(hRhizome.snapshot()).toBe('```rhizome\n{%- rhizome\n  ^\n-%}\n```');
 
 		// Delimiter-free script 7-tag subset
 		const hScript = createHarness('```rhizome\n{% rhizome\n  for x in items^\n%}\n```');
 		expect(hScript.enter()).toBe(true);
 		expect(hScript.snapshot()).toBe(
-			'```rhizome\n{% rhizome\n  for x in items\n  \t^\n  endfor\n%}\n```',
+			'```rhizome\n{% rhizome\n  for x in items\n    ^\n  endfor\n%}\n```',
 		);
 	});
 

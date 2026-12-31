@@ -18,6 +18,7 @@ import type { InlineImportCoordinator } from '../inline-import-coordinator';
 import type { NormalizedDocumentCache } from '../normalized-document-cache';
 import type { VaultPropertyTypeStore } from '../vault-property-type-store';
 import { createRhizomeAnalysisCache, resolveEditorHostFile } from './rhizome-analysis-cache';
+import { createRhizomeAutoFormatExtension } from './rhizome-codeblock-auto-format';
 import { createCodeBlockCapabilityDecorationsExtension } from './rhizome-codeblock-capability-decorations';
 import {
 	computeRhizomeHighlightDecorations,
@@ -44,6 +45,7 @@ export { getInlineLivePreviewDecorations, setCompositionFrozenEffect };
  */
 export interface RhizomeEditorAppearanceOptions {
 	readonly getCollapsePlainComments?: (() => boolean) | undefined;
+	readonly getAutoFormatCodeBlocks?: (() => boolean) | undefined;
 	readonly onRegisterRefresh?: ((refresh: () => void) => void) | undefined;
 	readonly onEditorUpdate?:
 		((view: EditorView, docChanged: boolean, selectionSet: boolean) => void) | undefined;
@@ -226,6 +228,11 @@ export function createRhizomeEditorExtension(
 				hostPath: resolveEditorHostFile(view)?.path ?? null,
 				folderConfig: getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
 			}),
+		}),
+		createRhizomeAutoFormatExtension({
+			isAutoFormatEnabled: () => appearanceOptions?.getAutoFormatCodeBlocks?.() === true,
+			getTemplateFolderConfig: () =>
+				getTemplateFolderConfig?.() ?? { configDir: app.vault.configDir },
 		}),
 		createCodeBlockCapabilityDecorationsExtension({
 			configRefreshEffect,

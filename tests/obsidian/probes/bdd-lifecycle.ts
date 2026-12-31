@@ -29,6 +29,7 @@ const NON_LOGGING_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	'templateCommandIds',
 	'excludedFolders',
 	'collapsePlainComments',
+	'autoFormatCodeBlocks',
 ];
 const ALL_SETTINGS_KEYS: ReadonlyArray<keyof RhizomeSettings> = [
 	...NON_LOGGING_KEYS,
@@ -163,6 +164,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 			...preRunSettings,
 			excludedFolders: baselineExcluded,
 			collapsePlainComments: false,
+			autoFormatCodeBlocks: false,
 			loggingEnabled: false,
 		};
 		await applySettingsViaSettingTab(plugin, baselineSettings, ALL_SETTINGS_KEYS);

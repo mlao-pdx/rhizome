@@ -33,6 +33,34 @@ export function resolveTemplatePass1QuickFixSpecs(
 	const slice = containerSource.slice(start, end);
 	const issue = diag.issue;
 
+	// 0. Trailing comma before `]` in `[...]` array literals (`Chunk 5.6f`)
+	if (issue.includes('Trailing comma is not allowed before "]"')) {
+		const mTrail = /,\s*(?=\])/.exec(slice);
+		if (mTrail) {
+			return [
+				{
+					name: 'Remove trailing comma',
+					from: baseOffset + start + mTrail.index,
+					to: baseOffset + start + mTrail.index + mTrail[0].length,
+					insert: '',
+				},
+			];
+		}
+		if (slice.startsWith(',')) {
+			const mComma = /^,\s*(?=\])/.exec(containerSource.slice(start));
+			if (mComma) {
+				return [
+					{
+						name: 'Remove trailing comma',
+						from: baseOffset + start,
+						to: baseOffset + start + mComma[0].length,
+						insert: '',
+					},
+				];
+			}
+		}
+	}
+
 	// 1. Filter property quote-purity (`Static string literal "..." is not a property lookup`)
 	const mQuotedProp = /Static string literal (["'][\s\S]*?["']) is not a property lookup/.exec(
 		issue,

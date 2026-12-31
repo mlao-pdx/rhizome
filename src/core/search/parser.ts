@@ -259,15 +259,9 @@ export class SearchParser extends CstParser {
 		this.CONSUME(LBracket);
 		this.OPTION(() => {
 			this.SUBRULE(this.additiveExpr, { LABEL: 'firstElem' });
-			this.MANY({
-				GATE: () => this.LA(2).tokenType !== RBracket,
-				DEF: () => {
-					this.CONSUME(Comma);
-					this.SUBRULE2(this.additiveExpr, { LABEL: 'restElems' });
-				},
-			});
-			this.OPTION2(() => {
-				this.CONSUME2(Comma, { LABEL: 'trailingComma' });
+			this.MANY(() => {
+				this.CONSUME(Comma);
+				this.SUBRULE2(this.additiveExpr, { LABEL: 'restElems' });
 			});
 		});
 		this.CONSUME(RBracket);

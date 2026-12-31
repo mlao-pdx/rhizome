@@ -115,7 +115,7 @@ function computeBlockEnterInsertion(
 			const nextClose = restBlock.indexOf('%}');
 			if (nextClose === -1 || (nextTagOpen !== -1 && nextTagOpen < nextClose)) {
 				const closer = leftDash ? '-%}' : '%}';
-				const mid = `\n${indent}\t`;
+				const mid = `\n${indent}  `;
 				const insert = `${mid}\n${indent}${closer}`;
 				return { from: pos, to: line.to, insert, anchor: pos + mid.length };
 			}
@@ -124,7 +124,7 @@ function computeBlockEnterInsertion(
 		if (mClose) {
 			const rightDash = leftDash || mClose[1] === '-';
 			const closer = rightDash ? '-%}' : '%}';
-			const mid = `\n${indent}\t`;
+			const mid = `\n${indent}  `;
 			const insert = `${mid}\n${indent}${closer}`;
 			return { from: pos, to: line.to, insert, anchor: pos + mid.length };
 		}
@@ -150,7 +150,7 @@ function computeBlockEnterInsertion(
 				if (hasUnclosedOuterTagInBlock(block.source, tagName!)) {
 					const openDelim = lTrim === '-' ? '{%-' : '{%';
 					const closeDelim = rTrim === '-' ? '-%}' : '%}';
-					const mid = `\n${indent}\t`;
+					const mid = `\n${indent}  `;
 					const insert = `${mid}\n${indent}${openDelim} end${tagName} ${closeDelim}`;
 					return { from: pos, to: line.to, insert, anchor: pos + mid.length };
 				}
@@ -166,7 +166,7 @@ function computeBlockEnterInsertion(
 			if (SCRIPT_PAIRED_TAGS.has(tagName!) && !(tagName === 'query' && inPartialOrLayout)) {
 				const scriptBody = doc.sliceString(resolved.scriptBodyFrom, resolved.scriptBodyTo);
 				if (hasUnclosedScriptTag(scriptBody, tagName!)) {
-					const mid = `\n${indent}\t`;
+					const mid = `\n${indent}  `;
 					const insert = `${mid}\n${indent}end${tagName}`;
 					return { from: pos, to: line.to, insert, anchor: pos + mid.length };
 				}

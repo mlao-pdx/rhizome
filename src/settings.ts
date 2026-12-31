@@ -37,6 +37,8 @@ export interface RhizomeSettings {
 	excludedFolders: readonly string[];
 	/** Editor: collapse non-property single-line `%% ... %%` comments in Live Preview. Off by default. */
 	collapsePlainComments: boolean;
+	/** Editor: auto-format Rhizome codeblocks on delimiter/block exit. Off by default. */
+	autoFormatCodeBlocks: boolean;
 	/** Diagnostics: write debug/warn/error logs to the vault. Off by default. */
 	loggingEnabled: boolean;
 }
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
 	templateCommandIds: Object.freeze({}),
 	excludedFolders: Object.freeze([]),
 	collapsePlainComments: false,
+	autoFormatCodeBlocks: false,
 	loggingEnabled: false,
 };
 
@@ -226,6 +229,15 @@ export class RhizomeSettingTab extends PluginSettingTab {
 							type: 'toggle',
 							key: 'collapsePlainComments',
 							defaultValue: DEFAULT_SETTINGS.collapsePlainComments,
+						},
+					},
+					{
+						name: 'Auto-format codeblocks',
+						desc: 'Formats expressions, script blocks, and queries automatically when the cursor exits a delimiter or codeblock.',
+						control: {
+							type: 'toggle',
+							key: 'autoFormatCodeBlocks',
+							defaultValue: DEFAULT_SETTINGS.autoFormatCodeBlocks,
 						},
 					},
 				],

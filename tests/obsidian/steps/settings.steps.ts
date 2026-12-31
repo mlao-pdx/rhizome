@@ -130,6 +130,17 @@ Given('plain comment collapsing is {word}', async (_world, rawState: string) => 
 	});
 });
 
+Given('codeblock auto-formatting is {word}', async (_world, rawState: string) => {
+	if (rawState !== 'enabled' && rawState !== 'disabled') {
+		throw new Error(`Expected "enabled" or "disabled", received "${rawState}".`);
+	}
+	await invokeBddEditorSettings({
+		action: 'updateSetting',
+		key: 'autoFormatCodeBlocks',
+		value: rawState === 'enabled',
+	});
+});
+
 Given('diagnostic logging is {word}', async (_world, rawState: string) => {
 	if (rawState !== 'enabled' && rawState !== 'disabled') {
 		throw new Error(`Expected "enabled" or "disabled", received "${rawState}".`);

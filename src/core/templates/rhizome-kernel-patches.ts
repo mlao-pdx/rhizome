@@ -70,6 +70,8 @@ import {
 import { createRangeEvaluationToken, getRangeEvaluationCarrier } from './temporal-range-tokenizer';
 
 const KERNEL_PATCHES_INSTALLED = Symbol.for('rhizome.kernelPatchesInstalled');
+const LAST_RAW_TOKENS_SYMBOL = Symbol.for('rhizome.lastRawExpressionTokens');
+export const EXPRESSION_INFIX_TOKENS_SYMBOL = Symbol.for('rhizome.expressionInfixTokens');
 const INLINE_SYNC_TOKENIZER_SYMBOL = Symbol.for('rhizome.inlineSyncTokenizer');
 const ACTIVE_SYNC_FILTER_STACK_SYMBOL = Symbol.for('rhizome.activeSyncFilterStack');
 
@@ -150,14 +152,7 @@ type EnrichedFilterToken = LiquidFilterToken & {
 	[RHIZOME_PARSED_ARGS_SYMBOL]?: ParsedArgList;
 };
 
-/**
- * Installs all idempotent Rhizome LiquidJS kernel extensions in a single deterministic sequence:
- * - `@*` identifier lexing (plus compact `@today+7d` positive day offsets) and `Context` scope protection;
- * - `[<Expr>, ...]` array literals, standalone duration literals (`7d`, `2w`), and unquoted ISO dates (`2026-11-28`);
- * - 5-level left-associative arithmetic & boolean operator precedence with whitespace-delimited binary `'-'`;
- * - `(<FilteredExpr>)` grouped expressions (including leading unary `not`) and `(a..b)` / `a..b` ranges;
- * - Unified `<ArgList>` filter tokenization, Pass-1 filter validation, and lazy vs. eager `Filter.prototype.render` dispatch.
- */
+/** Installs all idempotent Rhizome LiquidJS kernel extensions in a single deterministic sequence. */
 export function installRhizomeKernelPatches(): void {
 	const tokenizerProto = Tokenizer.prototype as InternalTokenizer & {
 		[KERNEL_PATCHES_INSTALLED]?: boolean;
@@ -415,14 +410,14 @@ export function installRhizomeKernelPatches(): void {
 		}
 	};
 
-	const LAST_RAW_TOKENS_SYMBOL = Symbol.for('rhizome.lastRawExpressionTokens');
-
 	tokenizerProto.readExpression = function patchedReadExpression(this: Tokenizer): Expression {
 		const rawTokens = [...this.readExpressionTokens()];
 		validateRawExpressionTokensNullability(rawTokens, this);
 		(this as unknown as Record<symbol, readonly Token[]>)[LAST_RAW_TOKENS_SYMBOL] = rawTokens;
 		const expr = new Expression([]);
 		(expr as unknown as { postfix: Token[] }).postfix = toRhizomePostfix(rawTokens);
+		(expr as unknown as Record<symbol, readonly Token[]>)[EXPRESSION_INFIX_TOKENS_SYMBOL] =
+			rawTokens;
 		return expr;
 	};
 

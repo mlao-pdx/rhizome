@@ -80,7 +80,7 @@ ScalarAtom     ::= Subject
                  | "this." SegmentChain | "query." Identifier "." SegmentChain | "@import." SegmentChain
                  | "(" AddExpr ")"
 
-ArrayLiteral   ::= "[" ( AddExpr ( "," AddExpr )* ","? )? "]"
+ArrayLiteral   ::= "[" ( AddExpr ( "," AddExpr )* )? "]"
 CompOp         ::= "?"? ( "==" | "!=" | "<" | "<=" | ">" | ">=" | "in" | "contains" | "overlaps" ) "?"?
                  | "?"? "matches"                               /* left-only ?; RHS is always a non-null RegexLiteral */
 
@@ -138,7 +138,7 @@ Query shares the exact 6-level operator precedence hierarchy of Rhizome Liquid t
   - **Temporal `lhs..rhs`:** (e.g. `2026-Q1..2026-Q3`, `2026-W01..2026-W12`, `(@today - 7d)..@today`) merges half-open `[min(lhs.start, rhs.start), max(lhs.end, rhs.end))` when `lhs.start <= rhs.start` and rejects static reversed bounds in Pass 1.
   - **Numeric `lhs..rhs`:** (e.g. `1..10`, `-5..5`, `-10..-1`, `0%..25%`) constructs a closed numeric interval `[lhs, rhs]` (`lhs <= rhs`, rejecting static reversed bounds such as `1..-5` in Pass 1) evaluated under Rhizome's unified `{==, in, contains, overlaps}` interval algebra (`x in 1..10` tests `1 <= x && x <= 10`; `2..8 in 1..10` tests `2 >= 1 && 8 <= 10`; `1..10 == 1..10` tests `start === 1 && end === 10`).
   - **Uncertain `lhs..rhs` total-function conditioning:** When either endpoint of `lhs..rhs` is uncertain, Rhizome pairs scenarios directly when valid across all `UNCERTAIN_SCENARIO_COUNT` (`2,520`) scenarios, falls back to $O(N)$ sorted-pointer conditioning over the valid triangle when ranges partially overlap, and evaluates to `INVALID` **only** when `100%` of scenario pairs violate ordering (`totalValid === 0`; see [`Uncertainty.md`](./Uncertainty.md) §1 & §3.4).
-- **Array literals (`ArrayLiteral` `[...]`):** Flat comma-separated `[AddExpr, ...]` literals (harmonized with Liquid `rhizome-array-literal.ts`; optional trailing comma; nested `[...]` rejected in Pass 1—see §2.3 item 3 for `WikiLinkValue` `[[...]]` lexical disambiguation) enable inline set predicates directly in `{% query %}` (`.role in ["lead", "reviewer"]`, `[.a, .b] contains ["x", "y"]`, `.val in [42, "notes"]`).
+- **Array literals (`ArrayLiteral` `[...]`):** Flat comma-separated `[AddExpr, ...]` literals (harmonized with Liquid `rhizome-array-literal.ts`; trailing commas before `]` and nested `[...]` are rejected in Pass 1—see §2.3 item 3 for `WikiLinkValue` `[[...]]` lexical disambiguation) enable inline set predicates directly in `{% query %}` (`.role in ["lead", "reviewer"]`, `[.a, .b] contains ["x", "y"]`, `.val in [42, "notes"]`).
 - **Unspaced postfix `%` proportions (`PercentLiteral`) vs. spaced `%` modulo:** An unspaced `%` directly following a `NumberLiteral` (`90%`, `12.5%`, `0%`, `100%`) lexes as proportion `n / 100` (`0.9`, `0.125`, `0`, `1`). Binary modulo `%` requires whitespace or a non-numeric preceding token (`a % b`, `(.index) % 2 == 0`).
 - **Calibrated Hubbard `~...~` uncertain literals (`UncertainLiteral`):** Single-line outer single-tilde `~...~` literals (`length >= 4`, never opening or closing with `~~`, zero inner `~`, disallowing `\r`, `\n`, `}}`, `%}` so unclosed `~` fails immediately at the opening `~`; see [`Uncertainty.md`](./Uncertainty.md) §2) support three forms:
   1. **Discrete event (`~<p>%~`):** `UncertainBoolean` with exact stratified count `Math.round((p / 100) * UNCERTAIN_SCENARIO_COUNT)` (bare non-percent `~42~` fails Pass 1).

@@ -79,6 +79,7 @@ export function registerRhizomeSurfaceHandlers(
 			() => plugin.getTemplateFolderConfig(),
 			{
 				getCollapsePlainComments: () => plugin.settings.collapsePlainComments,
+				getAutoFormatCodeBlocks: () => plugin.settings.autoFormatCodeBlocks,
 				onRegisterRefresh: options.onRegisterEditorAppearanceRefresh,
 				onEditorUpdate,
 				exportGraph: plugin.exportGraph,

@@ -74,7 +74,7 @@ IsoDateLiteral ::= IsoMonth | IsoQuarter | IsoWeek
                  | IsoDate
                  | IsoDateTime
 
-ArrayLiteral   ::= "[" ( Expr ( "," Expr )* ","? )? "]"
+ArrayLiteral   ::= "[" ( Expr ( "," Expr )* )? "]"
 FilteredExpr   ::= InfixExpr ( "|" FilterName ( ":" ArgList )? )*
 InfixExpr      ::= UnaryOp* Expr ( BinaryOp UnaryOp* Expr )*
 ```

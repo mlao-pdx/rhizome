@@ -105,3 +105,4 @@ export * from './inline-analyzer';
 export * from './explain';
 export * from './completion-registry';
 export * from './completion-engine';
+export * from './formatter';

@@ -1,4 +1,25 @@
+import type { IToken } from 'chevrotain';
+import { tokenToSpan } from './subject-lowering';
+import { Comma, RBracket } from './tokens';
 import type { SearchDiagnostic, SourceSpan } from './types';
+
+export function formatTrailingArrayCommaDiag(
+	tok: IToken,
+	tokens: readonly IToken[],
+	input: string,
+): SearchDiagnostic | null {
+	if (tok.tokenType !== RBracket) return null;
+	const idx = tokens.indexOf(tok);
+	const before = idx > 0 ? tokens[idx - 1] : undefined;
+	if (!before || before.tokenType !== Comma) return null;
+	return {
+		code: 'SYNTAX_ERROR',
+		severity: 'error',
+		issue: 'Trailing comma is not allowed before "]" in array literal.',
+		hint: 'Remove the trailing comma before "]".',
+		span: tokenToSpan(before, undefined, input),
+	};
+}
 
 export function formatTildeLexError(
 	input: string,

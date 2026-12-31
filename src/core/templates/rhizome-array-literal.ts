@@ -167,8 +167,8 @@ export function isArrayLiteralToken(token: unknown): token is ArrayLiteralToken 
 
 /**
  * Reads a leading `[<Expr>, ...]` array literal from `tokenizer` when positioned at `'['`.
- * Supports empty `[]`, nested arrays, grouped `(expr | filter)` elements, and optional
- * trailing commas before `']'`.
+ * Supports empty `[]`, nested arrays, and grouped `(expr | filter)` elements; rejects trailing
+ * commas before `']'`.
  */
 export function readArrayLiteralToken(tokenizer: Tokenizer): ArrayLiteralToken | undefined {
 	tokenizer.skipBlank();
@@ -208,17 +208,16 @@ export function readArrayLiteralToken(tokenizer: Tokenizer): ArrayLiteralToken |
 			tokenizer.skipBlank();
 
 			if (tokenizer.peek() === ',') {
+				const commaPos = tokenizer.p;
 				tokenizer.advance(1);
 				tokenizer.skipBlank();
 				if (tokenizer.peek() === ']') {
-					tokenizer.advance(1);
-					return new ArrayLiteralToken(
-						elements,
-						tokenizer.input,
-						begin,
-						tokenizer.p,
-						tokenizer.file,
-					);
+					const err = tokenizer.error(
+						'Trailing comma is not allowed before "]" in array literal.',
+						commaPos,
+					) as Error & { hint?: string };
+					err.hint = 'Remove the trailing comma before "]".';
+					throw err;
 				}
 				if (tokenizer.end()) {
 					throw tokenizer.error('unclosed array literal "["', begin);

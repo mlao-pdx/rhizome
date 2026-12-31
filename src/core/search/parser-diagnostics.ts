@@ -1,7 +1,11 @@
 import type { CstNode, ILexingError, IRecognitionException, IToken } from 'chevrotain';
 import { endOfInputSpan, mergeSpans, tokenToSpan } from './ast-lowering';
 import { LEGACY_SCOPE_MIGRATION_HINTS } from './collection-schema';
-import { formatAtScopeOrExportDiag, formatTildeLexError } from './parser-tilde-diagnostics';
+import {
+	formatAtScopeOrExportDiag,
+	formatTildeLexError,
+	formatTrailingArrayCommaDiag,
+} from './parser-tilde-diagnostics';
 import {
 	AtExport,
 	AtQuery,
@@ -312,6 +316,9 @@ export function formatParseError(
 			span,
 		};
 	}
+
+	const trailComma = formatTrailingArrayCommaDiag(tok, tokens, input);
+	if (trailComma) return trailComma;
 
 	const found = tok.image ? `"${tok.image}"` : 'end of query';
 	return {

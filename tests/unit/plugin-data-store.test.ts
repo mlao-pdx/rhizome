@@ -23,6 +23,7 @@ const DEFAULTS: RhizomeSettings = {
 	templateCommandIds: Object.freeze({}),
 	excludedFolders: Object.freeze([]),
 	collapsePlainComments: false,
+	autoFormatCodeBlocks: false,
 	loggingEnabled: false,
 };
 
@@ -80,6 +81,14 @@ describe('PluginDataStore.loadSettings', () => {
 			{},
 		);
 		expect(mergedWithTrueDefault.collapsePlainComments).toBe(true);
+	});
+
+	it('normalizes autoFormatCodeBlocks to boolean with false default', async () => {
+		const enabled = createStore({ settings: { autoFormatCodeBlocks: true } });
+		expect((await enabled.store.loadSettings()).autoFormatCodeBlocks).toBe(true);
+
+		const invalid = createStore({ settings: { autoFormatCodeBlocks: 'yes' } });
+		expect((await invalid.store.loadSettings()).autoFormatCodeBlocks).toBe(false);
 	});
 
 	it('normalizes valid rhizomeFolder paths and falls back to ◊Rhizome for vault root, traversal, or dot-folders', async () => {

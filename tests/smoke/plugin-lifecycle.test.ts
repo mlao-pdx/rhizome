@@ -143,6 +143,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(editorGroup.heading).toBe('Editor');
 		expect(editorGroup.items?.map((item) => item.name)).toEqual([
 			'Collapse plain comments in Live Preview',
+			'Auto-format codeblocks',
 		]);
 
 		// Ordering invariant: the Diagnostics sub-page entry bar must always be the final item.
@@ -193,6 +194,11 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		await settingTab.setControlValue('collapsePlainComments', true);
 		expect(plugin.settings.collapsePlainComments).toBe(true);
 		expect(appearanceSpy).toHaveBeenCalledTimes(1);
+
+		// Toggling autoFormatCodeBlocks persists cleanly
+		expect(settingTab.getControlValue('autoFormatCodeBlocks')).toBe(false);
+		await settingTab.setControlValue('autoFormatCodeBlocks', true);
+		expect(plugin.settings.autoFormatCodeBlocks).toBe(true);
 
 		// Toggling loggingEnabled records lifecycle state change, updates bar status, and calls update()
 		const stateChangeSpy = vi.spyOn(plugin.loggerAdapter, 'recordLoggingStateChange');

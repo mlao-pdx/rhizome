@@ -36,6 +36,7 @@ function getLiquidTagTokenCtor(): LiquidTagTokenConstructor {
 const BARE_NEEDS_ARGS_TAG_RE =
 	/^(?:frontmatter|target|prompt|suggest|export|import|echo|assign|mock|heading|if|elsif|for|render|layout)$/i;
 const TRAILING_CONTINUATION_RE = /(?:[,|:=]|\b(?:and|or))$/i;
+const LEADING_CONTINUATION_RE = /^(?:\||(?:and|or)(?:\s|$))/i;
 const QUERY_STATEMENT_START_RE = /^query(?:\s|$)/;
 const ENDQUERY_LINE_RE = /^[ \t]*endquery(?:[ \t]+[\s\S]*?)?[ \t]*$/;
 
@@ -322,14 +323,7 @@ export function scanRhizomeScriptCommentSpansInRange(
 		.hashCommentSpans;
 }
 
-/**
- * Splits the interior `[rangeStart, rangeEnd)` of a `{% rhizome ... %}` script tag into
- * `LiquidTagToken` statements while supporting:
- * - `# ...` inline comment lines (both standalone and interleaved inside multi-line continuations);
- * - multi-line statements spanning `(...)`, `[...]`, trailing `,` / `|` / `=`, leading `|` pipes,
- *   and indented arguments under `frontmatter` / `target` / `echo`;
- * - nested `query <name> [, cutoff: <Expr>] ... endquery` blocks without inner `{% %}` delimiters.
- */
+/** Splits the interior `[rangeStart, rangeEnd)` of a `{% rhizome ... %}` script tag into statement tokens. */
 function tokenizeRhizomeScriptBody(
 	input: string,
 	rangeStart: number,
@@ -411,10 +405,12 @@ function tokenizeRhizomeScriptBody(
 				break;
 			}
 			const nextLine = nextMeaningfulIdx < lines.length ? lines[nextMeaningfulIdx]! : null;
-			const nextStartsPipe =
-				balance.quote === null && nextLine !== null && nextLine.trimmed.startsWith('|');
+			const nextStartsCont =
+				balance.quote === null &&
+				nextLine !== null &&
+				LEADING_CONTINUATION_RE.test(nextLine.trimmed);
 
-			if (!unclosed && !hasTrailingCont && !isBareTagKeyword && !nextStartsPipe) {
+			if (!unclosed && !hasTrailingCont && !isBareTagKeyword && !nextStartsCont) {
 				break;
 			}
 			if (nextLine === null && !unclosed) {

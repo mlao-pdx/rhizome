@@ -1,13 +1,17 @@
 import { Text } from '@codemirror/state';
 import { offsetToLineChPosition } from '@core/scanner';
-import type { Editor } from 'obsidian';
+import type { Editor, MarkdownFileInfo, MarkdownView } from 'obsidian';
 import type RhizomePlugin from '../main';
 import { computeToggleBlockCommentEdit } from './block-authoring-comment';
+import {
+	computeFormatRhizomeCodeblockPlan,
+	type FormatBlockTransactionPlan,
+} from './codemirror/rhizome-codeblock-auto-format';
 import type { FencedRhizomeBlock } from './codemirror/rhizome-code-blocks';
 import { resolveEditorZone, type TemplateDelimiterSpan } from './codemirror/rhizome-editor-zone';
 import { getCmEditorView } from './template-cursor-selections';
 
-export { computeToggleBlockCommentEdit };
+export { computeFormatRhizomeCodeblockPlan, computeToggleBlockCommentEdit };
 
 export interface AtomicBlockCommandEdit {
 	readonly from: number;
@@ -33,6 +37,33 @@ function readDocAndSelection(
 	return { doc: Text.of(raw.split('\n')), selFrom, selTo };
 }
 
+function applyFallbackEditorChanges(
+	editor: Editor,
+	changes: readonly { readonly from: number; readonly to: number; readonly insert: string }[],
+	anchor: number,
+	head: number,
+): void {
+	const before = editor.getValue();
+	let updated = '';
+	let cur = 0;
+	for (const ch of changes) {
+		updated += before.slice(cur, ch.from) + ch.insert;
+		cur = ch.to;
+	}
+	updated += before.slice(cur);
+	editor.transaction({
+		changes: changes.map((c) => ({
+			from: editor.offsetToPos(c.from),
+			to: editor.offsetToPos(c.to),
+			text: c.insert,
+		})),
+		selection: {
+			from: offsetToLineChPosition(updated, anchor),
+			to: offsetToLineChPosition(updated, head),
+		},
+	});
+}
+
 function dispatchAtomicBlockEdit(editor: Editor, edit: AtomicBlockCommandEdit): void {
 	const cmView = getCmEditorView(editor);
 	if (cmView) {
@@ -42,17 +73,7 @@ function dispatchAtomicBlockEdit(editor: Editor, edit: AtomicBlockCommandEdit): 
 		});
 		return;
 	}
-	const before = editor.getValue();
-	const fromPos = editor.offsetToPos(edit.from);
-	const toPos = editor.offsetToPos(edit.to);
-	const updated = before.slice(0, edit.from) + edit.insert + before.slice(edit.to);
-	editor.transaction({
-		changes: [{ from: fromPos, to: toPos, text: edit.insert }],
-		selection: {
-			from: offsetToLineChPosition(updated, edit.selAnchor),
-			to: offsetToLineChPosition(updated, edit.selHead),
-		},
-	});
+	applyFallbackEditorChanges(editor, [edit], edit.selAnchor, edit.selHead);
 }
 
 function findActiveTemplateDelimiter(
@@ -262,6 +283,43 @@ export function registerBlockAuthoringCommands(plugin: RhizomePlugin): void {
 			);
 			if (edit === null) return false;
 			if (!checking) dispatchAtomicBlockEdit(editor, edit);
+			return true;
+		},
+	});
+
+	plugin.addCommand({
+		id: 'format-rhizome-codeblock',
+		name: 'Format codeblock',
+		editorCheckCallback: (checking, editor, ctx: MarkdownView | MarkdownFileInfo) => {
+			const snap = readDocAndSelection(editor);
+			if (!snap) return false;
+			const plan: FormatBlockTransactionPlan | null = computeFormatRhizomeCodeblockPlan(
+				snap.doc,
+				snap.selFrom,
+				snap.selTo,
+				{
+					sourcePath: ctx.file?.path ?? null,
+					folders: plugin.getTemplateFolderConfig(),
+				},
+			);
+			if (!plan || !plan.ok) return false;
+			if (!checking && plan.changed && plan.changes.length > 0) {
+				const cmView = getCmEditorView(editor);
+				if (cmView) {
+					cmView.dispatch({
+						changes: plan.changes,
+						selection: { anchor: plan.mappedAnchor, head: plan.mappedHead },
+						userEvent: 'rhizome.format.command',
+					});
+				} else {
+					applyFallbackEditorChanges(
+						editor,
+						plan.changes,
+						plan.mappedAnchor,
+						plan.mappedHead,
+					);
+				}
+			}
 			return true;
 		},
 	});

@@ -79,7 +79,7 @@ describe('Rhizome LiquidJS Kernel Extensions (Slice 1)', () => {
 					'empty={{ [].size }}',
 					'items={{ ["alpha", (x | upcase), (y * 2), this.file.basename] | join: "|" }}',
 					'sub={{ ["zero", "one", "two"][1] }}',
-					'nested={{ [[1, 2], [3, 4,]][1][0] }}',
+					'nested={{ [[1, 2], [3, 4]][1][0] }}',
 					'loop={% for tag in ["#a", "#b"] %}{{ tag }};{% endfor %}',
 				].join('\n'),
 				ctx,

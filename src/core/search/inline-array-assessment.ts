@@ -164,7 +164,7 @@ export function parseFlatInlineArrayLiteral(
 		pos++;
 		skipWs();
 		if (pos === end) {
-			break;
+			return null;
 		}
 	}
 

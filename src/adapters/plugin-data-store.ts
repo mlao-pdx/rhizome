@@ -10,16 +10,7 @@ import {
 import type { LoggerPort } from '@ports/logger-port';
 import type { RhizomeSettings } from '../settings';
 
-/**
- * Owns the shape of `data.json` and is the only caller of
- * `Plugin.saveData` — keeping `main.ts` minimal per AGENTS.md. Constructed
- * with the plugin's bound `loadData`/`saveData` functions and the settings
- * defaults; owns no Obsidian import of its own beyond a type.
- */
-
-/**
- * The full persisted shape of `data.json`.
- */
+/** Owns `data.json` persistence, serializing all reads/writes/reloads through a single queue. */
 export interface PluginData {
 	settings: RhizomeSettings;
 	readonly [extraKey: string]: unknown;
@@ -51,6 +42,7 @@ function areRhizomeSettingsEqual(a: RhizomeSettings, b: RhizomeSettings): boolea
 		a.newNoteDefaultFolderRung === b.newNoteDefaultFolderRung &&
 		a.newNoteFallbackFolder === b.newNoteFallbackFolder &&
 		a.collapsePlainComments === b.collapsePlainComments &&
+		a.autoFormatCodeBlocks === b.autoFormatCodeBlocks &&
 		a.loggingEnabled === b.loggingEnabled &&
 		areStringArraysEqual(a.excludedFolders, b.excludedFolders) &&
 		areStringRecordsEqual(a.templateCommandIds, b.templateCommandIds) &&
@@ -296,6 +288,7 @@ export function mergeSettings(
 			),
 			excludedFolders: normalizeExcludedFolders(defaults.excludedFolders, [], configDir),
 			collapsePlainComments: Boolean(defaults.collapsePlainComments),
+			autoFormatCodeBlocks: Boolean(defaults.autoFormatCodeBlocks),
 		};
 	}
 	const candidate = raw as Partial<Record<keyof RhizomeSettings, unknown>>;
@@ -336,6 +329,10 @@ export function mergeSettings(
 			typeof candidate.collapsePlainComments === 'boolean'
 				? candidate.collapsePlainComments
 				: Boolean(defaults.collapsePlainComments),
+		autoFormatCodeBlocks:
+			typeof candidate.autoFormatCodeBlocks === 'boolean'
+				? candidate.autoFormatCodeBlocks
+				: Boolean(defaults.autoFormatCodeBlocks),
 		loggingEnabled:
 			typeof candidate.loggingEnabled === 'boolean'
 				? candidate.loggingEnabled

@@ -170,6 +170,7 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 		templateCommandIds: { ...(settings.templateCommandIds ?? {}) },
 		excludedFolders: [...(settings.excludedFolders ?? [])],
 		collapsePlainComments: Boolean(settings.collapsePlainComments),
+		autoFormatCodeBlocks: Boolean(settings.autoFormatCodeBlocks),
 		loggingEnabled: settings.loggingEnabled,
 	};
 }
