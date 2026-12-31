@@ -309,6 +309,7 @@ function isCiEnvironment(env) {
 const RELEASE_COMMIT_SUBJECT_RE = /^chore\(release\):\s+(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 const FULL_VERIFY_PUSH_COMMANDS = Object.freeze([
+	'npm run check:commits',
 	'npm run format:check',
 	'npm run typecheck',
 	'npm run check:health',
@@ -318,6 +319,7 @@ const FULL_VERIFY_PUSH_COMMANDS = Object.freeze([
 ]);
 
 const RELEASE_FAST_VERIFY_PUSH_COMMANDS = Object.freeze([
+	'npm run check:commits',
 	'npm run format:check',
 	'npm run check:health',
 	'npx vitest run tests/unit/user-docs.test.ts',

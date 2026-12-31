@@ -21,12 +21,13 @@ Unit tests run on [Vitest](https://vitest.dev/); exploratory property tests run 
 npm test               # run unit tests once
 npm run test:watch     # run unit tests in watch mode
 npm run test:coverage  # unit tests with a local coverage report (./coverage/)
-npm run verify:push    # local pre-push gate (format:check + typecheck + check:health + check:knip + lint + test; fast-paths pure chore(release) commits)
+npm run check:commits  # Conventional Commit check on unpushed commits (also enforced by .husky/commit-msg)
+npm run verify:push    # local pre-push gate (check:commits + format:check + typecheck + check:health + check:knip + lint + test; fast-paths pure chore(release) commits)
 ```
 
 There are three test tiers:
 
-- `*.test.ts` — fast, deterministic unit and regression tests. Enforced locally on every push by the `pre-push` git hook (`npm run verify:push`, with `tests/unit/user-docs.test.ts` also verifying stamped docs during `npm run release`), and on clean-room tag builds in `.github/workflows/release.yml` (`.github/workflows/lint.yml` stays lean on push—verifying clean-checkout Linux `build`, `check:health`, `check:knip`, `check:licenses`, `audit:bundle`, and Zensical `docs` without V8 coverage overhead).
+- `*.test.ts` — fast, deterministic unit and regression tests. Enforced locally on every push by the `pre-push` git hook (`npm run verify:push`, alongside `.husky/commit-msg` and `check:commits` enforcing Conventional Commits, with `tests/unit/user-docs.test.ts` also verifying stamped docs during `npm run release`), and on clean-room tag builds in `.github/workflows/release.yml` (`.github/workflows/lint.yml` stays lean on push—verifying Conventional Commit messages, clean-checkout Linux `build`, `check:health`, `check:knip`, `check:licenses`, `audit:bundle`, and Zensical `docs` without V8 coverage overhead).
 - `*.properties.test.ts` — [fast-check](https://fast-check.dev/) property tests. **Local-only**: never run in CI or git hooks so CI stays fast and deterministic.
 - `tests/obsidian/features/*.feature` — live-Obsidian BDD scenarios executed via `npm run test:obsidian` (which wraps Vitest in `caffeinate -di` on macOS so display/idle sleep and Electron App Nap never throttle unfocused CDP/IPC runs) when Obsidian desktop is open with the `obsidian-narradin` vault loaded:
   - **Targeted feature/tag runs (fast iteration, default 2-minute shell timeout is sufficient):** `npm run test:obsidian -- -t "Feature: <Name>"` or `RHIZOME_BDD_TAGS="@tag" npm run test:obsidian`.

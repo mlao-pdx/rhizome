@@ -19,11 +19,17 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 50
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+      - name: Verify Conventional Commit messages
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: node scripts/check-commit-msg.mjs --from-base "$BEFORE_SHA"
       - run: npm ci
       - run: npm run build --if-present
       - run: npm run check:health

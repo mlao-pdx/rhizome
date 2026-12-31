@@ -571,6 +571,7 @@ describe('scripts/release.mjs — lean release & verify:push lifecycle contracts
 		});
 		expect(normalRes.mode).toBe('full');
 		expect(normalRuns).toEqual([
+			'npm run check:commits',
 			'npm run format:check',
 			'npm run typecheck',
 			'npm run check:health',
@@ -592,6 +593,7 @@ describe('scripts/release.mjs — lean release & verify:push lifecycle contracts
 		});
 		expect(releaseRes.mode).toBe('release-fast-path');
 		expect(releaseRuns).toEqual([
+			'npm run check:commits',
 			'npm run format:check',
 			'npm run check:health',
 			'npx vitest run tests/unit/user-docs.test.ts',

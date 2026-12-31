@@ -34,6 +34,8 @@ export default defineConfig(
 		'scripts/obsidian-ctl.d.mts',
 		'scripts/check-code-health.mjs',
 		'scripts/check-code-health.d.mts',
+		'scripts/check-commit-msg.mjs',
+		'scripts/check-commit-msg.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],

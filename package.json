@@ -34,6 +34,7 @@
     "check:health": "node scripts/check-code-health.mjs",
     "check:knip": "knip --no-progress",
     "check:licenses": "node scripts/check-licenses.mjs",
+    "check:commits": "node scripts/check-commit-msg.mjs --verify-unpushed",
     "audit:bundle": "node scripts/audit-bundle.mjs",
     "verify:push": "node scripts/release.mjs --verify-push",
     "preversion": "npm run build && npm run check:licenses && npm run audit:bundle",
