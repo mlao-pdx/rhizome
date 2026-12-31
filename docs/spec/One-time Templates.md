@@ -23,7 +23,14 @@ Obsidian terms such as note, wiki-link, transclusion, callout, frontmatter, and 
   - `TemplateFolderLadder` exposes five frozen `string` properties on `{{ @template.folders }}`: `{ notebookNavigator, obsidianFiles, activeNote, fallback, default }` (where each upper rung falls back down the ladder when its raw probe returns `null`, and `""` denotes the vault root).
 - **TargetPath** is the initial default vault-relative `.md` path used for new note creation. It combines the parent folder resolved from FolderLadder with `"Untitled.md"`, canonicalizing any existing on-disk ancestor `TFolder` prefixes case-insensitively during Pass 2 (`resolveInitialNewNoteTargetPath`) and failing Pass 2 (`INVALID_TARGET_PATH`) if any ancestor segment is obstructed by an existing on-disk `TFile` (`I002`).
 - **Template** is a note stored inside TemplateDirectory (`templatesFolder`, `isPathInTemplatesFolder`) that contains one or more RhizomeCodeBlocks.
-- **TemplateDirectory** (`templatesFolder`, checked via `isPathInTemplatesFolder`) is the dedicated directory under `rhizomeFolder` (`RhizomeSettings.rhizomeFolder`, defaulting to pure-ASCII `"Rhizome"` so `/templates`, `/partials`, `/layouts`, and `/logs` avoid non-ASCII filesystem/ZIP encoding mishaps, paired with pure-ASCII `RhizomeDoNotIndex` and `RhizomeCommand` frontmatter properties; `I005`) that holds selectable Template notes for TemplatePicker, TemplateMapping, and `RhizomeCommand` palette commands (`NewNoteFromTemplate`, `InsertTemplateAtSelections`, and `NewNoteFromUnresolvedLink`). By contrast, `isPathInTemplateFolders` spans all three authoring directories (`templatesFolder`, `partialsFolder`, and `layoutsFolder`): notes across all three folders (as well as `<rhizomeFolder>/logs`, which writes frontmatter-free Markdown tables and is blocked by path in `| content`) are excluded from vault query indexing by folder path and support standalone `newNote` reactive preview (`isTemplatePreview`, when fence `from "<path>"` is omitted) as well as `CollectTemplateInputs` / `Reset template preview inputs` (`I003`), while `partialsFolder` and `layoutsFolder` (`isPathInPartialsOrLayoutsFolder`) forbid `{% query %}` and enable standalone-preview `{% mock <Expr> [as <VarPath>], ... %}` declarations (`I004`).
+- **TemplateDirectory** (`templatesFolder`, checked via `isPathInTemplatesFolder`) is the dedicated directory under `rhizomeFolder` (`RhizomeSettings.rhizomeFolder`, defaulting to pure-ASCII `"Rhizome"` so `/templates`, `/partials`, `/layouts`, and `/logs` avoid non-ASCII filesystem/ZIP encoding mishaps, paired with pure-ASCII `RhizomeDoNotIndex` and `RhizomeCommand` frontmatter properties; `I005`) that holds selectable Template notes for TemplatePicker, TemplateMapping, and `RhizomeCommand` palette commands (`NewNoteFromTemplate`, `InsertTemplateAtSelections`, and `NewNoteFromUnresolvedLink`). By contrast, `isPathInTemplateFolders` spans all three authoring directories (`templatesFolder`, `partialsFolder`, and `layoutsFolder`): notes across all three folders (as well as `<rhizomeFolder>/logs`, which writes frontmatter-free Markdown tables and is blocked by path in `| content`) are excluded from vault query indexing by folder path and support standalone `newNote` reactive preview (`isTemplatePreview`, when fence `from "<path>"` is omitted) as well as `CollectTemplateInputs` / `Reset template preview inputs` (`I003`), while `partialsFolder` and `layoutsFolder` (`isPathInPartialsOrLayoutsFolder`) forbid `{% query %}` and enable standalone-preview `{% mock <Expr> [as <VarPath>], ... %}` declarations (`I004`):
+  - **First-use onboarding, commit-on-blur/Enter/pick, obstruction validation, consequence confirmation, & authoring-folder provisioning (`I006`):**
+    - `RhizomeSettings.rhizomeFolderInitialized` (`boolean`, default `false` on fresh installs with no `data.json`, normalized strictly via `Boolean(candidate.rhizomeFolderInitialized)` in `PluginDataStore.mergeSettings`) tracks whether the user has confirmed `rhizomeFolder`.
+    - **First-use onboarding (`!settings.rhizomeFolderInitialized`):** On `workspace.onLayoutReady()`, when `rhizomeFolderInitialized === false`, Rhizome opens **Settings → Rhizome** (when Obsidian's settings modal manager is available) and adds `.rhizome-folder-onboarding-pulse` to the **Rhizome folder** text input so its border fades smoothly to and from `--interactive-accent` (`@media (prefers-reduced-motion: reduce)` renders a steady accent border). The onboarding pulse stops and `rhizomeFolderInitialized` flips to `true` (persisting `data.json` and provisioning `<rhizomeFolder>/{templates,partials,layouts}`) as soon as the user either commits a valid `rhizomeFolder` value **or** dismisses/leaves the Settings tab (`PluginSettingTab.hide()`, when the active `rhizomeFolder` is unobstructed).
+    - **Commit-on-blur / `Enter` / folder-suggest pick (zero per-keystroke folder spam):** **Rhizome folder** renders via a custom `SettingDefinitionRender` row pairing `VaultFolderSuggest` type-ahead (`app.vault.configDir` excluded) with commit-on-`blur`, `Enter` (`!evt.isComposing`), or suggester pick—never calling `setControlValue` or creating vault directories on intermediate `input` keystrokes.
+    - **Syntax + on-disk `TFile` obstruction validation:** Inline validation (`validateRhizomeFolderSelection`) rejects both static path violations (`validateRhizomeFolderPath`: empty/root, control/illegal characters, `.` / `..` / dot-segments, and `app.vault.configDir` overlap) **and** case-insensitive on-disk `'file'` (`TFile`) obstructions across every ancestor segment of `<rhizomeFolder>` as well as `<rhizomeFolder>/templates`, `<rhizomeFolder>/partials`, and `<rhizomeFolder>/layouts` (inspected via `InspectVaultPathFn`), keeping the previous `rhizomeFolder` untouched and surfacing a plain-language `.rhizome-setting-validation-error` inline.
+    - **Unified pre-commit `ConfirmationModal` (`templateCommandIds` hotkey pruning + folder-setting overlap):** Before committing a changed `rhizomeFolder` from the Settings UI, Rhizome checks two pure consequence predicates (`planRhizomeFolderChangeConsequences`): (1) whether any persisted `settings.templateCommandIds` `<displayPath>` is absent from `<nextRhizomeFolder>/templates/` (meaning its Command Palette entry will return when switching back, while its `.obsidian/hotkeys.json` shortcut assignment will be pruned on the next Obsidian restart or **Rebuild index**), and (2) whether `<nextRhizomeFolder>` overlaps case-insensitively with a non-root `settings.newNoteFallbackFolder` (which resets to vault root `""`) or any `settings.templateMappings` destination folder (which is ignored while inside `rhizomeFolder`). When neither applies, the change commits immediately without modal friction; when one or both apply, Rhizome presents a single Obsidian `ConfirmationModal` (**Change folder** / **Cancel**, reverting the text input to the active `rhizomeFolder` on **Cancel** or `Esc`).
+    - **Case-insensitive provisioning of `<rhizomeFolder>/{templates,partials,layouts}` (leaving `logs/` & `calibration/` lazy and leaving the old folder untouched):** Whenever `rhizomeFolderInitialized` becomes `true`, whenever `rhizomeFolder` changes in Settings, on subsequent startups (`onLayoutReady` when `rhizomeFolderInitialized === true`), and on `onExternalSettingsChange()` across synced devices (because Git and cloud sync frequently omit empty directories), Rhizome ensures `<rhizomeFolder>` and its three required authoring subdirectories (`templates`, `partials`, `layouts`) exist via shared case-insensitive `ensureVaultFolder` (`inspectVaultTargetPath` + missing-suffix `vault.createFolder` with concurrent sync-race recovery), logging any unexpected filesystem failure via `LoggerPort` (`source: 'template.folders'`) without unhandled rejections. Rhizome **never** moves, copies, or deletes contents from the previous `rhizomeFolder`, and `<rhizomeFolder>/logs` and `<rhizomeFolder>/calibration` remain strictly lazy on demand.
 - **RhizomeDoNotIndex** (`RhizomeDoNotIndex: true`, pure-ASCII CamelCase YAML checkbox property retiring `◊Rhizome: { "001": ... }`; read forgivingly case-insensitively and tolerating hyphenated `rhizome-do-not-index`, accepting boolean `true` or case-insensitive `"true"`; `I005`) opts an individual vault note out of `NormalizedDocumentCache`, `BodyScanCache`, `ProseIndex`, `MentionIndex`, `BacklinkIndex`, `ExportGraph` producer registration, `InlineHostResolver`, `| content` reads, and `{% target %}` overwrites—and, when placed on a note inside `isPathInTemplateFolders`, hides that note from `TemplatePicker`, `TemplateMapping`, `RhizomeCommand` registration, `VaultLiquidFs`, and authoring-folder cardinality lints. Rhizome itself never writes `RhizomeDoNotIndex` onto files inside `<rhizomeFolder>/` (`<rhizomeFolder>/logs/<epoch>.md` segments contain zero YAML frontmatter).
 - **RhizomeCommand** (`RhizomeCommand: "create" | "insert" | ["create", "insert"]`, pure-ASCII CamelCase YAML `text` or `multitext` property active strictly on `.md` notes inside `templatesFolder` without `RhizomeDoNotIndex: true`; read forgivingly case-insensitively on both the property key—tolerating `rhizome-command`—and `"create"` / `"insert"` mode strings, deduplicated in canonical `create` $\to$ `insert` order; `I005`) registers zero-default-hotkey Obsidian Command Palette commands for that Template so users can invoke it directly or bind custom hotkeys in **Settings → Hotkeys**:
   - **Action-first collision-free Command Palette titles:**
@@ -495,6 +502,59 @@ flowchart TD
   pro004@{ animate: true }
   pro005@{ animate: true }
   con005@{ animate: true }
+  thus001@{ animate: true }
+  thus002@{ animate: true }
+  thus003@{ animate: true }
+```
+
+### `I006` — `rhizomeFolder` First-Use Onboarding, Blur/Enter Commit, Obstruction Validation, & Authoring-Folder Provisioning
+
+```mermaid
+flowchart TD
+  I006{{"(Rev 1.4)<br/>Issue: How and when should Rhizome provision <rhizomeFolder> and its<br/>required authoring folders without per-keystroke folder spam,<br/>unprompted cold-start writes, or silent hotkey/setting fallout?"}}
+
+  I006 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Passive live-keystroke control: 'text' setting;<br/>never create <rhizomeFolder>/{templates,partials,layouts}"])
+  I006 ip002@==> P002(["REJECTED<br/>(Rev 1.4)<br/>Auto-create on every valid setControlValue keystroke +<br/>unprompted cold-start creation + migrate old folder contents"])
+  I006 ip003@==> P003(["ACCEPTED<br/>(Rev 1.4)<br/>First-use pulsing Settings onboarding + blur/Enter/pick commit +<br/>TFile obstruction rejection + unified ConfirmationModal +<br/>case-insensitive {templates,partials,layouts} provisioning"])
+
+  P003 win001@-- "wins over" --> P001
+
+  P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Zero background vault directory writes<br/>when settings load or change"]
+  P001 con001@-. "-" .-> P005["(Rev 1.4 - cost)<br/>Forces authors to memorize exact plural subfolder names<br/>(templates, partials, layouts) and leaves folder unverified"]
+
+  P002 pro002@-- "+" --> P006["(Rev 1.4 - benefit)<br/>Subfolders exist immediately without<br/>explicit commit or onboarding UI"]
+  P002 con002@-. "-" .-> P007["(Rev 1.4 - cost)<br/>Live text-control keystrokes spam orphan prefix folders<br/>(S/, Sy/, Sys/...) across the vault while typing"]
+  P002 con003@-. "-" .-> P008["(Rev 1.4 - cost)<br/>Moving files breaks multi-set template switching<br/>and violates Opt-in First (#5) & Never Worse Than Manual (#7)"]
+
+  P003 pro003@-- "+" --> P009["(Rev 1.4 - benefit)<br/>First-use Settings prompt with pulsing accent border lets users<br/>choose or accept Rhizome/ before staking the directory tree"]
+  P003 pro004@-- "+" --> P010["(Rev 1.4 - benefit)<br/>Blur/Enter/suggest commit + case-insensitive ensureVaultFolder<br/>provisions templates/, partials/, layouts/ cleanly across Sync/Git"]
+  P003 pro005@-- "+" --> P011["(Rev 1.4 - benefit)<br/>Inline TFile obstruction rejection + single ConfirmationModal<br/>surfaces hotkey pruning and fallback/mapping overlaps upfront"]
+  P003 con004@-. "-" .-> P012["(Rev 1.4 - cost)<br/>Persists rhizomeFolderInitialized in settings and replaces<br/>declarative text control with a custom SettingDefinitionRender row"]
+
+  P009 thus001@---> C001("(Rev 1.4)<br/>onLayoutReady opens Settings -> Rhizome with .rhizome-folder-onboarding-pulse when !rhizomeFolderInitialized and finalizes on commit or hide()")
+  P010 thus002@---> C002("(Rev 1.4)<br/>ensureRhizomeAuthoringFolders creates <rhizomeFolder>/{templates,partials,layouts} on commit, startup, and external sync while keeping logs/ & calibration/ lazy and old folders untouched")
+  P011 thus003@---> C003("(Rev 1.4)<br/>validateRhizomeFolderSelection blocks TFile collisions inline and ConfirmationModal warns once on orphaned templateCommandIds or fallback/mapping overlap")
+
+  classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef rejected fill:#f00,stroke:#f33,color:#fff
+  classDef accepted fill:#0f0,stroke:#3f3,color:#fff
+  classDef argument fill:#2c5282,stroke:#2b6cb0,color:#fff
+  classDef consequence fill:#2d3748,stroke:#4a5568,color:#fff
+  classDef linkPro stroke:#3f3
+  classDef linkCon stroke:#f33
+  class I006 issue
+  class P001,P002 rejected
+  class P003 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012 argument
+  class C001,C002,C003 consequence
+  class pro001,pro002,pro003,pro004,pro005 linkPro
+  class con001,con002,con003,con004 linkCon
+
+  ip003@{ animate: true }
+  pro003@{ animate: true }
+  pro004@{ animate: true }
+  pro005@{ animate: true }
+  con004@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
   thus003@{ animate: true }

@@ -13,6 +13,7 @@ export * from './staged-note-normalizer';
 export * from './target-path';
 export * from './target-claim-registry';
 export * from './folder-paths';
+export * from './rhizome-folder-preflight';
 export * from './template-mapping';
 export * from './template-command-config';
 export * from './system-frontmatter-yaml';

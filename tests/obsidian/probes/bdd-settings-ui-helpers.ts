@@ -245,6 +245,7 @@ export async function tryExecuteSettingsUiAction(
 		inp.value = act.value;
 		inp.dispatchEvent(new Event('input', { bubbles: true }));
 		inp.dispatchEvent(new Event('change', { bubbles: true }));
+		inp.dispatchEvent(new Event('blur', { bubbles: true }));
 		return true;
 	}
 	if (act.action === 'setDefaultFolderRungUi') {

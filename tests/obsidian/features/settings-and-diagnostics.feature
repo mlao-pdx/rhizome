@@ -30,6 +30,10 @@ Feature: Rhizome settings validation, live excluded-folder eviction, and diagnos
       Then the Rhizome folder setting should show a validation error
       When I enter "Test/_rhizome" in the Rhizome folder setting UI
       Then the saved Rhizome folder should be "Test/_rhizome"
+      And the vault folder "Test/_rhizome/templates" should exist
+      And the vault folder "Test/_rhizome/partials" should exist
+      And the vault folder "Test/_rhizome/layouts" should exist
+      And the vault folder "Test/_rhizome/logs" should not exist
       When I click "Rebuild index" in Rhizome settings
       And I close the Settings modal
       When I query notes matching '.bddSuite == "settings-ui"'

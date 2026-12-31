@@ -301,6 +301,17 @@ export class Modal {
 		return this;
 	}
 
+	setContent(content: string | DocumentFragment): this {
+		this.contentEl.empty();
+		if (typeof content === 'string') {
+			this.contentEl.textContent = content;
+			this.paragraphs.push(content);
+		} else {
+			this.contentEl.appendChild(content as unknown as MockElement);
+		}
+		return this;
+	}
+
 	onOpen(): void {}
 
 	onClose(): void {}
@@ -314,6 +325,91 @@ export class Modal {
 	close(): void {
 		this.isOpen = false;
 		this.onClose();
+	}
+}
+
+export class MockConfirmationButton {
+	buttonEl = new MockElement('button');
+	buttonText = '';
+	isCta = false;
+	isDestructive = false;
+	isCancel = false;
+	isInitialFocus = false;
+	isSecondary = false;
+	clickHandler: ((evt: MouseEvent) => unknown) | undefined;
+
+	constructor(private readonly ownerModal: ConfirmationModal) {
+		this.buttonEl.addEventListener('click', (evt) => {
+			void this.trigger(evt as MouseEvent);
+		});
+	}
+
+	setButtonText(text: string): this {
+		this.buttonText = text;
+		this.buttonEl.textContent = text;
+		return this;
+	}
+
+	setCta(): this {
+		this.isCta = true;
+		this.buttonEl.classList.add('mod-cta');
+		return this;
+	}
+
+	setDestructive(): this {
+		this.isDestructive = true;
+		return this;
+	}
+
+	setInitialFocus(): this {
+		this.isInitialFocus = true;
+		return this;
+	}
+
+	setSecondary(): this {
+		this.isSecondary = true;
+		return this;
+	}
+
+	setCancel(): this {
+		this.isCancel = true;
+		return this;
+	}
+
+	onClick(callback: (evt: MouseEvent) => unknown): this {
+		this.clickHandler = callback;
+		return this;
+	}
+
+	async trigger(evt: MouseEvent = {} as MouseEvent): Promise<void> {
+		const res = await this.clickHandler?.(evt);
+		if (!res && this.ownerModal.isOpen) {
+			this.ownerModal.close();
+		}
+	}
+}
+
+export class ConfirmationModal extends Modal {
+	buttonContainerEl = new MockElement('div', { cls: 'modal-button-container' });
+	readonly buttons: MockConfirmationButton[] = [];
+
+	addClass(cls: string): this {
+		this.modalEl.classList.add(cls);
+		return this;
+	}
+
+	addButton(cb: (btn: MockConfirmationButton) => unknown): this {
+		const btn = new MockConfirmationButton(this);
+		this.buttonContainerEl.appendChild(btn.buttonEl);
+		this.buttons.push(btn);
+		cb(btn);
+		return this;
+	}
+
+	addCancelButton(text = 'Cancel'): this {
+		return this.addButton((btn) => {
+			btn.setButtonText(text).setCancel();
+		});
 	}
 }
 
@@ -414,6 +510,8 @@ export class PluginSettingTab {
 	}
 
 	setControlValue(_key: string, _value: unknown): void | Promise<void> {}
+
+	hide(): void {}
 }
 
 export const createdSettings: Setting[] = [];
@@ -1683,6 +1781,19 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 				parentFolder.children.push(entry as TFile);
 			}
 			return root;
+		},
+		createFolder: async (rawFolderPath: string) => {
+			const clean = rawFolderPath.replace(/^\/+|\/+$/g, '');
+			const existing = folders.find((f) => (f as { path?: string }).path === clean);
+			if (existing) {
+				throw new Error('Folder already exists.');
+			}
+			const folder = new TFolder();
+			folder.path = clean;
+			folder.name = clean.slice(clean.lastIndexOf('/') + 1);
+			folder.children = [];
+			folders.push(folder);
+			return folder;
 		},
 		on: vaultEvents.on,
 		offref: vaultEvents.offref,

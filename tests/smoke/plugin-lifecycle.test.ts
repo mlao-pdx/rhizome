@@ -1,7 +1,6 @@
 import type {
 	App,
 	PluginManifest,
-	SettingDefinitionControl,
 	SettingDefinitionGroup,
 	SettingDefinitionPage,
 	SettingDefinitionRender,
@@ -68,7 +67,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		noticeMessages.length = 0;
 		const plugin = createPlugin();
 		plugin.loadData = async () => ({
-			settings: { loggingEnabled: true },
+			settings: { loggingEnabled: true, rhizomeFolderInitialized: true },
 		});
 		const savedData: unknown[] = [];
 		plugin.saveData = async (data: unknown) => {
@@ -141,7 +140,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 	it('registers a declarative RhizomeSettingTab with the Diagnostics sub-page bar anchored at the bottom of the opening page', async () => {
 		const plugin = createPlugin();
 		plugin.loadData = async () => ({
-			settings: { loggingEnabled: false },
+			settings: { loggingEnabled: false, rhizomeFolderInitialized: true },
 		});
 		const savedData: unknown[] = [];
 		plugin.saveData = async (data: unknown) => {
@@ -157,16 +156,16 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		const definitions = settingTab.getSettingDefinitions();
 		expect(definitions.length).toBeGreaterThanOrEqual(3);
 
-		const rhizomeFolderDef = definitions[0] as SettingDefinitionControl<keyof RhizomeSettings>;
+		const rhizomeFolderDef = definitions[0] as SettingDefinitionRender;
 		expect(rhizomeFolderDef.name).toBe('Rhizome folder');
-		expect(rhizomeFolderDef.control.key).toBe('rhizomeFolder');
-		const validateFolder = rhizomeFolderDef.control.validate as
-			((val: string) => string | void) | undefined;
-		expect(validateFolder?.('◊Rhizome')).toBeUndefined();
-		expect(validateFolder?.('System/Rhizome')).toBeUndefined();
-		expect(typeof validateFolder?.('')).toBe('string');
-		expect(typeof validateFolder?.('/')).toBe('string');
-		expect(typeof validateFolder?.('../escape')).toBe('string');
+		const rhizomeFolderSetting = new Setting({});
+		const cleanupRhizomeFolder = rhizomeFolderDef.render(
+			rhizomeFolderSetting as never,
+			{} as SettingGroup,
+		);
+		expect(rhizomeFolderSetting.texts[0]?.placeholder).toBe('Rhizome');
+		expect(rhizomeFolderSetting.texts[0]?.getValue()).toBe('Rhizome');
+		cleanupRhizomeFolder?.();
 
 		const templatesGroup = definitions[1] as SettingDefinitionGroup<keyof RhizomeSettings>;
 		expect(templatesGroup.type).toBe('group');

@@ -96,7 +96,7 @@ A `{% query <name> %}...{% endquery %}` block in a root note or template that se
 
 ### Rhizome folder
 
-The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, and optional frontmatter-free diagnostic `logs/`. Notes inside this folder are excluded from vault queries.
+The vault folder configured in **Settings → Rhizome → Rhizome folder** (`Rhizome` by default) that holds `templates/`, `partials/`, `layouts/`, plus optional `calibration/` decks and frontmatter-free diagnostic `logs/`. Rhizome creates `templates/`, `partials/`, and `layouts/` inside this folder automatically when confirmed or changed, and excludes notes inside it from vault queries.
 
 ### Template command (`RhizomeCommand`)
 

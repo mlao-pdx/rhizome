@@ -10,6 +10,7 @@ import { processRhizomeInlineSpans } from './rhizome-inline-postprocessor';
 import { RhizomeInlineSuggest } from './rhizome-inline-suggest';
 import { RhizomeLanguageSuggest } from './rhizome-language-suggest';
 import { registerRhizomeCommands } from './template-commands';
+import { runLayoutReadyRhizomeFolderLifecycle } from './rhizome-folder-provisioner';
 import { registerUnresolvedLinkAdapter } from './unresolved-link-adapter';
 
 export interface RegisterPluginSurfacesOptions {
@@ -95,4 +96,8 @@ export function registerRhizomeSurfaceHandlers(
 			},
 		),
 	);
+	plugin.app.workspace.onLayoutReady(() => {
+		if (plugin.isUnloaded) return;
+		void runLayoutReadyRhizomeFolderLifecycle(plugin);
+	});
 }

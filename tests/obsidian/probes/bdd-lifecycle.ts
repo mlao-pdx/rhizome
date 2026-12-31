@@ -162,6 +162,7 @@ export default defineProbe<BddLifecycleInput, BddLifecycleOutput>(async ({ app, 
 		}
 		const baselineSettings: RhizomeSettings = {
 			...preRunSettings,
+			rhizomeFolderInitialized: true,
 			excludedFolders: baselineExcluded,
 			collapsePlainComments: false,
 			autoFormatCodeBlocks: false,

@@ -42,6 +42,10 @@ export type BddVaultInput =
 			readonly path: string;
 	  }
 	| {
+			readonly action: 'checkFolder';
+			readonly path: string;
+	  }
+	| {
 			readonly action: 'verifyRebuildIndexTaskDigest';
 	  };
 
@@ -183,6 +187,16 @@ export default defineProbe<BddVaultInput, BddVaultOutput>(async ({ app, input })
 			exists: true,
 			content,
 			frontmatter,
+		};
+	}
+
+	if (input.action === 'checkFolder') {
+		const safePath = assertTestMutationPath(input.path, configDir);
+		const target = app.vault.getAbstractFileByPath(safePath);
+		return {
+			action: 'checkFolder',
+			paths: [safePath],
+			exists: isVaultFolder(target),
 		};
 	}
 

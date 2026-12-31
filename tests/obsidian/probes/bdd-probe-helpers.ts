@@ -159,7 +159,7 @@ export function dismissOpenModals(): number {
 
 /** Deep-clones a `RhizomeSettings` snapshot. */
 export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings {
-	return {
+	const cloned: RhizomeSettings = {
 		rhizomeFolder: settings.rhizomeFolder,
 		newNoteDefaultFolderRung: settings.newNoteDefaultFolderRung,
 		newNoteFallbackFolder: settings.newNoteFallbackFolder,
@@ -173,6 +173,10 @@ export function cloneRhizomeSettings(settings: RhizomeSettings): RhizomeSettings
 		autoFormatCodeBlocks: Boolean(settings.autoFormatCodeBlocks),
 		loggingEnabled: settings.loggingEnabled,
 	};
+	if (settings.rhizomeFolderInitialized !== undefined) {
+		cloned.rhizomeFolderInitialized = Boolean(settings.rhizomeFolderInitialized);
+	}
+	return cloned;
 }
 
 function settingFieldEquals(
@@ -206,7 +210,12 @@ function settingFieldEquals(
 	return a[key] === b[key];
 }
 
-/** Restores drifted `RhizomeSettings` keys via `RhizomeSettingTab.setControlValue`. */
+/**
+ * Restores drifted `RhizomeSettings` keys cleanly. When restoring `rhizomeFolder` back to a
+ * non-`Test/` author folder (`afterEach` / `teardown`), updates settings and index exclusions
+ * without calling `ensureRhizomeAuthoringFolders` on the author's real vault directory so
+ * `authorFolderDigests` stays byte-for-byte invariant across the BDD suite.
+ */
 export async function applySettingsViaSettingTab(
 	plugin: RhizomePlugin,
 	target: RhizomeSettings,
@@ -214,6 +223,28 @@ export async function applySettingsViaSettingTab(
 ): Promise<void> {
 	for (const key of keys) {
 		if (!settingFieldEquals(plugin.settings, target, key)) {
+			if (key === 'rhizomeFolder' && !target.rhizomeFolder.startsWith('Test/')) {
+				const prevFallback = plugin.settings.newNoteFallbackFolder;
+				plugin.settings = {
+					...plugin.settings,
+					rhizomeFolder: target.rhizomeFolder,
+					...(target.rhizomeFolderInitialized !== undefined
+						? { rhizomeFolderInitialized: Boolean(target.rhizomeFolderInitialized) }
+						: {}),
+				};
+				await plugin.saveSettings();
+				plugin.handleRhizomeFolderChanged?.();
+				plugin.diagnosticsPanel?.sync();
+				if (plugin.settings.loggingEnabled) {
+					await plugin.loggerAdapter?.ensureLogsDirectory();
+				}
+				if (plugin.settings.newNoteFallbackFolder !== prevFallback) {
+					plugin.codeBlockRenderCache?.clear();
+					plugin.activeQueryRoster?.resetAll();
+					plugin.settingTab?.update();
+				}
+				continue;
+			}
 			const nextVal =
 				key === 'excludedFolders'
 					? [...(target.excludedFolders ?? [])]
@@ -224,6 +255,16 @@ export async function applySettingsViaSettingTab(
 							: target[key];
 			await plugin.settingTab.setControlValue(key, nextVal);
 		}
+	}
+	if (
+		target.rhizomeFolderInitialized !== undefined &&
+		plugin.settings.rhizomeFolderInitialized !== Boolean(target.rhizomeFolderInitialized)
+	) {
+		plugin.settings = {
+			...plugin.settings,
+			rhizomeFolderInitialized: Boolean(target.rhizomeFolderInitialized),
+		};
+		await plugin.saveSettings();
 	}
 }
 

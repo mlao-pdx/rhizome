@@ -1,22 +1,22 @@
-import {
-	App,
-	PluginSettingTab,
-	type SettingDefinitionItem,
-	type SettingDefinitionPage,
-} from 'obsidian';
+import { App, PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
 import {
 	DEFAULT_RHIZOME_FOLDER,
 	type NewNoteDefaultFolderRung,
 	type TemplateFolderMapping,
-	validateRhizomeFolderPath,
 } from '@core/templates';
 import { trackDevPromise } from './adapters/dev-quiescence';
 import { mergeSettings } from './adapters/plugin-data-store';
+import {
+	ensureRhizomeAuthoringFolders,
+	finalizeRhizomeFolderOnboarding,
+} from './adapters/rhizome-folder-provisioner';
 import RhizomePlugin from './main';
+import { buildDiagnosticsPageDefinition } from './ui/diagnostics-settings-page';
 import {
 	buildExcludedFoldersSettingItems,
 	buildFallbackFolderSettingItem,
 } from './ui/excluded-folders-setting';
+import { buildRhizomeFolderSettingItem } from './ui/rhizome-folder-setting';
 import { buildTemplateMappingsSettingItems } from './ui/template-mappings-setting';
 
 export { type NewNoteDefaultFolderRung };
@@ -24,6 +24,8 @@ export { type NewNoteDefaultFolderRung };
 export interface RhizomeSettings {
 	/** Vault-relative root folder owning `/templates`, `/partials`, `/layouts`, and `/logs`. */
 	rhizomeFolder: string;
+	/** Whether the user has confirmed `rhizomeFolder` (false on fresh installs before onboarding). */
+	rhizomeFolderInitialized?: boolean;
 	/** Starting rung on the graceful-degradation folder ladder for `template.folders.default`. */
 	newNoteDefaultFolderRung: NewNoteDefaultFolderRung;
 	/** Terminal fallback folder on `template.folders.fallback` (`""` denotes vault root). */
@@ -44,6 +46,7 @@ export interface RhizomeSettings {
 
 export const DEFAULT_SETTINGS: RhizomeSettings = {
 	rhizomeFolder: DEFAULT_RHIZOME_FOLDER,
+	rhizomeFolderInitialized: false,
 	newNoteDefaultFolderRung: 'notebookNavigator',
 	newNoteFallbackFolder: '',
 	templateMappings: Object.freeze([]),
@@ -56,10 +59,45 @@ export const DEFAULT_SETTINGS: RhizomeSettings = {
 
 export class RhizomeSettingTab extends PluginSettingTab {
 	plugin: RhizomePlugin;
+	private onboardingPulseActive = false;
+	private flushRhizomeFolderInput: (() => Promise<void>) | undefined;
 
 	constructor(app: App, plugin: RhizomePlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
+	}
+
+	/** Activates the first-use accent-border pulse on the `Rhizome folder` setting input. */
+	beginRhizomeFolderOnboarding(): void {
+		this.onboardingPulseActive = true;
+	}
+
+	/** Whether the `Rhizome folder` setting input is currently pulsing for first-use onboarding. */
+	get isRhizomeFolderOnboardingActive(): boolean {
+		return this.onboardingPulseActive;
+	}
+
+	override hide(): void {
+		const pendingFlush = this.flushRhizomeFolderInput;
+		super.hide();
+		if (
+			pendingFlush !== undefined ||
+			this.onboardingPulseActive ||
+			!this.plugin.settings.rhizomeFolderInitialized
+		) {
+			const done = (async (): Promise<void> => {
+				await pendingFlush?.();
+				if (this.onboardingPulseActive || !this.plugin.settings.rhizomeFolderInitialized) {
+					const finalized = await finalizeRhizomeFolderOnboarding(this.plugin);
+					if (finalized) {
+						this.onboardingPulseActive = false;
+					}
+				}
+			})();
+			if (__DEV__) {
+				void trackDevPromise(this.app, done, 'settings.hide.finalizeOnboarding');
+			}
+		}
 	}
 
 	/** Reads the current value for a declarative setting control key from `this.plugin.settings`. */
@@ -79,12 +117,16 @@ export class RhizomeSettingTab extends PluginSettingTab {
 			const prevFallback = prevSettings.newNoteFallbackFolder;
 			const prevExcluded = prevSettings.excludedFolders;
 			const prevLoggingEnabled = prevSettings.loggingEnabled;
+			const candidateRaw: Partial<Record<keyof RhizomeSettings, unknown>> = {
+				...prevSettings,
+				[key]: value,
+			};
+			if (key === 'rhizomeFolder') {
+				candidateRaw.rhizomeFolderInitialized = true;
+			}
 			const nextSettings = mergeSettings(
 				DEFAULT_SETTINGS,
-				{
-					...prevSettings,
-					[key]: value,
-				},
+				candidateRaw,
 				this.app.vault.configDir,
 			);
 			this.plugin.settings = nextSettings;
@@ -97,6 +139,13 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				throw err;
 			}
 			if (key === 'rhizomeFolder') {
+				this.onboardingPulseActive = false;
+				await ensureRhizomeAuthoringFolders(
+					this.app,
+					this.plugin.getTemplateFolderConfig(),
+					this.plugin.loggerAdapter,
+					this.plugin.unloadSignal,
+				);
 				this.plugin.handleRhizomeFolderChanged?.();
 				this.plugin.diagnosticsPanel?.sync();
 				if (this.plugin.settings.loggingEnabled) {
@@ -156,17 +205,20 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 */
 	override getSettingDefinitions(): SettingDefinitionItem<keyof RhizomeSettings>[] {
 		return [
-			{
-				name: 'Rhizome folder',
-				desc: 'Vault-relative root folder where Rhizome stores templates, partials, layouts, and logs.',
-				control: {
-					type: 'text',
-					key: 'rhizomeFolder',
-					defaultValue: DEFAULT_RHIZOME_FOLDER,
-					placeholder: DEFAULT_RHIZOME_FOLDER,
-					validate: (value) => validateRhizomeFolderPath(value, this.app.vault.configDir),
+			buildRhizomeFolderSettingItem({
+				app: this.app,
+				getValue: () => this.plugin.settings.rhizomeFolder,
+				isOnboardingActive: () => this.onboardingPulseActive,
+				getTemplateCommandIds: () => this.plugin.settings.templateCommandIds,
+				getFallbackFolder: () => this.plugin.settings.newNoteFallbackFolder,
+				getTemplateMappings: () => this.plugin.settings.templateMappings,
+				registerFlushHandler: (flush) => {
+					this.flushRhizomeFolderInput = flush;
 				},
-			},
+				onCommit: async (nextFolder) => {
+					await this.setControlValue('rhizomeFolder', nextFolder);
+				},
+			}),
 			{
 				type: 'group',
 				heading: 'Templates',
@@ -255,73 +307,7 @@ export class RhizomeSettingTab extends PluginSettingTab {
 			// Ordering invariant: the Diagnostics sub-page entry bar must always
 			// remain the last item in `getSettingDefinitions()` at the bottom of
 			// the opening settings page. Add new setting groups above this line.
-			this.getDiagnosticsPageDefinition(),
+			buildDiagnosticsPageDefinition(this.app, this.plugin),
 		];
-	}
-
-	/**
-	 * Diagnostics sub-page definition: local, developer-facing logging only.
-	 * There is no usage analytics or telemetry, per this project's own policy.
-	 * Nothing is written until "Write diagnostic logs to vault" is turned on.
-	 */
-	private getDiagnosticsPageDefinition(): SettingDefinitionPage<keyof RhizomeSettings> {
-		return {
-			type: 'page',
-			name: 'Diagnostics',
-			desc: 'Configure local diagnostic logging for troubleshooting and bug reports.',
-			displayValue: () => (this.plugin.settings.loggingEnabled ? 'On' : 'Off'),
-			status: () => (this.plugin.settings.loggingEnabled ? 'warning' : null),
-			items: [
-				{
-					name: 'Write diagnostic logs to vault',
-					desc:
-						'Writes shape-redacted log segments to <Rhizome folder>/logs/<epoch>.md for bug reports ' +
-						'and shows a floating bar to record step markers or stop logging.',
-					control: {
-						type: 'toggle',
-						key: 'loggingEnabled',
-						defaultValue: DEFAULT_SETTINGS.loggingEnabled,
-					},
-				},
-				{
-					name: 'Reveal log folder',
-					desc: 'Opens the diagnostic logs folder in Notebook Navigator (when active) or Obsidian\u2019s file explorer.',
-					render: (setting) => {
-						setting.setDesc(
-							`Opens ${this.plugin.loggerAdapter.logsFolderPath} in Notebook Navigator (when active) or Obsidian\u2019s file explorer.`,
-						);
-						setting.addButton((button) =>
-							button.setButtonText('Reveal log folder').onClick(() => {
-								void this.plugin.loggerAdapter.revealLogFolder();
-							}),
-						);
-					},
-				},
-				{
-					name: 'Clear logs',
-					desc: 'Deletes all diagnostic log files in the logs folder and removes the folder if empty.',
-					render: (setting) => {
-						setting.setDesc(
-							`Deletes all diagnostic log files in ${this.plugin.loggerAdapter.logsFolderPath} and removes the folder if empty.`,
-						);
-						setting.addButton((button) =>
-							button
-								.setDestructive()
-								.setButtonText('Clear logs')
-								.onClick(() => {
-									const clearPromise = this.plugin.loggerAdapter.clearLogs();
-									return __DEV__
-										? trackDevPromise(
-												this.app,
-												clearPromise,
-												'settings.clearLogs',
-											)
-										: clearPromise;
-								}),
-						);
-					},
-				},
-			],
-		};
 	}
 }

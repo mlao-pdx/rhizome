@@ -1,6 +1,7 @@
 import type RhizomePlugin from '../main';
 import { trackDevPromise } from './dev-quiescence';
 import { areStringArraysEqual, areStringRecordsEqual } from './plugin-data-store';
+import { ensureRhizomeAuthoringFolders } from './rhizome-folder-provisioner';
 import type { VaultIndexCoordinator } from './vault-index-coordinator';
 import { runFolderExclusionReconcile, type VaultIndexEventContext } from './vault-index-events';
 
@@ -36,6 +37,8 @@ async function reconcileExternalSettingsImpl(
 	plugin.settings = next;
 
 	const rhizomeFolderChanged = next.rhizomeFolder !== prev.rhizomeFolder;
+	const initializedFlippedTrue =
+		Boolean(next.rhizomeFolderInitialized) && !prev.rhizomeFolderInitialized;
 	const excludedFoldersChanged = !areStringArraysEqual(
 		next.excludedFolders,
 		prev.excludedFolders,
@@ -48,6 +51,18 @@ async function reconcileExternalSettingsImpl(
 	);
 	const collapseCommentsChanged = next.collapsePlainComments !== prev.collapsePlainComments;
 	const loggingChanged = next.loggingEnabled !== prev.loggingEnabled;
+
+	if (
+		(rhizomeFolderChanged || initializedFlippedTrue) &&
+		(coordinator.isReady || Boolean(plugin.app.workspace.layoutReady))
+	) {
+		await ensureRhizomeAuthoringFolders(
+			plugin.app,
+			plugin.getTemplateFolderConfig(),
+			plugin.loggerAdapter,
+			signal,
+		);
+	}
 
 	if (rhizomeFolderChanged) {
 		plugin.previewInputStore?.pruneOutsideTemplateFolders(plugin.getTemplateFolderConfig());

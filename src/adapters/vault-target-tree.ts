@@ -221,24 +221,23 @@ function collectVaultExistingPaths(app: App): string[] {
 }
 
 /**
- * Ensures every parent directory segment of `normalizedFilePath` exists on disk using
+ * Ensures `normalizedFolderPath` (and every parent directory segment) exists on disk using
  * case-insensitive `TFolder` lookup so existing case-mismatched folders are reused without
  * `EEXIST` errors and concurrent sync creation races resolve cleanly. Returns the canonicalized
- * vault-relative file path (`<canonicalParent>/<fileName>`).
+ * vault-relative folder path (`""` for vault root).
  */
-export async function ensureVaultParentFolders(
+export async function ensureVaultFolder(
 	app: App,
-	normalizedFilePath: string,
+	normalizedFolderPath: string,
 	signal?: AbortSignal | null,
 ): Promise<string> {
-	const cleanFilePath = normalizePath(normalizedFilePath).replace(/^\/+|\/+$/g, '');
-	const segments = cleanFilePath.split('/');
-	if (segments.length <= 1) {
-		return cleanFilePath;
+	const cleanFolderPath = normalizePath(normalizedFolderPath).replace(/^\/+|\/+$/g, '');
+	if (cleanFolderPath.length === 0) {
+		return '';
 	}
-	const fileName = segments[segments.length - 1]!;
+	const segments = cleanFolderPath.split('/');
 	let canonicalPrefix = '';
-	for (let i = 0; i < segments.length - 1; i++) {
+	for (let i = 0; i < segments.length; i++) {
 		if (signal?.aborted) {
 			throw new Error('Operation cancelled due to plugin unload.');
 		}
@@ -272,7 +271,29 @@ export async function ensureVaultParentFolders(
 		const created = inspectVaultTargetPath(app, probePrefix);
 		canonicalPrefix = created?.kind === 'folder' ? created.canonicalPath : probePrefix;
 	}
-	return `${canonicalPrefix}/${fileName}`;
+	return canonicalPrefix;
+}
+
+/**
+ * Ensures every parent directory segment of `normalizedFilePath` exists on disk using
+ * case-insensitive `TFolder` lookup so existing case-mismatched folders are reused without
+ * `EEXIST` errors and concurrent sync creation races resolve cleanly. Returns the canonicalized
+ * vault-relative file path (`<canonicalParent>/<fileName>`).
+ */
+export async function ensureVaultParentFolders(
+	app: App,
+	normalizedFilePath: string,
+	signal?: AbortSignal | null,
+): Promise<string> {
+	const cleanFilePath = normalizePath(normalizedFilePath).replace(/^\/+|\/+$/g, '');
+	const segments = cleanFilePath.split('/');
+	if (segments.length <= 1) {
+		return cleanFilePath;
+	}
+	const fileName = segments[segments.length - 1]!;
+	const parentPath = segments.slice(0, -1).join('/');
+	const canonicalParent = await ensureVaultFolder(app, parentPath, signal);
+	return `${canonicalParent}/${fileName}`;
 }
 
 export {

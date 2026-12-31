@@ -380,6 +380,9 @@ export function runLiveObsidianFeatures(featuresDir: string): void {
 		expect(teardownState.finalSettings).toEqual(setupState.preRunSettings);
 		expect(teardownState.authorFolderDigests).toEqual(setupState.authorFolderDigests);
 		expect(teardownState.typesJsonDigest).toEqual(setupState.typesJsonDigest);
+		console.info(
+			'[Manual QA check] First-install Rhizome folder onboarding (Settings -> Rhizome auto-open + pulsing accent border on uninitialized data.json) is bypassed during automated BDD to keep authorFolderDigests invariant — verify once manually on a fresh vault.',
+		);
 	});
 
 	registerCompiledFeatures(compiledFeatures, {

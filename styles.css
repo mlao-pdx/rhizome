@@ -456,10 +456,34 @@ button.clickable-icon.rhizome-copy-markdown-button.is-copied {
 	gap: var(--size-4-2, 8px);
 }
 
-/* Settings: Folder templates & Excluded folders inline validation & removable rows */
+/* Settings: Rhizome folder, Fallback folder, Folder templates, & Excluded folders */
+.rhizome-folder-setting,
+.rhizome-fallback-folder-setting,
 .rhizome-excluded-folders-add-setting,
 .rhizome-template-mappings-add-setting {
 	flex-wrap: wrap;
+}
+
+@keyframes rhizome-folder-border-pulse {
+	0%,
+	100% {
+		border-color: var(--background-modifier-border);
+	}
+	50% {
+		border-color: var(--interactive-accent);
+	}
+}
+
+input.rhizome-folder-onboarding-pulse {
+	border-color: var(--interactive-accent);
+	animation: rhizome-folder-border-pulse 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	input.rhizome-folder-onboarding-pulse {
+		animation: none;
+		border-color: var(--interactive-accent);
+	}
 }
 
 .rhizome-template-mappings-add-setting .setting-item-control {

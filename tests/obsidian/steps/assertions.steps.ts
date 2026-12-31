@@ -405,6 +405,14 @@ Then('the Rhizome folder setting placeholder should be {string}', async (_w, exp
 Then('the saved Rhizome folder should be {string}', async (_w, expected: string) => {
 	expect((await inspectPluginStatus()).settings.rhizomeFolder).toBe(expected);
 });
+Then('the vault folder {string} should exist', async (_w, folderPath: string) => {
+	const res = await invokeBddVault({ action: 'checkFolder', path: folderPath });
+	expect(res.exists, `expected folder "${folderPath}" to exist`).toBe(true);
+});
+Then('the vault folder {string} should not exist', async (_w, folderPath: string) => {
+	const res = await invokeBddVault({ action: 'checkFolder', path: folderPath });
+	expect(res.exists, `expected folder "${folderPath}" not to exist`).toBe(false);
+});
 Then('the Fallback new-note folder setting should show a validation error', async () => {
 	expect((await inspectScenarioOverlays()).settings.fallbackFolderValidationError).toBeTruthy();
 });
