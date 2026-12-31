@@ -40,7 +40,7 @@ Steps:
    - Load the `selective-tdd` skill (and `user-documentation` / `obsidian-plugin-patterns` if user docs or Obsidian UI surfaces are touched).
    - For bug fixes and `@core` / `@ports` / stateful-adapter enhancements: write the failing reproduction or conformance test first (`RED`) in the appropriate `*.test.ts` file (referencing `#<N>` in the test description where helpful), run `npx vitest run <test-file>` to verify it fails for the expected reason, then implement the root-cause solution (`GREEN`) without stacking ad-hoc flags.
    - Update end-user documentation (`docs/user/**`) if user-visible behavior, syntax, commands, or settings changed.
-   - Run `npm run verify:push` (`format:check`, `typecheck`, `check:health`, `lint`, `test`). When Obsidian UI, CodeMirror 6, or end-to-end workflows are affected and Obsidian is open (`node scripts/obsidian-ctl.mjs preflight`), run targeted `npm run test:obsidian -- -t "..."` scenarios as well.
+   - Run `npm run verify:push` (`format:check`, `typecheck`, `check:health`, `check:knip`, `lint`, `test`). When Obsidian UI, CodeMirror 6, or end-to-end workflows are affected and Obsidian is open (`node scripts/obsidian-ctl.mjs preflight`), run targeted `npm run test:obsidian -- -t "..."` scenarios as well.
 
 5. **Stop at the manual commit boundary (never commit):**
    - Per `AGENTS.md`, do **not** run `git add` or `git commit`.

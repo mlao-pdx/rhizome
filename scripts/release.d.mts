@@ -25,6 +25,7 @@ export interface ReleaseCliArgs {
 	notesOnly: boolean;
 	applyReleaseNotes: boolean;
 	cleanupReleaseNotes: boolean;
+	verifyPush: boolean;
 	autoNotes: boolean;
 	fromTag: string | null;
 	toRef: string;
@@ -48,6 +49,37 @@ export function ensureReleaseNotesReady(
 	commits: readonly CommitLike[],
 	options?: { autoNotes?: boolean },
 ): ParsedReleaseNotesDraft;
+export const ALLOWED_RELEASE_COMMIT_FILES: ReadonlySet<string>;
+export function isReleaseOnlyCommitPush(
+	commitSubject: string,
+	changedFiles: readonly string[],
+	parentDiffFiles?: readonly string[],
+): boolean;
+export function isVersionOnlyPackageJsonChange(
+	beforeRaw: string,
+	afterRaw: string,
+	expectedVersion: string,
+): boolean;
+export function isVersionOnlyLockfileChange(
+	beforeRaw: string,
+	afterRaw: string,
+	expectedVersion: string,
+): boolean;
+export function runNpmVersionWithRollback(
+	repoRoot: string,
+	nextVersion: string,
+	options?: {
+		readonly execNpmVersion?: ((nextVersion: string, cwd: string) => void) | undefined;
+	},
+): void;
+export function runVerifyPush(
+	repoRoot: string,
+	options?: {
+		readonly execGit?: ((args: readonly string[], cwd: string) => string) | undefined;
+		readonly runCommand?: ((scriptName: string) => void) | undefined;
+		readonly logInfo?: ((message: string) => void) | undefined;
+	},
+): { readonly mode: 'release-fast-path' | 'full'; readonly scriptsRun: readonly string[] };
 export function cleanupAfterRelease(
 	repoRoot: string,
 	options?: {

@@ -4,14 +4,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	ALLOWED_RELEASE_COMMIT_FILES,
 	classifyCommit,
 	cleanupAfterRelease,
 	compareSemver,
 	computeNextVersion,
 	formatReleaseNotes,
+	isReleaseOnlyCommitPush,
+	isVersionOnlyLockfileChange,
+	isVersionOnlyPackageJsonChange,
 	parseCliArgs,
 	parseGitLogRecords,
 	parseSemver,
+	runNpmVersionWithRollback,
+	runVerifyPush,
 } from '../../scripts/release.mjs';
 
 describe('scripts/release.mjs — SemVer parsing & comparison', () => {
@@ -240,6 +246,7 @@ describe('scripts/release.mjs — git log record parsing & release notes formatt
 			notesOnly: false,
 			applyReleaseNotes: false,
 			cleanupReleaseNotes: false,
+			verifyPush: false,
 			autoNotes: true,
 			fromTag: '0.1.0',
 			toRef: '0.2.0',
@@ -252,6 +259,7 @@ describe('scripts/release.mjs — git log record parsing & release notes formatt
 			notesOnly: false,
 			applyReleaseNotes: true,
 			cleanupReleaseNotes: false,
+			verifyPush: false,
 			autoNotes: false,
 			fromTag: null,
 			toRef: 'HEAD',
@@ -264,6 +272,20 @@ describe('scripts/release.mjs — git log record parsing & release notes formatt
 			notesOnly: false,
 			applyReleaseNotes: false,
 			cleanupReleaseNotes: true,
+			verifyPush: false,
+			autoNotes: false,
+			fromTag: null,
+			toRef: 'HEAD',
+			help: false,
+		});
+
+		expect(parseCliArgs(['--verify-push'])).toEqual({
+			dryRun: false,
+			promote100: false,
+			notesOnly: false,
+			applyReleaseNotes: false,
+			cleanupReleaseNotes: false,
+			verifyPush: true,
 			autoNotes: false,
 			fromTag: null,
 			toRef: 'HEAD',
@@ -422,5 +444,343 @@ describe('scripts/release.mjs — postversion cleanup & dev bundle restoration',
 		} finally {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('scripts/release.mjs — lean release & verify:push lifecycle contracts', () => {
+	it('fast-paths verify:push strictly when pushing a single chore(release): x.y.z commit atop an already-pushed base', () => {
+		expect(
+			isReleaseOnlyCommitPush(
+				'chore(release): 0.5.0',
+				[
+					'package.json',
+					'package-lock.json',
+					'manifest.json',
+					'versions.json',
+					'CHANGELOG.md',
+					'README.md',
+					'docs/user/ai-guide.md',
+				],
+				[],
+			),
+		).toBe(true);
+
+		// Rejects non-release commit subjects even if only release files changed
+		expect(isReleaseOnlyCommitPush('docs: tweak README summary', ['README.md'], [])).toBe(
+			false,
+		);
+		expect(isReleaseOnlyCommitPush('chore(release): v0.5.0', ['package.json'], [])).toBe(false);
+
+		// Rejects when any source/test/script file changed in the release commit
+		expect(
+			isReleaseOnlyCommitPush('chore(release): 0.5.0', ['package.json', 'src/main.ts'], []),
+		).toBe(false);
+
+		// Rejects when unpushed commits exist below HEAD~1 (parentDiffFiles non-empty)
+		expect(
+			isReleaseOnlyCommitPush(
+				'chore(release): 0.5.0',
+				Array.from(ALLOWED_RELEASE_COMMIT_FILES),
+				['src/core/search/parser.ts'],
+			),
+		).toBe(false);
+	});
+
+	it('executes full verification on normal commits and fast-path verification on a pushed-base release commit', () => {
+		const createStubGit = (state: {
+			subject: string;
+			headChangedFiles: string[];
+			parentToUpstreamFiles: string[];
+			upstreamExists?: boolean;
+			beforePkg?: string;
+			afterPkg?: string;
+			beforeLock?: string;
+			afterLock?: string;
+		}) => {
+			const beforePkg =
+				state.beforePkg ??
+				JSON.stringify({ name: 'rhizome', version: '0.4.0', scripts: { test: 'vitest' } });
+			const afterPkg =
+				state.afterPkg ??
+				JSON.stringify({ name: 'rhizome', version: '0.5.0', scripts: { test: 'vitest' } });
+			const beforeLock =
+				state.beforeLock ??
+				JSON.stringify({
+					name: 'rhizome',
+					version: '0.4.0',
+					lockfileVersion: 3,
+					packages: {
+						'': { name: 'rhizome', version: '0.4.0' },
+						'node_modules/a': { version: '1.0.0' },
+					},
+				});
+			const afterLock =
+				state.afterLock ??
+				JSON.stringify({
+					name: 'rhizome',
+					version: '0.5.0',
+					lockfileVersion: 3,
+					packages: {
+						'': { name: 'rhizome', version: '0.5.0' },
+						'node_modules/a': { version: '1.0.0' },
+					},
+				});
+			return (args: readonly string[]): string => {
+				const key = args.join(' ');
+				if (key === 'log -1 --format=%s HEAD') {
+					return `${state.subject}\n`;
+				}
+				if (key === 'diff-tree --no-commit-id --name-only -r HEAD') {
+					return state.headChangedFiles.join('\n');
+				}
+				if (key === 'rev-parse --verify --quiet @{u}') {
+					if (state.upstreamExists === false) {
+						throw new Error('no upstream');
+					}
+					return 'origin/main\n';
+				}
+				if (key === 'diff --name-only @{u}..HEAD~1') {
+					return state.parentToUpstreamFiles.join('\n');
+				}
+				if (key === 'show HEAD~1:package.json') {
+					return beforePkg;
+				}
+				if (key === 'show HEAD:package.json') {
+					return afterPkg;
+				}
+				if (key === 'show HEAD~1:package-lock.json') {
+					return beforeLock;
+				}
+				if (key === 'show HEAD:package-lock.json') {
+					return afterLock;
+				}
+				throw new Error(`Unexpected git args: ${key}`);
+			};
+		};
+
+		// 1. Normal feature commit -> runs full verify:push pipeline
+		const normalRuns: string[] = [];
+		const normalRes = runVerifyPush('/repo', {
+			execGit: createStubGit({
+				subject: 'feat: second feature',
+				headChangedFiles: ['src/main.ts'],
+				parentToUpstreamFiles: [],
+			}),
+			runCommand: (cmd) => normalRuns.push(cmd),
+			logInfo: () => {},
+		});
+		expect(normalRes.mode).toBe('full');
+		expect(normalRuns).toEqual([
+			'npm run format:check',
+			'npm run typecheck',
+			'npm run check:health',
+			'npm run check:knip',
+			'npm run lint',
+			'npm test',
+		]);
+
+		// 2. Pure chore(release): 0.5.0 commit atop already-pushed @{u} -> runs fast-path checks only
+		const releaseRuns: string[] = [];
+		const releaseRes = runVerifyPush('/repo', {
+			execGit: createStubGit({
+				subject: 'chore(release): 0.5.0',
+				headChangedFiles: ['package.json', 'manifest.json', 'CHANGELOG.md', 'README.md'],
+				parentToUpstreamFiles: [],
+			}),
+			runCommand: (cmd) => releaseRuns.push(cmd),
+			logInfo: () => {},
+		});
+		expect(releaseRes.mode).toBe('release-fast-path');
+		expect(releaseRuns).toEqual([
+			'npm run format:check',
+			'npm run check:health',
+			'npx vitest run tests/unit/user-docs.test.ts',
+		]);
+
+		// 3. Release commit stacked atop an unpushed code commit -> falls back to full verification
+		const stackedRuns: string[] = [];
+		const stackedRes = runVerifyPush('/repo', {
+			execGit: createStubGit({
+				subject: 'chore(release): 0.5.0',
+				headChangedFiles: ['package.json', 'CHANGELOG.md'],
+				parentToUpstreamFiles: ['src/core/search/evaluator.ts'],
+			}),
+			runCommand: (cmd) => stackedRuns.push(cmd),
+			logInfo: () => {},
+		});
+		expect(stackedRes.mode).toBe('full');
+		expect(stackedRuns).toContain('npm test');
+
+		// 4. Branch without upstream tracking -> falls back to full verification safely
+		const noUpstreamRes = runVerifyPush('/repo', {
+			execGit: createStubGit({
+				subject: 'chore(release): 0.5.0',
+				headChangedFiles: ['package.json'],
+				parentToUpstreamFiles: [],
+				upstreamExists: false,
+			}),
+			runCommand: () => {},
+			logInfo: () => {},
+		});
+		expect(noUpstreamRes.mode).toBe('full');
+
+		// 5. Release-subject commit that alters package.json scripts/dependencies -> falls back to full verification
+		const tamperedPkgRuns: string[] = [];
+		const tamperedPkgRes = runVerifyPush('/repo', {
+			execGit: createStubGit({
+				subject: 'chore(release): 0.5.0',
+				headChangedFiles: ['package.json', 'CHANGELOG.md'],
+				parentToUpstreamFiles: [],
+				afterPkg: JSON.stringify({
+					name: 'rhizome',
+					version: '0.5.0',
+					scripts: { test: 'echo bypassed' },
+				}),
+			}),
+			runCommand: (cmd) => tamperedPkgRuns.push(cmd),
+			logInfo: () => {},
+		});
+		expect(tamperedPkgRes.mode).toBe('full');
+		expect(tamperedPkgRuns).toContain('npm test');
+
+		// 6. Release-subject commit that alters package-lock.json dependency resolution -> falls back to full verification
+		const tamperedLockRes = runVerifyPush('/repo', {
+			execGit: createStubGit({
+				subject: 'chore(release): 0.5.0',
+				headChangedFiles: ['package.json', 'package-lock.json'],
+				parentToUpstreamFiles: [],
+				afterLock: JSON.stringify({
+					name: 'rhizome',
+					version: '0.5.0',
+					lockfileVersion: 3,
+					packages: {
+						'': { name: 'rhizome', version: '0.5.0' },
+						'node_modules/a': { version: '2.0.0' },
+					},
+				}),
+			}),
+			runCommand: () => {},
+			logInfo: () => {},
+		});
+		expect(tamperedLockRes.mode).toBe('full');
+	});
+
+	it('validates version-only diffs on package.json and package-lock.json directly', () => {
+		const pkg040 = JSON.stringify({
+			name: 'rhizome',
+			version: '0.4.0',
+			dependencies: { liquidjs: '10.31.0' },
+		});
+		const pkg050 = JSON.stringify({
+			name: 'rhizome',
+			version: '0.5.0',
+			dependencies: { liquidjs: '10.31.0' },
+		});
+		const pkgDepChanged = JSON.stringify({
+			name: 'rhizome',
+			version: '0.5.0',
+			dependencies: { liquidjs: '10.32.0' },
+		});
+		expect(isVersionOnlyPackageJsonChange(pkg040, pkg050, '0.5.0')).toBe(true);
+		expect(isVersionOnlyPackageJsonChange(pkg040, pkg050, '0.5.1')).toBe(false);
+		expect(isVersionOnlyPackageJsonChange(pkg040, pkgDepChanged, '0.5.0')).toBe(false);
+
+		const lock040 = JSON.stringify({
+			name: 'rhizome',
+			version: '0.4.0',
+			packages: {
+				'': { name: 'rhizome', version: '0.4.0' },
+				'node_modules/x': { integrity: 'sha512-a' },
+			},
+		});
+		const lock050 = JSON.stringify({
+			name: 'rhizome',
+			version: '0.5.0',
+			packages: {
+				'': { name: 'rhizome', version: '0.5.0' },
+				'node_modules/x': { integrity: 'sha512-a' },
+			},
+		});
+		const lockTampered = JSON.stringify({
+			name: 'rhizome',
+			version: '0.5.0',
+			packages: {
+				'': { name: 'rhizome', version: '0.5.0' },
+				'node_modules/x': { integrity: 'sha512-evil' },
+			},
+		});
+		expect(isVersionOnlyLockfileChange(lock040, lock050, '0.5.0')).toBe(true);
+		expect(isVersionOnlyLockfileChange(lock040, lockTampered, '0.5.0')).toBe(false);
+	});
+
+	it('rolls back mutated release files while preserving .release-notes.md when npm version aborts mid-hook', () => {
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rhizome-version-rollback-'));
+		try {
+			fs.mkdirSync(path.join(tmpDir, 'docs', 'user'), { recursive: true });
+			const originals: Record<string, string> = {
+				'package.json': '{"name":"rhizome","version":"0.4.0"}\n',
+				'package-lock.json': '{"name":"rhizome","version":"0.4.0","lockfileVersion":3}\n',
+				'manifest.json': '{"id":"rhizome","version":"0.4.0","minAppVersion":"1.15.1"}\n',
+				'versions.json': '{"0.4.0":"1.15.1"}\n',
+				'CHANGELOG.md': '# Changelog\n\n## [0.4.0] - 2026-12-01\n',
+				'README.md': '# Rhizome\n',
+				'docs/user/ai-guide.md': '# Build with AI\n',
+			};
+			for (const [rel, content] of Object.entries(originals)) {
+				fs.writeFileSync(path.join(tmpDir, rel), content);
+			}
+			const draftPath = path.join(tmpDir, '.release-notes.md');
+			fs.writeFileSync(draftPath, 'Authored 0.5.0 summary.\n');
+
+			expect(() =>
+				runNpmVersionWithRollback(tmpDir, '0.5.0', {
+					execNpmVersion: (_ver, cwd) => {
+						// Simulate npm version + version-bump + apply-release-notes mutating files before user-docs.test.ts fails
+						fs.writeFileSync(
+							path.join(cwd, 'package.json'),
+							'{"name":"rhizome","version":"0.5.0"}\n',
+						);
+						fs.writeFileSync(
+							path.join(cwd, 'manifest.json'),
+							'{"id":"rhizome","version":"0.5.0","minAppVersion":"1.15.1"}\n',
+						);
+						fs.writeFileSync(
+							path.join(cwd, 'CHANGELOG.md'),
+							'# Changelog\n\n## [0.5.0] - 2026-12-31\n',
+						);
+						fs.writeFileSync(path.join(cwd, 'README.md'), '# Rhizome (mutated)\n');
+						throw new Error('user-docs.test.ts failed');
+					},
+				}),
+			).toThrow(/user-docs\.test\.ts failed/);
+
+			// Every tracked release file is restored byte-for-byte, and .release-notes.md remains intact
+			for (const [rel, expected] of Object.entries(originals)) {
+				expect(fs.readFileSync(path.join(tmpDir, rel), 'utf8')).toBe(expected);
+			}
+			expect(fs.readFileSync(draftPath, 'utf8')).toBe('Authored 0.5.0 summary.\n');
+		} finally {
+			fs.rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it('keeps package.json preversion & version scripts lean without redundant test/lint reruns', () => {
+		const repoPkg = JSON.parse(
+			fs.readFileSync(path.resolve(import.meta.dirname, '../../package.json'), 'utf8'),
+		) as { scripts: Record<string, string> };
+
+		// preversion focuses on release-artifact gates (build + check:licenses + audit:bundle)
+		expect(repoPkg.scripts.preversion).toContain('npm run build');
+		expect(repoPkg.scripts.preversion).toContain('npm run check:licenses');
+		expect(repoPkg.scripts.preversion).toContain('npm run audit:bundle');
+		expect(repoPkg.scripts.preversion).not.toContain('npm test');
+		expect(repoPkg.scripts.preversion).not.toContain('npm run lint');
+
+		// version validates the newly stamped README.md / CHANGELOG.md / ai-guide.md via user-docs.test.ts before git add
+		expect(repoPkg.scripts.version).toContain('--apply-release-notes');
+		expect(repoPkg.scripts.version).toContain('tests/unit/user-docs.test.ts');
+		expect(repoPkg.scripts.version!.indexOf('--apply-release-notes')).toBeLessThan(
+			repoPkg.scripts.version!.indexOf('tests/unit/user-docs.test.ts'),
+		);
 	});
 });

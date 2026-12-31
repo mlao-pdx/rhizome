@@ -21,12 +21,12 @@ Unit tests run on [Vitest](https://vitest.dev/); exploratory property tests run 
 npm test               # run unit tests once
 npm run test:watch     # run unit tests in watch mode
 npm run test:coverage  # unit tests with a local coverage report (./coverage/)
-npm run verify:push    # local pre-push gate (format:check + typecheck + check:health + lint + test)
+npm run verify:push    # local pre-push gate (format:check + typecheck + check:health + check:knip + lint + test; fast-paths pure chore(release) commits)
 ```
 
 There are three test tiers:
 
-- `*.test.ts` — fast, deterministic unit and regression tests. Enforced locally on every push by the `pre-push` git hook (`npm run verify:push`), during local releases (`preversion`), and on clean-room tag builds in `.github/workflows/release.yml` (`.github/workflows/lint.yml` stays lean on push—verifying clean-checkout Linux `build`, `check:health`, `check:licenses`, `audit:bundle`, and Zensical `docs` without V8 coverage overhead).
+- `*.test.ts` — fast, deterministic unit and regression tests. Enforced locally on every push by the `pre-push` git hook (`npm run verify:push`, with `tests/unit/user-docs.test.ts` also verifying stamped docs during `npm run release`), and on clean-room tag builds in `.github/workflows/release.yml` (`.github/workflows/lint.yml` stays lean on push—verifying clean-checkout Linux `build`, `check:health`, `check:knip`, `check:licenses`, `audit:bundle`, and Zensical `docs` without V8 coverage overhead).
 - `*.properties.test.ts` — [fast-check](https://fast-check.dev/) property tests. **Local-only**: never run in CI or git hooks so CI stays fast and deterministic.
 - `tests/obsidian/features/*.feature` — live-Obsidian BDD scenarios executed via `npm run test:obsidian` (which wraps Vitest in `caffeinate -di` on macOS so display/idle sleep and Electron App Nap never throttle unfocused CDP/IPC runs) when Obsidian desktop is open with the `obsidian-narradin` vault loaded:
   - **Targeted feature/tag runs (fast iteration, default 2-minute shell timeout is sufficient):** `npm run test:obsidian -- -t "Feature: <Name>"` or `RHIZOME_BDD_TAGS="@tag" npm run test:obsidian`.
@@ -95,4 +95,4 @@ Normative rules live in `docs/spec/Architecture and Code Health Specification.md
 
 - **Module size ratchet (`npm run check:health`):** Newly created and unlisted `src/**/*.ts` modules are capped at `<= 350` lines (targeting `200–300` lines per `AGENTS.md`). Existing oversized files are tracked in a downward-only ceiling table that fails on growth and tightens whenever a file shrinks by `>= 25` lines (or drops `<= 350` lines).
 - **Bounded state & lifecycles:** Dynamic memoization caches key on `BoundedLruMap` rather than unbounded module-global `Map`/`Set` instances; IndexedDB stores share `IdbConnection` (`1,500 ms` open timeout, error/block promise reset, unload `close()`); `.obsidian/types.json` is read once through `stat`-gated `VaultPropertyTypeStore`; and Pass-1 `ParsedRhizomeTemplate` ASTs stay deeply immutable with Pass-2 state isolated on per-render `TemplateTargetState`.
-- **Stage-boundary smell gates (`/audit-architecture`):** Scheduled `r`-chunks (`5.4r`, `5.6r`), Post-Core gates (`P.1`, `T.4`), and `/release` pre-flight run `.kilo/command/audit-architecture.md` against the 8-point rubric in `docs/spec/Architecture and Code Health Specification.md` (§5) to catch architectural smells before soak testing or tag cuts.
+- **Stage-boundary smell gates (`/audit-architecture`):** Scheduled `r`-chunks (`5.4r`, `5.6r`) and Post-Core gates (`T.4`, `D.2`, `P.1`, `A.1`) run `.kilo/command/audit-architecture.md` against the 8-point rubric in `docs/spec/Architecture and Code Health Specification.md` (§5) to catch architectural smells before advancing stages (keeping `/release` strictly focused on packaging and release-note synthesis).

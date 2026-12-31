@@ -117,7 +117,7 @@ When standing up Knip in `Chunk 5.6r` (or running it after a major refactoring g
    - Run `npx knip --files` $\to$ verify every reported file is truly dead (not a missing probe/script entry), delete dead files, and run `npm test`.
    - Run `npx knip --dependencies` $\to$ fix any unlisted transitive imports in `src/` or `tests/` (for example, importing a `@lezer/*` or `@codemirror/*` sub-package not listed in `package.json#devDependencies`).
    - Run `npx knip --exports` $\to$ strip unused `export` modifiers across `src/**` (iterating 2–3 passes, since removing an unused export often reveals a cascading unused helper export in an upstream module, followed by `npm run typecheck` to remove any newly unreferenced local declarations).
-3. **Lock into CI & `preversion`:**
-   - Wire `"check:knip": "knip --no-progress"` into `package.json#scripts`, `.github/workflows/lint.yml`, `.github/workflows/release.yml`, and `preversion` (or invoke inside `/audit-architecture`).
+3. **Lock into `verify:push` & CI:**
+   - Wire `"check:knip": "knip --no-progress"` into `package.json#scripts` (`verify:push`), `.github/workflows/lint.yml`, `.github/workflows/release.yml`, and `/audit-architecture`.
 4. **Legitimate exceptions use `@public` JSDoc, never path-wide `ignore`:**
    - If a contract intentionally exports a symbol for `docs/api/rhizome.d.ts` or `__DEV__` live-Obsidian probes (`devFlushAndSettle`), tag that specific declaration with `/** @public */` (which Knip honors natively) rather than disabling `exports` checks on the whole file.

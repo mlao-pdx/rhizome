@@ -108,6 +108,7 @@ export function parseCliArgs(argv) {
 	let notesOnly = false;
 	let applyReleaseNotes = false;
 	let cleanupReleaseNotes = false;
+	let verifyPush = false;
 	let autoNotes = false;
 	/** @type {string | null} */
 	let fromTag = null;
@@ -126,6 +127,8 @@ export function parseCliArgs(argv) {
 			applyReleaseNotes = true;
 		} else if (arg === '--cleanup-release-notes') {
 			cleanupReleaseNotes = true;
+		} else if (arg === '--verify-push') {
+			verifyPush = true;
 		} else if (arg === '--auto-notes') {
 			autoNotes = true;
 		} else if (arg === '--help' || arg === '-h') {
@@ -155,6 +158,7 @@ export function parseCliArgs(argv) {
 		notesOnly,
 		applyReleaseNotes,
 		cleanupReleaseNotes,
+		verifyPush,
 		autoNotes,
 		fromTag,
 		toRef,
@@ -302,6 +306,262 @@ function isCiEnvironment(env) {
 	return ci === 'true' || ci === '1' || gha === 'true';
 }
 
+const RELEASE_COMMIT_SUBJECT_RE = /^chore\(release\):\s+(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+const FULL_VERIFY_PUSH_COMMANDS = Object.freeze([
+	'npm run format:check',
+	'npm run typecheck',
+	'npm run check:health',
+	'npm run check:knip',
+	'npm run lint',
+	'npm test',
+]);
+
+const RELEASE_FAST_VERIFY_PUSH_COMMANDS = Object.freeze([
+	'npm run format:check',
+	'npm run check:health',
+	'npx vitest run tests/unit/user-docs.test.ts',
+]);
+
+export const ALLOWED_RELEASE_COMMIT_FILES = Object.freeze(
+	new Set([
+		'package.json',
+		'package-lock.json',
+		'manifest.json',
+		'versions.json',
+		'CHANGELOG.md',
+		'README.md',
+		'docs/user/ai-guide.md',
+	]),
+);
+
+function parseNonEmptyLines(raw) {
+	return String(raw ?? '')
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
+}
+
+// Returns true strictly when HEAD is a `chore(release): x.y.z` commit touching only release metadata/docs
+// and zero unpushed files exist between upstream (`@{u}`) and `HEAD~1`.
+export function isReleaseOnlyCommitPush(commitSubject, changedFiles, parentDiffFiles = []) {
+	if (!RELEASE_COMMIT_SUBJECT_RE.test(String(commitSubject ?? '').trim())) {
+		return false;
+	}
+	if (parentDiffFiles.length > 0 || changedFiles.length === 0) {
+		return false;
+	}
+	for (const file of changedFiles) {
+		const normalized = file.replace(/\\/g, '/');
+		if (!ALLOWED_RELEASE_COMMIT_FILES.has(normalized)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function defaultRunShellCommand(command, cwd) {
+	const parts = command.split(' ');
+	const bin = parts[0];
+	const args = parts.slice(1);
+	if (bin === 'npm' && process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)) {
+		execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
+			cwd,
+			stdio: 'inherit',
+		});
+		return;
+	}
+	const resolvedBin = process.platform === 'win32' ? `${bin}.cmd` : bin;
+	execFileSync(resolvedBin, args, {
+		cwd,
+		stdio: 'inherit',
+		shell: process.platform === 'win32',
+	});
+}
+
+function canonicalJson(value) {
+	if (value === null || typeof value !== 'object') {
+		return JSON.stringify(value);
+	}
+	if (Array.isArray(value)) {
+		return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+	}
+	const keys = Object.keys(value).sort();
+	return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+}
+
+// Verifies that `afterRaw` is identical to `beforeRaw` except for updating top-level `"version"` to `expectedVersion`.
+export function isVersionOnlyPackageJsonChange(beforeRaw, afterRaw, expectedVersion) {
+	try {
+		const beforeObj = JSON.parse(beforeRaw);
+		const afterObj = JSON.parse(afterRaw);
+		if (
+			!beforeObj ||
+			typeof beforeObj !== 'object' ||
+			Array.isArray(beforeObj) ||
+			!afterObj ||
+			typeof afterObj !== 'object' ||
+			Array.isArray(afterObj)
+		) {
+			return false;
+		}
+		if (afterObj.version !== expectedVersion) {
+			return false;
+		}
+		const normalizedBefore = { ...beforeObj, version: expectedVersion };
+		return canonicalJson(normalizedBefore) === canonicalJson(afterObj);
+	} catch {
+		return false;
+	}
+}
+
+// Verifies that `afterRaw` lockfile is identical to `beforeRaw` except for root `"version"` and `packages[""].version`.
+export function isVersionOnlyLockfileChange(beforeRaw, afterRaw, expectedVersion) {
+	try {
+		const beforeObj = JSON.parse(beforeRaw);
+		const afterObj = JSON.parse(afterRaw);
+		if (
+			!beforeObj ||
+			typeof beforeObj !== 'object' ||
+			Array.isArray(beforeObj) ||
+			!afterObj ||
+			typeof afterObj !== 'object' ||
+			Array.isArray(afterObj)
+		) {
+			return false;
+		}
+		if (afterObj.version !== expectedVersion) {
+			return false;
+		}
+		const normalizedBefore = { ...beforeObj, version: expectedVersion };
+		if (
+			beforeObj.packages &&
+			typeof beforeObj.packages === 'object' &&
+			!Array.isArray(beforeObj.packages) &&
+			beforeObj.packages[''] &&
+			typeof beforeObj.packages[''] === 'object'
+		) {
+			if (afterObj.packages?.['']?.version !== expectedVersion) {
+				return false;
+			}
+			normalizedBefore.packages = {
+				...beforeObj.packages,
+				'': { ...beforeObj.packages[''], version: expectedVersion },
+			};
+		}
+		return canonicalJson(normalizedBefore) === canonicalJson(afterObj);
+	} catch {
+		return false;
+	}
+}
+
+function defaultExecNpmVersion(nextVersion, cwd) {
+	const npmArgs = ['version', nextVersion, '-m', 'chore(release): %s'];
+	if (process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)) {
+		execFileSync(process.execPath, [process.env.npm_execpath, ...npmArgs], {
+			cwd,
+			stdio: 'inherit',
+		});
+		return;
+	}
+	const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+	execFileSync(npmCmd, npmArgs, {
+		cwd,
+		stdio: 'inherit',
+		shell: process.platform === 'win32',
+	});
+}
+
+// Snapshots tracked release files before invoking `npm version` and restores them byte-for-byte if any
+// lifecycle hook (`preversion` or `version`) fails before commit/tag creation, leaving `.release-notes.md` intact.
+export function runNpmVersionWithRollback(repoRoot, nextVersion, options = {}) {
+	const absRoot = path.resolve(repoRoot);
+	const execNpmVersion = options.execNpmVersion ?? defaultExecNpmVersion;
+	const snapshots = new Map();
+
+	for (const rel of ALLOWED_RELEASE_COMMIT_FILES) {
+		const fullPath = path.join(absRoot, rel);
+		snapshots.set(fullPath, fs.existsSync(fullPath) ? fs.readFileSync(fullPath) : null);
+	}
+
+	try {
+		execNpmVersion(nextVersion, absRoot);
+	} catch (err) {
+		for (const [fullPath, originalBytes] of snapshots.entries()) {
+			if (originalBytes === null) {
+				fs.rmSync(fullPath, { force: true });
+			} else {
+				fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+				fs.writeFileSync(fullPath, originalBytes);
+			}
+		}
+		throw err;
+	}
+}
+
+// Runs the pre-push quality gate, fast-pathing pure `chore(release): x.y.z` commits atop an already-pushed base.
+export function runVerifyPush(repoRoot, options = {}) {
+	const absRoot = path.resolve(repoRoot);
+	const execGit = options.execGit ?? ((args, cwd) => runGit(args, cwd));
+	const runCommand = options.runCommand ?? ((cmd) => defaultRunShellCommand(cmd, absRoot));
+	const logInfo = options.logInfo ?? ((msg) => console.log(msg));
+
+	let fastPath = false;
+	try {
+		const subject = execGit(['log', '-1', '--format=%s', 'HEAD'], absRoot).trim();
+		const subjectMatch = RELEASE_COMMIT_SUBJECT_RE.exec(subject);
+		if (subjectMatch) {
+			const expectedVersion = `${subjectMatch[1]}.${subjectMatch[2]}.${subjectMatch[3]}`;
+			execGit(['rev-parse', '--verify', '--quiet', '@{u}'], absRoot);
+			const headFiles = parseNonEmptyLines(
+				execGit(['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'], absRoot),
+			);
+			const parentDiffFiles = parseNonEmptyLines(
+				execGit(['diff', '--name-only', '@{u}..HEAD~1'], absRoot),
+			);
+			if (isReleaseOnlyCommitPush(subject, headFiles, parentDiffFiles)) {
+				const normalizedSet = new Set(headFiles.map((f) => f.replace(/\\/g, '/')));
+				let jsonDiffsValid = true;
+				if (normalizedSet.has('package.json')) {
+					const beforePkg = execGit(['show', 'HEAD~1:package.json'], absRoot);
+					const afterPkg = execGit(['show', 'HEAD:package.json'], absRoot);
+					jsonDiffsValid = isVersionOnlyPackageJsonChange(
+						beforePkg,
+						afterPkg,
+						expectedVersion,
+					);
+				}
+				if (jsonDiffsValid && normalizedSet.has('package-lock.json')) {
+					const beforeLock = execGit(['show', 'HEAD~1:package-lock.json'], absRoot);
+					const afterLock = execGit(['show', 'HEAD:package-lock.json'], absRoot);
+					jsonDiffsValid = isVersionOnlyLockfileChange(
+						beforeLock,
+						afterLock,
+						expectedVersion,
+					);
+				}
+				fastPath = jsonDiffsValid;
+			}
+		}
+	} catch {
+		fastPath = false;
+	}
+
+	const scriptsToRun = fastPath ? RELEASE_FAST_VERIFY_PUSH_COMMANDS : FULL_VERIFY_PUSH_COMMANDS;
+	if (fastPath) {
+		logInfo(
+			'verify:push fast-path: pure chore(release) commit atop pushed base — running format, manifest/health, and user-docs checks only.',
+		);
+	}
+	for (const cmd of scriptsToRun) {
+		runCommand(cmd);
+	}
+	return {
+		mode: fastPath ? 'release-fast-path' : 'full',
+		scriptsRun: [...scriptsToRun],
+	};
+}
+
 export async function cleanupAfterRelease(repoRoot, options = {}) {
 	const absRoot = path.resolve(repoRoot);
 	const draftPath = path.join(absRoot, RELEASE_NOTES_DRAFT_FILE);
@@ -358,6 +618,7 @@ Options:
   --auto-notes              Synthesize .release-notes.md from Conventional Commits when not pre-authored
   --apply-release-notes     Stamp README.md + CHANGELOG.md + docs/user/ai-guide.md during npm's "version" lifecycle hook
   --cleanup-release-notes   Remove .release-notes.md and restore dev main.js during npm's "postversion" lifecycle hook
+  --verify-push             Run local pre-push verification (fast-pathing pure chore(release) commits atop @{u})
   --notes-only              Print Markdown release notes to stdout (prefers CHANGELOG.md)
   --from <tag>              Explicit lower-bound git tag/ref
   --to <ref>                Upper-bound git ref (default: HEAD)
@@ -370,6 +631,11 @@ async function main() {
 
 	if (options.help) {
 		printUsage();
+		return;
+	}
+
+	if (options.verifyPush) {
+		runVerifyPush(repoRoot);
 		return;
 	}
 
@@ -497,20 +763,7 @@ async function main() {
 	if (!parseSemver(nextVersion)) {
 		throw new Error(`Computed invalid SemVer "${nextVersion}".`);
 	}
-	const npmArgs = ['version', nextVersion, '-m', 'chore(release): %s'];
-	if (process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)) {
-		execFileSync(process.execPath, [process.env.npm_execpath, ...npmArgs], {
-			cwd: repoRoot,
-			stdio: 'inherit',
-		});
-	} else {
-		const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-		execFileSync(npmCmd, npmArgs, {
-			cwd: repoRoot,
-			stdio: 'inherit',
-			shell: process.platform === 'win32',
-		});
-	}
+	runNpmVersionWithRollback(repoRoot, nextVersion);
 
 	console.log(
 		`\nRelease ${nextVersion} prepared locally (commit + annotated tag "${nextVersion}").`,

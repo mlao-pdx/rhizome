@@ -12,7 +12,7 @@ Obsidian terms such as note, frontmatter, workspace leaf, editor, and vault are 
 - **VaultIndexCoordinator** is the dedicated lifecycle and reconciliation adapter (`src/adapters/vault-index-coordinator.ts`) extracted from `src/main.ts` to own vault boot hydration, symmetric file-event invalidation/eviction (`create`, `modify`, `delete`, `rename`, `MetadataCache` `changed`/`resolve`), and `__DEV__` quiescence tracking while keeping `src/main.ts <= 250` lines.
 - **CodeBlockMountController** is the shared reactive fence lifecycle controller (`src/adapters/codeblock-mount-controller.ts`) unifying `rhizome` and `rhizome-sample` codeblock orchestration behind typed flavor strategies so mount, abort, Pass-1 caching, crash-sentinel probation, preview partitioning, and `ActiveQueryRoster` subscriptions exist in exactly one implementation.
 - **BoundedLruMap** is the zero-dependency capacity-bounded least-recently-used map (`src/core/cache/bounded-lru-map.ts`) required for every module- or instance-scoped memoization cache keyed by dynamic vault content, user expressions, or formatting options.
-- **SmellAuditGate** is the mandatory stage-boundary architectural review (`5.4r`, `5.6r`, `P.1`, `A.1`, `T.4`, `D.2`, and `/release`, backed by `.kilo/command/audit-architecture.md`, `npm run check:health`, and from `5.6r` onward `npm run check:knip`) verifying that recent feature work introduced zero boundary leaks, lifecycle leaks, AST mutability hazards, dead exports, CSS theme violations, or anti-jargon regressions before advancing.
+- **SmellAuditGate** is the mandatory stage-boundary architectural review (`5.4r`, `5.6r`, `P.1`, `A.1`, `T.4`, and `D.2`, backed by `.kilo/command/audit-architecture.md`, `npm run check:health`, and from `5.6r` onward `npm run check:knip`) verifying that recent feature work introduced zero boundary leaks, lifecycle leaks, AST mutability hazards, dead exports, CSS theme violations, or anti-jargon regressions before advancing.
 
 ### Baseline Audit Traceability (`M1`–`M6`, `S1`–`S5`)
 
@@ -168,7 +168,7 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
 
 ## 4. Automated Code-Health Ratchet (`scripts/check-code-health.mjs`) & Dead-Code Gate (`knip`)
 
-`npm run check:health` executes `node scripts/check-code-health.mjs` (zero third-party dependencies; added to `package.json` `scripts`, chained into `preversion`, and added to `.github/workflows/lint.yml` and `.github/workflows/release.yml` in `Chunk 4.1r1`, and extended in `Chunk 5.6r`). It exits `1` on any violation across five deterministic checks:
+`npm run check:health` executes `node scripts/check-code-health.mjs` (zero third-party dependencies; added to `package.json` `scripts`, enforced locally via `verify:push` and in `.github/workflows/lint.yml` and `.github/workflows/release.yml` in `Chunk 4.1r1`, and extended in `Chunk 5.6r`). It exits `1` on any violation across five deterministic checks:
 
 ### 4.1 The Five Mechanical Checks (`check:health`)
 
@@ -200,13 +200,13 @@ All IndexedDB adapters—`BodyScanIdbStore` (`src/adapters/body-scan-idb.ts`), `
 Because `<350`-line GodModule decompositions frequently leave behind orphaned helper exports, unreferenced files, or unlisted transitive imports that intra-file `noUnusedLocals` cannot see, `Chunk 5.6r` installs `knip` (`^` in `devDependencies`, `0` runtime bytes in `main.js`) governed by `.kilo/skill/knip/SKILL.md` and `knip.json`:
 
 1. **Complete graph configuration (`knip.json`):** Explicitly teaches Knip about Rhizome's entry frontier (`src/main.ts`, `esbuild.config.mjs`, `version-bump.mjs`, `scripts/*.mjs`, `tests/obsidian/probes/**/*.ts`, and `tests/obsidian/steps/**/*.ts`—appending `tests/obsidian/soak/**/*.ts` in `Chunk 6.1` once that directory exists so Knip emits zero empty-glob configuration hints) and all three Vitest configs (`vitest.config.ts`, `vitest.properties.config.ts`, `vitest.obsidian.config.ts`) while leveraging Knip's built-in TypeScript, Vitest, ESLint, Prettier, Husky, `lint-staged`, and GitHub Actions plugins with zero extra plugin packages.
-2. **CI & release enforcement:** `npm run check:knip` (`knip --no-progress`) enforces `"error"` on unused `files`, `dependencies`, `unlisted` dependencies, `binaries`, `unresolved` imports, value `exports`, cross-file `types`, and `duplicates`, running in `preversion`, `.github/workflows/lint.yml`, `.github/workflows/release.yml`, and Step 2 of `/audit-architecture`.
+2. **CI & push enforcement:** `npm run check:knip` (`knip --no-progress`) enforces `"error"` on unused `files`, `dependencies`, `unlisted` dependencies, `binaries`, `unresolved` imports, value `exports`, cross-file `types`, and `duplicates`, running in `verify:push`, `.github/workflows/lint.yml`, `.github/workflows/release.yml`, and Step 2 of `/audit-architecture`.
 
 ---
 
 ## 5. Stage-Boundary Smell Re-Assessment Protocol (`/audit-architecture`)
 
-At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk A.1`, `Chunk T.4`, `Chunk D.2`, and Step 1 of `.kilo/command/release.md`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric (including `< 350` LOC per `src/core/docx/*.ts` module, zero `obsidian` / DOM `Image`/`Canvas` / `node:*` imports in `src/core/docx/**`, and `0` runtime npm dependencies for Track `D`; see [`Docx Export.md`](./Docx%20Export.md) §3.1, and 1:1 `docs/api/rhizome.d.ts` signature parity for Track `A`; see [`Public API.md`](./Public%20API.md) §2.1):
+At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `Chunk A.1`, `Chunk T.4`, and `Chunk D.2`)—and whenever `.kilo/command/audit-architecture.md` is invoked on demand—all modules added or modified since the previous gate are audited against this 8-point rubric (including `< 350` LOC per `src/core/docx/*.ts` module, zero `obsidian` / DOM `Image`/`Canvas` / `node:*` imports in `src/core/docx/**`, and `0` runtime npm dependencies for Track `D`; see [`Docx Export.md`](./Docx%20Export.md) §3.1, and 1:1 `docs/api/rhizome.d.ts` signature parity for Track `A`; see [`Public API.md`](./Public%20API.md) §2.1):
 
 | #   | Dimension                               | Pass Criteria (Zero Must-Fix Violations)                                                                                                                                                                                                                             |
 | :-- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -219,7 +219,7 @@ At every scheduled `SmellAuditGate` (`Chunk 5.4r`, `Chunk 5.6r`, `Chunk P.1`, `C
 | `7` | **Anti-Jargon & CSS Theme Compliance**  | Modals, callouts, notices, settings descriptions, and lint diagnostics follow sentence case and `.kilo/skill/user-documentation/SKILL.md` anti-jargon rules; `styles.css` contains zero `#hex`, `!important`, or `:has()` selectors.                                 |
 | `8` | **Module Cohesion & Dead-Code Hygiene** | `npm run check:health` and (from `5.6r`+) `npm run check:knip` pass with zero dead files/exports/unlisted deps; new modules stay `<= 350` lines (`200–300` target) with one clear responsibility and zero copy-pasted lifecycles.                                    |
 
-Any **Must-Fix Blocker** uncovered by a `SmellAuditGate` MUST be reproduced by a failing regression test first (unless the violation is purely static or compile-time, such as dead exports, line-count ceilings, or hardcoded CSS literals) and resolved at its architectural root cause before the gate's chunk (or release) can be marked complete (§6 `I003`).
+Any **Must-Fix Blocker** uncovered by a `SmellAuditGate` MUST be reproduced by a failing regression test first (unless the violation is purely static or compile-time, such as dead exports, line-count ceilings, or hardcoded CSS literals) and resolved at its architectural root cause before the gate's chunk can be marked complete (§6 `I003`).
 
 ---
 
@@ -233,10 +233,12 @@ flowchart TD
 
   I001 ip001@==> P001(["REJECTED<br/>(Rev 1.0)<br/>Fold opportunistic cleanups inline<br/>into feature chunks without gates"])
   I001 ip002@==> P002(["REJECTED<br/>(Rev 1.0)<br/>Stop-the-world upfront split of every<br/>large module before Chunk 4.2"])
-  I001 ip003@==> P003(["ACCEPTED<br/>(Rev 1.0)<br/>Seam-aligned r-chunks (4.1r1–4.1r3, 5.4r, 5.6r)<br/>+ check:health downward ratchet + 8-point smell gates"])
+  I001 ip003@==> P003(["REJECTED<br/>(Rev 1.0)<br/>Seam-aligned r-chunks (4.1r1–4.1r3, 5.4r, 5.6r)<br/>+ check:health downward ratchet + 8-point smell gates (incl. /release)"])
+  I001 ip004@==> P015(["ACCEPTED<br/>(Rev 1.1)<br/>Seam-aligned r-chunks & stage-boundary smell gates only;<br/>keep /release & preversion strictly on packaging & stamped-doc gates"])
 
   P002 win001@-- "wins over" --> P001
   P003 win002@-- "wins over" --> P002
+  P015 win003@-- "wins over" --> P003
 
   P001 pro001@-- "+" --> P004["(Rev 1.0 - benefit)<br/>Zero new rows added to<br/>Phased Implementation.md"]
   P001 con001@-. "-" .-> P005["(Rev 1.0 - cost)<br/>Turns feature chunks into kitchen-sink diffs<br/>mixing behavior changes with structural moves"]
@@ -251,10 +253,18 @@ flowchart TD
   P003 pro005@-- "+" --> P012["(Rev 1.0 - benefit)<br/>check:health caps new files at <= 350 LOC and<br/>ratchets legacy ceilings downward automatically"]
   P003 pro006@-- "+" --> P013["(Rev 1.0 - benefit)<br/>Stage-boundary gates (5.4r, 5.6r, P.1, T.4, /release)<br/>catch newly introduced smells before soak or tag cut"]
   P003 con005@-. "-" .-> P014["(Rev 1.0 - cost)<br/>Adds five explicit r-chunks and a zero-dep<br/>health script to maintain alongside features"]
+  P003 con006@-. "-" .-> P016["(Rev 1.1 - cost)<br/>Running 8-point smell audits, full test:obsidian, and<br/>duplicate lint/knip/unit suites inside /release causes rework loops"]
+
+  P015 pro007@-- "+" --> P010
+  P015 pro008@-- "+" --> P011
+  P015 pro009@-- "+" --> P012
+  P015 pro010@-- "+" --> P017["(Rev 1.1 - benefit)<br/>Stage-boundary gates (5.4r, 5.6r, T.4, D.2, P.1, A.1) & verify:push<br/>catch smells before main advances without turning /release into a rework loop"]
+  P015 con007@-. "-" .-> P014
 
   P010 thus001@---> C001("(Rev 1.0)<br/>Chunk 4.2 depends on 4.1r3 and Chunk 5.1 depends on 4.1r2")
   P011 thus002@---> C002("(Rev 1.0)<br/>Search, document-cache, and roster splits execute in Chunk 5.4r directly ahead of Chunk 5.5a")
-  P012 thus003@---> C003("(Rev 1.0)<br/>preversion and chunk Done Gates run npm run check:health with <= 350 LOC cap on new src/ files")
+  P012 thus004@---> C004("(Rev 1.1)<br/>verify:push, CI workflows, and chunk Done Gates enforce npm run check:health with <= 350 LOC cap")
+  P017 thus005@---> C005("(Rev 1.1)<br/>/release & preversion stay strictly on packaging (build, check:licenses, audit:bundle) + stamped user-docs validation")
 
   classDef issue fill:#2d3748,stroke:#4a5568,color:#fff
   classDef rejected fill:#f00,stroke:#f33,color:#fff
@@ -264,22 +274,23 @@ flowchart TD
   classDef linkPro stroke:#3f3
   classDef linkCon stroke:#f33
   class I001 issue
-  class P001,P002 rejected
-  class P003 accepted
-  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013,P014 argument
-  class C001,C002,C003 consequence
-  class pro001,pro002,pro003,pro004,pro005,pro006 linkPro
-  class con001,con002,con003,con004,con005 linkCon
+  class P001,P002,P003 rejected
+  class P015 accepted
+  class P004,P005,P006,P007,P008,P009,P010,P011,P012,P013,P014,P016,P017 argument
+  class C001,C002,C004,C005 consequence
+  class pro001,pro002,pro003,pro004,pro005,pro006,pro007,pro008,pro009,pro010 linkPro
+  class con001,con002,con003,con004,con005,con006,con007 linkCon
 
-  ip003@{ animate: true }
-  pro003@{ animate: true }
-  pro004@{ animate: true }
-  pro005@{ animate: true }
-  pro006@{ animate: true }
-  con005@{ animate: true }
+  ip004@{ animate: true }
+  pro007@{ animate: true }
+  pro008@{ animate: true }
+  pro009@{ animate: true }
+  pro010@{ animate: true }
+  con007@{ animate: true }
   thus001@{ animate: true }
   thus002@{ animate: true }
-  thus003@{ animate: true }
+  thus004@{ animate: true }
+  thus005@{ animate: true }
 ```
 
 ### `I002` — Vault `types.json` Coherence & Concurrent Pass-2 Template State Isolation
