@@ -51,11 +51,11 @@ inspect the Markdown table directly in Obsidian with zero YAML clutter.
 Vault-derived content in a log line must be wrapped in `‼️...‼️` markers
 by the calling code before reaching `log()`; structural information
 (timings, counts, diagnostic codes) is never wrapped. The formatter outputs
-both a shape-redacted `Description` column (with `‼️` stripped and sensitive
-characters masked) and an unredacted `‼️Description‼️` column (preserving
-`‼️...‼️` markers so the user can delete the column in Obsidian or spot-redact
-individual spans). This is a caller convention, not something the port or
-adapter detects automatically.
+a single shape-redacted `Description` column (with `‼️` stripped and sensitive
+characters masked) so `<rhizomeFolder>/logs/<epoch>.md` files can be attached
+directly to public bug reports without deleting columns by hand. User-typed
+step markers from the floating log bar (`source: 'user.note'`) are deliberately
+unwrapped and written verbatim so reporters can label reproduction steps.
 
 The logger is hand-written against `LoggerPort` rather than adopting a
 logging library, because no such library ships an Obsidian-vault
@@ -65,20 +65,19 @@ provides.
 
 ## Logging contract for new routines
 
-Every call to `logger.log(level, message, meta)` produces a 7-column
-Markdown table row (`| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |`).
+Every call to `logger.log(level, message, meta)` produces a 6-column
+Markdown table row (`| Timestamp | Level | Source | Duration | Count | Description |`).
 `meta` is typed as `LogEntryMeta` so TypeScript enforces mandatory fields at
 compile time:
 
-| Column                | Populated By                                      | Requirement                                             | Guidelines for New Routines                                                                                                                                                                                                                                                                                                |
-| :-------------------- | :------------------------------------------------ | :------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`Timestamp`**       | Adapter (`new Date().toISOString()`)              | **Mandatory** (automatic)                               | Captured synchronously when `log()` is invoked.                                                                                                                                                                                                                                                                            |
-| **`Level`**           | `level` argument (`'debug' \| 'warn' \| 'error'`) | **Mandatory**                                           | Use `'debug'` for lifecycle transitions and normal completion summaries, `'warn'` for recoverable user/vault data or query issues, and `'error'` for unexpected failures.                                                                                                                                                  |
-| **`Source`**          | `meta.source`                                     | **Mandatory** (compile-time required on `LogEntryMeta`) | Use a short subsystem or dotted `<domain>.<routine>` identifier (e.g. `'lifecycle'`, `'datastore'`, `'db.bootstrap'`, `'db.persistence'`, `'query.types'`, `'query.config'`, `'query.compile'`, `'query.run'`, `'query.explain'`, `'template.parse'`, `'template.render'`).                                                |
-| **`Duration`**        | `meta.durationMs`                                 | **Optional** (rendered as `<n> ms` or empty cell)       | **Include** on any bounded or timed operation (vault scans, query runs, explanations, batch indexing/migrations). **Omit** on instantaneous state transitions or single-point errors where elapsed time is not meaningful.                                                                                                 |
-| **`Count`**           | `meta.count`                                      | **Optional** (rendered as `<n>` or empty cell)          | **Include** whenever the routine processes, emits, or summarizes a countable set (e.g. notes scanned, diagnostics emitted, property types loaded, records written). **Omit** when no primary cardinality applies.                                                                                                          |
-| **`Description`**     | `message` + extra `meta` keys (redacted)          | **Mandatory** (`message`, derived automatically)        | Concise human-readable summary. Any `‼️...‼️` spans in `message` or extra `meta` values/keys have their `‼️` markers stripped and sensitive characters shape-redacted (`X`/`x` for uppercase/lowercase letters, `9` for digits, `·` for non-ASCII symbols/emojis except `◊`, while preserving punctuation and whitespace). |
-| **`‼️Description‼️`** | `message` + extra `meta` keys (unredacted)        | **Mandatory** (derived automatically)                   | Preserves the unredacted text with `‼️...‼️` markers intact so the user can either delete the `‼️Description‼️` column in Obsidian or spot-redact individual `‼️...‼️` spans. When an entry contains no `‼️...‼️` spans, `Description` and `‼️Description‼️` are identical.                                                |
+| Column            | Populated By                                      | Requirement                                             | Guidelines for New Routines                                                                                                                                                                                                                                                                                                |
+| :---------------- | :------------------------------------------------ | :------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`Timestamp`**   | Adapter (`new Date().toISOString()`)              | **Mandatory** (automatic)                               | Captured synchronously when `log()` is invoked.                                                                                                                                                                                                                                                                            |
+| **`Level`**       | `level` argument (`'debug' \| 'warn' \| 'error'`) | **Mandatory**                                           | Use `'debug'` for lifecycle transitions and normal completion summaries, `'warn'` for recoverable user/vault data or query issues, and `'error'` for unexpected failures.                                                                                                                                                  |
+| **`Source`**      | `meta.source`                                     | **Mandatory** (compile-time required on `LogEntryMeta`) | Use a short subsystem or dotted `<domain>.<routine>` identifier (e.g. `'lifecycle'`, `'datastore'`, `'user.note'`, `'db.bootstrap'`, `'db.persistence'`, `'query.types'`, `'query.config'`, `'query.compile'`, `'query.run'`, `'query.explain'`, `'template.parse'`, `'template.render'`).                                 |
+| **`Duration`**    | `meta.durationMs`                                 | **Optional** (rendered as `<n> ms` or empty cell)       | **Include** on any bounded or timed operation (vault scans, query runs, explanations, batch indexing/migrations). **Omit** on instantaneous state transitions or single-point errors where elapsed time is not meaningful.                                                                                                 |
+| **`Count`**       | `meta.count`                                      | **Optional** (rendered as `<n>` or empty cell)          | **Include** whenever the routine processes, emits, or summarizes a countable set (e.g. notes scanned, diagnostics emitted, property types loaded, records written). **Omit** when no primary cardinality applies.                                                                                                          |
+| **`Description`** | `message` + extra `meta` keys (redacted)          | **Mandatory** (`message`, derived automatically)        | Concise human-readable summary. Any `‼️...‼️` spans in `message` or extra `meta` values/keys have their `‼️` markers stripped and sensitive characters shape-redacted (`X`/`x` for uppercase/lowercase letters, `9` for digits, `·` for non-ASCII symbols/emojis except `◊`, while preserving punctuation and whitespace). |
 
 ### Sensitivity & special `meta` keys
 

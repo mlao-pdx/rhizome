@@ -11,16 +11,6 @@ on:
       - 'esbuild.config.mjs'
       - '.github/workflows/codeql.yml'
       - '.github/codeql/**'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig.json'
-      - 'esbuild.config.mjs'
-      - '.github/workflows/codeql.yml'
-      - '.github/codeql/**'
   schedule:
     # Mondays ~05:30 UTC; off-the-hour to reduce GitHub scheduler load
     - cron: '30 5 * * 1'

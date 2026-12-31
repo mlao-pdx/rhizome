@@ -3,13 +3,7 @@ import { ProbeError } from './probe-harness';
 
 /** Recognized modal kinds surfaced by `bdd-ui-overlays`. */
 export type BddModalKind =
-	| 'templatePicker'
-	| 'templateError'
-	| 'diagnosticsLogging'
-	| 'prompt'
-	| 'suggestSingle'
-	| 'suggestMultiple'
-	| 'unknown';
+	'templatePicker' | 'templateError' | 'prompt' | 'suggestSingle' | 'suggestMultiple' | 'unknown';
 
 /** Snapshot of a rendered `PromptModal` field row. */
 export interface BddPromptFieldSnapshot {
@@ -77,7 +71,7 @@ export function getTopNonSettingsModal(app: App): HTMLElement | null {
 	return null;
 }
 
-function detectModalKind(modalContainer: HTMLElement, title: string | null): BddModalKind {
+function detectModalKind(modalContainer: HTMLElement): BddModalKind {
 	if (modalContainer.querySelector('[data-rhizome-suggest-mode="single"]')) {
 		return 'suggestSingle';
 	}
@@ -97,7 +91,6 @@ function detectModalKind(modalContainer: HTMLElement, title: string | null): Bdd
 	) {
 		return 'templateError';
 	}
-	if (title === 'Diagnostic logging is enabled') return 'diagnosticsLogging';
 	return 'unknown';
 }
 
@@ -160,7 +153,7 @@ export function captureTopModalSnapshot(app: App): BddModalSnapshot | null {
 	const promptInput = modalContainer.querySelector<HTMLInputElement>(
 		'.prompt-input, .rhizome-suggest-multi-filter',
 	);
-	const kind = detectModalKind(modalContainer, title);
+	const kind = detectModalKind(modalContainer);
 
 	const pickerItems = Array.from(
 		modalContainer.querySelectorAll<HTMLElement>('.prompt-results .suggestion-item'),

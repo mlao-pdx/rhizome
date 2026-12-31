@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	escapeMarkdownTableCell,
-	formatDescriptions,
+	formatDescription,
 	formatLogLine,
 	isLogLevel,
 	LEVEL_ORDER,
@@ -91,53 +91,52 @@ describe('escapeMarkdownTableCell', () => {
 	});
 });
 
-describe('formatDescriptions', () => {
-	it('returns identical Description and ‼️Description‼️ when no ‼️...‼️ markers are present', () => {
-		const res = formatDescriptions('Rhizome loaded', { version: '0.1.0' });
-		expect(res.description).toBe('Rhizome loaded {"version":"0.1.0"}');
-		expect(res.unredactedDescription).toBe('Rhizome loaded {"version":"0.1.0"}');
+describe('formatDescription', () => {
+	it('returns plain Description when no ‼️...‼️ markers are present', () => {
+		expect(formatDescription('Rhizome loaded', { version: '0.1.0' })).toBe(
+			'Rhizome loaded {"version":"0.1.0"}',
+		);
 	});
 
-	it('strips ‼️ markers and redacts sensitive content in Description while keeping ‼️...‼️ in ‼️Description‼️', () => {
-		const res = formatDescriptions('Compiled query ‼️query1‼️', {
+	it('strips ‼️ markers and redacts sensitive content in message and extraMeta without exposing raw vault text', () => {
+		const description = formatDescription('Compiled query ‼️query1‼️', {
 			query: '‼️(#project or #area) and .status != "done"‼️',
 			executable: true,
 			hintCodes: [],
 		});
-		expect(res.description).toBe(
+		expect(description).toBe(
 			'Compiled query xxxxx9 {"query":"(#xxxxxxx or #xxxx) and .xxxxxx != \\"xxxx\\"","executable":true,"hintCodes":[]}',
 		);
-		expect(res.unredactedDescription).toBe(
-			'Compiled query ‼️query1‼️ {"query":"‼️(#project or #area) and .status != \\"done\\"‼️","executable":true,"hintCodes":[]}',
-		);
+		expect(description).not.toContain('query1');
+		expect(description).not.toContain('project');
+		expect(description).not.toContain('‼️');
 	});
 
 	it('prevents embedded ‼️ characters inside sensitive values from prematurely closing the redaction span', () => {
-		const res = formatDescriptions(
+		const description = formatDescription(
 			`${markSensitive('NoteA.md')} linked to ${markSensitive('secret1 ‼️ secret2')}`,
 			{
 				query: '‼️alpha ‼️ beta‼️',
 			},
 		);
-		expect(res.description).toBe(
-			'XxxxX.xx linked to xxxxxx9 !! xxxxxx9 {"query":"xxxxx · xxxx"}',
-		);
-		expect(res.unredactedDescription).toBe(
-			'‼️NoteA.md‼️ linked to ‼️secret1 !! secret2‼️ {"query":"‼️alpha ‼️ beta‼️"}',
-		);
+		expect(description).toBe('XxxxX.xx linked to xxxxxx9 !! xxxxxx9 {"query":"xxxxx · xxxx"}');
+		expect(description).not.toContain('NoteA');
+		expect(description).not.toContain('secret');
+		expect(description).not.toContain('‼️');
 	});
 });
 
 describe('formatLogLine & LOG_FILE_HEADER', () => {
-	it('emits a frontmatter-free 7-column Markdown table header', () => {
+	it('emits a frontmatter-free 6-column Markdown table header with no unredacted column', () => {
 		expect(LOG_FILE_HEADER).not.toMatch(/^---$/m);
 		expect(LOG_FILE_HEADER).not.toContain('◊Rhizome');
-		expect(LOG_FILE_HEADER).toContain(
-			'| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |',
+		expect(LOG_FILE_HEADER).not.toContain('‼️Description‼️');
+		expect(LOG_FILE_HEADER).toBe(
+			'| Timestamp | Level | Source | Duration | Count | Description |\n| :--- | :--- | :--- | ---: | ---: | :--- |\n',
 		);
 	});
 
-	it('formats a 7-column Markdown table row extracting source, durationMs, and count from meta', () => {
+	it('formats a 6-column Markdown table row extracting source, durationMs, and count from meta while redacting sensitive spans', () => {
 		const line = formatLogLine(
 			'2026-10-29T19:00:06.318Z',
 			'debug',
@@ -151,14 +150,14 @@ describe('formatLogLine & LOG_FILE_HEADER', () => {
 			},
 		);
 		expect(line).toBe(
-			'| 2026-10-29T19:00:06.318Z | DEBUG | query.run | 15 ms | 129 | Completed vault query run {"executableCount":2,"matchCounts":{"xxxxx9":1,"xxxxx9#2":2}} | Completed vault query run {"executableCount":2,"matchCounts":{"‼️query2‼️":1,"‼️query3‼️":2}} |\n',
+			'| 2026-10-29T19:00:06.318Z | DEBUG | query.run | 15 ms | 129 | Completed vault query run {"executableCount":2,"matchCounts":{"xxxxx9":1,"xxxxx9#2":2}} |\n',
 		);
 	});
 
-	it('escapes pipes and control whitespace inside table cells', () => {
+	it('escapes pipes and control whitespace inside table cells without leaking sensitive spans', () => {
 		const line = formatLogLine('2026-08-09T00:00:00.000Z', 'warn', 'Check ‼️/a|b/\nnext‼️');
 		expect(line).toBe(
-			'| 2026-08-09T00:00:00.000Z | WARN | plugin |  |  | Check /x\\|x/\\nxxxx | Check ‼️/a\\|b/\\nnext‼️ |\n',
+			'| 2026-08-09T00:00:00.000Z | WARN | plugin |  |  | Check /x\\|x/\\nxxxx |\n',
 		);
 	});
 

@@ -52,6 +52,7 @@ async function reconcileExternalSettingsImpl(
 	if (rhizomeFolderChanged) {
 		plugin.previewInputStore?.pruneOutsideTemplateFolders(plugin.getTemplateFolderConfig());
 		coordinator.capabilityStore.handleFolderConfigChanged(signal ?? undefined);
+		plugin.diagnosticsPanel?.sync();
 		if (next.loggingEnabled && !loggingChanged) {
 			await plugin.loggerAdapter?.ensureLogsDirectory();
 		}
@@ -80,6 +81,7 @@ async function reconcileExternalSettingsImpl(
 	}
 
 	if (!plugin.isUnloaded && !signal?.aborted) {
+		plugin.diagnosticsPanel?.sync();
 		plugin.settingTab?.update();
 	}
 }

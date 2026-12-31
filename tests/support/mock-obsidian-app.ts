@@ -1697,6 +1697,7 @@ export function createMockApp(options: MockAppOptions = {}): unknown {
 		vault,
 		metadataCache,
 		workspace: {
+			containerEl: new MockElement('div', { cls: 'workspace' }),
 			revealedLeaves,
 			layoutReady: true,
 			onLayoutReady: (cb: () => unknown) => {

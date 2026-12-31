@@ -1,12 +1,14 @@
 name: Bug report
 description: Report incorrect query/template output, editor behavior, or an error in Obsidian.
 title: 'bug: '
-labels: ['bug']
+labels: ['bug', 'status: needs-triage']
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for reporting a bug. Note that Rhizome does **not** accept pull requests, so a minimal, self-contained reproduction snippet is the fastest way to get an issue fixed.
+
+        **Tip:** Before submitting, try changing your codeblock fence from `` ```rhizome `` to `` ```rhizome-sample `` to check whether missing or invalid property values explain the result.
   - type: dropdown
     id: platform
     attributes:
@@ -24,14 +26,14 @@ body:
     attributes:
       label: Obsidian and Rhizome versions
       description: Check **Settings → About** and **Settings → Community plugins**.
-      placeholder: 'Obsidian 1.15.1, Rhizome 0.2.0'
+      placeholder: 'Obsidian 1.15.1, Rhizome 0.4.0'
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
       label: Minimal reproduction
-      description: Paste the minimal note frontmatter, inline properties, or `rhizome` codeblock needed to reproduce the issue.
+      description: Paste the minimal note frontmatter, inline properties, or `rhizome` / `rhizome-sample` codeblock needed to reproduce the issue.
       render: markdown
     validations:
       required: true
@@ -39,6 +41,18 @@ body:
     id: expected
     attributes:
       label: Expected vs. actual result
-      description: What did you expect Rhizome to render or write, and what happened instead?
+      description: What did you expect Rhizome to render or write, and what happened instead? Include any `rhizome-sample` walkthrough output if helpful.
     validations:
       required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic log (optional, helpful for indexing, sync, or timing issues)
+      description: Enable **Settings → Rhizome → Diagnostics → Write diagnostic logs to vault**, use the floating log bar to add step markers while reproducing the issue, then drag and drop the new `.md` segment from `<Rhizome folder>/logs/` here. New 6-column log segments automatically redact vault note names, paths, and property values (step markers you type in the log bar are recorded verbatim). If you recorded logs in Rhizome v0.4.0 or earlier, select **Clear logs** first so you do not attach an older 7-column file containing `‼️Description‼️`.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission check
+      options:
+        - label: I updated Rhizome to the latest published release and confirmed the issue still occurs.
+          required: true

@@ -13,14 +13,13 @@ import {
 import { trackDevPromise } from './adapters/dev-quiescence';
 import { mergeSettings } from './adapters/plugin-data-store';
 import RhizomePlugin from './main';
-import { DiagnosticsLoggingModal } from './ui/diagnostics-logging-modal';
 import {
 	buildExcludedFoldersSettingItems,
 	buildFallbackFolderSettingItem,
 } from './ui/excluded-folders-setting';
 import { buildTemplateMappingsSettingItems } from './ui/template-mappings-setting';
 
-export { DiagnosticsLoggingModal, type NewNoteDefaultFolderRung };
+export { type NewNoteDefaultFolderRung };
 
 export interface RhizomeSettings {
 	/** Vault-relative root folder owning `/templates`, `/partials`, `/layouts`, and `/logs`. */
@@ -76,20 +75,30 @@ export class RhizomeSettingTab extends PluginSettingTab {
 	 */
 	override setControlValue(key: keyof RhizomeSettings, value: unknown): Promise<void> {
 		const run = async (): Promise<void> => {
-			const prevFallback = this.plugin.settings.newNoteFallbackFolder;
-			const prevExcluded = this.plugin.settings.excludedFolders;
-			const prevLoggingEnabled = this.plugin.settings.loggingEnabled;
-			this.plugin.settings = mergeSettings(
+			const prevSettings = this.plugin.settings;
+			const prevFallback = prevSettings.newNoteFallbackFolder;
+			const prevExcluded = prevSettings.excludedFolders;
+			const prevLoggingEnabled = prevSettings.loggingEnabled;
+			const nextSettings = mergeSettings(
 				DEFAULT_SETTINGS,
 				{
-					...this.plugin.settings,
+					...prevSettings,
 					[key]: value,
 				},
 				this.app.vault.configDir,
 			);
-			await this.plugin.saveSettings();
+			this.plugin.settings = nextSettings;
+			try {
+				await this.plugin.saveSettings();
+			} catch (err: unknown) {
+				if (this.plugin.settings === nextSettings) {
+					this.plugin.settings = prevSettings;
+				}
+				throw err;
+			}
 			if (key === 'rhizomeFolder') {
 				this.plugin.handleRhizomeFolderChanged?.();
+				this.plugin.diagnosticsPanel?.sync();
 				if (this.plugin.settings.loggingEnabled) {
 					await this.plugin.loggerAdapter?.ensureLogsDirectory();
 				}
@@ -120,6 +129,7 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				this.plugin.handleEditorAppearanceSettingsChanged?.();
 			}
 			if (key === 'loggingEnabled') {
+				this.plugin.diagnosticsPanel?.sync();
 				if (this.plugin.settings.loggingEnabled !== prevLoggingEnabled) {
 					await this.plugin.loggerAdapter?.recordLoggingStateChange(
 						this.plugin.settings.loggingEnabled,
@@ -265,10 +275,8 @@ export class RhizomeSettingTab extends PluginSettingTab {
 				{
 					name: 'Write diagnostic logs to vault',
 					desc:
-						'Writes log segments to <Rhizome folder>/logs/<epoch>.md for bug reports. ' +
-						'Off by default; nothing is written until enabled. Sensitive vault content is redacted in the ' +
-						'Description column and exposed in the ‼️Description‼️ column — decide which sensitive data to ' +
-						'delete before sharing a log file.',
+						'Writes shape-redacted log segments to <Rhizome folder>/logs/<epoch>.md for bug reports ' +
+						'and shows a floating bar to record step markers or stop logging.',
 					control: {
 						type: 'toggle',
 						key: 'loggingEnabled',

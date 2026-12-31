@@ -84,8 +84,8 @@ export async function inspectPluginStatus(): Promise<PluginStatusOutput> {
 	return unwrapProbe<PluginStatusOutput>('plugin-status', { settle: true });
 }
 
-/** Reloads Rhizome without preflight modal dismissal so `DiagnosticsLoggingModal` can open on startup. */
-export async function reloadPluginForStartupModalCheck(
+/** Reloads Rhizome on startup so diagnostic logging bar state can be verified cleanly. */
+export async function reloadPluginForStartupCheck(
 	repoRoot: string = path.resolve(import.meta.dirname, '../..'),
 ): Promise<PluginStatusOutput> {
 	await reloadPluginInObsidian({ repoRoot, skipPreflight: true, buildDev: true });

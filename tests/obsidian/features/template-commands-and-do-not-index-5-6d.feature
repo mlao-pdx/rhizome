@@ -95,9 +95,9 @@ Feature: Chunk 5.6d RhizomeCommand palette commands, RhizomeDoNotIndex opt-out, 
       Given diagnostic logging is enabled
       And a note "Test/_rhizome/logs/9999999999999.md" with content:
         """markdown
-        | Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |
-        | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
-        | 2026-12-30T00:00:00Z | DEBUG | plugin | | | SECRET_LOG_ROW | SECRET_LOG_ROW |
+        | Timestamp | Level | Source | Duration | Count | Description |
+        | :--- | :--- | :--- | ---: | ---: | :--- |
+        | 2026-12-30T00:00:00Z | DEBUG | plugin | | | SECRET_LOG_ROW |
         """
       And a note "Test/c56d/read-log.md" with content:
         """markdown

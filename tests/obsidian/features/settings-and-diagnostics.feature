@@ -38,14 +38,16 @@ Feature: Rhizome settings validation, live excluded-folder eviction, and diagnos
         | Test/settings/kept.md      |
         | Test/settings/muted/sub.md |
 
-  Rule: Trailing Diagnostics sub-page and startup DiagnosticsLoggingModal manage vault log writing safely
+  Rule: Trailing Diagnostics sub-page and floating diagnostic logging bar manage vault log writing safely
     Scenario: Diagnostics sub-page enables logging into the Test Rhizome folder immediately and clears log segments on demand
       Given the Rhizome folder is set to "Test/_rhizome"
       When I open the Rhizome settings tab
       And I open the Diagnostics settings sub-page
       Then diagnostic logging should be disabled
+      And the diagnostic logging bar should be hidden
       When I toggle diagnostic logging in Settings
       Then diagnostic logging should be enabled
+      And the diagnostic logging bar should be visible
       And diagnostic log files in the Test Rhizome folder should be present
       When I navigate back from the Settings sub-page
       And I click "Rebuild index" in Rhizome settings
@@ -56,16 +58,14 @@ Feature: Rhizome settings validation, live excluded-folder eviction, and diagnos
       When I close the Settings modal
       Then no modal should be open
 
-    Scenario: Reloading Rhizome with diagnostic logging enabled opens DiagnosticsLoggingModal for Continue logging and Turn off logging
+    Scenario: Floating diagnostic logging bar persists across reload, records step markers, and turns off logging without blocking modals
       Given the Rhizome folder is set to "Test/_rhizome"
       And diagnostic logging is enabled
       When Rhizome reloads on startup
-      Then the diagnostics logging modal should be open
-      When I click the "Continue logging" button in the active modal
       Then no modal should be open
-      And diagnostic logging should be enabled
-      When Rhizome reloads on startup
-      Then the diagnostics logging modal should be open
-      When I click the "Turn off logging" button in the active modal
-      Then no modal should be open
+      And the diagnostic logging bar should be visible
+      When I add the step marker "BDD_STEP_MARKER_1" in the diagnostic logging bar
+      Then the latest diagnostic log file in the Test Rhizome folder should contain "| DEBUG | user.note |  |  | BDD_STEP_MARKER_1 |"
+      When I click "Turn off logging" in the diagnostic logging bar
+      Then the diagnostic logging bar should be hidden
       And diagnostic logging should be disabled

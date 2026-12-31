@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Rhizome user documentation & syntax reference
+    url: https://mlao-pdx.github.io/rhizome/
+    about: Look up query and template syntax, filter pipelines, and sample walkthrough guidance before filing a bug.
   - name: Rhizome design principles
     url: https://github.com/mlao-pdx/rhizome/blob/main/docs/principles.md
     about: Read the core plugin principles (including Language over configuration) before proposing a feature.
-  - name: Rhizome language principles
-    url: https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md
-    about: Read how Rhizome separates Query selection from Template shaping.
+  - name: Rhizome language principles & Six-Question Test
+    url: https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md#the-six-question-test
+    about: Read how Rhizome separates Query selection from Template shaping and evaluates language additions.
+  - name: Report a security vulnerability
+    url: https://github.com/mlao-pdx/rhizome/security/advisories/new
+    about: Disclose security issues privately through GitHub Security Advisories instead of opening a public ticket.

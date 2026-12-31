@@ -37,7 +37,6 @@ export const LEGACY_FILE_CEILINGS = Object.freeze({
 	'src/adapters/codemirror/rhizome-markdown-context.ts': 561,
 	'src/adapters/dev-quiescence.ts': 472,
 	'src/adapters/inline-host-resolver.ts': 526,
-	'src/adapters/obsidian-logger-adapter.ts': 486,
 	'src/adapters/prose-scan-plane.ts': 532,
 	'src/adapters/render-sentinel-store.ts': 489,
 	'src/adapters/rhizome-icon-suggest-triggers.ts': 391,

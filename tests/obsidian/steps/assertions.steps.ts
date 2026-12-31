@@ -300,8 +300,9 @@ Then('the template picker should list:', async (_w, table: PickleTable) => {
 	expect(o.modal?.kind).toBe('templatePicker');
 	expect(o.modal?.pickerItems.map((i) => i.title)).toEqual(colValues(table));
 });
-Then('the diagnostics logging modal should be open', async () => {
-	expect((await inspectScenarioOverlays()).modal?.kind).toBe('diagnosticsLogging');
+Then('the diagnostic logging bar should be {word}', async (_w, state: string) => {
+	const mode = expectWord(state, ['visible', 'hidden'] as const);
+	expect((await inspectScenarioOverlays()).loggingPanel.isVisible).toBe(mode === 'visible');
 });
 Then('no modal should be open', async () => {
 	expect((await inspectScenarioOverlays()).modal).toBeNull();
@@ -436,7 +437,17 @@ Then(
 		expect(status.testLogLatestText).toBeTruthy();
 		expect(status.testLogLatestText ?? '').not.toMatch(/^---$/m);
 		expect(status.testLogLatestText ?? '').not.toContain('◊Rhizome');
-		expect(status.testLogLatestText ?? '').toContain('| Timestamp | Level | Source |');
+		expect(status.testLogLatestText ?? '').not.toContain('‼️Description‼️');
+		expect(status.testLogLatestText ?? '').toContain(
+			'| Timestamp | Level | Source | Duration | Count | Description |',
+		);
+	},
+);
+Then(
+	'the latest diagnostic log file in the Test Rhizome folder should contain {string}',
+	async (_w, expected: string) => {
+		const status = await inspectPluginStatus();
+		expect(status.testLogLatestText ?? '').toContain(expected);
 	},
 );
 Then('the template command {string} should be registered', async (_w, label: string) => {

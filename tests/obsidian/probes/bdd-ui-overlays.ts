@@ -34,10 +34,16 @@ export type {
 	BddSuggestSnapshot,
 };
 
+/** Snapshot of the floating non-modal diagnostic logging recorder (`.rhizome-log-panel`). */
+export interface BddLoggingPanelSnapshot {
+	readonly isVisible: boolean;
+}
+
 /** Combined snapshot returned after every `bdd-ui-overlays` call. */
 export interface BddUiOverlaysSnapshot {
 	readonly modal: BddModalSnapshot | null;
 	readonly settings: BddSettingsModalSnapshot;
+	readonly loggingPanel: BddLoggingPanelSnapshot;
 	readonly suggest: BddSuggestSnapshot;
 	readonly menuItems: readonly string[];
 	readonly notices: readonly string[];
@@ -49,6 +55,8 @@ export interface BddUiOverlaysSnapshot {
 export type BddUiOverlaysInput =
 	| { readonly action: 'inspect' }
 	| { readonly action: 'checkCommand'; readonly commandId: string }
+	| { readonly action: 'addLoggingPanelMarker'; readonly note: string }
+	| { readonly action: 'clickLoggingPanelButton'; readonly buttonText: string }
 	| BddSettingsUiAction
 	| BddModalActionInput
 	| BddSuggestAndMenuActionInput;
@@ -62,6 +70,11 @@ function markAnyOpenedTestLeaves(app: App): void {
 	});
 }
 
+function captureLoggingPanelSnapshot(app: App): BddLoggingPanelSnapshot {
+	const root = app.workspace.containerEl?.querySelector<HTMLElement>('.rhizome-log-panel');
+	return { isVisible: Boolean(root) };
+}
+
 function captureUiOverlaysSnapshot(
 	app: App,
 	savedRhizomeFolder: string,
@@ -70,10 +83,12 @@ function captureUiOverlaysSnapshot(
 ): BddUiOverlaysSnapshot {
 	const modal = captureTopModalSnapshot(app);
 	const settings = captureSettingsUiSnapshot(app, savedRhizomeFolder);
+	const loggingPanel = captureLoggingPanelSnapshot(app);
 	const { suggest, menuItems, notices } = captureSuggestMenuAndNotices(app);
 	return {
 		modal,
 		settings,
+		loggingPanel,
 		suggest,
 		menuItems,
 		notices,
@@ -89,6 +104,34 @@ export default defineProbe<BddUiOverlaysInput, BddUiOverlaysSnapshot>(async ({ a
 
 	if (await tryExecuteSettingsUiAction(app, plugin, input)) {
 		// Handled by settings UI helper.
+	} else if (input.action === 'addLoggingPanelMarker') {
+		const root = app.workspace.containerEl?.querySelector<HTMLElement>('.rhizome-log-panel');
+		const inp = root?.querySelector<HTMLInputElement>('.rhizome-log-panel-input');
+		const addBtn = root
+			? Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+					(b) => (b.textContent ?? '').trim() === 'Add note',
+				)
+			: undefined;
+		if (!inp || !addBtn) {
+			throw new ProbeError('OVERLAY_NOT_OPEN', 'Diagnostic logging panel is not visible.');
+		}
+		inp.value = input.note;
+		inp.dispatchEvent(new Event('input', { bubbles: true }));
+		addBtn.click();
+	} else if (input.action === 'clickLoggingPanelButton') {
+		const root = app.workspace.containerEl?.querySelector<HTMLElement>('.rhizome-log-panel');
+		const btn = root
+			? Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+					(b) => (b.textContent ?? '').trim() === input.buttonText,
+				)
+			: undefined;
+		if (!btn) {
+			throw new ProbeError(
+				'OVERLAY_NOT_OPEN',
+				`Diagnostic logging panel button "${input.buttonText}" not found.`,
+			);
+		}
+		btn.click();
 	} else if (input.action === 'checkCommand') {
 		checkedCommandAvailable = checkObsidianCommandAvailable(app, input.commandId);
 	} else if (input.action === 'stopDiskReadMonitor') {

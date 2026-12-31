@@ -2,7 +2,7 @@ import { runProbe } from '../../../scripts/obsidian-ctl.mjs';
 import {
 	invokeBddEditorSettings,
 	invokeBddUiOverlays,
-	reloadPluginForStartupModalCheck,
+	reloadPluginForStartupCheck,
 	setObsidianMobileEmulation,
 } from '../bdd-harness';
 import { Given, When } from '../gherkin-bridge';
@@ -161,7 +161,18 @@ When('I navigate back from the Settings sub-page', async () => {
 });
 
 When('Rhizome reloads on startup', async () => {
-	await reloadPluginForStartupModalCheck();
+	await reloadPluginForStartupCheck();
+});
+
+When(
+	'I add the step marker {string} in the diagnostic logging bar',
+	async (_world, note: string) => {
+		await invokeBddUiOverlays({ action: 'addLoggingPanelMarker', note });
+	},
+);
+
+When('I click {string} in the diagnostic logging bar', async (_world, buttonText: string) => {
+	await invokeBddUiOverlays({ action: 'clickLoggingPanelButton', buttonText });
 });
 
 Given('mobile emulation is {word}', async (world, rawState: string) => {

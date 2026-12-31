@@ -1,0 +1,31 @@
+name: Close external pull requests
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close-pr:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment and close external pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$(cat <<'EOF'
+          Thank you for taking the time to look at Rhizome!
+
+          As noted in [CONTRIBUTING.md](https://github.com/mlao-pdx/rhizome/blob/main/CONTRIBUTING.md) and the README, Rhizome is a solo-maintained personal project and **does not accept external pull requests** (including automated bot PRs) so its language semantics, architecture, and vault-safety guarantees stay tightly cohesive.
+
+          This pull request is being closed automatically:
+          - If you ran into a **bug**, please [open a Bug report](https://github.com/mlao-pdx/rhizome/issues/new?template=bug_report.yml) with a minimal reproduction snippet.
+          - If you have an **idea**, please [open a Feature request](https://github.com/mlao-pdx/rhizome/issues/new?template=feature_request.yml) after checking our [Design principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/principles.md) and [Language principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md).
+          EOF
+          )"
+          gh pr close "$PR_NUMBER" --repo "$REPO"

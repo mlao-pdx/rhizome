@@ -19,8 +19,8 @@ export const LEVEL_ORDER: readonly LogLevel[] = ['debug', 'warn', 'error'];
  * across indexing, queries, and `| content`).
  */
 export const LOG_FILE_HEADER = [
-	'| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |',
-	'| :--- | :--- | :--- | ---: | ---: | :--- | :--- |',
+	'| Timestamp | Level | Source | Duration | Count | Description |',
+	'| :--- | :--- | :--- | ---: | ---: | :--- |',
 	'',
 ].join('\n');
 
@@ -118,35 +118,27 @@ function redactMarkedSpans(text: string, customSpanRedactor?: (inner: string) =>
 	return text.replace(SENSITIVE_SPAN_RE, (_full, inner: string) => redactor(inner));
 }
 
-function cloneAndTransformValue(
-	value: unknown,
-	mode: 'redacted' | 'unredacted',
-	keyHint?: string,
-): unknown {
+function redactExtraValue(value: unknown, keyHint?: string): unknown {
 	if (typeof value === 'string') {
-		if (mode === 'unredacted') {
-			return value;
-		}
 		const spanRedactor = keyHint === 'query' ? redactQuerySyntax : redactSensitiveText;
 		return redactMarkedSpans(value, spanRedactor);
 	}
 	if (Array.isArray(value)) {
-		return value.map((item) => cloneAndTransformValue(item, mode, keyHint));
+		return value.map((item) => redactExtraValue(item, keyHint));
 	}
 	if (typeof value === 'object' && value !== null) {
 		const out = Object.create(null) as Record<string, unknown>;
 		for (const [rawK, rawV] of Object.entries(value as Record<string, unknown>)) {
-			const baseKey =
-				mode === 'redacted' ? redactMarkedSpans(rawK, redactSensitiveText) : rawK;
+			const baseKey = redactMarkedSpans(rawK, redactSensitiveText);
 			let transformedKey = baseKey;
-			if (mode === 'redacted' && Object.prototype.hasOwnProperty.call(out, transformedKey)) {
+			if (Object.prototype.hasOwnProperty.call(out, transformedKey)) {
 				let suffix = 2;
 				while (Object.prototype.hasOwnProperty.call(out, `${baseKey}#${suffix}`)) {
 					suffix++;
 				}
 				transformedKey = `${baseKey}#${suffix}`;
 			}
-			out[transformedKey] = cloneAndTransformValue(rawV, mode, rawK);
+			out[transformedKey] = redactExtraValue(rawV, rawK);
 		}
 		return out;
 	}
@@ -200,37 +192,21 @@ function extractColumnsFromMeta(meta?: LogEntryMeta | Record<string, unknown>): 
 }
 
 /**
- * Builds the `Description` (redacted, `‼️` markers stripped) and `‼️Description‼️`
- * (unredacted, `‼️` markers preserved) strings from `message` and any non-reserved
- * `meta` fields. When neither `message` nor `meta` contains `‼️...‼️` markers, both
- * descriptions are identical.
+ * Builds the redacted `Description` string (`‼️` markers stripped and sensitive
+ * spans masked) from `message` and any non-reserved `meta` fields.
  */
-export function formatDescriptions(
-	message: string,
-	extraMeta?: Record<string, unknown>,
-): { description: string; unredactedDescription: string } {
+export function formatDescription(message: string, extraMeta?: Record<string, unknown>): string {
 	const redactedMessage = redactMarkedSpans(message, redactSensitiveText);
-	const unredactedMessage = message;
-
 	if (!extraMeta || Object.keys(extraMeta).length === 0) {
-		return {
-			description: redactedMessage,
-			unredactedDescription: unredactedMessage,
-		};
+		return redactedMessage;
 	}
-
-	const redactedMeta = cloneAndTransformValue(extraMeta, 'redacted');
-	const unredactedMeta = cloneAndTransformValue(extraMeta, 'unredacted');
-
-	return {
-		description: `${redactedMessage} ${JSON.stringify(redactedMeta)}`,
-		unredactedDescription: `${unredactedMessage} ${JSON.stringify(unredactedMeta)}`,
-	};
+	const redactedMeta = redactExtraValue(extraMeta);
+	return `${redactedMessage} ${JSON.stringify(redactedMeta)}`;
 }
 
 /**
- * Formats one diagnostic log entry as a single-line Markdown table row:
- * `| <Timestamp> | <Level> | <Source> | <Duration> | <Count> | <Description> | <‼️Description‼️> |\n`
+ * Formats one diagnostic log entry as a single-line 6-column Markdown table row:
+ * `| <Timestamp> | <Level> | <Source> | <Duration> | <Count> | <Description> |\n`
  */
 export function formatLogLine(
 	timestamp: string,
@@ -239,7 +215,7 @@ export function formatLogLine(
 	meta?: LogEntryMeta | Record<string, unknown>,
 ): string {
 	const { source, duration, count, extraMeta } = extractColumnsFromMeta(meta);
-	const { description, unredactedDescription } = formatDescriptions(message, extraMeta);
+	const description = formatDescription(message, extraMeta);
 
 	const cells = [
 		escapeMarkdownTableCell(timestamp),
@@ -248,8 +224,24 @@ export function formatLogLine(
 		escapeMarkdownTableCell(duration),
 		escapeMarkdownTableCell(count),
 		escapeMarkdownTableCell(description),
-		escapeMarkdownTableCell(unredactedDescription),
 	];
 
+	return `| ${cells.join(' | ')} |\n`;
+}
+
+/**
+ * Formats a user-authored troubleshooting marker (`source: 'user.note'`) as a single-line
+ * 6-column Markdown table row, escaping GFM table cells while preserving the text verbatim
+ * (never interpreting `‼️...‼️` spans).
+ */
+export function formatVerbatimUserMarkerLine(timestamp: string, note: string): string {
+	const cells = [
+		escapeMarkdownTableCell(timestamp),
+		escapeMarkdownTableCell('DEBUG'),
+		escapeMarkdownTableCell('user.note'),
+		'',
+		'',
+		escapeMarkdownTableCell(note),
+	];
 	return `| ${cells.join(' | ')} |\n`;
 }

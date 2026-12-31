@@ -20,25 +20,25 @@
  * Shape, not contract: no implementation lives here.
  *
  * @remarks
+ * (design, 2026-12-31) Dropped the unredacted 7th `‼️Description‼️` column so
+ * `<rhizomeFolder>/logs/<epoch>.md` segments contain only shape-redacted
+ * 6-column Markdown rows (`| Timestamp | Level | Source | Duration | Count | Description |`)
+ * and can be attached directly to GitHub bug reports without manual column
+ * deletion, paired with user-entered step markers (`source: 'user.note'`).
+ *
  * (design, 2026-12-26) `<rhizomeFolder>/logs/<epoch>.md` segments drop YAML
  * frontmatter in `Chunk 5.6d` (`docs/spec/One-time Templates.md` `I005`),
  * relying strictly on `<rhizomeFolder>/` folder-path exclusion across indexing,
  * queries, and `| content`.
  *
- * (design, 2026-11-29) Switched from plain-text `.log` files with guillemet
- * (`«...»`) markers to size-segmented Markdown tables (`<rhizomeFolder>/logs/<epoch>.md`,
- * defaulting to `Rhizome/logs/<epoch>.md`) with `‼️...‼️` sensitivity markers.
- * Each log entry renders both a shape-redacted
- * `Description` column (with `‼️` markers stripped and sensitive characters
- * masked) and an unredacted `‼️Description‼️` column (preserving `‼️...‼️`
- * markers so the user can either delete the column in Obsidian or spot-redact
- * individual spans).
+ * SUPERSEDED (design, 2026-11-29): Switched from plain-text `.log` files with
+ * guillemet (`«...»`) markers to size-segmented 7-column Markdown tables
+ * (`<rhizomeFolder>/logs/<epoch>.md`) with both redacted `Description` and
+ * unredacted `‼️Description‼️` columns.
  *
  * SUPERSEDED (design, 2026-08-01): Originally wrote plain-text `.log` files
  * and used guillemets (`«...»`) so the plugin's markdown-file processing
- * would ignore log files by extension alone. Replaced by frontmatter-free
- * `<rhizomeFolder>/logs/` Markdown table segments for direct readability and
- * one-click column deletion in Obsidian.
+ * would ignore log files by extension alone.
  */
 export type LogLevel = 'debug' | 'warn' | 'error';
 
@@ -58,23 +58,23 @@ export function markSensitive(value: unknown): string {
 /**
  * Structured metadata accompanying a diagnostic log entry.
  *
- * Every rendered Markdown table row has 7 columns:
- * `| Timestamp | Level | Source | Duration | Count | Description | ‼️Description‼️ |`
+ * Every rendered Markdown table row has 6 columns:
+ * `| Timestamp | Level | Source | Duration | Count | Description |`
  *
  * - **Mandatory for every call:** `level`, `message`, and `meta.source`
- *   (`Timestamp`, `Description`, and `‼️Description‼️` are derived automatically).
+ *   (`Timestamp` and `Description` are derived automatically).
  * - **Optional (routine-dependent):** `meta.durationMs` (populates `Duration`)
  *   and `meta.count` (populates `Count`).
  * - **Additional context:** Any other keys on `meta` are serialized as JSON
- *   into `Description` (with `‼️...‼️` spans redacted) and `‼️Description‼️`
- *   (with `‼️...‼️` spans preserved). A string under `meta.query` wrapped in
- *   `‼️...‼️` receives syntax-aware query redaction in `Description`.
+ *   into `Description` with all `‼️...‼️` spans shape-redacted. A string under
+ *   `meta.query` wrapped in `‼️...‼️` receives syntax-aware query redaction in
+ *   `Description`.
  */
 export interface LogEntryMeta {
 	/**
 	 * Mandatory dotted `<domain>.<routine>` identifier (or top-level subsystem
-	 * such as `'lifecycle'` or `'datastore'`), e.g. `'query.compile'`,
-	 * `'query.run'`, `'query.explain'`, `'db.bootstrap'`.
+	 * such as `'lifecycle'`, `'datastore'`, or `'user.note'`), e.g.
+	 * `'query.compile'`, `'query.run'`, `'query.explain'`, `'db.bootstrap'`.
 	 */
 	readonly source: string;
 	/**
@@ -91,8 +91,8 @@ export interface LogEntryMeta {
 	 */
 	readonly count?: number | string | undefined;
 	/**
-	 * Additional structured key-value context appended as JSON to
-	 * `Description` and `‼️Description‼️`.
+	 * Additional structured key-value context appended as redacted JSON to
+	 * `Description`.
 	 */
 	readonly [key: string]: unknown;
 }
@@ -106,7 +106,7 @@ export interface LoggerPort {
 	 * Callers do not need to guard calls themselves — the check happens
 	 * before any file I/O. Reserved `meta` keys (`source`, `durationMs`,
 	 * `count`) populate dedicated Markdown table columns; remaining keys
-	 * are formatted into `Description` and `‼️Description‼️`.
+	 * are redacted and formatted into `Description`.
 	 */
 	log(level: LogLevel, message: string, meta: LogEntryMeta): void;
 }

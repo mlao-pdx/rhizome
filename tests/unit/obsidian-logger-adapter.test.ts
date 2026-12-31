@@ -107,14 +107,33 @@ describe('ObsidianLoggerAdapter', () => {
 		const logPath = logger.currentLogPath!;
 		expect(logPath).toMatch(/^Rhizome\/logs\/\d+\.md$/);
 		expect(adapter.files.get(logPath)).toContain(
-			'| DEBUG | lifecycle |  |  | Diagnostic logging turned on | Diagnostic logging turned on |',
+			'| DEBUG | lifecycle |  |  | Diagnostic logging turned on |\n',
 		);
+
+		// recordUserMarker writes a verbatim user.note entry immediately without redacting ‼️...‼️ spans
+		await logger.recordUserMarker('  About to rename ‼️SecretFolder‼️ | test  ');
+		expect(adapter.files.get(logPath)).toContain(
+			'| DEBUG | user.note |  |  | About to rename ‼️SecretFolder‼️ \\| test |\n',
+		);
+		// Subsequent flushes to an active segment stat once without redundant adapter.exists round-trips
+		const existsSpy = vi.spyOn(adapter, 'exists');
+		const statSpy = vi.spyOn(adapter, 'stat');
+		logger.log('debug', 'follow-up entry', { source: 'test' });
+		await logger.flush();
+		expect(existsSpy).not.toHaveBeenCalled();
+		expect(statSpy).toHaveBeenCalledTimes(1);
+		existsSpy.mockRestore();
+		statSpy.mockRestore();
+		// Blank marker text is ignored
+		const sizeBeforeBlank = adapter.files.get(logPath)?.length;
+		await logger.recordUserMarker('   ');
+		expect(adapter.files.get(logPath)?.length).toBe(sizeBeforeBlank);
 
 		// Turning logging OFF appends a turned-off entry into the active segment
 		enabled = false;
 		await logger.recordLoggingStateChange(false);
 		expect(adapter.files.get(logPath)).toContain(
-			'| DEBUG | lifecycle |  |  | Diagnostic logging turned off | Diagnostic logging turned off |',
+			'| DEBUG | lifecycle |  |  | Diagnostic logging turned off |\n',
 		);
 
 		// If the user cleared logs (removing Rhizome/logs) before turning logging OFF, disk stays clean
@@ -141,7 +160,7 @@ describe('ObsidianLoggerAdapter', () => {
 		}
 	});
 
-	it('writes a Markdown table file with ◊Rhizome frontmatter under Rhizome/logs/<epoch>.md', async () => {
+	it('writes a frontmatter-free 6-column redacted Markdown table file under Rhizome/logs/<epoch>.md', async () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
@@ -166,9 +185,9 @@ describe('ObsidianLoggerAdapter', () => {
 
 		const content = adapter.files.get(logPath!) ?? '';
 		expect(content.startsWith(LOG_FILE_HEADER)).toBe(true);
-		expect(content).toContain(
-			'| DEBUG | query.compile | 7 ms | 1 | Compiled xxxxx9 | Compiled ‼️query1‼️ |',
-		);
+		expect(content).toContain('| DEBUG | query.compile | 7 ms | 1 | Compiled xxxxx9 |\n');
+		expect(content).not.toContain('query1');
+		expect(content).not.toContain('‼️');
 	});
 
 	it('coalesces debounced log calls into a single segment write', async () => {
@@ -210,8 +229,7 @@ describe('ObsidianLoggerAdapter', () => {
 			0,
 		);
 
-		// Each log row includes both Description and ‼️Description‼️ (~2x message length)
-		logger.log('debug', 'x'.repeat(200 * 1024), { source: 'test' });
+		logger.log('debug', 'x'.repeat(420 * 1024), { source: 'test' });
 		await logger.flush();
 
 		const firstPath = logger.currentLogPath!;
@@ -219,7 +237,7 @@ describe('ObsidianLoggerAdapter', () => {
 		expect(firstLength).toBeGreaterThan(400 * 1024);
 		expect(firstLength).toBeLessThanOrEqual(SEGMENT_CAP_BYTES);
 
-		logger.log('debug', `second segment line ${'y'.repeat(100 * 1024)}`, { source: 'test' });
+		logger.log('debug', `second segment line ${'y'.repeat(120 * 1024)}`, { source: 'test' });
 		await logger.flush();
 
 		const secondPath = logger.currentLogPath!;
@@ -230,7 +248,7 @@ describe('ObsidianLoggerAdapter', () => {
 		expect(secondContent).toContain('second segment line');
 	});
 
-	it('seals the active segment and rolls over to a new <epoch>.md file if the user edits it (e.g. deleting the ‼️Description‼️ column)', async () => {
+	it('seals the active segment and rolls over to a new <epoch>.md file if the active file is modified externally', async () => {
 		const adapter = createInMemoryDataAdapter();
 		const logger = new ObsidianLoggerAdapter(
 			createApp(adapter),
@@ -246,25 +264,21 @@ describe('ObsidianLoggerAdapter', () => {
 
 		const firstPath = logger.currentLogPath!;
 		const originalContent = adapter.files.get(firstPath) ?? '';
-		// Simulate the user deleting the 7th (‼️Description‼️) column in Obsidian
-		const redactedByUser = originalContent
-			.split('\n')
-			.map((line) => (line.startsWith('|') ? line.replace(/\s*\|[^|]*\|\s*$/, ' |') : line))
-			.join('\n');
-		adapter.files.set(firstPath, redactedByUser);
+		const editedByUser = `${originalContent}\n<!-- user note -->\n`;
+		adapter.files.set(firstPath, editedByUser);
 
 		logger.log('debug', 'Second entry ‼️secret2‼️', { source: 'test' });
 		await logger.flush();
 
 		const secondPath = logger.currentLogPath!;
 		expect(secondPath).not.toBe(firstPath);
-		// The user-edited file must remain untouched with no new sensitive rows appended
-		expect(adapter.files.get(firstPath)).toBe(redactedByUser);
-		expect(adapter.files.get(firstPath)).not.toContain('secret2');
+		expect(adapter.files.get(firstPath)).toBe(editedByUser);
+		expect(adapter.files.get(firstPath)).not.toContain('secret');
 
 		const secondContent = adapter.files.get(secondPath) ?? '';
 		expect(secondContent.startsWith(LOG_FILE_HEADER)).toBe(true);
-		expect(secondContent).toContain('Second entry ‼️secret2‼️');
+		expect(secondContent).toContain('Second entry xxxxxx9');
+		expect(secondContent).not.toContain('secret2');
 	});
 
 	it('clearLogs deletes <epoch>.md segment files, preserves non-segment files when present, and removes logsFolderPath when empty', async () => {

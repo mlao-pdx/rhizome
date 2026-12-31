@@ -619,7 +619,7 @@ describe('PluginDataStore.saveSettings', () => {
 		expect(bootRes.rhizomeFolder).toBe('BootDisk');
 		expect((await store.loadSettings()).rhizomeFolder).toBe('SavedDuringBoot');
 
-		// Mutate returned settings object in place (mirroring DiagnosticsLoggingModal)
+		// Mutate returned settings object in place (defensive caller-mutation check)
 		const returned = await store.loadSettings();
 		(returned as { loggingEnabled: boolean }).loggingEnabled = true;
 

@@ -13,10 +13,11 @@ vi.mock('obsidian', () => import('../support/mock-obsidian-app'));
 
 import RhizomePlugin from '../../src/main';
 import type { RhizomeSettings, RhizomeSettingTab } from '../../src/settings';
+import type { MockElement } from '../support/mock-dom';
 import {
-	createdSettings,
 	createMockApp,
 	createMockManifest,
+	noticeMessages,
 	openedModals,
 	Setting,
 	TFile,
@@ -62,9 +63,9 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(plugin.loggerAdapter.logsFolderPath).toBe('Rhizome/logs');
 	});
 
-	it('opens DiagnosticsLoggingModal on layout ready when loggingEnabled is true with no level dropdown and allows turning off logging', async () => {
+	it('mounts non-modal DiagnosticsLoggingPanel on layout ready when loggingEnabled is true, records verbatim step markers, and unmounts on stop or unload', async () => {
 		openedModals.length = 0;
-		createdSettings.length = 0;
+		noticeMessages.length = 0;
 		const plugin = createPlugin();
 		plugin.loadData = async () => ({
 			settings: { loggingEnabled: true },
@@ -76,19 +77,65 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 
 		await plugin.onload();
 
-		expect(openedModals).toHaveLength(1);
-		const modal = openedModals[0]!;
-		expect(modal.title).toBe('Diagnostic logging is enabled');
-		expect(modal.paragraphs[0]).toContain('Rhizome/logs/');
-		expect(createdSettings.flatMap((s) => s.dropdowns)).toHaveLength(0);
+		// Never opens a blocking startup modal
+		expect(openedModals).toHaveLength(0);
+		expect(plugin.diagnosticsPanel.isVisible).toBe(true);
 
-		const buttons = createdSettings.flatMap((s) => s.buttons);
-		expect(buttons.map((b) => b.buttonText)).toEqual(['Turn off logging', 'Continue logging']);
+		const container = plugin.app.workspace.containerEl as unknown as MockElement;
+		const panelEl = container.querySelector('.rhizome-log-panel');
+		expect(panelEl).not.toBeNull();
+		expect(panelEl?.querySelector('.rhizome-log-panel-path')?.textContent).toBe(
+			'Rhizome/logs/',
+		);
 
-		await buttons[0]!.clickHandler?.({} as MouseEvent);
+		// Entering a step marker writes a user.note row verbatim and clears the input
+		const markerSpy = vi.spyOn(plugin.loggerAdapter, 'recordUserMarker');
+		const inputEl = panelEl?.querySelector('.rhizome-log-panel-input');
+		expect(inputEl).not.toBeNull();
+		inputEl!.value = '  Clicked rebuild index now  ';
+		inputEl!.dispatchEvent('keydown', { key: 'Enter', isComposing: false });
+		await vi.waitFor(() => {
+			expect(markerSpy).toHaveBeenCalledWith('Clicked rebuild index now');
+			expect(noticeMessages).toContain('Added step marker to diagnostic log.');
+		});
+		expect(inputEl!.value).toBe('');
+
+		// If saveData rejects when clicking Turn off logging, logging remains enabled and the floating bar stays mounted
+		let failNextSave = true;
+		plugin.saveData = async (data: unknown) => {
+			if (failNextSave) {
+				failNextSave = false;
+				throw new Error('Disk full');
+			}
+			savedData.push(data);
+		};
+		const buttons = panelEl?.querySelectorAll('button') ?? [];
+		expect(buttons.map((b) => b.textContent)).toEqual([
+			'Reveal logs',
+			'Turn off logging',
+			'Add note',
+		]);
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			buttons[1]!.dispatchEvent('click');
+			await vi.waitFor(() => {
+				expect(errSpy).toHaveBeenCalled();
+			});
+			expect(plugin.settings.loggingEnabled).toBe(true);
+			expect(plugin.diagnosticsPanel.isVisible).toBe(true);
+		} finally {
+			errSpy.mockRestore();
+		}
+
+		// Subsequent Turn off logging succeeds cleanly through settingTab.setControlValue
+		const currentPanel = container.querySelector('.rhizome-log-panel');
+		currentPanel?.querySelectorAll('button')[1]!.dispatchEvent('click');
+		await vi.waitFor(() => {
+			expect(savedData).toHaveLength(1);
+		});
 		expect(plugin.settings.loggingEnabled).toBe(false);
-		expect(modal.isOpen).toBe(false);
-		expect(savedData).toHaveLength(1);
+		expect(plugin.diagnosticsPanel.isVisible).toBe(false);
+		expect(container.querySelector('.rhizome-log-panel')).toBeNull();
 	});
 
 	it('registers a declarative RhizomeSettingTab with the Diagnostics sub-page bar anchored at the bottom of the opening page', async () => {
@@ -208,6 +255,7 @@ describe('RhizomePlugin lifecycle (smoke)', () => {
 		expect(updateSpy).toHaveBeenCalledTimes(1);
 		expect(resolveDisplayValue()).toBe('On');
 		expect(resolveStatus()).toBe('warning');
+		expect(plugin.diagnosticsPanel.isVisible).toBe(true);
 
 		// Reveal log folder and Clear logs action buttons on the Diagnostics sub-page
 		const revealSpy = vi

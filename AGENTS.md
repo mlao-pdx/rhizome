@@ -158,11 +158,15 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
 
 - Work directly on `main`. Do not create or switch to feature branches.
 - All commit messages must follow [Conventional Commits](https://www.conventionalcommits.org/)
-  (`type(scope): subject`, e.g. `fix: correct macOS gitignore patterns`).
+  (`type(scope): subject`, e.g. `fix: correct macOS gitignore patterns`). When a
+  commit resolves a GitHub issue, prefer `(#<N>)` in the subject and/or `Refs #<N>`
+  in the commit body rather than `Fixes #<N>`, so syncing `main` via `/issue-ship`
+  links the commit on the issue timeline before posting the structured release-status
+  comment, applying `status: next-release`, and closing the ticket.
 - Do not commit, push, amend commits, or otherwise alter Git history without
-  the user initiating it. When completed changes form a logical unit of work
-  that feels like a good commit point, suggest committing rather than asking
-  for approval and waiting.
+  the user initiating it (such as invoking `/issue-ship` after a manual commit).
+  When completed changes form a logical unit of work that feels like a good
+  commit point, suggest committing rather than asking for approval and waiting.
 - Never use shell commit-message commands or `git commit -m "..."`. Compose
   commit messages through the normal interactive commit flow so they can
   be reviewed before finalizing. Exception: when the user explicitly asks to
@@ -196,6 +200,9 @@ Follow Obsidian's Developer Policies and Plugin Guidelines. In particular:
   `src/ports/README.md` and `src/ports/logger-port.ts`.
 - Cutting a SemVer release and authoring `CHANGELOG.md` / `README.md`
   release notes: `.kilo/command/release.md`.
+- Listing, triaging, implementing, and syncing/closing GitHub issues on
+  `main`: `.kilo/command/issues.md`, `.kilo/command/issue-work.md`, and
+  `.kilo/command/issue-ship.md`.
 - Creating or revising a decision record (rev-tagged IBIS diagrams
   recording a design decision's reasoning and history, with `wins over`
   supersession and `thus` consequence edges): load the

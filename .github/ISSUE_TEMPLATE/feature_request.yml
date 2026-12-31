@@ -1,14 +1,14 @@
 name: Feature request
 description: Propose a capability that fits Rhizome's opinionated design and language principles.
 title: 'feat: '
-labels: ['enhancement']
+labels: ['enhancement', 'status: needs-triage']
 body:
   - type: markdown
     attributes:
       value: |
         **Before opening a feature request, please note:**
-        - **Highly opinionated scope:** Every proposal is evaluated strictly against Rhizome's [Design principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/principles.md) and [Language principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md).
-        - **Language over configuration:** Rhizome intentionally keeps plugin settings to a bare minimum. Requests for global settings toggles when behavior belongs in the query or template language will be declined.
+        - **Highly opinionated scope:** Every proposal is evaluated strictly against Rhizome's [Design principles](https://github.com/mlao-pdx/rhizome/blob/main/docs/principles.md) and [Language principles (including the Six-Question Test)](https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md#the-six-question-test).
+        - **Language over configuration:** Rhizome intentionally keeps plugin settings to a bare minimum. Requests for global settings toggles when behavior belongs in the query or template language will be closed as `out-of-scope`.
         - **No pull requests:** Rhizome does not accept external pull requests.
   - type: textarea
     id: problem
@@ -28,8 +28,8 @@ body:
   - type: textarea
     id: principles_fit
     attributes:
-      label: How does this fit Rhizome's principles?
-      description: Briefly explain how this aligns with our Design principles (especially *Vault is truth*, *Embrace chaos*, and *Language over configuration*) and the *Select vs. Shape* split.
+      label: How does this fit Rhizome's principles and Six-Question Test?
+      description: Briefly explain how this aligns with our Design principles (*Vault is truth*, *Embrace chaos*, *Language over configuration*), the *Select vs. Shape* split, and the [Six-Question Test](https://github.com/mlao-pdx/rhizome/blob/main/docs/language-principles.md#the-six-question-test).
     validations:
       required: true
   - type: checkboxes
@@ -37,5 +37,5 @@ body:
     attributes:
       label: Scope check
       options:
-        - label: I have read `docs/principles.md` and `docs/language-principles.md` and understand that proposals outside those principles (or requests for settings toggles in place of language syntax) are unlikely to be accepted.
+        - label: I have read `docs/principles.md` and `docs/language-principles.md` and understand that proposals outside those principles (or requests for settings toggles in place of language syntax) will be closed as `out-of-scope`.
           required: true

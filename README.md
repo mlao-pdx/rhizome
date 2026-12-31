@@ -67,7 +67,7 @@ Full end-user documentation is published on the [Rhizome documentation site](htt
 - **100% local and offline:** Rhizome makes zero network requests, connects to zero external services, and collects zero telemetry or analytics.
 - **Read-only indexing and live views:** Indexing stores derived metadata and exported path declarations locally in browser IndexedDB. Live `` `◊ ...` `` expressions, ` ```rhizome ` codeblocks, and `{% export %}` / `{% import %}` evaluations run in memory on demand (with reserved `rhizome.*` settings as the sole implicit-read exception) and never modify files on disk.
 - **Opt-in file edits only:** Rhizome creates or edits vault notes only when you explicitly run a template command (such as **Create new note from template** or **Insert from template**). All frontmatter updates use Obsidian's atomic frontmatter API, and deleting or disabling Rhizome leaves your notes as standard Markdown.
-- **Local diagnostic logs (off by default):** Optional troubleshooting logs under **Settings → Rhizome → Diagnostics** stay inside `<Rhizome folder>/logs/` in your vault and redact vault text unless you review the marked column before sharing a bug report.
+- **Local diagnostic logs (off by default):** Optional troubleshooting logs under **Settings → Rhizome → Diagnostics** stay inside `<Rhizome folder>/logs/` in your vault, redact vault text automatically so log files are safe to attach to bug reports, and display a floating bar while active so you can add step markers or turn logging off.
 
 ## Issues, feature requests, and project scope
 

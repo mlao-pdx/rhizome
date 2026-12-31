@@ -24,13 +24,8 @@ import {
 	type VaultQueryOptions,
 	type VaultQueryResult,
 } from './adapters/vault-query-runner';
-import {
-	DEFAULT_SETTINGS,
-	DiagnosticsLoggingModal,
-	type RhizomeSettings,
-	type RhizomeSettingTab,
-} from './settings';
-import { openModalWithUnloadSignal } from './ui/modal-lifecycle';
+import { DEFAULT_SETTINGS, type RhizomeSettings, type RhizomeSettingTab } from './settings';
+import { DiagnosticsLoggingPanel } from './ui/diagnostics-logging-panel';
 
 export default class RhizomePlugin extends Plugin {
 	declare settings: RhizomeSettings;
@@ -40,6 +35,7 @@ export default class RhizomePlugin extends Plugin {
 	declare devParseYaml?: (yaml: string) => unknown;
 	settingTab!: RhizomeSettingTab;
 	loggerAdapter!: ObsidianLoggerAdapter;
+	diagnosticsPanel!: DiagnosticsLoggingPanel;
 	iconAdapter!: ObsidianIconAdapter;
 	dataStore!: PluginDataStore;
 	propertyTypeStore!: VaultPropertyTypeStore;
@@ -88,6 +84,7 @@ export default class RhizomePlugin extends Plugin {
 			() => this.settings,
 			this.manifest.name,
 		);
+		this.diagnosticsPanel = new DiagnosticsLoggingPanel(this);
 		this.iconAdapter = new ObsidianIconAdapter();
 		this.propertyTypeStore = new VaultPropertyTypeStore(this.app, this.loggerAdapter);
 		const bootTypesLoad = this.propertyTypeStore.ensureFresh();
@@ -150,6 +147,7 @@ export default class RhizomePlugin extends Plugin {
 		this.indexCoordinator = new VaultIndexCoordinator(this);
 		this.register(() => {
 			this.refreshEditorAppearance = null;
+			this.diagnosticsPanel.dispose();
 			this.propertyTypeStore.dispose();
 			this.iconAdapter.clear();
 			this.activeQueryRoster.clear();
@@ -175,12 +173,7 @@ export default class RhizomePlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			if (this.isUnloaded) return;
 			void this.indexCoordinator.requestMarkVaultReady();
-			if (this.settings.loggingEnabled) {
-				openModalWithUnloadSignal(
-					new DiagnosticsLoggingModal(this.app, this),
-					this.unloadSignal,
-				);
-			}
+			this.diagnosticsPanel.sync();
 		});
 	}
 	waitForVaultReady(signal?: AbortSignal): Promise<void> {
@@ -191,6 +184,7 @@ export default class RhizomePlugin extends Plugin {
 	}
 	override onunload() {
 		this.unloadAbortController?.abort();
+		this.diagnosticsPanel?.dispose();
 		this.disposeLoggerOnUnload();
 	}
 	private disposeLoggerOnUnload(): void {
