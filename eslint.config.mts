@@ -36,6 +36,8 @@ export default defineConfig(
 		'scripts/check-code-health.d.mts',
 		'scripts/check-commit-msg.mjs',
 		'scripts/check-commit-msg.d.mts',
+		'scripts/verify-push.mjs',
+		'scripts/verify-push.d.mts',
 	]),
 	{
 		files: ['**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx}'],

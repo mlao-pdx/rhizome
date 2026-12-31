@@ -25,7 +25,6 @@ export interface ReleaseCliArgs {
 	notesOnly: boolean;
 	applyReleaseNotes: boolean;
 	cleanupReleaseNotes: boolean;
-	verifyPush: boolean;
 	autoNotes: boolean;
 	fromTag: string | null;
 	toRef: string;
@@ -72,14 +71,6 @@ export function runNpmVersionWithRollback(
 		readonly execNpmVersion?: ((nextVersion: string, cwd: string) => void) | undefined;
 	},
 ): void;
-export function runVerifyPush(
-	repoRoot: string,
-	options?: {
-		readonly execGit?: ((args: readonly string[], cwd: string) => string) | undefined;
-		readonly runCommand?: ((scriptName: string) => void) | undefined;
-		readonly logInfo?: ((message: string) => void) | undefined;
-	},
-): { readonly mode: 'release-fast-path' | 'full'; readonly scriptsRun: readonly string[] };
 export function cleanupAfterRelease(
 	repoRoot: string,
 	options?: {
