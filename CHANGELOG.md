@@ -2,6 +2,34 @@
 
 All notable changes to Rhizome are documented in this file.
 
+## [0.5.0] - 2026-12-31
+
+Adds context-aware editor autocomplete, codeblock formatting, custom template commands, independent scenario sampling and fan charts, a guided range builder and `90%` calibration trainer, and expanded per-item filter reference documentation.
+
+### Breaking changes
+
+- Model two-point `~low, high~` ranges as smooth symmetric curves centered on `(low + high) / 2` instead of flat uniform ranges, and expand uncertain evaluations from `2,000` to `2,520` scenarios (with `40%`–`60%` borderline highlights in `rhizome-sample`), shifting quantiles, tail odds, and threshold match counts.
+- Write 6 shape-redacted columns to diagnostic log files under `<Rhizome folder>/logs/` instead of 7, omitting the unredacted `‼️Description‼️` column so log files can be attached to bug reports without manual editing.
+- Reject trailing commas before `]` in `[...]` list literals (such as `[1, 2,]`) across queries, templates, and inline properties, with a one-click editor quick fix to remove the trailing comma.
+
+### Features
+
+- Add context-aware editor autocomplete across `rhizome` codeblocks, `{% query %}` blocks, and inline `` `◊ ...` `` expressions for tags, filters, option keys and values, comparison operators, vault properties, classifier contexts, `#tags`, note paths, heading and position markers, partials, layouts, `{% export %}` paths, and local variables.
+- Add the **Format codeblock** command and **Settings → Rhizome → Editor → Auto-format codeblocks** toggle to format `{{ ... }}` expressions, `{% ... %}` tags, `{% rhizome %}` scripts, and `{% query %}` blocks with two-space indentation in a single undo step while leaving surrounding Markdown and `{% raw %}` content untouched.
+- Add `| spawn` for independent uncertain draws (including flat integer `a..b` ranges), `| draw` for random single-item or multi-item picks, multi-step `| plot` fan charts (`x:` and `y:`) and `| fan` sketches, `explain: true` plain-English chart summaries on `| plot` and `| drivers`, scenario-wise `| sort` (`asc` / `desc`) plus `| first` and `| last` filters, `@index` item positions, integer `a..b` pipeline support, and dynamic `[<expr>]` target-path keys in `as` bindings.
+- Add **Insert uncertain range** to build `~low, high~` and `~low, likely, high~` literals with live previews and optional `min|` / `|max` limits, and **Calibrate 90% range estimation** to practice `90%` interval estimation with 200 built-in questions or custom Markdown question tables in `<Rhizome folder>/calibration/`.
+- Register dedicated Command Palette entries from template notes via `RhizomeCommand` frontmatter (`create` or `insert`, keeping assigned hotkeys across template renames and moves), and exclude individual notes from indexing, queries, backlinks, template pickers, and `| content` with `RhizomeDoNotIndex: true`.
+- Replace the startup diagnostic logging dialog with a non-blocking **Diagnostic logging on** floating bar while **Settings → Rhizome → Diagnostics → Write diagnostic logs to vault** is enabled, providing **Reveal logs**, **Turn off logging**, and an input for recording step markers into the active log.
+- Expand the user documentation with an alphabetical A–Z **Lookup index**, six domain-grouped filter reference pages with per-item syntax and examples, and a **Hints and tips** troubleshooting guide.
+
+### Fixes
+
+- Reconcile **Rhizome folder**, **Excluded folders**, and custom template commands live when settings sync externally across devices, align `matches` pattern behavior on missing and invalid values between queries and templates, and guard partial, layout, and export caches against stale reads during note renames.
+
+### Performance improvements
+
+- Skip redundant frontmatter and empty task-block updates during background index reconciliation when note metadata is unchanged, and reduce per-note allocation overhead when freezing cached records.
+
 ## [0.4.0] - 2026-12-26
 
 Adds codeblock and inline-expression typing aids, three block-authoring commands, one-click editor quick fixes for common query and template mistakes, and a restructured user guide covering filter pipelines and codeblock workflows.

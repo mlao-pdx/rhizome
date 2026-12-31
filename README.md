@@ -7,7 +7,7 @@ Index frontmatter and inline properties, query notes across messy vaults, and ge
 
 <!-- release-summary:start -->
 
-> **Latest release (0.4.0):** Adds codeblock and inline-expression typing aids, three block-authoring commands, one-click editor quick fixes for common query and template mistakes, and a restructured user guide covering filter pipelines and codeblock workflows. See [CHANGELOG.md](CHANGELOG.md) for full details.
+> **Latest release (0.5.0):** Adds context-aware editor autocomplete, codeblock formatting, custom template commands, independent scenario sampling and fan charts, a guided range builder and `90%` calibration trainer, and expanded per-item filter reference documentation. See [CHANGELOG.md](CHANGELOG.md) for full details.
 
 <!-- release-summary:end -->
 
